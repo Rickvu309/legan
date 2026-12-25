@@ -1,7 +1,6 @@
 import { execFile, spawn } from 'node:child_process'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request as ask } from 'node:http'
-import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { fits, readConfig, startsWorker } from './routing.mjs'
@@ -11,16 +10,9 @@ const WHOLE_MS = 180_000
 const ANSWER_MS = 15_000
 const AT_ONCE = 16
 const MARK = 'x-started-worker'
-const NOT_COMPARED = new Set([MARK, 'connection', 'content-length', 'date', 'keep-alive', 'transfer-encoding'])
+const NOT_COMPARED = new Set([MARK, 'cf-cache-status', 'connection', 'content-length', 'date', 'keep-alive', 'transfer-encoding'])
 
 const pinned = folder => JSON.parse(readFileSync(join(folder, 'package.json'), 'utf8')).scripts.deploy.match(/wrangler@[\w.-]+/)[0]
-
-const freePort = () => new Promise(ok => {
-  const server = createServer().listen(0, '127.0.0.1', () => {
-    const { port } = server.address()
-    server.close(() => ok(port))
-  })
-})
 
 function localEnv() {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:CLOUDFLARE|CF)_/.test(name)))
@@ -48,7 +40,6 @@ export async function startLocal(folder, { dist, assets = {}, vars = {} }) {
   const wrangler = pinned(folder)
   await fetchOnce(wrangler)
   const here = mkdtempSync(join(tmpdir(), 'legan-routing-'))
-  const [port, inspector] = [await freePort(), await freePort()]
   writeFileSync(join(here, 'worker.js'), `import worker from ${JSON.stringify(join(folder, config.main))}
 export default {
   async fetch(request, env, context) {
@@ -66,7 +57,7 @@ export default {
     assets: { ...config.assets, ...assets, directory: dist },
     vars: { ...config.vars, BACKEND_ORIGIN: '', ...vars },
   }))
-  const child = spawn('npx', ['--yes', wrangler, 'dev', '--local', '--ip', '127.0.0.1', '--port', String(port), '--inspector-port', String(inspector), '--config', join(here, 'wrangler.json')], { cwd: here, env: localEnv(), stdio: ['ignore', 'pipe', 'pipe'], detached: true })
+  const child = spawn('npx', ['--yes', wrangler, 'dev', '--local', '--ip', '127.0.0.1', '--port', '0', '--inspector-port', '0', '--config', join(here, 'wrangler.json')], { cwd: here, env: localEnv(), stdio: ['ignore', 'pipe', 'pipe'], detached: true })
   const signal = name => {
     try {
       process.kill(-child.pid, name)
@@ -87,11 +78,13 @@ export default {
   }
   let log = ''
   let late
+  let port
   try {
-    await new Promise((ok, no) => {
+    port = await new Promise((ok, no) => {
       const read = part => {
         log += part
-        if (/Ready on/.test(log)) ok()
+        const ready = log.match(/Ready on http:\/\/127\.0\.0\.1:(\d+)/)
+        if (ready) ok(Number(ready[1]))
       }
       child.stdout.on('data', read)
       child.stderr.on('data', read)
@@ -113,7 +106,7 @@ export default {
       res.on('end', () => ok({
         status: res.statusCode,
         started: res.headers[MARK] === 'yes',
-        headers: Object.fromEntries(Object.entries(res.headers).filter(([name]) => !NOT_COMPARED.has(name))),
+        headers: res.headers,
         body: Buffer.concat(parts),
       }))
     })
@@ -138,7 +131,12 @@ export function spellings(file) {
   return [...new Set([folder || '/', folder + '/', bare, file])]
 }
 
-const listed = headers => Object.entries(headers).sort(([a], [b]) => (a < b ? -1 : 1)).map(([name, value]) => `${name}: ${value}`)
+const listed = headers => Object.entries(headers).filter(([name]) => !NOT_COMPARED.has(name)).map(([name, value]) => `${name}: ${value}`).sort()
+
+export function otherHeaders(without, withWorker) {
+  const [a, b] = [listed(without), listed(withWorker)]
+  return [...a.filter(line => !b.includes(line)).map(line => '+ ' + line), ...b.filter(line => !a.includes(line)).map(line => '- ' + line)]
+}
 
 async function each(items, work) {
   const queue = [...items]
@@ -163,8 +161,7 @@ async function compare({ folder, dist, free, now, before }) {
     if (answer.started) problems.push(`${at} is a free file and starts the Worker`)
     const today = await before.get(path)
     if (answer.status !== 200 || today.status !== 200) problems.push(`${at} answers ${answer.status}, and ${today.status} when the Worker serves it`)
-    const [without, withWorker] = [listed(answer.headers), listed(today.headers)]
-    const differ = [...without.filter(line => !withWorker.includes(line)).map(line => '+ ' + line), ...withWorker.filter(line => !without.includes(line)).map(line => '- ' + line)]
+    const differ = otherHeaders(answer.headers, today.headers)
     if (differ.length) problems.push(`${at} has other headers without the Worker: ${differ.join(' / ')}`)
     if (!answer.body.equals(today.body)) problems.push(`${at} has another body without the Worker`)
   })
