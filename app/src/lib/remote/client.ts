@@ -459,6 +459,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return Object.keys(data).length ? [{ op: 'patch', collection: change.collection, id: change.id, data }, change] : [change]
   }
 
+  const isTold = ({ m, quiet }: PendingEntry): boolean => !quiet && ['issues', 'projects'].includes(m.collection) && (m.op === 'patch' ? Object.keys(m.data).some(f => ASKED[m.collection]?.includes(f)) : m.op === 'put' && m.baseRev === 0)
+
   function putBack(key: SyncedKey, change: Change): Change | null {
     const k = rk(change.collection, change.id)
     const last = pendingByRk.get(k)?.at(-1)
@@ -800,7 +802,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       entry.sent = false
       return
     }
-    if (outcome.status === 'conflict' && (entry.m.from || isNewIssue(entry))) {
+    if ((outcome.status === 'conflict' && (entry.m.from || isNewIssue(entry))) || (outcome.status === 'refused' && isTold(entry))) {
       if (keeper) return keeper.turnedAway(entry, outcome)
       turnedAway.set(entry, outcome)
       entry.parked = true
@@ -924,7 +926,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       log('remote.batch_refused', { status: res.status })
       for (const e of batch) {
         keeper?.withoutIt(e)
-        keeper?.turnedDown(e)
+        if (e.again || isTold(e)) keeper?.turnedDown(e)
         dropPending(e)
         markDirty(e.key)
         if (!e.again) for (const fn of [...refusedListeners]) fn(e.m)

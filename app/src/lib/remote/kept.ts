@@ -432,8 +432,9 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     const live = copy && !copy.deleted ? copy.data : null
     if (outcome.status === 'refused') {
       const gone = GONE.includes(outcome.reason ?? '')
+      const deleted = deletedAfter(entry)
       end()
-      if (asked(item)) ask(item, gone ? 'gone' : 'refused')
+      if (asked(item) && !deleted) ask(item, gone ? 'gone' : 'refused')
       return
     }
     if (isList(item.collection)) return entry.tries < REFITS ? nextTurn(entry, item.data) : end()
@@ -542,7 +543,7 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     answer,
     withoutIt,
     turnedDown(entry: PendingEntry, item = itemOf(entry)) {
-      if (entry.again && item && !over.has(entry) && asked(item)) ask(item, 'refused')
+      if (item && !over.has(entry) && asked(item) && !deletedAfter(entry)) ask(item, 'refused')
     },
     stop() {
       save()

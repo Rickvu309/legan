@@ -1149,6 +1149,7 @@ for (const way of ['alone', 'with its whole request'] as const) test(`a new work
   make(page, 'ISS-3', 'Part of mine', { parent: 'ISS-2' })
   await turn(30)
   assert.deepEqual([saidOn(server, 'ISS-2'), server.get('issues', 'ISS-3')?.['title'], server.get('issues', 'ISS-3')?.['parent'] ?? null, page.client.pendingCount()], [[], 'Part of mine', null, 0])
+  assert.deepEqual(page.questions().map(q => [q.kind, q.record, (q.mine as Data)['title']]).slice(0, 1), [['refused', 'ISS-2', 'Mine']])
 })
 
 for (const other of ['nobody', 'somebody else'] as const) test(`a sub-issue that is listed before its new parent also waits for it, when ${other} has the parent’s number`, async () => {
@@ -1438,4 +1439,17 @@ test('2,000 new items are looked through in a moment', () => {
   const held = pending.filter(early).length
   assert.equal(held, 1791)
   assert.ok(performance.now() - from < 150, `${Math.round(performance.now() - from)} ms`)
+})
+
+for (const [what, reason, kind] of [['turns down', 'too_large', 'refused'], ['can’t save because the item was deleted', 'deleted', 'gone']] as const) test(`on an open page the person hears about a change that the server ${what}`, async () => {
+  const server = seeded()
+  const page = await openPage(server, makeBrowser())
+  const { mutate } = server
+  server.mutate = list => list.flatMap(m => (m.id === 'ISS-1' ? [{ mutationId: m.mutationId, status: 'refused' as const, reason }] : mutate([m]))) as ReturnType<typeof mutate>
+  page.change('issues', 'ISS-1', { parent: null })
+  await turn(30)
+  assert.deepEqual([page.questions(), page.client.pendingCount()], [[], 0])
+  page.change('issues', 'ISS-1', { title: 'New title' })
+  await turn(30)
+  assert.deepEqual([page.questions().map(q => [q.kind, q.record]), page.client.pendingCount()], [[[kind, 'ISS-1']], 0])
 })
