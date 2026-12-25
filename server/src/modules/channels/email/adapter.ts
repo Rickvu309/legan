@@ -10,7 +10,7 @@ import { emailRef } from '../refs.ts'
 import { emailHeard } from './heard.ts'
 import { readFiles, withoutQuote } from './large.ts'
 import { receiveEmail, type EmailPayload } from './receive.ts'
-import { quotesLegan, saysSomething, withoutForwardLine } from './words.ts'
+import { ownWords, quotesLegan, saysSomething, withoutForwardLine } from './words.ts'
 
 export const EMAIL: Descriptor = { label: 'Email', noun: 'an email', via: 'by email', fromAddress: true }
 
@@ -18,7 +18,7 @@ export type EmailAddress = { to: string | null; subject: string | null; lastMess
 
 type EmailOut = { to: string; subject: string; text: string; messageId: string; inReplyTo: string | null; references: string[]; replyTo: string; files: Outgoing['files']; headers?: Record<string, string>; closed?: true }
 
-const MAIL_RAW_BUDGET = Math.floor((MAX_MAIL_ATTACHMENT_BYTES / 4) * 3) - 1024 * 1024
+export const MAIL_RAW_BUDGET = Math.floor((MAX_MAIL_ATTACHMENT_BYTES / 4) * 3) - 1024 * 1024
 const MAX_REFERENCES = 20
 
 export async function openRawEmail(platform: Platform, channel: string, accountId: AccountId, inboundId: InboundId): Promise<Readable> {
@@ -148,6 +148,8 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
 
       about: payload => titleFrom(payload.parsed?.subject ?? null, withoutForwardLine(payload.parsed?.text ?? ''), '') || null,
 
+      ownWords: ({ parsed }) => (parsed ? ownWords({ text: parsed.text, subject: parsed.subject, name: parsed.from?.name || null, files: parsed.attachments.map(a => a.filename ?? '') }).join('\n') : ''),
+
       told: ({ parsed }) => mailCard({ to: parsed?.from?.address ?? null, subject: parsed?.subject ?? null, lastMessageId: parsed?.messageId ?? null }, []),
 
       async tell({ accountId, payload, key }, text) {
@@ -180,7 +182,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
         const first: EmailOut = {
           to,
           subject: notice?.subject ?? replySubject(thread.address.subject),
-          text: outgoing.text + kit.tooLarge(left) + (notice ? `\n\n${notice.stop.label}: ${notice.stop.url}` : ''),
+          text: kit.textWith(outgoing, fit) + kit.tooLarge(left) + (notice ? `\n\n${notice.stop.label}: ${notice.stop.url}` : ''),
           messageId: `<legan.${sha256(key).slice(0, 32)}@${c.taskEmailDomain}>`,
           inReplyTo: thread.address.lastMessageId,
           references: [...thread.address.references].slice(-MAX_REFERENCES),
