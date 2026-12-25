@@ -81,6 +81,9 @@ export function joinConversation({ platform, conversation, channels, sender, ste
 
   const sent = createSent(platform, channels)
 
+  const begun = async (accountId: AccountId, key: string): Promise<boolean> =>
+    (await db.query("select 1 from channels_sends where account_id = $1 and (key = $2 or starts_with(key, $2 || ':')) limit 1", [accountId, key])).rowCount > 0
+
   conversation.connect({
     stopWork,
     takeWork,
@@ -108,19 +111,23 @@ export function joinConversation({ platform, conversation, channels, sender, ste
         email: { name: 'Email', chats: false, connected: email.available && email.senders.some(one => one.status === 'allowed'), linkedAt: null, carriesNotices: config.channels.taskEmailFrom !== null },
       }
     },
-    async begun(accountId, key) {
-      return (await db.query("select 1 from channels_sends where account_id = $1 and (key = $2 or starts_with(key, $2 || ':')) limit 1", [accountId, key])).rowCount > 0
-    },
-    async speak({ accountId, key, channel, text, replyTo, answer, itemId = null, notice, buttons, again, open }) {
+    begun,
+    async speak({ accountId, key, channel, text, replyTo, answer, itemId = null, notice, buttons, again, open, closed }) {
       const { adapter } = channels.of(channel)
       const address = notice ? await adapter.noticeAddress(accountId) : await adapter.chatAddress(accountId, replyTo)
       if (!address) {
         if (notice) await conversation.holdBack(db, accountId, key, 'not_connected')
         return
       }
+      const before = closed && (await begun(accountId, key))
+      if (before && adapter.chats) {
+        await conversation.holdBack(db, accountId, key, 'lost_contact')
+        return 'may_have_arrived'
+      }
       const read = answer && await docs.blocks(keepingLines(answer.markdown), [])
-      const result = await sender.sendRecorded(key, { accountId, workItemId: itemId, channel, address }, { text: (open && !adapter.chats ? withLink(text, open) : text) + (again && !adapter.chats ? `\n\nTry it again: ${await again()}` : ''), files: [], ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) })
+      const result = await sender.sendRecorded(key, { accountId, workItemId: itemId, channel, address }, { text: (open && !adapter.chats ? withLink(text, open) : text) + (again && !adapter.chats ? `\n\nTry it again: ${await again()}` : ''), files: [], ...(closed && { closed }), ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) })
       log.info('channels.said', { key, result, accountId })
+      return before && result === 'unknown' ? 'may_have_arrived' : undefined
     },
   })
 }
