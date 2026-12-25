@@ -1,6 +1,6 @@
 import { HttpError, type AccountId, type FileId } from '../../../platform/index.ts'
 import { readCapped } from '../body.ts'
-import { defineChannel, NEW_REQUEST, NO_THREAD, placeByNewest, type Attachment, type ChannelDeps, type Descriptor, type Outgoing, type SendResult } from '../channel.ts'
+import { defineChannel, NEW_REQUEST, NO_THREAD, placeByNewest, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Outgoing, type SendResult } from '../channel.ts'
 import { matchesHash } from '../crypto.ts'
 import { chunks, TELEGRAM_CAPTION_LIMIT, TELEGRAM_TEXT_LIMIT, titleFrom, withLink } from '../text.ts'
 import { telegramMessageIn, telegramRef } from '../refs.ts'
@@ -19,6 +19,8 @@ export type TelegramAddress = { chatId: number | null; personMessageId: number |
 
 const wordsOf = (p: TelegramPayload): string => (p.message && 'text' in p.message ? p.message.text : '')
 
+const repliedIn = ({ message }: TelegramPayload): number[] => (message && 'repliedMessageId' in message && message.repliedMessageId !== null ? [message.repliedMessageId] : [])
+
 const canOpen = (address: string): boolean => address.startsWith('https://')
 
 const buttonsOf = async (bot: OwnBot, { open, buttons }: Pick<Outgoing, 'open' | 'buttons'>): Promise<MessageButton[]> => [
@@ -32,6 +34,15 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
   descriptor: TELEGRAM,
   adapter({ id, platform, bots, kit, stored, newestInChat, conversation }: ChannelDeps) {
     const { db, log } = platform
+
+    async function workOfOwn({ accountId, payload }: Claim<TelegramPayload>, messageIds: readonly number[]): Promise<string | null> {
+      const { rows } = await db.query<{ item: string | null }>(
+        `select coalesce(work_item_id, waits_for) as item from channels_inbound
+         where account_id = $1 and channel = $2 and payload->>'botId' = $3 and payload->>'chatId' = $4 and payload->>'messageId' = any($5) order by seq desc limit 1`,
+        [accountId, id, String(payload.botId), String(payload.chatId), messageIds.map(String)],
+      )
+      return rows[0]?.item ?? null
+    }
 
     async function chatAddress(accountId: AccountId, replyTo: readonly string[]): Promise<TelegramAddress | null> {
       const bot = await bots.own(accountId)
@@ -117,9 +128,14 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
         }
       },
 
-      continues: async (claim, message) =>
-        (await sentTogether(db, conversation, claim, Boolean(message.bare))) ??
-        (claim.kind === 'new' || claim.kind === 'step' ? NEW_REQUEST : placeByNewest(await newestInChat(claim.accountId, id, message.thread.chatId), Boolean(message.text && !message.bare && !claim.payload.viaBot))),
+      async continues(claim, message) {
+        const together = await sentTogether(db, conversation, claim, Boolean(message.bare))
+        if (together || claim.kind === 'new' || claim.kind === 'step') return together ?? NEW_REQUEST
+        const newest = await newestInChat(claim.accountId, id, message.thread.chatId)
+        const repliedTo = [claim.payload, ...claim.album].flatMap(repliedIn)
+        if (repliedTo.length) return { continues: await workOfOwn(claim, repliedTo), instead: newest?.id ?? null }
+        return placeByNewest(newest, Boolean(message.text && !message.bare && !claim.payload.viaBot))
+      },
 
       columns: a => ({ ...NO_THREAD, chatId: a.chatId, personMessageId: a.personMessageId }),
       address: row => ({ chatId: row.chatId, personMessageId: row.personMessageId }),

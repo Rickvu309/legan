@@ -8,7 +8,7 @@ import { identity } from '../identity/index.ts'
 import { modelName } from '../machines/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
-import { SETTLED_TOPIC, createAgentWork, type AgentOutcome } from './agent.ts'
+import { SETTLED_TOPIC, createAgentWork, toldOutside, type AgentOutcome } from './agent.ts'
 import { CHECKS_FILE } from './checks.ts'
 import { contentDisposition, createExporter } from './exporting.ts'
 import type { ExportedFile } from './files.ts'
@@ -17,6 +17,7 @@ import type { DocumentBody } from './model.ts'
 import { createSamples } from './samples.ts'
 import { checkTool, toolsFor } from './tools.ts'
 import { createSlideEdits, slideEditBody } from './slideEdits.ts'
+import { behindRun, keepsOrigins } from './origins.ts'
 import { JUDGE_EVERY_MS, createJudging, judgeOf } from './outside.ts'
 import { DOCUMENTS_COLLECTION, createStore, notFound } from './store.ts'
 import { VERSIONS_COLLECTION } from './versions.ts'
@@ -27,6 +28,7 @@ export type { ExportedFile }
 export type DocumentsHandle = {
   exportFor(accountId: AccountId, documentId: string, version?: number | null): Promise<(ExportedFile & { outside: boolean }) | null>
   agentOutcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
+  toldOutside(text: string): string
   toolsFor(came: ReadonlyArray<'thread' | 'file'>): string[]
   markdown(body: Block[]): Promise<string>
   unjudged(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<string[]>
@@ -90,25 +92,27 @@ export const documents: Module<DocumentsHandle> = {
     const stored = use(files)
     const agentRuns = use(runs)
     const engine = use(decks)
-    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'], marks: { outside: records.isOutside } })
+    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'], marks: { outside: records.isOutside }, rewrite: keepsOrigins(records) })
     records.policy(VERSIONS_COLLECTION, { owner: 'documents', serverOwned: true })
+    const behind = behindRun(records, agentRuns)
     const wroteOutside = judgeOf(platform, records, stored, agentRuns)
-    const store = createStore(platform, records, wroteOutside)
+    const store = createStore(platform, records, wroteOutside, behind)
     accounts.onWorkspaceCreated(createSamples(records, store, platform.clock))
     const { judgeAll } = createJudging(platform, records, wroteOutside)
     const judge = () => judgeAll().catch((error: unknown) => platform.log.warn('documents.judging_failed', { error }))
     void judge()
     platform.every(JUDGE_EVERY_MS, judge)
-    const work = createAgentWork(platform, store, records, stored, agentRuns, engine)
+    const work = createAgentWork(platform, store, records, stored, agentRuns, engine, behind)
     const editSlides = createSlideEdits(platform.db, store, engine)
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[1] } }) => ({ rev: doc.rev, ...(await engine.paint(`doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
     const exportFor = createExporter(store, records, engine, platform.clock, platform.db)
     platform.outbox.on(SETTLED_TOPIC, work.onSettled)
     agentRuns.promptRules(work.promptRules)
+    agentRuns.handed(async (accountId, runIds, tx) => (await tx.query<{ run: string; id: string }>('select run_id as run, document_id as id from documents_runs where account_id = $1 and run_id = any($2)', [accountId, runIds])).rows)
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults()
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version, sharedOnly: true }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), toolsFor, markdown: body => writeReport(body as DocumentBody), unjudged: store.versions.unjudged, blocks }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version, sharedOnly: true }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), toldOutside, toolsFor, markdown: body => writeReport(body as DocumentBody), unjudged: store.versions.unjudged, blocks }
 
     return {
       ...handle,

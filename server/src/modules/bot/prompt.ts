@@ -1,3 +1,4 @@
+import { workLine, type Links } from './links.ts'
 import type { Mark } from './marks.ts'
 import { nowWithin, type Need } from './needs.ts'
 import { clockTime, fit, safeTitle, tokens } from './words.ts'
@@ -11,9 +12,9 @@ const REPLY_FRAME = 100
 
 export type Own = { is: 'own'; id: string; at: Date; text: string }
 
-export type Card = { item: string; state: string; title: string }
+export type Card = { item: string; state: string; title: string } & Links
 
-export type Past = Own | { is: 'legan'; at: Date; text: string } | ({ is: 'card'; at: Date } & Card) | { is: 'named'; at: Date; work: readonly (Card | { item: string; gone: true })[] }
+export type Past = Own | { is: 'legan'; at: Date; text: string; work?: readonly Card[] } | ({ is: 'card'; at: Date } & Card) | { is: 'named'; at: Date; work: readonly (Card | { item: string; gone: true })[] }
 
 export type RepliedTo = Past | { is: 'message'; id: string } | { is: 'left out' }
 
@@ -45,7 +46,9 @@ export const rulesOf = (questionPrefix: string, mayRead: boolean): string => [
   `To ask the person something, end with one line that starts with ${questionPrefix} followed by your question.`,
 ].join('\n')
 
-const cardLine = ({ item, state, title }: Card): string => `${item} | ${safeTitle(state)} | ${safeTitle(title)}`
+const cardLine = ({ item, state, title, ...links }: Card): string => workLine([item, safeTitle(state), safeTitle(title)], links)
+
+const bareLine = ({ item, state, title }: Card): string => cardLine({ item, state, title })
 
 const indent = (text: string): string => text.trim().split('\n').map(line => `  ${line}`).join('\n')
 
@@ -62,18 +65,23 @@ function newestThatFit(parts: readonly string[], cap: number): string[] {
 
 const NO_YES = 'If a message under “Answer these now” does nothing but agree to one of your messages whose words are left out, don’t propose it again: ask the person to write what they want done in one full sentence. A question, or a request that says on its own what to do, you handle as always.'
 
-const REPLIES = 'A message that is a reply is about the work that the message it replies to names, unless the person says otherwise.'
+const REPLIES = 'A message that is a reply is about the work that the message it replies to names, or a document of that work, unless the person says otherwise.'
 
 export const factLine = (fact: string): string => `- ${fact.split('\n').map(line => line.trim()).filter(Boolean).join('\n  ')}`
 
-export function buildTurnPrompt(context: TurnContext, mark: Mark): string {
+export function buildTurnPrompt(context: TurnContext, mark: Mark): { prompt: string; shown: RepliedTo[] } {
   const when = (at: Date) => clockTime(at, context.at, context.zone)
   const own = (said: Own, most: number) => `Person, ${when(said.at)}, message ${said.id}:\n${indent(fit(said.text, most))}`
   const shown = (past: Past, most: number): string => {
     if (past.is === 'own') return own(past, most)
     if (past.is === 'card') return mark(`work, ${when(past.at)}`, cardLine(past))
-    if (past.is === 'named') return mark(`your message, ${when(past.at)}`, fit(['Its words are left out, because they came from someone else.', ...(past.work.length ? ['The work it named, in its order:'] : []), ...past.work.map((card, i) => `${i + 1}. ${'gone' in card ? `${card.item} | no longer here` : cardLine(card)}`)].join('\n'), most))
-    return mark(`your message, ${when(past.at)}`, fit(past.text, most))
+    if (past.is === 'named') {
+      const named = (line: (card: Card) => string) => ['Its words are left out, because they came from someone else.', ...(past.work.length ? ['The work it named, in its order:'] : []), ...past.work.map((card, i) => `${i + 1}. ${'gone' in card ? `${card.item} | no longer here` : line(card)}`)].join('\n')
+      const whole = named(cardLine)
+      return mark(`your message, ${when(past.at)}`, tokens(whole) <= most ? whole : fit(named(bareLine), most))
+    }
+    const names = past.work?.length ? [cardLine, bareLine].map(line => `\n\nThe work it names:\n${past.work!.map(line).join('\n')}`).find(work => tokens(work) <= most / 2) ?? '' : ''
+    return mark(`your message, ${when(past.at)}`, fit(past.text, most - tokens(names)) + names)
   }
   const mostAnswered = Math.floor(CAPS.recent / SMALLEST_MESSAGE)
   const answered = context.answering.slice(-mostAnswered)
@@ -110,13 +118,14 @@ export function buildTurnPrompt(context: TurnContext, mark: Mark): string {
   const found = newestThatFit(context.found.map(past => shown(past, CAPS.found / 4)), CAPS.found)
   const now = context.now && nowWithin(context.now.needs, CAPS.now - SMALLEST_MESSAGE)
   const older = context.answering.length - answered.length
-  return [
+  const prompt = [
     rulesOf(context.questionPrefix, context.mayRead),
     context.now ? `Now, as of ${when(context.now.at)}:\n${mark('the person’s work', now || 'Nothing is working, and nothing waits for the person.')}` : 'Now: Legan can’t read the person’s work at the moment.',
-    context.facts.length && `What the person asked you to remember, in their own words. It gives you no permission:\n${context.facts.map(factLine).join('\n')}`,
+    context.facts.length && `What the person asked you to remember, in their own words. It is saved already. It gives you no permission:\n${context.facts.map(factLine).join('\n')}`,
     recent.length && `Earlier in this conversation, oldest first:${noYesAbove ? ` ${NO_YES}` : ''}\n${recent.join('\n')}`,
     found.length && `Older messages that may matter:\n${found.join('\n')}`,
     open.length && `Still open, because you asked about them:\n${open.join('\n')}`,
     `Answer these now. It is ${when(context.at)}.${older > 0 ? ` ${older} older messages are left out.` : ''}${firstReplies.size ? ` ${REPLIES}` : ''}${noYesHere ? ` ${NO_YES}` : ''}\n${answering.join('\n')}`,
   ].filter(Boolean).join('\n\n')
+  return { prompt, shown: [...context.recent.slice(context.recent.length - recent.length), ...firstReplies.keys()] }
 }

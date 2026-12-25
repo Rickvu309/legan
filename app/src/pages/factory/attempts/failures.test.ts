@@ -90,8 +90,26 @@ test('a build through an address never speaks of a plan or a sign-in', () => {
   }
   const refused = through('source_refused', 'The AI source refused its key.')
   assert.deepEqual([refused.title, refused.text, refused.action?.at, refused.about], ['“Team gateway” refused its key', 'Change the key on Studio Mac, then build again.', 'source', 'm1'])
+  assert.deepEqual(through('account_changed', 'Claude Code didn’t start with the key of the AI address this work was sent to.'), {
+    title: 'Claude Code didn’t start with the key of “Team gateway”', about: 'm1',
+    text: 'Legan stopped it, and nothing else was tried. Look for another key or sign-in in the Claude Code settings on Studio Mac and remove it, then build again.',
+  })
   assert.equal(through('source_missing').title, '“Team gateway” can’t be used on Studio Mac now')
-  assert.equal(through('source_managed', 'Company settings decide.').text, 'Company settings decide.')
+  assert.equal(through('source_managed', 'Company settings decide.').text, 'Company settings decide. Choose another account on the work order.')
+  assert.match(through('source_missing').text, /or choose another account on the work order\. Then build again\.$/)
   assert.deepEqual([through('plan_limit', 'Too many requests.').title, through('plan_limit', 'Too many requests.').text], ['“Team gateway” is at its limit', 'Too many requests.'])
   assert.deepEqual([through('agent_failed', 'Could not connect.').title, through('agent_failed', 'Could not connect.').text], ['The build failed', 'Could not connect.'])
+})
+
+test('a build that a hub ended says so and the way on', () => {
+  const through = { ...target, account: 'claude/hub/m3', accountLabel: 'the hub on Desktop', accountMachine: 'm1', accountMachineName: 'Studio Mac' }
+  const failed = (reason: string, limit?: { resetsAt: string }) => failureOf({ ...attempt('failed', reason, 'API Error: 403'), target: through, ...(limit && { limit }) })!
+  assert.deepEqual(failed('hub_off'), { title: 'Lost contact with the hub on Desktop', text: 'Check that its computer is awake and the hub is on, then build again. Anything it had written is kept on Studio Mac.', about: 'm1' })
+  assert.equal(failed('hub_account_refused').text, 'Check the key on the hub’s computer, then build again.')
+  const { title, action, command, text } = failed('account_changed')
+  assert.deepEqual([title, action, command], ['Claude Code didn’t start with the key of the hub on Desktop', undefined, undefined])
+  assert.match(text, /in the Claude Code settings on Studio Mac and remove it, then build again\.$/)
+  assert.equal(failed('source_managed').text, 'API Error: 403')
+  assert.equal(failed('plan_limit').title, 'Every account on the hub on Desktop is at its limit')
+  assert.match(failed('plan_limit', { resetsAt: '2020-01-05T10:00:00.000Z' }).text, /^It was due to reset Jan 5, 2020, .+ You can build again now, or choose another account on the work order\. Anything it had written is kept on Studio Mac\.$/)
 })

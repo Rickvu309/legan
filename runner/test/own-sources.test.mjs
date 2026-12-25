@@ -197,9 +197,10 @@ test('the key of an added address is known as a stored value, also to a runner t
   const { home, config, start } = await bench(t, { managed })
   const { runner } = start()
   await eventually(() => runner.secrets.includes(config.token), 'the runner to start')
-  assert.deepEqual(home.secrets(), [config.token])
+  const own = readFileSync(join(home.home, 'accounts.key'), 'utf8')
+  assert.deepEqual(home.secrets(), [config.token, own])
   const answers = ['My gateway', ADDRESS, KEY]
   assert.equal(await sourceCommand(home, ['add'], { print() {}, api: { me: async () => ({ sources: true }) }, managed, terminal: () => ({ ask: async () => answers.shift() ?? '', close() {} }) }), 0)
-  assert.deepEqual(home.secrets(), [config.token, KEY])
+  assert.deepEqual(home.secrets(), [config.token, own, KEY])
   await eventually(() => runner.secrets.includes(KEY), 'the runner to know the key')
 })

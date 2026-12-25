@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { HttpError } from '../../platform/index.ts'
 import { TEST_SITE_ORIGIN } from '../../platform/testing/index.ts'
+import { history, onTelegram, texts } from './testing/chatting.ts'
 import {
   account,
   BOT_NAME,
@@ -15,6 +16,7 @@ import {
   privateMessage,
   runner,
   setup,
+  signIn,
   startCodeOf,
   telegramOf,
   update,
@@ -89,6 +91,41 @@ test('Start with the code binds that chat once; before that nothing is accepted'
   assert.equal((await s.handle.claimNextInbound())?.accountId, accountId)
   await s.platform.outbox.drain()
   assert.match(String(sends(s).find(c => c.body['chat_id'] === an.id && String(c.body['text']).startsWith('Linked.'))?.body['text']), /Linked\./)
+})
+
+const LINKED = 'Linked. Send a message here and Legan makes it a new task. While Legan works on a task or waits for your answer, your next messages add to it. To add to an earlier task, reply to a Legan message about it. To start a new task at any time, begin with /new.'
+const LINKED_TO_CONVERSATION = 'Linked. This chat is your conversation with Legan, the same one as in the app. Ask a question or send a request. To add to an issue, reply to a Legan message about it. To always start a new issue, begin with /new and your request.'
+
+for (const [name, thread, isListed, text] of [
+  ['with the conversation off', undefined, false, LINKED],
+  ['with the conversation on', 'on', false, LINKED_TO_CONVERSATION],
+  ['on the list of the conversation', 'list', true, LINKED_TO_CONVERSATION],
+  ['with only others on the list', 'list', false, LINKED],
+] as const) {
+  test(`linking ${name} says what happens there, in the same words on Telegram and in the conversation`, async t => {
+    const listed = new Set(['acct_other'])
+    const s = await setup(t, thread === 'list' ? { talksWith: listed } : thread ? { thread } : {})
+    const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
+    if (isListed) listed.add(accountId)
+    await onTelegram(s, accountId)
+    assert.deepEqual(texts(s), [text])
+    assert.deepEqual((await history(s, headers)).map(entry => entry.text), [text])
+  })
+}
+
+test('a first message Telegram asked to send later goes out in the words already in the conversation, also when the conversation is switched off meanwhile', async t => {
+  const listed = new Set<string>()
+  const s = await setup(t, { talksWith: listed })
+  const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
+  listed.add(accountId)
+  s.telegramAnswer.next = call => (call.method === 'sendMessage' ? { status: 429, body: { ok: false, error_code: 429, parameters: { retry_after: 60 } } } : null) as never
+  await onTelegram(s, accountId)
+  assert.deepEqual(texts(s), [LINKED_TO_CONVERSATION])
+  listed.delete(accountId)
+  s.platform.clock.advance(60_000)
+  await s.platform.outbox.drain()
+  assert.deepEqual(texts(s), [LINKED_TO_CONVERSATION, LINKED_TO_CONVERSATION])
+  assert.deepEqual((await history(s, headers)).map(entry => entry.text), [LINKED_TO_CONVERSATION])
 })
 
 test('a stranger gets one short refusal however often they write, and creates nothing', async t => {

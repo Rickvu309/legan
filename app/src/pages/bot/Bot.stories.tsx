@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { useState } from 'react'
 import { OverlayHost } from '../../design-system/index.ts'
 import { atClock } from '../../design-system/testing/clock.ts'
@@ -551,6 +551,28 @@ export const BotSettings: Story = {
     await expect(limit).toHaveValue(10)
   },
 }
+
+export const DailyNote: Story = {
+  ...show(() => {
+    let now = notices()
+    return { ...scripted(), notices: () => Promise.resolve(now), changeNotices: wanted => Promise.resolve(now = { ...guess(wanted, now), noteTakesOver: wanted.note === '08:00' }) }
+  }),
+  play: async ({ canvasElement }) => {
+    const pane = within(await openSettings(canvasElement))
+    await expect(pane.queryByLabelText('Daily note time')).toBeNull()
+    await userEvent.click(pane.getByRole('switch', { name: 'Daily note' }))
+    const time = await pane.findByLabelText('Daily note time')
+    await expect(time).toHaveValue('08:00')
+    await expect(await pane.findByRole('button', { name: 'Due: In the daily note' })).toBeVisible()
+    await expect(pane.getByText('Notices wait for the daily note.')).toBeInTheDocument()
+    time.focus()
+    fireEvent.change(time, { target: { value: '17:00' } })
+    pane.getByRole('switch', { name: 'Daily note' }).focus()
+    await expect(await pane.findByRole('button', { name: 'Due: In the morning' })).toBeVisible()
+    await expect(pane.getByLabelText('Daily note time')).toHaveValue('17:00')
+  },
+}
+export const DailyNotePhone: Story = inFrame('pages-bot--daily-note', 390, 'The daily note on a phone')
 
 export const LessWhileOpen: Story = {
   ...show(() => {

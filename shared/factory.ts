@@ -191,6 +191,16 @@ export type WorkSpec =
     body: string
     pullRequest: number | null
   }
+  | {
+    action: 'checks'
+    order: string | null
+    key: string | null
+    attempt: number | null
+    repository: string
+    commit: string | null
+    install: boolean
+    online: boolean
+  }
 
 export type WorkProxy = { machine: string; address: string | null; grant: string }
 
@@ -355,6 +365,22 @@ export type WorkDelivery = {
   endedAt: string | null
 }
 
+export type CheckedCommit = { commit: string; install: WorkCheck | null; checks: WorkCheck[] }
+
+export type CheckTry = {
+  id: string
+  machine: string
+  repository: string
+  run: string
+  state: 'running' | 'done' | 'failed'
+  reason: WorkFailure | string | null
+  error: string | null
+  commit: string | null
+  at: string
+  install: WorkCheck | null
+  checks: WorkCheck[]
+}
+
 export type MachineRepository = {
   key: string
   name: string
@@ -375,16 +401,26 @@ export type NetworkFacts = {
   blocksIncoming: boolean | null
   mark: string | null
   sharing: boolean
+  addresses?: AddressPlace[]
 }
+
+export type AddressPlace = { id: string; rev: number; on: 'this' | 'device' | 'none' | 'unknown' | 'network'; open: boolean | null }
+
+export type AddressCheck = { state: 'checking' | 'answers' | 'fails' | 'late'; text: string; at: string | null }
+
+export type AddressState = { source: string; text: string | null; warning: string | null; mayCheck: boolean; check: AddressCheck | null }
+
+export type AddressStates = { addresses: AddressState[] }
 
 export type OtherReason =
   | 'not_open' | 'windows' | 'offline' | 'paused' | 'runner_outdated' | 'not_reported'
   | 'tailscale_missing' | 'tailscale_stopped' | 'tailscale_key_expired' | 'tailscale_signed_out' | 'tailscale_needs_approval' | 'tailscale_unreadable'
   | 'blocks_incoming' | 'sharing_off' | 'no_address' | 'no_account' | 'two_networks'
+  | 'hub_off' | 'hub_removed' | 'hub_refused' | 'hub_waiting' | 'hub_no_account'
 
 export type OtherComputer = { id: string; name: string; seenAt: string | null; reason: OtherReason | null; on: 'this' | 'other' | 'both' | null; text: string; warning: string | null }
 
-export type OtherComputers = { others: OtherComputer[] }
+export type OtherComputers = { others: OtherComputer[]; hub: OtherComputer | null }
 
 export type MachineGitHub = { host: 'github.com'; state: 'signed_in' | 'signed_out' | 'no_cli' }
 

@@ -84,6 +84,11 @@ const finish = text => {
   out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0, duration_ms: 10 })
   log({ ended: true, code: 0, filesAtEnd: folderFiles(process.cwd()) })
 }
+const talks = args.includes('--tools') && args[args.indexOf('--tools') + 1] === ''
+const HALF = 'This is the first half of the answer.'
+const REST = ' This is the second half.'
+const stream = (...events) => { for (const event of events) out({ type: 'stream_event', event }) }
+const delta = text => ({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } })
 const write = (id, path, content) => {
   out({ type: 'assistant', message: { model: 'stand-in', content: [{ type: 'tool_use', id, name: 'Write', input: { file_path: join(process.cwd(), path), content } }] } })
   writeFileSync(path, content)
@@ -127,11 +132,18 @@ function standIn(marker, prompt) {
   }
   if (marker === 'until-told') {
     const told = join(dirname(calls), 'agent-finish')
-    say('Working until told to finish.')
+    if (talks) stream({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, delta(HALF))
+    else say('Working until told to finish.')
     const timer = setInterval(() => {
       if (!existsSync(told)) return
       clearInterval(timer)
       rmSync(told, { force: true })
+      if (talks) {
+        stream(delta(REST), { type: 'content_block_stop', index: 0 })
+        say(HALF + REST)
+        finish(HALF + REST)
+        return
+      }
       write('u1', 'result.md', '# Result\n\nFinished when told.\n')
       finish('Finished when told.')
     }, 100)
