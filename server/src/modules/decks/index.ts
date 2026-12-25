@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
-import { HttpError, parseId, type AccountId, type Env, type Module, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, parseId, takesUpTo, type AccountId, type Env, type Module, type RunId, type Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
 import { createEngine, DeckEngineError, missedPicture, type EngineRequest, type DeckFile, type DeckOutline, type PaintedDeck, type SlideEdit, type EditOutcome } from './engine.ts'
@@ -60,21 +60,6 @@ type Asked = { id: unknown; method: string; tool: string | undefined }
 function notMade(asked: Asked | null, status: 409 | 413 | 503, text: string): Response {
   if (asked?.method !== 'tools/call') throw new HttpError(status, 'deck_call_failed', text)
   return Response.json({ jsonrpc: '2.0', id: asked.id, result: { resultType: 'complete', content: [{ type: 'text', text }], isError: true } })
-}
-
-const tooLarge = () => new HttpError(413, 'too_large', 'This change to the deck is too large. Make it in smaller steps.')
-
-async function readBody(request: Request): Promise<Uint8Array> {
-  if (Number(request.headers.get('content-length') ?? 0) > MAX_REQUEST_BYTES) throw tooLarge()
-  if (!request.body) return new Uint8Array()
-  const chunks: Uint8Array[] = []
-  let size = 0
-  for await (const chunk of request.body as unknown as AsyncIterable<Uint8Array>) {
-    size += chunk.byteLength
-    if (size > MAX_REQUEST_BYTES) throw tooLarge()
-    chunks.push(chunk)
-  }
-  return new Uint8Array(Buffer.concat(chunks))
 }
 
 function methodOf(body: Uint8Array): Asked | null {
@@ -224,7 +209,7 @@ export const decks: Module<DecksHandle> = {
       const tokenHash = tokenOf(c)
       const row = await draftOf(tokenHash)
       if (!row) throw closed()
-      const body = await readBody(c.req.raw)
+      const body = new Uint8Array(await c.req.arrayBuffer())
       const asked = methodOf(body)
       if (!platform.config.decks.on) return notMade(asked, 503, SWITCHED_OFF)
       if (asked?.method === 'subscriptions/listen') return c.json({ jsonrpc: '2.0', id: asked.id, error: { code: -32601, message: 'These tools do not send updates.' } })
@@ -256,7 +241,7 @@ export const decks: Module<DecksHandle> = {
         target = provider
       },
       routes(app) {
-        app.all('/decks/tools', c => tools(c))
+        app.all('/decks/tools', takesUpTo(MAX_REQUEST_BYTES, 'This change to the deck is too large. Make it in smaller steps.'), c => tools(c))
         app.get('/decks/runs/:id', async c => {
           const accountId = await accounts.requireAccount(c)
           const runId = parseId('run', c.req.param('id'))

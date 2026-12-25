@@ -24,6 +24,9 @@ const TEXTS: Record<string, string> = {
   'right-to-left marks': '\u202eחוזה\u202c \u200fعقد\u200e',
 }
 
+const isLong = (text: string) => text.length > 100_000
+const refusalOf = (text: string) => (isLong(text) ? [413, 'too_large'] : [400, 'invalid_request'])
+
 const inPath = (text: string) => [...text].map(char => (char.isWellFormed() ? encodeURIComponent(char) : [0xe0 | (char.charCodeAt(0) >> 12), 0x80 | ((char.charCodeAt(0) >> 6) & 63), 0x80 | (char.charCodeAt(0) & 63)].map(byte => `%${byte.toString(16)}`).join(''))).join('')
 const inHeader = (text: string) => Buffer.from(text).toString('latin1').replace(/[\0\r\n]/g, '').trim()
 
@@ -55,19 +58,19 @@ for (const [name, text] of Object.entries(TEXTS)) {
   test(`${name} as the name of a workspace is stored as whole characters, or refused with a reason`, async () => {
     const { headers } = await testSignIn(app, platform, newAddress())
     const made = await ask('a new workspace', 'POST', '/api/auth/workspace', headers, { name: text, slug: `room-${people}` })
-    if (made.status === 400) {
-      assert.equal(made.code, 'invalid_request')
+    if (made.status >= 400) {
+      assert.deepEqual([made.status, made.code], refusalOf(text))
       assert.equal((await ask('the session', 'GET', '/api/auth/session', headers)).answer.workspace, null)
       assert.equal((await ask('a plain workspace', 'POST', '/api/auth/workspace', headers, { name: 'Plain', slug: `room-${people}` })).status, 201)
     } else assert.equal(made.status, 201)
     const before = (await ask('the session', 'GET', '/api/auth/session', headers)).answer.workspace?.name
     const renamed = await ask('a new name', 'PATCH', '/api/auth/workspace', headers, { name: `Team ${text}` })
     const now = (await ask('the session', 'GET', '/api/auth/session', headers)).answer.workspace?.name
-    if (renamed.status === 400) assert.deepEqual([renamed.code, now], ['invalid_request', before])
+    if (renamed.status >= 400) assert.deepEqual([renamed.status, renamed.code, now], [...refusalOf(text), before])
     else assert.deepEqual([renamed.status, renamed.answer.workspace?.name], [200, now])
     const other = await testSignIn(app, platform, newAddress())
     const derived = await ask('a workspace that finds its own address', 'POST', '/api/auth/workspace', other.headers, { name: text })
-    assert.ok(derived.status === 201 || derived.code === 'invalid_request' || derived.code === 'slug_taken')
+    assert.ok(derived.status === 201 || derived.code === refusalOf(text)[1] || derived.code === 'slug_taken')
   })
 
   test(`${name} in an email address is refused with a reason, and no mail goes out`, async () => {
@@ -75,7 +78,7 @@ for (const [name, text] of Object.entries(TEXTS)) {
     for (const address of [text, `person${text}x@example.com`, `person@exam${text}ple.com`]) {
       for (const [path, extra] of [['start', {}], ['verify', { code: '123456' }]] as const) {
         const { status, code } = await ask(`an address at ${path}`, 'POST', `/api/auth/${path}`, JSON_HEADERS, { email: address, ...extra })
-        assert.deepEqual([status, code], [400, 'invalid_request'])
+        assert.deepEqual([status, code], refusalOf(text))
       }
     }
     assert.equal(platform.mail.sent.length, sent)
@@ -86,14 +89,18 @@ for (const [name, text] of Object.entries(TEXTS)) {
     assert.equal((await ask('a start', 'POST', '/api/auth/start', JSON_HEADERS, { email: address })).status, 204)
     for (const [path, body] of [['verify', { email: address, code: text }], ['verify', { token: text }], ['link', { token: text }]] as const) {
       const { status, code } = await ask(`a wrong value at ${path}`, 'POST', `/api/auth/${path}`, JSON_HEADERS, body)
-      assert.equal(status, 400)
-      assert.ok(code === 'invalid_request' || code === 'auth_code_invalid')
+      if (isLong(text)) assert.deepEqual([status, code], refusalOf(text))
+      else assert.ok(status === 400 && (code === 'invalid_request' || code === 'auth_code_invalid'))
     }
   })
 
   test(`${name} around a sign-in leaves the sign-in and its list of sessions whole`, async () => {
     const address = newAddress()
-    for (const place of [text, 'task']) assert.equal((await ask('a start with a page to open', 'POST', '/api/auth/start', JSON_HEADERS, { email: place === 'task' ? address : newAddress(), app: place, next: `/acme/${text}` })).status, 204)
+    const open = (email: string, place: string, next: string) => ask('a start with a page to open', 'POST', '/api/auth/start', JSON_HEADERS, { email, app: place, next })
+    const strange = await open(newAddress(), text, `/acme/${text}`)
+    if (isLong(text)) assert.deepEqual([strange.status, strange.code], refusalOf(text))
+    else assert.equal(strange.status, 204)
+    assert.equal((await open(address, 'task', isLong(text) ? '/acme' : `/acme/${text}`)).status, 204)
     const agent = inHeader(text)
     const signedIn = await ask('a sign-in', 'POST', '/api/auth/verify', { ...JSON_HEADERS, 'user-agent': `${agent} Chrome/1 Linux` }, { email: address, code: codeFor(address) })
     assert.equal(signedIn.status, 200)

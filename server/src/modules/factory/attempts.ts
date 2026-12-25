@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import { HttpError, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
+import { HttpError, takesUpTo, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import type { Block, Criterion, WorkAttempt, WorkAttemptContent, WorkOrder, WorkReview, WorkSaid, WorkTarget } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
@@ -16,6 +16,7 @@ import { idIn } from './store.ts'
 import { requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
 
+const MAX_ANSWER_REQUEST = 1_000_000
 const MAX_SUMMARY = 20_000
 const MAX_INPUT_BYTES = 600_000
 export const LISTS_FROM = [0, 2, 120] as const
@@ -154,7 +155,7 @@ export function createAttempts({ requireAccount, platform, records, files, docum
       if (unwanted) await runs.stop(accountId, unwanted.id)
     },
     routes(app) {
-      app.post('/factory/work-orders/:id/attempts', async c => {
+      app.post('/factory/work-orders/:id/attempts', takesUpTo(MAX_ANSWER_REQUEST), async c => {
         const accountId = await requireAccount(c)
         const id = idIn(c)
         const input = startBody.parse(await c.req.json())

@@ -5,6 +5,7 @@ import { constants as zlibConstants, createBrotliCompress } from 'node:zlib'
 import { Hono, type Context, type MiddlewareHandler } from 'hono'
 import { COMPRESSIBLE_CONTENT_TYPE_REGEX, compress } from 'hono/compress'
 import { ZodError } from 'zod'
+import { bodySize, takes } from './bodySize.ts'
 import type { Config, Secret } from './config.ts'
 import { newId } from './ids.ts'
 import { startModules, type Env, type Module, type Platform } from './module.ts'
@@ -22,6 +23,9 @@ export class HttpError extends Error {
     this.code = code
   }
 }
+
+export const takesUpTo = (bytes: number, message = 'This request is too large.', code = 'too_large'): MiddlewareHandler<Env> =>
+  takes(bytes, () => new HttpError(413, code, message))
 
 const MAIL_PAGES = new Set(['/api/bot/unsubscribe', '/api/bot/again'])
 
@@ -151,6 +155,7 @@ export function createApp(modules: readonly Module[], platform: Platform): Hono<
   })
   app.use(edgeGuard(platform.config.edgeSecret))
   app.use(browserMutationGuard(platform.config))
+  app.use(bodySize(() => new HttpError(413, 'too_large', 'This request is too large.')))
   app.use(responseCompression())
   app.use((c, next) => /^[^?]*%00/.test(c.req.url) ? Promise.resolve(fail(c, 404, 'not_found', 'Nothing is here.')) : next())
 

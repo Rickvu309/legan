@@ -1,11 +1,12 @@
 import { z } from 'zod'
 import type { Feedback, FeedbackTheme } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
-import { body, labels, links, priority, recordId, requestId, title as anyTitle } from './content.ts'
+import { HttpError, takesUpTo, type AccountId, type Tx } from '../../platform/index.ts'
+import { body, labels, links, oneRecord, priority, recordId, requestId, title as anyTitle } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { blocksOfWords, oneLine, quotedBody } from './customerWords.ts'
 import { within } from './store.ts'
 
+const MAX_MANY_REQUEST = 20_000_000
 const MOST_AT_ONCE = 200
 const MAX_WORDS = 20_000
 
@@ -43,7 +44,7 @@ export function createCustomerFeedback({ platform, records, requireAccount, stor
 
   return {
     routes(app) {
-      app.post('/factory/feedback', async c => {
+      app.post('/factory/feedback', oneRecord, async c => {
         const accountId = await requireAccount(c)
         const { requestId: request, project, theme: themeId, ...item } = one.parse(await c.req.json())
         const feedback = await store.once(accountId, `feedback:${request}`, async tx => {
@@ -53,7 +54,7 @@ export function createCustomerFeedback({ platform, records, requireAccount, stor
         return c.json({ feedback })
       })
 
-      app.post('/factory/feedback/many', async c => {
+      app.post('/factory/feedback/many', takesUpTo(MAX_MANY_REQUEST, 'This is too much feedback for one request. Add it in smaller parts.'), async c => {
         const accountId = await requireAccount(c)
         const { requestId: request, project, theme: themeId, items } = many.parse(await c.req.json())
         const feedback = await store.once(accountId, `feedback-many:${request}`, async tx => {
@@ -68,7 +69,7 @@ export function createCustomerFeedback({ platform, records, requireAccount, stor
         return c.json({ feedback })
       })
 
-      app.post('/factory/themes', async c => {
+      app.post('/factory/themes', oneRecord, async c => {
         const accountId = await requireAccount(c)
         const { requestId: request, feedback = [], ...input } = theme.parse(await c.req.json())
         const made = await store.once(accountId, `theme:${request}`, async tx => {

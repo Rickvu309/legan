@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
 import type { GuidanceNote, ReviewFinding, SpecProposal, WorkAttempt, WorkOrderStage, WorkReview } from '../../../../shared/index.ts'
-import { body, criteria, longText, recordId, requestId, title } from './content.ts'
+import { body, criteria, longText, oneRecord, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { factIn, listed, type FactOf, type Facts } from './feedback.ts'
 import { gapsOf } from './gaps.ts'
@@ -133,7 +133,7 @@ export function createReviews(factory: Factory): Lane {
 
   return {
     routes(app) {
-      app.post('/factory/attempts/:id/review', async c => {
+      app.post('/factory/attempts/:id/review', oneRecord, async c => {
         const accountId = await requireAccount(c)
         const attempt = idIn(c)
         const input = reviewBody.parse(await c.req.json())

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 import type { Block, CriterionLink, ProofKind, TestCase, TestResult, TestRun, TestStep, WorkOrder } from '../../../../shared/index.ts'
 import { PROOFS } from './caseLinks.ts'
-import { body, labels, links, longText, recordId, requestId, title } from './content.ts'
+import { body, labels, links, longText, oneRecord, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { sentResult } from './results.ts'
 import { blueprintsFor, comesToNothing, fixOf, unmergedFor } from './fix.ts'
@@ -57,14 +57,14 @@ export function createTests(factory: Factory): Lane {
 
   return {
     routes(app) {
-      app.post('/factory/test-cases', async c => {
+      app.post('/factory/test-cases', oneRecord, async c => {
         const accountId = await requireAccount(c)
         const input = testCase.parse(await c.req.json())
         const made = await store.once(accountId, `test-case:${input.requestId}`, tx => createTestCaseIn(factory, tx, accountId, input))
         return c.json({ testCase: made })
       })
 
-      app.post('/factory/test-runs', async c => {
+      app.post('/factory/test-runs', oneRecord, async c => {
         const accountId = await requireAccount(c)
         const input = testRun.parse(await c.req.json())
         const made = await store.once(accountId, `test-run:${input.requestId}`, async tx => {
