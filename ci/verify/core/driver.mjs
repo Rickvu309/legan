@@ -40,6 +40,7 @@ const shiftedClock = ms => `(() => {
 export const APP_READY = '!!document.querySelector("#root .rail-ws, [data-look=factory] #root main, #root [data-chosen-from]")'
 const TEXT_LEFT = `location.pathname === '/app/unsent' && document.querySelector('main')?.dataset.state === 'signed-in'`
 const UNSENT_TEXT = `location.pathname === '/version.json' ? JSON.stringify(Object.entries(localStorage).filter(([key]) => key.startsWith('legan.drafts.'))) : ''`
+const SESSION_STATUS = `location.pathname === '/version.json' ? fetch('/api/auth/session').then(answer => answer.status) : ''`
 const WORKSPACE_COPY = `(async () => {
   if (location.pathname !== '/version.json') return ''
   const done = request => new Promise((ok, fail) => {
@@ -346,7 +347,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
   const run = async step => {
     picked = ''
     const out = await act(step)
-    if (apps && !['signed-out', 'mail-later'].includes(step.verb)) for (const origin of Object.values(addresses)) {
+    if (apps && !['signed-out', 'asks-for-sign-in', 'mail-later'].includes(step.verb)) for (const origin of Object.values(addresses)) {
       const token = await page.session(origin)
       if (token) sessions.set(origin, token)
     }
@@ -363,6 +364,15 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
     const code = /LEGAN_CODE=([A-Z0-9]+)/.exec(command)?.[1]
     if (!code) throw new Error('no LEGAN_CODE in the open dialog; open Add computer first')
     return code
+  }
+
+  const heldAt = at => {
+    if (!sessions.has(at)) throw new Error(`the drive never saw the browser signed in at ${at}, so this proves nothing`)
+    return sessions.get(at)
+  }
+  const refusedAt = async (at, held) => {
+    const { status } = await client(at, held).json('GET', '/auth/session')
+    if (status !== 401) throw new Error(`the server still answers ${status} to the session the browser held at ${at}`)
   }
 
   const act = async step => {
@@ -393,12 +403,19 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       case 'mail-later': return ask('/mail/later', { to: step.email ?? mine('mail-later') })
       case 'signed-out': {
         const at = address(step.at)
-        if (!sessions.has(at)) throw new Error(`the drive never saw the browser signed in at ${at}, so this proves nothing`)
+        const held = heldAt(at)
         await waitFor(async () => !(await page.session(at)), `the browser to hold no session for ${at}`)
         if (!(await page.signedOutAt(at))) throw new Error(`the browser holds no time of the logout for ${at}`)
-        const { status } = await client(at, sessions.get(at)).json('GET', '/auth/session')
-        if (status !== 401) throw new Error(`the server still answers ${status} to the session the browser held at ${at}`)
-        return
+        return refusedAt(at, held)
+      }
+      case 'asks-for-sign-in': {
+        const at = address(step.at)
+        const held = heldAt(at)
+        let status = ''
+        await page.peek(at, SESSION_STATUS, read => waitFor(async () => (status = await read().catch(() => '')) === 401, `the server to answer 401 when the browser asks at ${at}`)).catch(error => {
+          throw new Error(`${error.message}; the last answer was ${status || 'none'}`)
+        })
+        return refusedAt(at, held)
       }
       case 'unsent':
       case 'workspace-copy': {
