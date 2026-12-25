@@ -66,7 +66,7 @@ export type Thread<A> = { accountId: AccountId; workItemId: string | null; chann
 
 export type Drawn = { quoted: string[]; blocks: Block[] }
 
-export type Outgoing = { text: string; files: Array<{ fileId: FileId; name: string }>; drawn?: Drawn; notice?: { subject: string; stop: { url: string; label: string } }; buttons?: () => Promise<Array<{ label: string; data: string }>>; open?: string; closed?: true; isClosed?: () => Promise<boolean> }
+export type Outgoing = { text: string; files: Array<{ fileId: FileId; name: string }>; drawn?: Drawn; asks?: true; notice?: { subject: string; stop: { url: string; label: string } }; buttons?: () => Promise<Array<{ label: string; data: string }>>; open?: string; closed?: true; isClosed?: () => Promise<boolean> }
 
 export type SendResult = 'sent' | 'skipped' | 'refused' | 'unknown' | 'deleted' | 'cut'
 
@@ -125,6 +125,7 @@ export type Adapter<P, A> = {
   typing(accountId: AccountId): Promise<void>
   showChoice(accountId: AccountId, asked: { refs: string[]; text: string; choice: string | null } & Pick<Outgoing, 'buttons' | 'open'>): Promise<void>
   repeats: 'always' | 'files'
+  answers?(mail: { accountId: AccountId; inboundId: string; keys: readonly string[]; text: string }): Promise<number>
   heard(payload: P): Heard | null
   said(address: A, outgoing: Outgoing): Heard
   saidBefore(payloads: unknown[]): Heard | null

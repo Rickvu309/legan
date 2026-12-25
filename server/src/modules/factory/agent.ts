@@ -4,7 +4,9 @@ import { answerTools, HttpError, type AccountId, type Env, type RunId, type Tx }
 import type { Blueprint, Criterion, CriterionLink, DataOf, FactoryRecordKind, FactorySuggestion, TestCase } from '../../../../shared/index.ts'
 import { coverOf, coverText, leftText } from './caseCover.ts'
 import { linksOf as checksOf, proofOf } from './caseLinks.ts'
+import { casesKnownTo, copiedFrom, keepRead, shownCases, wordsOf } from './caseWords.ts'
 import type { Factory, Lane } from './context.ts'
+import { firstPart } from './firstPart.ts'
 import { contentMark } from './mark.ts'
 import { section } from './prompt.ts'
 import { markOf } from './revisions.ts'
@@ -61,6 +63,7 @@ const RULES = [
   '- Suggest a test case with suggest_record for something that can be checked on a requirement that exists. Read the requirement first: it lists the test cases that each criterion has, and those you suggested. When you are asked for the test cases of a blueprint, read each requirement it is linked to. Suggest one for each acceptance criterion that has none, checking that criterion alone. On top of those, suggest at least one that checks two criteria together, where one could break the other. It never stands in for a criterion’s own test case.',
   '- A good test case has exact steps, and every step says what should happen. Someone who never saw the project can follow it and always gets the same answer. Its proof is a command when a command in the repository can show it, a picture when it is about how something looks, and a person when only a person can judge it.',
   '- When you suggested test cases, your last message names each criterion that still has none, with its requirement, and why. If every criterion has one, say that. A suggestion is not a test case until the person accepts it.',
+  '- A test case is there to check the work from the outside, so whoever builds the work must not learn how it is tested. Never put the steps of a test case, what it needs before the test or its expected results into a work order or a blueprint, not in other words either. The build reads both. Say what the product should do.',
   '- Never invent a fact, a number, a name or a decision. If the records don’t say it, leave it out and name it in your reply, or ask.',
   '- Write records in the language they already use. Talk to the person in the language of their newest message, also when the records are in another one: your last message, a question and its choices, and every why. Write no files for this: records are not files.',
   '- If a wrong guess would waste the work, ask one question as described above. If the answer is one of a few, add two to four short choices on the same line after the question, each after ||. For example: Who may export? || Only admins || Everyone in the team',
@@ -72,11 +75,10 @@ const RULES = [
 
 function cutTo(text: string, room: number, what: string, more: string): string {
   if (text.length <= room) return text
-  const end = /[\ud800-\udbff]/.test(text.charAt(room - 1)) ? room - 1 : room
-  return `${text.slice(0, end)}\n[Cut here. The ${what} is ${text.length} characters. ${more}]`
+  return `${firstPart(text, room)}\n[Cut here. The ${what} is ${text.length} characters. ${more}]`
 }
 
-const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 200)
+const oneLine = (text: string) => firstPart(text.replace(/\s+/g, ' ').trim(), 200)
 
 type Row = { kind: FactoryRecordKind; id: string; key: string; title: string; state: string; words: string; links: CriterionLink[]; criteria: readonly Criterion[] }
 
@@ -195,6 +197,7 @@ export function createAgentLane(factory: Factory): Lane {
     })
     const parts: string[] = []
     const leftOut: string[] = []
+    const given: string[] = []
     let left = CONTEXT_CHARS - LIST_CHARS
     const add = (part: string) => {
       left -= part.length + 2
@@ -206,9 +209,11 @@ export function createAgentLane(factory: Factory): Lane {
         leftOut.push(record.key)
         continue
       }
+      given.push(...shownCases(record.kind, record.id, record.data))
       add(`${ids[0] === record.id ? 'The person has this record open. “This” in their message means it.' : 'The person mentioned this record.'}\n${text}`)
     }
     if (leftOut.length) add(`[Left out, because this message would get too long: ${leftOut.join(', ')}. Read them with read_record.]`)
+    await db.tx(tx => keepRead(tx, place.accountId, place.session, given))
     add(rows.length ? `What the project has. Use read_record for the text of one.\n${section('project-records', {}, listOf(rows, left + LIST_CHARS - AROUND_CHARS))}` : 'The project has no requirements, blueprints or work orders yet.')
     return parts.join('\n\n')
   }
@@ -269,11 +274,24 @@ export function createAgentLane(factory: Factory): Lane {
       return row ? suggestions.record(tx, place, row.id) : null
     },
     show: async (tx, record) => {
+      await keepRead(tx, place.accountId, place.session, shownCases(record.kind, record.id, record.data))
       const mine = await suggestions.mine(tx, place)
       const rows = await rowsOf(tx, place.accountId, place.project)
       return () => shown(record, mine, rows, READ_CHARS)
     },
     uncovered: async (tx, { id, key, criteria }) => leftText(key, coverOf(id, criteria, await rowsOf(tx, place.accountId, place.project), await suggestions.mine(tx, place))),
+    tests: async (tx, texts) => {
+      const mine = await suggestions.mine(tx, place)
+      const inProject = async (collection: 'testCases' | 'requirements' | 'blueprints') =>
+        (await records.list(place.accountId, collection, { tx })).flatMap(({ data, deleted }) => (data && !deleted && data.project === place.project ? [data] : []))
+      const cases = (await inProject('testCases')) as TestCase[]
+      const own = mine.flatMap(({ kind, state, record }) => (kind === 'testCase' && state === 'open' && record ? [record] : []))
+      const known = [...(await inProject('requirements')), ...(await inProject('blueprints'))].map(wordsOf)
+      return {
+        known: await casesKnownTo(tx, place.accountId, place.session, mine),
+        copied: copiedFrom(texts, [...cases.map(({ key, preconditions, steps }) => ({ name: key, preconditions, steps })), ...own.map(({ title, preconditions, steps }) => ({ name: `your test case “${title}”`, preconditions, steps }))], known),
+      }
+    },
     approval: async (tx, { id, data }) => {
       const blueprint = data as unknown as Blueprint
       if (!blueprint.approved) return null

@@ -3,6 +3,7 @@ import { HttpError, type AccountId, type Module, type Queryable, type Tx } from 
 import { identity } from '../identity/index.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, applyMutations, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
+import { applyInParts } from './parts.ts'
 import { readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readValue, type Link, type Ref, UNKNOWN_ORIGIN } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
@@ -32,7 +33,7 @@ export type WorkspaceRecord<C extends string = string> = {
   deleted: boolean
 }
 
-export type RefusalReason = 'invalid_mutation' | 'invalid_collection' | 'invalid_id' | 'too_large' | 'not_found' | 'deleted' | 'server_owned' | 'switched_off'
+export type RefusalReason = 'invalid_mutation' | 'invalid_collection' | 'invalid_id' | 'too_deep' | 'too_large' | 'not_found' | 'deleted' | 'server_owned' | 'switched_off'
 
 export type Outcome =
   | { status: 'applied'; seq: number; record: WorkspaceRecord }
@@ -59,13 +60,14 @@ export type Snapshot = { seq: number; records: WorkspaceRecord[]; numbers: Recor
 
 export type ChangesSince = { resync: false; seq: number; changes: Change[]; more: boolean } | { resync: true }
 
-export type Policy = { owner: string; rewrite?: (change: { origin: Origin; id: string; before: Readonly<Record<string, unknown>> | null; next: Readonly<Record<string, unknown>>; read: (collection: string, id: string) => Promise<Readonly<Record<string, unknown>> | null>; past: (fields: readonly string[]) => Promise<readonly Readonly<Record<string, unknown>>[]> }) => Promise<Record<string, unknown>>; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; undeleted?: (tx: Tx, accountId: AccountId, id: string) => Promise<Readonly<Record<string, unknown>>>; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Readonly<Record<string, (data: Readonly<Record<string, unknown>>) => boolean>>; openWhile?: (settings: unknown) => boolean; takes?: (tx: Tx, accountId: AccountId, mutation: Mutation) => Promise<Taken> }
+export type Policy = { owner: string; rewrite?: (change: { origin: Origin; id: string; before: Readonly<Record<string, unknown>> | null; next: Readonly<Record<string, unknown>>; read: (collection: string, id: string) => Promise<Readonly<Record<string, unknown>> | null>; past: (fields: readonly string[]) => Promise<readonly Readonly<Record<string, unknown>>[]> }) => Promise<Record<string, unknown>>; serverOwned?: boolean; serverCreated?: boolean; strictFields?: readonly string[]; serverOwnedFields?: readonly string[]; undeletedFields?: readonly string[]; undeleted?: (tx: Tx, accountId: AccountId, id: string, last: Readonly<Record<string, unknown>>) => Promise<Readonly<Record<string, unknown>>>; stampedFields?: readonly string[]; derived?: (data: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>; marks?: Readonly<Record<string, (data: Readonly<Record<string, unknown>>) => boolean>>; openWhile?: (settings: unknown) => boolean; takes?: (tx: Tx, accountId: AccountId, mutation: Mutation) => Promise<Taken> }
 
 type Options = { tx?: Tx }
 type Reading = { tx?: Queryable }
 
 export type WorkspaceHandle = {
   mutate<C extends string>(accountId: AccountId, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx }): Promise<MutationResult[]>
+  mutateInParts(accountId: AccountId, mutations: readonly Mutation[]): Promise<MutationResult[] | null>
   snapshot(accountId: AccountId): Promise<Snapshot>
   get<C extends string>(accountId: AccountId, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
   everyId(accountId: AccountId, collection: string): Promise<string[]>
@@ -117,6 +119,7 @@ export const workspace: Module<WorkspaceHandle> = {
     const handle: WorkspaceHandle = {
       mutate: (accountId, origin, mutations, options = {}) =>
         inTx(platform.db, options.tx, tx => applyMutations(tx, platform.clock, rules, accountId, origin, mutations)),
+      mutateInParts: (accountId, mutations) => applyInParts(platform.db, rules, accountId, mutations, part => handle.mutate(accountId, 'browser', part)),
       snapshot: accountId => readSnapshot(platform.db, accountId),
       get: (accountId, collection, id, options = {}) => readOne(options.tx ?? platform.db, accountId, collection, id),
       everyId: (accountId, collection) => readIds(platform.db, accountId, collection),

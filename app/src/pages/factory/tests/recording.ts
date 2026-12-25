@@ -46,7 +46,7 @@ export function record(run: TestRun, testCase: TestCase, outcome: Outcome, order
   saveDraft(draftKey(run.id, testCase.id), '')
   forgetEvidence(draftKey(run.id, testCase.id))
   if (outcome.status !== 'untested' && !stay) goToNext(run, testCase, orders)
-  toast(outcome.status === 'untested' ? `${testCase.key} cleared` : `${testCase.key} ${RESULT[outcome.status].label.toLowerCase()}`, {
+  toast(outcome.confirms ? `${testCase.key} confirmed` : outcome.status === 'untested' ? `${testCase.key} cleared` : `${testCase.key} ${RESULT[outcome.status].label.toLowerCase()}`, {
     replaceKey: 'test-result',
     ...(undo && { action: 'Undo', onAction: () => {
       takeBack(result)

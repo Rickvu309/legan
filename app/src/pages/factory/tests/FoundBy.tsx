@@ -3,19 +3,21 @@ import { useStore } from '../../../lib/store.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { Section } from '../kit/RecordPage.tsx'
 import { EvidenceFiles } from './Evidence.tsx'
+import { KnownCases } from './KnownCases.tsx'
 import { Standing } from './marks.tsx'
 import { asRecorded, readyAgain, resultIn, waitingFor } from './model.ts'
 import { runPath, useCases, useOrders, useResults } from './store.ts'
 
 const NONE: never[] = []
 
-export function FoundBy({ order }: { order: Pick<WorkOrder, 'id' | 'project'> }) {
+export function FoundBy({ order }: { order: Pick<WorkOrder, 'id' | 'project' | 'tests'> }) {
   const found = (useStore(s => s.testResults) ?? NONE).filter(one => one.workOrder === order.id)
   const cases = useCases(order.project)
   const runs = useStore(s => s.testRuns) ?? NONE
   const orders = useOrders()
   const results = useResults()
-  if (!found.length) return null
+  const known = <KnownCases tests={order.tests} />
+  if (!found.length) return known
   return (
     <Section title="Failed tests" count={found.length}>
       <ul className="tst-history">
@@ -35,6 +37,7 @@ export function FoundBy({ order }: { order: Pick<WorkOrder, 'id' | 'project'> })
           )
         })}
       </ul>
+      {known}
     </Section>
   )
 }

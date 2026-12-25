@@ -117,21 +117,38 @@ test('a runner whose run went to someone else while it was away sends no files a
 })
 
 for (const lost of ['request', 'answer']) {
-  test(`a run that finishes while its confirm hangs still delivers its result (the ${lost} is lost)`, async t => {
+  test(`a run that finishes while a heartbeat hangs still delivers its result (the ${lost} is lost)`, async t => {
+    const { backend, config, start, dir } = await setup(t)
+    const api = createApi(config)
+    let hung = 0
+    const events = async (runId, leaseToken, batch, options) => {
+      if (batch.length || !calls(dir).length || hung) return api.events(runId, leaseToken, batch, options)
+      hung++
+      if (lost === 'answer') await api.events(runId, leaseToken, batch, options)
+      await eventually(() => runner.runs.get(runId).state === 'settling' && !alive(calls(dir)[0].pid), 'the result to wait while the heartbeat hangs')
+      throw new Unreachable(`Couldn't reach ${api.origin}: The operation was aborted due to timeout`)
+    }
+    const { runner } = start({ api: { ...api, events }, heartbeatMs: 200 })
+    const run = backend.queueRun({ prompt: '[streamed] [pause]', folder: `hung-${lost}` })
+    await backend.settled(run.id)
+    assert.deepEqual([run.status, hung, calls(dir).length], ['done', 1, 1])
+  })
+
+  test(`a confirm that is lost is sent again, and only then the agent starts, once (the ${lost} is lost)`, async t => {
     const { backend, config, start, dir } = await setup(t)
     const api = createApi(config)
     let posts = 0
     const events = async (runId, leaseToken, batch, options) => {
       if (++posts > 1) return api.events(runId, leaseToken, batch, options)
       if (lost === 'answer') await api.events(runId, leaseToken, batch, options)
-      await eventually(() => calls(dir).length === 1 && !alive(calls(dir)[0].pid), 'the agent to end while the confirm hangs')
+      await sleep(500)
+      assert.equal(calls(dir).length, 0)
       throw new Unreachable(`Couldn't reach ${api.origin}: The operation was aborted due to timeout`)
     }
     start({ api: { ...api, events }, heartbeatMs: 60000 })
-    const run = backend.queueRun({ prompt: 'write a note', folder: `hung-${lost}` })
+    const run = backend.queueRun({ prompt: 'write a note', folder: `lost-${lost}` })
     await backend.settled(run.id)
-    assert.equal(run.status, 'done')
-    assert.equal(calls(dir).length, 1)
+    assert.deepEqual([run.status, calls(dir).length], ['done', 1])
   })
 }
 

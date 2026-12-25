@@ -54,15 +54,15 @@ test('added paragraphs find their place through the ones they follow, whichever 
 })
 
 test('a suggestion of 400 changes is taken and one of 401 is refused, whether paragraphs are rewritten or added', async () => {
-  const lines = (count: number, of: string) => Array.from({ length: count }, (_, i) => p(`line-${i}`, `${of} ${i}`))
+  const manyLines = (count: number, of: string) => Array.from({ length: count }, (_, i) => p(`line-${i}`, `${of} ${i}`))
   const agent = await setupAgent()
-  await agent.type({ body: lines(401, 'Line') })
+  await agent.type({ body: manyLines(401, 'Line') })
   const spec = await agent.start()
   const say = async (body: Block[]) => (await agent.suggest(spec, { text: words(body).join('\n\n') })).text
   const refused = 'This changes more than 400 paragraphs. Suggest less at once.'
-  assert.match(await say(lines(401, 'Row')), new RegExp(refused))
-  assert.match(await say([...lines(401, 'Line'), ...lines(401, 'More')]), new RegExp(refused))
-  assert.match(await say([...lines(400, 'Row'), p('last', 'Line 400')]), /^Suggested 400 changes\./)
+  assert.match(await say(manyLines(401, 'Row')), new RegExp(refused))
+  assert.match(await say([...manyLines(401, 'Line'), ...manyLines(401, 'More')]), new RegExp(refused))
+  assert.match(await say([...manyLines(400, 'Row'), p('last', 'Line 400')]), /^Suggested 400 changes\./)
 })
 
 test('the count before the comparison is never more than the changes it finds', () => {
@@ -70,4 +70,35 @@ test('the count before the comparison is never more than the changes it finds', 
   const texts = [one, two, one.slice(2), one.toReversed(), [...two, p('more', 'More.')], [], [p('intro', 'Other words.'), ...one.slice(1)]]
   for (const before of texts) for (const after of texts) assert.ok(fewestChanges(before, after) <= diffItems(before, after, kept).length)
   assert.deepEqual([fewestChanges(one, two), fewestChanges(one, []), fewestChanges([], one)], [0, 6, 6])
+})
+
+const lines = (more: string) => ['One', 'Two', 'Three'].map((line, i) => p(`line-${i}`, `${line} ${more}`))
+
+test('a suggestion that is named many times is answered each time and read once', async () => {
+  const agent = await setupAgent()
+  await agent.type({ body: lines('is sent.') })
+  const spec = await agent.start()
+  await agent.suggest(spec, { text: words(lines('is sent once.')).join('\n\n') })
+  const [one] = await agent.suggestions()
+  assert.ok(one)
+  const decide = async (times: number) => {
+    let answers: { change: string | null; outcome: string }[] = []
+    const calls = await agent.countQueries(async () => {
+      const { status, body } = await agent.decide('accept', Array.from({ length: times }, () => ({ suggestion: one.id, changes: one.changes.map(change => change.id) })))
+      assert.equal(status, 200)
+      answers = body.results.map(({ change, outcome }) => ({ change, outcome }))
+    })
+    return { calls, answers }
+  }
+  const same = async (outcome: string) => {
+    const [once, often] = [await decide(1), await decide(30)]
+    assert.ok(once.answers.length && once.answers.every(answer => answer.outcome === outcome), outcome)
+    assert.equal(often.calls, once.calls)
+    assert.deepEqual(often.answers, Array.from({ length: 30 }, () => once.answers).flat())
+  }
+  await agent.type({ body: lines('has changed since.') })
+  await same('stale')
+  await agent.type({ body: lines('is sent.') })
+  assert.ok((await decide(1)).answers.every(({ outcome }) => outcome === 'accepted'))
+  await same('accepted')
 })

@@ -1,5 +1,6 @@
 import type JSZip from 'jszip'
-import { nfc, withoutControls } from './inline.ts'
+import { nfc } from '../../platform/whole.ts'
+import { withoutControls } from './inline.ts'
 
 export type ExportedFile = { fileName: string; contentType: string; bytes: Uint8Array }
 export type ExportOptions = { at?: Date }

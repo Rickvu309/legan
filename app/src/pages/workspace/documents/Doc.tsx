@@ -5,6 +5,7 @@ import { getRoute, navigate, onRoute } from '../../../lib/router.ts'
 import { getState, patch, insert, subscribe, update, useStore } from '../../../lib/store.ts'
 import type { AppState } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
+import { useWait } from '../../../shell/wait/useWait.tsx'
 import { unseenResults } from './documentMadeBy.ts'
 import { availableTeam } from '../../../lib/teamState.ts'
 import { NoAccess } from '../../org/NoAccess.tsx'
@@ -177,8 +178,9 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
   })
   useHotkey('escape', () => navigate((!home && cameFrom) || documentsPath), { enabled: !!doc && !history })
 
+  const wait = useWait(id, isNew || !!doc)
   if (!isNew && !doc) {
-    return <Panel title={<Crumbs items={[{ label: 'Documents', to: home?.list ?? '/documents' }, { label: 'Not found' }]} />}><EmptyState title="Document not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate(home?.list ?? '/documents')}>Back to documents</Button></EmptyState></Panel>
+    return wait ?? <Panel title={<Crumbs items={[{ label: 'Documents', to: home?.list ?? '/documents' }, { label: 'Not found' }]} />}><EmptyState title="Document not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate(home?.list ?? '/documents')}>Back to documents</Button></EmptyState></Panel>
   }
 
   if (doc && !role) return <NoAccess docId={doc.id} docTitle={doc.title} owner={doc.owner} team={teams.find(t => t.id === doc.team)?.name} />

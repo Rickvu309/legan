@@ -10,7 +10,7 @@ import { deliver, gitHubSignIn } from './deliver.mjs'
 import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
-import { alive } from './home.mjs'
+import { alive, fromHome } from './home.mjs'
 import { createHubJoin } from './hub-join.mjs'
 import { hubProblem, openHub } from './hub-job.mjs'
 import { sendHubUsage } from './hub-usage-send.mjs'
@@ -25,9 +25,9 @@ import { watchNetwork } from './network.mjs'
 import { pollReport, unnamed } from './report.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
-import { isHiddenPiece } from './stream-json.mjs'
+import { conversationGone, isHiddenPiece } from './stream-json.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
-import { conversationGone } from './stream-json.mjs'
+import { answerText, holdsAnswer, smaller } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt } from './tokens.mjs'
 import { build, canCheckAgain, checkAgain, checkAttempt, forgetOld, invalidJob, tryChecks } from './work.mjs'
@@ -35,6 +35,11 @@ import { ANYWHERE } from './command.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
 const BATCH = 100
+const TRIES = 3
+const REFUSALS = new Set([400, 413, 422])
+const ENDINGS = new Set(['done', ...ENDS])
+const ENDING_TRIES_MS = 60 * 60 * 1000
+const OUT_OF_ORDER = new Set(['events_gap', 'events_out_of_order', 'events_after_end'])
 const WRITES = new Set(['Write', 'Edit', 'MultiEdit'])
 const CHECKS = {
   [CHECK_FILE]: { shown: 'Checking the report against your files', unchecked: 'The report is ready, but its check against your files did not finish.', notSent: 'The check of the report took too long, and the report could not be sent.' },
@@ -47,6 +52,7 @@ const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
 const READS_COPY = new Set(['preparing', 'running', 'stopping', 'uploading'])
 const JOB_TALKS = new Set(['preparing', 'running', 'uploading'])
 const JOB_ENDS = { preparing: 'fail', running: 'ended', uploading: 'uploaded' }
+const refusesEvents = ({ status, code }) => (status >= 500 || REFUSALS.has(status)) && !OUT_OF_ORDER.has(code)
 const GAP_STATUSES = new Set([502, 503, 504])
 
 async function commandLineOf(pid) {
@@ -98,7 +104,7 @@ export function createRunner({
   let saveTimer = null
 
   const line = record => JSON.stringify(record) + '\n'
-  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.chat && { chat: true }), ...(r.pid && { pid: r.pid, command: r.command }), ...(r.kept && { kept: r.kept }) })
+  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.chat && { chat: true }), ...(r.pid && { pid: r.pid, command: r.command }), ...(r.kept && { kept: r.kept }), ...(r.names && { names: r.names }) })
 
   let snapshotted = null
 
@@ -222,34 +228,73 @@ export function createRunner({
   async function flush(run, beat = false) {
     if (run.flushing || lifetime.signal.aborted) return
     run.flushing = true
-    let attempt = 0
+    const tries = { attempt: 0, refused: 0, oneTo: 0, well: false, between: false }
     try {
       while (run.state !== 'lost' && !lifetime.signal.aborted && (run.pending.length || beat)) {
-        const batch = run.pending.slice(0, BATCH)
+        const alone = run.pending[0]?.seq <= tries.oneTo
+        const asks = tries.attempt > 0 && !tries.well && (alone || tries.refused >= TRIES || Date.now() - run.sentAt >= heartbeatMs)
+        const batch = asks ? [] : run.pending.slice(0, alone ? 1 : BATCH)
         if ((batch.at(-1)?.seq ?? 0) > run.savedSeq) save(run)
         let answer
         try {
           answer = await api.events(run.id, run.leaseToken, batch, batch.length ? {} : { timeout: beatTimeoutMs })
         } catch (error) {
-          if (error instanceof Unreachable && (batch.length || run.pending.length)) {
-            if (attempt === 0) log(`run ${run.id}: couldn't send events (${error.message}). Trying again.`)
-            await pause(retryMs[Math.min(attempt++, retryMs.length - 1)])
+          const refused = batch.length > 0 && refusesEvents(error)
+          if (refused || (error instanceof Unreachable && (batch.length || run.pending.length || !run.confirmed))) {
+            if (tries.attempt === 0) log(`run ${run.id}: couldn't send events (${error.message}). Trying again.`)
+            Object.assign(tries, { refused: !refused ? 0 : alone ? tries.refused : tries.refused + 1, between: refused && alone && tries.well && counts(run, batch[0], error), well: false })
+            await pause(retryMs[Math.min(tries.attempt++, retryMs.length - 1)])
             continue
           }
           if (!(error instanceof Unreachable)) handleError(run, error)
           return
         }
         beat = false
-        attempt = 0
         run.sentAt = Date.now()
         const last = batch.at(-1)?.seq ?? 0
         run.pending = run.pending.filter(e => e.seq > last)
         run.acked = Math.max(run.acked, last)
         if (answer?.stop) heardStop(run)
+        run.confirmed = true
+        run.heard?.resolve()
+        tries.well = true
+        if (!asks) Object.assign(tries, { attempt: 0, refused: 0 })
+        else if (alone) {
+          if (tries.between && ++tries.refused >= TRIES) {
+            shrink(run)
+            tries.refused = 0
+          }
+        } else if (tries.refused >= TRIES) Object.assign(tries, { oneTo: run.pending[Math.min(BATCH, run.pending.length) - 1]?.seq ?? 0, refused: 0 })
         if (run.state === 'settling' && !run.pending.length) dispatch(run, { type: 'acked' })
       }
     } finally {
       run.flushing = false
+    }
+  }
+
+  function counts(run, { seq, type }, { status }) {
+    if (status < 500 || !ENDINGS.has(type)) return true
+    if (run.failing?.seq !== seq) run.failing = { seq, since: clock() }
+    return clock() - run.failing.since >= ENDING_TRIES_MS
+  }
+
+  const computerName = () => { try { return home.readConfig()?.name } catch {} }
+
+  function shrink(run) {
+    const [event, ...rest] = run.pending
+    if (!event) return
+    const place = home.unsent.place(run.id)
+    const small = smaller(event, { computer: computerName(), place, job: !!run.job })
+    if (!small) return log(`run ${run.id}: the server refuses event ${event.seq} (${event.type}) also in its smallest form. Trying on.`)
+    try {
+      const whole = holdsAnswer(event, place)
+      if (whole) home.unsent.write(run.id, answerText(event, { folder: fromHome(join(home.tasks, run.folder)) ?? `tasks/${run.folder}`, names: redactAll(run.names ?? [], secrets) }))
+      run.pending = [small, ...rest]
+      compact(run)
+      log(`run ${run.id}: the server refused event ${event.seq} (${event.type}) again and again, so it goes out as “${small.type}” in its smallest form.${whole ? ` The whole text is in ${place}.` : ''}`)
+    } catch (error) {
+      run.pending = [event, ...rest]
+      log(`run ${run.id}: couldn’t keep what the server refused: ${error.message}`)
     }
   }
 
@@ -296,8 +341,9 @@ export function createRunner({
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
       prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec),
       job: spec.work ?? null, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
-      savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes,
+      savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes, confirmed: false, heard: Promise.withResolvers(),
     }
+    run.work.signal.addEventListener('abort', run.heard.resolve, { once: true })
     runs.set(run.id, run)
     log(`run ${run.id}: claimed ${run.job ? `to ${run.job.action} ${run.job.key ?? run.job.repository}` : `for ${AGENTS[run.agent]?.name ?? run.agent} in tasks/${run.folder}`}`)
     watch(run)
@@ -351,7 +397,8 @@ export function createRunner({
 
   async function startJob(run) {
     await run.after
-    if (run.state !== 'preparing') return
+    await run.heard.promise
+    if (run.state !== 'preparing' || lifetime.signal.aborted) return
     follow(run, work(run))
   }
 
@@ -579,6 +626,8 @@ export function createRunner({
       void drop()
       return dispatch(run, { type: 'fail', error: refusal })
     }
+    await run.heard.promise
+    if (run.state !== 'preparing' || lifetime.signal.aborted) return drop()
     try {
       source = await sourceOf(run)
     } catch (error) {
@@ -726,16 +775,17 @@ export function createRunner({
     }, checkMs)
     const save = async report => {
       const copy = await copyDraft(run.cwd, report)
-      return retrying(run, () => sendFile(run, copy, true))
+      const { fileId } = await retrying(run, () => sendFile(run, copy, true))
+      return { fileId, path: copy.path }
     }
     try {
       if (marker === DECK_CHECK_FILE) {
         const note = await save(false)
-        run.draft ??= { fileId: note.fileId }
+        run.draft ??= note
       }
       if (run.checks.has(CHECK_FILE)) {
         if (!((await run.reportOpen?.promise) ?? true)) return false
-        run.draft = { fileId: (await save(true)).fileId }
+        run.draft = await save(true)
       }
       return true
     } catch (error) {
@@ -749,7 +799,10 @@ export function createRunner({
     }
   }
 
-  const deliverDraft = run => dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || CHECKS[run.checkMarker].unchecked, files: [run.draft.fileId], unchecked: true, ...run.spent } })
+  const deliverDraft = run => {
+    run.names = [run.draft.path]
+    return dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || CHECKS[run.checkMarker].unchecked, files: [run.draft.fileId], unchecked: true, ...run.spent } })
+  }
 
   const sendFile = (run, file, draft) => api.artifact(run.id, run.leaseToken, file.path, file.full, file.sha, AbortSignal.any([run.work.signal, lifetime.signal]), draft)
 
@@ -806,6 +859,7 @@ export function createRunner({
       for (const file of changed) log(`run ${run.id}: sent ${file.path} (${file.size} bytes)`)
       for (const path of skipped) log(`run ${run.id}: ${path} is over 50 MB, so it stays on this computer.`)
       if (reused) log(`run ${run.id}: ${reused} of ${changed.length} files went up before the agent had closed.`)
+      run.names = changed.map(({ path }) => path)
       dispatch(run, { type: 'uploaded', event: { ...run.outcome, files, ...read } })
     } catch (error) {
       if (error instanceof Revoked || error instanceof LeaseLost) return handleError(run, error)
@@ -839,7 +893,7 @@ export function createRunner({
   function adopt() {
     const saved = Object.values(state.runs ?? {}).filter(r => UNSETTLED.has(r.state))
     for (const s of saved) {
-      const run = { ...s, pending: s.pending ?? [], sent: {}, work: new AbortController(), acked: 0 }
+      const run = { ...s, pending: s.pending ?? [], sent: {}, work: new AbortController(), acked: 0, confirmed: true }
       run.seq = Math.max(run.seq ?? 0, run.pending.at(-1)?.seq ?? 0)
       runs.set(run.id, run)
       compact(run)
@@ -885,6 +939,7 @@ export function createRunner({
   function stop(reason) {
     if (lifetime.signal.aborted) return
     lifetime.abort()
+    for (const run of runs.values()) run.heard?.resolve()
     hub.close()
     finished(reason)
   }

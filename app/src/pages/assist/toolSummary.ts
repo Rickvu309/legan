@@ -31,7 +31,7 @@ const KIND_OF: Partial<Record<string, Kind>> = {
   web_search: 'web',
 }
 
-const count = (n: number, [verb, noun]: readonly [string, string]) => `${verb} ${n} ${noun}${n === 1 ? '' : 's'}`
+const count = (n: number, [verb, noun]: readonly [string, string]) => `${verb} ${n.toLocaleString('en-US')} ${noun}${n === 1 ? '' : 's'}`
 
 export function toolSummary(steps: readonly Step[]): { text: string; failed: string | null } {
   const counts = new Map<Kind, number>()
@@ -45,7 +45,7 @@ export function toolSummary(steps: readonly Step[]): { text: string; failed: str
   const failures = steps.reduce((n, s) => n + (s.folded?.failed ?? (s.status === 'error' ? 1 : 0)), 0)
   return {
     text: text.charAt(0).toUpperCase() + text.slice(1),
-    failed: failures ? `${failures} failed` : null,
+    failed: failures ? `${failures.toLocaleString('en-US')} failed` : null,
   }
 }
 

@@ -172,6 +172,48 @@ export const LeganWritesWhileOpen: Story = {
   },
 }
 
+const ORDER: Block[] = [{ id: 'a', type: 'p', text: 'One' }, { id: 'line', type: 'issue', ref: 'ADV-1' }, { id: 'b', type: 'p', text: 'Two' }, { id: 'c', type: 'p', text: 'Three' }]
+
+function LineRemoved({ removed }: { removed: string }) {
+  const [incoming, setIncoming] = useState<Block[]>()
+  return (
+    <div style={{ width: 'min(640px, 90vw)', padding: 40 }}>
+      <Button onMouseDown={e => e.preventDefault()} onClick={() => setIncoming(ORDER.filter(b => b.id !== removed))}>Someone deletes the line</Button>
+      <Editor initial={ORDER} incoming={incoming} onChange={saved} />
+    </div>
+  )
+}
+
+const typesAfterRemoval = (removed: string, offset: number, lands: string, shown: string): Story => ({
+  render: () => <LineRemoved removed={removed} />,
+  play: async ({ canvasElement }) => {
+    const leaked = fn<(key: string) => void>()
+    const heard = (e: KeyboardEvent) => { if (!canvasElement.querySelector('.ws-editor')!.contains(e.target as Node)) leaked(e.key) }
+    addEventListener('keydown', heard)
+    try {
+      caretAt(at(canvasElement, removed), offset)
+      await userEvent.click(within(canvasElement).getByRole('button', { name: 'Someone deletes the line' }))
+      await waitFor(() => expect(at(canvasElement, removed)).toBeNull())
+      await expect(at(canvasElement, lands)).toHaveFocus()
+      await userEvent.keyboard('cups')
+      await expect(leaked, 'no letter goes to the page').not.toHaveBeenCalled()
+      await expect(at(canvasElement, lands)).toHaveTextContent(shown)
+    } finally {
+      removeEventListener('keydown', heard)
+    }
+  },
+})
+
+export const LineDeletedWhileTyping: Story = {
+  ...typesAfterRemoval('b', 1, 'a', 'Onecups'),
+  name: 'Document editor, someone deletes the line being typed in and the cursor goes to the end of the line above',
+}
+
+export const FirstLineDeletedWhileTyping: Story = {
+  ...typesAfterRemoval('a', 3, 'b', 'Twocups'),
+  name: 'Document editor, someone deletes the first line and the cursor goes to the line that is first now',
+}
+
 const SHOPS: Block[] = [{ id: 'shops', type: 'table', rows: [['Shop', 'Growth'], ['Sao Mai', '18%'], ['Bến Lức', '12%']] }]
 const NOTE_ADDED: Block[] = [{ id: 'note', type: 'p', text: 'Checked in May' }, ...SHOPS]
 const REORDERED: Block[] = [{ id: 'note', type: 'p', text: 'Checked in May' }, { id: 'shops', type: 'table', rows: [['Shop', 'Growth'], ['Bến Lức', '12%'], ['Sao Mai', '18%']] }]

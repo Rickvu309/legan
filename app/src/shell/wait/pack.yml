@@ -1,0 +1,8 @@
+metadata:
+  purpose: The wait a page shows until the server has answered, before it says that something is missing.
+layer: platform
+public: [useWait.tsx]
+dependencies:
+  - app/src/design-system#runtime
+  - app/src/lib
+max_public_names: 1

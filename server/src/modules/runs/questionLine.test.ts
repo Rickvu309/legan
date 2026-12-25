@@ -18,3 +18,13 @@ test('while a line is still being written, what may still say that there is no q
   for (const said of ['LEGAN_QUESTION:', 'LEGAN_QUESTION: no', 'LEGAN_QUESTION: (không c']) assert.equal(withoutMarkerSoFar(`Ready.\n${said}`), 'Ready.\n', said)
   assert.equal(withoutMarkerSoFar('Ready.\nLEGAN_QUESTION: Which'), 'Ready.\nWhich')
 })
+
+test('a long line with many marks is read like a short one', () => {
+  for (const mark of ['.', ' ', '*', '”']) {
+    const asked = `x${mark.repeat(80_000)}x`
+    const from = performance.now()
+    assert.equal(withoutMarker(`Ready.\nLEGAN_QUESTION: ${asked}`), `Ready.\n${asked}`)
+    assert.equal(withoutMarkerSoFar(`Ready.\nLEGAN_QUESTION: ${asked}`), `Ready.\n${asked}`)
+    assert.ok(performance.now() - from < 3000)
+  }
+})

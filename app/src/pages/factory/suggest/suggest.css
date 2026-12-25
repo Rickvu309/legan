@@ -30,4 +30,5 @@
 .fac-sug-new h3 { margin: 0 0 var(--space-1); font: var(--type-caption); color: var(--caption); }
 .fac-sug-new :is(ol, ul):not([class]) { margin: 0; padding-inline-start: var(--space-4); }
 .fac-sug-new p { margin: 0; }
+.fac-sug-new .fac-body { margin-top: 0; }
 .fac-sug-why { color: var(--muted); }

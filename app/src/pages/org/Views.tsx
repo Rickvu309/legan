@@ -12,6 +12,7 @@ import { useReviewIndex, filterLabel, listedView } from '../issues-list/model.ts
 import { matchingRows } from './viewRules.ts'
 import { Who, useMe } from './common.tsx'
 import { AgentButton } from '../../shell/AgentButton.tsx'
+import { useWait } from '../../shell/wait/useWait.tsx'
 import { whenSort, whenText } from '../../lib/when.ts'
 import { available } from '../../lib/available.ts'
 
@@ -169,8 +170,9 @@ export function ViewPage({ params, query }: { params: { id: string }; query: Rec
   }, [view, issues, projects, me, index])
   const listView = useMemo(() => listedView(view, me.id), [view, me.id])
 
+  const wait = useWait(params.id, !!view)
   if (!view) {
-    return (
+    return wait ?? (
       <Panel title={<Crumbs items={[{ label: 'Views', to: '/views' }, { label: 'Not found' }]} />}>
         <EmptyState title="View not found" text="It may have been deleted."
           action={<Button kind="primary" onClick={() => navigate('/views')}>Back to Views</Button>} />

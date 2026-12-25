@@ -182,6 +182,27 @@ test('taking back many results reads the kept ones once, however many there are'
   assert.deepEqual([undone.length, new Set(undone).size], [23, 23])
 })
 
+test('a request saved in parts answers in the order it was sent, records each result once, and sent again adds nothing', async () => {
+  const { t, an, first, second, dataOf, send, all } = await bench()
+  await send({ mutationId: 'plan', collection: 'projects', id: 'portal', op: 'patch', data: { description: 'Invoices and reminders. '.repeat(30_000) } })
+  const sent = Array.from({ length: 60 }, (_, n) => (n % 3 === 1 ? old(`r${n}`, 'put', dataOf(n % 2 ? first : second, n % 2 ? 'passed' : 'failed')) : { mutationId: `name-${n}`, collection: 'projects', id: 'portal', op: 'patch', data: { name: `Portal ${n}` } }))
+  const keys = sent.map(one => one.mutationId)
+  const results = sent.filter(one => one.collection === 'testResults').map(one => one.id)
+  const save = t.platform.db.tx.bind(t.platform.db)
+  let parts = 0
+  t.platform.db.tx = work => {
+    parts++
+    return save(work)
+  }
+  for (const status of ['applied', 'duplicate']) {
+    parts = 0
+    assert.deepEqual((await send(...sent)).map(one => [one.mutationId, one.status]), keys.map(key => [key, status]))
+    assert.ok(parts > 1)
+    assert.deepEqual((await all()).map(one => one.id).toSorted(), results.toSorted())
+    assert.equal((await t.record(an, 'projects', 'portal'))?.data?.['name'], 'Portal 59')
+  }
+})
+
 test('a result that waits while its run is being ended isn’t recorded', async () => {
   const { t, an, first, record, send, end, all } = await bench()
   const waiting = async (n: number) => {
@@ -210,17 +231,31 @@ test('one account can’t record in the run of another', async () => {
   assert.equal((await t.call(lan, 'POST', '/factory/test-results', { id: 'theirs', ...dataOf(first, 'passed') })).status, 422)
 })
 
-test('a failed result makes one fix with the case, the steps and the evidence in it, linked both ways, however many tabs ask', async () => {
+test('a failed result makes one fix with the case, the reason and the evidence in it and not how it was tested, linked both ways, however many tabs ask', async () => {
   const { t, an, first, record, fix } = await bench()
   await record('one', first, 'failed', { step: 's2', note: 'The client still got the email.', files: [{ fileId: 'file_1', name: 'inbox.png', size: 10 }] })
   const [a, b] = await Promise.all([fix('one', 'f1', { repository: 'github.com/kestrel/portal' }), fix('one', 'f2')])
   assert.equal(a.body.workOrder.id, b.body.workOrder.id)
   const { workOrder } = a.body
   assert.deepEqual([workOrder.key, workOrder.type, workOrder.stage, workOrder.pins, workOrder.title], ['WO-1', 'fix', 'draft', null, 'Fix: A paid invoice gets no reminder'])
-  assert.deepEqual(workOrder.criteria.map(one => one.text), ['A client gets one reminder three days before the deadline.', 'No email goes out.'])
+  assert.deepEqual(workOrder.criteria.map(one => one.text), ['A client gets one reminder three days before the deadline.'])
   const words = workOrder.body.map(block => 'text' in block ? block.text : '').join('\n')
-  for (const part of ['TC-1 failed in TR-1 Release 1 at step 2.', 'The client still got the email.', 'Pay the invoice.', 'It failed here.', 'inbox.png']) assert.ok(words.includes(part), part)
+  assert.deepEqual(words.split('\n'), ['TC-1 failed in TR-1 Release 1.', 'The client still got the email.', 'Evidence', 'inbox.png'])
+  assert.equal(workOrder.tests, undefined)
   assert.equal((await t.record(an, 'testResults', 'one'))?.data?.['workOrder'], workOrder.id)
+})
+
+test('a fix has the steps only when the person includes them, and then the work order says so', async () => {
+  const { t, an, first, record, fix } = await bench()
+  await record('one', first, 'failed', { step: 's2', note: 'The client still got the email.' })
+  const { body: { workOrder } } = await fix('one', 'f1', { steps: true })
+  const words = workOrder.body.map(block => 'text' in block ? block.text : '').join('\n')
+  for (const part of ['TC-1 failed in TR-1 Release 1 at step 2.', 'One invoice due in three days.', 'Pay the invoice.', 'It failed here.']) assert.ok(words.includes(part), part)
+  assert.deepEqual(workOrder.criteria.map(one => one.text), ['A client gets one reminder three days before the deadline.', 'No email goes out.'])
+  assert.deepEqual(workOrder.tests, { cases: [first.id], how: 'included' })
+  const hidden = await t.sync(an, { mutationId: 'hide', collection: 'workOrders', id: workOrder.id, op: 'patch', data: { tests: null } })
+  assert.equal(hidden?.status, 'refused')
+  assert.deepEqual((await t.record(an, 'workOrders', workOrder.id))?.data?.['tests'], workOrder.tests)
 })
 
 test('a fix takes the one approved blueprint of the requirement it breaks, and can be marked ready at once', async () => {
@@ -274,7 +309,7 @@ async function delivered() {
   const { requirement, blueprint } = await t.workOrder(an)
   const repository = 'github.com/kestrel/client-portal'
   const save = (fact: Parameters<typeof t.orders.record>[2]) => t.inTx(tx => t.orders.record(tx, an.accountId, fact))
-  const deliver = async (n: number, state: PullRequest['state'], of = blueprint.id): Promise<string> => {
+  const deliver = async (n: number, state: PullRequest['state'], of = blueprint.id, head: string | null = 'abc'): Promise<string> => {
     const { body: { workOrder: { id } } } = await t.call<{ workOrder: WorkOrder }>(an, 'POST', '/factory/work-orders', {
       requestId: `order-${n}`, project: 'portal', blueprint: of, title: `Part ${n}`, body: [{ id: 'b1', type: 'p', text: 'Build it.' }], criteria: [{ id: 'c1', text: 'It works.' }], repository,
     })
@@ -283,7 +318,8 @@ async function delivered() {
     const attempt: WorkAttempt = {
       id: `att-${n}`, order: order.id, project: order.project, n: 1, run: `run-${n}`, session: `wo-${id}`, state: 'done', title, outOfScope, criteria, pins, repository,
       target: { machine: 'm1', machineName: 'Studio', account: 'a1', accountLabel: 'Claude', accountMachine: 'm1', accountMachineName: 'Studio', agent: 'claude', model: null },
-      checks: [], feedback: [], builtOn: null, evidence: null, summary: null, error: null, reason: null, review: null, startedAt: AT, endedAt: AT,
+      checks: [], feedback: [], builtOn: null,
+      evidence: { repository, base: 'base', head, branch: `legan/${n}`, files: [], patch: null, patchTruncated: false, redacted: false, checks: [] }, summary: null, error: null, reason: null, review: null, startedAt: AT, endedAt: AT,
     }
     const review: WorkReview = { id: `rev-${n}`, order: id, attempt: attempt.id, n: 1, decision: 'accepted', findings: [], note: '', criteria: [], unproved: [], proposal: null, guidance: null, at: AT, by: 'me' }
     const delivery: WorkDelivery = {
@@ -305,12 +341,14 @@ async function delivered() {
   return { t, an, deliver, fix }
 }
 
-test('a test run names an attempt only with the work order it belongs to, and a browser can’t change either', async () => {
+test('a test run names an attempt only with the work order it belongs to and only when it left a commit, and a browser can’t change either', async () => {
   const { t, an, deliver } = await delivered()
   const [one, two] = [await deliver(57, 'open'), await deliver(58, 'open')]
   const { body: { testCase } } = await t.call<{ testCase: TestCase }>(an, 'POST', '/factory/test-cases', { requestId: 'case', project: 'portal', title: 'It works' })
   const run = (requestId: string, extra: object) => t.call<{ testRun: TestRun }>(an, 'POST', '/factory/test-runs', { requestId, project: 'portal', title: 'Release 1', cases: [testCase.id], ...extra })
   for (const [n, extra] of [{ attempt: 'att-57' }, { workOrder: one }, { attempt: 'att-57', workOrder: two }, { attempt: 'att-99', workOrder: one }].entries()) assert.equal((await run(`wrong-${n}`, extra)).body.error?.code, 'attempt_not_found')
+  const empty = await deliver(60, 'open', undefined, null)
+  assert.equal((await run('empty', { attempt: 'att-60', workOrder: empty })).body.error?.code, 'attempt_without_commit')
   const { body: { testRun } } = await run('right', { attempt: 'att-57', workOrder: one })
   assert.deepEqual([testRun.attempt, testRun.workOrder], ['att-57', one])
   assert.equal((await t.sync(an, { mutationId: 'swap', collection: 'testRuns', id: testRun.id, op: 'patch', data: { attempt: 'att-58' } }))?.status, 'refused')
