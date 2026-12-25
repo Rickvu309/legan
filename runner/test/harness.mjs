@@ -13,8 +13,8 @@ import { tailnetOf } from '../tailscale.mjs'
 import { fakeBackend } from './fake-backend.mjs'
 import { fakeClaude, fakeCodex } from './fake-agents.mjs'
 import { bootedAt, macStart } from './mac-starts.mjs'
+import { REMOVE } from './remove.mjs'
 
-const REMOVE = { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }
 const folder = mkdtempSync(join(tmpdir(), 'legan-runner-test-'))
 process.on('exit', () => rmSync(folder, REMOVE))
 

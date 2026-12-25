@@ -8,6 +8,7 @@ import test from 'node:test'
 import { resolveCommand } from '../launch.mjs'
 import { fakeSourceClaude } from './fake-source.mjs'
 import { literal, lookFor } from './recorded.mjs'
+import { REMOVE } from './remove.mjs'
 
 const HERE = import.meta.dirname
 const ONE = join(HERE, 'made-up-homes.mjs')
@@ -33,7 +34,7 @@ test('every test file starts with folders of its own, and no program that the te
 
 test('a stand-in agent sees nothing that was set outside', t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-outside-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  t.after(() => rmSync(dir, REMOVE))
   const planted = Object.fromEntries(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDECODE', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CONFIG_DIR', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME', 'LEGAN_HOME', 'LEGAN_TOKEN', 'LEGAN_DEPLOY_KEY', 'HOME', 'GH_TOKEN', 'DEPLOY_KEY', 'DEPLOY-KEY(2)', '2_DEPLOY_KEY', `DEPLOY_KEY_${'A'.repeat(100)}`].map(name => [name, `made-up-${name}`]))
   planted['ProgramFiles(x86)'] = 'a folder'
   const { file, prefix, identity } = resolveCommand(fakeSourceClaude(dir))
@@ -70,7 +71,7 @@ process.stdout.write(spawnSync(process.execPath, ['-p', 'process.env.DEPLOY_KEY 
 
 test('a test that opens the settings of the person who runs it fails, also when a program it starts does', t => {
   const person = mkdtempSync(join(tmpdir(), 'legan-person-'))
-  t.after(() => rmSync(person, { recursive: true, force: true }))
+  t.after(() => rmSync(person, REMOVE))
   mkdirSync(join(person, '.claude'))
   for (const name of ['.claude/settings.json', 'other.json']) writeFileSync(join(person, name), 'made up')
   const path = name => JSON.stringify(join(person, name))
@@ -88,7 +89,7 @@ test('a test that opens the settings of the person who runs it fails, also when 
 
 test('a test that copies the settings of the person who runs it fails, the whole home too, and other copies stay free', t => {
   const person = mkdtempSync(join(tmpdir(), 'legan-person-'))
-  t.after(() => rmSync(person, { recursive: true, force: true }))
+  t.after(() => rmSync(person, REMOVE))
   for (const name of ['.claude', 'other']) mkdirSync(join(person, name))
   for (const name of ['.claude/settings.json', 'other/one.json']) writeFileSync(join(person, name), 'made up')
   const calls = {
@@ -144,7 +145,7 @@ ${more}`
 
 test('the folders of a test that was stopped go with the next one, and nobody else’s', t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-stopped-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  t.after(() => rmSync(dir, REMOVE))
   const env = { TMPDIR: dir, TMP: dir, TEMP: dir }
   const shut = `import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 const folder = process.env.TMPDIR + '/a/shut'

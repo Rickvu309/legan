@@ -6,12 +6,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { legan } from '../home.mjs'
+import { REMOVE } from './remove.mjs'
 
 const HOME = new URL('../home.mjs', import.meta.url).href
 
 function place(t) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-lock-test-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  t.after(() => rmSync(dir, REMOVE))
   return { dir, home: legan(dir), lock: join(dir, 'runner.lock') }
 }
 

@@ -1,4 +1,4 @@
-import type { DeletedDocument, Doc, DocAccessRole, DocumentAccess, LibraryItem, LibraryKind, Project, Team } from '../../../../../shared/index.ts'
+import type { Block, DeletedDocument, Doc, DocAccessRole, DocumentAccess, LibraryItem, LibraryKind, Project, Team } from '../../../../../shared/index.ts'
 import type { AppState } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
 import { availableTeam } from '../../../lib/teamState.ts'
@@ -23,6 +23,17 @@ export function documentRole(doc: Placed, me: string | null | undefined): DocAcc
   if (doc.visibility === 'Only you' || doc.draft) return null
   if (!doc.access) return 'Can edit'
   return doc.visibility === 'Workspace' ? 'Can view' : null
+}
+
+type LinkBlock = Extract<Block, { type: 'issue' | 'doc' }>
+
+export function linkedName(s: Pick<AppState, 'documents' | 'issues' | 'session'>, { type, ref }: Pick<LinkBlock, 'type' | 'ref'>): string {
+  if (type === 'issue') {
+    const issue = s.issues.find(one => one.id === ref)
+    return issue ? `${issue.id} ${issue.title}` : 'An issue you can’t open'
+  }
+  const doc = s.documents.find(one => one.id === ref)
+  return doc && documentRole(doc, s.session.me) ? doc.title || 'Untitled' : 'A document you can’t open'
 }
 
 export function documentScope(query: { scope?: string; team?: string | null }, teams: readonly Pick<Team, 'id' | 'name' | 'joined' | 'archived'>[], access?: DocumentAccess): Scope {
