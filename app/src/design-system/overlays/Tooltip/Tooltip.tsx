@@ -7,6 +7,7 @@ import './Tooltip.css'
 
 export interface TooltipProps {
   tap?: boolean
+  whileExpanded?: boolean
   label?: ReactNode | (() => ReactNode)
   keys?: string | string[]
   children?: ReactNode
@@ -44,13 +45,14 @@ const SLOP = 10
 const afterTouch = () => Date.now() - touchedAt < 1000
 const clamp = (v: number, max: number) => Math.max(8, Math.min(v, max - 8))
 
-export function Tooltip({ tap, label, keys, children, side = 'bottom', align = 'center' }: TooltipProps) {
+export function Tooltip({ tap, whileExpanded, label, keys, children, side = 'bottom', align = 'center' }: TooltipProps) {
   const [tip, setTip] = useState<Tip | null>(null)
   const [pos, setPos] = useState<TipPosition | null>(null)
   const id = useId()
   const ref = useRef<HTMLDivElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | number>(0)
   const press = useRef<Held | null>(null)
+  const covers = (target: Element) => !whileExpanded && target.getAttribute('aria-expanded') === 'true'
   const read = () => typeof label === 'function' ? label() : label
   function hide() {
     clearTimeout(timer.current)
@@ -83,7 +85,7 @@ export function Tooltip({ tap, label, keys, children, side = 'bottom', align = '
     target.setAttribute('data-tip-press', '')
     const held: Held = { target, x: e.clientX, y: e.clientY, shown: false }
     held.timer = setTimeout(() => {
-      if (!target.isConnected || target.getAttribute('aria-expanded') === 'true') return
+      if (!target.isConnected || covers(target)) return
       held.shown = true
       clearTimeout(timer.current)
       setTip({ target, rect: target.getBoundingClientRect(), instant: true, touch: true, text })
@@ -108,7 +110,7 @@ export function Tooltip({ tap, label, keys, children, side = 'bottom', align = '
     clearTimeout(timer.current)
     const instant = keyboard || Date.now() - tipClosedAt < 400
     timer.current = setTimeout(() => {
-      if (target.isConnected && target.getAttribute('aria-expanded') !== 'true') {
+      if (target.isConnected && !covers(target)) {
         setTip({ target, rect: target.getBoundingClientRect(), instant, keyboard, text })
       }
     }, instant ? 0 : 500)
