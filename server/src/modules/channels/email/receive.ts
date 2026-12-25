@@ -1,7 +1,7 @@
 import type { AccountId, InboundId, Platform, Tx } from '../../../platform/index.ts'
 import { seedSigninAddress, type AccountLookup } from '../accounts.ts'
 import { sha256 } from '../crypto.ts'
-import { cloudflareDmarc, headerFields, MAX_EMAIL_BYTES, namesRecipient, parseEmail, recipient, type Envelope, type HeaderField, type ParsedEmail } from './email.ts'
+import { cloudflareDmarc, hasTooManyLines, headerFields, MAX_EMAIL_BYTES, namesRecipient, parseEmail, recipient, type Envelope, type HeaderField, type ParsedEmail } from './email.ts'
 import { STRANGER_TOPIC, type Stranger } from './stranger.ts'
 import { TELL_TOPIC, type Tell } from '../tell.ts'
 import type { BotHandle } from '../../bot/index.ts'
@@ -136,7 +136,7 @@ export async function receiveEmail(platform: Platform, conversation: BotHandle, 
   const rawFileKey = `${RAW_MAIL_FOLDER}/${bodyHash}.eml`
   const fields = headerFields(body)
   let parsed: ParsedEmail | null = null
-  if (!tooLarge) {
+  if (!tooLarge && !hasTooManyLines(body)) {
     try {
       parsed = await parseEmail(body, fields)
     } catch {
