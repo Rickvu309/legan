@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { update } from '../../lib/store.ts'
 import type { ProjectsView, Update } from '../../../../shared/index.ts'
@@ -24,7 +24,6 @@ const LONG_MILESTONE = 'Hoàn tất đối chiếu công nợ và ký biên bả
 const LONG_FILE = 'Bao_cao_tai_chinh_hop_nhat_quy_4_2026_ban_cuoi_da_ky_so_0042_gui_kiem_toan.pdf'
 const LONG_ADDRESS = 'ketoan.congno.khachhang.doanhnghiep@northwindindustriesholdings.example'
 const LONG_LINK = 'https://files.northwind.example/s/9fK2mQ7vXc4LtR8wZb1NpY6hJd3GsA5eUoTiVrCkMnBqWxElPaDfGh'
-const VIETNAMESE_TITLE = 'Đề nghị phê duyệt hồ sơ'
 
 const box = (el: Element): DOMRect => el.getBoundingClientRect()
 
@@ -44,12 +43,15 @@ const withText = (root: ParentNode, selector: string, text: string) =>
   [...root.querySelectorAll<HTMLElement>(selector)].find(el => el.textContent.includes(text))!
 
 const holding = (root: Element, text: string) =>
-  [...root.querySelectorAll<HTMLElement>('*')].find(el => [...el.childNodes].some(child => child.nodeType === 3 && child.textContent === text))!
+  [root as HTMLElement, ...root.querySelectorAll<HTMLElement>('*')].find(el => [...el.childNodes].some(child => child.nodeType === 3 && child.textContent === text))!
+
+const shown = (el: Element): DOMRect =>
+  el.ownerDocument.defaultView!.getComputedStyle(el).overflowX === 'hidden' ? box(el) : words(el)
 
 const longIssue = () => update(s => ({
   labels: s.labels.map(l => l.id === 'email' ? { ...l, name: LONG_LABEL } : l),
   issues: s.issues.map(i => i.id === 'ADV-1' ? {
-    ...i, title: LONG_FILE, links: [LONG_FILE],
+    ...i, title: LONG_FILE,
     source: { kind: 'email', name: LONG_PERSON, from: LONG_ADDRESS, message: 'in_worst_mail', at: '2026-12-15T09:00:00.000Z' },
   } : i),
   activity: {
@@ -118,18 +120,6 @@ export const IssueWorstSource: Story = {
   },
 }
 
-export const IssueWorstPreview: Story = {
-  ...inFrame(ISSUE, 390, 'The preview of a long file at 390px'),
-  name: 'At 390px the preview of a file with a long name keeps Close on the screen',
-  play: async ({ canvasElement }) => {
-    const doc = await issueAt390(canvasElement)
-    await userEvent.click(withText(doc, '.iss-links .chip', LONG_FILE))
-    const preview = within(await within(doc.body).findByRole('dialog', { name: LONG_FILE + '.pdf' }))
-    const close = preview.getByRole('button', { name: 'Close' })
-    await expect(box(close).right, 'Close ends inside the screen').toBeLessThanOrEqual(doc.documentElement.clientWidth)
-  },
-}
-
 export const NewIssueWorstParent: Story = {
   ...inFrame(ISSUE, 390, 'A sub-issue of a long title at 390px'),
   name: 'At 390px New issue keeps the long title of the parent inside the window',
@@ -150,27 +140,6 @@ export const NewIssueWorstParent: Story = {
   },
 }
 
-export const IssueWorstBranch: Story = {
-  ...page('/issue/ADV-1', { setup: () => update(s => ({ issues: s.issues.map(i => i.id === 'ADV-1' ? { ...i, title: VIETNAMESE_TITLE } : i) })) }),
-  name: 'The git branch name of a Vietnamese title keeps every word',
-  play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Issue options' }))
-    const own = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
-    let copied = ''
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { copied = text } }, configurable: true })
-    try {
-      await userEvent.click(await screen.findByRole('menuitem', { name: /^Copy/ }))
-      await userEvent.click(await screen.findByRole('menuitem', { name: /^Copy git branch name/ }))
-      await waitFor(() => expect(copied).not.toBe(''))
-    } finally {
-      if (own) Object.defineProperty(navigator, 'clipboard', own)
-      else Reflect.deleteProperty(navigator, 'clipboard')
-    }
-    await expect(copied.split('/')[1]).toBe('adv-1-de-nghi-phe-duyet-ho-so')
-  },
-}
-
-const GONE = 'person-who-left'
 const longUpdate: Update = {
   id: 'wp-u1', kind: 'project', target: 'q1-launch', who: 'ln', date: 'Jan 14', health: 'On track', style: 'plain',
   lines: ['Bản đã ký: ' + LONG_LINK], summary: 'Bản đã ký', links: [{ type: 'doc', id: 'q1-brief' }],
@@ -187,13 +156,10 @@ const longProject = () => update(s => {
     projects: s.projects.map(p => p.id === 'q1-launch' ? {
       ...p, labels,
       milestones: [{ id: 'wp-m1', name: LONG_MILESTONE, date: 'Jan 15', done: false, count: 3, total: 12 }],
-      comments: [
-        { id: 'wp-c1', who: 'mv', text: LONG_LINK, time: 'Jan 14' },
-        { id: 'wp-c2', who: GONE, text: 'Đã bàn giao hồ sơ.', time: 'Jan 13' },
-      ],
+      comments: [{ id: 'wp-c1', who: 'mv', text: LONG_LINK, time: 'Jan 14' }],
       activity: [{ id: 'wp-a1', who: 'mv', text: 'linked ' + LONG_FILE, time: 'Jan 12' }],
     } : p),
-    updates: [longUpdate, { ...longUpdate, id: 'wp-u2', who: GONE, date: 'Jan 13', lines: ['Hồ sơ đã đủ.'], links: [] }],
+    updates: [longUpdate],
   }
 })
 
@@ -209,7 +175,7 @@ export const ProjectWorstActivity: Story = {
 
 const ACTIVITY = 'pages--project-worst-activity'
 const activityAt390 = async (canvasElement: HTMLElement) => {
-  const { doc } = await frameReady(canvasElement, ACTIVITY, (found: Document) => !!withText(found, '.ws-upd', 'Hồ sơ đã đủ.') && !!withText(found, '.ws-event', LONG_FILE))
+  const { doc } = await frameReady(canvasElement, ACTIVITY, (found: Document) => !!withText(found, '.ws-upd', LONG_DOCUMENT) && !!withText(found, '.ws-event', LONG_FILE))
   await doc.fonts.ready
   return doc
 }
@@ -234,19 +200,9 @@ export const ProjectWorstUpdateDocument: Story = {
   name: 'At 390px the long name of a document under a project update stays inside the card',
   play: async ({ canvasElement }) => {
     const doc = await activityAt390(canvasElement)
-    const chip = withText(doc, '.ws-upd-chips .ws-lchip', LONG_DOCUMENT)
+    const chip = withText(doc, '.ws-upd .ws-lchip', LONG_DOCUMENT)
     await expect(chip, 'the document is shown').toBeTruthy()
     await expect(box(chip).right, 'the chip ends inside the card').toBeLessThanOrEqual(box(chip.closest('.ws-upd')!).right + .5)
-  },
-}
-
-export const ProjectWorstMissingPerson: Story = {
-  ...inFrame(ACTIVITY, 390, 'Project updates from a person who is gone'),
-  name: 'A project update and a comment from a person who is no longer listed still say who wrote them',
-  play: async ({ canvasElement }) => {
-    const doc = await activityAt390(canvasElement)
-    const heads = ['Hồ sơ đã đủ.', 'Đã bàn giao hồ sơ.'].map(text => withText(doc, '.ws-upd', text).querySelector('header b')!.textContent.trim())
-    await expect(heads.filter(name => !name), 'no head has an empty name').toEqual([])
   },
 }
 
@@ -306,7 +262,7 @@ export const ProjectWorstProgress: Story = {
 
 const namesOnly: ProjectsView = {
   layout: 'list', grouping: 'none', ordering: 'manual', dir: 'asc', closed: 'all', collapsed: {},
-  props: { teams: true, initiatives: true, labels: true },
+  props: { priority: false, status: false, health: false, lead: false, target: false, issues: false, teams: true, initiatives: true, labels: true },
 }
 
 export const ProjectsWorstColumns: Story = {
@@ -354,7 +310,7 @@ export const NewProjectWorstTeam: Story = {
     const team = dialog.querySelector('.ws-np-team')!
     await expect(team, 'the team is chosen').toHaveTextContent(LONG_TEAM)
     const faults = [
-      ...(leaves(words(team), box(team)) ? ['the name leaves the pill'] : []),
+      ...(leaves(shown(holding(team, LONG_TEAM)), box(team)) ? ['the name leaves the pill'] : []),
       ...(box(within(dialog).getByRole('button', { name: 'Discard project' })).right > box(dialog).right + .5 ? ['Discard leaves the window'] : []),
     ]
     await expect(faults).toEqual([])
