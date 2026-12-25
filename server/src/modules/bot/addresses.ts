@@ -32,6 +32,7 @@ function unhidden(text: string, skipTags: boolean): { text: string; from: number
   const from: number[] = []
   const to: number[] = []
   let read = ''
+  let last = ''
   for (let i = 0; i < text.length;) {
     const char = String.fromCodePoint(text.codePointAt(i) ?? 0)
     const near = text.slice(i, i + 12)
@@ -41,13 +42,14 @@ function unhidden(text: string, skipTags: boolean): { text: string; from: number
     const named = entity?.[3] === undefined ? undefined : NAMED[entity[3].toLowerCase()]
     const meant = tag ? '' : code !== null && code !== undefined && code <= 0x10ffff ? String.fromCodePoint(code) : named ?? char
     const size = tag?.length ?? (meant === char && named === undefined ? char.length : entity?.[0].length ?? char.length)
-    const wide = meant === '。' || meant === '｡' ? (/[a-z0-9-]$/i.test(read) && /^[^\p{L}\p{N}]*[a-z0-9]/iu.test(text.slice(i + size, i + size + 8)) ? '.' : '。') : meant.normalize('NFKC')
+    const wide = meant === '。' || meant === '｡' ? (/[a-z0-9-]/i.test(last) && /^[^\p{L}\p{N}]*[a-z0-9]/iu.test(text.slice(i + size, i + size + 8)) ? '.' : '。') : meant.normalize('NFKC')
     if (wide && !HIDDEN.test(wide) && !STYLE.test(wide)) {
       for (let n = 0; n < wide.length; n++) {
         from.push(i)
         to.push(i + size)
       }
       read += wide
+      last = wide.slice(-1)
     }
     i += size
   }
@@ -57,7 +59,7 @@ function unhidden(text: string, skipTags: boolean): { text: string; from: number
 function find(text: string, skipTags = false): Found[] {
   const read = unhidden(text, skipTags)
   return [...read.text.matchAll(ADDRESS)].flatMap(match => {
-    let address = match[0].replace(/[.,;:!?'’…]+$/u, '')
+    let address = match[0].replace(/(?<![.,;:!?'’…])[.,;:!?'’…]+$/u, '')
     if (FILE.test(address) || CITY.test(address)) return []
     if (address.length <= LONGEST_NAME && BARE.test(address)) {
       while (JOINED.test(address.normalize('NFC'))) address = address.slice(0, address.lastIndexOf('.'))

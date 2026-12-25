@@ -108,6 +108,15 @@ test('Privacy names what the daily note stores only once it opens', () => {
   assert.match(open, /If you turn on the daily note, we store the time you chose, the day it was last due, and when we last wrote you one\./)
 })
 
+test('Privacy names the buttons in Telegram only once they open', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const shownWith = telegramButtons => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, telegramButtons }, { draft: true })[0].html
+  for (const fact of [/has buttons, we store scrambled marks of them, and what your press changed/, /what your press changed can stay until your account is deleted/, /Telegram also sees which button you press/]) {
+    assert.doesNotMatch(shownWith(false), fact)
+    assert.match(shownWith(true), fact)
+  }
+})
+
 test('only the sign-in page is told that Privacy and Terms are open, and only while they are', () => {
   const html = '<head>\n  <title>Legan</title>\n</head>'
   assert.equal(withLegalTag('login.html', html, { legal: true }), '<head>\n  <title>Legan</title>\n  <meta name="legan-legal" content="on">\n</head>')

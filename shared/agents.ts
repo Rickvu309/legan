@@ -1,5 +1,5 @@
 import type { MachineGitHub, MachineProxy, MachineRepository, WorkFailure, WorkSpec, WorkTarget } from './factory.ts'
-import type { RunChoice, SourceRoutes } from './router.ts'
+import type { RunChoice, SourceRoutes, WorkKind } from './router.ts'
 import type { ActivityLink } from './work.ts'
 
 export type AgentId = 'claude' | 'codex'
@@ -178,6 +178,16 @@ export type NotReadHere = 'no_computer' | 'signed_out' | 'offline' | 'paused' | 
 
 export type RunRead = { repository: string; commit?: string; leftOut?: number; reason?: NotReadHere | 'old_runner' | 'too_large' | 'not_ready' | 'failed'; computer?: string }
 
+export type TokenCounts = { fresh: number; cached: number; written: number; output: number }
+
+export type JobTokens = TokenCounts & { model: string }
+
+export type TokenWeek = {
+  from: string
+  first: string | null
+  rows: (TokenCounts & { day: string; machine: string; agent: AgentId; kind: WorkKind; source: string | null; label: string | null; model: string | null; notCounted: number })[]
+}
+
 export type AgentRun = {
   id: string
   session: string
@@ -205,6 +215,7 @@ export type AgentRun = {
   reason: string | null
   files: RunFile[]
   costUsd: number | null
+  tokens?: JobTokens[]
   durationMs: number | null
   agentDurationMs: number | null
   events: number

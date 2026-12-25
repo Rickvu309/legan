@@ -36,6 +36,12 @@ test('a job in line says what it waits for, and a job without a session has no l
   assert.deepEqual([row!.title, row!.state, row!.says, row!.to], ['Untitled job', 'Waiting', 'Waiting for Desk. 2 jobs are ahead.', null])
 })
 
+test('a job’s tokens come last, after why it ran there', () => {
+  const tokens = [{ model: 'opus', fresh: 600, cached: 11_800, written: 0, output: 31 }]
+  assert.match(shown([run('a', 1, { tokens })])[0]!.says, /The computer was your default\. 12,431 tokens, 11,800 of them from the cache\.$/)
+  assert.match(shown([run('a', 1, { agentSessionId: 'talk', endedAt: '2026-12-24T10:02:00.000Z' })], { since: '2026-12-24T10:00:00.000Z' })[0]!.says, /default\. Tokens not counted\.$/)
+})
+
 test('a removed computer is said only once the computers are here', () => {
   assert.match(shown([run('a', 1, { machine: 'gone' })])[0]!.says, /on a computer you removed\./)
   assert.doesNotMatch(shown([run('a', 1, { machine: 'gone' })], { computers: undefined })[0]!.says, /removed/)

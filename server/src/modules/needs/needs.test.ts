@@ -310,3 +310,9 @@ test('a new memo has the day it was made in the zone of the workspace, and no da
   await p.write('storeValues', 'settings', settingsOf('no such zone'))
   assert.deepEqual(await memo('ses-nowhere'), { date: '' })
 })
+
+test('a chat starts when its title was cut in the middle of an emoji', async () => {
+  const p = await person()
+  await p.start('ses-emoji', { title: 'Please turn these notes into a memo for the board meeting 🙏'.slice(0, -1) + '…' })
+  assert.equal((await p.list())[0]?.title, 'Please turn these notes into a memo for the board meeting \ufffd…')
+})

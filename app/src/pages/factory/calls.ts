@@ -17,6 +17,7 @@ export type ReviewRequest = WithRequestId & {
   decision: WorkReview['decision']
   acceptUnproved: boolean
   changesShown: boolean
+  checkedAt?: string | null
   note: string
   criteria: CriterionVerdict[]
   change?: Pick<SpecProposal, 'kind' | 'of' | 'title' | 'body' | 'criteria' | 'why'>
@@ -68,5 +69,6 @@ export const createCalls = (request: Request) => ({
     return at && { machine: at.machine, account: at.account, model: chosen?.model ?? null, ...(chosen?.hubBecause && { hubBecause: chosen.hubBecause }) }
   },
   tryChecks: async (input: WithRequestId & { machine: string; repository: string }) => (await request<{ tried: CheckTry }>('POST', '/factory/checks', { json: kept(input) })).tried,
+  checkAttempt: async (id: string, input: WithRequestId & { install: string | null }) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/attempts/${at(id)}/checks`, { json: kept(input) })).attempt,
   targets: (repository: string | null, options?: ReadOptions) => request<WorkTargets>('GET', `/machines/targets${repository ? `?repository=${encodeURIComponent(repository)}` : ''}`, options),
 })

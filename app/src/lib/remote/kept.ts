@@ -26,6 +26,7 @@ export type Queue = {
   remember(id: string): void
   markDirty(key: SyncedKey): void
   setServer(record: ServerRecord): boolean
+  pendingView(k: string): Data | null
   enqueue(key: SyncedKey, change: Change, options?: EnqueueOptions): void
   flush(): void
   landed(): void
@@ -145,7 +146,7 @@ function newKeys(fn: (key: string) => void) {
 }
 
 export function keepChanges(queue: Queue, { storage, account, locks = null, tell = () => {}, tab = crypto.getRandomValues(new Uint32Array(3)).join('-'), watch = newKeys, delay = 300, later = laterTimer }: KeptOptions) {
-  const { server, echoed, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, enqueue, flush: send, landed, keyOf, rk, same } = queue
+  const { server, echoed, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, pendingView, enqueue, flush: send, landed, keyOf, rk, same } = queue
   const prefix = `${KEPT_PREFIX}${account}.`
   const mine = prefix + tab
   const items = new Map<PendingEntry, KeptChange | null>()
@@ -260,9 +261,11 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
 
   const fits = (item: KeptChange, field: string, copy: Data): boolean => [item.from, ...item.own ?? []].some(known => same(short(copy[field]), short(known[field]))) || same(copy[field], item.data[field]) || madeOf(rk(item.collection, item.record), field).some(one => one.at < item.at && same(one.value, copy[field]))
 
+  const joined = (item: KeptChange, list: Data | null): Data => ({ value: [...itemsOf(list), ...without(itemsOf(item.data), itemsOf(list))] })
+
   function toSend(item: KeptChange, record: ServerRecord | undefined): { data: Data; baseRev: number } {
     const copy = record && !record.deleted ? record.data : null
-    if (isList(item.collection)) return { data: { value: [...itemsOf(copy), ...without(itemsOf(item.data), itemsOf(copy))] }, baseRev: record?.rev ?? 0 }
+    if (isList(item.collection)) return { data: joined(item, copy), baseRev: record?.rev ?? 0 }
     if (isNew(item) || !record || !copy) return { data: item.data, baseRev: 0 }
     return { data: item.data, baseRev: fieldsOf(item).every(f => fits(item, f, copy)) ? record.rev : 0 }
   }
@@ -303,7 +306,7 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
       const left = item.op === 'patch' ? fieldsOf(item).filter(f => isOther || !newerEdit(item, f)) : []
       const beaten = item.op === 'patch' && !left.length
       const data = item.op === 'patch' && !beaten && !isOther ? Object.fromEntries(Object.entries(item.data).filter(([f]) => !newerEdit(item, f))) : item.data
-      const m = { mutationId: sentId(item), op: item.op, collection: item.collection, id: item.record, data: beaten ? {} : isList(item.collection) ? toSend(item, server.get(k)).data : data, ...(item.rev !== undefined && { baseRev: item.rev }) } as Mutation
+      const m = { mutationId: sentId(item), op: item.op, collection: item.collection, id: item.record, data: beaten ? {} : isList(item.collection) ? joined(item, pendingView(k)) : data, ...(item.rev !== undefined && { baseRev: item.rev }) } as Mutation
       remember(m.mutationId)
       const entry: PendingEntry = { m, rk: k, key, quiet: true, sent: false, parked: false, tries: 0, ...(item.rev === undefined ? { again: true } : { back: true }), ...(Object.keys(own).length > 0 && { apart: own }) }
       items.set(entry, { ...item, data })
@@ -399,9 +402,7 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
       const key = keyOf(x.collection, x.record)
       if (!key) continue
       const k = rk(x.collection, x.record)
-      const last = pendingByRk.get(k)?.at(-1)?.m
-      const before = last?.op === 'put' ? { collection: x.collection, id: x.record, rev: 0, data: last.data } : server.get(k)
-      const change = { op: x.op, collection: x.collection, id: x.record, data: isList(x.collection) ? toSend(x, before).data : x.data } as Change
+      const change = { op: x.op, collection: x.collection, id: x.record, data: isList(x.collection) ? joined(x, pendingView(k)) : x.data } as Change
       enqueue(key, change, isKeptIssue(x) ? { baseRev: 0 } : {})
       markDirty(key)
     }

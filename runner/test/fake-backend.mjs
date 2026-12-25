@@ -150,7 +150,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       changed()
       const at = Date.now()
       for (const run of runs.values()) {
-        const unheard = run.machineId === machineId && run.status === 'running' && run.claimedAt < at && !run.events.size && !running?.includes(run.id)
+        const unheard = run.machineId === machineId && run.status === 'running' && run.claimedAt <= at && !run.events.size && !running?.includes(run.id)
         if (!unheard) continue
         run.leaseToken = randomBytes(16).toString('hex')
         run.spec = { ...run.spec, leaseToken: run.leaseToken }

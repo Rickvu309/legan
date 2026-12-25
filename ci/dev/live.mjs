@@ -179,7 +179,7 @@ async function follow(t, io, values, record) {
     const files = await download(t, record.id)
     const verdict = verdictOf(run, { ...record, summary: files.summary })
     const failures = files.summary ? [] : await jobFailures(t, record.id)
-    return { ...record, url: run.html_url ?? record.url, conclusion: run.conclusion, code: verdict.code, verdict: verdict.line, failing: files.summary?.failing ?? [], failures, files: files.dir }
+    return { ...record, url: run.html_url ?? record.url, conclusion: run.conclusion, code: verdict.code, verdict: verdict.line, sent: files.summary?.sent ?? null, failing: files.summary?.failing ?? [], failures, files: files.dir }
   }
 }
 
@@ -195,6 +195,7 @@ function report(io, values, result) {
     for (const line of failure.lines) io.out(`    ${line}`)
   }
   if (result.files) io.out(`files   ${result.files}/ (summary.json, and the evidence with its pictures)`)
+  if (result.sent) io.out(`sent    ${result.sent}`)
   io.out(result.verdict)
 }
 

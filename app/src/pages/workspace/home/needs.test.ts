@@ -29,7 +29,7 @@ test('an issue that is due while its work runs stays in Due, and two facts about
 test('a group shows three rows, or four when that is all, and then twenty more at a time', () => {
   assert.deepEqual([1, 4, 5, 57].map(shownAtFirst), [1, 4, 3, 3])
   assert.deepEqual([shownNext(3, 57), shownNext(43, 57)], [23, 57])
-  assert.deepEqual([moreLabel(3, 57), moreLabel(43, 57), moreLabel(3, 5)], ['Show 20 more of 54', 'Show 14 more', 'Show 2 more'])
+  assert.deepEqual([moreLabel(3, 57), moreLabel(43, 57), moreLabel(3, 5), moreLabel(3, 9999)], ['Show 20 more of 54', 'Show 14 more', 'Show 2 more', 'Show 20 more of 9,996'])
 })
 
 test('marking results as checked takes their rows away, and putting back restores each chat but not one opened since', () => {

@@ -109,7 +109,7 @@ export function useWorkTarget(ask: RunsAsk) {
   }, [computer, listed, chosen, known, machine, agent])
   const agentsOn = (id: string) => workTarget(computer, listed, { machine: id }).agentIds
   const uses: WillUse | null = known && chosen?.label ? { label: chosen.label, several, why: hubWhy(chosen, hubs, found.list) } : null
-  return { ...found, agentsOn, waiting: known ? waiting : null, refused: known ? refused : null, uses }
+  return { ...found, agentsOn, waiting: known ? waiting : null, refused: known ? refused : null, uses, chooses: known && !!(chosen || waiting || refused) }
 }
 
 export function useRunTarget(ask: Omit<RunsAsk, 'kind'>) {
