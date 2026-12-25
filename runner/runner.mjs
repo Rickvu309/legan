@@ -390,6 +390,8 @@ export function createRunner({
     return source
   }
 
+  const modelOf = run => run.model ?? run.near?.model ?? null
+
   function agentEnded(run, error, source) {
     if (run.hub) return error === null ? null : run.near?.end() ?? null
     if (!source) return accounts.ended(run.agent, error)
@@ -427,12 +429,12 @@ export function createRunner({
       dispatch(run, { type: 'spawned' })
       return (run.job.order ? checkAttempt : tryChecks)(run.job, buildContext(run))
     }
-    const { agent, model, prompt, job } = run
+    const { agent, prompt, job } = run
     const refusal = needsAgentHere(run) && (buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked }) ?? await signInProblem(run))
     if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
     const source = await sourceOf(run)
     return build(job, {
-      ...buildContext(run), agent, model, prompt, limitMs: buildMs, ...agentFor(run, source),
+      ...buildContext(run), agent, model: modelOf(run), prompt, limitMs: buildMs, ...agentFor(run, source),
       onAgent: () => dispatch(run, { type: 'spawned' }), onDone: () => dispatch(run, { type: 'finished' }),
       onSpent: event => { run.spent = spentAt(event) },
       onBuilt: built => { run.built = redactAll(built, secrets); save(run) },
@@ -550,7 +552,6 @@ export function createRunner({
 
   async function spawnAgent(run) {
     const { name, args, parser, defaultModel, stopSignal, envOf, reachOf } = AGENTS[run.agent]
-    const model = run.model ?? defaultModel
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
     let reach
     try {
@@ -580,6 +581,7 @@ export function createRunner({
       return dispatch(run, { type: 'fail', error: error.message, reason: error.reason })
     }
     if (run.state !== 'preparing' || lifetime.signal.aborted) return drop()
+    const model = modelOf(run) ?? defaultModel
     const tools = toolsOf(run, api.origin)
     let launched
     try {

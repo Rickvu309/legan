@@ -154,3 +154,78 @@ export const WaitingAt320: Story = {
     await expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth + 1)
   },
 }
+
+const LONG_NAME = 'Máy tính của Nguyễn Thị Hồng Nhung ở phòng Kỹ thuật tầng 12, Bartholomew-Fitzgeralds-MacBook-Pro-16.local'
+const LONG_COMMAND = 'docker compose --file ./infrastructure/environments/staging/docker-compose.integration-tests.override.yml run --rm --env REPORT_ADDRESS=https://reports.northwind-industries-holdings.example.com/projects/client-portal/pipelines/integration/latest?format=junit payment-gateway npm run test:integration -- --reporter=verbose --project="thanh toán quốc tế"'
+const LONG_INSTALL = 'pnpm install --frozen-lockfile --registry=https://packages.northwind-industries-holdings.example.com/artifactory/api/npm/npm-virtual-client-portal/'
+const PACKAGE_LISTS = Array.from({ length: 84 }, (_, i) => `packages/${i % 3 ? 'khach-hang-doanh-nghiep-va-ca-nhan' : 'BillingReconciliationServiceForInternationalSubsidiaries'}-${i + 1}/package.json`)
+const manyChecks = (count: number, ran: boolean): WorkCheck[] => Array.from({ length: count }, (_, i): WorkCheck => {
+  const command = i === 0 ? LONG_COMMAND : i === 1 ? 'make x' : `npm run kiểm-tra:cổng-thanh-toán:${i + 1}`
+  const base = { name: command.length > 80 ? `${command.slice(0, 79)}…` : command, command, log: null, online: true as const }
+  return ran ? { ...base, status: i % 2 ? 'passed' : 'failed', exitCode: i % 2 ? 0 : 137, durationMs: i === 0 ? 3_599_000 : 12, ...(i % 4 === 0 && { reason: `The agent changed ${PACKAGE_LISTS[0]}, which this check runs.`, before: 'passed' as const }) }
+    : { ...base, status: 'not_run', exitCode: null, durationMs: null, waits: true as const, reason: i ? 'It waits for the check before it.' : 'It needs the internet, and this build changed the code.' }
+})
+const INSTALL_OUTPUT = `The install command ended with code 1, so no check ran. The command: ${LONG_INSTALL}\n\n ERR_PNPM_FETCH_404  GET https://packages.northwind-industries-holdings.example.com/artifactory/api/npm/npm-virtual-client-portal/@northwind%2finvoice-reconciliation: Not Found - 404\n\nThis error happened while installing a direct dependency of /work/code\n@northwind/invoice-reconciliation is not in the npm registry.`
+const LONG_TARGET = { ...attempt(1).target, machineName: LONG_NAME }
+const manyPackages = { files: PACKAGE_LISTS.map(path => ({ path, change: 'modified' as const, added: 1, removed: 1 })), touched: PACKAGE_LISTS.map(path => ({ path, how: 'decides' as const })), packages: { changed: PACKAGE_LISTS.slice(0, 50) } }
+
+export const LongWaiting: Story = {
+  ...story(() => show({ evidence: { checks: manyChecks(100, false), ...manyPackages }, attempt: { target: LONG_TARGET }, computer: { name: LONG_NAME, pausedAt: '2026-07-24T05:00:00Z' }, install: LONG_INSTALL })),
+  name: 'A hundred checks with long commands wait for a yes',
+  play: async ({ canvasElement }) => {
+    const found = await block(canvasElement)
+    await expect(found.getByText('These 84 changed files decide what runs:')).toBeVisible()
+    await expect(found.getAllByRole('button', { name: /package\.json$/ }), 'the files stay a short list').toHaveLength(8)
+    const more = found.getByRole('button', { name: 'Show all 84' })
+    more.focus()
+    await userEvent.keyboard('{Enter}')
+    await expect(found.getAllByRole('button', { name: /package\.json$/ })).toHaveLength(84)
+    await expect(more, 'the button keeps the focus').toHaveFocus()
+    await expect(more).toHaveTextContent('Show fewer')
+    await expect(found.getAllByRole('listitem').filter(item => /^(docker|make|npm)/.test(item.textContent)), 'every command the person says yes to is there').toHaveLength(100)
+  },
+}
+
+export const LongResults: Story = {
+  ...story(() => show({ evidence: { checks: manyChecks(100, true), ...manyPackages, again: { at: PRESSED.at, install: null } }, attempt: { target: LONG_TARGET, press: { ...PRESSED, state: 'failed', install: true, reason: 'install_failed', error: INSTALL_OUTPUT } }, computer: { name: LONG_NAME }, install: LONG_INSTALL })),
+  name: 'A hundred results, and a long output of an install that failed',
+  play: async ({ canvasElement }) => {
+    const found = await block(canvasElement)
+    const why = await found.findByText(/ERR_PNPM_FETCH_404/)
+    await expect(why.textContent, 'the output keeps its lines').toBe(INSTALL_OUTPUT)
+    await expect(why.querySelector('.fac-cg-hidden-char')).toBeNull()
+  },
+}
+
+export const LongRunning: Story = {
+  ...story(() => show({ evidence: { checks: manyChecks(1, false), ...manyPackages }, attempt: { target: LONG_TARGET, press: PRESSED }, computer: null })),
+  name: 'One check runs on a computer with a long name that is gone',
+}
+
+const at320 = (id: string, name: string): Story => ({
+  ...inFrame(id, 320, name),
+  name,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, id, found => found.querySelector('.fac-rv-online'))
+    const right = doc.querySelector('.fac-rv-checks')!.getBoundingClientRect().right
+    const wide = [...doc.querySelectorAll('.fac-rv-checks *')].filter(el => el.getBoundingClientRect().right > right + 1 || (el.matches('button, a') && el.scrollWidth > el.clientWidth + 1))
+    await expect(wide.map(el => `${el.className}: ${el.textContent.slice(0, 60)}`), 'nothing is wider than its box').toEqual([])
+    await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(320)
+  },
+})
+
+export const LongWaitingAt320: Story = at320('pages-factory-online--long-waiting', 'A hundred long checks at 320')
+export const LongResultsAt320: Story = at320('pages-factory-online--long-results', 'A hundred results at 320')
+export const LongRunningAt320: Story = {
+  ...inFrame('pages-factory-online--long-running', 320, 'One long check at 320'),
+  name: 'The mark of a state stands beside the first line of a long title',
+  play: async context => {
+    await at320('pages-factory-online--long-running', '').play!(context)
+    const { doc } = await frameReady(context.canvasElement, 'pages-factory-online--long-running', found => found.querySelector('.fac-rv-online'))
+    const title = doc.querySelector<HTMLElement>('.fac-rv-online-says b')!
+    const mark = title.querySelector('svg')!.getBoundingClientRect()
+    const top = title.getBoundingClientRect().top
+    await expect(title.offsetHeight, 'the title wraps').toBeGreaterThan(40)
+    await expect(Math.abs(mark.top + mark.height / 2 - (top + 10)), 'the middle of the mark is the middle of the first line').toBeLessThanOrEqual(1.5)
+  },
+}

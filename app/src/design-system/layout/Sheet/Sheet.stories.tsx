@@ -11,6 +11,8 @@ import { Input } from '../../components/forms/Input/Input.tsx'
 import { ActionMenu } from '../../overlays/ActionMenu/ActionMenu.tsx'
 import type { Tone } from '../../tokens/contrast.ts'
 
+const dark = { globals: { theme: 'dark' } }
+
 interface WorkOrder {
   id: string
   name: string
@@ -300,6 +302,8 @@ export const BesideTheAgentPanel: Story = {
     await expect(sheet(canvasElement)).not.toHaveAttribute('aria-modal')
   },
 }
+
+export const Dark: Story = { ...dark, render: () => <Demo agent /> }
 
 export const At1180: Story = { render: () => <Demo width={1180} /> }
 export const At900: Story = { render: () => <Demo width={900} /> }

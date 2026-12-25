@@ -8,7 +8,7 @@ import { outdated, type Checked } from './caseLinks.ts'
 import { applyChange } from './changes.ts'
 import { body, criteria, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
-import { diffItems, type ItemChange } from './diff.ts'
+import { diffItems, fewestChanges, type ItemChange } from './diff.ts'
 import { lastingId, type CriterionSource } from './lasting.ts'
 import { contentMark } from './mark.ts'
 import { namedFiles, type NamedFile } from './namedFiles.ts'
@@ -115,6 +115,10 @@ export function changesBetween(now: SpecText, written: Written, pending: readonl
   return changes.map(change => ({ ...change, id: kept.get(shapeOf(change)) ?? change.id }))
 }
 
+function refuseOver(changes: number): void {
+  if (changes > MAX_OPEN_CHANGES) throw new HttpError(422, 'too_many_changes', `This changes more than ${MAX_OPEN_CHANGES} paragraphs. Suggest less at once.`)
+}
+
 export function createSuggestions({ platform, records, store }: Pick<Factory, 'platform' | 'records' | 'store'>): Suggestions {
   const now = () => platform.clock.now().toISOString()
 
@@ -195,8 +199,9 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
 
     async suggestText(tx, place, record, written, why) {
       const open = (await mine(tx, place)).find(item => item.of === record.id && isOpen(item)) ?? null
+      refuseOver(fewestChanges(record.body, written.body))
       const changes = changesBetween(record, written, open?.changes ?? [])
-      if (changes.length > MAX_OPEN_CHANGES) throw new HttpError(422, 'too_many_changes', `This changes more than ${MAX_OPEN_CHANGES} paragraphs. Suggest less at once.`)
+      refuseOver(changes.length)
       const decided = open?.changes.filter(change => !isOpen(change)) ?? []
       if (!open && !changes.length) return null
       const all = [...decided, ...changes]

@@ -87,7 +87,7 @@ export type WorkspaceHandle = {
   readonly unknownOrigin: string
   withOrigins(accountId: AccountId, ids: readonly string[], options?: Reading): Promise<string[]>
   oldLinks<L extends Link>(accountId: AccountId, collection: 'activity' | 'documents', links: readonly L[]): Promise<ReadonlySet<L>>
-  madeAgainAt(accountId: AccountId, issueId: string): Promise<Date | null>
+  madeAgainAt(accountId: AccountId, issueIds: readonly string[], options?: Reading): Promise<ReadonlyMap<string, Date>>
   known(accountId: AccountId, ids: readonly string[]): Promise<string[]>
   past(accountId: AccountId, collection: string, id: string, fields: readonly string[], options?: Options & { upTo?: number | null }): Promise<Readonly<Record<string, unknown>>[]>
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
@@ -145,7 +145,7 @@ export const workspace: Module<WorkspaceHandle> = {
       unknownOrigin: UNKNOWN_ORIGIN,
       withOrigins: (accountId, ids, options = {}) => readOrigins(options.tx ?? platform.db, accountId, ids),
       oldLinks: (accountId, collection, links) => readOldLinks(platform.db, accountId, collection, links),
-      madeAgainAt: async (accountId, issueId) => (await readMadeAgain(platform.db, accountId, [issueId])).reduce<Date | null>((last, { at }) => (last && last > at ? last : at), null),
+      madeAgainAt: async (accountId, issueIds, { tx } = {}) => new Map((await readMadeAgain(tx ?? platform.db, accountId, issueIds)).toSorted((a, b) => a.seq - b.seq).map(({ id, at }) => [id, at])),
       known: (accountId, ids) => readKnown(platform.db, accountId, ids),
       past: (accountId, collection, id, fields, { tx, upTo } = {}) => readPast(tx ?? platform.db, accountId, collection, id, fields, upTo),
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),
