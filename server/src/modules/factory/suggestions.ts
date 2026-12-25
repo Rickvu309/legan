@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { setImmediate as pause } from 'node:timers/promises'
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
-import type { Block, Criterion, DecideAsk, DecideResult, FactoryKind, FactoryRecordKind, FactorySuggestion, FilesRead, SuggestedChange, SuggestedRecord, SuggestionState } from '../../../../shared/index.ts'
+import type { Block, Criterion, DecideAsk, DecideResult, FactoryKind, FactoryRecordKind, FactorySuggestion, FilesRead, KnownCases, SuggestedChange, SuggestedRecord, SuggestionState } from '../../../../shared/index.ts'
 import { createBlueprintIn } from './blueprints.ts'
 import { outdated, type Checked } from './caseLinks.ts'
 import { applyChange } from './changes.ts'
@@ -37,7 +37,7 @@ export type Suggestions = {
   mine(tx: Tx, place: Place): Promise<FactorySuggestion[]>
   record(tx: Tx, place: Pick<Place, 'accountId' | 'project'>, id: string): Promise<OpenRecord | null>
   suggestText(tx: Tx, place: Place, record: OpenRecord & { kind: FactoryKind }, written: Written, why: string): Promise<FactorySuggestion | null>
-  suggestRecord(tx: Tx, place: Place, kind: FactoryKind, record: SuggestedRecord, why: string, replaces: string | null): Promise<FactorySuggestion>
+  suggestRecord(tx: Tx, place: Place, kind: FactoryKind, record: SuggestedRecord, why: string, replaces: string | null, tests?: KnownCases | null): Promise<FactorySuggestion>
   takeBack(tx: Tx, place: Place, id: string): Promise<boolean>
   namedBy(tx: Tx, accountId: AccountId, run: string): Promise<NameToFind[]>
   heardFiles(tx: Tx, accountId: AccountId, run: string, read: FilesRead): Promise<void>
@@ -209,12 +209,12 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
       return save(tx, place.accountId, { ...(open ?? fresh(place, record.kind, why)), run: place.run, of: record.id, why, state, changes: all, ...UNREAD, updatedAt: now(), decidedAt: state === 'open' ? null : now() })
     },
 
-    async suggestRecord(tx, place, kind, record, why, replaces) {
+    async suggestRecord(tx, place, kind, record, why, replaces, tests = null) {
       const all = await mine(tx, place)
       const open = replaces ? all.find(item => item.id === replaces && isOpen(item) && !item.of && item.kind === kind) : null
       if (replaces && !open) throw new HttpError(409, 'already_decided', 'That suggestion was already accepted, rejected or taken back.')
       if (!open && all.filter(item => !item.of && isOpen(item)).length >= MAX_NEW) throw new HttpError(422, 'too_many_suggestions', `There are already ${MAX_NEW} new records waiting for the person. Stop here and let them decide.`)
-      return save(tx, place.accountId, { ...(open ?? fresh(place, kind, why)), run: place.run, why, record, ...UNREAD, updatedAt: now() })
+      return save(tx, place.accountId, { ...(open ?? fresh(place, kind, why)), run: place.run, why, record, ...(tests && { tests }), ...UNREAD, updatedAt: now() })
     },
 
     async takeBack(tx, place, id) {
@@ -340,12 +340,18 @@ export function createSuggestionLane(factory: Factory): Lane {
     return createTestCaseIn(factory, tx, accountId, { project, title: name, body: text, preconditions, steps, ...first, also: second, proof })
   }
 
-  const make = async (tx: Tx, accountId: AccountId, { project, kind }: FactorySuggestion, record: SuggestedRecord, links: { parent: string | null; requirements: string[]; blockedBy: string[] }): Promise<{ id: string }> => {
+  const madeCases = async (tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<string[]> => {
+    const made: string[] = []
+    for (const id of ids) made.push((isSuggestionId(id) ? (await read(tx, accountId, id))?.made : null) ?? id)
+    return [...new Set(made)]
+  }
+
+  const make = async (tx: Tx, accountId: AccountId, { project, kind, tests }: FactorySuggestion, record: SuggestedRecord, links: { parent: string | null; requirements: string[]; blockedBy: string[] }): Promise<{ id: string }> => {
     const text = { project, title: record.title, body: record.body }
     if (kind === 'requirement') return createRequirementIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, []), parent: links.parent, section: requirementSection.parse(record.section) })
     if (kind === 'blueprint') return createBlueprintIn(factory, tx, accountId, { ...text, requirements: links.requirements, parent: links.parent, section: blueprintSection.parse(record.section) })
     if (kind === 'testCase') return makeTestCase(tx, accountId, { ...record, project })
-    return createWorkOrderIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, await approvedCriteria(tx, accountId, record)), outOfScope: record.outOfScope ?? '', blueprint: record.blueprint ?? '', blockedBy: links.blockedBy })
+    return createWorkOrderIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, await approvedCriteria(tx, accountId, record)), outOfScope: record.outOfScope ?? '', blueprint: record.blueprint ?? '', blockedBy: links.blockedBy, tests: tests && { ...tests, cases: await madeCases(tx, accountId, tests.cases) } })
   }
 
   const decideRecord = async (tx: Tx, accountId: AccountId, suggestion: FactorySuggestion, decision: 'accept' | 'reject', seen: string | undefined, done: Done): Promise<Answer> => {
@@ -406,7 +412,7 @@ export function createSuggestionLane(factory: Factory): Lane {
     for (const collection of [...Object.values(COLLECTION), 'factoryComments', SUGGESTIONS] as const) {
       for (const { id, data, deleted } of await records.list(accountId, collection, { tx })) {
         if (!data || deleted || made.has(id)) continue
-        const { made: own, ...rest } = data as Record<string, unknown>
+        const { made: own, tests: _tests, ...rest } = data as Record<string, unknown>
         if (own && made.has(String(own))) continue
         const text = JSON.stringify(rest)
         if ([...made].some(one => text.includes(`"${one}"`))) return true

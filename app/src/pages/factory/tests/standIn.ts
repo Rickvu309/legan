@@ -4,7 +4,7 @@ import { missing, refusal } from '../demoStore.ts'
 import { nowISO } from '../kit/clock.ts'
 import { blueprintsFor, comesToNothing, fixOf, unmergedFor } from '../fix.ts'
 
-type Asked = { repository?: string | null; workOrder?: string }
+type Asked = { repository?: string | null; workOrder?: string; steps?: boolean }
 
 export function recordTestResult(sent: TestResult): TestResult {
   const run = getState().testRuns?.find(one => one.id === sent.run)
@@ -16,7 +16,7 @@ export function recordTestResult(sent: TestResult): TestResult {
   return result
 }
 
-export function fixTestResult(id: string, { repository, workOrder }: Asked, make: (words: Record<string, unknown>, blueprint: string | null) => WorkOrder) {
+export function fixTestResult(id: string, { repository, workOrder, steps }: Asked, make: (words: Record<string, unknown>, blueprint: string | null) => WorkOrder) {
   const state = getState()
   const result = state.testResults?.find(one => one.id === id)
   const testCase = state.testCases?.find(one => one.id === result?.case)
@@ -29,7 +29,7 @@ export function fixTestResult(id: string, { repository, workOrder }: Asked, make
   const byId = (order: string | null | undefined) => state.workOrders?.find(one => one.id === order)
   const fix = byId(result.workOrder)
   const linked = (fix && !comesToNothing(fix) ? fix : byId(workOrder)) ?? make({
-    ...fixOf({ result, testCase, run, criteria }), type: 'fix', blockedBy, project: result.project, outOfScope: '', ready: false, repository: repository ?? null, target: null,
+    ...fixOf({ result, testCase, run, criteria }, { steps }), type: 'fix', blockedBy, project: result.project, outOfScope: '', ready: false, repository: repository ?? null, target: null,
     stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
   }, another ? null : blueprint?.id ?? null)
   patch('testResults', id, { workOrder: linked.id })

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { Project, PullRequest, TestCase, TestStatus } from '../../../../../shared/index.ts'
+import type { Project, PullRequest, TestCase } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, CellText, EmptyState, NothingFound, IconButton, RecordTable, SelectionBar, Sheet, toast, useHotkey, listCount, type RecordTableColumn } from '../../../design-system/index.ts'
 import { CreateButton } from '../frame/ModulePanel.tsx'
 import { navigate } from '../../../lib/router.ts'
@@ -11,8 +11,8 @@ import { editRecord, useRecords } from '../kit/useEdits.ts'
 import { CaseRecord } from './CaseRecord.tsx'
 import { Pager } from './Pager.tsx'
 import { CASES, TestTools } from './TestTools.tsx'
-import { RESULT, Standing } from './marks.tsx'
-import { countsAs, readyAgain, waitingFor, whenOf, type Last } from './model.ts'
+import { Standing, shownLabel, type Shown } from './marks.tsx'
+import { awaitsConfirm, countsAs, readyAgain, waitingFor, whenOf, type Last } from './model.ts'
 import { openNewTestCase } from './NewTestCase.tsx'
 import { openNewTestRun } from './NewTestRun.tsx'
 import { Labels, criterionItems, criterionText, requirementItems } from './pickers.tsx'
@@ -20,11 +20,10 @@ import { useLast, useOrders, useResults } from './store.ts'
 import { byText, matches, useListView, type First } from './view.ts'
 import { nowISO } from '../kit/clock.ts'
 
-type Row = TestCase & { requirementTitle: string; criterionText: string; last: Last; again: boolean; waiting: PullRequest | null; state: TestStatus | 'again' | 'waiting' }
+type Row = TestCase & { requirementTitle: string; criterionText: string; last: Last; again: boolean; waiting: PullRequest | null; state: Shown }
 
 const NO_REQUIREMENT = 'No requirement'
-const ORDER: readonly Row['state'][] = ['failed', 'again', 'waiting', 'blocked', 'untested', 'skipped', 'passed']
-const stateLabel = (state: Row['state']): string => state === 'again' ? 'Ready to test again' : state === 'waiting' ? 'Fix not merged yet' : RESULT[state].label
+const ORDER: readonly Row['state'][] = ['failed', 'again', 'waiting', 'confirm', 'blocked', 'untested', 'skipped', 'passed']
 
 const SORTS: Record<string, (a: Row, b: Row) => number> = {
   name: (a, b) => byText(a.title, b.title),
@@ -55,7 +54,7 @@ export function TestCases({ project, open }: { project: Project; open: string | 
     const last = lastOf(one)
     const again = readyAgain(last.result, orders)
     const waiting = waitingFor(last.result, orders)
-    return { ...one, last, again, waiting, requirementTitle: requirement?.title ?? '', criterionText: criterionText(requirement?.criteria ?? [], one.criterion) ?? '', state: again ? 'again' : waiting ? 'waiting' : countsAs(last) }
+    return { ...one, last, again, waiting, requirementTitle: requirement?.title ?? '', criterionText: criterionText(requirement?.criteria ?? [], one.criterion) ?? '', state: again ? 'again' : waiting ? 'waiting' : awaitsConfirm(last) ? 'confirm' : countsAs(last) }
   }), [cases, requirements, lastOf, orders])
   const shown = rows
     .filter(row => (!view.search.trim() || matches(view.search, row.title, row.key, row.requirementTitle, row.criterionText)) && passes('last', [row.state]) && passes('requirement', [row.requirement]) && passes('labels', row.labels.length ? row.labels : ['none']))
@@ -73,7 +72,7 @@ export function TestCases({ project, open }: { project: Project; open: string | 
 
   const groups = view.group === 'requirement'
     ? [...requirements.map(one => ({ id: one.id, label: one.title })), { id: 'none', label: NO_REQUIREMENT }].map(group => ({ ...group, rows: shown.filter(row => (row.requirementTitle ? row.requirement : 'none') === group.id) }))
-    : view.group === 'last' ? ORDER.map(state => ({ id: state, label: stateLabel(state), rows: shown.filter(row => row.state === state) })) : null
+    : view.group === 'last' ? ORDER.map(state => ({ id: state, label: shownLabel(state), rows: shown.filter(row => row.state === state) })) : null
   const filled = groups?.filter(group => group.rows.length).map(group => ({
     ...group, rows: view.closed.includes(group.id) ? [] : group.rows, count: group.rows.length, keepEmpty: true, open: !view.closed.includes(group.id),
     onToggle: () => set({ closed: view.closed.includes(group.id) ? view.closed.filter(id => id !== group.id) : [...view.closed, group.id] }),
@@ -112,7 +111,7 @@ export function TestCases({ project, open }: { project: Project; open: string | 
             options: [{ id: 'key', label: 'ID' }, { id: 'name', label: 'Name' }, { id: 'requirement', label: 'Requirement' }, { id: 'last', label: 'Last result' }, { id: 'updated', label: 'Updated' }] },
         ]}
         filters={[
-          filter('last', 'Last result', ORDER.map(state => ({ id: state, label: stateLabel(state), count: rows.filter(row => row.state === state).length })), 'facTests'),
+          filter('last', 'Last result', ORDER.map(state => ({ id: state, label: shownLabel(state), count: rows.filter(row => row.state === state).length })), 'facTests'),
           filter('requirement', 'Requirement', [...requirements.map(one => ({ id: one.id, label: one.title })), { id: 'none', label: NO_REQUIREMENT }], 'facRequirements'),
           filter('labels', 'Labels', [...labels.map(one => ({ id: one.id, label: one.name, iconNode: <span className="tst-dot" style={{ background: one.color }} /> })), { id: 'none', label: 'No label' }], 'tag'),
         ]} />

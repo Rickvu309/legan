@@ -543,7 +543,7 @@ test('a build takes no text from someone else with an answer, and the question s
   const run = await s.start(work(s.laptop.machineId))
   const spec = only(await s.claim(s.laptop.token))
   await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: 'Which zone?' }])
-  await assert.rejects(s.runs.answer(s.accountId, run.id, { text: 'In UTC.', quoted: [[0, 7]] }), { code: 'build_takes_no_quotes' })
+  await assert.rejects(s.runs.answer(s.accountId, run.id, { text: 'In UTC.', quoted: [[0, 7]], answer: [0, 7] }), { code: 'build_takes_no_quotes' })
   assert.equal(await s.state(run), 'waiting_input')
   assert.equal((await s.runs.answer(s.accountId, run.id, { text: 'In UTC.', quoted: [] })).message, 'In UTC.')
 })

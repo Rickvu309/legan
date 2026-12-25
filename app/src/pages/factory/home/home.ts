@@ -11,7 +11,7 @@ import { onGitHub } from '../kit/repository.ts'
 import { ALL_STAGES, factsOf } from '../kit/stages.ts'
 import { reviewPath } from '../review/paths.ts'
 import { joinItems } from '../feedback/model.ts'
-import { archivedIn, casesIn, isUnfixed, keptAt, lastOf, readyAgain, resultIn, resultsOf } from '../tests/model.ts'
+import { archivedIn, casesIn, isUnfixed, keptAt, lastOf, passesToConfirm, readyAgain, resultIn, resultsOf } from '../tests/model.ts'
 
 export type HomeFacts = {
   project: string
@@ -146,6 +146,16 @@ function failedTests({ testCases, testResults, every }: HomeFacts): HomeRow[] {
   })
 }
 
+function passes({ project, testCases, testRuns, testResults }: HomeFacts): HomeRow[] {
+  const results = resultsOf(testResults)
+  const cases = byId(testCases)
+  const waiting = testRuns.filter(run => !run.completedAt).flatMap(run => passesToConfirm(run, results).filter(one => cases.has(one.case)).map(one => ({ run, at: keptAt(one) })))
+  const [first] = waiting
+  if (!first) return []
+  const to = waiting.every(one => one.run === first.run) ? recordPath('testRun', first.run.key) : listPath('testRun', project)
+  return [{ id: 'to-confirm', count: waiting.length, module: 'tests', to, title: many(waiting.length, 'pass to confirm', 'passes to confirm'), key: null, mark: { of: 'icon', icon: 'facTests' }, step: 'Look and confirm', at: waiting.map(one => one.at).toSorted().at(-1)! }]
+}
+
 function testAgain({ project, testCases, testRuns, testResults, every, deliveries }: HomeFacts): HomeRow[] {
   const results = resultsOf(testResults)
   const cases = byId(testCases)
@@ -202,6 +212,7 @@ export const needsYou = (facts: HomeFacts): HomeRow[] => [
   ...waitingProposals(facts),
   ...waitingLessons(facts),
   ...failedTests(facts),
+  ...passes(facts),
   ...testAgain(facts),
   ...newFeedback(facts),
 ].toSorted(newest)

@@ -15,6 +15,7 @@ import { readTarget, usualChoice, usualTarget } from '../target/target.ts'
 import { useLastTarget, useTargetFacts } from '../target/useTarget.ts'
 import { ComposeMore, ComposePlan, type Plan } from './ComposePlan.tsx'
 import { fitting, planned } from './fitting.ts'
+import { foundKey, takeOldDraft } from './foundKey.ts'
 import { blueprintItems } from './menus.tsx'
 import { offersOf, withOffers } from './offers.ts'
 import { useRepositories } from './repositories.ts'
@@ -41,6 +42,7 @@ export function openNewWorkOrder({ project, blueprint, phase, assignee, parent, 
   }
   const from = blueprint && getState().blueprints?.find(one => one.id === blueprint)
   const where = project ?? (from ? from.project : projectHere())
+  if (found) takeOldDraft(found.from)
   openComposer(close => <NewWorkOrder project={where} blueprint={blueprint ?? null} links={{ phase, assignee, parent, priority, labels, type }} found={found ?? null} close={close} />)
 }
 
@@ -58,7 +60,7 @@ function NewWorkOrder({ project, blueprint: linked, links, found, close }: { pro
   const [carried] = useState(() => found ? worded(found.words) : { title: getState().blueprints?.find(one => one.id === linked)?.title ?? '', text: '' })
   const form = useNewRecord<Extra>({
     kind: 'workOrder', project, carried: carried.title, carriedText: carried.text, close,
-    ...(found && { keptAt: `factory:order-from:${found.from.attempt}:${found.from.finding}` as const }),
+    ...(found && { keptAt: foundKey(found.from) }),
     extra: { phase: currentPhase(project), priority: null, assignee: me, labels: [], type: null, parent: null, blockedBy: [], blueprint: null, criteria: [], repository: null, target: null },
     chosen: given(links),
     send: (input, { blueprint, criteria, repository, target, ...plan }) => factoryApi().createWorkOrder({ ...input, ...planned(plan), ...(blueprint && { blueprint }), ...(found && { from: found.from }), criteria, repository, ...(target && { target }) }),
