@@ -72,7 +72,7 @@ export function useAccounts(): Account[] {
   return useMemo(() => accountsOf({ computers, agentAccounts, aiSources }), [computers, agentAccounts, aiSources])
 }
 
-const CLAUDE_ONLY: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat'])
+const CLAUDE_ONLY: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat', 'test'])
 
 const takes = (kind: WorkKind, { agent }: Account): boolean => agent === 'claude' || !CLAUDE_ONLY.has(kind)
 

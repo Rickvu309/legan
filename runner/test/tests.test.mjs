@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+import { readPlan } from '../tests.mjs'
+import { UNIX, builder, editOnly, plainly } from './builder.mjs'
+import { commit, run } from './git-fixture.mjs'
+import { eventually } from './harness.mjs'
+
+const files = { '.gitignore': 'deps/\n', 'src/sum.js': 'export const sum = (a, b) => a - b\n' }
+const FIXED = { 'src/sum.js': 'export const sum = (a, b) => a + b\n' }
+const KEY = 'sk-ant-api03-planted-key-of-this-test-0000000000'
+const said = commands => `done(${JSON.stringify(['Chosen.', '```legan', JSON.stringify({ commands: commands.map((one, i) => ({ n: i + 1, expected: 'It holds.', why: '', ...(typeof one === 'string' ? { command: one } : one) })) }), '```'].join('\n'))})`
+
+async function testing(t, options = {}) {
+  const b = await builder(t, { files, ...options })
+  const tested = commit(b.folder, FIXED, 'The attempt')
+  run(b.folder, 'branch', 'legan/wo-1-attempt-1')
+  const ask = (prompt, more = {}, spec = {}) => b.order(prompt, { action: 'test', testRun: 'run1', commit: tested, cases: ['c1'], title: undefined, from: undefined, ...more }, spec)
+  const events = (task, type) => b.backend.events(task.id).filter(event => event.type === type)
+  const testAll = async (commands, more = {}) => {
+    const task = ask(said(commands), { cases: commands.map((_, i) => `c${i + 1}`), ...more })
+    const last = await b.last(task)
+    return { task, last, plan: events(task, 'testPlan')[0]?.plan, results: events(task, 'testResult').map(({ result }) => result) }
+  }
+  return { ...b, tested, ask, events, testAll }
+}
+
+const short = ({ case: id, exitCode, blocked }) => [id, exitCode, blocked]
+
+test('an agent chooses, the plan is sent once, and each command runs on a fresh copy of the attempt with its packages', UNIX, async t => {
+  const b = await testing(t, { install: 'mkdir deps && echo installed > deps/tool' })
+  const branches = run(b.folder, 'branch', '--list')
+  const { task, last, plan, results } = await b.testAll(['grep -q "a + b" src/sum.js && cat deps/tool && echo x > left.txt && echo y > deps/more', 'test ! -e left.txt && test ! -e deps/more', 'echo wrong; exit 3'])
+  assert.deepEqual([last.type, last.text, last.costUsd], ['done', '', 0.002], JSON.stringify(last))
+  assert.deepEqual(plan.map(({ case: id, expected }) => [id, expected]), [['c1', 'It holds.'], ['c2', 'It holds.'], ['c3', 'It holds.']])
+  assert.deepEqual(results.map(short), [['c1', 0, null], ['c2', 0, null], ['c3', 3, null]])
+  assert.deepEqual(results.map(one => one.command), plan.map(one => one.command))
+  assert.match(b.fileOf(results[0].log), /installed/)
+  assert.match(b.fileOf(results[2].log), /wrong/)
+  assert.equal(b.events(task, 'testPlan').length, 1)
+  assert.equal(run(b.folder, 'branch', '--list'), branches, 'no branch is made')
+  assert.ok(!readdirSync(b.home.work).some(name => name.startsWith('order-') && existsSync(join(b.home.work, name, 'code'))), 'the copy does not stay')
+})
+
+test('no command runs before the server has the plan', UNIX, async t => {
+  const b = await testing(t)
+  const mark = join(b.home.home, 'ran')
+  const task = b.ask(said([`touch ${mark}`]))
+  let refusedUntil = 0
+  let ranBefore = false
+  b.backend.runs.get(task.id).onPost.push(events => {
+    if (!events.some(event => event.type === 'testPlan')) return false
+    ranBefore ||= existsSync(mark)
+    refusedUntil ||= Date.now() + 3000
+    return Date.now() < refusedUntil
+  })
+  assert.equal((await b.last(task)).type, 'done')
+  assert.deepEqual([refusedUntil > 0, ranBefore, existsSync(mark)], [true, false, true])
+  const order = b.backend.events(task.id).map(event => event.type)
+  assert.ok(order.indexOf('testPlan') < order.indexOf('testResult'))
+})
+
+test('the agent that chooses can not run a command itself', UNIX, async t => {
+  const b = await testing(t)
+  const seen = join(b.home.home, 'argv')
+  const looks = `fs.writeFileSync(${JSON.stringify(seen)}, JSON.stringify(process.argv)); `
+  const argv = () => JSON.parse(readFileSync(seen, 'utf8')).join(' ')
+  assert.equal((await b.last(b.ask(looks + said(['true'])))).type, 'done')
+  assert.doesNotMatch(argv(), /\bBash\b(?!\()/)
+  await b.last(b.order(`${looks}done('Nothing.')`))
+  assert.match(argv(), /\bBash\b/, 'a build may')
+})
+
+test('a command that never started, was not found, ran too long or needs the internet is blocked with its reason, and never a failed test', UNIX, async t => {
+  const b = await testing(t, { buildCheckMs: 1500, checks: ['npm run e2e'] })
+  b.home.writeRepos(b.home.readRepos().map(repo => ({ ...repo, checks: repo.checks.map(check => ({ ...check, online: true })) })))
+  const { last, results } = await b.testAll([
+    'legan-no-such-program --all', './src/sum.js', 'sh -c "exit 127"', 'sleep 60', 'echo "getaddrinfo ENOTFOUND example.net"; exit 1', 'npm run e2e',
+    { command: '', why: 'Nothing here covers it.' }, 'A=1 sh -c "exit 126"', 'exit 7',
+  ])
+  assert.equal(last.type, 'done', JSON.stringify(last))
+  const NOT_FOUND = 'The command, or a program it needs, couldn’t be started on this computer, so this says nothing about the code.'
+  assert.deepEqual(results.map(one => one.blocked), [
+    NOT_FOUND, NOT_FOUND, null, 'The command was still running after 1 minute, so Legan stopped it.', 'The command needs the internet, and the agent’s commands run without it.',
+    'This check needs the internet, and the agent’s commands run without it.', 'The agent chose no command. Nothing here covers it.', null, null,
+  ])
+  assert.deepEqual([results[2].exitCode, results[5].exitCode, results[6].exitCode, results[7].exitCode, results[8].exitCode], [127, null, null, 126, 7])
+})
+
+test('commands lose their sandbox halfway: what ran keeps its result, and nothing runs without it', UNIX, async t => {
+  let problem = null
+  const ran = []
+  const contained = (command, place) => {
+    ran.push(command)
+    return command === 'second' ? (problem = 'It is gone.', plainly.contained('echo "bwrap: No permissions to create a new namespace" >&2; exit 1', place)) : plainly.contained(command, place)
+  }
+  const b = await testing(t, { sandbox: { problem: async () => problem, contained } })
+  const { results } = await b.testAll(['true', 'second', 'echo third'])
+  assert.deepEqual(results.map(one => one.blocked), [null, ...Array(2).fill('The safety sandbox stopped working on this computer. It is gone.')])
+  assert.ok(!ran.includes('echo third'))
+})
+
+test('without a sandbox no agent starts and no command runs', UNIX, async t => {
+  const b = await testing(t, { sandbox: editOnly })
+  const { task, last, plan } = await b.testAll(['true'])
+  assert.deepEqual([last.type, last.reason, plan], ['failed', 'sandbox_unavailable', undefined])
+  assert.match(last.error, /No sandbox in this test\./)
+  assert.ok(!b.events(task, 'started').length)
+})
+
+test('a stop ends the command that runs, keeps the results there are, and starts no other', UNIX, async t => {
+  const b = await testing(t)
+  const [begun, third] = ['begun', 'third'].map(name => join(b.home.home, name))
+  const task = b.ask(said(['true', `touch ${begun}; sleep 60`, `touch ${third}`]), { cases: ['c1', 'c2', 'c3'] })
+  await eventually(() => existsSync(begun), 'the second command')
+  b.backend.askStop(task.id)
+  assert.equal((await b.last(task)).type, 'stopped')
+  assert.deepEqual(b.events(task, 'testResult').map(({ result }) => short(result)), [['c1', 0, null]])
+  assert.equal(existsSync(third), false)
+})
+
+test('a restart while the commands run ends the test with the reason, and runs none of them again', UNIX, async t => {
+  const b = await testing(t)
+  const count = join(b.home.home, 'count')
+  const task = b.ask(said(['true', `echo x >> ${count}; sleep 60`]), { cases: ['c1', 'c2'] })
+  await eventually(() => existsSync(count), 'the second command')
+  await b.runner.close()
+  b.start()
+  const last = await b.last(task)
+  assert.deepEqual([last.type, last.reason], ['failed', 'runner_restarted'])
+  assert.deepEqual(b.events(task, 'testResult').map(({ result }) => short(result)), [['c1', 0, null]])
+  assert.equal(readFileSync(count, 'utf8'), 'x\n')
+})
+
+test('the time for one job is over: the commands that are left are blocked and the test still ends', UNIX, async t => {
+  const b = await testing(t, { buildMs: 4000 })
+  const { last, results } = await b.testAll(['sleep 30', 'true'])
+  assert.equal(last.type, 'done', JSON.stringify(last))
+  assert.match(results[0].blocked, /still running/)
+  assert.equal(results[1].blocked, 'The time for one job was over before this command could start. Run the agent again.')
+})
+
+test('an attempt whose commit is gone, a computer without the repository, an agent without a list and Codex each end the test with a reason', UNIX, async t => {
+  const b = await testing(t)
+  for (const [prompt, more, spec, reason] of [
+    [said(['true']), { commit: 'f'.repeat(40) }, {}, 'commit_missing'],
+    [said(['true']), { repository: 'github.com/example/other' }, {}, 'repo_missing'],
+    ["done('I ran everything and it works.')", {}, {}, 'report_unreadable'],
+    [said(['true']), {}, { agent: 'codex' }, undefined],
+    [said(['true']), { cases: Array.from({ length: 21 }, (_, i) => `c${i}`) }, {}, undefined],
+  ]) {
+    const task = b.ask(prompt, more, spec)
+    const last = await b.last(task)
+    assert.deepEqual([last.type, last.reason], ['failed', reason], JSON.stringify(last))
+    assert.ok(last.error)
+    assert.deepEqual([b.events(task, 'testPlan'), b.events(task, 'testResult')], [[], []])
+  }
+})
+
+test('a plan holds one line for each case that was asked, without a key, a hidden character or a case nobody asked for', () => {
+  const online = new Set(['npm run e2e'])
+  const read = commands => readPlan(['```legan', JSON.stringify({ commands }), '```'].join('\n'), ['a', 'b'], { online })
+  const [one, two] = read([{ n: 2, command: 'echo two', expected: 'Two.' }, { n: 1, command: ' echo one ', expected: 'One\nline.' }, { n: 3, command: 'echo three' }, { n: 1, command: 'echo again' }])
+  assert.deepEqual([one, two], [{ item: { case: 'a', command: 'echo one', expected: 'One line.' }, blocked: null }, { item: { case: 'b', command: 'echo two', expected: 'Two.' }, blocked: null }])
+  const [missing] = read([])
+  assert.deepEqual(missing, { item: { case: 'a', command: '', expected: '', why: '' }, blocked: 'The agent chose no command.' })
+  const first = command => read([{ n: 1, command, expected: 'x' }])[0]
+  assert.equal(first('npm run e2e').blocked, 'This check needs the internet, and the agent’s commands run without it.')
+  const held = first(`curl -H "x-api-key: ${KEY}" x`)
+  assert.equal(held.blocked, 'The command holds what looks like a key, so Legan didn’t run it.')
+  assert.ok(!JSON.stringify(held).includes('planted'))
+  for (const command of ['echo one\necho two', 'echo \u202Eevil', 'echo \u200Bx', 'echo \u001b[2J', 'echo \ud800']) assert.deepEqual([first(command).item.command, first(command).blocked], ['', 'Its command wasn’t one plain line.'], JSON.stringify(command))
+  assert.deepEqual([first('x'.repeat(2001)).item.command, first('x'.repeat(2001)).blocked], ['', 'Its command was longer than 2,000 characters.'])
+  for (const text of ['', 'No list.', '```legan\n{"commands":\n```', '```legan\n{"criteria":[]}\n```']) assert.throws(() => readPlan(text, ['a']), { reason: 'report_unreadable' })
+})

@@ -22,12 +22,13 @@ export type Placed = { source: string | null; label: string | null; machine: str
 
 export type Chosen = Placed & { agent: AgentId | null; model: string | null; reason: SourceReason; bound: Bound | null }
 
-export type Refusal = 'not_your_source' | 'source_unknown' | 'needs_claude' | 'machine_unknown' | 'cannot_start'
+export type Refusal = 'not_your_source' | 'source_unknown' | 'needs_claude' | 'machine_unknown' | 'only_its_own_account' | 'cannot_start'
 
 export type Decision = Chosen | { refused: Refusal; waits: WaitsFor | null; source?: string | null }
 
 export const NO_AI: ReadonlySet<WorkKind> = new Set(['delivery', 'checks'])
-export const CLAUDE_ONLY: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat'])
+export const CLAUDE_ONLY: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat', 'test'])
+const OWN_ACCOUNT_ONLY: ReadonlySet<WorkKind> = new Set(['test'])
 const NEVER_WAITS: ReadonlySet<WorkKind> = new Set(['build', 'test'])
 
 const holds = (place: SourcePlace, key: string): boolean => place.source === key || place.own === key
@@ -157,7 +158,7 @@ export function decide(ask: RuleAsk, all: RuleFacts): Decision {
     model = earlier.model
     reason = 'continues'
   } else {
-    bound = { agent: setting.agent, source: setting.source, only: null, prefer: null, repository, lent: false }
+    bound = { agent: setting.agent, source: setting.source, only: OWN_ACCOUNT_ONLY.has(kind) ? ask.machine ?? null : null, prefer: null, repository, lent: false }
     model = setting.model ?? facts.places.find(p => holds(p, setting.source ?? ''))?.custom?.model ?? null
     reason = bound.source === null ? 'default_agent' : 'your_setting'
   }
@@ -166,6 +167,7 @@ export function decide(ask: RuleAsk, all: RuleFacts): Decision {
   if (notYours(bound, all)) return { refused: 'not_your_source', waits: null }
   if (claudeOnly && bound.agent !== 'claude') return { refused: 'needs_claude', waits: null }
   const placed = placeFor(bound, facts)
+  if (OWN_ACCOUNT_ONLY.has(kind) && (bound.lent || [bound.source, placed.source].some(source => isHubKey(source) || facts.places.some(p => p.custom && holds(p, source ?? ''))))) return { refused: 'only_its_own_account', waits: null }
   if (placed.waits && NEVER_WAITS.has(kind) && !(reason === 'continues' && ask.machine)) return { refused: 'cannot_start', waits: placed.waits, source: placed.source }
   return { ...placed, agent: bound.agent, model, reason, bound: { ...bound, source: placed.source, ...(placed.hubBecause && { hubBecause: placed.hubBecause }) } }
 }

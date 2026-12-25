@@ -581,6 +581,7 @@ test('a run keeps the agent’s list beside its evidence, and a list it can’t 
   }
 })
 
-test('an agent works in a build, and in no delivery and no try of the checks', () => {
+test('an agent works in a build and in a test, and in no delivery and no try of the checks', () => {
   assert.deepEqual([build(), deliver, { action: 'checks', order: null, key: null, attempt: null, repository: 'github.com/a/b', commit: null, install: true, online: true } as const, null].map(hasAgent), [true, false, false, false])
+  assert.equal(hasAgent({ action: 'test', order: 'o', key: 'WO-1', attempt: 1, testRun: 't', repository: 'github.com/a/b', commit: 'a'.repeat(40), cases: ['c'], account: 'x', proxy: null }), true)
 })

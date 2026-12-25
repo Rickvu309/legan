@@ -68,7 +68,9 @@ test('each state says where it is, counts only what this press recorded, and giv
   assert.equal(says({}), 'The agent is testing on Studio. 1 of 3 done.')
   assert.equal(says({ state: 'ended' }), 'The agent finished at 9:30 with 1 result.')
   assert.equal(says({ state: 'stopped' }), 'The agent was stopped at 9:30 after 1 result.')
-  assert.equal(says({ state: 'failed', reason: 'The sandbox didn’t start.' }), 'The agent couldn’t start. The sandbox didn’t start.')
+  assert.equal(says({ state: 'stopped', reason: 'Legan lost contact with the computer.' }), 'The agent stopped at 9:30 after 1 result. Legan lost contact with the computer.')
+  assert.equal(says({ state: 'queued', reason: 'It’s offline.', note: 'Codex can’t test yet.' }), 'The agent is waiting for Studio. It’s offline. Codex can’t test yet.')
+  assert.equal(says({ state: 'failed', reason: 'The sandbox didn’t start.' }), 'The agent couldn’t test. The sandbox didn’t start.')
   assert.deepEqual((['queued', 'planning', 'running', 'stopping', 'ended', 'stopped', 'failed'] as const).filter(state => isActive({ state })), ['queued', 'planning', 'running', 'stopping'])
 })
 

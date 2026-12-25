@@ -29,6 +29,7 @@ import { isHiddenPiece } from './stream-json.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
 import { conversationGone } from './stream-json.mjs'
 import { tailnetOf } from './tailscale.mjs'
+import { invalidTest, testAttempt } from './tests.mjs'
 import { build, canCheckAgain, checkAgain, forgetOld, hasAgent, invalidJob, tryChecks } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
 
@@ -212,6 +213,17 @@ export function createRunner({
     void flush(run)
   }
 
+  function delivered(run, event) {
+    const { promise, resolve, reject } = Promise.withResolvers()
+    const { signal } = run.work
+    const stop = () => reject(signal.reason)
+    if (signal.aborted) stop()
+    else signal.addEventListener('abort', stop, { once: true })
+    emit(run, event)
+    run.waits = [...run.waits ?? [], { seq: run.seq, resolve }]
+    return promise.finally(() => signal.removeEventListener('abort', stop))
+  }
+
   async function flush(run, beat = false) {
     if (run.flushing || lifetime.signal.aborted) return
     run.flushing = true
@@ -239,6 +251,8 @@ export function createRunner({
         run.pending = run.pending.filter(e => e.seq > last)
         run.acked = Math.max(run.acked, last)
         if (answer?.stop) dispatch(run, { type: 'stop', working: jobs.has(run) })
+        for (const wait of run.waits ?? []) if (wait.seq <= run.acked) wait.resolve()
+        if (run.waits) run.waits = run.waits.filter(wait => wait.seq > run.acked)
         if (run.state === 'settling' && !run.pending.length) dispatch(run, { type: 'acked' })
       }
     } finally {
@@ -311,8 +325,8 @@ export function createRunner({
   function jobProblem(run) {
     if (run.job.action === 'deliver') return null
     if (run.job.action === 'checks') return invalidJob(run.job)
-    if (run.job.action !== 'build') return 'This computer’s Legan runner is too old for this work. It updates itself when it is idle, so try again later.'
-    return invalidRun({ ...run, resumeSessionId: null }, secrets) ?? invalidJob(run.job)
+    if (!hasAgent(run.job)) return 'This computer’s Legan runner is too old for this work. It updates itself when it is idle, so try again later.'
+    return invalidRun({ ...run, resumeSessionId: null }, secrets) ?? (run.job.action === 'test' ? invalidTest(run) : invalidJob(run.job))
   }
 
   function prepare(run) {
@@ -400,7 +414,7 @@ export function createRunner({
 
   function agentFor(run, source) {
     const { agent, job } = run
-    const start = options => localAgent({ commands, sandboxed: !blocked, killGraceMs, source, refusalIn: keyCheck(run), onKept: keptBy(run) })(options)
+    const start = options => localAgent({ commands, sandboxed: !blocked && job.action === 'build', killGraceMs, source, refusalIn: keyCheck(run), onKept: keptBy(run) })(options)
     const runLocal = async options => {
       const problem = await signInProblem(run)
       if (problem) throw Object.assign(new Error(problem.error), { reason: problem.reason })
@@ -429,9 +443,11 @@ export function createRunner({
     const refusal = needsAgentHere(run) && (buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked }) ?? await signInProblem(run))
     if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
     const source = await sourceOf(run)
-    return build(job, {
+    const does = job.action === 'test' ? testAttempt : build
+    return does(job, {
       ...buildContext(run), agent, model, prompt, limitMs: buildMs, ...agentFor(run, source),
       onAgent: () => dispatch(run, { type: 'spawned' }), onDone: () => dispatch(run, { type: 'finished' }),
+      saved: event => delivered(run, event),
       onBuilt: built => { run.built = redactAll(built, secrets); save(run) },
     }).finally(() => source?.close())
   }

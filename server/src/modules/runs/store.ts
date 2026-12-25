@@ -4,7 +4,7 @@ import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
 import { isHubKey, type Computer, type ComputerAgent, type MachineChange, type MachineRef, type MachinesHandle, type PollRequest, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
-import type { AgentRun, AgentSession, CheckedCommit, Computer as SharedComputer, FilesRead, PlanLimit, PullRequest, QueuedCause, RunChoice, RunRead, SaidByNumber, SourceAnswer, SourcePick, SourcePlace, Stored, WorkAnswer, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
+import type { AgentRun, AgentSession, CheckedCommit, Computer as SharedComputer, FilesRead, PlanLimit, PullRequest, QueuedCause, RunChoice, RunRead, RanTests, SaidByNumber, SourceAnswer, SourcePick, SourcePlace, Stored, WorkAnswer, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
 import { answerFor, choose, namesItsOwn, NOT_YOUR_SOURCE, placeAgain, type Asked, type Choice, type Known } from './choose.ts'
 import { documentsOf, readContext, type RunFile } from './context.ts'
 import { compactEvents } from './compact.ts'
@@ -22,7 +22,7 @@ import { fitSession, SESSION_BYTES } from './fit.ts'
 import { readyForTurn, TURN_CLEARED, turnOutcome, turnWait, type TurnKeeper, type TurnWait } from './turn.ts'
 import { computersPage, isAddress, saysLine, saysWaiting } from './waits.ts'
 import type { Wake } from './wake.ts'
-import { UNREADABLE, answeredPrompt, hasAgent, saidBy, workResult, type BuildSpec } from './work.ts'
+import { UNREADABLE, answeredPrompt, hasAgent, plannedBy, ranBy, saidBy, workResult, type BuildSpec } from './work.ts'
 
 export type Agent = 'claude' | 'codex'
 export type { RunState }
@@ -78,6 +78,7 @@ export type RunView = {
   said: SaidByNumber | null
   pullRequest: PullRequest | null
   checked: CheckedCommit | null
+  tests: RanTests | null
   factory: FactoryPlace | null
   mode: RunMode | null
   web: boolean
@@ -179,6 +180,7 @@ type RunRow = {
   said: SaidByNumber | null
   pull_request: PullRequest | null
   checked: CheckedCommit | null
+  tests: RanTests | null
   slides_check: string | null
   factory: FactoryPlace | null
   continued: boolean
@@ -327,7 +329,9 @@ function waitingForSignIn(signIns: SignIns, agent: Agent, computer: Computer, pa
 
 type Settings = { settings: unknown }
 
-const KIND_OF: Record<WorkSpec['action'], WorkKind> = { build: 'build', deliver: 'delivery', checks: 'checks' }
+const KIND_OF: Record<WorkSpec['action'], WorkKind> = { build: 'build', deliver: 'delivery', checks: 'checks', test: 'test' }
+
+const hasSession = (work: WorkSpec | null): boolean => work?.action !== 'checks' && work?.action !== 'test'
 
 type KindRow = Pick<RunRow, 'kind' | 'work' | 'factory' | 'document_id'>
 
@@ -510,6 +514,7 @@ function view(row: RunRow): RunView {
     said: row.said,
     pullRequest: row.pull_request,
     checked: row.checked,
+    tests: row.tests,
     factory: row.factory,
     mode: row.mode,
     web: row.web,
@@ -629,14 +634,14 @@ function sessionRun(row: RunRow): SessionRun {
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, plan_limit, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, checked, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats, read`
+  question, result_text, error, reason, plan_limit, result_files, cost_usd, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, checked, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats, read, tests`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'said', 'pull_request', 'checked', 'continued', 'sign_in', 'source', 'source_label', 'computer_reason', 'bound', 'read',
+  'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'said', 'pull_request', 'checked', 'continued', 'sign_in', 'source', 'source_label', 'computer_reason', 'bound', 'read', 'tests',
 ] as const
 
-const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'said', 'pull_request', 'checked', 'bound', 'plan_limit', 'read'])
+const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'said', 'pull_request', 'checked', 'bound', 'plan_limit', 'read', 'tests'])
 
 function toEvent(row: { seq: number; type: string; data: Record<string, unknown>; created_at: Date }): StoredEvent {
   return { seq: row.seq, type: row.type, at: row.created_at.toISOString(), data: row.data }
@@ -676,6 +681,7 @@ const CHECKS_FROM = [0, 2, 14]
 const HOLDS_FROM: Record<Agent, readonly number[]> = { claude: [0, 2, 30], codex: [0, 2, 34] }
 const MODES_FROM = [0, 2, 40]
 const READS_FROM = [0, 2, 87]
+const TESTS_FROM = [0, 2, 98]
 export const FACTORY_CHARS = 160_000
 
 function isAtLeast(version: string | null, least: readonly number[]): boolean {
@@ -695,7 +701,7 @@ export const holdsRuns = (agent: Agent, computer: Held, triesWindows = false): b
 const knowsModes = (version: string | null): boolean => isAtLeast(version, MODES_FROM)
 
 const mayTake = (run: Pick<RunRow, 'agent' | 'work' | 'mode'>, computer: Held, triesWindows: boolean): boolean =>
-  run.work !== null || (holdsRuns(run.agent, computer, triesWindows) && (!needsModes(run) || knowsModes(computer.runnerVersion ?? null)))
+  run.work !== null ? run.work.action !== 'test' || isAtLeast(computer.runnerVersion ?? null, TESTS_FROM) : (holdsRuns(run.agent, computer, triesWindows) && (!needsModes(run) || knowsModes(computer.runnerVersion ?? null)))
 
 function promptOf(row: RunRow, version: string | null, tools: RunTools | null): string {
   const rules = [row.check_rules, tools && row.slides_check, row.read && readRules(row.read)].filter(Boolean).join('\n')
@@ -754,7 +760,7 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
     case 'done': {
       Object.assign(row, { result_text: str(event['text'], 200_000) ?? '', result_files: listed(event['files']), unchecked: event['unchecked'] === true, cost_usd: num(event['costUsd']), duration_ms: num(event['durationMs']) })
       const result = row.work && workResult(row.work, event, id => files.has(id))
-      if (result) Object.assign(row, 'evidence' in result ? { evidence: result.evidence, said: row.work && saidBy(row.work, event) } : 'checked' in result ? { checked: result.checked } : { pull_request: result.pullRequest })
+      if (result && !('tested' in result)) Object.assign(row, 'evidence' in result ? { evidence: result.evidence, said: row.work && saidBy(row.work, event) } : 'checked' in result ? { checked: result.checked } : { pull_request: result.pullRequest })
       return end('done')
     }
     case 'question':
@@ -768,6 +774,12 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
     case 'stopped':
       Object.assign(row, { cost_usd: num(event['costUsd']), ...unfinished() })
       return end('stopped')
+    case 'testPlan':
+      if (row.work) row.tests = plannedBy(row.work, row.tests, event)
+      return { ended: false, significant: true }
+    case 'testResult':
+      row.tests = ranBy(row.tests, event, id => files.has(id))
+      return { ended: false, significant: true }
     default:
       return { ended: false, significant: false }
   }
@@ -917,7 +929,7 @@ export type Store = {
   answerWork(accountId: AccountId, runId: RunId, answer: { text: string; requestId: string | null }): Promise<RunView>
   buildOf(q: Queryable, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   answersOf(q: Queryable, accountId: AccountId, order: string): Promise<WorkAnswer[]>
-  find(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  find(accountId: AccountId, runId: RunId, tx?: Tx): Promise<RunView | null>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   givenTo(accountId: AccountId, runId: RunId): Promise<string[]>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
@@ -1216,7 +1228,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (row.turn) return
     await records.mutate(row.account_id, ORIGIN, [{ mutationId: `runs:${row.id}:${row.rev}`, collection: RUNS_COLLECTION, id: row.id, op: 'put', data: recordData(row) }], { tx })
     if (!session) return
-    if (row.work?.action !== 'checks') await showSession(tx, row, row.rev)
+    if (hasSession(row.work)) await showSession(tx, row, row.rev)
     if (row.work) await platform.outbox.add(tx, WORK_TOPIC, `${row.id}:${row.rev}`, { runId: row.id, accountId: row.account_id } satisfies WorkRunChanged)
   }
 
@@ -1634,7 +1646,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const computers = await machines.list(accountId)
     const hub = hasAgent(input.work) && isHubKey(input.work.account) ? input.work.account : null
     const pick = input.pick ?? (platform.config.router || !hub ? null : { source: hub, model: input.model, machine: input.machineId })
-    const known = platform.config.router || hub ? await chooserFacts(tx, accountId, computers, await settingsOf(accountId, tx)) : null
+    const known = platform.config.router || hub || kind === 'test' ? await chooserFacts(tx, accountId, computers, await settingsOf(accountId, tx)) : null
     const chosen = known && choose(
       { kind, starter: input.startedBy, pick: answered ? null : pick, earlier: before && earlierOf(before), repository: input.work.repository, machine: answered || kind !== 'build' ? input.machineId : null },
       known,
@@ -1656,7 +1668,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         folderFor(input.sessionId), input.machineId, waiting?.text ?? null, waiting?.cause ?? null, clock.now(), JSON.stringify(input.work), kind, ...choiceColumns(chosen).slice(0, 4), bound && JSON.stringify(bound), input.startedBy],
     )
     if (!inserted) throw new Error('A work run was not written.')
-    if (kind !== 'checks') await ensureSession(tx, inserted, { ask: true, message: input.message, quoted: null, inputs: [], title: input.title }, false)
+    if (hasSession(input.work)) await ensureSession(tx, inserted, { ask: true, message: input.message, quoted: null, inputs: [], title: input.title }, false)
     await show(tx, inserted, true)
     await notice(tx, inserted, 'inbox-start')
     await wake.notify(tx, accountId)
@@ -1675,8 +1687,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     })
   }
 
-  async function find(accountId: AccountId, runId: RunId): Promise<RunRow | null> {
-    return one(db, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null`, [accountId, runId])
+  async function find(accountId: AccountId, runId: RunId, q: Queryable = db): Promise<RunRow | null> {
+    return one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null`, [accountId, runId])
   }
 
   async function stopRow(tx: Tx, row: RunRow): Promise<void> {
@@ -2111,7 +2123,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         log.info('runs.back', { state: row.state, queued: true })
       }
       const files = new Map<string, RunFile>()
-      if (heard.some(e => e.type === 'done')) {
+      if (heard.some(e => e.type === 'done' || e.type === 'testResult')) {
         const { rows } = await tx.query<{ file_id: FileId; path: string }>('select file_id, path from runs_artifacts where run_id = $1', [row.id])
         for (const r of rows) files.set(r.file_id, { fileId: r.file_id, path: r.path })
       }
@@ -2547,8 +2559,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     answerWork,
     buildOf,
     answersOf,
-    find: async (accountId: AccountId, runId: RunId) => {
-      const row = await find(accountId, runId)
+    find: async (accountId: AccountId, runId: RunId, tx?: Tx) => {
+      const row = await find(accountId, runId, tx)
       return row ? view(row) : null
     },
     wroteOutside,

@@ -39,6 +39,7 @@ const REFUSED: Record<Exclude<Refusal, 'cannot_start'>, string> = {
   source_unknown: 'That account isn’t on any of your computers now. Choose another one, then send it again.',
   machine_unknown: 'That computer can’t use this account. Choose another computer, then send it again.',
   needs_claude: 'This works with Claude Code only. Choose Claude Code, then send it again.',
+  only_its_own_account: 'An agent tests only with the Claude Code account of the computer that built the attempt. Sign in to it there, then try again.',
 }
 
 const says = (kind: WorkKind, bound: Bound, { source, waits }: Placed, known: Known) =>
@@ -53,7 +54,7 @@ export function placeAgain(kind: WorkKind, bound: Bound, starter: string, known:
 }
 
 function refusal(asked: Asked, { refused, waits, source = null }: Extract<Decision, { refused: Refusal }>, known: Known) {
-  if (refused !== 'cannot_start') return { reason: refused, text: REFUSED[refused], machine: null, account: isHubKey(asked.pick?.source) ? asked.pick.source : null }
+  if (refused !== 'cannot_start') return { reason: refused, text: refused === 'needs_claude' && asked.kind === 'test' ? 'Only Claude Code can test an attempt for now. Codex can’t yet.' : REFUSED[refused], machine: null, account: isHubKey(asked.pick?.source) ? asked.pick.source : null }
   const picked = known.places.filter(p => p.source === asked.pick?.source || p.own === asked.pick?.source)
   const own = known.computers.filter(c => mayUse(c, asked.starter))
   const near = own.find(c => c.id === asked.pick?.machine || (!asked.pick?.machine && c.name === waits?.computer))?.id ?? null
