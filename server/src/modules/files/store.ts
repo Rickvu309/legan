@@ -85,6 +85,7 @@ export function toRef(meta: FileMeta): FileRef {
 
 export type FileFunctions = {
   put(accountId: AccountId, input: PutInput): Promise<FileMeta>
+  kept(accountId: AccountId, idempotencyKey: string, outside: boolean): Promise<FileMeta | null>
   meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
   origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
@@ -235,6 +236,11 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     return read && toMeta(read)
   }
 
+  async function kept(accountId: AccountId, key: string, outside: boolean): Promise<FileMeta | null> {
+    const row = await one(`select ${COLUMNS} from files_files where account_id = $1 and idempotency_key = $2 and outside = $3`, [accountId, key, outside])
+    return row && toMeta(row)
+  }
+
   async function put(accountId: AccountId, input: PutInput): Promise<FileMeta> {
     const given = input.idempotencyKey
     let key = typeof given === 'function' ? undefined : given
@@ -322,5 +328,5 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     if (gone.rowCount) await files.remove(`${accountId}/${fileId}`)
   }
 
-  return { put, meta, origins, present, open, text, remove, readWaiting }
+  return { put, kept, meta, origins, present, open, text, remove, readWaiting }
 }

@@ -10,6 +10,7 @@ export type { FileMeta, FileRef, FileSource, FileText, PutInput } from './store.
 
 export type FilesHandle = {
   put(accountId: AccountId, input: PutInput): Promise<FileRef>
+  kept(accountId: AccountId, idempotencyKey: string, outside: boolean): Promise<FileMeta | null>
   meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
   origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
@@ -30,6 +31,7 @@ export const files: Module<FilesHandle> = {
     platform.every(WAITING_EVERY_MS, store.readWaiting)
     return {
       put: async (accountId, input) => toRef(await store.put(accountId, input)),
+      kept: store.kept,
       meta: store.meta,
       present: store.present,
       origins: store.origins,
