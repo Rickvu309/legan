@@ -87,8 +87,8 @@ test('pieces after the first wait 250 ms or 4 KB, and the end of a block sends t
     sent.push(...stream(event).flatMap(parse).filter(e => e.type === 'textDelta').map(e => [at, e.text]))
   }
   feed(start(0, { type: 'text', text: '' }), 0)
-  feed(said(0, 'Hen'), 0)
-  feed(said(0, 'ce'), 100)
+  feed(said(0, 'Hey'), 0)
+  feed(said(0, ' y'), 100)
   feed(said(0, ', wor'), 249)
   feed(said(0, 'ld'), 250)
   feed(said(0, 'x'.repeat(4096)), 260)

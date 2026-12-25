@@ -58,6 +58,12 @@ test('a removed computer that only held the account is not mistaken for the one 
   assert.equal(failureOf(same)?.title, 'Studio Mac was removed from Legan')
 })
 
+test('a build says when a change holds a saved key, and points to the computer that has the account', () => {
+  const said = 'The file src/a.txt holds a key that is saved on the computer with the account, so nothing was sent back. Say in the work order that this key must not be in any file or file name, then build again.'
+  assert.deepEqual(failureOf(attempt('failed', 'change_holds_key', said)), { title: 'A change holds a key saved on Workstation', text: said, about: 'm2' })
+  assert.equal(failureOf(attempt('failed', 'change_holds_key'))?.text, 'Nothing was sent back. Say in the work order that this key must not be in any file or file name, then build again.')
+})
+
 test('a build that never got the code says so, and which computer to look at', () => {
   const away = failureOf(attempt('failed', 'fetch_failed', "This computer couldn't get the latest main branch."))!
   assert.equal(away.title, 'Studio Mac couldn’t get the latest code of client-portal')

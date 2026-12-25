@@ -4,7 +4,8 @@ import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { git, gitSaid } from './git.mjs'
 import { everyBuildReads, holds, installOf, mayOpen, nameProblem, real, toolFolders } from './reach.mjs'
-import { redact, redactAll } from './redact.mjs'
+import { redact } from './redact.mjs'
+import { repository } from './report.mjs'
 import { sandboxLines } from './sandbox.mjs'
 import { ANYWHERE, checkName, leganHere, usage } from './command.mjs'
 import { MAX_REPO_NAME } from './home.mjs'
@@ -182,17 +183,15 @@ async function problemOf(repo, repos, secrets) {
 }
 
 const shownRepo = ({ key, name, defaultBranch, host, install, env, checks, tests }) => ({
-  key, name, defaultBranch, host, ...(install && { install: redact(install) }), ...(env?.length && { env }), checks: checks.map(check => ({ name: redact(check.name), command: redact(check.command), online: check.online === true })), ...(tests?.length && { tests }),
+  key, name, defaultBranch, host, ...(install && { install }), ...(env?.length && { env }), checks: checks.map(({ name: label, command, online }) => ({ name: label, command, online: online === true })), ...(tests?.length && { tests }),
 })
 
 function toShow(home, log = () => {}) {
   const secrets = home.secrets()
-  const holds = text => holdsSecret(text, secrets)
-  const passes = name => !holds(name) && redact(name, secrets) === name
   const repos = home.readRepos()
-  const kept = repos.filter(({ key }) => !holds(key))
+  const kept = repos.map(repo => ({ repo, shown: repository(shownRepo(repo), secrets) })).filter(({ shown }) => shown)
   if (kept.length < repos.length) log('A repository is not shown in Legan, because its address holds a key that is saved on this computer.')
-  return kept.map(repo => ({ repo, shown: shownRepo({ ...repo, ...redactAll({ name: repo.name, install: repo.install, checks: repo.checks }, secrets), defaultBranch: holds(repo.defaultBranch) ? null : repo.defaultBranch, env: repo.env?.filter(passes), tests: repo.tests?.filter(pattern => !holds(pattern)) }) }))
+  return kept
 }
 
 export const savedRepos = home => toShow(home).map(({ shown }) => shown)

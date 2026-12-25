@@ -16,6 +16,7 @@ import { sourceCommand } from './own-sources.mjs'
 import { proxyCommand } from './proxy.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
 import { errorLine } from './redact.mjs'
+import { pairing } from './report.mjs'
 import { installLines, repo } from './repos.mjs'
 import { leave, restarts, within } from './restart.mjs'
 import { leganHere, linkCommand, usage } from './command.mjs'
@@ -73,8 +74,9 @@ async function pair(home, code, { server, name }) {
     const api = createApi({ server })
     const previous = home.readConfig()
     const previousToken = previous?.token && previous.server === api.origin ? previous.token : undefined
-    name ||= await computerName()
-    const { token, machineId, sameAccount } = await api.pair({ code: code.trim().toUpperCase(), name, os: await systemName(), previousToken })
+    const said = pairing({ name: name || await computerName(), os: await systemName() }, home.secrets())
+    name = said.name
+    const { token, machineId, sameAccount } = await api.pair({ code: code.trim().toUpperCase(), ...said, previousToken })
     let cleared = null
     try {
       if (sameAccount !== true) cleared = await startEmpty(home)
