@@ -8,7 +8,7 @@ import { idIn, notFound } from './store.ts'
 import { requireOn } from './switch.ts'
 
 const LOOK_EVERY_MS = 10_000
-const REFUSED_AGAIN_MS = 60_000
+const LOOK_AGAIN_MS = 60_000
 const MOST_ORDERS = 50
 
 const COMING: ReadonlySet<WorkOrderStage> = new Set(['queued', 'running', 'needs_input'])
@@ -47,7 +47,7 @@ async function savepoint<T>(tx: Tx, run: () => Promise<T>): Promise<T | HttpErro
   }
 }
 
-const refusalKey = (pressId: string, order: string): string => `${pressId}:${order}`
+const lineKey = (pressId: string, order: string): string => `${pressId}:${order}`
 
 export async function endPresses({ db, clock }: Pick<Factory['platform'], 'db' | 'clock'>, accountId: AccountId): Promise<void> {
   await db.query('update factory_presses set ended_at = $2 where account_id = $1 and ended_at is null', [accountId, clock.now()])
@@ -125,12 +125,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
     if (order.line) await orders.line(tx, accountId, order.id, { ...order.line, why })
   }
 
-  const refusedAt = new Map<string, number>()
-  const restsUntilLater = (key: string): boolean => clock.now().getTime() - (refusedAt.get(key) ?? -Infinity) < REFUSED_AGAIN_MS
-
   const take = async (accountId: AccountId, pressId: string, { order: id, pick }: Waiting): Promise<void> => {
-    const key = refusalKey(pressId, id)
-    refusedAt.delete(key)
     const free = await db.tx(async tx => {
       await store.lock(tx, accountId)
       const order = await inLineOf(tx, accountId, pressId, id)
@@ -149,7 +144,6 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
     } catch (error) {
       if (error instanceof NoLongerFree) return
       if (!(error instanceof HttpError)) throw error
-      refusedAt.set(key, clock.now().getTime())
       await db.tx(async tx => {
         await store.lock(tx, accountId)
         const order = await inLineOf(tx, accountId, pressId, id)
@@ -164,15 +158,25 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
     await tx.query('update factory_presses set ended_at = $3 where account_id = $1 and id = $2 and ended_at is null', [accountId, id, clock.now()])
   })
 
+  const lookedAt = new Map<string, number>()
+  const rests = (key: string): boolean => clock.now().getTime() - (lookedAt.get(key) ?? -Infinity) < LOOK_AGAIN_MS
+
   const look = async (accountId: AccountId, timed = false): Promise<void> => {
     const { rows } = await db.query<OpenPress>('select id, waiting from factory_presses where account_id = $1 and ended_at is null order by created_at, id', [accountId])
     for (const open of rows) {
-      const due = timed ? open.waiting.filter(one => !restsUntilLater(refusalKey(open.id, one.order))) : open.waiting
+      const due = timed ? open.waiting.filter(one => !rests(lineKey(open.id, one.order))) : open.waiting
       for (const one of due) {
         if (platform.shutdown.aborted) return
-        await take(accountId, open.id, one).catch((error: unknown) => log.warn('factory.line_failed', { accountId, order: one.order, error }))
+        const key = lineKey(open.id, one.order)
+        try {
+          await take(accountId, open.id, one)
+          lookedAt.set(key, clock.now().getTime())
+        } catch (error) {
+          lookedAt.delete(key)
+          log.warn('factory.line_failed', { accountId, order: one.order, error })
+        }
       }
-      if (due.length === open.waiting.length) await endIfEmpty(accountId, open)
+      if (due.length) await endIfEmpty(accountId, open)
     }
   }
 
@@ -185,7 +189,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
     try {
       const { rows } = await db.query<{ account_id: AccountId; id: string }>('select account_id, id from factory_presses where ended_at is null order by account_id')
       const open = new Set(rows.map(one => one.id))
-      for (const key of refusedAt.keys()) if (!open.has(key.slice(0, key.indexOf(':')))) refusedAt.delete(key)
+      for (const key of lookedAt.keys()) if (!open.has(key.slice(0, key.indexOf(':')))) lookedAt.delete(key)
       for (const accountId of new Set(rows.map(one => one.account_id))) await look(accountId, true)
     } catch (error) {
       log.warn('factory.look_failed', { error })

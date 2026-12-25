@@ -243,6 +243,80 @@ test('a change tries a refused order at once, without the minute', async () => {
   assert.equal(await s.stage(id), 'queued')
 })
 
+test('the timer asks about an order that still waits once a minute, and ends a press that every order left', async () => {
+  const s = await setupPresses()
+  const [first, second] = [await s.add([s.id]), await s.add([s.id])]
+  await s.pressAll([first, second])
+  const later = async (ms: number) => {
+    s.platform.clock.advance(ms)
+    await s.desk.claim()
+    return s.countQueries(s.look)
+  }
+  assert.ok(await s.countQueries(s.look) > 0)
+  for (let i = 0; i < 5; i++) assert.equal(await later(10_000), 0)
+  assert.ok(await later(10_000) > 0)
+  await s.post(`/factory/work-orders/${first}/leave-line`)
+  await later(60_000)
+  assert.deepEqual([(await s.pressRows())[0]?.ended_at, await s.why(second)], [null, mergeOf(s.id)])
+  assert.equal(await later(10_000), 0)
+  await s.post(`/factory/work-orders/${second}/leave-line`)
+  await later(50_000)
+  assert.ok((await s.pressRows())[0]?.ended_at)
+})
+
+test('a merge, a build that fails or is stopped, a review and a changed link are looked at in the same minute as the timer', async () => {
+  const s = await setupPresses()
+  const [fails, stops, ends, last] = [await s.add([s.id]), await s.add([s.id]), await s.add([s.id]), await s.add([s.id])]
+  const linked = await s.add([last])
+  await s.limit(1)
+  await s.pressAll([fails, stops, ends, last, linked])
+  const delivery = await s.open()
+  const rest = async () => {
+    await s.look()
+    assert.equal(await s.countQueries(s.look), 0)
+  }
+  const claimed = async (id: string) => {
+    const [run] = await s.desk.claim()
+    assert.ok(run)
+    assert.equal(orderIn(run), id)
+    return run
+  }
+  await rest()
+  await s.see(delivery, 'merged')
+  assert.deepEqual([await s.stage(fails), await s.stage(stops)], ['queued', 'ready'])
+  await rest()
+  await s.desk.report(await claimed(fails), [{ seq: 1, type: 'failed', error: 'x' }])
+  assert.deepEqual([await s.stage(stops), await s.stage(ends)], ['queued', 'ready'])
+  await rest()
+  assert.equal((await s.post(`/factory/work-orders/${stops}/cancel`)).status, 200)
+  assert.deepEqual([await s.stage(ends), await s.stage(last)], ['queued', 'ready'])
+  await rest()
+  await s.done(await claimed(ends))
+  assert.deepEqual([await s.stage(ends), await s.why(last)], ['review', { kind: 'reviews', count: 1 }])
+  await rest()
+  assert.equal((await s.decide(ends)).status, 200)
+  assert.equal(await s.stage(last), 'queued')
+  await s.desk.report(await claimed(last), [{ seq: 1, type: 'failed', error: 'x' }])
+  assert.deepEqual(await s.why(linked), mergeOf(last))
+  await rest()
+  assert.equal((await s.post(`/factory/work-orders/${linked}/links`, { blockedBy: [] })).status, 200)
+  assert.equal(await s.stage(linked), 'queued')
+})
+
+test('a raised review limit frees an order in line within a minute', async () => {
+  const s = await setupPresses()
+  await s.review(1)
+  const id = await s.add([s.id])
+  await s.limit(1)
+  await s.pressAll([id], { anyway: true })
+  await s.see(await s.open(), 'merged')
+  assert.deepEqual(await s.why(id), { kind: 'reviews', count: 1 })
+  await s.limit(2)
+  await s.minuteLater()
+  await s.look()
+  assert.equal(await s.stage(id), 'queued')
+})
+
 test('every later start asks again who may build, the switch, the text and the computer', async () => {
   const s = await setupPresses()
   const id = await s.add([s.id])
