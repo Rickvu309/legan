@@ -151,6 +151,9 @@ export const ManyOnOneLineAt320: Story = {
     await expect(cards.getBoundingClientRect().height).toBeLessThanOrEqual(doc.querySelector('.doc-scroll')!.clientHeight)
     const before = within(cards as HTMLElement).getAllByRole('article')
     await expect(before).toHaveLength(ON_ONE_LINE)
+    const surface = getComputedStyle(cards).backgroundColor
+    await expect(surface, 'the text behind the cards shows between them').not.toMatch(/^(transparent|rgba\(.*, 0(\.\d+)?\))$/)
+    await expect(surface).toBe(getComputedStyle(before.at(-1)!).backgroundColor)
     const next = before[ON_ONE_LINE - 3]!
     await userEvent.click(within(before[ON_ONE_LINE - 4]!).getByRole('button', { name: 'Resolve thread' }))
     await waitFor(() => expect(next).toHaveFocus())
