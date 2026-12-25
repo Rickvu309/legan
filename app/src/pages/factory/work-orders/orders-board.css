@@ -26,7 +26,7 @@
 [data-focus=key] .wob-card:has(.board-card-open:focus-visible) > .board-card { outline: 1px solid var(--accent); outline-offset: 1px; }
 .wob-card .board-card-title { min-height: 18px; }
 .wob-card .board-card-chips { flex-wrap: nowrap; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
-.wob-facts { display: flex; align-items: center; gap: var(--space-1-5); width: 100%; min-width: 0; }
+.wob-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-1-5); width: 100%; min-width: 0; }
 .wob-facts > * { flex: none; }
 .wob-facts > .tag { flex: 0 1 auto; min-width: 0; }
 .wob-facts > .pring { margin-inline-end: var(--space-0-5); }
