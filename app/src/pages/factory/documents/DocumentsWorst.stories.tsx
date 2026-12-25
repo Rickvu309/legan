@@ -3,6 +3,7 @@ import { expect, userEvent, within } from 'storybook/test'
 import type { ProjectFile } from '../../../../../shared/index.ts'
 import { update } from '../../../lib/store.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
+import { backToTop } from '../backToTop.ts'
 
 const meta = { title: 'Pages/Factory documents, worst case', id: 'pages-factory-documents-worst', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -26,5 +27,6 @@ export const ManyFiles: Story = {
     await expect(files.queryByText('Hóa đơn 200.pdf')).toBeNull()
     await userEvent.click(files.getByRole('button', { name: 'Show all 200' }))
     await expect(await files.findByText('Hóa đơn 200.pdf')).toBeInTheDocument()
+    await backToTop(files.getByText('Hóa đơn 1.pdf'))
   },
 }
