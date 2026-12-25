@@ -185,6 +185,26 @@ test('an answer that is cut or left before its count is not counted, and one wit
   }
 })
 
+test('an answer that breaks off and the same request sent again are two requests in the store, the first one not counted', async t => {
+  const { home, open } = folder(t)
+  const usage = await open()
+  let asked = 0
+  const { port, path } = await door(t, { usage, answer: async (_, res) => {
+    if (++asked > 1) return res.end(sse(CLAUDE))
+    res.write(sse(CLAUDE.slice(0, 4)))
+    await sleep(20)
+    res.destroy()
+  } })
+  const body = '{"model":"claude-made-up-1"}'
+  await assert.rejects(ask(port, { path, body }))
+  assert.equal((await ask(port, { path, body })).status, 200)
+  await eventually(async () => Object.values(await days(home).catch(() => ({}))).flat()[0]?.requests === 2, 'both requests in the store')
+  await usage.close()
+  const { counted: _, model, ...tokens } = CLAUDE_COUNT
+  const [[, rows], ...more] = Object.entries((await readTotals(home, {})).days)
+  assert.deepEqual([rows.map(row => ({ ...row })), more], [[{ caller: 'c1', account: 'account-anthropic', model, kind: null, ...tokens, requests: 2, notCounted: 1 }], []])
+})
+
 test('a caller that leaves before the answer starts is no request to count', async t => {
   const { records, lines, port, path, provider } = await door(t, { answer: () => {} })
   const { req } = begin(port, { path })
