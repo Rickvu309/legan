@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { HubUsageWeek } from '../../../../shared/index.ts'
-import { HttpError, parseId, type AccountId, type MachineId } from '../../platform/index.ts'
+import { HttpError, parseId, takesUpTo, type AccountId, type MachineId } from '../../platform/index.ts'
 import { closed, notFound, type Hubs } from './hubs.ts'
 import type { Part, PartContext } from './parts.ts'
 import { text } from './poll.ts'
@@ -12,6 +12,7 @@ const MAX_DAYS = 31
 const MAX_PER_DAY = 1000
 const MAX_PER_CALL = 2000
 const MAX_KEPT_PER_DAY = 3000
+const MAX_BODY = 8_000_000
 
 const id = z.string().regex(/^[\w-]{1,64}$/)
 const count = z.int().min(0)
@@ -110,7 +111,7 @@ export function createHubUsage({ platform, requireAccount }: PartContext, { open
       if (change === 'revoked') await tx.query('delete from machines_hub_usage where hub_id = $1', [machineId])
     },
     routes(app) {
-      app.post('/runner/hub/usage', async c => {
+      app.post('/runner/hub/usage', takesUpTo(MAX_BODY), async c => {
         const { machineId, accountId, body } = await fromMachine(c, usageBody)
         if (!open(accountId)) throw closed()
         await save(accountId, machineId, body)

@@ -155,7 +155,7 @@ export function createApp(modules: readonly Module[], platform: Platform): Hono<
   })
   app.use(edgeGuard(platform.config.edgeSecret))
   app.use(browserMutationGuard(platform.config))
-  app.use(bodySize(() => new HttpError(413, 'too_large', 'This request is too large.')))
+  app.use(bodySize(() => new HttpError(413, 'too_large', 'This request is too large.'), () => platform.clock.now().getTime()))
   app.use(responseCompression())
   app.use((c, next) => /^[^?]*%00/.test(c.req.url) ? Promise.resolve(fail(c, 404, 'not_found', 'Nothing is here.')) : next())
 

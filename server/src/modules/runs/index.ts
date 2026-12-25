@@ -121,7 +121,8 @@ const MAX_EVENT_BYTES = 256 * 1024
 const MAX_EVENTS_BODY = 4 * 1024 * 1024
 const MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
 
-const tooLarge = () => new HttpError(413, 'file_too_large', 'A result file may be at most 50 MB.')
+const TOO_LARGE = 'A result file may be at most 50 MB.'
+const tooLarge = () => new HttpError(413, 'file_too_large', TOO_LARGE)
 const invalidArtifact = () => new HttpError(400, 'invalid_artifact', 'Send leaseToken, a path inside the task folder, and the file.')
 
 const cutOff = () => new HttpError(503, 'upload_cut_off', 'The file was cut off on its way here. Send it again.')
@@ -633,11 +634,9 @@ export const runs: Module<RunsHandle> = {
             headers: { 'content-type': 'application/octet-stream', 'content-length': String(meta.size), 'cache-control': 'no-store' },
           })
         })
-        app.post('/runner/runs/:id/artifacts', async c => {
+        app.post('/runner/runs/:id/artifacts', takesUpTo(MAX_ARTIFACT_BYTES + 64 * 1024, TOO_LARGE, 'file_too_large'), async c => {
           const machine = await computers.requireMachine(c)
           const runId = runParam(c)
-          const length = Number(c.req.header('content-length') ?? 0)
-          if (length > MAX_ARTIFACT_BYTES + 64 * 1024) throw tooLarge()
           return c.json(await receiveArtifact(c, (fields, body) => {
             const target = path.safeParse(fields.get('path'))
             const leaseToken = fields.get('leaseToken')
@@ -650,11 +649,9 @@ export const runs: Module<RunsHandle> = {
           const { leaseToken } = namesBody.parse(whole(await c.req.json()))
           return c.json({ files: await store.namesFor(machine, runParam(c), leaseToken) })
         })
-        app.post('/runner/runs/:id/events', async c => {
+        app.post('/runner/runs/:id/events', takesUpTo(MAX_EVENTS_BODY, 'Send fewer events at once.', 'events_too_large'), async c => {
           const machine = await computers.requireMachine(c)
           const runId = runParam(c)
-          const length = Number(c.req.header('content-length') ?? 0)
-          if (length > MAX_EVENTS_BODY) throw new HttpError(413, 'events_too_large', 'Send fewer events at once.')
           const body = eventsBody.parse(whole(await c.req.json()))
           for (const event of body.events) {
             if (Buffer.byteLength(JSON.stringify(event)) > MAX_EVENT_BYTES) throw new HttpError(413, 'event_too_large', 'One event is too large.')

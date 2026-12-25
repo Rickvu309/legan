@@ -6,16 +6,23 @@ import { after, test } from 'node:test'
 import { serve } from '@hono/node-server'
 import { modules } from './modules.ts'
 import { testSignIn } from './modules/identity/index.ts'
+import { setPollHold } from './modules/machines/index.ts'
 import { testApp } from './platform/testing/index.ts'
 
-const { app, platform } = await testApp(modules)
+const { app, platform } = await testApp(modules, { hub: { mode: 'on' } })
 after(() => platform.close())
 
 const person = await testSignIn(app, platform)
 platform.mayBuild(person.accountId, true)
 
+setPollHold(platform, 0)
+const { code: pairing } = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: person.headers })).json()) as { code: string }
+const paired = await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: pairing, name: 'Desk', os: 'Linux' }) })
+const computer = (await paired.json()) as { machineId: string; token: string }
+const device = { authorization: `Bearer ${computer.token}`, 'content-type': 'application/json' }
+
 const post = (path: string, body: RequestInit['body'], headers: Record<string, string> = {}, method = 'POST') =>
-  app.request(`/api${path}`, { method, headers: { ...person.headers, ...headers }, body, ...(typeof body !== 'string' && { duplex: 'half' }) } as RequestInit)
+  app.request(`/api${path}`, { method, headers: { ...(path.startsWith('/runner/') ? device : person.headers), ...headers }, body, ...(typeof body !== 'string' && { duplex: 'half' }) } as RequestInit)
 
 const sync = (mutationId: string, collection: string, id: string, data: unknown) => ({ mutations: [{ mutationId, collection, id, op: 'put', data }] })
 assert.equal((await post('/sync/mutations', JSON.stringify(sync('on', 'storeValues', 'settings', { value: { features: { factory: { enabled: true } } } })))).status, 200)
@@ -63,16 +70,11 @@ const NAMED: Readonly<Record<string, Limit>> = {
   'POST /api/bot/search': { bytes: 4096, code: 'invalid_search' },
   'POST /api/bot/unsubscribe': PAGE,
   'POST /api/bot/again': PAGE,
+  'POST /api/runner/poll': { bytes: 8_000_000, code: 'too_large' },
+  'POST /api/runner/hub/usage': { bytes: 8_000_000, code: 'too_large' },
+  'POST /api/runner/runs/:id/events': { bytes: 4 * 1024 * 1024, code: 'events_too_large' },
+  'POST /api/runner/runs/:id/artifacts': { bytes: 50 * 1024 * 1024 + 64 * 1024, code: 'file_too_large' },
 }
-
-const OPEN_UNTIL_THE_RUNNER_SIZES_ARE_SETTLED = [
-  'DELETE /api/machines/:id', 'DELETE /api/machines/:id/accounts/:accountId', 'DELETE /api/machines/:id/hub', 'DELETE /api/runner/accounts/:agent', 'DELETE /api/runner/me',
-  'POST /api/machines/:id/accounts', 'POST /api/machines/:id/look', 'POST /api/machines/:id/sources/:sourceId/check', 'POST /api/machines/pairing',
-  'POST /api/runner/checks', 'POST /api/runner/grants/beat', 'POST /api/runner/grants/finish', 'POST /api/runner/grants/open', 'POST /api/runner/grants/redeem',
-  'POST /api/runner/hub/answer', 'POST /api/runner/hub/offer', 'POST /api/runner/hub/usage', 'POST /api/runner/poll',
-  'POST /api/runner/runs/:id/artifacts', 'POST /api/runner/runs/:id/events', 'POST /api/runner/runs/:id/names',
-  'PUT /api/machines/:id/at-once', 'PUT /api/machines/:id/hub', 'PUT /api/machines/:id/paused', 'PUT /api/machines/:id/sources/:sourceId',
-]
 
 const READS_NO_BODY = new Set(['GET', 'HEAD', 'OPTIONS'])
 const routes = [...new Set(app.routes.filter(({ method, path }) => !READS_NO_BODY.has(method) && path !== '/*').map(({ method, path }) => `${method} ${path}`))].toSorted()
@@ -91,20 +93,14 @@ async function says(route: string, bytes: number) {
   return { status: res.status, code: await codeOf(res) }
 }
 
-test('every route that takes a request has a size limit, a larger one is named here, and the runner routes are the only open ones', async () => {
+test('every route that takes a request has a size limit, and a limit other than the usual one is named here', async () => {
   assert.deepEqual(Object.keys(NAMED).filter(route => !routes.includes(route)), [])
-  const open: string[] = []
   for (const route of routes) {
     const { bytes, code } = NAMED[route] ?? DEFAULT
     const over = await says(route, bytes + 1)
-    if (over.status !== 413 && !(route in NAMED)) {
-      open.push(route)
-      continue
-    }
     assert.deepEqual([route, over.status, over.code], [route, 413, code])
     assert.notEqual((await says(route, bytes)).status, 413, `${route} refuses a request of ${bytes} bytes`)
   }
-  assert.deepEqual(open, OPEN_UNTIL_THE_RUNNER_SIZES_ARE_SETTLED)
 })
 
 const inPieces = (text: string) => {
@@ -121,6 +117,12 @@ const inPieces = (text: string) => {
   return { taken, body }
 }
 
+const NO_RUN = 'run_00000000000000000000000000'
+const grant = `lgg_${'a'.repeat(43)}`
+const session = '00000000-0000-4000-8000-000000000000'
+const lent = (agent: string) => ({ agent, method: 'x'.repeat(40), fingerprint: 'a'.repeat(100), expiresAt: '2027-01-02T03:04:05.678Z' })
+const DAY = platform.clock.now().toISOString().slice(0, 10)
+const total = (n: number, model: string) => ({ caller: `caller-${n}`.padEnd(64, 'x'), account: `account-${n}`.padEnd(64, 'x'), model, kind: 'k'.repeat(32), fresh: 1, cached: 1, written: 1, output: 1, requests: 1, notCounted: 0 })
 const made = { requestId: 'request-1', project: 'portal', title: 'Remind clients' }
 const TAKEN: ReadonlyArray<[route: string, path: string, body: unknown, status: number]> = [
   ['POST /api/sync/mutations', '/sync/mutations', sync('theme', 'storeValues', 'theme', { value: 'dark' }), 200],
@@ -144,6 +146,23 @@ const TAKEN: ReadonlyArray<[route: string, path: string, body: unknown, status: 
   ['POST /api/bot/search', '/bot/search', { words: 'reminder' }, 200],
   ['POST /api/channels/app/messages', '/channels/app/messages', { id: 'message-1', text: 'Hello' }, 403],
   ['PATCH /api/auth/workspace', '/auth/workspace', { name: 'Acme' }, 409],
+  ['POST /api/machines/:id/accounts', `/machines/${computer.machineId}/accounts`, { agent: 'claude', method: 'claude.ai', label: 'Desk', person: null }, 409],
+  ['PUT /api/machines/:id/at-once', '/machines/none/at-once', { atOnce: 2 }, 404],
+  ['PUT /api/machines/:id/hub', '/machines/none/hub', { hub: 'none' }, 404],
+  ['PUT /api/machines/:id/paused', '/machines/none/paused', { paused: true }, 404],
+  ['PUT /api/machines/:id/sources/:sourceId', '/machines/none/sources/none', { on: true }, 404],
+  ['POST /api/runner/pair', '/runner/pair', { code: 'none', name: 'Office Mac', os: 'macos' }, 400],
+  ['POST /api/runner/checks', '/runner/checks', { check: 'c'.repeat(64), result: 'certificate' }, 204],
+  ['POST /api/runner/grants/open', '/runner/grants/open', { grant, address: 'f'.repeat(45) }, 403],
+  ['POST /api/runner/grants/redeem', '/runner/grants/redeem', { grant, session, address: 'f'.repeat(45), signedIn: [lent('claude'), lent('codex')] }, 403],
+  ['POST /api/runner/grants/beat', '/runner/grants/beat', { session }, 403],
+  ['POST /api/runner/grants/finish', '/runner/grants/finish', { session }, 204],
+  ['POST /api/runner/hub/offer', '/runner/hub/offer', { join: 'j'.repeat(64), hash: 'a'.repeat(64), address: 'fd7a:115c:a1e0::1' }, 404],
+  ['POST /api/runner/hub/answer', '/runner/hub/answer', { join: 'j'.repeat(64), refused: 'removed_on_hub' }, 404],
+  ['POST /api/runner/hub/usage', '/runner/hub/usage', { ledger: 'ledger-one', days: [{ day: DAY, totals: [total(1, 'big-model')] }] }, 200],
+  ['POST /api/runner/poll', '/runner/poll', { agents: [], running: [] }, 200],
+  ['POST /api/runner/runs/:id/names', `/runner/runs/${NO_RUN}/names`, { leaseToken: 'l'.repeat(200) }, 404],
+  ['POST /api/runner/runs/:id/events', `/runner/runs/${NO_RUN}/events`, { leaseToken: 'l'.repeat(200), events: [] }, 404],
 ]
 
 for (const [route, path, body, status] of TAKEN) {
@@ -157,7 +176,9 @@ for (const [route, path, body, status] of TAKEN) {
       assert.equal(full.status, status, await full.clone().text())
       const { taken, body: long } = inPieces(text.padEnd(bytes + 300_000))
       const over = await post(path, long, said(bytes + 300_000), method)
-      assert.deepEqual([over.status, await codeOf(over)], [413, code])
+      const length = (await over.clone().arrayBuffer()).byteLength
+      assert.equal(Number(over.headers.get('content-length') ?? length), length)
+      assert.deepEqual([over.status, over.headers.get('x-legan-answer'), await codeOf(over)], [413, path.startsWith('/runner/') ? '1' : null, code])
       assert.ok(taken.bytes <= (isSaid ? 0 : bytes + 4 * PIECE.length), `${taken.bytes} bytes were read`)
       assert.equal((await post(path, inPieces(text.padEnd(bytes + 1)).body, said(bytes + 1), method)).status, 413)
     }
@@ -195,6 +216,49 @@ test('a work order near the largest size of a record is saved whole', async () =
   const snapshot = (await (await app.request('/api/sync/snapshot', { headers: person.headers })).json()) as { records: Array<{ collection: string; id: string; data: { body?: unknown; criteria?: typeof criteria } }> }
   const kept = snapshot.records.find(({ collection, id }) => collection === 'workOrders' && id === workOrder.id)?.data
   assert.deepEqual([kept?.body, kept?.criteria?.map(({ id, text }) => ({ id, text }))], [body, criteria])
+})
+
+test('a computer with a hundred repositories, each as long as the runner lets it be, stays connected', async () => {
+  const repos = Array.from({ length: 100 }, (_, n) => ({
+    key: `host-${n}.example/`.padEnd(200, 'a'), name: 'ế'.repeat(100), defaultBranch: 'ế'.repeat(200), host: 'github', install: 'ế'.repeat(500), problem: 'ế'.repeat(300),
+    env: Array.from({ length: 50 }, (_name, i) => `N${i}_`.padEnd(100, 'A')), tests: Array.from({ length: 10 }, () => 'ế'.repeat(200)),
+    checks: Array.from({ length: 10 }, () => ({ name: 'ế'.repeat(80), command: 'ế'.repeat(500), online: true })),
+  }))
+  const body = JSON.stringify({ agents: [], running: [], repos })
+  assert.ok(Buffer.byteLength(body) > 3_200_000, `${Buffer.byteLength(body)} bytes`)
+  assert.equal((await post('/runner/poll', body)).status, 200)
+  const { computers } = (await (await app.request('/api/machines', { headers: person.headers })).json()) as { computers: Array<{ id: string; repos: Array<{ key: string }> }> }
+  assert.equal(computers.find(({ id }) => id === computer.machineId)?.repos[0]?.key, repos[0]?.key)
+})
+
+test('the largest count of a hub is saved whole', async () => {
+  const days = Array.from({ length: 4 }, (_, at) => ({
+    day: new Date(platform.clock.now().getTime() - at * 86_400_000).toISOString().slice(0, 10),
+    totals: Array.from({ length: 500 }, (_total, n) => total(at * 500 + n + 10, '🚀'.repeat(50))),
+  }))
+  const names = Object.fromEntries(days.flatMap(({ totals }) => totals.map(({ caller }) => [caller, 'ế'.repeat(100)])))
+  const body = JSON.stringify({ ledger: 'ledger-long', names, days })
+  assert.ok(Buffer.byteLength(body) > 1_700_000, `${Buffer.byteLength(body)} bytes`)
+  const res = await post('/runner/hub/usage', body)
+  assert.equal(res.status, 200, (await res.clone().text()).slice(0, 300))
+  const from = days.at(-1)?.day ?? ''
+  const { rows } = (await (await app.request(`/api/machines/${computer.machineId}/hub/usage?from=${from}`, { headers: person.headers })).json()) as { rows: Array<{ caller: string }> }
+  assert.equal(rows.filter(({ caller }) => caller in names).length, 2000)
+})
+
+test('a refusal is one line in the log for each route and minute, with the size, how many were left out and nothing else', async () => {
+  const told = () => platform.logs.filter(line => line['event'] === 'http.too_large' && String(line['route']).endsWith('/names')).map(({ route, size, limit, leftOut }) => ({ route, size, limit, leftOut }))
+  const path = `/runner/runs/${NO_RUN}/names`
+  const usual = { route: 'POST /api/runner/runs/:id/names', limit: 262_144 }
+  const sent = JSON.stringify({ leaseToken: 'made-up-words' }).padEnd(300_000)
+  platform.clock.advance(60_000)
+  const from = told().length
+  for (let n = 0; n < 4; n++) assert.equal((await post(path, sent, { 'content-length': '300000' })).status, 413)
+  assert.deepEqual(told().slice(from).map(line => ({ ...line, leftOut: 0 })), [{ ...usual, size: 300_000, leftOut: 0 }])
+  platform.clock.advance(60_000)
+  assert.equal((await post(path, inPieces(sent).body)).status, 413)
+  assert.deepEqual(told().slice(from + 1), [{ ...usual, size: 'over 262144', leftOut: 3 }])
+  assert.doesNotMatch(JSON.stringify(platform.logs.filter(line => line['event'] === 'http.too_large')), /made-up-words|run_0|Bearer/)
 })
 
 function talk(path: string, headers: Record<string, string>) {
