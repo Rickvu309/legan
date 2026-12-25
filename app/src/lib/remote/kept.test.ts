@@ -1603,7 +1603,7 @@ function dice(seed: number) {
   return { chance: (part: number) => next() < part, of: <T,>(list: readonly T[]): T => list[Math.floor(next() * list.length)]! }
 }
 
-const ROUNDS = Number(process.env['ROUNDS'] ?? 60)
+const ROUNDS = 60
 
 test(`${ROUNDS} random rounds of offline work: every comment and every value ends on its own item, in order`, async () => {
   const wrong: string[] = []
