@@ -16,7 +16,7 @@ import { exportRoute } from './exporting.ts'
 import { createFacts } from './facts.ts'
 import { createLive } from './live.ts'
 import { readNeeds, type NeedsReader } from './needs.ts'
-import { createNotices, type Reach, type Tells } from './notices.ts'
+import { createNotices, type Begun, type Reach, type Tells } from './notices.ts'
 import { createReader } from './reading.ts'
 import { createRemoving, type Sent } from './removing.ts'
 import { searchRoute } from './searching.ts'
@@ -28,7 +28,7 @@ import { createVoice, type Speak, type Voice } from './voice.ts'
 
 export type { Answered, EntryFile, NewCard, NewEntry }
 
-type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork; takeWork: TakeWork; over: Over; sent: Sent; typing(accountId: AccountId, channel: string): Promise<void>; tells: Tells; reach: Reach }
+type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork; takeWork: TakeWork; over: Over; sent: Sent; typing(accountId: AccountId, channel: string): Promise<void>; tells: Tells; reach: Reach; begun: Begun }
 
 type Route = 'command' | 'turn' | 'needs_claude' | 'work'
 
@@ -93,7 +93,7 @@ export const bot: Module<BotHandle> = {
     const live = createLive(platform, signedIn, answering)
     const zoneShown = async (accountId: AccountId, asked: string | undefined): Promise<ZoneShown> => ({ zone: asked === undefined ? await zoneIn(db, accountId, await parts.needs.zone(accountId)) : askedZone(asked), isAsked: asked !== undefined })
     const removing = createRemoving(platform, turns, outside.thinking, () => parts.sent ?? null)
-    const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, needs: listed, tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, speak: () => parts.speak ?? null })
+    const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, needs: listed, tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, begun: () => parts.begun ?? null, speak: () => parts.speak ?? null })
     const commands = createCommands({ ...outside, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
 
     let looking = false

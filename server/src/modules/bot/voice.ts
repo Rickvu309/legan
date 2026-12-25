@@ -10,9 +10,9 @@ export type Spoken = { accountId: AccountId; key: string; channel: string; text:
 
 export type About = { subject: string; kind: Kind | null }
 
-export type Waiting = { kind: Kind; needId: string; entryId: string | null }
+export type Waiting = { kind: Kind; needId: string; entryId: string | null; issue: string | null }
 
-export type MayGo = (accountId: AccountId, key: string, channel: string, told: readonly Waiting[]) => Promise<boolean>
+export type MayGo = (accountId: AccountId, key: string, channel: string, told: readonly Waiting[], more?: { alone?: Kind; items?: readonly string[]; tried?: boolean }) => Promise<boolean>
 
 export type Speak = (spoken: Spoken) => Promise<void>
 
@@ -25,8 +25,8 @@ export function createVoice(platform: Platform, speak: () => Speak | null, mayGo
 
   outbox.on<{ accountId: AccountId; key: string; markdown?: boolean; unasked?: boolean; told?: Waiting[]; notice?: About }>(SAY_TOPIC, async ({ payload: { accountId, key, markdown, unasked, told = [], notice } }) => {
     if (unasked && !config.bot.notices) return keepInApp(db, accountId, key, clock.now())
-    const { rows } = await db.query<{ channel: string; text: string; origin: 'legan' | 'outside'; tried: boolean; refs: string[] | null; quoted: string[] }>(
-      `select e.channel, e.text, e.origin, e.refs <> '{}' as tried, b.refs,
+    const { rows } = await db.query<{ channel: string; text: string; origin: 'legan' | 'outside'; tried: boolean; items: string[] | null; refs: string[] | null; quoted: string[] }>(
+      `select e.channel, e.text, e.origin, e.refs <> '{}' as tried, e.content->'items' as items, b.refs,
          array(select a.text from bot_entries a where a.account_id = e.account_id and e.content->'replies' ? a.id and a.text is not null order by a.at, a.seq) as quoted
        from bot_entries e left join bot_entries b on b.id = e.belongs_to
        where e.account_id = $1 and e.key = $2`,
@@ -34,7 +34,7 @@ export function createVoice(platform: Platform, speak: () => Speak | null, mayGo
     )
     const entry = rows[0]
     if (!entry || entry.channel === APP) return
-    if (unasked && !entry.tried && !(await mayGo()(accountId, key, entry.channel, told))) return
+    if (unasked && !(await mayGo()(accountId, key, entry.channel, told, { items: entry.items ?? [], tried: entry.tried }))) return
     const quoted = entry.quoted.length > 1 ? entry.quoted.map(text => `“${firstWords(text)}”`) : []
     await speak()?.({ accountId, key, channel: entry.channel, text: [quoted.join('\n'), entry.text].filter(Boolean).join('\n\n'), origin: entry.origin, replyTo: entry.refs ?? [], answer: markdown ? { quoted, markdown: entry.text } : null, ...(notice && { notice: { subject: notice.subject, stop: () => stops().add(accountId, notice.kind, entry.channel) } }) })
   })

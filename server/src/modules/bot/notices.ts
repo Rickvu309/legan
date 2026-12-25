@@ -31,6 +31,8 @@ export type Tells = (accountId: AccountId, run: RunView) => Promise<boolean>
 
 export type Reach = (accountId: AccountId) => Promise<Reached>
 
+export type Begun = (accountId: AccountId, key: string) => Promise<boolean>
+
 type Send = { accountId: AccountId; key: string; needId: string; runId: RunId; state: RunView['state'] }
 
 type Deps = {
@@ -43,6 +45,7 @@ type Deps = {
   needs: Pick<NeedsHandle, 'list' | 'zone'>
   tells(): Tells | null
   reach(): Reach | null
+  begun(): Begun | null
   speak(): Speak | null
 }
 
@@ -76,7 +79,7 @@ async function isKnown(tx: Tx, accountId: AccountId, fact: string): Promise<bool
 const toldLost = async (tx: Tx, accountId: AccountId, need: Need, since: Date): Promise<Date | null> =>
   (await tx.query<{ at: Date }>('select at from bot_notice_told where account_id = $1 and at > $3 and starts_with(fact, $2) order by at desc limit 1', [accountId, lossesOf(need), since])).rows[0]?.at ?? null
 
-export function createNotices({ platform, identity, work, records, voice, stops, needs, tells, reach, speak }: Deps): Notices {
+export function createNotices({ platform, identity, work, records, voice, stops, needs, tells, reach, begun, speak }: Deps): Notices {
   const { db, clock, outbox, log, config } = platform
 
   const isSilent = () => !config.bot.notices
@@ -175,27 +178,30 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     if (isSilent()) return keepInApp(db, accountId, key, clock.now())
     const run = await work.get(accountId, runId)
     if (!run || run.state !== state || isWorking(run) || (await isDecided(accountId, run))) return holdBack(db, accountId, key, 'no_longer_true')
-    if (!(await mayGo(accountId, key, entry.channel, [{ kind: entry.kind, needId, entryId: entry.id }], entry.kind))) return
+    if (!(await mayGo(accountId, key, entry.channel, [{ kind: entry.kind, needId, entryId: entry.id, issue: entry.item_id }], { alone: entry.kind }))) return
     const address = linkTo(entry.product, account.slug, entry.path)
     const link = address ? `\n\n${entry.path ? 'Open it: ' : ''}${address}` : ''
     await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}${link}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id, notice: { subject: short(entry.text, SUBJECT_CHARS), stop: () => stops.add(accountId, entry.kind, entry.channel) } })
   })
 
-  async function mayGo(accountId: AccountId, key: string, from: string, told: readonly Waiting[], alone?: Kind): Promise<boolean> {
+  async function mayGo(accountId: AccountId, key: string, from: string, told: readonly Waiting[], { alone, items = [], tried = false }: { alone?: Kind; items?: readonly string[]; tried?: boolean } = {}): Promise<boolean> {
     if (!(await here(accountId))) return false
-    const [reachable, zone] = await Promise.all([reached(accountId), needs.zone(accountId)])
+    const about = [...items, ...told.map(one => one.issue)].map(issue => ({ issue }))
+    const [reachable, zone, shut] = await Promise.all([reached(accountId), needs.zone(accountId), privateIssues(records, accountId, about)])
+    if (tried && !shut.size) return true
+    const mayHaveArrived = shut.size > 0 && (tried || ((await begun()?.(accountId, key)) ?? false))
     return db.tx(async tx => {
       const now = clock.now()
       const person = await lockPerson(tx, accountId, now)
       const local = localAt(now, zoneFor(person, zone))
       const { channel, until, ...verdict } = verdictOn(alone ?? 'needs_you', alone ? person : { ...person, needs_you: 'at_once' }, reachable, local, now, { counted: true })
       const still = told.filter(one => person[one.kind] !== 'off')
-      const heldBack = verdict.heldBack ?? (still.length < told.length ? 'kind_off' : channel === from || channel === APP ? null : 'moved')
+      const heldBack = (shut.size > 0 && channel !== APP ? 'not_readable' : null) ?? verdict.heldBack ?? (still.length < told.length ? 'kind_off' : channel === from || channel === APP ? null : 'moved')
       if (!heldBack && channel === from) return true
       if (heldBack && key.startsWith(ZONE_KEY)) await tx.query('update bot_notice_people set zone_asked_at = null where account_id = $1', [accountId])
       if (heldBack) await holdBack(tx, accountId, key, heldBack)
       else await keepInApp(tx, accountId, key, now)
-      if (channel !== APP) for (const { entryId, needId } of still) await wait(tx, accountId, entryId, needId, until ?? restWaitsFor(quietOf(person), local.minute))
+      if (channel !== APP && !mayHaveArrived) for (const { entryId, needId } of still) await wait(tx, accountId, entryId, needId, until ?? restWaitsFor(quietOf(person), local.minute))
       return false
     })
   }
@@ -240,7 +246,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
         const address = told.every(one => one.need.product === 'factory') ? linkTo('factory', slug, '/factory') : linkTo('office', slug, '')
         const link = address ? `\n\nOpen Legan: ${address}` : ''
         const items = itemsIn(told, now, used)
-        await voice.say(tx, accountId, { key: `notices:${accountId}:${local.day}:${at}`, channel: open.channel, text: messageText(at, told, now, used) + link, origin: 'outside', unasked: true, told: told.map(({ kind, need, entryId }) => ({ kind, needId: need.id, entryId })), ...(items?.length && { items }), notice: { subject: MESSAGE_SUBJECT[at], kind: null } })
+        await voice.say(tx, accountId, { key: `notices:${accountId}:${local.day}:${at}`, channel: open.channel, text: messageText(at, told, now, used) + link, origin: 'outside', unasked: true, told: told.map(({ kind, need, hidden, entryId }) => ({ kind, needId: need.id, entryId, issue: hidden ? null : need.issue })), ...(items?.length && { items }), notice: { subject: MESSAGE_SUBJECT[at], kind: null } })
       }
       await askZone(tx, accountId, person, zone, reachable[open.channel], open.channel)
       log.info('bot.noticed_together', { accountId, at, count: told.length, channel: open.channel })
