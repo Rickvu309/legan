@@ -49,6 +49,7 @@ test('every route goes to its path with its method and body, and unwraps its ans
     if (url === '/api/channels/email/held/held%201/allow') return json(201, { sender: { address: 'x@y.co', status: 'pending' } })
     if (url === '/api/channels/email/senders') return json(201, { sender: { address: 'a@b.co', status: 'pending' } })
     if (url === '/api/channels/telegram/bot') return json(201, { bot: { username: 'MyBot', connectedAt: 'now', linked: null, startUrl: 'https://t.me/MyBot?start=x' } })
+    if (url === '/api/channels/telegram/bot/points') return json(200, { points: 'elsewhere' })
     if (url === '/api/files/file_1/text') return json(200, { status: 'ok', lines: [{ text: 'hi' }], truncated: false })
     return json(500, {})
   })
@@ -76,6 +77,7 @@ test('every route goes to its path with its method and body, and unwraps its ans
   assert.equal((await api.channels.allowHeld('held 1'))['address'], 'x@y.co')
   assert.equal(await api.channels.removeSender('a+x@b.co'), undefined)
   assert.equal((await api.channels.connectTelegram('123:abc'))['startUrl'], 'https://t.me/MyBot?start=x')
+  assert.equal(await api.channels.telegramPoints(), 'elsewhere')
   assert.equal(await api.channels.disconnectTelegram(), undefined)
   assert.equal(api.files.downloadUrl('file_1'), '/api/files/file_1')
   assert.equal(read(await api.files.text('file_1'), 'lines', 0, 'text'), 'hi')
@@ -88,7 +90,7 @@ test('every route goes to its path with its method and body, and unwraps its ans
     'POST /api/documents/doc%201/save', 'GET /api/documents/doc%201/versions', 'GET /api/documents/doc%201/versions/1',
     'POST /api/documents/doc%201/versions/1/restore', 'POST /api/documents/doc%201/ask',
     'GET /api/channels', 'POST /api/channels/email/senders', 'GET /api/channels/email/held', 'POST /api/channels/email/held/held%201/allow', 'DELETE /api/channels/email/senders/a%2Bx%40b.co',
-    'POST /api/channels/telegram/bot', 'DELETE /api/channels/telegram/bot', 'GET /api/files/file_1/text',
+    'POST /api/channels/telegram/bot', 'GET /api/channels/telegram/bot/points', 'DELETE /api/channels/telegram/bot', 'GET /api/files/file_1/text',
   ])
   assert.ok(calls.every(c => c.credentials === 'same-origin'))
   assert.deepEqual(calls[3]?.body, { requestId, sessionId: 's1', agent: 'claude', message: 'Draft it' })
