@@ -4,7 +4,7 @@ import { Keys, shortcutSteps } from '../../components/data-display/Kbd/Kbd.tsx'
 import { Icon } from '../../icons/Icon.tsx'
 import { ToggleMark } from '../../components/forms/Toggle/Toggle.tsx'
 import { Popover, type PopoverAnchor } from '../Popover/Popover.tsx'
-import { findItems, firstMatch, isNamed, titleOf } from './menu/search.ts'
+import { findItems, firstMatch, isNamed, startingWith } from './menu/search.ts'
 import './Menu.css'
 
 export type MenuShortcut = string | string[]
@@ -227,8 +227,8 @@ export function Menu({
         const time = Date.now()
         const text = (time - typed.current.time < 600 ? typed.current.text : '') + e.key.toLowerCase()
         typed.current = { time, text }
-        const next = enabled.find(i => titleOf(list[i]!).toLowerCase().startsWith(text))
-        if (next != null) move(next)
+        const next = startingWith(enabled.map(i => list[i]!), text)
+        if (next) move(list.indexOf(next))
       }
     }
   }

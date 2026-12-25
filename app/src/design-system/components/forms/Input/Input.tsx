@@ -40,9 +40,16 @@ const fittedAhead = new Set<HTMLTextAreaElement>()
 let observer: ResizeObserver | null = null
 
 function fit(fields: HTMLTextAreaElement[]) {
-  for (const field of fields) field.style.height = 'auto'
+  const overflows = fields.map(field => field.style.overflow)
+  for (const field of fields) {
+    field.style.height = 'auto'
+    field.style.overflow = 'hidden'
+  }
   const heights = fields.map(field => field.scrollHeight + field.offsetHeight - field.clientHeight)
-  fields.forEach((field, i) => { field.style.height = heights[i] + 'px' })
+  fields.forEach((field, i) => {
+    field.style.height = heights[i] + 'px'
+    field.style.overflow = overflows[i]!
+  })
 }
 
 function fitWithNewFields(field: HTMLTextAreaElement) {

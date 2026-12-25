@@ -78,6 +78,18 @@ test('the server lane runs its cached steps in one part and its tests in the par
   assert.equal(job.match(/ci\/run\.mjs/g).length, 2)
 })
 
+test('each part of the install lane is one macOS job, and a Linux job runs the lane whole', () => {
+  const read = path => readFileSync(join(import.meta.dirname, path), 'utf8')
+  const workflow = read('../.github/workflows/ci.yml')
+  const start = workflow.indexOf('\n  install:\n')
+  const job = workflow.slice(start, workflow.indexOf('\n\n  ', start + 1))
+  const parts = [...read('run.mjs').match(/const INSTALL_PARTS = \[(.+)\]/)[1].matchAll(/'(.+?)'/g)].map(m => m[1])
+  assert.deepEqual([...job.matchAll(/- os: (.+)\n {12}part: (.+)/g)].map(m => [m[1], m[2]]), parts.map(part => ['macos-latest', part]))
+  assert.equal(job.match(/macos/g).length, parts.length)
+  assert.match(job, /\n {8}os: \[ubuntu-latest, ubuntu-24\.04\]\n/)
+  assert.ok(job.includes("node ci/run.mjs install ${{ matrix.part && format('--only {0}', matrix.part) }}\n"))
+})
+
 test('a note about main leads the error, so the annotation carries it, and its lines are printed', () => {
   const told = withNotes('Failed: stories.', [{ headline: "Not this change's failure: every failing test also fails on main at a8bbe4f.", lines: ['  also on main  stories: x'] }, null])
   assert.equal(told.error, "Not this change's failure: every failing test also fails on main at a8bbe4f. Failed: stories.")

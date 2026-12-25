@@ -33,6 +33,8 @@ test('what the server refuses is refused here, in the person’s words, with the
   assert.equal(says(block('machine_offline', 'account'))[0], 'account_unknown')
   assert.equal(says(block('machine_paused', 'account'))[0], 'account_paused')
   assert.equal(says(block('sandbox_unavailable', 'account'))[0], 'account_sandbox')
+  assert.equal(says(block('runner_outdated', 'account'))[0], 'account_runner')
+  assert.equal(says(block('runner_outdated', 'computer'))[0], 'runner_outdated')
   assert.deepEqual(says(block('repo_missing', 'computer', 'The folder is gone from this computer.')), ['repo_problem', 'acme/app on Studio Mac can’t be used. The folder is gone from this computer.'])
   assert.equal(says(block('timed_out', 'computer'))[1], 'The server’s words.')
 })

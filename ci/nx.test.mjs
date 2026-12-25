@@ -280,7 +280,7 @@ test('live: Nx 24 sees exactly the 10 registry projects, infers no package scrip
 
 test('onboarding: a packages/demo project registered with lane:static and a cached test is picked up by changes, test lanes, seams and ci/run.mjs static, with no edit to run.mjs, changes.mjs, seams.mjs or ci.yml', { timeout: 120_000 }, async t => {
   const dir = scratch(t)
-  const RUN_FILES = ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'seams.mjs', 'nx/task.mjs', 'products.mjs']
+  const RUN_FILES = ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'static-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'seams.mjs', 'nx/task.mjs', 'products.mjs']
   for (const file of RUN_FILES) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
   for (const folder of ['remote', 'proof']) cpSync(join(import.meta.dirname, folder), join(dir, 'ci', folder), { recursive: true })
   for (const file of ['annotate.mjs', 'roles.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(dir, 'ci/verify/core', file))
@@ -657,7 +657,7 @@ test('CI hands the remote cache token only to the ci/run.mjs step of the jobs th
   assert.deepEqual(withToken, ['static', 'cli-unit', 'server', 'runner', 'image'])
   for (const name of withToken) {
     assert.match(jobs[name], /^ {4}timeout-minutes: \d+$/m, `${name} needs a timeout: Nx retries an unanswered upload for minutes`)
-    assert.match(jobs[name], new RegExp(`^ {6}- run: node ci/run\\.mjs ${name === 'server' ? "server:static\\n {8}if: matrix\\.part == 'static'" : name}\\n {8}env:\\n(?: {10}.*\\n)*? {10}NX_SELF_HOSTED_REMOTE_CACHE_SERVER: `, 'm'), `${name} hands the token to the ci/run.mjs step only, never to setup or install steps`)
+    assert.match(jobs[name], new RegExp(`^ {6}- run: node ci/run\\.mjs ${name === 'server' ? "server:static\\n {8}if: matrix\\.part == 'static'" : name}(?: --only "\\$PART")?\\n {8}env:\\n(?: {10}.*\\n)*? {10}NX_SELF_HOSTED_REMOTE_CACHE_SERVER: `, 'm'), `${name} hands the token to the ci/run.mjs step only, never to setup or install steps`)
     assert.equal(jobs[name].match(/NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN/g).length, 1, name)
     assert.match(jobs[name], /^ {10}NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https:\/\/nx-cache\.legan\.app$/m, name)
     assert.match(jobs[name], /^ {10}NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: \$\{\{ vars\.NX_CACHE != 'off' && \(github\.event_name == 'push' && secrets\.NX_CACHE_MAIN_TOKEN \|\| github\.event_name != 'push' && secrets\.NX_CACHE_PR_TOKEN\) \|\| '' \}\}$/m, name)

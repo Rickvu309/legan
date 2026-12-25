@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -15,16 +15,21 @@ function remove(folder) {
   try { opened(folder) } catch {}
   try { rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch {}
 }
+const HOUR = 60 * 60 * 1000
+const ownAndOld = folder => {
+  const at = lstatSync(folder, { throwIfNoEntry: false })
+  return !!at?.isDirectory() && (!process.getuid || at.uid === process.getuid()) && Date.now() - at.mtimeMs > HOUR
+}
 const gone = pid => { try { process.kill(pid, 0); return false } catch (error) { return error.code === 'ESRCH' } }
 
 for (const one of readdirSync(tmpdir(), { withFileTypes: true })) {
   const [, pid] = /^legan-t(\d+)-\w{6}$/.exec(one.name) ?? []
-  if (pid && one.isDirectory() && gone(Number(pid))) remove(join(tmpdir(), one.name))
+  if (pid && ownAndOld(join(tmpdir(), one.name)) && gone(Number(pid))) remove(join(tmpdir(), one.name))
 }
 const root = realpathSync(mkdtempSync(join(tmpdir(), `legan-t${process.pid}-`)))
 const [home, temp, said] = ['home', 't', 'opened'].map(name => join(root, name))
 for (const folder of [home, temp]) mkdirSync(folder)
-const removed = Object.fromEntries(Object.entries(process.env).filter(([name]) => SESSION.test(name) || (!/^LEGAN_/i.test(name) && looksLikeKey(name))))
+const removed = Object.fromEntries(Object.entries(process.env).filter(([name]) => SESSION.test(name) || looksLikeKey(name.replace(/^LEGAN_/i, ''))))
 for (const name of Object.keys(removed)) delete process.env[name]
 const { found, look } = watchValues(root, removed)
 Object.assign(process.env, {

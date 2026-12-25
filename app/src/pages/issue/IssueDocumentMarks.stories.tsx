@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, screen, userEvent, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { update } from '../../lib/store.ts'
 import { page, pageParameters } from '../StoryPage.tsx'
 import { addServerDocuments } from '../workspace/documents/storySetups.ts'
@@ -34,10 +34,14 @@ export const IssueDocumentMarksLinks: Story = {
   } }),
   name: 'Issue document marks, linked documents wear their kind',
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    await expect(drawing(await c.findByRole('button', { name: REPORT }))).toBe(registered('docRow'))
-    await expect(drawing(c.getByRole('button', { name: DECK }))).toBe(registered('deck'))
-    await expect(drawing(c.getByRole('button', { name: GONE }))).toBe(registered('docLink'))
+    const c = within(await waitFor(() => {
+      const links = canvasElement.querySelector<HTMLElement>('.iss-links')
+      expect(links, 'the work item shows its links').toBeTruthy()
+      return links!
+    }))
+    await expect(drawing(await c.findByRole('link', { name: REPORT }))).toBe(registered('docRow'))
+    await expect(drawing(c.getByRole('link', { name: DECK }))).toBe(registered('deck'))
+    await expect(drawing(c.getByText('A document you can’t open').closest('.chip')!)).toBe(registered('docLink'))
   },
 }
 

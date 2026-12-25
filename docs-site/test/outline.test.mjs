@@ -21,3 +21,11 @@ test('h2 and h3 get unique ids and an exported outline', () => {
   assert.equal(declaration.id.name, 'outline')
   assert.equal(declaration.init.elements.length, 3)
 })
+
+test('a heading that ends in a number keeps its own id', () => {
+  const heading = value => ({ type: 'heading', depth: 2, children: [{ type: 'text', value }] })
+  const tree = { type: 'root', children: ['Email', 'Email 1', 'Email'].map(heading) }
+  remarkOutline()(tree)
+  const ids = tree.children.filter(node => node.type === 'heading').map(node => node.data.hProperties.id)
+  assert.deepEqual(ids, ['email', 'email-1', 'email-2'])
+})

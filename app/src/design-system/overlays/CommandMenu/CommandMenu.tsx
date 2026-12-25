@@ -5,6 +5,7 @@ import { Icon } from '../../icons/Icon.tsx'
 import { Keys, type ShortcutKeys } from '../../components/data-display/Kbd/Kbd.tsx'
 import { useLayer } from '../layers.ts'
 import { useInstant } from '../modality.ts'
+import { findCommands, startAt } from './command/search.ts'
 import './CommandMenu.css'
 
 export interface CommandShortcutProps {
@@ -35,8 +36,6 @@ interface CommandGroup {
   key: string
   items: CommandItem[]
 }
-
-const matches = (it: CommandItem, t: string) => [it.label, it.group, ...(it.keywords || [])].some(s => s && String(s).toLowerCase().includes(t))
 
 function groupItems(list: CommandItem[]) {
   const groups: CommandGroup[] = []
@@ -79,17 +78,14 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
     setWasOpen(open)
     if (open) { setStack([]); setQ(''); setActive(0) }
   }
-  useLayoutEffect(() => { setActive(0) }, [q, stack.length, items])
   const panelRef = useRef<HTMLDivElement>(null)
   useLayer(panelRef, { active: open && !inline, modal: true, onDismiss: onClose, initialFocus: input })
 
   const page = stack[stack.length - 1]
   const level = page ? page.children! : items
-  const flat = useMemo(() => {
-    const t = q.trim().toLowerCase()
-    const list = t && filter ? level.filter(it => matches(it, t)) : level
-    return groupItems(list).flatMap(g => g.items)
-  }, [level, q, filter])
+  const flat = useMemo(() => groupItems(filter ? findCommands(level, q.trim()) : level).flatMap(g => g.items), [level, q, filter])
+  const start = filter ? startAt(flat, q.trim()) : 0
+  useLayoutEffect(() => { setActive(start) }, [start, q, stack.length, items])
   const groups = useMemo(() => groupItems(flat), [flat])
   const last = !page && !flat.length && q.trim() ? fallback?.(q.trim()) : undefined
 
