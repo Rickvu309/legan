@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import type { AccountId, Clock, Db, Queryable, Tx } from '../../platform/index.ts'
+import { whole, type AccountId, type Clock, type Db, type Queryable, type Tx } from '../../platform/index.ts'
 import type { Mutation, MutationResult, Origin, Outcome, Policy, RefusalReason, WorkspaceRecord } from './index.ts'
 import { fingerprint } from './fingerprint.ts'
 import { LIMITS } from './limits.ts'
@@ -37,17 +37,6 @@ type Row = { data: Record<string, unknown> | null; rev: string; deleted: boolean
 type Data = Record<string, unknown>
 
 const isData = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value)
-
-const wholeText = (text: string) => text.toWellFormed().replaceAll('\0', '')
-
-const isPlain = (value: unknown): value is Data => isData(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value))
-
-function whole<T>(value: T): T
-function whole(value: unknown): unknown {
-  if (typeof value === 'string') return wholeText(value)
-  if (Array.isArray(value)) return value.map(inner => whole(inner))
-  return isPlain(value) ? Object.fromEntries(Object.entries(value).map(([key, inner]) => [wholeText(key), whole(inner)])) : value
-}
 
 const withWholeText = (m: Mutation): Mutation => ({ ...m, ...(m.data && { data: whole(m.data) }), ...(m.from && { from: whole(m.from) }) })
 
@@ -340,8 +329,8 @@ export async function applyBatch(
       inBatch.set(m.mutationId, { kind: 'refused', outcome })
       pendingMutations.push({
         mutationId: m.mutationId,
-        collection: wholeText(String(m.collection)).slice(0, 64),
-        id: wholeText(String(m.id)).slice(0, 128),
+        collection: whole(String(m.collection)).slice(0, 64),
+        id: whole(String(m.id)).slice(0, 128),
         status: outcome.status,
         reason: outcome.status === 'refused' ? outcome.reason : null,
         seq: null,
