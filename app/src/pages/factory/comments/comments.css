@@ -47,6 +47,7 @@
 .cmt-list { flex: 1 0 auto; display: flex; flex-direction: column; min-width: 0; }
 .cmt-list-head { position: sticky; top: 0; z-index: 2; padding: var(--space-2) var(--space-3); background: var(--panel); }
 .cmt-list-threads { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); flex: 1; align-content: start; padding: var(--space-1) var(--space-3) var(--space-4); }
+.cmt-list-threads > .btn { justify-self: start; }
 .cmt-list .cmt-card { scroll-margin-block: var(--space-12) 72px; }
 .cmt-list > .empty { flex: 1; }
 .cmt-list-foot { position: sticky; bottom: -1px; z-index: 2; margin-top: auto; padding: var(--space-2) var(--space-3) var(--space-3); background: var(--panel); }
