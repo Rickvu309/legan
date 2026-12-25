@@ -182,6 +182,7 @@ export const RepositoryForChats: Story = {
     await userEvent.click(pick)
     await userEvent.click(await screen.findByRole('menuitemradio', { name: key.replace('github.com/', '') }))
     await waitFor(() => expect(project()?.repository).toBe(key))
+    await waitFor(() => expect(main(canvasElement).getByRole('button', { name: /^Read in chats/ })).toHaveTextContent(key.replace('github.com/', '')))
     await waitFor(() => expect(screen.getByText('Chats read this repository')).toBeVisible())
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(project()?.repository).toBe(null))
