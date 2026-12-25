@@ -353,19 +353,21 @@ for (const key of ['factory:edit:requirements:r-1', 'factory:review:a-1']) test(
   assert.deepEqual(getState().composerDrafts, { [key]: '{"title":"second"}' })
 })
 
-test('drafts typed before a reload come back for the same account, and Log out removes them', async () => {
+test('drafts typed before a reload come back for the same account, and Log out removes them', async t => {
   fresh()
   const storage = memoryStorage({ 'legan.drafts.acct_1': JSON.stringify({ composerDrafts: { 'comment:ENG-1': 'Ship it' } }) })
   const server = backend()
   const left: string[] = []
-  await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(path), storage })
+  const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(path), storage })
+  t.after(endPage)
+  t.after(() => clientOf(started).stop())
   assert.deepEqual(getState().composerDrafts, { 'comment:ENG-1': 'Ship it' })
   update(s => ({ composerDrafts: { ...s.composerDrafts, work: 'Plan the launch' } }))
-  await new Promise(resolve => setTimeout(resolve, 350))
+  await seen('the new draft on the device', () => mineIn(storage)?.['work'] === 'Plan the launch')
   assert.deepEqual(mineIn(storage), { 'comment:ENG-1': 'Ship it', work: 'Plan the launch' })
   update(s => ({ composerDrafts: { ...s.composerDrafts, work: 'Plan the launch, typed late' } }))
   const done = signOut()
-  await new Promise(resolve => setTimeout(resolve, 50))
+  await seen('the question about the drafts', () => getState().leaving?.state === 'asking')
   assert.deepEqual([getState().leaving?.state, left], ['asking', []])
   void signOut('lose')
   assert.equal(await done, true)
@@ -639,6 +641,7 @@ test('text in a field that is still open is kept when the page closes, not when 
   const server = backend({ records: [{ collection: 'issues', id: 'ISS-1', data: { id: 'ISS-1', title: 'T', description: '' }, rev: 1, deleted: false }] })
   const sent: string[] = []
   const started = await startRemote({ fetch: (url: string, init?: RequestInit) => { sent.push(String(init?.body)); return server.fetch(url, init) }, EventSource: server.EventSource, storage, leave: () => {} })
+  t.after(endPage)
   t.after(() => clientOf(started).stop())
   await new Promise(resolve => setTimeout(resolve, 100))
   let left = 0
@@ -656,8 +659,10 @@ test('text in a field that is still open is kept when the page closes, not when 
   for (const fn of heard['pagehide'] ?? []) fn()
   assert.deepEqual([left, kept()], [1, 1])
   for (const fn of heard['pagehide'] ?? []) fn()
+  const typed = () => new Set(sent.filter(text => text.includes('Typed so far'))).size
+  await seen('the text on its way to the server', () => typed() > 0)
   await new Promise(resolve => setTimeout(resolve, 50))
-  assert.deepEqual([left, new Set(sent.filter(text => text.includes('Typed so far'))).size], [1, 1])
+  assert.deepEqual([left, typed()], [1, 1])
 })
 
 test('a document flushed right after a reload sends the text typed before it, and the restore that follows does nothing more', async t => {
