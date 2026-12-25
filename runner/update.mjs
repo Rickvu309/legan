@@ -141,7 +141,7 @@ export function createUpdater({
       try {
         takeOver()
       } catch (error) {
-        log(`Couldn't switch to Legan runner ${staged.version}. This version goes on working and tries again at its next check: ${errorLine(error, { home: home.home })}`)
+        log(`Couldn't switch to Legan runner ${staged.version}. This version goes on working and tries again at its next check: ${errorLine(error, { secrets: home.secrets(), home: home.home })}`)
         known = staged.version
         staged = null
         return

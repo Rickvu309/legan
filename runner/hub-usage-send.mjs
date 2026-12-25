@@ -22,10 +22,10 @@ const A_KEY = /lg[a-z]_[\w-]{20}|sk-[\w-]{16}/
 const markOf = totals => createHash('sha256').update(JSON.stringify(totals)).digest('hex').slice(0, 16)
 const daysAgo = days => new Date(Date.now() - days * DAY_MS).toISOString().slice(0, 10)
 
-function nameOf(text) {
+function nameOf(text, secrets) {
   const whole = plain(text)
   const name = whole.slice(0, MAX_NAME).trim()
-  return name.isWellFormed() && !A_KEY.test(whole) && redact(whole) === whole ? name : ''
+  return name.isWellFormed() && !A_KEY.test(whole) && redact(String(text ?? ''), secrets) === String(text ?? '') ? name : ''
 }
 
 function inCalls(days) {
@@ -60,9 +60,10 @@ export function sendHubUsage({ home, api, log, signal, everyMs = EVERY_MS, again
   }
 
   function namesOf(days) {
+    const secrets = home.secrets()
     const used = new Set(days.flatMap(({ totals }) => totals.flatMap(({ caller, account }) => [caller, account])))
     const known = [...callers().map(({ id, name }) => [id, name]), ...accounts().map(({ id, label }) => [id, label])]
-    return Object.fromEntries(known.filter(([id]) => used.has(id)).map(([id, name]) => [id, nameOf(name)]).filter(([, name]) => name))
+    return Object.fromEntries(known.filter(([id]) => used.has(id)).map(([id, name]) => [id, nameOf(name, secrets)]).filter(([, name]) => name))
   }
 
   async function send(ledger, days, done) {
