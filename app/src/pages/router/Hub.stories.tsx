@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, Computer, Hub, HubAccount, HubCaller, HubRefusal, HubUsageWeek, SourceRoutes, SourceSetting } from '../../../../shared/index.ts'
+import type { AgentAccount, AiSource, Computer, Hub, HubAccount, HubCaller, HubRefusal, HubUsageWeek, SourceRoutes, SourceSetting } from '../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { getRoute } from '../../lib/router.ts'
@@ -391,6 +391,105 @@ const work = async (canvasElement: HTMLElement) => {
 const choices = async (canvasElement: HTMLElement, control: RegExp) => {
   await userEvent.click((await work(canvasElement)).getByRole('button', { name: control }))
   return screen.findAllByRole('menuitemradio')
+}
+
+const signedOut = (one: Computer): Computer => ({ ...one, agents: one.agents.map(agent => ({ ...agent, problem: 'signed_out' })) })
+const NOBODY: Partial<AppState> = { computers: [LAPTOP, STUDIO].map(signedOut), agentAccounts: undefined }
+const STUDIO_HUB = hubOn('studio', [caller('laptop')])
+const THROUGH_STUDIO: SourceSetting = { ...THROUGH, source: 'claude/hub/studio' }
+const GATEWAY: AiSource = { id: 'asrc_gateway', machine: 'laptop', agent: 'claude', name: 'Team gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', source: 'asrc_gateway/1', state: 'ready' }
+const DOCUMENTS = /^Documents and decks: /
+
+export const OnlyAHub: Story = {
+  ...goes([STUDIO_HUB], {}, NOBODY),
+  name: 'Ready through a hub, with nobody signed in and nothing saved',
+  play: async ({ canvasElement }) => {
+    await expect(await heading(canvasElement, 'Ready for work')).toBeVisible()
+    await expect(within(canvasElement).getByText('2 of 2 computers are online. The hub on Studio is ready.')).toBeVisible()
+    const [laptop, studio] = await rows(canvasElement, 'My computers')
+    await expect([laptop, studio].every(row => row!.endsWith('Online'))).toBe(true)
+    await expect(canvasElement.querySelector('[data-part="computer:laptop"] .badge-dot')).toHaveClass('tone-review')
+    await expect(canvasElement.querySelector('[data-part="computer:studio"] .badge-dot')).toHaveClass('tone-neutral')
+    await expect(within(canvasElement).queryByRole('button', { name: DOCUMENTS })).toBeNull()
+  },
+}
+
+export const SignInCommandsFolded: Story = {
+  ...goes([STUDIO_HUB], {}, NOBODY),
+  name: 'My AI, the sign-in commands are folded while a hub is ready',
+  play: async ({ canvasElement }) => {
+    const ai = within(await within(canvasElement).findByRole('region', { name: 'My AI' }))
+    await expect(ai.getByText('No account found')).toBeVisible()
+    await expect(ai.getByText('Legan can still work through a hub or an AI address that is ready.')).toBeVisible()
+    await expect(ai.queryByText(/account login/)).toBeNull()
+    await userEvent.click(ai.getByRole('button', { name: 'Sign-in commands' }))
+    await expect(ai.getAllByText(/account login claude/)).toHaveLength(2)
+    await expect(ai.queryByText('No account found')).toBeNull()
+    await userEvent.click(ai.getByRole('button', { name: 'Hide commands' }))
+    await expect(ai.getByText('No account found')).toBeVisible()
+    update({ hubs: [{ ...STUDIO_HUB, on: false }] })
+    await waitFor(() => expect(ai.getAllByText(/account login claude/)).toHaveLength(2))
+    await expect(ai.queryByRole('button', { name: 'Sign-in commands' })).toBeNull()
+    update({ hubs: [STUDIO_HUB] })
+    await waitFor(() => expect(ai.getByText('No account found')).toBeVisible())
+  },
+}
+
+export const OnlyAHubSaved: Story = {
+  ...goes([STUDIO_HUB], { document: THROUGH_STUDIO }, NOBODY),
+  name: 'What goes where, a saved hub with nobody signed in can be set back',
+  play: async ({ canvasElement }) => {
+    const items = await choices(canvasElement, DOCUMENTS)
+    await expect(items.map(item => item.textContent)).toEqual(['Default (Claude Code)', 'Claude Code, through the hub on StudioCharged per use'])
+    await expect((await work(canvasElement)).getByText('The hub on Studio uses an API key, so your provider charges per use.')).toBeVisible()
+    await userEvent.click(items[0]!)
+    await expect(getState().computer.routes).toEqual({})
+  },
+}
+
+export const SavedHubGone: Story = {
+  ...goes([], { document: THROUGH_STUDIO }, NOBODY),
+  name: 'What goes where, a saved hub that is gone with nobody signed in',
+  play: async ({ canvasElement }) => {
+    const section = await work(canvasElement)
+    await expect(section.getByRole('button', { name: 'Documents and decks: Account not found' })).toBeVisible()
+    await expect(section.getByText('This account is no longer on your computers. New work waits until you choose another.')).toBeVisible()
+  },
+}
+
+export const HubAndAddress: Story = {
+  ...goes([STUDIO_HUB], {}, { ...NOBODY, aiSources: [GATEWAY] }),
+  name: 'What goes where, a hub and an address with nobody signed in',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('2 of 2 computers are online. Team gateway and the hub on Studio are ready.')).toBeVisible()
+    await expect((await choices(canvasElement, DOCUMENTS)).map(item => item.textContent)).toEqual(['Default (Claude Code)', 'Claude Code, Team gatewayCharged per use', 'Claude Code, through the hub on StudioCharged per use'])
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+export const TwoHubsOnly: Story = {
+  ...goes([STUDIO_HUB, hubOn('desktop', [caller('studio')])], {}, { ...NOBODY, computers: [LAPTOP, DESKTOP, STUDIO].map(signedOut) }),
+  name: 'What goes where, two hubs with nobody signed in',
+  play: async ({ canvasElement }) => {
+    await expect(await choices(canvasElement, DOCUMENTS)).toHaveLength(3)
+    await userEvent.keyboard('{Escape}')
+  },
+}
+
+export const BeforeTheLists: Story = {
+  ...goes([], { document: THROUGH_STUDIO }, { ...NOBODY, computers: undefined, hubs: undefined }),
+  name: 'What goes where shows nothing until the lists are there',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('h1')).not.toBeNull())
+    const seen: string[] = []
+    const watch = new MutationObserver(() => seen.push(canvasElement.textContent))
+    watch.observe(canvasElement, { childList: true, subtree: true, characterData: true })
+    await expect(within(canvasElement).queryByRole('region', { name: 'What goes where' })).toBeNull()
+    update({ ...NOBODY, hubs: [STUDIO_HUB] })
+    await expect((await work(canvasElement)).getByRole('button', { name: 'Documents and decks: Claude Code, through the hub on Studio' })).toBeVisible()
+    watch.disconnect()
+    await expect(seen.filter(text => /not found|no longer on your computers/.test(text))).toEqual([])
+  },
 }
 
 export const WorkOneSignIn: Story = {
