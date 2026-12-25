@@ -16,7 +16,7 @@ const now = atClock(STORY_NOW)
 const MANY = 200
 const SOURCE = 'Buổi họp tổng kết quý với phòng tài chính và các chi nhánh phía Nam tại Thành phố Hồ Chí Minh'
 const SENDER = 'bartholomew.fitzgerald@northwind-industries-holdings.example'
-const PERSON = 'Aleksandra Wiśniewska-Kowalczyk'
+const PERSON = 'Aleksandra Wisniewska-Kowalczyk'
 
 const itemOf = (key: string) => getState().feedback!.find(one => one.key === key)!
 const themeOf = (key: string) => getState().feedbackThemes!.find(one => one.key === key)!
