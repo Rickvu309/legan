@@ -1697,7 +1697,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const owner = factory && read.find(record => record.collection === 'projects' && record.id === context.projectId)
       const repository = owner ? repositoryOf(owner.data) : null
       const known = platform.config.router || namesItsOwn({ ...input, kind }, settings.settings, latest) ? await chooserFacts(tx, accountId, computers, settings) : null
-      const chosen = known && choose({ kind, starter: input.startedBy, repository: repository && !(await wasPlacedFor(tx, accountId, input.sessionId, repository)) ? repository : null, pick: input.pick, earlier: latest && earlierOf(latest), modes: needsModes({ work: null, mode: reach.mode }), outside: needsClaude({ work: null, mode: reach.mode }), ...(input.byHand && { byHand: true }) }, known)
+      const chosen = known && choose({ kind, starter: input.startedBy, repository: repository && (input.byHand || !(await wasPlacedFor(tx, accountId, input.sessionId, repository))) ? repository : null, pick: input.pick, earlier: latest && earlierOf(latest), modes: needsModes({ work: null, mode: reach.mode }), outside: needsClaude({ work: null, mode: reach.mode }), ...(input.byHand && { byHand: true }) }, known)
       if (input.byHand && chosen?.agent && refusesOutside({ work: null, mode: reach.mode, agent: chosen.agent })) throw notHeld()
       const own = factory ? { agent: 'claude' as const, model: null } : defaultAgent(settings.settings)
       if (!chosen && notYours({ source: null, only: input.machineId }, { computers, places: [], starter: input.startedBy })) throw notYourSource()
@@ -1883,7 +1883,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (row.state !== 'queued' || row.held_since) throw alreadyStarted()
       const known = await chooserFacts(tx, accountId, computers, settings)
       const kind = kindOf(row)
-      const chosen = choose({ kind, starter: row.started_by, pick, earlier: { ...earlierOf(row), machine: row.bound?.prefer ?? null }, modes: needsModes(row), outside: needsClaude(row), byHand: true }, known)
+      const project = row.factory && row.project_id ? await records.get(accountId, 'projects', row.project_id, { tx }) : null
+      const chosen = choose({ kind, starter: row.started_by, repository: repositoryOf(project?.data), pick, earlier: { ...earlierOf(row), machine: row.bound?.prefer ?? null }, modes: needsModes(row), outside: needsClaude(row), byHand: true }, known)
       const agent = chosen.agent ?? row.agent
       if (refusesOutside({ ...row, agent })) throw notHeld()
       const moved = (await one(
