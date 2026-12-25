@@ -82,7 +82,9 @@ const SECRET_INSIDE = [
   ...SECRET_PATHS.filter(path => !ORDINARY.has(path)), '.env', '.envs', '.secrets', '.password-store', '.htpasswd', '.dockercfg', '.dockerconfigjson', '_netrc', '.s3cfg', '.boto', '.my.cnf',
   ...['gh', 'hub', 'gcloud', 'doctl', 'rclone', 'op', 'stripe'].map(name => `.config/${name}`),
 ].map(path => `/${path.toLowerCase()}/`)
-const BACKUP = /(?:~|#| copy| \(\d+\)|[._-](?:bak|backup|old|orig|original|save|saved|copy|swp|swo|tmp|enc|\d{1,14}))+$/
+const BACKUP_BACKWARDS = /^(?:~|#|ypoc |\)\d+\( |(?:kab|pukcab|dlo|giro|lanigiro|evas|devas|ypoc|pws|ows|pmt|cne|\d{1,14})[._-])+/
+const withoutBackup = name => name.slice(0, name.length - (BACKUP_BACKWARDS.exec(name.split('').toReversed().join(''))?.[0].length ?? 0))
+const plainName = name => withoutBackup(name.replace(/^#/, ''))
 const KEY_FILE = /^(?:.*\.(?:pem|key|p8|p12|pfx|jks|jceks|bks|keystore|keytab|ppk|kdb|kdbx|agekey|ovpn)(?:\.txt)?|id_(?:rsa|dsa|ecdsa|ed25519)(?:[._-].*)?)$/
 const DATA = String.raw`\.(?:json|ya?ml|toml|ini|xml|properties|cfg|conf|csv|txt)`
 const SETTINGS_FILE = [
@@ -97,14 +99,21 @@ const EXAMPLE = new RegExp(String.raw`^(?:example|sample|template)\.(?:env|tfvar
 
 const spelled = name => [name, name.replace(/([a-z0-9])([A-Z])/g, '$1-$2')].map(one => one.toLowerCase())
 
-export function secretInRepository(path) {
-  const lower = path.toLowerCase()
-  const at = lower.lastIndexOf('/') + 1
-  const name = lower.slice(at).replace(/^#/, '').replace(BACKUP, '')
-  if (SECRET_INSIDE.some(secret => `/${lower.slice(0, at)}${name}/`.includes(secret))) return true
-  if (KEY_FILE.test(name) && !name.endsWith('.pub')) return true
-  const spellings = spelled(path.slice(at)).map(one => one.replace(/^#/, '').replace(BACKUP, ''))
+const settingsIn = file => {
+  const spellings = spelled(file).map(plainName)
   return spellings.some(one => SETTINGS_FILE.some(kind => kind.test(one))) && !spellings.some(one => EXAMPLE.test(one))
+}
+
+const LONGEST_NAME = 255
+export function secretInRepository(path) {
+  const at = path.lastIndexOf('/') + 1
+  if (path.length - at > LONGEST_NAME) return true
+  const lower = path.toLowerCase()
+  const lowerAt = lower.lastIndexOf('/') + 1
+  const name = plainName(lower.slice(lowerAt))
+  if (SECRET_INSIDE.some(secret => `/${lower.slice(0, lowerAt)}${name}/`.includes(secret))) return true
+  if (KEY_FILE.test(name) && !name.endsWith('.pub')) return true
+  return [...new Set([at, lowerAt])].some(start => settingsIn(path.slice(start)))
 }
 
 const KEEPS = [['LEGAN_HOME', null, 'Legan'], ['CLAUDE_CONFIG_DIR', 'claude', 'Claude Code'], ['CODEX_HOME', 'codex', 'Codex']]
