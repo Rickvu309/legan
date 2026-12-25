@@ -155,8 +155,7 @@ test('the agent of a run given out again starts only after the old agent has exi
   const second = backend.queueRun({ id: first.id, prompt: '[wait]', folder: 'overlap-1' })
   const overlap = []
   const watching = setInterval(() => { if (calls(dir).length > 1) overlap.push(alive(pid)) }, 5)
-  t.after(() => clearInterval(watching))
-  await started(backend, second.id)
+  await started(backend, second.id).finally(() => clearInterval(watching))
   assert.equal(calls(dir).length, 2)
   assert.ok(!overlap.includes(true), 'both agents were alive at once')
 })

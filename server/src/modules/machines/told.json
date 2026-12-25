@@ -259,7 +259,9 @@
       "log": "each check with its command, result and log",
       "reason": "each check with its command, result and log",
       "before": "each check with its command, result and log",
-      "beforeNote": "each check with its command, result and log"
+      "beforeNote": "each check with its command, result and log",
+      "online": "whether a check uses the internet or waits for your yes",
+      "waits": "whether a check uses the internet or waits for your yes"
     }
   },
   "../runs/work.ts checked": {
