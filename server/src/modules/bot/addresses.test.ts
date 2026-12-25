@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { addressesIn, isUnder, withoutAddresses } from './addresses.ts'
+import { safeTitle } from './words.ts'
 
 const written = new Set(addressesIn('Look at good.example/report, please'))
 const ours = isUnder(['https://task.legan.test'])
@@ -39,6 +40,12 @@ test('only an address the person wrote, as a whole, or one of Legan stays', () =
   for (const kept of ['good.example/report', 'It is in good.example/report.', 'https://task.legan.test/work/ISS-1', '[ISS-1](https://task.legan.test/work/ISS-1)']) assert.equal(clean(kept), kept)
   for (const other of ['good.example/report2', 'good.example', 'good.example/report/x', 'https://good.example/report', `good.example/report${HIDDEN}.evil.example`, 'https://task.legan.test.evil.example', 'https://task.legan.test@evil.example', `https://task.legan.test/x${HIDDEN}evil.example`, 'http://task.legan.test/x']) assert.equal(clean(other), '[-]', other)
   assert.equal(clean('[a](https://task.legan.test/a)evil.example'), '[a](https://task.legan.test/a)[-]')
+})
+
+test('a title loses an address whole, also one across the place where the title is cut', () => {
+  const start = 'a'.repeat(105)
+  assert.equal(safeTitle(`${start} https://evil.example/one/two?three=four, now`), `${start} [link], now`)
+  assert.equal(safeTitle(`${start} https://evil.example/one/two?three=four, and then more`), `${start} [link], and t…`)
 })
 
 test('file names, numbers and joined sentences are not addresses', () => {

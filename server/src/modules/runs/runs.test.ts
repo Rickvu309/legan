@@ -197,7 +197,7 @@ test('held polls that look while the reasons sweep works on their account get ev
   const sweeping = s.runs.sweep()
   const deadline = Date.now() + 10_000
   for (;;) {
-    const { rows } = await s.platform.db.query<{ n: number }>(`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`)
+    const { rows } = await s.platform.db.query<{ n: number }>(`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`)
     if ((rows[0]?.n ?? 0) > 0) break
     if (Date.now() > deadline) throw new Error('the sweep never reached the account lock')
     await new Promise(resolve => setTimeout(resolve, 20))
@@ -827,13 +827,16 @@ test('each run of a session stores its own cost, though Claude Code reports the 
   assert.equal(await cost(doneFor(0.1)), 0.1)
   assert.equal(await cost(doneFor(0.125)), 0.025)
   assert.equal(await cost([{ type: 'question', text: 'Which?' }]), null)
-  assert.equal(await cost(doneFor(0.2)), 0.075)
+  assert.equal(await cost(doneFor(0.2)), null)
   assert.equal(await cost(doneFor(0.05)), 0.05)
   assert.equal(await cost(doneFor()), null)
   assert.equal(await cost(doneFor(0.3), 'b5a0c2d4-0000-4000-8000-000000000099'), 0.3)
 })
 
-test('a question, a failure and a stop store what they spent, and only a run whose agent had finished counts toward the next one’s total', async () => {
+const used = (output: number) => ({ fresh: 0, cached: 0, written: 0, output })
+const tokens = (output: number, turn?: number) => ({ total: { haiku: used(output) }, ...(turn && { turn: used(turn) }) })
+
+test('a question, a failure and a stop store what they spent, and a run whose agent had not finished counts toward the next one’s total only as its tokens say', async () => {
   const s = await withNotes()
   const cost = async (end: Record<string, unknown>) => {
     const spec = await s.send({ message: 'Go on' })
@@ -841,13 +844,13 @@ test('a question, a failure and a stop store what they spent, and only a run who
     return (await s.runs.get(s.accountId, spec.id as RunId))?.costUsd
   }
   assert.equal(await cost({ type: 'done', text: 'ok', costUsd: 0.1 }), 0.1)
-  assert.equal(await cost({ type: 'question', text: 'Which?', costUsd: 0.15, finished: true }), 0.05)
-  assert.equal(await cost({ type: 'stopped', costUsd: 0.17 }), 0.02)
-  assert.equal(await cost({ type: 'failed', error: 'x', costUsd: 0.16 }), 0.01)
-  assert.equal(await cost({ type: 'done', text: 'ok', costUsd: 0.18 }), 0.03)
+  assert.equal(await cost({ type: 'question', text: 'Which?', costUsd: 0.15, finished: true, tokens: tokens(15) }), 0.05)
+  assert.equal(await cost({ type: 'stopped', costUsd: 0.17, tokens: tokens(17) }), 0.02)
+  assert.equal(await cost({ type: 'failed', error: 'x', costUsd: 0.16, tokens: tokens(16) }), 0.01)
+  assert.equal(await cost({ type: 'done', text: 'ok', costUsd: 0.18, tokens: tokens(18, 3) }), 0.03)
   assert.equal(await cost({ type: 'stopped', costUsd: 0.2, finished: true }), 0.02)
   assert.equal(await cost({ type: 'stopped' }), null)
-  assert.equal(await cost({ type: 'done', text: 'ok', costUsd: 0.25 }), 0.05)
+  assert.equal(await cost({ type: 'done', text: 'ok', costUsd: 0.25 }), null)
 })
 
 test('every file a prompt names reaches the run, also when no agent of the conversation had started before', async () => {
@@ -1314,7 +1317,7 @@ test('done settles once: the work item gets the result, the session is updated, 
     { seq: 3, type: 'stepDone', id: 't1', ok: true },
     { seq: 4, type: 'plan', items: [{ text: 'Đọc', state: 'completed' }] },
     { seq: 5, type: 'text', text: 'Xong rồi.' },
-    { seq: 6, type: 'done', text: 'Xong rồi.', files: [], costUsd: 0.01, durationMs: 900 },
+    { seq: 6, type: 'done', text: 'Xong rồi.', files: [], costUsd: 0.01, durationMs: 900, tokens: { total: { haiku: { fresh: 5, cached: 11, written: 13, output: 7 } } } },
   ]
   assert.deepEqual(await (await s.report(token, run.id, spec.leaseToken, finish)).json(), {})
   const changed = (await s.changes(accountId)).length

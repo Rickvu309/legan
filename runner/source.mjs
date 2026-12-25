@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 const LOCAL_KEY = 'local'
-const SHORTEST_KEY = 8
+export const SHORTEST_KEY = 8
 const REFUSALS = new Set([401, 403])
 const KEY = /^[\x21\x23-\x5b\x5d-\x7e]+$/
 export const OUTRANKS_A_KEY = [

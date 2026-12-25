@@ -7,14 +7,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { legan } from '../home.mjs'
-import { hashOf, newKey } from '../hub-callers.mjs'
+import { createAdmission, createHubCheck, hashOf, newKey } from '../hub-callers.mjs'
 import { createHub } from '../hub-listen.mjs'
-import { bornAt } from '../hub-service.mjs'
+import { recordOf } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { readTotals } from '../hub-usage.mjs'
 import { tailnetOf } from '../tailscale.mjs'
 import { eventually, sleep } from './harness.mjs'
-import { bytesOf, standInProvider } from './hub-provider.mjs'
+import { HOURS, twoClocks } from './clock.mjs'
+import { bytesOf, freePort, standInProvider } from './hub-provider.mjs'
 
 const POSIX = { skip: process.platform === 'win32' }
 const LINUX = { skip: process.platform !== 'linux' }
@@ -49,13 +50,6 @@ function standInTailscale(dir) {
     device: (address, node) => put(`${address}.json`, node && { Node: node, UserProfile: { ID: node.User } }),
   }
 }
-
-const freePort = () => new Promise(ok => {
-  const server = tcp().listen(0, HERE, () => {
-    const { port } = server.address()
-    server.close(() => ok(port))
-  })
-})
 
 const caller = (id, name, node, key) => ({ id, name, hash: hashOf(key), device: { id: node.StableID, user: String(node.User) }, addedAt: '2026-12-24T00:00:00.000Z' })
 const account = (address, more = {}) => ({ id: 'a1', kind: 'key', label: 'Work key', form: 'anthropic', address, key: 'made-up-provider-key', models: null, on: true, addedAt: '2026-12-24T00:00:00.000Z', ...more })
@@ -353,14 +347,14 @@ test('one failed answer of Tailscale leaves the door open, and an address that l
   let looks = 0
   const { hub, keys, store, tailscale } = await setup(t, { network: { held: () => { looks++; return here } } })
   const address = hub.address()
-  assert.deepEqual(store.live(), { pid: process.pid, started: await bornAt(process.pid), address })
+  assert.deepEqual(store.live(), { ...await recordOf(process.pid), address })
   tailscale.down(true)
   await eventually(() => looks > 3 || !hub.address(), 'the hub to look at its address a few times')
   assert.equal(hub.address(), address)
   here = false
   await eventually(() => hub.address() === null, 'the door to close')
   await assert.rejects(ask(address, { key: keys.laptop }), { code: 'ECONNREFUSED' })
-  assert.deepEqual(store.live(), { pid: process.pid, started: await bornAt(process.pid), address: null })
+  assert.deepEqual(store.live(), { ...await recordOf(process.pid), address: null })
   here = true
   tailscale.down(false)
   await eventually(() => hub.address() === address, 'the door to open')
@@ -501,4 +495,96 @@ test('a user id larger than a number holds stays exact, and an answer without a 
   assert.deepEqual(await network.whois(HERE), { id: 'n1', user: '9007199254740993', tagged: false, routes: [], addresses: [HERE] })
   writeFileSync(join(dir, 'tailscale', `${HERE}.json`), '{}')
   await assert.rejects(network.whois(HERE))
+})
+
+for (const [name, change] of [
+  ['steady', clock => clock.pass(61)],
+  ['ahead', clock => { clock.set(HOURS); clock.pass(61) }],
+  ['back', clock => { clock.set(-HOURS); clock.pass(61) }],
+  ['ahead and back again', async (clock, look) => { clock.set(HOURS); clock.pass(61); await look(); clock.set(0); clock.pass(61) }],
+  ['an hour later', clock => { clock.turn(-3590); clock.pass(3600) }],
+  ['after a sleep', clock => clock.sleep(HOURS)],
+]) {
+  test(`the hub asks Tailscale again in time, whatever the clock does (${name})`, async t => {
+    const clock = twoClocks(t)
+    const { key, hash } = newKey()
+    let known = true
+    let looks = 0
+    const who = { id: 'n1', user: '1', addresses: [THERE], routes: [], tagged: false }
+    const network = { allowed: () => true, address: async () => HERE, whois: async () => { looks++; return known ? who : null } }
+    const device = { id: 'n1', user: '1' }
+    const admit = createAdmission({ callers: () => [{ id: 'c1', name: 'Laptop', hash, device }], network, limits: { each: 9 }, log() {}, seen: { used() {}, refused() {} } })
+    const answer = async (given = key) => {
+      const said = await admit({ headers: { 'x-api-key': given }, socket: { remoteAddress: THERE } })
+      said.done?.()
+      return said.reason ?? 'welcome'
+    }
+    assert.equal(await answer(), 'welcome')
+    clock.pass(29)
+    assert.deepEqual([await answer(), looks], ['welcome', 1])
+    await change(clock, async () => assert.equal(await answer(), 'welcome'))
+    known = false
+    assert.equal(await answer(), 'unknown_device')
+
+    known = true
+    const isHub = createHubCheck(network, { silentMs: 0 })
+    assert.equal(await isHub(THERE, device), true)
+    await change(clock, async () => assert.equal(await isHub(THERE, device), true))
+    known = false
+    assert.equal(await isHub(THERE, device), false)
+  })
+}
+
+test('an answer of Tailscale is as old as its question', async t => {
+  const clock = twoClocks(t)
+  const { key, hash } = newKey()
+  const device = { id: 'n1', user: '1' }
+  let looks = 0
+  const network = {
+    allowed: () => true,
+    address: async () => HERE,
+    whois: async () => {
+      if (++looks % 2 === 0) return null
+      clock.sleep(HOURS)
+      return { ...device, addresses: [THERE], routes: [], tagged: false }
+    },
+  }
+  const admit = createAdmission({ callers: () => [{ id: 'c1', name: 'Laptop', hash, device }], network, limits: { each: 9 }, log() {}, seen: { used() {}, refused() {} } })
+  const answer = async () => (await admit({ headers: { 'x-api-key': key }, socket: { remoteAddress: THERE } })).reason ?? 'welcome'
+  assert.deepEqual([await answer(), await answer()], ['welcome', 'unknown_device'])
+  const isHub = createHubCheck(network, { silentMs: 0 })
+  assert.deepEqual([await isHub(THERE, device), await isHub(THERE, device)], [true, false])
+})
+
+test('wrong keys are counted for a minute, whatever the clock does', async t => {
+  const clock = twoClocks(t)
+  const { key, hash } = newKey()
+  const who = { id: 'n1', user: '1', addresses: [THERE], routes: [], tagged: false }
+  const admit = createAdmission({ callers: () => [{ id: 'c1', name: 'Laptop', hash, device: { id: 'n1', user: '1' } }], network: { whois: async () => who }, limits: { each: 9 }, log() {}, seen: { used() {}, refused() {} } })
+  const answer = async given => (await admit({ headers: { 'x-api-key': given }, socket: { remoteAddress: THERE } })).reason ?? 'welcome'
+  for (const seconds of [HOURS, -HOURS, 0]) {
+    clock.set(seconds)
+    for (let i = 0; i < 10; i++) assert.equal(await answer(newKey().key), 'wrong_key')
+    clock.set(0)
+    assert.equal(await answer(newKey().key), 'too_many_tries')
+    assert.equal(await answer(key), 'welcome')
+    clock.pass(61)
+    assert.equal(await answer(newKey().key), 'wrong_key')
+    clock.pass(61)
+  }
+})
+
+test('the model of the hub is told to a computer that may use it, to nobody else, and counts as no request', POSIX, async t => {
+  const { hub, home, store, provider, keys } = await setup(t)
+  store.saveAccounts([account(provider.address, { models: ['qwen3:30b'] })])
+  const its = { method: 'GET', path: '/legan/model', body: '' }
+  const told = await ask(hub.address(), { ...its, key: keys.laptop })
+  assert.deepEqual([told.status, JSON.parse(told.body)], [200, { model: 'qwen3:30b' }])
+  for (const [what, more] of Object.entries({ 'no key': {}, 'a wrong key': { key: newKey().key }, 'the key of another device': { key: keys.mini }, 'a web page': { key: keys.laptop, headers: { origin: 'https://example.com' } } })) {
+    const { status, body } = await ask(hub.address(), { ...its, ...more })
+    assert.deepEqual([status, body.includes('qwen3')], [401, false], what)
+  }
+  assert.equal(provider.requests.length, 0)
+  await hub.close({ waitMs: 0 })
+  assert.equal(await readTotals(home), null)
 })

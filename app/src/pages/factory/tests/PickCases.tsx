@@ -2,9 +2,8 @@ import { useState } from 'react'
 import type { TestCase } from '../../../../../shared/index.ts'
 import { Checkbox, Icon, Input } from '../../../design-system/index.ts'
 import { useRecords } from '../kit/useEdits.ts'
-import { lastOf } from './model.ts'
-import { ResultTag } from './marks.tsx'
-import { useResults } from './store.ts'
+import { Standing } from './marks.tsx'
+import { useLast } from './store.ts'
 import { matches } from './view.ts'
 import './tests.css'
 
@@ -15,7 +14,7 @@ const NONE: readonly string[] = []
 export function PickCases({ project, value, locked = NONE, onChange }: PickCasesProps) {
   const cases = useRecords('testCases', project).filter(one => !locked.includes(one.id))
   const requirements = useRecords('requirements', project)
-  const results = useResults()
+  const lastOf = useLast(project)
   const [search, setSearch] = useState('')
   const titleOf = (id: string | null) => requirements.find(one => one.id === id)?.title
   const found = search.trim() ? cases.filter(one => matches(search, one.title, one.key, titleOf(one.requirement))) : cases
@@ -41,12 +40,12 @@ export function PickCases({ project, value, locked = NONE, onChange }: PickCases
             <div className="tst-pick-group">{group.label}</div>
             {group.rows.map(one => {
               const picked = value.includes(one.id)
-              const last = lastOf(results, one.id)
+              const last = lastOf(one)
               return (
                 <label key={one.id} className="tst-pick-row">
                   <Checkbox label={`${one.key} ${one.title}`} checked={picked} onChange={() => toggle([one], !picked)} />
                   <span className="tst-pick-title">{one.title}</span>
-                  {!one.steps.length ? <span className="tst-other-note">No steps</span> : last && <ResultTag status={last.status} />}
+                  {!one.steps.length ? <span className="tst-other-note">No steps</span> : (last.result || last.toConfirm) && <Standing last={last} again={false} waiting={null} />}
                   <span className="type-id tst-key">{one.key}</span>
                 </label>
               )

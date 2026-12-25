@@ -11,6 +11,7 @@ import { narrow as narrowTo, readSelection, report } from './story-selection.mjs
 import { settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
 import { noteShaky, onceMoreEach } from './retry-once.mjs'
 import { checkInTabs } from './story-tabs.mjs'
+import { leftOutOfA11y, readsA11y } from './a11y-width.mjs'
 import { SCALED_ALLOWED, SCALED_BELOW, measureScaledText, scaledTextFault, unusedAllowed } from './scaled-text.mjs'
 
 const { values: { only, theme, a11y, 'with-a11y': withA11y, capture, narrow, browse, shard: shardArg, list, concurrency: concurrencyArg }, positionals } = parseArgs({
@@ -37,9 +38,9 @@ const selection = readSelection()
 const inA11ySet = entry => {
   if (entry.type === 'docs') return entry.id === 'introduction-overview--docs'
   if (process.env.LEGAN_A11Y_CHECKS && entry.id.startsWith('checks-')) return true
-  return entry.id.endsWith('--playground') || (entry.title.startsWith('Pages/') && entry.title !== 'Pages/Workflows') || entry.title.startsWith('Foundations/')
+  return readsA11y({ id: entry.id, title: entry.title, playground: entry.id.endsWith('--playground') })
 }
-const candidates = Object.values(index.entries).filter(entry => filter ? filter.test(entry.id) : !a11y || inA11ySet(entry))
+const candidates = Object.values(index.entries).filter(entry => filter ? filter.test(entry.id) && !(a11y && leftOutOfA11y(entry.id)) : !a11y || inA11ySet(entry))
 const axeOn = entry => a11y || (withA11y && inA11ySet(entry))
 if (!candidates.length) throw new Error('No matching entries in ' + root)
 const selected = narrowTo(candidates, selection)

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import type { AccountId } from '../../platform/index.ts'
 import type { RunView } from '../runs/index.ts'
+import { LARGE_MAIL } from './email/large.ts'
+import { MAX_CLAIM_ATTEMPTS } from './queue.ts'
 import { fixture, runner, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
@@ -189,6 +192,17 @@ test('a client mail forwarded to a work item’s address keeps the client’s te
   const [fourth] = await computer.claim()
   assert.ok(fourth)
   assert.equal((await view(s, accountId, fourth.id)).message, 'Add a date.', 'the quote names Legan’s address, so it is Legan’s own mail also when its id was changed on the way')
+  await computer.finish(fourth, 'Dated.')
+  await drain(s)
+
+  const { replyMs } = LARGE_MAIL
+  LARGE_MAIL.replyMs = 60_000
+  t.after(() => (LARGE_MAIL.replyMs = replyMs))
+  const long = 'Name both parties, and give each date in full. '.repeat(400).trim()
+  await receive(s, mail({ id: 'own-3', to: address, subject: 'Re: Lease', headers: [`In-Reply-To: ${sent?.headers?.['Message-ID']}`], parts: [{ type: 'text/plain', body: `${long}${quote}` }] }), address)
+  const [fifth] = await computer.claim()
+  assert.ok(fifth)
+  assert.equal((await view(s, accountId, fifth.id)).message, long, 'a long answer')
 })
 
 const SIGNED = 'An Nguyen\nLegal Director, Harbor Studio\n+84 24 0000 0000'
@@ -330,4 +344,64 @@ test('a stranger gets the answer only when their mail names Legan’s address in
   await reason(stranger('to-1', 'lee@northwind-legal.example', 'Legan <TASK@in.legan.app>'))
   await reason(stranger('cc-1', 'kim@northwind-legal.example', 'An Nguyen <an@khachhang.vn>', ['Cc: team: "Quill, Mara" <mara@northwind-legal.example>, task@in.legan.app;']))
   assert.deepEqual(s.platform.mail.sent.map(m => m.to), ['lee@northwind-legal.example', 'kim@northwind-legal.example'])
+})
+
+const LINE = '________________________________'
+const HEADERS = 'From: Lena Moss <lena@example.com>\nSent: Monday, December 14, 2026 9:12 AM\nTo: Theo Park <theo@example.com>\nSubject: Garden gate'
+const FORWARD = `${HEADERS}\n\nThe gate does not close.\nLena`
+const outlookOnTheWeb = `<html><body><div id="appendonsend"></div><hr style="display:inline-block;width:98%" tabindex="-1"><div id="divRplyFwdMsg" dir="ltr">${HEADERS.split('\n').map(line => line.replace(/^(\w+:)/, '<b>$1</b>').replace(/<(\w+@[^>]+)>/, '&lt;$1&gt;')).join('<br>')}<div>&nbsp;</div></div><div><p>The gate does not close.<br>Lena</p></div></body></html>`
+const theo = { from: 'Theo Park <theo@example.com>', domain: 'example.com' }
+
+async function startTheo(t: Parameters<typeof setup>[0]) {
+  const s = await setup(t)
+  const { accountId } = await signIn(s, 'theo@example.com')
+  s.platform.mail.sent.length = 0
+  return { s, accountId }
+}
+
+for (const [name, body, description] of [
+  ['Outlook in plain text', { type: 'text/plain', body: `\n\n${LINE}\n${FORWARD}\n` }, FORWARD],
+  ['Outlook in plain text, with a blank line below the line', { type: 'text/plain', body: `${LINE}\n\n${FORWARD}\n` }, FORWARD],
+  ['Outlook in HTML', { type: 'text/html', body: outlookOnTheWeb }, FORWARD],
+  ['Outlook with words above the line', { type: 'text/plain', body: `Draft an answer.\n\n${LINE}\n${FORWARD}\n` }, `Draft an answer.\n\n${LINE}\n${FORWARD}`],
+  ['a person who wrote a line of underscores and no headers', { type: 'text/plain', body: `${LINE}\nFix the gate.\n` }, `${LINE}\nFix the gate.`],
+  ['a person who wrote between the line and the headers', { type: 'text/plain', body: `${LINE}\nFix the gate.\n\n${FORWARD}\n` }, `${LINE}\nFix the gate.\n\n${FORWARD}`],
+  ['a person whose first line has digits between the dashes', { type: 'text/plain', body: `--- 2026 ---\n${FORWARD}\n` }, `--- 2026 ---\n${FORWARD}`],
+  ['Gmail, whose line says that the mail was forwarded', { type: 'text/plain', body: `---------- Forwarded message ---------\n${FORWARD}\n` }, `---------- Forwarded message ---------\n${FORWARD}`],
+] satisfies [string, Part, string][]) {
+  test(`the description leaves out only a line that stands first, right above the forwarded headers: ${name}`, async t => {
+    const { s, accountId } = await startTheo(t)
+    await receive(s, mail({ id: 'line-1', ...theo, subject: 'FW: Garden gate', parts: [body] }))
+    const [issue] = await issues(s, accountId)
+    assert.equal(issue?.title, 'Garden gate')
+    assert.equal(issue?.description, description)
+  })
+}
+
+test('leaving out the line changes the words of the issue and nothing else that Legan keeps or decides', async t => {
+  const { s, accountId } = await startTheo(t)
+  const text = `${LINE}\n${FORWARD}`
+  const parts: Part[] = [{ type: 'text/plain', body: text }]
+  await receive(s, mail({ id: 'kept-1', ...theo, parts }))
+  const [issue] = await issues(s, accountId)
+  assert.equal(issue?.title, 'From: Lena Moss <lena@example.com>')
+  assert.equal(issue?.description, FORWARD)
+  assert.equal((issue as Record<string, unknown> | undefined)?.['outside'], true)
+  assert.equal(await runCount(s, accountId), 0, 'a forward with no words of the person still starts nothing')
+  const { rows } = await s.platform.db.query<{ text: string; fingerprint: string }>("select payload->'parsed'->>'text' as text, fingerprint from channels_inbound")
+  assert.equal(rows[0]?.text.trim(), text)
+  assert.equal(rows[0]?.fingerprint, createHash('sha256').update(JSON.stringify([null, '', text, []])).digest('hex'), 'a mail that came before the line was left out is still recognised')
+
+  await receive(s, mail({ id: 'kept-2', ...theo, parts }))
+  assert.equal((await issues(s, accountId)).length, 1)
+  assert.match(s.platform.mail.sent.at(-1)?.text ?? '', /^You already sent this\. It is ISS-1 /)
+})
+
+test('when Legan could not read an Outlook forward without a subject, its message does not name the line', async t => {
+  const { s } = await startTheo(t)
+  await sendEmail(s, mail({ id: 'unread-1', ...theo, parts: [{ type: 'text/plain', body: `${LINE}\n${FORWARD}` }] }))
+  await s.platform.db.query('update channels_inbound set attempts = $1', [MAX_CLAIM_ATTEMPTS])
+  while (await s.handle.processNext()) {}
+  await drain(s)
+  assert.deepEqual(s.platform.mail.sent.map(m => m.text), ['I could not read your message about “From: Lena Moss <lena@example.com>”. Please send it again.'])
 })

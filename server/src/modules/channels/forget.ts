@@ -6,7 +6,7 @@ import { lockRawFile, RAW_FILE_TOPIC, type RawFile } from './store.ts'
 
 type Sent = NonNullable<Parameters<BotHandle['connect']>[0]['sent']>
 
-export async function clearInbound(tx: Tx, outbox: Platform['outbox'], row: { id: InboundId | string; raw_file_key: string | null }, now: Date): Promise<{ file: string | null }> {
+export async function clearInbound(tx: Tx, outbox: Platform['outbox'], row: { id: InboundId | string; raw_file_key: string | null }, now: Date, keep: { mark: boolean } = { mark: false }): Promise<{ file: string | null }> {
   let file: string | null = null
   if (row.raw_file_key) {
     await lockRawFile(tx, row.raw_file_key)
@@ -17,8 +17,8 @@ export async function clearInbound(tx: Tx, outbox: Platform['outbox'], row: { id
     }
   }
   await tx.query(
-    `update channels_inbound set payload = '{}', raw_file_key = null, sender = null, fingerprint = null, album = case when account_id is not null then album end, outcome = outcome - 'notes' - 'why', text_deleted_at = $2 where id = $1`,
-    [row.id, now],
+    `update channels_inbound set payload = case when $3 and payload->>'bare' = 'true' then '{"bare": true}'::jsonb else '{}' end, raw_file_key = null, sender = null, fingerprint = null, album = case when account_id is not null then album end, outcome = outcome - 'notes' - 'why', text_deleted_at = $2 where id = $1`,
+    [row.id, now, keep.mark],
   )
   return { file }
 }
@@ -48,7 +48,7 @@ const forgetting = ({ clock, outbox }: Pick<Platform, 'clock' | 'outbox'>): Sent
   const { rows } = await tx.query<{ id: InboundId; raw_file_key: string | null }>(
     `update channels_inbound set waits_for = null, step = null, claim_token = null, claimed_until = null,
        status = case when status = 'accepted' then 'processed' else status end, processed_at = case when status = 'accepted' then $3 else processed_at end
-     where account_id = $1 and status <> 'held' and text_deleted_at is null
+     where account_id = $1 and status <> 'held' and (text_deleted_at is null or waits_for is not null)
        and ($2::text[] is null or ${ONE_MESSAGE})
      returning id, raw_file_key`,
     [accountId, which, now],

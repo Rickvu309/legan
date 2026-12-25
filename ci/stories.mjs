@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, posix } from 'node:path'
+import { A11Y_WIDTH, readsA11y } from '../app/scripts/a11y-width.mjs'
 
 export const STORY_GLOBS = ['../src/**/*.mdx', '../src/**/*.stories.@(ts|tsx)', '../scripts/flows/*.stories.jsx']
 export const STORY_LANES = ['stories', 'a11y', 'parity']
@@ -225,15 +226,21 @@ export function buildGraph(root) {
   return { files: all, stories, storyReach, everyStory, docsPage, appReach, reached, unresolved, globs, reachOf }
 }
 
+const META = /^(?:const meta\b|export default \{)/m
+const titleOf = text => text.slice(Math.max(0, text.search(META))).match(/\btitle:\s*['"]([^'"]+)['"]/)?.[1]
+
+const kebab = name => name.replace(/([a-z0-9])(?=[A-Z])|([A-Za-z])(?=\d)/g, '$&-').toLowerCase()
+
 function csf(root, path) {
   const text = readFileSync(join(root, path), 'utf8')
   if (path.endsWith('.mdx')) return { title: null, stories: 0, docs: 1, exact: true }
-  const title = text.match(/\btitle:\s*['"]([^'"]+)['"]/)?.[1] ?? null
+  const title = titleOf(text) ?? null
   const exports = [...text.matchAll(/^export\s+const\s+([A-Z][\w$]*)/gm)].map(m => m[1])
-  return { title, exports, stories: exports.length, docs: 1, exact: !!title && exports.length > 0 }
+  const id = text.match(/^  id: ['"]([^'"]+)['"]/m)?.[1] ?? null
+  return { id, title, exports, stories: exports.length, docs: 1, exact: !!title && exports.length > 0 }
 }
 
-export function estimate(root, files, docs) {
+export function estimate(root, files, docs, width = A11Y_WIDTH) {
   const counts = { stories: 0, a11y: 0, parity: 0 }
   for (const file of files) {
     const c = csf(root, file)
@@ -245,9 +252,8 @@ export function estimate(root, files, docs) {
     }
     counts.stories += c.stories + (docs ? 0 : c.docs)
     if (!c.title) continue
-    const pages = c.title.startsWith('Pages/')
-    counts.parity += pages ? c.stories : 0
-    counts.a11y += (pages && c.title !== 'Pages/Workflows') || c.title.startsWith('Foundations/') ? c.stories : c.exports.filter(e => e === 'Playground').length
+    counts.parity += c.title.startsWith('Pages/') ? c.stories : 0
+    counts.a11y += c.exports.filter(name => readsA11y({ id: `${c.id}--${kebab(name)}`, title: c.title, playground: name === 'Playground' }, width)).length
   }
   return counts
 }
@@ -264,7 +270,7 @@ export function storyIds(text, path) {
   if (path.endsWith('.mdx')) return { meta: text.match(/<Meta\b[^>]*>/)?.[0] ?? '', exports: [] }
   const named = text.split('\n').filter(line => /\b(tags|includeStories|excludeStories)\s*:|^\s*(id|name)\s*:|^\s*export\s*(\{|default\b.*\b(id|name)\s*:)/.test(line)).map(line => line.trim())
   return {
-    meta: [text.match(/\btitle:\s*['"]([^'"]+)['"]/)?.[1] ?? '', ...named, ...[...text.matchAll(INLINE_NAME)].map(m => `${m[1] ?? m[2]}=${m[4]}`)].join('\n'),
+    meta: [titleOf(text) ?? '', ...named, ...[...text.matchAll(INLINE_NAME)].map(m => `${m[1] ?? m[2]}=${m[4]}`)].join('\n'),
     exports: [...text.matchAll(/^export\s+(?:const|let|function)\s+([A-Z][\w$]*)/gm)].map(m => m[1]),
   }
 }

@@ -4,7 +4,7 @@ import { useStore } from '../../../lib/store.ts'
 import { useRecords } from '../kit/useEdits.ts'
 import { openChanges, type OpenChange, type Text } from './rows.ts'
 
-export const COLLECTION = { requirement: 'requirements', blueprint: 'blueprints', workOrder: 'workOrders' } as const
+export const COLLECTION = { requirement: 'requirements', blueprint: 'blueprints', workOrder: 'workOrders', testCase: 'testCases' } as const
 
 const NONE: FactorySuggestion[] = []
 

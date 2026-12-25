@@ -7,6 +7,7 @@ import { HttpError, newId, parseId, type AccountId, type Env, type Id, type Mach
 import type { RunSpec } from './index.ts'
 import { freshness, OFFLINE_AFTER_MS } from './freshness.ts'
 import type { MachineRef, Part, PartContext } from './parts.ts'
+import { reportedTime } from './reported-time.ts'
 import { addressSchema, CUSTOM_ADDRESS, OWN_PROVIDER, markSchema, sharedBy, sourceKey, type SignInFacts } from './sources.ts'
 
 const COLLECTION = 'agentAccounts'
@@ -47,7 +48,7 @@ const accountSchema = z
     fingerprint: z.string().regex(/^[0-9a-f]{64}$/).nullable().catch(null),
     mark: markSchema,
     address: addressSchema,
-    expiresAt: z.iso.datetime().nullable(),
+    expiresAt: reportedTime.nullable(),
     refused: z.boolean().optional().catch(undefined),
   })
   .transform(({ label, ...reported }): Detected => {

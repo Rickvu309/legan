@@ -7,6 +7,8 @@ import { Sidebar } from '../Sidebar/Sidebar.tsx'
 import { SidebarItem } from '../Sidebar/SidebarItem.tsx'
 import { Tree, type TreeItem, type TreeMove, type TreeProps, type TreeSection } from './Tree.tsx'
 
+const dark = { globals: { theme: 'dark' } }
+
 const doc = (id: string, label: string, more: Partial<TreeItem> = {}): TreeItem => ({ id, label, icon: 'docRow', ...more })
 
 const REQUIREMENTS: TreeSection[] = [
@@ -514,4 +516,34 @@ export const ItemStatus: Story = {
     await expect(mark.right).toBeGreaterThan(icon.right)
     await expect(mark.bottom).toBeGreaterThan(icon.bottom)
   },
+}
+
+export const Narrow: Story = {
+  args: { id: 'story-tree-narrow', selected: 'reopen', sections: [...REQUIREMENTS, ...ItemStatus.args!.sections!] },
+  render: args => <div style={{ boxSizing: 'border-box', width: 200, padding: '0 var(--space-3)', background: 'var(--shell)' }}><Tree {...args} onAdd={() => {}} menu={() => [{ label: 'Rename', icon: 'pencil' }]} /></div>,
+  loaders: [() => start('story-tree-narrow')],
+  parameters: { docs: { description: { story: 'The narrowest a person can drag the sidebar. The name gives way, and the actions of the row with the focus stay inside it.' } } },
+  play: async ({ canvasElement }) => {
+    const tree = within(canvasElement).getByRole('tree')
+    await expect(tree.scrollWidth).toBeLessThanOrEqual(tree.clientWidth)
+    const edge = tree.getBoundingClientRect().right
+    rowNamed(tree, 'Product overview').focus()
+    await userEvent.keyboard('{Home}')
+    for (const row of drawnIn(tree)) {
+      await expect(row).toHaveFocus()
+      await expect(partOf(row, '.tree-label').getBoundingClientRect().width, row.dataset['row']).toBeGreaterThanOrEqual(24)
+      for (const action of within(row).getAllByRole('button', { name: /^(Add|New|Actions)/ })) {
+        await expect(action).toBeVisible()
+        await expect(action.getBoundingClientRect().right).toBeLessThanOrEqual(edge)
+      }
+      await userEvent.keyboard('{ArrowDown}')
+    }
+    await userEvent.keyboard('{Home}')
+  },
+}
+
+export const Dark: Story = {
+  ...dark,
+  args: { id: 'story-tree-dark', selected: 'reopen', sections: [...Counts.args!.sections!, ...ItemStatus.args!.sections!, { id: 'overview', label: 'Product overview', addLabel: 'New overview page', items: [], empty: 'No pages' }] },
+  loaders: [() => start('story-tree-dark')],
 }

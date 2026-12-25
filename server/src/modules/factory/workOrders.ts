@@ -1,14 +1,14 @@
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { HttpError, parseId, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
-import type { Block, Criterion, DataOf, RunState, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
+import type { Block, Criterion, DataOf, KnownCases, OrderSource, RunState, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { body, criteria, labels, links, longText, place, priority, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import type { Revisions } from './revisions.ts'
-import { stopDelivery } from './unwanted.ts'
+import { stopDelivery, stopPresses } from './unwanted.ts'
 import { stageOf } from './stage.ts'
-import type { Draft, FactoryStore } from './store.ts'
+import { idIn, type Draft, type FactoryStore } from './store.ts'
 
 export type AttemptInputs = {
   order: WorkOrder
@@ -245,6 +245,7 @@ const createBody = z.object({
   labels: labels.optional(),
   type: z.enum(['build', 'fix', 'requirements', 'blueprint', 'other']).optional(),
   blockedBy: links.optional(),
+  from: z.object({ attempt: recordId, finding: z.number().int().min(0) }).optional(),
   ...place,
 })
 
@@ -266,12 +267,20 @@ async function pinsOf({ store, platform }: Pick<Factory, 'store' | 'platform'>, 
   return approvedPins(blueprint, platform.clock.now().toISOString())
 }
 
-export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { blueprint, body: text, outOfScope, criteria: listed, repository: chosen, target, ...planning }: Omit<z.infer<typeof createBody>, 'requestId'>): Promise<WorkOrder> {
+async function requireFinding({ store }: Pick<Factory, 'store'>, tx: Tx, accountId: AccountId, { attempt, finding }: OrderSource): Promise<void> {
+  const found = await store.read(accountId, 'workAttempts', attempt, tx)
+  if (!found?.data.said?.alsoFound[finding]) throw new HttpError(422, 'finding_not_found', 'What the agent found isn’t there any more. Make the work order without it.')
+}
+
+type NewWorkOrder = Omit<z.infer<typeof createBody>, 'requestId'> & { tests?: KnownCases | undefined }
+
+export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platform'>, tx: Tx, accountId: AccountId, { tests, blueprint, body: text, outOfScope, criteria: listed, repository: chosen, target, ...planning }: NewWorkOrder): Promise<WorkOrder> {
   await requireLinked(factory, tx, accountId, planning.project, [...(planning.parent ? [planning.parent] : []), ...(planning.blockedBy ?? [])])
+  if (planning.from) await requireFinding(factory, tx, accountId, planning.from)
   const pins = blueprint ? await pinsOf(factory, tx, accountId, planning.project, blueprint) : null
   const { data } = await factory.store.create(tx, accountId, 'workOrder', {
     ...planning, body: text ?? [], outOfScope: outOfScope ?? '', criteria: listed ?? [], ready: false,
-    repository: chosen ?? null, target: target ?? null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null,
+    repository: chosen ?? null, target: target ?? null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, ...(tests && { tests }),
   })
   return data as WorkOrder
 }
@@ -318,6 +327,7 @@ export function createWorkOrders(factory: Factory): Lane {
     const run = attempt && LIVE.has(attempt.state) ? parseId('run', attempt.run) : null
     if (run) await factory.runs.stop(accountId, run)
     await stopDelivery(factory, accountId, order.id)
+    await stopPresses(factory, accountId, order.id)
   }
 
   const ACTIONS: Record<'ready' | 'draft' | 'cancel' | 'reopen', (order: WorkOrder) => Partial<WorkOrder>> = {
@@ -350,7 +360,7 @@ export function createWorkOrders(factory: Factory): Lane {
 
       app.post('/factory/work-orders/:id/links', async c => {
         const accountId = await requireAccount(c)
-        const id = c.req.param('id')
+        const id = idIn(c)
         const { requestId: request, parent, blockedBy } = linksBody.parse(await c.req.json())
         const workOrder = await store.once(accountId, `links:${id}:${request}`, tx => linkOrder(factory, tx, accountId, id, { parent, blockedBy }))
         return c.json({ workOrder })
@@ -358,7 +368,7 @@ export function createWorkOrders(factory: Factory): Lane {
 
       app.post('/factory/work-orders/:id/pins', async c => {
         const accountId = await requireAccount(c)
-        const id = c.req.param('id')
+        const id = idIn(c)
         const input = pinsBody.parse(await c.req.json())
         const workOrder = await store.once(accountId, `pins:${id}:${input.requestId}`, async tx => {
           const order = await lock(tx, accountId, id)
@@ -377,7 +387,7 @@ export function createWorkOrders(factory: Factory): Lane {
       for (const [action, change] of Object.entries(ACTIONS)) {
         app.post(`/factory/work-orders/:id/${action}`, async c => {
           const accountId = await requireAccount(c)
-          const id = c.req.param('id') ?? ''
+          const id = idIn(c)
           const { requestId: request } = actionBody.parse(await c.req.json())
           const workOrder = await store.once(accountId, `${action}:${id}:${request}`, async tx => {
             const order = await lock(tx, accountId, id)

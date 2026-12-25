@@ -1,6 +1,6 @@
 ---
 title: Work with the agent
-description: Ask Legan to draft requirements, blueprints and work orders, then accept or reject each change it suggests.
+description: Ask Legan to draft requirements, blueprints, work orders and test cases, then accept or reject each change it suggests.
 icon: agent
 ---
 
@@ -57,10 +57,11 @@ Select a build under **Other builds** to look at that one instead. In a narrow w
 | You ask for | You get |
 | --- | --- |
 | Changes to a requirement or blueprint | Each changed title, paragraph and criterion as its own suggestion |
-| Something new | A new requirement, blueprint or work order |
+| Something new | A new requirement, blueprint, work order or test case |
 | Work orders for a blueprint | Several work orders, each with its criteria and what is out of scope. The blueprint has to be approved first, and unchanged since |
+| Test cases for a blueprint | A test case for each acceptance criterion of its requirements, and at least one that checks two criteria together. Legan names every criterion it left out |
 
-It can read test cases, test runs, feedback, themes and existing work orders, but it can't suggest changes to them. It tells you in the chat what it would change.
+It can read existing test cases, test runs, feedback, themes and work orders, but it can't suggest changes to them. It tells you in the chat what it would change.
 
 ## Accept or reject
 
@@ -79,6 +80,10 @@ In the text, new words are highlighted and removed words are struck through. The
 To go on writing without deciding, change **Reviewing** to **Editing** over the text. The suggestions wait. **Undo** in the message at the bottom takes a decision back.
 
 The panel lists everything that chat suggested, with **Accept all** and **Reject all** for the whole chat. Select a new record there to read it before you create it. New work orders start as drafts. If Legan changes a new record while you read it, or you approve a newer blueprint after a work order was written from it, nothing is created and the panel says why.
+
+Legan keeps the steps of test cases out of the work orders it suggests. A work order from a chat that knows some of your test cases says **Written by an agent that had read TC-2**, so you know that when you test the work.
+
+If you change a criterion after Legan wrote a test case for it, that suggestion reads **Outdated**. You can only reject it, or ask Legan to write it again.
 
 If you edit a paragraph after Legan suggested a change to it, that suggestion no longer fits. It moves to **Written for older text**, and your edit stays.
 

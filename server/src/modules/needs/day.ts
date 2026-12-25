@@ -14,7 +14,9 @@ const partsIn = (timeZone: string) => new Intl.DateTimeFormat('en-US', { timeZon
 
 export function knownZone(value: unknown): string | null {
   if (typeof value !== 'string' || !value.trim()) return null
-  const name = LABELS[value.replace(/\s*\(GMT[^)]*\)$/, '')] ?? value
+  const offset = value.indexOf('(GMT')
+  const label = offset >= 0 && value.indexOf(')', offset) === value.length - 1 ? value.slice(0, offset).trimEnd() : value
+  const name = LABELS[label] ?? value
   try {
     partsIn(name)
     return name

@@ -26,7 +26,7 @@ export function Facts({ source, said, on }: { source: Source; said: string; on: 
     <SettingsSection title="What I remember">
       <SettingsCard>
         {!facts ? <SettingsRow label="Couldn’t load this list"><Button size="sm" onClick={() => setTries(tries + 1)}>Try again</Button></SettingsRow>
-          : !facts.length ? <Text className="bot-no-facts" tone="muted">Nothing yet. Start a message with “Remember:” and I’ll keep what follows.</Text>
+          : !facts.length ? <Text as="p" className="bot-no-facts" tone="muted">Nothing yet. Start a message with “Remember:” and I’ll keep what follows.</Text>
             : (all ? facts : facts.slice(0, FIRST)).map(fact => (
               <SettingsRow key={fact.id} className="bot-fact" label={fact.text} description={dayOf(fact.savedAt, new Date())}>
                 <IconButton icon="trash" size="sm" label={`Delete “${fact.text}”`} onClick={() => void removeFact(fact, source, () => setFacts(now => now && now.filter(one => one.id !== fact.id)))} />
