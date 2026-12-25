@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { firstPart } from './cut.mjs'
 import { git, gitSaid } from './git.mjs'
 import { everyBuildReads, holds, installOf, mayOpen, nameProblem, real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
@@ -260,8 +261,9 @@ async function add(home, target, { asked, install, name, tests, tools, env }, pr
   if (patterns && (patterns.length > MAX_TESTS || patterns.some(pattern => pattern.length > MAX_PATTERN || /[\p{Cc}]/u.test(pattern)))) throw new Error(`A repository can have at most ${MAX_TESTS} test patterns, each on one line and at most ${MAX_PATTERN} characters.`)
   const found = await inspect(folder)
   const before = known.find(({ key }) => key === found.key)
+  const shownName = redact(name ?? '', secrets).trim()
   const given = {
-    name: redact(name ?? '', secrets).trim().slice(0, MAX_REPO_NAME) || null, install: install?.trim(),
+    name: shownName.length > MAX_REPO_NAME ? `${firstPart(shownName, MAX_REPO_NAME - 1).trimEnd()}…` : shownName || null, install: install?.trim(),
     checks: commands.length ? commands.map(command => checkOf({ command, online: wanted.get(command) }, secrets)) : null, tests: patterns, tools: tools ? toolsOf(tools) : null, env: env ? namesOf(env) : null,
   }
   const kept = SAVED.map(option => [option, given[option] ?? before?.[option]]).filter(([, value]) => value?.length)

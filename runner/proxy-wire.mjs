@@ -1,3 +1,4 @@
+import { firstPart } from './cut.mjs'
 import { redact } from './redact.mjs'
 
 export const PROXY_VERSION = 1
@@ -32,7 +33,7 @@ const KNOWN = new Set([
   'machine_revoked', 'machine_offline', 'machine_paused', 'runner_outdated', 'agent_missing', 'agent_outdated', 'agent_signed_out', 'sandbox_unavailable', 'tree_too_large', 'patch_refused', 'change_holds_key', 'timed_out',
 ])
 
-export const plain = (text, length = 1000, secrets = []) => redact(String(text ?? ''), secrets).replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim().slice(0, length)
+export const plain = (text, length = 1000, secrets = []) => firstPart(redact(String(text ?? ''), secrets).replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim(), length)
 
 export function told({ reason, message }, otherwise, words, secrets) {
   return new ProxyFailure(KNOWN.has(reason) ? reason : otherwise, plain(message, 1000, secrets) || words)
