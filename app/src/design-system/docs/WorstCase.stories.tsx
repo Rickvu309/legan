@@ -5,9 +5,13 @@ import { isCut } from '../hooks/useCut.ts'
 import { Text } from '../components/primitives/Text/Text.tsx'
 import { Chip, LabelChip } from '../components/data-display/Chip/Chip.tsx'
 import { Board, BoardCard, BoardColumn, BoardHiddenRail } from '../layout/Board/Board.tsx'
+import { DataTable } from '../layout/DataTable/DataTable.tsx'
+import { IssueRow } from '../layout/IssueRow/IssueRow.tsx'
 import { GroupHead } from '../layout/List/GroupHead.tsx'
 import { Crumbs } from '../layout/Panel/Panel.tsx'
+import { PropertyRow } from '../layout/PropertyList/PropertyList.tsx'
 import { Row } from '../layout/Row/Row.tsx'
+import { PaneSection, SidePane } from '../layout/SidePane/SidePane.tsx'
 import { ActionMenu } from '../overlays/ActionMenu/ActionMenu.tsx'
 import { Dialog } from '../overlays/Dialog/Dialog.tsx'
 
@@ -159,7 +163,8 @@ export const OpenMenuInAGroupHead: Story = {
   },
 }
 
-const PARTS = ['breadcrumb', 'group head', 'row', 'board column', 'board card']
+const PARTS = ['breadcrumb', 'group head', 'row', 'board column', 'board card', 'issue row', 'property', 'side pane', 'side pane section', 'table head', 'table cell']
+const SHORTENS = PARTS.filter(part => part !== 'table cell')
 
 const EveryPart = ({ name }: { name: string }) => (
   <Phone>
@@ -169,6 +174,12 @@ const EveryPart = ({ name }: { name: string }) => (
     <Board style={{ height: 160 }}>
       <BoardColumn title={name} count={1}><BoardCard title={name} /></BoardColumn>
     </Board>
+    <IssueRow id="ADV-97" title={name} parentTitle="2026" />
+    <PropertyRow icon="project" label="Project">{name}</PropertyRow>
+    <div style={{ height: 160 }}>
+      <SidePane id="worst-case" title={name} onClose={fn()}><PaneSection label={name} count={1}>One order</PaneSection></SidePane>
+    </div>
+    <DataTable label="Projects" columns={[{ key: 'name', label: name }]} rows={[{ id: '1', name }]} />
   </Phone>
 )
 
@@ -179,7 +190,11 @@ function lostAbove(el: HTMLElement) {
   const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } = measure(size)
   const ink = measure(size * 10).actualBoundingBoxAscent / 10
   const line = style.lineHeight === 'normal' ? ascent + descent : parseFloat(style.lineHeight)
-  return style.overflowY === 'visible' ? 0 : ink - ascent - (line - ascent - descent) / 2 - parseFloat(style.paddingTop)
+  const text = document.createRange()
+  text.selectNodeContents(el)
+  const { top, height } = text.getBoundingClientRect()
+  const above = top - (line - height) / 2 - el.getBoundingClientRect().top
+  return style.overflowY === 'visible' ? 0 : ink - ascent - (line - ascent - descent) / 2 - above
 }
 
 export const StackedAccents: Story = {
@@ -203,10 +218,10 @@ export const ShortenedAccents: Story = {
     await document.fonts.ready
     const c = within(canvasElement)
     for (const [text, cut] of [[LONG_ACCENTS, true], ['Ế', false]] as const) {
-      const names = c.getAllByText(text)
-      await expect(names).toHaveLength(PARTS.length)
+      const names = c.getAllByText(text).filter(name => name.tagName !== 'TD')
+      await expect(names).toHaveLength(SHORTENS.length)
       for (const [i, name] of names.entries()) {
-        const style = getComputedStyle(name), what = `${PARTS[i]}, ${cut ? 'long' : 'short'} name`
+        const style = getComputedStyle(name), what = `${SHORTENS[i]}, ${cut ? 'long' : 'short'} name`
         await expect(isCut(name), `${what}: is it cut`).toBe(cut)
         await expect([style.textOverflow, style.whiteSpace, style.overflowX].join(' '), what).toBe('ellipsis nowrap clip')
         const boxes = () => [...name.parentElement!.children, name.parentElement!, name.parentElement!.parentElement!].map(boxOf).join(', ')
