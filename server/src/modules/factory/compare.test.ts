@@ -114,3 +114,16 @@ test('a comparison ends whatever ids the paragraphs have', () => {
     if (before === after) assert.deepEqual(changes, [])
   }
 })
+
+for (const [decision, outcome] of [['accept', 'accepted'], ['reject', 'rejected']] as const) test(`a suggestion that one request names twice is ${outcome} once`, async () => {
+  const agent = await setupAgent()
+  await agent.type({ body: lines('is sent.') })
+  await agent.suggest(await agent.start(), { text: words(lines('is sent once.')).join('\n\n') })
+  const [one] = await agent.suggestions()
+  assert.equal(one?.changes.length, 3)
+  const { status, body } = await agent.decide(decision, [{ suggestion: one.id }, { suggestion: one.id }], 'twice')
+  assert.equal(status, 200)
+  assert.deepEqual(body.results.map(answer => [answer.change, answer.outcome]), one.changes.map(change => [change.id, outcome]))
+  const { rows } = await agent.platform.db.query<{ settled: unknown }>(`select undo->'settled' as settled from factory_decisions where id = 'twice'`)
+  assert.deepEqual(rows, [{ settled: [{ id: one.id, changes: one.changes.map(change => change.id) }] }])
+})
