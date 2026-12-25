@@ -30,7 +30,10 @@ export const needs: Module<NeedsHandle> = {
       return [...built.map(one => ({ ...one, ...waitsForComputer(one.reason === 'working' && one.run ? runOf.get(one.run) : undefined) })), ...rest.filter(one => !one.run || !told.has(one.run))].toSorted((a, b) => b.since.localeCompare(a.since) || a.id.localeCompare(b.id))
     }
     const zone: NeedsHandle['zone'] = async (accountId, options) => knownZone(zoneIn(await records.get(accountId, 'storeValues', 'settings', options)))
-    use(documents).dayFrom(async accountId => calendarIn((await zone(accountId)) ?? 'UTC', platform.clock.now()).today)
+    use(documents).dayFrom(async accountId => {
+      const known = await zone(accountId)
+      return known ? calendarIn(known, platform.clock.now()).today : ''
+    })
     return {
       list,
       zone,

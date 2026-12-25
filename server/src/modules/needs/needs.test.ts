@@ -289,7 +289,7 @@ test('an account with much work costs the same four reads as one with little', a
   assert.equal(await reads(53), 4)
 })
 
-test('a new memo has the day it was made in the zone of the workspace, not the day in UTC', async () => {
+test('a new memo has the day it was made in the zone of the workspace, and no day without a known zone', async () => {
   const p = await person()
   const layout = { width: 210, height: 297, margins: { top: 20, bottom: 20, left: 20, right: 20 }, font: 'Georgia', size: 11, line: 1.15, indent: 0, after: 6, align: 'left' }
   await p.write('documentTemplates', 'legal-memo', { name: 'Legal memo', guidelines: [], format: layout, fields: [{ id: 'date', label: 'Date' }], blocks: [{ type: 'p', id: 'a', text: '' }] })
@@ -308,5 +308,5 @@ test('a new memo has the day it was made in the zone of the workspace, not the d
   assert.notEqual(inHanoi, inUtc)
   assert.deepEqual(await memo('ses-hanoi'), { date: inHanoi })
   await p.write('storeValues', 'settings', settingsOf('no such zone'))
-  assert.deepEqual(await memo('ses-utc'), { date: inUtc })
+  assert.deepEqual(await memo('ses-nowhere'), { date: '' })
 })
