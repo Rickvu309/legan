@@ -474,7 +474,10 @@ export async function* xlsxLines(bytes: Uint8Array): AsyncGenerator<Iterable<Rea
       }
     }
     yield lines()
-    if (chars > TEXT_LIMITS.chars || count > TEXT_LIMITS.lines) return
+    if (chars > TEXT_LIMITS.chars || count > TEXT_LIMITS.lines) {
+      yield [CUT]
+      return
+    }
   }
   if (cut) yield [CUT]
 }

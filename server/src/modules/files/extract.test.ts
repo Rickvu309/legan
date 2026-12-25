@@ -21,3 +21,12 @@ test('a long file is read up to the line limit', async () => {
   assert.deepEqual((await extract('txt', Buffer.from(`${'\n'.repeat(TEXT_LIMITS.lines * 3)}last`))).lines, [{ text: 'last' }])
   assert.deepEqual((await extract('csv', Buffer.from('a\r\n\nb\rc'))).lines, [{ text: 'a', row: 1 }, { text: 'b', row: 3 }, { text: 'c', row: 4 }])
 })
+
+test('a long spreadsheet says that it was cut', async () => {
+  const book = new JSZip()
+  book.file('xl/workbook.xml', '<workbook/>')
+  book.file('xl/worksheets/sheet1.xml', `<worksheet>${`<row><c t="str"><v>\t${'a'.repeat(99)}</v></c></row>`.repeat(TEXT_LIMITS.chars / 100 + 1)}</worksheet>`)
+  book.file('xl/worksheets/sheet2.xml', '<worksheet><row><c><v>1</v></c></row></worksheet>')
+  const { status, truncated } = await extract('xlsx', await book.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }))
+  assert.deepEqual([status, truncated], ['ok', true])
+})
