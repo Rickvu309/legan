@@ -160,7 +160,7 @@ export async function lockReading(tx: Tx, accountId: AccountId): Promise<void> {
 
 export async function allowReading(tx: Tx, accountId: AccountId, on: boolean, clock: Pick<Clock, 'now'>): Promise<void> {
   await lockReading(tx, accountId)
-  await tx.query('update bot_people set may_read = $2, read_off_at = case when $2 then null when may_read then $3 else read_off_at end where account_id = $1', [accountId, on, clock.now()])
+  await tx.query("update bot_people set may_read = $2, read_off_at = case when $2 then null when may_read then greatest($3, (select max(at) from bot_entries where account_id = $1 and origin = 'legan')) else read_off_at end where account_id = $1", [accountId, on, clock.now()])
 }
 
 export async function readingOf(tx: Tx, accountId: AccountId): Promise<boolean> {
@@ -169,8 +169,9 @@ export async function readingOf(tx: Tx, accountId: AccountId): Promise<boolean> 
 }
 
 export const stillRecalled = (entry: string): string => `(${entry}.origin <> 'legan' or not exists (
-  select 1 from bot_people p where p.account_id = ${entry}.account_id and not p.may_read and (${entry}.at <= p.read_off_at or exists (
-    select 1 from bot_turns t where t.account_id = p.account_id and t.started_at <= p.read_off_at and starts_with(${entry}.key, 'turn:' || t.id || ':')))))`
+  select 1 from bot_people p where p.account_id = ${entry}.account_id and not p.may_read and case
+    when starts_with(${entry}.key, 'turn:') then not exists (select 1 from bot_turns t where t.id = split_part(${entry}.key, ':', 2) and t.account_id = p.account_id and t.has_read is false)
+    else ${entry}.at <= p.read_off_at end))`
 
 export function shown(person: Person, reached: Reached, workspace: string | null, reads: Reads, now: Date) {
   return {

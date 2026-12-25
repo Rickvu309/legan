@@ -366,7 +366,7 @@ export function createTurns({ platform, records, work, documents, names, steps, 
         return null
       }
       const carried = await closeQuestion(tx, accountId, first.id)
-      await tx.query("update bot_turns set state = 'running', started_at = $2, carried = $3 where id = $1", [turnId, now, carried])
+      await tx.query("update bot_turns set state = 'running', started_at = $2, carried = $3, has_read = has_read is true or $4 where id = $1", [turnId, now, carried, mayRead])
       const { prompt, ownOnly, behind } = await writePrompt(tx, { records, documents, work }, accountId, { at: now, mayRead, zone: turn.now?.zone ?? null, answering, carried, now: turn.now && turn.now_at ? { at: turn.now_at, needs: turn.now.needs } : null, questionPrefix: mind.questionPrefix })
       const { rowCount: strangeBefore } = await tx.query(
         `select 1 from bot_turn_entries m join bot_turns t on t.id = m.turn_id

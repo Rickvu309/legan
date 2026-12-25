@@ -89,7 +89,7 @@ test('an answer that runs while reading is turned off reads nothing more, and wh
   await running.reply('The deposit is 1800.')
 
   const next = await c.turn('Thanks. What is 2 and 2?')
-  assert.doesNotMatch(next.prompt, /900|1800/)
+  assert.doesNotMatch(next.prompt, /900 a month|1800\./)
   assert.match(next.prompt, /What does the contract say\?/)
   assert.match(next.prompt, /ask the person to write what they want done/)
   await next.reply('It is four.')
@@ -220,7 +220,7 @@ test('with reading off, what the person asked to remember stays, and a reply to 
     const { prompt, reply } = await c.turn('Make it shorter', { repliesTo })
     assert.match(prompt, /we write prices without VAT/)
     assert.match(prompt, /is a reply to an earlier message that can’t be shown here/)
-    assert.doesNotMatch(prompt, /900|ISS-1|Rent contract/)
+    assert.doesNotMatch(prompt, /900 a month|ISS-1|Rent contract/)
     assert.deepEqual((await c.db.query<{ behind: string[] }>("select behind from bot_turns where account_id = $1 and state = 'running'", [c.accountId])).rows, [{ behind: [] }])
     await reply('All right.')
     await c.later()
@@ -240,6 +240,103 @@ test('turned on again, Legan’s older answers come back into use, and nothing w
   await c.patch({ mayRead: true })
   await c.later()
   assert.match((await c.turn('And now?')).prompt, /The rent is 900 a month[\s\S]*I can’t see that/)
+})
+
+test('an answer that began before reading was turned off stays out, also when the switch came from a server whose clock is behind', async t => {
+  const c = await talking(t)
+  await (await c.turn('What does the contract say?')).reply('The rent is 900 a month.')
+  const running = await c.turn('And the deposit?')
+  await c.legan('daily', { origin: 'legan', text: 'The garage costs 70.' })
+  await c.db.tx(tx => allowReading(tx, c.accountId, false, { now: () => new Date(c.platform.clock.now().getTime() - 90_000) }))
+  c.at(1000)
+  await running.reply('The deposit is 1800.')
+  await c.legan('later', { origin: 'legan', text: 'The shed is empty.' })
+  c.at(1000)
+  const { prompt } = await c.turn('Thanks.')
+  assert.doesNotMatch(prompt, /900 a month|1800\.|garage/)
+  assert.match(prompt, /The shed is empty\./)
+})
+
+test('turned off a second time, only the answers that began with reading off are still used', async t => {
+  const c = await talking(t)
+  await c.patch({ mayRead: false })
+  await (await c.turn('What is 2 and 2?')).reply('It is four.')
+  const over = await c.turn('What is 3 and 3?')
+  await c.patch({ mayRead: true })
+  await c.patch({ mayRead: false })
+  await over.reply('It is six.')
+  await c.patch({ mayRead: true })
+  await (await c.turn('What does the contract say?')).reply('The rent is 900 a month.')
+  await c.patch({ mayRead: false })
+  const { prompt } = await c.turn('Thanks.')
+  assert.match(prompt, /It is four\.[\s\S]*It is six\./)
+  assert.doesNotMatch(prompt, /900 a month/)
+})
+
+test('an answer that began with reading off and looked something up while it was on stays out', async t => {
+  const c = await talking(t)
+  await c.issue('ISS-1', 'Rent contract')
+  await c.patch({ mayRead: false })
+  const running = await c.turn('What is new?')
+  await c.patch({ mayRead: true })
+  assert.match(await running.find(), /Rent contract/)
+  await c.patch({ mayRead: false })
+  await running.reply('The rent is 900 a month.')
+  assert.doesNotMatch((await c.turn('Thanks.')).prompt, /900 a month/)
+})
+
+for (const [what, change] of [
+  ['from before this was kept', 'update bot_turns set has_read = null where account_id = $1'],
+  ['whose record is gone', 'delete from bot_turns where account_id = $1'],
+] as const) test(`with reading off, an answer ${what} counts as one that has read`, async t => {
+  const c = await talking(t)
+  await c.patch({ mayRead: false })
+  await (await c.turn('What does the contract say?')).reply('The rent is 900 a month.')
+  const kept = await c.turn('Thanks.')
+  assert.match(kept.prompt, /900 a month/)
+  await kept.reply('You’re welcome.')
+  await c.db.query(change, [c.accountId])
+  assert.doesNotMatch((await c.turn('And now?')).prompt, /900 a month/)
+})
+
+async function waiting(t: TestContext) {
+  const c = await chat(t)
+  await c.computer('Office Mac', [CLAUDE])
+  await c.write('What is due?')
+  c.at(1000)
+  await c.handle.look()
+  const [turn] = c.queued
+  assert.ok(turn)
+  const off = () => c.db.tx(tx => allowReading(tx, c.accountId, false, c.platform.clock))
+  const answered = async () => {
+    c.at(1000)
+    await c.end(turn, { state: 'done', text: 'The answer was forty-two.' })
+    await c.said()
+  }
+  const nextPrompt = async () => {
+    await c.write('And now?')
+    c.at(1000)
+    return (await c.next())?.prompt ?? 'forty-two'
+  }
+  return { c, turn, off, answered, nextPrompt }
+}
+
+test('an answer that was given the work once and begins again with reading off still counts as one that has read', async t => {
+  const { c, turn, off, answered, nextPrompt } = await waiting(t)
+  await c.db.query('update bot_turns set has_read = true where id = $1', [turn])
+  await off()
+  assert.ok(await c.take(turn))
+  await answered()
+  assert.doesNotMatch(await nextPrompt(), /forty-two/)
+})
+
+test('an answer that a server from before this began counts as one that has read', async t => {
+  const { c, turn, off, answered, nextPrompt } = await waiting(t)
+  await c.db.query("update bot_turns set state = 'running', started_at = $2, own_only = true, behind = '{}' where id = $1", [turn, c.platform.clock.now()])
+  await answered()
+  await off()
+  c.at(1000)
+  assert.doesNotMatch(await nextPrompt(), /forty-two/)
 })
 
 test('one person turns reading off and the other person’s next answer still gets their own work', async t => {
