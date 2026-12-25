@@ -497,14 +497,14 @@ export async function runChecks(commit, place, packages, context, { log: prefix,
 
 const noneRan = (repo, reason) => repo.checks.map(check => notRun(check, reason))
 
-async function withLogs(checks, send) {
+async function withLogs(checks, secrets, send) {
   const sent = []
-  for (const { log, reason, ...check } of checks) sent.push({ ...check, log: log && (await send(basename(log), log)).fileId, ...(reason && { reason: shortened(reason) }) })
+  for (const { log, reason, ...check } of checks) sent.push({ ...check, log: log && (await send(basename(log), log)).fileId, ...(reason && { reason: shortened(reason, secrets) }) })
   return sent
 }
 
 export async function tryChecks(job, context) {
-  const { repo, blocked, signal, contained, log, send } = context
+  const { repo, blocked, signal, contained, log, send, secrets = [] } = context
   await mayBuild(job, context)
   const { dir, kept, release } = await claimFolder(job, context)
   try {
@@ -521,8 +521,8 @@ export async function tryChecks(job, context) {
     if (install) place.used = true
     const checks = ready ? await runChecks(commit, place, install && kept, context) : noneRan(repo, blocked ? whyNoChecks(blocked, 0) : 'The install failed, so this check did not run.')
     if (ready) keepPassed(context, commit, checks)
-    const [sentInstall = null] = await withLogs(install ? [endOnly(install)] : [], send)
-    return { type: 'done', text: '', files: [], checked: { commit, install: sentInstall, checks: await withLogs(checks, send) } }
+    const [sentInstall = null] = await withLogs(install ? [endOnly(install)] : [], secrets, send)
+    return { type: 'done', text: '', files: [], checked: { commit, install: sentInstall, checks: await withLogs(checks, secrets, send) } }
   } finally {
     await emptied(dir, kept).catch(error => log(`couldn't remove ${dir}: ${error.message}`))
     await release(true)
@@ -606,7 +606,7 @@ async function checked({ job: _job, text, costUsd, restarts = 0, ...saved }, pla
   }
   const { touched, without } = await factsOf(files, checks, saved, place, packages, { ...context, restarts })
   const changed = repo.install ? packageLists(files).slice(0, MAX_PACKAGE_LISTS) : []
-  const evidence = { repository: repo.key, ...saved, files, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, checks: await withLogs(checks, send), touched, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }) }
+  const evidence = { repository: repo.key, ...saved, files, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, checks: await withLogs(checks, secrets, send), touched, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }) }
   return { type: 'done', text, files: [], evidence, ...costOf({ costUsd }) }
 }
 

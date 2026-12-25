@@ -200,3 +200,18 @@ test('the commands of a try are followed like those of a build, see the same var
   assert.deepEqual((await tried(2)).results, [['passed', false], ['passed', false], ['not_run', true]])
   assert.deepEqual((await tried(1)).results, [['passed', false], ['not_run', true], ['not_run', true]])
 })
+
+test('a long reason of a check is sent with the stored values hidden, also one at its end', UNIX, async t => {
+  const b = await trying(t, { checks: ['true'] })
+  const planted = 'planted value of this test '.repeat(4)
+  const before = "This computer can edit but can't run your checks. "
+  for (const shown of [10, planted.length - 1]) {
+    const { checked } = await tryChecks({ action: 'checks', order: null, key: null, attempt: null, repository: b.key, commit: null, install: true, online: true }, {
+      id: `try-${shown}`, home: b.home, version: VERSION, repo: b.home.readRepos()[0], repos: b.home.readRepos(), signal: new AbortController().signal, checkMs: 20000, secrets: [planted],
+      blocked: `${'x'.repeat(1999 - before.length - shown)}${planted}and more`, contained: plainly.contained, emit: () => {}, log: () => {}, send: async () => ({ fileId: 'f' }),
+    })
+    const [{ reason }] = checked.checks
+    assert.ok(reason.length <= 2000 && reason.startsWith(before), `${reason.length} characters`)
+    assert.ok(!reason.includes('planted'), reason.slice(-80))
+  }
+})
