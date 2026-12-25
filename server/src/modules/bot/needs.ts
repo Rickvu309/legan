@@ -1,10 +1,10 @@
 import type { Need as Listed } from '../../../../shared/index.ts'
-import type { AccountId, Tx } from '../../platform/index.ts'
+import { shortened, type AccountId, type Tx } from '../../platform/index.ts'
 import type { NeedsHandle } from '../needs/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { hiddenAmong } from './hidden.ts'
-import { fit, safeTitle, short, tokens } from './words.ts'
+import { fit, safeTitle, tokens } from './words.ts'
 
 export type Need = Pick<Listed, 'id' | 'reason' | 'title' | 'key' | 'step'> & { place?: string; issue?: string | null; hidden?: true; behind?: Behind }
 
@@ -90,7 +90,7 @@ const TO_MODEL: Told = {
 function lineOf(need: Need, told: Told): string {
   const { place } = need
   const about = [told.name(need), place && `in ${safeTitle(place)}`].filter(Boolean).join(' ')
-  const next = short(safeTitle(told.step(need)), 80)
+  const next = shortened(safeTitle(told.step(need)), 80)
   return next ? `${/[?!…]$/.test(about) ? about : `${about.replace(/[.:;,]+$/, '')}:`} ${next}` : about
 }
 
