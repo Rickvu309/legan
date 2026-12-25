@@ -3,7 +3,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentSession } from '../../../../../shared/index.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
-import { backToTop } from '../backToTop.ts'
+import { backToTop } from '../../../design-system/testing/backToTop.ts'
 import { data } from '../demo.ts'
 import { smallProject } from '../home/storyRecords.ts'
 
