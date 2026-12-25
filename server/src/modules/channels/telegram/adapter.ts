@@ -28,7 +28,7 @@ const buttonsOf = async (bot: OwnBot, { open, buttons }: Pick<Outgoing, 'open' |
   ...((bot.takesPresses && (await buttons?.())) || []),
 ]
 
-type TelegramPart = { kind: 'text'; text: string } | ({ kind: 'blocks' } & Page) | { kind: 'file'; fileId: FileId; name: string; caption: string }
+type TelegramPart = { kind: 'text'; text: string; closed?: true } | ({ kind: 'blocks' } & Page) | { kind: 'file'; fileId: FileId; name: string; caption: string }
 
 export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
   descriptor: TELEGRAM,
@@ -167,7 +167,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
         const { fit, left } = await kit.fitFiles(thread.accountId, outgoing.files, TELEGRAM_UPLOAD_LIMIT, true)
         const pages = outgoing.drawn && !left.length ? pagesOf(outgoing.drawn, outgoing.text) : null
         const parts: TelegramPart[] = [
-          ...(pages?.map(page => ({ kind: 'blocks' as const, ...page })) ?? chunks((outgoing.open && !canOpen(outgoing.open) ? withLink(outgoing.text, outgoing.open) : outgoing.text) + kit.tooLarge(left)).map(text => ({ kind: 'text' as const, text }))),
+          ...(pages?.map(page => ({ kind: 'blocks' as const, ...page })) ?? chunks((outgoing.open && !canOpen(outgoing.open) ? withLink(outgoing.text, outgoing.open) : outgoing.text) + kit.tooLarge(left)).map(text => ({ kind: 'text' as const, text, ...(outgoing.closed && { closed: outgoing.closed }) }))),
           ...fit.map(file => ({ kind: 'file' as const, fileId: file.fileId, name: file.name, caption: file.name.slice(0, TELEGRAM_CAPTION_LIMIT) })),
         ]
 
@@ -178,9 +178,13 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
           return opened && bot.api.sendDocument(chatId, { name: part.name, bytes: await kit.bytesOf(opened.stream) }, part.caption, thread.address.personMessageId)
         }
 
+        let over = !outgoing.closed && (await kit.wasClosed(key))
+        const isOver = async (): Promise<boolean> => (over ||= !outgoing.closed && !!(await outgoing.isClosed?.()))
+
         const deliver = async (partKey: string, part: TelegramPart, last: boolean): Promise<SendResult> => {
           const told = { workItemId: thread.workItemId, part: partKey }
           const under = last && part.kind !== 'file' ? await buttonsOf(bot, outgoing) : []
+          if (await isOver()) return 'cut'
           const { status } = await kit.intent(key, partKey, thread, part)
           if (status === 'sent' || status === 'deleted') return status
           if (status === 'sending') {
@@ -210,14 +214,16 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
             const last = ends && index === all.length - 1
             let sent = await deliver(partKey, part, last)
             if (sent === 'refused' && part.kind === 'blocks') sent = await deliverAll(chunks(part.text).map((text, n) => [`${partKey}:${n}`, { kind: 'text', text }]), last)
-            if (sent === 'refused' || sent === 'deleted') return sent
+            if (sent === 'cut' && result === 'unknown') return result
+            if (sent === 'refused' || sent === 'deleted' || sent === 'cut') return sent
             if (sent === 'unknown') result = 'unknown'
           }
           return result
         }
 
         const result = await deliverAll(parts.map((part, index) => [`${key}:${index}`, part]))
-        if (result === 'refused' || result === 'deleted') return result
+        if (outgoing.closed || over) await kit.onlyArrived(thread.accountId, key)
+        if (result === 'refused' || result === 'deleted' || result === 'cut') return result
         log.info('channels.telegram_sent', { workItemId: thread.workItemId, parts: parts.length })
         return result
       },
