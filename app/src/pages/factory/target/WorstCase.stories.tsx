@@ -1,0 +1,80 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { AgentAccount, Computer, WorkOrder } from '../../../../../shared/index.ts'
+import { getState, update } from '../../../lib/store.ts'
+import { page, pageParameters } from '../../StoryPage.tsx'
+import { answersAtOnce, show } from '../attempts/samples.ts'
+
+const meta = {
+  title: 'Pages/Factory computer and account, worst case',
+  id: 'factory-target-worst-case',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+  beforeEach: () => answersAtOnce,
+} satisfies Meta
+
+export default meta
+
+type Story = StoryObj<typeof meta>
+
+type Changes = { desk?: Partial<Computer>; account?: Partial<AgentAccount>; target?: WorkOrder['target'] }
+
+const scene = ({ desk = {}, account = {}, target = { machine: 'studio', account: 'a-studio', model: null } }: Changes) => page('/work-order/WO-1', {
+  setup: () => {
+    show({ stage: 'ready', accounts: account, order: { target } })
+    const [studio, workstation] = getState().computers!
+    update({ computers: [studio!, { ...workstation!, ...desk }] })
+  },
+})
+
+async function openMenu(canvasElement: HTMLElement, label: string) {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: new RegExp(`^${label}: `) }))
+  return within(await screen.findByRole('menu', { name: label }))
+}
+
+const whole = (text: HTMLElement, what: string) => {
+  const label = text.closest<HTMLElement>('.menu-item-label')!
+  return expect(label.scrollWidth, what).toBeLessThanOrEqual(label.clientWidth)
+}
+
+function linesOf(text: Element) {
+  const lines: string[] = []
+  const nodes = document.createTreeWalker(text, NodeFilter.SHOW_TEXT)
+  const range = document.createRange()
+  let bottom = -Infinity
+  while (nodes.nextNode()) {
+    const { data } = nodes.currentNode as Text
+    for (let i = 0; i < data.length; i++) {
+      range.setStart(nodes.currentNode, i)
+      range.setEnd(nodes.currentNode, i + 1)
+      const box = range.getBoundingClientRect()
+      if (box.width && box.top >= bottom) lines.push('')
+      if (box.width) bottom = box.bottom - 1
+      lines.push((lines.pop() ?? '') + data[i]!)
+    }
+  }
+  return lines.map(line => line.trim())
+}
+
+const openFix = async (canvasElement: HTMLElement) => {
+  const menu = await openMenu(canvasElement, 'Computer')
+  await waitFor(() => expect(menu.getByText('Doesn’t have kestrel/client-portal added.')).toBeVisible())
+  await userEvent.click(menu.getByText('Workstation'))
+  return screen.findByRole('menuitem', { name: /^Copy ~\/\.legan\/bin\/legan repo add \. / })
+}
+
+export const FixCommandIsWhole: Story = {
+  ...scene({ desk: { repos: [] } }),
+  name: 'The command that adds a repository can be read to its end',
+  play: async ({ canvasElement }) => {
+    const command = await openFix(canvasElement)
+    const text = command.querySelector('code')!
+    await expect(command, 'what is copied is what is shown').toHaveAccessibleName(`Copy ${text.textContent}`)
+    await whole(text, 'the command is not cut')
+    const [first, ...options] = linesOf(text)
+    await expect(first).toMatch(/^~\/\.legan\/bin\/legan repo add \./)
+    await expect(options.length, 'the command takes more than one line here').toBeGreaterThan(0)
+    for (const line of options) await expect(line, 'a line starts with an option and its value').toMatch(/^--[a-z-]+ "[^"]+"/)
+    for (const line of [first, ...options]) await expect(line, 'no line ends in the middle of an option').not.toMatch(/-$/)
+  },
+}
