@@ -1,0 +1,20 @@
+name: scratch lent limits
+on:
+  push:
+    branches: [remote/lent-limits-mac]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/codex" --no-audit --no-fund @openai/codex@0.177.3 > /dev/null 2>&1 && echo installed
+          export LEGAN_CODEX="$RUNNER_TEMP/codex/node_modules/.bin/codex"
+          if node --test --test-reporter=tap --test-name-pattern='a real Codex keeps to the request' test/skills.test.mjs > "$RUNNER_TEMP/said" 2>&1 && grep -q '^# pass 1$' "$RUNNER_TEMP/said" && grep -q '^# skipped 0$' "$RUNNER_TEMP/said"; then echo pass; else echo fail; exit 1; fi
+        working-directory: runner
