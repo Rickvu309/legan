@@ -29,6 +29,7 @@ const ONE_MESSAGE = "(id = any($2) or album in (select album from channels_inbou
 const forgetting = ({ clock, files }: Pick<Platform, 'clock' | 'files'>): Sent['forget'] => async (tx, accountId, keys) => {
   const now = clock.now()
   const which = keys === 'all' ? null : keys
+  await tx.query(`select 1 from channels_inbound where account_id = $1 and ($2::text[] is null or ${TOGETHER}) order by seq for update`, [accountId, which])
   if (which) {
     await tx.query(
       `update channels_inbound set joined_to = null where account_id = $1 and status = 'accepted' and joined_to in (
@@ -56,7 +57,7 @@ export const createSent = (platform: Pick<Platform, 'clock' | 'files'>, channels
     const { rows } = await tx.query<{ id: string; run_id: string | null }>(`select id, run_id from channels_inbound where account_id = $1 and ${TOGETHER} order by seq for update`, [accountId, keys])
     const runs = [...new Set(rows.flatMap(row => row.run_id ?? []))]
     return [
-      ...rows.flatMap(({ id }) => [noticeKey(id), noticeKey(id, true), tellKey(id, 'failed'), tellKey(id, 'limit')]),
+      ...rows.flatMap(({ id }) => [noticeKey(id), noticeKey(id, 'private'), noticeKey(id, 'late'), tellKey(id, 'failed'), tellKey(id, 'limit')]),
       ...runs.flatMap(run => [waitingKey(run), replyKey(run), ...channels.all().map(([channel]) => replyKey(run, channel))]),
     ]
   },

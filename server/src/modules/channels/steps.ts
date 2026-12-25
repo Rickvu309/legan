@@ -3,6 +3,7 @@ import type { MachineChange, MachineRef, MachinesHandle } from '../machines/inde
 import type { RunsHandle, RunView, StartInput } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels } from './channel.ts'
+import { lookAtQuiet } from './late.ts'
 import { inputPaths } from './text.ts'
 
 export const NEXT_TOPIC = 'channels.next'
@@ -97,7 +98,10 @@ export function createSteps({ platform, records, work, kinds, computers, onSettl
       for (const row of open ? rows.filter(r => r.step === open) : rows) {
         const member = await memberOf(tx, accountId, row)
         if (member) members.push(member)
-        else await drop(tx, [row.id])
+        else {
+          await drop(tx, [row.id])
+          await lookAtQuiet(platform, tx, accountId)
+        }
       }
       const lastWorded = members.findLastIndex(member => !member.wordless)
       const last = members[lastWorded]?.id

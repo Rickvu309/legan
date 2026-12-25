@@ -220,6 +220,16 @@ export async function card(tx: Queryable, accountId: AccountId, entry: NewCard):
   return row
 }
 
+export async function isOpen(db: Queryable, accountId: AccountId, keys: readonly string[]): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `select 1 from bot_entries e where e.account_id = $1 and e.key = any($2) and (
+       exists (select 1 from bot_turns t where t.account_id = $1 and t.state in ('waiting', 'running') and (e.id = any(t.carried) or exists (select 1 from bot_turn_entries m where m.turn_id = t.id and m.entry_id = e.id)))
+       or exists (select 1 from bot_step_entries b join bot_steps s on s.id = b.step_id where b.entry_id = e.id and s.state in ('proposed', 'asked'))) limit 1`,
+    [accountId, keys],
+  )
+  return rowCount > 0
+}
+
 export async function place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string): Promise<void> {
   await tx.query('update bot_entries set item_id = $3 where account_id = $1 and key = any($2)', [accountId, keys, itemId])
 }
