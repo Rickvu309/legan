@@ -11,14 +11,14 @@ import { errorLine, redact } from '../redact.mjs'
 import { restarts, within } from '../restart.mjs'
 import { createUpdater } from '../update.mjs'
 import { calls } from './fake-agents.mjs'
-import { alive, eventually, pidIn, setup, WIDE } from './harness.mjs'
+import { alive, eventually, NO_TAILSCALE, pidIn, setup, WIDE } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const POSIX = { skip: process.platform === 'win32' && 'uses links and signals of Linux and macOS' }
 const BAD_AGENT = { toString: 1, valueOf: 1 }
 
 function begin(t, ctx, command = 'service', env = {}) {
-  const child = spawn(process.execPath, [CLI, command], { env: { ...process.env, LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex, LEGAN_GH: ctx.commands.gh, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [CLI, command], { env: { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex, LEGAN_GH: ctx.commands.gh, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', text => { output += text })
   t.after(() => child.kill('SIGKILL'))
