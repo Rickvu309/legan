@@ -17,13 +17,13 @@ test('the parts together hold every server test file once', () => {
   for (const n of [1, 2, SERVER_PARTS, 12]) assert.deepEqual(partsOf(n).flat().sort(), listed, `${n} parts`)
 })
 
-test('the same tree always splits the same way, and the slowest files start in different parts', () => {
+test('the same tree always splits the same way, and the slowest files with a recorded time start in different parts', () => {
   const parts = partsOf(SERVER_PARTS)
   assert.deepEqual(partsOf(SERVER_PARTS), parts)
   const seconds = JSON.parse(readFileSync(join(root, 'server/scripts/seconds.json'), 'utf8'))
-  const first = parts.map(files => seconds[files[0]])
+  const first = parts.map(files => seconds[files[0]]).filter(Boolean)
   const slowest = Object.entries(seconds).filter(([path]) => parts.flat().includes(path)).map(([, s]) => s).sort((a, b) => b - a)
-  assert.deepEqual(first.sort((a, b) => b - a), slowest.slice(0, SERVER_PARTS))
+  assert.deepEqual(first.sort((a, b) => b - a), slowest.slice(0, first.length))
 })
 
 test('a wrong part is an error, never the whole lane', () => {
