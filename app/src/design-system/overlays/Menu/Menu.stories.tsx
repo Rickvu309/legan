@@ -390,7 +390,7 @@ function SidebarTitleMenu({ onSelect }: PickerProps) {
   )
 }
 
-const cut = (menu: HTMLElement) => [...menu.getElementsByClassName('menu-item-label')].filter(label => label.scrollWidth > label.clientWidth).map(label => label.textContent)
+const cut = (menu: HTMLElement) => [...menu.getElementsByClassName('menu-item-label')].filter(label => label.scrollWidth > label.clientWidth || label.scrollHeight > label.clientHeight).map(label => label.textContent)
 
 export const LabelsFit: Story = {
   name: 'Labels fit',
@@ -512,6 +512,14 @@ const gapBefore = (trail: Element) => trail.getBoundingClientRect().left - trail
 const trails = (menu: HTMLElement) => [...menu.getElementsByClassName('trail')]
 const whole = (el: Element) => el.scrollWidth <= el.clientWidth
 
+const FILE_NAMES: Record<string, string> = { long: 'Northwind quarterly supplier reconciliation, March final.xlsx', old: 'Old ledger.xls' }
+const linesOf = (menu: HTMLElement, id: string) => {
+  const label = within(menu).getByText(FILE_NAMES[id]!)
+  const text = document.createRange()
+  text.selectNodeContents(label)
+  return new Set([...text.getClientRects()].map(({ top }) => Math.round(top))).size
+}
+
 const fileMenu = (args: MenuStoryArgs, files: (MenuItem & { id: string })[]) => <div style={{ width: 480 }}><Menu inline label="Files" items={files.map(f => ({ ...f, onSelect: () => args.onSelect(f.id) }))} /></div>
 const trailsKeepRoom = async (menu: HTMLElement) => {
   for (const trail of trails(menu)) {
@@ -522,12 +530,14 @@ const trailsKeepRoom = async (menu: HTMLElement) => {
 
 export const TrailKeepsRoom: Story = {
   name: 'Trail keeps its room',
-  parameters: { controls: { disable: true }, docs: { description: { story: 'The menu grows to its content, up to 400px, so a short name stays whole beside its trail. Only a name too long for the widest menu ends in an ellipsis. The trail never shrinks, and 12px sits between them.' } } },
+  parameters: { controls: { disable: true }, docs: { description: { story: 'The menu grows to its content, up to 400px, so a short name stays whole beside its trail. A name too long for the widest menu takes a second line. A trail that is a part of its own, not plain text, never shrinks, and 12px sits between them.' } } },
   render: args => fileMenu(args, FILES),
   play: async ({ canvasElement }) => {
     const menu = within(canvasElement).getByRole('menu', { name: 'Files' })
     await expect(menu.closest<HTMLElement>('.menu-inline')!.offsetWidth).toBe(400)
-    await expect(cut(menu)).toEqual(['Northwind quarterly supplier reconciliation, March final.xlsx'])
+    await expect(cut(menu)).toEqual([])
+    await expect(linesOf(menu, 'long')).toBe(2)
+    await expect(linesOf(menu, 'old')).toBe(1)
     await trailsKeepRoom(menu)
   },
 }
@@ -539,13 +549,42 @@ const LONG_BOTH = [
 
 export const LongNameAndLongTrail: Story = {
   name: 'Long name and long trail',
-  parameters: { controls: { disable: true }, docs: { description: { story: 'At the widest menu, a long name and a long reason meet. The name gives way and the reason stays whole.' } } },
+  parameters: { controls: { disable: true }, docs: { description: { story: 'At the widest menu, a long name and a long reason meet. The name takes a second line and the reason stays whole.' } } },
   render: args => fileMenu(args, LONG_BOTH),
   play: async ({ canvasElement }) => {
     const menu = within(canvasElement).getByRole('menu', { name: 'Files' })
     await expect(menu.closest<HTMLElement>('.menu-inline')!.offsetWidth).toBe(400)
-    await expect(cut(menu)).toEqual(['Northwind quarterly supplier reconciliation, March final.xlsx'])
+    await expect(cut(menu)).toEqual([])
+    await expect(linesOf(menu, 'long')).toBe(2)
+    await expect(linesOf(menu, 'old')).toBe(1)
     await trailsKeepRoom(menu)
+  },
+}
+
+const LONG_TEXTS = [
+  { id: 'long', label: `${FILE_NAMES['long']}, checked by the finance team before the board meeting in April`, icon: 'attach', trail: 'Runs on the design team laptop in the meeting room on the second floor' },
+  { id: 'old', label: FILE_NAMES['old']!, icon: 'attach', trail: 'Read in full, 14 pages and 3 tables' },
+]
+
+export const LongNameAndLongText: Story = {
+  name: 'Long name and long text',
+  parameters: { controls: { disable: true }, docs: { description: { story: 'Plain text beside a long name gives way first, and keeps 40% of the row. The name takes two lines. Text that is cut shows whole on hover. Beside a short name the text stays whole.' } } },
+  render: args => fileMenu(args, LONG_TEXTS),
+  play: async ({ canvasElement }) => {
+    const menu = within(canvasElement).getByRole('menu', { name: 'Files' })
+    const [long, old] = within(menu).getAllByRole('menuitem')
+    const label = long!.querySelector<HTMLElement>('.menu-item-label')!
+    const text = long!.querySelector<HTMLElement>('.menu-trail-text')!
+    const { paddingLeft, paddingRight } = getComputedStyle(long!)
+    const row = long!.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)
+    await expect(Math.abs(text.offsetWidth - row * 0.4), 'the text keeps 40% of the row').toBeLessThanOrEqual(1)
+    await expect(label.offsetWidth, 'the name is wider than the text').toBeGreaterThan(text.offsetWidth)
+    for (const part of [label, text]) {
+      await userEvent.hover(part)
+      await expect(part.title).toBe(part.textContent)
+    }
+    await expect(whole(old!.querySelector('.menu-trail-text')!)).toBe(true)
+    await expect(old!.offsetHeight, 'a row with one line keeps its height').toBe(32)
   },
 }
 
