@@ -510,6 +510,7 @@ export const DeleteMessage: Story = {
 const openSettings = async (canvasElement: HTMLElement) => {
   await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Bot settings' }))
   const heading = await within(canvasElement).findByRole('heading', { name: 'Notices' })
+  await waitFor(() => expect(heading).toBeVisible())
   return heading.closest<HTMLElement>('.bot-settings')!
 }
 
