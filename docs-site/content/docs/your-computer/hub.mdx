@@ -152,7 +152,7 @@ The last two lines matter. The first of them keeps your ChatGPT sign-in away fro
 
 This counts for that one start only. Don't write it into the program's own settings file: it would then also change the work Legan does on that computer.
 
-For work that Legan starts, choose the hub under **What goes where** in Router instead. Legan sends only Claude Code work through a hub, from a Mac or a Linux computer. It can't yet send Codex work, or work on a Windows computer. If you have no Claude Code account connected, Legan uses the hub by itself and says so.
+For work that Legan starts, choose the hub under **What goes where** in Router instead. Legan sends only Claude Code work through a hub, from a Mac or a Linux computer. It can't yet send Codex work, or work on a Windows computer. If you have no Claude Code account connected, or you choose a computer without one, Legan uses the hub by itself and says so.
 
 ## Look after the hub
 
@@ -175,7 +175,7 @@ You can't add a Claude, ChatGPT or Google plan to a hub. Providers write that a 
 
 ## What Legan's server receives
 
-Legan's server never receives a key, a prompt or an answer from the hub.
+Legan's server never receives a key, a prompt or an answer from the hub. When Legan itself sends work through the hub, it keeps the request and the result, as for any other work.
 
 When you run `legan hub on`, the computer asks Legan whether your workspace may have a hub. While the hub is on, Legan receives what your other computers need to find it and what its page shows:
 
