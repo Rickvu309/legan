@@ -287,6 +287,13 @@ const movedOn = () => new HttpError(409, 'work_moved_on', 'This work has moved o
 const arrivedBefore = () => new HttpError(409, 'start_arrived', 'Legan already has this message. This chat shows it in a moment.')
 const busy = () => new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
 export const alreadyStarted = (): HttpError => new HttpError(409, 'already_started', 'This has already started, so it stays with its account.')
+const notMoved = ({ state }: Pick<RunRow, 'state'>): HttpError => {
+  if (state === 'stopped') return new HttpError(409, 'already_stopped', 'This was stopped before it could move. To run it, send it to the account again.')
+  if (state === 'failed') return new HttpError(409, 'already_ended', 'This ended before it could move. To run it, send it to the account again.')
+  return alreadyStarted()
+}
+const alreadyMoved = (row: RunRow, { source, model, machine }: SourcePick): boolean =>
+  row.source_reason === 'sent_by_hand' && row.bound?.source === source && (model === undefined || model === row.model) && (!machine || machine === row.bound?.only)
 const notHeld = () => new HttpError(409, NOT_HELD.reason, NOT_HELD.error)
 const leaseLost = () => new HttpError(409, 'lease_lost', 'This run is no longer yours to report on. Stop the agent.')
 
@@ -1001,7 +1008,7 @@ export type Store = {
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   unfinished(accountId: AccountId): Promise<RunId[]>
-  move(accountId: AccountId, runId: RunId, pick: SourcePick): Promise<RunView>
+  move(accountId: AccountId, runId: RunId, pick: SourcePick, ifWaiting?: boolean): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
@@ -1882,13 +1889,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return rows.map(row => row.id)
   }
 
-  async function move(accountId: AccountId, runId: RunId, pick: SourcePick): Promise<RunView> {
+  async function move(accountId: AccountId, runId: RunId, pick: SourcePick, ifWaiting = false): Promise<RunView> {
     const [computers, settings] = await Promise.all([machines.list(accountId), settingsOf(accountId)])
     return db.tx(async tx => {
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 and turn is null and work is null for update`, [accountId, runId])
       if (!row) throw notFound()
-      if (row.source_reason === 'sent_by_hand' && row.bound?.source === pick.source && LIVE.includes(row.state)) return view(row)
-      if (row.state !== 'queued' || row.held_since) throw alreadyStarted()
+      if (alreadyMoved(row, pick) && (ifWaiting || LIVE.includes(row.state))) return view(row)
+      if (row.state !== 'queued' || row.held_since) throw notMoved(row)
       const known = await chooserFacts(tx, accountId, computers, settings)
       const kind = kindOf(row)
       const project = row.factory && row.project_id ? await records.get(accountId, 'projects', row.project_id, { tx }) : null

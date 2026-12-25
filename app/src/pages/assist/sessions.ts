@@ -789,7 +789,7 @@ export function runAgain(id: string, source: string | null = null) {
   if (!run || (isLive(run) && !moves) || getState().rerunning?.[id]?.from === run.id) return
   refuse(id, null)
   if (!moves) rerunning(id, { from: run.id, at: now() })
-  return send(id, afterSave({}, session, () => runs.rerun(run.id, { requestId: newRequestId(), ...(source && { pick: { source } }) })), error => {
+  return send(id, afterSave({}, session, () => runs.rerun(run.id, { requestId: newRequestId(), ...(source && { pick: { source } }), ...(moves && { ifWaiting: true }) })), error => {
     rerunning(id, null)
     if (error?.code === 'already_started') toast('This has already started', { tone: 'error' })
     else refuse(id, failure(error))
