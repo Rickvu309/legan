@@ -10,7 +10,7 @@ const deviceWith = (saved: Record<string, unknown>): DraftStorage & { box: Map<s
   return { box, get length() { return box.size }, key: i => [...box.keys()][i] ?? null, getItem: key => box.get(key) ?? null, setItem: (key, text) => void box.set(key, text), removeItem: key => void box.delete(key) }
 }
 const change = (record: string, data: object) => ({ id: `c-${record}`, turn: 1, at: 1, op: 'patch', collection: 'issues', record, data, from: {} })
-const issue = { team: 'ENG', status: 'todo', priority: 'high', assignee: null, labels: ['bug'], project: 'p1', due: null, parent: null, title: 'Broken', description: 'It fails', delegate: false, links: ['https://example.com/a'], subs: ['Find it'] }
+const issue = { team: 'ENG', status: 'todo', priority: 'high', assignee: null, labels: ['bug'], project: 'p1', due: null, parent: null, title: 'Broken', description: 'It fails', delegate: false, links: ['q1-brief'], subs: ['Find it'] }
 
 test('every text of the account is listed once in words, with where it belongs, and nothing of another account', () => {
   const storage = deviceWith({
@@ -24,7 +24,7 @@ test('every text of the account is listed once in words, with where it belongs, 
   })
   const before = JSON.stringify([...storage.box])
   assert.deepEqual(textLeft(storage, 'acct_1'), [
-    { store: 'issueDrafts', id: 'ENG', text: 'Broken\nIt fails\nhttps://example.com/a\nFind it' },
+    { store: 'issueDrafts', id: 'ENG', text: 'Broken\nIt fails\nFind it' },
     { store: 'composerDrafts', id: 'comment:ENG-1', text: 'Looks right' },
     { store: 'composerDrafts', id: 'comment:ENG-2', text: 'Older' },
     { store: 'composerDrafts', id: 'reply:c1', text: '{not json' },
@@ -33,6 +33,13 @@ test('every text of the account is listed once in words, with where it belongs, 
   ])
   assert.equal(JSON.stringify([...storage.box]), before, 'reading changes nothing')
   assert.deepEqual(textLeft(storage, 'acct'), [])
+})
+
+test('a linked document is left out by its id, and an older link still shows its title', () => {
+  const textOf = (links: string[]) => textLeft(deviceWith({ 'legan.drafts.acct_1': { issueDrafts: { ENG: { ...issue, links } } } }), 'acct_1').map(({ text }) => text)
+  assert.deepEqual(textOf(['q1-brief', 'doc_7f3a']), ['Broken\nIt fails\nFind it'])
+  assert.deepEqual(textOf(['Tax alert brief']), ['Broken\nIt fails\nTax alert brief\nFind it'])
+  assert.deepEqual(textOf(['Brief']), ['Broken\nIt fails\nFind it'], 'a title of one word reads like an id, and what was typed stays')
 })
 
 test('a draft that is kept as a form shows its words, not its ids', () => {
