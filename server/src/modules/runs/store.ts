@@ -333,11 +333,12 @@ const heldAt = ({ held }: Known, { work }: Pick<RunRow, 'work'>, machine: string
 
 function boundChange(known: Known, row: RunRow & { bound: Bound }, turn: Waiting | null) {
   const look = placeAgain(kindOf(row), row.bound, row.started_by, known, { modes: needsModes(row), label: row.source_label })
-  const waiting = look.waiting ?? turn ?? (row.queued_cause === 'still_held' ? { cause: row.queued_cause, text: row.queued_reason ?? '' } : null)
+  const behind = heldAt(known, row, row.machine_id) ? tooOldToBuild(known.computers.find(c => c.id === row.machine_id)?.name ?? 'your computer') : null
+  const waiting = behind ?? look.waiting ?? turn ?? (row.queued_cause === 'still_held' ? { cause: row.queued_cause, text: row.queued_reason ?? '' } : null)
   const removed = row.machine_id !== null && !known.computers.some(c => c.id === row.machine_id)
   const same = !removed && (waiting?.text ?? null) === row.queued_reason && (waiting?.cause ?? null) === row.queued_cause && look.source === row.source
   const heldThere = row.queued_cause === 'still_held' && look.machine === row.claimed_by
-  return same && (look.waits || turn || heldThere) ? null : { look, waiting, same, removed }
+  return same && (behind || look.waits || turn || heldThere) ? null : { look, waiting, same, removed }
 }
 
 const STARTER = 'coalesce(started_by, account_id) as started_by'
@@ -356,7 +357,7 @@ const jobOf = (row: Pick<Placed, 'id' | 'kind' | 'work' | 'factory' | 'document_
 function placedAt(row: Placed, known: Known): string | null {
   if (row.bound) {
     const look = placeAgain(kindOf(row), row.bound, row.started_by, known, { modes: needsModes(row) })
-    return look.waits ? null : look.machine
+    return look.waits || heldAt(known, row, look.machine) ? null : look.machine
   }
   const ready = known.computers.find(c => c.id === row.machine_id)?.state === 'ready' && (!row.work || known.builders.has(String(row.machine_id))) && !heldAt(known, row, row.machine_id)
   return ready ? row.machine_id : null
