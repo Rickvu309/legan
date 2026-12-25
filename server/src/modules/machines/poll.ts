@@ -74,6 +74,8 @@ export const pollBody = (loopback: boolean) => z.object({
   agents: z.array(agentSchema).max(10),
   looked: z.object({ mark: z.number().int().min(0), agoMs: z.number().int().min(0).max(LONGEST_LOOK_MS) }).optional().catch(undefined).transform(value => value ?? null),
   running: z.array(z.string().max(64)).max(200),
+  stopping: z.array(z.string().max(64)).max(200).optional().catch(undefined),
+  looking: z.boolean().optional().catch(undefined),
   version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/).optional(),
   repos: z.unknown().optional().transform(readableRepos),
   commands: z.boolean().nullable().optional().catch(null).transform(value => value ?? null),

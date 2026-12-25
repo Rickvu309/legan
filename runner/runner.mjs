@@ -174,6 +174,11 @@ export function createRunner({
     return true
   }
 
+  function heardStop(run) {
+    run.told = true
+    dispatch(run, { type: 'stop', working: jobs.has(run) })
+  }
+
   function removeChatFolder(run) {
     const remove = () => {
       if ([...runs.values()].some(r => r !== run && r.folder === run.folder)) return
@@ -240,7 +245,7 @@ export function createRunner({
         const last = batch.at(-1)?.seq ?? 0
         run.pending = run.pending.filter(e => e.seq > last)
         run.acked = Math.max(run.acked, last)
-        if (answer?.stop) dispatch(run, { type: 'stop', working: jobs.has(run) })
+        if (answer?.stop) heardStop(run)
         if (run.state === 'settling' && !run.pending.length) dispatch(run, { type: 'acked' })
       }
     } finally {
@@ -1030,7 +1035,7 @@ export function createRunner({
     else if (command?.type === 'check') around.check(command).catch(error => log(`Couldn't tell Legan about the check of an address: ${error.message}`))
     else if (command?.type === 'stop') {
       const run = runs.get(command.runId)
-      if (run) dispatch(run, { type: 'stop', working: jobs.has(run) })
+      if (run) heardStop(run)
     } else log(`Ignored a command the runner doesn't know: ${command?.type}`)
   }
 
@@ -1058,10 +1063,11 @@ export function createRunner({
       const began = Date.now()
       const cut = new AbortController()
       try {
-        const running = [...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => r.id)
+        const working = [...runs.values()].filter(r => UNSETTLED.has(r.state))
+        const [running, stopping] = [working, working.filter(r => r.told)].map(list => list.map(r => r.id))
         polling = { sent: newest(), cut }
         const left = accounts.left().map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) }))
-        answer = await api.poll(facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...around.report(), running, version }), AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
+        answer = await api.poll(facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...around.report(), running, stopping, ...(seeing && answering && { looking: true }), version }), AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()

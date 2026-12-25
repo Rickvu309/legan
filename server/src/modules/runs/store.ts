@@ -2169,10 +2169,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       }
       const stopping = await tx.query<{ id: RunId }>(
         `update runs_runs set stop_sent_at = $4 where id in (
-           select id from runs_runs where account_id = $1 and claimed_by = $2 and id = any($3)
+           select id from runs_runs where account_id = $1 and claimed_by = $2 and id = any($3) and not (id = any($6))
              and (state = 'stopping' or (state in ('failed', 'stopped') and lease_hash is null))
              and (stop_sent_at is null or stop_sent_at <= $5) for update skip locked) returning id`,
-        [poll.accountId, poll.machineId, poll.running, now, new Date(now.getTime() - STOP_RESEND_MS)],
+        [poll.accountId, poll.machineId, poll.running, poll.stopping ? at : now, new Date(poll.stopping ? at.getTime() - 1 : now.getTime() - STOP_RESEND_MS), poll.stopping ?? []],
       )
       for (const { id } of stopping.rows) commands.push({ type: 'stop', runId: id })
       const held = await tx.query<RunRow>(
@@ -2268,7 +2268,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           logFor(row).info('runs.claimed', { agent: row.agent, resuming: row.resume_session_id !== null })
         }
       }
-      if (commands.some(command => command.type === 'run')) await wake.notify(tx, poll.accountId)
+      if (commands.length) await wake.notify(tx, poll.accountId)
       return { commands, lookAgain }
     })
   }
