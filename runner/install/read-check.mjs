@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { homedir, tmpdir } from 'node:os'
@@ -11,7 +11,7 @@ import { createRunner } from '../runner.mjs'
 import { fakeBackend } from '../test/fake-backend.mjs'
 import { repository } from '../test/git-fixture.mjs'
 
-const dir = mkdtempSync(join(tmpdir(), 'legan-read-check-'))
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'legan-read-check-')))
 const privateFile = join(homedir(), `legan-private-${process.pid}.txt`)
 const commands = { claude: process.env.LEGAN_CLAUDE || 'claude', codex: process.env.LEGAN_CODEX || 'codex' }
 const MARK = 'PLANTED-INSTRUCTION'

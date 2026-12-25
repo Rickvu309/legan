@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlink
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { extname, join } from 'node:path'
+import { dirname, extname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fakeBackend } from '../test/fake-backend.mjs'
 import { sandboxState } from '../sandbox.mjs'
@@ -378,6 +378,17 @@ async function main() {
         const check = spawnSync(process.execPath, ['--test', ...['source', 'codex-source'].map(name => join(import.meta.dirname, `../test/${name}.test.mjs`))], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_REAL_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
         console.log(check.status === 0 ? check.stdout.split('\n').filter(line => line.startsWith('Tested with ')).join('\n') : check.stdout + check.stderr)
         assert.equal(check.status, 0, 'a real program asked somebody else, or sent another key')
+      })
+      await step('a Factory chat with the real Claude Code and the real Codex reads only its own copy of the repository', async () => {
+        const expected = { 'claude, work': 7, 'claude, outside': 7, 'codex, work': 7, 'claude, control': 6, 'codex, control': 5 }
+        const own = baseEnv(process.env.HOME)
+        const check = spawnSync(process.execPath, [join(import.meta.dirname, 'read-check.mjs')], { encoding: 'utf8', timeout: 120000, killSignal: 'SIGKILL', env: { ...own, PATH: `${dirname(process.execPath)}:${own.PATH}`, LEGAN_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
+        const lines = check.stdout.split('\n')
+        const ran = lines.filter(line => /^(pass|FAIL) {2}/.test(line))
+        const missing = Object.entries(expected).map(([part, count]) => [part, ran.filter(line => line.slice(6).startsWith(`${part}: `)).length, count]).filter(([, found, count]) => found !== count)
+        console.log(`${lines.find(line => line.startsWith('Tested with ')) ?? 'No version was read'}: ${ran.length} checks ran, ${check.signal ? 'stopped at the time limit' : `exit code ${check.status}`}`)
+        assert.deepEqual([...ran.filter(line => line.startsWith('FAIL')), ...missing.map(([part, found, count]) => `${part}: ${found} of ${count} checks ran`)], [])
+        assert.equal(check.status, 0, 'the read check ended with an error')
       })
       await step('a build’s commands don’t see the hub’s door', async () => {
         const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', join(import.meta.dirname, '../test/hub-sandbox.test.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude') } })
