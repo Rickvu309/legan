@@ -15,6 +15,8 @@ type Story = StoryObj<typeof meta>
 const PATH = '/requirement/REQ-1'
 const now = atClock(STORY_NOW)
 const MANY = 200
+const LONG_NAME = 'Nguyễn Hoàng Phương Thảo Vy Trần Lê Bảo Ngọc Quỳnh Anh Đoàn'
+const ONE_WORD_NAME = 'accounts.receivable.and.reminders.for.every.office@example.com'
 
 const thread = (n: number, text: string, more: Partial<FactoryComment> = {}): FactoryComment => {
   const at = new Date(Date.UTC(2027, 0, 12, 2) - n * 60_000).toISOString()
@@ -69,5 +71,29 @@ export const WritingKeepsItsPlace: Story = {
     await expect(answer).toHaveFocus()
     await expect(answer).toHaveValue('The accountant, on')
     await backToTop(answer)
+  },
+}
+
+const named = (names: Record<string, string>) => update(s => ({ people: s.people.map(one => names[one.id] ? { ...one, name: names[one.id]!, first: names[one.id]! } : one) }))
+
+export const LongName: Story = {
+  ...page(PATH, { now, setup: () => {
+    named({ tn: LONG_NAME, mv: ONE_WORD_NAME })
+    const second = thread(2, 'The accountant does.')
+    update({ factoryComments: [thread(1, 'Who checks this amount?'), { ...second, messages: second.messages.map(one => ({ ...one, by: 'mv' })) }] })
+  } }),
+  name: 'A long name above a comment can be read to its end, and the time beside it too',
+  play: async ({ canvasElement }) => {
+    const pane = await openPane(canvasElement)
+    for (const whole of [LONG_NAME, ONE_WORD_NAME]) {
+      const name = await pane.findByText(whole)
+      await expect(name.scrollWidth <= name.clientWidth || !!name.closest(`[title="${whole}"]`), 'the name is cut and nothing gives the whole of it').toBe(true)
+      const card = name.closest('article')!.getBoundingClientRect(), box = name.getBoundingClientRect()
+      const time = name.closest('.fac-message')!.querySelector('time')!.getBoundingClientRect()
+      await expect(box.right).toBeLessThanOrEqual(card.right)
+      await expect(time.width).toBeGreaterThan(0)
+      await expect(time.right).toBeLessThanOrEqual(card.right)
+      await expect(time.left >= box.right - 1 || time.top >= box.bottom - 1, 'the time lies over the name').toBe(true)
+    }
   },
 }
