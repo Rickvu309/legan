@@ -48,6 +48,7 @@
 .ws-vh-b.wx-callout:not(.is-added, .is-removed) p { padding: 10px 16px; border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent); border-radius: var(--r-item); background: color-mix(in srgb, var(--accent) 5%, transparent); }
 .ws-vh-b.wx-code p { padding: 10px 16px; border: 1px solid var(--separator); border-radius: var(--r-card); font: var(--weight-normal) 12px/20px var(--font-mono); }
 .ws-vh-b h2 { color: var(--heading); }
+:is(.ws-vh-title, .ws-vh-b h2) { overflow-wrap: anywhere; }
 .ws-vh-b p { color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ws-vh-b :is(ins, del) { padding: 1px 2px; border-radius: var(--r-xs); text-decoration: none; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .ws-vh-b ins { color: var(--accent-text); background: color-mix(in srgb, var(--accent) 16%, transparent); }
