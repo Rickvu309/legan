@@ -46,7 +46,10 @@ const openAdd = async (canvasElement: HTMLElement) => {
   await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add computer' }))
   return screen.findByRole('dialog', { name: 'Add computer' })
 }
-const canBeRead = (label: HTMLElement) => label.scrollWidth <= label.clientWidth || !!label.closest('[title]')
+const canBeRead = async (label: HTMLElement) => {
+  await userEvent.hover(label)
+  return (label.scrollWidth <= label.clientWidth && label.scrollHeight <= label.clientHeight) || label.title === label.textContent
+}
 
 export const AccountKeepsItsName: Story = {
   ...shows({ computers: [FIRST], accounts: [signIn(FIRST.id)], addresses: [ADDRESS] }),
@@ -65,7 +68,7 @@ export const ChosenComputerCanBeRead: Story = {
   name: 'The chosen default computer can be read to its end',
   play: async ({ canvasElement }) => {
     const chosen = (await region(canvasElement, 'What goes where')).getByRole('button', { name: `Default computer: ${FIRST.name}` })
-    await expect(canBeRead(chosen.querySelector<HTMLElement>('.sel-label')!), 'the chosen name is whole, or shows whole on hover').toBe(true)
+    await expect(await canBeRead(chosen.querySelector<HTMLElement>('.sel-label')!), 'the chosen name is whole, or shows whole on hover').toBe(true)
   },
 }
 
@@ -77,8 +80,12 @@ export const ComputersToDisconnectCanBeRead: Story = {
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Disconnect account' }))
     for (const { name } of [FIRST, SECOND]) {
       const item = await screen.findByRole('menuitem', { name })
-      await expect(canBeRead(item.querySelector<HTMLElement>('.menu-item-label')!), `${name} is whole, or shows whole on hover`).toBe(true)
+      await expect(await canBeRead(item.querySelector<HTMLElement>('.menu-item-label')!), `${name} is whole, or shows whole on hover`).toBe(true)
     }
+    await userEvent.click(screen.getByRole('menuitem', { name: SECOND.name }))
+    const title = within(await screen.findByRole('alertdialog')).getByText(`Disconnect Claude Code on ${SECOND.name}?`)
+    await expect(title.scrollWidth, 'the question shows the whole name').toBeLessThanOrEqual(title.clientWidth)
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   },
 }
 

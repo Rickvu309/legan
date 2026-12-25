@@ -74,7 +74,7 @@ test('two computers with one name are told apart by their system', () => {
 
 test('the place of a job never says when its computer was last seen', () => {
   const list = ['one', 'two'].map((id, i) => ({ id, name: 'Desk', os: 'macOS 16.2', lastSeenAt: `2026-12-24T1${i}:00:00.000Z` }))
-  assert.deepEqual(placeOf('one', { synced: true, list }), { name: 'Desk, macOS 16.2' })
+  assert.deepEqual(placeOf('one', { synced: true, list }), { name: 'Desk (1)' })
 })
 
 test('a job that went through a hub names the hub and the computer', () => {

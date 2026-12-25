@@ -45,10 +45,10 @@ function KindRow({ row, computer, accounts }: { row: WorkRow; computer: ThisComp
 }
 
 function DefaultComputerRow({ chosen, computers }: NonNullable<ReturnType<typeof defaultChoices>>) {
-  const names = namesApart(computers)
+  const names = namesApart(useStore(s => s.computers) ?? computers)
   return (
     <SettingsRow className="pc-goes" data-part="default-computer" label="Default computer" description="New work runs here when the account is on this computer. A build runs where its repository is.">
-      <Select {...fieldPick} value={chosen} ariaLabel="Default computer" width={260} options={computers.map(({ id }, i) => ({ value: id, label: names[i]! }))}
+      <Select {...fieldPick} value={chosen} ariaLabel="Default computer" width={260} options={computers.map(({ id, name }) => ({ value: id, label: names.get(id) ?? name }))}
         onChange={machine => { setComputer({ machine }); toast('Default computer changed') }} />
     </SettingsRow>
   )

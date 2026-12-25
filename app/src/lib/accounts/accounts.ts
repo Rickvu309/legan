@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { AgentAccount, AgentId, AiSource, Computer, Hub, WorkKind } from '../../../../shared/index.ts'
-import { AGENTS, isWindows } from '../agent/computer.ts'
+import { AGENTS, AGENT_IDS, isWindows } from '../agent/computer.ts'
 import { useStore } from '../store.ts'
 import { recentText, whenText } from '../when.ts'
 import { sourcesOf, type Source } from './accountStates.ts'
@@ -12,6 +12,7 @@ export type Account = {
   agent: AgentId
   name: string
   computer: Computer | null
+  on: string | null
   called: 'account' | 'address' | 'hub'
   offered: boolean
   short: string | null
@@ -31,7 +32,7 @@ type Listed = { computers?: readonly Computer[] | undefined; agentAccounts?: rea
 
 const NOT_OFFERED: ReadonlySet<Source['situation']> = new Set(['disconnected', 'different_sign_in'])
 
-function fromSignIn({ source, agent, label, who, held, situation, takesWork, state, paidByUse, price }: Source & { source: string }): Account {
+function fromSignIn({ source, agent, label, who, held, situation, takesWork, state, paidByUse, price }: Source & { source: string }): Omit<Account, 'on'> {
   return {
     source, agent, called: 'account', offered: true, short: null, ownModel: false, own: null,
     name: label === who ? who : `${label}, ${who}`,
@@ -47,7 +48,7 @@ function fromSignIn({ source, agent, label, who, held, situation, takesWork, sta
 
 const ADDRESS_STOPS: Record<Exclude<AiSource['state'], 'ready'>, string> = { off: 'Off', key_refused: 'Key refused', company_settings: 'Blocked by company settings' }
 
-function fromAddress({ source, agent, name, kind, state }: AiSource, computer: Computer): Account {
+function fromAddress({ source, agent, name, kind, state }: AiSource, computer: Computer): Omit<Account, 'on'> {
   return {
     source, agent, computer, called: 'address', offered: true, short: null, ownModel: true, mayStillWork: false,
     name: `${AGENTS[agent].label}, ${name}`,
@@ -71,7 +72,8 @@ export function accountsOf({ computers = [], agentAccounts = [], aiSources = [],
     const computer = computers.find(({ id }) => id === address.machine)
     return computer && !isWindows(computer) ? [fromAddress(address, computer)] : []
   })
-  return [...signIns.map(fromSignIn), ...addresses, ...hubs.map(hub => fromHub(hub, computers))]
+  const names = namesApart(computers)
+  return [...signIns.map(fromSignIn), ...addresses, ...hubs.map(hub => fromHub(hub, computers))].map(one => ({ ...one, on: (one.computer && names.get(one.computer.id)) ?? null }))
 }
 
 export function useAccounts(): Account[] {
@@ -86,19 +88,27 @@ const CLAUDE_ONLY: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat', 't
 
 const takes = (kind: WorkKind, { agent }: Account): boolean => agent === 'claude' || !CLAUDE_ONLY.has(kind)
 
-const lastSeen = (at: string | null | undefined, now: Date): string => at ? `last seen ${recentText(at, now) ?? whenText(at, { day: true, mid: true, now })}` : 'not connected yet'
+type Named = { id: string; name: string; status?: Computer['status'] | undefined; os?: string | null | undefined; lastSeenAt?: string | null | undefined; agents?: Computer['agents'] | undefined }
 
-export function namesApart(list: readonly { name: string; os?: string | null | undefined; lastSeenAt?: string | null | undefined }[], { now = new Date(), seen = true }: { now?: Date; seen?: boolean } = {}): string[] {
-  const apart = (labels: string[], more: (string | null | undefined)[]) => labels.map((label, i) => labels.indexOf(label) === labels.lastIndexOf(label) || !more[i] ? label : `${label}, ${more[i]}`)
-  const bySystem = apart(list.map(({ name }) => name), list.map(({ os }) => os))
-  return seen ? apart(bySystem, list.map(({ lastSeenAt }) => lastSeen(lastSeenAt, now))) : bySystem
+const lastSeen = ({ status, lastSeenAt }: Named, now: Date): string =>
+  status === 'online' ? 'online' : lastSeenAt ? `last seen ${recentText(lastSeenAt, now) ?? whenText(lastSeenAt, { day: true, mid: true, now })}` : 'not connected yet'
+
+const programs = ({ agents = [] }: Named): string => AGENT_IDS.filter(id => agents.some(agent => agent.id === id)).map(id => AGENTS[id].label).join(' and ')
+
+export function namesApart(all: readonly Named[], { now = new Date(), seen = true }: { now?: Date; seen?: boolean } = {}): Map<string, string> {
+  const facts = [({ os }: Named) => os, ...(seen ? [(one: Named) => lastSeen(one, now)] : []), programs]
+  const apart = facts.reduce<string[]>((labels, fact) => labels.map((label, i) => {
+    const same = all.filter((_, other) => labels[other] === label)
+    const more = fact(all[i]!)
+    return more && same.some(one => fact(one) !== more) ? `${label}, ${more}` : label
+  }), all.map(({ name }) => name))
+  return new Map(all.map(({ id, name }, i) => {
+    const alone = apart.indexOf(apart[i]!) === apart.lastIndexOf(apart[i]!)
+    return [id, alone ? apart[i]! : `${apart[i]} (${all.filter(one => one.name === name).findIndex(one => one.id === id) + 1})`]
+  }))
 }
 
-function toldApart(same: readonly Account[]): string[] {
-  const computers = [...new Set(same.flatMap(({ computer }) => computer ?? []))]
-  const names = namesApart(computers)
-  return same.map(({ name, called, computer }) => (computer ? `${name}${called === 'hub' ? ', used by' : ' on'} ${names[computers.indexOf(computer)]}` : name))
-}
+const toldApart = ({ name, called, on }: Account): string => (on ? `${name}${called === 'hub' ? ', used by' : ' on'} ${on}` : name)
 
 function stateAndPrice({ short, stops, cost, canPick, paid }: Account): string | undefined {
   const state = short ?? stops
@@ -108,10 +118,9 @@ function stateAndPrice({ short, stops, cost, canPick, paid }: Account): string |
 export function choicesFor(kind: WorkKind, accounts: readonly Account[], kept: string | null = null): { value: string; label: string; description: string | undefined; disabled: boolean }[] {
   const offered = accounts.filter(one => (one.offered && takes(kind, one)) || one.source === kept)
   return offered.map(one => {
-    const same = offered.filter(({ name }) => name === one.name)
     return {
       value: one.source,
-      label: same.length === 1 ? one.name : toldApart(same)[same.indexOf(one)]!,
+      label: offered.some(other => other !== one && other.name === one.name) ? toldApart(one) : one.name,
       description: stateAndPrice(one),
       disabled: !one.canPick && one.source !== kept,
     }

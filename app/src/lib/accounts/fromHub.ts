@@ -6,7 +6,7 @@ import { runsWithoutSignIn } from './states.ts'
 
 const AGENT: AgentId = 'claude'
 
-export function fromHub(hub: Hub, computers: readonly Computer[]): Account {
+export function fromHub(hub: Hub, computers: readonly Computer[]): Omit<Account, 'on'> {
   const holder = computers.find(({ id }) => id === hub.machine)
   const users = computers.filter(computer => !isWindows(computer) && hub.callers.some(caller => caller.machine === computer.id && caller.state === 'joined' && !caller.refusal))
   const able = users.filter(computer => runsWithoutSignIn(computer, AGENT))
