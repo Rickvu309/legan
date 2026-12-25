@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import * as pagefind from 'pagefind'
+import { withFolded } from '../src/search/fold.ts'
 
 const unused = ['pagefind-ui.js', 'pagefind-ui.css', 'pagefind-modular-ui.js', 'pagefind-modular-ui.css', 'pagefind-component-ui.js', 'pagefind-component-ui.css', 'pagefind-highlight.js']
 
@@ -12,6 +13,8 @@ const partStart = new RegExp(`<(?:span|a|div|p|h[1-6])\\b[^>]*\\bclass="[^"]*\\b
 export function spaced(html) {
   return html.replace(blockEnd, ' $&').replace(partStart, ' $&')
 }
+
+export const searchable = html => spaced(html).replace(/>[^<]+/g, withFolded)
 
 function htmlFiles(dir) {
   return readdirSync(dir, { withFileTypes: true, recursive: true })
@@ -27,7 +30,7 @@ export async function indexSearch(dist, outputPath = join(dist, 'pagefind')) {
     for (const file of htmlFiles(dist)) {
       if (file.startsWith(outputPath)) continue
       const sourcePath = relative(dist, file).split(sep).join('/')
-      const added = await index.addHTMLFile({ sourcePath, content: spaced(readFileSync(file, 'utf8')) })
+      const added = await index.addHTMLFile({ sourcePath, content: searchable(readFileSync(file, 'utf8')) })
       if (added.errors.length) throw new Error(`Pagefind could not index ${sourcePath}: ` + added.errors.join(', '))
       if (added.file?.url) pages++
     }

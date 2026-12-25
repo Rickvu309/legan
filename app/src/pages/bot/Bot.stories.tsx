@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { useState } from 'react'
+import type { BotNoticesChange } from '../../../../shared/index.ts'
 import { OverlayHost } from '../../design-system/index.ts'
 import { atClock } from '../../design-system/testing/clock.ts'
 import { reset, update, type AppState } from '../../lib/store.ts'
@@ -393,7 +394,7 @@ const access = (lastAt: string | null): Story => ({
   ...show(() => ({ ...scripted(), notices: () => Promise.resolve(notices({ reads: { on: true, lastAt } })) })),
   play: async ({ canvasElement }) => {
     const pane = within(await openSettings(canvasElement))
-    const line = pane.getByText(lastAt ? /^Your issues, projects and documents \(last looked up / : 'Your issues, projects and documents')
+    const line = pane.getByText(lastAt ? /^Your issues, projects and documents, except private issues \(last looked up / : 'Your issues, projects and documents, except private issues')
     line.scrollIntoView({ block: 'center' })
     await waitFor(() => expect(line).toBeVisible())
   },
@@ -573,6 +574,38 @@ export const DailyNote: Story = {
   },
 }
 export const DailyNotePhone: Story = inFrame('pages-bot--daily-note', 390, 'The daily note on a phone')
+
+const switching = () => {
+  let now = notices({ reads: { on: true, lastAt: at(10, 20).toISOString() } })
+  return { ...scripted({ entries: day() }), notices: () => Promise.resolve(now), changeNotices: (wanted: BotNoticesChange) => Promise.resolve(now = guess(wanted, now)) }
+}
+
+const readingSwitch = async (canvasElement: HTMLElement) => {
+  const pane = within(await openSettings(canvasElement))
+  pane.getByRole('heading', { name: 'May read' }).scrollIntoView({ block: 'center' })
+  return pane.getByRole('switch', { name: 'Read your workspace' })
+}
+
+export const ReadingOn: Story = {
+  ...show(switching),
+  name: 'Legan may read the workspace',
+  play: async ({ canvasElement }) => {
+    await expect(await readingSwitch(canvasElement)).toBeChecked()
+    await waitFor(() => expect(within(canvasElement).getByText(/^Your issues, projects and documents, except private issues \(last looked up today, 10:20 AM\)$/)).toBeVisible())
+  },
+}
+
+export const ReadingOff: Story = {
+  ...show(switching),
+  name: 'Legan may not read the workspace',
+  play: async ({ canvasElement }) => {
+    const reads = await readingSwitch(canvasElement)
+    await userEvent.click(reads)
+    await expect(reads).not.toBeChecked()
+    await waitFor(() => expect(within(canvasElement).getByText(/no longer look back at my own earlier answers/)).toBeVisible())
+    await expect(within(canvasElement).queryByText(/^Your issues, projects and documents/)).toBeNull()
+  },
+}
 
 export const LessWhileOpen: Story = {
   ...show(() => {

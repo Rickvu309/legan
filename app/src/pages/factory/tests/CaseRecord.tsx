@@ -10,12 +10,12 @@ import { RecordBody, Section, Title } from '../kit/RecordPage.tsx'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { editRecord, useEdits, useRecords } from '../kit/useEdits.ts'
 import { CaseActivity } from './CaseActivity.tsx'
-import { Awaiting, ResultTag, Standing } from './marks.tsx'
-import { lastOf, readyAgain, resultIn, type Orders, waitingFor, whenOf } from './model.ts'
+import { Awaiting, Standing } from './marks.tsx'
+import { asRecorded, readyAgain, resultIn, toConfirmIn, type Orders, waitingFor, whenOf } from './model.ts'
 import { openNewTestRun } from './NewTestRun.tsx'
 import { Labels, MenuRow, NamedRow, PROOF, criterionItems, criterionText, proofItems, requirementItems, secondItems, useLabelItems } from './pickers.tsx'
 import { StepsEditor } from './CaseSteps.tsx'
-import { runPath, useOrders, useResults, useTester } from './store.ts'
+import { runPath, useLast, useOrders, useResults, useTester } from './store.ts'
 
 const NONE: never[] = []
 
@@ -32,7 +32,8 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
   const runs = useStore(s => s.testRuns) ?? NONE
   const results = useResults()
   const orders = useOrders()
-  const last = lastOf(results, testCase.id)
+  const standing = useLast(testCase.project)(testCase)
+  const last = standing.result
   const again = readyAgain(last, orders)
   const waiting = waitingFor(last, orders)
   useFreshPulls(last?.status === 'failed' && last.workOrder ? [last.workOrder] : NONE)
@@ -40,7 +41,7 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
   const inRuns = runs.filter(run => run.project === testCase.project && (run.cases.includes(testCase.id) || results.run(run.id).has(testCase.id))).toReversed()
   const openRun = inRuns.find(run => !run.completedAt && !run.archivedAt)
   const open = testCase.steps.filter(one => !one.expected.trim()).length
-  const past = inRuns.map(run => ({ run, result: resultIn(results, run.id, testCase.id) })).filter(one => one.result || (!one.run.completedAt && !one.run.archivedAt))
+  const past = inRuns.map(run => ({ run, result: resultIn(results, run.id, testCase.id), toConfirm: toConfirmIn(results, run.id, testCase.id) })).filter(one => one.result || one.toConfirm || (!one.run.completedAt && !one.run.archivedAt))
   const test = openRun
     ? <Button kind={again ? 'primary' : 'secondary'} icon="tstRuns" onClick={() => navigate(runPath(openRun, testCase))}>{again ? 'Test again' : `Test in ${openRun.key}`}</Button>
     : <Button kind={again ? 'primary' : 'secondary'} icon="tstRuns" onClick={() => openNewTestRun({ project: testCase.project, cases: [testCase.id] })}>Start a test run</Button>
@@ -71,7 +72,7 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
         <div className="tst-next">{test}<SaveNote edits={edits} /></div>
         <PropertyList>
           <PropertySection>
-            <NamedRow label="Last result"><PropertyRow label="Last result"><Standing result={last} again={again} waiting={waiting} never="Never tested" /></PropertyRow></NamedRow>
+            <NamedRow label="Last result"><PropertyRow label="Last result"><Standing last={standing} again={again} waiting={waiting} never={results.case(testCase.id).length ? undefined : 'Never tested'} /></PropertyRow></NamedRow>
             <MenuRow named label="Proof" items={proofItems(proof, next => edit({ proof: next }))}>{PROOF[proof]}</MenuRow>
             <MenuRow named {...(!testCase.labels.length && { icon: 'tag' })} label="Labels" placeholder="Add labels" search items={labelItems}>{testCase.labels.length ? <Labels ids={testCase.labels} /> : null}</MenuRow>
           </PropertySection>
@@ -79,20 +80,21 @@ export function CaseRecord({ testCase: saved }: { testCase: TestCase }) {
       </aside>
       <section className="tst-past" aria-label="Results">
         <h2 className="fac-head">Results {past.length > 0 && <span className="fac-count">{past.length}</span>}</h2>
-        {past.length ? <ul className="tst-history">{past.map(({ run, result }) => <RunLine key={run.id} run={run} testCase={testCase} result={result} orders={orders} />)}</ul> : <p className="tst-none">Not tested yet.</p>}
+        {past.length ? <ul className="tst-history">{past.map(({ run, result, toConfirm }) => <RunLine key={run.id} run={run} testCase={testCase} result={result} toConfirm={toConfirm} orders={orders} />)}</ul> : <p className="tst-none">Not tested yet.</p>}
       </section>
     </div></div>
   )
 }
 
-function RunLine({ run, testCase, result, orders }: { run: TestRun; testCase: TestCase; result: TestResult | null; orders: Orders }) {
+function RunLine({ run, testCase, result, toConfirm, orders }: { run: TestRun; testCase: TestCase; result: TestResult | null; toConfirm: TestResult | null; orders: Orders }) {
   const tester = useTester()
   const fix = result?.workOrder ? orders.get(result.workOrder) : null
+  const shown = result ?? toConfirm
   return (
     <li>
       <a className="tst-line" href={hrefTo(runPath(run, testCase))}>
-        <span className="tst-line-text"><span className="tst-line-name">{run.title}</span><span className="tst-line-end">{[dayText(result ? whenOf(result) : run.createdAt), result && tester(result).name, fix?.key, run.archivedAt && 'archived'].filter(Boolean).join(', ')}</span></span>
-        <ResultTag status={result?.status ?? 'untested'} />
+        <span className="tst-line-text"><span className="tst-line-name">{run.title}</span><span className="tst-line-end">{[dayText(shown ? whenOf(shown) : run.createdAt), shown && tester(shown).name, fix?.key, run.archivedAt && 'archived, not counted'].filter(Boolean).join(', ')}</span></span>
+        <span className="tst-line-tag"><Standing last={asRecorded(result, toConfirm)} again={false} waiting={null} /></span>
       </a>
     </li>
   )

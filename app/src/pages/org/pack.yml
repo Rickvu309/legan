@@ -10,4 +10,5 @@ dependencies:
   - app/src/lib/places
   - app/src/pages/workspace/kit
   - app/src/shell
+  - app/src/shell/wait
 max_public_names: 4

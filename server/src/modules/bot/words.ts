@@ -43,6 +43,8 @@ export function clockTime(at: Date, now: Date, zone: string | null): string {
   return zone ? said : `${said} UTC`
 }
 
+export const CANT_SEND = 'I can’t send this here, because it may be about an issue that is private now. Open Legan to see it.'
+export const QUESTION_DROPPED = 'I wanted to ask you something, but it may be about an issue that is private now, so I dropped the question. Open Legan to see it.'
 export const QUESTION_CLOSED = 'This question is closed already, so nothing has changed.'
 export const QUESTION_EXPIRED = 'This question ran out of time, so nothing has changed. Send a new message instead.'
 
@@ -55,6 +57,6 @@ export function givenIn(text: string | null): 'yes' | 'no' | null {
 }
 
 export const idsIn = (text: string): string[] => [...new Set((text.match(/[\p{L}\p{N}][\p{L}\p{N}_-]*/gu) ?? []).flatMap(token => {
-  const plain = token.replace(/[_-]+$/, '')
+  const plain = token.replace(/(?<![_-])[_-]+$/, '')
   return [token, plain, ...(/^[\p{L}\p{N}]+-\d+(?=[_-])/u.exec(plain) ?? [])]
 }))].filter(id => /[\d-]/.test(id))

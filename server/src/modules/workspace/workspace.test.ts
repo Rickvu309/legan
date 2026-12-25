@@ -5,7 +5,7 @@ import { migrate, newId, type AccountId, type Platform } from '../../platform/in
 import { testPlatform, type TestPlatform } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
 import { fingerprint } from './fingerprint.ts'
-import { workspace, WorkspaceError, type Change, type Mutation, type MutationResult, type WorkspaceHandle } from './index.ts'
+import { workspace, WORKSPACE_LIMITS, WorkspaceError, type Change, type Mutation, type MutationResult, type WorkspaceHandle } from './index.ts'
 
 const platform = await testPlatform()
 after(() => platform.close())
@@ -469,6 +469,108 @@ test('a field the server derives from the text follows a browser write, in that 
 test('a policy can derive only fields the server owns', async () => {
   ws.policy('wrongDocs', { owner: 'documents', serverOwnedFields: ['state'], derived: () => ({ text: 'Not yours.' }) })
   await assert.rejects(ws.mutate(account(), 'browser', [put('wrongDocs', 'd-1', { text: 'Mine.' })]), /derives text, which the server does not own/)
+})
+
+ws.policy('takenRuns', { owner: 'takers' })
+ws.policy('takenNotes', {
+  owner: 'takers',
+  openWhile: settings => settings !== 'off',
+  async takes(tx, accountId, m) {
+    const run = await ws.get(accountId, 'takenRuns', String(m.data?.['run']), { tx })
+    if (!run || run.data?.['closed']) return { status: 'refused', reason: 'server_owned' }
+    const [made] = await ws.mutate(accountId, 'server:takers', [by('takers', put('takenNotes', m.id, { ...m.data, by: 'server' }))], { tx })
+    if (made?.status !== 'applied') throw new Error('The note was not written.')
+    return { status: 'applied', seq: made.seq, record: made.record }
+  },
+})
+
+test('a collection whose owner takes the browser’s writes sees what came before in the same batch, and the rest of the batch goes on', async () => {
+  const a = account()
+  const results = await ws.mutate(a, 'browser', [
+    put('takenNotes', 'too-early', { run: 'r-1' }), put('takenRuns', 'r-1', {}), put('takenNotes', 'n-1', { run: 'r-1' }), patch('takenRuns', 'r-1', { closed: true }), put('takenNotes', 'n-2', { run: 'r-1' }), put('projects', 'p-1', {}),
+  ])
+  assert.deepEqual(statuses(results), ['refused:server_owned', 'applied', 'applied', 'applied', 'refused:server_owned', 'applied'])
+  const seqs = results.flatMap(one => (one.status === 'applied' ? [one.seq] : []))
+  assert.deepEqual(seqs, seqs.toSorted((x, y) => x - y))
+  assert.deepEqual((await changesAll(ws, a)).map(one => [one.id, one.rev, one.seq]), [['r-1', 1, seqs[0]], ['n-1', 1, seqs[1]], ['r-1', 2, seqs[2]], ['p-1', 1, seqs[3]]])
+  assert.deepEqual((await ws.get(a, 'takenNotes', 'n-1'))?.data, { run: 'r-1', by: 'server' })
+})
+
+test('a taken write that waits behind another one is decided on what that one left', async () => {
+  const a = account()
+  await ws.mutate(a, 'browser', [put('takenRuns', 'r-1', {})])
+  const waiting = async (n: number) => {
+    for (let i = 0; i < 200; i++) {
+      const { rowCount } = await platform.db.query(`select 1 from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`)
+      if ((rowCount ?? 0) >= n) return
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    assert.fail(`${n} writes never waited`)
+  }
+  const asked: Promise<MutationResult[]>[] = []
+  await platform.db.tx(async tx => {
+    await tx.query(`select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))`, [a])
+    asked.push(ws.mutate(a, 'browser', [patch('takenRuns', 'r-1', { closed: true })]))
+    await waiting(1)
+    asked.push(ws.mutate(a, 'browser', [put('takenNotes', 'n-1', { run: 'r-1' })]))
+    await waiting(2)
+  })
+  assert.deepEqual((await Promise.all(asked)).map(statuses), [['applied'], ['refused:server_owned']])
+})
+
+test('text the database refuses is repaired before the owner of a collection takes the write', async () => {
+  const a = account()
+  const sent = [put('takenRuns', 'r-1', {}), put('takenNotes', 'n-1', { run: 'r\0-1', text: 'Memo \ud83d…' }), put('takenNotes', 'n-\ud83d', { run: 'r-1' }), put('projects', 'p-1', {})]
+  assert.deepEqual(statuses(await ws.mutate<string>(a, 'browser', sent)), ['applied', 'applied', 'refused:invalid_id', 'applied'])
+  assert.deepEqual((await ws.get(a, 'takenNotes', 'n-1'))?.data, { run: 'r-1', text: 'Memo \ufffd…', by: 'server' })
+  assert.deepEqual(statuses(await ws.mutate<string>(a, 'browser', sent)), sent.map(() => 'duplicate'))
+})
+
+ws.policy('takenPages', {
+  owner: 'takers',
+  rewrite: async ({ id, before, next, read, past }) => ({ ...next, was: before?.['place'] ?? null, seen: [...new Set((await past(['place'])).map(one => one['place']))], open: !!(await read('takenRuns', String(next['place']))), id }),
+})
+
+test('a rule of another collection finds the same record, past and neighbours when a taken write stands between its writes', async () => {
+  const pages = async (between: Mutation[]) => {
+    const a = account()
+    await ws.mutate(a, 'browser', [put('takenRuns', 'r-1', {}), put('takenPages', 'p-1', { place: 'r-1' })])
+    const results = await ws.mutate(a, 'browser', [
+      put('takenRuns', 'r-2', {}), patch('takenPages', 'p-1', { place: 'r-2' }), ...between, patch('takenPages', 'p-1', { place: 'nowhere' }), ...between.map(one => ({ ...one, mutationId: `${one.mutationId}-b`, id: `${one.id}-b` })), del('takenRuns', 'r-1'), patch('takenPages', 'p-1', { place: 'r-1' }),
+    ])
+    assert.ok(statuses(results).every(status => status === 'applied'), statuses(results).join())
+    return results.flatMap(one => (one.status === 'applied' && one.record.collection === 'takenPages' ? [one.record.data] : []))
+  }
+  const whole = await pages([])
+  assert.deepEqual(whole.map(data => [data?.['was'], data?.['seen'], data?.['open']]), [['r-1', ['r-1'], true], ['r-2', ['r-1', 'r-2'], false], ['nowhere', ['r-1', 'r-2', 'nowhere'], false]])
+  assert.deepEqual(await pages([put('takenNotes', 'n-1', { run: 'r-1' })]), whole)
+})
+
+test('a taken write is remembered like any other: twice in one batch, across a split and in a later batch', async () => {
+  const a = account()
+  const [run, note, other] = [put('takenRuns', 'r-1', {}), put('takenNotes', 'n-1', { run: 'r-1' }), put('takenNotes', 'n-2', { run: 'nowhere' })]
+  const first = await ws.mutate(a, 'browser', [run, note, note, run, other, other])
+  assert.deepEqual(statuses(first), ['applied', 'applied', 'duplicate', 'duplicate', 'refused:server_owned', 'duplicate'])
+  const again = await ws.mutate(a, 'browser', [note, other])
+  const { mutationId: _id, ...applied } = first[1]!
+  assert.deepEqual(again[0], { mutationId: note.mutationId, status: 'duplicate', first: applied })
+  assert.ok(again[1]?.status === 'duplicate' && again[1].first.status === 'refused' && again[1].first.reason === 'server_owned')
+  assert.equal((await changesAll(ws, a)).length, 2)
+})
+
+test('a taken write keeps the checks of every other one, and a write of the server is not taken', async () => {
+  const a = account()
+  await ws.mutate(a, 'browser', [put('takenRuns', 'r-1', {})])
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('takenNotes', ' bad', { run: 'r-1' })])), ['refused:invalid_id'])
+  await ws.mutate(a, 'browser', [put('storeValues', 'settings', { value: 'off' })])
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('takenNotes', 'n-1', { run: 'r-1' })])), ['refused:switched_off'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'server:takers', [by('takers', put('takenNotes', 'n-2', { run: 'nowhere' }))])), ['applied'])
+  const many = (n: number) => Array.from({ length: n }, (_, i) => (i % 2 ? put('takenNotes', `n-${i}`, { run: 'big' }) : put('takenRuns', 'big', { i })))
+  await ws.mutate(a, 'browser', [put('storeValues', 'settings', { value: 'on' })])
+  const { seq } = await ws.snapshot(a)
+  await assert.rejects(ws.mutate(a, 'browser', many(WORKSPACE_LIMITS.mutationsPerBatch + 1)), /Send at most/)
+  assert.equal((await ws.snapshot(a)).seq, seq)
+  assert.ok((await ws.mutate(a, 'browser', many(WORKSPACE_LIMITS.mutationsPerBatch))).every(one => one.status === 'applied'))
 })
 
 test('get and list read one record or one collection of live records, for one account only', async () => {

@@ -76,13 +76,14 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
     }
     init(); say('Working on it.'); setInterval(() => {}, 1000); return
   }
+  const cut = last => process.on('SIGINT', () => {
+    if (last) result(last)
+    else out({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Request was aborted.'], total_cost_usd: 0.02, usage: { input_tokens: 0, output_tokens: 0 }, modelUsage: { haiku: { inputTokens: 5, outputTokens: 7, cacheReadInputTokens: 11, cacheCreationInputTokens: 13 } } })
+    setTimeout(() => process.exit(0), 300)
+  })
   if (prompt.includes('[interrupt')) {
     fs.writeFileSync('half.md', '# Half\\n')
-    process.on('SIGINT', () => {
-      if (prompt.includes('[interrupt-done]')) result('Wrote half.md.')
-      else out({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['Request was aborted.'], total_cost_usd: 0.02 })
-      setTimeout(() => process.exit(0), 300)
-    })
+    cut(prompt.includes('[interrupt-done]') && 'Wrote half.md.')
     init(); say('Working.'); setInterval(() => {}, 1000); return
   }
   if (prompt.includes('[ask-linger]')) {
@@ -134,6 +135,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
       out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } })
     }
     fs.writeFileSync('notes.md', 'mine\\n')
+    if (prompt.includes('[cut')) cut(prompt.includes('[cut-done]') && 'Here is the report.')
     init(); stream({ type: 'message_start', message: {} })
     const begin = (id, name, index) => {
       stream({ type: 'content_block_start', index, content_block: { type: 'tool_use', id, name: 'Write', input: {} } })

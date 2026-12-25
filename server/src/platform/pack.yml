@@ -1,8 +1,8 @@
 layer: server-platform
 dependencies: []
 public:
-  runtime: [index.ts]
+  runtime: [index.ts, whole.ts]
   testing: [testing/index.ts]
 enforce_public_types: true
-max_public_names: 60
+max_public_names: 62
 owns_tables: [platform_outbox, platform_migrations]

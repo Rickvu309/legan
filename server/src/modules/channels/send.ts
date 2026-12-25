@@ -1,17 +1,17 @@
 import type { Readable } from 'node:stream'
-import type { AccountId, Platform, Tx } from '../../platform/index.ts'
+import { whole, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Channels, Outgoing, SendKit, SendResult, Thread } from './channel.ts'
 import type { Queue } from './queue.ts'
-import { stillThere } from './store.ts'
+import { stillThere, wasClosed } from './store.ts'
 
 export type Sender = {
   send(key: string, thread: Thread<unknown>, outgoing: Outgoing, origin: 'legan' | 'outside', about?: string): Promise<SendResult>
   sendRecorded(key: string, thread: Thread<unknown>, outgoing: Outgoing): Promise<SendResult>
 }
 
-const NOT_SENT: Record<Exclude<SendResult, 'sent' | 'deleted'>, string> = { skipped: 'not_connected', refused: 'refused', unknown: 'lost_contact' }
+const NOT_SENT: Record<Exclude<SendResult, 'sent' | 'deleted' | 'cut'>, string> = { skipped: 'not_connected', refused: 'refused', unknown: 'lost_contact' }
 
 async function bytesOf(stream: Readable): Promise<Uint8Array> {
   const parts: Buffer[] = []
@@ -60,6 +60,11 @@ export function createSendKit(platform: Platform, stored: FilesHandle, queue: Qu
     async refused(key) {
       await db.query(`update channels_sends set payload = payload || '{"refused": true}' where key = $1 and status = 'sending' and text_deleted_at is null and not payload ? 'unsure'`, [key])
     },
+    wasClosed: key => wasClosed(db, key),
+    async onlyArrived(accountId, key) {
+      const { rows } = await db.query<{ id: string }>("select payload->>'fileId' as id from channels_sends where account_id = $1 and starts_with(key, $2 || ':') and payload ? 'fileId'", [accountId, key])
+      await conversation.withoutFiles(db, accountId, key, rows.map(row => row.id))
+    },
     async sent(key) {
       await db.query(`update channels_sends set status = 'sent', sent_at = $2 where key = $1`, [key, clock.now()])
     },
@@ -87,8 +92,8 @@ export function createSendKit(platform: Platform, stored: FilesHandle, queue: Qu
 
 export function createSender({ db, clock }: Platform, conversation: BotHandle, channels: Channels): Sender {
   async function sendRecorded(key: string, thread: Thread<unknown>, outgoing: Outgoing): Promise<SendResult> {
-    const result = await channels.of(thread.channel).adapter.send(key, thread, outgoing)
-    if (result !== 'sent' && result !== 'deleted') await conversation.holdBack(db, thread.accountId, key, NOT_SENT[result])
+    const result = await channels.of(thread.channel).adapter.send(key, thread, whole(outgoing))
+    if (result !== 'sent' && result !== 'deleted' && result !== 'cut') await conversation.holdBack(db, thread.accountId, key, NOT_SENT[result])
     return result
   }
 
@@ -100,7 +105,7 @@ export function createSender({ db, clock }: Platform, conversation: BotHandle, c
       const recorded = await db.tx(async tx => {
         if (about && !(await stillThere(tx, about))) return false
         if ((await tx.query('select 1 from channels_sends where account_id = $1 and key in ($2, $3) and text_deleted_at is not null', [accountId, key, `${key}:0`])).rowCount) return false
-        await conversation.record(tx, accountId, { ...adapter.said(thread.address, outgoing), key, channel, itemId, author: 'legan', origin, at: clock.now() })
+        await conversation.record(tx, accountId, { ...adapter.said(thread.address, whole(outgoing)), key, channel, itemId, author: 'legan', origin, at: clock.now() })
         return true
       })
       if (!recorded) return 'deleted'

@@ -3,7 +3,7 @@
 .ses-state { color: var(--muted); white-space: nowrap; }
 .ses-state[data-state=awaitingInput] { color: var(--warning-text); }
 .ses-state[data-state=error] { color: var(--error-text); }
-.ses-state[data-state=active] { color: transparent; background: linear-gradient(90deg, var(--muted) 40%, var(--heading) 50%, var(--muted) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: shimmer-sweep 2.4s steps(54) infinite; }
+.ses-state[data-state=active] { color: transparent; background: linear-gradient(90deg, var(--muted) 40%, var(--heading) 50%, var(--muted) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: shimmer-sweep var(--shimmer-duration) steps(54) infinite; }
 @media (prefers-reduced-motion: reduce) { .ses-state[data-state=active] { color: var(--muted); background: none; animation: none; } }
 :is(.ses-card, .ses-threaded) :is(.ses-prompt, .ses-prompt-row) { justify-content: flex-start; }
 :is(.ses-card, .ses-threaded) .ses-prompt .as-bubble { max-width: none; padding: 0 0 0 var(--space-3); border-radius: 0; background: none; box-shadow: inset 3px 0 0 var(--rule); font: var(--type-reading); color: var(--muted); }

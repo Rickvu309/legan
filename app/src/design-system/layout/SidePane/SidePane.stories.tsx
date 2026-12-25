@@ -1,6 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, fireEvent, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { PaneSection, SidePane } from './SidePane.tsx'
 import { Row } from '../Row/Row.tsx'
 import { Tag, type Tone } from '../../components/data-display/Tag/Tag.tsx'
@@ -11,6 +11,8 @@ import { Composer } from '../../components/forms/Composer/Composer.tsx'
 import { EmptyState } from '../../components/feedback/EmptyState/EmptyState.tsx'
 import { Skeleton } from '../../components/feedback/Skeleton/Skeleton.tsx'
 import { ActionMenu } from '../../overlays/ActionMenu/ActionMenu.tsx'
+
+const dark = { globals: { theme: 'dark' } }
 
 interface WorkOrder {
   id: string
@@ -192,6 +194,8 @@ export const CommentsBesideADocument: Story = {
 
 export const HistoryBesideADocument: Story = frame({ id: 'history', width: 1180, pane: 'history' })
 
+export const Dark: Story = { ...dark, ...frame({ id: 'dark', width: 1180, pane: 'relations', body: <><Relations /><Comments /></> }) }
+
 export const Empty: Story = {
   ...frame({ id: 'empty', width: 1180, pane: 'relations', body: <EmptyState variant="compact" title="Nothing linked yet" text="Requirements, blueprints and work orders that mention this page show up here." action={<Button>Link a work order</Button>} /> }),
 }
@@ -219,6 +223,52 @@ export const OpenSwitchAndClose: Story = {
     await expect(canvas.getByRole('complementary')).toHaveFocus()
     await userEvent.keyboard('{Escape}')
     await expect(comments).toHaveFocus()
+  },
+}
+
+export const Keyboard: Story = {
+  ...frame({ id: 'keys', width: 1180 }),
+  play: async ({ canvas }) => {
+    const opener = canvas.getByRole('button', { name: 'Relations' })
+    opener.focus()
+    await userEvent.keyboard('{Enter}')
+    const pane = canvas.getByRole('complementary', { name: 'Relations' }), inside = within(pane)
+    await expect(pane).toHaveFocus()
+    await userEvent.tab()
+    await expect(canvas.getByRole('separator', { name: 'Resize Relations' })).toHaveFocus()
+    await userEvent.tab()
+    await expect(inside.getByRole('button', { name: 'Close' })).toHaveFocus()
+    await userEvent.tab()
+    const requirements = inside.getByRole('button', { name: /^Requirements/ })
+    await expect(requirements).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect(requirements).toHaveAttribute('aria-expanded', 'false')
+    await expect(requirements).toHaveFocus()
+    await userEvent.keyboard(' ')
+    await expect(requirements).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.tab()
+    await expect(inside.getByRole('link', { name: /^Invoice reminders/ })).toHaveFocus()
+    await userEvent.tab()
+    await userEvent.tab()
+    await userEvent.tab()
+    await expect(inside.getByRole('button', { name: /^Work orders/ })).toHaveFocus()
+    await userEvent.tab()
+    await expect(inside.getByRole('button', { name: 'Link a work order' })).toHaveFocus()
+    await userEvent.tab()
+    await expect(inside.getByRole('link', { name: /reopen window/ })).toHaveFocus()
+    await userEvent.tab({ shift: true })
+    const link = inside.getByRole('button', { name: 'Link a work order' })
+    await expect(link).toHaveFocus()
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent('Link a work order')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    await expect(pane).toBeInTheDocument()
+    await expect(link).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await expect(canvas.queryByRole('complementary')).toBeNull()
+    await expect(opener).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect(canvas.getByRole('complementary', { name: 'Relations' })).toHaveFocus()
   },
 }
 

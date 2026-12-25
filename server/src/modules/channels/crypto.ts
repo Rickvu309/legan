@@ -2,8 +2,8 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, 
 
 const BASE32 = 'abcdefghijklmnopqrstuvwxyz234567'
 
-export function base32Token(): string {
-  const bytes = randomBytes(10)
+export function base32Token(size = 10): string {
+  const bytes = randomBytes(size)
   let bits = 0
   let value = 0
   let out = ''

@@ -230,14 +230,15 @@ export async function card(tx: Queryable, accountId: AccountId, entry: NewCard):
   return row
 }
 
-export async function isOpen(db: Queryable, accountId: AccountId, keys: readonly string[]): Promise<boolean> {
-  const { rowCount } = await db.query(
-    `select 1 from bot_entries e where e.account_id = $1 and e.key = any($2) and (
+export async function openAmong(db: Queryable, accountId: AccountId, keys: readonly string[]): Promise<ReadonlySet<string>> {
+  if (!keys.length) return new Set()
+  const { rows } = await db.query<{ key: string }>(
+    `select e.key from bot_entries e where e.account_id = $1 and e.key = any($2) and (
        exists (select 1 from bot_turns t where t.account_id = $1 and t.state in ('waiting', 'running') and (e.id = any(t.carried) or exists (select 1 from bot_turn_entries m where m.turn_id = t.id and m.entry_id = e.id)))
-       or exists (select 1 from bot_step_entries b join bot_steps s on s.id = b.step_id where b.entry_id = e.id and s.state in ('proposed', 'asked'))) limit 1`,
+       or exists (select 1 from bot_step_entries b join bot_steps s on s.id = b.step_id where b.entry_id = e.id and s.state in ('proposed', 'asked')))`,
     [accountId, keys],
   )
-  return rowCount > 0
+  return new Set(rows.map(row => row.key))
 }
 
 export async function place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string | null): Promise<void> {
@@ -267,8 +268,14 @@ export async function holdBack(tx: Queryable, accountId: AccountId, key: string,
   await tx.query('update bot_entries set held_back = $3 where account_id = $1 and key = $2', [accountId, key, why])
 }
 
-export async function withoutFiles(tx: Queryable, accountId: AccountId, key: string, at: Date): Promise<void> {
-  await tx.query("update bot_entries set content = jsonb_set(content, '{files}', '[]'), version = version + 1, changed_at = $3 where account_id = $1 and key = $2 and content->'files' <> '[]'", [accountId, key, at])
+export async function withoutFiles(tx: Queryable, accountId: AccountId, key: string, at: Date, but: readonly string[] = []): Promise<void> {
+  await tx.query(
+    `update bot_entries e set content = jsonb_set(content, '{files}', stay.files), version = version + 1, changed_at = $3
+     from (select id, coalesce((select jsonb_agg(file order by n) from jsonb_array_elements(content->'files') with ordinality of(file, n) where file->>'fileId' = any($4)), '[]') as files
+       from bot_entries where account_id = $1 and key = $2) stay
+     where e.id = stay.id and e.content->'files' <> stay.files`,
+    [accountId, key, at, but],
+  )
 }
 
 export async function keepInApp(tx: Queryable, accountId: AccountId, key: string, at: Date): Promise<void> {
