@@ -178,10 +178,19 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     return item
   }
 
+  function leftOf(entry: PendingEntry, item: KeptChange): KeptChange {
+    if (!isList(item.collection)) return item
+    const all = pendingByRk.get(entry.rk) ?? []
+    const gone = new Set(all.slice(all.indexOf(entry) + 1).flatMap(e => e.gone ?? []))
+    return gone.size ? { ...item, data: { value: itemsOf(item.data).filter(one => !gone.has(String(one['id']))) } } : item
+  }
+
+  const saysNothing = (item: KeptChange): boolean => isList(item.collection) && !itemsOf(item.data).length
+
   function wholeOf(entry: PendingEntry): KeptChange {
     const { mutationId, collection, id, data } = entry.m
     const op = isNewIssue(entry) || (entry.m.op === 'put' && collection !== 'issues') ? 'put' : 'patch'
-    return itemOf(entry) ?? keepOf(mutationId, times.get(entry) ?? now(), { op, collection, id, data: data! }, beforeOf(entry))
+    return leftOf(entry, itemOf(entry) ?? keepOf(mutationId, times.get(entry) ?? now(), { op, collection, id, data: data! }, beforeOf(entry)))
   }
 
   function read(key: string): KeptChange[] {
@@ -212,7 +221,7 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     for (const e of pending) {
       if (e.m.op === 'delete' && fresh.has(e.rk)) list = withoutIssue(list, e.m.id)
       if (e.m.op === 'delete') list = list.filter(item => !((item.collection === e.m.collection && item.record === e.m.id) || (NOTES.includes(item.collection) && (item.record === e.m.id || item.data['issue'] === e.m.id))))
-      else if (!over.has(e)) for (const item of [itemOf(e) ?? []].flat()) {
+      else if (!over.has(e)) for (const item of [itemOf(e) ?? []].flat().map(one => leftOf(e, one)).filter(one => !saysNothing(one))) {
         const last = list.findLastIndex(one => one.collection === item.collection && one.record === item.record)
         if (last >= 0 && replaces(item, list[last]!)) list.push(inPlaceOf(item, list.splice(last, 1)[0]!))
         else list.push(item)
