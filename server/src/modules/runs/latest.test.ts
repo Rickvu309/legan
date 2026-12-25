@@ -20,6 +20,20 @@ test('the latest run of each session comes back once, with why it waits, what it
   assert.deepEqual(latest.map(run => [run.id, run.sessionId, run.state, run.factory]).toSorted(), [[next.id, 'ses-waits', 'queued', null], [alone.id, 'ses-factory', 'queued', { record: null }]].toSorted())
 })
 
+test('the latest run of a session has the sources of every run in it, each once', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  for (const sources of [['doc-1', 'ISS-1'], [], ['doc-2', 'doc-1'], []]) {
+    await s.start(accountId, { sessionId: 'ses-1', sources })
+    const [spec] = await s.claim(token)
+    assert.ok(spec)
+    await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'done', result: 'Ready.' }])
+  }
+  await s.start(accountId, { sessionId: 'ses-2' })
+  assert.deepEqual((await s.runs.latest(accountId)).map(run => [run.sessionId, run.sources.toSorted()]), [['ses-1', ['ISS-1', 'doc-1', 'doc-2']], ['ses-2', []]])
+})
+
 test('a large account reads its latest runs through an index of the account', async t => {
   const s = await setup()
   const accountId = newAccount()

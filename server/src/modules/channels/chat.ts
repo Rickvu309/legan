@@ -109,6 +109,9 @@ export function joinConversation({ platform, conversation, channels, sender, ste
         email: { name: 'Email', chats: false, connected: email.available && email.senders.some(one => one.status === 'allowed'), linkedAt: null, carriesNotices: config.channels.taskEmailFrom !== null },
       }
     },
+    async begun(accountId, key) {
+      return (await db.query("select 1 from channels_sends where account_id = $1 and (key = $2 or starts_with(key, $2 || ':')) limit 1", [accountId, key])).rowCount > 0
+    },
     async speak({ accountId, key, channel, text, replyTo, answer, itemId = null, notice }) {
       const { adapter } = channels.of(channel)
       const address = notice ? await adapter.noticeAddress(accountId) : await adapter.chatAddress(accountId, replyTo)
