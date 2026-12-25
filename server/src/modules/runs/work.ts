@@ -30,7 +30,9 @@ const check = z.object({
   reason: z.string().transform(shortened).optional(),
   before: z.enum(['failed', 'passed', 'not_run']).optional().catch(undefined),
   beforeNote: z.string().transform(shortened).optional().catch(undefined),
-}).transform(({ reason, before, beforeNote, ...rest }): WorkCheck => ({ ...rest, ...(reason !== undefined && { reason }), ...(before && { before }), ...(before && beforeNote && { beforeNote }) }))
+  online: z.literal(true).optional().catch(undefined),
+  waits: z.literal(true).optional().catch(undefined),
+}).transform(({ reason, before, beforeNote, online, waits, ...rest }): WorkCheck => ({ ...rest, ...(reason !== undefined && { reason }), ...(before && { before }), ...(before && beforeNote && { beforeNote }), ...(online && { online }), ...(waits && { waits }) }))
 
 const touched = z.array(z.object({ path: line(4096), how: z.enum(['added', 'changed', 'deleted', 'switched_off', 'decides']) })).max(10_000)
 

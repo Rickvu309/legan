@@ -7,7 +7,7 @@ import { factIn, listed, type FactOf, type Facts } from './feedback.ts'
 import { gapsOf } from './gaps.ts'
 import { markOf } from './revisions.ts'
 import { ORIGIN, notFound } from './store.ts'
-import { isLastFinished, stopDelivery, stopLater } from './unwanted.ts'
+import { isLastFinished, stopDelivery, stopLater, stopPresses } from './unwanted.ts'
 
 const verdict = z.object({ id: z.string().min(1).max(64), verdict: z.enum(['met', 'unmet', 'unclear']), note: z.string().trim().max(2000).optional() })
 const why = z.string().trim().min(1, 'Say why this should change.').max(5000)
@@ -18,6 +18,7 @@ const change = z.discriminatedUnion('kind', [
 const reviewBody = z.object({
   requestId,
   after: recordId.nullable(),
+  checkedAt: z.iso.datetime().nullable().default(null),
   decision: z.enum(['accepted', 'changes_requested']),
   acceptUnproved: z.boolean().default(false),
   changesShown: z.boolean(),
@@ -80,6 +81,7 @@ export function createReviews(factory: Factory): Lane {
     if (order.latestAttempt !== attempt.id && !isLastFinished(attempt, await listed(records, tx, accountId, 'workAttempts'))) throw new HttpError(409, 'attempt_superseded', `Attempt ${order.attempts} is newer. Review that one.`)
     if (attempt.state !== 'done') throw new HttpError(409, 'attempt_not_finished', `Attempt ${attempt.n} didn’t finish, so there is nothing to review yet.`)
     if (attempt.review !== input.after) throw new HttpError(409, 'review_changed', `Attempt ${attempt.n} was reviewed meanwhile. Read that review, then decide.`)
+    if ((attempt.evidence?.again?.at ?? null) !== input.checkedAt) throw new HttpError(409, 'checks_changed', 'The checks ran again meanwhile. Read their results, then decide.')
     const known = new Set(attempt.criteria.map(item => item.id))
     if (input.criteria.some(item => !known.has(item.id))) throw new HttpError(422, 'criterion_not_found', 'One of the criteria is not part of this attempt. Open the review again.')
     const findings = findingsOf(input)
@@ -137,6 +139,7 @@ export function createReviews(factory: Factory): Lane {
         const input = reviewBody.parse(await c.req.json())
         const written = await store.once(accountId, `review:${attempt}:${input.requestId}`, tx => review(tx, accountId, attempt, input))
         await stopUnwanted(accountId, written)
+        await stopPresses(factory, accountId, written.order)
         return c.json({ review: written })
       })
 
