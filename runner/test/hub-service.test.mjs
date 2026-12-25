@@ -11,6 +11,7 @@ import { startOfLiving } from '../family.mjs'
 import { legan } from '../home.mjs'
 import { bornAt, endLeft, hubLoop, hubServiceOf, isStill, recordOf, removeHub } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
+import { HOURS, ownClock, within } from './clock.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { WITH_ME } from './hub-provider.mjs'
 import { eventually } from './harness.mjs'
@@ -167,7 +168,7 @@ for (const system of ['linux', 'darwin']) {
     assert.equal(existsSync(here.home.home), false, stderr)
   })
 
-  test(`the uninstaller on ${system} ends every hub the record names, and removes nothing while one still runs`, POSIX, async t => {
+  test(`the uninstaller on ${system} ends the hubs of its own Legan, and removes nothing while one still runs`, POSIX, async t => {
     const here = computer(t, { platform: system, name })
     const cli = join(here.home.home, 'runner/current/cli.mjs')
     writeFileSync(cli, 'setInterval(() => {}, 1000)')
@@ -329,7 +330,7 @@ test('only the process that was written down is ended, never another that has it
   assert.deepEqual(await gone, [null, 'SIGTERM'])
 })
 
-test('a process is known by its start, whatever the clock says, and versions before and after this one know each other', POSIX, async t => {
+test('one hub knows another, whatever the clock does, also one of the version before', POSIX, async t => {
   const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
   t.after(() => child.kill('SIGKILL'))
   const { store } = computer(t)
@@ -340,7 +341,7 @@ test('a process is known by its start, whatever the clock says, and versions bef
     assert.ok(Math.abs(started - await bornAt(pid)) <= 2)
     assert.equal(await isStill(record), true)
     assert.equal(await isStill({ pid, started }), true)
-    assert.equal(await isStill({ pid, started: started + 21_600, start }), true)
+    for (const off of [HOURS, -HOURS]) assert.equal(await isStill({ pid, started: started + off, start }), true)
     assert.equal(await isStill({ pid, started, start: `${start}1` }), false)
   }
 })
@@ -352,7 +353,7 @@ const stubborn = async (t, onTerm) => {
   return child
 }
 
-test('what doesn’t listen is killed, and is gone when the wait for it ends', POSIX, async t => {
+test('a hub that was ended is gone when the wait is over', POSIX, async t => {
   for (let round = 0; round < 5; round++) {
     const child = await stubborn(t, '')
     assert.equal(await endLeft([await recordOf(child.pid)], 100), null)
@@ -362,18 +363,26 @@ test('what doesn’t listen is killed, and is gone when the wait for it ends', P
   }
 })
 
-test('a clock that jumps ahead doesn’t shorten the wait', POSIX, async t => {
-  const child = await stubborn(t, 'setTimeout(() => process.exit(), 800)')
-  const { now } = Date
-  t.after(() => { Date.now = now })
-  setTimeout(() => { Date.now = () => now() + 21_600_000 }, 200)
-  await endLeft([await recordOf(child.pid)])
-  assert.equal(alive(child.pid), false)
-  if (child.exitCode === null && child.signalCode === null) await once(child, 'exit')
-  assert.deepEqual([child.exitCode, child.signalCode], [0, null])
-})
+for (const [name, ...moves] of [['ahead', HOURS], ['back', -HOURS], ['ahead and back again', HOURS, 0]]) {
+  test(`the wait keeps its length, whatever the clock does (${name})`, POSIX, async t => {
+    const setClock = ownClock(t)
+    const jump = () => { for (const [at, to] of moves.entries()) setTimeout(() => setClock(to), 200 * (at + 1)) }
+    const child = await stubborn(t, 'setTimeout(() => process.exit(), 800)')
+    jump()
+    assert.equal(await within(5000, endLeft([await recordOf(child.pid)]), 'the wait'), null)
+    if (child.exitCode === null && child.signalCode === null) await once(child, 'exit')
+    assert.deepEqual([child.exitCode, child.signalCode], [0, null])
+    setClock(0)
+    const deaf = await stubborn(t, '')
+    const from = performance.now()
+    jump()
+    assert.equal(await within(5000, endLeft([await recordOf(deaf.pid)], 1000), 'the wait'), null)
+    assert.ok(performance.now() - from >= 1000)
+    assert.equal(alive(deaf.pid), false)
+  })
+}
 
-test('a process that has ended is gone, also when nobody asks how it ended', { skip: process.platform !== 'linux' && 'only read from /proc' }, async t => {
+test('the wait is over as soon as the process has ended', { skip: process.platform !== 'linux' && 'only read from /proc' }, async t => {
   const parent = spawn('/bin/sh', ['-c', 'sleep 60 & echo $!; exec sleep 60'], { stdio: ['ignore', 'pipe', 'ignore'] })
   t.after(() => parent.kill('SIGKILL'))
   const [said] = await once(parent.stdout, 'data')

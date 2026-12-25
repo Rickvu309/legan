@@ -19,6 +19,7 @@ import { bornAt, hubServiceOf, isStill, recordOf } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { secretFiles } from '../reach.mjs'
 import { tailnetOf } from '../tailscale.mjs'
+import { HOURS, clockIn, ownClock, within } from './clock.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { fakeBackend } from './fake-backend.mjs'
 import { eventually, pair, sleep } from './harness.mjs'
@@ -27,6 +28,7 @@ import { WITH_ME, ask, begin, bytesOf, standInProvider } from './hub-provider.mj
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
 const alive = pid => !!startOfLiving(pid)
+const OTHERS = process.platform === 'linux' && existsSync('/proc/2') && process.getuid() !== 0
 const KEY = 'sk-planted-provider-key-0123456789abcdef'
 
 function status({ state = 'Running', self = {}, peers = {} } = {}) {
@@ -399,7 +401,7 @@ test('a hub that is stopped while it still waits for the one before it leaves cl
   assert.doesNotMatch(here.log(), /hub: on, at/)
 })
 
-test('a hub that is killed while it waits doesn’t hide the one before it', POSIX, async t => {
+test('a hub opens only when all the ones before it are gone', POSIX, async t => {
   const here = await desk(t)
   here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
   const slow = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); console.log("up"); setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
@@ -452,38 +454,92 @@ test('on and off change nothing when the service can’t be changed', POSIX, asy
   assert.equal(here.store.settings().on, true)
 })
 
-test('a changed clock hides no hub: the next one waits for its open answer, and status and off still know it', POSIX, async t => {
-  const here = await desk(t)
-  const held = Promise.withResolvers()
-  const provider = await standInProvider(t, async (_, res) => { await held.promise; res.end('{"done":true}') })
-  await here.run(['add', 'local'], answers('Home', '1', provider.address, ''))
-  assert.equal((await here.run(['on'])).code, 0)
-  const key = keyOf((await here.run(['allow', 'desk'])).said)
-  const changeClock = () => { const live = here.store.live(); here.store.setLive({ ...live, started: live.started - 3600 }); return live }
-  const left = changeClock()
-  assert.match((await here.run(['status'])).said, /The hub is on, at/)
-  const open = ask(here.port(), message(key))
-  await eventually(() => provider.requests.length === 1, 'the open request')
-  const next = here.cli(['service'])
-  await eventually(() => /finishes the open ones/.test(here.log()), 'the first hub to be asked to end')
-  await sleep(6000)
-  assert.ok(alive(left.pid))
-  assert.equal(here.store.live().address, null)
-  assert.equal(here.log().match(/hub: on, at/g).length, 1)
-  held.resolve()
-  assert.deepEqual(JSON.parse((await open).body), { done: true })
-  await eventually(() => {
-    const now = here.store.live()
-    return now?.address && now.pid !== left.pid
-  }, 'the next hub')
-  assert.ok(!alive(left.pid))
-  const { pid } = changeClock()
-  assert.match((await here.run(['off'])).said, /The hub is off/)
-  assert.ok(!alive(pid))
-  assert.equal((await next).code, 0)
-})
+for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
+  test(`one hub works at a time, whatever the clock does (${name})`, POSIX, async t => {
+    const here = await desk(t)
+    const clock = join(here.dir, 'clock')
+    const setClock = to => writeFileSync(clock, String(to))
+    here.env.NODE_OPTIONS += ` ${clockIn(clock)}`
+    const held = Promise.withResolvers()
+    const provider = await standInProvider(t, async (_, res) => { await held.promise; res.end('{"done":true}') })
+    await here.run(['add', 'local'], answers('Home', '1', provider.address, ''))
+    assert.equal((await here.cli(['on'])).code, 0)
+    const key = keyOf((await here.cli(['allow', 'desk'])).said)
+    const left = here.store.live()
+    setClock(seconds)
+    assert.match((await here.cli(['status'])).said, /The hub is on, at/)
+    const open = ask(here.port(), message(key))
+    await eventually(() => provider.requests.length === 1, 'the open request')
+    const next = here.cli(['service'])
+    await eventually(() => /finishes the open ones/.test(here.log()), 'the first hub to be asked to end')
+    await sleep(500)
+    setClock(0)
+    await sleep(5500)
+    assert.ok(alive(left.pid))
+    assert.equal(here.log().match(/hub: on, at/g).length, 1)
+    held.resolve()
+    assert.deepEqual(JSON.parse((await open).body), { done: true })
+    await eventually(() => {
+      const now = here.store.live()
+      return now?.address && now.pid !== left.pid
+    }, 'the next hub')
+    assert.ok(!alive(left.pid))
+    const { pid } = here.store.live()
+    setClock(seconds)
+    assert.match((await here.cli(['status'])).said, /The hub is on, at/)
+    assert.match((await here.cli(['off'])).said, /The hub is off/)
+    assert.ok(!alive(pid))
+    assert.equal((await next).code, 0)
+  })
 
-test('a hub that can’t be ended keeps the next one from starting, and status says so', { skip: (process.platform !== 'linux' || !existsSync('/proc/2') || process.getuid() === 0) && 'needs a process of another user' }, async t => {
+  test(`off waits as long as it says, whatever the clock does (${name})`, POSIX, async t => {
+    const here = await desk(t)
+    const setClock = ownClock(t)
+    const provider = await standInProvider(t, async (_, res) => { await sleep(1500); res.end('{"done":true}') })
+    await here.run(['add', 'local'], answers('Home', '1', provider.address, ''))
+    assert.equal((await here.run(['on'])).code, 0)
+    const key = keyOf((await here.run(['allow', 'desk'])).said)
+    const open = ask(here.port(), message(key))
+    await eventually(() => provider.requests.length === 1, 'the open request')
+    setTimeout(() => setClock(seconds), 300)
+    assert.match((await within(10_000, here.run(['off']), 'off')).said, /The hub is off/)
+    assert.deepEqual(JSON.parse((await open).body), { done: true })
+    setClock(0)
+    if (!OTHERS) return
+    here.store.setLive({ ...await recordOf(2), address: null })
+    const service = { canTurnOff() {}, remove() {} }
+    const from = performance.now()
+    setTimeout(() => setClock(seconds), 300)
+    assert.equal(await within(10_000, hubCommand(here.home, ['off'], () => {}, { network: here.network, service, finishMs: -4000 }), 'off'), 1)
+    assert.ok(performance.now() - from >= 1000)
+  })
+
+  test(`a hub moves to a new version when it said it would, whatever the clock does (${name})`, POSIX, async t => {
+    const setClock = ownClock(t)
+    const patient = await updating(t, { finishMs: 5000, patienceMs: 60_000 })
+    const first = await patient.open()
+    patient.point('1.0.1')
+    await eventually(() => patient.lines.some(line => /1\.0\.1 is here/.test(line)), 'the hub to see the new version')
+    setClock(seconds)
+    await sleep(300)
+    assert.ok(!patient.lines.some(line => /moves to Legan runner/.test(line)))
+    patient.finisher()()
+    assert.equal(await first.whole, 'first last')
+    await patient.done
+    setClock(0)
+    const hasty = await updating(t, { finishMs: 5000, patienceMs: 500 })
+    const second = await hasty.open()
+    hasty.point('1.0.1')
+    await eventually(() => hasty.lines.some(line => /1\.0\.1 is here/.test(line)), 'the hub to see the new version')
+    setClock(seconds)
+    await eventually(() => hasty.lines.some(line => /moves to Legan runner/.test(line)), 'the hub to lose its patience', 5000)
+    hasty.finisher()()
+    assert.equal(await second.whole, 'first last')
+    await hasty.done
+  })
+}
+
+test('a hub that can’t be ended keeps the next one from starting, and status says so', { skip: !OTHERS && 'needs a process of another user' }, async t => {
   const here = await desk(t)
   here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
   const theirs = await recordOf(2)
