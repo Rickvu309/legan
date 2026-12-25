@@ -276,6 +276,18 @@ export const ComputerCodexSandbox: Story = {
   },
 }
 
+const wrongFolder = (name: string, claude: string, codex: string | undefined, says: RegExp, times: number): Story => ({
+  ...shows({ os: 'Ubuntu 24.04', name: 'Build box', commands: true, agents: [{ ...STUDIO.agents[0]!, problem: claude }, { ...STUDIO.agents[1]!, ...(codex && { problem: codex }) }] }),
+  name,
+  play: async ({ canvasElement }) => {
+    const run = await region(canvasElement, 'What it can run')
+    await expect(run.getAllByText(says)).toHaveLength(times)
+  },
+})
+export const ComputerWrongOwnFolder: Story = wrongFolder('One computer, Claude Code uses a wrong folder', 'own_folder', undefined, /^CLAUDE_CONFIG_DIR on that computer is set to your home folder/, 1)
+export const ComputerWrongLeganFolder: Story = wrongFolder('One computer, Legan uses a wrong folder', 'legan_folder', 'legan_folder', /^LEGAN_HOME on that computer is set to your home folder/, 2)
+export const ComputerWrongSystemFolder: Story = wrongFolder('One computer, a folder setting names a system folder', 'system_folder', 'system_folder', /^A folder setting on that computer/, 2)
+
 export const ComputerWindows: Story = {
   ...shows({ os: 'Windows 11', name: 'Front desk', repos: [], commands: false, proxy: null }),
   name: 'One computer, Windows',

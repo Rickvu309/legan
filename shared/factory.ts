@@ -254,6 +254,8 @@ export type WorkFailure =
   | 'account_signed_out'
   | 'account_changed'
   | 'account_disconnected'
+  | 'account_folder'
+  | 'computer_folder'
   | 'hub_off'
   | 'hub_left'
   | 'hub_refused'

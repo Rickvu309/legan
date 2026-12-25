@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { buildSignInProblem, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
-import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
+import { AGENTS, agentFolderProblem, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
 import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
@@ -24,6 +24,7 @@ import { forgetSources, managedFor, openSource, settingsOfPerson } from './sourc
 import { watchNetwork } from './network.mjs'
 import { pollReport, unnamed } from './report.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
+import { folderProblem } from './reach.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { conversationGone, isHiddenPiece } from './stream-json.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
@@ -370,6 +371,8 @@ export function createRunner({
 
   function prepare(run) {
     if (run.state !== 'claimed' || lifetime.signal.aborted) return
+    const wide = needsAgentHere(run) ? agentFolderProblem(run.agent, commands[run.agent]) : folderProblem()
+    if (wide) return dispatch(run, { type: 'fail', error: wide.error, ...(run.job && { reason: wide.problem === 'own_folder' ? 'account_folder' : 'computer_folder' }) })
     if (!needsAgentHere(run)) return dispatch(run, { type: 'prepare' })
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
     if (agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || (run.source && a.noSandbox)))) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name}'s safety sandbox can't start on this computer, so Legan won't run it here. Update ${AGENTS[run.agent].name} there, or use ${AGENTS[run.agent === 'codex' ? 'claude' : 'codex'].name}.`, ...(run.job && { reason: 'sandbox_unavailable' }) })
@@ -969,6 +972,7 @@ export function createRunner({
     learned(fresh.map(a => ({ ...a, ...(known.get(a.id) && { models: known.get(a.id) }) })))
     void Promise.race([asked, pause(GATHER_MS)]).then(release)
     log(`Agents on this computer: ${agents.map(a => `${a.name} ${a.version}${a.problem ? ` (${a.problem} problem)` : ''}`).join(', ') || 'none'}`)
+    for (const said of new Set([folderProblem(), ...agents.map(a => agentFolderProblem(a.id, commands[a.id]))].filter(Boolean).map(({ error }) => error))) log(said)
     learnModels(fresh, turn).catch(error => log(`Couldn't list the models on this computer: ${error.message}`))
   }
 

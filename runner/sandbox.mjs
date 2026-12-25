@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { dirname } from 'node:path'
 import { quiet } from './agents.mjs'
 import { ownEnv } from './git.mjs'
-import { HIDDEN_ON_MAC, SYSTEM, closedWithin, holds, openEnv, real, toolHomes } from './reach.mjs'
+import { HIDDEN_ON_MAC, SYSTEM, closedWithin, folderProblem, holds, openEnv, real, toolHomes } from './reach.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const RESTRICTED = '/proc/sys/kernel/apparmor_restrict_unprivileged_userns'
@@ -89,6 +89,8 @@ export function macProfile({ folder, temp, ownHome, reads, writes, hidden, onlin
 }
 
 export function contained(command, { folder, temp, ownHome, reads = [], writes = [], hidden = [], online = false, names = [], env: given = {} }) {
+  const refused = folderProblem()
+  if (refused) throw new Error(refused.error)
   const place = { folder: realpathSync(folder), temp: realpathSync(temp), ownHome: realpathSync(ownHome), reads: reads.filter(real), writes: writes.map(path => realpathSync(path)), hidden: hidden.map(real).filter(Boolean), online }
   const mac = process.platform === 'darwin'
   const closed = closedWithin()

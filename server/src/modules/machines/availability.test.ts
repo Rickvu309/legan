@@ -5,7 +5,7 @@ import { newId, type AccountId, type MachineId, type Module } from '../../platfo
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
-import { tooOldFor, workAvailability, type WorkAsk } from './availability.ts'
+import { checksBlock, tooOldFor, workAvailability, type WorkAsk } from './availability.ts'
 import { machines, setPollHold, type Computer, type MachinesHandle } from './index.ts'
 import { CHECKS_BUILDS_FROM, LENDS_CODEX_FROM, oneBefore } from './testing/install.ts'
 
@@ -52,6 +52,10 @@ test('work can run only where the computer, the repository, the account and the 
     ['account_signed_out', here({ agents: [{ ...CLAUDE, problem: 'signed_out' }] })],
     ['account_signed_out', here({}, { agent: 'codex', method: 'own_provider' })],
     ['sandbox_unavailable', here({ agents: [{ ...CODEX, problem: 'sandbox' }] }, { agent: 'codex' })],
+    ['account_folder', here({ agents: [{ ...CLAUDE, problem: 'own_folder' }, CODEX] })],
+    ['computer_folder', here({ agents: [{ ...CLAUDE, problem: 'legan_folder' }] })],
+    ['computer_folder', here({ agents: [CLAUDE, { ...CODEX, problem: 'system_folder' }] })],
+    ['machine_offline', here({ status: 'offline', agents: [{ ...CLAUDE, problem: 'legan_folder' }] })],
   ]
   assert.equal(workAvailability(here({ agents: [{ ...CLAUDE, settings: 'too_wide' }] })).block, null, 'a build does not load the settings that stop chats')
   for (const [expected, ask] of refusals) {
@@ -96,6 +100,19 @@ test('a Codex build on another computer’s account waits for the Legan there, a
   assert.deepEqual(workAvailability(ask('codex')).block, { reason: 'runner_outdated', about: 'account', text: 'Legan on Studio is too old to lend its Codex account to a build. It updates itself when it is idle, or you can update it there.' })
   assert.equal(reason(ask('codex', { status: 'offline' })), 'machine_offline')
   for (const fine of [ask('claude'), ask('codex', { runnerVersion: LENDS_CODEX_FROM })]) assert.equal(reason(fine), null)
+})
+
+test('a wrong folder of one program stops only that program, and names the computer it is on', () => {
+  const wide = { runnerVersion: '9.0.0', agents: [{ ...CLAUDE, problem: 'own_folder' }, CODEX] }
+  assert.equal(reason(here(wide, { agent: 'codex' })), null)
+  assert.equal(checksBlock(computer(wide), REPO.key), null)
+  assert.equal(checksBlock(computer({ agents: [{ ...CLAUDE, problem: 'legan_folder' }] }), REPO.key)?.reason, 'computer_folder')
+  for (const [problem, wanted] of [['own_folder', 'account_folder'], ['system_folder', 'computer_folder']]) {
+    const desk = computer({ name: 'Desk', proxy: PROXY, agents: [{ ...CLAUDE, problem: problem! }] })
+    const { block } = workAvailability({ computer: computer(), repository: REPO.key, account: account(desk.id), accountComputer: desk })
+    assert.deepEqual([block?.reason, block?.about], [wanted, 'account'])
+    assert.match(block?.text ?? '', /on Desk .*Settings, Computers says which folder to change\.$/)
+  }
 })
 
 const onVersion = (version: string) => reason(here({ agents: [{ ...CLAUDE, version }] }))

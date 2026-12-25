@@ -43,8 +43,8 @@ export const SYSTEM = [...CODEX_SYSTEM, '/bin', '/sbin', '/lib', '/lib32', '/lib
 export const HIDDEN_ON_MAC = ['/Users', '/Volumes', '/private/tmp', '/private/var/tmp', '/private/var/folders', '/private/var/root']
 
 export const real = path => { try { return process.platform === 'darwin' ? realpathSync.native(path) : realpathSync(path) } catch { return null } }
-const spelled = path => process.platform === 'darwin' ? path.toLowerCase() : path
-export const holds = (outer, inner) => outer === '/' || spelled(`${inner}/`).startsWith(spelled(`${outer}/`))
+const inOneCase = path => process.platform === 'darwin' ? path.toLowerCase() : path
+export const holds = (outer, inner) => outer === '/' || inOneCase(`${inner}/`).startsWith(inOneCase(`${outer}/`))
 
 export const everyBuildReads = path => process.platform === 'darwin' ? !HIDDEN_ON_MAC.some(folder => holds(folder, path)) : SYSTEM.map(real).some(folder => folder && holds(folder, path))
 
@@ -107,12 +107,28 @@ export function secretInRepository(path) {
   return spellings.some(one => SETTINGS_FILE.some(kind => kind.test(one))) && !spellings.some(one => EXAMPLE.test(one))
 }
 
+const KEEPS = [['LEGAN_HOME', null, 'Legan'], ['CLAUDE_CONFIG_DIR', 'claude', 'Claude Code'], ['CODEX_HOME', 'codex', 'Codex']]
+export const folderSaid = (name, agent, label, holding) => `${name} on this computer is set to ${holding}. Legan can't close it to the work it starts, so it starts ${agent ? `none with ${label}` : 'no work'} here. Set it to a folder of its own, then restart Legan on this computer.`
+export function folderProblem(asked = null) {
+  if (process.platform === 'win32') return null
+  const home = real(homedir()) ?? homedir()
+  for (const [name, agent, label] of KEEPS) {
+    const set = process.env[name] && resolve(process.env[name])
+    const at = set && (real(set) ?? set)
+    if (!at) continue
+    if (SYSTEM.some(path => holds(at, real(path) ?? path))) return { problem: 'system_folder', error: folderSaid(name, null, label, 'a system folder, or to a folder that holds one') }
+    if (holds(at, home) && (!agent || agent === asked)) return { problem: agent ? 'own_folder' : 'legan_folder', error: folderSaid(name, agent, label, at === home ? 'your home folder' : 'a folder that holds your home folder') }
+  }
+  return null
+}
+
 const OWN_FILES = ['runner.json', 'hub', 'hub-use.json', 'hub-sessions', 'sources', 'unsent', OWN_KEY, SHARED_KEY]
 const LEFT_BEHIND = /\.\d+\.tmp$/
 const leftIn = folder => { try { return readdirSync(folder).filter(name => LEFT_BEHIND.test(name) && OWN_FILES.includes(name.replace(LEFT_BEHIND, ''))) } catch { return [] } }
 
 const filesOf = folder => [...new Set([...OWN_FILES, ...leftIn(folder)])].map(name => join(folder, name))
 
+export const holdingWork = agent => KEEPS.slice(1).toSorted(([, one], [, other]) => (other === agent) - (one === agent)).find(([name]) => process.env[name] && workOf().some(work => holds(real(process.env[name]) ?? process.env[name], work))) ?? KEEPS.find(([, owner]) => owner === agent)
 const workOf = () => leganHomes().flatMap(folder => [join(folder, 'work'), join(folder, 'tasks')])
 const SIGN_IN_FILES = ['.credentials.json', '.claude.json', 'settings.json', 'auth.json', 'config.toml']
 const entries = folder => { try { return readdirSync(folder) } catch { return [] } }
