@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { COPY_LIMITS, copyNote, copyRepository, filesOf, lookUp, newestCommit } from '../copy.mjs'
 import { secretInRepository } from '../reach.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
+import { eventually } from './harness.mjs'
 import { REMOVE } from './remove.mjs'
 
 const made = realpathSync(mkdtempSync(join(tmpdir(), 'legan-copy-first-')))
@@ -206,14 +207,16 @@ test('a copy that is stopped halfway, or can’t write a file, has no write left
   const b = bench(t)
   many(b, 1200)
   const part = join(b.cwd, '.legan-repository/many')
-  const halfway = async then => { while (!existsSync(join(part, '0/0.md'))) await immediate(); then() }
+  const halfway = copying => eventually(() => existsSync(join(part, '0/0.md')), 'the first file of the copy', undefined, { during: copying, pause: immediate })
   const stop = new AbortController()
   const stopping = b.copy({ signal: stop.signal })
-  await halfway(() => stop.abort())
+  await halfway(stopping).finally(() => stop.abort())
   await assert.rejects(stopping, { name: 'AbortError' })
   assert.deepEqual(readdirSync(b.cwd), [])
   const failing = b.copy()
-  await halfway(() => { rmSync(join(part, '99'), { recursive: true, force: true }); writeFileSync(join(part, '../full'), '') })
+  await halfway(failing)
+  rmSync(join(part, '99'), { recursive: true, force: true })
+  writeFileSync(join(part, '../full'), '')
   await assert.rejects(failing, { code: 'ENOENT' })
   assert.deepEqual(readdirSync(b.cwd), [])
   await sleep(100)

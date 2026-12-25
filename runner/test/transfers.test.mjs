@@ -5,8 +5,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { setImmediate as immediate } from 'node:timers/promises'
 import { changedFiles, copyDraft, inOrder, inside, sha256 } from '../files.mjs'
-import { sleep } from './harness.mjs'
+import { eventually, sleep } from './harness.mjs'
 import { REMOVE } from './remove.mjs'
 
 function tracked() {
@@ -87,8 +88,11 @@ test('the agent can write its report at any moment while the runner copies it, a
   let said = ''
   writer.stdout.on('data', chunk => { said += chunk })
   const closed = once(writer, 'close')
-  while (writer.exitCode === null) await copyDraft(dir, true)
-  await closed
+  await eventually(async () => {
+    await copyDraft(dir, true)
+    return writer.exitCode !== null || writer.signalCode !== null
+  }, 'the program that writes the report to end', undefined, { pause: immediate }).finally(() => writer.kill('SIGKILL'))
+  assert.deepEqual(await closed, [0, null], 'the program that writes the report ended by itself')
   assert.deepEqual(JSON.parse(said), { failed: {}, wrote: true })
   const copy = await copyDraft(dir, true)
   assert.deepEqual([copy.path, readFileSync(copy.full, 'utf8'), copy.sha], ['report.md', '# Corrected', sha256('# Corrected')])
