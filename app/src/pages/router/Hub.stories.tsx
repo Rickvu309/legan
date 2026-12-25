@@ -124,21 +124,23 @@ const group = async (canvasElement: HTMLElement, by: string) => {
   await userEvent.click(await screen.findByRole('menuitemradio', { name: by }))
   await within(canvasElement).findByRole('table', { name: `Tokens ${by.toLowerCase()}, Dec 14–20` })
 }
-const NOTHING = ['–Not counted', '–Not counted', '–Not counted', '–Not counted'].join(' | ')
-const WEEK = 'Week | 128,056 | 1,891,160 | 126,000 | 81,534'
+const NOTHING = Array(5).fill('–Not counted').join(' | ')
+const WEEK = 'Week | 2,226,750 | 128,056 | 1,891,160 | 126,000 | 81,534'
 
 export const TokensByDay: Story = {
   ...shows([FULL]),
   name: 'Tokens by day, with one day that was not counted',
   play: async ({ canvasElement }) => {
     await expect(await table(canvasElement)).toEqual([
-      'Mon, Dec 14 | 14,486 | 176,860 | 34,200 | 14,264', 'Tue, Dec 15 | 4,510 | 127,400 | 24,800 | 3,090', 'Wed, Dec 162 requests not counted | 93,200 | 1,201,200 | 0 | 39,100',
-      'Thu, Dec 17 | 15,860 | 385,700 | 67,000 | 25,080', `Fri, Dec 181 request not counted | ${NOTHING}`, WEEK,
+      'Mon, Dec 14 | 239,810 | 14,486 | 176,860 | 34,200 | 14,264', 'Tue, Dec 15 | 159,800 | 4,510 | 127,400 | 24,800 | 3,090', 'Wed, Dec 162 requests not counted | 1,333,500 | 93,200 | 1,201,200 | 0 | 39,100',
+      'Thu, Dec 17 | 493,640 | 15,860 | 385,700 | 67,000 | 25,080', `Fri, Dec 181 request not counted | ${NOTHING}`, WEEK,
     ])
     const c = within(canvasElement)
     await expect(c.getByText('3 requests not counted')).toBeVisible()
+    await expect(c.getByText('No token count arrived with these answers, so the totals leave them out.')).toBeVisible()
     await expect(c.getByText('Includes 4 requests from your own tools.')).toBeVisible()
-    await expect(c.getByText('Every request through this hub is counted, also those from your own tools.')).toBeVisible()
+    await expect(c.getByText('Every request through this hub is counted, also those from your own tools. Router’s tokens per job count Legan’s jobs only, so the two differ.')).toBeVisible()
+    await expect((await c.findAllByRole('columnheader')).map(head => head.textContent)).toEqual(['Day', 'Total', 'New input', 'Cached input', 'Saved to cache', 'Output'])
   },
 }
 
@@ -179,7 +181,7 @@ export const TokensByTool: Story = {
     await table(canvasElement)
     await group(canvasElement, 'By tool')
     await expect(await table(canvasElement)).toEqual([
-      'Legan’s jobs2 requests not counted | 121,826 | 1,882,700 | 126,000 | 80,074', 'Your own tools1 request not counted | 6,230 | 8,460 | 0 | 1,460', WEEK,
+      'Legan’s jobs2 requests not counted | 2,210,600 | 121,826 | 1,882,700 | 126,000 | 80,074', 'Your own tools1 request not counted | 16,150 | 6,230 | 8,460 | 0 | 1,460', WEEK,
     ])
   },
 }
@@ -193,7 +195,7 @@ export const EmptyWeek: Story = {
     await userEvent.click(c.getByRole('button', { name: 'Week: Dec 14–20' }))
     await expect((await screen.findAllByRole('menuitemradio')).map(item => item.textContent)).toEqual(['Dec 14–20This week', 'Dec 7–13', 'Nov 30 – Dec 6'])
     await userEvent.click(screen.getByRole('menuitemradio', { name: 'Dec 7–13' }))
-    await expect(await c.findByText('No requests in this week')).toBeVisible()
+    await expect(await c.findByText('No requests in the week of Dec 7')).toBeVisible()
     await expect(c.getByText(/87 requests this week\./)).toBeVisible()
   },
 }
@@ -585,13 +587,14 @@ const phone = (id: string, title: string, ready: RegExp): Story => ({
     const body = doc.querySelector('.s-panel')!
     await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
     for (const box of doc.querySelectorAll('.s-page :is(.setlist-control, .setlist-text, .cblock)')) await expect(box.getBoundingClientRect().right, box.textContent).toBeLessThanOrEqual(320)
+    for (const cell of doc.querySelectorAll('.dtable-td.right')) await expect(cell.getBoundingClientRect().height, `${cell.textContent} on one line`).toBeLessThan(30)
   },
 })
 export const FullOnAPhone: Story = phone('pages-router-hub--full', 'The hub on a phone', /Uses this hub/)
 export const OnlyForYourTerminalOnAPhone: Story = phone('pages-router-hub--only-for-your-terminal', 'A hub with only an OpenAI key on a phone', /No account for Claude Code/)
 export const TokensOnAPhone: Story = phone('pages-router-hub--tokens-by-account', 'Tokens on a phone', /Last year’s key/)
 export const RefusedOnAPhone: Story = phone('pages-router-hub--refused', 'Refused computers on a phone', /Refused/)
-export const LongNamesOnAPhone: Story = phone('pages-router-hub--long-names', 'A hub with long names on a phone', /Use this hub/)
+export const LongNamesOnAPhone: Story = phone('pages-router-hub--long-names', 'A hub with long names on a phone', /Use this hub.*What the numbers mean/s)
 export const WorkOffOnAPhone: Story = phone('pages-router-hub--work-hub-off', 'What goes where with a hub that is off on a phone', /The hub on Desktop is off/)
 export const WorkLongNamesOnAPhone: Story = phone('pages-router-hub--work-long-names', 'What goes where with a long hub name on a phone', /is offline\. New work/)
 export const OffOnAPhone: Story = phone('pages-router-hub--off', 'A hub that is off on a phone', /Turn the hub back on/)

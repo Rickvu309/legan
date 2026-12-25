@@ -1,46 +1,57 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { HubUsageWeek } from '../../../../shared/index.ts'
 import { Button, DataTable, Select, SettingsCard, SettingsRow, SettingsSection } from '../../design-system/index.ts'
+import { getState } from '../../lib/store.ts'
 import { failedText, hubCalls } from './hubCalls.ts'
-import { GROUPINGS, figure, requestCount, tokenTable, weekText, weeksSince, type Grouping, type TokenRow } from './hubTokens.ts'
+import { beganText, countText, figure, noneText, requestCount, tokenTable, weekText, weeksSince, type Choice, type Grouping, type TokenRow, type Week, type Words } from './hubTokens.ts'
+import { jobWeek } from './jobTokens.ts'
 import './hub.css'
 
-type Answer = { from: string; tries: number; week: HubUsageWeek | null; error: string | null }
+type Answer = { from: string; tries: number; week: Week | null; error: string | null }
 
 export type WeekRead = { answer: Answer | null; busy: boolean; again: () => void }
 
-export function useHubWeek(hub: string, from: string | null): WeekRead {
+const READ = {
+  usage: (id: string, from: string): Promise<Week | null> => hubCalls.usage(id, from),
+  jobs: async (_id: string, from: string): Promise<Week | null> => {
+    const week = await hubCalls.jobs(from)
+    return week && jobWeek(week, getState().computers ?? [])
+  },
+}
+
+type Call = keyof typeof READ
+
+export function useHubWeek(id: string, from: string | null, call: Call = 'usage', newest = ''): WeekRead {
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [tries, setTries] = useState(0)
   useEffect(() => {
     if (from === null) return
     let here = true
-    const put = (week: HubUsageWeek | null, error: string | null) => { if (here) setAnswer({ from, tries, week, error }) }
-    hubCalls.usage(hub, from).then(week => put(week, null), (error: unknown) => put(null, failedText(error, 'Legan couldn’t load the token counts. Try again.')))
+    const put = (week: Week | null, error: string | null) => { if (here) setAnswer({ from, tries, week, error }) }
+    READ[call](id, from).then(week => put(week, null), (error: unknown) => put(null, failedText(error, 'Legan couldn’t load the token counts. Try again.')))
     return () => { here = false }
-  }, [hub, from, tries])
+  }, [id, from, call, newest, tries])
   return { answer, busy: answer?.from !== from || answer?.tries !== tries, again: () => setTries(n => n + 1) }
 }
 
 const NUMBERS = [
-  { key: 'fresh', label: 'Fresh input', width: '16%' },
-  { key: 'cached', label: 'Cached input', width: '20%' },
-  { key: 'written', label: 'Cache written', width: '17%' },
-  { key: 'output', label: 'Output', width: '16%' },
+  { key: 'total', label: 'Total', width: '19%' },
+  { key: 'fresh', label: 'New input', width: '12%' },
+  { key: 'cached', label: 'Cached input', width: '19%' },
+  { key: 'written', label: 'Saved to cache', width: '16%' },
+  { key: 'output', label: 'Output', width: '12%' },
 ] as const
 
-const notCounted = (n: number): string => `${requestCount(n)} not counted`
+const notCounted = (n: number, unit: Words['unit']): string => `${countText(n, unit)} not counted`
 
-const Name = ({ row, strong }: { row: TokenRow; strong: boolean }) => (
+const Name = ({ row, strong, unit }: { row: TokenRow; strong: boolean; unit: Words['unit'] }) => (
   <span className="pc-line" style={{ whiteSpace: 'normal', paddingBlock: 'var(--space-2)' }}>
     {strong ? <strong>{row.name}</strong> : row.name}
-    {!strong && row.notCounted > 0 && <span className="setlist-note" style={{ display: 'block' }}>{notCounted(row.notCounted)}</span>}
+    {!strong && row.notCounted > 0 && <span className="setlist-note" style={{ display: 'block' }}>{notCounted(row.notCounted, unit)}</span>}
   </span>
 )
 
-function Table({ week, by, label }: { week: HubUsageWeek; by: Grouping; label: string }) {
+function Table({ week, by, column, label, unit }: { week: Week; by: Grouping; column: string; label: string; unit: Words['unit'] }) {
   const { rows, week: all } = tokenTable(week, by)
-  const { column } = GROUPINGS.find(({ value }) => value === by)!
   const cell = (row: TokenRow, key: typeof NUMBERS[number]['key']): ReactNode => {
     if (!row.numbers) return <><span aria-hidden="true">–</span><span className="sr-only">Not counted</span></>
     const text = figure(row.numbers[key])
@@ -48,16 +59,18 @@ function Table({ week, by, label }: { week: HubUsageWeek; by: Grouping; label: s
   }
   return (
     <DataTable className="hub-tokens" label={label} stackOnNarrow rows={rows.length > 1 ? [...rows, all] : rows} columns={[
-      { key: 'name', label: column, render: row => <Name row={row} strong={row === all} /> },
+      { key: 'name', label: column, render: row => <Name row={row} strong={row === all} unit={unit} /> },
       ...NUMBERS.map(({ key, label: words, width }) => ({ key, label: words, width, align: 'right' as const, render: (row: TokenRow) => cell(row, key) })),
     ]} />
   )
 }
 
-export function Tokens({ hub, current, now }: { hub: string; current: string; now: WeekRead }) {
+type TokensProps = { id: string; call?: Call; groupings: readonly Choice[]; words: Words; current: string; now: WeekRead; description: ReactNode }
+
+export function Tokens({ id, call = 'usage', groupings, words, current, now, description }: TokensProps) {
   const [from, setFrom] = useState(current)
   const [by, setBy] = useState<Grouping>('day')
-  const other = useHubWeek(hub, from === current ? null : from)
+  const other = useHubWeek(id, from === current ? null : from, call)
   const { busy, again } = from === current ? now : other
   const answer = from === current ? now.answer : other.answer ?? now.answer
   if (now.answer && !now.answer.week && !now.answer.error) return null
@@ -66,8 +79,11 @@ export function Tokens({ hub, current, now }: { hub: string; current: string; no
   const week = answer?.week
   const lost = week?.rows.reduce((sum, row) => sum + row.notCounted, 0) ?? 0
   const own = week ? tokenTable(week, 'tool').ownTools : 0
+  const began = week && call === 'jobs' ? beganText(week) : null
+  const { unit, never } = words
+  const { label, column } = groupings.find(({ value }) => value === by)!
   return (
-    <SettingsSection className="s-section" title="Tokens" aria-busy={busy} description="Every request through this hub is counted, also those from your own tools."
+    <SettingsSection className="s-section" title="Tokens" aria-busy={busy} description={description}
       actions={weeks.length > 1 && <Select size="sm" align="end" ariaLabel="Week" value={from} onChange={setFrom} options={weeks.map(one => ({ value: one, label: weekText(one, current), description: one === current ? 'This week' : undefined }))} />}>
       {!answer && <SettingsCard flush><SettingsRow label="Loading token counts…" /></SettingsCard>}
       {answer?.error && (
@@ -79,16 +95,18 @@ export function Tokens({ hub, current, now }: { hub: string; current: string; no
       )}
       {week && !week.rows.length && (
         <SettingsCard flush>
-          <SettingsRow label={from === current ? 'No requests this week' : 'No requests in this week'} description={first ? 'Choose another week to see its token counts.' : 'Counts show here a few minutes after a computer first uses the hub.'} />
+          <SettingsRow {...(first ? { label: noneText(unit, from, current), description: weeks.length > 1 && 'Choose another week to see its token counts.' } : never)} />
         </SettingsCard>
       )}
       {week && week.rows.length > 0 && (
         <SettingsCard flush style={busy ? { opacity: 0.5 } : undefined}>
           <SettingsRow className="pc-row" label="Group tokens" description={own > 0 && `Includes ${requestCount(own)} from your own tools.`}>
-            <Select variant="field" align="end" ariaLabel="Group tokens" value={by} options={[...GROUPINGS]} onChange={value => setBy(value as Grouping)} />
+            <Select variant="field" align="end" ariaLabel="Group tokens" value={by} options={[...groupings]} onChange={value => setBy(value as Grouping)} />
           </SettingsRow>
-          <Table week={week} by={by} label={`Tokens ${GROUPINGS.find(({ value }) => value === by)!.label.toLowerCase()}, ${weekText(week.from, current)}`} />
-          {lost > 0 && <SettingsRow label={notCounted(lost)} description={lost === 1 ? 'No token count arrived with this answer, so the totals leave it out.' : 'No token count arrived with these answers, so the totals leave them out.'} />}
+          <Table week={week} by={by} column={column} unit={unit} label={`Tokens ${label.toLowerCase()}, ${weekText(week.from, current)}`} />
+          {lost > 0 && <SettingsRow label={notCounted(lost, unit)} description={`${words.lost(lost)}, so the totals leave ${lost === 1 ? 'it' : 'them'} out.`} />}
+          {began && <SettingsRow label={began} description="Earlier jobs aren’t in these numbers." />}
+          <SettingsRow label="What the numbers mean" description="Cached input is text the AI had already read. Saved to cache is text it keeps to read again. Most of a total is often cached input." />
         </SettingsCard>
       )}
     </SettingsSection>
