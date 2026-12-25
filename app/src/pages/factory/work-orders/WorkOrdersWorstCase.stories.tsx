@@ -108,3 +108,21 @@ export const LongPhasesNarrow: Story = {
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(320)
   },
 }
+
+export const StageNarrow: Story = {
+  ...inFrame('pages-work-order-views--table-dark', 320, 'Table at 320 px'),
+  name: 'A row still says its stage at 320 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-work-order-views--table-dark', (found: Document) => found.querySelector('[data-row="wor-9"]'))
+    await waitFor(() => {
+      const row = doc.querySelector<HTMLElement>('[data-row="wor-9"]')!
+      const stage = within(row).getAllByText('Building').map(one => one.getBoundingClientRect()).find(box => box.width > 1)
+      expect(stage, 'the stage is on the screen').toBeDefined()
+      expect(stage!.top, 'the stage stays under the name').toBeGreaterThanOrEqual(row.querySelector('.rt-text')!.getBoundingClientRect().bottom)
+      expect(stage!.bottom, 'the stage stays in its row').toBeLessThanOrEqual(row.getBoundingClientRect().bottom)
+      const rows = [...doc.querySelectorAll('.rt-row')].map(one => one.getBoundingClientRect()).toSorted((a, b) => a.top - b.top)
+      for (const [i, box] of rows.entries()) if (i) expect(box.top, 'no row lies over the next').toBeGreaterThanOrEqual(rows[i - 1]!.bottom - 1)
+    })
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(320)
+  },
+}

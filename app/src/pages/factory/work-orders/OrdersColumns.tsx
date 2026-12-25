@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { PullRequest, WorkOrderGrouping, WorkOrderSort } from '../../../../../shared/index.ts'
-import { Avatar, Button, CellText, Icon, PriorityIcon, Tag, Tooltip, priorityLabel, useCut, useRowStop, type RecordTableColumn } from '../../../design-system/index.ts'
+import { Avatar, Button, CellText, Icon, PriorityIcon, Tag, Tooltip, priorityLabel, useCut, useRowAlone, useRowStop, type RecordTableColumn } from '../../../design-system/index.ts'
 import { asksYou } from '../home/home.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText } from '../kit/kinds.ts'
@@ -73,6 +73,7 @@ function Why({ children }: { children: string }) {
 }
 
 function NameCell({ row, folds }: { row: OrderRow; folds: Folds }) {
+  const alone = useRowAlone()
   const blockers = row.order.line ? [] : row.waitsFor.map(blockerWords)
   return (
     <>
@@ -88,6 +89,7 @@ function NameCell({ row, folds }: { row: OrderRow; folds: Folds }) {
           <span className="ot-key">{row.key}</span>
         </span>
       )}>{row.name || 'Untitled'}</CellText>
+      {alone && <span className="ot-stage-under">{row.short === row.words ? row.words : <><span aria-hidden="true">{row.short}</span><span className="sr-only">{row.words}</span></>}</span>}
       {row.why && <span className="ot-why-under">{row.why}</span>}
     </>
   )
