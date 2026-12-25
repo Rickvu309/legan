@@ -4,6 +4,7 @@ import files from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import test from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { fakeAgent } from './fake-agents.mjs'
 import { commit, repository, run } from './git-fixture.mjs'
 import { WIDE, eventually, setup } from './harness.mjs'
@@ -116,20 +117,27 @@ test('the copy goes when the answer is done, also while Legan can’t be reached
   await eventually(() => !r.home.readState().folders['chat-1'].copy, 'nothing is left to remove')
 })
 
-test('the copy goes when the run is lost at the moment the copy is ready', POSIX, async t => {
+for (const [when, late] of [['at the moment the copy is ready', false], ['while the copy gets its name', true]]) test(`the copy goes when the run is lost ${when}`, POSIX, async t => {
   const r = await reader(t)
   const { rename } = files
+  let named = !late
   const lost = () => r.lines.some(line => line.includes('preparing → lost'))
   t.mock.method(files, 'rename', async (from, to) => {
-    await rename(from, to)
-    if (!String(to).endsWith('repository')) return
+    if (!String(to).endsWith('repository')) return rename(from, to)
+    const now = late ? `${from}-late` : to
+    await rename(from, now)
     r.backend.loseLease(task.id)
     await eventually(lost, 'the run is lost')
+    if (!late) return
+    await sleep(300)
+    await rename(now, to)
+    named = true
   })
   syncBuiltinESMExports()
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
   const task = r.ask()
   await eventually(lost, 'the run is lost')
+  await eventually(() => named, 'the copy has its name')
   await eventually(() => !existsSync(join(r.folder, 'repository')) && !r.home.readState().folders['chat-1'].copy, 'the copy is gone')
 })
 
