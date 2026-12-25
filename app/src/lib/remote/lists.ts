@@ -64,6 +64,11 @@ function changedEntry(now: Entry, from: Entry, to: Entry): Entry {
   return next
 }
 
+export function fieldsAfter(data: Data, id: string, did: ListChange, fields: readonly string[]): Data {
+  const [next] = changedList([{ ...data, id }], did)
+  return Object.fromEntries(fields.map(field => [field, next![field]]))
+}
+
 function afterDelete({ from, to }: ListChange['changed'][number]): Entry[] {
   return listChange(repliesOf(from), repliesOf(to)).added.map(reply => ({ ...reply, kind: 'comment', replies: [] }))
 }

@@ -2720,3 +2720,163 @@ for (const reloads of [false, true]) for (const what of ['comment', 'delete'] as
   const short = (texts: unknown[]) => texts.map(text => String(text).slice(0, 8))
   assert.deepEqual([met, short(saidOn(server, 'ISS-1')), short((page.state().activity['ISS-1'] ?? []).map(x => x['text'])), page.client.pendingCount(), page.questions()], [1, short(want), short(want), 0, []])
 })
+
+const LEGAN = 'act-legan'
+const withLegan = (more: Data = {}) => {
+  const server = seeded()
+  server.mutate([{ mutationId: 'legan', op: 'put', collection: 'activity', id: LEGAN, data: { issue: 'ISS-1', kind: 'comment', who: 'legan', text: 'from Legan', at: '2026-12-24T10:00:00.000Z', replies: [], attach: [], ...more } }])
+  return server
+}
+const onLegan = (page: Page, fn: (one: Data) => Data) => page.store.update({ activity: { ...page.state().activity, 'ISS-1': (page.state().activity['ISS-1'] ?? []).map(one => (one['id'] === LEGAN ? fn(one) : one)) } })
+const answers = (text: string) => (one: Data): Data => ({ ...one, replies: [...(one['replies'] as Data[] | undefined) ?? [], { id: `r-${text}`, who: text, text, attach: [] }] })
+const reacts = (who: string, emoji = 'up') => (one: Data): Data => {
+  const all = (one['reactions'] ?? {}) as Record<string, string[]>
+  const people = all[emoji] ?? []
+  return { ...one, reactions: { ...all, [emoji]: people.includes(who) ? people.filter(x => x !== who) : [...people, who] } }
+}
+const leganNow = (server: Server) => {
+  const data = server.get('activity', LEGAN) ?? {}
+  return [((data['replies'] ?? []) as Data[]).map(x => x['text']), Object.fromEntries(Object.entries((data['reactions'] ?? {}) as Record<string, string[]>).filter(([, who]) => who.length).map(([emoji, who]) => [emoji, who.toSorted()]))]
+}
+const byOther = (server: Server, fn: (one: Data) => Data) => {
+  const { replies, reactions } = fn(copy(server.get('activity', LEGAN)!))
+  server.theirs('activity', LEGAN, copy({ replies, ...(reactions ? { reactions } : {}) }))
+}
+const linksRun = (server: Server) => server.theirs('activity', LEGAN, { session: 's-1', run: 'run-1', unsent: null })
+
+for (const order of ['the first page', 'the second page'] as const) for (const [what, one, two, want] of [
+  ['replies', answers('A'), answers('B'), [['A', 'B'], {}]],
+  ['reactions with two emojis', reacts('A', 'up'), reacts('B', 'heart'), [[], { up: ['A'], heart: ['B'] }]],
+  ['reactions with one emoji', reacts('A'), reacts('B'), [[], { up: ['A', 'B'] }]],
+  ['a reply and a reaction', answers('A'), reacts('B'), [['A'], { up: ['B'] }]],
+] as const) test(`two people’s ${what} to one comment of Legan at the same time both stay, ${order} is heard first`, async () => {
+  const server = withLegan()
+  const pages = [await openPage(server, makeBrowser()), await openPage(server, makeBrowser())]
+  for (const page of pages) page.net.hold = true
+  onLegan(pages[0]!, one)
+  onLegan(pages[1]!, two)
+  await turn(3)
+  for (const page of order === 'the first page' ? pages : pages.toReversed()) {
+    page.net.hold = false
+    await turn(30)
+  }
+  const [replies, reactions] = leganNow(server) as [string[], object]
+  assert.deepEqual([replies.toSorted(), reactions, pages.map(page => page.client.pendingCount())], [...want, [0, 0]])
+  for (const page of pages) { page.hear('activity', LEGAN); await turn(3) }
+  for (const page of pages) assert.deepEqual(((page.state().activity['ISS-1']![0]!['replies'] ?? []) as Data[]).map(x => x['text']), replies)
+})
+
+test('replies and reactions written without a connection join what others wrote meanwhile, once and in order', async () => {
+  const server = withLegan()
+  const page = await openPage(server, makeBrowser())
+  page.net.hold = true
+  onLegan(page, answers('mine 1'))
+  onLegan(page, reacts('me'))
+  onLegan(page, answers('mine 2'))
+  await turn(3)
+  byOther(server, one => reacts('them')(answers('theirs')(one)))
+  linksRun(server)
+  page.net.hold = false
+  await turn(40)
+  assert.deepEqual([leganNow(server), server.get('activity', LEGAN)?.['run'], server.get('activity', LEGAN)?.['text'], page.client.pendingCount()], [[['theirs', 'mine 1', 'mine 2'], { up: ['me', 'them'] }], 'run-1', 'from Legan', 0])
+})
+
+test('a reaction taken away takes only that person away, and none that others gave meanwhile', async () => {
+  const server = withLegan({ reactions: { up: ['me', 'old'], heart: ['me'] } })
+  const page = await openPage(server, makeBrowser())
+  page.net.hold = true
+  onLegan(page, reacts('me'))
+  await turn(3)
+  byOther(server, reacts('them'))
+  page.net.hold = false
+  await turn(30)
+  assert.deepEqual([leganNow(server), page.client.pendingCount()], [[[], { up: ['old', 'them'], heart: ['me'] }], 0])
+})
+
+test('an answer that is lost on the way gives one reply, not two', async () => {
+  const server = withLegan()
+  const page = await openPage(server, makeBrowser())
+  page.net.fates.push('landed, 503')
+  onLegan(page, answers('mine'))
+  await turn(30)
+  byOther(server, answers('theirs'))
+  page.hear('activity', LEGAN)
+  onLegan(page, answers('mine again'))
+  await turn(30)
+  assert.deepEqual([leganNow(server)[0], page.client.pendingCount()], [['mine', 'theirs', 'mine again'], 0])
+})
+
+test('a reply to a comment that is deleted meanwhile becomes a comment of its own, and a reaction to it is not kept', async () => {
+  for (const what of ['a reply', 'a reaction'] as const) {
+    const server = withLegan()
+    server.mutate([{ mutationId: 'zero', op: 'put', collection: 'activity', id: 'ISS-1', data: { value: [{ id: 'zero', kind: 'comment', text: 'zero' }] } }])
+    const page = await openPage(server, makeBrowser())
+    page.net.hold = true
+    onLegan(page, what === 'a reply' ? answers('mine') : reacts('me'))
+    await turn(3)
+    server.mutate([{ mutationId: 'taken-off', op: 'delete', collection: 'activity', id: LEGAN }])
+    page.net.hold = false
+    await turn(40)
+    assert.deepEqual([what, saidOn(server, 'ISS-1'), !!server.rows.get(`activity/${LEGAN}`)?.deleted, page.client.pendingCount(), page.questions()], [what, what === 'a reply' ? ['zero', 'mine'] : ['zero'], true, 0, []])
+  }
+})
+
+for (const busy of [false, true]) for (const [who, does, want] of [
+  ['another person replied', (server: Server) => byOther(server, answers('theirs')), ['theirs']],
+  ['only the server changed another field', linksRun, ['mine']],
+  ['nobody was faster', () => {}, ['mine']],
+] as const) test(`a page that closes with a reply${busy ? ' behind another request' : ''}: when ${who}, no saved reply is lost`, async () => {
+  const server = withLegan()
+  const page = await openPage(server, makeBrowser())
+  if (busy) {
+    page.net.fates.push('cut')
+    page.change('issues', 'ISS-1', { title: 'New' })
+    await turn(3)
+  }
+  does(server)
+  onLegan(page, answers('mine'))
+  void page.client.closing()
+  page.crash()
+  await turn(10)
+  const replies = leganNow(server)[0] as string[]
+  assert.deepEqual(want.filter(text => !replies.includes(text)), [])
+})
+
+test('a page that closes with two replies to one comment behind another request sends both', async () => {
+  const server = withLegan()
+  const page = await openPage(server, makeBrowser())
+  page.net.fates.push('cut')
+  page.change('issues', 'ISS-1', { title: 'New' })
+  await turn(3)
+  onLegan(page, answers('mine 1'))
+  onLegan(page, answers('mine 2'))
+  onLegan(page, reacts('me'))
+  void page.client.closing()
+  await turn(10)
+  assert.deepEqual(leganNow(server), [['mine 1', 'mine 2'], { up: ['me'] }])
+})
+
+test('a reply to a comment of Legan that is turned down is told once under its issue, with its words, and one that waits counts for its issue', async () => {
+  const server = withLegan()
+  const page = await openPage(server, makeBrowser())
+  page.net.hold = true
+  onLegan(page, answers('My words'))
+  await turn(3)
+  assert.deepEqual(page.client.waiting().map(({ id }) => id), ['ISS-1'])
+  assert.equal(page.client.endsWithPage(), true)
+  turnsDown(server)
+  page.net.hold = false
+  await turn(30)
+  assert.deepEqual([page.questions().map(q => q.record), toldOf(page), page.client.pendingCount()], [['ISS-1'], [['refused', 'comment', 'long', 'My words', null]], 0])
+})
+
+test('an answer of the server older than the comment the page knows is believed, and the reply goes on that', async () => {
+  const server = withLegan()
+  server.theirs('activity', LEGAN, { run: 'r1' })
+  const page = await openPage(server, makeBrowser())
+  const row = server.rows.get(`activity/${LEGAN}`)!
+  server.rows.set(`activity/${LEGAN}`, { ...row, rev: 1, data: { ...row.data, replies: [{ id: 'r-old', text: 'old' }] } })
+  onLegan(page, answers('mine'))
+  await turn(30)
+  assert.deepEqual([leganNow(server)[0], page.client.pendingCount()], [['old', 'mine'], 0])
+})

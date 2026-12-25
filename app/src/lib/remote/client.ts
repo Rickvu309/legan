@@ -2,14 +2,14 @@ import type { SyncedKey } from '../../../../shared/index.ts'
 import type { Derived } from './keys.ts'
 import { RUN_READS } from './runReads.ts'
 import type { Edit, Keeper, NewNumber, Queue } from './kept.ts'
-import { ASKED, DERIVED, FOLDS, MIRRORS, ORDER, STRICT, SYNCED } from './keys.ts'
+import { ASKED, DERIVED, FOLDS, JOINED, MIRRORS, ORDER, STRICT, SYNCED } from './keys.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { waitingAs } from './stored.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
 import { refusedForNow } from './api.ts'
 import { fingerprint, isLong } from './fingerprint.ts'
-import { changedList, doesNothing, entriesOf, isList, listChange, saidIn, withoutGone } from './lists.ts'
-import type { Entry, ListChange } from './lists.ts'
+import { changedList, doesNothing, entriesOf, fieldsAfter, isList, listChange, saidIn, withoutGone } from './lists.ts'
+import type { ListChange } from './lists.ts'
 import { beforeItsIssue, isNewIssue, namedIn } from './newIssues.ts'
 
 export type SyncStatus = 'starting' | 'connecting' | 'live' | 'offline' | 'signed-out' | 'stopped'
@@ -82,7 +82,7 @@ type Intent = Record<string, { from: unknown; to: unknown }>
 
 export type PendingEntry = { m: Mutation; rk: string; key: SyncedKey; quiet: boolean; sent: boolean; parked: boolean; tries: number; rebuild?: Intent; list?: ListEntry; again?: boolean; made?: { over: Data | null; at: number }; apart?: Record<string, string>; cut?: { data: Data; rev: number }; back?: boolean }
 
-export type ListEntry = { id: string; turn: number; did: ListChange; rests?: boolean }
+export type ListEntry = { id: string; turn: number; did: ListChange; rests?: boolean; part?: { fields: readonly string[]; issue: string; rev: number } }
 
 type HeldEntry = { collection: string; id: string; fields: Data; hold: number; base: Data; madeOn: number; unchecked?: boolean; restored?: boolean; passed?: boolean; returned?: boolean; asked?: PendingEntry | undefined }
 
@@ -349,17 +349,23 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return data && mine ? { ...data, ...mine.fields } : data
   }
 
-  function pendingView(k: string): Data | null {
+  function pendingView(k: string, until: PendingEntry | null = null): Data | null {
     const current = server.get(k)
     let data: Data | null = current && !current.deleted ? current.data : null
     for (const e of pendingByRk.get(k) ?? []) {
+      if (e === until) break
       if (e.apart?.[e.m.id]) continue
-      if (e.list) data = { value: changedList(entriesOf(data), e.list.did) }
+      if (e.list) data = joined(e, e.list, data, e.list.did)
       else if (e.m.op === 'put') data = e.m.data
       else if (e.m.op === 'patch') data = data ? { ...data, ...e.m.data } : data
       else data = null
     }
     return data
+  }
+
+  function joined({ m }: PendingEntry, { part }: ListEntry, data: Data | null, did: ListChange): Data | null {
+    if (!part) return { value: changedList(entriesOf(data), did) }
+    return data && { ...data, ...fieldsAfter(data, m.id, did, part.fields) }
   }
 
   function valueOf(key: SyncedKey) {
@@ -503,7 +509,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const cut = before && { data: before, rev: waits?.op === 'put' && waits.baseRev !== undefined ? waits.baseRev : revOf(change.collection, change.id) }
     const m: Mutation = { mutationId: mutationId(), ...change }
     const strict = STRICT[change.collection]
-    const list = baseRev === undefined && undo.baseRev === undefined && !quiet && FOLDS[key] && change.op === 'put' && isList(change.data['value']) ? { id: m.mutationId, turn: 0, did: listChange(entriesOf(shown === undefined ? pendingView(k) : shown), change.data['value']) } : null
+    const part = baseRev === undefined && undo.baseRev === undefined && !quiet && shown && joins(change) ? { fields: Object.keys(change.data!), issue: String(shown[FOLDS[key] ?? 'id'] ?? change.id), rev: 0 } : null
+    const list = part ? { id: m.mutationId, turn: 0, part, did: { added: [], gone: [], changed: [{ id: change.id, from: { ...shown, id: change.id }, to: { ...shown, ...change.data, id: change.id } }] } } : baseRev === undefined && undo.baseRev === undefined && !quiet && FOLDS[key] && change.op === 'put' && isList(change.data['value']) ? { id: m.mutationId, turn: 0, did: listChange(entriesOf(shown === undefined ? pendingView(k) : shown), change.data['value']) } : null
     const rebuild = baseRev === undefined && !!strict && change.op === 'put' && prior !== undefined
     const guarded = strict && change.op !== 'delete' && expectedRev(k) > 0 && Object.keys(change.data).some(f => strict.includes(f))
     if (undo.baseRev !== undefined) m.baseRev = undo.baseRev
@@ -514,6 +521,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     addPending({ m, rk: k, key, quiet, sent: false, parked: held.has(k), tries: 0, ...(cut && { cut }), ...(back && { back }), ...(list && { list }), ...(!keeper && { made: { over: pendingView(k), at: now() } }), ...(rebuild && { rebuild: intentOf(strict!, prior, change.data!) }) })
     index(key, k)
   }
+
+  const joins = ({ op, collection, data }: Change): boolean => op === 'patch' && Object.keys(data).length > 0 && Object.keys(data).every(f => JOINED[collection]?.includes(f))
 
   function hold(key: SyncedKey, change: Change): { change: Change | null; fields: Data | null; base?: Data } {
     const strict = STRICT[change.collection]
@@ -736,7 +745,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         if (before && !keeper && change?.op === 'patch') edits.push({ k: rk(change.collection, change.id), data: change.data, at: now() })
         if (change) {
           const prior = change.op === 'put' && STRICT[change.collection] ? (previous ??= project(key, shadow[key])).get(rk(change.collection, change.id))?.data : undefined
-          const shown = FOLDS[key] && change.op === 'put' ? project(key, { [change.id]: (shadow[key] as Data | undefined)?.[change.id] }).get(rk(change.collection, change.id))?.data ?? null : undefined
+          const shown = FOLDS[key] && change.op === 'put' ? project(key, { [change.id]: (shadow[key] as Data | undefined)?.[change.id] }).get(rk(change.collection, change.id))?.data ?? null : joins(change) ? (previous ??= project(key, shadow[key])).get(rk(change.collection, change.id))?.data : undefined
           for (const part of parts(change)) enqueue(key, part, { prior, shown })
           queued = true
         }
@@ -803,9 +812,31 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   const stillDone = (entry: PendingEntry, { did }: ListEntry): ListChange => withoutGone(did, goneAfter(entry))
 
+  function standAlone() {
+    for (const e of pending.slice()) {
+      const part = e.list?.part
+      if (!part || e.sent || pendingByRk.get(e.rk)?.[0] !== e || !server.get(e.rk)?.deleted) continue
+      const own = changedList([], stillDone(e, e.list!))
+      const list = entriesOf(pendingView(rk(e.m.collection, part.issue)))
+      dropPending(e)
+      markDirty(e.key)
+      if (own.length) enqueue(e.key, { op: 'put', collection: e.m.collection, id: part.issue, data: { value: [...list, ...own] } }, { shown: { value: list } })
+    }
+  }
+
   function joinList(entry: PendingEntry, list: ListEntry) {
     const copy = server.get(entry.rk)
+    if (list.part) {
+      list.part.rev = copy?.rev ?? 0
+      entry.m = partOf(entry, list, list.part.fields, copy?.data ?? {})
+      return
+    }
     entry.m = { ...entry.m, op: 'put', data: { value: changedList(entriesOf(copy?.deleted ? null : copy?.data), stillDone(entry, list)) }, baseRev: copy?.rev ?? 0 } as Mutation
+  }
+
+  function partOf(entry: PendingEntry, list: ListEntry, fields: readonly string[], before: Data): Mutation {
+    const { mutationId, collection, id } = entry.m
+    return { mutationId, op: 'patch', collection, id, data: fieldsAfter(before, id, stillDone(entry, list), fields), from: Object.fromEntries(fields.map(f => [f, before[f] ?? null])) }
   }
 
   function nothingLeft(entry: PendingEntry, list: ListEntry): boolean {
@@ -815,9 +846,9 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   function joinAgain(entry: PendingEntry, list: ListEntry, outcome: Outcome) {
     if (outcome.status === 'conflict') {
-      if ((outcome.record?.rev ?? 0) < (entry.m.baseRev ?? 0)) server.delete(entry.rk)
+      if ((outcome.record?.rev ?? 0) < (entry.m.baseRev ?? list.part?.rev ?? 0)) server.delete(entry.rk)
       if (outcome.record) setServer(outcome.record)
-    }
+    } else if (list.part) setServer({ collection: entry.m.collection, id: entry.m.id, data: null, rev: server.get(entry.rk)?.rev ?? 0, deleted: true })
     markDirty(entry.key)
     pendingIds.delete(entry.m.mutationId)
     entry.m = { ...entry.m, mutationId: listId({ ...list, turn: ++list.turn }) }
@@ -835,9 +866,11 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     for (const fn of queueListeners) fn()
   }
 
-  function joinAfter(entry: PendingEntry, list: ListEntry, before: Entry[]): Mutation {
+  function joinAfter(entry: PendingEntry, list: ListEntry, before: Data): Mutation {
+    if (list.part) return partOf(entry, list, list.part.fields, before)
     const { mutationId, collection, id } = entry.m
-    return { mutationId, op: 'patch', collection, id, data: { value: changedList(before, stillDone(entry, list)) }, from: { value: before } }
+    const value = entriesOf(before)
+    return { mutationId, op: 'patch', collection, id, data: { value: changedList(value, stillDone(entry, list)) }, from: { value } }
   }
 
   const waitsStill = (e: PendingEntry): boolean => e.parked || !!e.list?.rests || !!keeper?.waits(e)
@@ -947,6 +980,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   async function flush(leaving = false): Promise<void> {
     if (sending || stopped || signedOut) return
+    standAlone()
     const batch: PendingEntry[] = []
     const texts: string[] = []
     let room = REQUEST_BYTES
@@ -1061,13 +1095,15 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   async function closing(): Promise<void> {
     if (stopped || signedOut) return
     if (!sending) return flush(true)
+    standAlone()
     const early = beforeItsIssue(pending)
     const waiting = new Set<string>()
-    const lists = new Map<string, Entry[]>()
+    const lists = new Map<string, Data>()
     const list: Mutation[] = []
     let left = CLOSING_BYTES
     for (const e of pending) {
-      const before = e.list && !e.sent ? lists.get(e.rk) : undefined
+      const part = e.sent ? undefined : e.list?.part
+      const before = part ? pendingView(e.rk, e) : e.list && !e.sent ? lists.get(e.rk) : undefined
       if (!e.sent && (waiting.has(e.rk) || e.rebuild || (e.again && !e.list) || early(e) || (before ? waitsStill(e) : lists.has(e.rk) || notYet(e)))) {
         waiting.add(e.rk)
         continue
@@ -1076,7 +1112,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       const m = before ? joinAfter(e, e.list!, before) : e.m
       left -= bytesOf(JSON.stringify(m)) + 1
       if (left < 0) break
-      if (e.list) lists.set(e.rk, entriesOf(m.data))
+      if (e.list && !e.list.part) lists.set(e.rk, m.data!)
       if (e.back) waiting.add(e.rk)
       if (outlives.has(m.mutationId)) continue
       outlives.add(m.mutationId)
@@ -1450,7 +1486,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     pendingCount: () => pending.length,
     waiting: () => pending.filter(e => !e.quiet || e.again).flatMap(e => {
       const did = e.list && stillDone(e, e.list)
-      return did ? waitingAs(e.m.collection, e.m.id, { value: did.added }, { value: did.changed }, did.gone) : waitingAs(e.m.collection, e.m.id, e.m.data, server.get(e.rk)?.data ?? null)
+      const id = e.list?.part?.issue ?? e.m.id
+      return did ? waitingAs(e.m.collection, id, { value: did.added }, { value: did.changed }, did.gone) : waitingAs(e.m.collection, id, e.m.data, server.get(e.rk)?.data ?? null)
     }),
     endsWithPage: (): boolean => pending.some(e => (!e.quiet || e.again) && e.m.collection !== ORDER) && !keeper?.keepsAll(),
     get unreachable() {
