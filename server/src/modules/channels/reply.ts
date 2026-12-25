@@ -1,5 +1,5 @@
 import type { VersionChecks } from '../../../../shared/index.ts'
-import type { AccountId, FileId, Platform } from '../../platform/index.ts'
+import { cut, type AccountId, type FileId, type Platform } from '../../platform/index.ts'
 import { READ_BACK_FILES, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
@@ -58,7 +58,7 @@ export function deliveryText(d: Delivery, said: Descriptor): string {
   return `Could not send ${named} ${said.via} because ${said.label} is not connected to Legan.`
 }
 
-const short = (text: string, max: number) => (text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text)
+const short = (text: string, max: number) => (text.length > max ? cut(text, max - 1).trimEnd() + '…' : text)
 
 const fileOf = (f: RunView['files'][number]): ReplyFile => ({ fileId: f.fileId as FileId, name: f.path.split('/').at(-1) ?? f.path })
 
