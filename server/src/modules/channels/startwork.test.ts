@@ -4,7 +4,7 @@ import { keepForwardsAlone, lookAtQuiet } from './late.ts'
 import { STORED_DAYS } from './limits.ts'
 import { CLAIM_LEASE_MS } from './queue.ts'
 import { deleteOldText } from './retention.ts'
-import { an, buttonsOn, history, onTelegram, settleAll, texts } from './testing/chatting.ts'
+import { an, buttonsOn, history, onTelegram, settleAll } from './testing/chatting.ts'
 import { BOT_TOKEN, postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 import { MAIL, talking } from './testing/talking.ts'
 
