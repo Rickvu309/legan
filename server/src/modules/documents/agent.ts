@@ -271,9 +271,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   const asked = async (accountId: AccountId, run: RunView, documentId: string): Promise<AskedRow | null> => {
     const { rows } = await db.query<AskedRow>(
       `select run_id, document_id, kind, base_rev, base_sha256 from documents_runs
-       where account_id = $1 and document_id = $2 and (run_id = $3 or session_id = $4)
-       order by (run_id = $3) desc, created_at desc limit 1`,
-      [accountId, documentId, run.id, run.sessionId],
+       where account_id = $1 and document_id = $2 and run_id = $3`,
+      [accountId, documentId, run.id],
     )
     return rows[0] ?? null
   }
@@ -389,6 +388,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   const toExisting = async (accountId: AccountId, run: RunView, documentId: string, key = `run:${run.id}`, slot: Slot = 'first'): Promise<Outcome> => {
     const before = await store.read(accountId, documentId)
     const kind: DocumentKind = before?.kind ?? (rootFile(run, FILE_FOR.deck) ? 'deck' : 'document')
+    if (before && 'design' in before.content && documentId !== `deck-${run.id}` && (await decks.draft(accountId, run.id))?.beganEmpty) return makeOnce(accountId, run, 'deck', { key, slot, base: false })
     const found = await resultFor(accountId, run, kind, before)
     if (!found) return { outcome: 'ignored', why: 'no_file' }
     const { read, fileId } = found
@@ -510,7 +510,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   type Target = { left: number; issue: Issue | null } & ({ holder: Holder; doc: DocState; others: DocState[]; creates: DocumentKind | null } | { holder: null; doc: null })
 
-  const wantsSlides = (run: { message: string }, { doc, issue }: Target): boolean => asksForDeck(run.message, ...(doc ? [] : [issue?.title, issue?.description]))
+  const wantsSlides = (run: { message: string }, { doc, issue }: Pick<Target, 'doc' | 'issue'>): boolean => asksForDeck(run.message, ...(doc ? [] : [issue?.title, issue?.description]))
 
   const targetOf = async (accountId: AccountId, run: { sessionId: string; issueId: string | null; documentId: string | null }): Promise<Target | null> => {
     const issue = await liveIssue(accountId, run.issueId)
@@ -560,6 +560,9 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { given, inputs, left: others.length - given.length }
   }
 
+  const handedTo = async (accountId: AccountId, runId: string): Promise<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null } | null> =>
+    (await db.query<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null }>('select kind, document_id, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0] ?? null
+
   const endedRun = async (accountId: AccountId, runId: RunId): Promise<RunView | null> => {
     const run = await runs.get(accountId, runId)
     return run && { ...run, issueId: await runs.issueOf(accountId, run) }
@@ -567,7 +570,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const keep = async (message: OutboxMessage<RunSettled>): Promise<void> => {
     const { runId, accountId } = message.payload
-    const handed = (await db.query<{ document_id: string; creates: DocumentKind | null }>('select document_id, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0]
+    const handed = await handedTo(accountId, runId)
     const second = `run:${runId}:new`
     const drafted = await decks.draft(accountId, runId as RunId)
     if ((await store.remembered(db, accountId, `run:${runId}`)) && (!(handed?.creates ?? drafted) || (await store.remembered(db, accountId, second)))) return
@@ -601,7 +604,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (run?.state !== 'lost' || run.factory) return
     const slides = (await decks.draft(accountId, runId))?.complete ?? false
     if (!run.draft && !slides) return
-    const handed = (await db.query<{ document_id: string; creates: DocumentKind | null }>('select document_id, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0]
+    const handed = await handedTo(accountId, runId)
     const kept = async (kind: DocumentKind, view: RunView, made: Made) => {
       const target = handed && handed.document_id !== `doc-${runId}` ? await store.read(accountId, handed.document_id) : null
       const result = target?.kind === kind
@@ -672,7 +675,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   decks.targets(async (accountId, run) => {
     const tool = toolOf(run.tool)
     if (tool?.kind === 'document') return null
-    const target = await targetOf(accountId, run)
+    const handed = await handedTo(accountId, run.runId)
+    const target = handed ? { doc: await liveDoc(accountId, handed.document_id), issue: await liveIssue(accountId, run.issueId), creates: handed.creates } : await targetOf(accountId, run)
     if (!target) return null
     if (!tool && target.doc && 'design' in target.doc.content) return { deck: target.doc.content.design, title: target.doc.title }
     if (!tool && target.doc && target.creates !== 'deck') return null
@@ -689,7 +693,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   }
 
   const outcome: AgentWork['outcome'] = async (accountId, runId) => {
-    const handed = (await db.query<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null }>('select kind, document_id, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0]
+    const handed = await handedTo(accountId, runId)
     const made = handed?.creates ? FILE_FOR[handed.creates] : null
     if (!(await store.remembered(db, accountId, `run:${runId}:new`))) {
       const run = await runs.get(accountId, runId as RunId)

@@ -1468,6 +1468,72 @@ test('a document or slides of a private issue that an open issue holds are not h
   assert.doesNotMatch((await runner.claim()).prompt, /left out/)
 })
 
+const WAITING_WORK = {
+  'a message in an open issue that holds it': { lands: true },
+  'a request on its own page': { lands: true, own: true },
+  '“Start again”': { lands: true, again: 'done' },
+  '“Try again”': { lands: true, again: 'failed' },
+  'a request for slides with a list of slides': { lands: true, deck: true },
+  'a tool that makes a new document': { lands: false, tool: { id: 'client-memo' } },
+} as const satisfies Record<string, { lands: boolean; own?: true; again?: 'done' | 'failed'; deck?: true; tool?: { id: string } }>
+
+for (const [kind, how] of Object.entries(WAITING_WORK)) test(`${kind}: work that waits while its source closes writes over nothing`, async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const { lands, own = false, again = null, deck = false, tool = null } = how as { lands: boolean; own?: boolean; again?: string | null; deck?: boolean; tool?: { id: string } | null }
+  const name = deck ? 'deck.json' : 'report.md'
+  for (const closing of ['nothing', 'private', 'deleted', 'taken away and back'] as const) {
+    const id = closing.split(' ')[0]
+    const [shut, open, doc] = [`SHUT-${id}`, `OPEN-${id}`, `doc-${id}`]
+    await s.sync(browser, [
+      { mutationId: `${id}-1`, collection: 'issues', id: shut, op: 'put', data: { title: 'Pay', importedPrivate: true, project: 'p-1' } },
+      { mutationId: `${id}-2`, collection: 'issues', id: open, op: 'put', data: { title: 'Lease', document: doc } },
+    ])
+    await s.newDocument(browser, doc, { title: 'Pay list', issue: shut, ...(deck ? { kind: 'deck', body: [], slides: [{ id: 'one', layout: 'title', title: 'Nine', body: '', notes: '' }] } : { body: [p('x', 'Nine.')] }) })
+    const kept = (await s.doc(browser.accountId, doc)).data
+    let run = await s.runs.start(browser.accountId, { sessionId: `ses-${id}`, ...(own ? { documentId: doc } : { issueId: open }), agent: 'claude', message: 'Add ten', ...(tool && { tool }) })
+    if (again) {
+      const first = await runner.claim()
+      await runner.end(first, again === 'done' ? { type: 'done', text: 'Done.', files: [] } : { type: 'failed', error: 'It broke.' })
+      run = await s.runs.rerun(browser.accountId, run.id)
+    }
+    if (closing === 'private' || closing === 'deleted') await s.sync(browser, [{ mutationId: `${id}-3`, collection: 'issues', id: shut, op: 'patch', data: { project: null } }])
+    if (closing === 'deleted') await s.sync(browser, [{ mutationId: `${id}-4`, collection: 'issues', id: shut, op: 'delete' }])
+    if (closing === 'taken away and back') await s.sync(browser, [{ mutationId: `${id}-5`, collection: 'documents', id: doc, op: 'delete' }])
+    const spec = await runner.claim()
+    if (closing === 'taken away and back') await s.sync(browser, [{ mutationId: `${id}-6`, collection: 'documents', id: doc, op: 'put', data: kept }])
+    const given = spec.inputs.some(input => input.path === name) ? await runner.input(spec, name) : null
+    const result = deck
+      ? JSON.stringify({ slides: [...(given ? (JSON.parse(given) as { slides: object[] }).slides : []), { layout: 'section', title: 'Ten' }] })
+      : `${given ?? '# New\n'}\nTen.\n`
+    await runner.finish(spec, { [name]: result })
+    const now = JSON.stringify((await s.doc(browser.accountId, doc)).data)
+    assert.match(now, /Nine/, closing)
+    assert.equal(now.includes('Ten'), lands, closing)
+    assert.equal(JSON.stringify((await s.doc(browser.accountId, `doc-${run.id}`)).data).includes('Ten'), !lands, closing)
+  }
+})
+
+test('a document that was gone when its work was asked for is not written over when it is back before the work ends', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.newDocument(browser, 'doc-1', { title: 'Pay list', body: [p('x', 'Nine.')] })
+  const start = { sessionId: 'ses-1', documentId: 'doc-1', agent: 'claude' as const, message: 'Add ten' }
+  await s.runs.start(browser.accountId, start)
+  const first = await runner.claim()
+  await runner.finish(first, { 'report.md': `${await runner.input(first, 'report.md')}\nTen.\n` })
+  const { data } = await s.doc(browser.accountId, 'doc-1')
+  await s.sync(browser, [{ mutationId: 'gone', collection: 'documents', id: 'doc-1', op: 'delete' }])
+  await s.runs.start(browser.accountId, start)
+  const spec = await runner.claim()
+  await s.sync(browser, [{ mutationId: 'back', collection: 'documents', id: 'doc-1', op: 'put', data }])
+  assert.equal(spec.inputs.some(input => input.path === 'report.md'), false)
+  await runner.finish(spec, { 'report.md': '# New\n\nEleven.\n' })
+  assert.match(JSON.stringify((await s.doc(browser.accountId, 'doc-1')).data), /Nine.*Ten/)
+})
+
 test('starting again hands over only the documents that may be read now', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
@@ -1503,7 +1569,7 @@ test('starting again hands over only the documents that may be read now', async 
   assert.equal(await s.runs.closedRuns(browser.accountId, [run.id]).then(closed => closed.size), 0)
 })
 
-test('what work on a deleted private issue writes after its number was given to another issue belongs to neither', async () => {
+for (const ends of ['finishes', 'is lost']) test(`what work on a deleted private issue writes belongs to neither when it ${ends} after its number was given to another issue`, async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
   const runner = s.runner(await s.pair(browser.accountId))
@@ -1515,7 +1581,14 @@ test('what work on a deleted private issue writes after its number was given to 
   await issue('delete')
   s.platform.clock.advance(1000)
   await issue('put', { title: 'Lunch' })
-  await runner.finish(spec, { 'report.md': '# Memo\n\nNine.\n' })
+  if (ends === 'finishes') await runner.finish(spec, { 'report.md': '# Memo\n\nNine.\n' })
+  else {
+    await runner.upload(spec, { 'report.md': '# Memo\n\nNine.\n' }, true)
+    s.platform.clock.advance(61_000)
+    await s.runs.sweep()
+    await s.platform.outbox.drain()
+  }
+  assert.match(JSON.stringify((await s.doc(browser.accountId, `doc-${run.id}`)).data), /Nine/)
   const { issue: place } = (await s.doc(browser.accountId, `doc-${run.id}`)).data
   assert.deepEqual([place, await s.isClosed(browser.accountId, `doc-${run.id}`)], [null, true])
   assert.equal((await s.records.issue(browser.accountId, 'USED-1'))?.document ?? null, null)
