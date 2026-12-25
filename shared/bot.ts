@@ -42,6 +42,8 @@ export type BotNotices = {
   kinds: Record<BotNoticeKind, BotNoticeMode>
   quiet: { from: string; to: string }
   dailyLimit: number
+  note: string | null
+  noteTakesOver: boolean
   pause: { since: string; until: string | null } | null
   destination: string
   connected: Record<string, boolean>
@@ -54,6 +56,7 @@ export type BotNoticesChange = {
   kinds?: Partial<Record<BotNoticeKind, BotNoticeMode>>
   quiet?: { from: string; to: string }
   dailyLimit?: number
+  note?: string | null
   pause?: 'off' | 'tomorrow' | 'week' | 'until_on'
   destination?: string
   zone?: string | null

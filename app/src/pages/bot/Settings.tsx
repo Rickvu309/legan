@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { BotNoticeKind, BotNoticeMode, BotNotices, BotNoticesChange } from '../../../../shared/index.ts'
-import { Button, Callout, Icon, Inline, Input, Select, SettingsCard, SettingsRow, SettingsSection, Spinner, Stack, Text, toast } from '../../design-system/index.ts'
+import { Button, Callout, Icon, Inline, Input, Select, SettingsCard, SettingsRow, SettingsSection, Spinner, Stack, Text, Toggle, toast } from '../../design-system/index.ts'
 import { Facts } from './Facts.tsx'
 import { mayDo, useControls } from './controls.ts'
 import type { Source } from './conversation.ts'
@@ -28,24 +28,42 @@ const PAUSES = [
 
 const CONNECTIONS = [{ id: 'email', icon: 'mail' }, { id: 'telegram', icon: 'telegram' }]
 const MOST = 100
+const FIRST_NOTE = '08:00'
 
 const couldNotSave = () => { toast('Couldn’t save this setting', { tone: 'error' }) }
 
 type Shown = { now: BotNotices; change: (wanted: BotNoticesChange) => void }
 
-function Quiet({ now: { quiet }, change }: Shown) {
-  const [typed, setTyped] = useState<Partial<BotNotices['quiet']>>({})
-  const field = (end: 'from' | 'to') => (
-    <Input type="time" size="sm" aria-label={`Quiet hours ${end}`} required value={typed[end] ?? quiet[end]}
-      onChange={event => setTyped({ ...typed, [end]: event.target.value })}
+function Time({ label, value, save }: { label: string; value: string; save: (wanted: string) => void }) {
+  const [typed, setTyped] = useState<string | null>(null)
+  return (
+    <Input type="time" size="sm" aria-label={label} required value={typed ?? value}
+      onChange={event => setTyped(event.target.value)}
       onBlur={() => {
-        const wanted = typed[end]
-        setTyped({ ...typed, [end]: undefined })
-        if (wanted && wanted !== quiet[end]) change({ quiet: { ...quiet, [end]: wanted } })
+        setTyped(null)
+        if (typed && typed !== value) save(typed)
       }} />
   )
+}
+
+function DailyNote({ now: { note }, change }: Shown) {
+  const isOn = typeof note === 'string'
   return (
-    <SettingsRow label="Quiet hours" description="Notices wait for the morning message.">
+    <SettingsRow label="Daily note" description="What waits for you, what’s due and what’s done.">
+      <Inline gap={2}>
+        {isOn && <Time label="Daily note time" value={note} save={wanted => change({ note: wanted })} />}
+        <Toggle label="Daily note" checked={isOn} onChange={on => change({ note: on ? FIRST_NOTE : null })} />
+      </Inline>
+    </SettingsRow>
+  )
+}
+
+function Quiet({ now: { quiet, noteTakesOver }, change }: Shown) {
+  const field = (end: 'from' | 'to') => (
+    <Time label={`Quiet hours ${end}`} value={quiet[end]} save={wanted => change({ quiet: { ...quiet, [end]: wanted } })} />
+  )
+  return (
+    <SettingsRow label="Quiet hours" description={`Notices wait for the ${noteTakesOver ? 'daily note' : 'morning message'}.`}>
       <Inline gap={2} wrap>{field('from')}<Text tone="muted">to</Text>{field('to')}</Inline>
     </SettingsRow>
   )
@@ -86,6 +104,7 @@ export function Settings({ source, said, on, clear }: { source: Source; said: st
     : <Stack padding={8} align="center"><Spinner label="Loading Bot settings" /></Stack>
   const change = (wanted: BotNoticesChange) => void save(wanted)
   const access = mayDo(on, now)
+  const modes = MODES.map(mode => (mode.value === 'morning' && now.noteTakesOver ? { ...mode, label: 'In the daily note' } : mode))
   const paused = now.pause && { value: 'now', label: now.pause.until ? pausedUntil(now.pause.until) : 'Until I turn notices on' }
   return (
     <Stack className="bot-settings" padding={4} gap={6}>
@@ -93,10 +112,11 @@ export function Settings({ source, said, on, clear }: { source: Source; said: st
         <SettingsCard>
           {KINDS.map(({ kind, label, description }) => (
             <SettingsRow key={kind} label={label} description={description}>
-              <Select size="sm" ariaLabel={label} align="end" value={now.kinds[kind]} options={MODES.filter(mode => kind !== 'due' || mode.value !== 'at_once')}
+              <Select size="sm" ariaLabel={label} align="end" value={now.kinds[kind]} options={modes.filter(mode => kind !== 'due' || mode.value !== 'at_once')}
                 onChange={mode => change({ kinds: { [kind]: mode as BotNoticeMode } })} />
             </SettingsRow>
           ))}
+          <DailyNote now={now} change={change} />
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="Delivery">

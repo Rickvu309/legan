@@ -3,14 +3,14 @@ import { APP, keepInApp, record, type Choice } from './entries.ts'
 import type { Button, Buttons } from './buttons.ts'
 import type { Kind } from './controls.ts'
 import type { Behind } from './needs.ts'
-import type { StopLink, Stops } from './stops.ts'
+import type { StopKind, StopLink, Stops } from './stops.ts'
 import { firstWords } from './words.ts'
 
 const SAY_TOPIC = 'bot.say'
 
 export type Spoken = { accountId: AccountId; key: string; channel: string; text: string; origin: 'legan' | 'outside'; replyTo: string[]; answer: { quoted: string[]; markdown: string } | null; itemId?: string | null; notice?: { subject: string; stop(): Promise<StopLink> }; buttons?: () => Promise<Button[]>; open?: string | null }
 
-export type About = { subject: string; kind: Kind | null }
+export type About = { subject: string; kind: StopKind | null }
 
 export type Waiting = { kind: Kind; needId: string; entryId: string | null; about?: Behind }
 
