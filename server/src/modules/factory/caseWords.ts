@@ -1,5 +1,6 @@
 import type { AccountId, Tx } from '../../platform/index.ts'
 import type { FactoryRecordKind, FactorySuggestion, KnownCases, TestStep } from '../../../../shared/index.ts'
+import { firstPart } from './firstPart.ts'
 
 const LEAST_COPIED = 40
 const MOST_QUOTED = 200
@@ -19,7 +20,7 @@ export function copiedFrom(texts: readonly string[], cases: readonly CaseText[],
   for (const { name, preconditions, steps } of cases) {
     for (const words of [...String(preconditions ?? '').split(/\r?\n/), ...itemsOf(steps).flatMap(one => [fieldOf(one, 'action'), fieldOf(one, 'expected')])]) {
       const wanted = plain(words)
-      if (wanted.length >= LEAST_COPIED && written.some(text => text.includes(wanted)) && !known.some(text => text.includes(wanted))) return { name, words: String(words).trim().slice(0, MOST_QUOTED) }
+      if (wanted.length >= LEAST_COPIED && written.some(text => text.includes(wanted)) && !known.some(text => text.includes(wanted))) return { name, words: firstPart(String(words).trim(), MOST_QUOTED) }
     }
   }
   return null

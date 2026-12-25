@@ -141,3 +141,8 @@ const foundAt = (length: number) => copiedFrom([`Do ${'x'.repeat(length)} now`],
 test('text counts as copied from 40 characters on', () => {
   assert.deepEqual([foundAt(39), foundAt(40)?.name], [null, 'TC-1'])
 })
+
+test('the words that a work order repeats are quoted up to a whole character', () => {
+  const long = `${'a'.repeat(199)}👩‍👩‍👧‍👦 and more`
+  assert.deepEqual(copiedFrom([long], [{ name: 'TC-1', steps: [{ id: 's1', action: long, expected: '' }] }], []), { name: 'TC-1', words: 'a'.repeat(199) })
+})

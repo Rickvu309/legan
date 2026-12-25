@@ -8,7 +8,7 @@ import type { Factory, Lane } from './context.ts'
 import type { Revisions } from './revisions.ts'
 import { stopDelivery, stopPresses } from './unwanted.ts'
 import { stageOf } from './stage.ts'
-import type { Draft, FactoryStore } from './store.ts'
+import { idIn, type Draft, type FactoryStore } from './store.ts'
 
 export type AttemptInputs = {
   order: WorkOrder
@@ -360,7 +360,7 @@ export function createWorkOrders(factory: Factory): Lane {
 
       app.post('/factory/work-orders/:id/links', async c => {
         const accountId = await requireAccount(c)
-        const id = c.req.param('id')
+        const id = idIn(c)
         const { requestId: request, parent, blockedBy } = linksBody.parse(await c.req.json())
         const workOrder = await store.once(accountId, `links:${id}:${request}`, tx => linkOrder(factory, tx, accountId, id, { parent, blockedBy }))
         return c.json({ workOrder })
@@ -368,7 +368,7 @@ export function createWorkOrders(factory: Factory): Lane {
 
       app.post('/factory/work-orders/:id/pins', async c => {
         const accountId = await requireAccount(c)
-        const id = c.req.param('id')
+        const id = idIn(c)
         const input = pinsBody.parse(await c.req.json())
         const workOrder = await store.once(accountId, `pins:${id}:${input.requestId}`, async tx => {
           const order = await lock(tx, accountId, id)
@@ -387,7 +387,7 @@ export function createWorkOrders(factory: Factory): Lane {
       for (const [action, change] of Object.entries(ACTIONS)) {
         app.post(`/factory/work-orders/:id/${action}`, async c => {
           const accountId = await requireAccount(c)
-          const id = c.req.param('id') ?? ''
+          const id = idIn(c)
           const { requestId: request } = actionBody.parse(await c.req.json())
           const workOrder = await store.once(accountId, `${action}:${id}:${request}`, async tx => {
             const order = await lock(tx, accountId, id)

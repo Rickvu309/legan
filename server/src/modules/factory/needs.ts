@@ -89,6 +89,7 @@ type Place = {
   chats: Shelf<Chat>
   deliveries: Shelf<WorkDelivery>
   marks: Shelf<{ mark: string }>
+  markNow(requirement: string): string | null
   lastRun: ReadonlyMap<string, Run>
 }
 
@@ -146,7 +147,7 @@ function chatRows({ project, chats, attempts, lastRun }: Place): Row[] {
   })
 }
 
-function blueprintRow({ requirements, marks }: Place, one: Blueprint): Row[] {
+function blueprintRow({ requirements, marks, markNow }: Place, one: Blueprint): Row[] {
   const linked = (Array.isArray(one.requirements) ? one.requirements : []).map(id => requirements.get(id))
   if (!one.title.trim() || !linked.length || !(one.body ?? []).some(written)) return []
   if (linked.some(record => !record || record.archivedAt || !(record.criteria ?? []).some(({ text }) => text.trim()))) return []
@@ -154,10 +155,7 @@ function blueprintRow({ requirements, marks }: Place, one: Blueprint): Row[] {
   const { state } = approvalOf(one, {
     text: markOf(one),
     keptText: revision => (revision === one.revision ? one.revisionMark : kept(one.id, revision)),
-    requirement: id => {
-      const record = requirements.get(id)
-      return record ? markOf(record) : null
-    },
+    requirement: markNow,
     keptRequirement: kept,
   })
   if (state === 'approved') return []
@@ -211,7 +209,8 @@ const proposalRows = (place: Place): Row[] => [...place.proposals.values()].filt
 function currentResults(list: readonly TestResult[], runs: Place['testRuns']): { results: TestResult[]; toConfirm: TestResult[] } {
   const counted = notUndone(inOrder(list)).filter(one => !runs.get(one.run)?.archivedAt)
   const standing = [...Map.groupBy(counted, one => one.run).values()].map(standingOf)
-  return { results: standing.flatMap(one => one.result ?? []).toSorted((a, b) => counted.indexOf(a) - counted.indexOf(b)), toConfirm: standing.flatMap(one => one.toConfirm ?? []) }
+  const current = new Set(standing.map(one => one.result))
+  return { results: counted.filter(one => current.has(one)), toConfirm: standing.flatMap(one => one.toConfirm ?? []) }
 }
 
 const testedAt = (result: TestResult): string => result.at ?? result.recordedAt
@@ -266,6 +265,18 @@ function testRows(place: Place): Row[] {
     id: `test-again:${fact}`, reason: 'waiting', count: ready.length, title: `${many(ready.length, 'test case is', 'test cases are')} ready to test again`, key: null, step: 'Test again', since: newest(ready, one => one.at)!.at,
     path: ready.every(one => one.run === first.run) ? recordPath('testRun', first.run.key) : listPath('testRun', project),
   }]
+}
+
+function marksOf(requirements: Shelf<Requirement>): Place['markNow'] {
+  const known = new Map<string, string | null>()
+  return id => {
+    const kept = known.get(id)
+    if (kept !== undefined) return kept
+    const record = requirements.get(id)
+    const mark = record ? markOf(record) : null
+    known.set(id, mark)
+    return mark
+  }
 }
 
 const PLACED: ReadonlySet<string> = new Set(['planned', 'done', 'dismissed'])
@@ -336,7 +347,7 @@ export const createNeeds = ({ db }: Pick<Platform, 'db'>, records: WorkspaceHand
   const chats = perProject(recordsIn(sessions) as Chat[])
   const lastRun = new Map(latest.map(run => [run.sessionId, run]))
   return found.projects.flatMap(({ id: project }) => rowsOf({
-    project, lastRun, marks: found.marks, deliveries: found.deliveries, chats: chats(project), requirements: found.requirements(project), blueprints: found.blueprints(project), orders: found.orders(project),
+    project, lastRun, marks: found.marks, deliveries: found.deliveries, chats: chats(project), requirements: found.requirements(project), markNow: marksOf(found.requirements(project)), blueprints: found.blueprints(project), orders: found.orders(project),
     attempts: found.attempts(project), suggestions: found.suggestions(project), proposals: found.proposals(project), lessons: found.lessons(project), testCases: found.testCases(project), testRuns: found.testRuns(project),
     testResults: found.testResults(project), feedback: found.feedback(project), themes: found.themes(project),
   }).map((row): Need => ({ product: 'factory', project, count: 1, issue: null, session: null, run: null, ...row })))

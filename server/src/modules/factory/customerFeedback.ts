@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { Feedback, FeedbackTheme } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
-import { body, labels, links, priority, recordId, requestId } from './content.ts'
+import { body, labels, links, priority, recordId, requestId, title as anyTitle } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { blocksOfWords, oneLine, quotedBody } from './customerWords.ts'
 import { within } from './store.ts'
@@ -12,7 +12,7 @@ const MAX_WORDS = 20_000
 const type = z.enum(['bug', 'request', 'question', 'praise', 'other'])
 const status = z.enum(['new', 'planned', 'done', 'dismissed'])
 const words = z.string().max(MAX_WORDS, `This is over ${MAX_WORDS.toLocaleString('en-US')} characters. Split it in two.`)
-const heading = z.string().transform(oneLine).pipe(z.string().min(1, 'Give it a title.').max(300))
+const heading = z.string().transform(oneLine).pipe(anyTitle)
 const short = (max: number) => z.string().max(max).transform(oneLine)
 const file = z.object({ fileId: recordId, name: z.string().trim().min(1).max(300), size: z.number().int().min(0), text: z.string().max(40), lineCount: z.number().int().min(0).nullable(), truncated: z.boolean() })
 
