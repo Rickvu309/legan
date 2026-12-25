@@ -77,10 +77,11 @@ test('each row selects its lanes', () => {
   ]) assertSelects([path], want)
 })
 
-test('the runner lane runs whenever the server lane does, and never without it', () => {
+test('the runner lane runs whenever the server lane does, and without it only for the page of the app that a runner test reads', () => {
+  const page = 'app/src/pages/factory/review/OnlineChecks.tsx'
   for (const path of execFileSync('git', ['ls-files'], { cwd: join(import.meta.dirname, '..'), encoding: 'utf8', maxBuffer: 2 ** 26 }).trim().split('\n')) {
     const { lanes } = changes([path])
-    assert.equal(lanes.includes('runner'), lanes.includes('server'), path)
+    assert.equal(lanes.includes('runner'), lanes.includes('server') || path === page, path)
   }
 })
 
@@ -127,6 +128,7 @@ test('the chart values and page text rules the export shares with the app run bo
   }
   assertSelects(['server/src/modules/documents/chartValues.ts'], server)
   assertSelects(['app/src/pages/workspace/documents/Deck.jsx'], app)
+  assertSelects(['app/src/pages/factory/review/OnlineChecks.tsx'], { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'runner', 'site', 'journeys'], stories: 'affected' })
 })
 
 test('the counting rule the project history shares with the app runs both the server and the app lanes', () => {
