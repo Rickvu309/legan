@@ -368,6 +368,29 @@ test('the result of work whose private source was left out from the start is tol
   assert.equal(texts(s).at(-1), 'Soup on Monday.')
 })
 
+test('a result that is told outside Legan does not name what was left out, and Legan itself does', async t => {
+  const s = await setup(t)
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  await telegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await deliver(s, privateMessage(an, { text: 'Write a menu' }))
+  const [first] = await computer.claim()
+  assert.ok(first)
+  await computer.ask(first, 'Which day?')
+  await drain(s)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'pay', op: 'put', collection: 'issues', id: 'PAY-1', data: { title: 'Salary', importedPrivate: true } as never }])
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'doc', op: 'put', collection: 'documents', id: 'doc-pay', data: { title: 'Salary memo', issue: 'PAY-1', body: [] } as never }])
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'held', op: 'patch', collection: 'issues', id: 'ISS-1', data: { document: 'doc-pay' } }])
+  await deliver(s, privateMessage(an, { text: 'Monday' }))
+  const [second] = await computer.claim()
+  assert.ok(second)
+  assert.doesNotMatch(JSON.stringify(second), /Salary/)
+  await computer.finish(second, 'Soup on Monday.')
+  await drain(s)
+  assert.equal(texts(s).at(-1), 'Soup on Monday.')
+  assert.equal((await s.runs.get(accountId, second.id))?.text, 'Soup on Monday.\n\nLegan left out a private document. To work on it, ask on its own page.')
+})
+
 for (const [what, ends, said] of [
   ['result and files', (computer: Awaited<ReturnType<typeof runner>>, run: RunSpec) => computer.finish(run, 'The salary memo.', [{ path: 'salary.txt', content: 'salary' }]), 'is done'],
   ['question', (computer: Awaited<ReturnType<typeof runner>>, run: RunSpec) => computer.ask(run, 'Whose salary?'), 'needs you'],

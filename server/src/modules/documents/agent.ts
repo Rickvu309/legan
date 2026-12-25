@@ -194,6 +194,9 @@ function referenceRules(target: DocState, given: readonly Reference[], left: num
 
 const leftOutRules = (left: number): string => `${left === 1 ? 'One document here is private and was' : `${left} documents here are private and were`} left out. Don’t guess what ${left === 1 ? 'it says' : 'they say'}.`
 const leftOutNote = (left: number): string => `Legan left out ${left === 1 ? 'a private document' : `${left} private documents`}. To work on ${left === 1 ? 'it, ask on its' : 'one, ask on that document’s'} own page.`
+const LEFT_OUT = /^Legan left out (?:a private document|\d+ private documents)\. To work on .+ own page\.$/
+
+export const toldOutside = (text: string): string => text.split('\n\n').filter(part => !LEFT_OUT.test(part)).join('\n\n')
 
 function referencePath(title: string, kind: DocumentKind, taken: Set<string>): string {
   const stem = title.normalize('NFC').replace(/[\p{Cc}\\/<>:"|?*]/gu, '').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 80).trim() || 'Untitled'

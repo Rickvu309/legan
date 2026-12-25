@@ -8,7 +8,7 @@ import { identity } from '../identity/index.ts'
 import { modelName } from '../machines/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
-import { SETTLED_TOPIC, createAgentWork, type AgentOutcome } from './agent.ts'
+import { SETTLED_TOPIC, createAgentWork, toldOutside, type AgentOutcome } from './agent.ts'
 import { CHECKS_FILE } from './checks.ts'
 import { contentDisposition, createExporter } from './exporting.ts'
 import type { ExportedFile } from './files.ts'
@@ -27,6 +27,7 @@ export type { ExportedFile }
 export type DocumentsHandle = {
   exportFor(accountId: AccountId, documentId: string, version?: number | null): Promise<(ExportedFile & { outside: boolean }) | null>
   agentOutcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
+  toldOutside(text: string): string
   toolsFor(came: ReadonlyArray<'thread' | 'file'>): string[]
   markdown(body: Block[]): Promise<string>
   unjudged(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<string[]>
@@ -109,7 +110,7 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults()
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version, sharedOnly: true }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), toolsFor, markdown: body => writeReport(body as DocumentBody), unjudged: store.versions.unjudged, blocks }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version, sharedOnly: true }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), toldOutside, toolsFor, markdown: body => writeReport(body as DocumentBody), unjudged: store.versions.unjudged, blocks }
 
     return {
       ...handle,
