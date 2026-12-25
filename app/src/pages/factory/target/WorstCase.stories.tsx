@@ -1,9 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentAccount, Computer, WorkOrder } from '../../../../../shared/index.ts'
+import { DesignSystemProvider } from '../../../design-system/index.ts'
+import { addRepository } from '../../../lib/agent/fixes.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
 import { answersAtOnce, show } from '../attempts/samples.ts'
+import { CopyCommand } from '../kit/CopyCommand.tsx'
 
 const meta = {
   title: 'Pages/Factory computer and account, worst case',
@@ -93,5 +96,26 @@ export const ModelsThatDifferAtTheEnd: Story = {
     await userEvent.click(menu.getByText(MODELS[1]!))
     const chosen = (await within(canvasElement).findByRole('button', { name: `Model: ${MODELS[1]}` })).querySelector('.proplist-value')!
     await expect(chosen.scrollWidth, 'the chosen model is not cut').toBeLessThanOrEqual(chosen.clientWidth)
+  },
+}
+
+const COLUMNS = [200, 220, 240, 260, 280, 300, 320]
+
+export const CommandInANarrowColumn: Story = {
+  render: () => <DesignSystemProvider><div style={{ display: 'grid', gap: 12, padding: 12 }}>{COLUMNS.map(width => <div key={width} style={{ width }}><CopyCommand command={addRepository({ runnerVersion: '0.3.0' })} /></div>)}</div></DesignSystemProvider>,
+  name: 'A command on a button keeps each option and its value on one line in a narrow column',
+  play: async ({ canvasElement }) => {
+    const buttons = await within(canvasElement).findAllByRole('button', { name: /^Copy / })
+    await expect(buttons).toHaveLength(COLUMNS.length)
+    await document.fonts.ready
+    for (const [i, button] of buttons.entries()) {
+      const text = button.querySelector('code')!
+      const lines = linesOf(text)
+      const at = `${COLUMNS[i]} px: ${lines.join(' | ')}`
+      await expect(button).toHaveAccessibleName(`Copy ${text.textContent}`)
+      await expect(button.scrollWidth, at).toBeLessThanOrEqual(button.clientWidth)
+      for (const line of lines) await expect(line, at).not.toMatch(/-$/)
+      for (const option of ['--install "npm ci"', '--check "npm test"']) await expect(lines.filter(line => line.includes(option)), at).toHaveLength(1)
+    }
   },
 }
