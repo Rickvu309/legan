@@ -1,7 +1,7 @@
 name: scratch-mac
 on:
   push:
-    branches: [remote/scratch/leg-460-mac/round-2]
+    branches: [remote/scratch/leg-460-mac/round-3]
 permissions:
   contents: read
 jobs:
@@ -15,6 +15,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24
-      - run: sw_vers; node --version; node --test --test-concurrency=1 runner/test/hub-run.test.mjs runner/test/hub-near.test.mjs runner/test/hub-service.test.mjs runner/test/source.test.mjs
+      - run: sw_vers; node --version; node --test --test-concurrency=1 runner/test/hub-run.test.mjs runner/test/hub-near.test.mjs runner/test/hub-service.test.mjs runner/test/source.test.mjs runner/test/cli.test.mjs
       - if: always()
         run: python3 -c 'import platform; print(platform.platform())'; node --test --test-name-pattern='pseudo terminal' runner/test/hub-run.test.mjs
