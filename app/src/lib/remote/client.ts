@@ -30,7 +30,7 @@ export type StreamSource = {
 
 export type StreamSourceClass = new (url: string, init: { withCredentials: boolean }) => StreamSource
 
-export type Snapshot = { seq: number; records: ServerRecord[] }
+export type Snapshot = { seq: number; records: ServerRecord[]; numbers?: Record<string, number> }
 
 export type SnapshotStore = {
   read(): Promise<unknown>
@@ -78,7 +78,9 @@ type Intent = Record<string, { from: unknown; to: unknown }>
 
 export type PendingEntry = { m: Mutation; rk: string; key: SyncedKey; quiet: boolean; sent: boolean; parked: boolean; tries: number; rebuild?: Intent; again?: boolean; made?: { over: Data | null; at: number } }
 
-type HeldEntry = { collection: string; id: string; fields: Data; hold: number; base: Data; madeOn: number; unchecked?: boolean; restored?: boolean; passed?: boolean }
+type HeldEntry = { collection: string; id: string; fields: Data; hold: number; base: Data; madeOn: number; unchecked?: boolean; restored?: boolean; passed?: boolean; returned?: boolean; asked?: PendingEntry | undefined }
+
+type UndoneEntry = HeldEntry & { pings: number }
 
 type SentText = { fields: Data; baseRev: number; hold: number | null; seen: number; moved?: boolean }
 
@@ -151,6 +153,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const refusedListeners = new Set<(m: Mutation, reason?: string) => void>()
   const landings = new Map<PendingEntry, Set<(applied: boolean) => void>>()
   const held = new Map<string, HeldEntry>()
+  const undone = new Map<string, UndoneEntry>()
   const pins = new Map<string, Pin>()
   const unsettled = new Map<string, Set<SentText>>()
   const checkWaiters = new Set<() => void>()
@@ -179,6 +182,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let rebuildQueued = false
   let prefetched = snapshot
   let complete = false
+  let numbers: Record<string, number> = {}
+  let counted = false
   let cacheTimer: ReturnType<typeof setTimeout> | null = null
   let derivedTimer: ReturnType<typeof setTimeout> | undefined
   let derivedAt: number | null = null
@@ -247,11 +252,20 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     set.add(k)
   }
 
+  function raiseNumbers(more: Record<string, number> = {}) {
+    const higher = Object.entries(more).filter(([key, last]) => last > (numbers[key] ?? 0))
+    if (!higher.length) return
+    numbers = { ...numbers, ...Object.fromEntries(higher) }
+    store.update({ issueNumbers: numbers })
+  }
+
   function setServer(record: ServerRecord) {
     const k = rk(record.collection, record.id)
     const current = server.get(k)
     if (current && current.rev > record.rev) return false
     server.set(k, record)
+    const numbered = record.deleted && record.collection === 'issues' && /^(.+)-(\d+)$/.exec(record.id)
+    if (numbered) raiseNumbers({ [numbered[1]!]: Number(numbered[2]) })
     const key = keyOf(record.collection, record.id)
     if (key) index(key, k)
     learn(k, record)
@@ -308,7 +322,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     cacheTimer = setTimeout(() => {
       cacheTimer = null
       if (stopped || echoed.size) return
-      void Promise.resolve(cache.write({ seq: cursor, records: [...server.values()] })).catch(() => {})
+      void Promise.resolve(cache.write({ seq: cursor, records: [...server.values()], ...(counted && { numbers }) })).catch(() => {})
     }, CACHE_DELAY)
   }
 
@@ -492,15 +506,51 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const entry: HeldEntry = existing && (!pin || existing.hold === pin.saw)
       ? existing
       : { collection, id, fields: { ...existing?.fields }, hold: ++holds, ...(pin ? { base: pin.base, madeOn: pin.madeOn } : { base: made, madeOn: revHolding(k, collection, made) }) }
+    const back: Data = {}
     for (const [f, value] of Object.entries(fields)) {
-      if (same(base?.[f], value) && checked && !mayChange(k, f, value)) delete entry.fields[f]
-      else entry.fields[f] = value
+      if (!same(entry.fields[f], value)) entry.asked = undefined
+      if (same(base?.[f], value) && checked && !mayChange(k, f, value)) {
+        if (f in entry.fields) back[f] = value
+        delete entry.fields[f]
+      } else {
+        if (!same(entry.fields[f], value)) entry.returned = f in entry.fields && (same(entry.base[f], value) || wasSent(k, f, value))
+        entry.fields[f] = value
+      }
     }
     if (!checked) entry.unchecked = true
-    if (Object.keys(entry.fields).length) held.set(k, entry)
-    else drop(k)
+    if (Object.keys(entry.fields).length) {
+      undone.delete(k)
+      held.set(k, entry)
+    } else {
+      cameBack(k, entry, back, made)
+      drop(k)
+    }
     for (const fn of heldListeners) fn(collection, id, true)
   }
+
+  function cameBack(k: string, entry: HeldEntry, fields: Data, base: Data) {
+    if (Object.keys(fields).length) undone.set(k, { ...entry, fields, base, madeOn: revHolding(k, entry.collection, base) || entry.madeOn, returned: true, pings: 0 })
+  }
+
+  function caughtUp(k: string) {
+    const entry = undone.get(k)
+    if (!entry) return
+    undone.delete(k)
+    for (const fn of heldListeners) fn(entry.collection, entry.id, false)
+  }
+
+  function metOther(k: string, record: ServerRecord) {
+    const entry = undone.get(k)
+    if (!entry) return
+    if (record.deleted) return caughtUp(k)
+    if (Object.entries(entry.fields).every(([f, value]) => same(record.data?.[f], value))) return
+    undone.delete(k)
+    const { pings: _pings, ...hold } = entry
+    held.set(k, hold)
+    for (const fn of heldListeners) fn(entry.collection, entry.id, true)
+  }
+
+  const wasSent = (k: string, field: string, value: unknown): boolean => [...unsettled.get(k) ?? []].some(sent => field in sent.fields && same(sent.fields[field], value))
 
   const mayChange = (k: string, field: string, value: unknown): boolean => [...unsettled.get(k) ?? []].some(sent => field in sent.fields && !same(sent.fields[field], value))
 
@@ -527,8 +577,14 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   function letGo(k: string) {
     const entry = held.get(k)
     if (!entry) return
-    for (const [f, value] of Object.entries(entry.fields)) if (same(entry.base[f], value) && checked && (!entry.unchecked || same(server.get(k)?.data?.[f], value)) && !mayChange(k, f, value)) delete entry.fields[f]
+    const back: Data = {}
+    for (const [f, value] of Object.entries(entry.fields)) {
+      if (!same(entry.base[f], value) || !checked || !same(server.get(k)?.data?.[f], value) || mayChange(k, f, value)) continue
+      back[f] = value
+      delete entry.fields[f]
+    }
     if (Object.keys(entry.fields).length) return
+    if (entry.returned) cameBack(k, entry, back, entry.base)
     drop(k)
     const key = keyOf(entry.collection, entry.id)
     if (key) markDirty(key)
@@ -545,6 +601,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       else sent.seen = Infinity
     }
     const entry = held.get(k)
+    if (!entry) metOther(k, record)
     if (entry?.restored && Object.keys(entry.fields).some(f => !same(entry.base[f], record.data?.[f]))) entry.passed = true
   }
 
@@ -652,7 +709,16 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (pin && rev !== undefined && fields.length && fields.every(([f, value]) => f in pin.base && same(pin.base[f], value))) pin.madeOn = rev
     const entry = held.get(k)
     if (!entry || (holdId !== undefined && holdId !== entry.hold) || (rev !== undefined && entry.madeOn > rev)) return
-    if (sent) for (const [f, value] of Object.entries(sent)) if (same(entry.fields[f], value) && (rev === undefined || !mayChange(k, f, value))) delete entry.fields[f]
+    const back: Data = {}
+    for (const [f, value] of fields) {
+      if (!same(entry.fields[f], value) || (rev !== undefined && mayChange(k, f, value))) continue
+      if (rev !== undefined && entry.returned) {
+        if (!same(server.get(k)?.data?.[f], value)) continue
+        back[f] = value
+      }
+      delete entry.fields[f]
+    }
+    if (sent && !Object.keys(entry.fields).length) cameBack(k, entry, back, { ...entry.base, ...sent })
     if (!sent || !Object.keys(entry.fields).length) drop(k)
     else if (rev !== undefined && Object.keys(sent).some(f => f in entry.base)) {
       entry.madeOn = rev
@@ -723,6 +789,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (outcome.status === 'applied') {
       const known = revOf(outcome.record.collection, outcome.record.id)
       setServer(outcome.record)
+      if (undone.get(entry.rk)?.asked === entry) caughtUp(entry.rk)
       if (entry.rebuild || outcome.record.rev !== known + 1 || (entry.m.op === 'put' && !same(outcome.record.data, entry.m.data))) markDirty(entry.key)
       saveCache()
       wake()
@@ -794,7 +861,11 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       return
     }
     sending = true
-    for (const e of batch) e.sent = true
+    for (const e of batch) {
+      e.sent = true
+      const mine = undone.get(e.rk) ?? held.get(e.rk)
+      if (mine) mine.asked ??= e
+    }
     const body = JSON.stringify({ mutations: batch.map(e => e.m) })
     const post = (signal?: AbortSignal, keepalive = false) => fetch(`${base}/sync/mutations`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body, ...(signal ? { signal } : {}), ...(keepalive ? { keepalive } : {}) })
     const control = aborter()
@@ -1012,6 +1083,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (!res.ok) throw Object.assign(new Error(`snapshot answered ${res.status}`), { status: res.status })
     const snap = (await res.json()) as Snapshot
     fill(snap.records, snap.seq, true)
+    counted = !!snap.numbers
+    raiseNumbers(snap.numbers)
     copyChecked()
     saveCache()
     return true
@@ -1050,11 +1123,15 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const es = new EventSource(`${base}/sync/stream?after=${cursor}`, { withCredentials: true })
     source = es
     streaming = false
+    for (const entry of undone.values()) entry.pings = 0
     heardAt = now()
     const heard = () => {
       if (source === es) heardAt = now()
     }
-    es.addEventListener('ping', heard)
+    es.addEventListener('ping', () => {
+      heard()
+      if (source === es && streaming) for (const [k, entry] of [...undone]) if (++entry.pings > 1) caughtUp(k)
+    })
     es.addEventListener('change', event => {
       heard()
       apply(JSON.parse(event.data) as StreamChange)
@@ -1148,8 +1225,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const cached = await readCache()
     if (cached) {
       fill(cached.records, cached.seq)
+      counted = !!cached.numbers
+      raiseNumbers(cached.numbers)
       begin()
-      void revalidate(cached.seq)
+      void revalidate(cached.numbers ? cached.seq : 0)
       return true
     }
     if (!(await loadSnapshot())) {
@@ -1160,6 +1239,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     connect()
     void flush()
     return true
+  }
+
+  function copyOf(entry: HeldEntry | undefined): HeldCopy | null {
+    if (!entry) return null
+    const k = rk(entry.collection, entry.id)
+    return { hold: entry.hold, fields: { ...entry.fields }, baseRev: revHolding(k, entry.collection, entry.base) || entry.madeOn, data: view(k), base: Object.fromEntries(Object.keys(entry.fields).map(f => [f, entry.base[f]])), passed: !!entry.passed }
   }
 
   const onQueue = (fn: () => void) => {
@@ -1223,12 +1308,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     unresolvedConflicts: () => [...unresolved],
     answerKept: (id: string, use: boolean, record?: string) => keeper?.answer(id, use, record),
     revOf,
-    held(collection: string, id: string): HeldCopy | null {
-      const k = rk(collection, id)
-      const entry = held.get(k)
-      if (!entry) return null
-      return { hold: entry.hold, fields: { ...entry.fields }, baseRev: revHolding(k, entry.collection, entry.base) || entry.madeOn, data: view(k), base: Object.fromEntries(Object.keys(entry.fields).map(f => [f, entry.base[f]])), passed: !!entry.passed }
-    },
+    held: (collection: string, id: string): HeldCopy | null => copyOf(held.get(rk(collection, id))),
+    undone: (collection: string, id: string): HeldCopy | null => copyOf(undone.get(rk(collection, id))),
     pin(collection: string, id: string, shown?: Data | null) {
       const k = rk(collection, id)
       if (pins.has(k)) return

@@ -41,6 +41,14 @@ test('a question stays in the run, and nobody is asked any more once the build i
   assert.equal(questionOf(session(waiting, [ask]), [...waiting, run('b', 1, 'queued')]), null)
 })
 
+test('a build stopped while it waits for an answer keeps the text above its question among its steps', () => {
+  const kept = [said('a', 'thought'), said('a', 'response'), said('a', 'elicitation')]
+  const typesOf = (state: RunState, more: SessionActivity[] = []) => sessionOf({ order: 'o1', n: 1, run: 'a' }, session([run('a', 1, state)], [...kept, ...more]), [run('a', 1, state)])?.activities.map(one => one.type)
+  assert.deepEqual(typesOf('stopped'), ['thought', 'thought', 'thought'])
+  assert.deepEqual(typesOf('stopped', [said('a', 'response', { signal: 'stop' })]), ['thought', 'thought', 'thought', 'response'])
+  assert.deepEqual(typesOf('waiting_input'), ['thought', 'response', 'elicitation'])
+})
+
 test('a request or an ending on its own is not a step', () => {
   const runs = [run('a', 1, 'queued')]
   assert.equal(hasSteps(sessionOf({ order: 'o1', n: 1, run: 'a' }, session(runs, [said('a', 'prompt')]), runs)), false)

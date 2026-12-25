@@ -69,7 +69,7 @@ You can add up to ten. Adding the repository again keeps them. To take them off,
 
 ### Tools outside the usual places
 
-A build can use the tools of the system and of common version managers, such as nvm, pyenv and rustup. If a check says a command wasn't found, first make sure that a check before it installs your packages. If the tool is outside the usual places, open its folder to builds with `--tools <folder>`. Legan refuses your home folder and folders that hold saved sign-ins.
+A build can use the tools of the system and of common version managers, such as nvm, pyenv and rustup. If a check says a command wasn't found, first make sure that `--install` installs your packages. If the tool is outside the usual places, open its folder to builds with `--tools <folder>`. Legan refuses your home folder, folders that hold saved sign-ins, and folders that hold a repository Legan builds in.
 
 ### Variables your checks need
 
@@ -135,6 +135,21 @@ Under **Accounts**, the account says **Connected**. If you disconnected it, or a
 Only you can use your accounts. Legan has no way to share one with someone else. **Disconnect account**, in the menu next to it, stops the work that uses it, and Legan starts nothing new with it: no build, chat, document or message. Other work waits and says why. Claude Code or Codex stays signed in on the computer.
 
 If another person's account takes the place of yours on the computer, Legan asks before it uses the new one. For an API key, a token or a sign-in without an email address, Legan can't see such a change.
+
+## Try the checks before you build
+
+Find out whether your checks pass on a computer before you spend a build on it. In the Factory, open **Settings**, **General**, find the repository, and select **Try the checks**. The same button is on a work order before its first build.
+
+Legan gets the newest commit of the default branch, installs the packages, and runs every check in the sandbox. No agent starts, no branch is made, and nothing is billed to your agent account. You see each check with its output, the commit it ran on, and the time.
+
+| It says | What to do |
+| --- | --- |
+| **Couldn't get the newest commit** | Check that `git fetch` works in the repository's folder on that computer |
+| **The install failed** | Read its output, then correct the command with `--install` |
+| A check **failed** | The default branch fails there too. Fix it first, or the review can't tell you much about a build |
+| A check is **not run** | Read the reason beside it |
+
+You can build whatever the checks say. Each computer keeps its newest result for each repository.
 
 ## See what is missing
 

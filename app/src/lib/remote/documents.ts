@@ -17,7 +17,7 @@ export type SaveAnswer = { status: string; rev: number; version?: { n: number } 
 
 type Refusal = { error: unknown; content: Content; baseRev: number | undefined; at: number }
 
-type Ask = { input: SaveInput; held: Held | null | undefined; n: number }
+type Ask = { input: SaveInput; held: Held | null | undefined; n: number; movedOn?: boolean }
 
 type Pin = { requestId: string; baseRev: number; fields: Data; title: unknown; kind: unknown; field: 'slides' | 'body' }
 
@@ -26,6 +26,7 @@ export type SaverClient = {
   landing(collection: string, id: string, options?: { parked?: boolean }): Promise<boolean> | null
   idle(): Promise<unknown>
   held(collection: string, id: string): Held | null
+  undone(collection: string, id: string): Held | null
   parked(collection: string, id: string): Data
   answering(collection: string, id: string): boolean
   current(collection: string, id: string): { data: Data | null; rev: number }
@@ -272,13 +273,21 @@ export function createSaver({
   function store(id: string) {
     clearTimer(storing.get(id))
     storing.delete(id)
-    const held = client.held(COLLECTION, id)
+    const undone = client.undone(COLLECTION, id)
+    const held = client.held(COLLECTION, id) ?? undone
     const draft = held && prepare(id, false, held)
-    if (draft) keepDraft(id, held, draft)
+    if (draft) keepDraft(id, held, undone ? { ...unsavedTitle(id), ...draft } : draft)
+  }
+
+  function unsavedTitle(id: string): { title?: unknown } {
+    const own = wrote.get(id)
+    const entry = own && left.all()[id]
+    const title = entry?.requestId === own?.requestId ? entry?.content?.title : undefined
+    return title === undefined || title === client.copy(COLLECTION, id)?.data?.['title'] ? {} : { title }
   }
 
   function storeSoon(id: string) {
-    if (!storage || !account || storing.has(id)) return
+    if (stopped || !storage || !account || storing.has(id)) return
     storing.set(id, setTimer(() => store(id), storeWithin))
   }
 
@@ -393,7 +402,7 @@ export function createSaver({
   async function finish(id: string, input: SaveInput, held: Held | null | undefined, sending: Promise<unknown>, older: string | null = null): Promise<SaveAnswer> {
     const newVersion = !!input.newVersion
     let result: SaveAnswer
-    const ask = { input, held, n: ++asks }
+    const ask: Ask = { input, held, n: ++asks }
     asking.set(id, ask)
     const settle = client.sentText(COLLECTION, id, input, input.baseRev, held ? held.hold : null)
     try {
@@ -457,6 +466,7 @@ export function createSaver({
 
   async function once(id: string, newVersion: boolean): Promise<SaveAnswer | null> {
     if (client.busy()) await client.idle()
+    if (stopped) return null
     const held = client.held(COLLECTION, id)
     if (!held && !newVersion) return null
     const input = prepare(id, newVersion, held)
@@ -470,12 +480,16 @@ export function createSaver({
 
   function letGoOfDraft(id: string) {
     const own = wrote.get(id)
+    const undone = client.undone(COLLECTION, id)
     const entry = left.all()[id]
+    if (undone && entry?.requestId !== own?.requestId) wrote.delete(id)
+    if (undone && !wrote.has(id)) return storeSoon(id)
     if (!own || client.held(COLLECTION, id)) return
     if (entry?.requestId !== own.requestId) return void wrote.delete(id)
     const copy = client.copy(COLLECTION, id)
     const { title, ...text } = entry.content ?? {}
     if (title === undefined || title === copy?.data?.['title']) {
+      if (undone) return store(id)
       left.forget(id)
       return void wrote.delete(id)
     }
@@ -574,9 +588,10 @@ export function createSaver({
     else wrote.delete(id)
   }
 
-  function hide(refused = false) {
+  function hide(refused = false): Promise<unknown[]> {
+    if (stopped) return Promise.resolve([])
     let budget = keepaliveBytes
-    const ids = new Set([...timers.keys(), ...running.keys(), ...stuck.keys(), ...(refused ? refusals.keys() : [])])
+    const ids = new Set([...timers.keys(), ...running.keys(), ...stuck.keys(), ...storing.keys(), ...(refused ? refusals.keys() : [])])
     const out: Promise<unknown>[] = []
     for (const id of ids) {
       const answer = answered.get(id)
@@ -585,7 +600,10 @@ export function createSaver({
         client.release(COLLECTION, id, answer.fields, answer.rev, answer.hold)
       }
       const held = client.held(COLLECTION, id)
-      if (!held) continue
+      if (!held) {
+        store(id)
+        continue
+      }
       const draft = prepare(id, false, held)
       if (!draft) continue
       const { requestId: ask, baseRev, ...content } = draft
@@ -593,7 +611,7 @@ export function createSaver({
       const turnedDown = refusedAlready(id, content, baseRev)
       keepDraft(id, held, draft)
       if (undoneWhileOut(id, held)) void client.moveOnNow(COLLECTION, id)
-      const replay = unanswered && Object.entries(textOf(unanswered)).every(([f, value]) => same(value, content[f as 'slides' | 'body']))
+      const replay = unanswered && !asking.get(id)?.movedOn && Object.entries(textOf(unanswered)).every(([f, value]) => same(value, content[f as 'slides' | 'body']))
       if ((unanswered && !replay) || client.answering(COLLECTION, id) || turnedDown) continue
       const input = replay && unanswered ? unanswered : draft
       const from = replay ? asking.get(id)?.held : held
@@ -678,7 +696,7 @@ export function createSaver({
       wrote.delete(id)
       left.forget(id)
     }
-    const replay = (id: string, input: SaveInput) => sending.push(queue(id, () => finish(id, input, null, send(id, input))).then(() => left.done(input.requestId)).catch(() => null))
+    const replay = (id: string, input: SaveInput) => sending.push(queue(id, async () => (stopped ? null : finish(id, input, null, send(id, input)))).then(answer => answer && left.done(input.requestId)).catch(() => null))
     const kept = Object.entries(left.all())
     for (const [slot, entry] of kept.filter(([slot]) => slot.includes(ASIDE))) {
       const id = slot.split(ASIDE)[0]!
@@ -745,6 +763,9 @@ export function createSaver({
     touched.add(id)
     letGoOfDraft(id)
     const held = client.held(COLLECTION, id)
+    if (!same(pinned.get(id)?.fields, held?.fields)) pinned.delete(id)
+    const ask = asking.get(id)
+    if (ask && !Object.entries(textOf(ask.input)).every(([field, value]) => same(held?.fields[field], value))) ask.movedOn = true
     const own = wrote.get(id)
     if (own && held && left.stamp(id) !== own.requestId && undoneWhileOut(id, held)) void client.moveOnNow(COLLECTION, id)
     schedule(id)

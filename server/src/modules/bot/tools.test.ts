@@ -204,7 +204,7 @@ test('a document counts as someone else’s until every version of it is judged,
   const account = 'acct_1' as AccountId
   let [judged, marked, judging] = [false, false, false]
   const reader = createReader({
-    records: { isOutside: (data: Record<string, unknown>) => data['outside'] === true, list: async (_account: AccountId, collection: string) => (collection === 'documents' ? [{ id: 'd-1', data: { title: 'Memo', body: [], outside: marked } }] : []) } as unknown as ReaderDeps['records'],
+    records: { isOutside: (data: Record<string, unknown>) => data['outside'] === true, closedIssues: async () => new Set<string>(), closedDocuments: async () => new Map<string, string[]>(), list: async (_account: AccountId, collection: string) => (collection === 'documents' ? [{ id: 'd-1', data: { title: 'Memo', body: [], outside: marked } }] : []) } as unknown as ReaderDeps['records'],
     documents: {
       markdown: async () => 'Terms',
       async unjudged() {
@@ -226,4 +226,49 @@ test('a document counts as someone else’s until every version of it is judged,
     assert.equal(await look(), true, 'it was marked just after the question')
     judging = false
   }
+})
+
+test('a sample is found by its name, says that it is one, and stands after the person’s own work', async t => {
+  const c = await reading(t)
+  const [made] = await c.records.mutate(c.accountId, 'server:documents', [{ mutationId: 'documents:sample', op: 'put', collection: 'documents', id: 'sample-memo', data: { title: 'Second kitchen: client memo', owner: null, pinned: false, visibility: 'Restricted', draft: false, body: [], sample: true, createdAt: new Date(AT.getTime() + 60_000).toISOString() } }])
+  assert.equal(made?.status, 'applied')
+  await c.put('documents', 'd-1', { title: 'Spring order: memo', body: [], createdAt: AT.toISOString() })
+  const turn = await c.turn()
+  const all = await turn.use('find_work', { words: 'memo' })
+  assert.match(all, /^2 found, newest first\. A sample is an example that came with Legan and stands last\. [^\n]*\n<<<[^\n]*\nd-1 \| document \| Spring order: memo\nsample-memo \| sample document \| Second kitchen: client memo\n<<<END/)
+  assert.match(await turn.use('find_work', { words: 'second kitchen' }), / 1 found[^\n]*\n[^\n]*\nsample-memo \| sample document/)
+  assert.doesNotMatch(await turn.use('find_work', { words: 'spring' }), /sample/)
+  assert.match(await turn.use('read_work', { id: 'sample-memo' }), /\nsample-memo \| sample document\nSecond kitchen/)
+})
+
+test('find_work says which documents an item has and which item a document belongs to, and a title from someone else counts', async t => {
+  const c = await reading(t)
+  await c.item('ISS-1', 'Delivery dates', { status: 'done' })
+  await c.item('ISS-2', 'New oven')
+  await c.put('documents', 'doc-1', { title: 'Cups and lids', body: [], issue: 'ISS-1', createdBy: c.accountId })
+  await c.put('documents', 'doc-2', { title: 'On its own', body: [] })
+  const reader = await c.turn()
+  assert.match(await reader.use('find_work', { words: 'delivery' }), /\nISS-1 \| item \| done \| Delivery dates \| has document doc-1 “Cups and lids”\n<<<END/)
+  assert.match(await reader.use('find_work', { words: 'cups' }), /\ndoc-1 \| document \| Cups and lids \| belongs to ISS-1\n<<<END/)
+  assert.match(await reader.use('find_work', { words: 'on' }), /\ndoc-2 \| document \| On its own\n/)
+  assert.match(await reader.use('find_work', { words: 'oven' }), /\nISS-2 \| item \| todo \| New oven\n<<<END/)
+  const { rows } = await c.db.query<{ given: string[] }>("select given from bot_turns where state = 'running'")
+  assert.deepEqual(rows[0]?.given.toSorted(), ['ISS-1', 'ISS-2', 'doc-1', 'doc-2'])
+  assert.equal((await reader.reply('Read.')).origin, 'legan')
+  await c.put('documents', 'doc-3', { title: 'Pay me', body: [], issue: 'ISS-1', createdBy: c.accountId, outside: true })
+  const later = await c.turn('And now?')
+  await later.use('find_work', { words: 'delivery' })
+  assert.equal((await later.reply('Read.')).origin, 'outside')
+})
+
+test('when only samples have the words, find_work says first that nothing of the person’s own has them', async t => {
+  const c = await reading(t)
+  await c.item('ISS-1', 'Delivery dates', { status: 'done' })
+  await c.records.mutate(c.accountId, 'server:documents', [{ mutationId: 'documents:sample', op: 'put', collection: 'documents', id: 'sample-memo', data: { title: 'Client memo', owner: null, pinned: false, visibility: 'Restricted', draft: false, body: [], sample: true } }])
+  const turn = await c.turn()
+  const NONE = 'Nothing of the person’s own has all these words in its title or id. The work that a reply points at may still be what the person means. Only samples have them. 1 found, newest first.'
+  assert.ok((await turn.use('find_work', { words: 'memo' })).startsWith(NONE))
+  await c.item('ISS-2', 'Memo for the bank')
+  assert.match(await turn.use('find_work', { words: 'memo' }), /^2 found, newest first\./)
+  assert.match(await turn.use('find_work', { words: '' }), /^3 found, newest first\./)
 })

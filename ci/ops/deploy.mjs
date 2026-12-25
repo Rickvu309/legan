@@ -1,9 +1,10 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
-import { addressesAt, hostOf, isNeeded, placesOf, sendsTo, untilOf } from './release/address.mjs'
+import { NEXT, addressesAt, asSwitched, backendLists, hostOf, isNeeded, nextLine, placesOf, sendsTo, siteCanSwitch, untilOf } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY_TARGET, ask, logFolder, readLive, signedIn, siteConfig } from './release/platform.mjs'
 import { backupProblem } from './release/schema.mjs'
+import { secretSeen } from './release/sign-in.mjs'
 import { addressLines, deployLine, describePart, gitIn, readState, repositoryRoot } from './release/state.mjs'
 import { SETTLE, settleSite } from './release/settle.mjs'
 import { backendSaves, releaseSteps, smokeCommand, smokeLive } from './release/steps.mjs'
@@ -115,7 +116,20 @@ export async function run(argv, io, { now = Date.now, settleClock = () => ({}) }
   if (git('rev-parse', 'HEAD') !== sha) refusals.push(values.commit ? `HEAD is not ${sha.slice(0, 7)}: run git switch --detach ${sha}` : `HEAD is not origin/main ${sha.slice(0, 7)}: run git switch main && git pull --ff-only`)
   if (state.ci.setup) setup.push(`ci state of ${label} is ${state.ci.text}`)
   else if (!state.ci.green) refusals.push(`ci is not green for ${sha.slice(0, 7)}: ${state.ci.text}.${state.green && state.green !== sha ? ` Newest green is ${state.green.slice(0, 7)}: ${deployLine(state.green)}` : ''}`)
-  if (parts.includes('backend') && !parts.includes('site') && state.site.needs && state.backend.runnerChanged !== false) {
+  const [main] = addressesAt(root, sha)
+  const readable = part => state[part].known && addressesAt(root, state[part].commit)[0]
+  const was = readable('site') || readable('backend')
+  const isUnread = !was && main?.old.length > 0
+  const isSentBack = parts.includes('backend') && !parts.includes('site') && state.site.needs && state.backend.runnerChanged !== false
+  const bringsSwitch = parts.includes('site') && main?.next && siteCanSwitch(root, sha) && !(state.site.known && siteCanSwitch(root, state.site.commit))
+  const isAhead = main?.next && siteCanSwitch(root, sha) && !(state.site.known && !siteCanSwitch(root, state.site.commit)) && !backendLists(root, state.backend.commit, main.next)
+  const stored = bringsSwitch || isAhead ? await secretSeen(NEXT, { root, env, wrangler: config.wrangler }) : false
+  const mayLead = isAhead && stored !== false
+  const forgets = state.backend.known ? `the live backend ${state.backend.commit.slice(0, 7)} does not know` : `the live backend's commit cannot be read, so it may not know`
+  const later = 'If the runner changed, computers look for its new version until the site is deployed too'
+  if (parts.includes('backend') && !parts.includes('site') && isUnread) io.out(`note    neither live commit can be read, so the backend goes first: nobody can sign in when the site alone names ${hostOf(main.address)}. ${later}`)
+  else if (isSentBack && mayLead) io.out(`note    ${forgets} ${hostOf(main.next)}, and the site may send people there, so the backend goes first. ${later}`)
+  else if (isSentBack) {
     refusals.push('the runner changed and the Worker does not serve origin/main yet: publish the site first, or run without --backend to do both in order')
   }
   if (parts.includes('backend') && state.backend.migrations?.length !== 0) {
@@ -128,7 +142,25 @@ export async function run(argv, io, { now = Date.now, settleClock = () => ({}) }
     if (problem) setup.push(problem)
   }
 
-  const apps = parts.includes('site') ? addressesAt(root, sha) : state.apps
+  const apps = parts.includes('site') ? asSwitched(addressesAt(root, sha), state.next) : state.apps
+  const isSwitched = state.site.known && state.next.next === main?.address && state.next.state === 'on'
+  const isNewMain = main && was && main.address !== was.address
+  const both = `Put one commit live on the site and the backend first, whose list has it as the next address: node ci/ops.mjs deploy --commit <that commit>`
+  if (isNewMain && !isSwitched) {
+    const why = !state.site.known ? `the live site's commit cannot be read, so whether people are sent there is unknown. Try again when ${siteUrl}/version.json answers; if it stays so`
+      : was.next === main.address ? null : `the live site ${state.site.commit.slice(0, 7)} does not know that address yet`
+    refusals.push(`the product list at ${sha.slice(0, 7)} names ${hostOf(main.address)} as the address of ${main.name}, and ${why ? `${why}. ${both}. Then run node ci/ops.mjs move next on, then this again` : `${nextLine(state.next)}. Run node ci/ops.mjs move next on first, then this again`}`)
+  }
+  if (order[0] === 'site' && (isNewMain || isUnread) && !backendLists(root, state.backend.commit, main.address)) {
+    refusals.push(`${state.backend.known ? `the live backend ${state.backend.commit.slice(0, 7)} does not know ${hostOf(main.address)}` : `the live backend's commit cannot be read, so whether it knows ${hostOf(main.address)} is unknown`}, the address of ${main.name} at ${sha.slice(0, 7)}, and nobody can sign in while the site alone names it. ${was ? both : `Deploy the backend first: node ci/ops.mjs deploy --backend`}`)
+  }
+  if (order[0] === 'site' && mayLead) {
+    refusals.push(`${state.site.known ? `the live site ${state.site.commit.slice(0, 7)} follows ${NEXT}` : `the live site's commit cannot be read`}, and ${stored ? `${NEXT} is stored` : `Cloudflare did not say whether ${NEXT} is stored`}, so this site may send people to ${hostOf(main.next)}, and ${forgets} that address: nobody could sign in there. Deploy the backend first: node ci/ops.mjs deploy --backend${values.commit ? ` --commit ${sha}` : ''}`)
+  }
+  const storesBack = bringsSwitch && state.site.known && stored === true
+  if (bringsSwitch && state.site.known && stored === null) refusals.push(`Cloudflare did not say whether ${NEXT} is stored. If it is, this site would follow it at once and could send people to ${hostOf(main.next)}. Sign in with npx --yes ${config.wrangler} login in site/, or check the network, then this again`)
+  if (parts.includes('site') && !state.site.known && stored) io.out(`note    ${NEXT} is stored, and its value goes on applying after this deploy`)
+  const storeBack = `printf back | npx --yes ${config.wrangler} secret put ${NEXT}, in site/`
   const { state: moved } = state.move
   const places = placesOf(apps).map(place => {
     const target = sendsTo(place, apps, moved)
@@ -148,6 +180,7 @@ export async function run(argv, io, { now = Date.now, settleClock = () => ({}) }
     ],
   }
   io.out(`Plan: ${order.join(', then ')}${parts.length === 2 ? (runnerFirst ? ' (the runner changed, so the Worker goes first)' : ' (the runner did not change, so the backend goes first)') : ''}.`)
+  if (storesBack) io.out(`  before   ${storeBack}: a value from before is still stored, and the live site does not know it. With back, nobody is sent to ${hostOf(main.next)} when the new site goes live`)
   for (const part of order) for (const step of steps[part]) io.out(`  ${part.padEnd(7)}  ${step}`)
   io.out(`  smoke    ${smokeCommand({ siteUrl, apps, backend: config.backend })}`)
   for (const line of setup) io.out(`refuse  ${line}`)
@@ -184,6 +217,10 @@ export async function run(argv, io, { now = Date.now, settleClock = () => ({}) }
       carried(join(logs, 'site-deploy.log')) &&
       (await settleAll()) &&
       (!runnerVersion || (await waitFor(`the site serves runner ${runnerVersion}`, async () => (await ask(siteUrl, '/runner/manifest.json')).json?.version === runnerVersion))),
+  }
+  if (storesBack && !(await step('next-address', 'npx', ['--yes', config.wrangler, 'secret', 'put', NEXT], { cwd: join(root, 'site'), timeout: 5 * MINUTE, input: 'back', shown: storeBack }))) {
+    io.out(`Not deployed: ${NEXT} still has its old value, and the new site would follow it. Logs are in ${logs}.`)
+    return 1
   }
   for (const part of order) {
     if (!(await deploy[part]())) {

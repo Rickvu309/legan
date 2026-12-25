@@ -10,6 +10,8 @@ A build runs an agent and your own commands on your computer. This page says wha
 
 Nothing can be built until you run `~/.legan/bin/legan repo add` on that computer. Legan's app can't add a repository, a check or a tool folder. It can only use what you added.
 
+A repository lives where builds can't read it. Your home folder is a good place. Legan refuses one, with its Git data, in a system folder such as `/usr` or `/opt`, in the folder of a version manager, or in a folder you opened with `--tools`. On a Mac it must be in your home folder or on another disk. If you move a repository to such a place later, Legan stops building it and says why.
+
 ## What a build can reach
 
 | | The agent | Your checks |
@@ -22,6 +24,10 @@ Nothing can be built until you run `~/.legan/bin/legan repo add` on that compute
 | Commands | Only inside the sandbox | Only inside the sandbox |
 | The internet | The agent talks to its model. It can't search the web, and its commands reach no site | Only your `--install` command and a check you added with `--online-check` |
 
+When Codex builds on your own computer, it also gets your personal instructions in `~/.codex/AGENTS.md`, and sends them to its model. A build that uses an account on another computer doesn't start while that computer has such a file. Your Codex settings and memory stay out of a build. Codex isn't given the list of your skills, but it can use one that the request names.
+
+A build on another computer's account has the same limits: no web search, no connected apps, and none of the settings that a repository brings for Codex.
+
 Commands, your `--install` command and your checks see only these environment variables of the Legan runner:
 
 - The basics: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, `LANG`, `LANGUAGE`, `LC_*`, `TZ` and the temp folder.
@@ -30,6 +36,8 @@ Commands, your `--install` command and your checks see only these environment va
 - The names you add with `--env`. Legan refuses a name that looks like a password, a key, a token or the address of a database, such as `STRIPE_KEY` or `DATABASE_URL`.
 
 The install command runs before the agent starts, on a commit of your default branch, never on what an agent wrote. An online check runs after each build, before you have reviewed it.
+
+**Try the checks** runs your install command and all your checks, the online ones too, on the newest commit of your default branch. It starts no agent and leaves only the commits that `git fetch` gets.
 
 Your checks run in a new copy of the saved commit, with a new copy of the installed packages and new home and temp folders.
 

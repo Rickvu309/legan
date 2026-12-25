@@ -1,0 +1,7 @@
+metadata:
+  purpose: The one list of what a person's work can run on, their signed-in accounts and their own AI addresses, with the names, states and prices every page shows.
+layer: platform
+public: [accounts.ts, accountStates.ts]
+dependencies:
+  - app/src/lib
+max_public_names: 14

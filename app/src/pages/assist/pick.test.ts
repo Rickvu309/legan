@@ -25,3 +25,10 @@ test('a program chosen on the issue after its last run is the one the next messa
   assert.deepEqual(followUpPick(ran, null, { agent: 'claude', model: 'opus', machine: 'laptop' }), { agent: 'claude', model: 'opus', machine: 'laptop' })
   assert.deepEqual(followUpPick(null, null, { agent: 'codex', model: null }), { agent: 'codex', model: null })
 })
+
+test('a model saved in the conversation is not sent along to an address, and another program still is', () => {
+  const own = { agent: 'claude', asked: 'big-model', source: 'asrc_one/1' } as const
+  assert.equal(followUpPick(own, 'opus'), null)
+  assert.equal(followUpPick(own, 'opus', { agent: 'claude', model: 'opus' }), null)
+  assert.deepEqual(followUpPick(own, 'opus', { agent: 'codex', model: null }), { agent: 'codex', model: null })
+})

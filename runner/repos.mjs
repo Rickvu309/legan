@@ -3,10 +3,12 @@ import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { git, gitSaid } from './git.mjs'
-import { mayOpen, nameProblem } from './reach.mjs'
+import { everyBuildReads, holds, installOf, mayOpen, nameProblem, real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
+import { repository } from './report.mjs'
 import { sandboxLines } from './sandbox.mjs'
-import { ANYWHERE, leganHere, usage } from './command.mjs'
+import { ANYWHERE, checkName, leganHere, usage } from './command.mjs'
+import { MAX_REPO_NAME } from './home.mjs'
 
 const URL_REMOTE = /^(?:https?|ssh|git(?:\+ssh)?):\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.+)$/i
 const SCP_REMOTE = /^(?:[^@/\s]+@)?([^/:\s]{2,}):(?!\/)(.+)$/
@@ -104,7 +106,69 @@ export async function inspect(folder) {
   return { key, path: top, remote, defaultBranch: await defaultBranchOf(top, remote), host: key.startsWith('github.com/') ? 'github' : 'other' }
 }
 
-async function problemOf(repo) {
+const FOLDER_READ = 'Builds can read the folder this repository is in, so Legan doesn’t build it there. Move the repository to your home folder, outside any folder you opened with --tools, then add it again.'
+const STORE_READ = 'Builds can read the folder with this repository’s Git data, so Legan doesn’t build it. Clone the repository into your home folder, outside any folder you opened with --tools, then add it again.'
+
+const NOT_SAID = 'Git didn’t say where this repository keeps its data, so Legan doesn’t build it. Run git status in its folder and fix what Git says, then try again.'
+const BESIDE_CODEX = 'Builds with Codex can read the folder that Codex is installed in, and this repository or its Git data is there. Move the repository to another folder and add it again, or build with Claude Code.'
+
+function unquoted(path) {
+  try {
+    return path.startsWith('"') ? JSON.parse(path) : path
+  } catch {
+    return path
+  }
+}
+
+const gitLines = async (args, path) => {
+  const { ok, stdout, stderr } = await git(args, { cwd: path })
+  return { ok, dead: /not a git repository/i.test(stderr), lines: stdout.split('\n').filter(Boolean) }
+}
+
+async function placesOf({ path }) {
+  const [own, counted] = await Promise.all([
+    gitLines(['rev-parse', '--git-dir', '--git-common-dir', '--git-path', 'objects', '--git-path', 'objects/pack'], path),
+    gitLines(['-c', 'core.quotePath=false', 'count-objects', '-v'], path),
+  ])
+  const [gitDir, common, objects, packs] = own.lines
+  const borrowed = counted.lines.filter(line => line.startsWith('alternate: ')).map(line => unquoted(line.slice('alternate: '.length)))
+  const at = place => place ? real(resolve(path, place)) : null
+  const store = [gitDir, common, objects, ...borrowed].map(at)
+  return {
+    folder: real(path), dead: own.dead,
+    known: own.ok && counted.ok && store.every(Boolean),
+    store: [...store, at(packs)].filter(Boolean),
+  }
+}
+
+function readIn({ folder, store }, folders) {
+  const opened = folders.map(real).filter(Boolean)
+  if (opened.some(open => holds(open, folder))) return FOLDER_READ
+  return store.some(place => opened.some(open => holds(open, place) || holds(place, open))) ? STORE_READ : null
+}
+
+const openedFor = ({ tools = [] }) => tools.filter(mayOpen)
+
+const holdsSecret = (text, secrets) => secrets.some(secret => String(text).toLowerCase().includes(secret.toLowerCase()))
+
+export async function placeProblem(repo, repos = [], { codex = null, secrets = [] } = {}) {
+  const places = await placesOf(repo)
+  const problem = everyBuildReads(places.folder) ? FOLDER_READ : places.store.some(everyBuildReads) ? STORE_READ : readIn(places, toolFolders(repo.tools))
+  if (problem) return problem
+  if (!places.known) return NOT_SAID
+  if (codex && readIn(places, installOf(codex))) return BESIDE_CODEX
+  if (!openedFor(repo).length) return null
+  for (const other of repos) {
+    if (other.key === repo.key || !existsSync(other.path)) continue
+    const named = holdsSecret(other.key, secrets) ? 'another repository' : other.key
+    const theirs = await placesOf(other)
+    if (readIn(theirs, openedFor(repo))) return `Builds of this repository could read ${named} in a folder you opened with --tools. Move that repository to another folder, or remove this repository and add it again without that --tools folder.`
+    if (!theirs.known && !theirs.dead) return `Git didn’t say where ${named} keeps its data, so Legan can’t tell if builds of this repository could read it. Run git status in the folder of that repository and fix what Git says, then try again.`
+  }
+  return null
+}
+
+async function problemOf(repo, repos, secrets) {
   if (!existsSync(repo.path)) return 'The folder is gone from this computer.'
   try {
     const { ok, missing } = await git(['rev-parse', '--show-toplevel'], { cwd: repo.path })
@@ -112,28 +176,38 @@ async function problemOf(repo) {
     if (!ok) return 'The folder is no longer a Git repository.'
     const { key } = await remoteOf(repo.path)
     if (key !== repo.key) return 'The folder now belongs to another repository. Add it again on this computer.'
-    return await localProblem(repo.path)
+    return await placeProblem(repo, repos, { secrets }) ?? await localProblem(repo.path)
   } catch (error) {
     return error.message
   }
 }
 
 const shownRepo = ({ key, name, defaultBranch, host, install, env, checks, tests }) => ({
-  key, name, defaultBranch, host, ...(install && { install: redact(install) }), ...(env?.length && { env }), checks: checks.map(check => ({ name: redact(check.name), command: redact(check.command), online: check.online === true })), ...(tests?.length && { tests }),
+  key, name, defaultBranch, host, ...(install && { install }), ...(env?.length && { env }), checks: checks.map(({ name: label, command, online }) => ({ name: label, command, online: online === true })), ...(tests?.length && { tests }),
 })
 
-export const savedRepos = home => home.readRepos().map(shownRepo)
+function toShow(home, log = () => {}) {
+  const secrets = home.secrets()
+  const repos = home.readRepos()
+  const kept = repos.map(repo => ({ repo, shown: repository(shownRepo(repo), secrets) })).filter(({ shown }) => shown)
+  if (kept.length < repos.length) log('A repository is not shown in Legan, because its address holds a key that is saved on this computer.')
+  return kept
+}
 
-export async function reportRepos(home) {
-  return Promise.all(home.readRepos().map(async repo => {
-    const problem = await problemOf(repo)
-    return { ...shownRepo(repo), ...(problem && { problem }) }
+export const savedRepos = home => toShow(home).map(({ shown }) => shown)
+
+export async function reportRepos(home, log) {
+  const repos = home.readRepos()
+  const secrets = home.secrets()
+  return Promise.all(toShow(home, log).map(async ({ repo, shown }) => {
+    const problem = await problemOf(repo, repos, secrets)
+    return { ...shown, ...(problem && { problem }) }
   }))
 }
 
 const SAVED = ['name', 'install', 'checks', 'tests', 'tools', 'env']
 
-const checkOf = ({ command, online }) => ({ name: command.length > 80 ? `${command.slice(0, 79)}…` : command, command, online })
+const checkOf = ({ command, online }, secrets) => ({ name: checkName(command, secrets), command, online })
 const checkLines = checks => checks.map(({ command, online }) => `  ${command}${online ? '  (with the internet)' : ''}`)
 const inShell = text => /["$`\\!]/.test(text) ? `'${text.replaceAll("'", `'\\''`)}'` : `"${text}"`
 
@@ -166,6 +240,7 @@ function namesOf(wanted) {
 
 async function add(home, target, { asked, install, name, tests, tools, env }, print) {
   const known = home.readRepos()
+  const secrets = home.secrets()
   const folder = existsSync(resolve(target)) ? target : known.find(({ key }) => key === target)?.path ?? target
   const wanted = new Map(asked.map(({ command, online }) => [command.trim(), online]))
   const commands = [...wanted.keys()]
@@ -177,12 +252,14 @@ async function add(home, target, { asked, install, name, tests, tools, env }, pr
   const found = await inspect(folder)
   const before = known.find(({ key }) => key === found.key)
   const given = {
-    name: name?.trim().slice(0, 100) || null, install: install?.trim(),
-    checks: commands.length ? commands.map(command => checkOf({ command, online: wanted.get(command) })) : null, tests: patterns, tools: tools ? toolsOf(tools) : null, env: env ? namesOf(env) : null,
+    name: redact(name ?? '', secrets).trim().slice(0, MAX_REPO_NAME) || null, install: install?.trim(),
+    checks: commands.length ? commands.map(command => checkOf({ command, online: wanted.get(command) }, secrets)) : null, tests: patterns, tools: tools ? toolsOf(tools) : null, env: env ? namesOf(env) : null,
   }
   const kept = SAVED.map(option => [option, given[option] ?? before?.[option]]).filter(([, value]) => value?.length)
   const repo = { ...found, name: found.key.split('/').at(-1), checks: [], ...Object.fromEntries(kept) }
   const others = known.filter(({ key }) => key !== repo.key)
+  const misplaced = await placeProblem(repo, others) ?? readIn(await placesOf(repo), others.flatMap(openedFor))
+  if (misplaced) throw new Error(misplaced)
   home.writeRepos([...others, repo].sort((a, b) => a.key.localeCompare(b.key)))
   print(`Legan may now build work in ${repo.key}, from its ${repo.defaultBranch} branch. Your files in ${repo.path} are never changed.`)
   if (repo.host === 'other') print('Legan opens pull requests only on github.com. Work you accept here stays on its own branch in this folder.')
@@ -209,7 +286,7 @@ function remove(home, named, print) {
 async function list(home, print) {
   const repos = home.readRepos()
   if (!repos.length) print(`Legan can’t build in any repository on this computer. Add one with: ${leganHere()} repo add <folder>`)
-  const problems = await Promise.all(repos.map(problemOf))
+  const problems = await Promise.all(repos.map(repo => problemOf(repo, repos)))
   for (const [index, { key, path, install, checks, tests = [], tools = [], env = [] }] of repos.entries()) {
     print(`${key} in ${path.replace(homedir(), '~')}`)
     if (problems[index]) print(`  Not usable: ${problems[index]}`)

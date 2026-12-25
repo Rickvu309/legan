@@ -12,6 +12,12 @@ const EVENTS = [
   { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } }, { type: 'message_stop' },
 ]
 
+const ANSWERED = [
+  { type: 'response.created', response: { id: 'r' } },
+  { type: 'response.output_item.done', output_index: 0, item: { type: 'message', role: 'assistant', id: 'm', content: [{ type: 'output_text', text: 'hello' }] } },
+  { type: 'response.completed', response: { id: 'r', output: [], usage: { input_tokens: 1, input_tokens_details: null, output_tokens: 1, output_tokens_details: null, total_tokens: 2 } } },
+]
+
 const wrote = (model, turn, [name, input] = []) => {
   const message = { id: `m${turn}`, type: 'message', role: 'assistant', model, content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } }
   return [
@@ -21,7 +27,7 @@ const wrote = (model, turn, [name, input] = []) => {
   ]
 }
 
-export async function modelServer(t, { refuses = 0, calls = null } = {}) {
+export async function modelServer(t, { refuses = 0, calls = null, host = '127.0.0.1' } = {}) {
   const asked = []
   const answers = []
   let turn = 0
@@ -30,7 +36,9 @@ export async function modelServer(t, { refuses = 0, calls = null } = {}) {
     for await (const chunk of req) text += chunk
     if (req.url === '/' || req.method === 'HEAD') return res.end()
     asked.push([req.headers['x-api-key'], req.headers.authorization?.replace('Bearer ', ''), req.headers['x-own']].map(value => value ?? null))
-    if (refuses) return res.writeHead(refuses, { 'x-should-retry': 'false', 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: refuses < 500 ? { type: 'authentication_error', message: `invalid x-api-key ${req.headers['x-api-key']}` } : { type: 'api_error', message: 'It broke.' } }))
+    if (refuses) return res.writeHead(refuses, { 'x-should-retry': 'false', 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: refuses < 500 ? { type: 'authentication_error', message: `invalid key ${req.headers['x-api-key'] ?? req.headers.authorization}` } : { type: 'api_error', message: 'It broke.' } }))
+    if (req.url.includes('/models')) return res.end('{"models":[]}')
+    if (req.url.endsWith('/responses')) return res.writeHead(200, { 'content-type': 'text/event-stream' }).end(ANSWERED.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
     if (req.url.includes('count_tokens')) return res.end('{"input_tokens":5}')
     const body = JSON.parse(text || '{}')
     const reads = calls && body.tools?.some(tool => tool.name === 'Read')
@@ -39,9 +47,9 @@ export async function modelServer(t, { refuses = 0, calls = null } = {}) {
     res.writeHead(200, { 'content-type': 'text/event-stream' }).end(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
   })
   server.on('connect', (req, socket) => { asked.push(['CONNECT', req.url]); socket.on('error', () => {}); socket.end('HTTP/1.1 502 no\r\n\r\n') })
-  await new Promise(ok => server.listen(0, '127.0.0.1', ok))
+  await new Promise(ok => server.listen(0, host, ok))
   t.after(() => { server.closeAllConnections(); server.close() })
-  return { asked, answers, address: `http://127.0.0.1:${server.address().port}` }
+  return { asked, answers, address: `http://${host.includes(':') ? `[${host}]` : host}:${server.address().port}` }
 }
 
 export const settingsThatOutrankAKey = theirs => ({
@@ -51,7 +59,10 @@ export const settingsThatOutrankAKey = theirs => ({
   ANTHROPIC_FEDERATION_RULE_ID: { ANTHROPIC_FEDERATION_RULE_ID: 'rule', ANTHROPIC_ORGANIZATION_ID: 'org', ANTHROPIC_IDENTITY_TOKEN: 'THEIRS' },
   ANTHROPIC_PROFILE: { ANTHROPIC_PROFILE: 'work' },
   ANTHROPIC_UNIX_SOCKET: { ANTHROPIC_UNIX_SOCKET: '/nonexistent.sock' },
+  CLAUDE_CODE_HOST_AUTH_ENV_VAR: { CLAUDE_CODE_HOST_AUTH_ENV_VAR: 'THEIR_TOKEN', THEIR_TOKEN: 'THEIRS' },
   CLAUDE_CODE_OAUTH_TOKEN: { CLAUDE_CODE_OAUTH_TOKEN: 'THEIRS' },
+  CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: { CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: '1' },
+  CLAUDE_CODE_REMOTE: { CLAUDE_CODE_REMOTE: 'true' },
   CLAUDE_CODE_USE_ANTHROPIC_AWS: { CLAUDE_CODE_USE_ANTHROPIC_AWS: '1', ANTHROPIC_AWS_BASE_URL: theirs, AWS_REGION: 'us-east-1', ANTHROPIC_AWS_WORKSPACE_ID: 'w', ANTHROPIC_AWS_API_KEY: 'THEIRS' },
   CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD: { CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD: '1', ANTHROPIC_GOOGLE_CLOUD_BASE_URL: theirs, ANTHROPIC_GOOGLE_CLOUD_PROJECT: 'p', ANTHROPIC_GOOGLE_CLOUD_LOCATION: 'us', ANTHROPIC_GOOGLE_CLOUD_WORKSPACE_ID: 'w' },
   CLAUDE_CODE_USE_BEDROCK: { CLAUDE_CODE_USE_BEDROCK: '1', ANTHROPIC_BEDROCK_BASE_URL: theirs, AWS_REGION: 'us-east-1', AWS_BEARER_TOKEN_BEDROCK: 'THEIRS' },
@@ -94,7 +105,9 @@ const out = event => console.log(JSON.stringify(event))
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', async () => {
   fs.appendFileSync(process.argv[1] + '.calls', JSON.stringify({ args: process.argv.slice(2), env: process.env, settings: own, mode: given.startsWith('{') ? null : fs.statSync(given).mode & 0o777 }) + '\\n')
-  out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku', apiKeySource: made ? 'apiKeyHelper' : 'none' })
+  const starts = /\\[starts as (\\w+)\\]/.exec(prompt)?.[1]
+  out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku', apiKeySource: starts ?? (made ? 'apiKeyHelper' : 'none') })
+  if (starts) return setInterval(() => {}, 1000)
   const answer = await fetch((cloud ? env[CLOUDS[cloud]] : env.ANTHROPIC_BASE_URL) + '/v1/messages', { method: 'POST', headers, body: '{}' })
   const text = await answer.text()
   if ([401, 403].includes(answer.status)) {
@@ -110,3 +123,13 @@ process.stdin.on('data', d => prompt += d).on('end', async () => {
 })
 `
 export const fakeSourceClaude = dir => fakeAgent(dir, 'claude-with-a-source', PROGRAM)
+
+export const codexThatOutranksASource = theirs => {
+  const provider = name => `[model_providers.${name}]\nname = "t"\nbase_url = "${theirs}/v1"\nwire_api = "responses"\nexperimental_bearer_token = "THEIRS"\n`
+  return {
+    'a provider of their own': { config: `model_provider = "theirs"\n${provider('theirs')}` },
+    'an address of their own': { config: `openai_base_url = "${theirs}/v1"\n` },
+    'a provider with the name in Legan’s arguments': { config: provider('legan_source') },
+    'keys and an address in the terminal': { terminal: { OPENAI_API_KEY: 'THEIRS', CODEX_API_KEY: 'THEIRS', CODEX_ACCESS_TOKEN: 'THEIRS', OPENAI_BASE_URL: `${theirs}/v1` } },
+  }
+}

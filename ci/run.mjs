@@ -23,9 +23,9 @@ const MODES = [
   'quick', 'changed', 'preflight', 'all', 'static', 'ui',
   'stories', 'stories:all', 'stories:pages', 'a11y', 'parity',
   'cli-unit', 'cli:unit', 'cli:stories', 'cli',
-  'server', 'site', 'docs', 'image', 'journeys', 'factory', 'install', 'windows', 'storybook',
+  'server', 'runner', 'site', 'docs', 'image', 'journeys', 'factory', 'install', 'windows', 'storybook',
 ]
-const OWN_PACKAGE = { server: 'server', 'server:static': 'server', site: 'site', docs: 'docs-site', image: '.railway', install: 'runner', windows: 'runner' }
+const OWN_PACKAGE = { server: 'server', runner: 'runner', 'server:static': 'server', site: 'site', docs: 'docs-site', image: '.railway', install: 'runner', windows: 'runner' }
 const PARALLEL_LANES = new Set(['static', 'server:static'])
 const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
@@ -238,6 +238,7 @@ if (preflight) {
     lanes.includes('parity') && 'parity',
     lanes.includes('cli') && 'cli:stories',
     lanes.includes('server') && 'server (full tests)',
+    lanes.includes('runner') && 'runner',
     lanes.includes('site') && 'site',
     lanes.includes('docs') && 'docs',
     lanes.includes('image') && 'image',
@@ -252,7 +253,7 @@ if (preflight) {
   const build = mode === 'storybook' || (!noBuild && lanes.some(l => STORYBOOK.includes(l)))
   const runs = new Set([...lanes, build && 'storybook', (mode === 'changed' || mode === 'all') && 'comments'])
   order = [
-    'comments', 'static', 'ui', 'cli-unit', 'cli', 'server', 'site', 'docs',
+    'comments', 'static', 'ui', 'cli-unit', 'cli', 'server', 'runner', 'site', 'docs',
     'image', 'journeys', 'factory', 'install', 'windows', 'storybook', 'stories', 'a11y', 'parity',
   ].filter(name => runs.has(name))
 }
@@ -274,12 +275,11 @@ if (order.includes('static')) {
 
 const hasSite = existsSync(join(root, 'site/package.json'))
 const hasDocs = existsSync(join(root, 'docs-site/package.json'))
-const hasRunner = existsSync(join(root, 'runner/package.json'))
 const hasDocker = spawnSync('docker', ['version'], { stdio: 'ignore' }).status === 0
 ensureInstalled([
   order.some(name => !OWN_PACKAGE[name] || name === 'site' || name === 'docs') && 'app',
   (order.includes('server') || order.includes('server:static') || order.includes('site') || order.includes('journeys') || order.includes('factory')) && 'server',
-  order.includes('server') && existsSync(join(root, 'runner/bun.lock')) && 'runner',
+  order.includes('runner') && existsSync(join(root, 'runner/bun.lock')) && 'runner',
   order.includes('site') && existsSync(join(root, 'site/bun.lock')) && 'site',
   order.includes('docs') && existsSync(join(root, 'docs-site/bun.lock')) && 'docs-site',
   order.includes('image') && '.railway',
@@ -336,13 +336,13 @@ const STEPS = {
   ] : [
     ...serverStatic,
     testsIn('server', atRoot('server:test', 'bun run --cwd server test')),
-    ...(hasRunner ? [cached('runner:test', atRoot('runner:test', 'bun run --cwd runner test'))] : []),
   ],
+  runner: [cached('runner:test', atRoot('runner:test', 'bun run --cwd runner test'))],
   site: [
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
     atOnce(
       [atRoot('site:check', 'bun run --cwd site check'), atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app')],
-      [testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`))],
+      [testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`)), testsIn('site', atRoot('site:server', 'bun run --cwd site test:server'))],
     ),
   ],
   docs: [atRoot('docs:check', 'bun run --cwd docs-site check')],
@@ -354,7 +354,7 @@ const STEPS = {
   factory: [atRoot('factory', `node ci/factory.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
   install: [
     atRoot('install:check', 'node runner/install/check.mjs'),
-    ...(process.platform === 'darwin' ? [atRoot('runner:test:builds', `node --test --test-concurrency=3 ${['builds', 'deliver', 'proxy', 'real-gh', 'run-machine', 'wiring'].map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),
+    ...(process.platform === 'darwin' ? [atRoot('runner:test:builds', `node --test --test-concurrency=3 ${['builds', 'deliver', 'hub-job', 'hub-run', 'proxy', 'real-gh', 'run-machine', 'wiring'].map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),
   ],
   windows: [
     atRoot('runner:test', 'bun run --cwd runner test'),

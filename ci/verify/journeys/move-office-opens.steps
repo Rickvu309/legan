@@ -1,0 +1,111 @@
+sign-in ann@verify-legan.test
+go /workbench
+drawn
+click button Add computer
+find dialog Add computer
+connect-computer
+see Claude Code is ready
+click button Done
+find-no dialog Add computer
+go /issues
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Count the beans
+click button Create issue
+find-no dialog New issue
+click button Count the beans
+url /issue/
+drawn
+copy-link
+move on
+move split
+address task
+go /issues
+url {site}/login?app=task
+mail-later
+sign-in-here ann@verify-legan.test
+address task
+url {task}/
+drawn
+note Before the switch, all at task.: a work item open in tab A, a run that is going in tab C and an unsent message in tab B
+open {link}
+url {task}{path}
+drawn
+tab C
+go /workbench
+drawn
+click textbox Message Legan
+type {stand-in:until-told} Count the stock until I say stop
+press Enter
+url /workbench/
+see Working until told to finish.
+tab B
+go /workbench
+drawn
+click textbox Message Legan
+type {stand-in:report} Write a short note about oat milk
+unsent task has oat milk
+note The switch: office. opens while all three tabs are open, and each of them goes on at task.
+move next on
+tab A
+fill textbox Title = Count the beans twice
+press Enter
+server issues has Count the beans twice
+still-open
+url {task}{path}
+tab C
+agent-finish
+wait run settled done
+see Finished when told.
+still-open
+same-computer
+shot run-finished-at-the-old-address
+note An old link to task. opens the same page at office., with no new sign-in
+tab B
+open {link}
+url {office}{path}
+drawn
+value textbox Title = Count the beans twice
+shot old-link-at-office
+note The unsent message comes along, once, and can be sent
+address office
+go /workbench
+url {office}/
+drawn
+value textbox Message Legan = {stand-in:report} Write a short note about oat milk
+unsent task has no oat milk
+click textbox Message Legan
+press Enter
+url /workbench/
+wait run settled done
+see Wrote report.md
+server new agentSessions has once oat milk
+note Text typed later in the tab still open at task. comes along at the next start
+tab A
+still-open
+fill textbox Leave a comment… = Ask the roaster on Monday
+unsent task has Ask the roaster on Monday
+tab B
+open {link}
+url {office}{path}
+drawn
+value textbox Leave a comment… = Ask the roaster on Monday
+unsent task has no Ask the roaster on Monday
+note Logging out at office. ends every sign-in and leaves nothing of this account at any address
+click button ~Workspace menu
+click menuitem ~Log out
+find alertdialog 1 draft isn’t sent yet
+click button Log out and lose it
+url {site}/login
+signed-out office
+signed-out site
+unsent office has no Ask the roaster on Monday
+unsent task has no Ask the roaster on Monday
+workspace-copy office has no Count the beans
+workspace-copy task has no Count the beans
+workspace-copy site has no Count the beans
+address task
+open /app/unsent
+url {task}/app/unsent
+find link Log in

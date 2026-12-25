@@ -18,20 +18,25 @@ export class TelegramError extends Error {
   }
 }
 
+export type MessageButton = { label: string } & ({ data: string } | { url: string })
+
 export type TelegramApi = {
-  sendMessage(chatId: number, text: string, replyTo: number | null): Promise<number>
+  sendMessage(chatId: number, text: string, replyTo: number | null, buttons?: readonly MessageButton[]): Promise<number>
   sendBlocks(chatId: number, blocks: readonly RichBlock[], replyTo: number | null): Promise<number>
+  editMessage(chatId: number, messageId: number, text: string | null, buttons?: readonly MessageButton[]): Promise<void>
+  answerPress(pressId: string, text: string): Promise<void>
   sendTyping(chatId: number): Promise<void>
   sendDocument(chatId: number, file: { name: string; bytes: Uint8Array }, caption: string, replyTo: number | null): Promise<number>
   getFile(fileId: string): Promise<{ path: string; size: number | null }>
   download(path: string): Promise<Uint8Array>
   getMe(): Promise<{ id: number; username: string }>
-  setWebhook(url: string, secret: string): Promise<void>
+  setWebhook(url: string, secret: string, waiting: 'drop' | 'keep'): Promise<void>
+  webhookUrl(): Promise<string>
   deleteWebhook(): Promise<void>
   setMyCommands(commands: ReadonlyArray<{ command: string; description: string }>): Promise<void>
 }
 
-export const ALLOWED_UPDATES: readonly string[] = ['message']
+export const ALLOWED_UPDATES: readonly string[] = ['message', 'callback_query']
 
 type Answer = { ok: boolean; result?: unknown; description?: string; error_code?: number; parameters?: { retry_after?: unknown } }
 
@@ -43,6 +48,8 @@ const retryAfterMs = (answer: Answer | null): number | null => {
 const whyOf = (answer: Answer | null): string | null => answer?.description?.replace(/["“][^]*["”]/, '“…”').slice(0, 200) ?? null
 
 const reply = (replyTo: number | null) => (replyTo === null ? {} : { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } })
+
+const keyboard = (buttons: readonly MessageButton[]) => (buttons.length ? { reply_markup: { inline_keyboard: [buttons.map(one => ({ text: one.label, ...('url' in one ? { url: one.url } : { callback_data: one.data }) }))] } } : {})
 
 const messageId = (result: unknown) => {
   const id = (result as { message_id?: unknown } | null)?.message_id
@@ -64,11 +71,19 @@ export function telegramApi(base: string, token: string, timeoutMs = 20_000): Te
     return answer.result
   }
   return {
-    async sendMessage(chatId, text, replyTo) {
-      return messageId(await call('sendMessage', JSON.stringify({ chat_id: chatId, text, link_preview_options: { is_disabled: true }, ...reply(replyTo) }), { 'content-type': 'application/json' }))
+    async sendMessage(chatId, text, replyTo, buttons = []) {
+      return messageId(await call('sendMessage', JSON.stringify({ chat_id: chatId, text, link_preview_options: { is_disabled: true }, ...reply(replyTo), ...keyboard(buttons) }), { 'content-type': 'application/json' }))
     },
     async sendBlocks(chatId, blocks, replyTo) {
       return messageId(await call('sendRichMessage', JSON.stringify({ chat_id: chatId, rich_message: { blocks, skip_entity_detection: true }, ...reply(replyTo) }), { 'content-type': 'application/json' }))
+    },
+    async editMessage(chatId, sentId, text, buttons = []) {
+      const where = { chat_id: chatId, message_id: sentId, ...keyboard(buttons) }
+      if (text === null) await call('editMessageReplyMarkup', JSON.stringify(where), { 'content-type': 'application/json' })
+      else await call('editMessageText', JSON.stringify({ ...where, text, link_preview_options: { is_disabled: true } }), { 'content-type': 'application/json' })
+    },
+    async answerPress(pressId, text) {
+      await call('answerCallbackQuery', JSON.stringify({ callback_query_id: pressId, text }), { 'content-type': 'application/json' })
     },
     async sendTyping(chatId) {
       await call('sendChatAction', JSON.stringify({ chat_id: chatId, action: 'typing' }), { 'content-type': 'application/json' })
@@ -91,8 +106,13 @@ export function telegramApi(base: string, token: string, timeoutMs = 20_000): Te
       if (typeof result?.id !== 'number' || typeof result.username !== 'string' || result.is_bot !== true) throw new TelegramError('Telegram getMe answered without a bot', true, 200)
       return { id: result.id, username: result.username }
     },
-    async setWebhook(url, secret) {
-      await call('setWebhook', JSON.stringify({ url, secret_token: secret, allowed_updates: ALLOWED_UPDATES, drop_pending_updates: true }), { 'content-type': 'application/json' })
+    async setWebhook(url, secret, waiting) {
+      await call('setWebhook', JSON.stringify({ url, secret_token: secret, allowed_updates: ALLOWED_UPDATES, drop_pending_updates: waiting === 'drop' }), { 'content-type': 'application/json' })
+    },
+    async webhookUrl() {
+      const result = (await call('getWebhookInfo', '{}', { 'content-type': 'application/json' })) as { url?: unknown } | null
+      if (typeof result?.url !== 'string') throw new TelegramError('Telegram getWebhookInfo answered without an address', true, 200)
+      return result.url
     },
     async deleteWebhook() {
       await call('deleteWebhook', JSON.stringify({ drop_pending_updates: true }), { 'content-type': 'application/json' })

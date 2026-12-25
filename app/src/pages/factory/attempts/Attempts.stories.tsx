@@ -1,19 +1,20 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { saveDraft } from '../../../lib/drafts.ts'
-import { getState, patch } from '../../../lib/store.ts'
+import { navigate } from '../../../lib/router.ts'
+import { getState, patch, update } from '../../../lib/store.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
 import { nowMs } from '../kit/clock.ts'
 import { SAFE_AFTER_MS } from './useBuild.tsx'
-import { ORDER, THERE, at, attempt, check, evidence, review, show, type Scene } from './samples.ts'
+import { ORDER, THERE, answersAtOnce, at, attempt, check, evidence, review, show, slowAnswers, type Scene } from './samples.ts'
 
 const meta = {
   title: 'Pages/Work order attempts',
   id: 'pages-attempts',
   tags: ['!autodocs'],
   parameters: pageParameters,
-  beforeEach: () => () => { Object.assign(standIn, { reachable: true, refusesEdits: false, waitMs: 0 }) },
+  beforeEach: () => () => { answersAtOnce(); Object.assign(standIn, { reachable: true, refusesEdits: false, waitMs: 0 }) },
 } satisfies Meta
 
 export default meta
@@ -73,6 +74,97 @@ export const Blocked: Story = {
     const next = await side(canvasElement)
     await expect(await within(canvasElement).findByText(/Studio Mac has been offline since/)).toBeVisible()
     await expect(next.getByRole('button', { name: 'Build' })).toHaveAttribute('aria-disabled', 'true')
+  },
+}
+
+const studioIs = (status: 'online' | 'offline') => update(s => ({ computers: s.computers!.map(one => one.id === 'studio' ? { ...one, status, lastSeenAt: at(3) } : one) }))
+const later = () => new Promise(resolve => setTimeout(resolve, 300))
+
+async function pressWhileChecking(canvas: HTMLElement, status: 'online' | 'offline' = 'online') {
+  const build = await (await side(canvas)).findByRole('button', { name: 'Build' })
+  await waitFor(() => expect(build).not.toHaveAttribute('aria-disabled'))
+  await later()
+  const arrive = slowAnswers()
+  studioIs(status)
+  await later()
+  await userEvent.click(build)
+  await waitFor(() => expect(build, 'the press is waiting').toHaveAttribute('aria-busy', 'true'))
+  await expect(attempts()).toHaveLength(0)
+  return arrive
+}
+
+export const PressWhenTheComputerIsBack: Story = {
+  ...scene({ stage: 'failed', attempts: [attempt(1, 'failed', { reason: 'disk_full' })], computers: { status: 'offline' } }),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText(/Studio Mac has been offline since/)).toBeVisible()
+    const arrive = slowAnswers()
+    studioIs('online')
+    await later()
+    const again = (await side(canvasElement)).getByRole('button', { name: 'Build again' })
+    await userEvent.dblClick(again)
+    await waitFor(() => expect(again, 'the press is waiting').toHaveAttribute('aria-busy', 'true'))
+    await expect(attempts()).toHaveLength(1)
+    arrive()
+    await card(canvasElement, 2)
+    await later()
+    await expect(attempts().map(({ n, state }) => [n, state])).toEqual([[1, 'failed'], [2, 'queued']])
+  },
+}
+
+export const PressWaits: Story = {
+  ...scene({ stage: 'ready' }),
+  play: async ({ canvasElement }) => { await pressWhileChecking(canvasElement) },
+}
+
+export const PressThenBlocked: Story = {
+  ...scene({ stage: 'ready' }),
+  play: async ({ canvasElement }) => {
+    const arrive = await pressWhileChecking(canvasElement, 'offline')
+    arrive()
+    await waitFor(() => expect(screen.getAllByText(/^Studio Mac has been offline since/), 'beside the button and as an answer to the press').toHaveLength(2))
+    await later()
+    await expect(attempts()).toHaveLength(0)
+  },
+}
+
+export const PressThenAnotherChoice: Story = {
+  ...scene({ stage: 'ready' }),
+  play: async ({ canvasElement }) => {
+    const arrive = await pressWhileChecking(canvasElement)
+    patch('workOrders', ORDER, { target: { machine: 'desk', account: 'a-desk', model: null } })
+    await waitFor(() => expect(screen.getByText('The page changed, so nothing was built.')).toBeVisible())
+    arrive()
+    await later()
+    await expect(attempts()).toHaveLength(0)
+  },
+}
+
+export const PressThenLeft: Story = {
+  ...scene({ stage: 'ready' }),
+  play: async ({ canvasElement }) => {
+    const arrive = await pressWhileChecking(canvasElement)
+    navigate('/work-orders')
+    await waitFor(() => expect(screen.getByText('The page changed, so nothing was built.')).toBeVisible())
+    arrive()
+    await later()
+    await expect(attempts()).toHaveLength(0)
+  },
+}
+
+export const PressInCheckSetup: Story = {
+  ...scene({ stage: 'ready' }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await (await side(canvasElement)).findByRole('button', { name: 'Check setup' }))
+    const build = within(await screen.findByRole('dialog')).getByRole('button', { name: 'Build' })
+    await waitFor(() => expect(build).not.toHaveAttribute('aria-disabled'))
+    await later()
+    const arrive = slowAnswers()
+    studioIs('online')
+    await later()
+    await userEvent.click(build)
+    await waitFor(() => expect(build, 'the press is waiting').toHaveAttribute('aria-busy', 'true'))
+    arrive()
+    await waitFor(() => expect(attempts()).toHaveLength(1))
   },
 }
 
@@ -218,7 +310,8 @@ export const FailedAndStillBlocked: Story = {
     const canvas = within(canvasElement)
     await waitFor(() => expect(canvas.getAllByRole('button', { name: 'Copy ~/.legan/bin/legan account login claude' })).toHaveLength(1))
     await expect((await card(canvasElement, 1)).getByText('The Claude Code sign-in on Workstation has expired')).toBeVisible()
-    await expect((await side(canvasElement)).getByRole('button', { name: 'Build again' })).toHaveAttribute('aria-disabled', 'true')
+    const again = (await side(canvasElement)).getByRole('button', { name: 'Build again' })
+    await waitFor(() => expect(again).toHaveAttribute('aria-disabled', 'true'))
   },
 }
 export const FailedOnTheAccountOnAPhone: Story = phone('failed-on-the-account')

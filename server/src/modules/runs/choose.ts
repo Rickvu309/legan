@@ -2,8 +2,9 @@ import { z } from 'zod'
 import { HttpError } from '../../platform/index.ts'
 import { isHubKey } from '../machines/index.ts'
 import type { QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceState, WorkKind } from '../../../../shared/index.ts'
-import { decide, mayUse, placeFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts } from './rule.ts'
-import { defaultComputer, settingFor } from './setting.ts'
+import { modelName } from '../machines/index.ts'
+import { decide, mayUse, placeFor, usualFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts } from './rule.ts'
+import { defaultAgent, defaultComputer, settingFor } from './setting.ts'
 import { AGENT_NAMES, isAddress, saysWaiting } from './waits.ts'
 
 export type Known = SourceFacts & { settings: unknown; blocked: ReadonlyMap<string, 'runner_outdated' | 'windows'>; knowModes: ReadonlySet<string>; limits: ReadonlyMap<string, number>; builders: ReadonlySet<string> }
@@ -15,7 +16,7 @@ const NEEDS_RUNNER: ReadonlySet<WorkKind> = new Set(['chat', 'document', 'messag
 const AFTER_THE_COMPUTER: ReadonlySet<SourceState> = new Set(['ready', 'signed_out', 'expired', 'changed', 'disconnected', 'runner_outdated', 'hub_off'])
 
 const program = z.enum(['claude', 'codex'])
-const rest = { model: z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i).nullish(), machine: z.string().min(1).max(100).nullish() }
+const rest = { model: modelName.nullish(), machine: z.string().min(1).max(100).nullish() }
 const pickSchema = z.union([z.object({ source: z.string().min(1).max(200), ...rest }), z.object({ agent: program, ...rest })])
 
 export const readPick = (value: unknown): SourcePick | null => (value === undefined || value === null ? null : pickSchema.parse(value))
@@ -82,6 +83,16 @@ export function choose(asked: Asked, known: Known): Choice {
     throw new HttpError(reason === 'cannot_start' ? 409 : reason === 'not_your_source' ? 403 : 422, reason, text)
   }
   return { ...decision, account: signInAt(known, decision.source, decision.lender ?? decision.machine), waiting: decision.bound && says(asked.kind, decision.bound, decision, known) }
+}
+
+const names = (source: string | null | undefined): boolean => isAddress(source ?? null) || isHubKey(source)
+
+export function namesItsOwn({ kind, pick = null, agent = null }: { kind: WorkKind; pick?: SourcePick | null; agent?: Bound['agent'] | null }, settings: unknown, latest: (Pick<Earlier, 'source' | 'agent'> & { bound: Bound | null }) | null = null): boolean {
+  if (pick?.source) return names(pick.source)
+  const setting = settingFor(kind, settings)
+  const usual = [setting.agent, defaultAgent(settings).agent, null]
+  const decides = pick ? usualFor<Pick<Earlier, 'source' | 'agent'>>(pick.agent, latest, setting) : latest ? usualFor(agent ?? latest.agent, latest) : usual.includes(agent) ? setting : null
+  return names(decides?.source) && !(decides === latest && latest?.bound?.hubBecause)
 }
 
 export function answerFor(asked: Asked, known: Known): SourceAnswer {

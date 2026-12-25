@@ -49,7 +49,8 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 | `CHANNELS_WORK_PER_HOUR`, `CHANNELS_CHAT_TURNS_PER_HOUR` | Defaults 20 and 60. How many pieces of work, and how many chat turns, one account can start in an hour by email and Telegram. Messages above it wait | no |
 | `BOT_THREAD` | `off`, `list` or `on`; any other value stops the server from starting. Not set, it is `off`: a plain message on Telegram becomes a piece of work. `list` gives the conversation to the accounts in `BOT_THREAD_ACCOUNTS`, `on` to everyone. Set by hand on `api` | no |
 | `BOT_THREAD_ACCOUNTS` | Set by hand on `api`: the ids of the workspaces that have the conversation while `BOT_THREAD` is `list`, with commas between them. A value that is not an id stops the server from starting. Never write the value in this repository | no |
-| `BOT_NOTICES` | `on` or `off`; any other value stops the server from starting. Not set, it is `on`: Legan tells a person on Telegram when work needs them, is finished or has failed. It does not depend on `BOT_THREAD`. With `off`, set by hand on `api`, nothing leaves by itself: no notice, no daily message and no question about the time zone. Notices are still written to the conversation, and answers still go out. What was written meanwhile is not sent when it is `on` again | no |
+| `BOT_NOTICES` | `on` or `off`; any other value stops the server from starting. Not set, it is `on`: Legan tells a person on Telegram or by email when work needs them, is finished or has failed. It does not depend on `BOT_THREAD`. With `off`, set by hand on `api`, nothing leaves by itself: no notice, no daily message and no question about the time zone. Notices are still written to the conversation, and answers still go out. What was written meanwhile is not sent when it is `on` again | no |
+| `TELEGRAM_BUTTONS` | `off` or `on`; any other value stops the server from starting. Not set, it is `off`. `off`: a message in Telegram has at most the link "Open", questions are answered in words, and a press on an older button changes nothing and says so. `on`: questions and notices have buttons, and Telegram is asked to send presses for each bot connected earlier too: one bot every 5 seconds, and no waiting message is lost. Set by hand on `api` | no |
 | `TASK_EMAIL_DOMAIN` | Defaults to `in.legan.app` | no |
 | `TASK_EMAIL_FROM` | Verified sender on `TASK_EMAIL_DOMAIN`, e.g. `Legan <task@in.legan.app>` | no |
 | `LEGAN_LOOPBACK_PROXIES` | Never set in production. Tests set it to `on` to use proxies on loopback addresses. The server refuses to start with it unless `SITE_ORIGIN` and `TASK_ORIGIN` are localhost | no |
@@ -109,6 +110,40 @@ Every other app with an address of its own works like the Factory here. Before t
 In the split the browser sends the cookie `__Secure-legan_family` to every name under `legan.app`. Any new name receives it too, which matters most if one ever points to an outside service. The cookie opens nothing by itself.
 
 To go back: `node ci/ops.mjs move on`. From the split it runs no check first, so it also works when an address is broken. When the site's commit or the state of the move cannot be read, it asks Cloudflare whether a split has begun and goes back if one has. It says the move is on only after reading that from the answers. `node ci/ops.mjs move on --dry-run` shows the plan and changes nothing. `node ci/ops.mjs move off` works from the split too.
+
+### Lead task.legan.app to office.legan.app
+
+The main app gets a new address in three releases, so that the server and the Worker know it before anyone is sent there. The product list names it as `nextAddress`. `NEXT_ADDRESS` says whether people are sent there. It is a secret on the Worker, like `TASK_MOVE`, so a deploy or a rollback never changes it. It is never set, `on` or `back`. Any other value reads as never set.
+
+| | `task.legan.app` | `office.legan.app` |
+| --- | --- | --- |
+| Never set | The task app | Every page goes to the same page at `task.legan.app` |
+| `on` | Every page goes to the same page at `office.legan.app` | The task app |
+| `back` | The task app, which also asks for text left at `office.legan.app` | Every page goes to the same page at `task.legan.app` |
+
+In every state both answer `/api`, `/kept`, `/app/unsent`, `/version.json`, the install scripts and `/runner` themselves. A tab that is open at `task.legan.app` goes on saving there.
+
+1. Deploy the backend and the site: `node ci/ops.mjs deploy`. The first deploy creates the domain `office.legan.app` and its certificate. It waits up to 10 minutes for them, then goes on without them. A computer that asked for the address too early can remember "not found" for 30 minutes. Check that `status` prints `next address: nobody was ever sent to office.legan.app`.
+2. Look at the plan: `node ci/ops.mjs move next on --dry-run`. It refuses unless the split is on, `office.legan.app` answers with a valid certificate and saves, its `/kept` opens only for our other addresses, and both the live Worker and the live backend know it.
+3. At least twelve hours before the switch: `node ci/ops.mjs move next ready`. It makes the same checks and writes `back`: people stay at `task.legan.app`, and every page they open from now on knows `office.legan.app`. A tab from before this step doesn't. Logging out in such a tab after the switch ends every sign-in, but it neither asks about nor deletes text typed at `office.legan.app`. That text stays in the browser under the account that typed it: no other account sees it, and it is there again after signing in. The copy of the workspace at `office.legan.app` stays too, until another account signs in there in that browser.
+4. Switch: `node ci/ops.mjs move next on`. It waits until every answer agrees and runs the smoke check. It is a step of a release that a person starts, never of a script that runs by itself.
+5. Check: `node ci/dev.mjs live`.
+6. Release the change that makes `office.legan.app` the `address` in the product list and `task.legan.app` an old address. From then on new mail and Telegram links name it. `deploy` refuses that commit until the switch is on.
+
+To go back before step 6: `node ci/ops.mjs move next back`. Text typed at `office.legan.app` comes along to `task.legan.app`. After step 6 it refuses: first roll that release back with `node ci/ops.mjs rollback --to <the commit that was live just before step 6>`, then run it. While the pages show that the switch is on, `rollback` refuses a site or a backend that lacks `office.legan.app`, also with `--lose-new-address`.
+
+When the pages say nobody is sent to `office.legan.app`, `rollback` also asks Cloudflare whether `NEXT_ADDRESS` is stored. If it is, `rollback` looks at the pages for about a minute more, because an answer can still be an old one. It can take four minutes when nothing answers. Let it finish. If they don't confirm `back`, the backend never goes back alone. The way out is to take both parts back together to a commit from before `office.legan.app`, with `--lose-new-address`: the site goes first, and the backend waits until 24 answers in a row, over two minutes, lead nobody to `office.legan.app`. If the command stops before that, run it again: it makes the same check. `NEXT_ADDRESS` stays stored as it was, also when it says `on`. The next `deploy` that brings the switch stores `back` first, if it can read which commit the live site runs. Until then the older site ignores it. If the command says that `task.legan.app` doesn't answer this computer at all, try from another network.
+
+- Never run two release commands at once. Each one reads the state before it changes something. Start no second one while a `rollback` is unfinished. `deploy`, `rollback`, `restart` and `move` hold a lock while they run, so a second one on the same computer refuses and names the first. The lock is one file for all checkouts, `~/.config/legan/release.lock`. It covers one computer only: a command on another computer doesn't see it. Dry runs and commands that only print need no lock. After a command was cut off, the lock stays, and the next command says how to remove it.
+- Never delete `NEXT_ADDRESS`. Store `back` with `node ci/ops.mjs move next back`. A deleted one reads as never set, and then `rollback` believes that nobody was ever sent to `office.legan.app`.
+- If a backend that doesn't know `office.legan.app` ever stands under a site that sends people there, nobody without a session can sign in to the main app. Before step 6: `node ci/ops.mjs move next back`, then `node ci/ops.mjs deploy --backend`. After step 6 only `node ci/ops.mjs deploy --backend` helps.
+- If only `office.legan.app` answers with an error, `node ci/ops.mjs move next back` still brings people home. It then waits 10 minutes for an answer it can't get and ends with exit 1. Check with `node ci/ops.mjs move`.
+
+`deploy` refuses a release that brings a new address of the main app until the live site and the live backend both know that address and the switch is on. First put one commit live on both parts whose list has it as `nextAddress`. When `NEXT_ADDRESS` is still stored from before and the live site is older than the switch, `deploy` first stores `back`, so that the new site doesn't send people away by an old value. When the live site's commit can't be read, `deploy` leaves the value as it is and says so, because people may be at `office.legan.app` by it. While a value is stored, it refuses to put the site first over a backend that doesn't know `office.legan.app`, also when the live site already knows the switch: run `node ci/ops.mjs deploy --backend` first, then `deploy` again.
+
+Nothing refuses a rollback in Railway's own page, or `NEXT_ADDRESS` written by hand. Use only `node ci/ops.mjs rollback` and `node ci/ops.mjs move next`. What it does and how to get out is in the list above.
+
+`task.legan.app` stays a domain of the Worker after the switch. Unsent text, sign-ins and old links are there.
 
 ## Deploy the docs
 

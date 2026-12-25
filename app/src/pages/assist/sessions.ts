@@ -24,7 +24,7 @@ import { putBackOnce, storedDraft } from './putBackOnce.ts'
 import { sentAgain } from './sentAgain.ts'
 import { flushOpenEdits } from '../workspace/documents/index.ts'
 import { arrived, forgetReply, unsentReply, dropStop, haltReply, keptReplies, keptStops, replyDraftKey, replyInFlight, scriptedRuns, sendReply, unhaltReply } from './replies.ts'
-import { heldStart, sameWork } from './issueWork.ts'
+import { goingOn, heldStart, sameWork } from './issueWork.ts'
 import { saveDraft } from './drafts.ts'
 import type { DraftKey } from './drafts.ts'
 import { both, landAll, newTrip, readByRun, runAfter, saveAll } from './saveBeforeRun.ts'
@@ -135,10 +135,7 @@ function request(session: AgentSession): string {
 }
 
 const failedStops = new Set<string>()
-const stopFailed = (id: string): void => {
-  failedStops.add(id)
-  toast(STOP_FAILED, { tone: 'error', replaceKey: 'stop-failed' })
-}
+const stopFailed = (id: string): void => { failedStops.add(id) }
 
 export const runner = createRunner({ transport, read, write, request, settled, stopFailed })
 
@@ -792,12 +789,15 @@ export function markSeen(id: string): void {
   if (at && !((session!.seenAt ?? '') >= at)) change(id, s => ({ ...s, seenAt: at }))
 }
 
-function stopFailure(error: unknown): never {
-  toast(STOP_FAILED, { tone: 'error', replaceKey: 'stop-failed' })
+type Say = (said: string) => unknown
+const sayStop: Say = said => toast(said, said === STOP_FAILED ? { tone: 'error', replaceKey: 'stop-failed' } : {})
+
+function stopFailure(error: unknown, say = sayStop): never {
+  say(STOP_FAILED)
   throw error
 }
 
-function stopPending(id: string, pending: PendingStart): Promise<void> {
+function stopPending(id: string, pending: PendingStart, say: Say): Promise<void> {
   const started = starts.get(id)
   starts.delete(id)
   update(stopStart(id))
@@ -813,42 +813,59 @@ function stopPending(id: string, pending: PendingStart): Promise<void> {
   }, error => {
     update(unstopStart(id, pending))
     starts.set(id, started)
-    return stopFailure(error)
+    return stopFailure(error, say)
   })
 }
 
-function stopElsewhere(): Promise<never> {
+function stopElsewhere(say: Say): Promise<never> {
   const said = 'This message is being sent in another tab. Stop it there.'
-  toast(said)
+  say(said)
   return Promise.reject(new Error(said))
 }
 
-async function stopReply(id: string): Promise<void> {
+async function stopReply(id: string, say: Say): Promise<void> {
   const { run } = (await haltReply(id)) ?? {}
   const runId = (run as RunReply | undefined)?.id
-  if (runId) await send(id, () => hostedRuns()!.stop(runId), error => { unhaltReply(id); return stopFailure(error) })
+  if (runId) await send(id, () => hostedRuns()!.stop(runId), error => { unhaltReply(id); return stopFailure(error, say) })
 }
 
-export function stopRun(id: string): Promise<void> {
+export function stopRun(id: string, say = sayStop): Promise<void> {
   const pending = getState().pendingWork?.[id]
   const stored = sessionById(getState(), id)
-  if (pending && !(stored && caughtUp(stored, pending))) return stopPending(id, pending)
-  if (!stored && pendingOf(getState(), id)?.elsewhere) return stopElsewhere()
-  if (stored && replyInFlight(stored, getState().pendingReplies?.[id])) return stopReply(id)
-  if (stored && !isLive(latestRun(stored)) && keptReplies(getState()).some(([kept, reply]) => kept === id && elsewhereNow().has(reply.requestId))) return stopElsewhere()
+  if (pending && !(stored && caughtUp(stored, pending))) return stopPending(id, pending, say)
+  if (!stored && pendingOf(getState(), id)?.elsewhere) return stopElsewhere(say)
+  if (stored && replyInFlight(stored, getState().pendingReplies?.[id])) return stopReply(id, say)
+  if (stored && !isLive(latestRun(stored)) && keptReplies(getState()).some(([kept, reply]) => kept === id && elsewhereNow().has(reply.requestId))) return stopElsewhere(say)
   const runs = hostedRuns()
   if (!runs) {
     return runner.stop(id).then(() => {
-      if (failedStops.delete(id)) throw new Error(STOP_FAILED)
+      if (failedStops.delete(id)) stopFailure(new Error(STOP_FAILED), say)
     })
   }
   const session = sessionById(getState(), id)
   const run = session && latestRun(session)
   if (!isLive(run) || run!.state === 'stopping') return Promise.resolve()
-  return send(id, () => runs.stop(run!.id), stopFailure).then(() => {})
+  return send(id, () => runs.stop(run!.id), error => stopFailure(error, say)).then(() => {})
 }
 
 export const stopWork = (id: string): Promise<void> => stopRun(id).catch(() => {})
+
+export const workOnIssue = (issueId: string): string[] => goingOn(getState(), issueId)
+
+const STOP_ANSWER_MS = 15_000
+
+export async function stopIssueWork(issueId: string): Promise<void> {
+  let said = STOP_FAILED
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(reject, STOP_ANSWER_MS) })
+  try {
+    await Promise.race([Promise.all(workOnIssue(issueId).map(id => stopRun(id, text => { said = text }))), late])
+  } catch {
+    throw new Error(said)
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 export function undelegate(issueId: string): void {
   const session = sessionOfIssue(getState(), issueId)

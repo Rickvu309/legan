@@ -2667,3 +2667,43 @@ test('a paused computer finishes what it runs, takes nothing new even on a poll 
   await s.machines.setPaused(accountId, machineId, false)
   assert.deepEqual((await next).map(r => r.id), [waiting.id, anywhere.id])
 })
+
+test('the next run gets the text above a question when it starts fresh, and only the answer when it continues', async () => {
+  const s = await withNotes()
+  const second = await s.pair(s.accountId, 'Desk')
+  const said = [{ type: 'text', text: 'I would cut the history.\n\nLEGAN_QUESTION: Is that fine?' }, { type: 'question', text: 'Is that fine?' }]
+  const asked = await s.send({ message: 'Shorten it' })
+  await s.end(asked, said)
+  assert.equal(await s.runs.textAbove(s.accountId, asked.id as RunId), 'I would cut the history.')
+  assert.equal(await s.runs.textAbove(newAccount(), asked.id as RunId), null)
+  await s.runs.answer(s.accountId, asked.id as RunId, { text: 'Yes', requestId: 'yes-1' })
+  const same = await s.taken()
+  assert.equal(same.resumeSessionId, AGENT_SESSION)
+  assert.doesNotMatch(same.prompt, /cut the history/)
+  await s.end(same, said)
+  await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Yes', machineId: second.machineId })
+  const [fresh] = await s.claim(second.token)
+  assert.equal(fresh?.resumeSessionId, undefined)
+  assert.match(fresh?.prompt ?? '', /Person: Shorten it\nYou: I would cut the history\.\nYou: Is that fine\?\nPerson: Yes\nYou: I would cut the history\.\nYou: Is that fine\?\n\nYes$/)
+  assert.doesNotMatch((fresh?.prompt ?? '').split('\n---\n').at(-1) ?? '', /LEGAN_QUESTION/)
+})
+
+test('a text streamed in pieces is still known above its question after its pieces are put together', async () => {
+  const s = await withNotes()
+  const asked = await s.send({ message: 'Shorten it' })
+  const pieces = ['I would cut ', 'the history.\n\nLEGAN_', 'QUESTION: Is that fine?']
+  await s.end(asked, [...pieces.map(text => ({ type: 'textDelta', id: 't1', text })), { type: 'text', id: 't1', text: pieces.join('') }, { type: 'question', text: 'Is that fine?' }])
+  await s.runs.sweep()
+  assert.equal(await s.runs.textAbove(s.accountId, asked.id as RunId), 'I would cut the history.')
+})
+
+test('a long text above a question reaches a fresh run shortened at its start, with the question whole', async () => {
+  const s = await withNotes()
+  const second = await s.pair(s.accountId, 'Desk')
+  const above = `The first words. ${'More about the parts. '.repeat(400)}The last words.`
+  await s.end(await s.send({ message: 'Shorten it' }), [{ type: 'text', text: `${above}\nLEGAN_QUESTION: Is that fine?` }, { type: 'question', text: 'Is that fine?' }])
+  await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Yes', machineId: second.machineId })
+  const [fresh] = await s.claim(second.token)
+  assert.match(fresh?.prompt ?? '', /You: \[…\] [^\n]{3800,4000}The last words\.\nYou: Is that fine\?\n\nYes$/)
+  assert.doesNotMatch(fresh?.prompt ?? '', /The first words/)
+})

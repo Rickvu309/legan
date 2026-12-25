@@ -5,7 +5,9 @@ export type SlotProps = { order: WorkOrder; attempts: readonly WorkAttempt[] }
 
 export type AttemptProps = SlotProps & { attempt: WorkAttempt }
 
-export type Step = { primary: ReactNode; note: ReactNode; buildAgain?: () => void }
+export type BuildAgain = { press: () => void; busy: boolean }
+
+export type Step = { primary: ReactNode; note: ReactNode; buildAgain?: BuildAgain }
 
 export type Before = (go: () => void) => void
 

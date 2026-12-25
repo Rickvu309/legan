@@ -244,8 +244,8 @@ require(${JSON.stringify(WINDOWS ? join(dir, 'claude.js') : claude)})
 `)
 }
 
-export function fakeCodex(dir) {
-  return fakeAgent(dir, 'codex', `${GATE}const fs = require('node:fs')
+export function fakeCodex(dir, programs = dir) {
+  return fakeAgent(programs, 'codex', `${GATE}const fs = require('node:fs')
 if (process.argv.includes('--version')) gate('codex-version')
 else if (process.argv[2] === 'login') gate('codex-sign-in')
 else if (process.argv.includes('sandbox')) gate('codex-sandbox')
@@ -305,10 +305,33 @@ if (process.argv.includes('sandbox')) {
   fs.writeFileSync(target, 'legan')
   process.exit(0)
 }
-fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, temp: process.env.TMPDIR, tempOpen: fs.existsSync(process.env.TMPDIR ?? '') }) + '\\n')
+fs.appendFileSync(${JSON.stringify(join(dir, 'codex.calls'))}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), pid: process.pid, temp: process.env.TMPDIR, tempOpen: fs.existsSync(process.env.TMPDIR ?? ''), env: process.env }) + '\\n')
 let prompt = ''
 const resume = process.argv.includes('resume') ? process.argv.at(-2) : null
+const given = key => { const found = process.argv.find(arg => arg.startsWith(key + '=')); return found && JSON.parse(found.slice(key.length + 1)) }
+async function askSource(provider) {
+  const own = key => given('model_providers.' + provider + '.' + key)
+  const key = require('node:child_process').execFileSync(own('auth.command'), own('auth.args'), { encoding: 'utf8' })
+  const out = event => console.log(JSON.stringify(event))
+  out({ type: 'thread.started', thread_id: '01a27d0b-9e00-7483-9b3b-68167cd22470' })
+  const answer = await fetch(own('base_url') + '/responses', { method: 'POST', headers: { authorization: 'Bearer ' + key }, body: '{}' })
+  const text = await answer.text()
+  if (answer.status >= 500) {
+    out({ type: 'turn.failed', error: { message: 'unexpected status ' + answer.status } })
+    process.exitCode = 1
+    return
+  }
+  if (!answer.ok) {
+    out({ type: 'error', message: 'Reconnecting... 1/5 (unexpected status ' + answer.status + ' Refused: ' + text + ')' })
+    return setInterval(() => {}, 1000)
+  }
+  if (prompt.includes('[wait]')) return setInterval(() => {}, 1000)
+  if (fs.existsSync('src/sum.js')) fs.writeFileSync('src/sum.js', 'export const sum = (a, b) => a + b\\n')
+  out({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: 'It is ' + key } })
+  out({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } })
+}
 process.stdin.on('data', d => prompt += d).on('end', () => {
+  if (given('model_provider')) return askSource(given('model_provider'))
   ${SAY}
   if (resume && prompt.includes('[gone]')) { process.stderr.write(${goneWords('codex-missing-session', 'stderr.txt')}); process.exitCode = 1; return }
   if (prompt.includes('[linger]')) {

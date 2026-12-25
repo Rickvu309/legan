@@ -35,7 +35,7 @@ Write to your bot in plain words. Say what you want back and in what form.
 - **An album** is one request with all its photos and files. Put your words in the caption.
 - **Voice messages, audio, videos, stickers and locations** do not work yet. The bot says so and asks you to write it as text.
 
-If you forward a message or send a quote without a word of your own, Legan saves it and starts nothing. The bot asks what to do with it. Answer in the chat, for example with "Summarise it". After a day, answer with a reply to the bot's question. A quote that you send as a reply to a message from Legan counts as your answer, and work starts. If you add a comment when you forward, the comment tells Legan what to do<When held="conversation">, and both go to the same issue</When>.
+If you forward a message or send a quote without a word of your own, Legan saves it and starts nothing. The bot asks what to do with it. Answer in the chat, for example with "Summarise it". After a day, answer with a reply to the bot's question. A quote that you send as a reply to a message from Legan counts as your answer, and work starts. If you add a comment when you forward, the comment tells Legan what to do, and both go to the same issue. If your comment starts no work, the bot asks what to do with the forward.
 
 The bot answers each <When held="conversation">message</When><When open="conversation">request</When> so you know where it went, for example "Got it. This is a new task, LEG-42, and Legan is working on it." If no computer is online, it also tells you the task starts by itself when one is.
 
@@ -91,7 +91,7 @@ When the work finishes, the bot replies to your message in the same chat.
 | What happened | What the bot sends |
 | --- | --- |
 | The work is done | Legan's answer, then the files it made. A document or deck comes as a Word or PowerPoint file. If you answered a ready-made tool's question here, the message also lists up to three points to check before you send the file. |
-| Legan needs more detail | Its question. Reply to that message with your answer. |
+| Legan needs more detail | What Legan wrote before its question, then the question. If that text is too long for one message, its start or all of it is left out. The issue has all of it. Reply to that message with your answer. |
 | The work could not finish | What went wrong. Reply to try again. |
 | The work was stopped | That it stopped. Reply to start it again. |
 
@@ -108,11 +108,11 @@ The bot also writes first, for work you started in the chat, in the app or in th
 - **Failed**: work didn't finish.
 - **Due**: an issue is due today, or was due yesterday, and is still open. This comes in the morning message.
 
-For an imported issue that is private, Legan only says that something needs you, not what. If a reply here or by email already told you, no notice comes.
+For an imported issue that is private, Legan doesn't say which one it is. Open Legan to see it. If a reply here or by email already told you, no notice comes.
 
-From 9 PM to 7 AM no notice comes, and you get at most 6 a day. What waited comes in one morning message at 8 AM, or when your quiet hours end if that is later. After the daily limit, the rest comes at 6 PM. Until you choose a time zone, these times are UTC.
+From 9 PM to 7 AM no notice comes, and you get at most 6 single notices a day. What waited comes in one morning message at 8 AM, or when your quiet hours end if that is later. After the daily limit, the rest comes at 6 PM, or in the next morning message if it is later than that. Until you choose a time zone, these times are UTC.
 
-To change any of this, open **Bot settings** in Legan. To stop notices for a while, send `/pause`.<When open="conversation"> See [Choose your notices](/channels/your-conversation#choose-your-notices).</When>
+To change any of this, open **Bot** in Legan, then **Bot settings**. To stop notices for a while, send `/pause`.<When open="conversation"> See [Choose your notices](/channels/your-conversation#choose-your-notices).</When>
 
 </When>
 

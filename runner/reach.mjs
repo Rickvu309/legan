@@ -1,6 +1,7 @@
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
+import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
 
 export const SECRET_PATHS = [
   '.ssh', '.aws', '.azure', '.gnupg', '.kube', '.docker', '.okta', '.claude', '.claude.json', '.codex', '.netrc', '.npmrc', '.pypirc', '.pgpass',
@@ -37,8 +38,14 @@ export const closedNames = (added, env = process.env) => {
   return Object.keys(namedEnv(env)).filter(name => !open.has(name))
 }
 
+export const CODEX_SYSTEM = ['/usr', '/opt', '/nix']
+export const SYSTEM = [...CODEX_SYSTEM, '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/etc']
+export const HIDDEN_ON_MAC = ['/Users', '/Volumes', '/private/tmp', '/private/var/tmp', '/private/var/folders', '/private/var/root']
+
 export const real = path => { try { return realpathSync(path) } catch { return null } }
-const holds = (outer, inner) => outer === '/' || inner === outer || inner.startsWith(`${outer}/`)
+export const holds = (outer, inner) => outer === '/' || inner === outer || inner.startsWith(`${outer}/`)
+
+export const everyBuildReads = path => process.platform === 'darwin' ? !HIDDEN_ON_MAC.some(folder => holds(folder, path)) : SYSTEM.map(real).some(folder => folder && holds(folder, path))
 
 const ownHome = () => resolve(process.env.LEGAN_HOME || join(homedir(), '.legan'))
 const leganHomes = home => [join(home, '.legan'), ownHome()]
@@ -68,4 +75,11 @@ export function installOf(command) {
 
 export const toolHomes = () => Object.fromEntries(Object.entries(TOOL_HOMES).map(([name, folder]) => [name, join(homedir(), folder)]).filter(([, folder]) => existsSync(folder)))
 
-export const secretFiles = () => [...SECRET_PATHS.map(path => `~/${path}`), ...['runner.json', 'hub', 'hub-use.json', 'sources'].map(name => join(ownHome(), name))]
+const OWN_FILES = ['runner.json', 'hub', 'hub-use.json', 'hub-sessions', 'sources', OWN_KEY, SHARED_KEY]
+const LEFT_BEHIND = /\.\d+\.tmp$/
+const leftIn = folder => { try { return readdirSync(folder).filter(name => LEFT_BEHIND.test(name) && OWN_FILES.includes(name.replace(LEFT_BEHIND, ''))) } catch { return [] } }
+
+export function secretFiles() {
+  const folders = [...new Set([ownHome(), real(ownHome())].filter(Boolean))]
+  return [...SECRET_PATHS.map(path => `~/${path}`), ...folders.flatMap(folder => [...new Set([...OWN_FILES, ...leftIn(folder)])].map(name => join(folder, name)))]
+}

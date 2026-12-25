@@ -35,6 +35,42 @@ const STEP_RANK: Record<string, number> = { active: 0, done: 1, failed: 1 }
 const rankOf = (state: string | undefined): number => STEP_RANK[String(state)] ?? NaN
 const behind = (stored: LiveActivity, folded: LiveActivity | undefined) => !folded || (stored.action && rankOf(folded.action?.state) < rankOf(stored.action.state))
 
+const QUESTION_MARK = 'LEGAN_QUESTION:'
+const EMPHASIS = '(\\*\\*|__|`)?'
+const MARKER = new RegExp(`^[ \\t]*${EMPHASIS}${QUESTION_MARK}\\1[ \\t]*`, 'gm')
+const OPENING = /^[\s>*_`-]+/
+const ENDS: ReadonlySet<string> = new Set(['done', 'question', 'failed', 'stopped'])
+
+const AROUND = /^[\s>*_`"'“”‘’()[\].-]+|[\s*_`"'“”‘’()[\].]+$/g
+const NOTHING = ['', 'none', 'no question', 'no questions', 'n/a', 'không', 'không có', 'không có câu hỏi']
+
+function asksNothing(line: string, soFar = false): boolean {
+  const at = line.indexOf(QUESTION_MARK)
+  if (at < 0 || line.slice(0, at).replace(AROUND, '')) return false
+  const said = line.slice(at + QUESTION_MARK.length).normalize('NFC').toLowerCase().replace(AROUND, '')
+  return NOTHING.some(none => (soFar ? none.startsWith(said) : none === said))
+}
+
+const withoutMarker = (text: string): string =>
+  text.includes(QUESTION_MARK) ? text.split('\n').filter(line => !asksNothing(line)).join('\n').replace(MARKER, '') : text
+
+function withoutMarkerSoFar(text: string): string {
+  const from = text.lastIndexOf('\n') + 1
+  const line = text.slice(from)
+  const last = line.replace(OPENING, '')
+  return withoutMarker((line.trim() && QUESTION_MARK.startsWith(last)) || asksNothing(last, true) ? text.slice(0, from) : text)
+}
+
+function withoutMarkers(activities: readonly LiveActivity[], live: boolean): LiveActivity[] {
+  const last = live ? activities.findLastIndex(a => a.type === 'thought') : -1
+  return activities.flatMap((a, i) => {
+    if (!a.body || (a.type !== 'thought' && a.type !== 'response')) return [a]
+    const body = i === last ? withoutMarkerSoFar(a.body) : withoutMarker(a.body)
+    if (body === a.body) return [a]
+    return (a.type === 'thought' || i < activities.length - 1) && !body.trim() ? [] : [{ ...a, body }]
+  })
+}
+
 const views = new WeakMap<LiveSession, { live: LiveSnapshot, view: LiveSession }>()
 
 export function liveView<S extends LiveSession | null | undefined>(session: S, live: LiveSnapshot | null | undefined): S
@@ -56,7 +92,7 @@ function fold(session: LiveSession, live: LiveSnapshot): LiveSession {
   if (stored.some(a => behind(a, byId.get(a.id)))) return session
   return {
     ...session,
-    activities: [...session.activities.filter(a => a.runId !== run.id || a.type === 'prompt'), ...folded.activities],
+    activities: [...session.activities.filter(a => a.runId !== run.id || a.type === 'prompt'), ...withoutMarkers(folded.activities, !live.events.some(event => ENDS.has(String(event['type']))))],
     ...(folded.plan !== undefined && { plan: folded.plan }),
   }
 }

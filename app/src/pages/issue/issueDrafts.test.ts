@@ -5,6 +5,13 @@ import { asked, keptForm, startForm, type Draft } from './issueDrafts.ts'
 const memo = { id: 'client-memo', values: { thread: 'From: Mai', reader: 'Board' }, files: [] }
 const { form: blank } = startForm({}, { team: 'mkt' }, {})
 const working: Draft = { ...blank, title: 'Client memo from an email thread', tool: memo }
+test('a copy of a private issue stays private, also when it waits as a draft', () => {
+  const { form, slot } = startForm({}, { team: 'mkt', title: 'Pay', importedPrivate: true }, { title: 'Pay' })
+  assert.equal(form.importedPrivate, true)
+  assert.equal(startForm({ [slot]: form }, { team: 'mkt' }, {}).form.importedPrivate, true)
+  assert.equal('importedPrivate' in blank, false)
+})
+
 const open = (drafts: Parameters<typeof startForm>[0], own: { title?: string; description?: string } = {}) => startForm(drafts, { team: 'mkt', ...own }, own)
 
 test('a form opened with its own text shows that text without the saved tool, and the tool waits for the plain form', () => {

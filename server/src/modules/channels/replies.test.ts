@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { pathToFileURL } from 'node:url'
-import { migrate, type AccountId } from '../../platform/index.ts'
+import { HttpError, migrate, type AccountId, type FileId } from '../../platform/index.ts'
 import { testPlatform } from '../../platform/testing/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
-import { fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
+import { BOT_TOKEN, fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
 const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
@@ -454,4 +454,254 @@ test('messages that wait when this version arrives are carried over, unless a la
     { id: 'waits', waits_for: 'ISS-1', wordless: false, run_id: null },
     { id: 'bare', waits_for: 'ISS-2', wordless: true, run_id: null },
   ])
+})
+
+test('of the messages that wait, the one whose file is gone gets one reply, and the others start without another word', async t => {
+  const { s, accountId, computer, first, say } = await mailItem(t)
+  await say('r0', 'Add the deposit.')
+  await say('r1', 'Use this.', 'lease.txt')
+  await say('r2', 'And the notice period.')
+  s.platform.mail.sent.length = 0
+  const waits = await comment(s, accountId, 'Use this.')
+  const [file] = (waits?.['attach'] ?? []) as { fileId: FileId }[]
+  assert.ok(file)
+  await s.files.remove(accountId, file.fileId)
+  await computer.finish(first, 'Read.')
+  for (let look = 0; look < 8; look++) {
+    await process(s)
+    s.platform.clock.advance(11 * 60_000)
+  }
+  assert.deepEqual(s.platform.mail.sent.map(m => m.text.split('\n')[0]), ['Read.', 'One of the files is gone. Send your message again with the file. Your message is kept in the issue.'])
+  const [next, ...more] = await computer.claim()
+  assert.deepEqual(more, [])
+  assert.match(next?.prompt ?? '', /Add the deposit\.[^]*And the notice period\./)
+  assert.doesNotMatch(next?.prompt ?? '', /Use this\./)
+  assert.equal(await runCount(s, accountId), 2)
+})
+
+test('a start that fails for a reason that can pass is tried again, and its words reach nobody', async t => {
+  const { s, accountId, computer, first, say } = await mailItem(t)
+  await computer.finish(first, 'Read.')
+  await process(s)
+  s.platform.mail.sent.length = 0
+  const { start } = s.runs
+  const errors = [new Error('internal words'), new HttpError(409, 'cannot_start', 'internal words'), new HttpError(404, 'not_found', 'internal words')]
+  t.mock.method(s.runs, 'start', async (...args: Parameters<typeof start>) => {
+    const error = errors.shift()
+    if (error) throw error
+    return start(...args)
+  })
+  await say('r1', 'Add the deposit.')
+  for (let look = 0; look < 4; look++) {
+    s.platform.clock.advance(61_000)
+    await process(s)
+  }
+  assert.deepEqual([errors.length, await runCount(s, accountId)], [0, 2])
+  assert.doesNotMatch(s.platform.mail.sent.map(m => m.text).join(), /internal words|could not read/)
+})
+
+for (const hidden of [false, true]) test(`a step that can’t start lets the messages after it go on${hidden ? ', but not on a private issue, where its file is not named either' : ''}`, async t => {
+  const { s, accountId, computer, first, say } = await mailItem(t)
+  await say('r1', 'Use this.', 'lease.txt')
+  await say('r2', 'Add the deposit.')
+  const { rowCount } = await s.platform.db.query("update channels_inbound set step = 'channels:' || id where id = (select id from channels_inbound where waits_for = 'ISS-1' order by seq limit 1)")
+  assert.equal(rowCount, 1)
+  const [file] = ((await comment(s, accountId, 'Use this.'))?.['attach'] ?? []) as { fileId: FileId }[]
+  assert.ok(file)
+  await s.files.remove(accountId, file.fileId)
+  if (hidden) await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }])
+  await computer.finish(first, 'Read.')
+  await process(s)
+  await process(s)
+  const said = s.platform.mail.sent.map(m => m.text.split('\n')[0]).slice(-2)
+  const [next, ...more] = await computer.claim()
+  assert.deepEqual(more, [])
+  if (hidden) {
+    assert.equal(next, undefined)
+    assert.ok(said.includes('Your message is saved, and Legan has not started on it. Its issue is private. Share the issue with Legan first, then write again to go on.'))
+    return assert.doesNotMatch(s.platform.mail.sent.map(m => m.text).join(), /files is gone|kept in the issue|lease/)
+  }
+  assert.ok(said.includes('One of the files is gone. Send your message again with the file. Your message is kept in the issue.'))
+  assert.match(next?.prompt ?? '', /Add the deposit\./)
+})
+
+const FILE_GONE = 'One of the files is gone. Send your message again with the file. Your message is kept in the issue.'
+
+async function loseFile(s: Setup, accountId: AccountId, text: string) {
+  const [file] = ((await comment(s, accountId, text))?.['attach'] ?? []) as { fileId: FileId }[]
+  assert.ok(file)
+  await s.files.remove(accountId, file.fileId)
+}
+
+test('two messages of one person whose files are gone get one reply that counts both, and each other channel gets its own', async t => {
+  const { s, accountId, computer, first, say } = await mailItem(t)
+  await say('r1', 'Use this.', 'lease.txt')
+  await say('r2', 'And this.', 'annex.txt')
+  await say('r3', 'Add the deposit.')
+  await s.handle.recordSent(accountId, { channel: 'telegram', workItemId: 'ISS-1', botId: Number(BOT_TOKEN.split(':')[0]), chatId: an.id, telegramMessageId: 9001 })
+  await postUpdate(s, privateMessage(an, { caption: 'My copy.', reply_to_message: { message_id: 9001 }, document: { file_id: 'F1', file_unique_id: 'U1', file_name: 'copy.txt', file_size: 19 } }))
+  await process(s)
+  for (const text of ['Use this.', 'And this.', 'My copy.']) await loseFile(s, accountId, text)
+  s.platform.mail.sent.length = 0
+  s.telegramCalls.length = 0
+  await computer.finish(first, 'Read.')
+  for (let look = 0; look < 3; look++) {
+    await process(s)
+    s.platform.clock.advance(61_000)
+  }
+  assert.deepEqual(s.platform.mail.sent.map(m => m.text.split('\n')[0]).filter(text => text !== 'Read.'), ['Files in 2 of your messages are gone. Send those messages again with their files. They are kept in the issue.'])
+  assert.deepEqual(chat(s).map(text => text.split('\n')[0]).filter(text => /gone/.test(text ?? '')), [FILE_GONE])
+  const run = (await computer.claim()).find(spec => /Add the deposit\./.test(spec.prompt))
+  assert.ok(run)
+  assert.doesNotMatch(run.prompt, /Use this|And this|My copy/)
+})
+
+test('a crash after a message was let go tells nobody twice, and the others still start', async t => {
+  const { s, accountId, computer, first, say } = await mailItem(t)
+  await say('r1', 'Use this.', 'lease.txt')
+  await say('r2', 'Add the deposit.')
+  await loseFile(s, accountId, 'Use this.')
+  s.platform.mail.sent.length = 0
+  const { start } = s.runs
+  let tries = 0
+  t.mock.method(s.runs, 'start', async (...args: Parameters<typeof start>) => {
+    if (++tries === 2) throw new Error('the server stopped here')
+    return start(...args)
+  })
+  await computer.finish(first, 'Read.')
+  for (let look = 0; look < 6; look++) {
+    await process(s)
+    s.platform.clock.advance(61_000)
+  }
+  assert.equal(tries, 3)
+  assert.deepEqual(s.platform.mail.sent.map(m => m.text.split('\n')[0]), ['Read.', FILE_GONE])
+  assert.match((await computer.claim())[0]?.prompt ?? '', /Add the deposit\./)
+})
+
+test('the same mail sent again with its file, after the file was gone, is work and not a second copy', async t => {
+  const { s, accountId, computer, first, say } = await mailItem(t)
+  await say('r1', 'Use this.', 'lease.txt')
+  await loseFile(s, accountId, 'Use this.')
+  await computer.finish(first, 'Read.')
+  await process(s)
+  assert.deepEqual(await computer.claim(), [])
+  await say('r2', 'Use this.', 'lease.txt')
+  assert.doesNotMatch(s.platform.mail.sent.map(m => m.text).join(), /already sent/)
+  assert.match((await computer.claim())[0]?.prompt ?? '', /Use this\./)
+})
+
+test('a message that arrives while an older step can’t start goes on, and the older one gets its reply', async t => {
+  const { s, accountId, computer, first, say } = await mailItem(t)
+  await say('r1', 'Use this.', 'lease.txt')
+  await loseFile(s, accountId, 'Use this.')
+  await s.platform.db.query("update channels_inbound set step = 'channels:' || id where waits_for = 'ISS-1'")
+  await computer.finish(first, 'Read.')
+  s.platform.mail.sent.length = 0
+  await say('r2', 'Add the deposit.')
+  await process(s)
+  assert.equal(s.platform.mail.sent.filter(m => m.text.startsWith(FILE_GONE)).length, 1)
+  const [run] = await computer.claim()
+  assert.match(run?.prompt ?? '', /Add the deposit\./)
+  assert.doesNotMatch(run?.prompt ?? '', /Use this\./)
+})
+
+test('a message deleted while its file is found gone gets no reply and keeps no reason, and the others start', async t => {
+  const { s, accountId, computer, first, say } = await mailItem(t)
+  await say('r1', 'Use this.', 'lease.txt')
+  await say('r2', 'Add the deposit.')
+  await loseFile(s, accountId, 'Use this.')
+  s.platform.mail.sent.length = 0
+  const { start } = s.runs
+  t.mock.method(s.runs, 'start', async (...args: Parameters<typeof start>) => {
+    await s.platform.db.query("update channels_inbound set text_deleted_at = $1 where id = (select id from channels_inbound where waits_for = 'ISS-1' order by seq limit 1)", [s.platform.clock.now()])
+    return start(...args)
+  }, { times: 1 })
+  await computer.finish(first, 'Read.')
+  await process(s)
+  await process(s)
+  assert.deepEqual(s.platform.mail.sent.map(m => m.text.split('\n')[0]), ['Read.'])
+  assert.deepEqual((await s.platform.db.query("select 1 from channels_inbound where outcome ? 'why'")).rows, [])
+  assert.match((await computer.claim())[0]?.prompt ?? '', /Add the deposit\./)
+})
+
+test('an album with one file gone is one message: one reply, nothing starts from the rest of it, and the message before it starts', async t => {
+  const { s, accountId, computer, first, say } = await mailItem(t)
+  await s.handle.recordSent(accountId, { channel: 'telegram', workItemId: 'ISS-1', botId: Number(BOT_TOKEN.split(':')[0]), chatId: an.id, telegramMessageId: 9001 })
+  await say('r1', 'Add the deposit.')
+  for (const n of [1, 2, 3]) {
+    await postUpdate(s, privateMessage(an, { message_id: n, media_group_id: 'album', reply_to_message: { message_id: 9001 }, document: { file_id: `F${n}`, file_unique_id: `U${n}`, file_name: `part-${n}.txt`, file_size: 19 }, ...(n === 1 && { caption: 'Compare these.' }) }, n))
+  }
+  s.platform.clock.advance(2100)
+  await process(s)
+  const attached = ((await comment(s, accountId, 'Compare these.'))?.['attach'] ?? []) as { fileId: FileId }[]
+  assert.equal(attached.length, 3)
+  assert.ok(attached[1])
+  await s.files.remove(accountId, attached[1].fileId)
+  s.telegramCalls.length = 0
+  await computer.finish(first, 'Read.')
+  for (let look = 0; look < 3; look++) {
+    await process(s)
+    s.platform.clock.advance(61_000)
+  }
+  assert.deepEqual(chat(s).map(text => text.split('\n')[0]).filter(text => /gone/.test(text ?? '')), [FILE_GONE])
+  const [run, ...more] = await computer.claim()
+  assert.deepEqual(more, [])
+  assert.match(run?.prompt ?? '', /Add the deposit\./)
+  assert.doesNotMatch(run?.prompt ?? '', /Compare these/)
+  assert.deepEqual(run?.inputs.filter(input => /part-/.test(input.path)), [])
+  assert.deepEqual((await s.platform.db.query('select 1 from channels_inbound where waits_for is not null')).rows, [])
+})
+
+test('when no file of the messages is missing, the start is tried again, and nobody hears that a file is gone', async t => {
+  const { s, computer, first, say } = await mailItem(t)
+  await say('r1', 'Use this.', 'lease.txt')
+  t.mock.method(s.runs, 'start', async () => { throw new HttpError(404, 'file_not_found', 'One of the files is gone.') }, { times: 1 })
+  await computer.finish(first, 'Read.')
+  for (let look = 0; look < 3; look++) {
+    await process(s)
+    s.platform.clock.advance(61_000)
+  }
+  assert.doesNotMatch(s.platform.mail.sent.map(m => m.text).join(), /gone/)
+  assert.match((await computer.claim())[0]?.prompt ?? '', /Use this\./)
+})
+
+for (const winner of ['the message that arrives', 'the end of the work'] as const) test(`two servers that find the same files gone at the same moment send one reply: ${winner} is first`, async t => {
+  const { s, accountId, computer, first, say } = await mailItem(t)
+  await say('r1', 'Add the deposit.')
+  const to = await s.handle.replyAddress(accountId, 'ISS-1')
+  await sendEmail(s, mail('r2', to, 'Use this.', 'lease.txt'), { to })
+  await s.platform.db.query("update channels_inbound set claimed_until = $1 where status = 'accepted'", [new Date(s.platform.clock.now().getTime() + 1000)])
+  await say('r3', 'And this.', 'annex.txt')
+  await computer.finish(first, 'Read.')
+  s.platform.clock.advance(1100)
+  const { start } = s.runs
+  const arrived: Array<() => void> = []
+  const both = Promise.withResolvers<void>()
+  t.mock.method(s.runs, 'start', async (...args: Parameters<typeof start>) => {
+    if (arrived.length < 2) {
+      const turn = Promise.withResolvers<void>()
+      arrived.push(turn.resolve)
+      if (arrived.length === 2) both.resolve()
+      await turn.promise
+    }
+    return start(...args)
+  })
+  s.platform.mail.sent.length = 0
+  const message = s.handle.processNext()
+  while (!arrived.length) await new Promise(setImmediate)
+  const { rows } = await s.platform.db.query<{ id: string; step: string | null }>("select id, step from channels_inbound where waits_for = 'ISS-1' order by seq")
+  assert.equal(rows.length, 3)
+  assert.ok(rows.every(row => row.step !== null))
+  const ended = drain(s)
+  await both.promise
+  for (const text of ['Use this.', 'And this.']) await loseFile(s, accountId, text)
+  const [one, two] = winner === 'the message that arrives' ? [0, 1] : [1, 0]
+  arrived[one]?.()
+  await (one === 0 ? message : ended)
+  arrived[two]?.()
+  await Promise.all([message, ended])
+  await process(s)
+  await process(s)
+  assert.deepEqual(s.platform.mail.sent.map(m => m.text.split('\n')[0]).filter(text => /gone/.test(text ?? '')), ['Files in 2 of your messages are gone. Send those messages again with their files. They are kept in the issue.'])
+  assert.match((await computer.claim())[0]?.prompt ?? '', /Add the deposit\./)
 })
