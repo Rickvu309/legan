@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fakeBackend } from '../test/fake-backend.mjs'
 import { fakeClaude } from '../test/fake-agents.mjs'
+import { REMOVE } from '../test/remove.mjs'
 import { buildInstall } from './build.mjs'
 import { eventually, run, runnerPid, serveFiles } from './check.mjs'
 
@@ -60,7 +61,7 @@ export async function asUser(work, { command, env = {}, timeoutMs = 300000 }) {
     show(output)
     return { status: Number(readFileSync(done, 'utf8').trim()), output }
   } finally {
-    rmSync(wrapper, { force: true })
+    rmSync(wrapper, REMOVE)
   }
 }
 
@@ -267,10 +268,10 @@ async function main() {
     throw error
   } finally {
     if (existsSync(launcher)) await asUser(work, { command: `call "${launcher}" uninstall` }).catch(() => {})
-    for (const name of ['claude.cmd', 'claude.js']) rmSync(join(bin, name), { force: true })
+    for (const name of ['claude.cmd', 'claude.js']) rmSync(join(bin, name), REMOVE)
     await backend.close()
     await files.close()
-    if (!values.keep) try { rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) } catch (error) { console.log(`Couldn't remove ${work}: ${error.message}`) }
+    if (!values.keep) try { rmSync(work, REMOVE) } catch (error) { console.log(`Couldn't remove ${work}: ${error.message}`) }
   }
 }
 
