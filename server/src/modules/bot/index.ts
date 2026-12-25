@@ -208,7 +208,7 @@ export const bot: Module<BotHandle> = {
           const accountId = await signedIn.requireAccount(ctx)
           const zone = ctx.req.query('zone')
           if (!zone) throw new HttpError(400, 'zone_missing', 'Send the time zone the day was shown in.')
-          return ctx.json(await removing.day(accountId, ctx.req.param('day'), await zoneShown(accountId, zone)))
+          return ctx.json(await removing.day(accountId, ctx.req.param('day'), await zoneShown(accountId, zone), ctx.req.query('seen')))
         })
         app.delete('/bot/entries/:id', async ctx => {
           const deleted = await removing.one(await signedIn.requireAccount(ctx), ctx.req.param('id'))

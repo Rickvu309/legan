@@ -6,6 +6,8 @@ import { answered, chat } from './testing/chat.ts'
 
 const HOUR = 60 * 60_000
 
+const seen = ({ zone: shown = '', seen: mark = '' }: Partial<Day>) => `?${new URLSearchParams({ zone: shown, seen: mark })}`
+
 async function days(t: TestContext) {
   const c = await chat(t)
   let zone: string | null = 'Asia/Ho_Chi_Minh'
@@ -15,7 +17,7 @@ async function days(t: TestContext) {
     const body = (await res.json()) as Partial<Day> & { error?: { code: string } }
     return { status: res.status, code: body.error?.code, body }
   }
-  const remove = async (day: string) => call('DELETE', day, `?zone=${encodeURIComponent((await call('GET', day)).body.zone ?? '')}`)
+  const remove = async (day: string) => call('DELETE', day, seen((await call('GET', day)).body))
   const to = (time: string) => c.at(Date.parse(time) - c.platform.clock.now().getTime())
   const texts = async () => (await c.history()).map(entry => entry.text)
   const said = async (text: string, belongsTo: string | null, more: object = {}) => c.handle.record(c.db, c.accountId, { key: `said:${text}`, kind: 'message', author: 'legan', origin: 'legan', channel: 'telegram', text, content: { files: [], ...more }, belongsTo, at: c.platform.clock.now() })
@@ -41,13 +43,39 @@ test('a day runs from midnight to midnight in the person’s zone, and Legan’s
   const NAME = 'Sunday, 20 December 2026, in the time zone Asia/Ho_Chi_Minh'
   const STAYS = 'Work that has already started stays, and so do mails and Telegram messages that were already sent.'
   const shown = await c.call('GET', '2026-12-20')
-  const day = { day: '2026-12-20', zone: 'Asia/Ho_Chi_Minh', messages: 6, facts: 1, closedFacts: 0, said: `This deletes 6 messages (my replies included) and 1 thing I remember from ${NAME}. ${STAYS}` }
+  const day = { day: '2026-12-20', zone: 'Asia/Ho_Chi_Minh', seen: shown.body.seen, messages: 6, facts: 1, closedFacts: 0, said: `This deletes 6 messages (my replies included) and 1 thing I remember from ${NAME}. ${STAYS}` }
   assert.deepEqual([shown.status, shown.body], [200, day])
+  assert.match(day.seen ?? '', /^[\w-]{43}$/)
   assert.deepEqual((await c.remove('2026-12-20')).body, { ...day, said: day.said.replace(', in the time zone Asia/Ho_Chi_Minh', '') })
   assert.deepEqual(await c.texts(), ['The day before', 'The day after'])
   assert.equal((await c.db.query('select 1 from bot_facts')).rowCount, 0)
   const again = await c.remove('2026-12-20')
   assert.deepEqual([again.status, again.body.messages, again.body.said], [200, 0, 'There is nothing to delete on Sunday, 20 December 2026.'])
+})
+
+test('what came in after the person looked stays until they look again, and the zone they looked in is the zone that counts', async t => {
+  const c = await days(t)
+  c.move('Pacific/Auckland')
+  c.to('2026-12-20T16:59:59.999Z')
+  await c.write('Before midnight')
+  c.to('2026-12-20T17:00:00.000Z')
+  await c.write('After midnight')
+  const look = async () => (await c.call('GET', '2026-12-20', '?zone=Asia/Ho_Chi_Minh')).body
+  const first = await look()
+  assert.deepEqual([first.zone, first.messages], ['Asia/Ho_Chi_Minh', 1])
+  assert.deepEqual(await look(), first)
+  await c.db.query("insert into bot_entries (id, account_id, key, kind, author, origin, channel, text, content, at, changed_at) values ('ent_late', $1, 'late', 'message', 'person', 'own', 'telegram', 'Came in late', '{\"files\":[]}', $2, $2)", [c.accountId, new Date('2026-12-20T16:00:00Z')])
+  const late = await c.call('DELETE', '2026-12-20', seen(first))
+  assert.deepEqual([late.status, late.code], [409, 'day_changed'])
+  assert.deepEqual(await c.texts(), ['Came in late', 'Before midnight', 'After midnight'])
+  const second = await look()
+  assert.equal(second.messages, 2)
+  await c.db.query("delete from bot_entries where id = 'ent_late'")
+  await c.db.query("insert into bot_entries (id, account_id, key, kind, author, origin, channel, text, content, at, changed_at) values ('ent_other', $1, 'other', 'message', 'person', 'own', 'telegram', 'One for another', '{\"files\":[]}', $2, $2)", [c.accountId, new Date('2026-12-20T16:00:00Z')])
+  assert.equal((await c.call('DELETE', '2026-12-20', seen(second))).status, 409, 'the same number is not the same messages')
+  const third = await c.call('DELETE', '2026-12-20', seen(await look()))
+  assert.deepEqual([third.status, third.body.messages], [200, 2])
+  assert.deepEqual(await c.texts(), ['After midnight'])
 })
 
 test('a day with a change of the clocks is as long as it is there', async t => {

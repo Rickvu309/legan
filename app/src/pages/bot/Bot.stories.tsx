@@ -15,14 +15,14 @@ import type { WorkState } from './work.ts'
 
 type Made = (typeof WORK)[number]
 
-type Shown = { work?: Made[]; telegram?: boolean; unsent?: object }
+type Shown = { work?: Made[]; telegram?: boolean; unsent?: object; drafts?: AppState['composerDrafts'] }
 
-function InApp({ source, work = WORK, telegram = false, unsent }: { source: Source } & Shown) {
+function InApp({ source, work = WORK, telegram = false, unsent, drafts }: { source: Source } & Shown) {
   useState(() => {
     reset()
     update((state: AppState) => ({
       session: { ...state.session, signedIn: true },
-      ...(unsent && { composerDrafts: { 'bot:msg-old': JSON.stringify(unsent) } }),
+      composerDrafts: { ...drafts, ...(unsent && { 'bot:msg-old': JSON.stringify(unsent) }) },
       issues: [...work.map(issueOf), ...state.issues],
       agentSessions: work.map(sessionOf),
       channels: { ...state.channels, telegram: { ...state.channels.telegram, status: telegram ? 'connected' as const : 'not_connected' as const } },
@@ -143,6 +143,166 @@ export const EveryState: Story = show(
   { work: STATES.map(({ state, title }, i) => ({ id: `EVT-${140 + i}`, title, state })) },
 )
 
+const search = async (canvasElement: HTMLElement, words: string) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Search messages' }))
+  const box = await within(canvasElement).findByRole('searchbox', { name: 'Search messages' })
+  await userEvent.type(box, words)
+  return box
+}
+const inView = (node: Element, pane: Element) => {
+  const [at, around] = [node.getBoundingClientRect(), pane.getBoundingClientRect()]
+  return at.top >= around.top && at.bottom <= around.bottom
+}
+
+export const Search: Story = {
+  ...show(() => scripted({ entries: [...talk(200, new Date(2026, 2, 3, 12, 0)), entry({ at: new Date(2026, 2, 3, 12, 5), author: 'person', channel: 'telegram', text: 'Hẹn Mira ở quán cà phê gần ga lúc 9 giờ.' }), ...talk(5000, at(10, 0))], size: 50 })),
+  name: 'Search finds a message 5,000 back',
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 50)
+    await search(canvasElement, 'quan ca phe')
+    const hit = await within(canvasElement).findByRole('button', { name: /Hẹn Mira/ })
+    await userEvent.click(hit)
+    const pane = canvasElement.querySelector('.bot-scroll')!
+    const found = await waitFor(() => {
+      const node = pane.querySelector<HTMLElement>('[data-found]')
+      if (!node) throw new Error('not there yet')
+      return node
+    })
+    await expect(found).toHaveTextContent('Hẹn Mira ở quán cà phê')
+    await waitFor(() => expect(inView(found, pane)).toBe(true))
+    await expect(found).toHaveFocus()
+    if (hit.isConnected) await expect(hit).toHaveAttribute('aria-current', 'true')
+    await new Promise(done => { setTimeout(done, 300) })
+    await expect(inView(found, pane)).toBe(true)
+    await expect(messages(canvasElement)).toHaveLength(50)
+  },
+}
+export const SearchDark: Story = { ...Search, globals: { theme: 'dark' } }
+export const SearchPhone: Story = inFrame('pages-bot--search', 390, 'A message found on a phone')
+
+export const SearchThenLatest: Story = {
+  ...show(() => scripted({ entries: [entry({ at: new Date(2026, 2, 3, 12, 5), author: 'person', text: 'Book the garden room.' }), ...talk(300, at(10, 0))], size: 50 })),
+  name: 'Back from an old message to the latest one',
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 50)
+    await search(canvasElement, 'garden room')
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: /Book the garden room/ }))
+    await waitFor(() => expect(canvasElement.querySelector('[data-found]')).toHaveTextContent('Book the garden room.'))
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Latest' }))
+    await waitFor(() => expect(canvasElement.querySelector('[data-found]')).toBeNull())
+    const pane = canvasElement.querySelector('.bot-scroll')!
+    await waitFor(() => expect(pane.scrollHeight - pane.scrollTop - pane.clientHeight).toBeLessThanOrEqual(4), { timeout: 4000 })
+  },
+}
+
+export const SearchResults: Story = {
+  ...show(() => scripted({ entries: [...talk(300, at(10, 0)), entry({ at: at(10, 5), text: LONG_TEXT.replaceAll('\n', ' ') })], size: 50 })),
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 50)
+    await search(canvasElement, 'studio')
+    const list = await within(canvasElement).findByRole('list', { name: 'Messages found' })
+    await waitFor(() => expect(within(list).getAllByRole('listitem').length).toBeGreaterThan(10))
+  },
+}
+export const SearchResultsPhone: Story = inFrame('pages-bot--search-results', 390, 'Messages found, on a phone')
+
+export const SearchNothing: Story = {
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 40)
+    const box = await search(canvasElement, 'submarine')
+    await expect(await within(canvasElement).findByText('No messages match “submarine”')).toBeVisible()
+    await userEvent.click(within(canvasElement).getAllByRole('button', { name: 'Clear search' }).at(-1)!)
+    await expect(box).toHaveValue('')
+    await expect(box).toHaveFocus()
+  },
+}
+
+let searches = 0
+
+export const SearchFailed: Story = {
+  ...show(() => {
+    const source = scripted()
+    searches = 0
+    return { ...source, search: (words, before) => (searches++ ? source.search(words, before) : Promise.reject(new TypeError('offline'))) }
+  }),
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 40)
+    await search(canvasElement, 'caterer')
+    await expect(await within(canvasElement).findByRole('alert')).toHaveTextContent('Couldn’t search')
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Try again' }))
+    await within(canvasElement).findByRole('list', { name: 'Messages found' })
+  },
+}
+
+export const SearchDeleted: Story = {
+  ...show(() => ({ ...scripted(), search: () => Promise.resolve({ hits: [{ id: 'gone', at: at(9, 0).toISOString(), kind: 'message', subkind: null, author: 'person', origin: 'own', channel: 'app', itemId: null, text: 'Ask the florist.' }], before: null }) })),
+  name: 'A message found was deleted since',
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 40)
+    await search(canvasElement, 'florist')
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: /Ask the florist/ }))
+    await expect(await screen.findByText('This message is deleted')).toBeInTheDocument()
+  },
+}
+
+const asked: string[] = []
+const midnight = () => {
+  const source = scripted({ entries: [
+    entry({ at: new Date(2026, 4, 19, 23, 59, 59), author: 'person', text: 'Before midnight' }),
+    entry({ at: new Date(2026, 4, 20, 0, 0, 0), author: 'person', text: 'After midnight' }),
+  ] })
+  asked.length = 0
+  return {
+    ...source,
+    day: (day: string, zone: string) => { asked.push(`look ${day} ${zone}`); return source.day(day, zone) },
+    removeDay: (shown: Parameters<Source['removeDay']>[0]) => { asked.push(`delete ${shown.day} ${shown.zone}`); return source.removeDay(shown) },
+  }
+}
+const deleteDay = async (canvasElement: HTMLElement, day: string) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: `Day actions, ${day}` }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete this day…' }))
+}
+
+export const DeleteDay: Story = {
+  ...show(midnight),
+  play: async ({ canvasElement }) => {
+    await deleteDay(canvasElement, 'Tuesday')
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete May 19?' })
+    await expect(dialog).toHaveTextContent('You can’t recover these messages. This deletes 1 messages (my replies included) from 2026-05-19.')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete day' }))
+    await ready(canvasElement, 1)
+    await expect(canvasElement.querySelector('.as-msg')).toHaveTextContent('After midnight')
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions()
+    await expect(asked).toEqual([`look 2026-05-19 ${timeZone}`, `delete 2026-05-19 ${timeZone}`])
+  },
+}
+
+export const DeleteDayOpen: Story = {
+  ...show(() => ({ ...scripted({ entries: day() }), day: (one, zone) => Promise.resolve({ day: one, zone, messages: 6, seen: 'a', said: 'This deletes 6 messages (my replies included) and 1 thing I remember from Monday, 18 May 2026. Work that has already started stays, and so do mails and Telegram messages that were already sent.' }) })),
+  name: 'Delete a day, asking first',
+  play: async ({ canvasElement }) => {
+    await deleteDay(canvasElement, 'Monday')
+    await waitFor(() => expect(screen.getByRole('alertdialog', { name: 'Delete May 18?' })).toBeVisible())
+  },
+}
+
+export const DeleteDayChanged: Story = {
+  ...show(() => {
+    const source = midnight()
+    let tries = 0
+    return { ...source, removeDay: shown => (tries++ ? source.removeDay(shown) : Promise.reject(Object.assign(new Error('changed'), { status: 409, code: 'day_changed' }))) }
+  }),
+  name: 'A day that changed is asked about again',
+  play: async ({ canvasElement }) => {
+    await deleteDay(canvasElement, 'Tuesday')
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete day' }))
+    await expect(await screen.findByText(/^This day has changed, so nothing was deleted\./)).toBeInTheDocument()
+    await ready(canvasElement, 2)
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Delete day' }))
+    await ready(canvasElement, 1)
+  },
+}
+
 export const Mail: Story = show(() => scripted({ entries: mails() }))
 
 export const NoticesAndQuestions: Story = {
@@ -168,6 +328,51 @@ export const NoticesOnly: Story = {
     await expect(within(canvasElement).queryByRole('textbox')).toBeNull()
   },
 }
+
+const OFF = { account: 'story', on: false, until: null, answering: null }
+
+export const LeftBehind: Story = {
+  ...show(() => scripted({ entries: day().filter(one => one.kind === 'notice'), state: OFF }), {
+    unsent: { text: 'Send Mira the floor plan.', files: [{ fileId: 'f1', name: 'Floor plan.pdf' }], seen: null, at: at(9, 20).toISOString() },
+    drafts: { bot: 'Ask Jo whether the projector', 'bot:files:unsent': JSON.stringify([{ key: 'k1', name: 'Guests.csv', state: 'failed', error: 'Didn’t finish uploading. Attach it again.' }]) },
+  }),
+  name: 'Text left when the conversation was turned off',
+  play: async ({ canvasElement }) => {
+    const left = within(await within(canvasElement).findByRole('region', { name: 'Not sent' }))
+    await expect(left.getByText('Send Mira the floor plan.')).toBeVisible()
+    await expect(left.getByText('Floor plan.pdf')).toBeVisible()
+    await expect(left.getByText('Ask Jo whether the projector')).toBeVisible()
+    await expect(canvasElement).toHaveTextContent('The conversation is off for this account. Notices still arrive here.')
+    await userEvent.click(left.getAllByRole('button', { name: 'Delete this text' })[0]!)
+    await waitFor(() => expect(left.queryByText('Send Mira the floor plan.')).toBeNull())
+    await userEvent.click(left.getByRole('button', { name: 'Remove Guests.csv' }))
+    await waitFor(() => expect(left.queryByText('Guests.csv')).toBeNull())
+    await expect(left.getByText('Ask Jo whether the projector')).toBeVisible()
+    await expect(within(canvasElement).queryByRole('textbox')).toBeNull()
+  },
+}
+
+export const DeleteWhileOff: Story = {
+  ...show(() => scripted({ entries: day(), state: OFF })),
+  name: 'Delete the conversation while it is off',
+  play: async ({ canvasElement }) => {
+    const pane = within(await openSettings(canvasElement))
+    await userEvent.click(pane.getByRole('button', { name: 'Delete…' }))
+    await waitFor(() => expect(screen.getByRole('alertdialog', { name: 'Delete conversation?' })).toBeVisible())
+  },
+}
+
+const access = (lastAt: string | null): Story => ({
+  ...show(() => ({ ...scripted(), notices: () => Promise.resolve(notices({ reads: { on: true, lastAt } })) })),
+  play: async ({ canvasElement }) => {
+    const pane = within(await openSettings(canvasElement))
+    const line = pane.getByText(lastAt ? /^Your issues, projects and documents \(last looked up / : 'Your issues, projects and documents')
+    line.scrollIntoView({ block: 'center' })
+    await waitFor(() => expect(line).toBeVisible())
+  },
+})
+export const LastRead: Story = { ...access(at(9, 24).toISOString()), name: 'When Legan last read the workspace' }
+export const NeverRead: Story = { ...access(null), name: 'Legan has never read the workspace' }
 
 const answering = { turn: 'turn-1', run: 'run-1' }
 const ON = { account: 'story', on: true, until: null, answering: null }
