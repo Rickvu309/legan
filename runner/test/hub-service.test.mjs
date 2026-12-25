@@ -172,7 +172,7 @@ for (const system of ['linux', 'darwin']) {
   const name = 'a $c 100% <d> & e'
   const uninstall = (here, { folder = here.home.home, answers = 0, stop = 'legan_stop_hub', before = false } = {}) => {
     const now = readFileSync(new URL('../install/install.sh', import.meta.url), 'utf8')
-    const older = now.replace(' "$LEGAN_HOME/accounts.shared-key"', '').replace(/ {2}for file in "\$LEGAN_HOME"\/accounts[^]*?\n {2}done\n/, '')
+    const older = now.replace('(shared-)?', '')
     assert.doesNotMatch(older, /shared-/)
     const source = (before ? older : now).replace('@@NODE_CASES@@', '').replace(/legan_main "\$@"\s*$/, '')
     const tools = mkdtempSync(join(here.dir, 'managers-'))
@@ -217,7 +217,9 @@ for (const system of ['linux', 'darwin']) {
   test(`an uninstaller on ${system} from before, which knows no shared key, leaves no key file either`, POSIX, t => {
     const here = computer(t, { platform: system, name })
     const current = join(here.home.home, 'runner/current')
-    mkdirSync(join(here.home.home, 'node/bin'), { recursive: true })
+    const runtime = join(here.home.home, 'runtime/node-v24.1.0-linux-x64')
+    mkdirSync(join(runtime, 'bin'), { recursive: true })
+    symlinkSync(runtime, join(here.home.home, 'node'))
     symlinkSync(process.execPath, join(here.home.home, 'node/bin/node'))
     symlinkSync(fileURLToPath(new URL('../cli.mjs', import.meta.url)), join(current, 'cli.mjs'))
     here.home.writeConfig({ server: 'http://127.0.0.1:1', machineId: 'mach_1', token: 'made-up-token' })
