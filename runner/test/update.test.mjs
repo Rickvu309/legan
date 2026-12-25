@@ -71,6 +71,7 @@ test('every file of the runner has a name that each earlier runner takes, and th
   const functions = text => text.slice(text.indexOf('\nlegan_say()')).trimEnd()
   const { uninstaller } = await import(pathToFileURL(at('uninstaller.mjs')).href)
   assert.equal(functions(uninstaller), functions(readFileSync(join(dir, 'dist/install.sh'), 'utf8')))
+  assert.ok(Buffer.byteLength(uninstaller) < 100_000, 'bin/legan hands the uninstaller to bash as one argument, and Linux takes at most 128 KiB in one')
 })
 
 function onWindows(t, home, fails) {

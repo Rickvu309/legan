@@ -43,7 +43,7 @@ case "$*" in
   '--no-ask-password enable-linger ada') ${allowed ? `printf yes >'${state}'` : `echo 'Could not enable linger: Access denied' >&2; exit 1`} ;;
   *) exit 2 ;;
 esac`)
-  const inside = path => !!path && resolve(path) === path && path.startsWith(`${dir}/`) && dir.startsWith(`${tmpdir()}/`)
+  const inside = path => !!path && resolve(path) === path.replace(/\/$/, '') && path.startsWith(`${dir}/`) && dir.startsWith(`${tmpdir()}/`)
   const start = (command, args, env) => {
     assert.ok([env.HOME ?? home, env.LEGAN_HOME ?? legan].every(inside), 'only a made-up home in its own temp folder')
     const { status, stdout, stderr } = spawnSync('bash', [...command, ...args], { encoding: 'utf8', env: { PATH: `${tools}:/usr/bin:/bin`, HOME: home, LEGAN_HOME: legan, CALLS: calls, TMPDIR: dir, ...(sudoUser && { SUDO_USER: sudoUser }), ...env } })
@@ -52,8 +52,8 @@ esac`)
   const main = (args = [], env = {}) => start(['-c', `${SOURCE}${STAND_INS}legan_main "$@"`, '-'], args, env)
   const command = (args, env = {}) => {
     const folder = env.LEGAN_HOME ?? legan
-    const line = readFileSync(join(folder, 'bin/legan'), 'utf8').split('\n')[1]
-    assert.ok(quotedByBash(folder).some(quoted => line === `export LEGAN_HOME=${quoted}`), 'the command names the made-up folder')
+    const text = readFileSync(join(folder, 'bin/legan'))
+    assert.ok(quotedByBash(folder).some(quoted => text.equals(commandFor(quoted))), 'the command names the made-up folder')
     return start([join(folder, 'bin/legan')], args, env)
   }
   const installed = (args, env = {}) => start([join(env.LEGAN_HOME ?? legan, 'bin/legan-setup')], args, env)
@@ -216,13 +216,13 @@ buildInstall(dist, { version: '0.2.0' })
 const built = join(dist, 'runner/0.2.0')
 const { command } = await import(pathToFileURL(join(built, 'uninstaller.mjs')).href)
 const { renewLauncher } = await import(pathToFileURL(join(built, 'launcher.mjs')).href)
-const commandFor = folder => `#!/usr/bin/env bash\nexport LEGAN_HOME=${quotedByBash(folder)[0]}\n${command}`
+const commandFor = (quoted, rest = command) => Buffer.concat([Buffer.from('#!/usr/bin/env bash\nexport LEGAN_HOME='), quoted, Buffer.from(`\n${rest}`)])
 function withRunner(folder) {
   const node = join(folder, 'runtime/node-v24.1.0-linux-x64/bin/node')
   rmSync(node)
   symlinkSync(process.execPath, node)
   cpSync(built, join(folder, 'runner/0.2.0'), { recursive: true })
-  writeFileSync(join(folder, 'bin/legan'), commandFor(folder))
+  writeFileSync(join(folder, 'bin/legan'), commandFor(quotedByBash(folder)[0]))
 }
 const ROUTES = {
   'the installer': (here, env = {}) => here.main(['--uninstall'], env),
@@ -262,6 +262,16 @@ for (const [route, uninstall] of Object.entries(ROUTES)) for (const where of ['.
   same(folder, OTHERS)
   assert.equal(output.split('\n').filter(line => line === `Everything else in ${folder} is left as it is.`).length, 1, output)
   assert.deepEqual(filesIn(join(here.dir, 'far')), ['a.txt'])
+})
+
+test('an uninstall takes a folder that is written with a slash at its end', POSIX, t => {
+  const here = computer(t)
+  asInstalled(here.legan)
+  mkdirSync(join(here.home, '.local/bin'), { recursive: true })
+  symlinkSync(join(here.legan, 'bin/legan'), join(here.home, '.local/bin/legan'))
+  const { status, output } = here.main(['--uninstall'], { LEGAN_HOME: `${here.legan}/` })
+  assert.equal(status, 0, output)
+  assert.deepEqual([existsSync(here.legan), readdirSync(join(here.home, '.local/bin'))], [false, []])
 })
 
 test('the installed command follows the same rule', POSIX, t => {
@@ -332,7 +342,7 @@ test('an update leaves versions behind a link, and a folder called downloads, as
 })
 
 test('the command that a setup writes is the one that the runner writes, byte for byte', POSIX, async t => {
-  for (const name of ['.legan', 'My Legan', "it's $x", ...(process.platform === 'linux' ? ['Dữ liệu'] : [])]) {
+  for (const name of ['.legan', 'My Legan', "it's $x", 'Dữ liệu']) {
     const here = computer(t)
     const folder = join(here.home, name)
     put(folder, ['runner.json'])
@@ -340,8 +350,9 @@ test('the command that a setup writes is the one that the runner writes, byte fo
     assert.equal(status, 0, output)
     const file = join(folder, 'bin/legan')
     const setup = readFileSync(file)
-    assert.equal(setup.toString(), commandFor(folder))
-    writeFileSync(file, `#!/usr/bin/env bash\nexport LEGAN_HOME=${quotedByBash(folder)[0]}\n${EARLIER}`)
+    const quoted = quotedByBash(folder).find(quoted => setup.equals(commandFor(quoted)))
+    assert.ok(quoted, name)
+    writeFileSync(file, commandFor(quoted, EARLIER))
     const lines = []
     await renewLauncher({ home: folder }, line => lines.push(line))
     assert.deepEqual([readFileSync(file).equals(setup), lines], [true, ['bin/legan is up to date.']], name)
@@ -431,6 +442,14 @@ test('“legan uninstall” removes nothing and asks for the install command whe
     'a node that says something else': program('#!/bin/sh\necho 0.2.0\n'),
     'no runner': legan => rmSync(join(legan, 'runner/current')),
     'no uninstaller': legan => rmSync(join(legan, 'runner/0.2.0/uninstaller.mjs')),
+    'a runner from before that command': legan => {
+      const cli = join(legan, 'runner/0.2.0/cli.mjs')
+      const lines = readFileSync(cli, 'utf8').split('\n')
+      const before = lines.filter(line => !line.includes("command === 'uninstaller'"))
+      assert.equal(before.length, lines.length - 1)
+      writeFileSync(cli, before.join('\n'))
+      rmSync(join(legan, 'runner/0.2.0/uninstaller.mjs'))
+    },
     'half a file': uninstaller(whole.slice(0, whole.length / 2)),
     'a script without its last line': uninstaller(whole.replace(/\\nlegan_main \\"\$@\\""\n$/, '"\n')),
   }
