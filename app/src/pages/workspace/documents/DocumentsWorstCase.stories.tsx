@@ -96,11 +96,13 @@ export const Deleted: Story = {
   },
 }
 
+export const DeletedOnPhone: Story = { ...page('/documents/recently-deleted', { setup: addDeleted }), name: 'Recently deleted, long names' }
+
 export const DeletedAt320: Story = {
-  ...inFrame('pages-documents-worst-case--deleted', 320, 'Recently deleted at 320px'),
+  ...inFrame('pages-documents-worst-case--deleted-on-phone', 320, 'Recently deleted at 320px'),
   name: 'Recently deleted in a 320px window, the parent page stays clear of Restore',
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages-documents-worst-case--deleted', found => found.querySelectorAll('.ws-deleted li').length === 2)
+    const { doc } = await frameReady(canvasElement, 'pages-documents-worst-case--deleted-on-phone', found => found.querySelectorAll('.ws-deleted li').length === 2)
     for (const row of doc.querySelectorAll('.ws-deleted li')) {
       const restore = row.querySelector('.btn')!.getBoundingClientRect()
       const place = row.querySelector('.ws-deleted-place')
