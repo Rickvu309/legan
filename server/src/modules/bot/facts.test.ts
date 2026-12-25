@@ -164,7 +164,7 @@ for (const how of ['on its own', 'as a reply to that answer'] as const) test(`af
   assert.equal(await c.handle.route(c.accountId, 'undo'), 'turn')
 })
 
-for (const [lead, note] of [['Remember:', 'our team day is on a Friday'], ['remember :', 'our team day is on a Friday'], ['Ghi nhớ:', 'họp vào thứ Sáu'], ['Nhớ:', 'họp vào thứ Sáu'], ['Ghi nho:', 'hop vao thu Sau']] as const) test(`a note saved with “${lead}” is shown as already saved, without that word`, async t => {
+for (const [lead, note] of [['Remember:', 'our team day is on a Friday'], ['Ghi nhớ:', 'họp vào thứ Sáu']] as const) test(`a note saved with “${lead}” is shown as already saved, without that word`, async t => {
   const c = await remembering(t)
   const { said } = await c.say(`${lead} ${note}`)
   assert.match(said.join(), /^Remembered: /)

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import test from 'node:test'
+import test, { describe } from 'node:test'
 import { Unreachable } from '../api.mjs'
 import { signalTo, startOfLiving } from '../family.mjs'
 import { legan } from '../home.mjs'
@@ -485,44 +485,48 @@ test('on and off change nothing when the service can’t be changed', POSIX, asy
   assert.equal(here.store.settings().on, true)
 })
 
-for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
-  test(`one hub works at a time, whatever the clock does (${name})`, POSIX, async t => {
-    const here = await desk(t)
-    const clock = join(here.dir, 'clock')
-    const setClock = to => writeFileSync(clock, String(to))
-    here.env.NODE_OPTIONS += ` ${clockIn(clock)}`
-    const held = Promise.withResolvers()
-    const provider = await standInProvider(t, async (_, res) => { await held.promise; res.end('{"done":true}') })
-    await here.run(['add', 'local'], answers('Home', '1', provider.address, 'any'))
-    assert.equal((await here.cli(['on'])).code, 0)
-    const key = keyOf((await here.cli(['allow', 'desk'])).said)
-    const left = here.store.live()
-    setClock(seconds)
-    assert.match((await here.cli(['status'])).said, /The hub is on, at/)
-    const open = ask(here.port(), message(key))
-    await eventually(() => provider.requests.length === 1, 'the open request')
-    const next = here.cli(['service'])
-    await eventually(() => /finishes the open ones/.test(here.log()), 'the first hub to be asked to end')
-    await sleep(500)
-    setClock(0)
-    await sleep(5500)
-    assert.ok(alive(left.pid))
-    assert.equal(here.log().match(/hub: on, at/g).length, 1)
-    held.resolve()
-    assert.deepEqual(JSON.parse((await open).body), { done: true })
-    await eventually(() => {
-      const now = here.store.live()
-      return now?.address && now.pid !== left.pid
-    }, 'the next hub')
-    assert.ok(!alive(left.pid))
-    const { pid } = here.store.live()
-    setClock(seconds)
-    assert.match((await here.cli(['status'])).said, /The hub is on, at/)
-    assert.match((await here.cli(['off'])).said, /The hub is off/)
-    assert.ok(!alive(pid))
-    assert.equal((await next).code, 0)
-  })
+describe('one hub at a time, side by side', { concurrency: 2 }, () => {
+  for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
+    test(`one hub works at a time, whatever the clock does (${name})`, POSIX, async t => {
+      const here = await desk(t)
+      const clock = join(here.dir, 'clock')
+      const setClock = to => writeFileSync(clock, String(to))
+      here.env.NODE_OPTIONS += ` ${clockIn(clock)}`
+      const held = Promise.withResolvers()
+      const provider = await standInProvider(t, async (_, res) => { await held.promise; res.end('{"done":true}') })
+      await here.run(['add', 'local'], answers('Home', '1', provider.address, 'any'))
+      assert.equal((await here.cli(['on'])).code, 0)
+      const key = keyOf((await here.cli(['allow', 'desk'])).said)
+      const left = here.store.live()
+      setClock(seconds)
+      assert.match((await here.cli(['status'])).said, /The hub is on, at/)
+      const open = ask(here.port(), message(key))
+      await eventually(() => provider.requests.length === 1, 'the open request')
+      const next = here.cli(['service'])
+      await eventually(() => /finishes the open ones/.test(here.log()), 'the first hub to be asked to end')
+      await sleep(500)
+      setClock(0)
+      await sleep(5500)
+      assert.ok(alive(left.pid))
+      assert.equal(here.log().match(/hub: on, at/g).length, 1)
+      held.resolve()
+      assert.deepEqual(JSON.parse((await open).body), { done: true })
+      await eventually(() => {
+        const now = here.store.live()
+        return now?.address && now.pid !== left.pid
+      }, 'the next hub')
+      assert.ok(!alive(left.pid))
+      const { pid } = here.store.live()
+      setClock(seconds)
+      assert.match((await here.cli(['status'])).said, /The hub is on, at/)
+      assert.match((await here.cli(['off'])).said, /The hub is off/)
+      assert.ok(!alive(pid))
+      assert.equal((await next).code, 0)
+    })
+  }
+})
 
+for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
   test(`off waits as long as it says, whatever the clock does (${name})`, POSIX, async t => {
     const here = await desk(t)
     const setClock = ownClock(t)
@@ -583,7 +587,7 @@ test('a hub that can’t be ended keeps the next one from starting, and status s
   for (let round = 0; round < 2; round++) {
     const service = hubServiceOf(here.home, here.store, { userHome: join(here.dir, 'person'), env: { ...process.env, ...here.env }, endMs: 50, killMs: 50 })
     const off = []
-    assert.equal(await hubCommand(here.home, ['off'], line => off.push(line), { network: here.network, service, finishMs: 0 }), 1)
+    assert.equal(await hubCommand(here.home, ['off'], line => off.push(line), { network: here.network, service, finishMs: -4900 }), 1)
     assert.equal(off.at(-1), 'The hub that runs on this computer can’t be ended (process 2). Restart this computer, then try again.')
     assert.doesNotMatch(off.join('\n'), /The hub is off/)
     assert.deepEqual([here.store.settings().on, here.store.live().pid], [false, 2])

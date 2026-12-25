@@ -215,8 +215,7 @@ test('text that another page deleted on purpose right after it was typed is not 
 
 test('with no storage, drafts stay in memory only', () => {
   const store = memoryStore({ issueDrafts: {}, composerDrafts: { work: 'Keep me' } })
-  const stop = keepDrafts({ store, storage: null, account: 'acct_1' })
-  assert.equal(typeof stop, 'function')
+  keepDrafts({ store, storage: null, account: 'acct_1' })
   assert.deepEqual(store.getState().composerDrafts, { work: 'Keep me' })
 })
 

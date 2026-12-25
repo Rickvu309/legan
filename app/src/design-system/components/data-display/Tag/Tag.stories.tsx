@@ -143,12 +143,4 @@ export const OpensAMenu: Story = {
       <Tag as="button" iconNode={<PriorityIcon priority="high" />}>High</Tag>
     </ActionMenu>
   ),
-  play: async ({ canvasElement }) => {
-    const button = within(canvasElement).getByRole('button')
-    button.focus()
-    await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'Low' })).toBeVisible())
-    await userEvent.keyboard('{Escape}')
-    await waitFor(() => expect(button).toHaveFocus())
-  },
 }

@@ -417,15 +417,17 @@ test('on macOS a process is gone only when that is sure, and is signalled only w
     const { stuck, there, asked } = await ends(slowly, fails)
     assert.deepEqual([stuck, there, asked], [null, false, 1], fails)
   }
-  const unread = await ends('', 'look => look > 1')
+  const record = { started: Date.parse(`${START} UTC`) / 1000 }
+  const [unread, never, unborn] = await Promise.all([
+    ends('', 'look => look > 1'),
+    ends('', 'look => true'),
+    ends('', 'look => false', { record, unborn: 'ask => true' }),
+  ])
   assert.deepEqual([unread.stuck, unread.there, unread.asked], [unread.me, true, 1])
-  const never = await ends('', 'look => true')
   assert.deepEqual([never.stuck, never.there, never.asked], [never.me, true, 0])
 
-  const record = { started: Date.parse(`${START} UTC`) / 1000 }
   const older = await ends(slowly, 'look => false', { record, unborn: 'ask => ask < 4' })
   assert.deepEqual([older.stuck, older.there, older.asked], [null, false, 1])
-  const unborn = await ends('', 'look => false', { record, unborn: 'ask => true' })
   assert.deepEqual([unborn.stuck, unborn.there, unborn.asked], [unborn.me, true, 0])
   const another = await ends('', 'look => false', { record: { started: record.started - 60 } })
   assert.deepEqual([another.stuck, another.there, another.asked], [null, true, 0])

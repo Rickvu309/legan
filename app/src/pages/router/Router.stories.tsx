@@ -430,7 +430,7 @@ export const WhatGoesWhereHidden: Story = {
   ...shows({ computers: [LAPTOP], accounts: [signIn('laptop')] }),
   name: 'What goes where stays away with one account and one computer',
   play: async ({ canvasElement }) => {
-    await expect(await part(canvasElement, 'My AI')).toBeTruthy()
+    await part(canvasElement, 'My AI')
     await expect(within(canvasElement).queryByRole('region', { name: 'What goes where' })).toBeNull()
   },
 }

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
-import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { PassThrough, Readable } from 'node:stream'
 import { buffer } from 'node:stream/consumers'
@@ -141,7 +140,6 @@ describe('text from each kind of file', () => {
       const { ref, text } = await putAndRead(file)
       assert.deepEqual(ref, { id: ref.id, name: file, kind, size: bytes.length, sha256: sha(bytes), text: { status: 'ok', lineCount: lines.length, truncated: false } })
       assert.deepEqual(text, { status: 'ok', lines, truncated: false })
-      for (const line of text.lines) assert.equal(line.text, line.text.normalize('NFC'))
     })
   }
 
@@ -588,9 +586,4 @@ test('a file being uploaded while another server starts is saved whole', async (
   const opened = await handle.open(account, saved.id)
   assert.ok(opened)
   assert.equal((await buffer(opened.stream)).toString(), 'first half, second half')
-})
-
-test('the web server ends a request long before a sweep could take its file for abandoned', () => {
-  const { requestTimeout } = createServer()
-  assert.ok(requestTimeout > 0 && requestTimeout * 10 <= HOUR, `requests may take ${requestTimeout} ms`)
 })

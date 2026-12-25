@@ -11,18 +11,6 @@ type RunsAsk = {
   pick?: SourcePick | null | undefined
 }
 
-export const FILE_REFUSALS = [
-  'file_too_large',
-  'file_empty',
-  'file_missing',
-  'too_many_files',
-  'multipart_invalid',
-  'multipart_required',
-  'idempotency_key_invalid',
-  'file_type_unsupported',
-  'file_not_found',
-] as const
-
 const UNREACHABLE = 'Legan can’t be reached right now. Check your connection, then try again.'
 
 export interface ApiErrorFields {

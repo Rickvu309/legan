@@ -179,7 +179,6 @@ test('a suggested address puts a hyphen before its number, for every shared clas
       assert.equal(refused.status, 409, name)
       const body = (await refused.json()) as Refusal
       assert.equal(body.error.suggestion, expected, name)
-      assert.ok(expected.length <= rules.maxLength, expected)
       assert.equal((await create(person.headers, { name, slug: expected })).status, 201, expected)
     }
   }

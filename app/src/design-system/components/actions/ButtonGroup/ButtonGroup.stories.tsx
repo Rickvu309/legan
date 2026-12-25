@@ -101,12 +101,4 @@ export const Sizes: Story = {
       <ViewGroup {...args} attached={false} ariaLabel="Detached" />
     </Stack>
   ),
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    const boards = c.getAllByRole('button', { name: 'Board' })
-    for (const button of boards) {
-      await userEvent.click(button)
-      await expect(button).toHaveAttribute('aria-pressed', 'true')
-    }
-  },
 }

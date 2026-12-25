@@ -435,9 +435,7 @@ test('the volume script dumps and deletes nothing when its clock and the callerâ
     assert.deepEqual(volume.there(), names)
   }
   const volume = volumeOf(t, names)
-  const { CLOCK, ...without } = LIMITS
-  assert.ok(CLOCK)
-  assert.notEqual(volume.go(without).status, 0)
+  assert.notEqual(volume.go({ ...LIMITS, CLOCK: undefined }).status, 0)
   assert.deepEqual(volume.there(), names)
   assert.equal(volume.go({ ...LIMITS, CLOCK: seconds(0.9) }).status, 0)
 })

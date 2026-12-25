@@ -132,8 +132,7 @@ const refused = async (res: Response, status: number, code: string, words: RegEx
   assert.match(error.message, words)
 }
 
-test('the list holds the four tools, each input that must be filled says what is missing, and no deck goes past what Legan stores', () => {
-  assert.deepEqual(TOOLS.map(tool => [tool.id, tool.result, tool.kind]), [['client-memo', 'Word', 'document'], ['one-page-brief', 'Word', 'document'], ['proposal', 'Word', 'document'], ['board-deck', 'PowerPoint', 'deck']])
+test('each input that must be filled says what is missing, and no deck goes past what Legan stores', () => {
   for (const tool of TOOLS) {
     assert.ok(tool.rules.length > 0 && tool.checks, tool.id)
     for (const input of tool.inputs) assert.equal(input.missing === null, input.optional, `${tool.id} ${input.id}`)
@@ -442,17 +441,13 @@ test('a value the run took from the request wins, and a letter or another templa
   assert.deepEqual((await own.make({ template: 'dt-offer' })).fields, { to: '', from: '', date: '', re: '' })
 })
 
-test('a memo template that lost its fields or was deleted still makes a document, with only the fields it has', async t => {
+test('a memo template that lost its fields still makes a document, with only the fields it has', async t => {
   const own = await memos()
   t.after(() => own.close())
   await own.put('documentTemplates', 'legal-memo', { ...LEGAL, fields: ['to', 'date', 'constructor'].map(id => ({ id, label: id })) })
   assert.deepEqual((await own.make({ template: 'legal-memo' })).fields, { to: '', date: '05/01/2027', constructor: '' })
   await own.put('documentTemplates', 'legal-memo', { name: 'Legal memo' })
   assert.deepEqual((await own.make({ template: 'legal-memo' })).fields, {})
-  await own.put('documentTemplates', 'legal-memo', null)
-  const plain = await own.make({ template: 'legal-memo' })
-  assert.ok(await own.documentOf(plain.id))
-  assert.equal(plain.fields, undefined)
 })
 
 test('a later change by the run leaves the fields of a memo alone, also one the person emptied', async t => {

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { checkout, fails, failsAsync, json, jsonAsync, repo, run, runAsync } from './checkout.js'
+import { jsonHere, lanes } from './here.js'
 
 test('help and version work outside Legan, invalid commands exit nonzero', () => {
   assert.match(run(tmpdir(), '--help').stdout, /LeganDsCli/)
@@ -22,20 +23,23 @@ test('discovers every public export, CSS utilities, intents and rich show metada
   const cwd = join(repo, 'app/src/pages')
   const fors = ['kanban', 'modal', 'bulk', 'inspector', 'hotkey', 'loading', 'confirm delete', 'more menu', 'detail page inspector']
   const shown = ['DetailView', 'ActionMenu', 'ConfirmDialog', 'Button', 'AvatarStack', 'useHotkey', '.type-title']
-  const [templates, allParts, hooks, utilities, forParts, shownParts, props, usages, source, avatarCode] = await Promise.all([
-    jsonAsync(cwd, 'list', '--layer', 'Templates'),
+  const lane = lanes(cwd)
+  const results = Promise.all([
+    lane.json('list', '--layer', 'Templates'),
     jsonAsync(cwd, 'list'),
-    jsonAsync(cwd, 'list', '--layer', 'hooks'),
-    jsonAsync(cwd, 'list', '--layer', 'utilities'),
-    Promise.all(fors.map(intent => jsonAsync(cwd, 'list', '--for', intent))),
-    Promise.all(shown.map(name => jsonAsync(cwd, 'show', name))),
-    runAsync(cwd, 'show', 'Button', '--props'),
-    runAsync(cwd, 'show', 'Button', '--usages'),
-    runAsync(cwd, 'show', 'Button', '--source'),
-    runAsync(cwd, 'show', 'AvatarStack', '--code'),
+    lane.json('list', '--layer', 'hooks'),
+    lane.json('list', '--layer', 'utilities'),
+    Promise.all(fors.map(intent => lane.json('list', '--for', intent))),
+    Promise.all(shown.map(name => lane.json('show', name))),
+    lane.run('show', 'Button', '--props'),
+    lane.run('show', 'Button', '--usages'),
+    lane.run('show', 'Button', '--source'),
+    lane.run('show', 'AvatarStack', '--code'),
     failsAsync(cwd, /Unknown part/, 'show', 'MissingPart'),
-    failsAsync(cwd, /--layer/, 'list', '--layer', 'invalid'),
+    lane.fails(/--layer/, 'list', '--layer', 'invalid'),
   ])
+  lane.start()
+  const [templates, allParts, hooks, utilities, forParts, shownParts, props, usages, source, avatarCode] = await results
   const listed = Object.fromEntries(fors.map((intent, i) => [intent, forParts[i]]))
   const part = Object.fromEntries(shown.map((name, i) => [name, shownParts[i]]))
 
@@ -152,12 +156,12 @@ test('provides 10 golden recipes using only real design system exports', async (
   fails(repo, /Unknown recipe/, 'recipe', 'does-not-exist')
 })
 
-test('reads TypeScript parts and page entries: declared prop types, typed story meta and index.tsx routes', t => {
+test('reads TypeScript parts and page entries: declared prop types, typed story meta and index.tsx routes', async t => {
   const { root, app, pages } = checkout(t)
   const logo = join(app, 'src/design-system/components/brand/LeganLogo/LeganLogo.tsx')
   writeFileSync(logo, readFileSync(logo, 'utf8').replace('  color?: string\n', '  color?: string\n  label: \'mark\' | \'word\'\n').replace('{ size = 18, color = \'var(--mark)\' }', '{ size = 18, color = \'var(--mark)\', label }'))
-  const shown = json(root, 'show', 'LeganLogo', '--props')
-  const stack = json(root, 'show', 'Stack', '--props').props
+  const shown = await jsonHere(root, 'show', 'LeganLogo', '--props')
+  const stack = (await jsonHere(root, 'show', 'Stack', '--props')).props
   assert.deepEqual(['gap', 'padding'].map(name => stack.find(p => p.name === name)?.type), ['SpaceStep', 'SpaceStep'])
   assert.equal(shown.title, 'Atoms/Brand/Legan logo')
   assert.deepEqual(shown.props.map(p => [p.name, p.type, p.required]), [['size', 'number', false], ['color', 'string', false], ['label', "'mark' | 'word'", true]])

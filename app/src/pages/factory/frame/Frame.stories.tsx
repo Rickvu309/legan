@@ -282,7 +282,7 @@ export const LostProject: Story = {
     await expect(await within(canvasElement).findByText('Project not found')).toBeVisible()
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Back to the Factory' }))
     await waitFor(() => expect(getRoute().path).toMatch(/^\/factory\/[^/]+$/))
-    await expect(await sidebar(canvasElement)).toBeTruthy()
+    await sidebar(canvasElement)
   },
 }
 

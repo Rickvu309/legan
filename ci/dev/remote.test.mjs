@@ -298,7 +298,7 @@ test('a start of the workflow that meets the limit is not sent again when the ru
     RUN(77, 'completed', 'success'),
     NO_FILES,
   ])
-  const r = await s.remote(['site', '--no-wait'])
+  const r = await s.remote(['site', '--no-wait'], { limits: { pause: async () => {}, jitter: () => 0 } })
   assert.equal(r.code, 0, r.text)
   assert.equal(s.ghCalls().filter(c => c.includes('POST')).length, 1)
   assert.match(r.text, /Started https:\/\/github\.com\/o\/r\/actions\/runs\/77/)
@@ -310,7 +310,7 @@ test('a start that meets the limit is never sent twice: with no run to show for 
     { args: 'api repos/{owner}/{repo}/actions/workflows/remote.yml/runs', status: 1, stderr: 'gh: Server Error (HTTP 502)\n' },
   ]) {
     const s = setup([LIMITED('api -X POST repos/{owner}/{repo}/actions/workflows/remote.yml/dispatches', 2), look, DISPATCH(9)])
-    const r = await s.remote(['site'])
+    const r = await s.remote(['site'], { pace: { pause: async () => {} }, limits: { pause: async () => {}, jitter: () => 0 } })
     assert.equal(r.code, UNREACHABLE, r.text)
     assert.equal(s.ghCalls().filter(c => c.includes('POST')).length, 1)
     const request = s.ghCalls().find(c => c.includes('POST')).find(a => a.startsWith('inputs[request]=')).split('=')[1]
@@ -325,7 +325,7 @@ test('every unsure end after a start names the request and keeps the scratch bra
     [LIMITED('api -X POST repos/{owner}/{repo}/actions/workflows/remote.yml/dispatches', 2), { args: 'api repos/{owner}/{repo}/actions/workflows/remote.yml/runs', stdout: '<html>not json' }],
   ]) {
     const s = setup([...rules, DISPATCH(9)])
-    const r = await s.remote(['site'])
+    const r = await s.remote(['site'], { pace: { pause: async () => {} }, limits: { pause: async () => {}, jitter: () => 0 } })
     assert.equal(r.code, UNREACHABLE, r.text)
     assert.equal(s.ghCalls().filter(c => c.includes('POST')).length, 1)
     const request = s.ghCalls().find(c => c.includes('POST')).find(a => a.startsWith('inputs[request]=')).split('=')[1]

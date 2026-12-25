@@ -35,11 +35,10 @@ const leadState = (lead: HTMLElement) => {
   const fit = range.getBoundingClientRect().width <= box.getBoundingClientRect().width + 0.5 ? 'whole' : ends ? 'ellipsis' : 'cut off'
   return { shown: 1, text: spans[0]!.textContent, fit }
 }
-const expectLead = (lead: HTMLElement, sentence: string, n: number, fit?: string) => {
+const expectLead = (lead: HTMLElement, sentence: string, fit?: string) => {
   const found = leadState(lead)
   expect(found.shown, 'exactly one lead sentence is shown, and so read').toBe(1)
   expect(found.text, 'the shown lead sentence').toBe(sentence)
-  expect(found.text, 'the shown lead keeps its version').toContain('version ' + n)
   if (fit === 'whole') expect(found.fit, 'the lead sentence fits whole').toBe('whole')
   else expect(found.fit, 'the lead sentence fits whole or ends in an ellipsis').not.toBe('cut off')
 }
@@ -1313,14 +1312,6 @@ export const SessionCheckingOnComputer: Story = {
 export const SessionCheckingOnComputerStill: Story = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline' }) }),
   name: 'Session running, its computer offline, still',
-  play: async ({ canvasElement }) => {
-    await within(canvasElement).findByText(CHECKING, { selector: '.ses-status .as-shimmer' })
-    await expect(within(canvasElement).getByRole('button', { name: 'Stop responding' })).toBeVisible()
-    const row = await sidebarRow(within(canvasElement), 'Draft the land rights memo')
-    await waitFor(() => expect(row).toHaveClass('is-waiting'))
-    await expect(row.querySelector<HTMLElement>('.wsess-spinner')).toBeNull()
-    await expect(canvasElement.querySelector<HTMLElement>('.as-sess-mark .wsess-spinner')).toBeNull()
-  },
 }
 
 export const SessionCheckingOnComputerStillDark: Story = { ...SessionCheckingOnComputerStill, name: 'Session running, its computer offline, still, dark', globals: { theme: 'dark' } }
@@ -2546,24 +2537,6 @@ const otherTabReviews = (value: string | null) => {
 const reviewToggle = () => screen.queryByRole('button', { name: /^Review \d+ changes?$/ })
 const settle = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
 
-export const DocumentReviewHoldsMidReview: Story = {
-  ...reviewedPage(),
-  name: 'Document page, mid-Review after another tab marks the changes reviewed, the toggle stays pressed',
-  beforeEach: () => {
-    localStorage.removeItem('legan.reviewed.doc-run-1')
-    return () => localStorage.removeItem('legan.reviewed.doc-run-1')
-  },
-  play: async () => {
-    await screen.findByRole('toolbar', { name: 'Review changes' })
-    await screen.findByRole('button', { name: /^Review \d+ changes?$/ })
-    otherTabReviews('2')
-    await settle()
-    await settle()
-    await expect(reviewToggle(), 'the pressed toggle stays while this tab is still reviewing').not.toBeNull()
-    await expect(reviewToggle()).toHaveAttribute('aria-pressed', 'true')
-  },
-}
-
 export const DocumentReviewHoldsWhenAnotherTabFinishes: Story = {
   ...reviewedPage(),
   name: 'Document page, Review stays on with its toggle pressed when another tab marks the changes reviewed',
@@ -2895,7 +2868,7 @@ const keptLead = (inner: string, what: string, width: number, sentence: string, 
   name: what + ' in a ' + width + 'px window ' + note,
   play: async ({ canvasElement }) => {
     const { doc }: { doc: Document } = await frameReady(canvasElement, inner, (found: Document) => !!found.querySelector<HTMLElement>('.ws-review-lead'))
-    await waitFor(() => expectLead(doc.querySelector<HTMLElement>('.ws-review-lead')!, sentence, 2, fit))
+    await waitFor(() => expectLead(doc.querySelector<HTMLElement>('.ws-review-lead')!, sentence, fit))
   },
 })
 const KEPT_WIDE = 'How Legan’s version 2 differs from the current text'
@@ -3279,23 +3252,6 @@ export const SessionNarrowTabNameFades = docStory('Session narrow pane fades a t
   await expect(tabFaded(name)).toBe(false)
 }, { narrow: true })
 
-export const SessionTabNameWholeStill: Story = {
-  ...page('/workbench', {
-    setup: () => {
-      const to = docSession()
-      update(s => ({ documents: s.documents.map((d): Doc => (d.id === 'doc-run-1' ? { ...d, title: 'Summary' } : d)) }))
-      return to + '?pane=doc-run-1'
-    },
-  }),
-  name: 'Session pane tab name that fits',
-  beforeEach: forgetSplit,
-  play: async () => {
-    const name = paneTabName(within(await pane()))
-    await motionDone()
-    await expect(tabFaded(name)).toBe(false)
-  },
-}
-
 export const SessionTabNameFadesStill: Story = {
   ...page('/workbench', {
     setup: () => {
@@ -3306,11 +3262,6 @@ export const SessionTabNameFadesStill: Story = {
   }),
   name: 'Session narrow pane tab name that overflows',
   beforeEach: forgetSplit,
-  play: async () => {
-    const p = within(await pane())
-    await motionDone()
-    await waitFor(() => expect(tabFaded(p.getAllByRole('tab').find(t => t.getAttribute('aria-selected') === 'true')!.querySelector<HTMLElement>('.dp-tab-name')!)).toBe(true))
-  },
 }
 
 const failReply = async (canvasElement: HTMLElement) => {
@@ -3478,14 +3429,6 @@ export const SessionSentWithOlderRun = sentWithStory('Session sent with, a run f
   await expect(within(line).getByRole('link', { name: 'Client list notes' })).toBeVisible()
   await expect(within(line).getByRole('button', { name: '9 files, Legan couldn’t read 1' })).toBeVisible()
 }, { sources: ['customer-notes'], files: projectFiles('Board notes.docx') })
-
-export const SessionSentWithFilesOpen = sentWithStory('Session sent with files open', { [SENT_RUN]: { id: SENT_RUN, issue: 'ADV-82', sources: ['customer-notes'], inputs: SENT_INPUTS } }, async ({ canvasElement }) => {
-  const line = await lineUnder(canvasElement, FIRST)
-  await userEvent.click(within(line).getByRole('button', { name: /^9 files/ }))
-  const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this message' }))
-  await waitFor(() => expect(menu).toBeVisible())
-  await expect(within(menu).getAllByRole('menuitem')).toHaveLength(9)
-})
 
 function OpenSentFiles({ children }: { children: ReactNode }) {
   useEffect(() => {

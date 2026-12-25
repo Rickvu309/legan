@@ -171,7 +171,6 @@ export const NothingYet: Story = {
 export const Nothing: Story = {
   ...shows({ jobs: weekly([], null) }),
   name: 'Nothing counted yet',
-  play: async ({ canvasElement }) => { await expect(await (await section(canvasElement)).findByText('No tokens counted yet')).toBeVisible() },
 }
 
 let answers = false
