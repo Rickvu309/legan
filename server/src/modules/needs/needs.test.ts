@@ -55,6 +55,15 @@ async function person() {
   }
   const report = async (spec: RunSpec, event: Record<string, unknown>) =>
     assert.equal((await send('POST', `/api/runner/runs/${spec.id}/events`, { leaseToken: spec.leaseToken, events: [{ seq: 1, ...event }] }, token)).status, 200)
+  const save = async (spec: RunSpec, path: string, text: string): Promise<string> => {
+    const form = new FormData()
+    form.set('leaseToken', spec.leaseToken)
+    form.set('path', path)
+    form.set('file', new Blob([text]), path)
+    const res = await app.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: form })
+    assert.equal(res.status, 200)
+    return ((await res.json()) as { fileId: string }).fileId
+  }
   const start = (sessionId: string, extra: Partial<Parameters<RunsHandle['start']>[1]> = {}) =>
     h.runs.start(accountId, { sessionId, agent: 'claude', title: `Chat ${sessionId}`, message: 'Tóm tắt hợp đồng', ...extra })
   const ends = async (sessionId: string, event: Record<string, unknown>, extra: Partial<Parameters<RunsHandle['start']>[1]> = {}) => {
@@ -72,7 +81,7 @@ async function person() {
     return ((await res.json()) as { needs: Need[] }).needs
   }
   const ids = async () => (await list()).map(one => one.id).toSorted()
-  return { accountId, write, claim, report, start, ends, list, ids }
+  return { accountId, write, claim, report, save, start, ends, list, ids }
 }
 
 const DONE = { type: 'done', text: 'Ready.' }
@@ -278,4 +287,26 @@ test('an account with much work costs the same four reads as one with little', a
   const issues = Array.from({ length: 40 }, (_, i) => ({ mutationId: `issue-${i}`, collection: 'issues' as string, id: `BIG-${i}`, op: 'put' as const, data: { title: `Issue ${i}`, status: 'todo', dueDate: '2020-01-01' } }))
   await h.records.mutate(p.accountId, 'browser', issues)
   assert.equal(await reads(53), 4)
+})
+
+test('a new memo has the day it was made in the zone of the workspace, not the day in UTC', async () => {
+  const p = await person()
+  const layout = { width: 210, height: 297, margins: { top: 20, bottom: 20, left: 20, right: 20 }, font: 'Georgia', size: 11, line: 1.15, indent: 0, after: 6, align: 'left' }
+  await p.write('documentTemplates', 'legal-memo', { name: 'Legal memo', guidelines: [], format: layout, fields: [{ id: 'date', label: 'Date' }], blocks: [{ type: 'p', id: 'a', text: '' }] })
+  const memo = async (sessionId: string) => {
+    const run = await p.start(sessionId)
+    const spec = await p.claim()
+    const saved = [await p.save(spec, 'report.md', 'Sign it.'), await p.save(spec, 'template.json', '{ "template": "legal-memo" }')]
+    await p.report(spec, { ...DONE, files: saved })
+    await platform.outbox.drain()
+    return (await h.records.get<string>(p.accountId, 'documents', `doc-${run.id}`))?.data?.['fields']
+  }
+  const now = platform.clock.now().getTime()
+  platform.clock.advance(new Date(now).setUTCHours(42, 0, 0, 0) - now)
+  const inUtc = platform.clock.now().toISOString().slice(0, 10).split('-').toReversed().join('/')
+  const inHanoi = new Date(platform.clock.now().getTime() + 7 * 3_600_000).toISOString().slice(0, 10).split('-').toReversed().join('/')
+  assert.notEqual(inHanoi, inUtc)
+  assert.deepEqual(await memo('ses-hanoi'), { date: inHanoi })
+  await p.write('storeValues', 'settings', settingsOf('no such zone'))
+  assert.deepEqual(await memo('ses-utc'), { date: inUtc })
 })

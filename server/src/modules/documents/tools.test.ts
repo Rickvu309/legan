@@ -5,7 +5,7 @@ import type { Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
-import { identity, testSignIn } from '../identity/index.ts'
+import { identity, testSignIn, type IdentityHandle } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
@@ -22,6 +22,11 @@ const MEMO_TEMPLATE = {
   fields: [{ id: 'to', label: 'To', required: true }, { id: 'date', label: 'Date' }],
   blocks: [{ type: 'h', level: 1, id: 'a', text: 'Khuyến nghị' }, { type: 'p', id: 'b', text: '' }, { type: 'h', level: 1, id: 'c', text: 'Bước tiếp theo' }],
 }
+const LEGAL = {
+  name: 'Legal memo', guidelines: [], format: MEMO_TEMPLATE.format,
+  fields: ['to', 'from', 'date', 're'].map(id => ({ id, label: id, required: true })), blocks: [{ type: 'p', id: 'a', text: '' }],
+}
+const LETTER = { name: 'Công văn', guidelines: [], format: MEMO_TEMPLATE.format, fields: ['from', 'number', 'date', 'signer'].map(id => ({ id, label: id })), blocks: [{ type: 'p', id: 'a', text: '' }] }
 const OFFER = {
   name: 'Client proposal', guidelines: [], format: MEMO_TEMPLATE.format, fields: [{ id: 'client', label: 'Client name' }],
   blocks: [{ type: 'h', level: 1, id: 'a', text: 'Our terms' }, { type: 'p', id: 'b', text: 'Invoices are due in 30 days.' }],
@@ -33,12 +38,12 @@ async function runOf(res: Response): Promise<RunView> {
 }
 
 async function setup({ router = true, ...options }: { on?: boolean; router?: boolean } = {}) {
-  let handles: { records: WorkspaceHandle; machines: MachinesHandle; files: FilesHandle; runs: RunsHandle; documents: DocumentsHandle } | undefined
+  let handles: { records: WorkspaceHandle; machines: MachinesHandle; files: FilesHandle; runs: RunsHandle; documents: DocumentsHandle; identity: IdentityHandle } | undefined
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
     start(_platform, use) {
-      handles = { records: use(workspace), machines: use(machines), files: use(files), runs: use(runs), documents: use(documents) }
+      handles = { records: use(workspace), machines: use(machines), files: use(files), runs: use(runs), documents: use(documents), identity: use(identity) }
       return {}
     },
   }
@@ -110,7 +115,7 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
   await put('documentGuidelines', 'answer-first', { name: 'Answer first', text: 'State the conclusion first.' })
   await put('documentTemplates', 'consulting-memo', MEMO_TEMPLATE)
   await put('documentTemplates', 'dt-offer', OFFER)
-  return { platform, post, get, put, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, close: () => platform.close() }
+  return { platform, post, get, put, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', dayFrom: h.documents.dayFrom, close: () => platform.close() }
 }
 
 const s = await setup()
@@ -352,6 +357,91 @@ test('a memo is still made, plain, after its template was deleted, and a templat
   await bare.finish(spec, { 'report.md': '# Memo\n\nDone.\n' })
   const made = await bare.documentOf(`doc-${run.id}`)
   assert.deepEqual([made?.['title'], made?.['template']], ['Memo', undefined])
+})
+
+const DAY = '2027-01-05'
+const filled = (rules: string) => [...rules.matchAll(/"(\w+)"[^\n"]*?Legan fills this in/g)].map(found => found[1])
+const memos = async ({ name = 'Mai Anh', day = async () => DAY }: { name?: string | null; day?: (() => Promise<string>) | null } = {}) => {
+  const own = await setup()
+  if (day) own.dayFrom(day)
+  await own.put('documentTemplates', 'consulting-memo', { ...MEMO_TEMPLATE, fields: ['to', 'from', 'date'].map(id => ({ id, label: id, required: true })) })
+  await own.put('documentTemplates', 'legal-memo', LEGAL)
+  await own.put('documentTemplates', 'cong-van', LETTER)
+  await own.put('people', 'p-other', { name: 'Someone Else', email: 'other@example.test' })
+  if (name !== null) await own.put('people', 'p-own', { name, email: own.email.toUpperCase() })
+  const make = async (given: Record<string, unknown>, { tool = null, ...more }: Record<string, unknown> = {}) => {
+    const spec = await own.claim((await own.start(tool, 'Write a memo. From: Eve, 1 May 2020', more)).id)
+    await own.finish(spec, { 'report.md': '# Lease\n\nSign it.\n', 'template.json': JSON.stringify(given) })
+    return { spec, id: `doc-${spec.id}`, fields: (await own.documentOf(`doc-${spec.id}`))?.['fields'] }
+  }
+  return { ...own, make }
+}
+
+test('a new memo gets the person’s name and the day when the run left them empty, in the Word file too, and nothing else is filled', async t => {
+  const own = await memos()
+  t.after(() => own.close())
+  const { id, fields } = await own.make({ fields: { to: 'The board', from: ' ', date: 5 } }, { tool: { id: 'client-memo' } })
+  assert.deepEqual(fields, { to: 'The board', from: 'Mai Anh', date: '05/01/2027' })
+  const word = await JSZip.loadAsync(await (await own.get(`/api/documents/${id}/export`)).arrayBuffer())
+  const text = (await word.file('word/document.xml')?.async('string') ?? '').replace(/<[^>]+>/g, '')
+  assert.ok(text.includes('Mai Anh') && text.includes('05/01/2027'), text)
+  assert.deepEqual((await own.make({ template: 'legal-memo' })).fields, { to: '', from: 'Mai Anh', date: '05/01/2027', re: '' })
+})
+
+test('a value the run took from the request wins, and a letter or another template is never filled', async t => {
+  const own = await memos()
+  t.after(() => own.close())
+  assert.deepEqual((await own.make({ template: 'legal-memo', fields: { from: 'Eve', date: '1 May 2020' } })).fields, { to: '', from: 'Eve', date: '1 May 2020', re: '' })
+  assert.deepEqual((await own.make({ template: 'cong-van' })).fields, { from: '', number: '', date: '', signer: '' })
+  await own.put('documentTemplates', 'dt-offer', { ...LEGAL, name: 'Offer' })
+  assert.deepEqual((await own.make({ template: 'dt-offer' })).fields, { to: '', from: '', date: '', re: '' })
+})
+
+test('a memo template that lost its fields or was deleted still makes a document, with only the fields it has', async t => {
+  const own = await memos()
+  t.after(() => own.close())
+  await own.put('documentTemplates', 'legal-memo', { ...LEGAL, fields: ['to', 'date', 'constructor'].map(id => ({ id, label: id })) })
+  assert.deepEqual((await own.make({ template: 'legal-memo' })).fields, { to: '', date: '05/01/2027', constructor: '' })
+  await own.put('documentTemplates', 'legal-memo', { name: 'Legal memo' })
+  assert.deepEqual((await own.make({ template: 'legal-memo' })).fields, {})
+  await own.put('documentTemplates', 'legal-memo', null)
+  const plain = await own.make({ template: 'legal-memo' })
+  assert.ok(await own.documentOf(plain.id))
+  assert.equal(plain.fields, undefined)
+})
+
+test('a later change by the run leaves the fields of a memo alone, also one the person emptied', async t => {
+  const own = await memos()
+  t.after(() => own.close())
+  const { id } = await own.make({ template: 'legal-memo' }, { sessionId: 'ses-memo' })
+  const kept = await own.documentOf(id)
+  await own.put('documents', id, { ...kept, fields: { to: 'The board', from: '', date: '', re: '' } })
+  const spec = await own.claim((await own.start(null, 'Shorter', { sessionId: 'ses-memo' })).id)
+  await own.finish(spec, { 'report.md': 'Sign.\n', 'template.json': JSON.stringify({ template: 'legal-memo', fields: { from: 'Eve' } }) })
+  const changed = await own.documentOf(id)
+  assert.match(JSON.stringify(changed?.['body']), /Sign\./)
+  assert.deepEqual(changed?.['fields'], { to: 'The board', from: '', date: '', re: '' })
+})
+
+test('without a name From stays empty, and the run hears of exactly the fields Legan fills in', async t => {
+  for (const [options, fields, told] of [
+    [{}, { to: '', from: 'Mai Anh', date: '05/01/2027' }, ['from', 'date']],
+    [{ name: null }, { to: '', from: '', date: '05/01/2027' }, ['date']],
+    [{ name: '  ' }, { to: '', from: '', date: '05/01/2027' }, ['date']],
+    [{ day: null }, { to: '', from: 'Mai Anh', date: '' }, ['from']],
+  ] as const) {
+    const own = await memos(options)
+    t.after(() => own.close())
+    const tool = await own.make({}, { tool: { id: 'client-memo' } })
+    assert.deepEqual(tool.fields, fields)
+    assert.deepEqual(filled(parts(tool.spec).rules), told)
+    const open = await own.make({ template: 'legal-memo' })
+    const lines = parts(open.spec).rules.split('\n')
+    const line = (id: string) => lines.find(one => one.startsWith(`- "${id}": `)) ?? ''
+    assert.deepEqual(filled(line('legal-memo')), told)
+    assert.deepEqual([filled(line('cong-van')), filled(line('dt-offer'))], [[], []])
+    assert.doesNotMatch(tool.spec.prompt + open.spec.prompt, /Mai Anh/)
+  }
 })
 
 for (const router of [true, false]) {
