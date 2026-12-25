@@ -24,7 +24,7 @@ export type FileMeta = FileRef & { contentType: string; source: FileSource; outs
 
 export type FileText = { status: TextStatus; lines: TextLine[]; truncated: boolean }
 
-export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; outside?: boolean | null; idempotencyKey?: string; contentKey?: (sha256: string) => string; listed?: (sha256: string) => Promise<FileId | undefined> }
+export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; outside?: boolean | null; idempotencyKey?: string; contentKey?: (sha256: string) => string; listed?: (sha256: string) => Promise<FileId | undefined>; onNew?: () => void }
 
 type FileRow = {
   id: FileId
@@ -70,10 +70,8 @@ export function toRef(meta: FileMeta): FileRef {
   return { id: meta.id, name: meta.name, kind: meta.kind, size: meta.size, sha256: meta.sha256, text: meta.text }
 }
 
-export type StoredFile = FileMeta & { isNew: boolean }
-
 export type FileFunctions = {
-  put(accountId: AccountId, input: PutInput): Promise<StoredFile>
+  put(accountId: AccountId, input: PutInput): Promise<FileMeta>
   meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
   origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
@@ -122,16 +120,16 @@ export function fileStore(platform: Platform): FileFunctions {
     throw new Error(`File ${row.id} disappeared while its text was read`)
   }
 
-  async function byKey(accountId: AccountId, key: string, mark: boolean | null, same: Pick<FileRow, 'sha256' | 'source'> | null = null, read: (row: FileRow) => Promise<FileRow> = settled): Promise<StoredFile | null> {
+  async function byKey(accountId: AccountId, key: string, mark: boolean | null, same: Pick<FileRow, 'sha256' | 'source'> | null = null, read: (row: FileRow) => Promise<FileRow> = settled): Promise<FileMeta | null> {
     const row = await one(
       `update files_files set outside = case when $3::boolean or ($3::boolean is null and not outside) then true else outside end
        where account_id = $1 and idempotency_key = $2 and ($4::text is null or (sha256 = $4 and source = $5)) returning ${COLUMNS}`,
       [accountId, key, mark, same?.sha256 ?? null, same?.source ?? null],
     )
-    return row ? { ...toMeta(await read(row)), isNew: false } : null
+    return row ? toMeta(await read(row)) : null
   }
 
-  async function put(accountId: AccountId, input: PutInput): Promise<StoredFile> {
+  async function put(accountId: AccountId, input: PutInput): Promise<FileMeta> {
     const key = input.idempotencyKey
     if (key !== undefined && (key.length === 0 || key.length > 200)) throw new HttpError(400, 'idempotency_key_invalid', 'The idempotency key must be 1 to 200 characters.')
     if (key !== undefined) {
@@ -193,7 +191,7 @@ export function fileStore(platform: Platform): FileFunctions {
     try {
       const listedId = await input.listed?.(stored.sha256)
       const listed = listedId ? await find(accountId, listedId) : null
-      if (listed?.sha256 === stored.sha256) return { ...toMeta(await read(listed)), isNew: false }
+      if (listed?.sha256 === stored.sha256) return toMeta(await read(listed))
       for (let tries = 0; tries < 3; tries++) {
         hasNoRow = false
         const isKeyTaken = key === undefined && tries === 2
@@ -203,7 +201,10 @@ export function fileStore(platform: Platform): FileFunctions {
            on conflict (account_id, idempotency_key) do nothing returning ${COLUMNS}`,
           [id, accountId, name, kind, contentType, stored.size, stored.sha256, input.source, markOf(input), isKeyTaken ? null : rowKey ?? null, clock.now()],
         )
-        if (row) return { ...toMeta(await read(row)), isNew: true }
+        if (row) {
+          input.onNew?.()
+          return toMeta(await read(row))
+        }
         hasNoRow = true
         const first = rowKey === undefined ? null : await (key === undefined ? byKey(accountId, rowKey, markOf(input), { sha256: stored.sha256, source: input.source }, read) : byKey(accountId, rowKey, markOf(input)))
         if (first) return first

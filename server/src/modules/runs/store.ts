@@ -2425,14 +2425,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       return { fileId: first, sha256: hint }
     }
     const contentKey = (content: string) => `runs:result:${sha256(JSON.stringify([runId, path]))}:${content}`
-    const ref = await stored.put(row.account_id, { name: path.split('/').at(-1) ?? path, body, source: 'run', outside: row.mode !== 'work', contentKey, listed: saved })
+    let isNew = false
+    const ref = await stored.put(row.account_id, { name: path.split('/').at(-1) ?? path, body, source: 'run', outside: row.mode !== 'work', contentKey, listed: saved, onNew: () => { isNew = true } })
     const { rows: [recorded] } = await db.query<{ file_id: FileId }>(
       `insert into runs_artifacts (run_id, path, sha256, file_id, created_at) select id, $2, $3, $4, $5 from runs_runs where id = $1 for key share
        on conflict (run_id, path, sha256) do update set file_id = excluded.file_id returning file_id`,
       [runId, path, ref.sha256, ref.id, clock.now()],
     )
     if (!recorded) {
-      if (ref.isNew) await stored.remove(row.account_id, ref.id)
+      if (isNew) await stored.remove(row.account_id, ref.id)
       throw notFound()
     }
     const fileId = recorded.file_id
