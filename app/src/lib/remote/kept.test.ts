@@ -2911,3 +2911,59 @@ test('a page that closes with a reaction to an issue sends the other changes to 
   const { reactions, labels, due } = server.get('issues', 'ISS-1')!
   assert.deepEqual([reactions, labels, due], [{ up: ['me'], heart: ['me'] }, ['one'], 'today'])
 })
+
+type Listed = 'projects' | 'initiatives' | 'documents'
+const rowOn = (page: Page, key: Listed, id: string) => (page.state() as unknown as Record<string, Row[]>)[key]!.find(x => x.id === id)!
+const setOn = (page: Page, key: Listed, id: string, field: string, next: (list: Data[]) => Data[]) => page.store.update({ [key]: (page.state() as unknown as Record<string, Row[]>)[key]!.map(x => (x.id === id ? { ...x, [field]: next((x[field] as Data[] | undefined) ?? []) } : x)) })
+async function bothChange(server: Server, first: number, changes: ((page: Page) => void)[]) {
+  const pages = [await openPage(server, makeBrowser()), await openPage(server, makeBrowser())]
+  for (const page of pages) page.net.hold = true
+  for (const [i, page] of pages.entries()) changes[i]!(page)
+  await turn(3)
+  for (const page of first ? pages.toReversed() : pages) { page.net.hold = false; await turn(30) }
+  assert.deepEqual(pages.map(page => page.client.pendingCount()), [0, 0])
+  return pages
+}
+
+for (const [kind, key, id] of [['a project', 'projects', 'p-1'], ['an initiative', 'initiatives', 'in-1']] as const) {
+  const comment = (text: string) => (page: Page) => setOn(page, key, id, 'comments', list => [{ id: `c-${text}`, who: text, text }, ...list])
+  const start = () => { const server = seeded(); server.put('initiatives', { id: 'in-1', name: 'Goal' }); server.theirs(key, id, { comments: [{ id: 'c-old', who: 'old', text: 'old' }] }); return server }
+  const saved = (server: Server) => (server.get(key, id)?.['comments'] as Data[]).map(x => x['text'])
+  for (const first of [0, 1]) test(`two people’s comments on ${kind} at the same time both stay, the ${first ? 'second' : 'first'} one saved first`, async () => {
+    const server = start()
+    await bothChange(server, first, [comment('one'), comment('two')])
+    assert.deepEqual(saved(server).toSorted(), ['old', 'one', 'two'])
+  })
+  test(`a comment on ${kind} is added to those the page already has`, async () => {
+    const server = start()
+    const page = await openPage(server, makeBrowser())
+    comment('one')(page)
+    await turn(30)
+    comment('two')(page)
+    await turn(30)
+    assert.deepEqual([saved(server), rowOn(page, key, id)['comments']], [['two', 'one', 'old'], server.get(key, id)!['comments']])
+  })
+}
+
+test('a page that closes with a comment on a project sends it with those that wait, newest first', async () => {
+  const server = seeded()
+  const page = await openPage(server, makeBrowser())
+  page.net.fates.push('cut')
+  page.change('issues', 'ISS-1', { title: 'New' })
+  await turn(3)
+  for (const text of ['one', 'two']) setOn(page, 'projects', 'p-1', 'comments', list => [{ id: `c-${text}`, text }, ...list])
+  page.change('projects', 'p-1', { health: 'On track' })
+  void page.client.closing()
+  await turn(10)
+  const { comments, health } = server.get('projects', 'p-1')!
+  assert.deepEqual([(comments as Data[]).map(x => x['text']), health], [['two', 'one'], 'On track'])
+})
+
+test('a comment on a new project is saved right after the project', async () => {
+  const server = seeded()
+  const page = await openPage(server, makeBrowser())
+  page.add('projects', { id: 'p-2', name: 'Made' })
+  setOn(page, 'projects', 'p-2', 'comments', list => [{ id: 'c-one', text: 'one' }, ...list])
+  await turn(30)
+  assert.deepEqual([server.get('projects', 'p-2'), page.client.pendingCount()], [{ id: 'p-2', name: 'Made', comments: [{ id: 'c-one', text: 'one' }] }, 0])
+})

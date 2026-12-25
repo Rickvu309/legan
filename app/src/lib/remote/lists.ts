@@ -52,12 +52,20 @@ function reacted(now: unknown, from: unknown, to: unknown): Data {
   return next
 }
 
+function commented(now: unknown, from: unknown, to: unknown): unknown {
+  const lists = [now, from, to].map(list => list ?? [])
+  if (!lists.every(isList)) return to
+  const [here, before, after] = lists.map(list => list.toReversed())
+  return changedList(here!, listChange(before!, after!)).toReversed()
+}
+
 function changedEntry(now: Entry, from: Entry, to: Entry): Entry {
   const next = { ...now }
   for (const field of new Set([...Object.keys(from), ...Object.keys(to)])) {
     if (same(from[field], to[field])) continue
     if (field === 'replies') next[field] = changedList(repliesOf(now), listChange(repliesOf(from), repliesOf(to)))
     else if (field === 'reactions') next[field] = reacted(now[field], from[field], to[field])
+    else if (field === 'comments') next[field] = commented(now[field], from[field], to[field])
     else if (to[field] === undefined) delete next[field]
     else next[field] = to[field]
   }
