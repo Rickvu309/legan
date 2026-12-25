@@ -3,6 +3,7 @@ import type { MachineGitHub, MachineProxy, MachineRepository } from '../../../..
 import { readableAccounts } from './accounts.ts'
 import { readableSources } from './own-sources.ts'
 import { withMinimum } from './minimum.ts'
+import { readableNetwork } from './network.ts'
 
 export const MAX_REPOS = 100
 const MAX_CHECKS = 20
@@ -79,6 +80,7 @@ export const pollBody = (loopback: boolean) => z.object({
   sourcesHeld: z.literal(true).optional().catch(undefined),
   github: z.unknown().optional().transform(value => gitHubSchema.parse(value ?? null)),
   hub: z.unknown().optional(),
+  network: z.unknown().optional().transform(readableNetwork),
   proxy: z.unknown().optional().transform(value => proxySchema(loopback).parse(value ?? null)),
 })
 
