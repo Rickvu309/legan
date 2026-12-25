@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { RunSpec } from '../machines/index.ts'
 import { keepForwardsAlone, lookAtQuiet } from './late.ts'
+import { STORED_DAYS } from './limits.ts'
 import { CLAIM_LEASE_MS } from './queue.ts'
+import { deleteOldText } from './retention.ts'
 import { an, buttonsOn, history, onTelegram, settleAll, texts } from './testing/chatting.ts'
 import { BOT_TOKEN, postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 
@@ -749,7 +751,11 @@ async function besideWork(t: TestContext) {
     const said = (await c.entries()).find(entry => entry.text === text)
     assert.ok((await c.app.request(`/api/bot/entries/${said?.id}`, { method: 'DELETE', headers: c.headers })).ok)
   }
-  return { ...c, memo, reply, remove }
+  const removeDay = async () => {
+    const day = c.platform.clock.now().toISOString().slice(0, 10)
+    assert.ok((await c.app.request(`/api/bot/days/${day}?zone=UTC`, { method: 'DELETE', headers: c.headers })).ok)
+  }
+  return { ...c, memo, reply, remove, removeDay }
 }
 
 for (const others of [0, 1]) test(`a result names only the messages that Legan starts on next, ${others ? 'one' : 'none'} here`, async t => {
@@ -770,6 +776,22 @@ for (const others of [0, 1]) test(`a result names only the messages that Legan s
   else assert.doesNotMatch(result, /now starts/)
   assert.equal(said.filter(text => ASKS.test(text)).length, 1)
   assert.equal((await c.work()).length, others)
+})
+
+for (const cleaned of [true, false]) for (const deleted of ['the message', 'its day', 'nothing'] as const) test(`a message ${cleaned ? 'whose stored text was cleaned up' : 'that waits'}, ${deleted} deleted: ${deleted === 'nothing' ? 'its work starts' : 'nothing starts'}`, async t => {
+  const c = await besideWork(t)
+  await c.reply('Make it shorter')
+  await c.settle()
+  if (cleaned) {
+    await c.platform.db.query("update channels_inbound set received_at = received_at - $1 * interval '1 day'", [STORED_DAYS + 1])
+    await deleteOldText(c.platform)
+    assert.equal((await c.platform.db.query('select 1 from channels_inbound where waits_for is not null and text_deleted_at is not null')).rowCount, 1)
+  }
+  if (deleted === 'the message') await c.remove('Make it shorter')
+  if (deleted === 'its day') await c.removeDay()
+  await c.computer.finish(c.memo, 'The memo.')
+  await c.settle()
+  assert.equal((await c.work()).length, deleted === 'nothing' ? 1 : 0)
 })
 
 test('a forward gets its question also when the work ends just before Legan has saved the forward', async t => {

@@ -40,7 +40,7 @@ const forgetting = ({ clock, files }: Pick<Platform, 'clock' | 'files'>): Sent['
   const { rows } = await tx.query<{ id: InboundId; raw_file_key: string | null }>(
     `update channels_inbound set waits_for = null, step = null, claim_token = null, claimed_until = null,
        status = case when status = 'accepted' then 'processed' else status end, processed_at = case when status = 'accepted' then $3 else processed_at end
-     where account_id = $1 and status <> 'held' and text_deleted_at is null
+     where account_id = $1 and status <> 'held' and (text_deleted_at is null or waits_for is not null)
        and ($2::text[] is null or ${ONE_MESSAGE})
      returning id, raw_file_key`,
     [accountId, which, now],
