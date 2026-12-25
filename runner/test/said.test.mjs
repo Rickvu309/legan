@@ -35,8 +35,8 @@ test('text after a block that is never closed stays in the report, and a closing
   assert.deepEqual(readSaid(list).differs, ['a } and " here'])
 })
 
-test('a report full of fences is read at once', () => {
-  for (const text of [`${FENCE}legan\n`.repeat(8000), `${FENCE}legan\n{"\n`.repeat(8000), `${FENCE}legan\n"${'\\"'.repeat(40_000)}`]) {
+test('a report full of fences or blank lines is read at once', () => {
+  for (const text of [`${FENCE}legan\n`.repeat(8000), `${FENCE}legan\n{"\n`.repeat(8000), `${FENCE}legan\n"${'\\"'.repeat(40_000)}`, `${FENCE}legan\n{}${'\n'.repeat(80_000)}x`]) {
     const start = performance.now()
     splitReport(text)
     assert.ok(performance.now() - start < 1000, `${Math.round(performance.now() - start)} ms`)

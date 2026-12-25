@@ -2,7 +2,7 @@ import { redact } from './redact.mjs'
 
 const OPENING = /^[ \t>*-]*`{3,}[ \t]*legan(?![\w-]).*$/gim
 const CLOSING = /^[ \t>*-]*`{3,}[ \t]*\r?$/m
-const HALF_CLOSING = /^\s*`{0,2}\s*$/
+const HALF_CLOSING = /^`{0,2}$/
 const JSON_PARTS = /"(?:[^"\\]|\\[^])*(?:"|\\?$)|[{}[\]]/g
 const KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY/
 const CLAIMS = new Set(['done', 'not_done', 'not_sure'])
@@ -38,7 +38,7 @@ export function splitReport(text = '') {
     const after = end ? '' : inside.slice(cut)
     list ??= inside.slice(0, cut)
     report = report.slice(0, at.index).trimEnd()
-    if (HALF_CLOSING.test(after)) continue
+    if (HALF_CLOSING.test(after.trim())) continue
     report = [report, after.trim()].filter(Boolean).join('\n\n')
     break
   }
