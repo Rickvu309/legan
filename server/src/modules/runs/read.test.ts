@@ -114,6 +114,34 @@ test('the computer with the repository goes offline while the chat waits: anothe
   assert.deepEqual(await s.readOf(run.id), { repository: REPO, reason: 'offline', computer: 'Laptop' })
 })
 
+test('a chat that waits follows the setting of its project when a computer takes it', async () => {
+  const s = await bench()
+  const laptop = await s.computer('Laptop', { repos: WITH })
+  const cases: [string | null, string | null, object | undefined][] = [[REPO, null, undefined], [null, REPO, { repository: REPO }], [REPO, 'github.com/acme/other', undefined]]
+  for (const [before, after, read] of cases) {
+    await s.project(before)
+    const run = await s.ask({ sessionId: `from-${before}-to-${after}` })
+    await s.project(after)
+    const [spec] = await s.claim(laptop)
+    assert.deepEqual([spec?.id, spec?.read], [run.id, read])
+    assert.deepEqual(await s.readOf(run.id), after === null ? null : after === REPO ? { repository: REPO } : { repository: after, reason: 'no_computer' })
+    if (after === null) assert.doesNotMatch(spec!.prompt, /repository/)
+    await s.end(laptop, spec!, null)
+  }
+})
+
+test('a repository that has a problem by the time the chat is taken is not read', async () => {
+  const s = await bench()
+  const laptop = await s.computer('Laptop', { repos: WITH })
+  await s.project()
+  const run = await s.ask()
+  assert.equal((await s.runs.get(s.person.accountId, run.id))?.choice?.computer, 'has_repository')
+  const [taken] = await s.poll(laptop, { repos: [{ ...WITH[0], problem: 'missing' }] })
+  assert.ok(taken?.type === 'run')
+  assert.equal(taken.run.read, undefined)
+  assert.equal((await s.readOf(run.id))?.reason, 'no_computer')
+})
+
 test('with ROUTER=off a chat on a computer without the repository still names the one that has it', async () => {
   const s = await bench(false)
   const desk = await s.computer('Desk')
