@@ -1,5 +1,5 @@
 import type {
-  Blueprint, Criterion, CriterionVerdict, DecideAsk, DecideResult, Feedback, FeedbackTheme, GuidanceNote, Requirement, SourceAnswer, SourcePick, SpecProposal, SpecRevisionContent, TestCase, TestResult, TestRun, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets,
+  Blueprint, CheckTry, Criterion, CriterionVerdict, DecideAsk, DecideResult, Feedback, FeedbackTheme, GuidanceNote, Requirement, SourceAnswer, SourcePick, SpecProposal, SpecRevisionContent, TestCase, TestResult, TestRun, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets,
 } from '../../../../shared/index.ts'
 import type { Choice } from './target/target.ts'
 import type { api } from '../../lib/remote/index.ts'
@@ -67,5 +67,6 @@ export const createCalls = (request: Request) => ({
     const at = chosen ?? refused
     return at && { machine: at.machine, account: at.account, model: chosen?.model ?? null }
   },
+  tryChecks: async (input: WithRequestId & { machine: string; repository: string }) => (await request<{ tried: CheckTry }>('POST', '/factory/checks', { json: kept(input) })).tried,
   targets: (repository: string | null, options?: ReadOptions) => request<WorkTargets>('GET', `/machines/targets${repository ? `?repository=${encodeURIComponent(repository)}` : ''}`, options),
 })

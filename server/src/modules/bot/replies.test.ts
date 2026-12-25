@@ -22,10 +22,10 @@ async function replying(t: TestContext) {
     `insert into bot_entries (id, account_id, key, kind, author, origin, channel, text, content, at, changed_at, own_only)
      select 'ent_talk' || n, $1, 'talk:' || n, 'message', 'legan', 'legan', 'telegram', 'Small talk ' || n, '{"files": []}', $2::timestamptz + n * interval '1 millisecond', $2, true from generate_series(1, $3) n`,
     [c.accountId, c.platform.clock.now(), count])
-  async function turn(text: string, repliesTo?: string) {
+  async function turn(text: string, repliesTo?: string, repliesToRef?: string) {
     c.at(1000)
     await computer.beat()
-    const message = await c.write(text, { ...(repliesTo && { repliesTo }) })
+    const message = await c.write(text, { ...(repliesTo && { repliesTo }), ...(repliesToRef && { repliesToRef }) })
     c.at(1000)
     await c.handle.look()
     const [run] = await computer.poll()
@@ -134,4 +134,24 @@ test('a message kept out of the conversation is not shown with a reply', async t
   const turn = await c.turn('Shorter', kept)
   assert.ok(turn.now.includes(LEFT_OUT))
   assert.doesNotMatch(turn.prompt, /SECRET/)
+})
+
+test('a reply to a message that Legan doesn’t have is shown as one, and does not lead to the newest work', async t => {
+  const c = await replying(t)
+  await c.item('VER-1', 'Memo: spring order')
+  await c.say('VER-1 is finished.')
+  const turn = await c.turn('Make it shorter', undefined, 'telegram:1:2:9999')
+  assert.ok(turn.now.includes(`Message ${turn.message} ${LEFT_OUT} If its own words don’t say which work is meant, ask.`), turn.now)
+  assert.doesNotMatch(turn.now, /someone else/)
+})
+
+test('only a message carries the mark of a reply to something unknown, not a mail', async t => {
+  const c = await replying(t)
+  const card = { subject: 'Spring order', files: [] }
+  const repliesTo = ['email:<never-seen@example.com>']
+  const at = c.platform.clock.now()
+  const mail = await c.handle.record(c.db, c.accountId, { key: 'mail', kind: 'card', subkind: 'mail', author: 'person', origin: 'outside', channel: 'email', content: card, repliesTo, at })
+  const message = await c.handle.record(c.db, c.accountId, { key: 'message', kind: 'message', author: 'person', origin: 'own', channel: 'telegram', text: 'Yes', content: { files: [] }, repliesTo, at })
+  const contents = new Map((await c.db.query<{ id: string; content: object }>('select id, content from bot_entries where id = any($1)', [[mail, message]])).rows.map(row => [row.id, row.content]))
+  assert.deepEqual([contents.get(mail), contents.get(message)], [card, { files: [], toUnknown: true }])
 })

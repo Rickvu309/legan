@@ -2,9 +2,9 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, userEvent, within } from 'storybook/test'
 import { frameReady, inFrame, pageParameters } from '../StoryPage.tsx'
 import { atClock } from '../../design-system/testing/clock.ts'
-import { reset } from '../../lib/store.ts'
+import { reset, update } from '../../lib/store.ts'
 import { standInChannels } from '../../lib/remote/testing/channels.ts'
-import { RemoteEmail } from './remoteChannelPages.tsx'
+import { RemoteEmail, RemoteTelegram } from './remoteChannelPages.tsx'
 import type { HeldMail as HeldItem } from './remoteChannels.ts'
 import './icons.ts'
 import './settings.css'
@@ -71,6 +71,25 @@ export const HeldMail: Story = {
     await expect(section.querySelectorAll('.setlist-label')).toHaveLength(6)
   },
 }
+
+const LINKED_BOT = { username: 'northwind_requests_bot', connectedAt: '2026-12-17T08:00:00.000Z', linked: { username: 'ines_varga', linkedAt: '2026-12-17T08:05:00.000Z' }, startUrl: null }
+
+const telegramPage = (name: string, conversation: boolean, rule: RegExp): Story => ({
+  name,
+  beforeEach: [atClock(HELD_NOW), () => {
+    reset()
+    update({ conversation })
+    return standInChannels({ address: 'requests@in.example.test', telegram: { available: true, bot: LINKED_BOT } })
+  }],
+  render: () => <div className="s-panel" style={{ height: '100dvh', overflow: 'auto' }}><RemoteTelegram /></div>,
+  play: async ({ canvasElement }) => {
+    const label = await within(canvasElement).findByText('Messages')
+    await expect(label.closest('.setlist-row')).toHaveTextContent(rule)
+  },
+})
+
+export const LinkedTelegram: Story = telegramPage('Telegram, linked', false, /Any other message adds to your newest task/)
+export const LinkedTelegramConversation: Story = telegramPage('Telegram, linked, with the conversation', true, /Ask a question or send a request\. Reply to a Legan message about an issue to add to it\./)
 
 const LONG_SENDER = 'delivered+northwind-accept1219b@mail.example.dev'
 const BEFORE = '+-_./'
