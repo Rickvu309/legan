@@ -1,6 +1,7 @@
 import type { AccountId, Platform, Tx } from '../../platform/index.ts'
 import { APP, keepInApp, record, type Choice } from './entries.ts'
 import type { Kind } from './controls.ts'
+import type { Behind } from './needs.ts'
 import type { StopLink, Stops } from './stops.ts'
 import { firstWords } from './words.ts'
 
@@ -10,9 +11,9 @@ export type Spoken = { accountId: AccountId; key: string; channel: string; text:
 
 export type About = { subject: string; kind: Kind | null }
 
-export type Waiting = { kind: Kind; needId: string; entryId: string | null; issue: string | null }
+export type Waiting = { kind: Kind; needId: string; entryId: string | null; about: Behind }
 
-export type MayGo = (accountId: AccountId, key: string, channel: string, told: readonly Waiting[], more?: { alone?: Kind; items?: readonly string[]; tried?: boolean }) => Promise<boolean>
+export type MayGo = (accountId: AccountId, key: string, channel: string, told: readonly Waiting[], more?: { alone?: Kind; items?: readonly string[] | null; tried?: boolean }) => Promise<boolean>
 
 export type Speak = (spoken: Spoken) => Promise<void>
 
@@ -34,7 +35,7 @@ export function createVoice(platform: Platform, speak: () => Speak | null, mayGo
     )
     const entry = rows[0]
     if (!entry || entry.channel === APP) return
-    if (unasked && !(await mayGo()(accountId, key, entry.channel, told, { items: entry.items ?? [], tried: entry.tried }))) return
+    if (unasked && !(await mayGo()(accountId, key, entry.channel, told, { items: entry.items, tried: entry.tried }))) return
     const quoted = entry.quoted.length > 1 ? entry.quoted.map(text => `“${firstWords(text)}”`) : []
     await speak()?.({ accountId, key, channel: entry.channel, text: [quoted.join('\n'), entry.text].filter(Boolean).join('\n\n'), origin: entry.origin, replyTo: entry.refs ?? [], answer: markdown ? { quoted, markdown: entry.text } : null, ...(notice && { notice: { subject: notice.subject, stop: () => stops().add(accountId, notice.kind, entry.channel) } }) })
   })

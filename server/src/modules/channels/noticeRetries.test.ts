@@ -94,6 +94,32 @@ test('an evening message that is sent later follows its issues as they are then'
   assert.deepEqual(texts(s), ['Legan: your morning message.\n\n1 more in Legan\n\nOpen Legan: https://legan.test/khach-hang'])
 })
 
+for (const when of ['at once', 'in the morning'] as const) test(`work on a document that is told later, ${when}, follows the issue of the document as it is then`, async t => {
+  const work = await atWork(t)
+  const { s, accountId, at, claimed, computer, drain, patch } = work
+  if (when === 'in the morning') await patch({ kinds: { finished: 'morning' } })
+  await puts(work, 'ABC-20', { title: 'Lease' })
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'doc', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Lease memo', issue: 'ABC-20', body: [] } as never }])
+  s.platform.clock.advance(1000)
+  await s.runs.start(accountId, { sessionId: 'ses-doc', documentId: 'doc-1', agent: 'claude', title: 'Lease memo', message: 'Check it' })
+  await computer.finish(await claimed(), 'Checked.')
+  if (when === 'at once') refuses(work)
+  await drain()
+  if (when === 'in the morning') {
+    refuses(work)
+    await at('2026-12-17T08:00:00Z')
+  }
+  assert.equal(texts(s).length, 1)
+  assert.match(texts(s)[0] ?? '', /Lease memo/)
+  s.telegramCalls.length = 0
+  await closes(work, 'ABC-20', { title: 'Lease' })
+  const day = when === 'at once' ? '2026-12-16' : '2026-12-17'
+  await at(`${day}T14:00:00Z`)
+  assert.deepEqual(texts(s), [])
+  await at(`${day}T18:00:00Z`)
+  assert.deepEqual(texts(s), ['Legan: the rest of today’s notices.\n\n1 more in Legan\n\nOpen Legan: https://legan.test/khach-hang'])
+})
+
 test('a notice and a morning message about issues that are as they were go out once when they are sent later', async t => {
   const work = await atMorning(t)
   const { s, at, drain, finishes, patch } = work

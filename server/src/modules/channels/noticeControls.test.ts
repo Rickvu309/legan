@@ -647,6 +647,34 @@ test('an issue that is private when its work ends gives no title and no id: a ru
   for (const text of [...texts(s), ...(await history(s, work.headers)).map(one => JSON.stringify([one.text, one.content, one.itemId]))]) isSilent(text)
 })
 
+test('work a person asks for on a document of a private issue is told in fixed words only: no title, question, result or file', async t => {
+  const work = await atWork(t, { thread: 'on' })
+  const { s, accountId, at, claimed, computer, drain, patch, write } = work
+  await puts(work, 'SEC-1', { title: 'Salary of HR', importedPrivate: true })
+  const [applied] = await s.records.mutate(accountId, 'browser', [{ mutationId: 'doc', collection: 'documents', id: 'doc-pay', op: 'put', data: { title: 'Salary memo', issue: 'SEC-1', body: [] } as never }])
+  assert.equal(applied?.status, 'applied')
+  const works = async (sessionId: string, how: 'ask' | 'finish') => {
+    s.platform.clock.advance(1000)
+    await s.runs.start(accountId, { sessionId, documentId: 'doc-pay', agent: 'claude', title: 'Salary memo', message: 'Check the Salary memo' })
+    const spec = await claimed()
+    if (how === 'ask') await computer.ask(spec, 'Which HR salary?')
+    else await computer.finish(spec, 'Salary checked.', [{ path: 'Salary.txt', content: 'Salary' }])
+    await drain()
+  }
+  await works('ses-ask', 'ask')
+  await works('ses-end', 'finish')
+  assert.deepEqual(s.telegramCalls.map(call => call.method), ['sendMessage', 'sendMessage'])
+  assert.match(texts(s)[0] ?? '', /^Legan: Work on one of your issues needs you\. Open Legan to see it\./)
+  assert.match(texts(s)[1] ?? '', /^Legan: Work on one of your issues is finished\. Open Legan to see it\./)
+  await write('/now')
+  assert.equal(texts(s).at(-1), 'Done lately\n• Before: Check the result\n\n2 more in Legan')
+  await patch({ kinds: { finished: 'morning' } })
+  await works('ses-late', 'finish')
+  await at('2026-12-17T08:00:00Z')
+  assert.equal(texts(s).at(-1), 'Legan: your morning message.\n\n1 more in Legan\n\nOpen Legan: https://legan.test/khach-hang')
+  for (const text of [...texts(s), ...(await history(s, work.headers)).map(one => JSON.stringify([one.text, one.content, one.itemId]))]) isSilent(text)
+})
+
 test('a private issue gets its notice in fixed words, and /now only counts it beside the open issue', async t => {
   const work = await atWork(t, { thread: 'on' })
   const { s, begins, claimed, computer, drain, write } = work
