@@ -511,15 +511,16 @@ test('without a service manager the hub gets a loop of its own, and a copy that 
 })
 
 test('only the process that was written down is ended, never another that has its number now', POSIX, async t => {
-  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
-  t.after(() => child.kill('SIGKILL'))
+  const [child, other] = [1, 2].map(() => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } }))
+  t.after(() => { for (const one of [child, other]) one.kill('SIGKILL') })
   const started = await bornAt(child.pid)
   assert.ok(Math.abs(started - Date.now() / 1000) < 60)
-  await endLeft([{ pid: child.pid, started: started - 100 }, { pid: child.pid }, { pid: 1, started }, { pid: process.pid, started: await bornAt(process.pid) }], 100)
+  await endLeft([{ pid: child.pid, started: started - 100 }, { pid: child.pid }, { pid: other.pid, started: await bornAt(other.pid) - 100 }, { pid: process.pid, started: await bornAt(process.pid) }], 100)
   assert.equal(child.exitCode ?? child.signalCode, null)
   const gone = once(child, 'exit')
   await endLeft([{ pid: child.pid, started }], 5000)
   assert.deepEqual(await gone, [null, 'SIGTERM'])
+  assert.deepEqual([other.exitCode, other.signalCode, alive(other.pid)], [null, null, true])
 })
 
 test('one hub knows another, whatever the clock does, also one of the version before', POSIX, async t => {
