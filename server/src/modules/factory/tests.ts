@@ -4,6 +4,7 @@ import type { Block, CriterionLink, ProofKind, TestCase, TestResult, TestRun, Te
 import { PROOFS } from './caseLinks.ts'
 import { body, labels, links, longText, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
+import { sentResult } from './results.ts'
 import { blueprintsFor, comesToNothing, fixOf, unmergedFor } from './fix.ts'
 import { notFound, within } from './store.ts'
 import { createWorkOrderIn } from './workOrders.ts'
@@ -12,7 +13,7 @@ const start = { requestId, project: recordId, title, body: body.optional() }
 const steps = z.array(z.object({ id: recordId, action: longText, expected: longText })).max(200)
 
 const testCase = z.object({ ...start, preconditions: longText.optional(), steps: steps.optional(), requirement: recordId.nullish(), criterion: recordId.nullish(), also: z.object({ requirement: recordId, criterion: recordId }).nullish(), proof: z.enum(PROOFS).optional(), labels: labels.optional() })
-const testRun = z.object({ ...start, cases: links, attempt: recordId.nullish() })
+const testRun = z.object({ ...start, cases: links, attempt: recordId.nullish(), workOrder: recordId.nullish() })
 const fix = z.object({ requestId, repository: z.string().trim().min(1).max(300).nullish(), workOrder: recordId.nullish() })
 const recorded = z.object({
   project: recordId, run: recordId, case: recordId, status: z.string(), step: z.string().nullish(), note: longText,
@@ -36,7 +37,7 @@ export async function createTestCaseIn({ store }: Pick<Factory, 'store'>, tx: Tx
 }
 
 export function createTests(factory: Factory): Lane {
-  const { records, requireAccount, store } = factory
+  const { records, requireAccount, results, store } = factory
   const inProject = within(store)
 
   const resultOf = async (tx: Tx, accountId: AccountId, id: string): Promise<TestResult> => {
@@ -44,6 +45,13 @@ export function createTests(factory: Factory): Lane {
     if (!found?.data || found.deleted) throw notFound()
     if (!recorded.safeParse(found.data).success) throw new HttpError(422, 'result_unreadable', 'This result can’t be read. Record it again, then make the work order.')
     return { ...found.data, id }
+  }
+
+  const attemptOf = async (tx: Tx, accountId: AccountId, { project, attempt, workOrder }: z.infer<typeof testRun>): Promise<void> => {
+    if (!attempt && !workOrder) return
+    const [order] = await inProject(tx, accountId, 'workOrders', project, [workOrder], 'The work order')
+    const found = attempt ? await records.get(accountId, 'workAttempts', attempt, { tx }) : null
+    if (!order || !found?.data || found.deleted || found.data.order !== order.id) throw new HttpError(422, 'attempt_not_found', 'This attempt doesn’t belong to that work order. Choose another one.')
   }
 
   return {
@@ -60,9 +68,16 @@ export function createTests(factory: Factory): Lane {
         const input = testRun.parse(await c.req.json())
         const made = await store.once(accountId, `test-run:${input.requestId}`, async tx => {
           await inProject(tx, accountId, 'testCases', input.project, input.cases, 'One of the test cases')
-          return (await store.create(tx, accountId, 'testRun', { project: input.project, title: input.title, body: input.body ?? [], cases: input.cases, attempt: input.attempt ?? null, completedAt: null })).data
+          await attemptOf(tx, accountId, input)
+          return (await store.create(tx, accountId, 'testRun', { project: input.project, title: input.title, body: input.body ?? [], cases: input.cases, attempt: input.attempt ?? null, workOrder: input.workOrder ?? null, completedAt: null })).data
         })
         return c.json({ testRun: made })
+      })
+
+      app.post('/factory/test-results', async c => {
+        const accountId = await requireAccount(c)
+        const input = sentResult.parse(await c.req.json())
+        return c.json({ testResult: await store.once(accountId, `test-result:${input.id}`, tx => results.add(tx, accountId, input)) })
       })
 
       app.post('/factory/test-results/:id/fix', async c => {
@@ -73,7 +88,7 @@ export function createTests(factory: Factory): Lane {
           const result = await resultOf(tx, accountId, id)
           const linked = result.workOrder ? await store.read(accountId, 'workOrders', result.workOrder, tx) : null
           if (linked && !comesToNothing(linked.data)) return { workOrder: linked.data as WorkOrder, testResult: result }
-          if (result.status !== 'failed') throw new HttpError(422, 'result_not_failed', 'Only a failed result needs a fix.')
+          if (result.status !== 'failed' || (await results.isUndone(tx, accountId, id))) throw new HttpError(422, 'result_not_failed', 'Only a failed result needs a fix.')
           const link = async (workOrder: WorkOrder) => {
             const testResult: TestResult = { ...result, workOrder: workOrder.id }
             await store.put(tx, accountId, 'testResults', id, testResult)
