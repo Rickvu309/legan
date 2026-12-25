@@ -496,6 +496,28 @@ test('a collection whose owner takes the browser’s writes sees what came befor
   assert.deepEqual((await ws.get(a, 'takenNotes', 'n-1'))?.data, { run: 'r-1', by: 'server' })
 })
 
+test('a taken write that waits behind another one is decided on what that one left', async () => {
+  const a = account()
+  await ws.mutate(a, 'browser', [put('takenRuns', 'r-1', {})])
+  const waiting = async (n: number) => {
+    for (let i = 0; i < 200; i++) {
+      const { rowCount } = await platform.db.query(`select 1 from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`)
+      if ((rowCount ?? 0) >= n) return
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    assert.fail(`${n} writes never waited`)
+  }
+  const asked: Promise<MutationResult[]>[] = []
+  await platform.db.tx(async tx => {
+    await tx.query(`select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))`, [a])
+    asked.push(ws.mutate(a, 'browser', [patch('takenRuns', 'r-1', { closed: true })]))
+    await waiting(1)
+    asked.push(ws.mutate(a, 'browser', [put('takenNotes', 'n-1', { run: 'r-1' })]))
+    await waiting(2)
+  })
+  assert.deepEqual((await Promise.all(asked)).map(statuses), [['applied'], ['refused:server_owned']])
+})
+
 ws.policy('takenPages', {
   owner: 'takers',
   rewrite: async ({ id, before, next, read, past }) => ({ ...next, was: before?.['place'] ?? null, seen: [...new Set((await past(['place'])).map(one => one['place']))], open: !!(await read('takenRuns', String(next['place']))), id }),
