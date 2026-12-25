@@ -141,6 +141,8 @@ export const LongBuildTitleAt320: Story = {
     await expect(title.getBoundingClientRect().width).toBeGreaterThanOrEqual(80)
     const head = within(doc.querySelector<HTMLElement>('.panel-head')!), body = within(doc.body)
     for (const [button, label] of [[head.getByRole('link', { name: 'Open WO-9' }), 'Open WO-9'], [head.getByRole('button', { name: 'Workspace' }), 'Workspace']] as const) {
+      const { width, height } = button.getBoundingClientRect()
+      await expect(width, `${label} keeps its full square`).toBeGreaterThanOrEqual(height)
       await userEvent.hover(button)
       await waitFor(() => expect(body.getByRole('tooltip')).toHaveTextContent(label), { timeout: 3000 })
       await userEvent.unhover(button)
