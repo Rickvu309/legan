@@ -408,8 +408,8 @@ export const LogOutAsks: Story = {
     const page = within(canvasElement.ownerDocument.body)
     await userEvent.click(c.getByRole('button', { name: 'Log out' }))
     const dialog = await page.findByRole('alertdialog', { name: '2 drafts aren’t sent yet' })
-    await waitFor(() => expect(within(dialog).getByText('A comment on KES-4 in Task')).toBeVisible())
-    await expect(within(dialog).getByText('A comment in the Factory')).toBeVisible()
+    await waitFor(() => expect(within(dialog).getByText('An unfinished comment on KES-4 in Task')).toBeVisible())
+    await expect(within(dialog).getByText('An unfinished comment in the Factory')).toBeVisible()
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Stay logged in' })).toHaveFocus())
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(page.queryByRole('alertdialog')).toBeNull())
@@ -496,7 +496,7 @@ export const LogOutNamesTheRecords: Story = {
     await userEvent.click(c.getByRole('button', { name: 'Log out' }))
     const dialog = await within(canvasElement.ownerDocument.body).findByRole('alertdialog')
     await waitFor(() => expect(within(dialog).getByText('“Lease” in Task')).toBeVisible())
-    await expect(within(dialog).getByText('A comment on REQ-1 in the Factory')).toBeVisible()
+    await expect(within(dialog).getByText('An unfinished comment on REQ-1 in the Factory')).toBeVisible()
   },
 }
 
