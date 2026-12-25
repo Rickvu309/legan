@@ -7,7 +7,7 @@ import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import days from './days.json' with { type: 'json' }
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
-import { isBehind } from './install.ts'
+import { isBehind, LENDS_CODEX_FROM } from './install.ts'
 
 const CODE = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{8}$/
 const UNREPORTED = { detailsOld: false, lookedAt: null, pausedAt: null, atOnce: 2, repos: null, commands: null, proxy: null, github: null }
@@ -691,6 +691,7 @@ test('a computer shows its runner version, and is behind when it is older than t
 test('the newest runner version the server knows is the one in runner/package.json', async () => {
   const runnerPackage = JSON.parse(readFileSync(new URL('../../../../runner/package.json', import.meta.url), 'utf8')) as { version: string }
   assert.equal(LATEST_RUNNER_VERSION, runnerPackage.version)
+  assert.equal(isBehind(LATEST_RUNNER_VERSION, LENDS_CODEX_FROM), false, 'the newest Legan may lend its Codex')
 })
 
 test('linking again from the same computer retires its old key, and the answer says whether it is the same account', async () => {
