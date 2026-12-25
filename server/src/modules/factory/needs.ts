@@ -211,7 +211,8 @@ const proposalRows = (place: Place): Row[] => [...place.proposals.values()].filt
 function currentResults(list: readonly TestResult[], runs: Place['testRuns']): { results: TestResult[]; toConfirm: TestResult[] } {
   const counted = notUndone(inOrder(list)).filter(one => !runs.get(one.run)?.archivedAt)
   const standing = [...Map.groupBy(counted, one => one.run).values()].map(standingOf)
-  return { results: standing.flatMap(one => one.result ?? []).toSorted((a, b) => counted.indexOf(a) - counted.indexOf(b)), toConfirm: standing.flatMap(one => one.toConfirm ?? []) }
+  const current = new Set(standing.map(one => one.result))
+  return { results: counted.filter(one => current.has(one)), toConfirm: standing.flatMap(one => one.toConfirm ?? []) }
 }
 
 const testedAt = (result: TestResult): string => result.at ?? result.recordedAt
