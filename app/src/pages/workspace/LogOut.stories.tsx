@@ -10,9 +10,14 @@ type Leaving = NonNullable<AppState['leaving']>
 
 const navigation = { current: 'home', items: [{ id: 'home', icon: 'railHome', label: 'Home' }, { id: 'inbox', icon: 'railInbox', label: 'Inbox' }] }
 
-function Page({ state, count = 3, from = 0, unsaved, started = false, reachable = true }: { state: Leaving['state']; count?: number; from?: number; unsaved?: Leaving['left']; started?: boolean; reachable?: boolean }) {
+const LONG = 'Compare the three offers for the new kitchen at the Haarlem office, including delivery, fitting, the removal of the old cupboards and the days on which nobody can use the canteen, and write down which supplier can start before the summer'
+const ONE_WORD = 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft_final_v12_signed_2026.pdf'
+const HEBREW = 'שליחת החשבונית ללקוח!'
+const ANY_LANGUAGE = ['X', LONG, ONE_WORD, HEBREW, 'Đặt mua cốc mới cho văn phòng ở Nguyễn Thị Minh Khai trước Tết Nguyên Đán', '🎉👩‍👩‍👧‍👦 Party 🎂']
+
+function Page({ state, count = 3, from = 0, unsaved, started = false, reachable = true, titles = [] }: { state: Leaving['state']; count?: number; from?: number; unsaved?: Leaving['left']; started?: boolean; reachable?: boolean; titles?: string[] }) {
   useState(() => {
-    const issues = Array.from({ length: 20 }, (_, i) => ({ id: `ADV-${i + 11}`, title: i ? `Prepare statement ${i + 1}` : 'Draft the pricing copy for April' }))
+    const issues = Array.from({ length: 40 }, (_, i) => ({ id: `ADV-${i + 11}`, title: titles[i] ?? (i ? `Prepare statement ${i + 1}` : 'Draft the pricing copy for April') }))
     update({ documents: [{ id: 'doc-1', title: 'Offer for the spring campaign' }], issues, projects: [], composerDrafts: { 'comment:ADV-11': 'A note' }, issueDrafts: started ? { adv: { title: 'New pricing' } } : {} } as unknown as Partial<AppState>)
     const left = unsaved ?? [
       { collection: 'documents', id: 'doc-1', stuck: false },
@@ -137,11 +142,50 @@ export const AnOwedStopAndAStartedIssue: Story = {
 }
 
 export const AskingAboutMany: Story = {
-  render: () => <Page state="asking" count={14} />,
+  render: () => <Page state="asking" count={40} />,
   play: async ({ canvasElement }) => {
-    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '14 changes aren’t saved yet' })
-    await waitFor(() => expect(within(dialog).getByText('10 more')).toBeVisible())
-    await expect(within(dialog).getAllByRole('listitem')).toHaveLength(5)
+    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '40 changes aren’t saved yet' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    await expect(within(dialog).getAllByRole('listitem')).toHaveLength(40)
+    const list = within(dialog).getByRole('list', { name: 'What you’d lose' })
+    await expect(list.scrollHeight, 'the list scrolls, not the whole dialog').toBeGreaterThan(list.clientHeight)
+    const stay = within(dialog).getByRole('button', { name: 'Stay logged in' })
+    await waitFor(() => expect(stay).toHaveFocus())
+    await expect(stay.getBoundingClientRect().bottom).toBeLessThanOrEqual(window.innerHeight)
+    await userEvent.tab()
+    await userEvent.tab()
+    await expect(list, 'the keyboard reaches the list').toHaveFocus()
+    await userEvent.tab()
+    await expect(within(dialog).getByRole('button', { name: 'Log out and lose them' })).toHaveFocus()
+  },
+}
+
+export const NamesOfAnyLengthAndLanguage: Story = {
+  render: () => <Page state="asking" titles={ANY_LANGUAGE} unsaved={ANY_LANGUAGE.map((_, i) => ({ collection: 'issues', id: `ADV-${i + 11}`, stuck: false }))} />,
+  play: async ({ canvasElement }) => {
+    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '6 changes aren’t saved yet' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    const items = within(dialog).getAllByRole('listitem')
+    await expect(items.map(item => item.textContent)).toEqual(ANY_LANGUAGE.map((title, i) => `ADV-${i + 11} ${title === HEBREW ? `\u2068${title}\u2069` : title}`))
+    for (const item of items) await expect(item.scrollWidth, item.textContent!).toBeLessThanOrEqual(item.clientWidth)
+  },
+}
+
+export const ChangesWithoutANameAreCounted: Story = {
+  render: () => <Page state="asking" unsaved={[{ collection: 'issues', id: 'ADV-11', stuck: false }, ...['settings', 'teams', 'people'].map(collection => ({ collection, id: collection, stuck: false }))]} />,
+  play: async ({ canvasElement }) => {
+    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '4 changes aren’t saved yet' })
+    await waitFor(() => expect(dialog).toBeVisible())
+    await expect(within(dialog).getAllByRole('listitem').map(item => item.textContent)).toEqual(['ADV-11 Draft the pricing copy for April', '3 other changes'])
+  },
+}
+
+export const OnlyChangesWithoutAName: Story = {
+  render: () => <Page state="asking" unsaved={['settings', 'teams'].map(collection => ({ collection, id: collection, stuck: false }))} />,
+  play: async ({ canvasElement }) => {
+    const dialog = await page(canvasElement).findByRole('alertdialog', { name: '2 changes aren’t saved yet' })
+    await waitFor(() => expect(within(dialog).getByText('Other changes')).toBeVisible())
+    await expect(within(dialog).getByRole('button', { name: 'Log out and lose them' })).toBeVisible()
   },
 }
 

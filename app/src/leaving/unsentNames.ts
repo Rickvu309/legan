@@ -5,7 +5,9 @@ export type Known = Pick<AppState, 'documents' | 'issues' | 'projects'> & Partia
 
 const FACTORY = ['requirements', 'blueprints', 'workOrders', 'testCases', 'testRuns', 'feedback', 'feedbackThemes'] as const
 
-const quoted = (text: unknown) => `“${String(text ?? '').trim() || 'Untitled'}”`
+const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/
+const inItsOwnDirection = (text: string) => (RIGHT_TO_LEFT.test(text) ? `\u2068${text}\u2069` : text)
+const quoted = (text: unknown) => `“${inItsOwnDirection(String(text ?? '').trim()) || 'Untitled'}”`
 
 const keyIn = (state: Known, id: string): string => FACTORY.flatMap(collection => state[collection] ?? []).find(record => record.id === id)?.key ?? 'a Factory record'
 
@@ -34,7 +36,7 @@ function nameOf({ collection, id }: Unsaved, state: Known): string | null {
     const document = state.documents.find(d => d.id === id)
     return document ? quoted(document.title) : 'A document'
   }
-  if (collection === 'issues') return `${id} ${state.issues.find(i => i.id === id)?.title ?? ''}`.trim()
+  if (collection === 'issues') return `${id} ${inItsOwnDirection(state.issues.find(i => i.id === id)?.title ?? '')}`.trim()
   if (collection === 'projects') {
     const project = state.projects.find(p => p.id === id)
     return project ? quoted(project.name) : 'A project'
