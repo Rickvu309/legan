@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { BotEntry } from '../../../../shared/index.ts'
+import { HttpError } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { deleteOldText } from './retention.ts'
 import { an, buttonsOn, onTelegram, settleAll, texts } from './testing/chatting.ts'
@@ -456,6 +457,34 @@ test('a message that became work on Telegram leaves its words only in the item',
   assert.deepEqual(left.filter(name => OURS.test(name)), [])
   assert.ok(left.length > 0, 'the item stays')
   assert.deepEqual((await c.history()).map(entry => [entry.subkind, entry.itemId]), [['deleted', 'ISS-1']])
+})
+
+test('a reply that says why work could not start goes with its message', async t => {
+  const c = await deleting(t)
+  t.mock.method(c.s.runs, 'start', async () => { throw new HttpError(422, 'template_gone', 'internal words') })
+  await c.telegram({ text: `/new ${WORD}` })
+  await c.settle()
+  assert.deepEqual((await c.history()).map(entry => entry.text?.split('\n')[0]), [WORD, 'The document template you chose was deleted. Choose another one. Your message is kept in the issue.'])
+  await c.remove((await c.find(WORD)).id)
+  assert.deepEqual((await c.history()).map(entry => [entry.subkind, entry.itemId]), [['deleted', 'ISS-1']])
+  assert.deepEqual(await c.holding('you chose was deleted'), [])
+})
+
+test('a message that waited and could not start leaves no reason behind once it is deleted', async t => {
+  const c = await deleting(t)
+  await c.telegram({ text: '/new Write a memo' })
+  await c.settle()
+  await c.telegram({ text: `/new ${WORD}` })
+  await c.settle()
+  await c.s.platform.db.query("update channels_inbound set run_id = null, waits_for = 'ISS-2' where work_item_id = 'ISS-2'")
+  t.mock.method(c.s.runs, 'start', async () => { throw new HttpError(422, 'template_gone', 'internal words') })
+  t.mock.method(c.s.runs, 'latestForIssue', async () => null)
+  await c.s.platform.db.tx(tx => c.s.platform.outbox.add(tx, 'channels.next', 'again', { workItemId: 'ISS-2', accountId: c.accountId }))
+  await c.settle()
+  assert.ok((await c.history()).some(entry => entry.text?.startsWith('The document template you chose was deleted. Choose another one. Your message is kept in the issue.')))
+  assert.notDeepEqual(await c.holding('you chose was deleted'), [])
+  await c.remove((await c.find(WORD)).id)
+  assert.deepEqual(await c.holding('you chose was deleted'), [])
 })
 
 test('an album with files leaves its words and file names only in the item', async t => {

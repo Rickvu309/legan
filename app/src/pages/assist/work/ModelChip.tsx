@@ -102,7 +102,7 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
     })),
   ])]
   return (
-    <DockChip lead={<ModelLogo model={offered ? runs.value : usual.name} agent={runsWith} />} label={offered ? modelShortName(runs.value) ?? runs.label : usual.chip}
+    <DockChip lead={<ModelLogo model={offered ? runs.value : usual.name} agent={runsWith} />} label={offered ? runs.short ?? modelShortName(runs.value) ?? runs.label : usual.chip}
       aria={`Model: ${offered ? runs.label : usual.name}`} items={items} />
   )
 }

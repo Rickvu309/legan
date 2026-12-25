@@ -17,7 +17,7 @@ const sentBeside = (words: string, forward: string): string =>
 export const standsAlone = (forward: string): string =>
   `not ${forward}.wordless and ${forward}.run_id is null and coalesce(${forward}.payload->>'bare', 'false') = 'true'
      and not exists (select 1 from channels_inbound part where part.joined_to = ${forward}.id and coalesce(part.payload->>'bare', 'false') <> 'true')
-     and not exists (select 1 from channels_inbound c where ${sentBeside('c', forward)} and (c.status = 'accepted' or c.run_id is not null or (c.status <> 'failed' and c.waits_for = ${forward}.waits_for)))`
+     and not exists (select 1 from channels_inbound c where ${sentBeside('c', forward)} and c.outcome->>'why' is null and (c.status = 'accepted' or c.run_id is not null or (c.status <> 'failed' and c.waits_for = ${forward}.waits_for)))`
 
 export async function keepForwardsAlone(tx: Tx, accountId: AccountId, workItemId: string): Promise<ReadonlySet<string>> {
   const { rows } = await tx.query<{ id: string }>(
@@ -40,7 +40,7 @@ export function askAboutQuiet(platform: Pick<Platform, 'db' | 'outbox' | 'log'>,
   outbox.on<Look>(QUIET_TOPIC, ({ payload: { accountId } }) => db.tx(async tx => {
     await tx.query('select 1 from channels_inbound where account_id = $1 and waits_for is not null order by seq for update', [accountId])
     const { rows } = await tx.query<Quiet>(
-      `select f.id, f.waits_for as item, f.outcome - 'notes' as outcome,
+      `select f.id, f.waits_for as item, f.outcome - 'notes' - 'why' as outcome,
          exists (select 1 from channels_inbound o where o.account_id = $1 and o.waits_for = f.waits_for and o.wordless and o.step is null and o.status = 'processed' and o.outcome->>'bare' = 'true' and coalesce(o.outcome->>'quiet', 'false') <> 'true') as asked,
          exists (select 1 from channels_inbound o where o.account_id = $1 and o.waits_for = f.waits_for and not o.wordless and o.status <> 'failed') or coalesce(bool_or(c.status = 'accepted'), false) as held,
          coalesce(array_agg(c.id) filter (where c.id is not null), '{}') as comments

@@ -8,7 +8,7 @@ import {
   SplitButton, LeganLogo, ModelLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
   Popover, usePopover, Tooltip, Callout, useCut, breakable,
 } from '../../design-system/index.ts'
-import { copyOf, detachIssue, isOutside, isSaidByOther } from './lifecycle.ts'
+import { copyOf, isOutside, isSaidByOther } from './lifecycle.ts'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.ts'
 import { navigate, useRoute, hrefTo } from '../../lib/router.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
@@ -31,7 +31,7 @@ import { OfficeInputs, toolItems, useOffice } from './OfficeInputs.tsx'
 import { parseTool, type ToolFile } from './office.ts'
 import './icons.ts'
 import './issue.css'
-import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.tsx'
+import { deleteIssues, StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.tsx'
 import { LinkPreview } from './LinkPreview.tsx'
 import { FileRow, openFilePreview } from '../../lib/files/FileView.tsx'
 import { IssueSource, TriageActions } from './TriageActions.tsx'
@@ -252,20 +252,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
     navigate('/issue/' + nid)
   }
 
-  const deleteIssue = () => {
-    const { changes, restore } = detachIssue(getState(), issue)
-    update(changes)
-    navigate(team ? `/team/${team.id}/issues` : '/issues')
-    toast(`${id} deleted`, {
-      action: 'Undo', duration: 6000,
-      onAction: () => {
-        const restored = restore(getState())
-        if (!restored) return
-        update(restored)
-        navigate('/issue/' + id)
-      },
-    })
-  }
+  const deleteIssue = () => deleteIssues([id], { gone: () => navigate(team ? `/team/${team.id}/issues` : '/issues'), back: () => navigate('/issue/' + id) })
 
   const run = (kind: string): void | Toasted | ReturnType<typeof copyWithToast> | number => {
     const about = `${id}: ${issue.title}`

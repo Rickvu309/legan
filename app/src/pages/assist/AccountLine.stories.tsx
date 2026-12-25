@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentAccount, Computer, SourceAnswer } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
-import { update } from '../../lib/store.ts'
+import { getState, update } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { page, pageParameters } from '../StoryPage.tsx'
 import { addCongVan } from '../workspace/documents/storySetups.ts'
@@ -83,6 +83,21 @@ export const AccountUnknown: Story = {
     await waitFor(() => expect(menu.getByText('Claude Code')).toBeVisible())
     await expect(menu.queryByText(/^Uses /)).toBeNull()
     await expect(c.queryByText(/^Uses /)).toBeNull()
+  },
+}
+
+export const AddressNamesItsModel: Story = {
+  ...page('/workbench', { setup: () => setup([OWN], { workView: { ...getState().workView, runWith: { agent: 'claude', model: 'opus' } } }) }),
+  decorators: ruled(async () => ({ chosen: { agent: 'claude', source: 'asrc_gateway/1', label: 'Team gateway', model: 'big-model', machine: STUDIO.id, account: 'asrc_gateway', reason: 'picked', because: 'your_default' }, waiting: null, refused: null })),
+  name: 'Account before sending, an address shows its own model and offers no other',
+  play: async ({ canvasElement }) => {
+    const c = await code(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Model: big-model' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Model' }))
+    await waitFor(() => expect(menu.getByText('Uses Team gateway')).toBeVisible())
+    await expect(menu.getByRole('menuitemradio', { name: 'big-model' })).toHaveAttribute('aria-checked', 'true')
+    await expect(menu.queryByText(/^Claude (Opus|Sonnet|Haiku)$/)).toBeNull()
+    await userEvent.keyboard('{Escape}')
   },
 }
 
