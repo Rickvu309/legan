@@ -2,7 +2,7 @@ import type { Doc, SyncedKey } from '../../../../shared/index.ts'
 import type { Derived } from './keys.ts'
 import { RUN_READS } from './runReads.ts'
 import type { Edit, Keeper, NewNumber, Queue } from './kept.ts'
-import { accessOf } from './access.ts'
+import { accessOf, overtaken } from './access.ts'
 import { ALONGSIDE, ASKED, DERIVED, FOLDS, JOINED, MIRRORS, ORDER, STRICT, SYNCED } from './keys.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { waitingAs } from './stored.ts'
@@ -821,7 +821,14 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   function standAlone() {
     for (const e of pending.slice()) {
       const part = e.list?.part
-      if (!part || e.sent || pendingByRk.get(e.rk)?.[0] !== e || !server.get(e.rk)?.deleted) continue
+      if (!part || e.sent || pendingByRk.get(e.rk)?.[0] !== e) continue
+      const copy = server.get(e.rk)
+      if (copy && !copy.deleted && part.fields.includes('owner') && e.list!.did.changed.some(({ from, to }) => overtaken(copy.data!, from, to))) {
+        dropPending(e)
+        markDirty(e.key)
+        conflicted(e, copy)
+      }
+      if (!copy?.deleted) continue
       const own = changedList([], stillDone(e, e.list!))
       const list = entriesOf(pendingView(rk(e.m.collection, part.issue)))
       dropPending(e)

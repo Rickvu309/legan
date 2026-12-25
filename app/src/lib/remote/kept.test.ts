@@ -6,6 +6,8 @@ import { fingerprint } from './fingerprint.ts'
 import { forgetDrafts, sweepDrafts } from './leave.ts'
 import { OLD_MS, keepChanges } from './kept.ts'
 import { beforeItsIssue } from './newIssues.ts'
+import { passedTo } from './access.ts'
+import type { Doc } from '../../../../shared/index.ts'
 import type { AppState } from '../store.ts'
 import type { Keeper, KeptLocks } from './kept.ts'
 import type { Data } from './records.ts'
@@ -3248,4 +3250,25 @@ test('a page that closes sends every change to who has a document', async () => 
   void page.client.closing()
   await turn(10)
   assert.deepEqual(lists(server), { owner: 'Owner', bo: 'Can view', cy: 'Can edit' })
+})
+
+const passes = (person: string) => (page: Page) => {
+  page.store.update({ session: { me: 'owner' } })
+  page.change('documents', 'd-1', { ...passedTo(rowOn(page, 'documents', 'd-1') as unknown as Doc, person, 'owner') })
+}
+const owned = () => { const server = seeded(); server.theirs('documents', 'd-1', { owner: 'owner', access: PEOPLE }); return server }
+const lost = (page: Page) => page.client.unresolvedConflicts().map(({ mine, server }) => [mine.data?.['owner'], server?.data?.['owner']])
+
+test('a document passed on twice on one page belongs to the last person, also when the page closes', async () => {
+  for (const closes of [false, true]) {
+    const server = owned()
+    const page = await openPage(server, makeBrowser())
+    if (closes) page.net.fates.push('cut')
+    page.change('issues', 'ISS-1', { title: 'New' })
+    await turn(3)
+    for (const person of ['ann', 'bo']) passes(person)(page)
+    if (closes) void page.client.closing()
+    await turn(30)
+    assert.deepEqual([server.get('documents', 'd-1')?.['owner'], lists(server), lost(page)], ['bo', { bo: 'Owner', ann: 'Can edit', owner: 'Can edit' }, []])
+  }
 })

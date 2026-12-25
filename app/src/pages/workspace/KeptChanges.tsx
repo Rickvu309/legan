@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Button, Dialog, SettingsCard, SettingsRow, copyWithToast, openDialog, priorityLabel, statusLabel, toast } from '../../design-system/index.ts'
 import { issueIdSource } from '../../lib/issueFields.ts'
-import { remote } from '../../lib/remote/index.ts'
+import { onConflict, remote } from '../../lib/remote/index.ts'
 import { getState, uid, update, useStore } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { projectStatus } from './common.tsx'
+import { ownerNotice } from './ownerNotice.ts'
 
 type Ask = NonNullable<AppState['askedChanges']>[number]
 
@@ -176,6 +177,9 @@ function Review({ close }: { close: () => void }) {
 export function KeptChanges() {
   const asks = useStore(s => s.askedChanges) ?? NONE
   const seen = useRef(0)
+  useEffect(() => onConflict('documents', ({ mine, server }) => {
+    if (mine.op === 'patch' && 'owner' in mine.data) toast(ownerNotice(mine.data['owner'], server?.data?.['owner'], getState().people), { tone: 'error' })
+  }), [])
   useEffect(() => {
     if (asks.length > seen.current) {
       toast(notice(asks), { tone: 'error', replaceKey: 'kept-changes', duration: Infinity, action: 'Review', onAction: () => openDialog(close => <Review close={close} />) })

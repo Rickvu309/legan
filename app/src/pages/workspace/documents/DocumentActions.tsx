@@ -1,7 +1,8 @@
 import { useState, type ComponentProps } from 'react'
-import type { Block, Doc, DocAccess, DocReminder, Team } from '../../../../../shared/index.ts'
+import type { Block, Doc, DocReminder, Team } from '../../../../../shared/index.ts'
 import { Avatar, Button, Dialog, Input, Menu, copyWithToast, openDialog, registerIcons, toast, useHotkey } from '../../../design-system/index.ts'
 import { pageLink } from '../../../lib/pageLink.ts'
+import { passedTo } from '../../../lib/remote/access.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState, insert, patch, uid, useStore } from '../../../lib/store.ts'
 import type { AppState } from '../../../lib/store.ts'
@@ -100,10 +101,7 @@ export function duplicateDocument(id: string): ReturnType<typeof toast> | void {
 
 export function setDocumentOwner(doc: Pick<Doc, 'id' | 'owner' | 'access'>, person: string) {
   if (doc.owner === person) return
-  const access = (doc.access || [{ person: doc.owner, role: 'Owner' }])
-    .filter(entry => entry.person !== person)
-    .map((entry): DocAccess => entry.role === 'Owner' ? { ...entry, role: 'Can edit' } : entry)
-  patch('documents', doc.id, { owner: person, access: [{ person, role: 'Owner' }, ...access] })
+  patch('documents', doc.id, passedTo(doc, person, getState().session.me))
   toast('Owner changed to ' + (getState().people.find(p => p.id === person)?.name || 'someone else'))
 }
 
