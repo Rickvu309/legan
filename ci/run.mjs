@@ -374,6 +374,8 @@ const env = {
   PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH,
   ...(picked && !picked.all ? { LEGAN_STORIES: JSON.stringify(picked) } : {}),
   ...(only ? { LEGAN_ONLY: only, ONLY: only } : {}),
+  LEGAN_A11Y_CHECKS: '1',
+  LEGAN_SHAKY_FILE: join(root, 'ci-shaky/shaky.jsonl'),
 }
 const formatSecs = ms => `${(ms / 1000).toFixed(1)}s`
 const tailLines = process.env.CI ? 200 : 40
@@ -501,6 +503,7 @@ for (const name of order) {
   const elapsed = formatSecs(ms)
   for (const r of results) recorded.push({ lane: name, ...r })
   const failures = results.filter(r => !r.ok)
+  for (const r of results) for (const line of r.output.split('\n')) if (/TRY |^TRIES /.test(line)) console.log('      ' + line.slice(line.search(/TRY |TRIES /)))
   const breakdown = results.length > 1
     ? `  (${[...results].sort((a, b) => b.ms - a.ms).map(r => `${r.name} ${formatSecs(r.ms)}${r.cache ? ' cache' : ''}`).join(', ')})`
     : ''

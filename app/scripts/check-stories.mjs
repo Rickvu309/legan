@@ -538,6 +538,7 @@ async function checkEntry(tab, entry) {
   tab.takeErrors()
   await tab.send('Page.navigate', { url: url.href })
   const r = await waitForPreview(tab.evalJS, entry)
+  if (id.startsWith('checks-frame-story')) r.trace = await tab.evalJS("(window.__seen ?? []).join(' ') + ' passed-or-gave-up@' + Math.round(performance.now()) + ' last=' + window.__STORYBOOK_ADDONS_CHANNEL__?.last('storyRendered')?.[0].split('--')[1]").catch(e => e.message)
   const missing = r.links?.filter(target => !index.entries[target])
   if (missing?.length) r.error = 'Broken Storybook links: ' + missing.join(', ')
   if (r.hasReference === false && /^(Atoms|Molecules|Organisms|Templates)\//.test(title)) r.error = 'Missing component reference'
@@ -607,7 +608,12 @@ const PARTS = {
 }
 const partsOf = entry => Object.fromEntries(Object.entries(PARTS).filter(([part]) => part === 'a11y' ? axeOn(entry) : !a11y))
 async function runEntry(tab, entry) {
-  const outcome = await onceMoreEach(() => checkEntry(tab, entry).catch(asProblem), partsOf(entry))
+  const outcome = await onceMoreEach(async () => {
+    const r = await checkEntry(tab, entry).catch(asProblem)
+    if (entry.id.startsWith('checks-frame-story')) console.log(`\nTRY ${entry.id.split('--')[1]} ${PARTS.stories(r) || 'ok'} | tab opened before: ${tab.before ?? 'nothing'} | ${r.trace}`)
+    return r
+  }, partsOf(entry))
+  tab.before = entry.id
   const files = [join('app', entry.importPath)]
   for (const [lane, { problem, shaky }] of Object.entries(outcome)) {
     if (shaky) noteShaky({ lane, name: entry.id, files, error: shaky })

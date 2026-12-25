@@ -11,10 +11,23 @@ async function readPreview({ id, type, timeout, settle }) {
     if (error) return { error: [error.title, error.description].filter(Boolean).join(' ') || 'Story errored' }
     if (play) return { play: String(play.message || play) }
   }
+  const seen = window.__seen ??= []
+  let polls = 0
+  const listen = () => {
+    const channel = window.__STORYBOOK_ADDONS_CHANNEL__
+    if (!channel || window.__heard) return
+    window.__heard = true
+    seen.push('listening@' + Math.round(performance.now()))
+    channel.on('storyRendered', name => seen.push(name.split('--')[1] + '@' + performance.now().toFixed(1)))
+    channel.on('storyRenderPhaseChanged', c => seen.push((c.storyId ?? '').split('--')[1] + ':' + c.newPhase + '@' + performance.now().toFixed(1)))
+  }
+  listen()
   while (last(event) !== id) {
+    listen()
+    polls++
     const failed = failure()
     if (failed) return failed
-    if (Date.now() > deadline) return { timeout: true }
+    if (Date.now() > deadline) return { timeout: true, trace: seen.join(' '), polls }
     await new Promise(ok => setTimeout(ok, 25))
   }
   if (settle) await new Promise(ok => setTimeout(ok, settle))
