@@ -409,9 +409,23 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     send()
   }
 
+  function wordsFirst(issue: PendingEntry) {
+    if (!issue.apart?.[issue.m.id]) return
+    const list = pendingByRk.get(rk(LIST, issue.m.id)) ?? []
+    const known = itemsOf(server.get(rk(LIST, issue.m.id))?.data)
+    for (const [i, e] of list.entries()) {
+      if (e.apart || e.sent || e.m.op !== 'put') continue
+      const kept = list.slice(0, i).flatMap(one => (one.apart && belongsTo(one, issue) ? itemsOf(itemOf(one)?.data) : []))
+      const all = itemsOf(e.m.data)
+      const later = without(all, known)
+      e.m = { ...e.m, data: { value: [...without(all, later), ...without(kept, all), ...later] } }
+    }
+  }
+
   function settleAgain(entry: PendingEntry, outcome: Outcome, past = false) {
     const item = itemOf(entry)!
     const end = (applied = false) => {
+      if (applied) wordsFirst(entry)
       dropPending(entry, applied)
       markDirty(entry.key)
     }

@@ -1795,3 +1795,50 @@ for (const use of [true, false]) test(`an item moved under a new one, deleted an
   await turn(30)
   assert.deepEqual([server.get('issues', 'ISS-1')?.['status'], server.get('issues', 'ISS-1')?.['parent'] ?? null, server.rows.get('issues/ISS-1')?.deleted, page.questions(), page.client.pendingCount()], ['started', use ? 'ISS-7' : null, false, [], 0])
 })
+
+const reloadedBeforeTheAnswer = async (server: Server, own: boolean, words: readonly string[]) => {
+  const browser = makeBrowser()
+  const first = await openPage(server, browser)
+  await turn(20)
+  first.net.fates.push(own ? 'landed' : 'cut')
+  make(first, 'ISS-2', 'Mine')
+  for (const text of words) {
+    first.say('ISS-2', text)
+    await turn(2)
+  }
+  await turn(6)
+  first.close()
+  assert.equal(!!server.get('issues', 'ISS-2'), own)
+  if (!own) theirsOn(server, 'ISS-2')
+  return openPage(server, browser, { status: 503 })
+}
+
+for (const words of [['created'], ['created', 'mine 1']]) for (const early of [true, false]) for (const others of ['leave it as it is', 'change it', 'write on it'] as const) test(`a new item saved just before a reload, others ${others}: ${words.length} waiting and two later words are saved once and in order, the answer ${early ? 'before' : 'after'} the person writes`, async () => {
+  const server = seeded()
+  const page = await reloadedBeforeTheAnswer(server, true, words)
+  if (others === 'change it') server.theirs('issues', 'ISS-2', { status: 'started' })
+  if (others === 'write on it') { server.put('activity', { id: 'ISS-2', value: [{ id: 'act-theirs', text: 'theirs' }] }); page.hear('activity', 'ISS-2'); await turn(3) }
+  if (early) { page.net.status = 200; await turn(40) }
+  page.say('ISS-2', 'mine 2')
+  await turn(3)
+  page.say('ISS-2', 'mine 3')
+  await turn(3)
+  page.net.status = 200
+  await turn(60)
+  assert.deepEqual(saidOn(server, 'ISS-2'), [...(others === 'write on it' ? ['theirs'] : []), ...words, 'mine 2', 'mine 3'])
+  assert.deepEqual([server.get('issues', 'ISS-2')?.['title'], server.get('issues', 'ISS-2')?.['status'], page.questions(), page.client.pendingCount()], ['Mine', others === 'change it' ? 'started' : 'backlog', [], 0])
+})
+
+for (const use of [true, false]) test(`a new item whose number somebody else took before a reload: what the person writes on theirs stays there, and “${use ? 'Create as new' : 'Discard'}” takes only the waiting words`, async () => {
+  const server = seeded()
+  const page = await reloadedBeforeTheAnswer(server, false, ['created', 'mine 1'])
+  assert.deepEqual([page.find('issues', 'ISS-2')?.['title'], page.state().activity['ISS-2'] ?? []], ['Someone else’s', []])
+  page.say('ISS-2', 'mine 2')
+  await turn(3)
+  page.net.status = 200
+  await turn(60)
+  assert.deepEqual([saidOn(server, 'ISS-2'), page.questions().map(q => q.kind)], [['mine 2'], ['taken']])
+  page.answer(page.questions()[0]!.id, use, numbered(7))
+  await turn(40)
+  assert.deepEqual([saidOn(server, 'ISS-2'), saidOn(server, 'ISS-7'), page.questions(), page.client.pendingCount()], [['mine 2'], use ? ['created', 'mine 1'] : [], [], 0])
+})
