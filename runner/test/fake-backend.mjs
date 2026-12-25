@@ -329,6 +329,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return run
     },
     send(command) { commands.push(command); wake() },
+    endPolls: wake,
     check(check, source) { asked.set(check, { type: 'check', check, source }); wake() },
     askStop(runId, { via = 'poll', lost = false } = {}) {
       loseStop = lost
