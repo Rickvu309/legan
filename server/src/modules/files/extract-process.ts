@@ -1,3 +1,4 @@
+import './offline.ts'
 import { createWriteStream } from 'node:fs'
 import { Worker } from 'node:worker_threads'
 import { READER_HEAP_MB, REPLY_FD, isExtracted, type Extracted } from './text.ts'

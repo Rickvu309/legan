@@ -17,7 +17,7 @@ const HERE = import.meta.dirname
 const PACKAGE = realpathSync(fileURLToPath(import.meta.resolve('unpdf')))
 const MODULES = PACKAGE.slice(0, PACKAGE.lastIndexOf(`${sep}node_modules${sep}`) + `${sep}node_modules`.length)
 const MAY_READ = [HERE, resolve(HERE, '../../platform/whole.ts'), MODULES, join(dirname(MODULES), 'package.json')]
-const READER = ['--permission', '--allow-worker', ...MAY_READ.map(path => `--allow-fs-read=${path}`), join(HERE, 'extract-process.ts')]
+export const READER_ARGS: readonly string[] = ['--permission', '--allow-worker', ...MAY_READ.map(path => `--allow-fs-read=${path}`), join(HERE, 'extract-process.ts')]
 
 export function needsBytes(kind: FileKind): boolean {
   return READABLE.has(kind)
@@ -106,7 +106,7 @@ function replyIn(body: Buffer): Extracted | null {
 }
 
 function startReader(): Reader {
-  const child = spawn(process.execPath, READER, { env: {}, stdio: ['pipe', 'ignore', 'ignore', 'pipe'] })
+  const child = spawn(process.execPath, READER_ARGS, { env: {}, stdio: ['pipe', 'ignore', 'ignore', 'pipe'] })
   total++
   const input = child.stdin as Socket
   const output = child.stdio[REPLY_FD] as Socket
