@@ -22,7 +22,7 @@ import { createNetworks } from './network.ts'
 import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { pollBody, text, type Report } from './poll.ts'
 import { accountsKey } from './sources.ts'
-import { CHECK, createStore, LOOK, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
+import { CHECK, createStore, isToken, LOOK, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
 export { isHubKey, LATEST_RUNNER_VERSION, modelName }
@@ -284,7 +284,8 @@ export const machines: Module<MachinesHandle> = {
           if (!nudges.size) nudged.delete(machineId)
         }
       }
-      const hint = body.version && isBehind(body.version) ? { newestRunner: LATEST_RUNNER_VERSION } : {}
+      const { runnerHost } = platform.config
+      const hint = { ...(body.version && isBehind(body.version) && { newestRunner: LATEST_RUNNER_VERSION }), ...(runnerHost?.told && !c.get('atRunnerHost') && { runnerAddress: `https://${runnerHost.name}` }) }
       const answerOf = (commands: RunnerCommand[]) => ({ commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...hint, ...((body.sourcesHeld || body.sources?.length) && { sources: ownSources.inUse(accountId) }), ...hub.news() })
       const waiting = wait().then(async commands => (nudge.signal.aborted && !revoked.signal.aborted ? [...commands, ...(await asks())] : commands))
       const soon = await within(waiting, beatMs)
@@ -313,6 +314,7 @@ export const machines: Module<MachinesHandle> = {
         keeps: { machines_pair_failures: 'network addresses that gave a wrong code, without an account, deleted after ten minutes' },
       },
       requireMachine,
+      deviceKnown: async token => isToken(token) && (await store.byToken(token)) !== null,
       onPoll(next) {
         if (handler) throw new Error('machines.onPoll already has a handler. Only one module may answer runner polls.')
         handler = next

@@ -121,6 +121,28 @@ test('a grant is opened by the build computer, redeemed once by the account comp
   denied(await redeem(proxy.grant, { session }), 'grant_refused', /used already/)
 })
 
+test('a lent build goes on when either computer moves to the other address, before it starts and while it runs', async t => {
+  const name = 'runner.legan.test'
+  const { granted, send, build, mac, platform, awake } = await setup(t, { runnerHost: { name, told: true } })
+  const [old, own] = [{}, { host: name }]
+  const ways = [[old, own, own, own, old], [own, old, old, old, own], [old, old, own, old, own], [own, own, old, own, old]]
+  for (const [i, [opens, redeems, first, second, ends]] of ways.entries()) {
+    await awake()
+    const { grant } = await granted()
+    const opened = await send(build.token, 'grants/open', { grant, address: CALLER }, opens)
+    assert.equal(opened.status, 200, `way ${i}`)
+    const session = randomUUID()
+    const redeemed = await send(mac.token, 'grants/redeem', { grant, session, address: CALLER, signedIn: signedIn() }, redeems)
+    assert.deepEqual([redeemed.status, redeemed.body.proof], [200, opened.body.proof], `way ${i}`)
+    for (const at of [first, second, first]) {
+      platform.clock.advance(5000)
+      assert.equal((await send(mac.token, 'grants/beat', { session }, at)).status, 200, `way ${i}`)
+    }
+    assert.equal((await send(mac.token, 'grants/finish', { session }, ends)).status, 204, `way ${i}`)
+    denied(await send(mac.token, 'grants/beat', { session }, own), 'grant_refused', /used already/)
+  }
+})
+
 test('a build borrows an account only for the person who paired the computer that has it', async t => {
   const { platform, owner, mac, issue, granted } = await setup(t)
   const colleague = newId('acct')
