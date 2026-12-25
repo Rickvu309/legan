@@ -32,6 +32,7 @@ export function snapshotCache(key: string | null | undefined, indexedDB: MaybeIn
         s.put({ seq: snap.seq }, LAST)
         return s.put(snap, key)
       })
+      globalThis.localStorage?.setItem('debug.write', `${Date.now()} ${globalThis.location?.pathname}`)
       if (left()) await clear()
     },
     clear,

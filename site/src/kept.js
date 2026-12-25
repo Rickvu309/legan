@@ -326,7 +326,9 @@
       localStorage.removeItem(CHOICE + account)
       if (!APPS) localStorage.setItem(LEFT + account, '1')
       const gone = await writing(() => remove(account, places ?? [...handed.keys()].filter(key => key.startsWith(`${account}\n`)).map(key => key.slice(account.length + 1))))
-      if (!APP_LIVES_HERE || (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
+      const why = { at: Date.now(), names: await heldNames(), seen: await locksOf(account) }
+      if (!APP_LIVES_HERE || (await locksOf(account))?.length === 0) await forgetWorkspace().then(() => { why.done = Date.now() }, error => { why.error = String(error?.type ?? error) })
+      localStorage.setItem('debug.forget', `${localStorage.getItem('debug.forget') ?? ''}${JSON.stringify(why)}`)
       return { gone, left: isLeft(account) }
     },
   }

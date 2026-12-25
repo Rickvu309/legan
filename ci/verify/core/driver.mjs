@@ -48,7 +48,7 @@ const WORKSPACE_COPY = `(async () => {
     request.onsuccess = () => ok(request.result)
     request.onerror = () => fail(request.error)
   })
-  const out = []
+  const out = [{ now: Date.now(), write: localStorage.getItem('debug.write'), forget: localStorage.getItem('debug.forget') }]
   for (const { name } of await indexedDB.databases()) {
     const db = await done(indexedDB.open(name))
     for (const store of db.objectStoreNames) out.push(name, store, await done(db.transaction(store).objectStore(store).getAll()))
@@ -402,7 +402,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         let stored = ''
         const [what, read] = step.verb === 'unsent' ? ['unsent text', UNSENT_TEXT] : ['copy of the workspace', WORKSPACE_COPY]
         await page.peek(at, read, read => waitFor(async () => (stored = await read().catch(() => '')) !== '' && stored.includes(step.words) !== step.absent, `the ${what} stored for ${at} to ${step.absent ? 'lose' : 'hold'} "${step.words}"`)).catch(error => {
-          throw new Error(`${error.message}; it holds ${stored.length} characters${stored ? `: ${stored.slice(0, 200)}` : ''}`)
+          throw new Error(`${error.message}; it holds ${stored.length} characters${stored ? `: ${stored.slice(0, 1500)}` : ''}`)
         })
         return
       }
