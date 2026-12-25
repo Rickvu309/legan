@@ -142,7 +142,8 @@ test('the list of Office tools also runs the lanes of the app that holds its cop
 test('a change only under server/, runner/, .railway/ or site/ runs only its own lanes, its package files included', () => {
   for (const path of ['server/src/modules/runs/pack.yml', 'server/src/modules/runs/pack_todo.yml']) assertSelects([path], factory)
   assertSelects(['server/AGENTS.md'], server)
-  for (const path of ['server/package.json', 'server/bun.lock']) assertSelects([path], server)
+  for (const path of ['server/package.json', 'server/bun.lock', 'server/scripts/ran.mjs']) assertSelects([path], server)
+  for (const path of ['server/scripts/parts.mjs', 'server/scripts/seconds.json', 'server/scripts/test.mjs']) assertSelects([path], { lanes: ['static', 'server', 'runner', 'image', 'journeys'], stories: null })
   for (const path of ['runner/package.json', 'runner/bun.lock']) assertSelects([path], runner)
   for (const path of ['.railway/package.json', '.railway/bun.lock']) assertSelects([path], image)
   for (const path of ['site/package.json', 'site/bun.lock']) assertSelects([path], site)
