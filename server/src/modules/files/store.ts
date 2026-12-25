@@ -24,7 +24,7 @@ export type FileMeta = FileRef & { contentType: string; source: FileSource; outs
 
 export type FileText = { status: TextStatus; lines: TextLine[]; truncated: boolean }
 
-export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; outside?: boolean | null; idempotencyKey?: string }
+export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; outside?: boolean | null; idempotencyKey?: string; contentKey?: (sha256: string) => string }
 
 type FileRow = {
   id: FileId
@@ -120,13 +120,13 @@ export function fileStore(platform: Platform): FileFunctions {
     throw new Error(`File ${row.id} disappeared while its text was read`)
   }
 
-  async function byKey(accountId: AccountId, key: string, mark: boolean | null): Promise<FileMeta | null> {
+  async function byKey(accountId: AccountId, key: string, mark: boolean | null, read: (row: FileRow) => Promise<FileRow> = settled): Promise<FileMeta | null> {
     const row = await one(
       `update files_files set outside = case when $3::boolean or ($3::boolean is null and not outside) then true else outside end
        where account_id = $1 and idempotency_key = $2 returning ${COLUMNS}`,
       [accountId, key, mark],
     )
-    return row ? toMeta(await settled(row)) : null
+    return row ? toMeta(await read(row)) : null
   }
 
   async function put(accountId: AccountId, input: PutInput): Promise<FileMeta> {
@@ -185,19 +185,24 @@ export function fileStore(platform: Platform): FileFunctions {
     if (input.source === 'upload' && stored.size === 0) await refuse(400, 'file_empty', 'The file is empty.')
     const { kind, contentType } = detect(head, name)
     if (input.source === 'upload' && kind === 'other') await refuse(415, 'file_type_unsupported', 'Legan takes Word, PowerPoint, Excel, PDF, text, Markdown, CSV, image and video files.')
-    const row = await one(
-      `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, outside, idempotency_key, text_claimed_at, created_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
-       on conflict (account_id, idempotency_key) do nothing returning ${COLUMNS}`,
-      [id, accountId, name, kind, contentType, stored.size, stored.sha256, input.source, markOf(input), key ?? null, clock.now()],
-    )
-    if (!row) {
-      await files.remove(target)
-      const first = key === undefined ? null : await byKey(accountId, key, markOf(input))
-      if (!first) throw new Error('A file with this idempotency key vanished')
-      return first
+    const rowKey = key ?? input.contentKey?.(stored.sha256)
+    const read = (row: FileRow) => (row.text_status === 'pending' ? extractAndSave(row, localBytes) : Promise.resolve(row))
+    for (let tries = 0; tries < 3; tries++) {
+      const row = await one(
+        `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, outside, idempotency_key, text_claimed_at, created_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
+         on conflict (account_id, idempotency_key) do nothing returning ${COLUMNS}`,
+        [id, accountId, name, kind, contentType, stored.size, stored.sha256, input.source, markOf(input), rowKey ?? null, clock.now()],
+      )
+      if (row) return toMeta(await read(row))
+      const first = rowKey === undefined ? null : await byKey(accountId, rowKey, markOf(input), key === undefined ? read : settled)
+      if (first) {
+        await files.remove(target)
+        return first
+      }
     }
-    return toMeta(await extractAndSave(row, localBytes))
+    await files.remove(target)
+    throw new Error('A file with this idempotency key vanished')
   }
 
   async function meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null> {

@@ -2411,7 +2411,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (!sameHash(row.lease_hash, leaseToken) || FINAL.has(row.state)) throw leaseLost()
     if (row.turn) throw new HttpError(409, 'chat_makes_no_files', 'A chat turn makes no files.')
     const saved = async (content: string) => (await db.query<{ file_id: FileId }>('select file_id from runs_artifacts where run_id = $1 and path = $2 and sha256 = $3', [runId, path, content])).rows[0]?.file_id
-    const first = hint && SHA256.test(hint) ? await saved(hint) : undefined
+    const stillThere = async (content: string) => {
+      const fileId = await saved(content)
+      return fileId && (await stored.origins(row.account_id, [fileId])).length ? fileId : undefined
+    }
+    const first = hint && SHA256.test(hint) ? await stillThere(hint) : undefined
     const remember = async (fileId: FileId) => {
       if (!draft) return
       const note = path === DECK_CHECK_NOTE
@@ -2423,15 +2427,17 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       await remember(first)
       return { fileId: first, sha256: hint }
     }
-    const ref = await stored.put(row.account_id, { name: path.split('/').at(-1) ?? path, body, source: 'run', outside: row.mode !== 'work' })
-    await db.query('insert into runs_artifacts (run_id, path, sha256, file_id, created_at) select id, $2, $3, $4, $5 from runs_runs where id = $1 for key share on conflict do nothing', [runId, path, ref.sha256, ref.id, clock.now()])
-    const fileId = await saved(ref.sha256)
-    if (!fileId) {
-      await stored.remove(row.account_id, ref.id)
-      throw notFound()
-    }
+    const contentKey = (content: string) => `runs:result:${sha256(JSON.stringify([runId, path]))}:${content}`
+    const ref = await stored.put(row.account_id, { name: path.split('/').at(-1) ?? path, body, source: 'run', outside: row.mode !== 'work', contentKey })
+    const fileId = await stillThere(ref.sha256) ?? (await db.query<{ file_id: FileId }>(
+      `insert into runs_artifacts (run_id, path, sha256, file_id, created_at) select id, $2, $3, $4, $5 from runs_runs where id = $1 for key share
+       on conflict (run_id, path, sha256) do update set file_id = excluded.file_id returning file_id`,
+      [runId, path, ref.sha256, ref.id, clock.now()],
+    )).rows[0]?.file_id
+    if (fileId !== ref.id) await stored.remove(row.account_id, ref.id)
+    if (!fileId) throw notFound()
     await remember(fileId)
-    logFor(row).info('runs.artifact_saved', { fileId, size: ref.size, ...(fileId !== ref.id && { duplicate: ref.id }) })
+    logFor(row).info('runs.artifact_saved', { fileId, size: ref.size })
     return { fileId, sha256: ref.sha256 }
   }
 
