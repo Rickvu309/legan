@@ -210,7 +210,10 @@ const ID_PATHS: Record<string, string> = {
   'read addresses': 'mach', 'turn source': 'asrc', 'turn source machine': 'mach', 'check source': 'asrc', disconnect: 'agac', remove: 'mach', pause: 'mach',
 }
 
-test('an id that is not one gets the answer of an id nobody has', async t => {
+const ID_IN_THE_BODY = new Set(['offer join', 'answer join', 'answer refused', 'choose hub'])
+const NO_SUCH_ADDRESS = { status: 404, code: 'not_found', message: 'Nothing is here.', body: null }
+
+test('an id that is not one gets the answer of an id nobody has, and a NUL in the address the answer of no such address', async t => {
   const { paths, steady } = await setup(t)
   await steady()
   const answers = async (path: string, id: string) => {
@@ -219,7 +222,10 @@ test('an id that is not one gets the answer of an id nobody has', async t => {
   }
   for (const [path, prefix] of Object.entries(ID_PATHS)) {
     const unknown = await answers(path, `${prefix}_${'0'.repeat(26)}`)
-    for (const kind of KINDS) assert.deepEqual(await answers(path, TEXTS[kind]), unknown, `${path}, ${kind}`)
+    for (const kind of KINDS) {
+      const wanted = TEXTS[kind].includes('\0') && !ID_IN_THE_BODY.has(path) ? NO_SUCH_ADDRESS : unknown
+      assert.deepEqual(await answers(path, TEXTS[kind]), wanted, `${path}, ${kind}`)
+    }
   }
   const unknown = await answers('check answer', `chk_${randomUUID()}`)
   for (const kind of KINDS) assert.deepEqual(await answers('check answer', TEXTS[kind]), unknown, `check answer, ${kind}`)
