@@ -1,7 +1,7 @@
 import type { AccountId, Queryable, Tx } from '../../platform/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import type { Origin } from './entries.ts'
+import { repliedTo, type Origin } from './entries.ts'
 import { factsOf, noteIn, SAID_NOW } from './facts.ts'
 import { hiddenAmong } from './hidden.ts'
 import { mark } from './marks.ts'
@@ -28,9 +28,9 @@ export async function writePrompt(tx: Tx, { records, documents }: { records: Pic
   const answering = new Set([...turn.answering.map(said => said.id), ...turn.carried])
   const { rows: open } = await tx.query<Own>(`select 'own' as is, id, at, ${SAID_NOW} as text from bot_entries e where account_id = $1 and id = any($2) order by at, seq`, [accountId, turn.carried])
   const { rows } = await tx.query<Row>(`select ${COLUMNS} from bot_entries e where account_id = $1 and not apart order by at desc, seq desc limit ${RECENT}`, [accountId])
-  const { rows: replying } = await tx.query<{ id: string; to: string }>('select id, belongs_to as "to" from bot_entries where account_id = $1 and id = any($2) and belongs_to is not null', [accountId, [...answering]])
-  const repliedTo = new Set(replying.map(reply => reply.to).filter(id => !answering.has(id)))
-  const { rows: older } = await tx.query<Row>(`select ${COLUMNS} from bot_entries e where account_id = $1 and not apart and id = any($2)`, [accountId, [...repliedTo].filter(id => !rows.some(row => row.id === id))])
+  const { rows: replying } = await tx.query<{ id: string; to: string }>(`select id, "to" from (select id, ${repliedTo('e', 'belongs_to')} as "to" from bot_entries e where account_id = $1 and id = any($2)) r where "to" is not null`, [accountId, [...answering]])
+  const targets = new Set(replying.map(reply => reply.to).filter(id => !answering.has(id)))
+  const { rows: older } = await tx.query<Row>(`select ${COLUMNS} from bot_entries e where account_id = $1 and not apart and id = any($2)`, [accountId, [...targets].filter(id => !rows.some(row => row.id === id))])
   const all = [...rows, ...older]
   const cards = new Set<string>()
   const listed = turn.now?.needs ?? []
@@ -65,7 +65,7 @@ export async function writePrompt(tx: Tx, { records, documents }: { records: Pic
   let allOwn = true
   for (const row of all) {
     if (answering.has(row.id)) continue
-    const isRepliedTo = repliedTo.has(row.id)
+    const isRepliedTo = targets.has(row.id)
     if (!isRepliedTo && row.origin === 'outside' && !row.items && row.item_id) {
       if (cards.has(row.item_id) || cards.size === CARDS) continue
       cards.add(row.item_id)

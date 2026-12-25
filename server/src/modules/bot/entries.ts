@@ -167,7 +167,7 @@ export const repliedTo = (entry: string, to: string): string => `coalesce(${to},
 
 export async function record(tx: Queryable, accountId: AccountId, entry: NewEntry): Promise<string> {
   const belongsTo = entry.belongsTo ?? (await byRef(tx, accountId, entry.repliesTo ?? []))?.id ?? null
-  const content = { ...('content' in entry && entry.content), ...(entry.author === 'person' && !belongsTo && entry.repliesTo?.length && { [TO_UNKNOWN]: true }) }
+  const content = { ...('content' in entry && entry.content), ...(entry.kind === 'message' && entry.author === 'person' && !belongsTo && entry.repliesTo?.length && { [TO_UNKNOWN]: true }) }
   const made = await tx.query<{ id: string }>(
     `insert into bot_entries (id, account_id, key, kind, subkind, author, origin, channel, item_id, text, content, reason, held_back, belongs_to, refs, expires_at, at, changed_at, own_only)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, $18)
