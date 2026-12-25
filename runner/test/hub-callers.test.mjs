@@ -502,6 +502,7 @@ for (const [name, change] of [
   ['ahead', clock => { clock.set(HOURS); clock.pass(61) }],
   ['back', clock => { clock.set(-HOURS); clock.pass(61) }],
   ['ahead and back again', async (clock, look) => { clock.set(HOURS); clock.pass(61); await look(); clock.set(0); clock.pass(61) }],
+  ['an hour later', clock => { clock.turn(-3590); clock.pass(3600) }],
   ['after a sleep', clock => clock.sleep(HOURS)],
 ]) {
   test(`the hub asks Tailscale again in time, whatever the clock does (${name})`, async t => {
@@ -533,6 +534,27 @@ for (const [name, change] of [
     assert.equal(await isHub(THERE, device), false)
   })
 }
+
+test('an answer of Tailscale is as old as its question', async t => {
+  const clock = twoClocks(t)
+  const { key, hash } = newKey()
+  const device = { id: 'n1', user: '1' }
+  let looks = 0
+  const network = {
+    allowed: () => true,
+    address: async () => HERE,
+    whois: async () => {
+      if (++looks % 2 === 0) return null
+      clock.sleep(HOURS)
+      return { ...device, addresses: [THERE], routes: [], tagged: false }
+    },
+  }
+  const admit = createAdmission({ callers: () => [{ id: 'c1', name: 'Laptop', hash, device }], network, limits: { each: 9 }, log() {}, seen: { used() {}, refused() {} } })
+  const answer = async () => (await admit({ headers: { 'x-api-key': key }, socket: { remoteAddress: THERE } })).reason ?? 'welcome'
+  assert.deepEqual([await answer(), await answer()], ['welcome', 'unknown_device'])
+  const isHub = createHubCheck(network, { silentMs: 0 })
+  assert.deepEqual([await isHub(THERE, device), await isHub(THERE, device)], [true, false])
+})
 
 test('wrong keys are counted for a minute, whatever the clock does', async t => {
   const clock = twoClocks(t)

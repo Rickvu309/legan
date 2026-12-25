@@ -112,9 +112,9 @@ function createDevices(whois, { askMs, keepMs }) {
   function ask(from) {
     if (!asking.has(from)) {
       const known = kept.get(from)
-      if (known) known.asked = moment()
+      const at = moment()
+      if (known) known.asked = at
       asking.set(from, whois(from).then(who => {
-        const at = moment()
         kept.set(from, { who, at, asked: at })
         return who
       }).finally(() => asking.delete(from)))

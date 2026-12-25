@@ -32,6 +32,7 @@ export function twoClocks(t) {
   return {
     pass(seconds) { wall += seconds * 1000; up += seconds * 1000 },
     set(seconds) { off = seconds * 1000 },
+    turn(seconds) { off += seconds * 1000 },
     sleep(seconds) { wall += seconds * 1000 },
   }
 }

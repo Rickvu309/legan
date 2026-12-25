@@ -23,10 +23,11 @@ const KILL_MS = 5000
 const AGAIN_MS = 5000
 const CLOCK_SLIP = 2
 const TICKS = 100
+const PS_MS = 2000
 const LINKED = join('runner', 'current', 'cli.mjs')
 
 const ps = pid => new Promise(ok => {
-  execFile('ps', ['-o', 'lstart=', '-p', String(pid)], { env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' } }, (error, stdout) => ok(error ? '' : stdout.trim()))
+  execFile('ps', ['-o', 'lstart=', '-p', String(pid)], { env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' }, timeout: PS_MS }, (error, stdout) => ok(error ? '' : stdout.trim()))
 })
 
 function bornOnLinux(pid) {

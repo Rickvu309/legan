@@ -431,6 +431,19 @@ test('on macOS a process is gone only when that is sure, and is signalled only w
   assert.deepEqual([another.stuck, another.there, another.asked], [null, true, 0])
 })
 
+test('a start time that isn’t told in time is not known', POSIX, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-ps-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'ps'), '#!/bin/sh\nexec sleep 20\n', { mode: 0o755 })
+  const script = `Object.defineProperty(process, 'platform', { value: 'darwin' })
+    const { bornAt } = await import(${JSON.stringify(new URL('../hub-service.mjs', import.meta.url).href)})
+    console.log(JSON.stringify(await bornAt(${process.pid})))`
+  const run = spawn(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, stdio: ['ignore', 'pipe', 'inherit'] })
+  t.after(() => run.kill('SIGKILL'))
+  const [said] = await within(10_000, once(run.stdout, 'data'), 'the answer')
+  assert.equal(String(said), 'null\n')
+})
+
 test('the wait is over as soon as the process has ended', { skip: process.platform !== 'linux' && 'only read from /proc' }, async t => {
   const parent = spawn('/bin/sh', ['-c', 'sleep 60 & echo $!; exec sleep 60'], { stdio: ['ignore', 'pipe', 'ignore'] })
   t.after(() => parent.kill('SIGKILL'))
