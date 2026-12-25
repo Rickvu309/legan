@@ -129,7 +129,8 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
   await put('documentTemplates', 'consulting-memo', MEMO_TEMPLATE)
   await put('documentTemplates', 'dt-offer', OFFER)
   await put('documentTemplates', 'cong-van', CONG_VAN)
-  return { app, accountId: browser.accountId, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', dayFrom: h.documents.dayFrom, close: () => platform.close() }
+  const closed = async (id: string) => (await h.records.closedIssues(browser.accountId, [id])).has(id)
+  return { app, accountId: browser.accountId, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', dayFrom: h.documents.dayFrom, close: () => platform.close() }
 }
 
 const s = await setup()
@@ -944,6 +945,68 @@ test('a version not judged yet is judged when its proposal is accepted', async t
     assert.ok(accepted?.kind === 'accepted')
     assert.equal((await on.issues()).find(issue => issue.id === accepted.issue)?.data?.['outside'] === true, outside)
   }
+})
+
+const acceptedIn = async (on: typeof s, id: string, proposal = 'p1') => {
+  const accepted = await decided(await decide(on, id, proposal, 'accept'))
+  assert.ok(accepted?.kind === 'accepted')
+  const data = (await on.issues()).find(issue => issue.id === accepted.issue)?.data
+  return { id: accepted.issue, closed: await on.closed(accepted.issue), project: data?.['project'] ?? null, mark: data?.['importedPrivate'] === true }
+}
+
+test('an issue accepted from the notes of a private issue is private too, and Legan starts no work on it', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP, { title: 'Order the signs' }] })
+  await on.patch('issues', 'OPS-1', { importedPrivate: true, project: null })
+  const made = await acceptedIn(on, id)
+  assert.deepEqual(made, { id: 'OPS-2', closed: true, project: null, mark: true })
+  await refused(await on.ask(null, 'Do it', { issueId: made.id }), 409, 'issue_private', /Share it with Legan first/)
+  await on.patch('issues', 'OPS-1', { importedPrivate: false })
+  assert.deepEqual(await acceptedIn(on, id, 'p2'), { id: 'OPS-3', closed: false, project: null, mark: false }, 'the source was shared')
+})
+
+test('an issue accepted from an issue that only its project shares closes when it leaves the project, like its source', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] }, { source: { importedPrivate: true } })
+  const made = await acceptedIn(on, id)
+  assert.deepEqual(made, { id: 'OPS-2', closed: false, project: 'p-north', mark: true })
+  for (const issue of ['OPS-1', made.id]) await on.patch('issues', issue, { project: null })
+  assert.deepEqual([await on.closed('OPS-1'), await on.closed(made.id)], [true, true])
+})
+
+test('an accepted issue follows everything the work was given, also when only the document was moved since', async t => {
+  const on = await fresh(t)
+  await on.put('projects', 'p-pay', { name: 'Pay' })
+  await on.put('projects', 'p-open', { name: 'Open' })
+  await on.put('issues', 'SHUT-1', { title: 'Pay', importedPrivate: true, project: 'p-pay' })
+  await on.put('documents', 'doc-pay', { title: 'Pay notes', issue: 'SHUT-1', body: [{ type: 'p', id: 'a', text: 'Linh gets more.' }] })
+  const { spec, id } = await record(on, 'OPS-1', { checks: [], issues: [STEP, { title: 'Order the signs' }, { title: 'Ask about parking' }] }, { source: { document: 'doc-pay' } })
+  assert.ok(spec.inputs.some(input => input.path.startsWith('reference/')), 'the run reads the other document')
+  assert.deepEqual(await acceptedIn(on, id), { id: 'OPS-2', closed: false, project: 'p-north', mark: true }, 'only a project shares part of what it was made from')
+  await on.patch('issues', 'SHUT-1', { project: null })
+  assert.deepEqual(await acceptedIn(on, id, 'p2'), { id: 'OPS-3', closed: true, project: null, mark: true })
+  await on.patch('documents', id, { issue: null, project: 'p-open' })
+  assert.deepEqual(await acceptedIn(on, id, 'p3'), { id: 'OPS-4', closed: true, project: null, mark: true })
+})
+
+test('a document that is private now gives private issues, whatever its work was given', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
+  await on.put('issues', 'SHUT-1', { title: 'Pay', importedPrivate: true })
+  await on.patch('documents', id, { issue: 'SHUT-1' })
+  assert.deepEqual(await acceptedIn(on, id), { id: 'OPS-2', closed: true, project: null, mark: true })
+})
+
+test('proposals do not go to another issue that has the number of their deleted issue now', async t => {
+  const on = await fresh(t)
+  const { id } = await record(on, 'OPS-1', { checks: [], issues: [STEP] })
+  await on.patch('issues', 'OPS-1', { importedPrivate: true, project: null })
+  await on.put('issues', 'OPS-1', null)
+  await refused(await decide(on, id, 'p1', 'accept'), 409, 'source_gone', /was deleted/)
+  on.platform.clock.advance(60_000)
+  await on.put('issues', 'OPS-1', { title: 'Something else', team: 'ops' })
+  await refused(await decide(on, id, 'p1', 'accept'), 409, 'source_gone', /was deleted/)
+  assert.deepEqual([(await on.issues()).map(issue => issue.id), (await proposed(on, id))?.[0]?.decision], [['OPS-1'], null])
 })
 
 test('when the project was deleted the accepted issue has none', async t => {
