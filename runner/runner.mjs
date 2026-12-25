@@ -415,9 +415,10 @@ export function createRunner({
   }
 
   function buildContext(run) {
+    const repos = home.readRepos()
     return {
       id: run.id, home, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, contained: sandbox.contained,
-      repo: home.readRepos().find(repo => repo.key === run.job.repository),
+      repos, repo: repos.find(repo => repo.key === run.job.repository), codex: commands.codex,
       onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
       emit: event => emit(run, event), log: line => log(`run ${run.id}: ${line}`),
       send: (path, full) => retrying(run, () => sendFile(run, { path, full })),

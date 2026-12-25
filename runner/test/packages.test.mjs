@@ -44,7 +44,7 @@ test('the install runs first with the internet, and the agent and the checks bot
 
 test('Codex finds the packages of the home folder in its temp folder, which it can write, and they are in no commit and in no check', UNIX, async t => {
   const b = await installing(t, { checks: ['test ! -e "$TMPDIR/legan-home" && grep -q module "$HOME/kept/module"'] })
-  b.commands.codex = fakeAgent(b.dir, 'codex-builder', `process.exitCode = require('node:child_process').spawnSync(process.argv.includes('sandbox') ? ${JSON.stringify(b.commands.codex)} : ${JSON.stringify(b.commands.claude)}, process.argv.slice(2), { stdio: 'inherit' }).status`)
+  b.commands.codex = fakeAgent(b.programs, 'codex-builder', `process.exitCode = require('node:child_process').spawnSync(process.argv.includes('sandbox') ? ${JSON.stringify(b.commands.codex)} : ${JSON.stringify(b.commands.claude)}, process.argv.slice(2), { stdio: 'inherit' }).status`)
   await b.runner.close()
   b.start()
   const task = b.order(`const home = process.env.TMPDIR + '/legan-home'; if (process.env.XDG_CACHE_HOME !== home + '/.cache') throw 1; fs.writeFileSync(process.env.XDG_CACHE_HOME + '/x', fs.readFileSync(home + '/kept/module')); fs.writeFileSync('src/sum.js', 'fixed\\n'); out({ type: 'item.completed', item: { id: 'i1', type: 'agent_message', text: 'Fixed.' } }); out({ type: 'turn.completed', usage: {} })`, {}, { agent: 'codex' })

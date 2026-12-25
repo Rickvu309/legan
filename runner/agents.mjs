@@ -6,7 +6,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { ownEnv } from './git.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
-import { closedNames, installOf, namedEnv, openNames, secretFiles } from './reach.mjs'
+import { CODEX_SYSTEM, closedNames, installOf, namedEnv, openNames, secretFiles } from './reach.mjs'
 import { NAMES_OF_A_SOURCE } from './source.mjs'
 import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
@@ -47,7 +47,8 @@ export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false,
 }
 
 const CODEX_PROFILE = 'legan_document'
-const CODEX_ALONE = ['shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]']
+const CODEX_CLOSED = ['features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]']
+const CODEX_ALONE = ['shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', ...CODEX_CLOSED]
 const CODEX_NO_WEB = ['web_search="disabled"', 'features.browser_use=false', 'features.browser_use_external=false']
 
 const settings = list => list.flatMap(setting => ['-c', setting])
@@ -187,7 +188,7 @@ function claudeSettings(commands, reads, alsoDeny, names, alsoClosed) {
 const toml = value => typeof value === 'string' ? JSON.stringify(value) : `{${Object.entries(value).map(([key, inner]) => `${JSON.stringify(key)}=${toml(inner)}`).join(',')}}`
 
 function codexProfile(name, reads, own) {
-  const system = ['/usr', '/opt', '/nix'].filter(path => existsSync(path))
+  const system = CODEX_SYSTEM.filter(path => existsSync(path))
   const files = { ':minimal': 'read', ...Object.fromEntries([...system, ...reads].map(path => [path, 'read'])), ...own }
   return settings([`default_permissions="${name}"`, `permissions.${name}.filesystem=${toml(files)}`, `permissions.${name}.network.enabled=false`])
 }
@@ -200,16 +201,22 @@ export const packageEnv = home => home ? {
   XDG_CACHE_HOME: join(home, '.cache'), GOCACHE: join(home, '.cache/go-build'), ...Object.fromEntries(Object.entries(PACKAGE_HOMES).map(([name, folder]) => [name, join(home, folder)]).filter(([, folder]) => existsSync(folder))),
 } : {}
 
-export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [], names = [], packages = null, source }) {
+export const codexBuild = ({ model, folder, profile, own }) => [
+  'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"']),
+  ...profile, ...settings([distrust(folder), ...CODEX_CLOSED, ...CODEX_NO_WEB, ...own]), ...(model ? ['-m', model] : []), '-',
+]
+
+export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [], names = [], packages = null, source, folder }) {
   const open = [...names, ...Object.keys(packageEnv(packages))]
   if (agent === 'codex') {
     if (!commands) throw Object.assign(new Error('Codex works only through commands, and they have no sandbox here.'), { reason: 'sandbox_unavailable' })
-    return [
-      'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-c', 'approval_policy="never"', '-c', 'model_reasoning_summary="detailed"',
-      ...codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }), ...settings(['shell_environment_policy.inherit="all"', `shell_environment_policy.include_only=${JSON.stringify([...new Set([...openNames(), ...open])])}`, 'features.apps=false', ...CODEX_NO_WEB, ...(source?.codex() ?? [])]),
-      ...settings([...Object.entries(packageEnv(packages)).map(([name, folder]) => `shell_environment_policy.set.${name}=${JSON.stringify(folder)}`), ...(packages ? [`developer_instructions=${JSON.stringify(withPackages(packages).trim())}`] : [])]),
-      ...(model ? ['-m', model] : []), '-',
-    ]
+    return codexBuild({
+      model, folder, profile: codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }),
+      own: [
+        'shell_environment_policy.inherit="all"', `shell_environment_policy.include_only=${JSON.stringify([...new Set([...openNames(), ...open])])}`, ...(source?.codex() ?? []),
+        ...Object.entries(packageEnv(packages)).map(([name, home]) => `shell_environment_policy.set.${name}=${JSON.stringify(home)}`), ...(packages ? [`developer_instructions=${JSON.stringify(withPackages(packages).trim())}`] : []),
+      ],
+    })
   }
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits', '--no-session-persistence',
@@ -224,10 +231,11 @@ export const buildEnv = (agent, env = process.env, source = null) => ({ ...named
 export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, refusalIn = () => null }) {
   return async ({ agent, model, prompt, cwd, reads = [], names = [], packages = null, temp, signal, secrets = [], onLine, onStderr }) => {
     const { name, stopSignal } = AGENTS[agent]
+    const folder = await realpath(cwd)
     signal.throwIfAborted()
     const found = resolveCommand(commands[agent])
     if (!found) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
-    const args = buildArgs({ agent, model, commands: sandboxed, names, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads, source })
+    const args = buildArgs({ agent, model, commands: sandboxed, names, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads, source, folder })
     const kept = keep({ file: found.file, args: [...found.prefix, ...args], cwd, env: { ...buildEnv(agent, process.env, source), ...packageEnv(packages), ...(agent === 'codex' && temp && { TMPDIR: temp }) }, stdin: 'pipe', stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); onKept(record) } })
     let stderr = ''
     signal.addEventListener('abort', kept.stop, { once: true })

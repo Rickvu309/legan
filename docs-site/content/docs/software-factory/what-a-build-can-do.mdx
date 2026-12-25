@@ -10,6 +10,8 @@ A build runs an agent and your own commands on your computer. This page says wha
 
 Nothing can be built until you run `~/.legan/bin/legan repo add` on that computer. Legan's app can't add a repository, a check or a tool folder. It can only use what you added.
 
+A repository lives where builds can't read it. Your home folder is a good place. Legan refuses one, with its Git data, in a system folder such as `/usr` or `/opt`, in the folder of a version manager, or in a folder you opened with `--tools`. On a Mac it must be in your home folder or on another disk. If you move a repository to such a place later, Legan stops building it and says why.
+
 ## What a build can reach
 
 | | The agent | Your checks |
@@ -21,6 +23,10 @@ Nothing can be built until you run `~/.legan/bin/legan repo add` on that compute
 | Saved sign-ins, such as `~/.ssh` and `~/.aws` | No | No |
 | Commands | Only inside the sandbox | Only inside the sandbox |
 | The internet | The agent talks to its model. It can't search the web, and its commands reach no site | Only your `--install` command and a check you added with `--online-check` |
+
+When Codex builds on your own computer, it also gets your personal instructions in `~/.codex/AGENTS.md`, and sends them to its model. Your Codex settings, skills and memory stay out of a build. A build that uses an account on another computer doesn't start while that computer has such a file.
+
+A build on another computer's account has the same limits: no web search, no connected apps, and none of the settings that a repository brings for Codex.
 
 Commands, your `--install` command and your checks see only these environment variables of the Legan runner:
 

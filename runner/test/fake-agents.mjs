@@ -244,8 +244,8 @@ require(${JSON.stringify(WINDOWS ? join(dir, 'claude.js') : claude)})
 `)
 }
 
-export function fakeCodex(dir) {
-  return fakeAgent(dir, 'codex', `${GATE}const fs = require('node:fs')
+export function fakeCodex(dir, programs = dir) {
+  return fakeAgent(programs, 'codex', `${GATE}const fs = require('node:fs')
 if (process.argv.includes('--version')) gate('codex-version')
 else if (process.argv[2] === 'login') gate('codex-sign-in')
 else if (process.argv.includes('sandbox')) gate('codex-sandbox')
