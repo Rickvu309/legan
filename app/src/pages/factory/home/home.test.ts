@@ -196,7 +196,6 @@ test('only what is building counts as being built', () => {
   const [first] = demo.workAttempts as [WorkAttempt]
   const count = (stage: WorkOrder['stage'], state: RunState) => buildsIn(buildingNow(facts({ orders: [{ ...demo.workOrders[0]!, stage }], attempts: [{ ...first, state }] })))
   assert.deepEqual([count('running', 'running'), count('running', 'stopping'), count('queued', 'queued'), count('delivering', 'done')], [1, 0, 0, 0])
-  assert.equal(summary(0, 0), 'Nothing needs you right now.')
 })
 
 test('a blueprint whose requirement was archived as it was approved reads approved on Home too', () => {

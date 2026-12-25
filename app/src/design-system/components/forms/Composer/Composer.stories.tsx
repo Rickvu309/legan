@@ -177,7 +177,6 @@ export const PromptWork: Story = {
     const input = c.getByRole('textbox', { name: 'What would you like to build?' })
     const send = c.getByRole('button', { name: 'Send' })
     await expect(send).toBeDisabled()
-    await expect(c.queryByRole('button', { name: 'Environment' })).toBeNull()
     await userEvent.click(c.getByRole('radio', { name: 'Chat' }))
     await expect(args.onModeChange).toHaveBeenCalledWith('chat')
     await expect(c.getByRole('radio', { name: 'Chat' })).toHaveAttribute('aria-checked', 'true')

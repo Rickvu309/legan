@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -9,10 +9,23 @@ import { runCheck } from '../checks.mjs'
 import { repo } from '../repos.mjs'
 import { contained, linuxFix } from '../sandbox.mjs'
 import { build, parseChanges } from '../work.mjs'
-import { TOKENS, FIX, SLOW_BUILD, UNIX, builder, editOnly, plainly } from './builder.mjs'
-import { commit, put, run } from './git-fixture.mjs'
+import { TOKENS, FIX, SLOW_BUILD, UNIX, builder as anyBuilder, editOnly, plainly } from './builder.mjs'
+import { commit, put, repository, run } from './git-fixture.mjs'
 import { alive, WIDE, eventually, hasPid, keeperMisses, pidIn, setup, types, withEnv } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
+
+const ready = mkdtempSync(join(tmpdir(), 'legan-builds-source-'))
+process.on('exit', () => rmSync(ready, { recursive: true, force: true }))
+let made = null
+function copied(dir, name) {
+  made ??= repository(ready, name)
+  const [bare, folder] = [join(dir, `${name}.git`), join(dir, name)]
+  for (const [from, to] of [[made.bare, bare], [made.folder, folder]]) cpSync(from, to, { recursive: true })
+  const config = join(folder, '.git/config')
+  writeFileSync(config, readFileSync(config, 'utf8').replaceAll(made.bare, bare))
+  return { ...made, bare, folder }
+}
+const builder = (t, options) => anyBuilder(t, { sourceIn: copied, ...options })
 
 const stateOf = folder => ({ head: run(folder, 'rev-parse', 'HEAD'), branch: run(folder, 'branch', '--show-current'), status: run(folder, 'status', '--porcelain'), worktrees: run(folder, 'worktree', 'list'), config: readFileSync(join(folder, '.git/config'), 'utf8') })
 
@@ -438,7 +451,7 @@ test('a finished build keeps trying while its files do not get through, though L
 })
 
 test('a finished build that waits for the server ends when the person stops it or the lease is lost', UNIX, async t => {
-  const b = await builder(t, { backend: { cutUploads: Infinity } })
+  const b = await builder(t, { retryMs: [20], backend: { cutUploads: Infinity } })
   const waiting = async attempt => {
     const task = b.order(FIX, { attempt })
     const tries = () => b.backend.log.filter(({ route }) => route === 'POST /api/runner/runs/:/artifacts').length
@@ -457,7 +470,7 @@ test('a finished build that waits for the server ends when the person stops it o
 })
 
 test('the folder of a build that still waits for the server is never tidied away', UNIX, async t => {
-  const b = await builder(t, { checks: ['true'], keepWorkMs: 0, probeEveryMs: 50, backend: { cutUploads: Infinity } })
+  const b = await builder(t, { checks: ['true'], keepWorkMs: 0, probeEveryMs: 500, backend: { cutUploads: Infinity } })
   const task = b.order(FIX)
   await eventually(() => b.runner.busy().some(run => run.includes(task.id) && run.includes('uploading')), 'the finished build')
   put(join(b.home.work, 'an-old-build'), { 'x.txt': 'x' })

@@ -12,7 +12,7 @@ import { type Module, type RunId } from '../../platform/index.ts'
 import { NO_MIGRATIONS, outboxState, testApp } from '../../platform/testing/index.ts'
 import { files } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
-import { machines, type MachinesHandle } from '../machines/index.ts'
+import { machines, setPollHold, type MachinesHandle } from '../machines/index.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { decks } from '../decks/index.ts'
@@ -20,6 +20,7 @@ import { documents } from './index.ts'
 import type { VersionSummary } from './versions.ts'
 
 const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
+const POLL_HOLD_MS = 25_000
 
 function agentScript(calls: string): string {
   return `#!${process.execPath}
@@ -110,8 +111,11 @@ test('the real runner edits report.md for a document and the result lands in the
   const { code } = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: browser.headers })).json()) as { code: string }
   const pair = cli(['pair', code, '--server', url, '--name', 'CI computer'])
   assert.equal(await pair.exited, 0, pair.output())
+  setPollHold(platform, 1000)
   const runner = cli(['start'])
   await until(async () => (await handles.machines.list(accountId))?.[0]?.status === 'online', 'the runner to come online')
+  await until(async () => !!(await handles.machines.list(accountId))?.[0]?.lookedAt, 'the runner to finish its first look at the computer')
+  setPollHold(platform, POLL_HOLD_MS)
 
   const body = [{ type: 'h', level: 1, id: 'b1', text: 'Báo cáo thuê văn phòng' }, { type: 'p', id: 'b2', text: 'Văn phòng ở Hà Nội.' }]
   const put = await app.request('/api/sync/mutations', {

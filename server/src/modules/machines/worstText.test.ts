@@ -8,6 +8,7 @@ import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
 
 const SLOW_MS = 5_000
+const SIDE_BY_SIDE = 4
 const FAMILY = '👨‍👩‍👧‍👦'
 const TEXTS = {
   'half a character': 'Desk \ud83d',
@@ -187,22 +188,24 @@ async function setup(t: TestContext) {
 const REFUSES_THE_REPORT = new Set(['agents.id', 'agents.name', 'agents.version', 'agents.problem', 'running', 'version', 'checking'].map(field => `poll ${field}`))
 
 test('no text breaks a write path, is stored in pieces, is refused without a reason or takes long', async t => {
-  const { paths, steady, stored, platform } = await setup(t)
   const wrong: string[] = []
-  for (const [path, run] of Object.entries(paths)) {
-    await steady()
-    for (const kind of KINDS) {
-      const { status, code, message, took } = await run(TEXTS[kind])
-      const at = `${path}, ${kind}: ${status}`
-      if (status >= 500) wrong.push(at)
-      if (status >= 400 && !(code && message)) wrong.push(`${at} without a reason`)
-      if (status !== 200 && path.startsWith('poll ') && !REFUSES_THE_REPORT.has(path)) wrong.push(`${at} costs the whole report`)
-      if (took > SLOW_MS) wrong.push(`${at} after ${Math.round(took)} ms`)
+  const servers = await Promise.all(Array.from({ length: SIDE_BY_SIDE }, () => setup(t)))
+  await Promise.all(servers.map(async ({ paths, steady, stored }, own) => {
+    for (const [path, run] of Object.entries(paths).filter((_, i) => i % SIDE_BY_SIDE === own)) {
+      await steady()
+      for (const kind of KINDS) {
+        const { status, code, message, took } = await run(TEXTS[kind])
+        const at = `${path}, ${kind}: ${status}`
+        if (status >= 500) wrong.push(at)
+        if (status >= 400 && !(code && message)) wrong.push(`${at} without a reason`)
+        if (status !== 200 && path.startsWith('poll ') && !REFUSES_THE_REPORT.has(path)) wrong.push(`${at} costs the whole report`)
+        if (took > SLOW_MS) wrong.push(`${at} after ${Math.round(took)} ms`)
+      }
+      for (const table of await stored()) wrong.push(`${path} left half a character in ${table}`)
     }
-    for (const table of await stored()) wrong.push(`${path} left half a character in ${table}`)
-  }
+  }))
   assert.deepEqual(wrong, [])
-  assert.deepEqual(platform.logs.filter(line => line['event'] === 'machines.asks_failed'), [])
+  assert.deepEqual(servers.flatMap(({ platform }) => platform.logs.filter(line => line['event'] === 'machines.asks_failed')), [])
 })
 
 const ID_PATHS: Record<string, string> = {

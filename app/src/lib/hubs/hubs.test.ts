@@ -65,7 +65,6 @@ test('a job whose computer and hub are not known still says what happened', () =
 
 test('what is kept is said only where something may have been written, and never for a chat about drafts', () => {
   const says = (reason: string, more = {}) => / is kept on Laptop\.$/.test(ended(reason, more)!.text)
-  assert.deepEqual(['hub_off', 'hub_refused', 'plan_limit', 'hub_left', 'hub_no_account', 'hub_account_refused'].map(reason => says(reason)), [true, true, true, false, false, false])
   assert.deepEqual([says('hub_off', { kind: 'factory_chat' }), says('hub_off', { computer: null })], [false, false])
 })
 

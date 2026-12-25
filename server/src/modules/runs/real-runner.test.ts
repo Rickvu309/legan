@@ -12,13 +12,14 @@ import { type Module, type OutboxMessage } from '../../platform/index.ts'
 import { NO_MIGRATIONS, outboxState, testApp } from '../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
-import { machines, type MachinesHandle } from '../machines/index.ts'
+import { machines, setPollHold, type MachinesHandle } from '../machines/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { runs, type RunsHandle, type RunView } from './index.ts'
 import { SETTLED_TOPICS } from './store.ts'
 
 const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
 const LOOK_EVERY_MS = 50
+const POLL_HOLD_MS = 25_000
 const SESSION = 'b5a0c2d4-0000-4000-8000-000000000001'
 
 function agentScript(calls: string): string {
@@ -112,8 +113,11 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   const { code } = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: browser.headers })).json()) as { code: string }
   const pair = cli(['pair', code, '--server', url, '--name', 'CI computer'])
   assert.equal(await pair.exited, 0, pair.output())
+  setPollHold(platform, 1000)
   let runner = cli(['start'])
   await until(async () => (await h?.machines.list(accountId))?.[0]?.status === 'online', 'the runner to come online')
+  await until(async () => !!(await h?.machines.list(accountId))?.[0]?.lookedAt, 'the runner to finish its first look at the computer')
+  setPollHold(platform, POLL_HOLD_MS)
 
   const post = async (path: string, body: unknown) => {
     const res = await app.request(path, { method: 'POST', headers: browser.headers, body: JSON.stringify(body) })

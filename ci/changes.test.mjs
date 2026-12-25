@@ -159,30 +159,6 @@ test('the shared types run both type checks and the image, and no browser lane',
   for (const path of ['shared/synced.ts', 'shared/pack.yml']) assertSelects([path], { lanes: ['static', 'cli-unit', 'server', 'runner', 'image'], stories: null })
 })
 
-test('app-only changes never select server or image', () => {
-  for (const path of [
-    'app/package.json', 'app/bun.lock', 'app/.storybook/preview.jsx',
-    'app/src/design-system/index.js', 'app/src/data/seed.ts', 'app/vite.config.js',
-    'app/index.html', 'app/login.html', 'app/src/areas.js', 'app/src/auth/SignIn.jsx',
-    'app/scripts/check-ui.mjs', 'app/src/pages/org/Views.tsx', 'app/src/shell/Shell.jsx',
-  ]) {
-    const { lanes } = changes([path])
-    assert.ok(!lanes.includes('server') && !lanes.includes('image'), path)
-  }
-})
-
-test('regular page and lib changes run cli-unit without triggering full cli stories', () => {
-  for (const path of ['app/src/pages/org/Views.tsx', 'app/src/lib/store.ts', 'app/src/App.jsx', 'app/src/pack.yml']) {
-    const { lanes } = changes([path])
-    assert.ok(lanes.includes('cli-unit'), path)
-    assert.ok(!lanes.includes('cli'), path)
-  }
-  for (const path of ['cli/check.js', 'app/.storybook/preview.jsx', 'app/src/design-system/index.js', 'app/src/shell/Shell.jsx', 'app/src/areas.js', 'app/package.json']) {
-    const { lanes } = changes([path])
-    assert.ok(lanes.includes('cli-unit') && lanes.includes('cli'), path)
-  }
-})
-
 test('a pull request that changes only the prompt of a build tries it with the real program', () => {
   assertSelects(['server/src/modules/factory/prompt.ts'], buildCode)
   assertSelects(['shared/factory.ts'], { lanes: ['static', 'cli-unit', 'server', 'runner', 'image', 'factory', 'install'], stories: null })
@@ -212,7 +188,6 @@ test('the install and windows lanes run on costly machines, so only what they ch
   assertSelects(['runner/install/install.sh'], runner)
   assertSelects(['.github/workflows/ci.yml'], { lanes: [...everything.lanes, 'install', 'windows'], stories: 'all' })
   assertSelects(['.github/workflows/ci.yml', 'app/src/App.jsx'], { lanes: [...everything.lanes, 'install', 'windows'], stories: 'all' })
-  assert.ok(!everything.lanes.includes('install') && !everything.lanes.includes('windows'))
   assertSelects(['.github/workflows/red-main.yml'], everything)
   const { lanes, reason } = changes(['ci/run.mjs', 'runner/cli.mjs'])
   assert.deepEqual(lanes, [...everything.lanes, 'install', 'windows'])

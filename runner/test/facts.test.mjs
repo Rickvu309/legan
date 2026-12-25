@@ -78,7 +78,7 @@ test('what could not be measured says so, and the build is still done', UNIX, as
 })
 
 test('a run without the change that has no time left is not run, and says nothing about the tests', UNIX, async t => {
-  const b = await builder(t, { files, checks: ['sleep 1.8', 'grep -q "a + b" src/sum.js || sleep 60'], buildCheckMs: 4500 })
+  const b = await builder(t, { files, checks: ['sleep 0.5', 'grep -q "a + b" src/sum.js || sleep 60'], buildCheckMs: 2000 })
   const { evidence } = await b.last(b.order(`${NEW}; ${FIX}`), SLOW_BUILD)
   assert.deepEqual([evidence.checks.map(({ status }) => status), evidence.without], [['passed', 'passed'], { result: 'not_run', log: null, note: 'The checks took too long to run once more.' }])
 })

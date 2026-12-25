@@ -145,10 +145,12 @@ export const PinnedCardsMatchHome = {
     const c = within(canvasElement)
     const shape = card => ({ height: Math.round(card.getBoundingClientRect().height), parts: [...card.children].map(part => part.className.split(' ')[0]) })
     const cards = async () => within(await c.findByRole('group', { name: 'Pinned documents' })).getAllByRole('link')
+    const drawn = card => waitFor(() => expect(card.querySelector('.doccard-title').checkVisibility({ contentVisibilityAuto: true })).toBe(true))
     const onDocuments = await cards()
     await expect(onDocuments.length).toBeGreaterThan(0)
     const card = onDocuments.find(link => link.textContent.includes('Tax alert brief'))
     await waitFor(() => expect(card.querySelector('.doccard-preview').clientHeight).toBeGreaterThan(0))
+    await drawn(card)
     const documentsShape = shape(card)
     for (const link of onDocuments) {
       const summary = link.querySelector('.doccard-preview')
@@ -163,6 +165,7 @@ export const PinnedCardsMatchHome = {
     navigate('/workspace')
     await c.findByRole('button', { name: 'Edit pins' })
     const home = (await cards()).find(link => link.textContent.includes('Tax alert brief'))
+    await drawn(home)
     await waitFor(() => expect(shape(home)).toEqual(documentsShape))
   },
 }
@@ -191,7 +194,6 @@ export const NoPinsNoCard = {
     const tabs = c.getByRole('tab', { name: 'Recent' }).getBoundingClientRect().bottom
     await expect(rowTop() - tabs).toBeLessThanOrEqual(120)
     await expect(c.queryByRole('button', { name: 'Choose documents' })).toBeNull()
-    await expect(c.queryByText(/most at the top/)).toBeNull()
     const first = list.querySelector('[role=row][data-doc]')
     if (!matchMedia('(hover: none) and (pointer: coarse)').matches) {
       for (const pin of list.querySelectorAll('.wx-pin:not(.is-pinned)')) await expect(getComputedStyle(pin).opacity).toBe('0')

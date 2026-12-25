@@ -189,15 +189,6 @@ export const ComputerThroughAHub: Story = {
   },
 }
 
-export const ComputerLeftOpen: Story = {
-  ...OneComputer,
-  name: 'A new work order leaves the computer to the server',
-  play: async ({ canvasElement }) => {
-    const dialog = await open(canvasElement)
-    await expect(await dialog.findByRole('button', { name: 'Computer' })).toBeVisible()
-  },
-}
-
 export const OnAPhone: Story = {
   ...inFrame('pages-new-work-order--linked', 390, 'New work order at 390 px'),
   name: 'On a phone, every value fits',

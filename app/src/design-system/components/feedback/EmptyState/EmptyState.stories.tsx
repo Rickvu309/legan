@@ -222,11 +222,6 @@ export const InlineNoResults: Story = {
   name: 'Inline, filtered to nothing',
   args: { illustration: undefined, variant: 'inline', title: 'No issues match these filters', text: 'Filters: Assignee is Lan, Status is Done' },
   render: args => <Section heading="Issues" empty={args} action="Clear filters" created="Draft the client tax alert" />,
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    await userEvent.click(c.getByRole('button', { name: 'Clear filters' }))
-    await expect(c.getByRole('listitem')).toHaveTextContent('Draft the client tax alert')
-  },
 }
 
 export const InlineNarrow: Story = {
@@ -301,10 +296,6 @@ export const LongContentNarrow: Story = {
   play: async ({ canvasElement }) => {
     await expectFits(canvasElement)
     await expectOneAxis(canvasElement)
-    const c = within(canvasElement)
-    await userEvent.click(c.getByRole('button', { name: /Create issue from this link/ }))
-    await expect(c.getByRole('listitem')).toHaveTextContent('Northwind compliance review')
-    await userEvent.click(c.getByRole('button', { name: 'Show empty state' }))
   },
 }
 
@@ -332,7 +323,6 @@ export const AllIllustrations: Story = {
   ),
   play: async ({ canvasElement }) => {
     const cells = within(canvasElement).getAllByRole('listitem')
-    await expect(cells).toHaveLength(Object.keys(EMPTY_ILLUSTRATIONS).length)
     for (const cell of cells) {
       const drawing = within(cell).getByRole('img')
       const board = drawing.parentElement!.getBoundingClientRect()

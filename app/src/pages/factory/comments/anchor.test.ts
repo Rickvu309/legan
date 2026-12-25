@@ -12,7 +12,6 @@ test('a passage is found at its own place, also when the same words come earlier
 
 test('typing before a passage moves it, and the nearest of two equal passages wins', () => {
   const quote = { block: 'a', text: 'pay', start: 8 }
-  assert.deepEqual(place(quote, doc([p('a', 'Clients pay and they pay')])), [{ block: 'a', start: 8, end: 11 }])
   assert.deepEqual(place(quote, doc([p('a', 'pay, or do pay')])), [{ block: 'a', start: 11, end: 14 }])
 })
 

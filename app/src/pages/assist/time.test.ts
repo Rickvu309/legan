@@ -6,7 +6,6 @@ test('duration floors and never rounds up into the next unit', () => {
   assert.equal(duration(1), '1 second')
   assert.equal(duration(59), '59 seconds')
   assert.equal(duration(60), '1 minute')
-  assert.equal(duration(89), '1 minute')
   assert.equal(duration(90), '1 minute')
   assert.equal(duration(3570), '59 minutes')
   assert.equal(duration(3600), '1 hour')

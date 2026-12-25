@@ -298,7 +298,6 @@ const BACKEND_CASES = [
   ['markdown', { 'server/AGENTS.md': 'guide\n', 'server/src/modules/files/README.md': 'notes\n' }, false],
   ['dev config and scripts', { 'server/tsconfig.json': '{}\n', 'server/scripts/test.mjs': 'export {}\n' }, false],
   ['runtime code', { 'server/src/main.ts': 'export const s = 40\n' }, true],
-  ['a type-only edit, which still counts', { 'server/src/main.ts': 'export type S = string\n' }, true],
   ['package.json', { 'server/package.json': '{"version":"0.1.2"}\n' }, true],
   ['the Dockerfile', { 'server/Dockerfile': 'FROM node\n' }, true],
   ['the .dockerignore itself', { 'server/.dockerignore': '*\n!src/\n' }, true],

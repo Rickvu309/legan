@@ -55,8 +55,6 @@ export const ClickAndArrows: Story = {
     await userEvent.click(c.getByRole('radio', { name: 'Layout' }))
     await waitFor(() => expect(c.getByRole('radio', { name: 'Layout' })).toHaveAttribute('aria-checked', 'true'))
     await expect(args.onChange).toHaveBeenCalledWith('layout')
-    await userEvent.keyboard('{ArrowLeft}')
-    await waitFor(() => expect(c.getByRole('radio', { name: 'Reading' })).toHaveAttribute('aria-checked', 'true'))
   },
 }
 

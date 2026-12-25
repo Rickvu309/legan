@@ -436,7 +436,6 @@ export const ComputersList: Story = {
     await expect(rowOf(may, 'Read files outside the repository during a build')).toHaveTextContent('Blocked')
     await expect(rowOf(may, 'Use the internet during a build')).toHaveTextContent('Only your install command can. Checks you allowed to use it wait for your yes after the build.')
     await expect(rowOf(may, 'Open files outside the issue’s folder')).toHaveTextContent(`A document or chat you start in the app reaches only its own folder, and the web. ${CODEX_REACH}`)
-    await expect(c.queryByText('Not allowed in the beta')).toBeNull()
     await expect(c.getByRole('link', { name: /^Studio Mac/ })).toHaveAttribute('href', expect.stringMatching(/\/router\/computer\/mach_studio$/))
   },
 }

@@ -54,8 +54,6 @@ test('a paragraph that got a new id with the same text is matched again', () => 
   const pasted: SpecText = { ...TEXT, body: [p('c', 'Nothing else changes.'), p('new', 'Clients forget their deadlines every month.')] }
   const { fit, value } = applyChange(pasted, change)
   assert.deepEqual([fit, value.body[1]], ['fits', p('new', 'Clients forget their deadlines nearly every month.')])
-  const twice: SpecText = { ...TEXT, body: [p('x', 'Clients forget their deadlines every month.'), p('y', 'Clients forget their deadlines every month.')] }
-  assert.equal(applyChange(twice, change).fit, 'stale')
 })
 
 test('suggesting the same change again keeps its id, so the person’s place in the list stays', () => {

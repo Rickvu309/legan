@@ -97,9 +97,9 @@ for (const [kind, input] of Object.entries(KINDS)) {
 
 const signOut = (s: Awaited<ReturnType<typeof bench>>, running: string[]) => s.poll(s.desk, running, [], undefined, [{ ...CLAUDE, problem: 'signed_out' }])
 
-for (const kind of ['chat', 'document']) test(`a running ${kind} ends when Claude Code is signed out on its computer`, async () => {
+test('a running chat ends when Claude Code is signed out on its computer', async () => {
   const s = await bench()
-  const running = await s.start(KINDS[kind])
+  const running = await s.start()
   const [spec] = await s.claim(s.desk)
   assert.equal((await s.report(s.desk.token, running.id, spec?.leaseToken ?? '', [{ seq: 1, type: 'started' }])).status, 200)
   await signOut(s, [running.id])

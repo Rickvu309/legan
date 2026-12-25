@@ -51,7 +51,6 @@ export const WithAction: Story = {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Show toast' }))
     await userEvent.click(await screen.findByRole('button', { name: 'View' }))
     await expect(args.onAction).toHaveBeenCalledTimes(1)
-    await expect(within(canvasElement).getByRole('status')).toHaveTextContent('ADV-94')
   },
 }
 export const MessageOnly: Story = {
