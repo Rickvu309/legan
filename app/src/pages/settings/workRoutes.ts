@@ -50,8 +50,8 @@ export function lineOf(row: WorkRow, route: SourceSetting | null, accounts: read
   if (!route?.source) return null
   const account = accountOf(route, accounts)
   if (!account) return `This ${goneName(route)} is no longer on your computers. ${row.starts === 'now' ? 'Builds can’t start' : 'New work waits'} until you choose another.`
-  const { stops, called, mayStillWork, price } = account
+  const { stops, called, mayStillWork, price, paid, canPick, cost } = account
   if (!stops) return price
   if (row.starts === 'now') return `${stops}. Builds can’t start with this ${called}.`
-  return `${stops}. New work ${mayStillWork ? 'may wait' : 'waits'} for this ${called}.`
+  return `${stops}. New work ${mayStillWork ? 'may wait' : 'waits'} for this ${called}.${paid && canPick ? ` ${cost}.` : ''}`
 }

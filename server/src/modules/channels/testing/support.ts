@@ -62,7 +62,7 @@ export type Setup = {
 const channels = channelsWith(CHANNELS)
 export const MODULES: readonly Module[] = [identity, workspace, files, machines, runs, decks, documents, factory, needs, conversation, channels]
 
-export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean; thread?: 'on'; database?: string; taskOrigin?: string; perHour?: { work: number; chat: number }; router?: boolean }
+export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean; thread?: 'on'; talksWith?: ReadonlySet<string>; database?: string; taskOrigin?: string; perHour?: { work: number; chat: number }; router?: boolean }
 
 export const emailOf = (claim: InboundClaim | null | undefined): EmailPayload | null => (claim?.channel === 'email' ? (claim.payload as EmailPayload) : null)
 export const telegramOf = (claim: InboundClaim | null | undefined): TelegramPayload | null => (claim?.channel === 'telegram' ? (claim.payload as TelegramPayload) : null)
@@ -100,6 +100,7 @@ async function telegramStandIn(t: TestContext, calls: TelegramCall[], answer: Se
     let result: unknown = { message_id: ++messageId, chat: { id: body['chat_id'] } }
     if (method === 'getFile') result = { file_id: body['file_id'], file_path: 'documents/file_1.docx', file_size: 19 }
     if (method === 'getMe') result = { id: Number(token.slice(0, token.indexOf(':'))), is_bot: true, first_name: 'Test', username: botName(token) }
+    if (method === 'getWebhookInfo') result = { url: webhooks.has(token) ? `https://legan.test${webhooks.get(token)?.path}` : '' }
     if (method === 'setWebhook') {
       webhooks.set(token, { path: new URL(String(body['url'])).pathname, secret: String(body['secret_token']) })
       result = true
@@ -144,7 +145,7 @@ export async function setup(t: TestContext, options: SetupOptions & { buttons?: 
     ...(options.database ? { database: options.database } : {}),
     ...(options.taskOrigin ? { taskOrigin: options.taskOrigin } : {}),
     ...(options.router === undefined ? {} : { router: options.router }),
-    ...(options.thread ? { bot: { thread: options.thread } } : {}),
+    ...(options.thread ? { bot: { thread: options.thread } } : options.talksWith ? { bot: { thread: 'list', accounts: options.talksWith } } : {}),
     channels: {
       emailSecret: email ? new Secret(EMAIL_SECRET) : null,
       tokenKey: telegram ? new Secret(new Uint8Array(TOKEN_KEY)) : null,

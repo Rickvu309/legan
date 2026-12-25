@@ -3,6 +3,7 @@ import { createHmac, randomBytes } from 'node:crypto'
 import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { join } from 'node:path'
+import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
 import { AGENTS, WITHOUT_OWN_SETTINGS, personalSettings, quiet } from './agents.mjs'
 import { Revoked, createApi } from './api.mjs'
 import { codexAsker, usesOwnProvider } from './codex-app.mjs'
@@ -66,7 +67,7 @@ const parsed = text => { try { return JSON.parse(text) } catch { return null } }
 const usable = key => typeof key === 'string' && /^[0-9a-f]{64}$/.test(key)
 
 function keyOf(home) {
-  const file = join(home.home, 'accounts.key')
+  const file = join(home.home, OWN_KEY)
   const read = () => {
     try { return readFileSync(file, 'utf8') } catch (error) { if (error.code === 'ENOENT') return null; throw error }
   }
@@ -190,7 +191,7 @@ export const limitNow = (agent, where) => readLimits(agent, where).then(limitOf,
 
 const markFile = home => join(home.home, 'accounts.signed-in')
 const stateFile = home => join(home.home, 'accounts.json')
-const sharedKeyFile = home => join(home.home, 'accounts.shared-key')
+const sharedKeyFile = home => join(home.home, SHARED_KEY)
 
 export function markSignedIn(home) {
   home.ensure()
@@ -302,7 +303,8 @@ export function keyCheck({ agent, signIn, source, hub, resumeSessionId }) {
   }
 }
 
-export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, clock = Date.now }) {
+export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, onKey = () => {}, clock = Date.now }) {
+  try { keyOf(home) } catch {}
   let key = savedSharedKey(home)
   let askedKey = 0
   let kept = Object.fromEntries(Object.entries(readKept(home)).filter(([agent, k]) => Object.hasOwn(SIGN_IN, agent) && (k?.account ? Object.hasOwn(METHODS, k.account.method ?? '') : k?.forgot === true)))
@@ -355,6 +357,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     }
     key = answer.accountsKey
     writePrivate(home, sharedKeyFile(home), { machineId: home.readConfig()?.machineId, key })
+    onKey()
   }
 
   async function checkAll() {

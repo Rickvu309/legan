@@ -95,6 +95,12 @@ test('Privacy names notices by mail only once they open, and its sentence on mai
   }
 })
 
+test('Privacy says nothing about an AI address you add until that is open to everyone', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const says = sources => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, sources }, { draft: true })[0].html.split('an AI address').length - 1
+  assert.deepEqual([says(false), says(true)], [0, 2])
+})
+
 test('only the sign-in page is told that Privacy and Terms are open, and only while they are', () => {
   const html = '<head>\n  <title>Legan</title>\n</head>'
   assert.equal(withLegalTag('login.html', html, { legal: true }), '<head>\n  <title>Legan</title>\n  <meta name="legan-legal" content="on">\n</head>')

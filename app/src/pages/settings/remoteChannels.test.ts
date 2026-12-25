@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ApiError } from '../../lib/remote/index.ts'
-import { UNREACHABLE, channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withoutSender, withSender } from './remoteChannels.ts'
+import { UNREACHABLE, channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramRule, telegramSteps, telegramView, withBot, withoutSender, withSender } from './remoteChannels.ts'
 
 const bot = { username: 'an_legan_bot', connectedAt: '2026-12-17T08:00:00.000Z', linked: null, startUrl: 'https://t.me/an_legan_bot?start=abc' }
 const state = {
@@ -28,6 +28,12 @@ test('telegram moves from token to start to linked, and the start link only exis
   assert.equal(linkedLabel({ username: null, linkedAt: 'x' }), 'Linked to your Telegram account')
   assert.equal(channelCards(withBot(state, { ...bot, linked: { username: 'an' } })).telegram.connected, true)
   assert.equal(withBot({ ...state, telegram: { available: false } }, bot)?.telegram?.available, false)
+})
+
+test('the rule for messages follows the conversation: on, off, or not known yet', () => {
+  assert.match(telegramRule(true), /^Ask a question or send a request\./)
+  assert.doesNotMatch(telegramRule(true), /newest/)
+  for (const other of [false, undefined]) assert.match(telegramRule(other), /Any other message adds to your newest task/)
 })
 
 test('a pending sender shows the address to send from, known from the add or the answer, until it expires', () => {

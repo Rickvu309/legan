@@ -31,6 +31,7 @@ export type TelegramApi = {
   download(path: string): Promise<Uint8Array>
   getMe(): Promise<{ id: number; username: string }>
   setWebhook(url: string, secret: string, waiting: 'drop' | 'keep'): Promise<void>
+  webhookUrl(): Promise<string>
   deleteWebhook(): Promise<void>
   setMyCommands(commands: ReadonlyArray<{ command: string; description: string }>): Promise<void>
 }
@@ -107,6 +108,11 @@ export function telegramApi(base: string, token: string, timeoutMs = 20_000): Te
     },
     async setWebhook(url, secret, waiting) {
       await call('setWebhook', JSON.stringify({ url, secret_token: secret, allowed_updates: ALLOWED_UPDATES, drop_pending_updates: waiting === 'drop' }), { 'content-type': 'application/json' })
+    },
+    async webhookUrl() {
+      const result = (await call('getWebhookInfo', '{}', { 'content-type': 'application/json' })) as { url?: unknown } | null
+      if (typeof result?.url !== 'string') throw new TelegramError('Telegram getWebhookInfo answered without an address', true, 200)
+      return result.url
     },
     async deleteWebhook() {
       await call('deleteWebhook', JSON.stringify({ drop_pending_updates: true }), { 'content-type': 'application/json' })

@@ -261,12 +261,12 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const asking = rows[0] ? await channelsAsking(db, runId) : run.state === 'done' ? await following(accountId, workItemId) : []
     const to = await threads(accountId, workItemId, asking)
     if (!to.length) return
-    const hidden = await isPrivate(accountId, workItemId)
+    const hidden = (await isPrivate(accountId, workItemId)) || (await work.closedRuns(accountId, [runId])).size > 0
     const files = !hidden && (run.state === 'done' || run.unchecked) ? await resultFiles(accountId, run, attempt) : null
     const above = (!hidden && run.state === 'waiting_input' && await work.textAbove(accountId, run.id)) || ''
     const item = await label(accountId, workItemId)
     for (const [index, t] of to.entries()) {
-      const outgoing = hidden ? { text: `Work on one of your issues ${ENDED_AS[run.state] ?? 'needs you'}. Open Legan to see it.${await home(t)}`, files: [] } : compose(run, item, held, files, await opener(t, workItemId), t.repliesByMessage ? 'Reply to this message' : 'Send a message here', above, t.chats ? TELEGRAM_TEXT_LIMIT : Infinity)
+      const outgoing = hidden ? { text: `Work on one of your issues ${ENDED_AS[run.state] ?? 'needs you'}. Open Legan to see it.${await home(t)}`, files: [] } : compose({ ...run, text: docs.toldOutside(run.text ?? '') }, item, held, files, await opener(t, workItemId), t.repliesByMessage ? 'Reply to this message' : 'Send a message here', above, t.chats ? TELEGRAM_TEXT_LIMIT : Infinity)
       const also = index ? `:${t.channel}` : ''
       const result = await sender.send(replyKey(runId, index ? t.channel : null), t, outgoing, 'outside')
       if (result !== 'deleted') await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', result, result === 'sent' ? outgoing.files : [], also)

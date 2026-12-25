@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
@@ -8,12 +8,12 @@ import { legan } from '../home.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
-import { alive, eventually, pidIn, setup, WIDE } from './harness.mjs'
+import { alive, eventually, NO_TAILSCALE, pidIn, setup, WIDE } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 
 function cli(env, args) {
-  const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [CLI, ...args], { env: { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   child.stdout.on('data', d => { output += d })
   child.stderr.on('data', d => { output += d })
@@ -226,6 +226,30 @@ test('forget asks the server to drop this computer', async t => {
   const run = cli(envOf(ctx), ['forget'])
   assert.equal(await run.exited, 0, run.output())
   assert.equal(ctx.backend.machines.get(ctx.config.machineId).forgotten, true)
+})
+
+test('forget removes the shared key and what a broken-off save left, and keeps this computer’s own key', async t => {
+  const ctx = await setup(t)
+  const at = name => join(ctx.home.home, name)
+  const gone = ['accounts.shared-key', 'accounts.shared-key.12.tmp', 'accounts.key.3456.tmp']
+  const kept = ['accounts.key', 'accounts.json', 'accounts.key.old', 'accounts.shared-key.12.tmp.txt']
+  const forget = async () => {
+    for (const name of [...gone, ...kept]) writeFileSync(at(name), 'made-up')
+    const run = cli(envOf(ctx), ['forget'])
+    assert.equal(await run.exited, 0, run.output())
+    assert.deepEqual([...gone, ...kept].filter(name => existsSync(at(name))), kept)
+    return run.output()
+  }
+  await forget()
+  assert.equal(ctx.backend.machines.get(ctx.config.machineId).forgotten, true)
+  ctx.home.writeConfig({ ...ctx.config, server: 'http://127.0.0.1:1' })
+  assert.match(await forget(), /Couldn't tell Legan to forget this computer/)
+  rmSync(at('runner.json'))
+  await forget()
+  gone.shift()
+  rmSync(at('accounts.shared-key'), { force: true })
+  mkdirSync(at('accounts.shared-key'))
+  assert.match(await forget(), /Couldn't remove accounts\.shared-key \(\w+\)\. Delete it yourself: .*accounts\.shared-key/)
 })
 
 test('a runner that starts again ends the agent of a run that has no keeper any more', { skip: process.platform === 'win32' && 'Windows ends the whole tree by itself' }, async t => {

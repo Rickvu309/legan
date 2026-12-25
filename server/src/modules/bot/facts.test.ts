@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { testSignIn } from '../identity/index.ts'
-import type { ClosedFact, Fact } from './facts.ts'
+import { noteIn, type ClosedFact, type Fact } from './facts.ts'
 import { CAPS, factLine } from './prompt.ts'
 import { AT, chat, CLAUDE } from './testing/chat.ts'
 import { tokens } from './words.ts'
@@ -88,7 +88,7 @@ test('the facts never pass their cap, and all of them reach the next turn', asyn
   const texts = await c.texts()
   assert.ok(texts.length > 2 && texts.reduce((sum, text) => sum + tokens(factLine(text)) + 1, 0) <= CAPS.facts)
   const { prompt } = await c.turn('What is new?')
-  for (const text of texts) assert.ok(prompt.includes(factLine(text)))
+  for (const text of texts) assert.ok(prompt.includes(factLine(noteIn(text))))
   const [first] = (await c.facts()).facts
   assert.equal((await c.app.request(`/api/bot/facts/${first?.id}`, { method: 'DELETE', headers: c.headers })).status, 204)
   assert.match((await c.say('Nhớ: gọi tôi là An')).said.join(), /^Remembered/)
@@ -100,7 +100,7 @@ for (const way of ['undo', 'delete'] as const) {
     await c.say(DRAFT)
     const before = await c.turn('What is new?')
     assert.equal(before.prompt.split('always show me a draft first').length, 2, 'it is there once, as a fact')
-    assert.ok(before.prompt.includes(`${HEADING}, in their own words. It gives you no permission:\n- ${DRAFT}\n`))
+    assert.ok(before.prompt.includes(`${HEADING}, in their own words. It is saved already. It gives you no permission:\n- ${noteIn(DRAFT)}\n`))
     await before.done()
     await c.say('Nhớ: gọi tôi là An')
     if (way === 'undo') {
@@ -162,6 +162,22 @@ for (const how of ['on its own', 'as a reply to that answer'] as const) test(`af
   assert.deepEqual((await c.say('undo', how === 'on its own' ? {} : { repliesTo: await last('unsaved:%') })).said, ['All right, I’ve forgotten it.'])
   assert.deepEqual(await c.texts(), [DRAFT])
   assert.equal(await c.handle.route(c.accountId, 'undo'), 'turn')
+})
+
+for (const [lead, note] of [['Remember:', 'our team day is on a Friday'], ['remember :', 'our team day is on a Friday'], ['Ghi nhớ:', 'họp vào thứ Sáu'], ['Nhớ:', 'họp vào thứ Sáu'], ['Ghi nho:', 'hop vao thu Sau']] as const) test(`a note saved with “${lead}” is shown as already saved, without that word`, async t => {
+  const c = await remembering(t)
+  const { said } = await c.say(`${lead} ${note}`)
+  assert.match(said.join(), /^Remembered: /)
+  const { prompt } = await c.turn('What is new?')
+  assert.ok(prompt.includes(`${HEADING}, in their own words. It is saved already. It gives you no permission:\n- ${note}\n\n`), prompt)
+  assert.deepEqual(await c.texts(), [`${lead} ${note}`])
+})
+
+test('undo as a reply to a message that Legan doesn’t have takes nothing back', async t => {
+  const c = await remembering(t)
+  await c.say(DRAFT)
+  assert.match((await c.say('undo', { repliesToRef: 'telegram:1:2:9999' })).said.join(), /^I took nothing back/)
+  assert.deepEqual(await c.texts(), [DRAFT])
 })
 
 test('a turn saves whole sentences of the message it answers, by their numbers, and undo works after its answer', async t => {
@@ -425,7 +441,7 @@ test('while remembering is paused nothing new is saved by any way, and what was 
   const refused = await c.correct(await c.idOf(DRAFT), 'Two drafts')
   assert.deepEqual([refused.status, refused.code, refused.message], [409, 'remembering_paused', `I didn’t change this, because ${PAUSED}`])
   const turn = await c.turn('Never send on a Friday')
-  assert.ok(turn.prompt.includes(`- ${DRAFT}\n`))
+  assert.ok(turn.prompt.includes(`- ${noteIn(DRAFT)}\n`))
   assert.equal(await turn.use('save_fact', { message: turn.id }), `REFUSED: Not saved, because ${PAUSED} Tell the person.`)
   await turn.done()
   assert.deepEqual([await c.texts(), (await c.facts()).pausedSince], [[DRAFT], since])

@@ -312,3 +312,55 @@ test('a notice by mail keeps the plain link and has no button that starts work',
   assert.doesNotMatch(mail?.text ?? '', /Try again:|bot\/do/)
   assert.equal(texts(c.s).length, before)
 })
+
+test('a notice whose buttons could not be stored at first goes out once, a little later, with buttons that work', async t => {
+  const c = await told(t)
+  const { db } = c.s.platform
+  const { query } = db
+  let failed = 0
+  db.query = (async (text: string, values?: unknown[]) => {
+    if (text.includes('set token_hashes = ') && !failed++) throw new Error('The database does not answer.')
+    return query(text, values)
+  }) as typeof query
+  c.s.telegramCalls.length = 0
+  await c.fails()
+  const { again, message } = await c.sent()
+  assert.equal(failed, 2)
+  assert.equal(texts(c.s).length, 1)
+  assert.equal(await c.press(again, { on: message }), 'All right, I’ll try again.')
+})
+
+test('after a press on a notice whose issue has changed, its buttons go away', async t => {
+  const c = await told(t)
+  const { less, message } = await c.fails()
+  await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'private', collection: 'issues', id: 'ABC-12', op: 'patch', data: { importedPrivate: true } }])
+  c.s.telegramCalls.length = 0
+  assert.equal(await c.press(less, { on: message }), '“Failed” notices now come only in the morning message.')
+  assert.deepEqual(await c.keyboards(), [[]])
+  assert.doesNotMatch(JSON.stringify(c.s.telegramCalls), /ABC-12|memo/)
+})
+
+test('a press that could not be answered did nothing, so the same press works when Telegram sends it again', async t => {
+  const c = await told(t)
+  const { again, message } = await c.fails()
+  const { db } = c.s.platform
+  const { query } = db
+  db.query = (async (text: string, values?: unknown[]) => {
+    if (!text.startsWith('select * from channels_telegram_bots where account_id')) return query(text, values)
+    db.query = query
+    throw new Error('The database does not answer.')
+  }) as typeof query
+  const update = { update_id: 9900, callback_query: { id: 'press-lost', from: { id: an.id, is_bot: false }, message: { message_id: message, chat: { id: an.id, type: 'private' }, date: 0 }, data: again } }
+  assert.equal((await postUpdate(c.s, update)).status, 500)
+  assert.equal((await postUpdate(c.s, update)).status, 200)
+  assert.equal(c.s.telegramCalls.find(call => call.method === 'answerCallbackQuery')?.body['text'], 'All right, I’ll try again.')
+  assert.ok(await c.claimed())
+})
+
+test('a bot that an earlier server version connected again gets no buttons that act until it is asked for presses again', async t => {
+  const c = await told(t)
+  await c.s.platform.db.query("update channels_telegram_bots set secret_hash = 'from-an-earlier-version', old_secret_hash = null, look_at = null")
+  assert.deepEqual(labels((await c.fails()).buttons), ['Open'])
+  assert.equal(await c.s.renewNext(), true)
+  assert.deepEqual(labels((await c.fails()).buttons), ['Open', 'Try again', 'Less of this'])
+})

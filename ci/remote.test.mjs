@@ -116,7 +116,8 @@ test('bench takes whole rounds and issues inside the limits, with defaults', () 
 })
 
 test('the plan names the browser and the packages each task needs, like the ci jobs', () => {
-  assert.deepEqual(planOf(checkTask({ task: 'server', options: {} })), { browser: false, install: ['server', 'runner'], label: 'server' })
+  assert.deepEqual(planOf(checkTask({ task: 'server', options: {} })), { browser: false, install: ['server'], label: 'server' })
+  assert.deepEqual(planOf(checkTask({ task: 'runner', options: {} })), { browser: false, install: ['runner'], label: 'runner' })
   assert.deepEqual(planOf(checkTask({ task: 'site', options: {} })).install, ['site', 'server'])
   assert.deepEqual(planOf(checkTask({ task: 'docs', options: {} })), { browser: true, install: ['docs-site'], label: 'docs' })
   assert.deepEqual(laneArgs(checkTask({ task: 'docs', options: {} })), ['ci/run.mjs', 'docs'])
@@ -160,7 +161,7 @@ test('plan writes the outputs the workflow reads, and a refusal writes the summa
   const summary = join(scratch, 'summary.md')
   const env = { REMOTE_OUT: join(scratch, 'out'), GITHUB_OUTPUT: outputs, GITHUB_STEP_SUMMARY: summary }
   assert.equal(await main('plan', { ...env, REMOTE_TASK: 'server', REMOTE_OPTIONS: '{"files":["src/a.test.ts"]}' }), 0)
-  assert.equal(readFileSync(outputs, 'utf8'), 'browser=false\ninstall=server runner\n')
+  assert.equal(readFileSync(outputs, 'utf8'), 'browser=false\ninstall=server\n')
   assert.equal(await main('plan', { ...env, REMOTE_TASK: 'stories', REMOTE_OPTIONS: '{"only":"("}' }), 2)
   assert.match(readFileSync(summary, 'utf8'), /### remote stories: refused\n\nCommit `unknown`\.\n- only must be a regular expression/)
   assert.equal(JSON.parse(readFileSync(join(scratch, 'out/summary.json'), 'utf8')).code, 2)

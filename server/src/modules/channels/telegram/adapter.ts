@@ -155,8 +155,8 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
           ...fit.map(file => ({ kind: 'file' as const, fileId: file.fileId, name: file.name, caption: file.name.slice(0, TELEGRAM_CAPTION_LIMIT) })),
         ]
 
-        const post = async (part: TelegramPart): Promise<number | null> => {
-          if (part.kind === 'text') return bot.api.sendMessage(chatId, part.text, thread.address.personMessageId, part === parts.at(-1) ? await buttonsOf(bot, outgoing) : [])
+        const post = async (part: TelegramPart, under: readonly MessageButton[]): Promise<number | null> => {
+          if (part.kind === 'text') return bot.api.sendMessage(chatId, part.text, thread.address.personMessageId, under)
           if (part.kind === 'blocks') return bot.api.sendBlocks(chatId, part.blocks, thread.address.personMessageId)
           const opened = await stored.open(thread.accountId, part.fileId)
           return opened && bot.api.sendDocument(chatId, { name: part.name, bytes: await kit.bytesOf(opened.stream) }, part.caption, thread.address.personMessageId)
@@ -164,6 +164,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
 
         const deliver = async (partKey: string, part: TelegramPart): Promise<SendResult> => {
           const told = { workItemId: thread.workItemId, part: partKey }
+          const under = part.kind === 'text' && part === parts.at(-1) ? await buttonsOf(bot, outgoing) : []
           const { status } = await kit.intent(key, partKey, thread, part)
           if (status === 'sent' || status === 'deleted') return status
           if (status === 'sending') {
@@ -171,7 +172,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
             return 'unknown'
           }
           try {
-            const messageId = await post(part)
+            const messageId = await post(part, under)
             if (messageId !== null) await kit.recordSent(thread.accountId, { key, channel: id, workItemId: thread.workItemId, botId: bot.botId, chatId, telegramMessageId: messageId })
             await kit.sent(partKey)
             return 'sent'

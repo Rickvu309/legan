@@ -93,6 +93,8 @@ function view(k: Uint8Array, row: BotRow): TelegramBot {
   }
 }
 
+const hookPath = (hookId: string) => `/api/channels/telegram/hook/${hookId}`
+
 const lockAccount = (accountId: AccountId) => `channels.telegram.account.${accountId}`
 
 export function createBots(platform: Platform): Bots {
@@ -100,7 +102,7 @@ export function createBots(platform: Platform): Bots {
   const c = platform.config.channels
   const key = () => c.tokenKey?.reveal() ?? null
   const api = (token: string, timeoutMs?: number) => telegramApi(c.telegramApiUrl, token, timeoutMs)
-  const hookUrl = (hookId: string) => `${platform.config.siteOrigin}/api/channels/telegram/hook/${hookId}`
+  const hookUrl = (hookId: string) => `${platform.config.siteOrigin}${hookPath(hookId)}`
 
   async function retire(k: Uint8Array, row: BotRow, why: string): Promise<boolean> {
     const token = tokenOf(k, row)
@@ -141,6 +143,11 @@ export function createBots(platform: Platform): Bots {
     const bot = api(token, CONNECT_TIMEOUT_MS)
     const secret = hookSecret(k, hookId)
     try {
+      if (!(await bot.webhookUrl()).endsWith(hookPath(hookId))) {
+        log.warn('channels.telegram_renew_skipped', { accountId, botId, reason: 'points_elsewhere' })
+        await lookAgain(DAY_MS)
+        return null
+      }
       await bot.setWebhook(hookUrl(hookId), secret, 'keep')
     } catch (error) {
       if (!(error instanceof TelegramError)) throw error
@@ -261,7 +268,9 @@ export function createBots(platform: Platform): Bots {
         log.warn('channels.telegram_token_unreadable', { accountId, botId: row.bot_id })
         return null
       }
-      return { api: api(token), botId: Number(row.bot_id), chatId: row.chat_id === null ? null : Number(row.chat_id), takesPresses: c.telegramButtons && row.updates >= UPDATES }
+      const isAsked = row.updates >= UPDATES && row.secret_hash === sha256(hookSecret(k, row.hook_id))
+      if (row.updates >= UPDATES && !isAsked) await db.query('update channels_telegram_bots set updates = 1, look_at = null where account_id = $1 and secret_hash = $2', [accountId, row.secret_hash])
+      return { api: api(token), botId: Number(row.bot_id), chatId: row.chat_id === null ? null : Number(row.chat_id), takesPresses: c.telegramButtons && isAsked }
     },
 
     async renewNext() {

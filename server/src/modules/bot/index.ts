@@ -12,11 +12,11 @@ import { commandIn, createCommands, type StopWork } from './commands.ts'
 import { createButtons, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness } from './computers.ts'
 import { askedZone, ownZone, zoneIn, type ZoneShown } from './controls.ts'
-import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, isOpen, join, lockConversation, place, readAround, readNewer, readPage, record, sent, shownAt, UNKNOWN_PLACE, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
+import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, isOpen, join, lockConversation, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, UNKNOWN_PLACE, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
 import { exportRoute } from './exporting.ts'
 import { createFacts } from './facts.ts'
 import { createLive } from './live.ts'
-import { readNeeds, type NeedsReader } from './needs.ts'
+import { closedAmong, readNeeds, type NeedsReader } from './needs.ts'
 import { createNotices, type Begun, type Reach, type Tells } from './notices.ts'
 import { createReader } from './reading.ts'
 import { createRemoving, type Sent } from './removing.ts'
@@ -73,7 +73,7 @@ export const bot: Module<BotHandle> = {
     const work = use(runs)
     const listed = { zone: every.zone, list: async (accountId: AccountId) => every.list(accountId, await ownZone(db, accountId)) }
     const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readNeeds({ ...listed, zone: async accountId => (await ownZone(db, accountId)) ?? every.zone(accountId) }, records, work) }
-    const buttons = createButtons(platform, () => parts.showChoice ?? null)
+    const buttons = createButtons(platform, () => parts.showChoice ?? null, async (accountId, about) => (await closedAmong(records, accountId, [about]))(about))
     const voice: Voice = createVoice(platform, () => parts.speak ?? null, () => notices.mayGo, () => stops, buttons)
     const stops = createStops(platform, voice, async accountId => (await parts.reach?.(accountId)) ?? {})
     const isOn = (accountId: AccountId) => parts.thinking !== undefined && (config.bot.thread === 'on' || (config.bot.thread === 'list' && config.bot.accounts.has(accountId)))
@@ -81,7 +81,7 @@ export const bot: Module<BotHandle> = {
     const typing = (accountId: AccountId, channel: string): void => {
       if (channel !== APP) parts.typing?.(accountId, channel).catch((error: unknown) => log.debug('bot.typing_failed', { accountId, error }))
     }
-    const reader = createReader({ db, records, documents: use(documents), decks: use(decks), files: use(files) })
+    const reader = createReader({ db, records, documents: use(documents), decks: use(decks), files: use(files), work })
     const facts = createFacts(platform, voice)
     const over: Over = async (tx, accountId) => parts.over?.(tx, accountId)
     const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null, over)
@@ -145,7 +145,7 @@ export const bot: Module<BotHandle> = {
       lock: lockConversation,
       async hear(tx, accountId, key, route, writtenAt, pressed = null) {
         await lockConversation(tx, accountId)
-        const { rows } = await tx.query<{ id: string; channel: string; at: Date; text: string | null; origin: Origin; content: { files?: EntryFile[] }; belongsTo: string | null }>("select id, channel, at, text, origin, content, belongs_to as \"belongsTo\" from bot_entries where account_id = $1 and key = $2 and kind = 'message'", [accountId, key])
+        const { rows } = await tx.query<{ id: string; channel: string; at: Date; text: string | null; origin: Origin; content: { files?: EntryFile[] }; belongsTo: string | null }>(`select id, channel, at, text, origin, content, ${repliedTo('e', 'e.belongs_to')} as "belongsTo" from bot_entries e where account_id = $1 and key = $2 and kind = 'message'`, [accountId, key])
         const message = rows[0]
         if (!message) return
         if (route === 'work') {
@@ -166,7 +166,7 @@ export const bot: Module<BotHandle> = {
       lookAtNotices: notices.look,
       begin: turns.begin,
       ended: turns.ended,
-      proposed,
+      proposed: (tx, accountId, keys) => proposed(records, tx, accountId, keys),
       routes(app) {
         tools.routes(app)
         facts.routes(app, signedIn.requireAccount, isOn)

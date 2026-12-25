@@ -6,7 +6,7 @@ import { addressesIn, isUnder, withoutAddresses } from './addresses.ts'
 import type { Buttons, Decide, Decided, Question } from './buttons.ts'
 import { answersWhen, type Wait } from './computers.ts'
 import { messagesOf, writePrompt } from './context.ts'
-import { answer, couldBeSeen, lockConversation, saidLater } from './entries.ts'
+import { answer, couldBeSeen, idOf, lockConversation, saidLater } from './entries.ts'
 import type { Need, NeedsReader } from './needs.ts'
 import type { Reader } from './reading.ts'
 import { atHand, type Over, type Steps } from './steps.ts'
@@ -225,13 +225,15 @@ export function createTurns({ platform, records, documents, names, steps, button
   async function decided(tx: Tx, accountId: AccountId, message: Heard): Promise<boolean> {
     const given = givenIn(message.text)
     const question = given && await openQuestion(tx, accountId)
-    if (!question || question.reason !== 'step' || !answersTo(message, question.id) || !(await couldBeSeen(tx, question.id, message))) return false
+    if (!question || question.reason !== 'step') return false
+    const pointed = !!message.belongsTo && (message.belongsTo === question.id || message.belongsTo === await idOf(tx, accountId, `turn:${question.turn}:answer`))
+    if ((message.belongsTo && !pointed) || !(await couldBeSeen(tx, question.id, message))) return false
     const { rowCount } = await tx.query(
       `select 1 from bot_entries q join bot_entries later on ${saidLater('$3::text')} where q.id = $1
        union all select 1 from bot_turns where account_id = $2 and state in ('waiting', 'running') limit 1`,
       [question.id, accountId, message.channel],
     )
-    if ((rowCount && message.belongsTo !== question.id) || !(await answer(tx, accountId, question.id, given, message.at)).taken) return false
+    if ((rowCount && !pointed) || !(await answer(tx, accountId, question.id, given, message.at)).taken) return false
     await buttons.settle(tx, accountId, question.id, given)
     await steps.decide(tx, accountId, message, question.turn, given === 'yes')
     return true

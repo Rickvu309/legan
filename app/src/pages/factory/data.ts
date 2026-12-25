@@ -8,6 +8,7 @@ export const fresh = () => ({
   specProposals: [],
   guidanceNotes: [],
   workDeliveries: [],
+  checkTries: [],
   agentAccounts: [],
   factoryPhases: [],
   factoryComments: [],
