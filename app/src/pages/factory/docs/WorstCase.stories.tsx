@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, waitFor } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
@@ -41,5 +41,34 @@ export const NoteWithAnUnbrokenNameAt320: Story = {
     const range = doc.createRange()
     range.selectNodeContents(noteIn(doc)!)
     await expect(range.getBoundingClientRect().right, 'the words end on screen').toBeLessThanOrEqual(320)
+  },
+}
+
+const PARENTS = ['Cổng thông tin khách hàng doanh nghiệp có vốn đầu tư nước ngoài, năm tài chính 2026', 'Invoices', 'Reminders'] as const
+
+export const DeepDocument: Story = {
+  ...page('/requirement/REQ-1', { now, setup: () => {
+    smallProject()
+    update(s => {
+      const open = s.requirements!.find(one => one.key === 'REQ-1')!
+      const above = PARENTS.map((title, i) => ({ ...open, id: `above-${i}`, key: `REQ-9${i}`, title, parent: i ? `above-${i - 1}` : null }))
+      return { requirements: [...above, { ...open, parent: 'above-2' }] }
+    })
+  } }),
+  name: 'The documents behind the dots of a breadcrumb can be reached with the keyboard',
+  play: async ({ canvasElement }) => {
+    const main = within(await within(canvasElement).findByRole('main'))
+    await expect(await main.findByRole('link', { name: PARENTS[2] })).toBeVisible()
+    await expect(main.getByText('…').closest('a, button, [tabindex="0"]'), 'the dots take the focus').not.toBeNull()
+    const opener = main.getByRole('button', { name: `Show 2 documents above ${PARENTS[2]}` })
+    opener.focus()
+    await userEvent.keyboard('{Enter}')
+    for (const name of PARENTS.slice(0, 2)) {
+      const label = (await screen.findByRole('menuitem', { name })).querySelector('.menu-item-label')!
+      await expect(label.scrollWidth, `${name} is not cut`).toBeLessThanOrEqual(label.clientWidth)
+    }
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await expect(opener, 'Escape gives the focus back').toHaveFocus()
   },
 }

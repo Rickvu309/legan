@@ -1,5 +1,7 @@
 .doc-page { container: doc-page / inline-size; }
 .doc-body { display: flex; flex-direction: column; overflow: hidden; }
+.doc-page .crumb-item:has(.doc-above) { flex: none; }
+.doc-page .crumb-label:has(> .doc-above) { overflow: visible; }
 .doc-row { position: relative; flex: 1; display: flex; min-height: 0; }
 .doc-main { position: relative; flex: 1; display: flex; min-width: 0; }
 .doc-scroll { flex: 1; min-width: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; scroll-padding-block: var(--space-12); }
