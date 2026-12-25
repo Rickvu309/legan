@@ -833,3 +833,20 @@ test('an issue shared at the moment it is deleted is judged by the share', async
   assert.deepEqual(statuses((await deleting) ?? []), ['applied'])
   assert.deepEqual([...(await ws.closedIssues(a, ['SHUT-1']))], [])
 })
+
+test('text the database refuses is repaired, and the changes sent with it are stored', async () => {
+  const a = account()
+  const half = '\ud83d'
+  const fine = put('issues', 'FINE-1', { title: 'Công văn 👩🏽‍💻 \\ud83d \\u0000', count: 1.5, none: null })
+  const broken = put('issues', 'HALF-1', { title: `Memo ${half}…`, NUL: 'a\u0000b', [`key${half}`]: [{ deep: `${half}x\u0000` }, 7, null, true] })
+  const results = await ws.mutate<string>(a, 'browser', [fine, broken])
+  assert.deepEqual(statuses(results), ['applied', 'applied'])
+  const repaired = { title: 'Memo \ufffd…', NUL: 'ab', 'key\ufffd': [{ deep: '\ufffdx' }, 7, null, true] }
+  assert.deepEqual((await ws.get<string>(a, 'issues', 'FINE-1'))?.data, fine.data)
+  assert.deepEqual((await ws.get<string>(a, 'issues', 'HALF-1'))?.data, repaired)
+  assert.deepEqual(results[1]?.status === 'applied' && results[1].record.data, repaired)
+  assert.deepEqual((await changesAll(ws, a)).map(change => change.data), [fine.data, repaired])
+  assert.deepEqual(statuses(await ws.mutate<string>(a, 'browser', [broken])), ['duplicate'])
+  assert.deepEqual(statuses(await ws.mutate<string>(a, 'browser', [patch('issues', 'HALF-1', { title: 'Memo' }, { from: { title: repaired.title } })])), ['applied'])
+  assert.equal((await changesAll(ws, a)).length, 3)
+})

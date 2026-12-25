@@ -279,3 +279,9 @@ test('an account with much work costs the same four reads as one with little', a
   await h.records.mutate(p.accountId, 'browser', issues)
   assert.equal(await reads(53), 4)
 })
+
+test('a chat starts when its title was cut in the middle of an emoji', async () => {
+  const p = await person()
+  await p.start('ses-emoji', { title: 'Please turn these notes into a memo for the board meeting 🙏'.slice(0, -1) + '…' })
+  assert.equal((await p.list())[0]?.title, 'Please turn these notes into a memo for the board meeting \ufffd…')
+})
