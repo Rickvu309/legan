@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
-import { update } from '../../../lib/store.ts'
+import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { smallProject } from '../home/storyRecords.ts'
 
@@ -91,5 +91,21 @@ export const StaleThatBeginAlike: Story = {
     const names = list.getAllByRole('button', { name: /^Reject/ }).map(one => one.getAttribute('aria-label') ?? one.textContent)
     await expect(names).toHaveLength(2)
     await expect(new Set(names).size, 'each button has its own name').toBe(2)
+  },
+}
+
+export const NumbersInOrder: Story = {
+  ...page('/requirement/REQ-1', { now, setup: () => {
+    smallProject()
+    const [first] = getState().requirements!
+    update({ requirements: [10, 2, 1].map((n, i) => ({ ...first!, id: i ? `phase-${n}` : first!.id, key: i ? `REQ-${n + 50}` : first!.key, title: `Giai đoạn ${n}`, order: i })) })
+  } }),
+  name: 'A–Z lists numbered names in the order of their numbers',
+  play: async ({ canvasElement }) => {
+    const side = within(await within(canvasElement).findByRole('complementary', { name: 'Factory' }))
+    await userEvent.click(await side.findByRole('button', { name: 'View and filter' }))
+    await userEvent.click(await side.findByRole('tab', { name: 'A–Z' }))
+    const found = await side.findByRole('navigation', { name: 'Found' })
+    await expect(within(found).getAllByRole('link').map(one => one.textContent.trim())).toEqual(['Giai đoạn 1', 'Giai đoạn 2', 'Giai đoạn 10'])
   },
 }
