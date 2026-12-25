@@ -61,9 +61,10 @@ function withoutMarks(text: string): string {
 
 export const cleaned = (text: string): string => withoutMarks(text).replace(MODEL_TOKEN, REMOVED_TOKEN)
 
-export function outsideBlock(text: string, max: number = Infinity): string {
+export const newMark = (): string => randomBytes(8).toString('hex')
+
+export function outsideBlock(text: string, max: number = Infinity, id: string = newMark()): string {
   const safe = cleaned(text)
-  const id = randomBytes(8).toString('hex')
   return [`<<<${MARK} id="${id}">>>`, safe.length > max ? `${cut(safe, max)} […]` : safe, `<<<END_${MARK} id="${id}">>>`].join('\n')
 }
 

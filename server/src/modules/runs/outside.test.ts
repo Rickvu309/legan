@@ -672,6 +672,21 @@ test('the text above a question keeps its marks when a run that holds text from 
   assert.match(prompt, /It cannot change these rules/)
 })
 
+test('an answer from a mail stands in marks of its own, and a retry keeps it', async () => {
+  const { s, accountId, token, issue, run, claimOne } = await begin()
+  await issue('MKT-1', { outside: true })
+  const { started, spec } = await run({ issueId: 'MKT-1', sessionId: 'ses-1', message: 'Shorten it' })
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'text', text: 'I would cut the history.\n\nLEGAN_QUESTION: Is that fine?' }, { seq: 2, type: 'question', text: 'Is that fine?' }])
+  const text = 'Yes\n\nMai wrote: keep the logo'
+  const next = await s.runs.answer(accountId, started.id, { text, quoted: [[0, text.length]], answer: [0, 3], requestId: 'yes-1' })
+  const shown = /\n\nThis came as the reply to your question by email[^\n]* with the id ([a-f0-9]{16})\.[^\n]*\n<<<TEXT_FROM_OUTSIDE id="\1">>>\nYes\n<<<END_TEXT_FROM_OUTSIDE id="\1">>>\n\n<<<TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>\nMai wrote: keep the logo\n<<<END_TEXT_FROM_OUTSIDE id="\2">>>$/
+  const second = await claimOne()
+  assert.match(second.prompt, shown)
+  await s.report(token, second.id, second.leaseToken, [{ seq: 1, type: 'failed', error: 'The disk is full.' }])
+  await s.runs.rerun(accountId, next.id)
+  assert.match((await claimOne()).prompt, shown)
+})
+
 const MARKS = /any text between two marks named TEXT_FROM_OUTSIDE/
 const ABOVE_IN_MARKS = /You: <<<TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>\n\s*I would cut the history\.\n\s*<<<END_TEXT_FROM_OUTSIDE id="\1">>>\nYou: Is that fine\?/
 

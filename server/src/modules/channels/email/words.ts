@@ -78,6 +78,14 @@ export function saysSomething(mail: Written): boolean {
   return withoutSignature(above, mail.name).length > 0 || withoutSignature(below, mail.name).length > 0 || subjectIsTheirs(mail, lines)
 }
 
+export function aboveQuote(text: string): string {
+  const lines = text.split('\n')
+  const quote = quoteIn(lines.map(line => line.replace(/\r$/, '')))
+  return (quote ? lines.slice(0, quote.start) : lines).join('\n')
+}
+
+export const hasOwnWords = (text: string, name: string | null): boolean => withoutSignature(text.split(/\r?\n/), name).length > 0
+
 export function quotesLegan(text: string, domain: string): boolean {
   const lines = text.split(/\r?\n/)
   const quote = quoteIn(lines)
