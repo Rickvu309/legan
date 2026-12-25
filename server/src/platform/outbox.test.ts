@@ -219,7 +219,7 @@ test('with two servers on one database, messages that wait behind slow ones are 
 })
 
 test('a message stays with its server for as long as its handler runs, and the log names one that takes five minutes, without its content', async t => {
-  const { logs, one, other, add, pass, row } = await twoServers(t)
+  const { platform, logs, one, other, add, pass, row } = await twoServers(t)
   const held = Promise.withResolvers<void>()
   one.on('note.saved', () => held.promise)
   other.on('note.saved', async () => assert.fail('a second server took it'))
@@ -231,7 +231,8 @@ test('a message stays with its server for as long as its handler runs, and the l
   assert.equal(long().length, 0)
   await pass(120)
   assert.equal(await other.drain(), 0)
-  assert.deepEqual(long().map(({ topic, outboxKey }) => ({ topic, outboxKey })), [{ topic: 'note.saved', outboxKey: 'a' }])
+  const { rows: [named] } = await platform.db.query<{ id: string }>("select id from platform_outbox where key = 'a'")
+  assert.deepEqual(long().map(({ topic, outboxId, outboxKey }) => ({ topic, outboxId, outboxKey })), [{ topic: 'note.saved', outboxId: named?.id, outboxKey: undefined }])
   assert.doesNotMatch(JSON.stringify(logs), /private words/)
   held.resolve()
   assert.equal(await running, 1)
@@ -314,4 +315,108 @@ test('a server that died holds back only the message it had in hand', async t =>
   platform.clock.advance(60_001)
   assert.equal(await platform.outbox.drain(), 1)
   assert.deepEqual(seen.map(({ key }) => key), ['n2', 'n3', 'only', 'n1'])
+})
+
+test('a message this server saw waiting is left alone once another server has taken it', async t => {
+  const { one, other, add } = await twoServers(t)
+  const seen: string[] = []
+  const first = Promise.withResolvers<void>()
+  const second = Promise.withResolvers<void>()
+  one.on('note.saved', async ({ key }) => {
+    seen.push(`one ${key}`)
+    await first.promise
+  })
+  other.on('note.saved', async ({ key }) => {
+    seen.push(`other ${key}`)
+    await second.promise
+  })
+  for (const key of ['a', 'b']) await add(key)
+  const running = one.drain()
+  await answered()
+  const beside = other.drain()
+  await answered()
+  first.resolve()
+  assert.equal(await running, 1)
+  assert.deepEqual(seen, ['one a', 'other b'])
+  second.resolve()
+  assert.equal(await beside, 1)
+})
+
+test('a server that lost a message and then fails with it leaves it to the server that has it', async t => {
+  const { clock, one, other, add } = await twoServers(t)
+  const first = Promise.withResolvers<void>()
+  const second = Promise.withResolvers<void>()
+  let tries = 0
+  one.on('note.saved', () => (++tries === 1 ? first.promise : Promise.resolve()))
+  other.on('note.saved', () => second.promise)
+  await add('a')
+  const lost = one.drain()
+  await answered()
+  clock.advance(60_001)
+  const taken = other.drain()
+  await answered()
+  first.reject(new Error('telegram is down'))
+  await lost
+  clock.advance(10_000)
+  assert.equal(await one.drain(), 0)
+  assert.equal(tries, 1)
+  second.resolve()
+  assert.equal(await taken, 1)
+})
+
+test('a server that lost a message does not put off its next try at another server', async t => {
+  const { clock, one, other, add } = await twoServers(t)
+  const held = Promise.withResolvers<void>()
+  let tries = 0
+  one.on('note.saved', () => held.promise)
+  other.on('note.saved', async () => {
+    if (++tries === 1) throw new Error('telegram is down')
+  })
+  await add('a')
+  const lost = one.drain()
+  await answered()
+  clock.advance(60_001)
+  assert.equal(await other.drain(), 0)
+  t.mock.timers.tick(20_000)
+  await answered()
+  clock.advance(4000)
+  assert.equal(await other.drain(), 1)
+  held.resolve()
+  assert.equal(await lost, 0)
+})
+
+test('a message whose time could not be renewed is still sent and marked, and the log names it by its row', async t => {
+  const { platform, logs, clock, add, pass, row } = await twoServers(t)
+  const { db, log } = platform
+  const broken: typeof db.query = async (sql, params) => {
+    if (/set next_attempt_at = \$3 where/.test(sql)) throw new Error('the connection failed')
+    return db.query(sql, params)
+  }
+  const outbox = createOutbox({ db: { ...db, query: broken }, clock, log })
+  const held = Promise.withResolvers<void>()
+  outbox.on('note.saved', () => held.promise)
+  await add('a')
+  const running = outbox.drain()
+  await answered()
+  await pass(40)
+  held.resolve()
+  assert.equal(await running, 1)
+  assert.deepEqual(await row('a'), { attempts: 1, delivered: true })
+  const failed = logs.filter(line => line['event'] === 'outbox.renew_failed')
+  assert.equal(failed.length, 2)
+  assert.ok(failed.every(line => line['outboxId'] && !('outboxKey' in line)))
+})
+
+test('a failed message is not put off by a renewal once its handler has ended', async t => {
+  const { one, clock, add } = await twoServers(t)
+  let tries = 0
+  one.on('note.saved', async () => {
+    if (++tries === 1) throw new Error('telegram is down')
+  })
+  await add('a')
+  assert.equal(await one.drain(), 0)
+  t.mock.timers.tick(20_000)
+  await answered()
+  clock.advance(2000)
+  assert.equal(await one.drain(), 1)
 })

@@ -57,14 +57,14 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
       try {
         await db.query(`update platform_outbox set next_attempt_at = $3 where ${mine}`, [row.id, row.attempts, at(leaseMs)])
       } catch (error) {
-        log.warn('outbox.renew_failed', { topic: row.topic, outboxKey: row.key, error })
+        log.warn('outbox.renew_failed', { topic: row.topic, outboxId: row.id, error })
       }
     }
     const renewal = setInterval(() => {
       const heldMs = clock.now().getTime() - since
       if (!isLong && heldMs >= LONG_IN_HAND_MS) {
         isLong = true
-        log.warn('outbox.long_in_hand', { topic: row.topic, outboxKey: row.key, heldMs })
+        log.warn('outbox.long_in_hand', { topic: row.topic, outboxId: row.id, heldMs })
       }
       renewing = renewing.then(renew)
     }, leaseMs / RENEWALS_PER_LEASE)
