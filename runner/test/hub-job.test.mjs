@@ -11,6 +11,7 @@ import { plainly } from './builder.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { repository } from './git-fixture.mjs'
 import { eventually, setup, sleep } from './harness.mjs'
+import { RECORDED, lookFor } from './recorded.mjs'
 import { listen, standInProvider } from './hub-provider.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'a hub is a source on Linux and macOS' }
@@ -18,7 +19,7 @@ const HUB_KEY = `lgh_${'h'.repeat(43)}`
 const PROVIDER_KEY = 'made-up-provider-key'
 const KINDS = ['document', 'build']
 
-const PROGRAM = `
+const PROGRAM = `${RECORDED}
 const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 if (process.argv.includes('auth')) { const file = process.argv[1] + '.signed-in'; const loggedIn = fs.existsSync(file); console.log(JSON.stringify({ loggedIn, ...(loggedIn && JSON.parse(fs.readFileSync(file, 'utf8'))) })); process.exit(loggedIn ? 0 : 1) }
@@ -37,7 +38,7 @@ const ask = async (model = 'm') => {
 }
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', async () => {
-  fs.appendFileSync(process.argv[1] + '.calls', JSON.stringify({ args: process.argv.slice(2), env: process.env, settings: own }) + '\\n')
+  fs.appendFileSync(process.argv[1] + '.calls', JSON.stringify({ args: process.argv.slice(2), ...recorded(process.env, ['NO_PROXY', 'no_proxy', 'HTTP_PROXY']), settings: own }) + '\\n')
   const init = more => out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku', ...more })
   if (!prompt.startsWith('/*own start*/')) init({ apiKeySource: key ? 'apiKeyHelper' : 'none' })
   await eval('(async () => {' + prompt + '})()')
@@ -91,17 +92,19 @@ for (const kind of KINDS) {
   test(`a ${kind} runs through the hub while this computer is signed out, and leaves no key and no door behind`, UNIX, async t => {
     const hub = await standInHub(t)
     const c = await computer(t, hub)
+    const held = lookFor(c.commands.claude, ['lg[hj]_[\\w-]{20}'])
     const end = await c.ask(kind, { prompt: `say("It is " + key + " and " + JSON.stringify("\\n" + key)); ${WORKS}` })
     assert.equal(end.type, 'done', JSON.stringify(end))
     assert.equal(hub.saw.length, 1)
     assert.equal(hub.saw[0]['x-legan-work'], kind === 'build' ? 'build' : 'chat')
-    const [{ args, env, settings }] = c.calls()
+    const [{ args, settings, ...call }] = c.calls()
+    held(call)
     const key = /^cat '(.+)'$/.exec(settings.apiKeyHelper)
     assert.ok(key)
     const events = JSON.stringify(c.backend.events([...c.backend.runs.keys()].at(-1)))
     assert.match(events, /It is \[redacted\]/)
     const files = readdirSync(c.dir, { recursive: true, withFileTypes: true }).filter(file => file.isFile() && file.name !== 'hub-use.json').map(file => readFileSync(join(file.parentPath, file.name), 'latin1'))
-    for (const [what, text] of Object.entries({ args: args.join('\n'), env: JSON.stringify(env), events, log: c.lines.join('\n'), files: files.join('\n') })) assert.doesNotMatch(text, /lg[hj]_[\w-]{20}/, what)
+    for (const [what, text] of Object.entries({ args: args.join('\n'), events, log: c.lines.join('\n'), files: files.join('\n') })) assert.doesNotMatch(text, /lg[hj]_[\w-]{20}/, what)
     await c.shut()
     assert.equal((await c.ask(kind, { hub: undefined })).reason, 'agent_signed_out')
   })
@@ -405,13 +408,13 @@ for (const kind of KINDS) test(`a ${kind} through a hub is not held to the sign-
 test('the commands of a build through a hub are denied its address and the folder of its key', UNIX, async t => {
   const c = await computer(t, { ...await standInHub(t), sandbox: plainly })
   assert.equal((await c.ask('build')).type, 'done')
-  const [{ args, env, settings }] = c.calls()
+  const [{ args, names, settings }] = c.calls()
   const { files, envVars } = settings.sandbox.credentials
   const denied = envVars.filter(({ mode }) => mode === 'deny').map(({ name }) => name)
   assert.ok(['ANTHROPIC_BASE_URL', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'].every(name => denied.includes(name)))
   for (const name of ['sources', 'hub-use.json']) assert.ok(files.some(({ path, mode }) => mode === 'deny' && path.endsWith(`/${name}`)), name)
   assert.equal(settings.sandbox.network.strictAllowlist, true)
-  assert.deepEqual([env.ANTHROPIC_BASE_URL, args[args.indexOf('--setting-sources') + 1]], [undefined, ''])
+  assert.deepEqual([names.includes('ANTHROPIC_BASE_URL'), args[args.indexOf('--setting-sources') + 1]], [false, ''])
 })
 
 test('a check of a build through a hub finds neither the address nor the key', UNIX, async t => {

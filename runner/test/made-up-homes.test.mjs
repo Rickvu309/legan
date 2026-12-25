@@ -1,0 +1,133 @@
+import './made-up-homes.mjs'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, relative, resolve } from 'node:path'
+import test from 'node:test'
+import { lookFor } from './recorded.mjs'
+
+const HERE = import.meta.dirname
+const ONE = join(HERE, 'made-up-homes.mjs')
+const started = (script, env = {}) => spawnSync(process.execPath, ['--input-type=module', '-e', `import ${JSON.stringify(new URL('made-up-homes.mjs', import.meta.url).href)}\n${script}`], { encoding: 'utf8', env: { ...process.env, ...env } })
+
+const reaches = (file, seen = new Set()) => {
+  if (file === ONE) return true
+  if (seen.has(file) || !existsSync(file)) return false
+  seen.add(file)
+  return [...readFileSync(file, 'utf8').matchAll(/^import (?:[^'\n]*from )?'(\.[^']+)'/gm)].some(([, path]) => reaches(resolve(dirname(file), path), seen))
+}
+
+test('every test file starts with folders of its own, and no program that the tests’ files serve does', () => {
+  const runner = dirname(HERE)
+  const all = readdirSync(runner, { recursive: true }).filter(path => /\.[cm]?js$/.test(path) && !path.includes('node_modules')).map(path => join(runner, path))
+  const files = all.filter(path => /\.test\.[cm]?js$/.test(path))
+  assert.ok(files.includes(join(HERE, 'stored.test.mjs')))
+  const without = files.filter(file => !reaches(file)).map(file => `Add as the first line of ${relative(runner, file)}: import '${relative(dirname(file), ONE).replaceAll('\\', '/').replace(/^(?!\.)/, './')}'`)
+  assert.deepEqual(without, [], without.join('\n'))
+  assert.ok(all.includes(join(runner, 'install/build-check.mjs')))
+  assert.deepEqual(all.filter(file => !file.startsWith(HERE) && !files.includes(file) && reaches(file)), [])
+})
+
+test('a stand-in agent sees nothing that was set outside', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-outside-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const planted = Object.fromEntries(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDECODE', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CONFIG_DIR', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME', 'LEGAN_HOME', 'HOME', 'GH_TOKEN', 'DEPLOY_KEY'].map(name => [name, `made-up-${name}`]))
+  const file = join(dir, 'claude-with-a-source')
+  const held = lookFor(file, ['made-up-'])
+  const record = (more = '') => {
+    const { status, stderr } = started(`
+import { spawnSync } from 'node:child_process'
+const { fakeSourceClaude } = await import(${JSON.stringify(new URL('fake-source.mjs', import.meta.url).href)})
+fakeSourceClaude(${JSON.stringify(dir)})
+${more}
+spawnSync(${JSON.stringify(file)}, ['--settings', '{}'], { input: '' })`, planted)
+    assert.equal(status, 0, stderr)
+    const text = readFileSync(`${file}.calls`, 'utf8').trim().split('\n').at(-1)
+    assert.ok(!text.includes('made-up-key'))
+    return JSON.parse(text)
+  }
+  held(record())
+  const odd = record("process.env.ODD_PLACE = 'x made-up-key x'")
+  assert.deepEqual([odd.holding, odd.names.includes('ODD_PLACE')], [{ 'made-up-': ['ODD_PLACE'] }, true])
+  assert.throws(() => held(odd), assert.AssertionError)
+  rmSync(`${file}.looks-for`)
+  assert.throws(() => held(record()), assert.AssertionError)
+})
+
+test('what a test sets for itself stays, also when more of the tests’ files are loaded', () => {
+  const { stdout, stderr } = started(`
+process.env.DEPLOY_KEY = process.env.ANTHROPIC_AUTH_TOKEN = 'made up here'
+await import(${JSON.stringify(new URL('harness.mjs', import.meta.url).href)})
+const { spawnSync } = await import('node:child_process')
+process.stdout.write(spawnSync(process.execPath, ['-p', 'process.env.DEPLOY_KEY + ", " + process.env.ANTHROPIC_AUTH_TOKEN'], { encoding: 'utf8' }).stdout)`, { DEPLOY_KEY: 'made up outside' })
+  assert.equal(stdout, 'made up here, made up here\n', stderr)
+})
+
+test('a test that opens the settings of the person who runs it fails, also when a program it starts does', t => {
+  const person = mkdtempSync(join(tmpdir(), 'legan-person-'))
+  t.after(() => rmSync(person, { recursive: true, force: true }))
+  mkdirSync(join(person, '.claude'))
+  for (const name of ['.claude/settings.json', 'other.json']) writeFileSync(join(person, name), 'made up')
+  const open = name => `try { process.stdout.write(require('node:fs').readFileSync(${JSON.stringify(join(person, name))}, 'utf8')) } catch {}`
+  const itself = name => `import { createRequire } from 'node:module'\nconst require = createRequire(import.meta.url)\n${open(name)}`
+  const program = name => `import { spawnSync } from 'node:child_process'\nprocess.stdout.write(spawnSync(process.execPath, ['-e', ${JSON.stringify(open(name))}], { encoding: 'utf8' }).stdout)`
+  for (const script of [itself, program]) {
+    const [other, own] = ['other.json', '.claude/settings.json'].map(name => started(script(name), { LEGAN_PERSON: person }))
+    assert.deepEqual([other.status, other.stdout], [0, 'made up'], other.stderr)
+    assert.deepEqual([own.status, own.stdout], [1, ''], own.stderr)
+    assert.match(own.stderr, /Tests read only folders they made/)
+  }
+})
+
+test('a record or an output with a value from outside fails, and only the name is said', () => {
+  const value = ['made', 'up', 'outside', 'value'].join('-')
+  const write = (text, more = '') => `import * as fs from 'node:fs'
+const file = process.env.TMPDIR + '/record'
+fs.writeFileSync(file, ${text})
+${more}`
+  const whole = JSON.stringify(value)
+  const kept = {
+    'in a file': write(whole),
+    'in a file that is removed': write(whole, 'fs.rmSync(file)'),
+    'in a folder that is removed': `import * as fs from 'node:fs'\nconst dir = process.env.TMPDIR + '/a'\nfs.mkdirSync(dir + '/b', { recursive: true })\nfs.writeFileSync(dir + '/b/record', ${whole})\nfs.rmSync(dir, { recursive: true })`,
+    'in two bytes a letter': write(`Buffer.from(${whole}, 'utf16le')`),
+    'on the output': `console.log('it is ' + ${whole})`,
+    'on the error output': `console.error('it is ' + ${whole})`,
+    'in the message of a failure': `import assert from 'node:assert'\nimport test from 'node:test'\ntest('one', () => assert.equal(${whole}, 'other'))`,
+  }
+  for (const name of ['DEPLOY_KEY', 'ANTHROPIC_AUTH_TOKEN']) for (const [where, script] of Object.entries(kept)) {
+    const { status, stdout, stderr } = started(script, { [name]: value })
+    assert.deepEqual([status, (stdout + stderr).includes(value)], [1, false], where)
+    assert.match(stderr, new RegExp(`keep no copy of the environment.*: ${name}\n`), where)
+  }
+  const header = started(write(whole), { ANTHROPIC_CUSTOM_HEADERS: `x-one: 1\nAuthorization: Bearer ${value}` })
+  assert.deepEqual([header.status, header.stderr.includes(value)], [1, false])
+  const free = { 'something else': [write("'other'"), value], 'too short to mean anything': [write("'a short word'"), 'short'] }
+  for (const [what, [script, set]] of Object.entries(free)) assert.equal(started(script, { DEPLOY_KEY: set }).status, 0, what)
+})
+
+test('the folders of a test that was stopped go with the next one, and nobody else’s', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-stopped-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const env = { TMPDIR: dir, TMP: dir, TEMP: dir }
+  const shut = `import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+const folder = process.env.TMPDIR + '/a/shut'
+mkdirSync(folder, { recursive: true })
+writeFileSync(folder + '/kept', '')
+chmodSync(folder, 0o500)
+`
+  assert.equal(started(shut, env).status, 0)
+  assert.deepEqual(readdirSync(dir), [])
+  const stopped = started(`${shut}process.kill(process.pid, 'SIGKILL')`, env)
+  assert.equal(readdirSync(dir).length, 1)
+  const others = [`legan-t${process.pid}-abcdef`, `legan-t${stopped.pid}-abcdef-mine`, 'legan-runner-test-abcdef', 'legan-t-abcdef']
+  for (const name of others) mkdirSync(join(dir, name))
+  const link = `legan-t${stopped.pid}-linked`
+  mkdirSync(join(dir, 'elsewhere'), { mode: 0o755 })
+  symlinkSync(join(dir, 'elsewhere'), join(dir, link))
+  others.push(link, 'elsewhere')
+  assert.equal(started('', env).status, 0)
+  assert.deepEqual(readdirSync(dir).sort(), others.sort())
+  assert.equal(statSync(join(dir, 'elsewhere')).mode & 0o777, 0o755)
+})
