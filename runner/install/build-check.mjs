@@ -454,6 +454,12 @@ try {
     expect(tried !== undefined && !/not found|denied|Exit code/i.test(tried), `the agent can run the tests of ${name} itself, without the internet`)
     expect(namesAll(names, keptHome(install)), `the agent’s commands see every variable that names a package folder of ${name}`)
     expect(last.evidence?.files.map(({ path }) => path).join() === 'NOTES.md', `only the agent’s own change is in the ${name} commit`)
+    const asked = model.asked.length
+    const trial = backend.queueRun({ agent: 'claude', model: null, folder: `try-${name}`, prompt: '', work: { action: 'checks', order: null, key: null, attempt: null, repository: stack.key, commit: null, install: true, online: true } })
+    await backend.settled(trial.id, 300000)
+    const { checked, error } = backend.events(trial.id).at(-1)
+    for (const { command, status, log } of checked ? [checked.install, ...checked.checks] : []) console.log(`  ${name}, tried| ${status} ${command}: ${fileOf(log).trim().split('\n').slice(-3).join(' / ').slice(0, 300)}`)
+    expect(checked?.commit === stack.first && checked.install?.status === 'passed' && checked.checks.length === 1 && checked.checks[0].status === 'passed' && model.asked.length === asked, `trying the checks of ${name} installs and passes on the default branch, with no agent${error ? `: ${error}` : ''}`)
   }
   if (!blocked && model && process.env.LEGAN_CODEX) {
     const { files, check, install, tools: folder } = STACKS.find(({ name }) => name === 'Go')

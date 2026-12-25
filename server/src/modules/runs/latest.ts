@@ -27,7 +27,7 @@ export const LATEST_RUNS = `select distinct on (session_id) id, session_id, issu
   state = 'stopped' and stop_requested_at is null as interrupted, lost_while, created_at, claimed_at, lease_expires_at, ended_at, factory, work->>'order' as work_order,
   jsonb_agg(sources) filter (where sources <> '[]') over (partition by session_id) as sources,
   state = 'stopped' and reason is not distinct from 'issue_gone' as issue_gone
-  from runs_runs where account_id = $1 and turn is null order by session_id, n desc`
+  from runs_runs where account_id = $1 and turn is null and kind is distinct from 'checks' order by session_id, n desc`
 
 const iso = (date: Date | null) => date?.toISOString() ?? null
 

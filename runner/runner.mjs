@@ -28,7 +28,7 @@ import { isHiddenPiece } from './stream-json.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
 import { conversationGone } from './stream-json.mjs'
 import { tailnetOf } from './tailscale.mjs'
-import { build, canCheckAgain, checkAgain, forgetOld, invalidJob } from './work.mjs'
+import { build, canCheckAgain, checkAgain, forgetOld, invalidJob, tryChecks } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
@@ -287,7 +287,7 @@ export function createRunner({
       savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes,
     }
     runs.set(run.id, run)
-    log(`run ${run.id}: claimed ${run.job ? `to ${run.job.action} ${run.job.key}` : `for ${AGENTS[run.agent]?.name ?? run.agent} in tasks/${run.folder}`}`)
+    log(`run ${run.id}: claimed ${run.job ? `to ${run.job.action} ${run.job.key ?? run.job.repository}` : `for ${AGENTS[run.agent]?.name ?? run.agent} in tasks/${run.folder}`}`)
     watch(run)
     void flush(run, true)
     if (!validFolder(run.folder)) return dispatch(run, { type: 'fail', error: 'The run names a folder the runner cannot use.' })
@@ -305,6 +305,7 @@ export function createRunner({
 
   function jobProblem(run) {
     if (run.job.action === 'deliver') return null
+    if (run.job.action === 'checks') return invalidJob(run.job)
     if (run.job.action !== 'build') return 'This computer’s Legan runner is too old for this work. It updates itself when it is idle, so try again later.'
     return invalidRun({ ...run, resumeSessionId: null }, secrets) ?? invalidJob(run.job)
   }
@@ -415,6 +416,10 @@ export function createRunner({
   async function work(run) {
     if (run.job.action === 'deliver') return deliverJob(run)
     blocked = await sandbox.problem()
+    if (run.job.action === 'checks') {
+      dispatch(run, { type: 'spawned' })
+      return tryChecks(run.job, buildContext(run))
+    }
     const { agent, model, prompt, job } = run
     const refusal = needsAgentHere(run) && (buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked }) ?? await signInProblem(run))
     if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
@@ -429,7 +434,7 @@ export function createRunner({
   function buildContext(run) {
     const repos = home.readRepos()
     return {
-      id: run.id, home, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, contained: sandbox.contained,
+      id: run.id, home, version, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, contained: sandbox.contained,
       repos, repo: repos.find(repo => repo.key === run.job.repository), codex: commands.codex,
       onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
       emit: event => emit(run, event), log: line => log(`run ${run.id}: ${line}`),
