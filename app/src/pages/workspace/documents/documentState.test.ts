@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { DeletedDocument, Doc, LibraryItem } from '../../../../../shared/index.ts'
-import { documentRole, canEditDocument, documentsForTab, documentScope, deleteSnapshot, expiredDeletions, recentDeletions, restoreSnapshot, linkedDocument, linksTo } from './documentState.ts'
+import { documentRole, canEditDocument, documentsForTab, documentScope, linkedName, deleteSnapshot, expiredDeletions, recentDeletions, restoreSnapshot, linkedDocument, linksTo } from './documentState.ts'
 
 const session = { me: 'me' }
 const teams = [
@@ -98,4 +98,14 @@ test('a deleted document entry carries the document id, so it syncs as a record,
   assert.deepEqual(restored.deletedDocuments, [])
   assert.deepEqual(expiredDeletions(deleted, 1000 + 30 * 86400000).map(e => e.id), ['d1'])
   assert.deepEqual(expiredDeletions(deleted, 1000 + 29 * 86400000), [])
+})
+
+test('a linked document or issue has its name only for a person who may open it', () => {
+  const name = (type: 'doc' | 'issue', ref: string) => linkedName({ documents, issues, session } as unknown as Parameters<typeof linkedName>[0], { type, ref })
+  assert.equal(name('doc', 'brief'), 'Brief')
+  assert.equal(name('issue', 'ADV-7'), 'ADV-7 Email')
+  for (const ref of ['private', 'never-existed']) assert.equal(name('doc', ref), 'A document you can’t open')
+  assert.equal(name('issue', 'ADV-404'), 'An issue you can’t open')
+  const secret = [{ id: 'secret', title: 'Salary list', owner: 'ln', visibility: 'Restricted', access: [] }] as unknown as Doc[]
+  assert.equal(linkedName({ documents: secret, issues: [], session } as unknown as Parameters<typeof linkedName>[0], { type: 'doc', ref: 'secret' }), 'A document you can’t open')
 })

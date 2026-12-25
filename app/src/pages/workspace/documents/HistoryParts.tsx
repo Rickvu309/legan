@@ -2,12 +2,15 @@ import { useId, useLayoutEffect, useState } from 'react'
 import type { MouseEvent, ReactNode, RefObject } from 'react'
 import type { Block as DocBlock } from '../../../../../shared/index.ts'
 import { Dialog, Icon, IconButton, Toggle, reduced } from '../../../design-system/index.ts'
+import { useStore } from '../../../lib/store.ts'
 import { blockText } from './docDiff.ts'
 import type { BlockEntry } from './docDiff.ts'
+import { linkedName } from './documentState.ts'
 import { numericColumns } from './docxText.ts'
 import { safeHref, toHtml } from './richText.ts'
 import type { Run } from './richText.ts'
 import { cellRuns } from './tableCells.ts'
+import { useScrollCue } from './tableScroll.ts'
 import './DocHistory.css'
 
 export function RunText({ runs }: { runs: Run[] }) {
@@ -33,23 +36,36 @@ const kindOfBlock = (b: DocBlock) => b.type === 'h' ? 'h' + (b.level || 2) : LIS
 
 const ROLES: { [kind in BlockEntry['kind']]?: string } = { added: 'insertion', removed: 'deletion' }
 
+const isAmount = (text: string) => numericColumns([['', ''], ['', text]])[1]
+
+function TableText({ block }: { block: Extract<DocBlock, { type: 'table' }> }) {
+  const [cue, more] = useScrollCue()
+  const numeric = numericColumns(block.rows), runs = cellRuns(block)
+  return (
+    <div className={'ws-vh-table-scroll' + (more ? ' scrolls' : '')} ref={cue} role="group" aria-label="Table" tabIndex={0}>
+      <table className="ws-vh-table"><tbody>{block.rows.map((row, r) => (
+        <tr key={r}>{row.map((text, c) => {
+          const Cell = r ? 'td' : 'th'
+          return <Cell key={c} data-number={numeric[c] ? '' : undefined} data-amount={isAmount(text) ? '' : undefined}><RunText runs={runs(r, c)} /></Cell>
+        })}</tr>
+      ))}</tbody></table>
+    </div>
+  )
+}
+
+function LinkText({ block }: { block: Extract<DocBlock, { type: 'issue' | 'doc' }> }) {
+  const name = useStore(s => linkedName(s, block))
+  return <span className="ws-vh-link"><Icon name={block.type === 'issue' ? 'issue' : 'docRow'} />{name}</span>
+}
+
 type BlockProps = { entry: BlockEntry; highlight: boolean; number: number | undefined; change: number | undefined; active: boolean }
 
 function Block({ entry, highlight, number, change, active }: BlockProps) {
   const b = entry.block
   const mark = highlight && entry.kind !== 'same' ? ' is-' + entry.kind : ''
   const props = { className: 'ws-vh-b wx-' + kindOfBlock(b) + mark + (active ? ' is-active' : ''), 'data-change': change, role: highlight ? ROLES[entry.kind] : undefined }
-  if (b.type === 'table') {
-    const numeric = numericColumns(b.rows), runs = cellRuns(b)
-    return (
-      <div {...props}>
-        <table className="ws-vh-table"><tbody>{b.rows.map((row, r) => <tr key={r}>{row.map((_, c) => { const Cell = r ? 'td' : 'th'; return <Cell key={c} data-number={numeric[c] ? '' : undefined}><RunText runs={runs(r, c)} /></Cell> })}</tr>)}</tbody></table>
-      </div>
-    )
-  }
-  if (b.type === 'issue' || b.type === 'doc') {
-    return <div {...props}><span className="ws-vh-link"><Icon name={b.type === 'issue' ? 'issue' : 'docRow'} />{b.ref}</span></div>
-  }
+  if (b.type === 'table') return <div {...props}><TableText block={b} /></div>
+  if (b.type === 'issue' || b.type === 'doc') return <div {...props}><LinkText block={b} /></div>
   const text = <Text entry={entry} highlight={highlight} />
   if (b.type === 'h') return <div {...props}><h2 className={(b.level || 2) === 2 ? 'type-editor-heading' : undefined}>{text}</h2></div>
   const lead = b.type === 'li' ? <span className="ws-vh-dot" /> : b.type === 'ol' ? <span className="ws-vh-num">{number === undefined ? '' : number + '.'}</span>
