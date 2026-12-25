@@ -371,6 +371,8 @@ export async function commandRun(command, log, place, online, context, timeout =
 async function installed(commit, place, kept, context) {
   const { repo, signal } = context
   const log = join(place.dir, 'out/install.log')
+  await place.putBack(commit, { ignored: true })
+  await place.showCommit(commit)
   const { needs: _needs, noSandbox: _noSandbox, unsaved, ...outcome } = await step(context, 'install', 'Installing the packages', () => commandRun(repo.install, log, place, true, context), passed)
   signal.throwIfAborted()
   const answer = { name: 'Install', command: repo.install, ...outcome, log: unsaved ? null : log, ...(unsaved && { reason: notSaved(unsaved) }) }

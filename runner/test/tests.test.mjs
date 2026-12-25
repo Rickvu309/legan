@@ -12,9 +12,9 @@ const FIXED = { 'src/sum.js': 'export const sum = (a, b) => a + b\n' }
 const KEY = 'sk-ant-api03-planted-key-of-this-test-0000000000'
 const said = commands => `done(${JSON.stringify(['Chosen.', '```legan', JSON.stringify({ commands: commands.map((one, i) => ({ n: i + 1, expected: 'It holds.', why: '', ...(typeof one === 'string' ? { command: one } : one) })) }), '```'].join('\n'))})`
 
-async function testing(t, options = {}) {
+async function testing(t, { change = FIXED, ...options } = {}) {
   const b = await builder(t, { files, ...options })
-  const tested = commit(b.folder, FIXED, 'The attempt')
+  const tested = commit(b.folder, change, 'The attempt')
   run(b.folder, 'branch', 'legan/wo-1-attempt-1')
   const ask = (prompt, more = {}, spec = {}) => b.order(prompt, { action: 'test', testRun: 'run1', commit: tested, cases: ['c1'], title: undefined, from: undefined, ...more }, spec)
   const events = (task, type) => b.backend.events(task.id).filter(event => event.type === type)
@@ -41,6 +41,17 @@ test('an agent chooses, the plan is sent once, and each command runs on a fresh 
   assert.equal(b.events(task, 'testPlan').length, 1)
   assert.equal(run(b.folder, 'branch', '--list'), branches, 'no branch is made')
   assert.ok(!readdirSync(b.home.work).some(name => name.startsWith('order-') && existsSync(join(b.home.work, name, 'code'))), 'the copy does not stay')
+})
+
+test('a test job installs the packages of the commit the attempt started from, and a later one gets those again', UNIX, async t => {
+  const setup = word => ({ 'setup.sh': `echo ${word} > deps/who\n` })
+  const b = await testing(t, { install: 'mkdir deps && sh setup.sh', files: { ...files, ...setup('MAIN') }, change: { ...FIXED, ...setup('ATTEMPT') } })
+  for (const packages of ['Installing the packages', 'Copying the installed packages']) {
+    const { task, last, results } = await b.testAll(['cat deps/who && cat setup.sh'])
+    assert.equal(last.type, 'done', JSON.stringify(last))
+    assert.match(b.fileOf(results[0].log), /^MAIN\necho ATTEMPT > deps\/who$/m)
+    assert.deepEqual(b.events(task, 'step').map(({ label }) => label).filter(label => label.includes('the packages') || label.includes('installed packages')).slice(0, 1), [packages])
+  }
 })
 
 test('no command runs before the server has the plan', UNIX, async t => {
