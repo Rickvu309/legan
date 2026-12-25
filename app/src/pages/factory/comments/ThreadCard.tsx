@@ -37,7 +37,7 @@ export function ThreadCard({ placed, active, onActive, onQuote, label, className
     <article ref={card} className={'cmt-card ' + className} style={style} data-thread={id} data-active={active || undefined} data-folded={!active || undefined}
       tabIndex={-1} aria-label={quote ? `Comment on “${quote.text}”` : 'Comment on the whole document'} onClick={press}>
       {note && <p className="cmt-note">{note}</p>}
-      <CommentThread comment={{ ...comment, quote: onQuote ? quote : null, messages: active ? messages : messages.slice(0, 1) }} {...(!at && { state: 'older' })} {...(onQuote && at && { onQuote })} />
+      <CommentThread comment={{ ...comment, quote: onQuote ? quote : null, messages: active ? messages : messages.slice(0, 1) }} {...(!at && { state: 'older' })} {...(onQuote && at && { onQuote })} {...(!active && { onUnfold: () => onActive(id) })} />
       {more && <Button size="sm" kind="ghost" className="cmt-more" onClick={() => unfold(more.to)}>{more.text}</Button>}
     </article>
   )
