@@ -68,7 +68,7 @@ test('each row selects its lanes', () => {
     ['app/index.html', appAffected], ['app/login.html', appAffected], ['app/src/areas.js', appAffected],
     ['app/src/auth/Auth.jsx', appAffected], ['app/scripts/flows/Home.stories.jsx', appAffected],
     ['app/scripts/check-ui.mjs', appEverything], ['app/scripts/check-stories.mjs', appEverything],
-    ['server/src/main.ts', server], ['server/src/modules/documents/index.ts', server], ['server/src/modules/runs/migrations/001_runs.sql', factory], ['server/src/modules/factory/stage.ts', buildCode], ['server/src/modules/factory/attempts.test.ts', factory], ['server/src/modules/factory/testing/builds.ts', factory], ['server/src/modules/factory/pack.yml', factory], ['server/src/modules/machines/hubs.ts', factory], ['server/src/modules/factoryish/x.ts', server],
+    ['server/src/main.ts', server], ['server/src/modules/documents/index.ts', server], ['server/src/modules/runs/migrations/001_runs.sql', factory], ['server/src/modules/factory/stage.ts', buildCode], ['server/src/modules/factory/attempts.test.ts', factory], ['server/src/modules/factory/testing/builds.ts', factory], ['server/src/modules/factory/pack.yml', factory], ['server/src/modules/machines/store.ts', factory], ['server/src/modules/factoryish/x.ts', server],
     ['shared/factory.ts', { lanes: ['static', 'cli-unit', 'server', 'image', 'factory', 'install'], stories: null }], ['server/Dockerfile', server], ['runner/src/poll.ts', runner],
     ['.railway/railway.ts', image], ['.railway/package.json', image], ['.railway/pg-backup.sh', image],
     ['site/src/worker.ts', site],
@@ -98,6 +98,15 @@ test('the lists of fields a run’s prompt reads also run the static lane, where
     assertSelects(['server/src/modules/' + path], { lanes: ['static', 'server', 'image', 'journeys', 'factory'], stories: null })
   }
   assertSelects(['server/src/modules/runs/context.ts'], factory)
+})
+
+test('both sides of a runner’s report also run the static lane, where they are compared', () => {
+  for (const file of ['accounts', 'hubs', 'left', 'network', 'own-sources', 'poll', 'sources']) {
+    assertSelects([`server/src/modules/machines/${file}.ts`], { lanes: ['static', 'server', 'image', 'journeys', 'factory'], stories: null })
+  }
+  for (const path of ['runner/report.mjs', 'runner/test/whole-report.mjs']) {
+    assertSelects([path], { lanes: ['static', 'server', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null })
+  }
 })
 
 test('the example rows that Home and the server agree on also run the static lane, where the app reads them', () => {
