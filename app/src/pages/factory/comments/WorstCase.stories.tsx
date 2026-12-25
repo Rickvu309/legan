@@ -4,7 +4,7 @@ import type { FactoryComment } from '../../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
-import { backToTop } from '../backToTop.ts'
+import { backToTop } from '../../../design-system/testing/backToTop.ts'
 
 const meta = { title: 'Pages/Factory comments, worst case', id: 'pages-factory-comments-worst-case', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
