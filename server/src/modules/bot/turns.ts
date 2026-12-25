@@ -40,7 +40,7 @@ export type Pressed = { to: string; is: 'yes' | 'no' }
 
 type Heard = { id: string; channel: string; at: Date; writtenAt: Date | null; text: string | null; belongsTo?: string | null; pressed?: Pressed | null }
 
-const answers = (message: Heard, question: string): boolean => !message.belongsTo || message.belongsTo === question
+const answersTo = (message: Heard, question: string): boolean => !message.belongsTo || message.belongsTo === question
 
 export type Turns = {
   hear(tx: Tx, accountId: AccountId, message: Heard): Promise<void>
@@ -91,7 +91,7 @@ export function createTurns({ platform, records, documents, names, steps, comput
     const { rows } = await tx.query<{ id: string; held_by: string }>("select id, held_by from bot_turns where account_id = $1 and state = 'waiting' and held_by is not null for update", [accountId])
     const held = rows[0]
     if (!held) return false
-    return letGo(tx, accountId, message, held, answers(message, held.held_by) && (await couldBeSeen(tx, held.held_by, message)) ? givenIn(message.text) : null)
+    return letGo(tx, accountId, message, held, answersTo(message, held.held_by) && (await couldBeSeen(tx, held.held_by, message)) ? givenIn(message.text) : null)
   }
 
   async function letGo(tx: Tx, accountId: AccountId, message: Heard, held: { id: string; held_by: string }, given: 'yes' | 'no' | null): Promise<boolean> {
@@ -220,7 +220,7 @@ export function createTurns({ platform, records, documents, names, steps, comput
   async function decided(tx: Tx, accountId: AccountId, message: Heard): Promise<boolean> {
     const given = givenIn(message.text)
     const question = given && await openQuestion(tx, accountId)
-    if (!question || question.reason !== 'step' || !answers(message, question.id) || !(await couldBeSeen(tx, question.id, message))) return false
+    if (!question || question.reason !== 'step' || !answersTo(message, question.id) || !(await couldBeSeen(tx, question.id, message))) return false
     const { rowCount } = await tx.query(
       `select 1 from bot_entries q join bot_entries later on ${saidLater('$3::text')} where q.id = $1
        union all select 1 from bot_turns where account_id = $2 and state in ('waiting', 'running') limit 1`,
