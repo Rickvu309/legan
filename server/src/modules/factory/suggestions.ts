@@ -27,13 +27,15 @@ export type Written = { title: string; body: Block[]; criteria: string[] | null 
 export type Place = { accountId: AccountId; project: string; session: string; run: string }
 export type OpenRecord = SpecText & { id: string; kind: FactoryRecordKind; key: string; archived: boolean; data: Record<string, unknown> }
 
+type NameToFind = Pick<NamedFile, 'path' | 'isNew'>
+
 export type Suggestions = {
   mine(tx: Tx, place: Place): Promise<FactorySuggestion[]>
   record(tx: Tx, place: Pick<Place, 'accountId' | 'project'>, id: string): Promise<OpenRecord | null>
   suggestText(tx: Tx, place: Place, record: OpenRecord & { kind: FactoryKind }, written: Written, why: string): Promise<FactorySuggestion | null>
   suggestRecord(tx: Tx, place: Place, kind: FactoryKind, record: SuggestedRecord, why: string, replaces: string | null): Promise<FactorySuggestion>
   takeBack(tx: Tx, place: Place, id: string): Promise<boolean>
-  namedBy(tx: Tx, accountId: AccountId, run: string): Promise<NamedFile[]>
+  namedBy(tx: Tx, accountId: AccountId, run: string): Promise<NameToFind[]>
   heardFiles(tx: Tx, accountId: AccountId, run: string, read: FilesRead): Promise<void>
 }
 
@@ -156,7 +158,7 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
     mine,
 
     async namedBy(tx, accountId, run) {
-      const all = new Map<string, NamedFile>()
+      const all = new Map<string, NameToFind>()
       for (const { path, isNew } of (await ofRun(tx, accountId, run)).flatMap(({ names }) => names)) all.set(path, { path, isNew: isNew || !!all.get(path)?.isNew })
       return [...all.values()]
     },
@@ -164,9 +166,9 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
     async heardFiles(tx, accountId, run, { repository, commit, files }) {
       const told = new Map(files.map(file => [file.path, file.mark]))
       for (const { suggestion, names } of await ofRun(tx, accountId, run)) {
-        const marked = names.flatMap(({ path, isNew }) => {
+        const marked = names.flatMap(({ path, isNew, sure }) => {
           const mark = told.get(path)
-          return mark ? [{ path, mark: mark === 'new' && !isNew ? ('not_found' as const) : mark }] : []
+          return mark && (sure || mark === 'there') ? [{ path, mark: mark === 'new' && !isNew ? ('not_found' as const) : mark }] : []
         })
         const read: FilesRead = { repository, commit, files: marked }
         await save(tx, accountId, { ...suggestion, read })

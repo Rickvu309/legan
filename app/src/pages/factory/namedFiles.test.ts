@@ -23,6 +23,13 @@ test('words that are no file are left alone', () => {
   assert.equal(namedFiles([p(Array.from({ length: MAX_NAMED + 50 }, (_, n) => `src/f${n}.ts`).join(' '))]).length, MAX_NAMED)
 })
 
+test('a word longer than a path is not a file name, whatever it is made of', () => {
+  const started = performance.now()
+  for (const part of ['.', '(', ')', './', ':1', 'a.', 'a-']) assert.deepEqual(named(`${part.repeat(200_000 / part.length)}x`), [], part)
+  assert.ok(performance.now() - started < 2000)
+  assert.deepEqual(named(`src/${'a'.repeat(300)}.ts src/a.ts`), ['src/a.ts'])
+})
+
 test('the server and the app find the same names', () => {
   const [app, server] = ['namedFiles.ts', '../../../../server/src/modules/factory/namedFiles.ts'].map(path => readFileSync(join(import.meta.dirname, path), 'utf8'))
   assert.equal(app, server)
