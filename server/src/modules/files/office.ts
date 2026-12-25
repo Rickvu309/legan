@@ -1,6 +1,6 @@
 import { posix } from 'node:path'
 import yauzl from 'yauzl'
-import { CUT, HELD_CHARS, TEXT_LIMITS, cleanText, linesOf, type ReadLine } from './text.ts'
+import { CUT, HELD_CHARS, TEXT_LIMITS, cleanText, linesOf, type Cut, type ReadLine } from './text.ts'
 
 export const ZIP_LIMITS = { entries: 5000, entryBytes: 64 * 1024 * 1024, totalBytes: 192 * 1024 * 1024 }
 
@@ -76,22 +76,88 @@ function* pieces(text: string): Generator<string> {
   yield text.slice(from)
 }
 
+function tagEnds(xml: string): (from: number) => number {
+  let closable: Uint8Array | null = null
+  const fromTheEnd = () => {
+    const known = new Uint8Array(xml.length + 1)
+    let inDouble = 0
+    let inSingle = 0
+    for (let at = xml.length - 1; at >= 0; at--) {
+      const code = xml.charCodeAt(at)
+      const after = known[at + 1] ?? 0
+      known[at] = code === CLOSE ? 1 : code === DOUBLE ? inDouble : code === SINGLE ? inSingle : after
+      if (code === DOUBLE) inDouble = after
+      if (code === SINGLE) inSingle = after
+    }
+    return known
+  }
+  return from => {
+    if (closable && !closable[from]) return -1
+    for (let at = from; at >= 0 && at < xml.length; at++) {
+      const code = xml.charCodeAt(at)
+      if (code === CLOSE) return at
+      if (code !== DOUBLE && code !== SINGLE) continue
+      at = xml.indexOf(code === DOUBLE ? '"' : "'", at + 1)
+      if (at < 0) break
+    }
+    closable = fromTheEnd()
+    return -1
+  }
+}
+
+const CLOSE = 62
+const DOUBLE = 34
+const SINGLE = 39
+const SECTIONS = [{ start: '<![CDATA[', end: ']]>', text: true }, { start: '<!--', end: '-->', text: false }, { start: '<?', end: '?>', text: false }]
+
 function* tokens(xml: string): Generator<Token> {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('xml_dtd_refused')
-  const pattern = /<!\[CDATA\[([\s\S]*?)\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<(\/?)([A-Za-z_][\w.:-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>|([^<]+)/g
-  for (const m of xml.matchAll(pattern)) {
-    if (m[1] !== undefined) for (const text of pieces(m[1])) yield { text }
-    else if (m[3] !== undefined) yield { tag: m[3], close: m[2] === '/', selfClose: m[5] === '/', attrs: m[4] ?? '' }
-    else if (m[6] !== undefined) for (const text of pieces(m[6])) yield { text: decode(text) }
+  const endOf = tagEnds(xml)
+  const open = new Set(SECTIONS)
+  const name = /<(\/?)([A-Za-z_][\w.:-]*)/y
+  for (let at = 0; at < xml.length;) {
+    if (xml[at] !== '<') {
+      const next = xml.indexOf('<', at)
+      const end = next < 0 ? xml.length : next
+      for (const text of pieces(xml.slice(at, end))) yield { text: decode(text) }
+      at = end
+      continue
+    }
+    name.lastIndex = at
+    const mark = xml[at + 1]
+    const special = mark === '!' || mark === '?'
+    const tag = special ? null : name.exec(xml)
+    if (tag) {
+      const from = name.lastIndex
+      const end = endOf(from)
+      if (end >= 0) {
+        const selfClose = end > from && xml[end - 1] === '/'
+        yield { tag: tag[2] ?? '', close: tag[1] === '/', selfClose, attrs: xml.slice(from, selfClose ? end - 1 : end) }
+        at = end + 1
+        continue
+      }
+    }
+    const section = !special ? undefined : SECTIONS.find(({ start }) => xml.startsWith(start, at))
+    if (section && open.has(section)) {
+      const from = at + section.start.length
+      const end = xml.indexOf(section.end, from)
+      if (end >= 0) {
+        if (section.text) for (const text of pieces(xml.slice(from, end))) yield { text }
+        at = end + section.end.length
+        continue
+      }
+      open.delete(section)
+    }
+    at++
   }
 }
 
 function attr(attrs: string, name: string): string | undefined {
-  for (const m of attrs.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) if (m[1] === name) return decode((m[2] ?? m[3] ?? '').slice(0, ATTR_CHARS))
+  for (const m of attrs.matchAll(/(?<![\w:.-])([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) if (m[1] === name) return decode((m[2] ?? m[3] ?? '').slice(0, ATTR_CHARS))
   return undefined
 }
 
-function* paragraphs(xml: string, ns: 'w' | 'a'): Generator<string | typeof CUT> {
+function* paragraphs(xml: string, ns: 'w' | 'a'): Generator<string | Cut> {
   const stack: string[] = []
   const rows: string[][] = []
   let held = 0
@@ -106,9 +172,10 @@ function* paragraphs(xml: string, ns: 'w' | 'a'): Generator<string | typeof CUT>
     const cells = rows.at(-1)
     if (cells?.length) {
       const before = cells.at(-1) ?? ''
-      const cell = [before, line.replace(/\s+/g, ' ').trim()].filter(Boolean).join(' ')
-      cells[cells.length - 1] = cell
-      held += cell.length - before.length
+      const text = line.replace(/\s+/g, ' ').trim()
+      if (!text) return
+      cells[cells.length - 1] = before ? `${before} ${text}` : text
+      held += text.length + (before ? 1 : 0)
     }
     else yield* linesOf(line, false)
   }
@@ -156,7 +223,7 @@ function* paragraphs(xml: string, ns: 'w' | 'a'): Generator<string | typeof CUT>
 }
 
 function* textLines(xml: string, ns: 'w' | 'a', slide?: number): Generator<ReadLine> {
-  for (const text of paragraphs(xml, ns)) yield text === CUT ? CUT : slide === undefined ? { text } : { text, slide }
+  for (const text of paragraphs(xml, ns)) yield typeof text !== 'string' ? text : slide === undefined ? { text } : { text, slide }
 }
 
 const PART_REFERENCES = 100_000
@@ -260,7 +327,7 @@ const BUILT_IN_FORMATS = new Map<number, Shown>([
 function shownBy(formatCode: string): Shown | null {
   const code = (formatCode.replace(/"[^"]*"|[\\_*]./gsu, '').split(';')[0] ?? '').toLowerCase()
   if (/\[(?:h+|m+|s+)\]/.test(code)) return null
-  const fields = code.replace(/\[[^\]]*\]|am\/pm|a\/p/g, '').replace(/s\.0+/g, 's')
+  const fields = code.replace(/\[[^[\]]*\]|am\/pm|a\/p/g, '').replace(/s\.0+/g, 's')
   if (/[#?0]/.test(fields)) return null
   const clock = fields.includes('h')
   const date = /[yd]|mmm/.test(fields) || (fields.includes('m') && !clock && !fields.includes('s'))
