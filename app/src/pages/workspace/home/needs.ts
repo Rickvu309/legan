@@ -58,6 +58,6 @@ const STEP = 20
 export const shownAtFirst = (total: number): number => total <= FEW + 1 ? total : FEW
 export const shownNext = (shown: number, total: number): number => Math.min(total, shown + STEP)
 export const moreLabel = (shown: number, total: number): string => {
-  const next = shownNext(shown, total) - shown
-  return next < total - shown ? `Show ${next} more of ${total - shown}` : `Show ${next} more`
+  const next = shownNext(shown, total) - shown, left = total - shown
+  return next < left ? `Show ${next} more of ${left.toLocaleString('en-US')}` : `Show ${next} more`
 }
