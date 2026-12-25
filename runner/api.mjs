@@ -1,5 +1,6 @@
 import { openAsBlob } from 'node:fs'
 import { Readable } from 'node:stream'
+import { createWhere } from './where.mjs'
 
 export class Revoked extends Error {}
 export class LeaseLost extends Error {}
@@ -31,6 +32,7 @@ const BEAT_SLACK = 2000
 const SPACE = 0x20
 const QUIET_CUTS = 3
 const TIMEOUT = 30000
+const OWN_TIMEOUT = 10000
 const UPLOAD_TIMEOUT = 300000
 
 const signed = res => res.headers.get('x-legan-answer') !== null
@@ -54,31 +56,32 @@ export function checkServer(url) {
   return parsed.origin
 }
 
-export function createApi({ server, token, log = () => {} }) {
+export function createApi({ server, token, log = () => {}, hourMs, now }) {
   const origin = checkServer(server)
+  const where = createWhere({ origin, log, hourMs, now })
   let quietMs = 0
   let unheard = 0
 
-  async function call(method, path, { json, form, timeout = TIMEOUT, signal } = {}) {
+  async function call(base, method, path, { json, form, timeout = TIMEOUT, ownTimeout = timeout, signal } = {}) {
     const headers = { accept: 'application/json' }
     if (token) headers.authorization = `Bearer ${token}`
     if (json) headers['content-type'] = 'application/json'
-    const signals = [AbortSignal.timeout(timeout), signal].filter(Boolean)
+    const signals = [AbortSignal.timeout(base === origin ? timeout : Math.min(timeout, ownTimeout)), signal].filter(Boolean)
     let res
     try {
-      res = await fetch(origin + path, { method, headers, body: json ? JSON.stringify(json) : form, signal: AbortSignal.any(signals), redirect: 'manual' })
+      res = await fetch(base + path, { method, headers, body: json ? JSON.stringify(json) : form, signal: AbortSignal.any(signals), redirect: 'manual' })
     } catch (error) {
       if (signal?.aborted) throw signal.reason
-      throw new Unreachable(`Couldn't reach ${origin}: ${error.cause?.code || error.message}`)
+      throw new Unreachable(`Couldn't reach ${base}: ${error.cause?.code || error.message}`)
     }
-    if (res.status >= 300 && res.status < 400) throw new Unreachable(`${origin} answered ${res.status}, a redirect, and the runner never follows one.`, res.status)
-    if (res.status >= 500) throw new Unreachable(`${origin} answered ${res.status}.`, res.status)
+    if (res.status >= 300 && res.status < 400) throw new Unreachable(`${base} answered ${res.status}, a redirect, and the runner never follows one.`, res.status)
+    if (res.status >= 500) throw new Unreachable(`${base} answered ${res.status}.`, res.status)
     return res
   }
 
-  const stranger = ({ status }) => new Unreachable(`Something other than Legan answered at ${origin} (${status}).`, status)
+  const stranger = (base, { status }) => new Unreachable(`Something other than Legan answered at ${base} (${status}).`, status)
 
-  const cutOff = error => new Unreachable(`The answer from ${origin} was cut off: ${error.cause?.code || error.message}`)
+  const cutOff = (base, error) => new Unreachable(`The answer from ${base} was cut off: ${error.cause?.code || error.message}`)
 
   async function read(res, signal) {
     try {
@@ -88,35 +91,88 @@ export function createApi({ server, token, log = () => {} }) {
     }
   }
 
-  async function refusal(res, signal) {
+  async function refusal(base, res, signal) {
     const { code, message } = (await read(res, signal))?.error ?? {}
-    if (!word(code) || !word(message)) return stranger(res)
+    if (!word(code) || !word(message)) return stranger(base, res)
     if (res.status === 401 && code === 'device_unauthorized') return new Revoked('The server no longer accepts this computer’s device token.')
     if (res.status === 409 && code === 'lease_lost') return new LeaseLost(message)
     if (signed(res) || (res.status !== 401 && OLD_REFUSALS.has(code))) return new Refused(res.status, code, message)
-    return stranger(res)
+    return stranger(base, res)
   }
 
-  async function send(method, path, sound, options = {}) {
-    const res = await call(method, path, options)
-    if (!res.ok) throw await refusal(res, options.signal)
-    const answer = await read(res, options.signal)
-    if (!sound(answer, res)) throw stranger(res)
-    return answer
+  const isNothing = error => error instanceof Refused && error.status === 404 && error.code === 'not_found'
+  const isTooLarge = error => error instanceof Refused && error.status === 413 && error.code === 'too_large'
+  const isSame = (one, other) => (isNothing(one) && isNothing(other)) || (isTooLarge(one) && isTooLarge(other))
+
+  async function ask(name, request, signal, { streams = false } = {}) {
+    const base = where.at()
+    if (base === origin) return request(origin)
+    let refused
+    try {
+      const answer = await request(base)
+      if (!streams) where.answered(base, name)
+      return answer
+    } catch (error) {
+      signal?.throwIfAborted()
+      if (error instanceof Unreachable) where.missed(base, name)
+      else where.answered(base, name)
+      if (!isNothing(error) && !isTooLarge(error) && !(error instanceof Revoked)) throw error
+      refused = error
+    }
+    const back = () => where.leave(base, isTooLarge(refused) ? 'takes no request of this size' : 'doesn’t serve this computer')
+    try {
+      const answer = await request(origin)
+      back()
+      return answer
+    } catch (error) {
+      signal?.throwIfAborted()
+      if (error instanceof Unreachable || error.status === 429) throw new Unreachable(`${base} answered ${refused.status ?? 401}, and what that means couldn't be asked. ${error.message}`, error.status)
+      if (!(error instanceof Revoked) && !isSame(error, refused)) back()
+      throw error
+    }
   }
+
+  const send = (method, path, sound, options = {}) => ask(`${method} ${path}`, async base => {
+    const res = await call(base, method, path, options)
+    if (!res.ok) throw await refusal(base, res, options.signal)
+    const answer = await read(res, options.signal)
+    if (!sound(answer, res)) throw stranger(base, res)
+    return answer
+  }, options.signal)
 
   const grant = (step, json, sound) => send('POST', `/api/runner/grants/${step}`, sound, { json })
 
-  async function* download(res, signal) {
+  async function* download(base, name, res, signal) {
     try {
       yield* res.body ?? []
+      where.answered(base, name)
     } catch (error) {
       signal?.throwIfAborted()
-      throw cutOff(error)
+      where.missed(base, name)
+      throw cutOff(base, error)
     }
   }
 
   async function poll(report, signal) {
+    if (where.due()) {
+      try {
+        const answer = await pollAt(origin, report, signal)
+        where.held()
+        where.told(answer.runnerAddress)
+        return answer
+      } catch (error) {
+        signal?.throwIfAborted()
+        if (error instanceof Revoked) throw error
+        where.held()
+      }
+    }
+    let from
+    const answer = await ask('poll', base => pollAt(from = base, report, signal), signal)
+    if (from === origin) where.told(answer.runnerAddress)
+    return answer
+  }
+
+  async function pollAt(base, report, signal) {
     const quiet = new AbortController()
     const patient = unheard >= QUIET_CUTS
     let begun = false
@@ -128,10 +184,10 @@ export function createApi({ server, token, log = () => {} }) {
     const signals = [quiet.signal, AbortSignal.timeout(POLL_TIMEOUT), signal].filter(Boolean)
     listen()
     try {
-      const res = await call('POST', '/api/runner/poll', { json: report, timeout: POLL_TIMEOUT, signal: AbortSignal.any(signals) })
+      const res = await call(base, 'POST', '/api/runner/poll', { json: report, timeout: POLL_TIMEOUT, signal: AbortSignal.any(signals) })
       begun = true
       unheard = 0
-      if (!res.ok) throw await refusal(res, signal)
+      if (!res.ok) throw await refusal(base, res, signal)
       const beatMs = Number(res.headers.get('x-legan-poll-beat'))
       if (!(beatMs > 0)) quietMs = 0
       listen()
@@ -141,19 +197,19 @@ export function createApi({ server, token, log = () => {} }) {
         if (beatMs > 0 && chunk.every(byte => byte === SPACE)) {
           const known = quietMs
           quietMs = 2 * beatMs + BEAT_SLACK
-          if (!known) log(`${origin} sends a sign of life every ${beatMs / 1000} s while a poll waits. A poll that stays silent for ${quietMs / 1000} s is given up.`)
+          if (!known) log(`${base} sends a sign of life every ${beatMs / 1000} s while a poll waits. A poll that stays silent for ${quietMs / 1000} s is given up.`)
         }
         listen()
       }
       const answer = await read(new Response(Buffer.concat(chunks)))
-      if (!work(answer)) throw stranger(res)
+      if (!work(answer)) throw stranger(base, res)
       return answer
     } catch (error) {
       if (signal?.aborted) throw signal.reason
       if (!begun) unheard = quiet.signal.aborted ? unheard + 1 : 0
-      if (quiet.signal.aborted) throw new Unreachable(`${origin} went quiet.`)
+      if (quiet.signal.aborted) throw new Unreachable(`${base} went quiet.`)
       if (error instanceof Revoked || error instanceof Refused || error instanceof Unreachable) throw error
-      throw cutOff(error)
+      throw cutOff(base, error)
     } finally {
       clearTimeout(timer)
     }
@@ -161,6 +217,7 @@ export function createApi({ server, token, log = () => {} }) {
 
   return {
     origin,
+    at: where.at,
     pair: ({ code, name, os, previousToken }) => send('POST', '/api/runner/pair', answer => word(answer?.token) && word(answer.machineId), { json: { code, name, os, ...(previousToken && { previousToken }) } }),
     me: ({ timeout } = {}) => send('GET', '/api/runner/me', answer => word(answer?.machineId), { timeout }),
     forget: () => send('DELETE', '/api/runner/me', nothing),
@@ -172,7 +229,7 @@ export function createApi({ server, token, log = () => {} }) {
       open: json => grant('open', json, answer => word(answer?.proof) && word(answer.computer)),
       check: json => grant('redeem', json, fine),
       redeem: json => grant('redeem', json, answer => word(answer?.proof) && word(answer.agent)),
-      beat: json => grant('beat', json, fine),
+      beat: json => send('POST', '/api/runner/grants/beat', fine, { json, ownTimeout: OWN_TIMEOUT }),
       finish: json => grant('finish', json, nothing),
     },
     hub: {
@@ -181,16 +238,20 @@ export function createApi({ server, token, log = () => {} }) {
       answer: json => send('POST', '/api/runner/hub/answer', answer => word(answer?.state), { json }),
       usage: json => send('POST', '/api/runner/hub/usage', fine, { json }),
     },
-    events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, noted, { json: { leaseToken, events }, timeout }),
+    events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, noted, { json: { leaseToken, events }, timeout, ownTimeout: OWN_TIMEOUT }),
     names: (runId, leaseToken, signal) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/names`, answer => Array.isArray(answer?.files), { json: { leaseToken }, signal }),
-    async input(runId, fileId, signal) {
-      const res = await call('GET', `/api/runner/runs/${encodeURIComponent(runId)}/inputs/${encodeURIComponent(fileId)}`, { timeout: UPLOAD_TIMEOUT, signal })
-      if (!res.ok) throw await refusal(res, signal)
-      if (res.headers.get('content-type') !== 'application/octet-stream') {
-        await res.body?.cancel()
-        throw stranger(res)
-      }
-      return Readable.from(download(res, signal))
+    input(runId, fileId, signal) {
+      const path = `/api/runner/runs/${encodeURIComponent(runId)}/inputs/${encodeURIComponent(fileId)}`
+      const name = `GET ${path}`
+      return ask(name, async base => {
+        const res = await call(base, 'GET', path, { timeout: UPLOAD_TIMEOUT, signal })
+        if (!res.ok) throw await refusal(base, res, signal)
+        if (res.headers.get('content-type') !== 'application/octet-stream') {
+          await res.body?.cancel()
+          throw stranger(base, res)
+        }
+        return Readable.from(download(base, name, res, signal))
+      }, signal, { streams: true })
     },
     async artifact(runId, leaseToken, path, file, sha256, signal, draft = false) {
       const form = new FormData()
