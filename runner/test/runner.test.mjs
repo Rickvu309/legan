@@ -496,6 +496,22 @@ test('a run whose saved conversation is gone is off the list of running ones at 
   await eventually(() => !machine.running.includes(run.id), 'a poll without the ended run', 5000)
 })
 
+test('a run that a dropped poll took comes back with the next poll, also in the same tick of the clock', async t => {
+  const { backend, config } = await setup(t, { backend: { holdMs: 60_000 } })
+  const api = createApi(config)
+  const poll = signal => api.poll({ agents: [], running: [] }, signal ?? AbortSignal.timeout(5000)).catch(() => null)
+  t.mock.method(Date, 'now', () => 1_700_000_000_000)
+  const dropped = new AbortController()
+  void poll(dropped.signal)
+  await eventually(() => backend.pollTimes.length === 1, 'the first poll')
+  const newer = poll()
+  await eventually(() => backend.pollTimes.length === 2, 'the second poll')
+  const run = backend.queueRun({ prompt: 'write a note', folder: 'tick' })
+  dropped.abort()
+  const answers = [await newer, await poll()]
+  assert.deepEqual(answers.flatMap(answer => answer?.commands ?? []).map(command => command.run.id), [run.id])
+})
+
 test('events cut off by a dropped connection are sent again with the same seqs, never lost or doubled', async t => {
   const { backend, start } = await setup(t)
   start({ heartbeatMs: 60000 })
