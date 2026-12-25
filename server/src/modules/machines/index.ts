@@ -25,7 +25,7 @@ import { accountsKey } from './sources.ts'
 import { CHECK, createStore, LOOK, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
-export { holdsBuild, isHubKey, LATEST_RUNNER_VERSION, modelName }
+export { isHubKey, LATEST_RUNNER_VERSION, modelName }
 
 export type RunSpec = {
   id: RunId
@@ -75,6 +75,7 @@ export type MachinesHandle = {
   target(tx: Tx, accountId: AccountId, ask: TargetAsk): Promise<TargetAnswer>
   checksBlock(tx: Tx, accountId: AccountId, ask: { machine: string; repository: string; built?: boolean }): Promise<WorkBlock | null>
   triesChecks(version: string | null, built: boolean): boolean
+  holdsBuild(computer: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, repository: string): boolean
   onChange(handler: ChangeHandler): void
   workSwitch(read: WorkSwitch): void
   buildGate(read: WorkSwitch): void
@@ -337,6 +338,7 @@ export const machines: Module<MachinesHandle> = {
         return checksBlock(computer ?? null, repository, built)
       },
       triesChecks: (version, built) => version !== null && !isBehind(version, built ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM),
+      holdsBuild,
       onChange: changed => void changeHandlers.push(changed),
       workSwitch(read) {
         switchedOff = read
