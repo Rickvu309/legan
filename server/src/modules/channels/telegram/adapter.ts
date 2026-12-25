@@ -30,7 +30,10 @@ const buttonsOf = async (bot: OwnBot, { open, buttons }: Pick<Outgoing, 'open' |
   ...((bot.takesPresses && (await buttons?.())) || []),
 ]
 
-type TelegramPart = { kind: 'text'; text: string; closed?: true } | ({ kind: 'blocks' } & Page) | { kind: 'file'; fileId: FileId; name: string; caption: string }
+type TelegramPart = ({ kind: 'text'; text: string; closed?: true } | ({ kind: 'blocks' } & Page) | { kind: 'file'; fileId: FileId; name: string; caption: string }) & { more?: true }
+
+const inOrder = (key: string, parts: readonly TelegramPart[], more?: true): Array<[string, TelegramPart]> =>
+  parts.map((part, n) => [`${key}:${n}`, { ...part, ...((more || n < parts.length - 1) && { more: true }) }])
 
 export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
   descriptor: TELEGRAM,
@@ -183,9 +186,9 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
         let over = !outgoing.closed && (await kit.wasClosed(key))
         const isOver = async (): Promise<boolean> => (over ||= !outgoing.closed && !!(await outgoing.isClosed?.()))
 
-        const deliver = async (partKey: string, part: TelegramPart, last: boolean): Promise<SendResult> => {
+        const deliver = async (partKey: string, part: TelegramPart): Promise<SendResult> => {
           const told = { workItemId: thread.workItemId, part: partKey }
-          const under = last && part.kind !== 'file' ? await buttonsOf(bot, outgoing) : []
+          const under = !part.more && part.kind !== 'file' ? await buttonsOf(bot, outgoing) : []
           const { rows } = await db.query<{ key: string }>('select key from channels_sends where key in ($1, $2)', [partKey, `${partKey}:0`])
           if (rows.length && !rows.some(row => row.key === partKey)) return 'refused'
           if (over || (!rows.length && (await isOver()))) return 'cut'
@@ -216,12 +219,11 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
           }
         }
 
-        const deliverAll = async (all: ReadonlyArray<[string, TelegramPart]>, ends = true): Promise<SendResult> => {
+        const deliverAll = async (all: ReadonlyArray<[string, TelegramPart]>): Promise<SendResult> => {
           let result: SendResult = 'sent'
-          for (const [index, [partKey, part]] of all.entries()) {
-            const last = ends && index === all.length - 1
-            let sent = await deliver(partKey, part, last)
-            if (sent === 'refused' && part.kind === 'blocks') sent = await deliverAll(chunks(part.text).map((text, n) => [`${partKey}:${n}`, { kind: 'text', text }]), last)
+          for (const [partKey, part] of all) {
+            let sent = await deliver(partKey, part)
+            if (sent === 'refused' && part.kind === 'blocks') sent = await deliverAll(inOrder(partKey, chunks(part.text).map(text => ({ kind: 'text', text })), part.more))
             if (sent === 'cut' && result === 'unknown') return result
             if (sent === 'refused' || sent === 'deleted' || sent === 'cut') return sent
             if (sent === 'unknown') result = 'unknown'
@@ -229,7 +231,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
           return result
         }
 
-        const result = await deliverAll(parts.map((part, index) => [`${key}:${index}`, part]))
+        const result = await deliverAll(inOrder(key, parts))
         if (outgoing.closed || over) await kit.onlyArrived(thread.accountId, key)
         if (result === 'refused' || result === 'deleted' || result === 'cut') return result
         log.info('channels.telegram_sent', { workItemId: thread.workItemId, parts: parts.length })
