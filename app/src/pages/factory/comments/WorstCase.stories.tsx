@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { FactoryComment } from '../../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { getState, update } from '../../../lib/store.ts'
@@ -157,5 +157,40 @@ export const ManyOnOneLineAt320: Story = {
     const card = next.getBoundingClientRect(), stack = cards.getBoundingClientRect()
     await expect(card.top).toBeGreaterThanOrEqual(stack.top - 1)
     await expect(card.bottom).toBeLessThanOrEqual(stack.bottom + 1)
+  },
+}
+
+export const EditFromAFoldedCard: Story = {
+  ...page(PATH, { now, setup: () => {
+    const one = thread(1, 'Who checks this amount?'), { me } = getState().session
+    update({ factoryComments: [{ ...one, messages: one.messages.map(message => ({ ...message, by: me })) }] })
+  } }),
+  name: 'Edit on a folded comment opens the card with the caret in the field, and the card stays open',
+  play: async ({ canvasElement }) => {
+    const pane = await openPane(canvasElement)
+    const card = await pane.findByRole('article', { name: 'Comment on the whole document' })
+    const c = within(card)
+    const edit = async (text: string) => {
+      await userEvent.click(c.getByRole('button', { name: 'Comment options' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+      const field = await c.findByRole<HTMLTextAreaElement>('textbox', { name: 'Edit comment' })
+      await waitFor(() => expect(field).toHaveFocus())
+      await expect(field).toHaveValue(text)
+      await expect([field.selectionStart, field.selectionEnd]).toEqual([text.length, text.length])
+    }
+    const open = async (text: string) => {
+      await waitFor(() => expect(c.queryByRole('textbox', { name: 'Edit comment' })).toBeNull())
+      await expect(c.getByText(text)).toBeVisible()
+      await expect(c.getByRole('textbox', { name: 'Reply' })).toBeVisible()
+    }
+    await expect(c.queryByRole('textbox', { name: 'Reply' }), 'the card starts folded').toBeNull()
+    await edit('Who checks this amount?')
+    await userEvent.keyboard(' Today?{Escape}')
+    await open('Who checks this amount?')
+    await edit('Who checks this amount? Today?')
+    await userEvent.keyboard('{Enter}')
+    await open('Who checks this amount? Today?')
+    await userEvent.type(c.getByRole('textbox', { name: 'Reply' }), 'The accountant does.{Enter}')
+    await expect(await c.findByText('The accountant does.')).toBeVisible()
   },
 }
