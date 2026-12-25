@@ -28,7 +28,7 @@ type FactRow = { id: string; entry_id: string; text: string; saved_at: Date; clo
 
 type Message = { id: string; channel: string }
 
-type Written = Message & { text: string | null; origin: Origin; content: { files?: EntryFile[] } }
+type Written = Message & { belongsTo?: string | null; text: string | null; origin: Origin; content: { files?: EntryFile[] } }
 
 export type Facts = {
   isPlain(typed: string): boolean
@@ -158,7 +158,7 @@ export function createFacts({ db, clock }: Pick<Platform, 'db' | 'clock'>, voice
       const text = message.text?.trim() ?? ''
       if (isUndo(text)) {
         const last = await newest(tx, accountId, message.id)
-        const taken = last !== null && (await couldBeSeen(tx, last.line, { channel: message.channel, writtenAt }))
+        const taken = last !== null && (!message.belongsTo || message.belongsTo === last.line) && (await couldBeSeen(tx, last.line, { channel: message.channel, writtenAt }))
         await say(tx, accountId, message, taken ? await takeBack(tx, accountId, last.entry_id) : NOTHING_BACK)
         return true
       }

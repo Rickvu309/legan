@@ -130,6 +130,19 @@ test('undo counts only right after the line, and only once that line could be se
   assert.deepEqual(await c.texts(), [DRAFT])
 })
 
+test('undo as a reply counts only for the line it replies to', async t => {
+  const c = await remembering(t)
+  const line = async () => (await c.db.query<{ id: string }>("select id from bot_entries where key like 'fact:%' order by at desc, seq desc limit 1")).rows[0]?.id ?? ''
+  await c.say(DRAFT)
+  const first = await line()
+  await c.say('Remember: keep it to one page')
+  assert.match((await c.say('undo', { repliesTo: first })).said.join(), /^I took nothing back/)
+  assert.equal((await c.texts()).length, 2)
+  await c.say('Remember: write in English')
+  assert.match((await c.say('undo', { repliesTo: await line() })).said.join(), /^All right/)
+  assert.equal((await c.texts()).length, 2)
+})
+
 test('a turn saves whole sentences of the message it answers, by their numbers, and undo works after its answer', async t => {
   const c = await remembering(t)
   const turn = await c.turn('Hi there. Never send without asking. Keep it to one page. And what is new?')

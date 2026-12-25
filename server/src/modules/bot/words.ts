@@ -40,6 +40,14 @@ export function clockTime(at: Date, now: Date, zone: string | null): string {
 export const QUESTION_CLOSED = 'This question is closed already, so nothing has changed.'
 export const QUESTION_EXPIRED = 'This question ran out of time, so nothing has changed. Send a new message instead.'
 
+const NO = /^(no|nope|no thanks?|no,? thank you|không|khong|ko|thôi|thoi|không cần)[\s.!]*$/iu
+const YES = /^(yes|yes,? please|yep|yeah|ok|okay|sure|please do|có|co|vâng|vang|dạ|ừ|được)[\s.!]*$/iu
+
+export function givenIn(text: string | null): 'yes' | 'no' | null {
+  const said = text?.trim() ?? ''
+  return NO.test(said) ? 'no' : YES.test(said) ? 'yes' : null
+}
+
 export const idsIn = (text: string): string[] => [...new Set((text.match(/[\p{L}\p{N}][\p{L}\p{N}_-]*/gu) ?? []).flatMap(token => {
   const plain = token.replace(/[_-]+$/, '')
   return [token, plain, ...(/^[\p{L}\p{N}]+-\d+(?=[_-])/u.exec(plain) ?? [])]

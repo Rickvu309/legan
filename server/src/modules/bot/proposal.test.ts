@@ -394,3 +394,57 @@ for (const [where, needs, answer] of [['stays out of', [], /^Noted, and what you
   await one.reply(`${CUTS}\nLEGAN_ASKS: Is that fine?`)
   assert.match(await (await c.turn('Yes, do that')).start(), answer)
 })
+
+for (const [words, bare] of [['Yes', true], ['No', true], ['Yes, do that', false]] as const) for (const to of ['an older proposal', 'a used proposal', 'a message with none', 'the open proposal'] as const) test(`“${words}” as a reply to ${to} ${to === 'the open proposal' ? 'is about that one' : 'hands over nothing'}`, async t => {
+  const c = await proposing(t)
+  const newest = async () => (await c.history()).findLast(entry => entry.author === 'legan')?.id ?? ''
+  const line = await c.say('line', { ownOnly: true, text: 'The memo is finished.' })
+  c.at(1000)
+  await c.propose()
+  const first = await newest()
+  if (to === 'a used proposal') {
+    const yes = await c.turn('Yes, do that', { repliesTo: first })
+    assert.match(await yes.start(), /goes with it\./)
+    await yes.reply('All right.')
+  } else await c.propose()
+  const before = c.taken.length
+  const turn = await c.turn(words, { repliesTo: { 'an older proposal': first, 'a used proposal': first, 'a message with none': line, 'the open proposal': await newest() }[to] })
+  const noted = await turn.start()
+  if (to === 'the open proposal') return assert.match(noted, /^Noted, and what you proposed goes with it\./)
+  if (bare) assert.match(noted, /^REFUSED: The person’s short answer is about the message it replies to/)
+  else if (to !== 'a message with none') assert.match(noted, /^Noted, but what you proposed can’t go with it\./)
+  await turn.reply('LEGAN_ASKS: What should I do, in one sentence?')
+  assert.equal(c.taken.length, before)
+  assert.deepEqual(c.kept(), ['other_message'])
+})
+
+test('a whole request that is a reply to an older message starts without the open proposal', async t => {
+  const c = await proposing(t)
+  const line = await c.say('line', { ownOnly: true, text: 'The memo is finished.' })
+  c.at(1000)
+  await c.propose()
+  const turn = await c.turn('Make the memo one page', { repliesTo: line })
+  assert.match(await turn.start(), /^Noted, but/)
+  await turn.reply('All right.')
+  assert.equal(c.taken.length, 1)
+  assert.equal(await c.handed(c.taken.flat()), null)
+})
+
+for (const words of ['yes', 'no'] as const) test(`“${words}” as a reply answers Legan’s question before it starts only when it is a reply to that question`, async t => {
+  for (const there of [true, false]) {
+    const c = await asking(t)
+    const line = await c.say('line', { ownOnly: true, channel: 'app', text: 'The memo is finished.' })
+    c.at(1000)
+    const step = await c.ask('Write a plan')
+    await c.write(words, { channel: 'app', repliesTo: there ? step : line })
+    assert.deepEqual([there, c.taken.length], [there, there && words === 'yes' ? 1 : 0])
+    if (there) continue
+    assert.equal(await c.open('step'), step)
+    c.at(1000)
+    await c.handle.look()
+    const [run] = await c.computer.poll()
+    const { rows } = await c.db.query<{ id: string }>("select id from bot_entries where text = 'Write a plan'")
+    const res = await c.app.request(run?.tools?.path ?? '', { method: 'POST', headers: { authorization: `Bearer ${run?.tools?.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'start_work', arguments: { messages: [rows[0]?.id] } } }) })
+    assert.match(await res.text(), /short answer is about the message it replies to/)
+  }
+})

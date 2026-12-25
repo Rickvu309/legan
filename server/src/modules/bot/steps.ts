@@ -3,7 +3,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { APP, lockConversation, saidLater, seenFrom } from './entries.ts'
 import { mark } from './marks.ts'
 import type { Voice } from './voice.ts'
-import { firstWords, fit, safeTitle } from './words.ts'
+import { firstWords, fit, givenIn, safeTitle } from './words.ts'
 
 const MOST_STEPS = 3
 const PROPOSAL_TOKENS = 1500
@@ -41,7 +41,7 @@ export async function atHand(db: Queryable, turnId: string): Promise<string[]> {
   return rows.map(row => row.id)
 }
 
-type Proposal = { id: string; why: 'no_record' | 'touched' | 'not_last_word' | null }
+type Proposal = { id: string; why: 'no_record' | 'touched' | 'not_last_word' | 'other_message' | null }
 
 async function proposalFor(tx: Tx, accountId: AccountId, turnId: string): Promise<Proposal | null> {
   const { rows } = await tx.query<Proposal>(
@@ -58,6 +58,17 @@ async function proposalFor(tx: Tx, accountId: AccountId, turnId: string): Promis
     [accountId, turnId],
   )
   return rows[0] ?? null
+}
+
+async function pointsAt(tx: Tx, turnId: string): Promise<{ given: 'yes' | 'no' | null; to: string | null; wasQuestion: boolean }[]> {
+  const { rows } = await tx.query<{ text: string | null; to: string | null; was_question: boolean }>(
+    `select e.text, b.id as "to", coalesce(b.kind = 'question' and b.reason = 'turn', false) as was_question
+     from bot_turn_entries m join bot_entries e on e.id = m.entry_id
+     left join bot_entries b on b.id = e.belongs_to and not exists (select 1 from bot_turn_entries own where own.turn_id = m.turn_id and own.entry_id = b.id)
+     where m.turn_id = $1`,
+    [turnId],
+  )
+  return rows.map(({ text, to, was_question: wasQuestion }) => ({ given: givenIn(text), to, wasQuestion }))
 }
 
 export async function proposed(tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<string | null> {
@@ -151,8 +162,15 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
         throw new ToolRefused('A message can be used for one step only. Tell the person what you left out.')
       }
       if (steps.length >= MOST_STEPS) throw new ToolRefused(`At most ${MOST_STEPS} steps in one answer. Tell the person what you left out.`)
+      const last = await proposalFor(tx, accountId, turnId)
+      const said = await pointsAt(tx, turnId)
+      const elsewhere = said.filter(message => message.to !== null && message.to !== last?.id)
+      if (elsewhere.length && said.every(message => message.given)) {
+        log.info('bot.proposal_kept_back', { turnId, accountId, why: 'other_message' })
+        throw new ToolRefused('The person’s short answer is about the message it replies to, and nothing there waits for a yes or a no. Nothing starts. End your answer by asking the person to write the whole request in one sentence.')
+      }
+      const proposal: Proposal | null = last ? { ...last, why: elsewhere.length ? 'other_message' : last.why } : elsewhere.some(message => message.wasQuestion) ? { id: '', why: 'other_message' } : null
       const id = newId('step', clock.now().getTime())
-      const proposal = await proposalFor(tx, accountId, turnId)
       const handed = proposal && proposal.why === null ? proposal.id : null
       if (proposal?.why) log.info('bot.proposal_kept_back', { turnId, accountId, why: proposal.why })
       await tx.query('insert into bot_steps (id, account_id, turn_id, item_id, proposal_id, unhanded) values ($1, $2, $3, $4, $5, $6)', [id, accountId, turnId, item, handed, proposal !== null && handed === null])
