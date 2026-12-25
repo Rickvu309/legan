@@ -1,12 +1,13 @@
 import type { SyncedKey } from '../../../../shared/index.ts'
 import type { Derived } from './keys.ts'
 import { RUN_READS } from './runReads.ts'
-import type { Edit, Keeper, Queue } from './kept.ts'
+import type { Edit, Keeper, NewNumber, Queue } from './kept.ts'
 import { ASKED, DERIVED, MIRRORS, STRICT, SYNCED } from './keys.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
 import { refusedForNow } from './api.ts'
 import { fingerprint, isLong } from './fingerprint.ts'
+import { beforeItsIssue, isNewIssue } from './newIssues.ts'
 
 export type SyncStatus = 'starting' | 'connecting' | 'live' | 'offline' | 'signed-out' | 'stopped'
 
@@ -76,7 +77,7 @@ export type HeldCopy = { hold: number; fields: Data; baseRev: number; data: Data
 
 type Intent = Record<string, { from: unknown; to: unknown }>
 
-export type PendingEntry = { m: Mutation; rk: string; key: SyncedKey; quiet: boolean; sent: boolean; parked: boolean; tries: number; rebuild?: Intent; again?: boolean; made?: { over: Data | null; at: number } }
+export type PendingEntry = { m: Mutation; rk: string; key: SyncedKey; quiet: boolean; sent: boolean; parked: boolean; tries: number; rebuild?: Intent; again?: boolean; made?: { over: Data | null; at: number }; apart?: Record<string, string> }
 
 type HeldEntry = { collection: string; id: string; fields: Data; hold: number; base: Data; madeOn: number; unchecked?: boolean; restored?: boolean; passed?: boolean; returned?: boolean; asked?: PendingEntry | undefined }
 
@@ -97,6 +98,7 @@ type Ended = MutationAnswer | typeof STOPPED | typeof SIGNED_OUT
 export type EnqueueOptions = { quiet?: boolean; baseRev?: number; prior?: Data | undefined }
 
 const BATCH = 100
+const CLOSING_BYTES = 30_000
 const REBUILDS = 3
 const READ_WITHIN = 20_000
 const READ_LIMIT = 600_000
@@ -181,6 +183,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let dirty = new Set<SyncedKey>()
   let rebuildQueued = false
   let prefetched = snapshot
+  const deletedHere = new Set<string>()
+  const outlives = new Set<string>()
   let complete = false
   let numbers: Record<string, number> = {}
   let counted = false
@@ -336,6 +340,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const current = server.get(k)
     let data: Data | null = current && !current.deleted ? current.data : null
     for (const e of pendingByRk.get(k) ?? []) {
+      if (e.apart?.[e.m.id]) continue
       if (e.m.op === 'put') data = e.m.data
       else if (e.m.op === 'patch') data = data ? { ...data, ...e.m.data } : data
       else data = null
@@ -457,6 +462,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   function enqueue(key: SyncedKey, change: Change, { quiet = false, baseRev, prior }: EnqueueOptions = {}) {
     const k = rk(change.collection, change.id)
+    if (change.op === 'delete') deletedHere.add(k)
     const m: Mutation = { mutationId: mutationId(), ...change }
     const strict = STRICT[change.collection]
     const rebuild = baseRev === undefined && !!strict && change.op === 'put' && prior !== undefined
@@ -766,6 +772,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   function settle(entry: PendingEntry, result: MutationResult) {
     const outcome = result.status === 'duplicate' ? result.first : result
+    if (outcome.status === 'refused') keeper?.withoutIt(entry)
     if (entry.again) return keeper!.settle(entry, outcome, result.status === 'duplicate' && checked)
     if (entry.rebuild && outcome.status === 'conflict' && outcome.record && !outcome.record.deleted && entry.tries < REBUILDS) {
       setServer(outcome.record)
@@ -778,7 +785,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       entry.sent = false
       return
     }
-    if (outcome.status === 'conflict' && entry.m.from) {
+    if (outcome.status === 'conflict' && (entry.m.from || (isNewIssue(entry) && !(outcome.record?.deleted && deletedHere.has(entry.rk))))) {
       if (keeper) return keeper.turnedAway(entry, outcome)
       turnedAway.set(entry, outcome)
       entry.parked = true
@@ -840,11 +847,13 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (sending || stopped || signedOut) return
     const batch: PendingEntry[] = []
     const waiting = new Set<string>()
+    const early = beforeItsIssue(pending)
     for (const e of [...pending]) {
       if (batch.length >= BATCH) break
+      const tooEarly = early(e)
       if (waiting.has(e.rk)) continue
       if (e.rebuild || e.again) waiting.add(e.rk)
-      if (e.sent || e.parked || keeper?.waits(e)) continue
+      if (e.sent || e.parked || tooEarly || keeper?.waits(e)) continue
       if (e.rebuild && pendingByRk.get(e.rk)?.[0] !== e) continue
       if (e.rebuild && !rebuilt(e)) {
         waiting.delete(e.rk)
@@ -863,6 +872,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     sending = true
     for (const e of batch) {
       e.sent = true
+      if (leaving) outlives.add(e.m.mutationId)
       const mine = undone.get(e.rk) ?? held.get(e.rk)
       if (mine) mine.asked ??= e
     }
@@ -898,6 +908,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (!res.ok) {
       log('remote.batch_refused', { status: res.status })
       for (const e of batch) {
+        keeper?.withoutIt(e)
         keeper?.turnedDown(e)
         dropPending(e)
         markDirty(e.key)
@@ -924,12 +935,35 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     void flush()
   }
 
+  async function closing(): Promise<void> {
+    if (stopped || signedOut) return
+    if (!sending) return flush(true)
+    const early = beforeItsIssue(pending)
+    const waiting = new Set<string>()
+    const list: Mutation[] = []
+    let left = CLOSING_BYTES
+    for (const e of pending) {
+      if (!e.sent && (waiting.has(e.rk) || e.parked || e.rebuild || e.again || early(e) || keeper?.waits(e))) {
+        waiting.add(e.rk)
+        continue
+      }
+      left -= new TextEncoder().encode(JSON.stringify(e.m)).length + 1
+      if (left < 0) break
+      if (outlives.has(e.m.mutationId)) continue
+      outlives.add(e.m.mutationId)
+      list.push(e.m)
+    }
+    if (list.length) await fetch(`${base}/sync/mutations`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ mutations: list }), keepalive: true }).then(() => {}, () => {})
+  }
+
   function queued(): boolean {
     const waiting = new Set<string>()
+    const early = beforeItsIssue(pending)
     for (const e of pending) {
+      const tooEarly = early(e)
       if (waiting.has(e.rk)) continue
       if (e.rebuild || e.again) waiting.add(e.rk)
-      if (e.sent || e.parked || keeper?.waits(e)) continue
+      if (e.sent || e.parked || tooEarly || keeper?.waits(e)) continue
       if (e.rebuild && pendingByRk.get(e.rk)?.[0] !== e) continue
       return true
     }
@@ -1306,7 +1340,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       }
     },
     unresolvedConflicts: () => [...unresolved],
-    answerKept: (id: string, use: boolean, record?: string) => keeper?.answer(id, use, record),
+    answerKept: (id: string, use: boolean, record?: NewNumber) => keeper?.answer(id, use, record),
     revOf,
     held: (collection: string, id: string): HeldCopy | null => copyOf(held.get(rk(collection, id))),
     undone: (collection: string, id: string): HeldCopy | null => copyOf(undone.get(rk(collection, id))),
@@ -1378,6 +1412,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       return new Promise<void>(resolve => revWaiters.add({ collection, id, rev, resolve }))
     },
     busy,
+    closing,
     landing,
     sentText,
     mayLand,

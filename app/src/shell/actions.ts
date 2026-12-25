@@ -124,6 +124,7 @@ type Actions = {
   stopWork: ((sessionId: string) => unknown) | null
   markSeen: ((sessionId: string) => void) | null
   canStartWork: (() => boolean) | null
+  issuesMoved: ((ids: ReadonlyMap<string, string | null>) => void) | null
   canUseTools: (() => boolean) | null
   canMakeDeckFrom: ((doc: Doc, state: AppState) => boolean) | null
   makeDeckFrom: ((doc: Doc, work: unknown) => unknown) | null
@@ -167,6 +168,7 @@ export const actions: Actions = {
   stopWork: null,
   markSeen: null,
   canStartWork: null,
+  issuesMoved: null,
   canUseTools: null,
   canMakeDeckFrom: null,
   makeDeckFrom: null,

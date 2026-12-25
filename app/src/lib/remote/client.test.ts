@@ -668,7 +668,7 @@ test('body and slides edits are held for the save route, never sent by sync, and
   tab.client.stop()
 })
 
-test('two tabs creating the same id get a conflict, not an overwrite', async () => {
+test('two tabs creating the same id: the later one is neither sent over the other nor lost', async () => {
   const server = fakeServer()
   const one = open(server)
   const two = open(server)
@@ -682,8 +682,7 @@ test('two tabs creating the same id get a conflict, not an overwrite', async () 
   await settled(two.client)
   await settled(one.client)
   assert.equal(server.records.get('issues/ADV-2').data.title, 'two')
-  await waitFor(() => one.client.unresolvedConflicts().length === 1)
-  assert.equal(one.client.unresolvedConflicts()[0]!.mine.data!['title'], 'one')
+  assert.deepEqual([one.store.getState().issues.find(i => i.id === 'ADV-2')?.title, one.client.pendingCount()], ['one', 1])
 })
 
 test('without a session the client stops at start and sends nothing', async () => {
