@@ -18,7 +18,9 @@ export async function openHub(run, { home, network, limits, loads, log }) {
   if (hubUse(home).read()?.join !== join) throw Object.assign(new Error(`This computer no longer uses the hub on ${name}.`), { reason: 'hub_left' })
   const door = await openNear({ home, join, kind: KIND.test(kind ?? '') ? kind : null, network, limits, log })
   let source
+  let model = null
   try {
+    model = run.model === null ? await door.model(run.work.signal) : null
     source = openSource(door, { sources: home.sources, loads })
   } catch (error) {
     await door.close()
@@ -40,7 +42,7 @@ export async function openHub(run, { home, network, limits, loads, log }) {
   })()
 
   return {
-    ...source, close, gone: gone.signal,
+    ...source, model, close, gone: gone.signal,
     end: () => end,
     during: runAgent => async options => {
       try {

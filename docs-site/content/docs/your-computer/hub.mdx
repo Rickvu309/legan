@@ -44,7 +44,7 @@ The keys stay on this computer.
 Legan prints the hub's address. The hub listens only on this computer's Tailscale address, so it can't be reached from the internet or from your local network.
 </Step>
 <Step title="Add an account">
-Use `add key` for an API key, or `add local` for a model on your own network.
+Use `add key` for an API key, or `add local` for a model on your own network. A local model always needs its name.
 
 ```bash
 ~/.legan/bin/legan hub add key
@@ -70,6 +70,8 @@ If a provider or a local model answers both, add it twice, once for each form. A
 An address must start with `https://`. An address that starts with `http://` works only for `localhost` and for the IP address of a computer on your own network or on Tailscale.
 
 The hub uses the first account that is on, has the right form and has the model. To keep an account for some models only, type their names when Legan asks.
+
+Work that Legan starts without a model of its own uses the first model you named for the hub's first account that is on and has Anthropic's form. If that account serves every model, the work uses Claude Code's default.
 
 ## Let another computer use it
 
