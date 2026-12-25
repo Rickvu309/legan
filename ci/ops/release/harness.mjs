@@ -60,6 +60,7 @@ async function main() {
   }
   if (name === 'npm' || name === 'bun') {
     if (name === 'bun' && args[0] === '--version') return finish(0)
+    if (config.serverInstallFails && args.join(' ') === 'install --frozen-lockfile --cwd server') return finish(1)
     if (args.join(' ') === '--prefix site run build' || args.join(' ') === 'run --cwd site build') {
       if (config.siteBuildFails) return finish(1)
       const { mkdirSync, writeFileSync } = require('node:fs')

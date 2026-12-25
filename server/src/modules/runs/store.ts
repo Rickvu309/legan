@@ -20,7 +20,7 @@ import { hubBecause, mayUse, NO_AI, notYours, waitAt, type Bound, type Earlier a
 import { defaultAgent } from './setting.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES } from './fit.ts'
-import { readyForTurn, TURN_CLEARED, turnOutcome, turnWait, type TurnKeeper, type TurnWait } from './turn.ts'
+import { cleanPage, readyForTurn, TURN_CLEARED, turnOutcome, turnWait, type TurnKeeper, type TurnWait } from './turn.ts'
 import { ownTokens, reportedTokens, shownTokens, type JobBefore, type StoredTokens } from './tokens.ts'
 import { computersPage, isAddress, saysLine, saysWaiting } from './waits.ts'
 import type { Wake } from './wake.ts'
@@ -2486,7 +2486,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         if (!row) return null
         list = await readEvents(db, runId, after, EVENTS_PAGE + 1)
       }
-      const page = list.slice(0, EVENTS_PAGE)
+      const read = list.slice(0, EVENTS_PAGE)
+      const page = row.turn && rules.turns?.cleaner ? cleanPage(read, after ? (await readEvents(db, runId, 0)).filter(event => event.seq <= after) : [], await rules.turns.cleaner(accountId, row.turn)) : read
       return { events: page.map(e => ({ ...e.data, seq: e.seq, type: e.type, at: e.at })), lastSeq: row.last_seq, more: list.length > EVENTS_PAGE, live: !isOver(row) }
     } finally {
       listener?.off()

@@ -1,18 +1,30 @@
 import { useEffect, useRef } from 'react'
-import type { Criterion } from '../../../../../shared/index.ts'
+import type { Criterion, SaidCriterion } from '../../../../../shared/index.ts'
 import { Button, Icon, Kbd, SegmentedControl, Textarea } from '../../../design-system/index.ts'
 import type { Verdict } from './draft.ts'
+import { Places } from './Place.tsx'
+import { CLAIM } from './said.ts'
 import type { ReviewState } from './useReview.ts'
 import { VERDICTS } from './words.ts'
 
 const MARKS = VERDICTS.map(({ id, label }) => ({ id, label }))
 const ASK: Record<Verdict | 'none', string> = { met: 'Add a note', none: 'Add a note', unmet: 'What’s wrong?', unclear: 'What’s missing?' }
 
+function Says({ said }: { said: SaidCriterion | undefined }) {
+  return (
+    <div className="fac-rv-says">
+      <p><span className="fac-rv-who">Says the agent</span> {said ? CLAIM[said.claim] : 'Nothing about this'}</p>
+      {said && (said.places.length > 0 ? <Places places={said.places} /> : <p className="fac-rv-instead">It names no file.</p>)}
+    </div>
+  )
+}
+
 function Row({ review, criterion, n }: { review: ReviewState; criterion: Criterion; n: number }) {
   const { draft, set, current, setCurrent, decided, before, judging, noting, setNoting } = review
   const row = useRef<HTMLLIElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
   const { id } = criterion
+  const { said } = review.attempt
   const kept = decided?.criteria.find(item => item.id === id)
   const verdict = judging ? draft.verdicts[id] : kept?.verdict
   const note = draft.notes[id] ?? ''
@@ -33,7 +45,9 @@ function Row({ review, criterion, n }: { review: ReviewState; criterion: Criteri
         <p className="fac-rv-crit-text">{criterion.text}</p>
         {then && judging && <p className="fac-rv-then"><Icon name="reply" /><span><b>{then.verdict === 'unmet' ? 'Not met' : 'Unclear'} in attempt {before?.n}.</b> {then.note}</span></p>}
       </div>
+      {said && <Says said={said.criteria.find(item => item.id === id)} />}
       <div className="fac-rv-crit-set">
+        {said && <span className="fac-rv-who">Your mark</span>}
         {judging
           ? <SegmentedControl variant="inset" label={`Verdict on criterion ${n}`} {...(verdict && { value: verdict })} options={MARKS} onChange={picked => set({ verdicts: { ...draft.verdicts, [id]: picked as Verdict } })} />
           : <span className="fac-rv-verdict">{shown?.label ?? 'Not judged'}</span>}

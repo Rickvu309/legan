@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
@@ -217,6 +218,8 @@ function release() {
   }, 100)
 }
 
+const PLAIN_KEY = /^(?:[\w.:-]|<legan\.[0-9a-f]{32}@in\.legan\.app>)+$/
+
 export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
@@ -287,7 +290,14 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
   const logs: Array<Record<string, unknown>> = []
   const log = createLog({ level: 'debug', now: clock.now, write: line => void logs.push(JSON.parse(line) as Record<string, unknown>) })
   const db = createDb(config.databaseUrl, log, { connectMs: TEST_CONNECT_MS })
-  const outbox = createOutbox({ db, clock, log })
+  const real = createOutbox({ db, clock, log })
+  const outbox: typeof real = {
+    ...real,
+    add(tx, topic, key, payload) {
+      assert.match(key, PLAIN_KEY, `A key of ${topic} is made of something else than ids, numbers and days`)
+      return real.add(tx, topic, key, payload)
+    },
+  }
   const shutdown = new AbortController()
   let closed = false
   return {

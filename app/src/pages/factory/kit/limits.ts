@@ -6,8 +6,11 @@ const BODY_BLOCKS = 5000
 const CRITERIA = 100
 const CRITERION = 2000
 const OUT_OF_SCOPE = 20_000
+const NOTE = 20_000
 
 const bytes = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length
+
+export const noteTooLong = (note: string): string | null => note.trim().length > NOTE ? `This is too long to save. The most is ${NOTE.toLocaleString('en-US')} characters.` : null
 
 export function tooLong({ title, body, criteria, outOfScope }: Fields): string | null {
   if (typeof title === 'string' && title.trim().length > TITLE) return `The title is too long to save. Keep it under ${TITLE} characters.`

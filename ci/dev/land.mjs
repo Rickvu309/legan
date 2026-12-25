@@ -28,7 +28,7 @@ const RERUN_GRACE_MS = 10 * 60 * 1000
 const UPDATE_APPLY_MS = 10 * 60 * 1000
 const MAIN_RUNS = 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100'
 
-class Stop extends Error {
+export class Stop extends Error {
   constructor(code, line) {
     super(line)
     this.code = code
@@ -45,7 +45,7 @@ const exec = (io, cwd, cmd, args) => {
 const firstLine = text => text.trim().split('\n').find(Boolean) ?? ''
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
 
-function tools(io) {
+export function tools(io) {
   const where = exec(io, io.cwd, 'git', ['rev-parse', '--show-toplevel'])
   if (!where.ok) throw new Stop(2, 'Run this inside a Legan checkout.')
   const root = where.stdout.trim()
@@ -93,10 +93,10 @@ const runChanged = (io, root) => new Promise(done => {
 
 const limitedLine = (r, done, unknown) => `${done} ${unknown} land stopped there. ${againAfter(r.until)}`
 
-const createPull = async (gh, hub, { branch, title, bodyFile, pushed }) => {
-  const made = await gh.single('api', 'repos/{owner}/{repo}/pulls', '-f', `title=${title}`, '-f', `head=${branch}`, '-f', 'base=main', '-F', `body=@${bodyFile}`, '--jq', '{number: .number, url: .html_url}')
+const createPull = async (hub, { branch, title, bodyFile, pushed }) => {
+  const made = await hub.create({ branch, title, bodyFile })
   if (made.limited) throw new Stop(2, `Pushed ${pushed} to ${branch}. Opening its pull request met GitHub's API limit, so whether it opened is unknown; nothing else was done. ${againAfter(made.until)} A second run finds an open pull request for ${branch} and does not open another.`)
-  if (made.ok) return { ...JSON.parse(made.stdout), via: 'the REST API' }
+  if (made.ok) return { ...made.pull, via: 'the REST API' }
   const open = await hub.open(branch)
   if (!open) throw new Stop(1, `GitHub did not open the pull request: ${firstLine(made.stderr)}`)
   return { ...open, via: 'the REST API, found open after an error' }
@@ -183,12 +183,11 @@ async function land(values, io) {
   io.out(`push    ${/Everything up-to-date/.test(pushed.stderr) ? 'origin already had this commit' : `pushed ${checked.slice(0, 7)}`}`)
   if (untracked) io.out(`track   ${checked.slice(0, 7)} is published on origin/${branch}, but local tracking of it may be incomplete: ${firstLine(untracked.stderr) || 'git config failed'}`)
   const mayBeOn = number => `Auto-merge may still be on for #${number}: check it with gh pr view ${number} --json state,headRefOid,autoMergeRequest before acting, and if it is on, turn it off with gh pr merge ${number} --disable-auto.`
-  const target = pull ?? await createPull(gh, hub, { branch, title, bodyFile, pushed: checked.slice(0, 7) })
+  const target = pull ?? await createPull(hub, { branch, title, bodyFile, pushed: checked.slice(0, 7) })
   if (!pull) io.out(`pr      opened #${target.number} through ${target.via}`)
   else if (title || bodyFile) {
     const what = [title && 'title', bodyFile && 'body'].filter(Boolean).join(' and ')
-    const fields = [...(title ? ['-f', `title=${title}`] : []), ...(bodyFile ? ['-F', `body=@${bodyFile}`] : [])]
-    const edit = await gh.single('api', '-X', 'PATCH', `repos/{owner}/{repo}/pulls/${pull.number}`, ...fields, '--silent')
+    const edit = await hub.change(pull.number, { title, bodyFile })
     if (edit.limited) throw new Stop(2, limitedLine(edit, `Pushed ${checked.slice(0, 7)} to #${pull.number}.${pull.autoMergeRequest ? ` ${mayBeOn(pull.number)}` : ''}`, `The edit of its ${what} met GitHub's API limit, so whether it applied is unknown.`))
     if (!edit.ok) throw new Stop(1, `Pushed, but the ${what} did not update: ${firstLine(edit.stderr)}`)
     io.out(`pr      updated the ${what} of #${pull.number}`)
@@ -446,7 +445,7 @@ async function follow(io, { git, gh, hub }, number, first) {
       say(`wait    CI is running on ${head.slice(0, 7)}`)
       const verdict = checks.find(c => c.name === REQUIRED_CHECK)
       if (running.head !== head) running = { head, wait: pacer({ ...CI, knob, ...io.pace }) }
-      if (!verdict || verdict.state === 'wait') await untilVerdict(hub, head, verdict?.url, running.wait)
+      if (!verdict || verdict.state === 'wait') await untilVerdict(hub, head, verdict?.stale ? verdict.url : null, running.wait)
       else await wait()
       continue
     }
