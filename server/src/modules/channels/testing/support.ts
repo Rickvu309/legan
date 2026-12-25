@@ -100,6 +100,7 @@ async function telegramStandIn(t: TestContext, calls: TelegramCall[], answer: Se
     let result: unknown = { message_id: ++messageId, chat: { id: body['chat_id'] } }
     if (method === 'getFile') result = { file_id: body['file_id'], file_path: 'documents/file_1.docx', file_size: 19 }
     if (method === 'getMe') result = { id: Number(token.slice(0, token.indexOf(':'))), is_bot: true, first_name: 'Test', username: botName(token) }
+    if (method === 'getWebhookInfo') result = { url: webhooks.has(token) ? `https://legan.test${webhooks.get(token)?.path}` : '' }
     if (method === 'setWebhook') {
       webhooks.set(token, { path: new URL(String(body['url'])).pathname, secret: String(body['secret_token']) })
       result = true

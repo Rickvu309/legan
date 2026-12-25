@@ -16,7 +16,7 @@ import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, isOpen, join, loc
 import { exportRoute } from './exporting.ts'
 import { createFacts } from './facts.ts'
 import { createLive } from './live.ts'
-import { readNeeds, type NeedsReader } from './needs.ts'
+import { closedAmong, readNeeds, type NeedsReader } from './needs.ts'
 import { createNotices, type Begun, type Reach, type Tells } from './notices.ts'
 import { createReader } from './reading.ts'
 import { createRemoving, type Sent } from './removing.ts'
@@ -73,7 +73,7 @@ export const bot: Module<BotHandle> = {
     const work = use(runs)
     const listed = { zone: every.zone, list: async (accountId: AccountId) => every.list(accountId, await ownZone(db, accountId)) }
     const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readNeeds({ ...listed, zone: async accountId => (await ownZone(db, accountId)) ?? every.zone(accountId) }, records, work) }
-    const buttons = createButtons(platform, () => parts.showChoice ?? null)
+    const buttons = createButtons(platform, () => parts.showChoice ?? null, async (accountId, about) => (await closedAmong(records, accountId, [about]))(about))
     const voice: Voice = createVoice(platform, () => parts.speak ?? null, () => notices.mayGo, () => stops, buttons)
     const stops = createStops(platform, voice, async accountId => (await parts.reach?.(accountId)) ?? {})
     const isOn = (accountId: AccountId) => parts.thinking !== undefined && (config.bot.thread === 'on' || (config.bot.thread === 'list' && config.bot.accounts.has(accountId)))
