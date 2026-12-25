@@ -7,7 +7,7 @@ import { buildSignInProblem, keyCheck, limitNow, signInRefused, signedInNow, una
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
-import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp } from './copy.mjs'
+import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
 import { alive } from './home.mjs'
@@ -196,7 +196,7 @@ export function createRunner({
 
   function queue(run, event) {
     run.seq += 1
-    run.pending.push({ seq: run.seq, ...redactAll(event, secrets), ...(isHiddenPiece(event) && { text: event.text }), ...(ENDS.has(event.type) && run.spent) })
+    run.pending.push(withMarksThatFit({ seq: run.seq, ...redactAll(event, secrets), ...(isHiddenPiece(event) && { text: event.text }), ...(ENDS.has(event.type) && run.spent) }))
   }
 
   function emit(run, event) {
