@@ -2,14 +2,14 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { buildArgs, buildEnv, claudeArgs } from '../agents.mjs'
 import { secretFiles } from '../reach.mjs'
 import { redact } from '../redact.mjs'
 import { repo } from '../repos.mjs'
-import { OUTRANKS_A_KEY, checkedSource, managedSettings, openSource, secretsOf } from '../source.mjs'
+import { OUTRANKS_A_KEY, checkedSource, managedSettings, openSource, secretsOf, withoutNames } from '../source.mjs'
 import { plainly } from './builder.mjs'
 import { KEY, SIGN_IN, fakeSourceClaude, modelServer, settingsThatOutrankAKey, signedInHome } from './fake-source.mjs'
 import { repository } from './git-fixture.mjs'
@@ -66,6 +66,19 @@ for (const kind of ['document', 'build']) {
     await Promise.all(Object.entries(CASES).map(([name, own]) => t.test(name, async t => (await startWith(t, kind, own)).only())))
   })
 }
+
+test('what a job says about company settings holds no home folder and no user name', UNIX, t => {
+  const who = { home: '/Users/anna', user: 'anna' }
+  for (const [path, said] of [
+    ['/Users/anna/.claude/remote-settings.json', '~/.claude/remote-settings.json'],
+    ['/Library/Managed Preferences/anna/com.openai.codex.plist', '/Library/Managed Preferences/<user>/com.openai.codex.plist'],
+    ['/data/anna/codex/managed_config.toml', '/data/<user>/codex/managed_config.toml'],
+    ['/Users/annabel/.claude/remote-settings.json', '/Users/annabel/.claude/remote-settings.json'],
+    ['/etc/claude-code/managed-settings.json', '/etc/claude-code/managed-settings.json'],
+  ]) assert.equal(withoutNames(path, who), said)
+  const managed = join(homedir(), '.claude/remote-settings.json')
+  assert.throws(() => openSource({ address: 'https://models.example', key: KEY }, { sources: place(t), managed }), error => error.message.includes('(~/.claude/remote-settings.json)') && !error.message.includes(homedir()))
+})
 
 test('each name that outranks a key has a case of its own, and is emptied', UNIX, t => {
   assert.deepEqual(Object.keys(settingsThatOutrankAKey('')), OUTRANKS_A_KEY)
