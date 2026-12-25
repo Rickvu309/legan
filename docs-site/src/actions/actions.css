@@ -13,6 +13,7 @@
 .docs-actions-label { color: var(--heading); font-weight: var(--weight-medium); }
 .docs-actions-hint { color: var(--caption); font-size: var(--text-xs); }
 
-.docs-page-head:has(> .docs-actions) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-4); align-items: start; }
-.docs-page-head > .docs-actions { grid-row: 1; grid-column: 2; margin-top: 6px; }
-.docs-page-head > .docs-description { grid-column: 1 / -1; }
+.docs-page-head:has(> .docs-actions) { flex-flow: row wrap; align-items: flex-start; column-gap: var(--space-4); }
+.docs-page-head:has(> .docs-actions) > .docs-title { flex: 1 1 min-content; min-width: 0; }
+.docs-page-head > .docs-actions { margin: 6px 0 0 auto; }
+.docs-page-head:has(> .docs-actions) > .docs-description { flex: 0 0 100%; }
