@@ -42,7 +42,7 @@ type Send = { accountId: AccountId; key: string; needId: string; runId: RunId; s
 type Deps = {
   platform: Platform
   identity: Pick<IdentityHandle, 'account' | 'accountIds' | 'requireAccount'>
-  work: Pick<RunsHandle, 'get' | 'latest' | 'rerun'>
+  work: Pick<RunsHandle, 'get' | 'latest' | 'closedRuns' | 'rerun'>
   records: Pick<WorkspaceHandle, 'get' | 'issue'> & Records
   voice: Voice
   stops: Stops
@@ -167,7 +167,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     const kind = need && KINDS[need.reason]
     if (!need || !kind || (await isDecided(accountId, run)) || new Date(need.since) <= (await startedAt()) || (await sawQuestion(accountId, run, need)) || !(await here(accountId))) return
     const about = (await behindNeeds(records, work, accountId, [need]))(need.id)
-    const [reachable, zone, isClosed] = await Promise.all([reached(accountId), needs.zone(accountId), closedAmong(records, accountId, [about])])
+    const [reachable, zone, isClosed] = await Promise.all([reached(accountId), needs.zone(accountId), closedAmong(records, work, accountId, [about])])
     const hidden = (run.issueId !== null && need.issue === null) || isClosed(about)
     const fact = factOf(need, run)
     const key = keyOf(accountId, fact)
@@ -217,7 +217,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
   async function mayGo(accountId: AccountId, key: string, from: string, told: readonly Waiting[], { alone, items, tried = false }: Parameters<MayGo>[4] = {}): Promise<boolean> {
     if (!(await here(accountId))) return false
     const about = [{ issues: items ?? [], documents: [] }, ...told.flatMap(one => one.about ?? [])]
-    const [reachable, zone, isClosed] = await Promise.all([reached(accountId), needs.zone(accountId), closedAmong(records, accountId, about)])
+    const [reachable, zone, isClosed] = await Promise.all([reached(accountId), needs.zone(accountId), closedAmong(records, work, accountId, about)])
     const closed = told.some(one => !one.about) || about.some(isClosed)
     if (tried && !closed) return true
     const mayHaveArrived = closed && (tried || ((await begun()?.(accountId, key)) ?? false))
@@ -248,7 +248,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     const [entry] = rows
     const account = entry && await here(accountId)
     if (!account) return
-    const isOpen = entry.about && !(await closedAmong(records, accountId, [entry.about]))(entry.about)
+    const isOpen = entry.about && !(await closedAmong(records, work, accountId, [entry.about]))(entry.about)
     await showChoice()?.({ accountId, channel: entry.channel, refs: entry.refs, text: entry.text, choice: null, ...(isOpen && { buttons: () => buttons.add(accountId, entry.key), open: linkTo(entry.product, account.slug, entry.path) }) })
   })
 
@@ -297,7 +297,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     const silent = isSilent()
     const [list, reachable, since] = await Promise.all([needs.list(accountId), reached(accountId), startedAt()])
     const behind = await behindNeeds(records, work, accountId, list)
-    const isClosed = await closedAmong(records, accountId, list.map(need => behind(need.id)))
+    const isClosed = await closedAmong(records, work, accountId, list.map(need => behind(need.id)))
     const isHidden = (need: Need) => isClosed(behind(need.id))
     await db.tx(async tx => {
       const now = clock.now()

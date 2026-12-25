@@ -1442,7 +1442,9 @@ test('a new document follows the private issues of what came with any message of
   const before = await start('ses-deck', 'What do the slides say?')
   await runner.finish(await runner.claim(), {})
   await s.platform.db.query("insert into documents_runs (account_id, run_id, session_id, document_id, kind, base_rev, base_sha256, created_at) values ($1, $2, 'ses-deck', 'doc-shut', 'deck', 1, '', now())", [browser.accountId, before.id])
-  assert.deepEqual(await closes((await start('ses-deck', 'Write a memo of the slides')).id), [false, true], 'slides that were handed over earlier')
+  const ofSlides = await start('ses-deck', 'Write a memo of the slides')
+  assert.deepEqual(await closes(ofSlides.id), [false, true], 'slides that were handed over earlier')
+  assert.deepEqual(((await s.doc(browser.accountId, `doc-${ofSlides.id}`)).data['copiedFor'] as string[]).toSorted(), ['SHUT-1', 'doc-shut'], 'with what stands behind them')
 })
 
 test('a document that was rewritten or restored from something follows it too, and one that was shared by a move is open', async () => {
@@ -1507,6 +1509,67 @@ type Change = [collection: string, id: string, op: 'put' | 'patch' | 'delete', d
 
 const movedTo = (id: string, data: object): Change => ['documents', id, 'patch', data]
 
+for (const closing of ['becomes private', 'is deleted']) test(`what Legan made from a document stays closed when only the document is moved after its issue ${closing}`, async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const change = async (...[collection, id, op, data]: Change) => {
+    const [result] = await s.sync(browser, [{ mutationId: crypto.randomUUID(), collection, id, op, ...(data && { data }) }])
+    assert.equal(result?.status, 'applied')
+  }
+  const makes = async (sessionId: string, about: object) => {
+    const run = await s.runs.start(browser.accountId, { sessionId, agent: 'claude', message: 'Write a report', ...about })
+    await runner.finish(await runner.claim(), { 'report.md': '# Report\n\nNine.\n' })
+    return { run: run.id, document: `doc-${run.id}` }
+  }
+  const [memo, cut] = ['memo-1', 'memo-2']
+  await change('projects', 'p-1', 'put', { name: 'Audit' })
+  await change('issues', 'SHUT-1', 'put', { title: 'Pay', importedPrivate: true, project: 'p-1' })
+  await change('issues', 'OPEN-1', 'put', { title: 'Lease' })
+  for (const id of [memo, cut]) await s.newDocument(browser, id, { title: 'Pay memo', issue: 'SHUT-1', body: [p('x', 'Nine.')] })
+  const made = [await makes('ses-1', { sources: [memo] }), await makes('ses-2', { sources: [cut] })]
+  const second = await makes('ses-3', { sources: [made[0]?.document] })
+  const all = [...made, second]
+  const closed = async () => [await Promise.all(all.map(one => s.isClosed(browser.accountId, one.document))), all.map(one => one.run).filter(run => closedRuns.has(run)).length]
+  let closedRuns = await s.runs.closedRuns(browser.accountId, all.map(one => one.run))
+  assert.deepEqual(await closed(), [[false, false, false], 0], 'while its issue is shared')
+
+  await change('issues', 'SHUT-1', 'patch', { project: null })
+  assert.deepEqual(await Promise.all(all.map(one => s.isClosed(browser.accountId, one.document))), [true, true, true])
+  await change('issues', 'SHUT-1', 'patch', { project: 'p-1' })
+  assert.deepEqual(await Promise.all(all.map(one => s.isClosed(browser.accountId, one.document))), [false, false, false], 'shared again')
+
+  await makes('ses-4', { documentId: cut })
+  await change('issues', 'SHUT-1', 'patch', { project: null })
+  if (closing === 'is deleted') await change('issues', 'SHUT-1', 'delete')
+  for (const id of [memo, cut]) await change('documents', id, 'patch', { issue: 'OPEN-1' })
+  assert.deepEqual(await Promise.all([memo, cut].map(id => s.isClosed(browser.accountId, id))), [false, false], 'the documents that were moved')
+  closedRuns = await s.runs.closedRuns(browser.accountId, all.map(one => one.run))
+  assert.deepEqual(await closed(), [[true, true, true], 3], 'what was made from them, and what was said there')
+
+  await change('documents', second.document, 'patch', { issue: 'OPEN-1' })
+  assert.deepEqual(await Promise.all(all.map(one => s.isClosed(browser.accountId, one.document))), [true, true, false], 'the report that was moved itself')
+})
+
+for (const when of ['after', 'before']) test(`slides that are made on the page of a document of a private issue keep the whole list of that document, which is moved ${when} they are done`, async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  const change = (collection: string, id: string, data: object) => s.sync(browser, [{ mutationId: crypto.randomUUID(), collection, id, op: id === 'memo-1' ? 'patch' : 'put', data }])
+  await change('issues', 'SHUT-1', { title: 'Pay', importedPrivate: true })
+  await change('issues', 'SHUT-2', { title: 'Bonus', importedPrivate: true })
+  await change('issues', 'OPEN-1', { title: 'Lease' })
+  await s.newDocument(browser, 'memo-1', { title: 'Pay memo', issue: 'SHUT-1', copiedFor: ['SHUT-2', 'unknown'], body: [p('x', 'Nine.')] })
+  await s.runs.start(browser.accountId, { sessionId: 'ses-1', documentId: 'memo-1', agent: 'claude', message: 'Make slides of it' })
+  const run = await runner.claim()
+  if (when === 'before') await change('documents', 'memo-1', { issue: 'OPEN-1' })
+  await runner.finish(run, { 'deck.json': DECK_JSON })
+  const slides = `deck-${run.id}`
+  assert.deepEqual(((await s.doc(browser.accountId, slides)).data['copiedFor'] as string[]).toSorted(), [...(when === 'before' ? ['OPEN-1'] : []), 'SHUT-1', 'SHUT-2', 'memo-1', 'unknown'])
+  if (when === 'after') await change('documents', 'memo-1', { issue: 'OPEN-1' })
+  assert.deepEqual([await s.isClosed(browser.accountId, 'memo-1'), await s.isClosed(browser.accountId, slides)], [false, true])
+})
+
 test('a document that goes back to where it was keeps the list it had there, however it goes back', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
@@ -1566,6 +1629,19 @@ test('a document that goes back to where it was keeps the list it had there, how
 
   await batch(['documents', 'quick', 'put', { title: 'Pay memo', copiedFor: ['SHUT-1'], body: [] }], ['documents', 'quick', 'delete'], ['documents', 'quick', 'put', { title: 'Pay memo', body: [] }])
   assert.deepEqual([await behind('quick'), await isClosed('quick')], [['SHUT-1'], true], 'made, deleted and brought back with one request')
+
+  await s.newDocument(browser, 'restored', { title: 'Pay memo', copiedFor: ['SHUT-1'], body: [p('x', 'Nine.')] })
+  const { rev } = await s.doc(browser.accountId, 'restored')
+  await s.save(browser, 'restored', { requestId: 'mine-1', baseRev: rev, body: [p('x', 'Nine, by hand.')] })
+  await change(...movedTo('restored', { project: 'p-2' }))
+  await s.save(browser, 'restored', { requestId: 'mine-2', baseRev: rev + 2, body: [p('x', 'Lunch.')], newVersion: true })
+  assert.equal(await isClosed('restored'), false, 'shared, with other words')
+  const own = (await s.versions(browser, 'restored')).toSorted((a, b) => a.n - b.n)
+  assert.deepEqual(own.map(version => version.run), own.map(() => null))
+  await s.ok(browser, 'POST', `/api/documents/restored/versions/${own.at(-1)?.n}/restore`, { requestId: 'mine-3' })
+  assert.equal(await isClosed('restored'), false, 'a version from after it was shared')
+  await s.ok(browser, 'POST', `/api/documents/restored/versions/${own[0]?.n}/restore`, { requestId: 'mine-4' })
+  assert.equal(await isClosed('restored'), true, 'a version that the person saved before it was shared')
 
   await memo('nowhere', {})
   await change(...movedTo('nowhere', { project: 'p-none' }))
