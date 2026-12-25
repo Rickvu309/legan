@@ -4,12 +4,13 @@ import { readFile, writeFile } from 'node:fs/promises'
 import type { Socket } from 'node:net'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { REPLY_FD, isExtracted, type Extracted, type FileKind } from './text.ts'
+import { REPLY_FD, REPLY_HEAD_BYTES, REQUEST_HEAD_BYTES, isExtracted, type Extracted, type FileKind } from './text.ts'
 
 export const EXTRACT_LIMITS = { ms: 15_000, memoryMb: 1_024, replyBytes: 24 * 1024 * 1024, concurrent: 2 }
 
 const IDLE_MS = 30_000
 const MEMORY_CHECK_MS = 200
+const MAX_JOB = 2 ** 32
 const READABLE = new Set<FileKind>(['txt', 'md', 'csv', 'docx', 'pptx', 'xlsx', 'pdf'])
 const UNSUPPORTED = new Set<FileKind>(['doc', 'xls', 'ppt', 'other'])
 
@@ -17,6 +18,7 @@ const HERE = import.meta.dirname
 const PACKAGE = realpathSync(fileURLToPath(import.meta.resolve('unpdf')))
 const MODULES = PACKAGE.slice(0, PACKAGE.lastIndexOf(`${sep}node_modules${sep}`) + `${sep}node_modules`.length)
 const MAY_READ = [HERE, resolve(HERE, '../../platform/whole.ts'), MODULES, join(dirname(MODULES), 'package.json')]
+export const READER_HOME: { cwd: string; env: Record<string, string> } = { cwd: HERE, env: {} }
 export const READER_ARGS: readonly string[] = ['--permission', '--allow-worker', ...MAY_READ.map(path => `--allow-fs-read=${path}`), join(HERE, 'extract-process.ts')]
 
 export function needsBytes(kind: FileKind): boolean {
@@ -29,13 +31,14 @@ type Reader = {
   input: Socket
   output: Socket
   idleTimer: NodeJS.Timeout | undefined
-  active: { timer: NodeJS.Timeout; resolve: (result: Extracted) => void; chunks: Buffer[]; held: number } | null
+  active: { job: number; timer: NodeJS.Timeout; resolve: (result: Extracted) => void; chunks: Buffer[]; held: number } | null
   dead: boolean
 }
 
 const idle: Reader[] = []
 const queue: QueuedExtract[] = []
 let total = 0
+let jobs = 0
 
 const failed = (reason: string): Extracted => ({ status: 'failed', lines: [], truncated: false, reason: reason.slice(0, 200) })
 
@@ -87,12 +90,13 @@ function take(reader: Reader, chunk: Buffer) {
   if (!active) return endReader(reader, 'unasked')
   active.chunks.push(chunk)
   active.held += chunk.length
-  if (active.held < 4) return
-  if ((active.chunks[0]?.length ?? 0) < 4) active.chunks = [Buffer.concat(active.chunks)]
-  const size = active.chunks[0]?.readUInt32LE(0) ?? 0
+  if (active.held < REPLY_HEAD_BYTES) return
+  if ((active.chunks[0]?.length ?? 0) < REPLY_HEAD_BYTES) active.chunks = [Buffer.concat(active.chunks)]
+  if (active.chunks[0]?.readUInt32LE(0) !== active.job) return endReader(reader, 'other_reply')
+  const size = active.chunks[0].readUInt32LE(4)
   if (size > EXTRACT_LIMITS.replyBytes) return endReader(reader, 'too_long')
-  if (active.held < 4 + size) return
-  const result = replyIn(Buffer.concat(active.chunks).subarray(4))
+  if (active.held < REPLY_HEAD_BYTES + size) return
+  const result = active.held === REPLY_HEAD_BYTES + size ? replyIn(Buffer.concat(active.chunks).subarray(REPLY_HEAD_BYTES)) : null
   finishJob(reader, result ?? failed('unreadable_reply'), result !== null)
 }
 
@@ -105,21 +109,25 @@ function replyIn(body: Buffer): Extracted | null {
   }
 }
 
-function startReader(): Reader {
-  const child = spawn(process.execPath, READER_ARGS, { env: {}, stdio: ['pipe', 'ignore', 'ignore', 'pipe'] })
+function spawnReader(): ChildProcess | null {
+  try {
+    const child = spawn(process.execPath, READER_ARGS, { ...READER_HOME, stdio: ['pipe', 'ignore', 'ignore', 'pipe'] })
+    child.on('error', () => null)
+    if (child.pid) return child
+    for (const each of child.stdio ?? []) each?.destroy()
+  } catch {
+    return null
+  }
+  return null
+}
+
+function startReader(): Reader | null {
+  const child = spawnReader()
+  if (!child) return null
   total++
   const input = child.stdin as Socket
   const output = child.stdio[REPLY_FD] as Socket
   const reader: Reader = { process: child, input, output, idleTimer: undefined, active: null, dead: false }
-  let gone = false
-  const left = (reason: string) => {
-    endReader(reader, reason)
-    if (gone) return
-    gone = true
-    clearInterval(watch)
-    total--
-    pump()
-  }
   const watch = setInterval(() => {
     if (child.pid) void memoryMb(child.pid).then(mb => mb > EXTRACT_LIMITS.memoryMb && endReader(reader, 'memory'))
   }, MEMORY_CHECK_MS)
@@ -128,28 +136,38 @@ function startReader(): Reader {
   input.on('error', () => endReader(reader, 'gone'))
   output.on('error', () => endReader(reader, 'gone'))
   output.on('data', (chunk: Buffer) => take(reader, chunk))
-  child.on('error', error => left(error.message))
-  child.on('exit', (code, signal) => left(`exit_${code ?? signal}`))
+  child.on('error', error => endReader(reader, error.message))
+  child.on('exit', (code, signal) => {
+    endReader(reader, `exit_${code ?? signal}`)
+    clearInterval(watch)
+    total--
+    pump()
+  })
   return reader
 }
 
 function dispatch(reader: Reader, { kind, bytes, ms, resolve: done }: QueuedExtract) {
   clearTimeout(reader.idleTimer)
   hold(reader, true)
-  reader.active = { timer: setTimeout(() => endReader(reader, 'timeout'), ms), resolve: done, chunks: [], held: 0 }
-  const head = Buffer.alloc(8)
-  head.writeUInt32LE(kind.length, 0)
-  head.writeUInt32LE(bytes.byteLength, 4)
+  const job = (jobs = (jobs + 1) % MAX_JOB)
+  reader.active = { job, timer: setTimeout(() => endReader(reader, 'timeout'), ms), resolve: done, chunks: [], held: 0 }
+  const head = Buffer.alloc(REQUEST_HEAD_BYTES)
+  head.writeUInt32LE(job, 0)
+  head.writeUInt32LE(kind.length, 4)
+  head.writeUInt32LE(bytes.byteLength, 8)
   reader.input.write(Buffer.concat([head, Buffer.from(kind)]))
   reader.input.write(bytes)
 }
 
 function pump() {
   while (queue.length > 0) {
-    const reader = idle.pop() ?? (total < EXTRACT_LIMITS.concurrent ? startReader() : null)
-    const next = reader && queue.shift()
-    if (!reader || !next) return
-    dispatch(reader, next)
+    const rested = idle.pop()
+    if (!rested && total >= EXTRACT_LIMITS.concurrent) return
+    const reader = rested ?? startReader()
+    const next = queue.shift()
+    if (!next) return
+    if (reader) dispatch(reader, next)
+    else next.resolve(failed('not_started'))
   }
 }
 
