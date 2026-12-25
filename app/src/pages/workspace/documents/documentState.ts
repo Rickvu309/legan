@@ -54,10 +54,14 @@ export function agentDocument(s: AssignState & Pick<AppState, 'projects'>, doc: 
   return !!documentRole(doc, s.session.me) && canAssign(s, team)
 }
 
-type Titled = Placed & Pick<Doc, 'title'> & Parameters<typeof recentlyEdited>[0][number]
+type Titled = Placed & Pick<Doc, 'id' | 'title'> & Parameters<typeof recentlyEdited>[0][number]
 
-export const linkedDocument = <D extends Titled>(documents: readonly D[], title: string, me: string | null | undefined): D | undefined =>
-  recentlyEdited(documents.filter(doc => doc.title === title && documentRole(doc, me)))[0]
+export const linksTo = (doc: Pick<Doc, 'id' | 'title'>, link: string): boolean => link === doc.id || link === doc.title
+
+export const linkedDocument = <D extends Titled>(documents: readonly D[], link: string, me: string | null | undefined): D | undefined => {
+  const named = documents.find(doc => doc.id === link)
+  return recentlyEdited((named ? [named] : documents.filter(doc => doc.title === link)).filter(doc => documentRole(doc, me)))[0]
+}
 
 export const canLinkFromHome = (doc: Pick<Doc, 'draft' | 'visibility'>): boolean => !doc.draft && doc.visibility !== 'Only you'
 

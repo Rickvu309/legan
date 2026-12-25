@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getRoute } from '../../lib/router.ts'
+import { getRoute, navigate } from '../../lib/router.ts'
 import { getState, update } from '../../lib/store.ts'
 import { page, pageParameters } from '../StoryPage.tsx'
 import type { Doc } from '../../../../shared/index.ts'
@@ -92,6 +92,38 @@ export const IssueLinkSameTitle: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(within(await linksOf(canvasElement)).getByText(LINKED))
     await onDocument('brief-newer')
+  },
+}
+
+export const IssueLinkRenamed: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'A document linked in New issue keeps its link after it is renamed',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('tab', { name: 'All issues' })
+    await userEvent.keyboard('c')
+    const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
+    await waitFor(() => expect(dialog.getByRole('textbox', { name: 'Issue title' })).toHaveFocus())
+    await userEvent.keyboard('Check the figures{Control>}{Alt>}l{/Alt}{/Control}')
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: LINKED }))
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Remove ' + LINKED })).toBeVisible())
+    await userEvent.click(dialog.getByRole('button', { name: 'Create issue' }))
+    const id = (await screen.findByText(/^[A-Z]+-\d+ created$/)).textContent.split(' ')[0]!
+    update(s => ({ documents: s.documents.map(d => d.id === 'q1-brief' ? { ...d, title: 'Client alert, final' } : d) }))
+    navigate('/issue/' + id)
+    await userEvent.click(within(await linksOf(canvasElement)).getByText('Client alert, final'))
+    await onDocument('q1-brief')
+  },
+}
+
+export const IssueLinkWaits: Story = {
+  ...page('/issue/ADV-1', { setup: () => update(s => ({ remote: { status: 'connecting' }, documents: s.documents.filter(d => d.title !== LINKED) })) }),
+  name: 'Until the server has answered, a link does not say that its document cannot be opened',
+  play: async ({ canvasElement }) => {
+    const links = await linksOf(canvasElement)
+    await expect(links).toHaveTextContent('A linked document')
+    await expect(links).not.toHaveTextContent(OUT_OF_REACH)
+    update({ remote: { status: 'live' } })
+    await waitFor(() => expect(links).toHaveTextContent(OUT_OF_REACH))
   },
 }
 
