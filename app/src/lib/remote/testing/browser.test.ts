@@ -307,6 +307,8 @@ export class Page {
   private hub: ReturnType<typeof import('../leaveHub.ts').leaveHub> | null = null
   private asks: import('../../store.ts').AppState['leaving'] = null
   failures = 0
+  behind = false
+  records: Record<string, Json[]> = {}
   private tags: Record<string, string>
   constructor(browser: Browser, kind: 'app' | 'hub' | 'login' | 'kept', origin = HOME) {
     this.origin = origin
@@ -442,6 +444,7 @@ export class Page {
     const { browser } = this
     const path = url.replace(/^\/api/, '')
     const method = init.method ?? 'GET'
+    if (this.kind === 'hub') this.account = new Headers(init.headers).get('x-legan-account') ?? ''
     const how = browser.net(path, method, this) ?? {}
     return new Promise((resolve, reject) => {
       init.signal?.addEventListener('abort', () => reject(new Error('aborted')))
@@ -478,7 +481,7 @@ export class Page {
     }
     if (this.kind === 'hub') {
       const { leaveHub } = await import(at('leaveHub.ts')) as typeof import('../leaveHub.ts')
-      this.hub = leaveHub({ account: ACCOUNT, show: next => { this.asks = next }, leave: path => this.leave(path), failed: () => { this.failures++ } })
+      this.hub = leaveHub({ account: ACCOUNT, show: next => { this.asks = next }, known: records => { this.records = records }, leave: path => this.leave(path), again: () => this.leave('again'), behind: () => { this.behind = true }, failed: () => { this.failures++ } })
       this.hub.warm()
       this.started = true
       return

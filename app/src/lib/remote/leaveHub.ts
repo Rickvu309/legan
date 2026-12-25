@@ -1,41 +1,42 @@
 import type { AppState } from '../store.ts'
-import { clearSnapshots } from './device.ts'
-import type { DeviceStorage } from './device.ts'
+import { clearSnapshots, markLeft } from './device.ts'
 import { FRESH_WITHIN_MS, addressesNow, doorsFrom, tagged } from './doors.ts'
 import type { Door } from './doors.ts'
-import { createLeave, endSession, forgetHere, namedDrafts, together } from './leave.ts'
-import type { Ended, Unsaved } from './leave.ts'
-import { textLeft } from './leftText.ts'
-import { itemsOf, labelled, nextDoor, withNextDoors } from './nextDoor.ts'
+import { createLeave, endSession, namedDrafts, together } from './leave.ts'
+import type { Ended } from './leave.ts'
+import { leaveHere, namedOrKept } from './leaveHere.ts'
+import { labelled, nextDoor, withNextDoors } from './nextDoor.ts'
 import { REST } from './owners.ts'
+import type { Data } from './records.ts'
+import { isData } from './records.ts'
 
 type HubLeaveOptions = {
   account: string
   show(next: AppState['leaving']): void
+  known(records: Record<string, Data[]>): void
   leave(path: string): void
+  again(): void
+  behind(): void
   failed(): void
 }
 
 const SESSION_WITHIN_MS = 5000
+const CHECKED_WITHIN_MS = 1000
+const ANOTHER_ACCOUNT = 409
+const LAST_APP = 'legan.choose.last.'
+const LOGGED_OUT = '/login?here'
 const nothing = () => {}
 const pause = (ms: number) => new Promise<null>(resolve => setTimeout(resolve, ms, null))
 
-function textHere(storage: DeviceStorage, account: string): Unsaved[] {
-  return textLeft(storage, account, html => [html]).flatMap(({ store, id, text }) => {
-    const [collection = '', record = ''] = id.split(/\/([^]*)/)
-    const place = store === 'documents' || store === 'changes' ? [store, id] : ['drafts', store, id]
-    return itemsOf(namedDrafts, place, store === 'changes' ? { collection, record } : text).map(item => labelled(item, REST))
-  })
-}
-
-export function leaveHub({ account, show, leave, failed }: HubLeaveOptions) {
+export function leaveHub({ account, show, known, leave, again, behind, failed }: HubLeaveOptions) {
   const tab = crypto.getRandomValues(new Uint32Array(3)).join('-')
   const send = (path: string, init: RequestInit) => fetch(path, { credentials: 'same-origin', cache: 'no-store', ...init, headers: { 'content-type': 'application/json', 'x-legan-account': account } })
   const session = (): Promise<'over' | 'alive' | 'unknown'> => send('/api/auth/session', { signal: AbortSignal.timeout(SESSION_WITHIN_MS) }).then(res => (res.status === 401 ? 'over' : res.status === 200 ? 'alive' : 'unknown'), () => 'unknown')
-  const doorTo = (there: Door) => nextDoor({ ...there, old: there.here !== undefined, account, tab, session, named: namedDrafts, took: async () => false })
+  const doorTo = (there: Door) => nextDoor({ ...there, old: there.here !== undefined, account, tab, session, named: namedDrafts, read: namedOrKept, took: async () => false })
   const doors = doorsFrom('', tagged()).map(doorTo)
   const own = { begin: async () => {}, left: () => [], alone: () => true, leads: () => true, close: async () => {}, open: nothing, stay: nothing, onChange: () => () => true }
   const sides = withNextDoors(own, location.origin, doors)
+  let here = leaveHere(localStorage, account)
   let presses = 0
 
   async function addNew() {
@@ -45,36 +46,74 @@ export function leaveHub({ account, show, leave, failed }: HubLeaveOptions) {
     await Promise.all(doorsFrom('', now).filter(({ origin }) => doors.every(door => door.at !== origin)).map(there => sides.add(doorTo(there))))
   }
 
+  async function nameRecords() {
+    if (!unsaved().length) return
+    const res = await send('/api/sync/snapshot', { signal: AbortSignal.timeout(CHECKED_WITHIN_MS) })
+    const answer: unknown = res.ok ? await res.json() : null
+    const records: Record<string, Data[]> = {}
+    for (const record of isData(answer) && Array.isArray(answer['records']) ? answer['records'] : []) {
+      if (isData(record) && !record['deleted'] && isData(record['data'])) (records[String(record['collection'])] ??= []).push({ ...record['data'], id: record['id'] })
+    }
+    known(records)
+  }
+
   async function outIfOver(): Promise<boolean> {
     if (await session() !== 'over') return false
-    leave('/login')
+    behind()
+    again()
     return true
   }
 
-  async function out(): Promise<boolean> {
+  async function out(another: boolean): Promise<boolean> {
+    if (another) {
+      await Promise.all(doors.map(door => door.mark(false)))
+      sides.stay()
+      again()
+      return true
+    }
     if (!sides.leads()) return outIfOver()
-    forgetHere(localStorage, account)
-    await Promise.all([clearSnapshots().catch(nothing), ...doors.map(door => door.forget())])
-    leave('/logout')
+    const [left] = await Promise.all([here.forget(), clearSnapshots().catch(nothing), ...doors.map(door => door.forget())])
+    markLeft(localStorage, account, false)
+    localStorage.removeItem(LAST_APP + account)
+    if (left || doors.some(door => door.leftBehind())) behind()
+    leave(LOGGED_OUT)
     return true
   }
 
   async function end(): Promise<Ended> {
     if (!sides.leads()) return outIfOver()
     await Promise.all(doors.map(door => door.mark(true)))
-    const ended = await endSession({ ask: signal => send('/api/auth/sign-out', { method: 'POST', body: '{}', signal }), hold: nothing, onSignedOut: nothing, out, failed, alone: sides.alone })
+    let another = false
+    const ask = (signal: AbortSignal) => send('/api/auth/sign-out', { method: 'POST', body: '{}', signal }).then(res => {
+      another = res.status === ANOTHER_ACCOUNT
+      return res
+    })
+    const ended = await endSession({ ask, hold: nothing, onSignedOut: nothing, out: () => out(another), failed, alone: sides.alone })
     if (ended !== true) for (const door of doors) void door.mark(false)
     return ended
   }
 
+  const unsaved = () => together(here.items.map(item => labelled(item, REST)), [], sides.left())
+
+  async function begin(): Promise<void> {
+    here = leaveHere(localStorage, account)
+    const [who] = await Promise.all([Promise.race([session(), pause(CHECKED_WITHIN_MS)]), sides.begin(), addNew()])
+    if (who === 'over') {
+      void leaver.stay()
+      again()
+      return new Promise(nothing)
+    }
+    await Promise.race([nameRecords().catch(nothing), pause(CHECKED_WITHIN_MS)])
+  }
+
   const leaver = createLeave({
-    flush: () => Promise.all([sides.begin(), addNew()]),
-    unsaved: () => together(textHere(localStorage, account), [], sides.left()),
+    flush: begin,
+    unsaved,
     online: () => navigator.onLine !== false,
     watch: sides.onChange,
     show,
     end,
-    close: sides.close,
+    close: () => Promise.all(doors.map(door => door.check())).then(sides.close),
     open: sides.open,
     stayed: () => { presses++; sides.stay() },
   })

@@ -93,13 +93,34 @@
     const prefix = `${PREFIX}changes.${account}.`
     return Object.keys(localStorage).filter(name => name.startsWith(prefix) && !open.includes(name)).flatMap(name => {
       const saved = parsed(name)
-      return isData(saved) && saved.format === 1 && Array.isArray(saved.changes) ? saved.changes.filter(change => typeof change?.id === 'string').map(value => ({ parts: ['changes', name.slice(prefix.length), value.id], value })) : []
+      return (changesIn(saved) ?? []).filter(change => typeof change?.id === 'string').map(value => ({ parts: ['changes', name.slice(prefix.length), value.id], value }))
     })
   }
 
   function listed(account, open, wanted = () => true) {
     return [...draftsOf(account), ...(open?.length === 0 ? documentsOf(account) : []), ...(open ? changesOf(account, open) : [])].filter(({ parts }) => wanted(parts)).map(({ parts, value }) => ({ place: placeOf(parts), value: JSON.stringify(value) }))
   }
+
+  const EMPTY = /^(?:null|"\s*"|"\[\]")$/
+  const changesIn = saved => (isData(saved) && saved.format === 1 && Array.isArray(saved.changes) ? saved.changes : null)
+
+  function unread(account) {
+    const one = ownKey(account, '', '').slice(0, -1)
+    const documents = `${PREFIX}documents.${account}`
+    return Object.keys(localStorage).filter(name => name.startsWith(PREFIX)).some(name => {
+      const saved = parsed(name)
+      if (name === PREFIX + account) return !isData(saved) || Object.entries(saved).some(([slice, drafts]) => !SLICES.includes(slice) || !isData(drafts))
+      if (name.startsWith(one)) {
+        const slice = SLICES.find(slice => name.startsWith(ownKey(account, slice, '')))
+        return !slice || !isData(saved) || Object.keys(saved).some(key => key !== slice && key !== 'over')
+      }
+      if (name === documents || name.startsWith(`${documents}.`)) return !isData(saved)
+      if (name.startsWith(`${PREFIX}changes.${account}.`)) return changesIn(saved)?.every(change => typeof change?.id === 'string') !== true
+      return name.slice(PREFIX.length).split('.').includes(account)
+    })
+  }
+
+  const isLeft = account => unread(account) || listed(account, []).some(({ value }) => !EMPTY.test(value))
 
   const heldBack = (account, open, wanted) => (open?.length === 0 || !wanted(['documents']) ? [] : [...new Set([
     ...documentsOf(account).map(({ parts }) => `held:document:${parts[1].split('\n')[0]}`),
@@ -266,13 +287,13 @@
     async all({ account }) {
       const drafts = listed(account, [])
       for (const { place, value } of drafts) handed.set(`${account}\n${place}`, value)
-      return { drafts }
+      return { drafts, ...(unread(account) && { unread: true }) }
     },
     async mark({ account, on, places = [] }) {
-      const unnamed = listed(account, []).some(({ place, value }) => !places.includes(place) || handed.get(`${account}\n${place}`) !== value)
+      const unnamed = unread(account) || listed(account, []).some(({ place, value }) => !places.includes(place) || handed.get(`${account}\n${place}`) !== value)
       if (on === true && !unnamed) localStorage.setItem(LEFT + account, String(Date.now()))
       else if (on !== true && (on === false || unnamed)) localStorage.removeItem(LEFT + account)
-      return {}
+      return { left: localStorage.getItem(LEFT + account) === null && isLeft(account) }
     },
     async leave() {
       visitor.leave()
@@ -292,7 +313,7 @@
       const wanted = belongsTo(app)
       const drafts = listed(account, open, wanted)
       for (const { place, value } of drafts) handed.set(`${account}\n${place}`, value)
-      return { drafts, held: heldBack(account, open, wanted) }
+      return { drafts, held: heldBack(account, open, wanted), ...(unread(account) && { unread: true }) }
     },
     async confirm({ account, places }) {
       const gone = await removeQuietly(account, places)
@@ -306,7 +327,7 @@
       if (!APPS) localStorage.setItem(LEFT + account, '1')
       const gone = await writing(() => remove(account, places ?? [...handed.keys()].filter(key => key.startsWith(`${account}\n`)).map(key => key.slice(account.length + 1))))
       if (!APP_LIVES_HERE || (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
-      return { gone }
+      return { gone, left: isLeft(account) }
     },
   }
 

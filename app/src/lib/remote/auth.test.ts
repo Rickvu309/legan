@@ -50,3 +50,25 @@ test('an answer becomes ok with data, a refusal keeps its code, and no network s
   const offline = createAuthApi({ fetch: async () => { throw new TypeError('Failed to fetch') } })
   assert.deepEqual(await offline.session(), { ok: false, status: 0, code: 'network' })
 })
+
+test('a logout without the code for the question names the account, so nobody else is signed out', async () => {
+  const { calls, fetch } = recorder(() => reply(409, { error: { code: 'another_account' } }))
+  const answer = await createAuthApi({ fetch }).signOut('acct_1')
+  assert.deepEqual([answer.ok, answer.status, calls[0]!.url, calls[0]!.headers['x-legan-account']], [false, 409, '/api/auth/sign-out', 'acct_1'])
+})
+
+test('that something may be left is said once, as a plain yes', () => {
+  const stored = new Map<string, string>()
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value), removeItem: (key: string) => stored.delete(key) } })
+  try {
+    const auth = createAuthApi()
+    assert.equal(auth.wasBehind(), false)
+    auth.behind()
+    assert.deepEqual([...stored], [['legan.may-be-left', 'yes']])
+    assert.deepEqual([auth.wasBehind(), auth.wasBehind()], [true, false])
+  } finally {
+    if (before) Object.defineProperty(globalThis, 'sessionStorage', before)
+    else Reflect.deleteProperty(globalThis, 'sessionStorage')
+  }
+})

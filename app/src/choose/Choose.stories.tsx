@@ -25,7 +25,7 @@ const mainLink = new RegExp('^' + MAIN)
 const leaver = (steps: Partial<Leaver> = {}): Leaver => ({ press: fn(async () => true), stay: fn(async () => false), lose: fn(async () => true), warm: fn(), ...steps })
 
 const env = (changes: Partial<ChooseEnv> = {}): ChooseEnv => ({
-  session: async () => signedIn, factory: async () => answer({ enabled: true }), slug: () => 'kestrel-co', fromMenu: () => false, show: fn(), leave: fn(), back: fn(), leaving: async () => leaver(), ...changes,
+  session: async () => signedIn, factory: async () => answer({ enabled: true }), slug: () => 'kestrel-co', fromMenu: () => false, show: fn(), leave: fn(), back: fn(), leaving: async () => leaver(), again: fn(), behind: fn(), signOut: async () => answer(null), ...changes,
 })
 
 function pausable<T>(value: T) {
@@ -430,26 +430,74 @@ export const LogOutFails: Story = {
   },
 }
 
-const logsOutAnyway: Story['play'] = async ({ canvasElement, args }) => {
+const logsOutUnasked = (to: string): Story['play'] => async ({ canvasElement, args }) => {
   const c = within(canvasElement)
   await userEvent.click(await c.findByRole('button', { name: 'Log out' }))
-  await waitFor(() => expect(args.env!.leave).toHaveBeenCalledWith('/logout'), { timeout: 5000 })
+  await waitFor(() => expect(args.env!.leave).toHaveBeenCalledWith(to), { timeout: 5000 })
+  await expect(args.env!.behind).toHaveBeenCalled()
   await expect(c.queryByText('Logging out didn’t work. Try again.')).toBeNull()
 }
+const noCode: ChooseEnv['leaving'] = async () => { throw new TypeError('Failed to fetch dynamically imported module') }
 
 export const LogOutWithoutItsCode: Story = {
-  args: { env: env({ leaving: async () => { throw new TypeError('Failed to fetch dynamically imported module') } }) },
-  play: logsOutAnyway,
+  args: { env: env({ leaving: noCode, signOut: fn(async () => answer(null)) }) },
+  play: async context => {
+    await within(context.canvasElement).findByRole('link', { name: mainLink })
+    await logsOutUnasked('/login?here')!(context)
+    await expect(context.args.env!.signOut).toHaveBeenCalledWith(account.id)
+  },
 }
 
 export const LogOutWhileItsCodeHangs: Story = {
   args: { env: env({ leaving: () => new Promise(() => {}) }) },
-  play: logsOutAnyway,
+  play: async context => {
+    await within(context.canvasElement).findByRole('link', { name: mainLink })
+    await logsOutUnasked('/login?here')!(context)
+  },
 }
 
 export const LogOutWithoutASession: Story = {
   args: { env: env({ session: async () => NETWORK }) },
-  play: logsOutAnyway,
+  play: logsOutUnasked('/logout'),
+}
+
+export const LogOutWithoutItsCodeRefused: Story = {
+  args: { env: env({ leaving: noCode, signOut: async () => NETWORK }) },
+  play: async ({ canvasElement, args }) => {
+    const { c } = await ready(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Log out' }))
+    await expect(await c.findByRole('alert')).toHaveTextContent('Logging out didn’t work. Try again.')
+    await expect(args.env!.leave).not.toHaveBeenCalled()
+  },
+}
+
+export const LogOutWhenSomeoneElseSignedIn: Story = {
+  args: { env: env({ leaving: noCode, signOut: async () => ({ ok: false, status: 409, code: 'another_account', retryAfter: 0, message: '', suggestion: null }) }) },
+  play: async ({ canvasElement, args }) => {
+    const { c } = await ready(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Log out' }))
+    await waitFor(() => expect(args.env!.again).toHaveBeenCalled())
+    await expect(args.env!.leave).not.toHaveBeenCalled()
+    await expect(args.env!.behind).not.toHaveBeenCalled()
+  },
+}
+
+export const LogOutNamesTheRecords: Story = {
+  args: { env: env({ leaving: async ({ show, known }) => leaver({ press: async () => {
+    known({ documents: [{ id: 'd-1', title: 'Lease' }], requirements: [{ id: 'r-1', key: 'REQ-1' }] })
+    show({ state: 'asking', reachable: true, left: [
+      { collection: 'documents', id: 'd-1', stuck: true, app: 'task', where: 'Task' },
+      { collection: 'unsent', id: 'factory:comment:requirement:r-1', stuck: true, app: 'factory', where: 'the Factory' },
+    ] })
+    return false
+  } }) }) },
+  play: async ({ canvasElement }) => {
+    const { c } = await ready(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Log out' }))
+    const dialog = await within(canvasElement.ownerDocument.body).findByRole('alertdialog')
+    await waitFor(() => expect(within(dialog).getByText('“Lease” in Task')).toBeVisible())
+    await expect(within(dialog).getByText('A comment on REQ-1 in the Factory')).toBeVisible()
+  },
 }
 
 export const LastAppTurnedOff: Story = {
