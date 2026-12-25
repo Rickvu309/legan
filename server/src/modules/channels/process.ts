@@ -155,8 +155,8 @@ export function createProcessor({ platform, records, stored, work, queue, channe
 
   async function finish(claim: InboundClaim, notice: Notice, notes: string[]): Promise<void> {
     await db.tx(async tx => {
-      const { rows } = await tx.query<{ held: boolean | null }>("select wordless and outcome->>'quiet' = 'true' as held from channels_inbound where id = $1 for update", [claim.id])
-      const said: Notice = rows[0]?.held && !notice.bare ? { ...notice, bare: true, quiet: true } : notice
+      const { rows } = await tx.query<{ held: boolean | null; refused: boolean }>("select wordless and outcome->>'quiet' = 'true' as held, outcome->>'why' is not null as refused from channels_inbound where id = $1 for update", [claim.id])
+      const said: Notice = rows[0]?.refused ? { ...notice, busy: false, refused: true } : rows[0]?.held && !notice.bare ? { ...notice, bare: true, quiet: true } : notice
       await tx.query("update channels_inbound set outcome = $2::jsonb || case when text_deleted_at is null then jsonb_strip_nulls(jsonb_build_object('notes', $3::jsonb, 'why', outcome->'why')) else '{}' end where id = $1", [claim.id, JSON.stringify(said), JSON.stringify(notes)])
       await platform.outbox.add(tx, NOTICE_TOPIC, claim.id, said)
     })
@@ -211,8 +211,8 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     if (repeat) return finishRepeat(claim, repeat)
     const attached = await storeAttachments(claim, m)
     const { itemId, joined, instead, created, bare, quiet } = await oneAtATime(chatId === null ? null : `${claim.accountId}:${chatId}`, () => place(claim, m, continued, attached))
-    const { run, busy, blockedBy, isPrivate, refused, alone } = bare ? NOT_STARTED : await steps.startWith(claim.accountId, itemId, claim.id)
-    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, joined, instead, came: cameAs(m), ...((bare || alone) && { bare: true, quiet: quiet || alone === true }), ...(isPrivate && { isPrivate }), ...(refused !== undefined && { refused: true }) }
+    const { run, busy, blockedBy, isPrivate, alone } = bare ? NOT_STARTED : await steps.startWith(claim.accountId, itemId, claim.id)
+    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, joined, instead, came: cameAs(m), ...((bare || alone) && { bare: true, quiet: quiet || alone === true }), ...(isPrivate && { isPrivate }) }
     await finish(claim, notice, notes)
     log.info('channels.processed', { inboundId: claim.id, workItemId: itemId, created, busy, runId: run?.id ?? null, accountId: claim.accountId })
   }
