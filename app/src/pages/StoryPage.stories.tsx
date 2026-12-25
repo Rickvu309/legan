@@ -14,7 +14,13 @@ type Story = StoryObj<typeof meta>
 
 const INNER = 'checks-frame-story--frame-inner'
 
-export const FrameInner: Story = { render: () => <p className="frame-inner">Inside the frame</p>, name: 'Frame inner' }
+export const FrameInner: Story = { render: () => <p className="frame-inner">Inside the frame</p>, name: 'Frame inner', loaders: [async () => {
+    if (window.frameElement?.getAttribute('title') !== 'A page that never mounts') return {}
+    const channel = (window.parent as Window & { __STORYBOOK_ADDONS_CHANNEL__?: { last: (event: string) => unknown[] | undefined } }).__STORYBOOK_ADDONS_CHANNEL__
+    const end = Date.now() + 3000
+    while (Date.now() < end && !channel?.last('storyRendered')) await new Promise(done => setTimeout(done, 1))
+    return {}
+  }] }
 
 export const FrameReadyAfterThrows: Story = {
   ...inFrame(INNER, 240, 'A page still mounting'),
