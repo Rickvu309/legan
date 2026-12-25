@@ -1,8 +1,6 @@
 import { createHash } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-
-const RAN = new Set(['passed', 'failed'])
 
 function noteOf({ home, repo, version }, commit) {
   const { key, install = null, checks, tools = [], env = [] } = repo
@@ -10,9 +8,19 @@ function noteOf({ home, repo, version }, commit) {
   return join(home.work, `tried-${createHash('sha256').update(JSON.stringify(decides)).digest('hex').slice(0, 32)}.json`)
 }
 
-export function keepTried(context, commit, checks) {
-  const results = checks.map(({ status }) => RAN.has(status) ? status : null)
-  if (results.some(Boolean)) writeFileSync(noteOf(context, commit), JSON.stringify(results), { mode: 0o600 })
+function noted(context, work) {
+  try {
+    work()
+  } catch (error) {
+    context.log(`couldn't change the note of a try: ${error.code ?? error.name}`)
+  }
+}
+
+export const forgetTried = (context, commit) => noted(context, () => rmSync(noteOf(context, commit), { force: true }))
+
+export function keepPassed(context, commit, checks) {
+  const results = checks.map(({ status }) => status === 'passed' ? status : null)
+  if (results.some(Boolean)) noted(context, () => writeFileSync(noteOf(context, commit), JSON.stringify(results), { mode: 0o600 }))
 }
 
 export function triedOn(context, commit) {

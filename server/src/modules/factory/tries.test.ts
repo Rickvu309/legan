@@ -56,7 +56,7 @@ test('a press starts one try on that computer, and its result is kept for the co
   assert.deepEqual([again.id, again.state, again.commit, again.checks], [tried?.id, 'running', null, []])
 })
 
-test('a try is a run that can be stopped, with no session, no notice and no place among the latest of the sessions', async () => {
+test('a try is a run that can be stopped', async () => {
   const t = await setup()
   const kept = async (collection: string) => (await t.records.snapshot(t.person.accountId)).records.filter(r => r.collection === collection && r.data)
   const [sessions, inbox] = [await kept('agentSessions'), await kept('inbox')]
@@ -75,6 +75,31 @@ test('a try is a run that can be stopped, with no session, no notice and no plac
   for (const time of ['createdAt', 'claimedAt', 'endedAt']) assert.ok(Date.parse(String(ended?.[time])), time)
   assert.deepEqual([await kept('agentSessions'), await kept('inbox')], [sessions, inbox])
   assert.equal((await t.ask('t2')).tried?.state, 'running', 'it may be pressed again at once')
+})
+
+test('a try that is done, that fails or that is lost puts no notice in the inbox', async () => {
+  const t = await setup()
+  const inbox = async () => (await t.records.snapshot(t.person.accountId)).records.filter(r => r.collection === 'inbox' && r.data).map(r => r.id)
+  const before = await inbox()
+  await t.ask('t1')
+  await t.desk.report(await t.claimed(), done())
+  assert.deepEqual([(await t.only()).state, await inbox()], ['done', before])
+  await t.ask('t2')
+  await t.desk.report(await t.claimed(), [{ seq: 1, type: 'failed', error: 'Why it failed.', reason: 'fetch_failed' }])
+  assert.deepEqual([(await t.only()).state, await inbox()], ['failed', before])
+  await t.ask('t3')
+  await t.desk.report(await t.claimed(), [{ seq: 1, type: 'step', tool: 'Legan', label: 'Running Tests', detail: '' }])
+  await t.lose()
+  assert.deepEqual([(await t.only()).reason, await inbox()], ['machine_offline', before])
+})
+
+test('a try is not among the latest runs of the sessions, while it runs and after it', async () => {
+  const t = await setup()
+  const latest = async () => (await t.runs.latest(t.person.accountId)).map(run => run.sessionId)
+  const { tried } = await t.ask('t1')
+  assert.deepEqual([tried?.state, await latest()], ['running', []])
+  await t.desk.report(await t.claimed(), done())
+  assert.deepEqual([(await t.only()).state, await latest()], ['done', []])
 })
 
 test('pressing twice starts one try, and another repository or person has its own', async () => {

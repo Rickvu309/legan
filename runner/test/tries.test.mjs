@@ -17,7 +17,9 @@ async function trying(t, options = {}) {
   const b = await builder(t, { files, version: VERSION, ...options })
   const ask = (more = {}) => b.order(FIX, { action: 'checks', order: null, key: null, attempt: null, commit: null, install: true, online: true, ...more })
   const note = (at, change = {}) => triedOn({ home: b.home, version: VERSION, repo: b.home.readRepos()[0], ...change }, at)
-  return { ...b, ask, note, labels: task => b.backend.events(task.id).filter(e => e.type === 'step').map(e => e.label), left: () => readdirSync(b.home.work).flatMap(name => name.startsWith('tried-') || name === 'running' ? [] : readdirSync(join(b.home.work, name))) }
+  const uploaded = name => [...b.backend.files.values()].some(file => file.name === name)
+  const notes = () => readdirSync(b.home.work).filter(name => name.startsWith('tried-')).map(name => join(b.home.work, name))
+  return { ...b, ask, note, notes, uploaded, labels: task => b.backend.events(task.id).filter(e => e.type === 'step').map(e => e.label), left: () => readdirSync(b.home.work).flatMap(name => name.startsWith('tried-') || name === 'running' ? [] : readdirSync(join(b.home.work, name))) }
 }
 const shown = ({ status, exitCode, reason }) => [status, exitCode, reason]
 
@@ -33,7 +35,7 @@ test('trying the checks runs them on the newest commit of the default branch, wi
   assert.equal(type, 'done', JSON.stringify(rest))
   assert.equal(checked.commit, pushed)
   assert.deepEqual([checked.install.name, checked.install.command, checked.install.status], ['Install', b.home.readRepos()[0].install, 'passed'])
-  assert.match(b.fileOf(checked.install.log), /Packages are in/)
+  assert.deepEqual([checked.install.log, checked.install.reason, b.uploaded('install.log')], [null, undefined, false], 'what a good install printed stays on the computer')
   assert.deepEqual(checked.checks.map(shown), [['passed', 0, undefined], ['failed', 4, undefined]])
   assert.match(b.fileOf(checked.checks[0].log), new RegExp(`installed\n${pushed}`))
   assert.ok(!b.labels(task).some(label => /Saving/.test(label)))
@@ -46,12 +48,12 @@ test('the note of a try holds for the same commit, checks, install command and r
   const b = await trying(t, { checks: ['true', 'exit 1'] })
   const { checked } = await b.last(b.ask())
   const [repo] = b.home.readRepos()
-  assert.deepEqual(b.note(checked.commit), ['passed', 'failed'])
+  assert.deepEqual(b.note(checked.commit), ['passed', null])
   assert.deepEqual(b.note('0'.repeat(40)), [])
   for (const change of [{ version: '9.9.8' }, { repo: { ...repo, install: 'npm ci' } }, { repo: { ...repo, tools: ['/opt/tool'] } }, { repo: { ...repo, env: ['SHOP_HOST'] } }, { repo: { ...repo, checks: [repo.checks[0], { ...repo.checks[1], online: true }] } }, { repo: { ...repo, checks: repo.checks.toReversed() } }]) assert.deepEqual(b.note(checked.commit, change), [])
 })
 
-test('a build uses the result of a try on the commit it starts from, and runs there only what the try did not', UNIX, async t => {
+test('a build uses what passed in a try on the commit it starts from, and runs the rest there', UNIX, async t => {
   const b = await trying(t, { checks: ['test -e never', 'grep -q "a - b" src/sum.js', 'true'], files: { 'src/sum.js': 'export const sum = (a, b) => a - b\n' } })
   const facts = async (order, more) => {
     const task = b.order(order, more)
@@ -59,10 +61,39 @@ test('a build uses the result of a try on the commit it starts from, and runs th
     return [evidence.checks.map(({ before }) => before), b.labels(task).filter(label => label.endsWith('on the code from before')).length]
   }
   await b.last(b.ask())
-  assert.deepEqual(await facts(FIX), [['failed', 'passed', undefined], 0])
+  assert.deepEqual(await facts(FIX), [['failed', 'passed', undefined], 1])
   commit(b.folder, { 'moved.txt': 'x\n' }, 'Main moved on')
   run(b.folder, 'push', '-q', 'origin', 'main')
   assert.deepEqual(await facts(FIX, { attempt: 2 }), [['failed', 'passed', undefined], 2], 'the try was on another commit')
+})
+
+test('a check that failed in a try runs again on the code from before, and that result counts', UNIX, async t => {
+  const b = await trying(t, { checks: ['test -e ../../../tool && grep -q "a + b" src/sum.js'] })
+  assert.equal((await b.last(b.ask())).checked.checks[0].status, 'failed')
+  writeFileSync(join(b.home.work, '../tool'), '')
+  const { evidence } = await b.last(b.order("fs.writeFileSync('src/sum.js', 'export const sum = 1\\n'); done('Changed.')"))
+  assert.deepEqual([evidence.checks[0].status, evidence.checks[0].before], ['failed', 'passed'])
+})
+
+test('a new try takes the place of the note of the last one, also when it has no result of its own', UNIX, async t => {
+  const b = await trying(t, { checks: ['test ! -e ../../../slow || sleep 60'], buildCheckMs: 2000 })
+  await b.last(b.ask())
+  assert.deepEqual(b.note(b.first), ['passed'])
+  writeFileSync(join(b.home.work, '../slow'), '')
+  assert.equal((await b.last(b.ask())).checked.checks[0].status, 'timed_out')
+  assert.deepEqual([b.note(b.first), b.notes()], [[], []])
+})
+
+test('a try whose note can not be saved keeps its results, and sends no path of the computer', UNIX, async t => {
+  const b = await trying(t, { checks: ['true', 'exit 3'] })
+  await b.last(b.ask())
+  const [note] = b.notes()
+  rmSync(note)
+  mkdirSync(note)
+  const task = b.ask()
+  const { type, checked } = await b.last(task)
+  assert.deepEqual([type, checked?.checks.map(shown)], ['done', [['passed', 0, undefined], ['failed', 3, undefined]]])
+  assert.ok(!JSON.stringify(b.backend.events(task.id)).includes(b.home.work))
 })
 
 test('a build whose packages are gone does not compare itself with a try that had them', UNIX, async t => {
@@ -85,11 +116,25 @@ test('an install that fails is a result with its output, no check runs, and noth
   const b = await trying(t, { install: 'echo no matching version; exit 7', checks: ['touch ../../ran'] })
   const { type, checked } = await b.last(b.ask())
   assert.deepEqual([type, checked.install.status, checked.install.exitCode], ['done', 'failed', 7])
-  assert.match(b.fileOf(checked.install.log), /no matching version/)
+  assert.equal(b.fileOf(checked.install.log), 'no matching version')
   assert.deepEqual(checked.checks.map(shown), [['not_run', null, 'The install failed, so this check did not run.']])
   assert.ok(!existsSync(join(b.home.work, 'ran')))
   assert.deepEqual(b.note(checked.commit), [])
   assert.deepEqual(b.left(), [])
+})
+
+test('of a long install that fails only the end is sent, as much as a build shows', UNIX, async t => {
+  const b = await trying(t, { install: 'echo THE-START; for i in 1 2 3 4 5 6 7 8 9; do printf "%0300d\\n" $i; done; echo THE-END; exit 1', checks: ['true'] })
+  const sent = b.fileOf((await b.last(b.ask())).checked.install.log)
+  assert.ok(sent.length <= 1201, `${sent.length} characters`)
+  assert.match(sent, /^…[^]*THE-END$/)
+  const { error } = await b.last(b.order(FIX))
+  assert.ok(error.endsWith(sent), 'a build shows the same')
+})
+
+test('an install that fails without a word says so', UNIX, async t => {
+  const b = await trying(t, { install: 'exit 5', checks: ['true'] })
+  assert.equal(b.fileOf((await b.last(b.ask())).checked.install.log), 'It printed nothing.')
 })
 
 test('without a sandbox neither the install nor a check runs, and each check says why', UNIX, async t => {

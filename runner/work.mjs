@@ -11,7 +11,7 @@ import { real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
 import { allowOnline, placeProblem, unsupported } from './repos.mjs'
 import { uncontained } from './sandbox.mjs'
-import { keepTried, triedOn } from './tried.mjs'
+import { forgetTried, keepPassed, triedOn } from './tried.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
@@ -322,6 +322,8 @@ const notSaved = code => `Its log could not be saved on the computer (${code}).`
 
 const shownEnd = text => text.length <= MAX_SHOWN ? text : `…${text.slice(-MAX_SHOWN).replace(/^[^\n]*\n/, '\n').replace(/^[\uDC00-\uDFFF]/, '')}`
 
+const endOf = log => shownEnd(readFileSync(log, 'utf8').trim()) || 'It printed nothing.'
+
 function stillRuns(left, place, { log }) {
   if (!left) return
   place.gone = STILL_RUNS
@@ -354,7 +356,18 @@ async function install(commit, place, kept, context) {
   const { status, exitCode, log, reason } = await installed(commit, place, kept, context)
   if (status !== 'passed') {
     const how = status === 'timed_out' ? `was still running after ${Math.round(checkMs / 1000)} seconds` : status === 'not_run' ? 'could not start' : `ended with code ${exitCode}`
-    throw new WorkError('install_failed', `The install command ${how}, so no agent started. The command: ${redact(repo.install, secrets)}\n\n${log ? shownEnd(readFileSync(log, 'utf8').trim()) || 'It printed nothing.' : reason}`)
+    throw new WorkError('install_failed', `The install command ${how}, so no agent started. The command: ${redact(repo.install, secrets)}\n\n${log ? endOf(log) : reason}`)
+  }
+}
+
+function endOnly({ log, reason, ...result }) {
+  if (result.status === 'passed') return { ...result, log: null }
+  if (!log) return { ...result, log, reason }
+  try {
+    writeFileSync(log, endOf(log))
+    return { ...result, log }
+  } catch (error) {
+    return { ...result, log: null, reason: notSaved(error.code ?? error.name) }
   }
 }
 
@@ -498,6 +511,7 @@ export async function tryChecks(job, context) {
     log(`tries the checks of ${repo.key} in ${dir}`)
     const { commit, place } = await step(context, 'ready', `Getting ${repo.key} ready`, async () => {
       const { base } = await startingPoint(repo, null, signal, log)
+      forgetTried(context, base)
       const problem = await unsupported(repo.path, base)
       if (problem) throw new WorkError('repo_unsupported', problem)
       return { commit: base, place: blocked ? null : await checkout(repo, dir, { base, start: base }, repo.defaultBranch, { signal, contain: contained, reads: toolFolders(repo.tools) }) }
@@ -506,8 +520,8 @@ export async function tryChecks(job, context) {
     const ready = place && (!install || install.status === 'passed')
     if (install) place.used = true
     const checks = ready ? await runChecks(commit, place, install && kept, context) : noneRan(repo, blocked ? whyNoChecks(blocked, 0) : 'The install failed, so this check did not run.')
-    if (ready) keepTried(context, commit, checks)
-    const [sentInstall = null] = await withLogs(install ? [install] : [], send)
+    if (ready) keepPassed(context, commit, checks)
+    const [sentInstall = null] = await withLogs(install ? [endOnly(install)] : [], send)
     return { type: 'done', text: '', files: [], checked: { commit, install: sentInstall, checks: await withLogs(checks, send) } }
   } finally {
     await emptied(dir, kept).catch(error => log(`couldn't remove ${dir}: ${error.message}`))
