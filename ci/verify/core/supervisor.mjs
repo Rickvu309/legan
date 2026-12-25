@@ -330,7 +330,7 @@ async function main() {
       return { status: res.status, body: await res.json().catch(() => null) }
     },
     'POST /email/reply': async ({ from, text }) => {
-      const sent = mail.to(from).filter(m => String(m.body.reply_to ?? '').startsWith('task+')).at(-1)
+      const sent = mail.to(from).filter(m => String(m.body.reply_to ?? '').startsWith('task+w-')).at(-1)
       if (!sent) return { waiting: true }
       const subject = /^re:/i.test(sent.body.subject) ? sent.body.subject : `Re: ${sent.body.subject}`
       const to = sent.body.reply_to

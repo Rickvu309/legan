@@ -129,9 +129,10 @@ export function recipient(address: string, domain: string): Recipient {
   const local = lower.slice(0, at)
   if (local === 'task') return { kind: 'task' }
   if (local === NOTICE_MAILBOX) return { kind: 'notice' }
-  const sub = /^task\+([wv])-([a-z2-7]+)$/.exec(local)
-  if (!sub?.[2] || !TOKEN_PATTERN.test(sub[2])) return { kind: 'other' }
-  return sub[1] === 'w' ? { kind: 'reply', token: sub[2] } : { kind: 'verify', code: sub[2] }
+  const sub = /^task\+(?:(w)-([a-z2-7]+)(?:-.*)?|(v)-([a-z2-7]+))$/.exec(local)
+  const token = sub?.[2] ?? sub?.[4]
+  if (!token || !TOKEN_PATTERN.test(token)) return { kind: 'other' }
+  return sub?.[1] ? { kind: 'reply', token } : { kind: 'verify', code: token }
 }
 
 export type ParsedAttachment = { index: number; filename: string | null; mimeType: string; size: number; sha256: string }
