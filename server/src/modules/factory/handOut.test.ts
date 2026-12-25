@@ -2,16 +2,17 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkCheck, WorkSpec } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
+import { CHECKS_BUILDS_FROM, oneBefore } from '../machines/testing/install.ts'
 import { evidence, REPO, setupBuilds } from './testing/builds.ts'
 
 type Bench = Awaited<ReturnType<typeof setupBuilds>>
 type Runner = { version: string; repos: object[] }
 
 const runner = (version: string, online = true): Runner => ({ version, repos: [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [{ name: 'Links', command: 'npm run links', online }] }] })
-const NEW = runner('0.2.88')
-const OLD = runner('0.2.87')
+const NEW = runner(CHECKS_BUILDS_FROM)
+const OLD = runner(oneBefore(CHECKS_BUILDS_FROM))
 const OLD_TRY = runner('0.2.85')
-const OFFLINE_CHECKS = runner('0.2.87', false)
+const OFFLINE_CHECKS = runner(oneBefore(CHECKS_BUILDS_FROM), false)
 const waits: WorkCheck = { name: 'Links', command: 'npm run links', status: 'not_run', exitCode: null, durationMs: null, log: null, reason: 'It needs the internet, and this build changed the code.', online: true, waits: true }
 
 const only = ([run, ...more]: RunSpec[]): RunSpec => {
