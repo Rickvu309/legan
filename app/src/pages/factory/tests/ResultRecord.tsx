@@ -8,6 +8,7 @@ import { comesToNothing } from '../fix.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
 import { RecordBody, RefRow, Section } from '../kit/RecordPage.tsx'
 import { stageIs } from '../kit/stages.ts'
+import { noteTooLong } from '../kit/limits.ts'
 import { useRecords } from '../kit/useEdits.ts'
 import { useRepositories } from '../work-orders/repositories.ts'
 import { CaseActivity } from './CaseActivity.tsx'
@@ -129,9 +130,10 @@ function ResultForm({ run, testCase, draft, setDraft, onLeave }: ResultFormProps
   const note = useRef<HTMLTextAreaElement>(null)
   const [missing, setMissing] = useState(false)
   const [over, setOver] = useState(false)
+  const problem = noteTooLong(draft.note) ?? (missing ? 'Say what happened, so the next person can act on it.' : null)
   const save = (fix: boolean) => {
-    if (!draft.note.trim()) {
-      setMissing(true)
+    if (problem || !draft.note.trim()) {
+      setMissing(!draft.note.trim())
       note.current?.focus()
       return
     }
@@ -160,9 +162,9 @@ function ResultForm({ run, testCase, draft, setDraft, onLeave }: ResultFormProps
       onPaste={e => { if (e.clipboardData.files.length) { e.preventDefault(); add(e.clipboardData.files) } }}
       onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)}
       onDrop={e => { e.preventDefault(); setOver(false); add(e.dataTransfer.files) }}>
-      <Textarea ref={note} autoFocus autoSize bordered rows={3} aria-label={ask} placeholder={ask} invalid={missing} aria-describedby={missing ? 'tst-missing' : undefined} value={draft.note}
+      <Textarea ref={note} autoFocus autoSize bordered rows={3} aria-label={ask} placeholder={ask} invalid={!!problem} aria-describedby={problem ? 'tst-missing' : undefined} value={draft.note}
         onChange={e => { setMissing(false); setDraft({ ...draft, note: e.target.value }) }} />
-      {missing && <p id="tst-missing" className="tst-missing" role="alert">Say what happened, so the next person can act on it.</p>}
+      {problem && <p id="tst-missing" className="tst-missing" role="alert">{problem}</p>}
       <EvidencePicker evidence={evidence} offline={offline} />
       {draft.status === 'failed' && testCase.steps.length > 0 && <p className="tst-hint">{draft.step ? 'The step that failed is marked below.' : 'Mark the step that failed below, if you know which.'}</p>}
       <div className="tst-form-acts">

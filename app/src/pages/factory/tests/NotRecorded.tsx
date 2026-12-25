@@ -27,7 +27,7 @@ export function NotRecorded({ run, one }: { run: TestRun; one: Unsent }) {
       <div className="tst-who"><ResultTag status={result.status} /><time>{time(whenText(result.recordedAt))}</time></div>
       {result.note && <p className="tst-text">{result.note}</p>}
       <EvidenceFiles files={result.files} />
-      {!why && <p>{refused?.code.startsWith('run_') ? `${run.key} is open again.` : refused?.message}</p>}
+      {!why && <p>{refused?.code.startsWith('run_') ? `${run.key} is open again.` : refused?.code === 'invalid_request' ? 'Legan can’t record this result. Copy what you wrote, discard it, and record it again.' : refused?.message}</p>}
       <div className="tst-form-acts"><Button size="sm" onClick={again}>{act}</Button><Button size="sm" kind="ghost" onClick={discard}>Discard</Button></div>
     </Callout>
   )

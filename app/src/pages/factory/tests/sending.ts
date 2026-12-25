@@ -2,12 +2,13 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { TestResult } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
-import { ApiError, currentSaveState, remote, useSaveState } from '../../../lib/remote/index.ts'
+import { currentSaveState, remote, useSaveState } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { factoryApi, standIn } from '../api.ts'
 import { recordSaved } from '../kit/useEdits.ts'
 import { recordPath } from '../kit/kinds.ts'
+import { savedFirst } from './savedFirst.ts'
 import { createUnsent, unsentIn, type Unsent } from './unsent.ts'
 
 const CANNOT_SEND = new Set(['starting', 'offline', 'signed-out', 'stopped'])
@@ -26,12 +27,7 @@ export const unsent = createUnsent({
   kept: () => getState().composerDrafts,
   keep: saveDraft,
   reachable: () => currentSaveState().online && !CANNOT_SEND.has(remote()?.status ?? 'live') && standIn.reachable,
-  ready: async result => {
-    await recordSaved('testRuns', result.run)
-    await recordSaved('testCases', result.case).catch((error: unknown) => {
-      if (!(error instanceof ApiError) || error.network) throw error
-    })
-  },
+  ready: result => savedFirst(result, id => getState().testCases?.find(one => one.id === id), recordSaved),
   send: result => factoryApi().recordTestResult(result),
   arrived: id => remote()?.reached('testResults', id, 1) ?? Promise.resolve(),
   refused: tell,

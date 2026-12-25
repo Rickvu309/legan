@@ -54,7 +54,7 @@ Select a result, or press its number. **Passed** is saved at once and the next t
 | **Blocked** | <Kbd>3</Kbd> | Something stopped you from testing |
 | **Skipped** | <Kbd>4</Kbd> | You left it out on purpose |
 
-Select **Add evidence** to attach up to 10 pictures, videos or logs, or paste them. **Clear** makes the test case untested again. **Undo** takes the last result back, so the one before it counts again. The activity of the test case keeps every result.
+Select **Add evidence** to attach up to 10 pictures, videos or logs, or paste them. **Clear** makes the test case untested again. **Undo** takes the last result back, so the one before it counts again. The activity of the test case keeps every result with its reason and the names of its files, also after **Undo**. They can't be removed later.
 
 When you are done, select **End run**. Results can't change after that, but you can reopen the run from its **⋯** menu. The same menu has **Export as CSV**. **Test the rest again** starts a new run with the test cases that didn't pass.
 
@@ -62,7 +62,7 @@ Without a connection you can still record results. The run says how many aren't 
 
 A result keeps the text that was tested. If the test case was edited since, the result says so and lets you read both.
 
-A pass counts only for the text it was tested with. When the steps or the criterion change, or the test case is linked to another criterion, it reads **Passed before the text changed** and counts as untested until somebody tests it again. Other results stay as they are. An archived run keeps its results, but they no longer count for the test case or its criterion.
+A pass counts only for the text it was tested with. When the steps or the criterion change, or the test case is linked to a criterion with other words, it reads **Passed before the text changed** and counts as untested until somebody tests it again. Other results stay as they are. An archived run keeps its results, but they no longer count for the test case or its criterion.
 
 ## From a failure to a fix
 

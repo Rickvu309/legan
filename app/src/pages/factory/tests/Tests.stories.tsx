@@ -274,6 +274,9 @@ export const AFailureNeedsAReason: Story = {
     await userEvent.click(await canvas.findByRole('button', { name: 'Save as failed' }))
     await expect(await canvas.findByRole('alert')).toBeVisible()
     await expect(canvas.getByRole('textbox', { name: 'What happened instead?' })).toHaveFocus()
+    await userEvent.paste('It went out. '.repeat(1600))
+    await userEvent.click(canvas.getByRole('button', { name: 'Save as failed' }))
+    await waitFor(() => expect(canvas.getByRole('alert')).toHaveTextContent('This is too long to save. The most is 20,000 characters.'))
     await expect(now('trn-2', 'tcs-3')).toBeNull()
   },
 }
