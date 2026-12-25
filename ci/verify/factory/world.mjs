@@ -25,6 +25,7 @@ export async function until(look, what, ms = 30_000) {
 
 export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS.failing], factory = true }) {
   const cli = join(state.source ?? repo, 'runner/cli.mjs')
+  const { version } = JSON.parse(readFileSync(join(state.source ?? repo, 'runner/package.json'), 'utf8'))
   const bench = makeBench(dir)
   const person = await signInLocal(state, { builder: true })
   const api = client(state.site, person.token)
@@ -176,7 +177,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
   const claim = async (name, order, running = []) => {
     const { agents, repos } = await computer(name)
     return until(async () => {
-      const { data } = await asComputer(name, '/poll', { agents, repos, commands: true, running, version: '0.2.99' })
+      const { data } = await asComputer(name, '/poll', { agents, repos, commands: true, running, version })
       return data?.commands?.find(command => command.type === 'run' && command.run.work?.order === order)?.run
     }, `work for the ${name} computer`)
   }

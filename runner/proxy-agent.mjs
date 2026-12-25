@@ -4,22 +4,26 @@ import { mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { buildSignInProblem } from './accounts.mjs'
-import { AGENTS, MODEL, buildArgs, buildEnv, buildProblem, codexBuild, quiet } from './agents.mjs'
+import { closedToCodex } from './reach.mjs'
+import { AGENTS, MODEL, agentFolderProblem, buildArgs, buildEnv, buildProblem, codexBuild, quiet } from './agents.mjs'
 import { keep, resolveCommand } from './launch.mjs'
 import { CheckTookTooLong, keepsToTheRequest } from './lent-check.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
 import { MOST_BYTES, personalSkills, skillsInCopy, withoutSkills } from './skills.mjs'
 
-const PROFILE = [
-  '-c', 'default_permissions="legan_proxy"',
-  '-c', 'permissions.legan_proxy.filesystem={":minimal"="read","~"="deny",":workspace_roots"={"."="write"}}',
-  '-c', 'permissions.legan_proxy.network.enabled=false',
-]
+function lentProfile() {
+  const closed = closedToCodex([join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'packages')]).map(path => `${JSON.stringify(path)}="deny",`).join('')
+  return [
+    '-c', 'default_permissions="legan_proxy"',
+    '-c', `permissions.legan_proxy.filesystem={":minimal"="read","~"="deny",${closed}":workspace_roots"={"."="write"}}`,
+    '-c', 'permissions.legan_proxy.network.enabled=false',
+  ]
+}
 
 export const validModel = model => model === null || (typeof model === 'string' && MODEL.test(model))
 
 export const lentArgs = ({ agent, model, folder, skills, more = [] }) => agent === 'codex'
-  ? codexBuild({ model, folder, profile: PROFILE, own: ['shell_environment_policy.inherit="core"', 'agents.enabled=false', 'features.multi_agent=false', ...(skills ? [skills] : []), ...more] })
+  ? codexBuild({ model, folder, profile: lentProfile(), own: ['shell_environment_policy.inherit="core"', 'agents.enabled=false', 'features.multi_agent=false', ...(skills ? [skills] : []), ...more] })
   : buildArgs({ agent, model, commands: false, alsoDeny: ['Read(~/**)', 'Edit(~/**)'] })
 
 const unsafe = (message, options) => new ProxyFailure('sandbox_unavailable', message, options)
@@ -42,7 +46,7 @@ async function codexHolds(command, { home, work, model, signal, answerMs }) {
   await mkdir(home.home, { recursive: true, mode: 0o700 })
   await writeFile(hidden, 'hidden\n', { mode: 0o600 })
   await writeFile(shown, 'shown\n')
-  const cat = file => quiet(command, ['sandbox', ...PROFILE, '-P', 'legan_proxy', '-C', work, '--', '/bin/cat', file], work)
+  const cat = file => quiet(command, ['sandbox', ...lentProfile(), '-P', 'legan_proxy', '-C', work, '--', '/bin/cat', file], work)
   const found = resolveCommand(command)
   const [inside, outside, keeps] = await Promise.all([cat(shown), cat(hidden), found && keepsToTheRequest(command, args => lentArgs({ agent: 'codex', model, ...args }), { home, signal, answerMs }).catch(error => error)])
   await rm(shown, { force: true })
@@ -64,6 +68,8 @@ async function codexHolds(command, { home, work, model, signal, answerMs }) {
 const HOLDS = { claude: claudeHolds, codex: codexHolds }
 
 export async function startAgent({ agent, model, prompt, work, home, commands, signIn, signal, stallMs, graceMs, answerMs, onKept }) {
+  const wide = agentFolderProblem(agent, commands[agent])
+  if (wide) throw new ProxyFailure('account_folder', `On the computer with the account: ${wide.error}`)
   const skills = await HOLDS[agent](commands[agent], { home, work, signIn, model, signal, answerMs })
   const folder = await realpath(work)
   signal?.throwIfAborted()

@@ -1,7 +1,7 @@
 import type { AgentAccount, AgentId, Computer } from '../../../../shared/index.ts'
 import { AGENTS, isWindows } from '../agent/computer.ts'
 import { leganCommand } from '../agent/fixes.ts'
-import { STATES, agentFault, type Tone } from './states.ts'
+import { FAULTS, STATES, agentFault, type Tone } from './states.ts'
 
 export type Help = 'sign_in' | 'fix_agent' | null
 
@@ -33,9 +33,9 @@ const METHODS: Record<string, string> = {
 
 type Situation = keyof typeof STATES
 
-const USED_FIRST: readonly Situation[] = ['ready', 'different_sign_in', 'expired', 'signed_out', 'disconnected', 'no_work', 'outdated', 'sandbox', 'missing', 'unchecked', 'not_found', 'offline']
+const USED_FIRST: readonly Situation[] = ['ready', 'different_sign_in', 'expired', 'signed_out', 'disconnected', 'no_work', 'outdated', 'sandbox', 'own_folder', 'legan_folder', 'system_folder', 'missing', 'unchecked', 'not_found', 'offline']
 
-const FIXED_ON_AGENT: readonly Situation[] = ['missing', 'outdated', 'sandbox']
+const FIXED_ON_AGENT: readonly Situation[] = FAULTS
 
 const namesPerson = (account: AgentAccount): boolean => PEOPLE.has(account.method) && account.label.includes('@')
 

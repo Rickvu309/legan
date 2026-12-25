@@ -222,7 +222,7 @@ function personOf(t, HOME, CODEX_HOME) {
 
 async function lentCodex(t) {
   const ctx = await setup(t, { legan: { redeem: { agent: 'codex', proof: PROOF } } })
-  personOf(t, ctx.dir, ctx.dir)
+  personOf(t, ctx.dir, join(ctx.dir, '.codex'))
   ctx.commands.codex = fakeAgent(ctx.dir, 'codex', CODEX)
   return { ...ctx, build: prompt => ctx.run(prompt, { agent: 'codex', model: null }) }
 }

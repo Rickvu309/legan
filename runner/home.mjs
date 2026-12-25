@@ -9,7 +9,7 @@ import { startOf } from './family.mjs'
 import { useSecrets } from './hub-join.mjs'
 import { hubSecrets } from './hub-store.mjs'
 import { hiding } from './redact.mjs'
-import { secretsOf } from './source.mjs'
+import { secretsOf, signInValues } from './source.mjs'
 
 const WINDOWS = process.platform === 'win32'
 const UNSENT_KEPT = 50
@@ -25,7 +25,7 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
   const readSources = () => readJson(path('sources/list.json'), 'Move it away and add your AI addresses again.') ?? {}
   const seen = new Set()
   const secrets = () => {
-    for (const read of [() => [readConfig()?.token].filter(Boolean), () => Object.values(readSources()).flatMap(secretsOf), () => hubSecrets({ home }), () => useSecrets({ home }), () => ownKeys(home), () => sharedKeys(home)]) try { for (const secret of read()) seen.add(secret) } catch {}
+    for (const read of [() => [readConfig()?.token].filter(Boolean), () => Object.values(readSources()).flatMap(secretsOf), () => hubSecrets({ home }), () => useSecrets({ home }), () => ownKeys(home), () => sharedKeys(home), signInValues]) try { for (const secret of read()) seen.add(secret) } catch {}
     return [...seen]
   }
 

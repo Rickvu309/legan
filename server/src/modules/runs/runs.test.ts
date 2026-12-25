@@ -42,6 +42,19 @@ test('a run that cannot start carries why as a cause the channels can read, and 
   assert.deepEqual([claimed?.state, claimed?.queuedReason, claimed?.queuedCause], ['running', null, null])
 })
 
+test('work for a computer with a wrong folder says so while it waits, and begins once the folder is right', async () => {
+  const s = await setup()
+  for (const problem of ['own_folder', 'legan_folder', 'system_folder']) {
+    const accountId = newAccount()
+    const laptop = await s.pair(accountId, 'Laptop')
+    await s.poll(laptop.token, [], [{ ...CLAUDE, problem }])
+    const run = await s.start(accountId, { requestId: `folder-${problem}`, machineId: laptop.machineId })
+    assert.equal(run.queuedCause, 'chosen_not_ready')
+    assert.match(run.queuedReason ?? '', /^Claude Code can’t run on “Laptop” yet\. .+ says what to fix there, and then the work begins\.$/)
+    assert.deepEqual((await s.claim(laptop.token)).map(spec => spec.id), [run.id], problem)
+  }
+})
+
 test('a run queued while a computer looked online says it started waiting once that computer is seen offline, and only once', async () => {
   const s = await setup()
   const accountId = newAccount()
