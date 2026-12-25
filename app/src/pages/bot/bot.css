@@ -242,6 +242,14 @@
   width: 100%;
 }
 
+.bot-subject,
+.bot-address,
+.bot-work-title,
+.bot-said,
+.bot-offline {
+  overflow-wrap: anywhere;
+}
+
 .bot-act {
   margin-block-start: var(--space-2);
 }
@@ -476,7 +484,7 @@ a.bot-work-title::after {
 
 @container bot (min-width: 561px) {
   .bot-notice {
-    padding-inline-end: calc(var(--space-12) * 2);
+    padding-inline-end: calc(var(--space-12) * 3 + var(--space-4));
   }
 
   .bot-notice ~ .bot-meta {
