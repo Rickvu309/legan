@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import type { DetectedAccount } from '../../../../shared/index.ts'
+import { newId, type AccountId, type Module, type Tx } from '../../platform/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
+
+const SIGN_IN: DetectedAccount = { agent: 'claude', method: 'claude.ai', plan: 'max', label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), expiresAt: null }
+const ADDRESS = { id: 'src-one', agent: 'claude', name: 'Attic model', kind: 'key', host: 'ai.example.net:8000', model: null, rev: 1, problem: null }
+
+type Paired = { status: number; token?: string; machineId?: string; sameAccount?: boolean }
+
+const off = (machineId: string) => [['agentAccounts', machineId, 'disconnected'], ['aiSources', machineId, 'off']]
+
+const until = async (what: string, check: () => boolean | Promise<boolean>) => {
+  for (const end = Date.now() + 5000; !(await check()); await new Promise(resolve => setTimeout(resolve, 10))) assert.ok(Date.now() < end, what)
+}
+
+async function setup(t: TestContext) {
+  const opened: { hub?: MachinesHandle; records?: WorkspaceHandle } = {}
+  const probe: Module = {
+    name: 'probe',
+    migrations: NO_MIGRATIONS,
+    start(_platform, use) {
+      Object.assign(opened, { hub: use(machines), records: use(workspace) })
+      return {}
+    },
+  }
+  const { app, platform } = await testApp([identity, workspace, machines, probe])
+  t.after(() => platform.close())
+  const { hub, records } = opened
+  assert.ok(hub && records)
+  setPollHold(platform, 0)
+  const { accountId, headers } = await testSignIn(app, platform)
+  Object.assign(platform.config, { router: true, ownSourcesFor: { mode: 'on', accounts: new Set<string>() } })
+  const call = (method: string, path: string, by: Record<string, string>, body?: unknown) =>
+    app.request(`/api${path}`, { method, headers: { ...by, ...(body !== undefined && { 'content-type': 'application/json' }) }, ...(body !== undefined && { body: JSON.stringify(body) }) })
+  const code = async (account: AccountId = accountId, owner = account) => (await hub.createPairingCode(account, owner)).code
+  const send = async (with_: string, previousToken?: string): Promise<Paired> => {
+    const res = await call('POST', '/runner/pair', {}, { code: with_, name: 'Studio', os: 'Linux', previousToken })
+    return { status: res.status, ...((await res.json()) as Omit<Paired, 'status'>) }
+  }
+  const pair = async (previousToken?: string) => {
+    const { status, token, machineId, sameAccount } = await send(await code(), previousToken)
+    assert.equal(status, 200)
+    assert.ok(token && machineId)
+    return { token, machineId, sameAccount }
+  }
+  const poll = (token: string) =>
+    call('POST', '/runner/poll', { authorization: `Bearer ${token}` }, { agents: [], running: [], version: LATEST_RUNNER_VERSION, accounts: [SIGN_IN], sources: [ADDRESS] })
+  const report = async (token: string) => {
+    const res = await poll(token)
+    assert.equal(res.status, 200)
+    return res.text()
+  }
+  const lost = async (previousToken?: string) => {
+    const { db } = platform
+    const { tx } = db
+    const given = await code()
+    db.tx = (async (fn: (tx: Tx) => Promise<unknown>) => {
+      db.tx = tx
+      await tx(fn)
+      throw new Error('The answer got lost.')
+    }) as typeof tx
+    assert.equal((await send(given, previousToken)).status, 500)
+    db.tx = tx
+    assert.equal((await send(given, previousToken)).status, 400)
+  }
+  const shown = async () => (await records.snapshot(accountId)).records
+  const listed = async () => (await hub.list(accountId)).map(({ id }) => id as string).toSorted()
+  const choices = async () => (await shown())
+    .filter(r => r.collection === 'agentAccounts' || r.collection === 'aiSources')
+    .map(r => [r.collection, r.data?.['machineId'] ?? r.data?.['machine'], r.data?.['state']])
+    .toSorted()
+  const linked = async () => {
+    const first = await pair()
+    await report(first.token)
+    const all = await shown()
+    const [account, source] = ['agentAccounts', 'aiSources'].map(name => all.find(r => r.collection === name)?.id)
+    assert.equal((await call('DELETE', `/machines/${first.machineId}/accounts/${account}`, headers)).status, 204)
+    assert.equal((await call('PUT', `/machines/${first.machineId}/sources/${source}`, headers, { on: false })).status, 204)
+    assert.deepEqual(await choices(), off(first.machineId))
+    return first
+  }
+  return { platform, hub, accountId, headers, call, code, send, pair, poll, report, lost, shown, listed, choices, linked }
+}
+
+test('pairing again keeps what the person switched off, also when the answer to the pairing before got lost', async t => {
+  const s = await setup(t)
+  const first = await s.linked()
+  const again = await s.pair(first.token)
+  await s.report(again.token)
+  assert.deepEqual([await s.listed(), await s.choices()], [[again.machineId], off(again.machineId)])
+
+  await s.lost(again.token)
+  assert.equal((await s.poll(again.token)).status, 401)
+  const next = await s.pair(again.token)
+  assert.equal(next.sameAccount, true)
+  const answer = await s.report(next.token)
+  assert.deepEqual([await s.listed(), await s.choices()], [[next.machineId], off(next.machineId)])
+  assert.doesNotMatch(answer + JSON.stringify(await s.shown()) + JSON.stringify(await s.hub.list(s.accountId)), /replaced/)
+})
+
+test('however many answers get lost in a row, the key the computer still has finds the newest entry', async t => {
+  const s = await setup(t)
+  const first = await s.linked()
+  await s.lost(first.token)
+  await s.lost(first.token)
+  const next = await s.pair(first.token)
+  await s.report(next.token)
+  assert.deepEqual([await s.listed(), await s.choices()], [[next.machineId], off(next.machineId)])
+})
+
+test('nothing is taken over without a valid new code, for another account, or for another owner', async t => {
+  const s = await setup(t)
+  const first = await s.linked()
+  await s.lost(first.token)
+  const [left] = await s.listed()
+  assert.ok(left)
+  const staysAsItWas = async () => assert.deepEqual([(await s.listed()).includes(left), (await s.choices()).filter(([, machine]) => machine === left).length], [true, 2])
+
+  assert.equal((await s.send('WRONGCDE', first.token)).status, 400)
+  await staysAsItWas()
+  for (const given of [await s.code(newId('acct')), await s.code(s.accountId, newId('acct'))]) {
+    const plain = await s.send(given, first.token)
+    assert.deepEqual([plain.status, plain.sameAccount, Object.keys(plain).toSorted()], [200, false, ['machineId', 'sameAccount', 'status', 'token']])
+    await staysAsItWas()
+  }
+})
+
+test('an entry that has reported once is a computer of its own and keeps what it has', async t => {
+  const s = await setup(t)
+  const first = await s.linked()
+  const working = await s.pair(first.token)
+  await s.report(working.token)
+  const other = await s.pair(first.token)
+  assert.equal(other.sameAccount, true)
+  assert.deepEqual([await s.listed(), await s.choices()], [[working.machineId, other.machineId].toSorted(), off(working.machineId)])
+  assert.equal((await s.poll(working.token)).status, 200)
+})
+
+test('an entry whose record is deleted leaves the old key pairing as before', async t => {
+  const s = await setup(t)
+  const first = await s.linked()
+  await s.lost(first.token)
+  const [left] = await s.listed()
+  assert.equal((await s.platform.db.query('delete from machines_computers where id = $1', [left])).rowCount, 1)
+  const next = await s.pair(first.token)
+  assert.deepEqual([next.sameAccount, await s.listed()], [true, [next.machineId]])
+})
+
+for (const { ahead, pauseAfter, waits } of [
+  { ahead: 'the first report', pauseAfter: 'update machines_computers set last_seen_at', waits: 'last_seen_at is null' },
+  { ahead: 'the pairing', pauseAfter: 'last_seen_at is null', waits: 'update machines_computers set last_seen_at' },
+]) {
+  test(`a first report and a pairing at the same moment end one way: ${ahead} comes first`, async t => {
+    const s = await setup(t)
+    const first = await s.linked()
+    const left = await s.pair(first.token)
+    const given = await s.code()
+    const { db } = s.platform
+    const { tx } = db
+    const gate = Promise.withResolvers<void>()
+    let isHeld = false
+    db.tx = ((fn: (tx: Tx) => Promise<unknown>) => tx(inner => fn({
+      afterCommit: inner.afterCommit,
+      query: (async (sql: string, params?: unknown[]) => {
+        const result = await inner.query(sql, params)
+        if (!isHeld && sql.includes(pauseAfter)) {
+          isHeld = true
+          await gate.promise
+        }
+        return result
+      }) as typeof inner.query,
+    }))) as typeof tx
+    const starts = [async () => (await s.poll(left.token)).status, () => s.send(given, first.token)]
+    if (ahead === 'the pairing') starts.reverse()
+    const one = starts[0]!()
+    let two: ReturnType<(typeof starts)[number]> | undefined
+    try {
+      await until(`${ahead} did not hold the row`, () => isHeld)
+      two = starts[1]!()
+      await until('the other one did not wait for it', async () => (await db.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and position($1 in query) > 0", [waits])).rowCount === 1)
+    } finally {
+      isHeld = true
+      gate.resolve()
+      await Promise.allSettled([one, two])
+      db.tx = tx
+    }
+    const answers = await Promise.all([one, two])
+    const paired = answers.find(answer => typeof answer === 'object')
+    assert.equal(paired?.status, 200)
+    assert.ok(paired.machineId && paired.token)
+    if (ahead === 'the first report') {
+      assert.ok(answers.includes(200))
+      assert.deepEqual([await s.listed(), await s.choices()], [[left.machineId, paired.machineId].toSorted(), off(left.machineId)])
+    } else {
+      assert.ok(answers.includes(401))
+      await s.report(paired.token)
+      assert.deepEqual([await s.listed(), await s.choices()], [[paired.machineId], off(paired.machineId)])
+    }
+  })
+}
