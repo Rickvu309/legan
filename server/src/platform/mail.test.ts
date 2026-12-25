@@ -114,6 +114,8 @@ test('only a named refusal of this one mail is lasting', async t => {
     [429, 'rate_limit_exceeded', 'Too many requests.', false],
     [500, 'application_error', 'Unexpected.', false],
     [503, 'validation_error', 'Unavailable.', false],
+    [500, 'validation_error', 'Invalid `to` field.', false],
+    [403, 'validation_error', 'Invalid `to` field.', false],
   ] as const) {
     const { url } = await listener(t, json(status, { name, message: why }))
     await assert.rejects(resendMail({ apiKey: new Secret('re_test_key'), from: 'hello@legan.app', url }).send(signIn), (error: unknown) => error instanceof MailError && error.lasting === expected && !error.message.includes(why ?? '-'), `${status} ${name} ${why}`)
