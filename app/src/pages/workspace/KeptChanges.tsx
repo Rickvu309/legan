@@ -178,7 +178,7 @@ export function KeptChanges() {
   const asks = useStore(s => s.askedChanges) ?? NONE
   const seen = useRef(0)
   useEffect(() => onConflict('documents', ({ mine, server }) => {
-    if (mine.op === 'patch' && 'owner' in mine.data) toast(ownerNotice(mine.data['owner'], server?.data?.['owner'], getState().people), { tone: 'error' })
+    if (mine.op === 'patch' && 'owner' in mine.data) toast(ownerNotice(mine.data['owner'], server?.data?.['owner'], getState().people), { tone: 'error', replaceKey: 'document-owner' })
   }), [])
   useEffect(() => {
     if (asks.length > seen.current) {

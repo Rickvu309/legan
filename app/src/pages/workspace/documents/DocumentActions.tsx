@@ -102,7 +102,7 @@ export function duplicateDocument(id: string): ReturnType<typeof toast> | void {
 export function setDocumentOwner(doc: Pick<Doc, 'id' | 'owner' | 'access'>, person: string) {
   if (doc.owner === person) return
   patch('documents', doc.id, passedTo(doc, person, getState().session.me))
-  toast('Owner changed to ' + (getState().people.find(p => p.id === person)?.name || 'someone else'))
+  toast('Owner changed to ' + (getState().people.find(p => p.id === person)?.name || 'someone else'), { replaceKey: 'document-owner' })
 }
 
 export function documentPlace(doc: Pick<Doc, 'project' | 'team' | 'visibility' | 'draft'>, { projects, teams, workspace }: Places): Place {
