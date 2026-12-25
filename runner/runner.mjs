@@ -21,7 +21,7 @@ import { errorLine, hiding, redact, redactAll } from './redact.mjs'
 import { reportSources } from './own-sources.mjs'
 import { forgetSources, managedFor, openSource, settingsOfPerson } from './source.mjs'
 import { watchNetwork } from './network.mjs'
-import { pollReport } from './report.mjs'
+import { pollReport, unnamed } from './report.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { isHiddenPiece } from './stream-json.mjs'
@@ -904,7 +904,8 @@ export function createRunner({
   function facts(more) {
     hideKeys()
     const sources = reportSources(home, { managed })
-    return pollReport({ agents, accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets)
+    const shown = agents?.map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, ...agent }) => agent)
+    return pollReport({ agents: shown, accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets, unnamed(log))
   }
 
   const newest = () => JSON.stringify([facts(), accounts.left()])

@@ -7,7 +7,7 @@ import { hubStore } from './hub-store.mjs'
 import { readTotals } from './hub-usage.mjs'
 import { plain } from './proxy-wire.mjs'
 import { redact } from './redact.mjs'
-import { hubCount } from './report.mjs'
+import { hubCount, unnamed } from './report.mjs'
 
 const EVERY_MS = 5 * 60_000
 const AGAIN_MS = 60 * 60_000
@@ -81,7 +81,7 @@ export function sendHubUsage({ home, api, log, signal, everyMs = EVERY_MS, again
 
   async function send(ledger, days, done) {
     try {
-      const count = hubCount({ ledger, names: namesOf(days), days }, home.secrets())
+      const count = hubCount({ ledger, names: namesOf(days), days }, home.secrets(), unnamed(log))
       await api.hub.usage({ ...count, days: count.days.map(({ day, totals }) => ({ day, totals: summed(totals) })) })
     } catch (error) {
       if (!(error instanceof Refused) || error.status !== 400) throw error

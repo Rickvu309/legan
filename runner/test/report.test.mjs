@@ -8,7 +8,7 @@ import { legan } from '../home.mjs'
 import { bornAt } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { sendHubUsage } from '../hub-usage-send.mjs'
-import { hubCount, pairing, pollReport } from '../report.mjs'
+import { hubCount, pairing, pollReport, repository, unnamed } from '../report.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { fakeBackend } from './fake-backend.mjs'
 import { eventually, setup, withEnv } from './harness.mjs'
@@ -42,6 +42,64 @@ test('a field that report.mjs does not name is not sent', () => {
   const [agent] = REPORT.agents
   const own = { ...REPORT, accounts: [{ agent: 'codex', method: 'own_provider' }] }
   assert.deepEqual(pollReport({ ...own, agents: [{ ...agent, windowsSandbox: 'elevated', noSandbox: true, ownProvider: true }] }, [STORED]), own)
+})
+
+test('a new field in what a runner reports makes its test fail until the list names it', UNIX, async t => {
+  const { backend, config, start } = await setup(t, { network: { address: async () => null, state: async () => ({ tailscale: 'missing', keyExpiresAt: null, blocksIncoming: null, network: null, madeUp: STORED }) } })
+  const { runner } = start({ managed: () => null })
+  await eventually(() => backend.machines.get(config.machineId).network, 'a report with the network')
+  await runner.close()
+  await assert.rejects(backend.close(), /network\.madeUp/)
+})
+
+const heardBy = (form, value, secrets = []) => {
+  const heard = []
+  form(value, secrets, path => heard.push(path))
+  return heard
+}
+
+test('every form says where a field is that it does not name, and never what the field holds', () => {
+  const extra = (value, path) => swapped(value, [...path, 'madeUp'], () => STORED)
+  for (const [form, whole, path, said] of [
+    [pollReport, REPORT, [], 'madeUp'], [pollReport, REPORT, ['agents', 0], 'agents[].madeUp'], [pollReport, REPORT, ['accounts', 0, 'address'], 'accounts[].address.madeUp'], [pollReport, REPORT, ['proxy'], 'proxy.madeUp'],
+    [pollReport, REPORT, ['repos', 0, 'checks', 0], 'repos[].checks[].madeUp'], [pollReport, REPORT, ['hub', 'state', 'callers', 0], 'hub.state.callers[].madeUp'],
+    [repository, REPORT.repos[0], ['checks', 0], 'checks[].madeUp'], [pairing, { name: 'Desk', os: 'Linux' }, [], 'madeUp'], [hubCount, COUNT, ['days', 0, 'totals', 0], 'days[].totals[].madeUp'],
+  ]) {
+    assert.deepEqual(heardBy(form, whole), [])
+    assert.deepEqual(heardBy(form, extra(whole, path)), [said])
+    assert.deepEqual(form(extra(whole, path), [], () => { throw new Error('no') }), whole)
+  }
+  assert.deepEqual(heardBy(pollReport, { ...REPORT, madeUp: undefined, network: ['words'] }), [])
+})
+
+test('the name of a field that is not named is shown only when it is short, plain letters and no stored value', () => {
+  for (const name of ['made-up', 'made up', 'madeUp1', 'x'.repeat(33), 'Xqzqzmadeupvalue']) assert.deepEqual(heardBy(pollReport, { agents: [{ [name]: 1 }] }, ['qzqzmadeupvalue']), ['agents[].a field'], name)
+  assert.deepEqual(heardBy(hubCount, { ...COUNT, names: { madeUp: 'Desk', 'made up': 'Desk' } }), [])
+})
+
+test('a field that is not named is one line in the log of this computer, and in nothing that Legan gets', UNIX, async t => {
+  const sent = []
+  const { fetch } = globalThis
+  t.mock.method(globalThis, 'fetch', (url, options) => { sent.push(String(url), String(options?.body)); return fetch(url, options) })
+  const { backend, start } = await setup(t, { network: { address: async () => null, state: async () => ({ tailscale: 'missing', keyExpiresAt: null, blocksIncoming: null, network: null, onlyHere: STORED }) } })
+  const { runner, lines } = start({ managed: () => null })
+  await eventually(() => lines.some(line => line.includes('onlyHere')), 'the line')
+  const run = backend.queueRun({ prompt: 'write a note', folder: 'issue-7' })
+  await backend.settled(run.id)
+  await runner.close()
+  assert.deepEqual(lines.filter(line => line.includes('onlyHere')), ["A report goes out without network.onlyHere, because report.mjs doesn't name it."])
+  unstored(lines)
+  assert.ok(sent.some(text => text.includes('"network"')) && backend.events(run.id).length)
+  assert.doesNotMatch(sent.join('\n'), /onlyHere|report\.mjs|qzqz/)
+  await assert.rejects(backend.close(), /network\.onlyHere/)
+})
+
+test('a field that was dropped before there was a log is still told once there is one', async () => {
+  const backend = await fakeBackend()
+  const lines = []
+  for (const log of [undefined, line => lines.push(line), line => lines.push(line)]) unnamed(log)('early.madeUp')
+  assert.equal(lines.length, 1)
+  await assert.rejects(backend.close(), /early\.madeUp/)
 })
 
 test('a field with a strict form goes out exactly, or is left out', () => {

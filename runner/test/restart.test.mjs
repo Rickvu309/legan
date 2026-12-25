@@ -249,16 +249,18 @@ test('the pause grows to five minutes, starts over after the runner worked well,
 })
 
 test('the runner counts how long its polls went well, from the first good one after a failure', async t => {
-  const ctx = await setup(t)
+  const ctx = await setup(t, { backend: { newest: '9.0.0' } })
   let now = 0
-  const { runner } = ctx.start({ clock: () => now })
+  let answered = 0
+  const { runner } = ctx.start({ clock: () => now, onNewest: () => { answered++ } })
+  const noted = () => { const from = answered; return eventually(() => answered > from, 'an answer that the runner has noted') }
   assert.equal(runner.wellFor(), 0)
-  await polling(ctx)
+  await noted()
   now = 5000
   assert.equal(runner.wellFor(), 5000)
   ctx.backend.pollModes.push({ status: 502 })
   await eventually(() => runner.wellFor() === 0, 'the count to start over')
-  await polling(ctx)
+  await noted()
   now = 8000
   assert.equal(runner.wellFor(), 3000)
 })
