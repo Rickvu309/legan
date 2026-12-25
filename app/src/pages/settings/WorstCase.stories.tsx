@@ -124,7 +124,11 @@ export const JoinedAmongMany: Story = {
       const row = connected.getBoundingClientRect(), room = body.getBoundingClientRect()
       expect(row.top, 'the new computer is not above the part in view').toBeGreaterThanOrEqual(room.top)
       expect(row.bottom, 'the new computer is not below the part in view').toBeLessThanOrEqual(room.bottom)
+      expect(dialog.querySelector('.pc-agents')!.getBoundingClientRect().bottom, 'what it can run is in view too').toBeLessThanOrEqual(room.bottom)
     })
+    await expect(connected.closest('[role=status]'), 'a screen reader hears that it connected').not.toBeNull()
+    const names = [...dialog.querySelectorAll('.pc-device .setlist-label')].map(label => label.textContent)
+    await expect(names, 'the list keeps its order').toEqual([...Array.from({ length: 24 }, (_, i) => `Desk ${i + 1}`), 'Ổ'])
   },
 }
 
@@ -145,6 +149,7 @@ export const SandboxFixFitsItsSystem: Story = {
     await (await region(canvasElement, 'What it can run')).findByText('Can’t run commands')
     const steps = canvasElement.querySelector('.pc-fix')!
     await expect(steps, 'the steps name bubblewrap').toHaveTextContent(/bubblewrap/)
+    await expect(steps, 'the steps say how').toHaveTextContent('with your system’s package manager')
     await expect(steps, 'the steps hold no command or text for another system').not.toHaveTextContent(/\bapt\b|Ubuntu/)
   },
 }
