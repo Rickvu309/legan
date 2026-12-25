@@ -224,9 +224,9 @@ async function evidenceOf({ mine, env, own, dir }, base, head, secrets) {
   const { ok, tooLong, stdout, stderr } = await git([...range, '-p', '--no-color', '--full-index', base, head], { cwd: own, env, timeout: FETCH_MS })
   if (!ok && !tooLong) throw new Error(`Couldn’t show the changes: ${redact(gitSaid(stderr)) || 'Git gave no reason'}`)
   const shown = redact(stdout, secrets)
-  const patchTruncated = tooLong || stdout.length > MAX_PATCH || files.length < all.length
+  const patchTruncated = tooLong || shown.length > MAX_PATCH || files.length < all.length
   const patch = join(dir, 'out/changes.patch')
-  writeFileSync(patch, redact(stdout.length > MAX_PATCH ? stdout.slice(0, stdout.lastIndexOf('\n', MAX_PATCH) + 1) : stdout, secrets), { mode: 0o600 })
+  writeFileSync(patch, tooLong || shown.length > MAX_PATCH ? shown.slice(0, shown.lastIndexOf('\n', MAX_PATCH) + 1) : shown, { mode: 0o600 })
   return { files, patch, patchTruncated, redacted: shown !== stdout }
 }
 
@@ -238,16 +238,19 @@ function changedBy(command, files) {
 }
 
 const fits = note => note.length <= MAX_NOTE
-const shortened = note => fits(note) ? note : `${note.slice(0, MAX_NOTE - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
+function shortened(note, secrets) {
+  const hidden = redact(note, secrets)
+  return fits(hidden) ? hidden : `${hidden.slice(0, MAX_NOTE - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
+}
 
 function onlineNote(repo, command) {
   const note = `This check needs the internet, and checks run without it. To allow it, run on that computer: ${allowOnline(repo, command)}`
   return fits(note) ? note : `This check needs the internet, and checks run without it. To allow it, add ${repo.key} again on that computer, with --online-check in front of this check. To see the checks it has now, run there: ${ANYWHERE} repo list`
 }
 
-async function talk({ agent, model, prompt, place, base, reads, names, packages, signal, runAgent, agentEnded, limited, emit, limitMs, log }) {
+async function talk({ agent, model, prompt, place, base, reads, names, packages, signal, secrets, runAgent, agentEnded, limited, emit, limitMs, log }) {
   const { name, parser } = AGENTS[agent]
-  const parse = parser({ cwd: place.code, streams: [] })
+  const parse = parser({ cwd: place.code, streams: [], secrets })
   const limit = AbortSignal.timeout(limitMs)
   const ending = createEnding()
   const onLine = line => {
@@ -258,7 +261,7 @@ async function talk({ agent, model, prompt, place, base, reads, names, packages,
   const tooLong = () => new WorkError('timed_out', `${name} was still working after ${Math.round(limitMs / 60000)} minutes, so Legan stopped it. What it wrote is kept on this computer.`)
   let ended
   try {
-    ended = await runAgent({ agent, model, prompt, cwd: place.code, base, reads, names, packages, temp: place.temp, signal: AbortSignal.any([signal, limit]), onLine, onStderr: () => {} })
+    ended = await runAgent({ agent, model, prompt, cwd: place.code, base, reads, names, packages, temp: place.temp, signal: AbortSignal.any([signal, limit]), secrets, onLine, onStderr: () => {} })
   } catch (error) {
     signal.throwIfAborted()
     if (limit.aborted) throw tooLong()
@@ -321,7 +324,7 @@ function stillRuns(left, place, { log }) {
 
 async function commandRun(command, log, place, online, context, timeout = context.checkMs) {
   const { signal, contained, secrets = [], onKept, runCommand = runCheck } = context
-  const { left, ...ended } = await runCommand(contained(command, sandboxOf(place, context, online)), { log, timeout, signal, clean: cleaner(place, secrets), onKept })
+  const { left, ...ended } = await runCommand(contained(command, sandboxOf(place, context, online)), { log, timeout, signal, secrets, clean: cleaner(place, secrets), onKept })
   stillRuns(left, place, context)
   return ended
 }
@@ -360,7 +363,7 @@ async function packagesFor(job, base, place, kept, context) {
 }
 
 export async function build(job, context) {
-  const { agent, model, prompt, repo, blocked, signal, runAgent, agentEnded, limited, emit, onAgent, onDone, onBuilt, log, limitMs, contained } = context
+  const { agent, model, prompt, repo, blocked, signal, runAgent, agentEnded, limited, emit, onAgent, onDone, onBuilt, log, limitMs, contained, secrets = [] } = context
   mayBuild(job, repo)
   const wanted = branchOf(job)
   const { dir, kept, release } = await claimFolder(job, context)
@@ -380,14 +383,14 @@ export async function build(job, context) {
 
     onAgent()
     place.used = true
-    const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, names: repo.env, packages: agentHome, signal, runAgent, agentEnded, limited, emit, limitMs, log })
+    const outcome = await talk({ agent, model, prompt, place, base: start, reads: place.reads, names: repo.env, packages: agentHome, signal, secrets, runAgent, agentEnded, limited, emit, limitMs, log })
     const cost = costOf(outcome)
     const question = questionOf(outcome.text)
     if (question) return { type: 'question', text: question, ...cost }
 
     onDone()
     saved = await step(context, 'save', 'Saving the changes', () => commit(repo, job, place, { base, start }, wanted))
-    if (!saved) throw new WorkError('no_changes', `${AGENTS[agent].name} finished without changing a file.${outcome.text ? ` It said: ${outcome.text.slice(0, 1000)}` : ''}`, cost)
+    if (!saved) throw new WorkError('no_changes', `${AGENTS[agent].name} finished without changing a file.${outcome.text ? ` It said: ${redact(outcome.text, secrets).slice(0, 1000)}` : ''}`, cost)
     log(`saved ${job.key}, attempt ${job.attempt}, as ${saved.branch} (${saved.head.slice(0, 10)})`)
     const { action, order, key, attempt, repository } = job
     const built = { job: { action, order, key, attempt, repository }, base, ...saved, text: outcome.text, ...cost }
@@ -475,7 +478,7 @@ async function attempted(context, work) {
   } catch (error) {
     context.signal.throwIfAborted()
     context.log(`couldn't run the checks once more: ${error.message}`)
-    return { note: shortened(error.message === TOO_LONG ? TOO_LONG : `It couldn’t be prepared: ${redact(error.message, context.secrets)}`) }
+    return { note: shortened(error.message === TOO_LONG ? TOO_LONG : `It couldn’t be prepared: ${error.message}`, context.secrets) }
   }
 }
 
@@ -490,11 +493,11 @@ async function addBefore(checks, base, place, packages, context) {
   }
 }
 
-function joined(ran, place) {
+function joined(ran, place, secrets) {
   const file = join(place.dir, 'out/without-the-change.log')
   const texts = ran.map(({ command, status, exitCode, log }) => {
     const text = log ? readFileSync(log, 'utf8') : '[Its log could not be saved on the computer]'
-    return `$ ${command}\n${text.length > MAX_LOG ? `[The start is left out]\n${text.slice(-MAX_LOG)}` : text}\n[${status === 'passed' ? 'Passed' : status === 'failed' ? `Failed with code ${exitCode}` : 'Did not finish'}]\n`
+    return `$ ${redact(command, secrets)}\n${text.length > MAX_LOG ? `[The start is left out]\n${text.slice(-MAX_LOG)}` : text}\n[${status === 'passed' ? 'Passed' : status === 'failed' ? `Failed with code ${exitCode}` : 'Did not finish'}]\n`
   })
   writeFileSync(file, texts.join('\n'), { mode: 0o600 })
   return file
@@ -508,7 +511,7 @@ async function withoutChange(tests, { base, head }, place, packages, context) {
   })
   if (!ran) return { result: 'not_run', log: null, note }
   if (place.gone) return { result: 'not_run', log: null, note: place.gone }
-  const log = joined(ran, place)
+  const log = joined(ran, place, context.secrets)
   if (ran.some(({ status }) => status === 'failed')) return { result: 'fail', log }
   if (ran.every(({ status }) => status === 'passed')) return { result: 'pass', log }
   return { result: 'not_run', log, note: 'A check did not finish.' }
@@ -535,7 +538,7 @@ async function checked({ job: _job, text, costUsd, restarts = 0, ...saved }, pla
   for (const check of checks) {
     const own = changedBy(check.command, files)
     if (own.length && !check.reason) check.reason = `The agent changed ${own.join(', ')}, which this check runs.`
-    if (check.reason) check.reason = shortened(check.reason)
+    if (check.reason) check.reason = shortened(check.reason, secrets)
   }
   const { touched, without } = await factsOf(files, checks, saved, place, packages, { ...context, restarts })
   const changed = repo.install ? packageLists(files).slice(0, MAX_PACKAGE_LISTS) : []

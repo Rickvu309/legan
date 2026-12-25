@@ -33,7 +33,7 @@ async function near(t, port, options = {}) {
   })
   const facts = []
   door.ended.then(fact => facts.push(fact))
-  return { dir, use, door, facts, port: Number(new URL(door.address).port), headers: { 'x-api-key': door.key } }
+  return { dir, home, use, door, facts, port: Number(new URL(door.address).port), headers: { 'x-api-key': door.key } }
 }
 
 async function chain(t, { answer, accounts, ...options } = {}) {
@@ -483,4 +483,17 @@ test('a session ends when the hub turns this computer away, or this computer use
     assert.equal((await door.ended).reason, reason)
     assert.equal((await ask(port, { headers, body: '{}' })).status, 403)
   }
+})
+
+test('the name of an account from the hub is hidden', async t => {
+  const stored = 'QZ'.repeat(12)
+  await Promise.all(Array.from({ length: stored.length + 1 }, async (_, at) => {
+    const label = `${'x'.repeat(99 - at)} ${stored} and more`
+    const { home, port, headers, door } = await standInHub(t, (_, res) => res.writeHead(429, { 'x-legan-hub': 'all_rest', 'x-legan-account': encodeURIComponent(label) }).end('{}'))
+    home.writeConfig({ token: stored })
+    await ask(port, { headers, body: '{}' })
+    const { account } = await door.ended
+    assert.match(account, /^x{70}/)
+    assert.doesNotMatch(account, /[QZ]/)
+  }))
 })

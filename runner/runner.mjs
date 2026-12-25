@@ -15,12 +15,13 @@ import { sendHubUsage } from './hub-usage-send.mjs'
 import { WINDOWS, killTree, startKept } from './launch.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
-import { errorLine, redactAll } from './redact.mjs'
+import { errorLine, hiding, redact, redactAll } from './redact.mjs'
 import { reportSources } from './own-sources.mjs'
-import { forgetSources, managedFor, openSource, secretsOf } from './source.mjs'
+import { forgetSources, managedFor, openSource } from './source.mjs'
 import { watchNetwork } from './network.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
+import { isHiddenPiece } from './stream-json.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
 import { conversationGone } from './stream-json.mjs'
 import { tailnetOf } from './tailscale.mjs'
@@ -49,11 +50,12 @@ async function commandLineOf(pid) {
 }
 
 export function createRunner({
-  home, api, commands = { claude: 'claude', codex: 'codex' }, log = line => console.log(line),
+  home, api, commands = { claude: 'claude', codex: 'codex' }, log: print = line => console.log(line),
   killGraceMs = 3000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now,
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
   buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, sandbox = { problem: sandboxProblem, contained }, network = tailnetOf(api.origin), managed = managedFor,
 } = {}) {
+  const log = line => print(redact(line, secrets))
   const state = home.readState()
   state.folders ??= {}
   const runs = new Map()
@@ -76,9 +78,9 @@ export function createRunner({
   let lookedAt = null
   let repos
   let { blocked } = state
-  const secrets = [home.readConfig()?.token].filter(Boolean)
+  const secrets = home.secrets()
   const hide = found => { for (const secret of found) if (!secrets.includes(secret)) secrets.push(secret) }
-  const hideKeys = (say = () => {}) => { try { hide(Object.values(home.readSources()).flatMap(secretsOf)) } catch (error) { say(error.message) } }
+  const hideKeys = (say = () => {}) => { try { home.readSources() } catch (error) { say(error.message) } hide(home.secrets()) }
   hideKeys(log)
   let polling = null
   let sourcesOpen = false
@@ -139,6 +141,7 @@ export function createRunner({
     const next = transition(run.state, input)
     if (!next) return false
     if (input.type !== 'acked') log(`run ${run.id}: ${run.state} → ${next.state}`)
+    if (run.state === 'running') sendRest(run)
     run.state = next.state
     if (run.early && run.state !== 'uploading') run.work.abort()
     for (const effect of next.effects) {
@@ -178,9 +181,14 @@ export function createRunner({
     else remove()
   }
 
+  function sendRest(run) {
+    for (const event of run.rest?.() ?? []) if (watchCheck(run, event)) queue(run, event)
+    run.rest = null
+  }
+
   function queue(run, event) {
     run.seq += 1
-    run.pending.push({ seq: run.seq, ...redactAll(event, secrets), ...(ENDS.has(event.type) && run.spent) })
+    run.pending.push({ seq: run.seq, ...redactAll(event, secrets), ...(isHiddenPiece(event) && { text: event.text }), ...(ENDS.has(event.type) && run.spent) })
   }
 
   function emit(run, event) {
@@ -281,7 +289,7 @@ export function createRunner({
     void flush(run, true)
     if (!validFolder(run.folder)) return dispatch(run, { type: 'fail', error: 'The run names a folder the runner cannot use.' })
     run.cwd = join(home.tasks, run.folder)
-    const problem = run.job ? jobProblem(run) : invalidRun(run)
+    const problem = run.job ? jobProblem(run) : invalidRun(run, secrets)
     if (problem) return dispatch(run, { type: 'fail', error: problem })
     const busy = [...runs.values()].some(r => r !== run && r.folder === run.folder && UNSETTLED.has(r.state) && r.state !== 'settling')
     if (busy) return dispatch(run, { type: 'fail', error: 'Another run is still working in this session’s folder.', reason: 'folder_busy' })
@@ -294,7 +302,7 @@ export function createRunner({
   function jobProblem(run) {
     if (run.job.action === 'deliver') return null
     if (run.job.action !== 'build') return 'This computer’s Legan runner is too old for this work. It updates itself when it is idle, so try again later.'
-    return invalidRun({ ...run, resumeSessionId: null }) ?? invalidJob(run.job)
+    return invalidRun({ ...run, resumeSessionId: null }, secrets) ?? invalidJob(run.job)
   }
 
   function prepare(run) {
@@ -337,7 +345,7 @@ export function createRunner({
     let open = null
     const finish = ok => { if (open) emit(run, { type: 'stepDone', ...open, ok }) }
     const event = await deliver(run.job, {
-      repo: home.readRepos().find(repo => repo.key === run.job.repository) ?? null, commands, signal: run.work.signal, log: line => log(`run ${run.id}: ${line}`),
+      repo: home.readRepos().find(repo => repo.key === run.job.repository) ?? null, commands, secrets, signal: run.work.signal, log: line => log(`run ${run.id}: ${line}`),
       onStep(label) {
         finish(true)
         open = { id: `deliver-${++steps}`, tool: 'Legan', label, detail: '' }
@@ -520,7 +528,8 @@ export function createRunner({
     const { child, identity: command, stop } = launched
     Object.assign(run, { child, stop, over: launched.closed, ...(command && { pid: child.pid, command }) })
     dispatch(run, { type: 'spawned' })
-    const parse = parser({ cwd: run.cwd, streams: run.streams })
+    const parse = parser({ cwd: run.cwd, streams: run.streams, secrets })
+    run.rest = parse.rest
     const named = event => event.type === 'started' && !event.model && model ? { ...event, model } : event
     const ending = createEnding()
     let stderr = ''
@@ -544,7 +553,7 @@ export function createRunner({
         }
       }
     })
-    child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-2000) })
+    child.stderr.on('data', chunk => { stderr = hiding(child, secrets).tail(chunk, 2000) })
     child.stdin.end(run.prompt)
     void launched.closed.then(({ code, error, left }) => {
       void drop()
@@ -557,7 +566,7 @@ export function createRunner({
     async function closedInCheck(code) {
       run.reportOpen?.resolve(false)
       await Promise.race([run.check, ...(run.state === 'stopping' ? [sleep(draftWaitMs)] : [])])
-      run.checkReply = await checkReply(run.cwd, run.checkMarker)
+      run.checkReply = await checkReply(run.cwd, run.checkMarker, secrets)
       closed(code)
     }
     async function closed(code, limit) {
@@ -836,7 +845,7 @@ export function createRunner({
   }
 
   async function learnRepos() {
-    repos = await reportRepos(home)
+    repos = await reportRepos(home, log)
     refreshPoll()
   }
 
@@ -1022,7 +1031,7 @@ export function createRunner({
     },
     async close() {
       stop('closed')
-      for (const run of runs.values()) { clearInterval(run.beat); kill(run) }
+      for (const run of runs.values()) { sendRest(run); save(run); clearInterval(run.beat); kill(run) }
       if (saveTimer) saveAll()
       await Promise.all([...[...runs.values(), ...jobs].flatMap(r => [r.over, r.working]), host.close()])
       if (saveTimer) saveAll()

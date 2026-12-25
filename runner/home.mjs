@@ -3,15 +3,22 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { checkName } from './command.mjs'
 import { startOf } from './family.mjs'
+import { hiding } from './redact.mjs'
+import { secretsOf } from './source.mjs'
 
 const WINDOWS = process.platform === 'win32'
+export const MAX_REPO_NAME = 100
 const system32 = (...names) => join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', ...names)
 
 export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')) {
   const path = name => join(home, name)
   const ensure = () => mkdirSync(home, { recursive: true, mode: 0o700 })
   const journals = runJournals(path('runner-runs'))
+  const readConfig = () => readJson(path('runner.json'))
+  const readSources = () => readJson(path('sources/list.json'), 'Move it away and add your AI addresses again.') ?? {}
+  const secrets = () => [() => readConfig()?.token, () => Object.values(readSources()).flatMap(secretsOf)].flatMap(read => { try { return read() ?? [] } catch { return [] } })
 
   return {
     home,
@@ -21,7 +28,8 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
     disconnected: path('disconnected'),
     background: path('background.pid'),
     ensure,
-    readConfig: () => readJson(path('runner.json')),
+    readConfig,
+    secrets,
     writeConfig(config) {
       ensure()
       writePrivate(path('runner.json'), config)
@@ -39,7 +47,12 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
     repos: path('repos.json'),
     readRepos() {
       const saved = readJson(path('repos.json'), 'Fix it, or move it away and add your repositories again.')
-      return Array.isArray(saved?.repositories) ? saved.repositories : []
+      const known = secrets()
+      const whole = check => String(check?.name).endsWith('…') ? { ...check, name: checkName(check.command, known) } : check
+      const named = repo => repo && ({
+        ...repo, ...(repo?.name?.length >= MAX_REPO_NAME && { name: hiding({}, known).push(repo.name).trim() || repo.key }), ...(Array.isArray(repo?.checks) && { checks: repo.checks.map(whole) }),
+      })
+      return Array.isArray(saved?.repositories) ? saved.repositories.map(named) : []
     },
     writeRepos(repositories) {
       ensure()
@@ -48,7 +61,7 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
     sources: path('sources'),
     sourceList: path('sources/list.json'),
     sessions: path('hub-sessions'),
-    readSources: () => readJson(path('sources/list.json'), 'Move it away and add your AI addresses again.') ?? {},
+    readSources,
     writeSources(sources) {
       mkdirSync(path('sources'), { recursive: true, mode: 0o700 })
       writePrivate(path('sources/list.json'), sources)
