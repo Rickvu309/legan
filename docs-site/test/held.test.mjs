@@ -79,6 +79,12 @@ test('the Telegram page names notices and /pause only once notices are on', () =
   }
 })
 
+test('the Email page names notices by email only once they are on', () => {
+  const page = readFileSync(join(import.meta.dirname, '../content/docs/channels/email.mdx'), 'utf8')
+  assert.doesNotMatch(mdxToMarkdown(page, { open: { mailNotices: false } }), /notice|unsubscribe/i)
+  assert.match(mdxToMarkdown(page, { open: { mailNotices: true } }), /## Get notices by email[\s\S]*unsubscribe/)
+})
+
 test('the docs do not name the conversation in the product list while its page still waits', () => {
   assert.ok(OPEN.conversation || !ON_FOR_EVERYONE.BOT_THREAD, 'BOT_THREAD is on for everyone: set conversation to true in docs-site/src/held.mjs too')
 })
