@@ -11,6 +11,7 @@ import { compactEvents } from './compact.ts'
 import { asSignedIn, ownOnly, standIns } from './hub.ts'
 import { lineUp, type InLine, type Job } from './line.ts'
 import { LIVE, UPDATE_COMMANDS, foldMore, inLeganWords, shownFold, startFold, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
+import { cut } from './outsideText.ts'
 import { MESSAGE_CHARS, PROMPT_BREAK, QUESTION_PREFIX, buildPrompt, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
 import { CHAT_NOTE, NOT_HELD, cleanRuns, heldReach, isOutsideFile, leftOutNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
@@ -245,7 +246,7 @@ const WINDOW = /^[a-z0-9_]{1,40}$/
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 const newLease = () => 'lease_' + randomBytes(32).toString('base64url')
 const iso = (date: Date | null) => (date ? date.toISOString() : null)
-const str = (value: unknown, max: number) => (typeof value === 'string' ? value.slice(0, max) : null)
+const str = (value: unknown, max: number) => (typeof value === 'string' ? cut(value, max) : null)
 const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null)
 
 function soundLimit(value: unknown): PlanLimit {
@@ -780,7 +781,7 @@ const CHOICES = 4
 
 function withChoices(event: IncomingEvent): IncomingEvent {
   const [text = '', ...choices] = (str(event['text'], 10_000) ?? '').split('||').map(part => part.trim())
-  const listed = [...new Set(choices.filter(Boolean).map(choice => choice.slice(0, 200)))].slice(0, CHOICES)
+  const listed = [...new Set(choices.filter(Boolean).map(choice => cut(choice, 200)))].slice(0, CHOICES)
   return { ...event, text, ...(listed.length > 1 && { choices: listed }) }
 }
 
