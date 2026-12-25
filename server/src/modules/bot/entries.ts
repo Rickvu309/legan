@@ -158,8 +158,16 @@ export async function byRef(db: Queryable, accountId: AccountId, refs: readonly 
   return rows[0] ?? null
 }
 
+export const idOf = async (tx: Queryable, accountId: AccountId, key: string): Promise<string | null> =>
+  (await tx.query<{ id: string }>('select id from bot_entries where account_id = $1 and key = $2', [accountId, key])).rows[0]?.id ?? null
+
+const TO_UNKNOWN = 'toUnknown'
+
+export const repliedTo = (entry: string, to: string): string => `coalesce(${to}, case when ${entry}.content ? '${TO_UNKNOWN}' then 'unknown' end)`
+
 export async function record(tx: Queryable, accountId: AccountId, entry: NewEntry): Promise<string> {
   const belongsTo = entry.belongsTo ?? (await byRef(tx, accountId, entry.repliesTo ?? []))?.id ?? null
+  const content = { ...('content' in entry && entry.content), ...(entry.author === 'person' && !belongsTo && entry.repliesTo?.length && { [TO_UNKNOWN]: true }) }
   const made = await tx.query<{ id: string }>(
     `insert into bot_entries (id, account_id, key, kind, subkind, author, origin, channel, item_id, text, content, reason, held_back, belongs_to, refs, expires_at, at, changed_at, own_only)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, $18)
@@ -175,7 +183,7 @@ export async function record(tx: Queryable, accountId: AccountId, entry: NewEntr
       entry.channel,
       entry.itemId ?? null,
       'text' in entry ? entry.text : null,
-      JSON.stringify('content' in entry ? entry.content : {}),
+      JSON.stringify(content),
       'reason' in entry ? entry.reason : null,
       entry.heldBack ?? null,
       belongsTo,
@@ -185,9 +193,9 @@ export async function record(tx: Queryable, accountId: AccountId, entry: NewEntr
       entry.ownOnly ?? null,
     ],
   )
-  const row = made.rows[0] ?? (await tx.query<{ id: string }>('select id from bot_entries where account_id = $1 and key = $2', [accountId, entry.key])).rows[0]
-  if (!row) throw new Error(`The entry ${entry.key} vanished while it was being written.`)
-  return row.id
+  const id = made.rows[0]?.id ?? await idOf(tx, accountId, entry.key)
+  if (!id) throw new Error(`The entry ${entry.key} vanished while it was being written.`)
+  return id
 }
 
 export async function join(tx: Queryable, accountId: AccountId, key: string, more: { text: string | null; files: EntryFile[]; refs: string[]; origin: 'own' | 'outside'; at: Date }): Promise<void> {

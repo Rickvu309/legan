@@ -2,7 +2,7 @@ import type { AccountId, Queryable, Tx } from '../../platform/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Origin } from './entries.ts'
-import { factsOf, SAID_NOW } from './facts.ts'
+import { factsOf, noteIn, SAID_NOW } from './facts.ts'
 import { hiddenAmong } from './hidden.ts'
 import { mark } from './marks.ts'
 import type { Need } from './needs.ts'
@@ -82,7 +82,7 @@ export async function writePrompt(tx: Tx, { records, documents }: { records: Pic
   const told = [...recent, ...shown.values()].flatMap(past => (past.is === 'named' ? past.work.map(work => work.item) : past.is === 'card' ? [past.item] : []))
   return {
     given: [...new Set([...told, ...needs.flatMap(need => need.issue ?? [])])].filter(id => known.has(id)),
-    prompt: buildTurnPrompt({ ...turn, now: turn.now && { ...turn.now, needs }, open, replies, recent: recent.toReversed(), found: [], facts: (await factsOf(tx, accountId)).map(fact => fact.text) }, mark),
+    prompt: buildTurnPrompt({ ...turn, now: turn.now && { ...turn.now, needs }, open, replies, recent: recent.toReversed(), found: [], facts: (await factsOf(tx, accountId)).map(fact => noteIn(fact.text)) }, mark),
     ownOnly: answering.size > 0 && ownWords === answering.size && allOwn && needs.every(need => need.hidden || typeof need.issue === 'string' && theirs.has(need.issue)) && !strangeFacts,
   }
 }

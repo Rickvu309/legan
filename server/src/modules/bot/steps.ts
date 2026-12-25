@@ -1,6 +1,6 @@
 import { newId, ToolRefused, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { APP, lockConversation, saidLater, seenFrom } from './entries.ts'
+import { APP, lockConversation, repliedTo, saidLater, seenFrom } from './entries.ts'
 import { mark } from './marks.ts'
 import type { Voice } from './voice.ts'
 import { firstWords, fit, givenIn, safeTitle } from './words.ts'
@@ -63,7 +63,7 @@ async function proposalFor(tx: Tx, accountId: AccountId, turnId: string): Promis
 
 async function pointsAt(tx: Tx, turnId: string): Promise<{ given: 'yes' | 'no' | null; to: string | null; wasQuestion: boolean }[]> {
   const { rows } = await tx.query<{ text: string | null; to: string | null; was_question: boolean }>(
-    `select e.text, b.id as "to", coalesce(b.kind = 'question' and b.reason = 'turn', false) as was_question
+    `select e.text, ${repliedTo('e', 'b.id')} as "to", coalesce(b.kind = 'question' and b.reason = 'turn', false) as was_question
      from bot_turn_entries m join bot_entries e on e.id = m.entry_id
      left join bot_entries b on b.id = e.belongs_to and not exists (select 1 from bot_turn_entries own where own.turn_id = m.turn_id and own.entry_id = b.id)
      where m.turn_id = $1`,
