@@ -1,4 +1,4 @@
-import type { AgentId, QueuedCause, SourceComputer, WorkKind } from '../../../../shared/index.ts'
+import type { AgentId, ComputersPages, QueuedCause, SourceComputer, WorkKind } from '../../../../shared/index.ts'
 import { parseId } from '../../platform/index.ts'
 import { isHubKey } from '../machines/index.ts'
 import { UPDATE_COMMANDS } from './fold.ts'
@@ -13,7 +13,9 @@ export const isAddress = (source: string | null) => parseId('asrc', source?.spli
 
 const IN_THE_FACTORY: ReadonlySet<WorkKind> = new Set(['factory_chat', 'build', 'test', 'delivery', 'checks'])
 
-export const computersPage = (kind: WorkKind): string => (IN_THE_FACTORY.has(kind) ? 'Settings, Computers' : 'Router')
+export const COMPUTERS_PAGES: ComputersPages = { task: 'Router', factory: 'Settings, Computers' }
+
+export const computersPage = (kind: WorkKind): string => (IN_THE_FACTORY.has(kind) ? COMPUTERS_PAGES.factory : COMPUTERS_PAGES.task)
 
 export const buildsAgain = (kind: WorkKind): boolean => kind === 'build' || kind === 'test'
 

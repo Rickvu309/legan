@@ -2,6 +2,8 @@ import type { AgentId, QueuedCause } from './agents.ts'
 
 export type WorkKind = 'chat' | 'document' | 'message' | 'thread' | 'factory_chat' | 'build' | 'test' | 'delivery' | 'checks'
 
+export type ComputersPages = { task: 'Router'; factory: 'Settings, Computers' }
+
 export type AiKind = Exclude<WorkKind, 'delivery' | 'checks'>
 
 export type SourceReason = 'picked' | 'your_setting' | 'default_agent' | 'continues' | 'sent_by_hand' | 'built_here'
