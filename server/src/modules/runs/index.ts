@@ -5,7 +5,7 @@ import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, whole, type Tx } from '../../platform/index.ts'
 import type { SourceAnswer, SourcePick, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -531,7 +531,7 @@ export const runs: Module<RunsHandle> = {
       routes(app) {
         app.post('/runs', async c => {
           const accountId = await accounts.requireAccount(c)
-          const body = startBody.parse(await c.req.json())
+          const body = startBody.parse(whole(await c.req.json()))
           const { inputs, missing } = await attached(accountId, body.files)
           if (missing) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
           const run = await start(accountId, {
@@ -555,7 +555,7 @@ export const runs: Module<RunsHandle> = {
         })
         app.post('/runs/resolve', async c => {
           const accountId = await accounts.requireAccount(c)
-          const { files: listed, ...ask } = resolveBody.parse(await c.req.json())
+          const { files: listed, ...ask } = resolveBody.parse(whole(await c.req.json()))
           const { inputs } = await attached(accountId, listed)
           return c.json(await store.resolve(accountId, { ...ask, inputs }))
         })
@@ -584,12 +584,12 @@ export const runs: Module<RunsHandle> = {
         })
         app.post('/runs/:id/answer', async c => {
           const accountId = await accounts.requireAccount(c)
-          const body = answerBody.parse(await c.req.json())
+          const body = answerBody.parse(whole(await c.req.json()))
           return c.json({ run: await answer(accountId, runParam(c), body) })
         })
         app.post('/runs/:id/rerun', async c => {
           const accountId = await accounts.requireAccount(c)
-          const body = rerunBody.parse(await c.req.json())
+          const body = rerunBody.parse(whole(await c.req.json()))
           return c.json({ run: await rerun(accountId, runParam(c), body) })
         })
         app.get('/runner/runs/:id/inputs/:fileId', async c => {
@@ -615,7 +615,7 @@ export const runs: Module<RunsHandle> = {
         })
         app.post('/runner/runs/:id/names', async c => {
           const machine = await computers.requireMachine(c)
-          const { leaseToken } = namesBody.parse(await c.req.json())
+          const { leaseToken } = namesBody.parse(whole(await c.req.json()))
           return c.json({ files: await store.namesFor(machine, runParam(c), leaseToken) })
         })
         app.post('/runner/runs/:id/events', async c => {
@@ -623,7 +623,7 @@ export const runs: Module<RunsHandle> = {
           const runId = runParam(c)
           const length = Number(c.req.header('content-length') ?? 0)
           if (length > MAX_EVENTS_BODY) throw new HttpError(413, 'events_too_large', 'Send fewer events at once.')
-          const body = eventsBody.parse(await c.req.json())
+          const body = eventsBody.parse(whole(await c.req.json()))
           for (const event of body.events) {
             if (Buffer.byteLength(JSON.stringify(event)) > MAX_EVENT_BYTES) throw new HttpError(413, 'event_too_large', 'One event is too large.')
           }
