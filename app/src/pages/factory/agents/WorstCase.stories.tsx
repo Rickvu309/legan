@@ -18,6 +18,7 @@ const PATH = '/factory/invoices/agents'
 const MANY = 200
 const CHANGED = 60
 const LONG_TITLE = 'Gửi một lời nhắc duy nhất cho từng khách hàng ba ngày trước khi hóa đơn đến hạn, bằng đúng ngôn ngữ mà khách hàng đã chọn trong hồ sơ'
+const LONG_CHECK = 'integration_tests_postgres_read_replica_eu_west'
 
 const chat = (n: number): AgentSession => {
   const id = `chat-${n}`, at = new Date(Date.UTC(2027, 0, 12, 3) - n * 3_600_000).toISOString()
@@ -66,6 +67,14 @@ const manyFiles = () => {
 }
 
 const workspace = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('region', { name: 'Workspace' }))
+
+function boxOf(el: Element, start?: number, end?: number): DOMRect {
+  const range = el.ownerDocument.createRange()
+  range.selectNodeContents(el)
+  if (start !== undefined) range.setStart(el.firstChild!, start)
+  if (end !== undefined) range.setEnd(el.firstChild!, end)
+  return range.getBoundingClientRect()
+}
 
 export const TwoHundredChats: Story = {
   ...page(PATH, { setup: () => { smallProject(); update({ agentSessions: Array.from({ length: MANY }, (_, i) => chat(i)) }) } }),
@@ -136,5 +145,28 @@ export const LongBuildTitleAt320: Story = {
       await userEvent.unhover(button)
       await waitFor(() => expect(body.queryByRole('tooltip')).toBeNull())
     }
+  },
+}
+
+const longCheck = (one: WorkAttempt): WorkAttempt => {
+  const command = 'npm run test:integration'
+  return { ...one, checks: [{ name: LONG_CHECK, command }], evidence: one.evidence && { ...one.evidence, checks: [{ name: LONG_CHECK, command, status: 'failed', exitCode: 1, durationMs: 48_000, log: '1 of 212 tests failed' }] } }
+}
+
+export const LongCheckName: Story = {
+  ...page(`${PATH}?show=review`, { setup: show({ 'WO-10': { attempt: longCheck } }) }),
+  name: 'A check with one long word as its name',
+  play: async ({ canvasElement }) => { await expect(await (await workspace(canvasElement)).findByText(LONG_CHECK)).toBeVisible() },
+}
+
+export const LongCheckNameAt320: Story = {
+  ...inFrame(`${ID}--long-check-name`, 320, 'Checks at 320 px'),
+  name: 'A check with one long word as its name, 320 px: the name never lies over its result',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, `${ID}--long-check-name`, (found: Document) => found.querySelector('.fac-work .fac-at-check-name'))
+    const name = boxOf(doc.querySelector('.fac-work .fac-at-check-name')!)
+    const result = doc.querySelector('.fac-work .fac-at-check-words')!.getBoundingClientRect()
+    await expect(name.width).toBeGreaterThan(0)
+    await expect(name.right <= result.left + 1 || name.bottom <= result.top + 1, `the name ends at ${name.right}, the result starts at ${result.left}`).toBe(true)
   },
 }
