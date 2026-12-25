@@ -6,7 +6,7 @@ import { isHubKey, type Computer, type ComputerAgent, type MachineChange, type M
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import type { AgentRun, AgentSession, CheckedCommit, Computer as SharedComputer, PlanLimit, PullRequest, QueuedCause, RunChoice, SourceAnswer, SourcePick, SourcePlace, Stored, WorkAnswer, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
 import { answerFor, choose, namesItsOwn, NOT_YOUR_SOURCE, placeAgain, type Asked, type Choice, type Known } from './choose.ts'
-import { documentsOf, readContext, type RunFile } from './context.ts'
+import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
 import { compactEvents } from './compact.ts'
 import { asSignedIn, ownOnly, standIns } from './hub.ts'
 import { lineUp, type InLine, type Job } from './line.ts'
@@ -1518,10 +1518,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function ownFiles(accountId: AccountId, runId: RunId): Promise<RunFile[]> {
-    const { rows } = await db.query<Pick<RunRow, 'inputs'>>('select inputs from runs_runs where account_id = $1 and id = $2', [accountId, runId])
-    const inputs = rows[0]?.inputs ?? []
+    const { rows } = await db.query<{ inputs: RunFile[]; noted: boolean }>('select inputs, given is not null as noted from runs_runs where account_id = $1 and id = $2', [accountId, runId])
+    const { inputs, noted } = rows[0] ?? { inputs: [], noted: true }
     const handed = new Set(inputs.flatMap(({ document, path }) => (document ? [path, `${path}.txt`] : [])))
-    return inputs.filter(({ path }) => !handed.has(path))
+    return inputs.filter(({ path }) => !handed.has(path) && (noted || path.startsWith(INPUT_FOLDER)))
   }
 
   async function queueOnce(accountId: AccountId, input: QueueInput): Promise<RunView | null> {

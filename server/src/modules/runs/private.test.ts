@@ -485,3 +485,13 @@ test('what a run was given is every issue, source, document and file of its chat
   assert.deepEqual((await s.runs.givenTo(s.accountId, last)).toSorted(), ['OPEN', 'doc-1', 'doc-2', 'doc-3'])
   assert.deepEqual(await s.runs.givenTo(newAccount(), last), [])
 })
+
+test('starting again a run from before the note hands over what the person attached and no old copy', async () => {
+  const s = await bench()
+  const inputs = await Promise.all(['inputs/mine.txt', 'reference/Pay list.md', 'report.md'].map(async path => ({ path, fileId: (await s.files.put(s.accountId, { name: path, body: Buffer.from(path), source: 'upload' })).id })))
+  const run = await s.runs.start(s.accountId, { sessionId: 'ses-1', issueId: 'OPEN', agent: 'claude', message: 'Compare them', inputs })
+  await s.ends(await s.claimed(), { type: 'done', text: 'Done.', files: [] })
+  await s.platform.db.query('update runs_runs set given = null where id = $1', [run.id])
+  await s.runs.rerun(s.accountId, run.id)
+  assert.deepEqual((await s.claimed()).inputs.map(input => input.path), ['inputs/mine.txt'])
+})
