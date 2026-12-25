@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { copyFile, cp, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { cleanEnv } from '../acceptance/clean-env.mjs'
 import { MARGIN } from './ledger.mjs'
 
 export const CRITERIA = [
@@ -27,7 +28,6 @@ const SOURCES = join(import.meta.dirname, 'sources')
 const withoutUrls = text => String(text).replace(/https?:\/\/\S+/g, '[url]')
 
 const claude = () => [process.env.OUTCOME_JUDGE_CLAUDE, join(homedir(), '.local/bin/claude')].find(p => p && existsSync(p)) ?? 'claude'
-const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_PID|CLAUDE_AGENT_SDK_|CLAUDE_EFFORT|LEGAN_)/.test(k)))
 
 export function judgePrompt({ kind, lang, task, text, pageNames, sourceNames = [] }) {
   const step = task?.steps?.find(s => s.kind === kind)
@@ -91,7 +91,7 @@ export async function ask(prompt, { cwd, model, effort = null, ledger = null, ca
 function call(prompt, { cwd, model, effort = null, cap = null, paid = () => {} }) {
   const args = ['-p', '--model', model, '--output-format', 'json', '--tools', 'Read', '--allowedTools', 'Read', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence', ...(effort ? ['--effort', effort] : []), ...(cap ? ['--max-budget-usd', String(cap)] : [])]
   return new Promise((ok, fail) => {
-    const child = spawn(claude(), args, { cwd, env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'] })
+    const child = spawn(claude(), args, { cwd, env: cleanEnv(process.env, { real: true }), stdio: ['pipe', 'pipe', 'pipe'] })
     let out = '', err = ''
     const timer = setTimeout(() => child.kill('SIGKILL'), 15 * 60_000)
     child.stdout.on('data', d => (out += d))
