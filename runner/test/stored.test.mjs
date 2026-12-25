@@ -121,7 +121,7 @@ test('no command of a build may read what a broken-off save of a closed file lef
   const others = ['runner.json.tmp', 'runner.json.a1.tmp', 'runner.json.12.tmp.txt', 'my-runner.json.12.tmp', 'repos.json.12.tmp']
   for (const name of [...left, ...others]) put(home, name, 'made-up')
   const closed = closedTo().filter(path => path.startsWith(home.home)).map(path => path.slice(home.home.length + 1))
-  assert.deepEqual(closed.sort(), ['accounts.key', 'accounts.shared-key', 'hub', 'hub-sessions', 'hub-use.json', 'runner.json', 'sources', ...left].sort())
+  assert.deepEqual(closed.sort(), ['accounts.key', 'accounts.shared-key', 'hub', 'hub-sessions', 'hub-use.json', 'runner.json', 'sources', 'unsent', ...left].sort())
 })
 
 test('a shared key that arrives while a job runs is hidden at once in what that job says', UNIX, async t => {

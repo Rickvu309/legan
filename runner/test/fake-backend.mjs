@@ -223,7 +223,8 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
         return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
       }
       if (events.some(event => Buffer.byteLength(JSON.stringify(event)) > 256 * 1024)) return send(res, 413, error('event_too_large', 'One event is too large.'))
-      if (run.onPost.some(hook => hook(events))) return req.socket.destroy()
+      let fault
+      if (run.onPost.some(hook => (fault = hook(events)))) return fault.status ? send(res, fault.status, error(fault.code ?? 'internal', 'Refused.')) : req.socket.destroy()
       run.posts++
       run.leaseUntil = Date.now() + leaseMs
       for (const event of events) {
