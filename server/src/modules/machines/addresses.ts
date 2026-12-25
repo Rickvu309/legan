@@ -62,7 +62,7 @@ export function checkOf(row: Pick<Row, 'host' | 'name' | 'rev' | 'check_rev' | '
 
 export type AddressAsk = { type: 'check'; check: string; source: string }
 
-export type Addressing = { part: Part; asks(machineId: MachineId, checking: readonly string[]): Promise<AddressAsk[]> }
+export type Addressing = { part: Part; asks(on: { machineId: MachineId; accountId: AccountId }, checking: readonly string[]): Promise<AddressAsk[]> }
 
 const placeIn = ({ facts, local_id, rev }: Row) => facts?.addresses?.find(place => place.id === local_id && place.rev === rev) ?? null
 const online = ({ last_seen_at }: Row, now: Date) => freshness(last_seen_at, now).status === 'online'
@@ -75,19 +75,20 @@ function shown(row: Row, now: Date): AddressState[] {
   return [{ source: row.id, text: row.kind === 'local' ? null : placeText(place, row.host, row.name), warning: place.open ? OPEN : null, mayCheck: online(row, now), check: checkOf(row, now) }]
 }
 
-export function createAddressing({ platform, requireAccount, requireMachine }: PartContext): Addressing {
+export function createAddressing({ platform, requireAccount, requireMachine }: PartContext, inUse: (accountId: AccountId) => boolean): Addressing {
   const { db, clock } = platform
 
-  const rowsOf = async (accountId: AccountId, machineId: string) => (await db.query<Row>(
+  const rowsOf = async (accountId: AccountId, machineId: string) => (!inUse(accountId) ? [] : (await db.query<Row>(
     `select s.id, s.host, s.kind, s.local_id, s.rev, c.name, c.last_seen_at, n.facts, k.rev as check_rev, k.asked_at, k.result, k.checked_at
      from machines_sources s join machines_computers c on c.id = s.machine_id and c.revoked_at is null
        left join machines_networks n on n.machine_id = c.id left join machines_address_checks k on k.source_id = s.id
      where s.account_id = $1 and coalesce(c.owner_id, c.account_id) = $1 and s.machine_id = $2 and s.gone_at is null order by s.id`,
     [accountId, machineId],
-  )).rows
+  )).rows)
 
   return {
-    async asks(machineId, checking) {
+    async asks({ machineId, accountId }, checking) {
+      if (!inUse(accountId)) return []
       const { rows } = await db.query<{ id: string; local_id: string }>(
         `select k.id, s.local_id from machines_address_checks k join machines_sources s on s.id = k.source_id and s.rev = k.rev
          where s.machine_id = $1 and s.gone_at is null and k.result is null and k.asked_at > $2 and k.id <> all($3) order by k.id`,
@@ -122,9 +123,9 @@ export function createAddressing({ platform, requireAccount, requireMachine }: P
           return c.body(null, 202)
         })
         app.post('/runner/checks', async c => {
-          const { machineId } = await requireMachine(c)
+          const { machineId, accountId } = await requireMachine(c)
           const { check, result } = answerBody.parse(await c.req.json())
-          await db.query(
+          if (inUse(accountId)) await db.query(
             `update machines_address_checks k set result = $3, checked_at = $4 from machines_sources s
              where s.id = k.source_id and s.machine_id = $1 and k.id = $2 and k.result is null`,
             [machineId, check, result, clock.now()],

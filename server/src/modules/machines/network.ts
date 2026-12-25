@@ -134,7 +134,7 @@ const sideOf = (row: Row): Side => ({ name: row.name, os: row.os, lastSeenAt: ro
 
 type JoinRow = HubJoin & { hub: MachineId }
 
-export function createNetworks({ platform, requireAccount, mayBuild }: PartContext, hubsOpen: (accountId: AccountId) => boolean): Part {
+export function createNetworks({ platform, requireAccount, mayBuild }: PartContext, hubsOpen: (accountId: AccountId) => boolean, addressesInUse: (accountId: AccountId) => boolean): Part {
   const { db, clock } = platform
 
   async function others(tx: Tx, accountId: AccountId, machineId: MachineId | null): Promise<OtherComputers | null> {
@@ -166,10 +166,10 @@ export function createNetworks({ platform, requireAccount, mayBuild }: PartConte
   }
 
   return {
-    async reported(tx, { machineId }, report) {
+    async reported(tx, { accountId, machineId }, report) {
       if (!report.network) return
       const { addresses, ...facts } = report.network
-      const network: NetworkFacts = { ...facts, ...(platform.config.ownSources && addresses && { addresses }) }
+      const network: NetworkFacts = { ...facts, ...(addresses && addressesInUse(accountId) && { addresses }) }
       const { rows } = await tx.query<{ facts: NetworkFacts }>('select facts from machines_networks where machine_id = $1', [machineId])
       if (isDeepStrictEqual(rows[0]?.facts, network)) return
       await tx.query(
