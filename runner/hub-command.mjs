@@ -7,11 +7,12 @@ import { Writable } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Revoked, Unreachable, createApi } from './api.mjs'
 import { leganHere, usage } from './command.mjs'
+import { alive } from './home.mjs'
 import { FORMS, hiddenBy, named, newAccount, readAddress, readForm, readKey, readLabel, readModels, switched, without } from './hub-accounts.mjs'
 import { newKey } from './hub-callers.mjs'
 import { createHub } from './hub-listen.mjs'
 import { hubRun } from './hub-run.mjs'
-import { bornAt, endLeft, hubLoop, hubServiceOf, isStill } from './hub-service.mjs'
+import { endLeft, foundAgain, hubLoop, hubServiceOf, isStill, recordOf } from './hub-service.mjs'
 import { hubStore } from './hub-store.mjs'
 import { real } from './reach.mjs'
 import { splitAddress, tailnetOf, withPort } from './tailscale.mjs'
@@ -113,10 +114,7 @@ const reaches = address => new Promise(ok => {
   socket.once('error', () => say(false))
 })
 
-async function living(store) {
-  const live = store.live()
-  return live && await isStill(live) ? live : null
-}
+const living = store => foundAgain(store.live() ?? undefined)
 
 async function running(store) {
   const live = await living(store)
@@ -141,15 +139,14 @@ function newVersion(home, own) {
   return current && current !== own && dirname(current) === dirname(own) && existsSync(join(current, 'cli.mjs')) ? basename(current) : null
 }
 
-export async function hubService({ home, store, network, log, finishMs = FINISH_MS, lookMs = LOOK_MS, patienceMs = PATIENCE_MS, own = real(import.meta.dirname) }) {
+export async function hubService({ home, store, network, log, finishMs = FINISH_MS, lookMs = LOOK_MS, patienceMs = PATIENCE_MS, endMs, killMs, own = real(import.meta.dirname) }) {
   const settings = store.settings()
   if (!settings.on) { log('The hub is off.'); return 0 }
-  const started = await bornAt(process.pid)
   const hub = createHub({ home, network, log })
   const ending = new AbortController()
   const end = () => ending.abort()
-  process.once('SIGTERM', end)
-  process.once('SIGINT', end)
+  process.on('SIGTERM', end)
+  process.on('SIGINT', end)
   const fail = error => {
     log(`The hub stopped on an error: ${error.code ?? error.name}.`)
     process.exit(1)
@@ -172,17 +169,23 @@ export async function hubService({ home, store, network, log, finishMs = FINISH_
     const version = newVersion(home, own)
     if (!version) return false
     if (!waitingSince && hub.open()) log(`Legan runner ${version} is here. The hub moves to it when no answer is open.`)
-    waitingSince ??= Date.now()
-    if (hub.open() && Date.now() - waitingSince < patienceMs) return false
+    waitingSince ??= performance.now()
+    if (hub.open() && performance.now() - waitingSince < patienceMs) return false
     log(`The hub moves to Legan runner ${version}.`)
     return true
   }
   let moving = false
   try {
+    const me = { ...await recordOf(process.pid), address: null }
     const left = store.leftBehind()
-    store.setLive({ pid: process.pid, started, address: null })
-    await endLeft(left)
-    if (!ending.signal.aborted) await hub.start()
+    store.setLive({ ...me, before: left.filter(({ pid }) => alive(pid)) })
+    const stuck = await endLeft(left, endMs, killMs)
+    if (stuck) {
+      if (!await another()) store.setLive({ ...stuck, address: null, stuck: true })
+      log(`An earlier hub can’t be ended (process ${stuck.pid}), so this one doesn’t start.`)
+      return 1
+    }
+    if (!ending.signal.aborted && wanted() && !await another()) await hub.start()
     while (!ending.signal.aborted && wanted() && !(moving = mayMove()) && !await another()) await sleep(lookMs, null, { signal: ending.signal }).catch(() => {})
     log('The hub takes no new requests and finishes the open ones.')
   } finally {
@@ -216,7 +219,7 @@ export async function hubCommand(home, argv, print, options = {}) {
   const everyone = () => [...store.callers(), ...joined()]
 
   async function listens() {
-    for (const limit = Date.now() + startMs; Date.now() < limit; await sleep(100)) {
+    for (const limit = performance.now() + startMs; performance.now() < limit; await sleep(100)) {
       const live = await running(store)
       if (live) return live
     }
@@ -225,6 +228,8 @@ export async function hubCommand(home, argv, print, options = {}) {
   }
 
   async function waits() {
+    const live = await living(store)
+    if (live?.stuck) return `The hub is turned on, but it can’t start, because an earlier one can’t be ended (process ${live.pid}). Restart this computer, then run: ${command('on')}`
     const own = await network.address()
     if (!own) return 'The hub is turned on, and waits for Tailscale, which isn’t running or signed in on this computer. Start Tailscale, and the hub goes on by itself.'
     const { port } = store.settings()
@@ -274,9 +279,9 @@ export async function hubCommand(home, argv, print, options = {}) {
     store.saveSettings({ ...store.settings(), on: false })
     const gone = async () => !await isStill(live)
     if (live) {
-      const from = Date.now()
-      for (let told = false; !await gone() && Date.now() - from < finishMs + 5000; await sleep(100)) {
-        if (told || Date.now() - from < 2000) continue
+      const from = performance.now()
+      for (let told = false; !await gone() && performance.now() - from < finishMs + 5000; await sleep(100)) {
+        if (told || performance.now() - from < 2000) continue
         print(`Open answers have up to ${finishMs / 1000} seconds to finish.`)
         told = true
       }

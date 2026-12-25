@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { quiet } from './agents.mjs'
 import { leganHere } from './command.mjs'
+import { signalTo, startOfLiving } from './family.mjs'
 import { alive } from './home.mjs'
 import { openEnv } from './reach.mjs'
 import { hubStore } from './hub-store.mjs'
@@ -18,6 +19,7 @@ const CLI = fileURLToPath(new URL('./cli.mjs', import.meta.url))
 const FOLDERS = ['/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
 const STOP_SECONDS = 45
 const STOP_MS = 35_000
+const KILL_MS = 5000
 const AGAIN_MS = 5000
 const CLOCK_SLIP = 2
 const TICKS = 100
@@ -43,19 +45,31 @@ export async function bornAt(pid) {
   return Number.isNaN(at) ? null : at / 1000
 }
 
-export async function isStill({ pid, started } = {}) {
-  if (!Number.isInteger(pid) || pid <= 1 || !Number.isFinite(started) || !alive(pid)) return false
-  const born = await bornAt(pid)
-  return born !== null && Math.abs(born - started) <= CLOCK_SLIP
+export const recordOf = async pid => ({ pid, started: await bornAt(pid), start: startOfLiving(pid) })
+
+export async function foundAgain({ pid, started, start, ...rest } = {}) {
+  if (!Number.isInteger(pid) || pid <= 1 || !alive(pid)) return null
+  const now = startOfLiving(pid)
+  if (!now) return null
+  const same = start ? start === now : Math.abs(await bornAt(pid) - started) <= CLOCK_SLIP
+  return same ? { ...rest, pid, started, start: now } : null
 }
 
-export async function endLeft(left, waitMs = STOP_MS) {
+export const isStill = async one => !!await foundAgain(one)
+
+export async function endLeft(left, waitMs = STOP_MS, killMs = KILL_MS) {
+  let stuck = null
   for (const one of left) {
-    if (one.pid === process.pid || !await isStill(one)) continue
-    try { process.kill(one.pid, 'SIGTERM') } catch {}
-    for (const end = Date.now() + waitMs; alive(one.pid) && Date.now() < end;) await sleep(50)
-    if (await isStill(one)) try { process.kill(one.pid, 'SIGKILL') } catch {}
+    const old = one.pid === process.pid ? null : await foundAgain(one)
+    if (!old) continue
+    const ends = async (signal, ms) => {
+      signalTo(old.pid, signal)
+      for (const end = performance.now() + ms; performance.now() < end; await sleep(50)) if (!await isStill(old)) return true
+      return false
+    }
+    if (!await ends('SIGTERM', waitMs) && !await ends('SIGKILL', killMs)) stuck ??= old
   }
+  return stuck
 }
 
 const xml = text => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -160,7 +174,7 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
     runs: () => launchctl('print', target),
     async stop() {
       await launchctl('bootout', target)
-      for (const end = Date.now() + (STOP_SECONDS + 5) * 1000; await this.runs() && Date.now() < end;) await sleep(tryMs / 2)
+      for (const end = performance.now() + (STOP_SECONDS + 5) * 1000; await this.runs() && performance.now() < end;) await sleep(tryMs / 2)
     },
     async forget() { rmSync(this.file, { force: true }) },
     async start() {
@@ -226,7 +240,8 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
       await manager.stop()
       if (!keep) await manager.forget()
     }
-    await endLeft([store.loop(), ...store.leftBehind()].filter(Boolean))
+    const stuck = await endLeft([store.loop(), ...store.leftBehind()].filter(Boolean))
+    if (stuck) throw new Error(`The hub that runs on this computer can’t be ended (process ${stuck.pid}). Restart this computer, then try again.`)
   }
 
   return {
@@ -277,9 +292,7 @@ export async function removeHub(home, options) {
   return had
 }
 
-export async function hubLoop({ home, store, log, againMs = AGAIN_MS }) {
-  await endLeft([store.loop()].filter(Boolean))
-  store.setLoop({ pid: process.pid, started: await bornAt(process.pid) })
+export async function hubLoop({ home, store, log, againMs = AGAIN_MS, endMs, killMs }) {
   const ending = new AbortController()
   let child = null
   const end = () => {
@@ -301,6 +314,11 @@ export async function hubLoop({ home, store, log, againMs = AGAIN_MS }) {
     }
   }
   try {
+    for (let stuck; !ending.signal.aborted && (stuck = await endLeft([store.loop()].filter(Boolean), endMs, killMs));) {
+      log(`An earlier hub can’t be ended (process ${stuck.pid}). Legan tries again in ${againMs / 1000} seconds.`)
+      await sleep(againMs, null, { signal: ending.signal }).catch(() => {})
+    }
+    if (!ending.signal.aborted) store.setLoop(await recordOf(process.pid))
     while (!ending.signal.aborted) {
       const why = await one()
       if (why === 0 || ending.signal.aborted) break

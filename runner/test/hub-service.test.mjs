@@ -7,14 +7,16 @@ import os, { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { alive, legan } from '../home.mjs'
-import { bornAt, endLeft, hubLoop, hubServiceOf, removeHub } from '../hub-service.mjs'
+import { startOfLiving } from '../family.mjs'
+import { legan } from '../home.mjs'
+import { bornAt, endLeft, hubLoop, hubServiceOf, isStill, recordOf, removeHub } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { WITH_ME } from './hub-provider.mjs'
 import { eventually } from './harness.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
+const alive = pid => !!startOfLiving(pid)
 const SECRETS = { ANTHROPIC_API_KEY: 'sk-planted-in-the-terminal', LEGAN_CODE: 'planted-code' }
 
 const shows = folder => `\targuments = {\n\t\t${folder}/node/bin/node\n\t\t${folder}/runner/current/cli.mjs\n\t\thub\n`
@@ -300,6 +302,74 @@ test('only the process that was written down is ended, never another that has it
   const gone = once(child, 'exit')
   await endLeft([{ pid: child.pid, started }], 5000)
   assert.deepEqual(await gone, [null, 'SIGTERM'])
+})
+
+test('a process is known by its start, whatever the clock says, and versions before and after this one know each other', POSIX, async t => {
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+  t.after(() => child.kill('SIGKILL'))
+  const { store } = computer(t)
+  store.setLive({ ...await recordOf(child.pid), address: null })
+  store.setLoop(await recordOf(child.pid))
+  for (const record of [store.live(), store.loop()]) {
+    const { pid, started, start } = record
+    assert.ok(Math.abs(started - await bornAt(pid)) <= 2)
+    assert.equal(await isStill(record), true)
+    assert.equal(await isStill({ pid, started }), true)
+    assert.equal(await isStill({ pid, started: started + 21_600, start }), true)
+    assert.equal(await isStill({ pid, started, start: `${start}1` }), false)
+  }
+})
+
+const stubborn = async (t, onTerm) => {
+  const child = spawn(process.execPath, ['-e', `process.on("SIGTERM", () => { ${onTerm} }); console.log("up"); setInterval(() => {}, 1000)`], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+  t.after(() => child.kill('SIGKILL'))
+  await once(child.stdout, 'data')
+  return child
+}
+
+test('what doesn’t listen is killed, and is gone when the wait for it ends', POSIX, async t => {
+  for (let round = 0; round < 5; round++) {
+    const child = await stubborn(t, '')
+    assert.equal(await endLeft([await recordOf(child.pid)], 100), null)
+    assert.equal(alive(child.pid), false)
+    if (child.signalCode === null) await once(child, 'exit')
+    assert.equal(child.signalCode, 'SIGKILL')
+  }
+})
+
+test('a clock that jumps ahead doesn’t shorten the wait', POSIX, async t => {
+  const child = await stubborn(t, 'setTimeout(() => process.exit(), 800)')
+  const { now } = Date
+  t.after(() => { Date.now = now })
+  setTimeout(() => { Date.now = () => now() + 21_600_000 }, 200)
+  await endLeft([await recordOf(child.pid)])
+  assert.equal(alive(child.pid), false)
+  if (child.exitCode === null && child.signalCode === null) await once(child, 'exit')
+  assert.deepEqual([child.exitCode, child.signalCode], [0, null])
+})
+
+test('a process that has ended is gone, also when nobody asks how it ended', { skip: process.platform !== 'linux' && 'only read from /proc' }, async t => {
+  const parent = spawn('/bin/sh', ['-c', 'sleep 60 & echo $!; exec sleep 60'], { stdio: ['ignore', 'pipe', 'ignore'] })
+  t.after(() => parent.kill('SIGKILL'))
+  const [said] = await once(parent.stdout, 'data')
+  const pid = Number(said)
+  const from = performance.now()
+  assert.equal(await endLeft([await recordOf(pid)], 20_000), null)
+  assert.ok(performance.now() - from < 10_000)
+  assert.match(readFileSync(`/proc/${pid}/stat`, 'utf8'), /\) Z /)
+})
+
+test('a loop waits as long as an earlier one can’t be ended', { skip: (process.platform !== 'linux' || !existsSync('/proc/2') || process.getuid() === 0) && 'needs a process of another user' }, async t => {
+  const { home, store } = computer(t)
+  const theirs = await recordOf(2)
+  store.setLoop(theirs)
+  const lines = []
+  const loop = hubLoop({ home, store, againMs: 10, endMs: 50, killMs: 50, log: line => lines.push(line) })
+  await eventually(() => lines.length >= 2, 'two tries')
+  assert.deepEqual(store.loop(), theirs)
+  assert.match(lines[0], /can’t be ended \(process 2\)/)
+  process.emit('SIGTERM')
+  assert.equal(await loop, 0)
 })
 
 test('a slim Linux without ps still knows its own loop, so the hub stays one', { skip: process.platform !== 'linux' && 'only Linux can lack ps' }, async t => {

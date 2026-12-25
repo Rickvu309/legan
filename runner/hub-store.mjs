@@ -104,11 +104,14 @@ export function hubStore(home) {
       }
     },
     live,
-    setLive: ({ pid, started, address }) => write('live.json', { pid, started, address }),
+    setLive: ({ pid, started, start, address, stuck, before }) => write('live.json', { pid, started, start, address, stuck, before: before?.map(one => ({ pid: one.pid, started: one.started, start: one.start })) }),
     clearLive: () => live()?.pid === process.pid && rmSync(path('live.json'), { force: true }),
-    leftBehind: () => [live()].filter(Boolean),
+    leftBehind() {
+      const now = live()
+      return now ? [now, ...(now.before ?? [])] : []
+    },
     loop,
-    setLoop: ({ pid, started }) => write('background.json', { pid, started }),
+    setLoop: ({ pid, started, start }) => write('background.json', { pid, started, start }),
     clearLoop: () => loop()?.pid === process.pid && rmSync(path('background.json'), { force: true }),
     seen,
     keepSeen({ callers, everyMs = SEEN_MS, log }) {
