@@ -309,6 +309,7 @@ export const HubOff: Story = {
     await expect(await c.findByText('The hub on Workstation doesn’t answer.')).toBeVisible()
     await expect(c.getByRole('button', { name: 'Copy ~/.legan/bin/legan hub on' })).toBeVisible()
     await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
+    await document.fonts.ready
     const account = c.getByRole('button', { name: /Account/ })
     await userEvent.hover(account)
     await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('Hub on Workstation'), { timeout: 3000 })
