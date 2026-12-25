@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import './only-made-up.cjs'
 import { looksLikeKey, watchValues } from './kept-values.mjs'
+import { refuseRealPrograms } from './real-programs.mjs'
 
 const SESSION = /^(?:ANTHROPIC|CLAUDE|OPENAI|CODEX)|_PROXY$/i
 function opened(folder) {
@@ -30,6 +31,7 @@ Object.assign(process.env, {
   HOME: home, USERPROFILE: home, TMPDIR: temp, TMP: temp, TEMP: temp, LEGAN_HOME: join(home, '.legan'), CLAUDE_CONFIG_DIR: join(root, 'claude'), CODEX_HOME: join(root, 'codex'), LEGAN_OPENED: said,
   NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --require=${JSON.stringify(fileURLToPath(new URL('only-made-up.cjs', import.meta.url)))}`.trim(),
 })
+refuseRealPrograms(root)
 process.on('exit', () => {
   look(root)
   if (existsSync(said)) console.error(`Tests read only folders they made. These opened others:\n${readFileSync(said, 'utf8')}`)
