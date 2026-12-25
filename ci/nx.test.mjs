@@ -284,7 +284,7 @@ test('onboarding: a packages/demo project registered with lane:static and a cach
   for (const file of RUN_FILES) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
   for (const folder of ['remote', 'proof']) cpSync(join(import.meta.dirname, folder), join(dir, 'ci', folder), { recursive: true })
   for (const file of ['annotate.mjs', 'roles.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(dir, 'ci/verify/core', file))
-  for (const file of ['heavy-slot.mjs', 'retry-once.mjs']) cpSync(join(root, 'app/scripts', file), join(dir, 'app/scripts', file))
+  for (const file of ['heavy-slot.mjs', 'retry-once.mjs', 'a11y-width.mjs']) cpSync(join(root, 'app/scripts', file), join(dir, 'app/scripts', file))
   cpSync(join(root, LIST), join(dir, LIST), { recursive: true })
   symlinkSync(join(root, 'app/node_modules'), join(dir, 'app/node_modules'))
   write(dir, '.github/workflows/ci.yml', readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8'))
@@ -651,7 +651,7 @@ const workflowJobs = file => {
   return Object.fromEntries([...jobs.matchAll(/^ {2}([\w-]+):\n([\s\S]*?)(?=^ {2}[\w-]+:\n|(?![\s\S]))/gm)].map(([, name, body]) => [name, body]))
 }
 
-test('CI hands the remote cache token only to the ci/run.mjs step of the jobs that run cached Nx targets, each with a hard timeout, and the main token only on a push to main', () => {
+test('CI hands the remote cache token only to the ci/run.mjs step of the jobs that run cached Nx targets, each with a hard timeout, the main token only on a push to main, and no token while the repository variable NX_CACHE is off', () => {
   const jobs = workflowJobs('ci.yml')
   const withToken = Object.keys(jobs).filter(name => jobs[name].includes('NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN'))
   assert.deepEqual(withToken, ['static', 'cli-unit', 'server', 'runner', 'image'])
@@ -660,7 +660,7 @@ test('CI hands the remote cache token only to the ci/run.mjs step of the jobs th
     assert.match(jobs[name], new RegExp(`^ {6}- run: node ci/run\\.mjs ${name}\\n {8}env:\\n(?: {10}.*\\n)*? {10}NX_SELF_HOSTED_REMOTE_CACHE_SERVER: `, 'm'), `${name} hands the token to the ci/run.mjs step only, never to setup or install steps`)
     assert.equal(jobs[name].match(/NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN/g).length, 1, name)
     assert.match(jobs[name], /^ {10}NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https:\/\/nx-cache\.legan\.app$/m, name)
-    assert.match(jobs[name], /^ {10}NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: \$\{\{ github\.event_name == 'push' && secrets\.NX_CACHE_MAIN_TOKEN \|\| github\.event_name != 'push' && secrets\.NX_CACHE_PR_TOKEN \|\| '' \}\}$/m, name)
+    assert.match(jobs[name], /^ {10}NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: \$\{\{ vars\.NX_CACHE != 'off' && \(github\.event_name == 'push' && secrets\.NX_CACHE_MAIN_TOKEN \|\| github\.event_name != 'push' && secrets\.NX_CACHE_PR_TOKEN\) \|\| '' \}\}$/m, name)
   }
   for (const name of ['changes', 'comments', 'ci']) assert.ok(!jobs[name].includes('NX_SELF_HOSTED'), `${name} runs Nx live or not at all, so it gets no cache token`)
   for (const [name, body] of Object.entries(jobs)) {

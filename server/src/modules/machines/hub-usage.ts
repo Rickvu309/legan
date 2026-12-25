@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { HubUsageWeek } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type MachineId } from '../../platform/index.ts'
+import { HttpError, parseId, type AccountId, type MachineId } from '../../platform/index.ts'
 import { closed, notFound, type Hubs } from './hubs.ts'
 import type { Part, PartContext } from './parts.ts'
 import { text } from './poll.ts'
@@ -79,7 +79,9 @@ export function createHubUsage({ platform, requireAccount }: PartContext, { open
     })
   }
 
-  async function week(accountId: AccountId, hubId: string | undefined, from: string): Promise<HubUsageWeek> {
+  async function week(accountId: AccountId, hub: string, from: string): Promise<HubUsageWeek> {
+    const hubId = parseId('mach', hub)
+    if (!hubId) throw notFound()
     const { rows: [found] } = await db.query<WeekRow>(
       `with week as (
          select * from machines_hub_usage where hub_id = $1 and day >= $3::date and day < $3::date + $4::int

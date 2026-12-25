@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { CheckedCommit, PullRequest, WithoutChange, WorkCheck, WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
+import type { CheckedCommit, PullRequest, SaidByNumber, SaidPlace, WithoutChange, WorkCheck, WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
 
 export type BuildSpec = Extract<WorkSpec, { action: 'build' }>
 
@@ -30,12 +30,16 @@ const check = z.object({
   reason: z.string().transform(shortened).optional(),
   before: z.enum(['failed', 'passed', 'not_run']).optional().catch(undefined),
   beforeNote: z.string().transform(shortened).optional().catch(undefined),
-}).transform(({ reason, before, beforeNote, ...rest }): WorkCheck => ({ ...rest, ...(reason !== undefined && { reason }), ...(before && { before }), ...(before && beforeNote && { beforeNote }) }))
+  online: z.literal(true).optional().catch(undefined),
+  waits: z.literal(true).optional().catch(undefined),
+}).transform(({ reason, before, beforeNote, online, waits, ...rest }): WorkCheck => ({ ...rest, ...(reason !== undefined && { reason }), ...(before && { before }), ...(before && beforeNote && { beforeNote }), ...(online && { online }), ...(waits && { waits }) }))
 
 const touched = z.array(z.object({ path: line(4096), how: z.enum(['added', 'changed', 'deleted', 'switched_off', 'decides']) })).max(10_000)
 
 const without = z.object({ result: z.enum(['fail', 'pass', 'none', 'not_run']), log: uploaded, note: z.string().transform(shortened).optional() })
   .transform(({ note, ...rest }): WithoutChange => ({ ...rest, ...(note && { note }) }))
+
+const changedLists = z.object({ changed: z.array(line(4096)).min(1).max(100) })
 
 const evidence = z.object({
   repository: line(300),
@@ -50,7 +54,7 @@ const evidence = z.object({
   checks: z.array(check).max(50),
   touched: touched.optional().catch(undefined),
   without: without.optional().catch(undefined),
-  packages: z.object({ changed: z.array(line(4096)).min(1).max(100) }).optional().catch(undefined),
+  packages: changedLists.optional().catch(undefined),
 }).transform(({ touched: files, without: comparison, packages, ...rest }) => ({ ...rest, ...(files && { touched: files }), ...(comparison && { without: comparison }), ...(packages && { packages }) }))
 
 const checked = z.object({ commit, install: check.nullable(), checks: z.array(check).max(50) })
@@ -85,6 +89,37 @@ export function workResult(work: WorkSpec, event: Record<string, unknown>, isUpl
   const { unchanged, ...reported } = found.data
   if (!unchanged) return { evidence: reported }
   return work.acceptUnchanged ? { evidence: { ...reported, unchanged } } : null
+}
+
+const UNSEEN = /[\p{Cc}\s]+/gu
+const cleaned = (max: number) => z.string().transform(text => text.replace(UNSEEN, ' ').trim().slice(0, max).toWellFormed())
+const saidText = cleaned(600)
+const saidLine = saidText.pipe(z.string().min(1))
+const kept = <T>(item: z.ZodType<T>, max: number) =>
+  z.array(z.unknown()).catch([]).transform((items): T[] => items.flatMap(one => {
+    const read = item.safeParse(one)
+    return read.success ? [read.data] : []
+  }).slice(0, max))
+
+const place = z.object({ path: cleaned(1000).pipe(z.string().min(1)), found: z.boolean(), words: cleaned(1000).optional().catch(undefined) })
+  .transform(({ words, ...rest }): SaidPlace => ({ ...rest, ...(words && { words }) }))
+
+const saidCriterion = z.object({ n: z.number().int().min(1), claim: z.enum(['done', 'not_done', 'not_sure']), places: kept(place, 20) })
+
+const saidDecision = z.object({ chose: saidLine, instead: saidText.catch(''), why: saidText.catch(''), path: place.nullable().catch(null) })
+
+const saidList = z.object({
+  criteria: kept(saidCriterion, 100)
+    .transform(items => items.filter((one, i) => items.findIndex(({ n }) => n === one.n) === i)),
+  decisions: kept(saidDecision, 6),
+  differs: kept(saidLine, 20), notRun: kept(saidLine, 20), missing: kept(saidLine, 20), alsoFound: kept(saidLine, 20),
+})
+
+const MAX_SAID = 64 * 1024
+
+export function saidBy(work: WorkSpec, event: Record<string, unknown>): SaidByNumber | null {
+  const found = work.action === 'build' ? saidList.safeParse(event['said']) : null
+  return found?.success && Buffer.byteLength(JSON.stringify(found.data)) <= MAX_SAID ? found.data : null
 }
 
 export const UNREADABLE = {

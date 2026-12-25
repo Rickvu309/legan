@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { cut } from '../../platform/index.ts'
 
 export const MARK = 'TEXT_FROM_OUTSIDE'
 const REMOVED_MARK = '[mark removed]'
@@ -59,8 +60,6 @@ function withoutMarks(text: string): string {
 }
 
 export const cleaned = (text: string): string => withoutMarks(text).replace(MODEL_TOKEN, REMOVED_TOKEN)
-
-export const cut = (text: string, max: number): string => text.slice(0, max).replace(/[\uD800-\uDBFF]$/, '')
 
 export function outsideBlock(text: string, max: number = Infinity): string {
   const safe = cleaned(text)

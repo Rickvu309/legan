@@ -260,6 +260,8 @@ export const CutNameRenamedLong: Story = {
 const FIT_NAME = 'Hợp đồng dịch vụ số 0042'
 const fitBox: CSSProperties = { display: 'block', width: 'fit-content', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', letterSpacing: '0.13px' }
 
+const fittedName = (label: string) => `${FIT_NAME}, ${label}`
+
 interface FittedProps {
   label: string
 }
@@ -268,7 +270,7 @@ function Fitted({ label }: FittedProps) {
   const [ref, cut] = useCut()
   return (
     <Tooltip label={cut ? FIT_NAME : ''}>
-      <Button aria-label={label} data-cut={cut}><span ref={ref} style={fitBox}>{FIT_NAME}</span></Button>
+      <Button aria-label={fittedName(label)} data-cut={cut}><span ref={ref} style={fitBox}>{FIT_NAME}</span></Button>
     </Tooltip>
   )
 }
@@ -281,7 +283,7 @@ const textWidth = (el: Node) => {
 
 const fitted = async (canvasElement: HTMLElement, label: string, extra: number | null) => {
   await document.fonts.ready
-  const trigger = within(canvasElement).getByRole('button', { name: label })
+  const trigger = within(canvasElement).getByRole('button', { name: fittedName(label) })
   const name = trigger.firstElementChild as HTMLElement
   const natural = name.getBoundingClientRect().width
   if (extra != null) name.style.width = natural + extra + 'px'
@@ -291,9 +293,9 @@ const fitted = async (canvasElement: HTMLElement, label: string, extra: number |
 
 export const CutNameJustOver: Story = {
   name: 'A name 0.8px wider than its box ends in an ellipsis and has a tooltip',
-  render: () => <Fitted label="Just over" />,
+  render: () => <Fitted label="just over" />,
   play: async ({ canvasElement }) => {
-    const { trigger, name } = await fitted(canvasElement, 'Just over', -0.8)
+    const { trigger, name } = await fitted(canvasElement, 'just over', -0.8)
     expect(textWidth(name) - name.getBoundingClientRect().width, 'the text measures wider than its clipped box').toBeGreaterThan(.5)
     expect(name.scrollWidth - name.clientWidth, 'whole pixels hide most of the overflow').toBeLessThanOrEqual(1)
     await waitFor(() => expect(trigger, 'the name is cut').toHaveAttribute('data-cut', 'true'))
@@ -303,9 +305,9 @@ export const CutNameJustOver: Story = {
 
 export const CutNameJustUnder: Story = {
   name: 'A name 0.4px narrower than its box is not cut',
-  render: () => <Fitted label="Just under" />,
+  render: () => <Fitted label="just under" />,
   play: async ({ canvasElement }) => {
-    const { trigger } = await fitted(canvasElement, 'Just under', .4)
+    const { trigger } = await fitted(canvasElement, 'just under', .4)
     expect(trigger, 'the name is not cut').toHaveAttribute('data-cut', 'false')
     await noTip(trigger)
   },
@@ -313,9 +315,9 @@ export const CutNameJustUnder: Story = {
 
 export const CutNameExactFit: Story = {
   name: 'A name whose box fits its fractional width exactly is not cut',
-  render: () => <Fitted label="Exact fit" />,
+  render: () => <Fitted label="exact fit" />,
   play: async ({ canvasElement }) => {
-    const { trigger, natural } = await fitted(canvasElement, 'Exact fit', null)
+    const { trigger, natural } = await fitted(canvasElement, 'exact fit', null)
     expect(natural % 1, 'the text width is fractional').not.toBe(0)
     expect(trigger, 'the name is not cut').toHaveAttribute('data-cut', 'false')
     await noTip(trigger)
@@ -329,7 +331,7 @@ function ScaledFitted({ label }: FittedProps) {
   return (
     <div style={{ transform: 'scale(.9)', transformOrigin: 'left top' }}>
       <Tooltip label={cut ? FIT_NAME : ''}>
-        <Button aria-label={label} data-cut={cut}><span ref={ref} style={padBox}>{FIT_NAME}</span></Button>
+        <Button aria-label={fittedName(label)} data-cut={cut}><span ref={ref} style={padBox}>{FIT_NAME}</span></Button>
       </Tooltip>
     </div>
   )
@@ -337,13 +339,13 @@ function ScaledFitted({ label }: FittedProps) {
 
 export const CutNameScaled: Story = {
   name: 'In a box scaled to 90%, a padded name that fits is not cut and a shorter box still cuts it',
-  render: () => <Stack><ScaledFitted label="Scaled fit" /><ScaledFitted label="Scaled cut" /></Stack>,
+  render: () => <Stack><ScaledFitted label="scaled fit" /><ScaledFitted label="scaled cut" /></Stack>,
   play: async ({ canvasElement }) => {
-    const fit = await fitted(canvasElement, 'Scaled fit', null)
+    const fit = await fitted(canvasElement, 'scaled fit', null)
     expect(fit.name.getBoundingClientRect().width, 'the box is drawn at 90%').toBeLessThan(fit.name.offsetWidth - 1)
     expect(fit.trigger, 'the fitting name is not cut').toHaveAttribute('data-cut', 'false')
     await noTip(fit.trigger)
-    const short = await fitted(canvasElement, 'Scaled cut', null)
+    const short = await fitted(canvasElement, 'scaled cut', null)
     short.name.style.width = short.name.offsetWidth - 8 + 'px'
     await waitFor(() => expect(short.trigger, 'the narrowed name is cut').toHaveAttribute('data-cut', 'true'))
     await tipShown(short.trigger, FIT_NAME)
@@ -389,7 +391,7 @@ function Pressable({ onFilter, onOther }: PressableProps) {
         <Button icon="filter" onClick={onFilter}>Assigned to me</Button>
       </Tooltip>
       <Button onClick={onOther}>Elsewhere</Button>
-      <div data-testid="scroller" style={{ height: 60, width: 200, overflow: 'auto' }}>
+      <div data-testid="scroller" role="region" aria-label="Scroll box" tabIndex={0} style={{ height: 60, width: 200, overflow: 'auto' }}>
         <div style={{ height: 240 }}>Scroll me</div>
       </div>
     </Stack>
