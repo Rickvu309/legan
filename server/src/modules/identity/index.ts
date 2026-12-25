@@ -287,7 +287,11 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       log.error('identity.mail_failed', { signInId, error })
       throw new HttpError(503, 'mail_failed', 'We could not send the sign-in email. Try again in a minute.')
     }
-    await db.tx(tx => openSignIn(tx, address, signInId))
+    const open = () => db.tx(tx => openSignIn(tx, address, signInId))
+    await open().catch((error: unknown) => {
+      log.warn('identity.open_repeated', { signInId, reason: error instanceof Error && 'code' in error ? error.code : 'unknown' })
+      return open()
+    })
     log.info('identity.sign_in_sent', { signInId })
     await cleanUp(now).catch(error => log.error('identity.clean_up_failed', { error }))
     return c.body(null, 204)
