@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { DeletedDocument, Doc, LibraryItem } from '../../../../../shared/index.ts'
-import { documentRole, canEditDocument, documentsForTab, documentScope, deleteSnapshot, expiredDeletions, recentDeletions, restoreSnapshot, linkedDocument } from './documentState.ts'
+import { documentRole, canEditDocument, documentsForTab, documentScope, deleteSnapshot, expiredDeletions, recentDeletions, restoreSnapshot, linkedDocument, linksTo } from './documentState.ts'
 
 const session = { me: 'me' }
 const teams = [
@@ -39,12 +39,16 @@ test('document visibility, direct shares, recent pins and team scope are indepen
   assert.deepEqual(ids(documentsForTab({ ...state, documents: changed, me: 'me' }, 'recent')), ['brief', 'draft', 'manual'])
 })
 
-test('a linked title finds the newest document this person may open', () => {
+test('a link finds its document by id, and an older link by title the newest one this person may open', () => {
   const brief = { title: 'Brief', owner: 'me' }
   const list = [{ ...brief, id: 'older', touched: 1 }, { ...brief, id: 'private', owner: 'ln', visibility: 'Only you', touched: 3 }, { ...brief, id: 'newer', touched: 2 }]
   assert.equal(linkedDocument(list, 'Brief', 'me')?.id, 'newer')
   assert.equal(linkedDocument(list.slice(1, 2), 'Brief', 'me'), undefined)
   assert.equal(linkedDocument(list, 'Deleted', 'me'), undefined)
+  assert.equal(linkedDocument(list, 'older', 'me')?.id, 'older')
+  assert.deepEqual(['b1', 'Brief', 'Other'].map(link => linksTo({ id: 'b1', title: 'Brief' }, link)), [true, true, false])
+  assert.equal(linkedDocument(list, 'private', 'me'), undefined)
+  assert.equal(linkedDocument([{ ...brief, id: 'older', title: 'Renamed' }, ...list.slice(1)], 'older', 'me')?.title, 'Renamed')
 })
 
 test('explicit document location takes precedence over the default access setting', () => {

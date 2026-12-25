@@ -9,6 +9,7 @@ import {
   Popover, usePopover, Tooltip, Callout, useCut, breakable,
 } from '../../design-system/index.ts'
 import { branchName } from './creation.ts'
+import { useMissingDocument } from './linkWords.ts'
 import { copyOf, isOutside, isSaidByOther } from './lifecycle.ts'
 import { useStore, getState, patch, insert, update, uid } from '../../lib/store.ts'
 import { navigate, useRoute, hrefTo } from '../../lib/router.ts'
@@ -143,7 +144,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const subscribed = isSubscribed(issue, meId)
   const toggleSub = () => { patch('issues', id, { subscribed: !subscribed }); toast(subscribed ? FOLLOW.undone : FOLLOW.done) }
 
-  const links = (issue.links || []).map(name => ({ name, doc: linkedDocument(documents, name, meId) }))
+  const links = (issue.links || []).map(link => ({ link, doc: linkedDocument(documents, link, meId) }))
   const brief = links.find(l => l.doc)?.doc
 
   const askAgent: (prompt?: string, title?: string) => void = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
@@ -395,7 +396,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
 
           {(links.length > 0 || descUploads.files.length > 0) && (
             <div className="iss-links">
-              {links.map(l => <LinkChip key={l.name} doc={l.doc} />)}
+              {links.map(l => <LinkChip key={l.link} doc={l.doc} />)}
               {descUploads.files.map(f => <FileChip key={f.key} f={f} onRemove={descUploads.remove} />)}
             </div>
           )}
@@ -556,7 +557,8 @@ function useIssueTool(issue: Issue, open: boolean, making: boolean, choice: Retu
 
 function LinkChip({ doc }: { doc: Doc | undefined }) {
   const [nameRef, cut] = useCut()
-  if (!doc) return <Chip><Icon name="docLink" /><span>A document you can’t open</span></Chip>
+  const missing = useMissingDocument()
+  if (!doc) return <Chip><Icon name="docLink" /><span>{missing}</span></Chip>
   return (
     <Tooltip label={cut ? doc.title : ''}>
       <Chip as="a" href={hrefTo('/document/' + doc.id)}><Icon name={documentMark(doc)} /><span ref={nameRef}>{doc.title}</span></Chip>
