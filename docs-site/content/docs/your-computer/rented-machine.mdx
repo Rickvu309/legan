@@ -16,9 +16,9 @@ A rented machine can do your work while your own computer is off. You install Le
 
 <Steps>
 <Step title="Make a normal user">
-Legan doesn't run as root. If your provider gave you a normal user, such as `ubuntu`, log in as that user and go to the next step.
+Legan doesn't run as root. If your provider gave you a normal user, such as `ubuntu`, log in as that user and go to the next step. Such a user can often run `sudo` with no password, and so can every program started as that user.
 
-If you log in as root, make a user first. This one is called `legan`. The first command asks for a password, and `sudo` asks for it again later.
+If you log in as root, make a user first. This one is called `legan`. The first command asks for a password, and `sudo` asks for it again later. Choose a long password. If your machine allows SSH login with a password, anyone on the internet can try it.
 
 ```bash
 adduser legan
@@ -94,13 +94,15 @@ When it has ended, **Router** shows the account as **Sign-in expired** or **Sign
 ~/.legan/bin/legan account login claude
 ```
 
-For a machine you rarely log in to, you can make a token that lasts one year instead. It needs a paid Claude plan:
+For a machine you rarely log in to, you can make a token that lasts one year instead. It needs a paid Claude plan.
+
+This token works for documents and chats only. A build in the Factory doesn't load the file you put it in, and won't start while the token is in it, even if you are also signed in. If this computer should build, use `claude auth login` and leave the token out. See [Your own Claude Code settings](/software-factory/what-a-build-can-do#your-own-claude-code-settings).
 
 ```bash
 claude setup-token
 ```
 
-The token is personal, like a password. With it, Legan can't show how much of your plan is left.
+Anyone who has the token can use your Claude plan until it ends. Clear the terminal after you copy it, and don't keep the file that holds it in a repository or a shared backup. With the token, Legan can't show how much of your plan is left.
 
 Claude Code prints the token and doesn't save it. Legan runs as a service, so it doesn't see a token that you `export` in a terminal. Put it in Claude Code's own settings file on that machine:
 
@@ -118,11 +120,11 @@ If the file is empty, write this, with your token in place of `<token>`. If it a
 }
 ```
 
-Make a new token before the year is over.
+Make a new token before the year is over and put it in the same place. To go back to a normal sign-in, delete that line from the file first, then run `claude auth login`.
 
 ## If it goes offline when you log out
 
-Linux ends the programs of a user when the last session of that user ends, unless the machine is told to keep them. Run this on the machine:
+Linux stops a user's services, and Legan is one, when that user's last session ends, unless the machine is told to keep them. Run this on the machine:
 
 ```bash
 sudo loginctl enable-linger "$USER"
@@ -130,7 +132,7 @@ sudo loginctl enable-linger "$USER"
 
 If the machine still shows **Offline**, see [Troubleshooting](/your-computer/troubleshooting).
 
-When you remove Legan, this setting stays, because other programs may need it. To turn it off, run `loginctl disable-linger`.
+When you remove Legan, this setting stays, because other programs may need it. To turn it off, run `sudo loginctl disable-linger "$USER"`.
 
 ## Use it as a hub
 

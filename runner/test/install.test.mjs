@@ -1,3 +1,4 @@
+import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -11,7 +12,7 @@ const STAND_INS = `
 legan_install_node() { mkdir -p "$LEGAN_HOME/runtime/node-v$LEGAN_NODE_VERSION-$LEGAN_OS-$LEGAN_ARCH/bin"; printf '#!/bin/sh\\nexit \${NODE_SAYS:-0}\\n' >"$LEGAN_HOME/runtime/node-v$LEGAN_NODE_VERSION-$LEGAN_OS-$LEGAN_ARCH/bin/node"; chmod 700 "$LEGAN_HOME/runtime/node-v$LEGAN_NODE_VERSION-$LEGAN_OS-$LEGAN_ARCH/bin/node"; }
 legan_install_runner() { mkdir -p "$LEGAN_HOME/runner"; }
 legan_stop_service() { :; }
-legan_start_service() { echo "start $LEGAN_SERVICE" >>"$CALLS"; printf '%s' "$$" >"$LEGAN_HOME/runner.lock"; }
+legan_start_service() { echo "start $LEGAN_SERVICE" >>"$CALLS"; if [ -n "\${STAYS_OFF:-}" ]; then : >"$LEGAN_HOME/disconnected"; return 0; fi; printf '%s' "$$" >"$LEGAN_HOME/runner.lock"; }
 `
 
 function computer(t, { system = 'Linux', uid = 1000, manager = true, linger = 'no', allowed = true, sudoUser = '' } = {}) {
@@ -55,7 +56,7 @@ test('an install on Linux keeps Legan on after logout, without a password and wi
   assert.equal(here.state(), 'yes')
   assert.match(here.calls(), /^start systemd\nloginctl show-user/)
   assert.doesNotMatch(here.calls(), /^sudo/m)
-  assert.match(output, /keeps running after you log out/)
+  assert.match(output, /keeps running after you log out.*all its services keep running, not only Legan\. To turn it off, run: loginctl disable-linger ada$/m)
   assert.doesNotMatch(output, /sudo loginctl/)
 })
 
@@ -67,6 +68,28 @@ test('an install that may not do that still succeeds, and its last line says wha
   assert.doesNotMatch(output, /Access denied|Setup stopped|keeps running after you log out/)
   assert.doesNotMatch(here.calls(), /^sudo/m)
   assert.equal(lastLine(here.main([], { NODE_SAYS: '2' }).stdout), REFUSED, 'also when no agent is ready yet')
+})
+
+test('an install where Legan did not start leaves the setting alone', POSIX, t => {
+  const here = computer(t)
+  const { status, output } = here.main([], { STAYS_OFF: '1' })
+  assert.equal(status, 1, output)
+  assert.match(here.calls(), /^start systemd$/m)
+  assert.equal(here.state(), 'no')
+  assert.doesNotMatch(here.calls(), /loginctl/)
+  assert.doesNotMatch(output, /log out|linger/)
+})
+
+test('a person who turned off what Legan turned on is not overruled by the next install, which says how to turn it on again', POSIX, t => {
+  const here = computer(t)
+  here.main()
+  here.linger('no')
+  const before = here.calls().length
+  const { status, stdout } = here.main()
+  assert.equal(status, 0, stdout)
+  assert.equal(here.state(), 'no')
+  assert.doesNotMatch(here.calls().slice(before), /enable-linger/)
+  assert.equal(lastLine(stdout), REFUSED)
 })
 
 for (const [where, options] of Object.entries({
@@ -85,7 +108,7 @@ for (const [where, options] of Object.entries({
   })
 }
 
-test('an uninstall leaves it on, and says so only where Legan turned it on and it is still on', POSIX, t => {
+test('an uninstall leaves it on and says so whenever it is on, and names Legan only where Legan turned it on', POSIX, t => {
   const says = /Legan turned that on.*To turn it off, run: loginctl disable-linger ada/
   const ours = computer(t)
   assert.equal(ours.main().status, 0)
@@ -99,7 +122,10 @@ test('an uninstall leaves it on, and says so only where Legan turned it on and i
 
   const theirs = computer(t, { linger: 'yes' })
   theirs.main()
-  assert.doesNotMatch(theirs.main(['--uninstall']).output, /linger/)
+  const kept = theirs.main(['--uninstall']).output
+  assert.match(kept, /still run while you are logged out\. That setting stays on, because other programs may need it\. To turn it off, run: sudo loginctl disable-linger ada/)
+  assert.doesNotMatch(kept, /Legan turned/)
+  assert.equal(theirs.state(), 'yes')
 
   const undone = computer(t)
   undone.main()

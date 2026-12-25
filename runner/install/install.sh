@@ -339,12 +339,12 @@ legan_linger() {
 
 legan_stay_on() {
   if [ "$LEGAN_SERVICE" != systemd ] || [ "$(legan_linger)" != no ]; then return 0; fi
-  loginctl --no-ask-password enable-linger "$(id -un)" </dev/null >/dev/null 2>&1 || true
+  if [ ! -f "$LEGAN_HOME/linger" ]; then loginctl --no-ask-password enable-linger "$(id -un)" </dev/null >/dev/null 2>&1 || true; fi
   if [ "$(legan_linger)" = yes ]; then
     LEGAN_LINGER=on
     : >"$LEGAN_HOME/linger"
   else
-    LEGAN_LINGER=refused
+    LEGAN_LINGER=off
   fi
 }
 
@@ -469,7 +469,9 @@ legan_uninstall() {
   local hub=no sources=no linger=no file
   if [ -d "$LEGAN_HOME/hub" ]; then hub=yes; fi
   if [ -f "$LEGAN_HOME/sources/list.json" ] && [ ! -L "$LEGAN_HOME/sources" ]; then sources=yes; fi
-  if [ -f "$LEGAN_HOME/linger" ] && [ "$(legan_linger)" = yes ]; then linger=yes; fi
+  if [ "$(legan_linger)" = yes ]; then
+    if [ -f "$LEGAN_HOME/linger" ]; then linger=ours; else linger=theirs; fi
+  fi
   legan_stop_hub
   legan_stop_service
   rm -rf "$LEGAN_HOME/hub" "$LEGAN_HOME/hub.log" "$LEGAN_HOME/hub.log.1" "$LEGAN_HOME/hub-use.json"
@@ -492,7 +494,10 @@ legan_uninstall() {
   legan_say 'Legan is removed from this computer. Its background service, the runner and the key that linked this computer are gone.'
   if [ "$hub" = yes ]; then legan_say 'The hub on this computer is gone too, with every account and key in it. A key still works at its provider until you end it there.'; fi
   if [ "$sources" = yes ]; then legan_say 'The AI addresses on this computer are gone too, with their keys. A key still works at its provider until you end it there.'; fi
-  if [ "$linger" = yes ]; then legan_say "The services of your user account still run while you are logged out. Legan turned that on and leaves it, because other programs may need it. To turn it off, run: loginctl disable-linger $(id -un)"; fi
+  case "$linger" in
+    ours) legan_say "The services of your user account still run while you are logged out. Legan turned that on and leaves it, because other programs may need it. To turn it off, run: loginctl disable-linger $(legan_quote "$(id -un)")" ;;
+    theirs) legan_say "The services of your user account still run while you are logged out. That setting stays on, because other programs may need it. To turn it off, run: sudo loginctl disable-linger $(legan_quote "$(id -un)")" ;;
+  esac
   if [ -d "$LEGAN_HOME/tasks" ] && [ -n "$(ls -A "$LEGAN_HOME/tasks" 2>/dev/null)" ]; then
     legan_say "Your task folders are still in $LEGAN_HOME/tasks. They hold the files from your Legan work. Delete that folder yourself when you no longer need them."
   else
@@ -608,7 +613,7 @@ legan_main() {
       launchd|systemd) legan_say "Legan runner $LEGAN_RUNNER_VERSION is running in the background. It starts by itself when you log in, and again if it ever stops by accident." ;;
       *) legan_say "Legan runner $LEGAN_RUNNER_VERSION is running in the background. This Linux has no user service manager (systemd --user), so after a restart, start it again with: $LEGAN_HOME/bin/legan restart" ;;
     esac
-    if [ "$LEGAN_LINGER" = on ]; then legan_say 'It also keeps running after you log out, and starts again after a restart of this computer. Legan turned that on for your user account.'; fi
+    if [ "$LEGAN_LINGER" = on ]; then legan_say "It also keeps running after you log out, and starts again after a restart of this computer. Legan turned that on for your user account, so all its services keep running, not only Legan. To turn it off, run: loginctl disable-linger $(legan_quote "$(id -un)")"; fi
   elif [ -f "$LEGAN_HOME/disconnected" ]; then
     legan_say "Legan runner $LEGAN_RUNNER_VERSION is installed, but this computer was disconnected in Legan, so it stays off."
   else
@@ -618,7 +623,7 @@ legan_main() {
   legan_say ''
   local status=0
   PATH="$path" LEGAN_SETUP=1 LEGAN_HOME="$LEGAN_HOME" "$node" "$cli" status </dev/null || status=$?
-  if [ "$LEGAN_LINGER" = refused ]; then
+  if [ "$LEGAN_LINGER" = off ]; then
     legan_say ''
     legan_say "When you log out of this computer, Legan stops and this computer goes offline. To keep it online, run: sudo loginctl enable-linger $(legan_quote "$(id -un)")"
   fi
