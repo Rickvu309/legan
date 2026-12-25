@@ -278,7 +278,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
       if (error.code === 'work_moved_on') return { said: MOVED_ON }
       if (error.code === 'run_superseded') return { said: NEWER }
       if (error.code === 'issue_private') return { said: error.message, stays: true }
-      return { said: error.code === 'session_busy' ? BUSY : 'I can’t try this again from here. Open it in Legan.', stays: true }
+      return { said: error.code === 'session_busy' ? BUSY : 'I can’t try this again as it was. Open the work to start it another way.', stays: true }
     }
   }
 
@@ -458,7 +458,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
 
       app.post('/bot/notices/:entryId/again', async ctx => {
         const said = await again(await identity.requireAccount(ctx), ctx.req.param('entryId'))
-        if (said === null) throw new HttpError(404, 'not_found', 'This message is deleted.')
+        if (said === null) throw new HttpError(404, 'message_deleted', 'This message is deleted.')
         return ctx.json({ said })
       })
 
