@@ -7,19 +7,15 @@ import type { Notices } from './notices.ts'
 import type { Dropped } from './steps.ts'
 import { wordsOf, type Thinking, type Turns } from './turns.ts'
 import type { Voice } from './voice.ts'
-import { firstWords, safeTitle } from './words.ts'
+import { firstWords, lineOf, safeTitle, type Item } from './words.ts'
 
 const COMMAND_TOPIC = 'bot.command'
 
 export type Command = { name: 'now' | 'stop' | 'pause'; rest: string }
 
-type Item = { id: string | null; title: string; key?: string; hidden?: true }
-
 export type StopWork = (accountId: AccountId) => Promise<{ stopped: Item[]; letGo: Item[] }>
 
 type Answer = { text: string; isOwn: boolean; quotes: string[]; behind: string[] }
-
-const lineOf = (item: Item): string => (item.id === null ? `“${safeTitle(item.title)}”` : `${item.id} ${safeTitle(item.title)}`)
 
 const itemLines = (items: readonly Item[]): string[] => {
   const hidden = items.filter(item => item.hidden).length

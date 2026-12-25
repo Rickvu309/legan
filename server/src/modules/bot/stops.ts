@@ -1,14 +1,13 @@
-import { createHash, randomBytes } from 'node:crypto'
-import type { Context, Hono } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
+import { randomBytes } from 'node:crypto'
+import type { Hono } from 'hono'
 import type { AccountId, Env, Platform } from '../../platform/index.ts'
 import { destinationOf, KIND_WORDS, KINDS, lockPerson, type Kind, type Reached } from './controls.ts'
 import { APP } from './entries.ts'
+import { hashOf, pressPage } from './pages.ts'
 import type { Voice } from './voice.ts'
 
 const PATH = '/bot/unsubscribe'
 const ALL = 'all'
-const MAX_BODY_BYTES = 16 * 1024
 
 export type StopKind = Kind | 'note'
 
@@ -23,8 +22,6 @@ type Words = { ask: string; effect: string; press: string; said: string; answer:
 
 const RECEIVED = 'Request received'
 
-const hashOf = (token: string): string => createHash('sha256').update(token).digest('hex')
-
 function wordsFor(token: string): Words {
   if (token.startsWith('note.')) return { ask: 'Turn off the daily note?', effect: 'Legan stops sending it, by email and everywhere else.', press: 'Turn off', said: 'The daily note is off. You can turn it on again in the Bot settings in Legan.', answer: 'If you opened the whole link, the daily note is off now. If it still arrives, turn it off in the Bot settings in Legan.' }
   const kind = KINDS.find(one => token.startsWith(`${one}.`))
@@ -36,21 +33,6 @@ function wordsFor(token: string): Words {
   if (token.startsWith(`${ALL}.`)) return { ...byMail, answer: 'If you opened the whole link, notices no longer come by email. If they still do, choose another place for them in the Bot settings in Legan.' }
   return { ...byMail, ask: 'Turn off these notices?', press: 'Turn off', answer: 'If you opened the whole link, these notices are off now. If they still arrive, turn them off in the Bot settings in Legan.' }
 }
-
-const STYLE = 'body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;color:#1b1b1f;background:#fbfbfc}main{max-width:26rem;padding:2rem}h1{font-size:1.25rem;line-height:1.3;margin:0 0 .5rem}p{margin:0 0 1.25rem;color:#5c5c66}button{font:inherit;font-weight:500;min-height:44px;padding:0 1.25rem;border:0;border-radius:8px;color:#fff;background:#1b1b1f}button:focus-visible{outline:2px solid #5b6ee1;outline-offset:2px}@media(prefers-color-scheme:dark){body{color:#f0f0f3;background:#141416}p{color:#a5a5b0}button{color:#141416;background:#f0f0f3}}'
-
-const page = (title: string, text: string, more = ''): string =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title><style>${STYLE}</style></head><body><main><h1>${title}</h1><p>${text}</p>${more}</main></body></html>`
-
-const show = (ctx: Context<Env>, html: string, status: 200 | 413 = 200) =>
-  ctx.html(html, status, {
-    'cache-control': 'no-store',
-    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-    'referrer-policy': 'no-referrer',
-    'x-content-type-options': 'nosniff',
-    'x-frame-options': 'DENY',
-    'x-robots-tag': 'noindex',
-  })
 
 export function createStops({ db, clock, config }: Pick<Platform, 'db' | 'clock' | 'config'>, voice: Voice, reached: (accountId: AccountId) => Promise<Reached>): Stops {
   async function stop(token: string): Promise<void> {
@@ -81,14 +63,9 @@ export function createStops({ db, clock, config }: Pick<Platform, 'db' | 'clock'
     },
 
     routes(app) {
-      app.get(PATH, ctx => {
-        const { ask, effect, press } = wordsFor(ctx.req.query('t') ?? '')
-        return show(ctx, page(ask, effect, `<form method="post"><button>${press}</button></form>`))
-      })
-      app.post(PATH, bodyLimit({ maxSize: MAX_BODY_BYTES, onError: ctx => show(ctx as Context<Env>, page('This request is too large.', 'Nothing was changed.'), 413) }), async ctx => {
-        const token = ctx.req.query('t') ?? ''
+      pressPage(app, PATH, wordsFor, async token => {
         await stop(token)
-        return show(ctx, page(RECEIVED, wordsFor(token).answer))
+        return { title: RECEIVED, text: wordsFor(token).answer }
       })
     },
   }

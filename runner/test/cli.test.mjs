@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { legan } from '../home.mjs'
+import { recordOf } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
@@ -127,6 +128,23 @@ test('when the hub can’t be stopped, the computer keeps everything, is not con
   assert.doesNotMatch(run.output(), /internet connection|Connected this computer/)
   assert.deepEqual([ctx.home.readConfig(), ctx.home.readRepos(), hubFiles(ctx.home).length], [ctx.config, REPOS, 5])
   assert.ok([...ctx.backend.machines.values()].every(({ revoked }) => revoked))
+})
+
+const HURRIED = `--import=data:text/javascript,${encodeURIComponent('const now = performance.now.bind(performance); performance.now = () => now() * 100')}`
+
+test('while a hub can’t be ended, the computer is not connected to the new account and keeps everything, as often as it is tried', { skip: (process.platform !== 'linux' || !existsSync('/proc/2') || process.getuid() === 0) && 'needs a process of another user' }, async t => {
+  const ctx = await setup(t)
+  ctx.home.writeRepos(REPOS)
+  asHub(ctx.home)
+  hubStore(ctx.home).setLive({ ...await recordOf(2), address: null })
+  ctx.backend.behave({ sameAccount: false })
+  for (let round = 0; round < 2; round++) {
+    const run = cli({ ...envOf(ctx), NODE_OPTIONS: HURRIED, XDG_CONFIG_HOME: join(ctx.dir, 'settings'), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url, '--name', 'Again'])
+    assert.equal(await run.exited, 1, run.output())
+    assert.match(run.output(), /not connected to the new account.*can’t be ended \(process 2\)\. Restart this computer, then try again\.\nAfter that, copy a fresh command from Legan \(Router\)/s)
+    assert.doesNotMatch(run.output(), /Connected this computer|internet connection|^\s+at /m)
+    assert.deepEqual([ctx.home.readConfig(), ctx.home.readRepos(), hubFiles(ctx.home).length], [ctx.config, REPOS, 5])
+  }
 })
 
 const NAMELESS = `--import=data:text/javascript,${encodeURIComponent("import os from 'node:os'; import { syncBuiltinESMExports } from 'node:module'; os.userInfo = () => { throw new Error('no entry') }; syncBuiltinESMExports()")}`

@@ -1,5 +1,5 @@
 import { createAdmission } from './hub-callers.mjs'
-import { bornAt } from './hub-service.mjs'
+import { recordOf } from './hub-service.mjs'
 import { hubStore } from './hub-store.mjs'
 import { createUsage } from './hub-usage.mjs'
 import { LIMITS, createDoor } from './hub.mjs'
@@ -24,7 +24,7 @@ export function createHub({ home, network, log, limits: chosen, lookMs = LOOK_MS
   const admit = createAdmission({ callers: lists.callers, network, limits, log, seen, wrong, fresh })
   const closing = new Set()
   let listening = null
-  let started = null
+  let own = null
   let said = ''
   let timer = null
   let looking = null
@@ -52,7 +52,7 @@ export function createHub({ home, network, log, limits: chosen, lookMs = LOOK_MS
 
   function tell(address) {
     const now = store.live()
-    if (!now || now.pid === process.pid) store.setLive({ pid: process.pid, started, address })
+    if (!now || now.pid === process.pid) store.setLive({ ...own, address })
   }
 
   function shut(waitMs) {
@@ -68,7 +68,7 @@ export function createHub({ home, network, log, limits: chosen, lookMs = LOOK_MS
     if (!port) return 'settings'
     const host = await network.address()
     if (!host) return 'tailscale'
-    started ??= await bornAt(process.pid)
+    own ??= await recordOf(process.pid)
     if (closed) return null
     const door = createDoor({ admit, accounts: lists.accounts, limits, usage, log })
     onlyTailnet(door.server)
