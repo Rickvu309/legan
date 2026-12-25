@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { RunSpec } from '../machines/index.ts'
+import { lookAtQuiet } from './late.ts'
 import { CLAIM_LEASE_MS } from './queue.ts'
 import { an, history, onTelegram, settleAll, texts } from './testing/chatting.ts'
 import { BOT_TOKEN, postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
@@ -52,6 +53,10 @@ async function talking(t: TestContext) {
     replies.splice(0, replies.length, ...s.telegramCalls.splice(0).flatMap(({ method, body }) => (method === 'sendMessage' ? [(body['reply_parameters'] as { message_id: number } | undefined)?.message_id ?? null] : [])))
     return said
   }
+  const look = async () => {
+    await s.platform.outbox.drain()
+    return texts(s)
+  }
   const items = async () => (await s.records.list(accountId, 'issues')).map(({ id: item, data }) => ({ id: item, title: data?.title, description: data?.description, outside: data?.outside }))
   const work = async () => (await computer.claim()).filter(run => run.mode !== 'chat')
   const reach = async (runs: RunSpec[]) => Promise.all(runs.map(async run => [(await s.runs.get(accountId, run.id))?.issueId, run.mode, run.web]))
@@ -77,7 +82,7 @@ async function talking(t: TestContext) {
     s.platform.clock.advance(1000)
     return said
   }
-  return { ...s, s, accountId, headers, computer, write, turn, settle, items, work, reach, mailed, asked, held, replies, entries: () => history(s, headers) }
+  return { ...s, s, accountId, headers, computer, write, turn, settle, look, items, work, reach, mailed, asked, held, replies, entries: () => history(s, headers) }
 }
 
 test('a step starts work once, when the answer ends, from the person’s own words, and that work keeps the web', async t => {
@@ -493,4 +498,159 @@ test('a question about a mail does not draw in what the person types on Telegram
   await postUpdate(s, privateMessage(an, { text: 'Book the flights' }))
   await settleAll(s)
   assert.deepEqual((await s.records.list<string>(accountId, 'issues')).map(issue => issue.data?.['title']), ['Write a memo', 'Book the flights'])
+})
+
+const THEIRS = { forward_origin: { type: 'hidden_user' } }
+const ASKS = /What should Legan do with it\?/
+
+for (const first of ['comment', 'forward'] as const) {
+  const both = async (c: Awaited<ReturnType<typeof talking>>, comment: string) => {
+    if (first === 'forward') await c.write('Their words', THEIRS)
+    await c.write(comment)
+    if (first === 'comment') await c.write('Their words', THEIRS)
+    assert.doesNotMatch((await c.settle()).join('\n'), ASKS)
+    return c.turn()
+  }
+
+  test(`a forward gets its question once the answer to what came with it starts no work, the ${first} first`, async t => {
+    const c = await talking(t)
+    const turn = await both(c, 'thanks')
+    await turn.done('You are welcome.')
+    const said = await c.settle()
+    assert.equal(said.filter(text => ASKS.test(text)).length, 1, said.join('\n'))
+    await Promise.all([1, 2].map(() => c.platform.db.tx(tx => lookAtQuiet(c.platform, tx, c.accountId))))
+    assert.doesNotMatch((await c.settle()).join('\n'), ASKS, 'it asks once, also when it looks again')
+    assert.deepEqual(await c.work(), [])
+    assert.equal((await c.items()).length, 1)
+  })
+
+  test(`work that an answer starts takes the forward sent with the request along, the ${first} first`, async t => {
+    const c = await talking(t)
+    const turn = await both(c, 'Summarise this')
+    assert.match(await turn.use('start_work', { messages: turn.ids }), /^Noted\./)
+    await turn.done()
+    assert.doesNotMatch((await c.settle()).join('\n'), ASKS)
+    const runs = await c.work()
+    assert.deepEqual(await c.reach(runs), [['ISS-1', 'outside', false]])
+    assert.match(runs[0]?.prompt ?? '', /Their words[\s\S]*Summarise this/)
+    assert.equal((await c.items()).length, 1)
+  })
+
+  test(`a forward gets its question when the turn fails or is stopped, the ${first} first`, async t => {
+    for (const how of ['fails', 'is stopped']) {
+      const c = await talking(t)
+      const turn = await both(c, 'Summarise this')
+      if (how === 'fails') await turn.end({ type: 'failed', error: 'Out of credit' })
+      else await c.write('/stop')
+      assert.equal((await c.settle()).filter(text => ASKS.test(text)).length, 1, how)
+    }
+  })
+}
+
+test('a forward that is read after the answer gets its question', async t => {
+  const c = await talking(t)
+  const sentAt = Math.floor(c.platform.clock.now().getTime() / 1000)
+  await c.write('thanks', { date: sentAt })
+  await (await c.turn()).done('You are welcome.')
+  await c.settle()
+  c.platform.clock.advance(120_000)
+  await c.write('Their words', { ...THEIRS, date: sentAt })
+  assert.match((await c.settle()).join('\n'), ASKS)
+})
+
+test('a forward gets its question when its comment goes on with other work', async t => {
+  const c = await talking(t)
+  await c.asked('Write a memo')
+  await c.settle()
+  const [run] = await c.work()
+  assert.ok(run)
+  await c.computer.finish(run, 'Done.')
+  await c.settle()
+  c.platform.clock.advance(60_000)
+  await c.write('Make the memo shorter')
+  await c.write('Their words', THEIRS)
+  await c.settle()
+  const item = (await c.items()).find(one => one.title === 'Their words')?.id
+  const turn = await c.turn()
+  await turn.use('continue_work', { item: 'ISS-1', messages: turn.ids })
+  await turn.done()
+  const said = (await c.settle()).filter(text => ASKS.test(text))
+  assert.equal(said.length, item ? 1 : 0)
+  assert.ok(item)
+})
+
+for (const how of ['a no', 'a day without an answer']) test(`while Legan asks before it starts, the forward stays with the request, and ${how} brings its question`, async t => {
+  const c = await talking(t)
+  await c.mailed()
+  await c.write('Summarise this')
+  await c.write('Their words', THEIRS)
+  await c.settle()
+  const turn = await c.turn()
+  await turn.use('start_work', { messages: turn.ids })
+  await turn.use('read_work', { id: 'ISS-1' })
+  await turn.done()
+  assert.doesNotMatch((await c.settle()).join('\n'), ASKS)
+  c.platform.clock.advance(how === 'a no' ? 1000 : 25 * 60 * 60_000)
+  if (how === 'a no') await c.write('no')
+  else await c.s.conversation.look()
+  assert.equal((await c.settle()).filter(text => ASKS.test(text)).length, 1)
+})
+
+test('a forward gets its question when /stop comes before the work it would have joined', async t => {
+  const c = await talking(t)
+  await c.write('Summarise this')
+  await c.write('Their words', THEIRS)
+  await c.settle()
+  const turn = await c.turn()
+  assert.match(await turn.use('start_work', { messages: turn.ids }), /^Noted\./)
+  await turn.done()
+  await c.write('/stop')
+  await c.platform.outbox.drain()
+  const said = await c.settle()
+  assert.deepEqual(await c.work(), [])
+  assert.equal(said.filter(text => ASKS.test(text)).length, 1, said.join('\n'))
+})
+
+test('a mail and a message from the app that are done leave an open question about a forward alone, and look at nothing', async t => {
+  const c = await talking(t)
+  await c.write('Their words', THEIRS)
+  assert.match((await c.settle()).join('\n'), ASKS)
+  const open = async () => (await c.platform.db.query("select waits_for, outcome->>'quiet' as quiet from channels_inbound where wordless and waits_for is not null and channel = 'telegram'")).rows
+  const before = await open()
+  assert.equal(before.length, 1)
+  const looks: string[] = []
+  const add = c.platform.outbox.add
+  c.platform.outbox.add = async (tx, topic, key, payload) => {
+    if (topic === 'channels.quiet') looks.push(key)
+    return add(tx, topic, key, payload)
+  }
+  await sendEmail(c.s, MAIL)
+  const file = await c.s.files.put(c.accountId, { name: 'lease.txt', body: Buffer.from('The lease.'), source: 'upload' })
+  const sent = await c.app.request('/api/channels/app/messages', { method: 'POST', headers: { ...c.headers, 'content-type': 'application/json' }, body: JSON.stringify({ id: 'message-1', text: 'Read the lease', files: [file.id], seen: null }) })
+  assert.equal(sent.status, 201)
+  assert.doesNotMatch((await c.settle()).join('\n'), ASKS)
+  const done = await c.platform.db.query<{ channel: string }>("select channel from channels_inbound where status = 'processed' and work_item_id is not null order by channel")
+  assert.deepEqual(done.rows.map(row => row.channel), ['app', 'email', 'telegram'])
+  assert.deepEqual(await open(), before)
+  assert.deepEqual(looks, [])
+  await c.write('More of their words', THEIRS)
+  await c.settle()
+  assert.ok(looks.length > 0, 'a finished forward looks')
+})
+
+for (const how of ['is deleted before Legan reads it', 'could not be read']) test(`a forward gets its question when the comment ${how}`, async t => {
+  const c = await talking(t)
+  await c.write('Summarise this')
+  await c.write('Their words', THEIRS)
+  await c.settle()
+  const turn = await c.turn()
+  assert.match(await turn.use('start_work', { messages: turn.ids }), /^Noted\./)
+  await turn.done()
+  if (how === 'could not be read') await c.platform.db.query("update channels_inbound set attempts = 5 where status = 'accepted'")
+  else {
+    assert.doesNotMatch((await c.look()).join('\n'), ASKS)
+    assert.ok((await c.app.request(`/api/bot/entries/${turn.ids[0]}`, { method: 'DELETE', headers: c.headers })).ok)
+  }
+  assert.equal((await c.settle()).filter(text => ASKS.test(text)).length, 1)
+  assert.deepEqual(await c.work(), [])
 })

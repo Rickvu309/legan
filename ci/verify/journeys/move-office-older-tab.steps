@@ -1,0 +1,76 @@
+sign-in bea@verify-legan.test
+sign-in ann@verify-legan.test
+go /issues
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Count the beans
+click button Create issue
+find-no dialog New issue
+click button Count the beans
+url /issue/
+drawn
+copy-link
+move on
+move split
+address task
+go /issues
+url {site}/login?app=task
+mail-later
+sign-in-here ann@verify-legan.test
+address task
+url {task}/
+drawn
+open {link}
+url {task}{path}
+drawn
+note This tab was opened before any page knew office., and it stays open through the switch
+tab B
+move next back
+move next on
+address office
+open {link}
+url {office}{path}
+drawn
+fill textbox Leave a comment… = Ask the roaster on Monday
+unsent office has Ask the roaster on Monday
+workspace-copy office has Count the beans
+note Logging out in the older tab ends every sign-in; the text at office. stays under its own account
+tab A
+close-tab B
+still-open
+click button ~Workspace menu
+click menuitem ~Log out
+url {site}/login
+signed-out site
+unsent office has Ask the roaster on Monday
+note A signed-out visit to office. goes to the sign-in page and shows neither
+address office
+open {link}
+url {site}/login?app=office
+unsent office has Ask the roaster on Monday
+note Another account does not see the text and takes the workspace copy away, and the account that typed the text finds it again
+mail-later bea@verify-legan.test
+sign-in-here bea@verify-legan.test
+address office
+url {office}/
+drawn
+workspace-copy office has no Count the beans
+see-no Ask the roaster on Monday
+open /app/unsent
+url {office}/app/unsent
+see-no Ask the roaster on Monday
+unsent office has Ask the roaster on Monday
+session-expires
+address site
+session-expires
+address office
+open {link}
+url {site}/login?app=office
+mail-later ann@verify-legan.test
+sign-in-here ann@verify-legan.test
+address office
+open {link}
+url {office}{path}
+drawn
+value textbox Leave a comment… = Ask the roaster on Monday

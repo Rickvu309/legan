@@ -1,5 +1,5 @@
 import { Input } from '../../components/forms/Input/Input.tsx'
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../../icons/Icon.tsx'
 import { Keys, type ShortcutKeys } from '../../components/data-display/Kbd/Kbd.tsx'
@@ -74,7 +74,12 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const id = useId()
   const instant = useInstant()
 
-  useEffect(() => { if (open) { setStack([]); setQ(''); setActive(0) } }, [open])
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) { setStack([]); setQ(''); setActive(0) }
+  }
+  useLayoutEffect(() => { setActive(0) }, [q, stack.length, items])
   const panelRef = useRef<HTMLDivElement>(null)
   useLayer(panelRef, { active: open && !inline, modal: true, onDismiss: onClose, initialFocus: input })
 
@@ -88,7 +93,6 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const groups = useMemo(() => groupItems(flat), [flat])
   const last = !page && !flat.length && q.trim() ? fallback?.(q.trim()) : undefined
 
-  useEffect(() => { setActive(0) }, [q, stack.length, items])
   useEffect(() => {
     const list = listRef.current
     const option = list?.querySelector('[aria-selected=true]')

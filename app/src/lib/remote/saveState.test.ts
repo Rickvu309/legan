@@ -54,6 +54,7 @@ function fakeClient(): FakeClient {
     sentText: () => () => {},
     mayLand: () => [],
     whenChecked: () => null,
+    undone: () => null,
     typing: () => false,
     idle: async () => {},
     parked: () => ({}),

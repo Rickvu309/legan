@@ -229,7 +229,7 @@ function writePrivate(home, file, value) {
   renameSync(temp, file)
 }
 
-function savedSharedKey(home) {
+export function savedSharedKey(home) {
   try {
     const { machineId, key } = JSON.parse(readFileSync(sharedKeyFile(home), 'utf8'))
     return usable(key) && machineId === home.readConfig()?.machineId ? key : null
