@@ -1,7 +1,8 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync, writeSync } from 'node:fs'
 import { delimiter, join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { LANES, PAGES_STORIES, changes, landedLanes, storiesReason } from './changes.mjs'
 import { MAX_SHARDS, describe, plan, selectStories } from './stories.mjs'
@@ -19,6 +20,11 @@ import { SHAKY_DIR, readShaky, rerunFailures, shakyAnnotation } from './shaky.mj
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
+const measuring = Boolean(process.env.GITHUB_WORKSPACE) && resolve(process.env.GITHUB_WORKSPACE) === root && !process.env.NODE_TEST_CONTEXT
+const MEASURE_DIR = resolve(root, '../legan-measure')
+const REPORT = `--test-reporter=spec --test-reporter-destination=stdout --test-reporter=${pathToFileURL(join(root, 'ci/measure-reporter.mjs')).href} --test-reporter-destination=stderr`
+const OWN_REPORT = new Set(['install:check', 'windows:check', 'image:check', 'journeys', 'factory', 'storybook:build', 'stories', 'check:parity', 'check:ui'])
+const measured = stepEnv => measuring ? { ...stepEnv, NODE_OPTIONS: `${stepEnv.NODE_OPTIONS ?? ''} ${REPORT}`.trim() } : stepEnv
 const MODES = [
   'quick', 'changed', 'preflight', 'all', 'static', 'ui',
   'stories', 'stories:all', 'stories:pages', 'a11y', 'parity',
@@ -164,7 +170,7 @@ if (mode === 'quick') {
 }
 
 let selection, header, picked, baseText
-let ciTests = process.env.LEGAN_CI_TESTS ? JSON.parse(process.env.LEGAN_CI_TESTS) : { tests: 'all', why: [] }
+let ciTests = process.env.LEGAN_CI_TESTS && !measuring ? JSON.parse(process.env.LEGAN_CI_TESTS) : { tests: 'all', why: [] }
 if (mode === 'changed' || mode === 'preflight') {
   let paths = null
   ciTests = { tests: 'all', why: ['the diff could not be read'] }
@@ -367,10 +373,11 @@ const STEPS = {
 }
 const shakyFile = process.env.CI && process.env.GITHUB_WORKFLOW === 'ci' ? join(root, SHAKY_DIR, 'shaky.jsonl') : null
 const REMOTE_CACHE = /^NX_SELF_HOSTED_REMOTE_CACHE_/
-const remoteCache = Object.fromEntries(Object.entries(process.env).filter(([name]) => REMOTE_CACHE.test(name)))
+const remoteCache = measuring ? {} : Object.fromEntries(Object.entries(process.env).filter(([name]) => REMOTE_CACHE.test(name)))
 const env = {
   ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !REMOTE_CACHE.test(name))),
   ...(shakyFile ? { LEGAN_SHAKY_FILE: shakyFile } : {}),
+  ...(measuring ? { LEGAN_A11Y_CHECKS: '1', LEGAN_MEASURE_DIR: MEASURE_DIR } : {}),
   PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH,
   ...(picked && !picked.all ? { LEGAN_STORIES: JSON.stringify(picked) } : {}),
   ...(only ? { LEGAN_ONLY: only, ONLY: only } : {}),
@@ -381,7 +388,8 @@ const tailLines = process.env.CI ? 200 : 40
 function runOne({ name, cmd, cwd }, stepEnv = env) {
   const start = performance.now()
   return new Promise(resolveStep => {
-    const child = spawn(`${cmd} 2>&1`, { cwd, env: stepEnv, shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const flagged = measuring && name === 'ci:tests'
+    const child = spawn(`${flagged ? cmd.replace('node --test', `node ${REPORT} --test`) : cmd} 2>&1`, { cwd, env: flagged || OWN_REPORT.has(name) ? stepEnv : measured(stepEnv), shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
     const chunks = []
     child.stdout.on('data', chunk => chunks.push(chunk))
     child.stderr.on('data', chunk => chunks.push(chunk))
@@ -427,7 +435,7 @@ async function runCached(steps, { stepEnv = env, live = Boolean(fresh) } = {}) {
     nx ??= await import('./nx.mjs')
     const batches = nx.planBatches(nx.readRegistry(root), claimed.map(step => step.nx))
     for (const batch of batches) {
-      tasks.push(...await nx.runNxBatch(root, batch, { fresh: live, env: { ...stepEnv, ...remoteCache } }))
+      tasks.push(...await nx.runNxBatch(root, batch, { fresh: live, env: { ...measured(stepEnv), ...remoteCache } }))
     }
   } catch (e) {
     error = e
@@ -558,6 +566,23 @@ if (skipped.length) {
   console.log(`${lead}: ${skipped.join(', ')}. Main runs every lane after merge, but install and windows only when what they check changed.`)
 } else if (!preflight || !ciOnly.length) {
   console.log('Every lane ran.')
+}
+if (measuring) {
+  const say = text => {
+    for (let rest = Buffer.from(text); rest.length;) {
+      try {
+        rest = rest.subarray(writeSync(1, rest))
+      } catch (error) {
+        if (error.code !== 'EAGAIN') throw error
+      }
+    }
+  }
+  for (const { lane, name, ok, ms, cache, output } of recorded) {
+    say(`@@step ${JSON.stringify({ lane, name, ok, ms: Math.round(ms), cache: Boolean(cache) })}\n`)
+    say(output.split('\n').map(line => `@@out ${name} | ${line}\n`).join(''))
+  }
+  const files = existsSync(MEASURE_DIR) ? readdirSync(MEASURE_DIR).sort() : []
+  for (const file of files) say(readFileSync(join(MEASURE_DIR, file), 'utf8').split('\n').filter(Boolean).map(line => `@@test ${file} ${line}\n`).join(''))
 }
 if (mode === 'changed' && !failed) {
   const id = recordPass(root)

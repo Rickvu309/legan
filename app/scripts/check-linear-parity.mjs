@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { appendFileSync, mkdirSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
@@ -323,11 +324,16 @@ const results = []
 const leftToStories = new Set()
 
 async function checkStory(tab, s) {
+  const began = performance.now()
   const { result: r, shaky } = await onceMore(() => probeStory(tab, s), r => r.problems.length || r.owned)
   if (r.owned) leftToStories.add(s.id)
   if (shaky && !shaky.owned) noteShaky({ lane: 'parity', name: s.id, files: [join('app', s.importPath)], error: shaky.problems.map(([k, msg]) => `[${k}] ${msg}`).join('\n') })
   results[stories.indexOf(s)] = r
   if (r.problems.length) await saveFailure(tab, s.id)
+  if (process.env.LEGAN_MEASURE_DIR) {
+    mkdirSync(process.env.LEGAN_MEASURE_DIR, { recursive: true })
+    appendFileSync(join(process.env.LEGAN_MEASURE_DIR, 'stories.jsonl'), JSON.stringify({ k: r.problems.length ? 'fail' : 'pass', lane: 'parity', id: s.id, f: join('app', s.importPath), d: Math.round(performance.now() - began) }) + '\n')
+  }
   process.stdout.write(r.problems.length ? 'x' : '.')
 }
 
