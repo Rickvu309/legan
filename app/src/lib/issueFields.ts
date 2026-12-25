@@ -82,7 +82,7 @@ export function dueFields(iso: string | null | undefined): DueFields {
 type IdSourceState = { issues: readonly Pick<Issue, 'id'>[]; teams: readonly { id: string; key: string }[]; retiredIssues?: readonly string[] | undefined; issueNumbers?: Readonly<Record<string, number>> | undefined }
 
 export function issueIdSource({ issues, teams, retiredIssues = [], issueNumbers = {} }: IdSourceState, again?: string): (team: string | null | undefined) => string {
-  if (again !== undefined && !issues.some(issue => issue.id === again)) return () => again
+  if (again !== undefined && !retiredIssues.includes(again) && !issues.some(issue => issue.id === again)) return () => again
   const keys = new Map<string | null | undefined, string>(teams.map(t => [t.id, t.key]))
   const last = new Map(Object.entries(issueNumbers))
   for (const id of [...issues.map(i => i.id), ...retiredIssues]) {
