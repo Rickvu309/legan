@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
-import { CODEX_SYSTEM, closedNames, installOf, namedEnv, openNames, secretFiles } from './reach.mjs'
+import { CODEX_SYSTEM, closedNames, closedToCodex, installOf, namedEnv, openNames, secretFiles } from './reach.mjs'
 import { NAMES_OF_A_SOURCE } from './source.mjs'
 import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
@@ -191,7 +191,7 @@ const toml = value => typeof value === 'string' ? JSON.stringify(value) : `{${Ob
 
 function codexProfile(name, reads, own) {
   const system = CODEX_SYSTEM.filter(path => existsSync(path))
-  const files = { ':minimal': 'read', ...Object.fromEntries([...system, ...reads].map(path => [path, 'read'])), ...own }
+  const files = { ':minimal': 'read', ...Object.fromEntries([...system, ...reads].map(path => [path, 'read'])), ...own, ...Object.fromEntries(closedToCodex(reads).map(path => [path, 'deny'])) }
   return settings([`default_permissions="${name}"`, `permissions.${name}.filesystem=${toml(files)}`, `permissions.${name}.network.enabled=false`])
 }
 

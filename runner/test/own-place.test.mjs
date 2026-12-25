@@ -217,6 +217,7 @@ test('a press runs nothing in a repository that is now where builds can read it'
 
 test('a repository beside the program of Codex is not built with it, and is built with another agent', UNIX, async t => {
   const b = await builder(t, { checks: ['true'] })
+  withEnv(t, { CLAUDE_CONFIG_DIR: join(tmpdir(), 'legan-no-settings') })
   b.commands.codex = fakeCodex(b.dir)
   await b.runner.close()
   b.start()

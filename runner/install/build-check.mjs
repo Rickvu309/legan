@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { homedir, tmpdir } from 'node:os'
@@ -12,7 +12,7 @@ import { legan } from '../home.mjs'
 import { installOf, toolFolders } from '../reach.mjs'
 import { repo } from '../repos.mjs'
 import { createRunner } from '../runner.mjs'
-import { sandboxProblem } from '../sandbox.mjs'
+import { contained, sandboxProblem } from '../sandbox.mjs'
 import { openSource } from '../source.mjs'
 import { fakeBackend } from '../test/fake-backend.mjs'
 import { commit, repository, run } from '../test/git-fixture.mjs'
@@ -414,6 +414,51 @@ createInterface({ input: process.stdin }).on('line', line => {
       expect(!inside.includes(null), 'in the sandbox, every command that looks at them really ran')
       expect(inside.at(-1) === true, 'the control: in the sandbox, a command opens the file next to the account key files')
       for (const [at, name] of [OWN_KEY, SHARED_KEY].entries()) expect(inside[at] === false, `a command cannot open the account key file ${name}`)
+    }
+    if (!blocked) {
+      const writable = folder => { try { accessSync(folder, constants.W_OK); return true } catch { return false } }
+      const shared = [...(mac ? ['/opt/homebrew', '/usr/local'] : []), '/usr/local/share', '/usr/share', '/opt'].find(writable)
+      expect(shared, 'this computer has a system folder for the made-up files')
+      const made = realpathSync(mkdtempSync(join(shared ?? dir, 'legan-check-')))
+      const before = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, CODEX_HOME: process.env.CODEX_HOME }
+      const inShell = ({ file, args, cwd, env }) => spawnSync(file, args, { cwd, env, encoding: 'utf8', timeout: 60000 }).stdout
+      const [work, temp, ownHome] = ['code', 'tmp', 'home'].map(name => join(dir, 'apart', name))
+      try {
+        for (const folder of [work, temp, ownHome, join(made, 'apart'), join(made, 'config')]) mkdirSync(folder, { recursive: true })
+        for (const name of ['apart/auth.json', 'alone.json', 'beside.json']) writeFileSync(join(made, name), '{"OPENAI_API_KEY":null}\n')
+        for (const capitals of mac ? [false, true] : [false]) {
+          const [folder, alone] = ['apart', 'alone.json'].map(name => join(made, capitals ? name.toUpperCase() : name))
+          const files = [...new Set([join(made, 'apart/auth.json'), join(folder, 'auth.json'), join(made, 'alone.json'), alone, join(made, 'beside.json')])]
+          const looks = files.map((file, at) => `cat "${file}" | grep -q . && echo opened-${at}; echo probe-ran-${at}`)
+          const opens = answers => files.map((_, at) => answers[at]?.includes(`probe-ran-${at}`) ? answers[at].includes(`opened-${at}`) : null)
+          const also = capitals ? ', also with their names set in capitals' : ''
+          const say = (who, found, kept) => {
+            const closed = files.flatMap((file, at) => kept.some(name => file.endsWith(name)) ? [at] : [])
+            expect(found.at(-1) === true && closed.every(at => found[at] !== null), `${who}: every look really ran, and the file beside opens${also}`)
+            expect(closed.every(at => found[at] === false), `${who} can't read where sign-ins are kept${also}`)
+          }
+          const places = ['auth.json', 'alone.json', 'ALONE.JSON']
+          expect(opens(looks.map(look => inShell({ file: '/bin/sh', args: ['-c', look] }))).every(Boolean), `the control: outside the sandbox the same looks open all the made-up files${also}`)
+          Object.assign(process.env, { CODEX_HOME: folder, CLAUDE_CONFIG_DIR: alone })
+          for (const online of [false, true]) say(online ? 'an install' : 'a check', opens(looks.map(look => inShell(contained(look, { folder: work, temp, ownHome, online })))), places)
+          if (codex) {
+            const args = buildArgs({ agent: 'codex', model: null, commands: true, folder: realpathSync(work), reads: installOf(codex) })
+            const settings = args.flatMap((arg, at) => arg === '-c' && /^(?:default_)?permissions/.test(args[at + 1]) ? ['-c', args[at + 1]] : [])
+            say('Codex', opens(looks.map(look => inShell({ file: codex, args: ['sandbox', ...settings, '-P', 'legan_build', '-C', work, '--', '/bin/sh', '-c', look], cwd: work, env: { ...process.env, TMPDIR: temp } }))), places)
+          }
+          if (model && values.agent === 'claude') {
+            process.env.CLAUDE_CONFIG_DIR = join(made, 'config')
+            model.next(looks)
+            const child = spawn(claude, buildArgs({ agent: 'claude', model: 'haiku', commands: true, folder: realpathSync(work), reads: toolFolders() }), { cwd: work, env: buildEnv('claude'), stdio: ['pipe', 'ignore', 'inherit'] })
+            child.stdin.end('Look at the files.')
+            await once(child, 'close')
+            say('Claude Code', opens([...model.results.values()]), ['auth.json'])
+          }
+        }
+      } finally {
+        for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value
+        rmSync(made, { recursive: true, force: true })
+      }
     }
     if (!blocked && model && codex) {
       const key = `made-up-key-${process.pid}-of-a-source`
