@@ -90,7 +90,7 @@ export type Target = {
   mayWait: boolean
 }
 
-export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'repository' | 'target' | 'latestAttempt'>, picks = true): Target {
+export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'repository' | 'target' | 'latestAttempt'>, picks = true, keep: (target: NonNullable<WorkOrder['target']>) => void = target => editRecord('workOrders', order.id, { target })): Target {
   const session = useStore(s => s.workAttempts?.find(one => one.id === order.latestAttempt)?.session ?? null)
   const { checking, retry, ...facts } = useTargetFacts(order.repository, session)
   const view = useSyncExternalStore(watch, () => views.get(order.id) ?? CLOSED)
@@ -109,7 +109,7 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
     const { machine, account, model } = full
     if (!machine || !account) return setView(order.id, { draft: full, opened: null })
     setView(order.id, null)
-    editRecord('workOrders', order.id, { target: { machine, account, model } })
+    keep({ machine, account, model })
   }
 
   const act = (does: FixAction, machine: string | null = choice.machine, at = 'title') => {
