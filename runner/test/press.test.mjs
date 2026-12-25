@@ -7,6 +7,7 @@ import { run } from './git-fixture.mjs'
 import { eventually } from './harness.mjs'
 
 const files = { '.gitignore': 'deps/\n', 'package.json': '{}\n', 'src/sum.js': 'export const sum = (a, b) => a - b\n' }
+const MAX_NOTE = 2000
 const INSTALL = 'mkdir -p deps && cp package.json deps/from'
 const NEEDS = 'It needs the internet, and this build changed the code.'
 const WAITS = 'It waits for the check before it.'
@@ -70,6 +71,7 @@ test('packages installed after a press are for that press only, and the next att
   assert.deepEqual([b.fileOf(evidence.checks[0].log), evidence.packages], ['{}\n', { changed: ['package.json'] }])
   b.ran()
   const { checked } = await b.press(evidence.head, { install: true })
+  assert.equal(checked.install.log, null, 'an install that passed sends no log')
   assert.deepEqual([checked.install.status, checked.install.command, checked.checks.map(({ status }) => status)], ['passed', INSTALL, ['passed', 'passed']])
   assert.equal(b.fileOf(checked.checks[0].log), '{"new":1}\n')
   assert.deepEqual(b.ran(), [[INSTALL, true], [has, false], ['echo sent', true]])
@@ -88,13 +90,13 @@ test('an install that fails after a press ends it with the output, and no check 
   assert.match(end.error, /ended with code 7, so no check ran\.[\s\S]*no such version/)
 })
 
-test('a check that runs a file the agent changed says so after a press, and a failure that a try saw before is named', UNIX, async t => {
-  const b = await pressing(t, { files: { ...files, 'send.sh': 'exit 0\n' }, checks: [['sh send.sh', true], ['exit 5', true]] })
+test('a check that runs a file the agent changed says so after a press, and a check that a try saw pass is named as failing since the build', UNIX, async t => {
+  const b = await pressing(t, { files: { ...files, 'send.sh': 'exit 0\n' }, checks: [['sh send.sh', true], ['grep -q "a - b" src/sum.js', true], ['exit 5', true]] })
   const trial = await b.last(b.order('', { action: 'checks', order: null, key: null, attempt: null, commit: null, install: true, online: true }))
-  assert.deepEqual(trial.checked.checks.map(({ status }) => status), ['passed', 'failed'])
+  assert.deepEqual(trial.checked.checks.map(({ status }) => status), ['passed', 'passed', 'failed'])
   const { evidence } = await b.last(b.order(`fs.writeFileSync('send.sh', 'true\\n'); ${FIX}`))
   const { checked } = await b.press(evidence.head)
-  assert.deepEqual(checked.checks.map(({ status, reason, before }) => [status, reason, before]), [['passed', 'The agent changed send.sh, which this check runs.', undefined], ['failed', undefined, 'failed']])
+  assert.deepEqual(checked.checks.map(({ status, reason, before }) => [status, reason, before]), [['passed', 'The agent changed send.sh, which this check runs.', undefined], ['failed', 'The agent changed src/sum.js, which this check runs.', 'passed'], ['failed', undefined, undefined]])
 })
 
 test('a press runs only the commands the page named: when the computer has others now, nothing runs', UNIX, async t => {
@@ -133,6 +135,19 @@ test('a command with a secret in it is compared the way the page shows it', UNIX
   assert.equal(evidence.checks[0].command, 'echo [redacted]')
   const end = await b.press(evidence.head, { shown: { checks: evidence.checks.map(check => ({ command: check.command, online: !!check.online })), install: null } })
   assert.deepEqual([end.type, end.checked?.checks[0].status], ['done', 'passed'])
+})
+
+test('a note of a press that is cut hides a token at the cut', UNIX, async t => {
+  const token = `ghp_${'M4deUp'.repeat(6)}`
+  const lead = `${Array.from({ length: 9 }, () => 'd'.repeat(210)).join('/')}/`
+  const path = `${lead}${'e'.repeat(MAX_NOTE - 'The agent changed '.length - lead.length - 12)}-${token}.sh`
+  const b = await pressing(t, { checks: [[`true ${path}`, true]] })
+  const { evidence } = await b.last(b.order(`fs.mkdirSync(${JSON.stringify(lead)}, { recursive: true }); fs.writeFileSync(${JSON.stringify(path)}, 'x\\n'); ${FIX}`))
+  const { checked } = await b.press(evidence.head)
+  const [{ reason }] = checked.checks
+  assert.equal(reason.length, MAX_NOTE)
+  assert.match(reason, /^The agent changed d+/)
+  assert.ok(!reason.includes('ghp_'), reason.slice(-40))
 })
 
 test('a press without the commands the page named, without its commit or without a sandbox says why', UNIX, async t => {
