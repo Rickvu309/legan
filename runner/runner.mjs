@@ -32,7 +32,7 @@ import { answerText, holdsAnswer, smaller } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt } from './tokens.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
-import { build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, invalidJob, tryChecks } from './work.mjs'
+import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, invalidJob, tryChecks } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
@@ -234,7 +234,7 @@ export function createRunner({
     if (signal.aborted) stop()
     else signal.addEventListener('abort', stop, { once: true })
     emit(run, event)
-    run.waits = [...run.waits ?? [], { seq: run.seq, resolve }]
+    run.waits = [...run.waits ?? [], { seq: run.seq, resolve, reject }]
     return promise.finally(() => signal.removeEventListener('abort', stop))
   }
 
@@ -295,6 +295,11 @@ export function createRunner({
 
   const computerName = () => { try { return home.readConfig()?.name } catch {} }
 
+  function notStored(run, { seq }) {
+    for (const wait of run.waits ?? []) if (wait.seq === seq) wait.reject(new WorkError('report_unreadable', 'Legan couldn’t store what the agent planned to run, so nothing ran.'))
+    run.waits = run.waits?.filter(wait => wait.seq !== seq)
+  }
+
   function shrink(run) {
     const [event, ...rest] = run.pending
     if (!event) return
@@ -306,6 +311,7 @@ export function createRunner({
       if (whole) home.unsent.write(run.id, answerText(event, { folder: fromHome(join(home.tasks, run.folder)) ?? `tasks/${run.folder}`, names: redactAll(run.names ?? [], secrets) }))
       run.pending = [small, ...rest]
       compact(run)
+      if (event.type === 'testPlan') notStored(run, event)
       log(`run ${run.id}: the server refused event ${event.seq} (${event.type}) again and again, so it goes out as “${small.type}” in its smallest form.${whole ? ` The whole text is in ${place}.` : ''}`)
     } catch (error) {
       run.pending = [event, ...rest]

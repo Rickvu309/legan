@@ -1,4 +1,4 @@
-export const LATEST_RUNNER_VERSION = '0.2.147'
+export const LATEST_RUNNER_VERSION = '0.2.148'
 
 export const TRIES_CHECKS_FROM = '0.2.86'
 
@@ -6,7 +6,7 @@ export const CHECKS_BUILDS_FROM = '0.2.111'
 
 export const LENDS_CODEX_FROM = '0.2.135'
 
-export const TESTS_FROM = '0.2.141'
+export const TESTS_FROM = '0.2.148'
 
 const DEFAULT_SITE = 'https://legan.app'
 export const MARKS_FROM = '0.2.41'

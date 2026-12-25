@@ -175,3 +175,62 @@ test('a plan holds one line for each case that was asked, without a key, a hidde
   assert.deepEqual([first('x'.repeat(2001)).item.command, first('x'.repeat(2001)).blocked], ['', 'Its command was longer than 2,000 characters.'])
   for (const text of ['', 'No list.', '```legan\n{"commands":\n```', '```legan\n{"criteria":[]}\n```']) assert.throws(() => readPlan(text, ['a']), { reason: 'report_unreadable' })
 })
+
+const NOT_KEPT = 'Legan couldn’t store what the agent planned to run, so nothing ran.'
+const has = (type, more = () => true) => event => event.type === type && more(event)
+const refuse = (b, task, picks, status = 500) => b.backend.runs.get(task.id).onPost.push(events => events.some(picks) && { status })
+
+test('a plan that Legan can’t store ends the job before any command, also while its replacement is not accepted yet', UNIX, async t => {
+  const b = await testing(t)
+  const mark = join(b.home.home, 'ran')
+  const task = b.ask(said([`touch ${mark}`]))
+  let over = false
+  refuse(b, task, has('testPlan'))
+  refuse(b, task, has('step', ({ id }) => id === 'plan' && !over))
+  await eventually(() => b.lines.some(line => line.includes(`run ${task.id}: uploading → settling`)), 'the end of the job', 20_000)
+  assert.deepEqual(b.events(task, 'step').filter(({ id }) => id === 'plan'), [])
+  over = true
+  const last = await b.last(task)
+  assert.deepEqual([last.type, last.error, last.costUsd], ['failed', NOT_KEPT, 0.002])
+  assert.equal(b.events(task, 'step').at(-1).id, 'plan')
+  assert.deepEqual([existsSync(mark), b.events(task, 'testPlan'), b.events(task, 'testResult')], [false, [], []])
+})
+
+for (const [what, stored] of [['is stored then', true], ['is refused again', false]]) test(`a plan that was not sent before a restart ${what}, and no command runs`, UNIX, async t => {
+  const b = await testing(t)
+  const mark = join(b.home.home, 'ran')
+  const task = b.ask(said([`touch ${mark}`]))
+  const { onPost } = b.backend.runs.get(task.id)
+  let asked = false
+  onPost.push(events => events.some(has('testPlan')) && (asked = true))
+  await eventually(() => asked, 'the plan')
+  await b.runner.close()
+  const [saved] = Object.values(b.home.readState().runs)
+  assert.ok(saved.pending.some(has('testPlan')))
+  onPost.length = 0
+  if (!stored) refuse(b, task, has('testPlan'))
+  b.start()
+  const last = await b.last(task, 20_000)
+  assert.deepEqual([last.type, last.reason], ['failed', 'runner_restarted'])
+  assert.deepEqual([existsSync(mark), b.events(task, 'testPlan').length, b.events(task, 'testResult')], [false, stored ? 1 : 0, []])
+})
+
+test('a result that Legan can’t store goes out as blocked, and the tests after it go on', UNIX, async t => {
+  const b = await testing(t)
+  const task = b.ask(said(['exit 3', 'true']), { cases: ['c1', 'c2'] })
+  refuse(b, task, has('testResult', ({ result }) => result.exitCode === 3))
+  assert.equal((await b.last(task, 20_000)).type, 'done')
+  const [first, second] = b.events(task, 'testResult').map(({ result }) => result)
+  assert.deepEqual(first, { case: 'c1', command: 'exit 3', exitCode: null, durationMs: null, log: null, blocked: 'Legan couldn’t store the result of this test.' })
+  assert.deepEqual(short(second), ['c2', 0, null])
+})
+
+test('an end that holds nothing to keep fails without naming a place, and nothing is written', UNIX, async t => {
+  const b = await testing(t)
+  const task = b.ask(said(['true']))
+  refuse(b, task, has('done'), 413)
+  const last = await b.last(task, 20_000)
+  assert.deepEqual([last.type, last.error, last.costUsd], ['failed', 'Legan couldn’t store the result of this work, so it doesn’t count as done.', 0.002])
+  assert.equal(b.events(task, 'testResult').length, 1)
+  assert.equal(existsSync(join(b.home.home, 'unsent')), false)
+})
