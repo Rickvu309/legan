@@ -1,7 +1,7 @@
 import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { devNull, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { git, gitSaid } from './git.mjs'
+import { git } from './git.mjs'
 
 const LIMITS = { each: 30_000, all: 120_000, against: 50, files: 50, name: 300 }
 const LOWEST = [2, 38]
@@ -9,12 +9,15 @@ const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const FAILED = /^(?:error|fatal): /m
 const NO_FETCH = { GIT_NO_LAZY_FETCH: '1' }
 const ALONE = { ...NO_FETCH, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1' }
-const TOO_SLOW = 'There was not enough time to compare these two.'
-const NO_FOLDER = 'Git couldn’t read this repository on this computer.'
 
 const isCommit = value => typeof value === 'string' && COMMIT.test(value)
 
-class Unknown extends Error {}
+class Unknown extends Error {
+  constructor(why) {
+    super(why)
+    this.why = why
+  }
+}
 
 function readable(bytes) {
   try {
@@ -31,35 +34,35 @@ function shortened(name, most) {
   return `${letters.slice(0, start).join('')}…${letters.slice(start + 1 - most).join('')}`
 }
 
-function collision(listed, commits, limits) {
+function collision(listed, commits, limits, hide) {
   const moved = new RegExp(`~(?:${commits.join('|')})(?:_\\d+)?$`)
   const files = [...new Set(listed.map(name => name.replace(moved, '')))].sort()
   const more = files.length - limits.files
-  return { fits: false, files: files.slice(0, limits.files).map(name => shortened(readable(name), limits.name)), ...(more > 0 && { more }) }
+  return { fits: false, files: files.slice(0, limits.files).map(name => shortened(hide(readable(name)), limits.name)), ...(more > 0 && { more }) }
 }
 
-function answerOf({ ok, stdout, stderr, tooLong }, commits, limits) {
-  if (tooLong) throw new Unknown('Too many files collide to list them.')
-  if (stderr.includes('refusing to merge unrelated histories')) throw new Unknown('Git finds no shared starting commit for these two on this computer.')
-  if (/\b(?:unable to|could not|cannot) read\b/i.test(stderr)) throw new Unknown('Part of this repository’s history is missing on this computer.')
-  if (FAILED.test(stderr)) throw new Unknown(`Git couldn’t compare these two: ${gitSaid(stderr)}`)
+function answerOf({ ok, stdout, stderr, tooLong }, commits, limits, hide) {
+  if (tooLong) throw new Unknown('failed')
+  if (stderr.includes('refusing to merge unrelated histories')) throw new Unknown('history')
+  if (/\b(?:unable to|could not|cannot) read\b/i.test(stderr)) throw new Unknown('history')
+  if (FAILED.test(stderr)) throw new Unknown('failed')
   const [tree, ...rest] = stdout.split('\0')
-  if (!isCommit(tree)) throw new Unknown('Git couldn’t compare these two.')
+  if (!isCommit(tree)) throw new Unknown('failed')
   if (ok) return { fits: true }
   const listed = rest.filter(Boolean)
-  if (!listed.length) throw new Unknown('Git finds a conflict between these two but names no file.')
-  return collision(listed, commits, limits)
+  if (!listed.length) throw new Unknown('failed')
+  return collision(listed, commits, limits, hide)
 }
 
 async function checkGit(ask) {
   const { missing, stdout } = await ask(['--version'])
-  if (missing) throw new Unknown('Git was not found on this computer.')
+  if (missing) throw new Unknown('failed')
   const [, version, major, minor] = stdout.match(/^git version ((\d+)\.(\d+)\S*)/) ?? []
-  if (!version) throw new Unknown('Git didn’t say which version it is.')
-  if (Number(major) < LOWEST[0] || (Number(major) === LOWEST[0] && Number(minor) < LOWEST[1])) throw new Unknown(`Comparing results needs Git ${LOWEST.join('.')} or newer, and this computer has ${version}.`)
+  if (!version) throw new Unknown('failed')
+  if (Number(major) < LOWEST[0] || (Number(major) === LOWEST[0] && Number(minor) < LOWEST[1])) throw new Unknown('git_old')
 }
 
-export async function trialMerges(folder, { result, against, signal, temp = tmpdir(), limits: given } = {}) {
+export async function trialMerges(folder, { result, against, signal, temp = tmpdir(), limits: given, hide = name => name } = {}) {
   signal?.throwIfAborted()
   const limits = { ...LIMITS, ...given }
   const end = Date.now() + limits.all
@@ -67,35 +70,35 @@ export async function trialMerges(folder, { result, against, signal, temp = tmpd
 
   async function ask(args, { most = limits.all, ...options } = {}) {
     const left = Math.min(most, end - Date.now())
-    if (left <= 0) throw new Unknown(TOO_SLOW)
+    if (left <= 0) throw new Unknown('too_slow')
     const said = await git(args, { cwd: folder, env: NO_FETCH, signal, timeout: left, ...options })
     signal?.throwIfAborted()
-    if (said.timedOut) throw new Unknown(TOO_SLOW)
+    if (said.timedOut) throw new Unknown('too_slow')
     return said
   }
   const apart = (args, options) => ask(args, { cwd: room, env: { ...ALONE, GIT_DIR: room }, ...options })
   const has = async commit => (await apart(['cat-file', '-e', `${commit}^{commit}`])).ok
 
   async function prepare() {
-    if (!isCommit(result)) throw new Unknown('The result has no full commit id.')
+    if (!isCommit(result)) throw new Unknown('failed')
     await checkGit(ask)
     const [objects, shallow, format] = await Promise.all([['--git-path', 'objects'], ['--git-path', 'shallow'], ['--show-object-format']].map(async args => {
       const { ok, stdout } = await ask(['rev-parse', '--path-format=absolute', ...args])
-      if (!ok) throw new Unknown(NO_FOLDER)
+      if (!ok) throw new Unknown('failed')
       return stdout.replace(/\r?\n$/, '')
     }))
     room = await mkdtemp(join(temp, 'legan-fits-'))
-    if (!(await apart(['init', '-q', '--bare', '--template=', `--object-format=${format}`])).ok) throw new Unknown(NO_FOLDER)
+    if (!(await apart(['init', '-q', '--bare', '--template=', `--object-format=${format}`])).ok) throw new Unknown('failed')
     await writeFile(join(room, 'objects/info/alternates'), `${objects}\n`)
     await copyFile(shallow, join(room, 'shallow')).catch(error => { if (error.code !== 'ENOENT') throw error })
-    if (!await has(result)) throw new Unknown('The result’s commit is not on this computer.')
+    if (!await has(result)) throw new Unknown('history')
   }
 
   async function compare(commit) {
-    if (!isCommit(commit)) throw new Unknown('This one has no full commit id.')
-    if (!await has(commit)) throw new Unknown('This commit is not on this computer.')
+    if (!isCommit(commit)) throw new Unknown('failed')
+    if (!await has(commit)) throw new Unknown('history')
     const said = await apart(['-c', `core.attributesFile=${devNull}`, 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', result, commit], { most: limits.each, encoding: 'latin1' })
-    return answerOf(said, [result, commit], limits)
+    return answerOf(said, [result, commit], limits, hide)
   }
 
   const or = async work => {
@@ -103,7 +106,7 @@ export async function trialMerges(folder, { result, against, signal, temp = tmpd
       return await work()
     } catch (error) {
       signal?.throwIfAborted()
-      return { unknown: error instanceof Unknown ? error.message : 'This computer couldn’t prepare the comparison.' }
+      return { unknown: error instanceof Unknown ? error.why : 'failed' }
     }
   }
 
@@ -111,7 +114,7 @@ export async function trialMerges(folder, { result, against, signal, temp = tmpd
     const stopped = await or(prepare)
     const answers = []
     for (const [n, { name, commit }] of against.entries()) {
-      const answer = stopped ?? (n < limits.against ? await or(() => compare(commit)) : { unknown: `Only the first ${limits.against} are compared at once.` })
+      const answer = stopped ?? (n < limits.against ? await or(() => compare(commit)) : { unknown: 'too_many' })
       answers.push({ name, ...answer })
     }
     return answers

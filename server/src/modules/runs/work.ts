@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { CheckedCommit, PullRequest, RanCase, RanTests, SaidByNumber, SaidPlace, TestPlanItem, WithoutChange, WorkCheck, WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
+import type { CheckedCommit, PullRequest, RanCase, RanTests, SaidByNumber, SaidPlace, TestPlanItem, WithoutChange, WorkCheck, WorkEvidence, WorkFits, WorkSpec } from '../../../../shared/index.ts'
 
 export type BuildSpec = Extract<WorkSpec, { action: 'build' }>
 
@@ -51,6 +51,25 @@ const without = z.object({ result: z.enum(['fail', 'pass', 'none', 'not_run']), 
 
 const changedLists = z.object({ changed: z.array(line(4096)).min(1).max(100) })
 
+const compared = { branch: line(300), commit }
+
+const fits = z.discriminatedUnion('answer', [
+  z.object({ answer: z.literal('yes'), ...compared }),
+  z.object({ answer: z.literal('no'), ...compared, files: z.array(line(600)).min(1).max(50), more: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() }),
+  z.object({ answer: z.literal('unknown'), ...compared, commit: commit.optional(), why: z.enum(['not_fetched', 'git_old', 'too_slow', 'history', 'failed']) }),
+])
+
+function comparedAt(found: z.output<typeof fits>, now: Date): WorkFits {
+  const at = now.toISOString()
+  if (found.answer === 'yes') return { ...found, at }
+  if (found.answer === 'unknown') {
+    const { commit: known, ...rest } = found
+    return { ...rest, ...(known && { commit: known, at }) }
+  }
+  const { more, ...rest } = found
+  return { ...rest, at, ...(more && { more }) }
+}
+
 const evidence = z.object({
   repository: line(300),
   base: commit,
@@ -64,8 +83,9 @@ const evidence = z.object({
   checks: z.array(check).max(50),
   touched: touched.optional().catch(undefined),
   without: without.optional().catch(undefined),
+  fits: fits.optional().catch(undefined),
   packages: changedLists.optional().catch(undefined),
-}).transform(({ touched: files, without: comparison, packages, ...rest }) => ({ ...rest, ...(files && { touched: files }), ...(comparison && { without: comparison }), ...(packages && { packages }) }))
+}).transform(({ touched: files, without: comparison, fits: trial, packages, ...rest }) => ({ ...rest, ...(files && { touched: files }), ...(comparison && { without: comparison }), ...(trial && { fits: trial }), ...(packages && { packages }) }))
 
 const checked = z.object({ commit, install: check.nullable(), checks: z.array(check).max(50) })
 
@@ -83,7 +103,7 @@ const pullRequest = z.object({
 const isOwnBranch = ({ key, attempt, branch: named }: BuildSpec, branch: string): boolean =>
   [named, `legan/${key.toLowerCase()}-attempt-${attempt}`].some(own => own !== undefined && branch.startsWith(own) && /^(?:-\d{1,3})?$/.test(branch.slice(own.length)))
 
-export function workResult(work: WorkSpec, event: Record<string, unknown>, isUploaded: (fileId: string) => boolean): WorkResult | null {
+export function workResult(work: WorkSpec, event: Record<string, unknown>, isUploaded: (fileId: string) => boolean, now: Date): WorkResult | null {
   if (work.action === 'deliver') {
     const found = pullRequest.safeParse(event['pullRequest'])
     return found.success ? { pullRequest: found.data } : null
@@ -97,7 +117,8 @@ export function workResult(work: WorkSpec, event: Record<string, unknown>, isUpl
   if (!found.success || found.data.repository !== work.repository || !isOwnBranch(work, found.data.branch)) return null
   const files = [found.data.patch, found.data.without?.log ?? null, ...found.data.checks.map(item => item.log)]
   if (!files.every(id => id === null || isUploaded(id))) return null
-  const { unchanged, ...reported } = found.data
+  const { unchanged, fits: trial, ...rest } = found.data
+  const reported = { ...rest, ...(trial && { fits: comparedAt(trial, now) }) }
   if (!unchanged) return { evidence: reported }
   return work.acceptUnchanged ? { evidence: { ...reported, unchanged } } : null
 }
