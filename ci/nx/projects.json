@@ -93,7 +93,7 @@
         "test": {
           "command": "node ci/nx/task.mjs runner bun run test",
           "cache": true,
-          "inputs": ["toolchain", "{workspaceRoot}/runner/**/*"],
+          "inputs": ["toolchain", "{workspaceRoot}/runner/**/*", "{workspaceRoot}/shared/router.ts", "{workspaceRoot}/app/src/pages/factory/review/OnlineChecks.tsx"],
           "outputs": []
         }
       }
