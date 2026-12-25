@@ -164,7 +164,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     const shows = env.shows?.()
     return shows === 'again' || shows === 'still-in' ? { ...START, step: shows } : START
   })
-  const [notice] = useState(() => (env.wasBehind?.() ? COPY.mayBeLeft : ''))
+  const [notice] = useState(() => (state.step === 'email' && env.wasBehind?.() ? COPY.mayBeLeft : ''))
   const current = useRef(state)
   current.current = state
   const unlockAt = useRef(0)

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { MouseEvent } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { AuthResult, SignInEnv, Step, StepProps } from './live.ts'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
@@ -462,3 +463,40 @@ export const LogInAfterSomethingStayed: Story = {
   },
 }
 export const LogInAfterSomethingStayedDark = { ...LogInAfterSomethingStayed, ...dark, name: 'After a logout that may have left something, dark' }
+
+const tryAgainEnv = () => {
+  let page: 'still-in' | null = 'still-in'
+  let behind = true
+  const env: SignInEnv = {
+    ...behindEnv,
+    shows: () => page,
+    wasBehind: () => {
+      const said = behind
+      behind = false
+      return said
+    },
+  }
+  return { env, loadsLogin: () => { page = null } }
+}
+function LogsOutAgain() {
+  const [{ env, loadsLogin }] = useState(tryAgainEnv)
+  const [loads, setLoads] = useState(0)
+  const follow = (event: MouseEvent) => {
+    if (!(event.target as Element).closest('a[href="/logout"]')) return
+    event.preventDefault()
+    loadsLogin()
+    setLoads(n => n + 1)
+  }
+  return <div onClickCapture={follow}><Login key={loads} env={env} /></div>
+}
+export const LogInAfterASecondLogout: Story = {
+  name: 'After a second logout, when the first did not reach the server',
+  render: () => <LogsOutAgain />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const again = await c.findByRole('link', { name: 'Try again' })
+    await expect(c.queryByText(COPY.mayBeLeft)).toBeNull()
+    await userEvent.click(again)
+    await waitFor(() => expect(c.getByText(COPY.mayBeLeft)).toBeVisible())
+  },
+}
