@@ -5,6 +5,8 @@
 .ft-why-says { display: flex; gap: var(--space-1-5); }
 .ft-why[data-problem] .ft-why-says { color: var(--error-text); }
 .ft-why-says .ico { flex: none; margin-top: 1px; }
+.ft-model.proplist-row { height: auto; min-height: var(--control-md); padding-block: var(--space-0-5); }
+.ft-model .proplist-value { white-space: normal; overflow-wrap: anywhere; }
 .ft-alert { flex: none; color: var(--error-text); }
 .ft-menu { overflow-wrap: anywhere; }
 .ft-menu code > span { display: inline-block; max-width: 100%; }
