@@ -197,3 +197,16 @@ export async function parseEmail(raw: Uint8Array, fields: readonly HeaderField[]
     automatic: automaticReasons(fields),
   }
 }
+
+export type MailFiles = { files: { filename: string | null; body: Uint8Array }[]; total: number }
+
+const MAX_FILES = 20
+
+export async function mailFiles(raw: Uint8Array): Promise<MailFiles> {
+  const mail = await PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer' })
+  const kept = mail.attachments.filter(a => !(a.disposition === 'inline' && a.contentId && !a.filename))
+  return {
+    files: kept.slice(0, MAX_FILES).map(({ filename, content }) => ({ filename, body: typeof content === 'string' ? Buffer.from(content) : new Uint8Array(content) })),
+    total: kept.length,
+  }
+}

@@ -8,6 +8,8 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { closedParts, hiddenAmong, type Written } from './hidden.ts'
 import { documentsOf, issueOf, LINK_FIELDS, madeAt, readableDocuments, workLine, type Links } from './links.ts'
 import { mark } from './marks.ts'
+import { endedText, HAS_ENDED, reasonOf, UNFINISHED } from './noticeWords.ts'
+import { behindNeeds, closedAmong } from './needs.ts'
 import { folded, idsIn, safeTitle, whole } from './words.ts'
 
 const ROWS = 30
@@ -15,6 +17,7 @@ const COMMENTS = 30
 const PART_CHARS = 12_000
 const SAMPLES = 'A sample is an example that came with Legan and stands last. It is not the person’s work: mean it only when the person asks for it.'
 const LEGAN = 'legan'
+const NEWEST = 'The newest work on it'
 const MAY_BE = 'The work that a reply points at may still be what the person means.'
 
 export type Shown = { text: string; outside: boolean; ownOnly?: boolean; given?: string[] }
@@ -27,7 +30,7 @@ export type Reader = {
   closedParts<W extends Written>(accountId: AccountId, written: readonly W[]): Promise<(one: W, id: string) => boolean>
 }
 
-export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'unknownOrigin' | 'oldLinks'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'>; work: Pick<RunsHandle, 'closedRuns' | 'givenTo'> }
+export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'unknownOrigin' | 'oldLinks'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text'>; work: Pick<RunsHandle, 'closedRuns' | 'get' | 'givenTo' | 'issueOf' | 'latest'> }
 
 type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean; sample: boolean; links?: Links; given?: string[] }
 type Named = { id: string; name: string }
@@ -69,12 +72,24 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
     return documents.markdown(doc.body ?? [])
   }
 
+  async function endOf(accountId: AccountId, issue: string): Promise<{ text: string; outside: boolean; given: string[] } | null> {
+    const newest = (await work.latest(accountId)).filter(run => run.issueId === issue).toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))[0]
+    if (!newest || !HAS_ENDED.has(newest.state) || !(await work.issueOf(accountId, newest))) return null
+    const row = { id: newest.id, issue, session: newest.sessionId, run: newest.id }
+    const [run, about] = await Promise.all([work.get(accountId, newest.id), behindNeeds(records, work, accountId, [row]).then(behind => behind(row.id))])
+    if (!run || !HAS_ENDED.has(run.state)) return null
+    const [given, isClosed] = await Promise.all([work.givenTo(accountId, [run.id]), closedAmong(records, work, accountId, [about])])
+    if (isClosed(about)) return { text: `${NEWEST} ${UNFINISHED}.`, outside: false, given: [] }
+    return { text: `${NEWEST} ${endedText(run)}`, outside: reasonOf(run) !== '', given: [...about.documents, ...given] }
+  }
+
   async function openIssue(accountId: AccountId, issue: Issue): Promise<Opened> {
     const placed = (await own<ActivityItem>(accountId, 'activity', { fields: ['issue', 'kind', 'who', 'at', 'document', 'run'] })).filter(entry => entry.issue === issue.id && entry.kind === 'comment')
     const hidden = await hiddenAmong(records, accountId, [issue.document ?? [], placed.flatMap(entry => entry.document ?? [])].flat())
-    const [old, closed] = await Promise.all([
+    const [old, closed, end] = await Promise.all([
       records.oldLinks(accountId, 'activity', placed.map(entry => ({ id: entry.id, issue: issue.id }))),
       work.closedRuns(accountId, placed.flatMap(entry => entry.run ?? [])),
+      endOf(accountId, issue.id),
     ])
     const unread = new Set([...old].map(({ id }) => id))
     const isMadeFromOpen = ({ run }: ActivityItem) => !!run && !closed.has(run)
@@ -85,13 +100,14 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
     const document = issue.document && !hidden.has(issue.document) ? [issue.document] : []
     const made = shown.flatMap(comment => (isMadeFromOpen(comment) ? comment.run ?? [] : []))
     return {
-      given: [issue.id, ...document, ...shown.flatMap(comment => comment.document ?? []), ...(made.length ? await work.givenTo(accountId, made) : [])],
-      outside: isOutside(issue) || comments.some(isOutside),
+      given: [issue.id, ...document, ...shown.flatMap(comment => comment.document ?? []), ...(made.length ? await work.givenTo(accountId, made) : []), ...(end?.given ?? [])],
+      outside: isOutside(issue) || comments.some(isOutside) || end?.outside === true,
       files: attached,
       text: text([
         `${issue.id} | item | ${issue.status}${issue.dueDate ? ` | due ${issue.dueDate}` : ''}\n${issue.title}`,
         issue.project && `Project: ${issue.project}`,
         issue.document && !hidden.has(issue.document) && `Document: ${issue.document}`,
+        end?.text,
         issue.description,
         fileLines(attached),
         comments.length > shown.length && `[${comments.length - shown.length} older comments are left out.]`,
