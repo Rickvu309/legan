@@ -68,4 +68,4 @@ export function installOf(command) {
 
 export const toolHomes = () => Object.fromEntries(Object.entries(TOOL_HOMES).map(([name, folder]) => [name, join(homedir(), folder)]).filter(([, folder]) => existsSync(folder)))
 
-export const secretFiles = () => [...SECRET_PATHS.map(path => `~/${path}`), ...['runner.json', 'hub', 'hub-use.json', 'sources'].map(name => join(ownHome(), name))]
+export const secretFiles = () => [...SECRET_PATHS.map(path => `~/${path}`), ...['runner.json', 'hub', 'hub-use.json', 'hub-sessions', 'sources'].map(name => join(ownHome(), name))]

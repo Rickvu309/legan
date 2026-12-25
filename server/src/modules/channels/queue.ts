@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { newId, type AccountId, type ChannelsConfig, type InboundId, type Platform, type Tx } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
+import { isInChat, lookAtQuiet } from './late.ts'
 import type { Claim, OutboundColumns } from './channel.ts'
 import { base32Token } from './crypto.ts'
 import type { ChannelsHandle } from './index.ts'
@@ -125,6 +126,7 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
            where joined_to = $1 returning id`,
           [claim.id, workItemId, clock.now()],
         )
+        if (isInChat(claim.payload)) await lookAtQuiet(platform, tx, claim.accountId)
         if (workItemId) await conversation.place(tx, claim.accountId, [claim.id, ...joined.rows.map(row => row.id)], workItemId)
         return rowCount + joined.rows.length > 0
       })
@@ -136,14 +138,15 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
     async tellStuck(): Promise<void> {
       const now = clock.now()
       await db.tx(async tx => {
-        const failed = await tx.query<Stuck>(
+        const failed = await tx.query<Stuck & { payload: unknown }>(
           `update channels_inbound set status = 'failed', processed_at = $1, claim_token = null, claimed_until = null
            where status = 'accepted' and joined_to is null and attempts >= $2 and (claimed_until is null or claimed_until <= $1)
-           returning id, account_id`,
+           returning id, account_id, payload`,
           [now, MAX_CLAIM_ATTEMPTS],
         )
         if (failed.rowCount) await tx.query("update channels_inbound set status = 'failed', processed_at = $2 where joined_to = any($1) and status = 'accepted'", [failed.rows.map(r => r.id), now])
         await tell(tx, failed.rows, 'failed')
+        for (const accountId of new Set(failed.rows.flatMap(row => (isInChat(row.payload) ? [row.account_id] : [])))) await lookAtQuiet(platform, tx, accountId)
         const waiting = await tx.query<Stuck>(
           `update channels_inbound set limit_told_at = $4 where id in (
              select distinct on (i.account_id, i.channel) i.id from channels_inbound i

@@ -3,10 +3,10 @@ import { createHmac, randomBytes } from 'node:crypto'
 import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { join } from 'node:path'
-import { createInterface } from 'node:readline'
 import { AGENTS, WITHOUT_OWN_SETTINGS, personalSettings, quiet } from './agents.mjs'
 import { Revoked, createApi } from './api.mjs'
-import { launch, resolveCommand } from './launch.mjs'
+import { askCodex, usesOwnProvider } from './codex-app.mjs'
+import { resolveCommand } from './launch.mjs'
 import { codexLimits, limitOf } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
 
@@ -23,6 +23,7 @@ const METHODS = {
   api_key: { label: 'API key' },
   api_key_helper: { label: 'API key from a script' },
   third_party: { label: 'Cloud provider' },
+  own_provider: { label: 'Own provider in Codex’s settings' },
   other: { label: 'Another sign-in method' },
 }
 const KEYS = new Set(['api_key', 'api_key_helper'])
@@ -139,40 +140,11 @@ async function readClaude(command, home, key, build) {
   return signedIn(home, 'claude', { method: status.authMethod, email: status.email, organization: status.orgId, plan: status.subscriptionType, expiresAt: status.loginExpiresAt }, { key, address: build ? claudeAddress({}) : claudeAddress() })
 }
 
-async function askCodex(command, cwd, method, params) {
-  const started = launch(command, ['app-server'], { cwd, stdio: ['pipe', 'pipe', 'ignore'] })
-  if (!started) return null
-  const { child } = started
-  const ended = new AbortController()
-  const timer = setTimeout(() => ended.abort(), READ_MS)
-  child.on('error', () => ended.abort())
-  child.on('close', () => ended.abort())
-  child.stdin.on('error', () => {})
-  const say = message => child.stdin.write(`${JSON.stringify(message)}\n`)
-  const answer = new Promise(ok => {
-    ended.signal.addEventListener('abort', () => ok(null), { once: true })
-    createInterface({ input: child.stdout }).on('line', line => {
-      const message = parsed(line)
-      if (message?.id === 1) {
-        say({ method: 'initialized' })
-        say({ id: 2, method, params })
-      } else if (message?.id === 2) ok(message.result ?? null)
-    })
-  })
-  say({ id: 1, method: 'initialize', params: { clientInfo: { name: 'legan', version: '1' } } })
-  try {
-    return await answer
-  } finally {
-    clearTimeout(timer)
-    child.kill()
-  }
-}
-
 async function readCodex(command, home, key) {
   if (process.env.CODEX_API_KEY) return signedIn(home, 'codex', { method: 'api_key' })
   const { failed, stdout, stderr } = await quiet(command, AGENTS.codex.signInCheck, home.tasks, READ_MS)
   const said = stdout + stderr
-  if (failed) return /not logged in/i.test(said) ? OUT : UNCLEAR
+  if (failed) return !/not logged in/i.test(said) ? UNCLEAR : await usesOwnProvider(command, home.tasks) ? signedIn(home, 'codex', { method: 'own_provider' }) : OUT
   const answer = await askCodex(command, home.tasks, 'account/read', { refreshToken: false })
   const { type, email, planType } = answer?.account ?? {}
   const method = Object.hasOwn(CODEX_METHODS, type ?? '') ? CODEX_METHODS[type] : CODEX_WORDS.find(([word]) => word.test(said))?.[1]
@@ -229,7 +201,7 @@ function writePrivate(home, file, value) {
   renameSync(temp, file)
 }
 
-function savedSharedKey(home) {
+export function savedSharedKey(home) {
   try {
     const { machineId, key } = JSON.parse(readFileSync(sharedKeyFile(home), 'utf8'))
     return usable(key) && machineId === home.readConfig()?.machineId ? key : null

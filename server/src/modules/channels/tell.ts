@@ -6,11 +6,11 @@ import { stillThere } from './store.ts'
 
 export const TELL_TOPIC = 'channels.tell'
 
-export type Tell = { accountId: AccountId; inboundId: InboundId; what: 'failed' | 'limit' }
+export type Tell = { accountId: AccountId; inboundId: InboundId; what: 'failed' | 'limit' | 'answers_notice' }
 
 export function tellPeople(platform: Platform, channels: Channels, conversation: BotHandle): void {
   const { db, clock, log } = platform
-  const { work } = platform.config.channels.perHour
+  const { perHour: { work }, taskEmailDomain } = platform.config.channels
 
   platform.outbox.on<Tell>(TELL_TOPIC, async message => {
     const { accountId, inboundId, what } = message.payload
@@ -22,9 +22,11 @@ export function tellPeople(platform: Platform, channels: Channels, conversation:
     if (!first) return
     const { adapter } = channels.of(first.channel)
     const about = rows.map(row => adapter.about(row.payload)).find(Boolean)
-    const text = what === 'failed'
-      ? `I could not read your message${about ? ` about “${about}”` : ''}. Please send it again.`
-      : `That is a lot of requests for one hour. Legan keeps the ones above ${work} and starts them by itself, oldest first. You do not need to send them again.`
+    const text = {
+      failed: `I could not read your message${about ? ` about “${about}”` : ''}. Please send it again.`,
+      limit: `That is a lot of requests for one hour. Legan keeps the ones above ${work} and starts them by itself, oldest first. You do not need to send them again.`,
+      answers_notice: `This mail only tells you what is waiting, so I started nothing. To start work, send a new mail to task@${taskEmailDomain}, or write to me in Legan.`,
+    }[what]
     const key = tellKey(inboundId, what)
     const recorded = await db.tx(async tx => {
       if (!(await stillThere(tx, inboundId))) return false

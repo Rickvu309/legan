@@ -63,7 +63,7 @@ test('an error nobody caught ends the service with a failed exit and one line th
   await polling(ctx)
 })
 
-test('an error that names the key of an AI source is logged without that key', POSIX, async t => {
+test('an error that names the key of an AI address is logged without that key', POSIX, async t => {
   const ctx = await setup(t)
   const key = 'made up key for this test'.replaceAll(' ', '-')
   ctx.home.writeSources({ 'source-1': { agent: 'claude', address: 'https://ai.example.com', key } })
