@@ -20,7 +20,7 @@ type Story = StoryObj<typeof meta>
 const ID = 'worst-case'
 const TITLE = 'Biên bản nghiệm thu kho lạnh Bến Sông'
 const LONG_NAME = 'Nguyễn Hoàng Phương Thảo Bảo Ngọc Minh Châu Quỳnh Anh'
-const LONG_WORD = 'https://kho.example.com/bien-ban/' + 'nghiem-thu-kho-lanh-'.repeat(8)
+const LONG_WORD = 'https://kho.example.com/bien-ban/' + 'nghiemthukholanh'.repeat(10)
 
 const para = (id: string, text: string): Block => ({ id, type: 'p', text })
 const heading = (id: string, text: string): HeadingBlock => ({ id, type: 'h', text })
@@ -149,8 +149,8 @@ export const HistoryLinkedDocument: Story = {
 }
 
 const PAGES = [
-  'Phụ lục 1: Danh mục thiết bị lạnh, máy phát điện dự phòng và hệ thống báo cháy đã bàn giao cho bên thuê kho',
-  'Phụ lục 2: Biên bản đo nhiệt độ từng dãy kệ trong ba ngày chạy thử, có chữ ký của hai bên và ảnh chụp màn hình',
+  'Phụ lục 1: Danh mục thiết bị lạnh, máy phát điện dự phòng và hệ thống báo cháy đã bàn giao cho bên thuê kho, kèm số máy, năm sản xuất, tình trạng khi nhận và tên người kiểm tra của từng thiết bị trong bốn dãy kho',
+  'Phụ lục 2: Biên bản đo nhiệt độ từng dãy kệ trong ba ngày chạy thử, có chữ ký của hai bên và ảnh chụp màn hình của từng cảm biến lúc sáu giờ sáng, mười hai giờ trưa và sáu giờ chiều',
   'Ô',
 ]
 
@@ -163,10 +163,8 @@ export const LongPageTitles: Story = {
     const links = within(pages).getAllByRole('link')
     await expect(links).toHaveLength(PAGES.length)
     const words = links.map(link => textBox(link).getBoundingClientRect())
-    for (const [i, link] of links.entries()) {
-      const box = link.getBoundingClientRect()
-      await expect(words[i]!.top, `page ${i + 1} starts inside its own row`).toBeGreaterThanOrEqual(box.top - 1)
-      await expect(words[i]!.bottom, `page ${i + 1} ends inside its own row`).toBeLessThanOrEqual(box.bottom + 1)
+    for (const [i, own] of words.slice(1).entries()) {
+      await expect(words[i]!.bottom - own.top, `how far the title of page ${i + 1} runs into the title of page ${i + 2}`).toBeLessThanOrEqual(0)
     }
   },
 }
