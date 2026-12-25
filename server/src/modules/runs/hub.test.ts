@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { HubReport, RunChoice, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
-import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
 import { HUB_JOBS_FROM } from '../machines/testing/install.ts'
 import type { StartInput } from './index.ts'
 import { account, AGENTS, bench, MARK, OTHER, REPO, SHARED, type Paired } from './testing/router.ts'
@@ -248,23 +247,6 @@ for (const router of [true, false]) {
     const second = await s.start({ documentId: 'doc-2' })
     assert.deepEqual(await s.beat(studio, { running: [first.id] }), [])
     assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[second.id, 'Desktop']])
-  })
-
-  test(`${name}: while no runner that is out can use a hub, joining one changes no text`, async () => {
-    const old = { version: LATEST_RUNNER_VERSION }
-    const texts = async (joined: boolean) => {
-      const s = await hubBench({ router })
-      if (joined) await s.join()
-      for (const on of [s.desktop, s.laptop]) await s.beat(on, old)
-      const said = []
-      for (const input of [DOCUMENT, named(s)]) {
-        const run = await s.start(input).catch((error: Error) => error.message)
-        assert.deepEqual(await s.beat(s.laptop, old), [])
-        said.push(typeof run === 'string' ? run : [run.queuedCause, run.queuedReason, ...await s.why(run.id)])
-      }
-      return said
-    }
-    assert.deepEqual(await texts(true), await texts(false))
   })
 
   test(`${name}: when hubs are closed for the workspace, a job that never arrived goes back in line and starts once they are open`, async () => {

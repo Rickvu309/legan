@@ -9,6 +9,7 @@ import { codexAsker, usesOwnProvider } from './codex-app.mjs'
 import { resolveCommand } from './launch.mjs'
 import { codexLimits, limitOf, windowsUsed } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
+import { conversationGone } from './stream-json.mjs'
 
 const READ_MS = 10_000
 const LENT_TURN_MS = 45_000
@@ -280,6 +281,25 @@ export function keyDiffers(agent, method, line) {
   return { reason: 'account_changed', error: byKey
     ? 'Claude Code started with an API key instead of the sign-in this work was sent to, so Legan stopped it. Nothing else was tried. Remove the key from this computer, or connect it in Legan (Router), then try again.'
     : 'Claude Code started without the API key this work was sent to, so Legan stopped it. Nothing else was tried. Set the key again on this computer, then try again.' }
+}
+
+const ANSWERS = new Set(['assistant', 'stream_event', 'result'])
+
+export function keyCheck({ agent, signIn, source, hub, resumeSessionId }) {
+  if (!source && !hub) return line => keyDiffers(agent, signIn?.method, line)
+  if (agent !== 'claude') return () => null
+  const wrong = { reason: 'account_changed', error: `Claude Code didn’t start with the key of ${hub ? `the hub on ${hub.name}` : 'the AI address this work was sent to'}, so Legan stopped it. Nothing else was tried. Look for another key or sign-in in the Claude Code settings of this computer and remove it, then try again.` }
+  let named = false
+  return line => {
+    if (named && !line.includes('"init"')) return null
+    const said = parsed(line)
+    if (said?.type === 'system' && said.subtype === 'init') {
+      named = said.apiKeySource === 'apiKeyHelper'
+      return named ? null : wrong
+    }
+    if (named || !ANSWERS.has(said?.type)) return null
+    return said.type === 'result' && said.is_error === true && conversationGone(resumeSessionId, line) ? null : wrong
+  }
 }
 
 export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, clock = Date.now }) {

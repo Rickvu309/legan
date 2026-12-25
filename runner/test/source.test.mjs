@@ -67,11 +67,37 @@ for (const kind of ['document', 'build']) {
 
 test('each name that outranks a key has a case of its own, and is emptied', UNIX, t => {
   assert.deepEqual(Object.keys(settingsThatOutrankAKey('')), OUTRANKS_A_KEY)
-  const opened = openSource({ address: 'http://127.0.0.1:1', key: KEY }, { sources: place(t), managed: null })
+  const opened = openSource({ address: 'https://models.example/v1', key: KEY }, { sources: place(t), managed: null })
   const { env } = JSON.parse(readFileSync(opened.settings({}), 'utf8'))
-  assert.deepEqual(env, { ...Object.fromEntries(Object.keys(settingsThatOutrankAKey('')).map(name => [name, ''])), ANTHROPIC_BASE_URL: 'http://127.0.0.1:1' })
+  assert.deepEqual(env, { ...Object.fromEntries(Object.keys(settingsThatOutrankAKey('')).map(name => [name, ''])), ANTHROPIC_BASE_URL: 'https://models.example/v1' })
   assert.equal(JSON.parse(readFileSync(opened.settings({ customHeadersHelper: 'echo THEIRS' }), 'utf8')).customHeadersHelper, '')
   assert.deepEqual(opened.env({ PATH: '/bin', ANTHROPIC_AUTH_TOKEN: 'x', ANTHROPIC_BASE_URL: 'y' }), { PATH: '/bin' })
+})
+
+test('every address of this computer is left out of a proxy, and no other address is', UNIX, t => {
+  withEnv(t, { NO_PROXY: 'own.example', no_proxy: 'own.example' })
+  const exceptions = address => {
+    const opened = openSource({ address, key: KEY }, { sources: place(t), managed: null })
+    const { env } = JSON.parse(readFileSync(opened.settings({}), 'utf8'))
+    const told = opened.env({ NO_PROXY: 'own.example' })
+    assert.deepEqual([env.NO_PROXY, env.no_proxy, told.no_proxy], [env.no_proxy, told.no_proxy, env.NO_PROXY])
+    return env.NO_PROXY
+  }
+  for (const [address, host] of Object.entries({ 'http://127.0.0.1:1': '127.0.0.1', 'http://127.9.8.7:1/v1': '127.9.8.7', 'http://LOCALHOST:1': 'localhost', 'https://localhost': 'localhost', 'http://[::1]:1': '[::1],::1', 'http://[0:0:0:0:0:0:0:1]:1': '[::1],::1' })) assert.equal(exceptions(address), `own.example,${host}`, address)
+  for (const address of ['http://192.168.1.4:1', 'http://100.64.0.9:1', 'http://desk.local:1', 'http://desk.example.ts.net:1', 'https://models.example']) assert.equal(exceptions(address), undefined, address)
+})
+
+test('the commands of a build see neither spelling of the exceptions of a proxy, whichever one the person has set', UNIX, t => {
+  const before = ['NO_PROXY', 'no_proxy'].map(name => [name, process.env[name]])
+  t.after(() => { for (const [name, value] of before) if (value === undefined) delete process.env[name]; else process.env[name] = value })
+  const opened = openSource({ address: 'http://127.0.0.1:1', key: KEY }, { sources: place(t), managed: null })
+  for (const own of [[], ['NO_PROXY'], ['no_proxy'], ['NO_PROXY', 'no_proxy']]) {
+    for (const [name] of before) if (own.includes(name)) process.env[name] = 'own.example'; else delete process.env[name]
+    const args = buildArgs({ agent: 'claude', model: 'haiku', commands: true, source: opened })
+    const { sandbox } = JSON.parse(readFileSync(args[args.indexOf('--settings') + 1], 'utf8'))
+    const closed = sandbox.credentials.envVars.filter(({ mode }) => mode === 'deny').map(({ name }) => name)
+    assert.deepEqual(before.map(([name]) => name).filter(name => !closed.includes(name)), [], `with ${own.join(' and ') || 'none'} set`)
+  }
 })
 
 test('without a source the arguments are, byte for byte, what they were', t => {
@@ -286,6 +312,62 @@ for (const kind of ['document', 'build']) {
     assert.deepEqual(c.model.asked, [[KEY, KEY, null]])
     assert.equal((await c.ask(kind, { signIn, source: undefined })).at(-1).reason, 'account_changed')
     assert.equal(c.calls().length, 1)
+  })
+}
+
+test('each spelling of the exceptions of a proxy keeps its own value, and takes the other’s only when it is not set', UNIX, t => {
+  const before = ['NO_PROXY', 'no_proxy'].map(name => [name, process.env[name]])
+  t.after(() => { for (const [name, value] of before) if (value === undefined) delete process.env[name]; else process.env[name] = value })
+  const lists = (...own) => {
+    for (const [at, [name]] of before.entries()) if (own[at] === undefined) delete process.env[name]; else process.env[name] = own[at]
+    const opened = openSource({ address: 'http://127.0.0.1:1', key: KEY }, { sources: place(t), managed: null })
+    const { NO_PROXY, no_proxy } = opened.env({})
+    return [NO_PROXY, no_proxy]
+  }
+  assert.deepEqual(lists('one.example', 'two.example'), ['one.example,127.0.0.1', 'two.example,127.0.0.1'])
+  assert.deepEqual(lists('*', 'two.example'), ['*', 'two.example,127.0.0.1'])
+  assert.deepEqual(lists('one.example', '*'), ['one.example,127.0.0.1', '*'])
+  assert.deepEqual(lists('one.example', undefined), ['one.example,127.0.0.1', 'one.example,127.0.0.1'])
+  assert.deepEqual(lists(undefined, 'two.example'), ['two.example,127.0.0.1', 'two.example,127.0.0.1'])
+  assert.deepEqual(lists('', 'two.example'), ['127.0.0.1', 'two.example,127.0.0.1'])
+  assert.deepEqual(lists(undefined, undefined), ['127.0.0.1', '127.0.0.1'])
+})
+
+for (const kind of ['document', 'build']) {
+  for (const [first, name] of Object.entries({ none: 'the computer’s own sign-in', ANTHROPIC_API_KEY: 'another key' })) test(`a ${kind} on a source stops when Claude Code starts with ${name}`, UNIX, async t => {
+    const c = await computer(t)
+    const end = (await c.ask(kind, { prompt: `[starts as ${first}]` })).at(-1)
+    assert.deepEqual([end.type, end.reason], ['failed', 'account_changed'])
+    assert.match(end.error, /^Claude Code didn’t start with the key of the AI address this work was sent to, so Legan stopped it\. Nothing else was tried\./)
+    assert.deepEqual([c.model.asked, c.calls().length, c.left()], [[], 1, ['list.json']])
+  })
+}
+
+for (const kind of ['document', 'build']) {
+  const throughProxy = async (t, address) => {
+    const proxy = await modelServer(t)
+    const c = await computer(t)
+    if (address) c.home.writeSources({ 'source-1': { agent: 'claude', address, key: KEY } })
+    const person = join(c.dir, 'settings-of-the-person')
+    mkdirSync(person)
+    writeFileSync(join(person, 'settings.json'), JSON.stringify({ env: { NO_PROXY: 'person.example' } }))
+    withEnv(t, { HTTP_PROXY: proxy.address, http_proxy: proxy.address, NO_PROXY: 'terminal.example', no_proxy: 'lower.example', NODE_USE_ENV_PROXY: '1', CLAUDE_CONFIG_DIR: person })
+    const end = (await c.ask(kind)).at(-1)
+    const [{ env, settings }] = c.calls()
+    return { c, end, heard: proxy.asked, lists: [env.NO_PROXY, env.no_proxy, settings.env.NO_PROXY, settings.env.no_proxy] }
+  }
+
+  test(`a ${kind} asks a source on this computer past the proxy that a person has set`, UNIX, async t => {
+    const { c, end, heard, lists } = await throughProxy(t)
+    assert.deepEqual([end.type, heard, c.model.asked], ['done', [], [[KEY, KEY, null]]], JSON.stringify(end))
+    const upper = `${kind === 'build' ? 'terminal' : 'person'}.example,127.0.0.1`
+    assert.deepEqual(lists, [upper, 'lower.example,127.0.0.1', upper, 'lower.example,127.0.0.1'])
+  })
+
+  test(`a ${kind} asks a source at another address through the proxy that a person has set`, UNIX, async t => {
+    const { heard, lists } = await throughProxy(t, 'http://models.local:8080')
+    assert.ok(heard.length)
+    assert.deepEqual(lists, ['terminal.example', 'lower.example', undefined, undefined])
   })
 }
 
