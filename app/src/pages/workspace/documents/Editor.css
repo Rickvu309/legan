@@ -28,7 +28,7 @@
 .ws-editor > :first-child { margin-top: 0; }
 .ws-li-row, .ws-check { position: relative; padding-left: 24px; }
 .ws-li-row.li::before { content: '•'; position: absolute; left: 3.75px; width: 7.5px; text-align: center; font: var(--type-reading); color: var(--body); font-feature-settings: 'case'; pointer-events: none; }
-.ws-li-row .wx-num { position: absolute; left: 0; min-width: 24px; text-align: end; white-space: pre; transform: translateX(-.55em); font: var(--type-reading); letter-spacing: var(--tracking-prose); font-variant-numeric: tabular-nums; color: var(--body); pointer-events: none; }
+.ws-li-row .wx-num { float: left; min-width: 24px; margin-left: -24px; text-align: end; white-space: pre; transform: translateX(-.55em); font: var(--type-reading); letter-spacing: var(--tracking-prose); font-variant-numeric: tabular-nums; color: var(--body); pointer-events: none; }
 .ws-check .checkbox { position: absolute; left: 0; top: 5px; width: 14px; height: 14px; }
 .ws-b.wx-done { opacity: .75; }
 .ed-quote { position: relative; padding-left: 16px; }
