@@ -11,7 +11,7 @@ import { lineOf } from './body.mjs'
 import { SHEET, sheetPlan, sheetHtml } from './sheet.mjs'
 import { AREA, HEIGHT, labelOf, shotName, slugOf } from './targets.mjs'
 
-const SCALE = 2
+const SCALE = 1
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png' }
 
 const exec = (cmd, args, { cwd, env = process.env }) => new Promise(done => {
