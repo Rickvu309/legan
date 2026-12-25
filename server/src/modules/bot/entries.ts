@@ -20,7 +20,7 @@ export type Asked = { answers: Choice[] | null; card?: { id: string; version: nu
 type Said =
   | { kind: 'message'; text: string | null; content: Words }
   | { kind: 'card'; subkind: 'mail'; content: MailCard }
-  | { kind: 'notice'; subkind: string; text: string; reason: string; content?: { path: string; product: 'office' | 'factory' } }
+  | { kind: 'notice'; subkind: string; text: string; reason: string; content?: { path: string; product: 'office' | 'factory'; retry?: string } }
   | { kind: 'question'; text: string; reason: string; content: Asked; expiresAt: Date }
 
 type Placed = { key: string; channel: string; itemId?: string | null; at: Date; heldBack?: string | null }
@@ -218,6 +218,16 @@ export async function card(tx: Queryable, accountId: AccountId, entry: NewCard):
   const row = rows[0]
   if (!row) throw new Error(`${entry.key} is not a card.`)
   return row
+}
+
+export async function isOpen(db: Queryable, accountId: AccountId, keys: readonly string[]): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `select 1 from bot_entries e where e.account_id = $1 and e.key = any($2) and (
+       exists (select 1 from bot_turns t where t.account_id = $1 and t.state in ('waiting', 'running') and (e.id = any(t.carried) or exists (select 1 from bot_turn_entries m where m.turn_id = t.id and m.entry_id = e.id)))
+       or exists (select 1 from bot_step_entries b join bot_steps s on s.id = b.step_id where b.entry_id = e.id and s.state in ('proposed', 'asked'))) limit 1`,
+    [accountId, keys],
+  )
+  return rowCount > 0
 }
 
 export async function place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string): Promise<void> {

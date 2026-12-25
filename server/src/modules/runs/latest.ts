@@ -1,13 +1,14 @@
 import type { AccountId, Queryable, RunId } from '../../platform/index.ts'
 import type { QueuedCause, RunView } from './store.ts'
 
-export type SessionLatest = Pick<RunView, 'id' | 'sessionId' | 'issueId' | 'documentId' | 'state' | 'queuedCause' | 'question' | 'interrupted' | 'lostWhile' | 'createdAt' | 'claimedAt' | 'lostAt' | 'endedAt' | 'factory'> & { order: string | null }
+export type SessionLatest = Pick<RunView, 'id' | 'sessionId' | 'issueId' | 'documentId' | 'sources' | 'state' | 'queuedCause' | 'question' | 'interrupted' | 'lostWhile' | 'createdAt' | 'claimedAt' | 'lostAt' | 'endedAt' | 'factory'> & { order: string | null; issueGone: boolean }
 
 type Row = {
   id: RunId
   session_id: string
   issue_id: string | null
   document_id: string | null
+  sources: string[][] | null
   state: RunView['state']
   queued_cause: QueuedCause | null
   question: string | null
@@ -19,11 +20,17 @@ type Row = {
   ended_at: Date | null
   factory: RunView['factory']
   work_order: string | null
+  issue_gone: boolean
 }
 
-export const LATEST_RUNS = `select distinct on (session_id) id, session_id, issue_id, document_id, state, queued_cause, question,
-  state = 'stopped' and stop_requested_at is null as interrupted, lost_while, created_at, claimed_at, lease_expires_at, ended_at, factory, work->>'order' as work_order
-  from runs_runs where account_id = $1 and turn is null order by session_id, n desc`
+export const LATEST_RUNS = `select latest.*, given.sources from (
+  select distinct on (session_id) id, session_id, issue_id, document_id, state, queued_cause, question,
+  state = 'stopped' and stop_requested_at is null as interrupted, lost_while, created_at, claimed_at, lease_expires_at, ended_at, factory, work->>'order' as work_order,
+  state = 'stopped' and reason is not distinct from 'issue_gone' as issue_gone
+  from runs_runs where account_id = $1 and turn is null order by session_id, n desc
+) latest left join (
+  select session_id, jsonb_agg(sources) as sources from runs_runs where account_id = $1 and turn is null and sources <> '[]' group by session_id
+) given using (session_id) order by session_id`
 
 const iso = (date: Date | null) => date?.toISOString() ?? null
 
@@ -34,6 +41,7 @@ export async function latestRuns(q: Queryable, accountId: AccountId): Promise<Se
     sessionId: row.session_id,
     issueId: row.issue_id,
     documentId: row.document_id,
+    sources: [...new Set((row.sources ?? []).flat())],
     state: row.state,
     queuedCause: row.state === 'queued' ? row.queued_cause : null,
     question: row.question,
@@ -45,5 +53,6 @@ export async function latestRuns(q: Queryable, accountId: AccountId): Promise<Se
     endedAt: iso(row.ended_at),
     factory: row.factory,
     order: row.work_order,
+    issueGone: row.issue_gone,
   }))
 }

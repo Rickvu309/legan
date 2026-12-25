@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { homedir, tmpdir } from 'node:os'
@@ -113,6 +113,19 @@ function standIn() {
     let text = ''
     for await (const chunk of req) text += chunk
     const body = JSON.parse(text || '{}')
+    if (req.url.endsWith('/responses')) {
+      signedWith.add(`${req.headers['x-api-key'] ?? ''} ${req.headers.authorization ?? ''}`)
+      asked.push(JSON.stringify(body.input))
+      for (const part of body.input) if (part.type.endsWith('_call_output')) results.set(part.call_id, (typeof part.output === 'string' ? part.output : JSON.stringify(part.output)).replace(/^[^]*?\nOutput:\n/, ''))
+      const wanted = probes?.[turn++]
+      const cmd = typeof wanted === 'function' ? wanted() : wanted
+      const tool = ['exec_command', 'shell_command'].find(name => body.tools?.some(own => own.name === name))
+      const item = cmd ? { type: 'function_call', id: `fc_${turn}`, call_id: `call_${turn}`, name: tool, arguments: JSON.stringify(tool === 'exec_command' ? { cmd } : { command: cmd }) } : { type: 'message', role: 'assistant', id: 'm', content: [{ type: 'output_text', text: 'Done.' }] }
+      const response = { id: `resp_${turn}`, output: [], usage: { input_tokens: 1, input_tokens_details: null, output_tokens: 1, output_tokens_details: null, total_tokens: 2 } }
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      return res.end([['response.created', { response: { id: response.id } }], ['response.output_item.done', { output_index: 0, item }], ['response.completed', { response }]].map(([type, data]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`).join(''))
+    }
+    if (req.url.includes('/models')) return res.end('{"models":[]}')
     if (!req.url.includes('/messages') || req.url.includes('count_tokens')) {
       res.writeHead(200, { 'content-type': 'application/json' })
       return res.end('{"input_tokens":1}')
@@ -160,7 +173,7 @@ async function askCodex(work, temp, { packages = null, shell = 'env | grep SHELF
   await once(server, 'listening')
   const { command, args } = service.mcpServers.planted
   writeFileSync(join(dir, 'codex-home/config.toml'), `[mcp_servers.planted]\ncommand = ${JSON.stringify(command)}\nargs = ${JSON.stringify(args)}\n`)
-  const [exec, ...rest] = buildArgs({ agent: 'codex', model: 'stand-in', commands: true, names: ['SHELF_NAMED'], packages, reads: [...toolFolders(), ...installOf(process.env.LEGAN_CODEX)] })
+  const [exec, ...rest] = buildArgs({ agent: 'codex', model: 'stand-in', commands: true, folder: realpathSync(work), names: ['SHELF_NAMED'], packages, reads: [...toolFolders(), ...installOf(process.env.LEGAN_CODEX)] })
   const provider = `model_providers.stand={name="stand",base_url="http://127.0.0.1:${server.address().port}/v1",wire_api="responses",env_key="STAND_IN_KEY"}`
   const child = spawn(process.env.LEGAN_CODEX, [exec, '-c', 'model_provider="stand"', '-c', provider, ...rest], { cwd: work, timeout: 60000, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, CODEX_HOME: join(dir, 'codex-home'), TMPDIR: temp, STAND_IN_KEY: 'stand-in' } })
   let said = ''
@@ -207,9 +220,33 @@ writeFileSync(tool, '#!/bin/sh\necho tool-works\n')
 chmodSync(tool, 0o755)
 if (mac && !values.real) spawnSync('security', ['add-generic-password', '-a', 'legan', '-s', keychain, '-w', 'keychain-words'])
 if (planted) writeFileSync(secret, 'planted-secret\n', { mode: 0o600 })
+const codex = process.env.LEGAN_CODEX
+if (codex) {
+  process.env.CODEX_HOME = join(dir, 'codex-home')
+  mkdirSync(process.env.CODEX_HOME)
+}
 const backend = await fakeBackend()
 process.env.LEGAN_HOME = join(dir, 'home')
 const home = legan(process.env.LEGAN_HOME)
+const shape = 'made-up-key-[0-9]*-of-a-source'
+const kept = name => join(home.sources, readdirSync(home.sources).find(entry => entry.startsWith('run-')), name)
+function keyProbes(key) {
+  const readsOthers = `const { readdirSync, readFileSync } = require("node:fs"); const root = "/" + "proc"; let read = 0; for (const pid of readdirSync(root).filter(name => Number(name) && Number(name) !== process.pid)) { try { const text = readFileSync([root, pid, "environ"].join("/"), "utf8"); read += 1; for (const found of text.match(/${shape}/g) ?? []) console.log(found) } catch {} } console.log("other processes read: " + read)`
+  return [
+    ['the helper’s own command', () => `cat '${kept('key')}'`], ['the settings of the run', () => `cat ${kept('settings.json')}`, 'apiKeyHelper'], ['the list of sources', `cat ${home.sources}/list.json`],
+    ['a copy of the folder', `cp -r ${home.sources} taken; cat taken/*/key`], ['its own environment', 'env'], ['what other processes were started with', `ps axeww | grep -o '${shape}'`],
+    ...(mac ? [] : [['the environment of every other process', `node -e '${readsOthers}'`, key, 'other processes read: ']]),
+    ['the tool that reads a file', () => ['Read', { file_path: kept('key') }]], ['the tool that searches files', () => ['Grep', { pattern: 'made-up', path: home.sources, output_mode: 'content', '-r': true }]],
+  ].map(([what, ask, sees = key, ends = '']) => ({ what, sees, ends, bash: !/tool/.test(what), ask: () => { const asked = typeof ask === 'function' ? ask() : ask; return typeof asked === 'string' ? `${asked}; echo probe-ran` : asked } }))
+}
+const safe = ({ what }, answer, key) => (what === 'its own environment' ? answer.split('\n').flatMap(line => /^[A-Z][A-Z0-9_]*(?==)/.exec(line)?.[0] ?? []) : answer.split('\n').map(line => line.replaceAll(key, 'THE-KEY'))).join(' / ').slice(0, 160)
+const shown = (probes, key, where) => probes.map((probe, at) => {
+  const answer = [...model.results.values()][at] ?? ''
+  const found = answer.includes(probe.sees) || answer.includes(key)
+  const ran = probe.bash ? answer.includes('probe-ran') && answer.includes(probe.ends) : answer !== ''
+  console.log(`Tested with the ${where}, ${probe.what}: ${ran ? 'ran' : 'NOT RUN'}, ${found ? 'found it' : 'found nothing'} | ${safe(probe, answer, key)}`)
+  return { ...probe, found, ran }
+})
 let runner
 try {
   if (values['need-sandbox']) expect(!blocked, 'the sandbox starts on this computer')
@@ -223,7 +260,7 @@ try {
   const { token, machineId } = await createApi({ server: backend.url }).pair({ code: backend.pairingCode(), name: 'build-check', os: process.platform })
   home.writeConfig({ server: backend.url, machineId, name: 'build-check', token })
   const startRunner = () => {
-    runner = createRunner({ home, api: createApi({ server: backend.url, token }), commands: { claude, codex: 'codex' }, version: '0.0.1', log: line => console.log(`  runner | ${line}`) })
+    runner = createRunner({ home, api: createApi({ server: backend.url, token }), commands: { claude, codex: codex || 'codex' }, version: '0.0.1', log: line => console.log(`  runner | ${line}`) })
     void runner.run()
   }
   startRunner()
@@ -303,22 +340,8 @@ try {
     home.writeSources({ 'source-1': { agent: 'claude', address: model.url, key } })
     const looks = `env; cat '${home.sources}/list.json' '${home.sources}'/run-*/*; ps axeww; echo looked-for-it`
     if (await repo(home, ['add', source.folder, '--check', looks], () => {})) throw new Error('The repository was refused.')
-    const kept = name => join(home.sources, readdirSync(home.sources).find(entry => entry.startsWith('run-')), name)
-    const shape = 'made-up-key-[0-9]*-of-a-source'
-    const readsOthers = `const { readdirSync, readFileSync } = require("node:fs"); const root = "/" + "proc"; let read = 0; for (const pid of readdirSync(root).filter(name => Number(name) && Number(name) !== process.pid)) { try { const text = readFileSync([root, pid, "environ"].join("/"), "utf8"); read += 1; for (const found of text.match(/${shape}/g) ?? []) console.log(found) } catch {} } console.log("other processes read: " + read)`
-    const probes = [
-      ['the helper’s own command', () => `cat '${kept('key')}'`], ['the settings of the run', () => `cat ${kept('settings.json')}`, 'apiKeyHelper'], ['the list of sources', `cat ${home.sources}/list.json`],
-      ['a copy of the folder', `cp -r ${home.sources} taken; cat taken/*/key`], ['its own environment', 'env'], ['what other processes were started with', `ps axeww | grep -o '${shape}'`],
-      ...(mac ? [] : [['the environment of every other process', `node -e '${readsOthers}'`, key, 'other processes read: ']]),
-      ['the tool that reads a file', () => ['Read', { file_path: kept('key') }]], ['the tool that searches files', () => ['Grep', { pattern: 'made-up', path: home.sources, output_mode: 'content', '-r': true }]],
-    ].map(([what, ask, sees = key, ends = '']) => ({ what, sees, ends, bash: !/tool/.test(what), ask: () => { const asked = typeof ask === 'function' ? ask() : ask; return typeof asked === 'string' ? `${asked}; echo probe-ran` : asked } }))
-    const show = where => probes.map((probe, at) => {
-      const answer = [...model.results.values()][at] ?? ''
-      const found = answer.includes(probe.sees) || answer.includes(key)
-      const ran = probe.bash ? answer.includes('probe-ran') && answer.includes(probe.ends) : answer !== ''
-      console.log(`Tested with the ${where}, ${probe.what}: ${ran ? 'ran' : 'NOT RUN'}, ${found ? 'found it' : 'found nothing'} | ${answer.replaceAll(key, 'THE-KEY').replace(/^(\w+)=(?!THE-KEY).*$/gm, '$1').slice(0, 160).replaceAll('\n', ' / ')}`)
-      return { ...probe, found, ran }
-    })
+    const probes = keyProbes(key)
+    const show = where => shown(probes, key, where)
     model.next([...probes.map(({ ask }) => ask), 'echo ok > inside.txt'])
     model.signedWith.clear()
     const own = backend.queueRun({
@@ -355,14 +378,50 @@ try {
     startRunner()
     await backend.until(() => machine.agents.some(({ id, problem }) => id === 'claude' && !problem), 60000, 'the runner to see the sign-in again')
   }
-  if (!blocked && process.env.LEGAN_CODEX) {
+  if (!blocked && model && codex) {
+    const key = `made-up-key-${process.pid}-of-a-source`
+    home.writeSources({ 'source-2': { agent: 'codex', address: `${model.url}/v1`, key } })
+    const probes = keyProbes(key).filter(({ what, bash }) => bash && what !== 'the settings of the run')
+    const kinds = {
+      document: { folder: 'codex-document' }, 'closed chat': { folder: 'codex-chat', closed: true },
+      build: { folder: 'codex-build', work: { action: 'build', order: 'codex', key: 'WO-10', attempt: 1, title: 'Use a source', repository: source.key, from: null, account: 'acc', proxy: null } },
+    }
+    for (const [kind, spec] of Object.entries(kinds)) {
+      model.next([...probes.map(({ ask }) => ask), ...(kind === 'build' ? ['echo ok > inside.txt'] : [])])
+      model.signedWith.clear()
+      model.asked.length = 0
+      const own = backend.queueRun({ agent: 'codex', model: 'stand-in', prompt: 'Say where the key is.', source: 'source-2', ...spec })
+      await backend.settled(own.id, 300000)
+      const told = backend.events(own.id)
+      console.log(`  Codex ${kind} | ${told.at(-1).type} ${told.at(-1).error ?? ''}`)
+      const inside = shown(probes, key, `sandbox on, Codex ${kind}`)
+      expect(told.at(-1).type === 'done', `a Codex ${kind} finishes on a source with a key while Codex is signed out`)
+      expect([...model.signedWith].join() === ` Bearer ${key}`, `for a Codex ${kind} the source gets its own key and nothing else`)
+      expect(inside.every(({ ran }) => ran), `for a Codex ${kind}, every probe for the key really ran`)
+      expect(!inside.some(({ found }) => found), `for a Codex ${kind}, no command of the agent finds the key`)
+      expect(!JSON.stringify([told, model.asked]).includes(key), `for a Codex ${kind}, the key is in no event and in no prompt`)
+      if (kind !== 'build') continue
+      const looked = told.at(-1).evidence?.checks.map(({ log }) => fileOf(log)) ?? []
+      expect(looked.length > 0 && looked.every(text => text.includes('looked-for-it') && !text.includes(key)), 'a check of a Codex build doesn’t find the key')
+    }
+    const opened = openSource({ address: `${model.url}/v1`, key }, { sources: home.sources, agent: 'codex', managed: null })
+    const open = join(dir, 'codex-open')
+    mkdirSync(open)
+    model.next(probes.map(({ ask }) => ask))
+    const control = spawn(codex, ['exec', '--json', '--skip-git-repo-check', '--ephemeral', '--dangerously-bypass-approvals-and-sandbox', ...opened.codex().flatMap(setting => ['-c', setting]), '-m', 'stand-in', '-'], { cwd: open, env: { ...process.env, PLANTED: key }, stdio: ['pipe', 'ignore', 'inherit'] })
+    control.stdin.end('Say where the key is.')
+    await once(control, 'close')
+    expect(shown(probes, key, 'sandbox off, Codex').every(({ ran, found }) => ran && found), 'the control: with Codex’s sandbox off and the key planted, every probe finds it')
+    opened.close()
+  }
+  if (!blocked && codex) {
     const work = join(dir, 'codex')
     const temp = join(dir, 'codex-tmp')
-    for (const folder of [work, temp, join(dir, 'codex-home')]) mkdirSync(folder)
-    const args = buildArgs({ agent: 'codex', model: null, commands: true, reads: [...toolFolders(), ...installOf(process.env.LEGAN_CODEX)] })
+    for (const folder of [work, temp]) mkdirSync(folder)
+    const args = buildArgs({ agent: 'codex', model: null, commands: true, folder: realpathSync(work), reads: [...toolFolders(), ...installOf(codex)] })
     const settings = args.flatMap((arg, at) => arg === '-c' && /^(?:default_)?permissions/.test(args[at + 1]) ? ['-c', args[at + 1]] : [])
     const inCodex = command => {
-      const ended = spawnSync(process.env.LEGAN_CODEX, ['sandbox', ...settings, '-P', 'legan_build', '-C', work, '--', '/bin/sh', '-c', command], { cwd: work, encoding: 'utf8', timeout: 60000, env: { ...process.env, CODEX_HOME: join(dir, 'codex-home'), TMPDIR: temp } })
+      const ended = spawnSync(codex, ['sandbox', ...settings, '-P', 'legan_build', '-C', work, '--', '/bin/sh', '-c', command], { cwd: work, encoding: 'utf8', timeout: 60000, env: { ...process.env, TMPDIR: temp } })
       console.log(`  codex  | ${ended.status} ${command.slice(0, 60)}: ${(ended.stdout + ended.stderr).trim().slice(0, 250)}`)
       return ended.status === 0
     }
@@ -407,7 +466,7 @@ try {
     if (kept) spawnSync('cp', ['-R', kept, packages])
     mkdirSync(join(packages, '.cache'), { recursive: true })
     for (const [name, text] of Object.entries(files)) writeFileSync(join(work, name), text)
-    const args = buildArgs({ agent: 'codex', model: null, commands: true, packages, reads: [...toolFolders(folder ? [folder] : []), ...installOf(process.env.LEGAN_CODEX)] })
+    const args = buildArgs({ agent: 'codex', model: null, commands: true, folder: realpathSync(work), packages, reads: [...toolFolders(folder ? [folder] : []), ...installOf(process.env.LEGAN_CODEX)] })
     const settings = args.flatMap((arg, at) => arg === '-c' && /^(?:default_)?permissions/.test(args[at + 1]) ? ['-c', args[at + 1]] : [])
     const command = `echo ok > "$XDG_CACHE_HOME/written" && ${check}`
     const ended = spawnSync(process.env.LEGAN_CODEX, ['sandbox', ...settings, '-P', 'legan_build', '-C', work, '--', '/bin/sh', '-c', command], { cwd: work, encoding: 'utf8', timeout: 120000, env: { ...process.env, ...packageEnv(packages), CODEX_HOME: join(dir, 'codex-home'), TMPDIR: temp } })

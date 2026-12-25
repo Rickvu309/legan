@@ -1,8 +1,11 @@
 import { z } from 'zod'
 import type { MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
 import { readableAccounts } from './accounts.ts'
+import { readableLeft } from './left.ts'
+import { modelName } from './model-name.ts'
 import { readableSources } from './own-sources.ts'
 import { withMinimum } from './minimum.ts'
+import { readableNetwork } from './network.ts'
 
 export const MAX_REPOS = 100
 const MAX_CHECKS = 20
@@ -21,7 +24,7 @@ const agentSchema = z.object({
   model: z.string().max(64).nullable().optional().transform(value => value ?? null),
   problem: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).transform(word => word in {} ? 'unknown' : word).optional(),
   settings: z.literal('too_wide').optional().catch(undefined),
-  models: z.array(z.string().regex(/^[a-z0-9][a-z0-9._:-]{0,63}$/i)).max(50).optional().catch(undefined),
+  models: z.array(modelName).max(50).optional().catch(undefined),
 }).transform(({ models, settings, ...agent }) => withMinimum({ ...agent, ...(settings && { settings }), ...(models?.length && { models }) }))
 
 const repoKey = z.string().max(200).regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?(\/[\w~-][\w.~-]*)+$/i)
@@ -77,8 +80,10 @@ export const pollBody = (loopback: boolean) => z.object({
   accounts: z.unknown().optional().transform(readableAccounts),
   sources: z.unknown().optional().transform(readableSources),
   sourcesHeld: z.literal(true).optional().catch(undefined),
+  left: z.unknown().optional().transform(readableLeft),
   github: z.unknown().optional().transform(value => gitHubSchema.parse(value ?? null)),
   hub: z.unknown().optional(),
+  network: z.unknown().optional().transform(readableNetwork),
   proxy: z.unknown().optional().transform(value => proxySchema(loopback).parse(value ?? null)),
 })
 

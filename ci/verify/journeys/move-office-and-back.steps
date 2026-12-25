@@ -1,0 +1,60 @@
+sign-in ann@verify-legan.test
+go /issues
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Count the beans
+click button Create issue
+find-no dialog New issue
+click button Count the beans
+url /issue/
+drawn
+copy-link
+move on
+move split
+address task
+go /issues
+url {site}/login?app=task
+mail-later
+sign-in-here ann@verify-legan.test
+address task
+url {task}/
+drawn
+note The switch is on, and a comment typed at office. is not sent
+move next on
+address office
+open {link}
+url {office}{path}
+drawn
+fill textbox Leave a comment… = Ask the roaster on Monday
+unsent office has Ask the roaster on Monday
+note Going back: the tab at office. saves its work, and every link leads to task. again with no new sign-in
+move next back
+fill textbox Title = Count the beans twice
+press Enter
+server issues has Count the beans twice
+still-open
+copy-link
+tab B
+address task
+open {link}
+url {task}{path}
+drawn
+value textbox Title = Count the beans twice
+value textbox Leave a comment… = Ask the roaster on Monday
+unsent office has no Ask the roaster on Monday
+note Logging out at task. leaves nothing at office.
+click button ~Workspace menu
+click menuitem ~Log out
+find alertdialog 1 draft isn’t sent yet
+click button Log out and lose it
+url {site}/login
+signed-out task
+signed-out site
+unsent task has no Ask the roaster on Monday
+workspace-copy office has no Count the beans
+workspace-copy task has no Count the beans
+address office
+open /app/unsent
+url {office}/app/unsent
+find link Log in

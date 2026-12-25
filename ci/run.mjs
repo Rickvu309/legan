@@ -342,7 +342,7 @@ const STEPS = {
     atRoot('runner:release-check', 'node runner/install/release-check.mjs'),
     atOnce(
       [atRoot('site:check', 'bun run --cwd site check'), atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app')],
-      [testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`))],
+      [testsIn('.', atRoot('dev:stack', `node --test ${DEV_TESTS}`)), testsIn('site', atRoot('site:server', 'bun run --cwd site test:server'))],
     ),
   ],
   docs: [atRoot('docs:check', 'bun run --cwd docs-site check')],
@@ -354,7 +354,7 @@ const STEPS = {
   factory: [atRoot('factory', `node ci/factory.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
   install: [
     atRoot('install:check', 'node runner/install/check.mjs'),
-    ...(process.platform === 'darwin' ? [atRoot('runner:test:builds', `node --test --test-concurrency=3 ${['builds', 'deliver', 'proxy', 'real-gh', 'run-machine', 'wiring'].map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),
+    ...(process.platform === 'darwin' ? [atRoot('runner:test:builds', `node --test --test-concurrency=3 ${['builds', 'deliver', 'hub-job', 'hub-run', 'proxy', 'real-gh', 'run-machine', 'wiring'].map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),
   ],
   windows: [
     atRoot('runner:test', 'bun run --cwd runner test'),

@@ -56,6 +56,9 @@ test('anywhere but the published site an app has an address only when a setting 
   assert.deepEqual([both.siteOrigin, both.taskOrigin, both.apps], ['https://legan.test', 'https://task.legan.test', { task: 'https://task.legan.test', factory: 'https://factory.legan.test' }])
   assert.deepEqual(both.ownOrigins, ['https://legan.test', 'https://task.legan.test', 'https://factory.legan.test'])
   assert.throws(() => loadConfig({ ...elsewhere, TASK_ORIGIN: 'task.legan.test' }), /TASK_ORIGIN/)
+  const next = loadConfig({ ...elsewhere, TASK_ORIGIN: 'https://task.legan.test', OFFICE_ORIGIN: 'https://office.legan.test' })
+  assert.equal(next.taskOrigin, 'https://task.legan.test')
+  assert.deepEqual(next.apps, { task: 'https://task.legan.test', office: 'https://office.legan.test' })
 })
 
 type Products = NonNullable<Parameters<typeof loadConfig>[1]>
@@ -64,16 +67,18 @@ const isTask = (product: Products['products'][number]) => product.key === 'task'
 test('on the published site the list gives every address, so a new product and Office need no setting, and an address that is not open is refused', () => {
   const today = loadConfig(base)
   assert.deepEqual([today.siteOrigin, today.taskOrigin], ['https://legan.app', 'https://task.legan.app'])
-  assert.deepEqual(today.ownOrigins, ['https://legan.app', 'https://task.legan.app', 'https://factory.legan.app'])
+  assert.deepEqual(today.ownOrigins, ['https://legan.app', 'https://task.legan.app', 'https://office.legan.app', 'https://factory.legan.app'])
+  assert.deepEqual(today.apps, { task: 'https://task.legan.app', office: 'https://office.legan.app', factory: 'https://factory.legan.app' })
   const crm = { key: 'crm', address: 'https://crm.legan.app', open: true, pages: ['customers'], oldAddresses: [] }
   const more = loadConfig(base, { ...list, products: [...list.products, crm] })
   assert.equal(more.apps['crm'], 'https://crm.legan.app')
-  assert.deepEqual(more.ownOrigins, ['https://legan.app', 'https://task.legan.app', 'https://factory.legan.app', 'https://crm.legan.app'])
-  const office = { ...list, products: list.products.map(product => (isTask(product) ? { ...product, address: 'https://office.legan.app', oldAddresses: ['https://task.legan.app'] } : product)) }
+  assert.deepEqual(more.ownOrigins, ['https://legan.app', 'https://task.legan.app', 'https://office.legan.app', 'https://factory.legan.app', 'https://crm.legan.app'])
+  const office = { ...list, products: list.products.map(product => (isTask(product) ? { ...product, address: 'https://office.legan.app', nextAddress: undefined, oldAddresses: ['https://task.legan.app'] } : product)) }
   for (const env of [base, { ...base, TASK_ORIGIN: 'https://task.legan.app', FACTORY_ORIGIN: 'https://factory.legan.app' }]) {
     const { taskOrigin, apps, ownOrigins } = loadConfig(env, office)
-    assert.deepEqual([taskOrigin, apps['task']], ['https://office.legan.app', 'https://office.legan.app'])
-    assert.deepEqual(ownOrigins, ['https://legan.app', 'https://office.legan.app', 'https://factory.legan.app', 'https://task.legan.app'])
+    assert.equal(taskOrigin, 'https://office.legan.app')
+    assert.deepEqual(apps, { office: 'https://office.legan.app', task: 'https://task.legan.app', factory: 'https://factory.legan.app' })
+    assert.deepEqual(ownOrigins, ['https://legan.app', 'https://office.legan.app', 'https://task.legan.app', 'https://factory.legan.app'])
   }
 })
 
@@ -88,7 +93,7 @@ test('jobs follow the one rule unless ROUTER says off, and a misspelt value is r
   assert.throws(() => loadConfig({ ...base, ROUTER: 'Off' }), /ROUTER/)
 })
 
-test('AI sources with a key stay off until OWN_SOURCES says on, and a misspelt value is refused', () => {
+test('AI addresses with a key stay off until OWN_SOURCES says on, and a misspelt value is refused', () => {
   assert.deepEqual([loadConfig(base).ownSources, loadConfig({ ...base, OWN_SOURCES: 'on' }).ownSources], [false, true])
   assert.throws(() => loadConfig({ ...base, OWN_SOURCES: 'yes' }), /OWN_SOURCES/)
 })
@@ -109,6 +114,12 @@ test('the workspaces that may build, those that may try Windows and those that m
       assert.throws(() => loadConfig({ ...base, [name]: wrong }), (error: Error) => error.message.includes(`${name}: must be workspace ids`) && !error.message.includes(wrong))
     }
   }
+})
+
+test('bots connected earlier are left alone unless TELEGRAM_BUTTONS is on', () => {
+  assert.equal(loadConfig(base).channels.telegramButtons, false)
+  assert.equal(loadConfig({ ...base, TELEGRAM_BUTTONS: 'on' }).channels.telegramButtons, true)
+  assert.throws(() => loadConfig({ ...base, TELEGRAM_BUTTONS: 'yes' }), /TELEGRAM_BUTTONS/)
 })
 
 test('the conversation is off unless BOT_THREAD says so, its list holds workspace ids, and a wrong entry stops the server without showing it', () => {

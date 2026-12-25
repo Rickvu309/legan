@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { AgentId, AgentAccount, AiKind, SourceAnswer, ThisComputer } from '../../../../shared/index.ts'
+import type { AgentId, AiKind, SourceAnswer, ThisComputer } from '../../../../shared/index.ts'
+import { isAddress } from '../../lib/accounts/accounts.ts'
 import { chosenComputer, computersOf, modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
 import { api, remote } from '../../lib/remote/index.ts'
-import { useStore } from '../../lib/store.ts'
+import { useStore, type AppState } from '../../lib/store.ts'
 
 type RunsAsk = Parameters<ReturnType<typeof api>['runs']['resolve']>[0]
 export type Resolve = (ask: RunsAsk) => Promise<SourceAnswer>
@@ -30,18 +31,20 @@ function askOnce(about: string, facts: string): Promise<SourceAnswer> {
 
 const marksOf = (record: object | undefined): unknown => record && [Reflect.get(record, 'outside'), Reflect.get(record, 'document'), !!Reflect.get(record, 'source')]
 
-function useFacts({ sessionId, issueId, documentId, sources = [] }: RunsAsk): string {
-  const setting = useStore(s => s.computer)
-  return useStore(s => JSON.stringify([
-    s.computers?.map(c => [c.id, c.status, c.pausedAt, c.agents]), s.agentAccounts?.map(a => [a.id, a.state, a.source]), setting?.agent, setting?.models, setting?.machine, setting?.routes,
+type Watched = Pick<AppState, 'computers' | 'agentAccounts' | 'aiSources' | 'agentSessions' | 'issues' | 'documents'> & { computer: ThisComputer | undefined }
+
+export function factsOf(s: Watched, { sessionId, issueId, documentId, sources = [] }: Partial<RunsAsk>): string {
+  const setting = s.computer
+  return JSON.stringify([
+    s.computers?.map(c => [c.id, c.status, c.pausedAt, c.agents]), s.agentAccounts?.map(a => [a.id, a.state, a.source]), s.aiSources?.map(a => [a.source, a.state, a.model, a.name]), setting?.agent, setting?.models, setting?.machine, setting?.routes,
     sessionId && s.agentSessions?.find(one => one.id === sessionId)?.runs.map(run => [run.id, run.state]).at(-1),
     [issueId, documentId, ...sources].map(id => id && marksOf(s.issues.find(one => one.id === id) ?? s.documents.find(one => one.id === id))),
-  ]))
+  ])
 }
 
 function useWillRun({ kind, sessionId = null, issueId = null, documentId = null, projectId = null, sources = [], files = [], pick = null }: RunsAsk): { answer: SourceAnswer; known: boolean } {
   const about = JSON.stringify({ kind, sessionId, issueId, documentId, projectId, sources: [...sources].toSorted(), files: files.map(({ fileId }) => ({ fileId })), pick })
-  const facts = useFacts({ kind, sessionId, issueId, documentId, sources })
+  const facts = useStore(s => factsOf(s, { sessionId, issueId, documentId, sources }))
   const [asked, setAsked] = useState<{ about: string; answer: SourceAnswer } | null>(null)
   const [tries, setTries] = useState(0)
   useEffect(() => {
@@ -64,8 +67,8 @@ function useWillRun({ kind, sessionId = null, issueId = null, documentId = null,
   return asked?.about === about ? { answer: asked.answer, known: true } : { answer: (sessionId ? null : latest.get(kind)) ?? NOBODY, known: false }
 }
 
-const accountsOf = (accounts: readonly AgentAccount[] | undefined, agent: AgentId): number =>
-  new Set(accounts?.flatMap(a => (a.agent === agent && a.state !== 'disconnected' && a.source ? [a.source] : []))).size
+export const severalOf = ({ agentAccounts: accounts = [], aiSources: addresses = [] }: Pick<Watched, 'agentAccounts' | 'aiSources'>, agent: AgentId): boolean =>
+  new Set([...accounts.filter(a => a.state !== 'disconnected'), ...addresses.filter(a => a.state !== 'off')].flatMap(a => (a.agent === agent && a.source ? [a.source] : []))).size > 1
 
 function heldPick(pick: RunsAsk['pick'], computer: ThisComputer, listed: Parameters<typeof workTarget>[1]): RunsAsk['pick'] {
   if (!pick?.agent) return pick
@@ -74,6 +77,9 @@ function heldPick(pick: RunsAsk['pick'], computer: ThisComputer, listed: Paramet
   return held ? pick : null
 }
 
+export const toAnswer = (chosen: Partial<NonNullable<SourceAnswer['chosen']>> | null, machine: string | null = null): Parameters<typeof workTarget>[2] =>
+  ({ ...chosen, machine: machine ?? chosen?.machine ?? null, address: isAddress(chosen?.source) })
+
 export type WillUse = { label: string; several: boolean }
 
 export function useWorkTarget(ask: RunsAsk) {
@@ -81,10 +87,10 @@ export function useWorkTarget(ask: RunsAsk) {
   const listed = useStore(s => s.computers)
   const pick = useMemo(() => heldPick(ask.pick, computer, listed), [ask.pick, computer, listed])
   const { answer: { chosen, waiting, refused }, known } = useWillRun({ ...ask, pick })
-  const several = useStore(s => !!chosen?.agent && accountsOf(s.agentAccounts, chosen.agent) > 1)
+  const several = useStore(s => !!chosen?.agent && severalOf(s, chosen.agent))
   const { machine = null, agent = null } = pick ?? {}
   const found = useMemo(() => {
-    const target = workTarget(computer, listed, { ...chosen, machine: machine ?? chosen?.machine ?? null })
+    const target = workTarget(computer, listed, toAnswer(chosen, machine))
     return agent && target.agentIds.length && !target.agentIds.includes(agent) ? { ...target, agentIds: [...target.agentIds, agent] } : target
   }, [computer, listed, chosen, machine, agent])
   const agentsOn = (id: string) => workTarget(computer, listed, { machine: id }).agentIds

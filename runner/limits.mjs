@@ -13,19 +13,30 @@ export function soundLimit(value) {
   return { ...(typeof window === 'string' && NAME.test(window) && { window }), ...(at && { resetsAt: at }) }
 }
 
-const windowOf = (window, full, seconds) => ({ full, ...soundLimit({ window, resetsAt: typeof seconds === 'number' ? isoOf(seconds * 1000) : null }) })
+const shareOf = percent => (typeof percent === 'number' && Number.isFinite(percent) ? Math.min(100, Math.max(0, Math.round(percent))) : null)
+const windowOf = (window, full, seconds, percent) => ({ full, used: shareOf(percent), ...soundLimit({ window, resetsAt: typeof seconds === 'number' ? isoOf(seconds * 1000) : null }) })
+
+function claudeWindow(name, said) {
+  const share = said?.utilization ?? (said?.status === 'rejected' ? 1 : null)
+  return windowOf(name, false, said?.resetsAt, typeof share === 'number' ? share * 100 : null)
+}
 
 export function claudeLimits(info) {
   const reached = info?.status === 'rejected' && info.isUsingOverage !== true
-  return { reached, windows: [windowOf(info?.rateLimitType, reached, info?.resetsAt)] }
+  const all = Object.entries(info?.unifiedWindows ?? {}).map(([name, window]) => claudeWindow(name, window))
+  return { reached, windows: [windowOf(info?.rateLimitType, reached, info?.resetsAt)], said: all.length ? all : [claudeWindow(info?.rateLimitType, info)] }
 }
 
 export function codexLimits(answer) {
   const { primary, secondary, rateLimitReachedType } = answer?.rateLimits ?? {}
   const windows = [primary, secondary].filter(Boolean).map(({ usedPercent, windowDurationMins: minutes, resetsAt }) =>
-    windowOf(LENGTHS[minutes] ?? (minutes > 0 ? `${minutes}_minutes` : null), usedPercent >= 100, resetsAt))
+    windowOf(LENGTHS[minutes] ?? (minutes > 0 ? `${minutes}_minutes` : null), usedPercent >= 100, resetsAt, usedPercent))
   return { reached: !!rateLimitReachedType || answer?.ordinaryUsageAllowed === false, windows }
 }
+
+export const windowsUsed = ({ windows, said = windows }) => said
+  .filter(({ window, used }) => window && window !== 'overage' && used !== null)
+  .map(({ window, used, resetsAt = null }) => ({ window, used, resetsAt }))
 
 export function limitOf(reading) {
   if (!reading?.reached) return null
@@ -45,13 +56,16 @@ export function withoutNoQuestion(text) {
   return kept.length === lines.length ? text : kept.join('\n').trim()
 }
 
-export function createEnding() {
+export function createEnding(onLimits = () => {}) {
   let end = null
   let trouble = null
   let limits = null
   return {
     take(event) {
-      if (event.type === 'limits') limits = event
+      if (event.type === 'limits') {
+        limits = event
+        onLimits(event)
+      }
       else if (event.type === 'trouble') trouble = event
       else if (event.type === 'done' || event.type === 'failed') {
         if (event.type === 'done') event.text = withoutNoQuestion(event.text)

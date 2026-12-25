@@ -1,5 +1,8 @@
+import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
+import { isDeepStrictEqual } from 'node:util'
+import { pollReport } from '../report.mjs'
 
 export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true, stopAgainMs = 10_000 } = {}) {
   const hub = fakeHub(() => { wake(); changed() })
@@ -14,6 +17,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   let loseStop = false
   const drops = []
   const pollModes = []
+  const unlisted = []
   const pollTimes = []
   const log = []
   const listeners = new Set()
@@ -68,7 +72,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       const earlier = machines.get(tokens.get(previousToken))
       if (earlier) { earlier.revoked = true; wake() }
       const machineId = id('mch')
-      const token = randomBytes(32).toString('base64url')
+      const token = `_${randomBytes(32).toString('base64url')}`
       tokens.set(token, machineId)
       machines.set(machineId, { id: machineId, name, os, revoked: false, polls: 0, agents: [] })
       return send(res, 200, { token, machineId, ...(sameAccount !== undefined && { sameAccount: earlier ? sameAccount : false }) })
@@ -120,9 +124,10 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
 
     if (route === 'POST /api/runner/poll') {
       pollTimes.push(Date.now())
-      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, hub: hubNow, sources, sourcesHeld } = json()
+      const { agents, accounts, running, version, repos, commands: runsCommands, closes, proxy, github, looked, left, network, hub: hubNow, sources, sourcesHeld } = json()
+      if (!isDeepStrictEqual(pollReport(json(), []), json())) unlisted.push(json())
       machine.told = [...(machine.told ?? []), JSON.stringify({ agents, accounts })]
-      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, hub: hubNow, sources, sourcesHeld, polls: machine.polls + 1, seenAt: Date.now() })
+      Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, left, network, hub: hubNow, sources, sourcesHeld, polls: machine.polls + 1, seenAt: Date.now() })
       if (sources?.length) machine.named = [...(machine.named ?? []), ...sources.map(({ name }) => name)]
       changed()
       const at = Date.now()
@@ -311,7 +316,12 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     events: runId => [...runs.get(runId).events.values()].sort((a, b) => a.seq - b.seq),
     until,
     settled: (runId, ms) => until(() => ['done', 'failed', 'stopped', 'waiting_input'].includes(runs.get(runId).status) && runs.get(runId), ms, `run ${runId} to settle`),
-    close: () => { wake(); server.closeAllConnections(); return new Promise(ok => server.close(ok)) },
+    async close() {
+      wake()
+      server.closeAllConnections()
+      await new Promise(ok => server.close(ok))
+      assert.deepEqual(unlisted.map(body => pollReport(body, [])), unlisted, 'every field of a poll report is named in report.mjs')
+    },
   }
 }
 

@@ -217,7 +217,7 @@ function release() {
   }, 100)
 }
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; ownSources?: boolean; hub?: Partial<Config['hub']> }
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; ownSources?: boolean; hub?: Partial<Config['hub']> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -243,7 +243,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     s.made.set(database, 1)
   } else if (s.made.has(database)) s.made.set(database, (s.made.get(database) ?? 0) + 1)
 
-  const apps = Object.fromEntries(Object.entries({ task: options.taskOrigin, factory: options.factoryOrigin }).filter((one): one is [string, string] => one[1] !== undefined))
+  const apps = Object.fromEntries(Object.entries({ task: options.taskOrigin, factory: options.factoryOrigin, office: options.officeOrigin }).filter((one): one is [string, string] => one[1] !== undefined))
   const builders = new Set<string>()
   const windowsTries = new Set<string>()
   const config: Config = {
@@ -254,6 +254,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     taskOrigin: options.taskOrigin ?? TEST_SITE_ORIGIN,
     apps,
     ownOrigins: [TEST_SITE_ORIGIN, ...Object.values(apps)],
+    ...options.addresses,
     factoryBuilders: builders,
     windowsTries,
     filesDir: mkdtempSync(join(tmpdir(), 'legan-files-')),
@@ -268,6 +269,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
       taskEmailDomain: 'in.legan.app',
       taskEmailFrom: null,
       telegramApiUrl: 'http://127.0.0.1:9',
+      telegramButtons: false,
       worker: false,
       perHour: { work: 20, chat: 60 },
       ...options.channels,

@@ -25,10 +25,10 @@ export default {
         const markdown = await pageMarkdown(request, env, url)
         if (markdown) return markdown
       }
-      return page(await env.ASSETS.fetch(request))
+      return page(await fileOr404(request, env, url))
     }
 
-    return asset(await env.ASSETS.fetch(request), path)
+    return asset(await fileOr404(request, env, url), path)
   },
 }
 
@@ -61,6 +61,13 @@ function moved(url, target) {
   const location = new URL(target, url)
   if (!location.search) location.search = url.search
   return new Response(null, { status: 301, headers: { location: location.toString(), 'cache-control': 'public, max-age=3600' } })
+}
+
+async function fileOr404(request, env, url) {
+  const file = await env.ASSETS.fetch(request)
+  if (file.status !== 404) return file
+  const missing = await env.ASSETS.fetch(new Request(new URL('/404', url), { method: request.method === 'HEAD' ? 'HEAD' : 'GET' }))
+  return missing.ok ? new Response(missing.body, { status: 404, headers: missing.headers }) : file
 }
 
 function withHeaders(response, extra) {
@@ -100,7 +107,7 @@ export function cacheFor(path, response) {
 }
 
 async function version(env, url) {
-  const file = await env.ASSETS.fetch(new URL(VERSION, url))
+  const file = await fileOr404(new Request(new URL(VERSION, url)), env, url)
   if (!file.ok) return withHeaders(file, { ...DOCS_HEADERS, 'cache-control': 'no-store' })
   return new Response(file.body, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } })
 }

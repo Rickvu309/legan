@@ -92,6 +92,17 @@ test('put creates, patch merges top-level fields, delete leaves a tombstone, and
   assert.deepEqual(changes[1]?.data, { name: 'Alpha', meta: { color: 'blue' }, lead: 'u-1' })
 })
 
+test('the snapshot names the highest number of every key, deleted issues included, and nothing else', async () => {
+  const [a, b] = [account(), account()]
+  assert.deepEqual((await ws.snapshot(a)).numbers, {})
+  await ws.mutate(a, 'browser', ['ADV-2', 'ADV-10', 'ADV-9', 'NEW-CO-4', 'OPS-1', 'ADV', 'ADV-x', 'ADV-1234567890123456'].map(id => put('issues', id, { title: id })))
+  await ws.mutate(a, 'browser', [put('projects', 'ADV-99', { name: 'Not an issue' }), del('issues', 'ADV-10'), del('issues', 'OPS-1')])
+  const { numbers, records } = await ws.snapshot(a)
+  assert.deepEqual(numbers, { ADV: 10, 'NEW-CO': 4, OPS: 1 })
+  assert.equal(records.some(r => r.id === 'ADV-10'), false)
+  assert.deepEqual((await ws.snapshot(b)).numbers, {})
+})
+
 test('a resent batch changes nothing and returns the first results, and a half-new batch applies only the new half', async () => {
   const a = account()
   const batch = [put('issues', 'i-1', { title: 'One' }), patch('issues', 'missing', { title: 'x' }), put('issues', 'i-2', { title: 'Two' })]
@@ -401,7 +412,7 @@ test('one account can never read or change another account’s records', async (
 
 test('a cursor the server never issued asks for a resync, and an empty account starts at zero', async () => {
   const a = account()
-  assert.deepEqual(await ws.snapshot(a), { seq: 0, records: [] })
+  assert.deepEqual(await ws.snapshot(a), { seq: 0, records: [], numbers: {} })
   assert.deepEqual(await ws.changesSince(a, 0), { resync: false, seq: 0, changes: [], more: false })
   assert.deepEqual(await ws.changesSince(a, 5), { resync: true })
   assert.deepEqual(await ws.changesSince(a, -1), { resync: true })
@@ -684,4 +695,97 @@ test('an activity entry is written once, and only a write that replaces it moves
   const write = (mutationId: string, issue: string, replaces?: boolean) => ws.addActivity(a, 'server:channels', { mutationId, id: 'act-1', ...(replaces && { replaces }), entry: { issue, kind: 'comment', who: null, text: 'Hello', at: '2026-12-24T10:00:00.000Z', attach: [] } })
   assert.deepEqual(statuses([await write('channels:1', 'ISS-1'), await write('channels:2', 'ISS-2'), await write('channels:3', 'ISS-2', true), await write('channels:3', 'ISS-2', true)]), ['applied', 'conflict', 'applied', 'duplicate'])
   assert.deepEqual((await ws.list<string>(a, 'activity')).map(record => record.data?.['issue']), ['ISS-2'])
+})
+
+test('a living issue says itself whether it is closed to Legan, and a deleted one says what it said last', async () => {
+  const [a, other] = [account(), account()]
+  const shut = { title: 'Pay', importedPrivate: true }
+  const all = ['OPEN-1', 'SHUT-1', 'GONE-1', 'GONE-2', 'BATCH-1', 'BATCH-2', 'PLACED-1']
+  await ws.mutate(a, 'browser', [
+    put('issues', 'OPEN-1', { title: 'Lease' }), put('issues', 'SHUT-1', shut),
+    put('issues', 'GONE-1', { title: 'Tea' }), del('issues', 'GONE-1'),
+    put('issues', 'GONE-2', shut),
+    put('issues', 'BATCH-1', shut), put('issues', 'BATCH-2', { title: 'Tea' }),
+    put('issues', 'PLACED-1', { ...shut, project: 'p-1' }),
+  ])
+  await ws.mutate(a, 'browser', [
+    del('issues', 'GONE-2'), del('issues', 'PLACED-1'),
+    patch('issues', 'BATCH-1', { importedPrivate: false }), del('issues', 'BATCH-1'),
+    patch('issues', 'BATCH-2', { importedPrivate: true }), del('issues', 'BATCH-2'),
+  ])
+  const closed = async (...ids: string[]) => [...(await ws.closedIssues(a, ids))].toSorted()
+  assert.deepEqual(await closed(...all), ['BATCH-2', 'GONE-2', 'SHUT-1'])
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [del('issues', 'GONE-2')])), ['refused:deleted'])
+  assert.deepEqual(await closed('GONE-2'), ['GONE-2'])
+  await ws.mutate(a, 'browser', [put('issues', 'GONE-2', shut)])
+  assert.deepEqual(await closed('GONE-2'), ['GONE-2'], 'back from an older tab, still private')
+  await ws.mutate(a, 'browser', [patch('issues', 'GONE-2', { importedPrivate: false })])
+  assert.deepEqual(await closed('GONE-2'), [])
+  await ws.mutate(a, 'browser', [del('issues', 'GONE-2')])
+  assert.deepEqual(await closed('GONE-2'), [], 'shared when it was deleted')
+  assert.deepEqual([...(await ws.closedIssues(other, ['GONE-1']))], ['GONE-1'], 'another account knows nothing of it')
+  assert.deepEqual(await closed(), [])
+})
+
+test('an issue is closed to Legan when nothing is left to say otherwise, so its last data must stay in workspace_changes', async () => {
+  const a = account()
+  await ws.mutate(a, 'browser', [put('issues', 'GONE-1', { title: 'Tea' }), del('issues', 'GONE-1')])
+  assert.deepEqual([...(await ws.closedIssues(a, ['GONE-1', 'NONE-1', 'doc-1']))].toSorted(), ['NONE-1', 'doc-1'])
+  assert.deepEqual([...(await ws.closedIssues(a, ['GONE-1', 'NONE-1', 'doc-1'], { onlyKnown: true }))], [])
+  await platform.db.query("delete from workspace_changes where account_id = $1 and collection = 'issues' and data is not null", [a])
+  assert.deepEqual([...(await ws.closedIssues(a, ['GONE-1']))], ['GONE-1'])
+  assert.deepEqual([...(await ws.closedIssues(a, ['GONE-1', 'NONE-1'], { onlyKnown: true }))], ['GONE-1'])
+})
+
+test('a document with an empty issue is of none, and another account’s documents are not looked at', async () => {
+  const [a, other] = [account(), account()]
+  await ws.mutate(a, 'browser', [put('issues', 'SHUT-1', { title: 'Pay', importedPrivate: true }), put('documents', 'doc-1', { title: 'Memo', issue: 'SHUT-1' }), put('documents', 'doc-2', { title: 'Memo', issue: '' })])
+  await ws.mutate(other, 'browser', [put('documents', 'doc-2', { title: 'Theirs', issue: 'SHUT-1' })])
+  assert.deepEqual([...(await ws.closedDocuments(a, ['doc-1', 'doc-2']))], [['doc-1', ['SHUT-1']]])
+  assert.deepEqual([...(await ws.closedDocuments(other, ['doc-1']))], [])
+})
+
+test('a document of a deleted private issue stays closed when its number is given to another issue, and opens when Undo brought the issue back and it is shared', async () => {
+  const a = account()
+  const imported = { team: 'ops', title: 'Pay', description: 'From a file', creator: 'an', assignee: null, priority: 'none', due: null, dueDate: null, dueSort: null, project: null, status: 'backlog', subscribed: true, labels: [], parent: 'ISS-1', importedPrivate: true }
+  const shared = { ...imported, title: 'Tea', importedPrivate: false }
+  const share = { importedPrivate: false }
+  const source = { kind: 'telegram' }
+  const cases: [string, boolean, ...Parameters<typeof ws.mutate>[2][number][]][] = [
+    ['BACK-1', true, del('issues', 'BACK-1'), put('issues', 'BACK-1', imported)],
+    ['BACK-2', false, del('issues', 'BACK-2'), put('issues', 'BACK-2', imported), patch('issues', 'BACK-2', share)],
+    ['BACK-3', false, del('issues', 'BACK-3'), put('issues', 'BACK-3', imported), patch('issues', 'BACK-3', { ...share, title: 'Pay 2027' }), del('issues', 'BACK-3')],
+    ['BACK-4', false, patch('issues', 'BACK-4', { source }), del('issues', 'BACK-4'), put('issues', 'BACK-4', { ...imported, source }), patch('issues', 'BACK-4', share)],
+    ['BACK-5', false, del('issues', 'BACK-5'), put('issues', 'BACK-5', { ...imported, source }), patch('issues', 'BACK-5', share)],
+    ['USED-1', true, del('issues', 'USED-1'), put('issues', 'USED-1', shared)],
+    ['USED-2', true, del('issues', 'USED-2'), put('issues', 'USED-2', shared), del('issues', 'USED-2')],
+    ['USED-3', true, del('issues', 'USED-3'), put('issues', 'USED-3', { ...imported, parent: null }), patch('issues', 'USED-3', share)],
+    ['USED-4', false, patch('issues', 'USED-4', share), del('issues', 'USED-4'), put('issues', 'USED-4', { ...shared, title: 'Rent' })],
+    ['USED-5', true, del('issues', 'USED-5'), put('issues', 'USED-5', imported), del('issues', 'USED-5'), put('issues', 'USED-5', shared)],
+  ]
+  for (const [id, , ...steps] of cases) {
+    assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('issues', id, imported), put('documents', `doc-${id}`, { title: 'Memo', issue: id }), put('documents', `copy-${id}`, { title: 'Copy', issue: null, copiedFor: [id] })])), ['applied', 'applied', 'applied'])
+    if (id === 'BACK-5') {
+      await ws.mutate(a, 'browser', [patch('issues', id, { source })])
+      await ws.allowWeb(a, id, { requestId: 'web-1', allowed: true })
+    }
+    for (const step of steps) assert.deepEqual(statuses(await ws.mutate(a, 'browser', [step])), ['applied'], id)
+  }
+  const closed = await ws.closedDocuments(a, cases.flatMap(([id]) => [`doc-${id}`, `copy-${id}`]))
+  for (const [id, isClosed] of cases) assert.deepEqual([closed.get(`doc-${id}`), closed.get(`copy-${id}`)], isClosed ? [[id], [id]] : [undefined, undefined], id)
+  assert.deepEqual([...(await ws.closedIssues(a, ['USED-1']))], [], 'the new issue itself is open')
+  await platform.db.query("delete from workspace_changes where account_id = $1 and id = 'USED-4' and data ->> 'title' = 'Pay'", [a])
+  assert.deepEqual([...(await ws.closedDocuments(a, ['doc-USED-4'])).keys()], ['doc-USED-4'], 'nothing is left to say what the first issue was')
+})
+
+test('an issue shared at the moment it is deleted is judged by the share', async () => {
+  const a = account()
+  await ws.mutate(a, 'browser', [put('issues', 'SHUT-1', { title: 'Pay', importedPrivate: true })])
+  let deleting: Promise<MutationResult[]> | undefined
+  await platform.db.tx(async tx => {
+    await ws.mutate(a, 'browser', [patch('issues', 'SHUT-1', { importedPrivate: false })], { tx })
+    deleting = ws.mutate(a, 'browser', [del('issues', 'SHUT-1')])
+  })
+  assert.deepEqual(statuses((await deleting) ?? []), ['applied'])
+  assert.deepEqual([...(await ws.closedIssues(a, ['SHUT-1']))], [])
 })

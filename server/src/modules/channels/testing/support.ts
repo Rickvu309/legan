@@ -37,6 +37,8 @@ export const fixture = (name: string) => readFileSync(new URL(`../fixtures/${nam
 
 export type TelegramCall = { token: string; method: string; body: Record<string, unknown>; raw: Buffer }
 
+type StandInAnswer = { status: number; body: unknown } | 'hang' | null
+
 export type Webhook = { path: string; secret: string }
 
 export type Setup = {
@@ -51,9 +53,10 @@ export type Setup = {
   conversation: BotHandle
   copy: () => Promise<void>
   telegramCalls: TelegramCall[]
-  telegramAnswer: { next: ((call: TelegramCall) => { status: number; body: unknown } | 'hang') | null }
+  telegramAnswer: { next: ((call: TelegramCall) => StandInAnswer | Promise<StandInAnswer>) | null }
   webhooks: Map<string, Webhook>
   rejected: Set<string>
+  renewNext(): Promise<boolean>
 }
 
 const channels = channelsWith(CHANNELS)
@@ -81,7 +84,7 @@ async function telegramStandIn(t: TestContext, calls: TelegramCall[], answer: Se
       return
     }
     calls.push(call)
-    const custom = answer.next?.(call)
+    const custom = await answer.next?.(call)
     if (custom === 'hang') return
     if (custom) {
       answer.next = null
@@ -117,14 +120,14 @@ async function telegramStandIn(t: TestContext, calls: TelegramCall[], answer: Se
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 }
 
-export async function setup(t: TestContext, options: SetupOptions = {}): Promise<Setup> {
+export async function setup(t: TestContext, options: SetupOptions & { buttons?: boolean } = {}): Promise<Setup> {
   const { email = true, telegram = true, taskEmailFrom = 'Legan <task@in.legan.app>', worker = false } = options
   const telegramCalls: TelegramCall[] = []
   const telegramAnswer: Setup['telegramAnswer'] = { next: null }
   const webhooks = new Map<string, Webhook>()
   const rejected = new Set<string>()
   const telegramApiUrl = await telegramStandIn(t, telegramCalls, telegramAnswer, webhooks, rejected)
-  let handles: Omit<Setup, 'app' | 'platform' | 'telegramCalls' | 'telegramAnswer' | 'webhooks' | 'rejected'> | undefined
+  let handles: Omit<Setup, 'app' | 'platform' | 'telegramCalls' | 'telegramAnswer' | 'webhooks' | 'rejected' | 'renewNext'> | undefined
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
@@ -147,6 +150,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
       tokenKey: telegram ? new Secret(new Uint8Array(TOKEN_KEY)) : null,
       taskEmailFrom,
       telegramApiUrl,
+      telegramButtons: options.buttons ?? true,
       worker,
       ...(options.perHour ? { perHour: options.perHour } : {}),
     },
@@ -154,7 +158,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
   t.after(() => platform.close())
   setPollHold(platform, 0)
   if (!handles) throw new Error('channels did not start')
-  return { app, platform, ...handles, telegramCalls, telegramAnswer, webhooks, rejected }
+  return { app, platform, ...handles, telegramCalls, telegramAnswer, webhooks, rejected, renewNext: createBots(platform).renewNext }
 }
 
 export const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
@@ -166,7 +170,7 @@ export type Runner = {
   events(run: RunSpec, events: unknown[]): Promise<Response>
   upload(run: RunSpec, path: string, content: string, draft?: boolean): Promise<string>
   finish(run: RunSpec, text: string, files?: Array<{ path: string; content: string }>): Promise<void>
-  ask(run: RunSpec, question: string): Promise<void>
+  ask(run: RunSpec, question: string, above?: string): Promise<void>
   fail(run: RunSpec, error: string): Promise<void>
 }
 
@@ -203,8 +207,9 @@ export async function runner(s: Setup, accountId: AccountId, agents = [CLAUDE]):
       const res = await events(run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'text', text }, { seq: 3, type: 'done', text, files: ids }])
       if (res.status !== 200) throw new Error(`done answered ${res.status}: ${await res.text()}`)
     },
-    async ask(run, question) {
-      const res = await events(run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: question }])
+    async ask(run, question, above) {
+      const said = above === undefined ? [] : [{ type: 'text', text: `${above}\n\nLEGAN_QUESTION: ${question}` }]
+      const res = await events(run, [{ type: 'started' }, ...said, { type: 'question', text: question }].map((event, i) => ({ seq: i + 1, ...event })))
       if (res.status !== 200) throw new Error(`question answered ${res.status}: ${await res.text()}`)
     },
     async fail(run, error) {

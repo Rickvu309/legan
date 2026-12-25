@@ -23,7 +23,7 @@ const POLL = {
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet' }], running: [], version: '0.2.18', commands: true, accounts: [SIGN_IN],
   repos: [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [] }],
 }
-const LINK = `\n\nOpen it: ${TEST_FACTORY_ORIGIN}/kestrel/work-order/WO-1`
+const LINK = `\n\nOpens ${TEST_FACTORY_ORIGIN}/kestrel/work-order/WO-1`
 
 const done = (n: number) => ({
   type: 'done', text: 'Built.', files: [],
@@ -82,8 +82,8 @@ async function atFactory(t: TestContext, { factoryOrigin = TEST_FACTORY_ORIGIN }
 
   const said: string[] = []
   conversation.connect({
-    reach: async () => ({ telegram: { name: 'Telegram', connected: true, linkedAt: new Date('2026-12-16T09:00:00.000Z'), carriesNotices: true } }),
-    speak: async ({ text }) => void said.push(text),
+    reach: async () => ({ telegram: { name: 'Telegram', chats: true, connected: true, linkedAt: new Date('2026-12-16T09:00:00.000Z'), carriesNotices: true } }),
+    speak: async ({ text, open }) => void said.push(text + (open ? `\n\nOpens ${open}` : '')),
   })
   const settle = async () => {
     await platform.outbox.drain()
@@ -122,7 +122,7 @@ async function atFactory(t: TestContext, { factoryOrigin = TEST_FACTORY_ORIGIN }
     const res = await app.request('/api/bot/history', { headers })
     return ((await res.json()) as { entries: Entry[] }).entries.filter(one => one.kind === 'notice').toReversed()
   }
-  return { app, headers, platform, runner, accountId, machineId, send, write, claim, starts, builds, computers, report, stage, settle, notices, said }
+  return { app, headers, platform, conversation, runner, accountId, machineId, send, write, claim, starts, builds, computers, report, stage, settle, notices, said }
 }
 
 test('a build that asks, fails and waits for its review tells the person once each, with the Factory’s own address', async t => {
@@ -266,4 +266,21 @@ for (const [what, path] of [['it', (id: string) => `/api/bot/entries/${id}`], ['
   await s.settle()
   assert.deepEqual(await s.notices(), [])
   assert.equal(s.said.length, 1)
+})
+
+test('a notice that BOT_NOTICES holds back at the last moment makes no unsubscribe link and no button', async t => {
+  const s = await atFactory(t)
+  const made = async () => Promise.all(['bot_notice_stops', 'bot_buttons'].map(async table => (await s.platform.db.query(`select 1 from ${table}`)).rowCount))
+  s.conversation.connect({ speak: async ({ notice, buttons }) => void await Promise.all([notice?.stop(), buttons?.()]) })
+  for (const [notices, links] of [[true, 1], [false, 1]] as const) {
+    const { spec } = await s.builds()
+    await s.report(spec, { type: 'failed', error: 'The disk is full.' })
+    await s.platform.outbox.drain()
+    s.platform.clock.advance(30_000)
+    await s.conversation.lookAtNotices()
+    s.platform.config.bot.notices = notices
+    await s.platform.outbox.drain()
+    assert.deepEqual(await made(), [links, links], `BOT_NOTICES ${notices}`)
+  }
+  assert.deepEqual((await s.notices()).map(one => one.channel), ['telegram', 'app'])
 })

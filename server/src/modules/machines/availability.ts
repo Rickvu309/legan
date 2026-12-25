@@ -1,5 +1,6 @@
 import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
 import { isBehind } from './install.ts'
+import { OWN_PROVIDER } from './sources.ts'
 import type { Computer } from './store.ts'
 
 export type WorkAsk = { computer: Computer | null; repository: string | null; account: AgentAccount | null; accountComputer: Computer | null }
@@ -33,10 +34,10 @@ export function repositoryBlock(computer: Computer, repository: string | null): 
   return found.problem ? onComputer('repo_missing', `${repository} on ${computer.name} can’t be used. ${found.problem}`, found.problem) : null
 }
 
-function accountStateBlock({ agent, state }: AgentAccount, computer: Computer): WorkBlock | null {
+function accountStateBlock({ agent, state, method }: AgentAccount, computer: Computer): WorkBlock | null {
   const label = AGENT_NAMES[agent]
   switch (state) {
-    case 'ready': return null
+    case 'ready': return method === OWN_PROVIDER ? onAccount('account_signed_out', `${label} on ${computer.name} uses a provider of its own, and Legan uses that for documents only. To build with it, run ${LEGAN} account login ${agent} there.`) : null
     case 'expired': return onAccount('account_expired', `The ${label} sign-in on ${computer.name} has expired. Run ${LEGAN} account login ${agent} there.`)
     case 'signed_out': return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run ${LEGAN} account login ${agent} there.`)
     case 'changed': return onAccount('account_changed', `A different person signed in to ${label} on ${computer.name}. Connect it again if builds may use the new sign-in.`)
@@ -55,6 +56,8 @@ export function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
   if (agent.problem || (id === 'codex' && computer.commands === false)) return onAccount('sandbox_unavailable', `${computer.name} can’t start its sandbox, so builds can’t use its ${label} account.`)
   return null
 }
+
+export const needingNoSignIn = (computer: Computer): Computer => ({ ...computer, agents: computer.agents.map(agent => (agent.problem === 'signed_out' ? { ...agent, problem: undefined } : agent)) })
 
 export function warningFor(computer: Computer, agentComputer: Computer): string | null {
   const elsewhere = agentComputer.id !== computer.id
@@ -104,8 +107,8 @@ type Joined = { name: string } | null
 function hubBlock(computer: Computer, place: SourcePlace | null, joined: Joined = null): WorkBlock | null {
   if (!place?.hub && joined) return onAccount('hub_no_account', `The hub on ${joined.name} has no account that this program can use. Add one there, or turn one on, then try again.`)
   if (!place?.hub) return onAccount('hub_left', `${computer.name} doesn’t use this hub now. Connect it to the hub in Settings, Computers, or choose another account.`)
-  const program = agentBlock(place.agent, computer)
-  if (program && program.reason !== 'account_signed_out') return program
+  const program = agentBlock(place.agent, needingNoSignIn(computer))
+  if (program) return program
   if (place.state === 'runner_outdated') return onComputer('runner_outdated', `Legan on ${computer.name} is too old to use a hub. It updates itself when it is idle.`)
   return place.state === 'hub_off' ? onAccount('hub_off', `The hub on ${place.hub} doesn’t answer. Check that its computer is awake and the hub is on, then try again.`) : null
 }

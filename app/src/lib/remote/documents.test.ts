@@ -34,6 +34,7 @@ function fakeClient(records: Record<string, Stored>): FakeClient {
     sentText: () => () => {},
     mayLand: () => [],
     whenChecked: () => null,
+    undone: () => null,
     typing: () => false,
     idle: async () => {},
     parked: () => ({}),

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { an, settleAll, texts } from './testing/chatting.ts'
+import { an, buttonsOn, settleAll, texts } from './testing/chatting.ts'
 import { fixture, sendEmail } from './testing/support.ts'
 import { atWork } from './testing/working.ts'
 
-const LINK = /\n\nOpen it: https:\/\/legan\.test\/[\w-]+\/issue\/ABC-12$/
+const LINK = { text: 'Open', url: 'https://legan.test/khach-hang/issue/ABC-12' }
 
 test('work started in the app that asks, fails and finishes makes one entry and one Telegram message each, and a reply goes to that work', async t => {
   const { s, accountId, computer, begins, claimed, notices, drain, write } = await atWork(t)
@@ -16,7 +16,7 @@ test('work started in the app that asks, fails and finishes makes one entry and 
   assert.deepEqual([asks?.subkind, asks?.reason, asks?.itemId, asks?.channel, asks?.heldBack, asks?.text, asks?.content.path], ['needs_you', 'waiting', 'ABC-12', 'telegram', null, 'ABC-12 Client memo has stopped and has a question: “Which year?”', '/issue/ABC-12'])
   const [told] = texts(s)
   assert.match(told ?? '', /^Legan: ABC-12 Client memo has stopped and has a question: “Which year\?” Reply here with your answer\./)
-  assert.match(told ?? '', LINK)
+  assert.deepEqual(buttonsOn(s.telegramCalls.find(call => call.method === 'sendMessage'))[0], LINK)
 
   const { rows } = await s.platform.db.query<{ id: string }>("select telegram_message_id as id from channels_outbound where work_item_id = 'ABC-12'")
   await write('2025', { reply_to_message: { message_id: Number(rows[0]?.id), date: 1797400000, chat: { id: an.id, type: 'private' }, from: { id: 7000123456, is_bot: true, first_name: 'Test' } } })
@@ -146,7 +146,7 @@ test('work that no computer can take is told once, and not when it has started b
   await begins()
   s.conversation.connect({ reach: async () => {
     await claimed()
-    return { telegram: { name: 'Telegram', connected: true, linkedAt: s.platform.clock.now(), carriesNotices: true } }
+    return { telegram: { name: 'Telegram', chats: true, connected: true, linkedAt: s.platform.clock.now(), carriesNotices: true } }
   } })
   await drain()
   assert.deepEqual((await notices()).slice(2).map(one => one.heldBack), ['no_longer_true'])
@@ -163,8 +163,9 @@ test('a hostile title goes out as one plain line without a link or a preview', a
   assert.doesNotMatch(text, /evil/)
   assert.match(line, /^Legan: ABC-12 Click \[link\] x+… is finished\.$/)
   assert.ok(line.length < 170)
-  assert.equal(text.split('\n').length, 3)
+  assert.equal(text, line)
   const [call] = s.telegramCalls
+  assert.deepEqual(buttonsOn(call)[0], LINK)
   assert.deepEqual([call?.body['link_preview_options'], call?.body['parse_mode']], [{ is_disabled: true }, undefined])
 })
 
