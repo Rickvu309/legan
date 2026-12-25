@@ -144,6 +144,8 @@ export type SessionRun = {
   unchecked?: true
   continued?: true
   startedFrom?: string
+  startedAgain?: 'mail'
+  startedIn?: string
   read?: RunRead
   tokens?: unknown
 }

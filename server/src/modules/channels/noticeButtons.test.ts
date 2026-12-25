@@ -42,7 +42,8 @@ async function told(t: TestContext) {
     return s.telegramCalls.filter(call => call.method === 'editMessageReplyMarkup').map(buttonsOn)
   }
   const kinds = async () => ((await (await s.app.request('/api/bot/notices', { headers })).json()) as { kinds: Record<string, string> }).kinds
-  return { ...work, sent, fails, finishes, press, keyboards, kinds }
+  const shown = async (run: string) => (await s.records.list(work.accountId, 'agentSessions')).flatMap(({ data }) => (data?.['runs'] ?? []) as Array<{ id: string; startedIn?: string; startedFrom?: string; startedAgain?: string }>).find(one => one.id === run)
+  return { ...work, sent, fails, finishes, press, keyboards, kinds, shown }
 }
 
 const labels = (buttons: readonly MessageButton[]) => buttons.map(button => button.text)
@@ -90,6 +91,29 @@ test('a double press of “Try again” starts one run, and the button goes away
   assert.equal(await c.press(again, { on: message }), NEWER)
   assert.deepEqual(await c.computer.claim(), [])
   assert.deepEqual((await c.notices()).map(notice => notice.subkind), ['failed', 'finished'])
+})
+
+test('“Try again” in the app starts the same work once, and only for the person it belongs to', async t => {
+  const c = await told(t)
+  const { again, message } = await c.fails()
+  const other = await signIn(c.s, 'binh@khachhang.vn')
+  const [notice] = await c.notices()
+  const press = async (entry: string, headers = c.headers) => {
+    const res = await c.s.app.request(`/api/bot/notices/${entry}/again`, { method: 'POST', headers })
+    return { status: res.status, body: await res.json() }
+  }
+  const theirs = await press(notice?.id ?? '', other.headers)
+  assert.deepEqual([theirs.status, theirs], [404, await press('ent_unknown')])
+  assert.equal((await c.s.app.request(`/api/bot/notices/${notice?.id}/again`, { method: 'POST' })).status, 401)
+  assert.deepEqual(await c.computer.claim(), [])
+  assert.deepEqual((await Promise.all([press(notice?.id ?? ''), press(notice?.id ?? '')])).map(one => (one.body as { said: string }).said).toSorted(), ['All right, I’ll try again.', NEWER])
+  assert.deepEqual((await c.keyboards()).at(-1)?.map(button => button.text), ['Open', 'Less of this'], 'the button in Telegram goes away too')
+  assert.equal(await c.press(again, { on: message }), NEWER)
+  const run = await c.claimed()
+  assert.deepEqual(await c.computer.claim([run.id]), [])
+  assert.match(run.prompt, /Write it/)
+  const shown = await c.shown(run.id)
+  assert.deepEqual([shown?.id, shown?.startedAgain, shown?.startedFrom, shown?.startedIn], [run.id, undefined, undefined, undefined])
 })
 
 test('work that read a stranger’s text stays closed off when it is tried again, whatever the button says', async t => {
@@ -349,6 +373,8 @@ test('a mail about failed Office work has a link to a page that starts it once m
   assert.deepEqual(await c.computer.claim([run.id]), [])
   assert.match(run.prompt, /Write it/)
   assert.equal((await c.s.runs.get(c.accountId, run.id))?.startedFrom, 'an@khachhang.vn')
+  const shown = await c.shown(run.id)
+  assert.deepEqual([shown?.startedAgain, shown?.startedFrom], ['mail', undefined], 'the page says it came from the link, without the address')
   assert.equal(await c.pressed(link), NEWER, 'it runs')
   await c.computer.finish(run, 'Ready.')
   await c.sent()
@@ -442,6 +468,26 @@ test('work on a document can be tried again, and while its issue is private Lega
     assert.equal(await press(), AGAIN)
     assert.equal((await c.s.runs.get(c.accountId, (await c.claimed()).id))?.documentId, 'doc-1')
   }
+})
+
+test('“Try again” in the app on a document that Legan may not read says why, stays, and works once it is shared', async t => {
+  const c = await told(t)
+  await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'doc', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Lease memo', issue: 'ABC-12', body: [] } as never }])
+  await c.s.runs.start(c.accountId, { sessionId: 'ses-doc', documentId: 'doc-1', agent: 'claude', title: 'Lease memo', message: 'Shorten it' })
+  await c.computer.fail(await c.claimed(), 'The disk is full.')
+  await c.sent()
+  const mark = (importedPrivate: boolean) => c.s.records.mutate(c.accountId, 'browser', [{ mutationId: `private:${importedPrivate}`, collection: 'issues', id: 'ABC-12', op: 'patch', data: { importedPrivate } }])
+  const press = async () => {
+    const [notice] = await c.notices()
+    const res = await c.s.app.request(`/api/bot/notices/${notice?.id}/again`, { method: 'POST', headers: c.headers })
+    return [res.status, await res.json()]
+  }
+  await mark(true)
+  assert.deepEqual(await press(), [200, { said: 'Share it with Legan first.' }])
+  assert.deepEqual(await c.computer.claim(), [])
+  await mark(false)
+  assert.deepEqual(await press(), [200, { said: AGAIN }])
+  assert.equal((await c.s.runs.get(c.accountId, (await c.claimed()).id))?.documentId, 'doc-1')
 })
 
 test('“Try again” on Telegram works for a week after the notice, and then points to Legan', async t => {
