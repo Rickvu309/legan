@@ -24,7 +24,7 @@ export function knobOf(knob) {
   return Number.isFinite(ms) && ms > 0 ? Math.min(KNOB_MAX_MS, Math.max(KNOB_MIN_MS, ms)) : null
 }
 
-export function pacer({ knob, since = Date.now(), clock = Date.now, pause = sleep, ...plan }) {
+export function pacer({ knob, clock = Date.now, since = clock(), pause = sleep, ...plan }) {
   const fixed = knobOf(knob)
   return () => pause(fixed ?? delayAfter(clock() - since, plan))
 }
