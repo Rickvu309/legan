@@ -45,3 +45,8 @@ test('files shared by the same work orders are one sentence, and a long list sta
   const [first, second] = [4, 7].map(n => order(n, p('src/a.ts src/b.ts src/c.ts src/d.ts src/e.ts')))
   assert.deepEqual(sameFiles([first!, second!]), ['WO-4 and WO-7 both name src/a.ts, src/b.ts, src/c.ts and 2 more files. Their pull requests may conflict.'])
 })
+
+test('a long work order is read from its start, and only its first part', () => {
+  const long = (n: number) => order(n, p('Change src/first.ts.'), p('Then check the list again. '.repeat(10_000)), p('Change src/last.ts.'))
+  assert.deepEqual(sameFiles([long(4), long(7)]), ['WO-4 and WO-7 both name src/first.ts. Their pull requests may conflict.'])
+})

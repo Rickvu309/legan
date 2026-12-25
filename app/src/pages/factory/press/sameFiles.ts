@@ -68,21 +68,40 @@ function codeIn(html = ''): string[] {
   return codes
 }
 
-function filesOfBlock(block: Block): string[] {
-  if (block.type === 'code') return filesNamed(block.text, true)
-  if (block.type === 'table') return block.rows.flat().flatMap(cell => filesNamed(cell))
-  return 'text' in block ? [...filesNamed(block.text), ...('html' in block ? codeIn(block.html).flatMap(code => filesNamed(code, true)) : [])] : []
+type Read = (text: string) => string
+
+function readUpTo(most: number): Read {
+  let room = most
+  return text => {
+    if (text.length <= room) {
+      room -= text.length
+      return text
+    }
+    const part = text.slice(0, room)
+    room = 0
+    return part.slice(0, Math.max(0, part.lastIndexOf(' '), part.lastIndexOf('\n')))
+  }
 }
 
-const filesOf = ({ title, body, criteria }: Named): string[] => [...filesNamed(title), ...body.flatMap(filesOfBlock), ...criteria.flatMap(one => filesNamed(one.text))]
+function filesOfBlock(block: Block, read: Read): string[] {
+  if (block.type === 'code') return filesNamed(read(block.text), true)
+  if (block.type === 'table') return block.rows.flat().flatMap(cell => filesNamed(read(cell)))
+  return 'text' in block ? [...filesNamed(read(block.text)), ...('html' in block ? codeIn(read(block.html ?? '')).flatMap(code => filesNamed(code, true)) : [])] : []
+}
+
+function filesOf({ title, body, criteria }: Named, read: Read): string[] {
+  return [...filesNamed(read(title)), ...body.flatMap(block => filesOfBlock(block, read)), ...criteria.flatMap(one => filesNamed(read(one.text)))]
+}
 
 type Named = Pick<WorkOrder, 'key' | 'title' | 'body' | 'criteria'>
 
 const MOST_FILES = 3
+const MOST_READ = 400_000
 
 export function sameFiles(orders: readonly Named[]): string[] {
   const files = new Map<string, { path: string; keys: Set<string> }>()
-  for (const order of orders) for (const path of filesOf(order)) {
+  const share = Math.floor(MOST_READ / orders.length)
+  for (const order of orders) for (const path of filesOf(order, readUpTo(share))) {
     const file = files.get(path.toLowerCase()) ?? { path, keys: new Set() }
     files.set(path.toLowerCase(), file)
     file.keys.add(order.key)
