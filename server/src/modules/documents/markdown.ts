@@ -35,7 +35,7 @@ function parseTree(markdown: string): Root {
 
 const CONTAINER = /^[ \t]*(?:>|[-+*][ \t]|\d{1,9}[.)][ \t])/
 
-const HTML_ENDS = /<!--|<\?|<!\[CDATA\[|<!(?=[a-zA-Z])|(?:--|\?|\]\])?>/g
+const HTML_ENDS = /<!--|<\?|<!\[CDATA\[|<!(?=[a-zA-Z])|(?:--!?|\?|\]\])?>/g
 const OPENED_BY: Record<string, string> = { '-->': '<!--', '?>': '<?', ']]>': '<![CDATA[' }
 const emptyCount = () => ({ depth: 0, brackets: 0, delimiters: 0, html: new Map<string, number>() })
 

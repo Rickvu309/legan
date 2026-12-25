@@ -31,5 +31,6 @@ test('a report says which paragraph leaves too many comments open, and closed on
   const many = LIMITS.markdownOpenHtmlPerParagraph + 1
   const refused = markdownToBlocks(`# Title\n\n${'<!-- '.repeat(many)}`)
   assert.match(refused.ok ? '' : refused.problems[0]?.message ?? '', /^report.md: line 3 opens more than 100 HTML comments/)
+  assert.deepEqual(markdownToBlocks(`# Title\n\n${'<!-- note --!> '.repeat(many)}`), refused)
   assert.equal(markdownToBlocks(`a ${'<!-- note --><?x?>'.repeat(many)} b\n\n${'<!-- '.repeat(5)}`).ok, true)
 })
