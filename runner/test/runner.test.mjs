@@ -472,11 +472,12 @@ test('one stop costs one poll and one look costs two, whether or not the server 
     await started(backend, run.id)
     await eventually(() => lookedAt(), 'the first look')
     await sleep(500)
+    const before = backend.given.length
     const polls = async act => {
-      const before = backend.pollTimes.length
+      const earlier = backend.pollTimes.length
       await act()
       await sleep(500)
-      return backend.pollTimes.length - before
+      return backend.pollTimes.length - earlier
     }
     assert.equal(await polls(async () => {
       backend.askStop(run.id)
@@ -487,7 +488,7 @@ test('one stop costs one poll and one look costs two, whether or not the server 
       backend.send({ type: 'look' })
       await eventually(() => lookedAt() >= asked, 'the answer')
     }), 2)
-    assert.deepEqual(backend.given.map(([, type]) => type), ['run', 'stop', 'look'])
+    assert.deepEqual(backend.given.slice(before).map(([, type]) => type), ['stop', 'look'])
   }
 })
 

@@ -1,3 +1,5 @@
+import { cut as upTo } from '../../platform/index.ts'
+
 const MAX = 140
 
 const SECRETS: readonly RegExp[] = [
@@ -18,7 +20,7 @@ function cut(text: string): string {
   if (text.length <= MAX) return text
   const head = text.slice(0, MAX)
   const space = head.lastIndexOf(' ')
-  return (space > MAX / 2 ? head.slice(0, space) : head.slice(0, MAX - 1)).replace(/[\s,.;:–—-]+$/, '') + '…'
+  return (space > MAX / 2 ? head.slice(0, space) : upTo(head, MAX - 1)).replace(/[\s,.;:–—-]+$/, '') + '…'
 }
 
 export function shortReason(error: string | null): string | null {

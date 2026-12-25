@@ -82,7 +82,7 @@ let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   const { lines = [], stderr = '', wait = false } = JSON.parse(prompt)
   console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku' }))
-  for (const line of lines) console.log(JSON.stringify(line))
+  process.stdout.write(lines.map(line => JSON.stringify(line) + '\\n').join(''))
   process.stderr.write(stderr)
   if (wait) setInterval(() => {}, 1000)
   else process.exitCode = stderr ? 1 : 0
