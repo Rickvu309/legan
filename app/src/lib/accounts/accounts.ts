@@ -18,6 +18,7 @@ export type Account = {
   mayStillWork: boolean
   canPick: boolean
   cost: string | null
+  paid: boolean
   price: string | null
   ownModel: boolean
 }
@@ -37,6 +38,7 @@ function fromSignIn({ source, agent, label, who, held, situation, takesWork, sta
     mayStillWork: situation === 'expired',
     canPick: !NOT_OFFERED.has(situation),
     cost: paidByUse ? 'Charged per use' : null,
+    paid: paidByUse,
     price: paidByUse ? price : null,
   }
 }
@@ -50,6 +52,7 @@ function fromAddress({ source, agent, name, kind, state }: AiSource, computer: C
     stops: state === 'ready' ? stoppedOn(computer, agent) : ADDRESS_STOPS[state],
     canPick: state === 'ready' || state === 'key_refused',
     cost: kind === 'key' ? 'Charged per use' : `Runs on ${computer.name}`,
+    paid: kind === 'key',
     price: kind === 'key' ? 'Your provider charges per use.' : `Runs on ${computer.name}. Good for drafts and small jobs.`,
   }
 }
@@ -82,13 +85,18 @@ const takes = (kind: WorkKind, { agent }: Account): boolean => agent === 'claude
 
 const toldApart = ({ name, called, computer }: Account): string => (computer ? `${name}${called === 'hub' ? ', used by' : ' on'} ${computer.name}` : name)
 
+function stateAndPrice({ short, stops, cost, canPick, paid }: Account): string | undefined {
+  const state = short ?? stops
+  return [state, (!state || (paid && canPick)) && cost].filter(Boolean).join('. ') || undefined
+}
+
 export function choicesFor(kind: WorkKind, accounts: readonly Account[], kept: string | null = null): { value: string; label: string; description: string | undefined; disabled: boolean }[] {
   const offered = accounts.filter(one => (one.offered && takes(kind, one)) || one.source === kept)
   const names = offered.map(({ name }) => name)
   return offered.map((one, i) => ({
     value: one.source,
     label: names.indexOf(one.name) === i && names.lastIndexOf(one.name) === i ? one.name : toldApart(one),
-    description: one.short ?? one.stops ?? one.cost ?? undefined,
+    description: stateAndPrice(one),
     disabled: !one.canPick && one.source !== kept,
   }))
 }

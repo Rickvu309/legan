@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Hub, HubCaller, HubRefusal, HubRefusalReason } from '../../../../shared/index.ts'
-import { accountLine, callerRows, crumbLabel, hubView, refusalText, removalText, useLabel } from './hubFacts.ts'
+import { accountLine, callerRows, crumbLabel, hubView, kindsUsing, refusalText, removalText, useLabel } from './hubFacts.ts'
 
 const NOW = new Date('2026-12-24T13:20:00.000Z')
 const before = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString()
@@ -96,4 +96,10 @@ test('removing a computer says what ends for its hub', () => {
   assert.equal(removalText('studio', [hub([caller()])]), null)
   assert.equal(removalText('laptop', [hub([caller()])]), 'Its key for the hub ends as soon as the hub next hears from Legan. The hub finishes any answer already in progress.')
   assert.equal(removalText('desktop', [hub([caller()])]), 'Computers that use its hub can’t use it any more.')
+})
+
+test('the hub page names every kind of work that is set to it, also the conversation with Legan', () => {
+  const to = { agent: 'claude', source: 'claude/hub/desktop', model: null } as const
+  assert.equal(kindsUsing('desktop', { chat: to, message: to, thread: to, build: to }), 'Issues, chats and tools; Mail and Telegram; The conversation with Legan; Builds')
+  assert.equal(kindsUsing('desktop', { thread: { ...to, source: 'claude/hub/studio' } }), '')
 })

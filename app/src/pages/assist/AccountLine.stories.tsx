@@ -104,7 +104,7 @@ export const AccountHubStandsIn: Story = {
     await userEvent.click(c.getByRole('button', { name: /^Model: / }))
     const menu = within(await screen.findByRole('menu', { name: 'Model' }))
     await waitFor(() => expect(menu.getByText('Uses the hub on Desktop')).toBeVisible())
-    await expect(menu.getByText('Claude Code')).toBeVisible()
+    await waitFor(() => expect(menu.getByText('Claude Code')).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('menu', { name: 'Model' })).toBeNull())
   },

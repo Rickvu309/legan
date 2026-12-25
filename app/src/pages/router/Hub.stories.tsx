@@ -426,6 +426,8 @@ export const WorkHubOff: Story = {
     const section = await work(canvasElement)
     await expect(section.getByText('The hub on Desktop is off. New work waits for this hub.')).toBeVisible()
     await expect(section.getByText('The hub on Desktop is off. Builds can’t start with this hub.')).toBeVisible()
+    await expect((await choices(canvasElement, /^Issues, chats and tools: /)).at(-1)).toHaveTextContent('Hub is off. Charged per use')
+    await userEvent.keyboard('{Escape}')
   },
 }
 

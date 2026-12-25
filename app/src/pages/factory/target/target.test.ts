@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentAccount, AiSource, Computer, Hub, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
+import type { AgentAccount, AiSource, Computer, Hub, HubAccount, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
+import { createCalls } from '../calls.ts'
 import { accountName, accountOptions, addressOptions, modelOptions, computerOptions, explainBlock, hubAccounts, lastTarget, picked, readTarget, usualChoice, usualTarget, type Choice, type Facts } from './target.ts'
 
 const REPO = 'github.com/acme/app'
@@ -257,4 +258,33 @@ test('a model never goes along to a hub or away from one, and a hub builds with 
 
 test('a hub that was removed is an account that is gone', () => {
   assert.equal(reason(facts({}), choose('studio', HUB)), 'account_removed')
+})
+
+const KEY: HubAccount = { id: 'key', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }
+const LOCAL: HubAccount = { ...KEY, id: 'local', kind: 'local' }
+const PAYS = 'It uses an API key, so your provider charges per use.'
+
+test('a build through a hub says what it costs, and first why when Legan chose the hub', async () => {
+  const said = async (accounts: HubAccount[], hubBecause?: 'no_sign_in' | 'no_sign_in_there') => {
+    const from = withHub(FINE, [], FINE, hub({ accounts }))
+    const answer = { chosen: { agent: 'claude', source: HUB, label: 'the hub on Workstation', model: null, machine: 'studio', account: HUB, reason: 'default_agent', because: 'has_repository', ...(hubBecause && { hubBecause }) }, waiting: null, refused: null }
+    from.answer!.usual = await createCalls(async <T>() => answer as T).usualTarget(REPO)
+    return readTarget(from, REPO, usualChoice(from, REPO, null)).price
+  }
+  assert.equal(await said([KEY], 'no_sign_in'), `None of your computers has a connected Claude Code account, so this runs through the hub on Workstation. ${PAYS}`)
+  assert.equal(await said([KEY], 'no_sign_in_there'), `Studio Mac has no connected Claude Code account, so this runs through the hub on Workstation. ${PAYS}`)
+  assert.equal(await said([LOCAL], 'no_sign_in'), 'None of your computers has a connected Claude Code account, so this runs through the hub on Workstation.')
+  assert.equal(await said([KEY]), 'The hub on Workstation uses an API key, so your provider charges per use.')
+})
+
+test('a hub that the person chose says only its price, a local model says nothing, and the list has the price', () => {
+  const read = (accounts: HubAccount[], at: Parameters<typeof withHub>[0] = FINE) => {
+    const from = withHub(at, undefined, FINE, hub({ accounts }))
+    return [readTarget(from, REPO, choose('studio', HUB)).price, accountOptions(from, 'studio').find(one => one.account.id === HUB)!.through?.pays]
+  }
+  assert.deepEqual(read([KEY]), ['The hub on Workstation uses an API key, so your provider charges per use.', 'Charged per use'])
+  assert.deepEqual(read([KEY, LOCAL]), ['When the hub on Workstation uses an API key, your provider charges per use.', 'May be charged per use'])
+  assert.deepEqual(read([LOCAL]), [null, null])
+  assert.equal(read([KEY], block('hub_off', 'account'))[0], null)
+  assert.equal(readTarget(withHub(FINE, undefined, FINE, hub({ accounts: [KEY] })), REPO, choose('studio', 'a-studio')).price, null)
 })

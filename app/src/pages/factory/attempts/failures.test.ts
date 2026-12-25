@@ -95,7 +95,8 @@ test('a build through an address never speaks of a plan or a sign-in', () => {
     text: 'Legan stopped it, and nothing else was tried. Look for another key or sign-in in the Claude Code settings on Studio Mac and remove it, then build again.',
   })
   assert.equal(through('source_missing').title, '“Team gateway” can’t be used on Studio Mac now')
-  assert.equal(through('source_managed', 'Company settings decide.').text, 'Company settings decide.')
+  assert.equal(through('source_managed', 'Company settings decide.').text, 'Company settings decide. Choose another account on the work order.')
+  assert.match(through('source_missing').text, /or choose another account on the work order\. Then build again\.$/)
   assert.deepEqual([through('plan_limit', 'Too many requests.').title, through('plan_limit', 'Too many requests.').text], ['“Team gateway” is at its limit', 'Too many requests.'])
   assert.deepEqual([through('agent_failed', 'Could not connect.').title, through('agent_failed', 'Could not connect.').text], ['The build failed', 'Could not connect.'])
 })
@@ -110,5 +111,5 @@ test('a build that a hub ended says so and the way on', () => {
   assert.match(text, /in the Claude Code settings on Studio Mac and remove it, then build again\.$/)
   assert.equal(failed('source_managed').text, 'API Error: 403')
   assert.equal(failed('plan_limit').title, 'Every account on the hub on Desktop is at its limit')
-  assert.match(failed('plan_limit', { resetsAt: '2020-01-05T10:00:00.000Z' }).text, /^It was due to reset Jan 5, 2020, .+ Build again then, or choose another account in Router\. Anything it had written is kept on Studio Mac\.$/)
+  assert.match(failed('plan_limit', { resetsAt: '2020-01-05T10:00:00.000Z' }).text, /^It was due to reset Jan 5, 2020, .+ You can build again now, or choose another account on the work order\. Anything it had written is kept on Studio Mac\.$/)
 })

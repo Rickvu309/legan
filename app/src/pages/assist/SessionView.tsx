@@ -387,7 +387,7 @@ function useHubEnd(run: Run, a: Shown | null | undefined) {
     return JSON.stringify([record?.choice?.kind, isHubSource(record?.choice?.source) ? record?.choice?.label : null, computersOf(s).list.find(c => c.id === record?.machine)?.name])
   })
   const [kind, hub, computer] = JSON.parse(facts) as (string | null)[]
-  const said = hubEnding({ reason: a?.reason ?? run.reason, hub: hub ?? null, agent: run.agent, computer, limit: run.limit, kept: kind !== 'factory_chat' })
+  const said = hubEnding({ reason: a?.reason ?? run.reason, hub: hub ?? null, agent: run.agent, computer, limit: run.limit, kind })
   return said && { title: said.title, body: said.text, resets: (a?.reason ?? run.reason) === 'plan_limit' ? resetLine(run.limit) : null }
 }
 

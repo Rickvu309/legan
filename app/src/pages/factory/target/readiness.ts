@@ -162,7 +162,7 @@ function summary(rows: readonly ReadyRow[], mayBuild: boolean): string {
 }
 
 export function readinessOf(asked: Asked, mayBuild = true): Readiness {
-  const { facts, repository, state: { computer } } = asked
+  const { facts, repository, state: { computer, price } } = asked
   const none = !facts.computers.length
   if (facts.failed && !none) return { rows: WAITING(FIVE, 'Not known', 'unknown'), says: explain('unchecked').says, note: null }
   if (none) return { rows: [computerRow(asked), ...WAITING(FIVE.slice(1), 'Waiting for a computer')], says: 'Connect a computer to start.', note: null }
@@ -178,5 +178,5 @@ export function readinessOf(asked: Asked, mayBuild = true): Readiness {
     ...(elsewhere ? [] : [gitHubRow(computer?.computer)]),
     ...sandboxRow(asked),
   ]
-  return { rows, says: summary(rows, mayBuild), note: GITHUB_NOTE[rows.find(one => one.id === 'github')?.value ?? ''] ?? null }
+  return { rows, says: summary(rows, mayBuild), note: [price, GITHUB_NOTE[rows.find(one => one.id === 'github')?.value ?? '']].filter(Boolean).join(' ') || null }
 }

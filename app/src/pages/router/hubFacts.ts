@@ -89,7 +89,7 @@ export function callerRows(hub: Hub, hubs: readonly Hub[], computers: readonly K
   return computers.filter(({ id }) => id !== hub.machine || hub.callers.some(caller => caller.machine === id)).map(computer => rowOf(computer, hub, view, hubs, computers, now))
 }
 
-const KINDS: readonly AiKind[] = ['chat', 'document', 'message', 'factory_chat', 'build']
+const KINDS: readonly AiKind[] = ['chat', 'document', 'message', 'thread', 'factory_chat', 'build']
 
 export const kindsUsing = (hub: string, routes: SourceRoutes | undefined): string =>
   KINDS.filter(kind => routes?.[kind]?.source === hubSource('claude', hub)).map(kind => WORK_NAMES[kind]).join('; ')

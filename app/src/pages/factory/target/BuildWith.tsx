@@ -42,9 +42,9 @@ function computerEntries(target: Target): Entries {
 
 function accountEntries(target: Target): Entries {
   const builder = target.state.computer?.computer
-  const entry = ({ account: a, computer: home, blocked, address }: AccountOption) => ({
+  const entry = ({ account: a, computer: home, blocked, address, through }: AccountOption) => ({
     id: a.id, searchText: `${accountName(a)} ${a.label} ${home?.name ?? ''}`, iconNode: <ModelLogo agent={a.agent} />, radio: true, checked: target.choice.account === a.id,
-    label: <Two name={address?.name ?? accountName(a)} blocked={!!blocked} line={blocked?.short ?? (address ? address.pays ?? '' : builder && home && home.id !== builder.id ? `On ${home.name}. The files go there over Tailscale.` : `On ${home?.name ?? 'a computer'}`)} />,
+    label: <Two name={address?.name ?? accountName(a)} blocked={!!blocked} line={blocked?.short ?? (address ? address.pays ?? '' : builder && home && home.id !== builder.id ? `On ${home.name}. The files go there over Tailscale.` : `On ${home?.name ?? 'a computer'}${through?.pays ? `. ${through.pays}` : ''}`)} />,
     ...(blocked ? { submenu: fixEntries(target, blocked, a.machine), submenuWidth: 280 } : { onSelect: () => target.pick({ account: a.id }) }),
   })
   const all = [...accountOptions(target.facts, target.choice.machine), ...addressOptions(target.facts, target.choice.machine)]
@@ -142,10 +142,10 @@ function FixLine({ blocked: { fix: { text, command, action, also } }, onAct }: {
 }
 
 export function TargetNote({ target }: { target: Target }) {
-  const { choice, act, about, state: { blocked, sends, online, warning, computer } } = target
+  const { choice, act, about, state: { blocked, price, sends, online, warning, computer } } = target
   const chosen = !!choice.machine && !!choice.account
   const problem = !!blocked && (!!choice.machine || !!choice.account) && !blocked.reason.endsWith('_not_chosen')
-  const says = blocked?.says ?? ([sends, online, warning].filter(Boolean).join(' ') || null)
+  const says = blocked?.says ?? ([price, sends, online, warning].filter(Boolean).join(' ') || null)
   return (
     <span className="ft-why" data-problem={problem || undefined}>
       <span role="status" className="ft-why-says">{problem && <Icon name="alert" />}{says && <span>{says}</span>}</span>

@@ -78,7 +78,8 @@ test('the price follows the accounts on the hub', () => {
   assert.equal(line({ accounts: [LOCAL] }), 'The hub on Desktop uses a local model.')
 })
 
-test('in the list a hub that can’t work says so in two or three words', () => {
+test('in the list a hub that can’t work says so in two or three words, and still what it will cost', () => {
   const said = (more: Partial<Hub>, computers = ALL) => optionsFor(CHAT, ROUTE, listOf(computers, [], [hub(more)]), 'claude')[1]!.description
-  assert.deepEqual([said({ on: false }), said({}, [LAPTOP, { ...DESKTOP, status: 'offline' }]), said({ callers: [] }), said({ accounts: [] }), said({}, [{ ...LAPTOP, agents: [] }, DESKTOP])], ['Hub is off', 'Hub is offline', 'Not used', 'No account', 'No computer ready'])
+  assert.deepEqual([said({ on: false }), said({}, [LAPTOP, { ...DESKTOP, status: 'offline' }]), said({ callers: [] }), said({ accounts: [] }), said({}, [{ ...LAPTOP, agents: [] }, DESKTOP])], ['Hub is off. Charged per use', 'Hub is offline. Charged per use', 'Not used. Charged per use', 'No account', 'No computer ready. Charged per use'])
+  assert.equal(said({ on: false, accounts: [LOCAL] }), 'Hub is off')
 })

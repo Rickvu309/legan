@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { AgentId, AiKind, Hub, SourceAnswer, ThisComputer } from '../../../../shared/index.ts'
 import { isAddress } from '../../lib/accounts/accounts.ts'
-import { hubPrice, hubSource, hubStandsIn, isHubSource } from '../../lib/hubs/hubs.ts'
+import { hubSource, hubStandsIn, isHubSource } from '../../lib/hubs/hubs.ts'
 import { AGENT_IDS, chosenComputer, computersOf, modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { useStore, type AppState } from '../../lib/store.ts'
@@ -85,13 +85,12 @@ export const toAnswer = (chosen: Partial<NonNullable<SourceAnswer['chosen']>> | 
 
 export type WillUse = { label: string; several: boolean; why: string | null }
 
-function hubWhy(chosen: SourceAnswer['chosen'], hubs: readonly Hub[] | undefined, computers: readonly { id: string; name: string }[]): string | null {
+export function hubWhy(chosen: SourceAnswer['chosen'], hubs: readonly Hub[] | undefined, computers: readonly { id: string; name: string }[]): string | null {
   if (!chosen?.hubBecause || !chosen.agent || !chosen.label) return null
   const { agent, source, label, machine, hubBecause } = chosen
   const hub = hubs?.find(one => hubSource(agent, one.machine) === source)
   const computer = computers.find(one => one.id === machine)?.name ?? null
-  const paid = hub?.accounts.some(account => account.on && account.kind === 'key' && account.form === 'anthropic')
-  return [hubStandsIn({ because: hubBecause, agent, computer }, label), paid && hubPrice(hub!.accounts, 'it')].filter(Boolean).join(' ')
+  return hubStandsIn({ because: hubBecause, agent, computer, ...(hub && { accounts: hub.accounts }) }, label)
 }
 
 export function useWorkTarget(ask: RunsAsk) {

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { agentChoice, demoComputer, modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
 import { runModel } from './runModel.ts'
-import { factsOf, severalOf, toAnswer } from './workTarget.ts'
+import { factsOf, hubWhy, severalOf, toAnswer } from './workTarget.ts'
 import type { AgentAccount, AiSource, Computer, Hub, HubCaller, ThisComputer } from '../../../../shared/index.ts'
 
 const settings = (c: Partial<ThisComputer>) => c as ThisComputer
@@ -85,4 +85,16 @@ test('work that goes to an address shows the address’s model and no other, als
   assert.equal(runModel({ ...usual, session: { agent: 'claude', model: 'opus', runs: [] } }).model, 'big-model')
   const signIn = workTarget(setting, [claudeOnly], toAnswer({ agent: 'claude', source: 'claude/mark/one', model: 'opus', machine: 'mach_1' }))
   assert.equal(modelsOf(signIn.target, 'claude').length, 3)
+})
+
+test('a hub that Legan chose for a chat says why and what it costs, and one with a local model only why', () => {
+  const chosen = { agent: 'claude', source: 'claude/hub/desk', label: 'the hub on Desktop', model: null, machine: 'mach_1', account: null, reason: 'default_agent', because: 'your_default', hubBecause: 'no_sign_in_there' } as const
+  const why = (accounts: Hub['accounts'], more = {}) => hubWhy({ ...chosen, ...more }, [{ ...hub, accounts }], [claudeOnly])
+  const [key] = hub.accounts as [Hub['accounts'][number]]
+  const local = { ...key, id: 'local', kind: 'local' as const }
+  const stands = 'Studio Mac has no connected Claude Code account, so this runs through the hub on Desktop.'
+  assert.equal(why([key]), `${stands} It uses an API key, so your provider charges per use.`)
+  assert.equal(why([key, local]), `${stands} When it uses an API key, your provider charges per use.`)
+  assert.deepEqual([why([local]), why([{ ...key, on: false }]), why([{ ...key, form: 'responses' }])], [stands, stands, stands])
+  assert.equal(why([key], { hubBecause: undefined }), null)
 })
