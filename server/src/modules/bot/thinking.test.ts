@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { newId } from '../../platform/index.ts'
+import { outboxMessages } from '../../platform/testing/index.ts'
 import type { RunnerCommand, RunSpec } from '../machines/index.ts'
 import { HUB_JOBS_FROM } from '../machines/testing/install.ts'
 import { chat, CLAUDE, CODEX } from './testing/chat.ts'
@@ -241,6 +242,7 @@ for (const router of [true, false]) test(`rule ${router ? 'on' : 'off'}: with Cl
     assert.deepEqual(await mac.poll(), [])
   }
   assert.deepEqual(await c.said(), ['I’ll answer when you connect Claude Code on Office Mac in Router.'])
+  assert.ok(!(await outboxMessages(c.platform)).some(({ key }) => key.includes('Office')))
   const account = (await c.records.snapshot(c.accountId)).records.find(record => record.collection === 'agentAccounts')?.data
   assert.ok(account)
   const { agent, method, label, person } = account
