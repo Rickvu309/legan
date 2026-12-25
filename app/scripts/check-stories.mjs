@@ -619,13 +619,25 @@ async function runEntry(tab, entry) {
   process.stdout.write(bad ? 'x' : '.')
 }
 
+const burners = Array.from({ length: 4 }, () => spawn(process.execPath, ['-e', 'for(;;){}'], { stdio: 'ignore' }))
+let tries = 0
+async function counted(tab, entry) {
+  const n = ++tries
+  const from = Date.now()
+  const problem = PARTS.stories(await checkEntry(tab, entry).catch(asProblem))
+  const last = await tab.evalJS("window.__STORYBOOK_ADDONS_CHANNEL__?.last('storyRendered')?.[0]").catch(e => e.message)
+  console.log(`TRY ${n} ${problem ? 'RED' : 'ok'} ${Date.now() - from} ms, last name seen: ${last}${problem ? ', ' + String(problem).split('\n')[0].slice(0, 200) : ''}`)
+  if (problem) failures.push({ id: entry.id, type: entry.type, lane: 'stories', problem, at: n })
+}
 const browser = await launchCdp()
 try {
   const tabs = []
-  for (let i = 0; i < Math.max(1, Math.min(concurrency, pooled.length)); i++) tabs.push(await browser.openTab())
-  await checkInTabs({ lane: a11y ? 'a11y' : 'stories', tabs, entries: pooled, check: runEntry, send: (tab, method) => tab.send(method) })
+  for (let i = 0; i < Math.max(1, 4); i++) tabs.push(await browser.openTab())
+  await checkInTabs({ lane: a11y ? 'a11y' : 'stories', tabs, entries: Array.from({ length: 50 }, () => pooled[0]), check: counted, send: (tab, method) => tab.send(method) })
   for (const entry of ordered.filter(e => SEQUENTIAL.has(e.id))) await runEntry(tabs[0], entry)
 } finally {
+  for (const b of burners) b.kill('SIGKILL')
+  console.log(`TRIES ${tries} RED ${failures.length}`)
   await browser.close()
   server.close()
 }
