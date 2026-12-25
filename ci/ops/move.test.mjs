@@ -481,7 +481,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     assert.equal(code, 0, text)
     assert.doesNotMatch(text, /_ORIGIN/)
     assert.match(text, /railway api deploymentRollback/)
-    assert.match(text, /^note .*EDGE_SECRET, HUB_ACCOUNTS, BOT_THREAD_ACCOUNTS, FACTORY_BUILDERS would be undone\. Compare them afterwards$/m)
+    assert.match(text, /^note {4}Railway puts back the variables .* set by hand is undone\. Look at each of them afterwards$/m)
     const status = await call(statusRun)
     for (const name of ['Task', 'Task, before', 'Factory', 'Room']) assert.match(status.text, new RegExp(`^${name.padEnd(12)} 127\\.0\\.0\\.1:\\d+ (opens|goes to \\S+), serves \\w{7}, saves, and never redirects /api$`, 'm'))
     for (const state of ['split', 'on', 'back']) {

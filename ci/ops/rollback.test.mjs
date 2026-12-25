@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { run as deployRun } from './deploy.mjs'
@@ -36,6 +36,27 @@ async function setup(t, { tools = {}, message = 'the bad release', change = { 'a
 }
 
 describe('ops rollback', { concurrency: 4 }, () => {
+  test('when Railway puts the variables back, the plan names every one that main leaves to people, also one that is new there, and goes on without the list', async t => {
+    const { repo, good, bad, rollback } = await setup(t)
+    const named = /^note {4}set by hand on api: (.*), and the ones that railway config apply sets, such as (.*), if they changed since$/m
+    const unread = await rollback('--to', good, '--backend', '--dry-run')
+    assert.equal(unread.code, 0, unread.text)
+    assert.match(unread.text, /^note {4}their names cannot be read from \.railway\/railway\.ts at \w{7}: look at every variable of api$/m)
+    assert.doesNotMatch(unread.text, named)
+
+    const list = readFileSync(join(import.meta.dirname, '../../.railway/railway.ts'), 'utf8')
+    repo.commit({ '.railway/railway.ts': list.replace("'api/HUB',", "'api/HUB',\n        'api/BRAND_NEW',") }, 'a new variable')
+    repo.git('switch', '--quiet', '--detach', bad)
+    const { code, text } = await rollback('--to', good, '--backend', '--dry-run')
+    assert.equal(code, 0, text)
+    assert.match(text, /^note {4}Railway puts back the variables .* set by hand is undone\. Look at each of them afterwards$/m)
+    const names = text.match(named)[1].split(', ')
+    for (const name of ['BRAND_NEW', 'HUB', 'BOT_THREAD', 'EDGE_SECRET', 'S3_*']) assert.ok(names.includes(name), `${name}: ${text}`)
+    assert.equal(names.includes('LEGAN_VERSION'), false)
+    assert.equal(names.length, list.match(/'api\//g).length)
+    for (const name of ['DECK_ENGINE', 'ROUTER']) assert.ok(text.match(named)[2].split(' and ').includes(name), `${name}: ${text}`)
+  })
+
   test('--previous rolls the site back to the release before it and the backend to the deployment before it, site first', async t => {
     const { platform, fakes, good, bad, rollback, worktrees } = await setup(t)
     const { code, text } = await rollback('--previous')

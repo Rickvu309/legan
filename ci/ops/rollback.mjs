@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { STORE_HELP, carry, lastKept, storeOf } from '../../site/scripts/carry.mjs'
+import { FILES, handSet, switches } from '../checks/config.mjs'
 import { backendDeployments, isAncestor, pastOf, served, servedCommits, withDeployed } from './release/history.mjs'
 import { NEXT, addressesAt, asSwitched, backendLists, backendReads, hostOf, isNeeded, isSettled, isSplit, isUsed, knowsCommit, moveLine, newestCommit, nextLine, nextOnce, pageProblem, pairOf, placesOf, readApps, readNext, sendsTo, settle, siteCanSplit, siteCanSwitch, unknownLine } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY, RAILWAY_TARGET, ask, logFolder, readLive, runProgram, signedIn, siteConfig } from './release/platform.mjs'
@@ -66,7 +67,15 @@ function planPart({ name, root, git, live, railway, to, previous, asked }) {
   return { ...base, target: to, why: '--to', note: isAncestor(root, to, now.commit) ? null : `${short(now.commit)} is not on origin/main` }
 }
 
-const SET_BY_HAND = ['EDGE_SECRET', 'HUB_ACCOUNTS', 'BOT_THREAD_ACCOUNTS', 'FACTORY_BUILDERS']
+const SET_HERE = 'LEGAN_VERSION'
+const variablesAt = (git, commit) => {
+  try {
+    const src = git('show', `${commit}:${FILES.railway}`)
+    return { names: handSet(src).filter(name => name !== SET_HERE), applied: switches(src) }
+  } catch {
+    return { names: [], applied: [] }
+  }
+}
 
 export const run = withinBudget(rollBack)
 
@@ -363,7 +372,11 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
       ? ' (the runner changed, so the backend goes first: it stops offering the newer runner before the site stops serving it)'
       : ' (the runner did not change, so the site goes first: the older app only calls endpoints the newer backend still has)'
     : ''
-  if (mechanism?.kind === 'railway') io.out(`note    Railway puts back the variables this deployment ran with: a change since then of ${SET_BY_HAND.join(', ')} would be undone. Compare them afterwards`)
+  if (mechanism?.kind === 'railway') {
+    const { names, applied } = variablesAt(git, newest)
+    io.out('note    Railway puts back the variables this deployment ran with, so a change since then to any variable set by hand is undone. Look at each of them afterwards')
+    io.out(names.length ? `note    set by hand on api: ${names.join(', ')}, and the ones that railway config apply sets${applied.length ? `, such as ${applied.join(' and ')}` : ''}, if they changed since` : `note    their names cannot be read from ${FILES.railway} at ${short(newest)}: look at every variable of api`)
+  }
   io.out(`Plan: ${order.join(', then ')}${reason}.`)
   for (const name of order) for (const line of steps[name](plans[name].target)) io.out(`  ${name.padEnd(7)}  ${line}`)
   if (plans.backend?.target) io.out(`  saves    check that the backend accepts changes from ${[siteUrl, ...placesAfter.map(place => place.address)].map(hostOf).join(' and ')}`)

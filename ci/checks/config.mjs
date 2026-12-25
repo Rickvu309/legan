@@ -16,11 +16,15 @@ export function configNames(src) {
   return [...body.matchAll(new RegExp(`^  (${NAME}):`, 'gm'))].map(m => m[1])
 }
 
+export const handSet = src => [...src.matchAll(/'api\/([A-Z0-9_*]+)'/g)].map(m => m[1])
+
+export const switches = src => [...src.matchAll(new RegExp(`^\\s*(${NAME}): '(?:on|off)',$`, 'gm'))].map(m => m[1])
+
 export function railwayNames(src) {
   const env = src.match(/\benv: \{([\s\S]*?)\}/)?.[1] ?? ''
   return [
     ...[...env.matchAll(new RegExp(`^\\s*(${NAME}):`, 'gm'))].map(m => m[1]),
-    ...[...src.matchAll(/'api\/([A-Z0-9_*]+)'/g)].map(m => m[1]),
+    ...handSet(src),
   ]
 }
 
