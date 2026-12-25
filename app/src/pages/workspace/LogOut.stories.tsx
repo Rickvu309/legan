@@ -124,7 +124,7 @@ export const DraftsInTheOtherApp: Story = {
 }
 
 export const AnIssueAndCommentsMadeOffline: Story = {
-  render: () => <Page state="asking" reachable={false} unsaved={[{ collection: 'issues', id: 'ADV-11', stuck: false }, { collection: 'storeOrder', id: 'issues', stuck: false }, { collection: 'activity', id: 'ADV-11', stuck: false }, { collection: 'comments', id: 'ADV-11', stuck: false }, { collection: 'unsent', id: 'comment:ADV-11', stuck: true }]} />,
+  render: () => <Page state="asking" reachable={false} unsaved={[{ collection: 'issues', id: 'ADV-11', stuck: false }, { collection: 'storeOrder', id: 'issues', stuck: false }, { collection: 'activity', id: 'ADV-11', stuck: false, history: true }, { collection: 'comments', id: 'ADV-11', stuck: false }, { collection: 'unsent', id: 'comment:ADV-11', stuck: true }]} />,
   play: async ({ canvasElement }) => {
     const dialog = await page(canvasElement).findByRole('alertdialog', { name: '3 changes aren’t saved yet' })
     await waitFor(() => expect(dialog).toBeVisible())
