@@ -72,6 +72,11 @@ test('two computers with one name are told apart by their system', () => {
   assert.deepEqual(list.map(({ id }) => placeOf(id, { synced: true, list })), [{ name: 'Desk, macOS 16.2' }, { name: 'Desk, Ubuntu 24.04' }])
 })
 
+test('the place of a job never says when its computer was last seen', () => {
+  const list = ['one', 'two'].map((id, i) => ({ id, name: 'Desk', os: 'macOS 16.2', lastSeenAt: `2026-12-24T1${i}:00:00.000Z` }))
+  assert.deepEqual(placeOf('one', { synced: true, list }), { name: 'Desk, macOS 16.2' })
+})
+
 test('a job that went through a hub names the hub and the computer', () => {
   const through = (more: Partial<RunChoice> = {}) => whyOf({ agent: 'claude', choice: choice({ source: 'claude/hub/desktop', label: 'the hub on Desktop', ...more }) }, { name: 'Laptop' })
   assert.deepEqual(through(), { what: 'Claude Code, through the hub on Desktop, on Laptop.', why: 'You set this hub for documents and decks. The computer was your default.' })

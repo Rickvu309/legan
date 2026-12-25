@@ -88,9 +88,10 @@ const takes = (kind: WorkKind, { agent }: Account): boolean => agent === 'claude
 
 const lastSeen = (at: string | null | undefined, now: Date): string => at ? `last seen ${recentText(at, now) ?? whenText(at, { day: true, mid: true, now })}` : 'not connected yet'
 
-export function namesApart(list: readonly { name: string; os?: string | null | undefined; lastSeenAt?: string | null | undefined }[], now: Date = new Date()): string[] {
+export function namesApart(list: readonly { name: string; os?: string | null | undefined; lastSeenAt?: string | null | undefined }[], { now = new Date(), seen = true }: { now?: Date; seen?: boolean } = {}): string[] {
   const apart = (labels: string[], more: (string | null | undefined)[]) => labels.map((label, i) => labels.indexOf(label) === labels.lastIndexOf(label) || !more[i] ? label : `${label}, ${more[i]}`)
-  return apart(apart(list.map(({ name }) => name), list.map(({ os }) => os)), list.map(({ lastSeenAt }) => lastSeen(lastSeenAt, now)))
+  const bySystem = apart(list.map(({ name }) => name), list.map(({ os }) => os))
+  return seen ? apart(bySystem, list.map(({ lastSeenAt }) => lastSeen(lastSeenAt, now))) : bySystem
 }
 
 function toldApart(same: readonly Account[]): string[] {

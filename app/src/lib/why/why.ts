@@ -64,8 +64,8 @@ export function whyOf({ agent, choice, work }: Pick<AgentRun, 'agent' | 'choice'
   return { what, why: [account, because].filter(Boolean).join(' ') }
 }
 
-export function placeOf(machine: string | null | undefined, { synced, list }: { synced: boolean; list: readonly { id: string; name: string; os?: string | null | undefined; lastSeenAt?: string | null | undefined }[] }): Place {
+export function placeOf(machine: string | null | undefined, { synced, list }: { synced: boolean; list: readonly { id: string; name: string; os?: string | null | undefined }[] }): Place {
   if (!machine || !synced) return null
   const found = list.findIndex(one => one.id === machine)
-  return found < 0 ? 'removed' : { name: namesApart(list)[found]! }
+  return found < 0 ? 'removed' : { name: namesApart(list, { seen: false })[found]! }
 }

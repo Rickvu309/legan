@@ -58,7 +58,7 @@ test('two addresses with one name on computers with one name are told apart by t
 
 test('computers with one name are told apart by their system, then by when Legan last heard from them', () => {
   const now = new Date('2026-12-24T10:05:00.000Z')
-  const says = (...computers: Partial<Computer>[]) => namesApart(computers.map((changes, i) => ({ ...LAPTOP, id: `c${i}`, ...changes })), now)
+  const says = (...computers: Partial<Computer>[]) => namesApart(computers.map((changes, i) => ({ ...LAPTOP, id: `c${i}`, ...changes })), { now })
   assert.deepEqual(says({}, { name: 'Desktop' }), ['Laptop', 'Desktop'])
   assert.deepEqual(says({}, { os: 'Ubuntu 24.04' }, { name: 'Desktop' }), ['Laptop, macOS 16.2', 'Laptop, Ubuntu 24.04', 'Desktop'])
   assert.deepEqual(says({}, { lastSeenAt: '2026-12-24T07:00:00.000Z' }, { os: 'Ubuntu 24.04' }), ['Laptop, macOS 16.2, last seen 5 minutes ago', 'Laptop, macOS 16.2, last seen 3 hours ago', 'Laptop, Ubuntu 24.04'])
