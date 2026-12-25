@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { HttpError } from '../../platform/index.ts'
+import { HttpError, type AccountId } from '../../platform/index.ts'
 import { TEST_SITE_ORIGIN } from '../../platform/testing/index.ts'
 import {
   account,
@@ -20,6 +20,7 @@ import {
   update,
   webhookOf,
   type Setup,
+  type SetupOptions,
   type TelegramUser,
 } from './testing/support.ts'
 
@@ -89,6 +90,45 @@ test('Start with the code binds that chat once; before that nothing is accepted'
   assert.equal((await s.handle.claimNextInbound())?.accountId, accountId)
   await s.platform.outbox.drain()
   assert.match(String(sends(s).find(c => c.body['chat_id'] === an.id && String(c.body['text']).startsWith('Linked.'))?.body['text']), /Linked\./)
+})
+
+const LINKED = 'Linked. Send a message here and Legan makes it a new task. While Legan works on a task or waits for your answer, your next messages add to it. To add to an earlier task, reply to a Legan message about it. To start a new task at any time, begin with /new.'
+const LINKED_TO_CONVERSATION = 'Linked. This chat is your conversation with Legan, the same one as in the app. Ask a question or send a request. To add to an issue, reply to a Legan message about it. To always start a new issue, begin with /new and your request.'
+
+const listed = account()
+for (const [name, options, accountId, text] of [
+  ['with the conversation off', {}, account(), LINKED],
+  ['with the conversation on', { thread: 'on' }, account(), LINKED_TO_CONVERSATION],
+  ['on the list of the conversation', { talksWith: [listed] }, listed, LINKED_TO_CONVERSATION],
+  ['with others on the list', { talksWith: [listed] }, account(), LINKED],
+] as const satisfies [string, SetupOptions, AccountId, string][]) {
+  test(`linking ${name} says what happens there, in the same words on Telegram and in the conversation`, async t => {
+    const s = await setup(t, options)
+    await linkBot(s, accountId, an)
+    await s.platform.outbox.drain()
+    assert.deepEqual(sends(s).map(c => c.body['text']), [text])
+    const { rows } = await s.platform.db.query('select text from bot_entries where account_id = $1', [accountId])
+    assert.deepEqual(rows, [{ text }])
+  })
+}
+
+test('a first message that failed goes out in the words already in the conversation, also when the conversation was switched meanwhile', async t => {
+  const accounts = [account()]
+  const s = await setup(t, { talksWith: accounts })
+  const [accountId] = accounts
+  assert.ok(accountId)
+  await linkBot(s, accountId, an)
+  let failed = 0
+  s.telegramAnswer.next = call => (call.method === 'sendMessage' && ++failed === 1 ? { status: 500, body: { ok: false, error_code: 500, description: 'Internal' } } : null) as never
+  await s.platform.outbox.drain()
+  ;(s.platform.config.bot.accounts as Set<string>).delete(accountId)
+  assert.equal(s.conversation.isOn(accountId), false)
+  s.platform.clock.advance(60 * 60_000)
+  await s.platform.outbox.drain()
+  assert.equal(failed, 2)
+  assert.deepEqual(sends(s).map(c => c.body['text']), [LINKED_TO_CONVERSATION, LINKED_TO_CONVERSATION])
+  const { rows } = await s.platform.db.query('select text from bot_entries where account_id = $1', [accountId])
+  assert.deepEqual(rows, [{ text: LINKED_TO_CONVERSATION }])
 })
 
 test('a stranger gets one short refusal however often they write, and creates nothing', async t => {

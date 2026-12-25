@@ -10,7 +10,7 @@ import { Page, Val, MetaGap, RowMenu, confirmDialog } from './kit.tsx'
 import { CHANNELS, EMAIL } from './channels.ts'
 import { useDates } from './dates.ts'
 import {
-  TELEGRAM_RULE, channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramSteps, telegramView, withBot, withSender, withoutSender,
+  channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramRule, telegramSteps, telegramView, withBot, withSender, withoutSender,
 } from './remoteChannels.ts'
 import type { ChannelsState, HeldMail as HeldItem, RemoteBot, RemoteSender } from './remoteChannels.ts'
 import './channels.css'
@@ -340,6 +340,7 @@ function Steps({ view }: { view: StepsView }) {
 
 export function RemoteTelegram() {
   const team = useTriageTeam()
+  const conversation = useStore(s => s.conversation)
   const peek = useSyncExternalStore(subscribe, snapshot)
   const current = useChannels({ waitForStart: telegramView(peek.state).step === 'start' })
   const view = telegramView(current.state)
@@ -356,7 +357,7 @@ export function RemoteTelegram() {
           <SettingsSection className="s-section" title="Requests">
             <SettingsCard flush>
               <SettingsRow label="Bot" description={`Send work to this bot in Telegram. Only you can use it. Requests land in ${landsIn(team)}.`}><Val strong>@{view.bot.username}</Val></SettingsRow>
-              <SettingsRow label="Messages" description={TELEGRAM_RULE} />
+              <SettingsRow label="Messages" description={telegramRule(conversation)} />
             </SettingsCard>
           </SettingsSection>
           <SettingsSection className="s-section" title="Connection">

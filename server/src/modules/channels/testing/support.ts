@@ -59,7 +59,7 @@ export type Setup = {
 const channels = channelsWith(CHANNELS)
 export const MODULES: readonly Module[] = [identity, workspace, files, machines, runs, decks, documents, factory, needs, conversation, channels]
 
-export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean; thread?: 'on'; database?: string; taskOrigin?: string; perHour?: { work: number; chat: number }; router?: boolean }
+export type SetupOptions = { email?: boolean; telegram?: boolean; taskEmailFrom?: string | null; worker?: boolean; thread?: 'on'; talksWith?: AccountId[]; database?: string; taskOrigin?: string; perHour?: { work: number; chat: number }; router?: boolean }
 
 export const emailOf = (claim: InboundClaim | null | undefined): EmailPayload | null => (claim?.channel === 'email' ? (claim.payload as EmailPayload) : null)
 export const telegramOf = (claim: InboundClaim | null | undefined): TelegramPayload | null => (claim?.channel === 'telegram' ? (claim.payload as TelegramPayload) : null)
@@ -141,7 +141,7 @@ export async function setup(t: TestContext, options: SetupOptions = {}): Promise
     ...(options.database ? { database: options.database } : {}),
     ...(options.taskOrigin ? { taskOrigin: options.taskOrigin } : {}),
     ...(options.router === undefined ? {} : { router: options.router }),
-    ...(options.thread ? { bot: { thread: options.thread } } : {}),
+    ...(options.thread ? { bot: { thread: options.thread } } : options.talksWith ? { bot: { thread: 'list', accounts: new Set<string>(options.talksWith) } } : {}),
     channels: {
       emailSecret: email ? new Secret(EMAIL_SECRET) : null,
       tokenKey: telegram ? new Secret(new Uint8Array(TOKEN_KEY)) : null,
