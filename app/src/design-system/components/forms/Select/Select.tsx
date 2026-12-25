@@ -1,6 +1,7 @@
 import type { ComponentPropsWithoutRef, ReactNode } from 'react'
 import { Icon } from '../../../icons/Icon.tsx'
 import { Menu, type MenuShortcut } from '../../../overlays/Menu/Menu.tsx'
+import { titleWhenCut } from '../../../overlays/cutText.ts'
 import { usePopover } from '../../../overlays/Popover/Popover.tsx'
 import './Select.css'
 
@@ -42,7 +43,7 @@ export function Select({
   const current = choices.find(o => o.value === value)
   const items = [...(note ? [{ header: note }] : []), ...choices.map(o => ({
     id: String(o.value), label: o.label, icon: o.icon, iconNode: o.iconNode, disabled: o.disabled,
-    trail: o.description && <span className="sel-desc">{o.description}</span>,
+    trail: typeof o.description === 'string' ? o.description : o.description && <span className="sel-desc">{o.description}</span>,
     shortcut: o.shortcut, radio: true, checked: o.value === value,
     onSelect: () => { if (o.value !== value) onChange?.(o.value, o) },
   }))]
@@ -52,7 +53,7 @@ export function Select({
         aria-haspopup="menu" aria-expanded={p.open} aria-label={ariaLabel && `${ariaLabel}: ${current ? current.label : placeholder}`}
         disabled={disabled} onClick={p.toggle} {...props}>
         {current && (current.iconNode ?? (current.icon && <Icon name={current.icon} />))}
-        <span className={'sel-label' + (current ? '' : ' placeholder')}>{current ? current.label : placeholder}</span>
+        <span className={'sel-label' + (current ? '' : ' placeholder')} onMouseEnter={titleWhenCut}>{current ? current.label : placeholder}</span>
         <Icon name="chevronDown" className="sel-caret" />
       </button>
       {p.open && (

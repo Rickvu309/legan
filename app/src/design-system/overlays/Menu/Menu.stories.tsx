@@ -65,6 +65,7 @@ const meta = {
     create: { control: false, table: { type: { summary: '{ label, onCreate, keepOpen?, header? }' } } },
     searchShortcut: { control: 'text', if: { arg: 'search' }, description: 'Key hint beside the search field.' },
     checkboxes: { control: false, table: { type: { summary: 'boolean' } }, description: 'Show a leading box on checkable rows, for menus that pick several values.' },
+    oneLine: { control: false, table: { type: { summary: 'boolean' } }, description: 'Keep each label on one line and end it in an ellipsis. Without it a label takes up to two lines.' },
     items: { control: false, table: { type: { summary: 'MenuItem[] | (query) => MenuItem[]' } }, description: 'Actions, dividers, headings and submenus. A checkable item with `switch` shows a switch instead of a check. Pass a function of the typed query for a long list: it returns the rows to show, and the menu filters nothing itself, so the list can open on a short default and show the first matches while typing.' },
     anchor: { control: false, table: { type: { summary: 'Element' } } },
     onClose: { control: false },

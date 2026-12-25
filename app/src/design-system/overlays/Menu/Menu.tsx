@@ -5,6 +5,7 @@ import { Icon } from '../../icons/Icon.tsx'
 import { ToggleMark } from '../../components/forms/Toggle/Toggle.tsx'
 import { Popover, type PopoverAnchor } from '../Popover/Popover.tsx'
 import { findItems, firstMatch, isNamed, startingWith } from './menu/search.ts'
+import { titleWhenCut } from '../cutText.ts'
 import './Menu.css'
 
 export type MenuShortcut = string | string[]
@@ -72,6 +73,7 @@ export interface MenuProps {
   inline?: boolean
   autoHighlight?: boolean
   checkboxes?: boolean
+  oneLine?: boolean
   onEnter?: () => void
   back?: MenuBack
 }
@@ -101,7 +103,7 @@ const fit = (width: number | null | undefined, room: string, opened?: number | n
 
 export function Menu({
   anchor, onClose, items = [], create, search = !!create, placeholder = 'Search…', align, side, gap, width = 240, room = 'calc(100vw - 16px)', header, footer, className,
-  label, parent, onComplete = onClose, searchShortcut, emptyItem, inline = false, autoHighlight = !inline, checkboxes = false, onEnter, back,
+  label, parent, onComplete = onClose, searchShortcut, emptyItem, inline = false, autoHighlight = !inline, checkboxes = false, oneLine = false, onEnter, back,
 }: MenuProps) {
   const id = useId()
   const box = useRef<HTMLDivElement>(null)
@@ -272,9 +274,9 @@ export function Menu({
             onMouseDown={e => { e.preventDefault(); if (inline) focus() }} onClick={() => choose(i)}>
             {checkboxes && it.checked != null && <span className="menu-checkbox" data-on={it.checked || undefined}>{it.checked && <Icon name="check" size={10} />}</span>}
             {it.iconNode ?? (it.icon && <Icon name={it.icon} />)}
-            <span className="menu-item-label">{it.label}</span>
+            {typeof it.label === 'string' ? <span className={'menu-item-label' + (oneLine ? '' : ' wraps')} onMouseEnter={titleWhenCut}>{it.label}</span> : <span className="menu-item-label">{it.label}</span>}
             <span className="trail">
-              {it.trail}
+              {typeof it.trail === 'string' && it.trail ? <span className="menu-trail-text" onMouseEnter={titleWhenCut}>{it.trail}</span> : it.trail}
               {it.switch ? <ToggleMark on={it.checked} /> : it.checked && !checkboxes && <Icon name="check" size={16} className="menu-check" />}
               {it.shortcut && <Keys keys={it.shortcut} kind="plain" />}
               {it.submenu && <Icon name="caretRight" />}
