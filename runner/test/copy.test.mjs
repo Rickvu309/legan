@@ -7,6 +7,7 @@ import test from 'node:test'
 import { setImmediate as immediate, setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { COPY_LIMITS, copyNote, copyRepository, filesOf, lookUp, newestCommit } from '../copy.mjs'
+import { secretInRepository } from '../reach.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
 
 function bench(t, files) {
@@ -76,7 +77,7 @@ test('files that hold keys and passwords stay out, at the top and in a folder, a
     '.htpasswd', '.dockercfg', '.dockerconfigjson', '_netrc', '.npmrc.bak', '.netrc.old', '.secrets/a',
     'terraform.tfstate', 'terraform.tfstate.backup', 'terraform.tfstate.1700000000.backup', 'prod.tfvars', 'prod.auto.tfvars', 'prod.tfvars.json', 'kubeconfig', 'kubeconfig.yaml', 'prod.kubeconfig', 'kubeconfig-prod', '.config/gh/hosts.yml', '.config/gcloud/a',
     'serviceAccountKey.json', 'shop-firebase-adminsdk-x1y2z-0a1b2c3d4e.json', '.dev.vars', '.dev.vars.production', 'password.txt', 'dbPassword.txt', 'vault-password.txt', '.password', '.secret', '.vault_pass',
-    'clientSecret.json', 'awsCredentials.json', 'privatekey.json', 'privateKey.json', 'private-key.txt', 'rootkey.csv', 'an_accessKeys.csv', 'key.properties', 'secring.gpg', '.mylogin.cnf', 'pgpass.conf', '.envrc.local', 'serviceAccountKey.json.bak',
+    'clientSecret.json', 'awsCredentials.json', 'privateKey.json', 'private-key.txt', 'rootkey.csv', 'an_accessKeys.csv', 'key.properties', 'secring.gpg', '.mylogin.cnf', 'pgpass.conf', '.envrc.local', 'serviceAccountKey.json.bak',
   ]
   const kept = [
     '.env.example', '.env.sample', '.env.template', '.env.dist', '.env.local.example', 'example.env', 'terraform.tfvars.example', 'secrets.example.yml', 'credentials.json.example',
@@ -84,6 +85,9 @@ test('files that hold keys and passwords stay out, at the top and in a folder, a
     'docs/secrets.md', 'docs/credentials.mdx', 'auth.ts', 'auth.config.json', 'secrets.ts', 'secret-store.go', 'credentials.test.ts', 'kubeconfig.go', 'kubeconfig_test.go', 'reset-password.json', 'tokens.json', 'package.json', 'main.tf', 'notes.old', 'keystore/a.md', 'secrets/a.md',
     'keyboard.json', 'keys.json', 'key.json', 'passwordless.md', 'password.ts', 'resetPassword.json', 'token.ts', 'pubring.gpg', 'my.properties', 'firebase.json', 'secretary.json', 'dev.vars.md', '.dev.vars.example', 'serviceAccount.example.json', 'clientSecretExample.json', 'accessKeys.ts',
   ]
+  const names = [...secret, ...kept].map(name => name.toLowerCase())
+  assert.deepEqual(names.filter((name, at) => names.indexOf(name) !== at), [], 'two names that differ only in case are one file on Windows and on a Mac')
+  assert.ok(secretInRepository('privatekey.json'))
   const both = names => [...names, ...names.map(name => `deep/er/${name}`)]
   b.push(Object.fromEntries([...both(secret), ...both(kept)].map(name => [name, 'x\n'])))
   const { leftOut } = await b.copy()
