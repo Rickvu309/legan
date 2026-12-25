@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { TestResult } from '../../../../../shared/index.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
-import { TRY_AGAIN_MS, createUnsent, unsentIn, type Unsent } from './unsent.ts'
+import { LONGEST_WAIT_MS, TRY_AGAIN_MS, createUnsent, unsentIn, type Unsent } from './unsent.ts'
 
 const result = (id: string, minute: number, extra: Partial<TestResult> = {}): TestResult => ({
   id, project: 'p', run: 'run', case: 'case', status: 'failed', step: null, note: 'It went out.', files: [], tested: { title: 'A case', preconditions: '', steps: [] }, after: [], recordedAt: `2027-01-10T08:0${minute}:00.000Z`, ...extra,
@@ -11,7 +11,7 @@ const network = () => new ApiError({ code: 'network', message: '', status: 0 })
 const settled = () => new Promise(resolve => setTimeout(resolve, 0))
 
 function world(kept: Record<string, string> = {}) {
-  const state = { reachable: true, answer: null as (() => ApiError) | null, lands: true, ready: null as (() => ApiError) | null }
+  const state = { reachable: true, answer: null as (() => ApiError) | null, lands: true, ready: null as (() => ApiError) | null, saving: null as Promise<void> | null }
   const server: string[] = []
   const calls: string[] = []
   const refused: Unsent[] = []
@@ -21,7 +21,7 @@ function world(kept: Record<string, string> = {}) {
     kept: () => kept,
     keep: (key, text) => { if (text) kept[key] = text; else delete kept[key] },
     reachable: () => state.reachable,
-    ready: async one => { if (state.ready && one.run === 'run') throw state.ready() },
+    ready: async one => { await state.saving; if (state.ready && one.run === 'run') throw state.ready() },
     send: async one => {
       calls.push(one.id)
       const error = state.answer?.()
@@ -72,6 +72,42 @@ test('an answer that got lost is asked for again, and the page tries by itself',
   w.timers[0]!.fn()
   await settled()
   assert.deepEqual([w.calls, w.server, w.kept, w.timers], [['a', 'a'], ['a'], {}, []])
+})
+
+test('the wait between tries doubles up to five minutes, and starts again at ten seconds once a result gets through', async () => {
+  const w = world()
+  w.state.answer = network
+  w.unsent.add(result('a', 1))
+  await settled()
+  const waits: number[] = []
+  for (let i = 0; i < 7; i++) {
+    waits.push(w.timers.at(-1)!.ms / 1000)
+    w.timers.at(-1)!.fn()
+    await settled()
+  }
+  assert.deepEqual([waits, w.timers.length, LONGEST_WAIT_MS], [[10, 20, 40, 80, 160, 300, 300], 1, 300_000])
+  w.unsent.add(result('b', 2))
+  await settled()
+  assert.equal(w.calls.length, 9)
+  w.state.answer = null
+  await w.unsent.send()
+  await settled()
+  w.state.answer = network
+  w.unsent.add(result('c', 3))
+  await settled()
+  assert.deepEqual([w.server.toSorted(), w.timers.map(one => one.ms)], [['a', 'b', 'c'], [TRY_AGAIN_MS]])
+})
+
+test('undo while the test case is still being saved takes the result away before it is sent', async () => {
+  const w = world()
+  let saved = () => {}
+  w.state.saving = new Promise(resolve => { saved = resolve })
+  w.unsent.add(result('a', 1))
+  await settled()
+  w.unsent.takeBack(result('a', 1), result('undo', 2, { status: 'untested', undoes: 'a' }))
+  saved()
+  await settled()
+  assert.deepEqual([w.calls, w.kept, w.unsent.stuck()], [[], {}, false])
 })
 
 test('only an answer about the result itself ends the wait: signed out, another account, the Factory off or a busy server do not', async () => {

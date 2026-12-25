@@ -18,6 +18,7 @@ export type UnsentDoor = {
 
 const PREFIX = 'factory:result-unsent:'
 export const TRY_AGAIN_MS = 10_000
+export const LONGEST_WAIT_MS = 300_000
 const FINAL: ReadonlySet<number> = new Set([400, 413, 422])
 const ONE_ONLY: ReadonlySet<number | string> = new Set([500, 'not_saved'])
 const TROUBLES_IN_A_ROW = 3
@@ -72,13 +73,19 @@ export function createUnsent(door: UnsentDoor) {
   let again = false
   let going: Promise<void> | null = null
   let cancel: (() => void) | null = null
+  let wait = TRY_AGAIN_MS
 
   const setStuck = (next: boolean) => {
     cancel?.()
-    cancel = next ? door.later(() => void send(), TRY_AGAIN_MS) : null
+    cancel = next ? door.later(() => void send(), wait) : null
     if (stuck === next) return
     stuck = next
     for (const fn of listeners) fn()
+  }
+
+  const waitLonger = () => {
+    setStuck(true)
+    wait = Math.min(wait * 2, LONGEST_WAIT_MS)
   }
 
   const waiting = (): Unsent[] => unsentIn(door.kept()).filter(one => !one.refused && !answered.has(one.result.id))
@@ -109,18 +116,20 @@ export function createUnsent(door: UnsentDoor) {
           troubles.set(result.id, (troubles.get(result.id) ?? 0) + 1)
           if (++row < TROUBLES_IN_A_ROW) continue
         }
-        if (!FINAL.has(status) && !FINAL_CODES.has(code)) return setStuck(true)
+        if (!FINAL.has(status) && !FINAL_CODES.has(code)) return waitLonger()
         const refused = { code, message }
         door.keep(key, result.undoes ? '' : writtenIn({ result, refused }))
         door.refused({ key, result, refused })
         continue
       }
       row = 0
+      wait = TRY_AGAIN_MS
       troubles.delete(result.id)
       answered.add(result.id)
       void door.arrived(result.id).then(() => door.keep(key, ''))
     }
-    setStuck(held.size > 0)
+    if (held.size) waitLonger()
+    else setStuck(false)
   }
 
   function send(): Promise<void> {
