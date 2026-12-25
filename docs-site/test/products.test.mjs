@@ -51,7 +51,8 @@ for (const [when, note] of [['is there', 'Open to a few people for now.'], ['is 
 test('the pages say what a reader must know before they rely on it', () => {
   const said = [
     ['software-factory/use-an-account-on-another-computer', "Tailscale's free plan is for non-commercial use."],
-    ['resources/new-address', "If the other app doesn't answer, if you log out on the page to choose a product, or if you use another browser, that browser can keep them until you clear its data."],
+    ['resources/new-address', "If the other app doesn't answer, or if you use another browser, that browser can keep them until you clear its data."],
+    ['resources/new-address', 'If you log out on the page to choose a product, Legan does the same for every app, and the login page says so when something may be left.'],
     ...['software-factory/index', 'software-factory/use-an-account-on-another-computer'].map(name => [name, 'Building is by invitation for now.']),
     ...['index', 'software-factory/index', 'your-computer/install', 'your-computer/claude-code-and-codex', 'channels/email', 'channels/telegram'].map(name => [name, 'Drafting in the Factory and the newest decks need Claude Code.']),
   ]

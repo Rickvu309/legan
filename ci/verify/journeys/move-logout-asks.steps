@@ -65,8 +65,8 @@ address site
 find heading Choose a product
 click button Log out
 find alertdialog 2 drafts aren’t sent yet
-see in Task
-see A comment in the Factory
+see A comment on VER-1 in Task
+see A comment on REQ-1 in the Factory
 shot the-question-names-both-products
 click button Stay logged in
 find-no alertdialog 2 drafts aren’t sent yet
