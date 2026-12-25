@@ -66,7 +66,7 @@ export type WorkspaceHandle = {
   mutate<C extends string>(accountId: AccountId, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx }): Promise<MutationResult[]>
   snapshot(accountId: AccountId): Promise<Snapshot>
   get<C extends string>(accountId: AccountId, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
-  everyId(accountId: AccountId, collection: string): Promise<string[]>
+  everyId(accountId: AccountId, collection: string, options?: Reading): Promise<string[]>
   list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number }): Promise<ChangesSince>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
@@ -116,7 +116,7 @@ export const workspace: Module<WorkspaceHandle> = {
         inTx(platform.db, options.tx, tx => applyBatch(tx, platform.clock, rules, accountId, origin, mutations, null)),
       snapshot: accountId => readSnapshot(platform.db, accountId),
       get: (accountId, collection, id, options = {}) => readOne(options.tx ?? platform.db, accountId, collection, id),
-      everyId: (accountId, collection) => readIds(platform.db, accountId, collection),
+      everyId: (accountId, collection, options = {}) => readIds(options.tx ?? platform.db, accountId, collection),
       list: (accountId, collection, options = {}) => readList(options.tx ?? platform.db, accountId, collection, options),
       changesSince: (accountId, after, options = {}) => readChanges(platform.db, accountId, after, Math.min(options.limit ?? LIMITS.changesPerRead, LIMITS.changesPerRead)),
       subscribe: subscriptions.subscribe,
