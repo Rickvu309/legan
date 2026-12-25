@@ -52,13 +52,13 @@ test('a press between two separate changes keeps its place by the words around i
 })
 
 test('words removed before the cursor and words added after it, in one update, leave it behind the same word', () => {
-  const carry = (marked: string, text: string) => press(fields(marked.replace('|', '')), fields(text), marked)
+  const carry = (marked: string, text: string) => press(fields(marked.replaceAll('|', '')), fields(text), marked)
   assert.equal(carry('We should probably order cups| today.', 'We should order cups and plates today.'), 'b1: We should order cups| and plates today.')
   assert.equal(carry('Please order cups |today', 'order cups and plates today'), 'b1: order cups |and plates today')
   assert.equal(carry('Really good tea|', 'good tea leaves'), 'b1: good tea| leaves')
   assert.equal(carry('Please feed the cats| today', 'feed the cats and rats today'), 'b1: feed the cats| and rats today')
   assert.equal(carry('Vui lòng đặt cốc| hôm nay', 'đặt cốc và đĩa hôm nay'), 'b1: đặt cốc| và đĩa hôm nay')
-  assert.equal(press(fields('Old plan', 'Order cups| now'.replace('|', '')), fields('Plan', 'Order cups and plates now'), 'Order cups| now', 'b2'), 'b2: Order cups| and plates now')
+  assert.equal(press(fields('Old plan', 'Order cups now'), fields('Plan', 'Order cups and plates now'), 'Order cups| now', 'b2'), 'b2: Order cups| and plates now')
 })
 
 test('a selection keeps its words and never takes in words that were added around it', () => {
