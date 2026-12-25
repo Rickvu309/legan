@@ -91,8 +91,9 @@ test('the next case is the first untested one after this one, then round to the 
 
 test('a criterion is passed only when every case that checks it passed last time', () => {
   const cases = [testCase('a'), testCase('b'), testCase('c', { criterion: 'c2' })]
-  const state = (...list: TestResult[]) => coverageOf('c1', { id: 'r' }, cases, resultsOf(list)).state
-  assert.equal(coverageOf('c9', { id: 'r' }, cases, resultsOf([])).state, 'none')
+  const requirement = { id: 'r', criteria: [{ id: 'c1', text: 'Paid.' }] }
+  const state = (...list: TestResult[]) => coverageOf('c1', requirement, cases, resultsOf(list)).state
+  assert.equal(coverageOf('c9', requirement, cases, resultsOf([])).state, 'none')
   assert.equal(state(result('one', 'a', 'passed', 1)), 'untested')
   assert.equal(state(result('one', 'a', 'passed', 1), result('one', 'b', 'passed', 2)), 'passed')
   assert.equal(state(result('one', 'a', 'passed', 1), result('two', 'a', 'failed', 3), result('one', 'b', 'passed', 2)), 'failed')
@@ -122,4 +123,35 @@ test('steps pasted from a document keep each expected result with its step', () 
   assert.deepEqual(steps, [{ id: 's1', action: 'Open the order.', expected: 'It opens.' }, { id: 's2', action: 'Press Pay', expected: 'Đã trả' }])
   assert.deepEqual(movedStep(steps, 's2', -1)?.map(one => one.id), ['s2', 's1'])
   assert.equal(withLastEmpty(steps, () => 'new').length, 3)
+})
+
+const PAID = 'A client who has paid gets no reminder.'
+const pair = testCase('a', { also: { requirement: 'q', criterion: 'c1' } })
+const passed = (also?: string | null) => result('one', 'a', 'passed', 1, { tested: { title: 'Case a', preconditions: '', steps: [], ...(also !== undefined && { also }) } })
+const first = (last: TestResult[], cases = [pair]) => coverageOf('c1', { id: 'r', criteria: [{ id: 'c1', text: 'One reminder.' }] }, cases, resultsOf(last)).state
+const second = (last: TestResult[], text = PAID, cases = [pair]) => coverageOf('c1', { id: 'q', criteria: [{ id: 'c1', text }] }, cases, resultsOf(last)).state
+
+test('a pass on a case with two criteria counts for both, and for the second only while its words are the same', () => {
+  assert.deepEqual([first([]), second([])], ['untested', 'untested'])
+  assert.deepEqual([first([passed(PAID)]), second([passed(PAID)])], ['passed', 'passed'])
+  assert.deepEqual([first([passed(PAID)]), second([passed(PAID)], 'It is fast.')], ['passed', 'untested'])
+  assert.equal(second([result('one', 'a', 'failed', 1)], 'It is fast.'), 'failed')
+})
+
+test('a second criterion added after a pass was not tested by it', () => {
+  assert.deepEqual([first([passed()]), second([passed()]), second([passed(null)])], ['passed', 'untested', 'untested'])
+})
+
+test('a second criterion that went away leaves the first with its coverage', () => {
+  assert.equal(first([passed(PAID)]), 'passed')
+  assert.equal(coverageOf('c1', { id: 'q', criteria: [] }, [pair], resultsOf([passed(PAID)])).state, 'untested')
+  assert.equal(coverageOf('c2', { id: 'q', criteria: [{ id: 'c2', text: 'Another.' }] }, [pair], resultsOf([passed(PAID)])).state, 'none')
+})
+
+test('a second link that can’t be read counts for nothing, and a second link alone never reads as the first', () => {
+  for (const bad of ['x', 7, [], { requirement: 'q' }, { requirement: 1, criterion: 'c1' }]) {
+    const cases = [testCase('a', { also: bad as never })]
+    assert.deepEqual([first([passed(PAID)], cases), second([passed(PAID)], PAID, cases)], ['passed', 'none'])
+  }
+  assert.equal(second([passed()], PAID, [testCase('a', { requirement: null, criterion: null, also: { requirement: 'q', criterion: 'c1' } })]), 'untested')
 })
