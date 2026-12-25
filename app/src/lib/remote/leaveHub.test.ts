@@ -280,6 +280,18 @@ test('when someone else signed in since the choose page was loaded, Log out asks
   assert.deepEqual([asked, page.path, signOuts(browser), browser.over, [SITE, TASK].map(origin => storedAt(browser, origin))], [false, 'again', 0, false, before])
 })
 
+test('when the sign-in is already over at the press, Log out asks nothing, deletes nothing, and the login page says that something may be left', async () => {
+  const browser = new Browser()
+  put(browser, TASK, { work: 'Unsent' })
+  const page = await hub(browser)
+  const before = [SITE, TASK].map(origin => storedAt(browser, origin))
+  browser.over = true
+  let asked = false
+  void page.logOut()
+  await browser.clock.run(6000, () => { asked ||= page.leaving?.state === 'asking'; return false })
+  assert.deepEqual([asked, page.path, page.behind, signOuts(browser), [SITE, TASK].map(origin => storedAt(browser, origin))], [false, 'again', true, 0, before])
+})
+
 test('when someone else signs in while the question is open, the yes signs nobody out and deletes nothing', async () => {
   const browser = new Browser()
   for (const origin of [SITE, TASK]) put(browser, origin, { work: 'Unsent' })

@@ -100,6 +100,7 @@ export function leaveHub({ account, show, known, leave, again, behind, failed }:
     const [who] = await Promise.all([Promise.race([session(), pause(CHECKED_WITHIN_MS)]), sides.begin(), addNew()])
     if (who === 'over') {
       void leaver.stay()
+      behind()
       again()
       return new Promise(nothing)
     }
