@@ -22,24 +22,36 @@ function dueOf(need: Need, now: Date, zone: string): Due {
 
 const dateText = (day: string): string => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(day))
 
-function because(run: RunView): string {
-  if (run.state === 'lost') return ', because I lost contact with its computer'
-  const error = safeTitle(run.error?.trim().split('\n')[0] ?? '').replace(/[.\s]+$/, '')
-  return error ? `: ${error}` : ''
+export const stoppedByPerson = (run: RunView): boolean => (run.state === 'stopped' && !run.interrupted && !run.reason) || run.lostWhile === 'stopping'
+
+export const HAS_ENDED: ReadonlySet<RunView['state']> = new Set(['waiting_input', 'failed', 'lost', 'stopped'])
+
+export const UNFINISHED = 'did not finish'
+
+export function reasonOf(run: RunView): string {
+  if (run.state === 'waiting_input') return safeTitle(run.question ?? '')
+  return run.state === 'lost' || stoppedByPerson(run) ? '' : safeTitle(run.error?.trim().split('\n')[0] ?? '').replace(/[.\s]+$/, '')
+}
+
+export function endedText(run: RunView): string {
+  const reason = reasonOf(run)
+  if (run.state === 'waiting_input') return `has stopped and has a question${reason ? `: “${reason}”` : '.'}`
+  if (stoppedByPerson(run)) return 'was stopped by the person.'
+  const ended = run.work?.action === 'deliver' ? 'was not delivered' : UNFINISHED
+  return `${ended}${run.state === 'lost' ? ', because I lost contact with its computer' : reason && `: ${reason}`}.`
 }
 
 export function noticeText(kind: Kind, need: Need, run: RunView): string {
   const name = nameOf(need)
   if (kind === 'finished') return `${name} is finished.`
-  if (kind === 'failed') return `${name} ${run.work?.action === 'deliver' ? 'was not delivered' : 'did not finish'}${because(run)}.`
+  if (kind === 'failed' || run.state === 'waiting_input') return `${name} ${endedText(run)}`
   if (run.state === 'queued') return `${name} can’t start yet. ${need.step}.`
-  if (run.state === 'waiting_input') return `${name} has stopped and has a question${run.question ? `: “${safeTitle(run.question)}”` : '.'}`
   return `${name} needs you. ${need.step}.`
 }
 
 const HIDDEN = 'Work on one of your issues'
 
-export const hiddenText = (kind: Kind): string => `${kind === 'due' ? 'One of your issues is due' : `${HIDDEN} ${kind === 'finished' ? 'is finished' : kind === 'failed' ? 'did not finish' : 'needs you'}`}. Open Legan to see it.`
+export const hiddenText = (kind: Kind): string => `${kind === 'due' ? 'One of your issues is due' : `${HIDDEN} ${kind === 'finished' ? 'is finished' : kind === 'failed' ? UNFINISHED : 'needs you'}`}. Open Legan to see it.`
 
 export function dueText(need: Need, now: Date, zone: string): string {
   const { day, said } = dueOf(need, now, zone)
