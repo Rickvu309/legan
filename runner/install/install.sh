@@ -141,14 +141,21 @@ legan_paths() {
   LEGAN_DOMAIN="gui/$(id -u)"
 }
 
-legan_hub_pid() {
-  local pid said
-  pid=$(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' "$LEGAN_HOME/hub/$1.json" 2>/dev/null || true)
-  if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then return 0; fi
-  if [ -r "/proc/$pid/cmdline" ]; then said=$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true)
-  else said=$(ps -ww -o command= -p "$pid" 2>/dev/null || true)
+legan_is_hub() {
+  local said
+  kill -0 "$1" 2>/dev/null || return 1
+  if [ -r "/proc/$1/cmdline" ]; then said=$(tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null || true)
+  else said=$(ps -ww -o command= -p "$1" 2>/dev/null || true)
   fi
-  case "$said" in *"$LEGAN_HOME/"*'cli.mjs hub service'*|*"$LEGAN_HOME/"*'cli.mjs hub background'*) printf '%s' "$pid" ;; esac
+  case "$said" in *"$LEGAN_HOME/"*'cli.mjs hub service'*|*"$LEGAN_HOME/"*'cli.mjs hub background'*) return 0 ;; esac
+  return 1
+}
+
+legan_hub_pids() {
+  local pid
+  for pid in $(sed -n 's/.*"pid": *\([0-9][0-9]*\).*/\1/p' "$LEGAN_HOME/hub/$1.json" 2>/dev/null || true); do
+    if legan_is_hub "$pid"; then printf '%s\n' "$pid"; fi
+  done
 }
 
 legan_hub_owner() {
@@ -187,13 +194,18 @@ If this computer has no systemd any more, delete $LEGAN_HUB_UNIT_FILE and try ag
     fi
   fi
   for name in background live; do
-    pid=$(legan_hub_pid "$name")
-    [ -n "$pid" ] || continue
-    kill "$pid" 2>/dev/null || true
-    i=0
-    while [ -n "$(legan_hub_pid "$name")" ] && [ "$i" -lt 70 ]; do sleep 0.5; i=$((i + 1)); done
-    pid=$(legan_hub_pid "$name")
-    if [ -n "$pid" ]; then kill -9 "$pid" 2>/dev/null || true; fi
+    for pid in $(legan_hub_pids "$name"); do
+      legan_is_hub "$pid" || continue
+      kill "$pid" 2>/dev/null || true
+      i=0
+      while legan_is_hub "$pid" && [ "$i" -lt 70 ]; do sleep 0.5; i=$((i + 1)); done
+      if legan_is_hub "$pid"; then kill -9 "$pid" 2>/dev/null || true; fi
+      i=0
+      while legan_is_hub "$pid" && [ "$i" -lt 10 ]; do sleep 0.5; i=$((i + 1)); done
+      if legan_is_hub "$pid"; then
+        legan_fail "The hub on this computer can't be ended (process $pid), so Legan was not removed. Restart this computer, then run the command again."
+      fi
+    done
   done
 }
 
