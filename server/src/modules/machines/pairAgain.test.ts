@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { DetectedAccount } from '../../../../shared/index.ts'
-import { newId, type AccountId, type MachineId, type Module, type Tx } from '../../platform/index.ts'
-import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { newId, startModules, type AccountId, type MachineId, type Module, type Tx } from '../../platform/index.ts'
+import { countAccount, eraseAccount, NO_MIGRATIONS, testApp, testPlatform } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
@@ -248,4 +248,19 @@ test('a first pairing, another account and another owner start running with the 
     assert.deepEqual([other.status, other.sameAccount], [200, false])
     assert.deepEqual((await s.hub.list(account)).filter(c => c.id === other.machineId).map(c => [c.pausedAt, c.atOnce]), [[null, 2]])
   }
+})
+
+test('erasing an account whose computer was paired again leaves none of its entries', async t => {
+  const s = await setup(t)
+  const first = await s.linked()
+  await s.lost(first.token)
+  await s.lost(first.token)
+  const own = await testPlatform({ database: s.platform.database, start: s.platform.clock.now() })
+  t.after(() => own.close())
+  const handles = startModules([identity, workspace, machines], own)
+  const platform = { db: own.db, log: own.log, files: s.platform.files }
+  assert.equal((await countAccount(platform, handles, s.accountId)).rows['machines_computers'], 3)
+  await eraseAccount(platform, handles, s.accountId, { settleMs: 0, stopMs: 0 })
+  assert.deepEqual(await countAccount(platform, handles, s.accountId), { rows: {}, rawMails: 0 })
+  assert.equal((await s.platform.db.query('select 1 from machines_computers')).rowCount, 0)
 })
