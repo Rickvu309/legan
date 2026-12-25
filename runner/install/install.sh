@@ -454,8 +454,8 @@ legan_uninstall() {
   rm -rf "$LEGAN_HOME/runtime" "$LEGAN_HOME/runner" "$LEGAN_HOME/runner-runs" "$LEGAN_HOME/sources" "$LEGAN_HOME/proxy-sessions" "$LEGAN_HOME/hub-sessions" "$LEGAN_HOME/hub" "$LEGAN_HOME/node" "$LEGAN_HOME/bin" "$LEGAN_HOME"/.setup.*
   rm -f "$LEGAN_HOME/command" "$LEGAN_HOME/runner.json" "$LEGAN_HOME/runner-state.json" "$LEGAN_HOME/repos.json" "$LEGAN_HOME/accounts.json" "$LEGAN_HOME/accounts.key" "$LEGAN_HOME/accounts.shared-key" "$LEGAN_HOME/accounts.signed-in" "$LEGAN_HOME/runner.lock" "$LEGAN_HOME/runner.lock.started" "$LEGAN_HOME/runner.log" "$LEGAN_HOME/runner.log.1" \
     "$LEGAN_HOME/runner-errors.log" "$LEGAN_HOME/downloads" "$LEGAN_HOME/disconnected" "$LEGAN_HOME/background.pid" "$LEGAN_HOME/proxy.json" "$LEGAN_HOME/proxy-live.json" "$LEGAN_HOME/proxy-check" "$LEGAN_HOME/hub.log" "$LEGAN_HOME/hub.log.1" "$LEGAN_HOME/hub-use.json" "$LEGAN_HOME"/runner*.tmp
-  for file in "$LEGAN_HOME"/accounts.*.tmp; do
-    if [[ "${file##*/}" =~ ^accounts\.(shared-)?key\.[0-9]+\.tmp$ ]]; then rm -f "$file"; fi
+  for file in "$LEGAN_HOME"/accounts.*.tmp "$LEGAN_HOME"/hub-use.json.*.tmp; do
+    if [[ "${file##*/}" =~ ^(accounts\.(shared-)?key|hub-use\.json)\.[0-9]+\.tmp$ ]]; then rm -f "$file"; fi
   done
   legan_say 'Legan is removed from this computer. Its background service, the runner and the key that linked this computer are gone.'
   if [ "$hub" = yes ]; then legan_say 'The hub on this computer is gone too, with every account and key in it. A key still works at its provider until you end it there.'; fi

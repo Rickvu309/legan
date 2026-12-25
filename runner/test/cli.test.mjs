@@ -249,8 +249,8 @@ test('forget asks the server to drop this computer', async t => {
 test('forget removes the shared key and what a broken-off save left, and keeps this computer’s own key', async t => {
   const ctx = await setup(t)
   const at = name => join(ctx.home.home, name)
-  const gone = ['accounts.shared-key', 'accounts.shared-key.12.tmp', 'accounts.key.3456.tmp']
-  const kept = ['accounts.key', 'accounts.json', 'accounts.key.old', 'accounts.shared-key.12.tmp.txt']
+  const gone = ['accounts.shared-key', 'accounts.shared-key.12.tmp', 'accounts.key.3456.tmp', 'hub-use.json.78.tmp']
+  const kept = ['accounts.key', 'accounts.json', 'accounts.key.old', 'accounts.shared-key.12.tmp.txt', 'hub-use.json.a1.tmp', 'my-hub-use.json.12.tmp']
   const forget = async () => {
     for (const name of [...gone, ...kept]) writeFileSync(at(name), 'made-up')
     const run = cli(envOf(ctx), ['forget'])
