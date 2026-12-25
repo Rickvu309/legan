@@ -72,3 +72,24 @@ export const DeepDocument: Story = {
     await expect(opener, 'Escape gives the focus back').toHaveFocus()
   },
 }
+
+const SAME = 'Khách hàng doanh nghiệp có thể tự tắt thư nhắc trong phần cài đặt của cổng thông tin'
+const STALE = [`${SAME}, cho từng hóa đơn.`, `${SAME}, cho mọi hóa đơn.`] as const
+
+export const StaleThatBeginAlike: Story = {
+  ...page('/requirement/REQ-8', { now, setup: () => update(s => ({
+    requirements: s.requirements!.map(one => one.key === 'REQ-8' ? { ...one, body: one.body.map(block => block.id === 'o1' || block.id === 'o4' ? { ...block, text: 'Finance decides.' } as typeof block : block) } : one),
+    factorySuggestions: s.factorySuggestions!.map((one, first) => first ? one : { ...one, changes: one.changes.map(change => {
+      const text = { 'chg-1': STALE[0], 'chg-2': STALE[1] }[change.id]
+      return text && change.part === 'body' && change.after ? { ...change, after: { ...change.after, text } as typeof change.after } : change
+    }) }),
+  })) }),
+  name: 'Two changes for older text that begin alike have different Reject buttons for a screen reader',
+  play: async ({ canvasElement }) => {
+    const list = within(await within(canvasElement).findByRole('region', { name: 'Written for older text' }))
+    for (const text of STALE) await expect(list.getByText(text)).toBeVisible()
+    const names = list.getAllByRole('button', { name: /^Reject/ }).map(one => one.getAttribute('aria-label') ?? one.textContent)
+    await expect(names).toHaveLength(2)
+    await expect(new Set(names).size, 'each button has its own name').toBe(2)
+  },
+}
