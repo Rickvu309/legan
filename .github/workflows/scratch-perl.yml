@@ -1,0 +1,30 @@
+name: scratch perl runs in a build
+on:
+  push:
+    branches: [remote/perl-in-a-build-mac]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: [with, without]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - if: matrix.folder == 'without'
+        run: git checkout HEAD~2 -- runner/reach.mjs runner/proxy-agent.mjs && git diff --cached --stat
+      - run: |
+          npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/tools" @anthropic-ai/claude-code@2.1.347 @openai/codex@0.177.3 > /dev/null 2>&1
+          code=0; LEGAN_CLAUDE="$RUNNER_TEMP/tools/node_modules/.bin/claude" LEGAN_CODEX="$RUNNER_TEMP/tools/node_modules/.bin/codex" node install/build-check.mjs --need-sandbox > "$RUNNER_TEMP/said" 2>&1 || code=$?
+          echo "ended $code, pass $(grep -c '^pass ' "$RUNNER_TEMP/said"), fail $(grep -c '^FAIL ' "$RUNNER_TEMP/said")"
+          grep -E '^FAIL |^(pass|FAIL)  .*can run |^  codex  \| (1|null)' "$RUNNER_TEMP/said" | cut -c1-300; tail -2 "$RUNNER_TEMP/said" | cut -c1-200
+          node --test test/parsers.test.mjs test/own-place.test.mjs test/proxy.test.mjs > "$RUNNER_TEMP/tests" 2>&1 || true; grep -E '^(ℹ (pass|fail|skipped)|✖)' "$RUNNER_TEMP/tests"
+        working-directory: runner
