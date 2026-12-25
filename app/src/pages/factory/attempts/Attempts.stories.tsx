@@ -80,7 +80,7 @@ const waitsFor = (stage: 'ready' | 'canceled', asks: RegExp): Story => ({
     const build = await next.findByRole('button', { name: 'Build' })
     await waitFor(() => expect(build).toBeEnabled())
     await userEvent.click(build)
-    const dialog = within(await screen.findByRole('alertdialog', { name: 'Build WO-1 before what it waits for?' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Build WO-1 before what it waits for?' }))
     await waitFor(() => expect(dialog.getByText(asks)).toBeVisible())
     await expect(attempts()).toHaveLength(0)
     await userEvent.click(dialog.getByRole('button', { name: 'Build anyway' }))
