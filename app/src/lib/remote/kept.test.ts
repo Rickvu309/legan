@@ -5,6 +5,7 @@ import type { ClientOptions, Mutation, Outcome, SnapshotStore } from './client.t
 import { fingerprint } from './fingerprint.ts'
 import { forgetDrafts } from './leave.ts'
 import { OLD_MS, keepChanges } from './kept.ts'
+import { issueIdSource } from '../issueFields.ts'
 import type { AppState } from '../store.ts'
 import type { Keeper, KeptLocks } from './kept.ts'
 import type { Data } from './records.ts'
@@ -388,6 +389,31 @@ test('a new work item whose number was taken asks, and is made again under the n
   next.answer(next.questions()[0]!.id, true, 'ISS-3')
   await turn(30)
   assert.deepEqual([server.get('issues', 'ISS-3')?.['title'], server.get('issues', 'ISS-3')?.['status'], saidOn(server, 'ISS-3'), next.questions()], ['Mine', 'done', ['marked ISS-3 as Done'], []])
+})
+
+for (const taken of ['deleted', 'still there'] as const) test(`a new work item with a part, made again after a reload when the other one is ${taken}, keeps its part and its words`, async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const first = await openPage(server, browser)
+  first.net.hold = true
+  first.add('issues', { id: 'ISS-2', title: 'Mine', status: 'backlog' })
+  first.say('ISS-2', 'said on mine')
+  first.add('issues', { id: 'ISS-3', title: 'Part of mine', parent: 'ISS-2' })
+  server.put('issues', { id: 'ISS-2', title: 'Someone else’s', status: 'backlog' })
+  if (taken === 'deleted') server.mutate([{ mutationId: 'away', op: 'delete', collection: 'issues', id: 'ISS-2' }])
+  else for (const id of ['ISS-3', 'ISS-4']) server.put('issues', { id, title: 'Another', status: 'backlog' })
+  first.close()
+  const next = await openPage(server, browser)
+  await turn(30)
+  const [question] = next.questions()
+  assert.equal(question?.record, 'ISS-2')
+  const id = issueIdSource({ teams: [], ...next.state() } as unknown as Parameters<typeof issueIdSource>[0], 'ISS-2')(null)
+  assert.equal(id, taken === 'deleted' ? 'ISS-2' : 'ISS-5')
+  next.answer(question!.id, true, id)
+  await turn(30)
+  assert.deepEqual([server.get('issues', id)?.['title'], saidOn(server, id), server.rows.get(`issues/${id}`)!.deleted], ['Mine', ['said on mine'], false])
+  if (taken === 'deleted') assert.deepEqual([server.get('issues', 'ISS-3'), next.questions()], [{ id: 'ISS-3', title: 'Part of mine', parent: 'ISS-2' }, []])
+  else assert.equal(server.get('issues', 'ISS-2')?.['title'], 'Someone else’s')
 })
 
 test('activity written while the page was away is kept, and the kept lines are added to it', async () => {

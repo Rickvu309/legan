@@ -92,6 +92,17 @@ test('put creates, patch merges top-level fields, delete leaves a tombstone, and
   assert.deepEqual(changes[1]?.data, { name: 'Alpha', meta: { color: 'blue' }, lead: 'u-1' })
 })
 
+test('the snapshot names the highest number of every key, deleted issues included, and nothing else', async () => {
+  const [a, b] = [account(), account()]
+  assert.deepEqual((await ws.snapshot(a)).numbers, {})
+  await ws.mutate(a, 'browser', ['ADV-2', 'ADV-10', 'ADV-9', 'NEW-CO-4', 'OPS-1', 'ADV', 'ADV-x', 'ADV-1234567890123456'].map(id => put('issues', id, { title: id })))
+  await ws.mutate(a, 'browser', [put('projects', 'ADV-99', { name: 'Not an issue' }), del('issues', 'ADV-10'), del('issues', 'OPS-1')])
+  const { numbers, records } = await ws.snapshot(a)
+  assert.deepEqual(numbers, { ADV: 10, 'NEW-CO': 4, OPS: 1 })
+  assert.equal(records.some(r => r.id === 'ADV-10'), false)
+  assert.deepEqual((await ws.snapshot(b)).numbers, {})
+})
+
 test('a resent batch changes nothing and returns the first results, and a half-new batch applies only the new half', async () => {
   const a = account()
   const batch = [put('issues', 'i-1', { title: 'One' }), patch('issues', 'missing', { title: 'x' }), put('issues', 'i-2', { title: 'Two' })]
@@ -401,7 +412,7 @@ test('one account can never read or change another account’s records', async (
 
 test('a cursor the server never issued asks for a resync, and an empty account starts at zero', async () => {
   const a = account()
-  assert.deepEqual(await ws.snapshot(a), { seq: 0, records: [] })
+  assert.deepEqual(await ws.snapshot(a), { seq: 0, records: [], numbers: {} })
   assert.deepEqual(await ws.changesSince(a, 0), { resync: false, seq: 0, changes: [], more: false })
   assert.deepEqual(await ws.changesSince(a, 5), { resync: true })
   assert.deepEqual(await ws.changesSince(a, -1), { resync: true })
