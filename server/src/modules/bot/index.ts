@@ -42,7 +42,7 @@ export type BotHandle = {
   sent(tx: Queryable, accountId: AccountId, key: string, ref: string): Promise<void>
   holdBack(tx: Queryable, accountId: AccountId, key: string, why: string): Promise<void>
   hold(tx: Tx, accountId: AccountId, key: string): Promise<boolean>
-  withoutFiles(tx: Tx, accountId: AccountId, key: string): Promise<void>
+  withoutFiles(tx: Queryable, accountId: AccountId, key: string, but?: readonly string[]): Promise<void>
   answer(tx: Queryable, accountId: AccountId, question: string, given: string, at: Date): Promise<Answered>
   byRef(tx: Queryable, accountId: AccountId, refs: readonly string[]): Promise<{ id: string; itemId: string | null } | null>
   press(accountId: AccountId, pressed: { data: string; channel: string; ref: string }): Promise<string>
@@ -135,7 +135,7 @@ export const bot: Module<BotHandle> = {
       sent: (tx, accountId, key, ref) => sent(tx, accountId, key, ref, clock.now()),
       holdBack,
       hold,
-      withoutFiles: (tx, accountId, key) => withoutFiles(tx, accountId, key, clock.now()),
+      withoutFiles: (tx, accountId, key, but) => withoutFiles(tx, accountId, key, clock.now(), but),
       answer,
       byRef,
       press: (accountId, pressed) => buttons.press(accountId, pressed, turns.decide, async (_, entryId, step) => (step === 'undo' ? (await undo.press(accountId, entryId)) ?? SAID.gone : notices.act(accountId, entryId, step))),
