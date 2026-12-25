@@ -274,6 +274,12 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
     return own ? started : { run: null, busy: true, blockedBy: started.run?.id ?? started.blockedBy }
   }
 
+  async function isOwnStep(accountId: AccountId, workItemId: string, runId: string | null): Promise<boolean> {
+    const run = runId ? await work.get(accountId, runId as RunView['id']) : null
+    if (!isStep(run?.requestId ?? null)) return false
+    return (await db.query('select 1 from channels_inbound where account_id = $1 and waits_for = $2 and step = $3 limit 1', [accountId, workItemId, run!.requestId])).rowCount > 0
+  }
+
   async function startNext({ accountId, workItemId }: NextStep): Promise<string | null> {
     const issue = await records.issue(accountId, workItemId)
     if (!issue) return null
@@ -283,7 +289,8 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
       return null
     }
     const latest = await work.latestForIssue(accountId, workItemId)
-    if (isWorking(latest?.state) || (latest?.state === 'lost' && (await mayComeBack(accountId, latest.runId)))) return null
+    const isBusy = isWorking(latest?.state) || (latest?.state === 'lost' && (await mayComeBack(accountId, latest.runId)))
+    if (latest && isBusy && !(await isOwnStep(accountId, workItemId, latest.runId))) return null
     const step = await take(accountId, workItemId)
     if (!step) return null
     const { run, isPrivate: hidden, refused, causes = [step.last] } = await begin(accountId, workItemId, step)
