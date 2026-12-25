@@ -299,6 +299,60 @@ export const ReasonsOnAPhone: Story = {
   },
 }
 
+const insideName = (width: number): Story => ({
+  ...inFrame('pages-factory-press--reasons', width, `Work orders in line at ${width} px`),
+  name: `At ${width} px nothing leaves the Name cell, and the key is whole`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-press--reasons', (found: Document) => found.querySelector('.rtable:not(.narrow) .ot-why'))
+    await waitFor(() => {
+      const rows = [...doc.querySelectorAll('.rt-row')]
+      expect(rows).toHaveLength(REASONS.length)
+      expect(doc.querySelectorAll('.ot-why')).toHaveLength(6)
+      for (const row of rows) {
+        const key = row.querySelector<HTMLElement>('.ot-key')!
+        const said = key.textContent!
+        const stage = row.querySelector('.rt-first')!.nextElementSibling!.getBoundingClientRect().left
+        const title = row.querySelector('.rt-text')!.getBoundingClientRect()
+        const why = row.querySelector<HTMLElement>('.ot-why')
+        expect(key.getBoundingClientRect().right, `${said} ends before the stage`).toBeLessThanOrEqual(stage)
+        expect(key.scrollWidth, `${said} is whole`).toBeLessThanOrEqual(key.clientWidth)
+        expect(title.right, `${said} starts after the title`).toBeLessThanOrEqual(key.getBoundingClientRect().left)
+        if (!why) continue
+        const box = why.getBoundingClientRect()
+        expect(box.right, `the reason of ${said} ends before the stage`).toBeLessThanOrEqual(stage)
+        expect(box.right, `the reason of ${said} ends before its key`).toBeLessThanOrEqual(key.getBoundingClientRect().left)
+        expect(title.right, `the reason of ${said} starts after the title`).toBeLessThanOrEqual(box.left)
+        expect(box.width, `the reason of ${said} has room`).toBeGreaterThanOrEqual(80)
+        expect(title.width, `the title of ${said} has room`).toBeGreaterThanOrEqual(80)
+      }
+    })
+  },
+})
+
+export const ReasonsAt1440 = insideName(1440)
+export const ReasonsAt1024 = insideName(1024)
+
+const LONG_REASON = 'The build can’t start on Studio Mac, because its copy of the repository has work that was never saved. '.repeat(3).trim()
+
+export const ReasonReadInFull: Story = {
+  ...list([['ready', { title: LONG, ...waiting({ kind: 'refused', reason: 'repo_unclean', text: LONG_REASON }) }], ['ready', { title: LONG, ...waiting({ kind: 'refused', reason: 'repo_unclean', text: LONG_REASON }) }]]),
+  name: 'A reason that is cut is read in full by mouse and by keyboard',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('checkbox', { name: 'Select all' })
+    const reasonIn = (row: string) => canvasElement.querySelector<HTMLElement>(`[data-row="${row}"] .ot-why`)!
+    await waitFor(() => expect(reasonIn('wor-1')).toHaveAttribute('tabindex', '0'))
+    await expect(reasonIn('wor-2'), 'one row at a time is in the way of Tab').toHaveAttribute('tabindex', '-1')
+    await userEvent.hover(reasonIn('wor-2'))
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent(LONG_REASON)
+    await userEvent.unhover(reasonIn('wor-2'))
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    canvasElement.querySelector<HTMLElement>('[data-row="wor-1"]')!.focus()
+    for (let i = 0; i < 4 && document.activeElement !== reasonIn('wor-1'); i++) await userEvent.tab()
+    await expect(reasonIn('wor-1')).toHaveFocus()
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent(LONG_REASON)
+  },
+}
+
 export const InLinePage: Story = {
   ...page('/work-order/WO-1', { setup: fill(REASONS) }),
   name: 'The page of a work order in line',
