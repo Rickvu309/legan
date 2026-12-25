@@ -38,6 +38,13 @@ export function accessAfter(now: unknown, from: unknown, to: unknown): unknown {
   return passed ? [...all.filter(one => one.role === 'Owner'), ...all.filter(one => one.role !== 'Owner')] : all
 }
 
+const widthOf = (visibility: unknown): number => {
+  const at = ['Only you', 'Restricted'].indexOf(String(visibility))
+  return at >= 0 ? at : visibility === 'Workspace' ? 3 : 2
+}
+
+export const visibilityAfter = (now: unknown, from: unknown, to: unknown): unknown => (same(now ?? null, from ?? null) || widthOf(to) < widthOf(now) ? to : now)
+
 export function overtaken(now: Data, from: Data, to: Data): boolean {
   const [current, old, next] = [now, from, to].map(doc => doc['owner'] ?? null)
   if (old === next || current === next) return false

@@ -115,11 +115,11 @@ export const JOINED: Partial<Record<string, readonly string[]>> = {
   issues: ['reactions'],
   projects: ['comments'],
   initiatives: ['comments'],
-  documents: ['access'],
+  documents: ['access', 'visibility'],
 }
 
 export const ALONGSIDE: Partial<Record<string, readonly string[]>> = {
-  documents: ['draft', 'visibility', 'owner'],
+  documents: ['draft', 'owner'],
 }
 
 export const ASKED: Partial<Record<string, readonly string[]>> = {

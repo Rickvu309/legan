@@ -1,4 +1,4 @@
-import { accessAfter } from './access.ts'
+import { accessAfter, visibilityAfter } from './access.ts'
 import { same } from './records.ts'
 import type { Data } from './records.ts'
 import { isData } from './stored.ts'
@@ -67,6 +67,7 @@ function changedEntry(now: Entry, from: Entry, to: Entry): Entry {
     if (field === 'access' || same(from[field], to[field])) continue
     if (field === 'replies') next[field] = changedList(repliesOf(now), listChange(repliesOf(from), repliesOf(to)))
     else if (field === 'reactions') next[field] = reacted(now[field], from[field], to[field])
+    else if (field === 'visibility') next[field] = visibilityAfter(now[field], from[field], to[field])
     else if (field === 'comments') next[field] = commented(now[field], from[field], to[field])
     else if (to[field] === undefined) delete next[field]
     else next[field] = to[field]
