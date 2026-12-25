@@ -194,7 +194,13 @@ export class Browser {
     await page.load()
     return page
   }
+  storesAfter: Record<string, number> = {}
   transact(page: Page, work: Work) {
+    const wait = this.storesAfter[page.origin]
+    if (wait === undefined) return this.queue(page, work)
+    if (wait < Infinity) page.soon(() => this.queue(page, work), wait)
+  }
+  private queue(page: Page, work: Work) {
     const one = { page, begun: false, begin: () => { page.soon(() => { work(); this.transactions.splice(this.transactions.indexOf(one), 1); this.nextTransaction() }, 2) } }
     this.transactions.push(one)
     this.nextTransaction()
