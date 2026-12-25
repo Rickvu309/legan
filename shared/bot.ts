@@ -26,6 +26,8 @@ export type BotHit = Pick<BotEntry, 'id' | 'at' | 'kind' | 'subkind' | 'author' 
 
 export type BotFound = { hits: BotHit[]; before: string | null }
 
+export type BotDay = { day: string; zone: string; messages: number; said: string; seen: string }
+
 export type BotChange = { id: string; entry: BotEntry | null }
 
 export type BotAnswering = { turn: string; run: string | null }

@@ -53,6 +53,7 @@ export type Turns = {
   close(tx: Tx, accountId: AccountId): Promise<{ turns: string[]; dropped: string[][] }>
   answering(accountId: AccountId): Promise<{ turn: string; running: boolean } | null>
   stop(tx: Tx, accountId: AccountId, turnId: string): Promise<boolean>
+  lock(tx: Tx, accountId: AccountId): Promise<void>
   without(tx: Tx, accountId: AccountId, entryIds: readonly string[]): Promise<string[]>
   closeAsked(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<void>
   restart(tx: Tx, accountId: AccountId, written?: Date): Promise<string[]>
@@ -61,6 +62,11 @@ export type Turns = {
 export type TurnDeps = { platform: Platform; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments'>; documents: Pick<DocumentsHandle, 'unjudged'>; names: Pick<Reader, 'named'>; steps: Steps; buttons: Pick<Buttons, 'settle'>; computers: Pick<MachinesHandle, 'list'>; voice: Voice; isOn(accountId: AccountId): boolean; thinking(): Thinking | null; needs(): NeedsReader; typing(accountId: AccountId, channel: string): void; over: Over }
 
 const after = (at: Date, ms: number) => new Date(at.getTime() + ms)
+
+async function lockTurns(tx: Tx, accountId: AccountId): Promise<void> {
+  await lockConversation(tx, accountId)
+  await tx.query("select 1 from bot_turns where account_id = $1 and state in ('waiting', 'running') order by state for update", [accountId])
+}
 
 async function stillWaiting(tx: Tx, turnId: string): Promise<boolean> {
   return (await tx.query("select 1 from bot_turns where id = $1 and state = 'waiting' and held_by is null for update", [turnId])).rowCount === 1
@@ -419,9 +425,10 @@ export function createTurns({ platform, records, documents, names, steps, button
       return true
     },
 
+    lock: lockTurns,
+
     async without(tx, accountId, entryIds) {
-      await lockConversation(tx, accountId)
-      await tx.query("select 1 from bot_turns where account_id = $1 and state in ('waiting', 'running') order by state for update", [accountId])
+      await lockTurns(tx, accountId)
       const { rows } = await tx.query<{ id: string; channel: string; state: string; held: boolean }>(
         `select id, channel, state, coalesce(held_by = any($2), false) as held from bot_turns where account_id = $1 and state in ('waiting', 'running')
            and (held_by = any($2) or exists (select 1 from bot_turn_entries m where m.turn_id = bot_turns.id and m.entry_id = any($2))) order by state for update`,

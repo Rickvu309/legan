@@ -38,6 +38,9 @@ export const SETTLED_TOPIC = 'runs.settled.channels'
 export const WAITING_TOPIC = 'runs.waiting.channels'
 
 export const RAW_MAIL_FOLDER = 'channels/email'
+export const RAW_FILE_TOPIC = 'channels.raw_file'
+
+export type RawFile = { key: string }
 
 export const stillThere = async (tx: Tx, inboundId: string): Promise<boolean> =>
   (await tx.query('select 1 from channels_inbound where id = $1 and text_deleted_at is null for share', [inboundId])).rowCount === 1

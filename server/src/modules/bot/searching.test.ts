@@ -159,6 +159,6 @@ test('among 7,000 messages the answer still comes, also when half of them are fr
     await c.find(words)
     const took = performance.now() - from
     t.diagnostic(`${words}: ${Math.round(took)} ms`)
-    assert.ok(took < 5000, `${words}: ${took} ms`)
+    assert.ok(took < 1000, `${words}: ${took} ms`)
   }
 })
