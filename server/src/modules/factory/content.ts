@@ -8,7 +8,7 @@ const blocks = z
   .max(5000)
   .refine(value => Buffer.byteLength(JSON.stringify(value)) <= MAX_BODY_BYTES, 'The text is too long. Split it in two.')
 
-export const recordId: z.ZodType<string> = z.string().regex(/^(?!\s)\P{Cc}{1,128}$/u)
+export const recordId: z.ZodType<string> = z.string().regex(/^(?!\s)[^\p{Cc}\p{Cs}]{1,128}$/u)
 export const requestId: z.ZodType<string> = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,100}$/)
 export const title: z.ZodType<string> = z.string().trim().min(1, 'Give it a title.').max(300)
 export const longText: z.ZodType<string> = z.string().max(20_000)

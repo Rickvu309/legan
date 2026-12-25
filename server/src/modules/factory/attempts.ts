@@ -11,6 +11,7 @@ import type { Factory, Lane } from './context.ts'
 import { publicTitle } from './githubText.ts'
 import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedback.ts'
 import { buildPrompt, tooLong, type Earlier } from './prompt.ts'
+import { idIn } from './store.ts'
 import { requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
 
@@ -154,14 +155,14 @@ export function createAttempts({ requireAccount, platform, records, files, docum
     routes(app) {
       app.post('/factory/work-orders/:id/attempts', async c => {
         const accountId = await requireAccount(c)
-        const id = c.req.param('id')
+        const id = idIn(c)
         const input = startBody.parse(await c.req.json())
         const logs = await earlierLogs(accountId, id)
         return c.json({ attempt: await store.once(accountId, `attempt:${id}:${input.requestId}`, tx => start(tx, accountId, id, input, logs)) })
       })
       app.get('/factory/attempts/:id', async c => {
         const accountId = await requireAccount(c)
-        const attempt = await attempts.content(accountId, c.req.param('id'))
+        const attempt = await attempts.content(accountId, idIn(c))
         if (!attempt) throw new HttpError(404, 'not_found', 'Nothing is here.')
         return c.json({ attempt })
       })

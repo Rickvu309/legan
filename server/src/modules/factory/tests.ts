@@ -6,7 +6,7 @@ import { body, labels, links, longText, recordId, requestId, title } from './con
 import type { Factory, Lane } from './context.ts'
 import { sentResult } from './results.ts'
 import { blueprintsFor, comesToNothing, fixOf, unmergedFor } from './fix.ts'
-import { notFound, within } from './store.ts'
+import { idIn, notFound, within } from './store.ts'
 import { createWorkOrderIn } from './workOrders.ts'
 
 const start = { requestId, project: recordId, title, body: body.optional() }
@@ -83,7 +83,7 @@ export function createTests(factory: Factory): Lane {
 
       app.post('/factory/test-results/:id/fix', async c => {
         const accountId = await requireAccount(c)
-        const id = c.req.param('id')
+        const id = idIn(c)
         const input = fix.parse(await c.req.json())
         const made = await store.once(accountId, `test-fix:${id}:${input.requestId}`, async tx => {
           const result = await resultOf(tx, accountId, id)

@@ -3,11 +3,11 @@ import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.
 import type { PullRequest, WorkAttempt, WorkDelivery, WorkFailure, WorkOrder, WorkReview } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
 import { attemptId as idOfAttempt } from './attempts.ts'
-import { recordId, requestId } from './content.ts'
+import { requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { checksOf } from './gaps.ts'
 import { pullRequestBody, pullRequestTitle } from './pullRequest.ts'
-import { notFound } from './store.ts'
+import { idIn, notFound } from './store.ts'
 
 type Prepared = { attempt: WorkAttempt; review: WorkReview; branch: string; base: string; head: string; title: string; body: string; redacted: boolean }
 
@@ -15,12 +15,6 @@ type FactOf = { workAttempts: WorkAttempt; workReviews: WorkReview; workDeliveri
 
 const askBody = z.object({ requestId })
 const LIVE: ReadonlySet<WorkDelivery['state']> = new Set(['queued', 'delivering'])
-
-const idOf = (value: string) => {
-  const parsed = recordId.safeParse(value)
-  if (!parsed.success) throw notFound()
-  return parsed.data
-}
 
 const notAccepted = (n: number) => new HttpError(409, 'not_accepted', `Accept attempt ${n} before you deliver it.`)
 
@@ -168,18 +162,18 @@ export function createDeliveries({ requireAccount, platform, records, store, rev
     changed: settle,
     routes(app) {
       app.get('/factory/attempts/:id/pull-request', async c => {
-        const { title, body, branch, head, redacted } = await prepare(await requireAccount(c), idOf(c.req.param('id')))
+        const { title, body, branch, head, redacted } = await prepare(await requireAccount(c), idIn(c))
         return c.json({ pullRequest: { title, body, branch, head, redacted } })
       })
       app.post('/factory/attempts/:id/deliver', async c => {
         const accountId = await requireAccount(c)
         const { requestId: request } = askBody.parse(await c.req.json())
-        return c.json({ delivery: await deliver(accountId, idOf(c.req.param('id')), request) })
+        return c.json({ delivery: await deliver(accountId, idIn(c), request) })
       })
       app.post('/factory/deliveries/:id/refresh', async c => {
         const accountId = await requireAccount(c)
         const { requestId: request } = askBody.parse(await c.req.json())
-        return c.json(await refresh(accountId, idOf(c.req.param('id')), request))
+        return c.json(await refresh(accountId, idIn(c), request))
       })
     },
   }
