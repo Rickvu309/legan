@@ -7,7 +7,7 @@ import { account, bench, OTHER, REPO, SHARED, type Paired } from './testing/rout
 import { ownTokens, reportedTokens, type JobBefore, type Reported } from './tokens.ts'
 
 type Four = [number, number, number, number]
-type Ending = { type: string; tokens?: Reported }
+type Ending = { type: string; tokens?: Reported; costUsd?: number }
 
 const counts = ([fresh, cached, written, output]: Four): TokenCounts => ({ fresh, cached, written, output })
 const total = (models: Record<string, Four>) => ({ total: Object.fromEntries(Object.entries(models).map(([model, four]) => [model, counts(four)])) })
@@ -107,7 +107,8 @@ async function desk(options?: Parameters<typeof bench>[0]) {
     const spec = (await s.claim(at)).find(one => one.id === id)
     assert.ok(spec)
     await s.finish(at, id, spec.leaseToken, last)
-    return { id, lease: spec.leaseToken, tokens: (await s.run(id)).tokens }
+    const { tokens, costUsd } = await s.run(id)
+    return { id, lease: spec.leaseToken, tokens, costUsd }
   }
   const week = async (query: string) => {
     const res = await s.request('GET', `/api/runs/tokens?${query}`, { headers: s.person.headers })
@@ -175,6 +176,81 @@ test('a week leaves out Factory work that uses no AI program', async () => {
   assert.equal((await s.week(query)).body.rows.length, 1)
   await s.platform.db.query(`update runs_runs set work = '{"action":"checks"}' where id = $1`, [id])
   assert.deepEqual((await s.week(query)).body.rows, [])
+})
+
+test('in the recorded conversation, whose total holds the stopped turn, the job after it has its own cost', async () => {
+  const s = await desk()
+  const costs: (number | null)[] = []
+  for (const ending of recorded('continued.jsonl')) costs.push((await s.job('talk', ending)).costUsd)
+  assert.deepEqual(costs, [0.0003277, 0.00003118, 0.00003449, 0.00043142, 0.00015759])
+})
+
+const STOPPED = [{ ...DONE, costUsd: 0.00087658, tokens: total({ haiku: [2, 0, 6859, 38] }) }, { type: 'stopped', costUsd: 0.00096344, tokens: total({ haiku: [6, 6859, 6918, 59] }) }]
+
+async function costAfter(earlier: object[], next: object) {
+  const s = await desk()
+  for (const ending of earlier) await s.job('talk', ending)
+  return (await s.job('talk', { ...DONE, ...next })).costUsd
+}
+
+test('when the next total has forgotten the stopped turn, the job after it still has its own cost', async () => {
+  const next = { costUsd: 0.00119632, tokens: { ...total({ haiku: [10, 21057, 7130, 187] }), turn: counts([8, 21057, 271, 149]) } }
+  assert.equal(await costAfter(STOPPED, next), 0.00031974)
+  assert.equal(await costAfter([STOPPED[1]!], { costUsd: 0.00031974, tokens: { ...total({ haiku: [8, 21057, 271, 149] }), turn: counts([8, 21057, 271, 149]) } }), 0.00031974)
+})
+
+test('when nothing tells whether the total holds the stopped turn, the job after it has no cost', async () => {
+  const [done, stopped] = STOPPED
+  const costUsd = 0.00119632
+  const tokens = total({ haiku: [10, 21057, 7130, 187] })
+  assert.equal(await costAfter(STOPPED, { costUsd, tokens }), null)
+  assert.equal(await costAfter(STOPPED, { costUsd }), null)
+  assert.equal(await costAfter([done!, { type: 'stopped' }], { costUsd, tokens }), null)
+  assert.equal(await costAfter([done!, { ...stopped, costUsd: undefined }], { costUsd: 0.00128318, tokens: { ...total({ haiku: [14, 27916, 7189, 208] }), turn: counts([8, 21057, 271, 149]) } }), null)
+})
+
+test('the job after a draft whose check ran over time has its own calculated cost, or none', async () => {
+  const [done, { tokens, costUsd }] = [STOPPED[0]!, STOPPED[1]!]
+  const draft = { ...DONE, unchecked: true, costUsd, tokens }
+  const mine: Four = [8, 21050, 272, 149]
+  const forgotten = { costUsd: 0.00119638, ...reported([10, 21050, 7131, 187], mine) }
+  const kept = { costUsd: 0.00128324, ...reported([14, 27909, 7190, 208], mine) }
+  for (const next of [forgotten, kept]) assert.equal(await costAfter([done, draft], next), 0.0003198)
+  assert.equal(await costAfter([done, { ...draft, finished: true }], { ...kept, ...reported([14, 27909, 7190, 208]) }), 0.0003198)
+  assert.equal(await costAfter([done, draft], { ...forgotten, ...reported([10, 21050, 7131, 187]) }), null)
+  assert.equal(await costAfter([done, { ...draft, tokens: undefined }], forgotten), null)
+  assert.equal(await costAfter([done, { ...draft, costUsd: undefined }], kept), null)
+})
+
+test('after a stopped first job, a larger total that has forgotten it is the whole calculated cost, or none', async () => {
+  const larger: Four = [8, 90000, 7860, 60]
+  assert.equal(await costAfter([STOPPED[1]!], { costUsd: 0.0019133, ...reported(larger, larger) }), 0.0019133)
+  assert.equal(await costAfter([STOPPED[1]!], { costUsd: 0.0019133, ...reported(larger) }), null)
+})
+
+test('a total that began again is the whole calculated cost, also when it is higher than before', async () => {
+  const oneLower: Four = [1, 90000, 7860, 40]
+  const larger: Four = [8, 90000, 7860, 60]
+  for (const turn of [oneLower, undefined]) assert.equal(await costAfter(STOPPED, { costUsd: 0.0019026, ...reported(oneLower, turn) }), 0.0019026)
+  assert.equal(await costAfter([STOPPED[0]!], { costUsd: 0.0019133, ...reported(larger, larger) }), 0.0019133)
+})
+
+test('after a finished job, a smaller total that does not match the turn has no cost', async () => {
+  assert.equal(await costAfter([STOPPED[0]!], { costUsd: 0.0007661, ...reported([1, 0, 6000, 32], [1, 0, 5000, 20]) }), null)
+})
+
+test('after a finished job that reported tokens but no cost, the next job has no cost', async () => {
+  const silent = { ...STOPPED[0]!, costUsd: undefined }
+  assert.equal(await costAfter([silent], { costUsd: 0.00119638, ...reported([10, 21050, 7131, 187], [8, 21050, 272, 149]) }), null)
+})
+
+test('when earlier totals with the same tokens cost different amounts, the next job has its tokens but no cost', async () => {
+  const s = await desk()
+  const { tokens } = STOPPED[0]!
+  await s.job('talk', STOPPED[0]!)
+  await s.job('talk', { type: 'stopped', costUsd: 0.00096344, tokens })
+  const next = await s.job('talk', { ...DONE, costUsd: 0.00119638, ...reported([10, 21050, 7131, 187], [8, 21050, 272, 149]) })
+  assert.deepEqual([next.tokens, next.costUsd], [shown('haiku', [8, 21050, 272, 149]), null])
 })
 
 test('a conversation that moves to another program starts from zero there', async () => {

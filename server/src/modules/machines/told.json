@@ -14,6 +14,8 @@
       "agents": "Which agents are installed",
       "looked": "when the runner last checked them",
       "running": "which jobs are running",
+      "stopping": "which of them it was told to stop",
+      "looking": "whether it is checking the computer again right now",
       "version": "The runner's version",
       "repos": "You add a repository with `legan repo add`",
       "commands": "whether the computer can run commands in a sandbox",

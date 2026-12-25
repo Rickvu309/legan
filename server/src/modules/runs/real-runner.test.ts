@@ -17,6 +17,7 @@ import { runs, type RunsHandle, type RunView } from './index.ts'
 import { SETTLED_TOPICS } from './store.ts'
 
 const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
+const LOOK_EVERY_MS = 50
 const SESSION = 'b5a0c2d4-0000-4000-8000-000000000001'
 
 function agentScript(calls: string): string {
@@ -51,7 +52,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
 }
 
 async function until(check: () => Promise<boolean> | boolean, label: string, ms = 20_000, seen: () => Promise<string> | string = () => '') {
-  for (const end = Date.now() + ms; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 50))) if (await check()) return
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise(resolve => setTimeout(resolve, LOOK_EVERY_MS))) if (await check()) return
   throw new Error(`Timed out waiting for ${label}${await seen()}`)
 }
 
@@ -120,8 +121,13 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
     return [token, url, dir, homedir()].reduce((text, secret) => text.replaceAll(secret, '…'), runner.output()).trim().split('\n').slice(-15).join('\n')
   }
   const stateOf = async (runId: string) => (await handle.get(accountId, runId as RunView['id']))?.state ?? 'missing'
+  const untilLater = (check: () => Promise<boolean>, ...rest: [label: string, ms?: number, seen?: () => Promise<string>]) =>
+    until(() => {
+      platform.clock.advance(LOOK_EVERY_MS)
+      return check()
+    }, ...rest)
   const settled = (runId: string, states: string[], ms?: number) =>
-    until(async () => states.includes(await stateOf(runId)), `run ${runId} to reach ${states.join(' or ')}`, ms, async () => `. It is ${await stateOf(runId)}. The runner said last:\n${lastLines()}`)
+    untilLater(async () => states.includes(await stateOf(runId)), `run ${runId} to reach ${states.join(' or ')}`, ms, async () => `. It is ${await stateOf(runId)}. The runner said last:\n${lastLines()}`)
 
   const brief = await stored.put(accountId, { name: 'brief.md', body: new TextEncoder().encode('thuê văn phòng\n'), source: 'upload' })
   const run = await post('/api/runs', { requestId: 'real-1', sessionId: 'ses-real', issueId: 'MKT-1', agent: 'claude', message: '[summarize] the brief', files: [{ fileId: brief.id }] })
@@ -158,14 +164,14 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   assert.deepEqual(readFileSync(calls, 'utf8').trim().split('\n').slice(-2).map(line => (JSON.parse(line) as { resume: string | null }).resume), [SESSION, null])
 
   const slow = await post('/api/runs', { requestId: 'real-4', sessionId: 'ses-stop', agent: 'claude', message: '[wait] forever' })
-  await until(async () => ((await handle.events(accountId, slow.id))?.events.length ?? 0) >= 2, 'the slow run to start')
+  await untilLater(async () => ((await handle.events(accountId, slow.id))?.events.length ?? 0) >= 2, 'the slow run to start')
   const stopping = await post(`/api/runs/${slow.id}/stop`, {})
   assert.equal(stopping.state, 'stopping')
   await assert.rejects(settled(slow.id, ['done'], 1), /It is stopp(ing|ed)\. The runner said last:\n.*\w/)
   await settled(slow.id, ['stopped'])
 
   const killed = await post('/api/runs', { requestId: 'real-5', sessionId: 'ses-kill', agent: 'claude', message: '[wait] then die' })
-  await until(async () => ((await handle.events(accountId, killed.id))?.events.length ?? 0) >= 2, 'the doomed run to start')
+  await untilLater(async () => ((await handle.events(accountId, killed.id))?.events.length ?? 0) >= 2, 'the doomed run to start')
   runner.child.kill('SIGKILL')
   await runner.exited
   platform.clock.advance(61_000)

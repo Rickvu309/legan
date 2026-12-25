@@ -1,9 +1,20 @@
+import { nfc } from '../../platform/whole.ts'
+
 export type FileKind = 'txt' | 'md' | 'csv' | 'docx' | 'pptx' | 'xlsx' | 'pdf' | 'doc' | 'xls' | 'ppt' | 'img' | 'video' | 'other'
 export type TextStatus = 'ok' | 'none' | 'unsupported' | 'failed'
 export type TextLine = { text: string; page?: number; slide?: number; sheet?: string; row?: number }
 export type Extracted = { status: TextStatus; lines: TextLine[]; truncated: boolean; reason?: string }
 
 export const TEXT_LIMITS = { chars: 2_000_000, lines: 100_000 }
+export const HELD_CHARS: number = 2 * TEXT_LIMITS.chars
+export type Cut = { cut: string | null }
+export type ReadLine = TextLine | Cut
+export const CUT: Cut = { cut: 'too_long' }
+export const LATE: Cut = { cut: 'timeout' }
+export const LAST_PAGE: Cut = { cut: null }
+
+const LINE_FEED = 10
+const RETURN = 13
 
 const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
 
@@ -74,8 +85,7 @@ export function detect(head: Uint8Array, name: string): { kind: FileKind; conten
 }
 
 export function cleanText(value: string): string {
-  return value
-    .normalize('NFC')
+  return nfc(value)
     .replace(/\p{Cf}/gu, '')
     .replace(/[[\p{Cc}\p{Zl}\p{Zp}\s]--[\t]]+/gv, ' ')
     .replace(/ ?\t ?/g, '\t')
@@ -85,8 +95,7 @@ export function cleanText(value: string): string {
 
 export function cleanName(raw: string): string {
   const last = raw.split(/[/\\]/).pop() ?? ''
-  const cleaned = last
-    .normalize('NFC')
+  const cleaned = nfc(last)
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
@@ -111,15 +120,37 @@ export function decodePlain(bytes: Uint8Array): string {
   return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)
 }
 
-export function finish(raw: TextLine[]): Extracted {
+export function* linesOf(text: string, returns = true): Generator<string> {
+  let from = 0
+  for (let at = 0; at < text.length; at++) {
+    const code = text.charCodeAt(at)
+    if (code !== LINE_FEED && !(returns && code === RETURN)) continue
+    yield text.slice(from, at)
+    if (code === RETURN && text.charCodeAt(at + 1) === LINE_FEED) at++
+    from = at + 1
+  }
+  yield text.slice(from)
+}
+
+export async function finish(parts: Iterable<Iterable<ReadLine>> | AsyncIterable<Iterable<ReadLine>>): Promise<Extracted> {
   const lines: TextLine[] = []
   let chars = 0
-  for (const line of raw) {
-    const text = cleanText(line.text)
-    if (!text) continue
-    if (lines.length >= TEXT_LIMITS.lines || chars + text.length > TEXT_LIMITS.chars) return { status: 'ok', lines, truncated: true }
-    lines.push({ ...line, text })
-    chars += text.length
+  const cutShort = (reason: string | null): Extracted => {
+    if (lines.length) return { status: 'ok', lines, truncated: true }
+    return reason ? { status: 'failed', lines, truncated: false, reason } : { status: 'none', lines, truncated: false }
+  }
+  for await (const part of parts) {
+    for (const line of part) {
+      if ('cut' in line) return cutShort(line.cut)
+      if (!/\S/.test(line.text)) continue
+      const tooLong = line.text.length > HELD_CHARS
+      const text = cleanText(tooLong ? line.text.slice(0, HELD_CHARS) : line.text)
+      if (!text && !tooLong) continue
+      if (lines.length >= TEXT_LIMITS.lines || chars + text.length > TEXT_LIMITS.chars) return cutShort(CUT.cut)
+      if (text) lines.push({ ...line, text })
+      if (tooLong) return cutShort(CUT.cut)
+      chars += text.length
+    }
   }
   return { status: lines.length ? 'ok' : 'none', lines, truncated: false }
 }

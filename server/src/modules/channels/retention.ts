@@ -30,7 +30,7 @@ export async function deleteOldText(platform: Platform): Promise<Deleted> {
       const { rows } = await tx.query<{ raw_file_key: string | null }>(`select raw_file_key from channels_inbound where id = $3 and ${EXPIRED} for update skip locked`, [heldBefore, storedBefore, id])
       const row = rows[0]
       if (!row) return null
-      return clearInbound(tx, outbox, { id, ...row }, now)
+      return clearInbound(tx, outbox, { id, ...row }, now, { mark: true })
     })
     if (!removed) return
     deleted.inbound++

@@ -1,9 +1,20 @@
-import type { WorkOrder } from '../../../../../shared/index.ts'
-import { getState, patch } from '../../../lib/store.ts'
+import type { TestResult, WorkOrder } from '../../../../../shared/index.ts'
+import { getState, insert, patch } from '../../../lib/store.ts'
 import { missing, refusal } from '../demoStore.ts'
+import { nowISO } from '../kit/clock.ts'
 import { blueprintsFor, comesToNothing, fixOf, unmergedFor } from '../fix.ts'
 
 type Asked = { repository?: string | null; workOrder?: string }
+
+export function recordTestResult(sent: TestResult): TestResult {
+  const run = getState().testRuns?.find(one => one.id === sent.run)
+  if (!run) throw refusal(422, 'case_not_in_run', 'This test case is not in that test run. Add it, then record the result again.')
+  if (run.archivedAt) throw refusal(409, 'run_archived', `${run.key} is archived.`)
+  if (run.completedAt) throw refusal(409, 'run_ended', `${run.key} has ended.`)
+  const result = { ...sent, at: nowISO(), by: getState().session.me }
+  insert('testResults', result)
+  return result
+}
 
 export function fixTestResult(id: string, { repository, workOrder }: Asked, make: (words: Record<string, unknown>, blueprint: string | null) => WorkOrder) {
   const state = getState()

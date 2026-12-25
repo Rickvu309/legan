@@ -174,6 +174,11 @@ export function createRunner({
     return true
   }
 
+  function heardStop(run) {
+    run.told = true
+    dispatch(run, { type: 'stop', working: jobs.has(run) })
+  }
+
   function removeChatFolder(run) {
     const remove = () => {
       if ([...runs.values()].some(r => r !== run && r.folder === run.folder)) return
@@ -240,7 +245,7 @@ export function createRunner({
         const last = batch.at(-1)?.seq ?? 0
         run.pending = run.pending.filter(e => e.seq > last)
         run.acked = Math.max(run.acked, last)
-        if (answer?.stop) dispatch(run, { type: 'stop', working: jobs.has(run) })
+        if (answer?.stop) heardStop(run)
         if (run.state === 'settling' && !run.pending.length) dispatch(run, { type: 'acked' })
       }
     } finally {
@@ -390,8 +395,10 @@ export function createRunner({
     return source
   }
 
+  const modelOf = run => run.model ?? run.near?.model ?? null
+
   function agentEnded(run, error, source) {
-    if (run.hub) return error === null ? null : run.near?.end() ?? null
+    if (run.hub) return error === null ? null : run.near?.end(error) ?? null
     if (!source) return accounts.ended(run.agent, error)
     return error !== null && (source.refused() || signInRefused(run.agent, error) || /API Error: 403\b|unexpected status 403\b/.test(error)) ? { error: 'The AI address refused its key. Check the key on that computer, then try again.', reason: 'source_refused' } : null
   }
@@ -427,12 +434,12 @@ export function createRunner({
       dispatch(run, { type: 'spawned' })
       return (run.job.order ? checkAttempt : tryChecks)(run.job, buildContext(run))
     }
-    const { agent, model, prompt, job } = run
+    const { agent, prompt, job } = run
     const refusal = needsAgentHere(run) && (buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked }) ?? await signInProblem(run))
     if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
     const source = await sourceOf(run)
     return build(job, {
-      ...buildContext(run), agent, model, prompt, limitMs: buildMs, ...agentFor(run, source),
+      ...buildContext(run), agent, model: modelOf(run), prompt, limitMs: buildMs, ...agentFor(run, source),
       onAgent: () => dispatch(run, { type: 'spawned' }), onDone: () => dispatch(run, { type: 'finished' }),
       onSpent: event => { run.spent = spentAt(event) },
       onBuilt: built => { run.built = redactAll(built, secrets); save(run) },
@@ -550,7 +557,6 @@ export function createRunner({
 
   async function spawnAgent(run) {
     const { name, args, parser, defaultModel, stopSignal, envOf, reachOf } = AGENTS[run.agent]
-    const model = run.model ?? defaultModel
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
     let reach
     try {
@@ -580,6 +586,7 @@ export function createRunner({
       return dispatch(run, { type: 'fail', error: error.message, reason: error.reason })
     }
     if (run.state !== 'preparing' || lifetime.signal.aborted) return drop()
+    const model = modelOf(run) ?? defaultModel
     const tools = toolsOf(run, api.origin)
     let launched
     try {
@@ -1028,7 +1035,7 @@ export function createRunner({
     else if (command?.type === 'check') around.check(command).catch(error => log(`Couldn't tell Legan about the check of an address: ${error.message}`))
     else if (command?.type === 'stop') {
       const run = runs.get(command.runId)
-      if (run) dispatch(run, { type: 'stop', working: jobs.has(run) })
+      if (run) heardStop(run)
     } else log(`Ignored a command the runner doesn't know: ${command?.type}`)
   }
 
@@ -1056,10 +1063,11 @@ export function createRunner({
       const began = Date.now()
       const cut = new AbortController()
       try {
-        const running = [...runs.values()].filter(r => UNSETTLED.has(r.state)).map(r => r.id)
+        const working = [...runs.values()].filter(r => UNSETTLED.has(r.state))
+        const [running, stopping] = [working, working.filter(r => r.told)].map(list => list.map(r => r.id))
         polling = { sent: newest(), cut }
         const left = accounts.left().map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) }))
-        answer = await api.poll(facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...around.report(), running, version }), AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
+        answer = await api.poll(facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...around.report(), running, stopping, ...(seeing && answering && { looking: true }), version }), AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()

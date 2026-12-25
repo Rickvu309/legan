@@ -106,6 +106,8 @@ type Planning = {
   order?: number
 }
 
+export type OrderSource = { attempt: string; finding: number }
+
 export type WorkOrder = FactoryRecord & Planning & {
   outOfScope: string
   criteria: Criterion[]
@@ -119,6 +121,7 @@ export type WorkOrder = FactoryRecord & Planning & {
   latestAttempt: string | null
   acceptedAttempt: string | null
   latestDelivery: string | null
+  from?: OrderSource | null
 }
 
 export type CheckStatus = 'passed' | 'failed' | 'timed_out' | 'not_run'
@@ -528,7 +531,7 @@ export type TestStatus = 'untested' | 'passed' | 'failed' | 'blocked' | 'skipped
 
 export type TestFile = { fileId: string; name: string; size: number }
 
-export type TestedText = { title: string; preconditions: string; steps: TestStep[]; also?: string | null }
+export type TestedText = { title: string; preconditions: string; steps: TestStep[]; criterion?: string | null; also?: string | null }
 
 export type TestResult = {
   id: string
@@ -542,6 +545,7 @@ export type TestResult = {
   tested: TestedText
   workOrder?: string | null
   after?: string[]
+  undoes?: string
   recordedAt: string
   at?: string
   by?: string
@@ -550,6 +554,7 @@ export type TestResult = {
 export type TestRun = FactoryRecord & {
   cases: string[]
   attempt: string | null
+  workOrder?: string | null
   completedAt: string | null
   completedBy?: string | null
 }

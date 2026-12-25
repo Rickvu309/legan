@@ -2,20 +2,28 @@ import { useCallback, useMemo } from 'react'
 import type { TestCase, TestFile, TestResult, TestRun, TestStatus, WorkOrder } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
-import { ApiError, remote } from '../../../lib/remote/index.ts'
+import { ApiError } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
-import { getState, insert, remove, uid, useStore } from '../../../lib/store.ts'
+import { getState, uid, useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
 import { alsoOf } from '../caseLinks.ts'
 import { recordPath } from '../kit/kinds.ts'
-import { useRecords } from '../kit/useEdits.ts'
-import { casesIn, latestIds, readyAgain, resultIn, resultsOf, type Orders, type Results } from './model.ts'
+import { useEvery, useRecords } from '../kit/useEdits.ts'
+import { casesIn, criterionNow, latestIds, readyAgain, resultIn, resultsOf, standingsOf, type LastOf, type Orders, type Results } from './model.ts'
 import { useChanges } from '../kit/change.ts'
 import { nowISO } from '../kit/clock.ts'
+import { testResults, unsent, useTestResults } from './sending.ts'
 
 const NONE: never[] = []
 
-export const useResults = (): Results => resultsOf(useStore(s => s.testResults) ?? NONE)
+export const useResults = (): Results => resultsOf(useTestResults())
+
+export function useLast(project: string): LastOf {
+  const results = useResults()
+  const runs = useEvery('testRuns', project)
+  const requirements = useEvery('requirements', project)
+  return useMemo(() => standingsOf(results, runs, requirements), [results, runs, requirements])
+}
 
 export function useOrders(): Orders {
   const orders = useStore(s => s.workOrders) ?? NONE
@@ -40,26 +48,25 @@ export function useReadyAgain(project: string): number {
 export type Outcome = { status: TestStatus; step?: string | null; note?: string; files?: TestFile[] }
 
 export function recordResult(run: TestRun, testCase: TestCase, { status, step = null, note = '', files = [] }: Outcome): TestResult {
-  const now = nowISO()
+  const requirements = getState().requirements ?? NONE
   const second = alsoOf(testCase)
-  const also = second && getState().requirements?.find(one => one.id === second.requirement)?.criteria.find(one => one.id === second.criterion)?.text
   const result: TestResult = {
     id: uid('tsr'), project: run.project, run: run.id, case: testCase.id, status, step, note: note.trim(), files,
-    tested: { title: testCase.title, preconditions: testCase.preconditions, steps: testCase.steps, ...(also && { also }) }, after: latestIds((getState().testResults ?? []).filter(one => one.case === testCase.id)), recordedAt: now, ...(!remote() && { at: now, by: getState().session.me }),
+    tested: { title: testCase.title, preconditions: testCase.preconditions, steps: testCase.steps, criterion: criterionNow(testCase, requirements), ...(second && { also: criterionNow(second, requirements) }) },
+    after: latestIds(testResults().filter(one => one.case === testCase.id)), recordedAt: nowISO(),
   }
-  insert('testResults', result)
+  unsent.add(result)
   return result
 }
 
-export const takeBack = (result: TestResult): void => remove('testResults', result.id)
-
-const ARRIVES_WITHIN_MS = 4000
-
-const saved = (id: string): Promise<unknown> => Promise.race([remote()?.reached('testResults', id, 1), new Promise(resolve => setTimeout(resolve, remote() ? ARRIVES_WITHIN_MS : 0))])
+export function takeBack(result: TestResult): void {
+  unsent.takeBack(result, { ...result, id: uid('tsr'), status: 'untested', step: null, note: '', files: [], after: [result.id], undoes: result.id, recordedAt: nowISO() })
+}
 
 export async function fixResult(result: TestResult, to: { repository?: string | null; workOrder?: string } = {}): Promise<WorkOrder | null> {
   try {
-    await saved(result.id)
+    await unsent.send()
+    if (unsent.waiting().some(one => one.result.id === result.id)) throw new ApiError({ code: 'network', message: '', status: 0 })
     const { workOrder } = await factoryApi().fixTestResult(result.id, { requestId: ['fix', result.id, result.workOrder, to.workOrder].filter(Boolean).join('-'), ...to })
     toast(to.workOrder ? `${workOrder.key} linked` : `${workOrder.key} created`, { action: 'View', onAction: () => navigate(recordPath('workOrder', workOrder.key)) })
     return workOrder
@@ -75,7 +82,8 @@ export function useTester(): (result: TestResult | null | undefined) => { id: st
   const me = useStore(s => s.session.me)
   const people = useDisplayPeople()
   return useCallback(result => {
-    const id = result?.by ?? me
-    return { id, name: people.find(one => one.id === id)?.name ?? 'Someone who left' }
+    const by = result?.by ?? me
+    const person = people.find(one => one.id === by) ?? (people.length === 1 ? people[0] : undefined)
+    return { id: person?.id ?? by, name: person?.name ?? 'Someone who left' }
   }, [me, people])
 }

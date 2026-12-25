@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PAGES_STORIES, changes, landedLanes, staticRoots } from './changes.mjs'
+import { PAGES_STORIES, appTestReads, changes, landedLanes, staticRoots } from './changes.mjs'
 import { FACTORY } from './factory-lane.mjs'
 import { GROUPS } from './journeys-lane.mjs'
 import { LIST } from './products.mjs'
@@ -187,6 +187,18 @@ test('a pull request that changes only the prompt of a build tries it with the r
   for (const path of ['server/src/modules/machines/poll.ts', 'server/src/modules/runs/states.ts', 'server/src/modules/documents/index.ts']) assert.ok(!changes([path]).lanes.includes('install'), path)
 })
 
+test('a file outside app/ that an app test reads starts the static lane, and Nx knows it', () => {
+  const ROOT = join(import.meta.dirname, '..')
+  const read = new Set(globSync(['app/src/**/*.test.{ts,tsx,js,mjs}', 'app/scripts/**/*.test.mjs'], { cwd: ROOT }).flatMap(file =>
+    [...readFileSync(join(ROOT, file), 'utf8').matchAll(/['"`](?:\.\.\/)+((?:server|site|runner|cli)\/[\w./-]+\.\w+)['"`]/g)].map(found => found[1])))
+  assert.ok(read.has('server/src/modules/factory/changes.ts') && read.has('site/src/kept.js'))
+  for (const path of read) {
+    assert.ok(appTestReads.includes(path), `add ${path} to appTestReads in nx.json`)
+    assert.ok(changes([path]).lanes.includes('static'), path)
+  }
+  assertSelects(['server/src/modules/factory/changes.ts'], { lanes: ['static', ...buildCode.lanes], stories: null })
+})
+
 test('main runs every lane, and the costly ones when what they check changed since its last green run', () => {
   assert.deepEqual(landedLanes(['server/src/modules/factory/prompt.ts', 'docs/a.md']), [...everything.lanes, 'install'])
   assert.deepEqual(landedLanes(['runner/cli.mjs']), [...everything.lanes, 'install', 'windows'])
@@ -309,6 +321,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
     mkdirSync(join(dir, 'app/scripts'), { recursive: true })
     cpSync(join(import.meta.dirname, '../app/scripts/heavy-slot.mjs'), join(dir, 'app/scripts/heavy-slot.mjs'))
     cpSync(join(import.meta.dirname, '../app/scripts/retry-once.mjs'), join(dir, 'app/scripts/retry-once.mjs'))
+    cpSync(join(import.meta.dirname, '../app/scripts/a11y-width.mjs'), join(dir, 'app/scripts/a11y-width.mjs'))
     symlinkSync(join(import.meta.dirname, '../app/node_modules'), join(dir, 'app/node_modules'))
     writeFileSync(join(dir, '.gitignore'), 'node_modules\n')
     git('init', '-q')

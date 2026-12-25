@@ -1,6 +1,7 @@
 import { AlignmentType, BorderStyle, LineRuleType, Paragraph, Table, TableBorders, TableCell, TableLayoutType, TableRow, TextRun, WidthType } from 'docx'
 import type { HouseLook, LayoutNumbering, PageNumbering, TemplateFormats } from '../../../../shared/index.ts'
-import { nfc, withoutControls } from './inline.ts'
+import { nfc } from '../../platform/whole.ts'
+import { withoutControls } from './inline.ts'
 
 export type PageFormat = {
   width: number

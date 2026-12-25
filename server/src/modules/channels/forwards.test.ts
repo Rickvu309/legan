@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import type { AccountId } from '../../platform/index.ts'
 import type { RunView } from '../runs/index.ts'
+import { LARGE_MAIL } from './email/large.ts'
 import { MAX_CLAIM_ATTEMPTS } from './queue.ts'
 import { fixture, runner, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
 
@@ -191,6 +192,17 @@ test('a client mail forwarded to a work item’s address keeps the client’s te
   const [fourth] = await computer.claim()
   assert.ok(fourth)
   assert.equal((await view(s, accountId, fourth.id)).message, 'Add a date.', 'the quote names Legan’s address, so it is Legan’s own mail also when its id was changed on the way')
+  await computer.finish(fourth, 'Dated.')
+  await drain(s)
+
+  const { replyMs } = LARGE_MAIL
+  LARGE_MAIL.replyMs = 60_000
+  t.after(() => (LARGE_MAIL.replyMs = replyMs))
+  const long = 'Name both parties, and give each date in full. '.repeat(400).trim()
+  await receive(s, mail({ id: 'own-3', to: address, subject: 'Re: Lease', headers: [`In-Reply-To: ${sent?.headers?.['Message-ID']}`], parts: [{ type: 'text/plain', body: `${long}${quote}` }] }), address)
+  const [fifth] = await computer.claim()
+  assert.ok(fifth)
+  assert.equal((await view(s, accountId, fifth.id)).message, long, 'a long answer')
 })
 
 const SIGNED = 'An Nguyen\nLegal Director, Harbor Studio\n+84 24 0000 0000'

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { Blueprint, SpecProposal, SpecRevision, WorkOrder } from '../../../../../shared/index.ts'
 import { EMPTY, finished, readDraft, typedInto, verdictsOf, writeDraft, type SpecChange } from './draft.ts'
 import { gapsOf } from '../gaps.ts'
+import { besideFile, isNew, unexplained } from './said.ts'
 import { moveOf, nextRevision, nextStepOf } from './nextSteps.ts'
 import { evidenceShort, gapWords, plainText, ranked, resultOf, sinceOf, tookText, verdictShort } from './words.ts'
 
@@ -47,6 +48,26 @@ test('what is not proved is said for every check, criterion and missing part', (
   assert.equal(evidenceShort(gaps), 'Checks: 1 not run. Not all changes are shown')
   assert.equal(verdictShort([c('a'), c('b'), c('d')], { a: 'unmet', b: 'met' }), '1 not met, 1 of 3 criteria left to judge')
   assert.equal(verdictShort([c('a')], { a: 'met' }), 'The criterion is met')
+})
+
+test('a changed file the agent names nowhere is not explained, and without a list nothing is said about it', () => {
+  const files = ['a.ts', 'b.ts', 'c.ts', 'd.ts'].map(path => ({ path, change: 'modified' as const, added: 1, removed: 0 }))
+  const said = {
+    criteria: [{ id: 'c1', claim: 'done' as const, places: [{ path: 'a.ts', found: true, words: 'a.ts:12' }] }],
+    decisions: [{ chose: 'x', instead: '', why: '', path: { path: 'old.ts', found: true } }], differs: [], notRun: [], missing: [], alsoFound: ['c.ts has no test.'],
+  }
+  assert.deepEqual([...unexplained(said, [...files, { path: 'new.ts', from: 'old.ts', change: 'renamed', added: 0, removed: 0 }])], ['b.ts', 'd.ts'])
+  assert.deepEqual([...unexplained(undefined, files)], [])
+})
+
+test('the words after a file name stand beside its link, without the name once more', () => {
+  const beside = (words?: string) => besideFile({ path: 'a.test.ts', found: true, ...(words && { words }) })
+  assert.deepEqual([beside(), beside('a.test.ts: sums negatives'), beside('a.test.ts::TestSum'), beside('a.test.ts:12-20'), beside('a.test.ts (the loop)')], ['', 'sums negatives', 'TestSum', '12-20', '(the loop)'])
+})
+
+test('an attempt is of today when it has a list or its tests were looked at', () => {
+  const evidence = { repository: 'r', base: 'a', head: 'b', branch: 'x', files: [], patch: null, patchTruncated: false, redacted: false, checks: [] }
+  assert.deepEqual([isNew({ evidence }), isNew({ evidence: { ...evidence, touched: [] } }), isNew({ evidence: null })], [false, true, false])
 })
 
 test('a check that did not run never reads as a result', () => {
