@@ -256,7 +256,7 @@ export const machines: Module<MachinesHandle> = {
         }
       }
       const hint = body.version && isBehind(body.version) ? { newestRunner: LATEST_RUNNER_VERSION } : {}
-      const answerOf = (commands: RunnerCommand[]) => ({ commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...hint, ...((body.sourcesHeld || body.sources?.length) && { sources: ownSources.inUse() }), ...hub.news() })
+      const answerOf = (commands: RunnerCommand[]) => ({ commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...hint, ...((body.sourcesHeld || body.sources?.length) && { sources: ownSources.inUse(accountId) }), ...hub.news() })
       const waiting = wait()
       const soon = await within(waiting, beatMs)
       if (soon && revoked.signal.aborted) throw unauthorized()
@@ -370,7 +370,7 @@ export const machines: Module<MachinesHandle> = {
         })
         app.get('/runner/me', async c => {
           const { machineId, accountId } = await requireMachine(c)
-          return c.json({ machineId, accountsKey: await accountsKey(platform.db, accountId), hub: hubs.open(accountId), sources: ownSources.inUse() })
+          return c.json({ machineId, accountsKey: await accountsKey(platform.db, accountId), hub: hubs.open(accountId), sources: ownSources.inUse(accountId) })
         })
         app.delete('/runner/me', async c => {
           const { machineId, accountId } = await requireMachine(c)

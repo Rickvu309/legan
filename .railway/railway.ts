@@ -59,6 +59,7 @@ export default defineRailway(() => {
         'api/HUB',
         'api/HUB_ACCOUNTS',
         'api/OWN_SOURCES',
+        'api/OWN_SOURCES_ACCOUNTS',
         'api/LEGAN_LOOPBACK_PROXIES',
       ],
     },
