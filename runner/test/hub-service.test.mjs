@@ -260,6 +260,38 @@ for (const system of ['linux', 'darwin']) {
     assert.deepEqual([hubs.some(({ pid }) => alive(pid)), existsSync(join(here.home.home, 'hub'))], [false, false])
   })
 
+  test(`the uninstaller on ${system} ends a hub of its own Legan however its folder is written, and no hub of another`, POSIX, async t => {
+    const here = computer(t, { platform: system, name })
+    const own = here.home.home
+    const link = join(here.dir, 'a link')
+    symlinkSync(own, link)
+    const others = ['other', `copy${own}`, ...(system === 'linux' ? [`copy ${own}`] : [])].map(folder => `${here.dir}/${folder}`)
+    for (const folder of [own, ...others]) {
+      mkdirSync(join(folder, 'runner/current'), { recursive: true })
+      writeFileSync(join(folder, 'runner/current/cli.mjs'), 'setInterval(() => {}, 1000)')
+    }
+    const hubIn = async (folder, args = ['hub', 'service']) => {
+      const child = spawn(process.execPath, [`${folder}/runner/current/cli.mjs`, ...args], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+      t.after(() => child.kill('SIGKILL'))
+      await once(child, 'spawn')
+      return { child, record: await recordOf(child.pid) }
+    }
+    for (const [written, folder] of [[link, own], [`${here.dir}/x/../${name}`, own], [`${own}/`, own], [own, link], [`${here.dir}/x/../a link`, `${own}/../${name}`]]) {
+      const hub = await hubIn(written, ['hub', 'background'])
+      here.store.setLive({ ...hub.record, address: null })
+      const { status, stderr } = uninstall(here, { folder })
+      assert.equal(status, 0, stderr)
+      await eventually(() => hub.child.signalCode === 'SIGTERM', `the end of the hub in ${written}`)
+    }
+    const kept = []
+    for (const folder of others) kept.push(await hubIn(folder))
+    kept.push(await hubIn(own, ['hub', 'status']), await hubIn(own, ['service']))
+    here.store.setLive({ ...kept[0].record, address: null, before: kept.slice(1).map(({ record }) => record) })
+    const { status, stderr } = uninstall(here)
+    assert.equal(status, 0, stderr)
+    for (const { child } of kept) assert.deepEqual([child.exitCode, child.signalCode, alive(child.pid)], [null, null, true], child.spawnargs.join(' '))
+  })
+
   test(`the uninstaller on ${system} says so when it can’t reach systemd, and knows a hub only by its own two commands`, { skip: POSIX.skip || (system !== 'linux' && 'only systemd can be out of reach') }, async t => {
     const here = computer(t, { platform: system, name })
     await here.make().start()

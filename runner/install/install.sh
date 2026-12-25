@@ -141,14 +141,26 @@ legan_paths() {
   LEGAN_DOMAIN="gui/$(id -u)"
 }
 
+legan_is_home() {
+  case "$1/" in /*) [ "$(legan_resolve "$1/")" = "$(legan_resolve "$LEGAN_HOME")" ] ;; *) return 1 ;; esac
+}
+
 legan_is_hub() {
-  local said
+  local cli=/runner/current/cli.mjs program='' command='' said=''
   kill -0 "$1" 2>/dev/null || return 1
-  if [ -r "/proc/$1/cmdline" ]; then said=$(tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null || true)
-  else said=$(ps -ww -o command= -p "$1" 2>/dev/null || true)
+  if [ "$LEGAN_OS" = linux ]; then
+    while IFS= read -r -d '' said; do
+      case "$program $command $said" in *"$cli hub service"|*"$cli hub background") legan_is_home "${program%"$cli"}"; return ;; esac
+      program="$command"
+      command="$said"
+    done 2>/dev/null <"/proc/$1/cmdline"
+    return 1
   fi
-  case "$said" in *"$LEGAN_HOME/"*'cli.mjs hub service'*|*"$LEGAN_HOME/"*'cli.mjs hub background'*) return 0 ;; esac
-  return 1
+  said=$(ps -ww -o command= -p "$1" 2>/dev/null || true)
+  case "$said" in *"$cli hub service"|*"$cli hub background") said="${said%"$cli hub "*}" ;; *) return 1 ;; esac
+  until legan_is_home "$said"; do
+    case "$said" in *' '*) said="${said#* }" ;; *) return 1 ;; esac
+  done
 }
 
 legan_hub_pids() {
