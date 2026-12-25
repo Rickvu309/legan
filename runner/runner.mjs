@@ -43,6 +43,7 @@ const FACTS_MS = 500
 const FIRST_FACTS_MS = 3000
 const GATHER_MS = 3000
 const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
+const READS_COPY = new Set(['preparing', 'running', 'stopping', 'uploading'])
 const JOB_TALKS = new Set(['preparing', 'running', 'uploading'])
 const JOB_ENDS = { preparing: 'fail', running: 'ended', uploading: 'uploaded' }
 const GAP_STATUSES = new Set([502, 503, 504])
@@ -96,7 +97,7 @@ export function createRunner({
   let saveTimer = null
 
   const line = record => JSON.stringify(record) + '\n'
-  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.chat && { chat: true }), ...(r.pid && { pid: r.pid, command: r.command }), ...(r.kept && { kept: r.kept }), ...(r.read && { read: r.read }) })
+  const metaOf = r => ({ id: r.id, leaseToken: r.leaseToken, folder: r.folder, agent: r.agent, state: r.state, seq: r.seq, ...(r.chat && { chat: true }), ...(r.pid && { pid: r.pid, command: r.command }), ...(r.kept && { kept: r.kept }) })
 
   let snapshotted = null
 
@@ -159,7 +160,7 @@ export function createRunner({
       else if (effect.send) queue(run, effect.send)
     }
     if (run.state === 'ended') Object.assign(known(run.folder), run.sent)
-    if (run.seen?.commit && !UNSETTLED.has(run.state)) removeCopy(run)
+    if (run.copying && !READS_COPY.has(run.state)) removeCopy(run)
     if (run.state === 'ended' || run.state === 'lost') {
       clearInterval(run.beat)
       runs.delete(run.id)
@@ -509,20 +510,35 @@ export function createRunner({
     if (run.state === 'preparing') await spawnAgent(run)
   }
 
+  function markCopy(folder, copy) {
+    known(folder)
+    if (copy) state.folders[folder].copy = true
+    else delete state.folders[folder].copy
+    snapshot()
+  }
+
   function removeCopy(run) {
-    const { folder, cwd } = run
-    const removed = dropCopy(cwd).catch(error => log(`run ${run.id}: couldn't remove its copy of the repository: ${error.message}`)).finally(() => { if (copies.get(folder) === removed) copies.delete(folder) })
+    const { folder, cwd, copying } = run
+    run.copying = null
+    const removed = Promise.resolve(copying).catch(() => {}).then(() => dropCopy(cwd)).then(() => markCopy(folder, false)).catch(error => log(`${folder}: couldn't remove its copy of the repository: ${error.message}`))
+      .finally(() => { if (copies.get(folder) === removed) copies.delete(folder) })
     copies.set(folder, removed)
   }
 
   async function readRepository(run) {
     await copies.get(run.folder)
+    if (run.state !== 'preparing') return
     const repo = run.read && home.readRepos().find(({ key }) => key === run.read)
     try {
       await dropCopy(run.cwd)
-      if (run.read) run.seen = repo ? { repository: run.read, ...await copyRepository(repo, run.cwd, { signal: run.work.signal, log, fetched }) } : { repository: run.read, reason: 'not_ready' }
+      if (!run.read) return
+      if (!repo) return void (run.seen = { repository: run.read, reason: 'not_ready' })
+      if (run.state !== 'preparing') return
+      markCopy(run.folder, true)
+      run.copying = copyRepository(repo, run.cwd, { signal: run.work.signal, log, fetched })
+      run.seen = { repository: run.read, ...await run.copying }
     } catch (error) {
-      if (run.state !== 'preparing') return removeCopy(run)
+      if (run.state !== 'preparing') return
       log(`run ${run.id}: no copy of ${run.read ?? 'a repository'}: ${error.message}`)
       if (run.read) run.seen = { repository: run.read, reason: error.reason ?? 'failed' }
     }
@@ -840,10 +856,10 @@ export function createRunner({
         continue
       }
       await killOrphan(run.pid, run.command)
-      if (run.read && validFolder(run.folder)) removeCopy({ ...run, cwd: join(home.tasks, run.folder) })
       log(`run ${run.id}: it was working when the runner stopped, so it is reported as failed (runner_restarted).`)
       dispatch(run, { type: 'restarted' })
     }
+    for (const [folder, { copy }] of Object.entries(state.folders)) if (copy && validFolder(folder)) removeCopy({ folder, cwd: join(home.tasks, folder) })
   }
 
   function revoke() {
