@@ -11,6 +11,7 @@ import { deckFromJson, deckToJson } from './deckJson.ts'
 import { deckCheckRules, newDeckRules, toolDeckRules, openDeckRules, closedDeckRules } from './deckRules.ts'
 import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
+import type { Behind } from './origins.ts'
 import { documentScope } from './visibility.ts'
 import { TEMPLATE_FILE, chosenTemplate, templateChoices, templateFacts, titleBesideTemplate, toolTemplateRules, type ChosenTemplate } from './templates.ts'
 import { templateIdOf, toolOf, toolRules, type Tool } from './tools.ts'
@@ -240,8 +241,6 @@ const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 export const startOf = (runId: string): Date => new Date(Array.from(runId.slice('run_'.length, RUN_TIME)).reduce((time, digit) => time * 32 + CROCKFORD.indexOf(digit), 0))
 export const startedAfter = (one: string, other: string): boolean => one.slice(0, RUN_TIME) > other.slice(0, RUN_TIME)
 
-const UNKNOWN_ORIGIN = 'unknown'
-
 export type AgentWork = {
   outcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
   ask(accountId: AccountId, documentId: string, input: AskInput): Promise<RunView>
@@ -249,7 +248,7 @@ export type AgentWork = {
   onSettled(message: OutboxMessage<RunSettled>): Promise<void>
 }
 
-export function createAgentWork(platform: Platform, store: Store, records: WorkspaceHandle, stored: FilesHandle, runs: RunsHandle, decks: DecksHandle): AgentWork {
+export function createAgentWork(platform: Platform, store: Store, records: WorkspaceHandle, stored: FilesHandle, runs: RunsHandle, decks: DecksHandle, behindRun: Behind): AgentWork {
   const { db, clock, log } = platform
 
   const sharedIssue = async (accountId: AccountId, id: string | null): Promise<string | null> =>
@@ -398,6 +397,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const base = await asked(accountId, run, documentId)
     const checks = await checksOf(accountId, run)
     const outside = await runs.wroteOutside(accountId, run.id)
+    const behind = await behindRun(accountId, run.id)
     return lockedWithConversation(accountId, run, documentId, async tx => {
       const first = await store.remembered<Outcome>(tx, accountId, key)
       if (first) return first
@@ -411,7 +411,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const baseRev = base ? Number(base.base_rev) : null
         const own = base ? null : await store.versions.latest(tx, accountId, documentId, { applied: true })
         const same = own?.run === run.id && own.rev === doc.rev ? true : unchanged(base, doc)
-        const applied = same ? await store.commit(tx, accountId, doc, read.content, { origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id, unchecked: run.unchecked, checks, outside }) : null
+        const applied = same ? await store.commit(tx, accountId, doc, read.content, { origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id, unchecked: run.unchecked, checks, outside, behind }) : null
         if (applied?.status === 'applied') {
           await remembersBase(tx, accountId, run, doc.id, doc.kind, applied.rev, read.content, fileId)
           const kept = doc.kind === 'deck' ? 'The earlier slides are kept in the deck’s history.' : 'The earlier text is kept in the document’s history.'
@@ -467,7 +467,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const chosen = kind === 'document' ? await templateAsked(accountId, run) : null
     const written = read.ok ? (chosen ? await titleBesideTemplate(records, accountId, chosen.template, read.content) : read.title) : ''
     const checks = await checksOf(accountId, run)
-    const given = await runs.givenTo(accountId, run.id)
+    const behind = await behindRun(accountId, run.id)
     const session = issue ? null : await runs.session(accountId, run.sessionId)
     const projectId = issue ? issue.project : run.projectId ?? session?.projectId ?? null
     const project = !issue && typeof projectId === 'string' ? await records.get(accountId, 'projects', projectId) : null
@@ -486,11 +486,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const content = withoutTitle(read.content, title)
         const owner = issue?.assignee || issue?.creator || null
         const about = issue?.id ?? (run.issueId && (await records.closedIssues(accountId, [run.issueId], { tx })).has(run.issueId) ? run.issueId : null)
-        const { rows: handed } = await tx.query<{ id: string }>('select document_id as id from documents_runs where account_id = $1 and session_id = $2', [accountId, run.sessionId])
-        const madeFrom = [...given, ...handed.map(({ id }) => id)]
-        const isOlder = (await records.closedRefs(accountId, given.map(id => ({ id, at: new Date(run.createdAt) })), { tx })).some(({ again }) => again)
-        const closed = [...(isOlder ? [UNKNOWN_ORIGIN] : []), ...(await records.closedIssues(accountId, given, { onlyKnown: true, tx })), ...[...(await records.closedDocuments(accountId, madeFrom, { tx })).values()].flat()]
-        const copiedFor = [...new Set(closed)].filter(id => id !== about)
+        const copiedFor = behind.filter(id => id !== about)
         const place = { issue: about, ...(copiedFor.length && { copiedFor }), project: projectId, team, ...(scope.visibility === 'Only you' && !owner ? {} : scope), ...(outside && { outside }) }
         const at = clock.now().toISOString()
         const data = kind === 'deck'
