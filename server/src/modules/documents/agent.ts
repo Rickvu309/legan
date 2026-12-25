@@ -200,7 +200,7 @@ const LEFT_OUT = /^Legan left out (?:a private document|\d+ private documents)\.
 export const toldOutside = (text: string): string => text.split('\n\n').filter(part => !LEFT_OUT.test(part)).join('\n\n')
 
 function referencePath(title: string, kind: DocumentKind, taken: Set<string>): string {
-  const stem = title.normalize('NFC').replace(/[\p{Cc}\\/<>:"|?*]/gu, '').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 80).trim() || 'Untitled'
+  const stem = title.normalize('NFC').replace(/[\p{Cc}\\/<>:"|?*]/gu, '').replace(/^[.\s]+|(?<![.\s])[.\s]+$/g, '').slice(0, 80).replace(/[\uD800-\uDBFF]$/, '').trim() || 'Untitled'
   for (let n = 1; ; n++) {
     const path = `${REFERENCE_FOLDER}/${n === 1 ? stem : `${stem} (${n})`}${EXTENSION[kind]}`
     if (!taken.has(path.toLocaleLowerCase())) {

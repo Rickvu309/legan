@@ -819,3 +819,27 @@ test('an address makes up for a program that is signed out, and for nothing else
   assert.equal(await blocked(OLDER, PLAIN), null)
   assert.equal(await blocked(NEWER, 'github.com/acme/other'), 'repo_missing')
 })
+
+test('a job sent to an address by hand uses the model of the address, and one sent away from it does not take that model along', async () => {
+  const s = await start()
+  const desk = await s.computer('Desk')
+  await s.set({ models: { claude: 'opus' } })
+  await s.report(desk, [KEY])
+  const { source } = await s.only()
+  const sent = async (id: string, to: string) => {
+    const { status, body } = await s.post(`/api/runs/${id}/rerun`, { pick: { source: to } })
+    assert.equal(status, 200)
+    return [body.run.id, body.run.requestedModel, body.run.choice?.source, body.run.choice?.reason]
+  }
+  const run = await s.start()
+  assert.equal(run.requestedModel, 'opus')
+  assert.deepEqual(await sent(run.id, source), [run.id, 'big-model', source, 'sent_by_hand'])
+  assert.deepEqual(await sent(run.id, `claude/mark/${MARK}`), [run.id, 'opus', `claude/mark/${MARK}`, 'sent_by_hand'])
+  await sent(run.id, source)
+  const [job] = await s.jobs(desk, [KEY])
+  assert.equal(job?.id, run.id)
+  await s.finish(desk, run.id, job?.leaseToken ?? '', { type: 'failed', error: 'No more today.', reason: 'plan_limit' })
+  const [again, ...rest] = await sent(run.id, `claude/mark/${MARK}`)
+  assert.notEqual(again, run.id)
+  assert.deepEqual(rest, ['opus', `claude/mark/${MARK}`, 'sent_by_hand'])
+})

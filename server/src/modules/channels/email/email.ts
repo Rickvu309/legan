@@ -10,7 +10,6 @@ const MAX_TEXT_CHARS = 200_000
 const MAX_SUBJECT_CHARS = 1000
 const MAX_ATTACHMENTS = 50
 const MAX_IDS = 50
-export const MAX_LINES = 500_000
 
 export type Envelope = { from: string; to: string; rawSize: number }
 
@@ -87,7 +86,7 @@ export const CLOUDFLARE_AUTHSERV_ID: string = 'mx.cloudflare.net'
 export function cloudflareDmarc(fields: readonly HeaderField[], fromDomain: string): DmarcVerdict {
   const first = fields.find(field => field.name === 'authentication-results')
   if (!first) return { pass: false, why: 'no_results' }
-  const parts = stripComments(first.value).replace(/\s*=\s*/g, '=').split(';').map(part => part.trim()).filter(Boolean)
+  const parts = stripComments(first.value).split('=').map(side => side.trim()).join('=').split(';').map(part => part.trim()).filter(Boolean)
   const [authserv, ...results] = parts
   if ((authserv ?? '').split(/\s+/)[0]?.toLowerCase() !== CLOUDFLARE_AUTHSERV_ID) return { pass: false, why: 'not_cloudflare' }
   const dmarc = results
@@ -168,15 +167,6 @@ export function normalizeAddress(value: string): string | null {
   return address.length <= 254 && ADDRESS.test(address) ? address : null
 }
 
-export function hasTooManyLines(raw: Uint8Array): boolean {
-  let at = -1
-  for (let lines = 0; lines <= MAX_LINES; lines++) {
-    at = raw.indexOf(10, at + 1)
-    if (at < 0) return false
-  }
-  return true
-}
-
 export async function parseEmail(raw: Uint8Array, fields: readonly HeaderField[]): Promise<ParsedEmail> {
   const email = await PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer', maxPartCount: 500, maxNestingDepth: 50 })
   const mailbox = email.from && !email.from.group ? email.from : null
@@ -205,5 +195,18 @@ export async function parseEmail(raw: Uint8Array, fields: readonly HeaderField[]
     }),
     attachmentCount: email.attachments.length,
     automatic: automaticReasons(fields),
+  }
+}
+
+export type MailFiles = { files: { filename: string | null; body: Uint8Array }[]; total: number }
+
+const MAX_FILES = 20
+
+export async function mailFiles(raw: Uint8Array): Promise<MailFiles> {
+  const mail = await PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer' })
+  const kept = mail.attachments.filter(a => !(a.disposition === 'inline' && a.contentId && !a.filename))
+  return {
+    files: kept.slice(0, MAX_FILES).map(({ filename, content }) => ({ filename, body: typeof content === 'string' ? Buffer.from(content) : new Uint8Array(content) })),
+    total: kept.length,
   }
 }

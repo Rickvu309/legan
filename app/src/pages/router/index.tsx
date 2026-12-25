@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useState, type MouseEvent, type ComponentProps, type ReactNode } from 'react'
+import type { AgentRun } from '../../../../shared/index.ts'
 import { Button, Crumbs, Icon, Panel, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, useHotkey } from '../../design-system/index.ts'
 import { useAccounts } from '../../lib/accounts/accounts.ts'
 import { computersOf } from '../../lib/agent/computer.ts'
@@ -13,7 +14,10 @@ import { recentText, whenText } from '../../lib/when.ts'
 import { happened, type Past } from './happened.ts'
 import { headlineOf } from './headline.ts'
 import { HubHome, HubPage } from './hub.tsx'
+import { thisWeek } from './hubTokens.ts'
+import { Tokens, useHubWeek } from './hubUsage.tsx'
 import { crumbLabel, removalText } from './hubFacts.ts'
+import { JOB_GROUPINGS, JOB_WORDS } from './jobTokens.ts'
 import { jobsOn, runningNow, type Job } from './jobs.ts'
 import { MODELS, ROUTER, computerPath, hubPath, movedTo } from './moved.ts'
 
@@ -65,14 +69,31 @@ const PastRow = ({ job: { title, state, at, says, to }, time }: { job: Past; tim
   )
 }
 
-function WhatHappened() {
+function useNewestEnd(): string {
+  return useStore(s => (s.agentRuns ?? NONE).reduce((newest, { endedAt }: AgentRun) => endedAt && endedAt > newest ? endedAt : newest, ''))
+}
+
+function Work() {
+  const current = thisWeek()
+  const now = useHubWeek('', current, 'jobs', useNewestEnd())
+  const hub = useStore(s => !!s.hubs?.length)
+  return (
+    <>
+      <WhatHappened since={now.answer?.week?.since ?? null} />
+      <Tokens key={current} id="" call="jobs" groupings={JOB_GROUPINGS} words={JOB_WORDS} current={current} now={now}
+        description={`Tokens your jobs used, as each program reported them.${hub ? ' Jobs through a hub are counted here and on the hub’s page.' : ''}`} />
+    </>
+  )
+}
+
+function WhatHappened({ since }: { since: string | null }) {
   const time = useTime()
   const [shown, setShown] = useState(FIRST)
   const runs = useStore(s => s.agentRuns) ?? NONE
   const sessions = useStore(s => s.agentSessions) ?? NONE
   const computers = useStore(s => s.computers)
   const factory = useStore(factoryOn)
-  const jobs = useMemo(() => happened({ runs, sessions, computers, factory }), [runs, sessions, computers, factory])
+  const jobs = useMemo(() => happened({ runs, sessions, computers, factory, since }), [runs, sessions, computers, factory, since])
   return (
     <SettingsSection className="s-section" title="What happened" description="Your latest jobs, and why each ran where it did.">
       <SettingsCard flush>
@@ -116,7 +137,7 @@ function Home({ Parts }: { Parts: NonNullable<typeof actions.Computers> }) {
       {!none && <Parts at={AI_AT} id={null} />}
       {!none && <Parts at={WORK_AT} id={null} />}
       <HubHome />
-      {(!none || ran) && <WhatHappened />}
+      {(!none || ran) && <Work />}
     </SettingsPage>
   )
 }
