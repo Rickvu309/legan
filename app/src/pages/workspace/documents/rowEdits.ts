@@ -42,6 +42,8 @@ export const numberText = (value: number, locale = 'vi-VN') => value.toLocaleStr
 const MOST_ROOM = 24
 type AmountStyle = CSSProperties & { '--amount': string }
 
-export const amountStyle = (texts: readonly string[]): AmountStyle => ({
-  '--amount': `calc(${Math.min(MOST_ROOM, Math.max(0, ...texts.map(text => text.length)))} * .68 * var(--text-xs) + 2 * var(--space-2))`,
-})
+export function amountStyle(texts: readonly string[]): AmountStyle {
+  let longest = 0
+  for (const text of texts) longest = Math.max(longest, text.length)
+  return { '--amount': `calc(${Math.min(MOST_ROOM, longest)} * .68 * var(--text-xs) + 2 * var(--space-2))` }
+}
