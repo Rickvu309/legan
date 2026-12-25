@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlink
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { dirname, extname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fakeBackend } from '../test/fake-backend.mjs'
 import { sandboxState } from '../sandbox.mjs'
@@ -110,6 +110,13 @@ function showLogins() {
     const { stdout, stderr, error } = spawnSync('loginctl', ['--no-pager', ...args], { encoding: 'utf8' })
     console.log(`\n--- loginctl ${args.join(' ')}\n${error?.message ?? (stdout + stderr).trim()}`)
   }
+}
+
+export function faultOf(file, closing, { args = [], env = process.env } = {}) {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [file, ...args], { encoding: 'utf8', env })
+  console.log(stdout + stderr)
+  if (status !== 0) return `${basename(file)} failed.`
+  return stdout.trimEnd().endsWith(closing) ? null : `${basename(file)} did not run: it ended without “${closing}”`
 }
 
 const bump = version => version.replace(/\d+$/, n => String(Number(n) + 1))
@@ -430,11 +437,12 @@ async function main() {
         const { fix = [] } = await sandboxState() ?? {}
         const setup = spawnSync('bash', ['-ec', [...(fix.length ? ['sudo apt-get update -q', ...fix] : []), 'npm install --silent --no-audit --no-fund --prefix "$1" @anthropic-ai/claude-code@2.1.347 @openai/codex@0.177.3'].join('\n'), '-', tools], { encoding: 'utf8' })
         assert.equal(setup.status, 0, setup.stdout + setup.stderr)
-        const check = spawnSync(process.execPath, [join(import.meta.dirname, 'build-check.mjs'), '--need-sandbox'], { encoding: 'utf8', env: { ...process.env, LEGAN_CLAUDE: join(tools, 'node_modules/.bin/claude'), LEGAN_CODEX: join(tools, 'node_modules/.bin/codex') } })
-        console.log(check.stdout + check.stderr)
-        const escape = spawnSync(process.execPath, [join(import.meta.dirname, 'escape-check.mjs')], { encoding: 'utf8' })
-        console.log(escape.stdout + escape.stderr)
-        assert.deepEqual([check.status, escape.status], [0, 0], 'a build could leave its folder, or could not work inside it')
+        const env = { ...process.env, LEGAN_CLAUDE: join(tools, 'node_modules/.bin/claude'), LEGAN_CODEX: join(tools, 'node_modules/.bin/codex') }
+        const faults = [
+          faultOf(join(import.meta.dirname, 'build-check.mjs'), 'The build check passed.', { args: ['--need-sandbox'], env }),
+          faultOf(join(import.meta.dirname, 'escape-check.mjs'), 'The escape check passed.'),
+        ]
+        assert.deepEqual(faults.filter(Boolean), [], 'a build could leave its folder, or could not work inside it')
       })
       await step('the real Claude Code and the real Codex ask only the source they were given, with the source’s own key', async () => {
         const check = spawnSync(process.execPath, ['--test', ...['source', 'codex-source'].map(name => join(import.meta.dirname, `../test/${name}.test.mjs`))], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_REAL_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
