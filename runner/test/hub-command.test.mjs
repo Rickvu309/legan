@@ -129,6 +129,8 @@ test('a name, a list of models and a key are read as a person types them', () =>
   assert.deepEqual(readModels('qwen3:30b, org/model , qwen3:30b'), ['qwen3:30b', 'org/model'])
   assert.throws(() => readModels('two words'))
   assert.equal(readKey(`${KEY} `), KEY)
+  assert.equal(readKey('k'.repeat(8)), 'k'.repeat(8))
+  assert.throws(() => readKey('k'.repeat(7)), { message: 'That key is too short: Legan needs at least 8 characters to keep it out of what it shows. Copy it again.' })
   for (const bad of ['', 'two words', 'sk-é', `sk-1\nsk-2`]) assert.throws(() => readKey(bad), error => !error.message.includes('sk-'))
   const account = (label, form, models) => newAccount({ kind: 'local', label, form, address: 'http://localhost', models })
   const [every, some, other] = [account('every', 'anthropic', null), account('some', 'anthropic', ['a']), account('other', 'responses', null)]
