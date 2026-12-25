@@ -33,6 +33,7 @@ export const noticeWhy = (entry: Pick<BotEntry, 'subkind'>): string | null => KI
 export function heldWhy({ heldBack, channel }: Pick<BotEntry, 'heldBack' | 'channel'>): string | null {
   if (!heldBack) return null
   const name = channelName(channel)
+  if (heldBack === 'lost_contact') return `This may not have ${name ? `reached ${name}` : 'arrived'}: I lost contact while sending.`
   const why = HELD[heldBack]
   return `Not sent${name ? ` to ${name}` : ''}${why ? `: ${why}` : ''}.`
 }
