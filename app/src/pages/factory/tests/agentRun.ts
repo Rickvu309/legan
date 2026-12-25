@@ -20,12 +20,14 @@ export const agentCases = (run: TestRun, cases: Cases, results: Results): string
   return !result || !!result.agent
 })
 
+const MAX_AT_ONCE = 20
+
 export type Ask = { count: number; total: number; reason: string | null }
 
 export function askOf(run: TestRun, cases: Cases, results: Results): Ask | null {
   if (!run.attempt || run.completedAt || run.archivedAt || (run.agentRun && isActive(run.agentRun))) return null
   const total = casesIn(run, results).length
-  const count = agentCases(run, cases, results).length
+  const count = Math.min(agentCases(run, cases, results).length, MAX_AT_ONCE)
   if (count) return { count, total, reason: null }
   return total && !byCommand(run, cases, results).length ? { count, total, reason: 'The agent only runs test cases whose proof is a command.' } : null
 }

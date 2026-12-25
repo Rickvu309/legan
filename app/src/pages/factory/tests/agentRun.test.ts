@@ -25,6 +25,14 @@ test('the agent takes the cases a command proves, until a person has a result, a
   assert.deepEqual(agentCases(run(), new Map([...cases, ['a', testCase('a', { archivedAt: AT })]]), resultsOf([])), ['b', 'e'])
 })
 
+test('the button counts the 20 test cases that the agent takes at once, however many are left', () => {
+  const asked = (n: number) => {
+    const many = Array.from({ length: n }, (_, i) => testCase(`m${i}`))
+    return askOf(run({ cases: many.map(({ id }) => id) }), new Map(many.map(one => [one.id, one])), resultsOf([]))
+  }
+  assert.deepEqual([20, 21, 25].map(asked), [20, 21, 25].map(total => ({ count: 20, total, reason: null })))
+})
+
 test('nothing is offered without an attempt, in a run that ended, while the agent works, or when people tested it all', () => {
   const none = resultsOf([])
   for (const extra of [{ attempt: null }, { completedAt: AT }, { archivedAt: AT }, { agentRun: agentRun() }, { agentRun: agentRun({ state: 'stopping' }) }]) assert.equal(askOf(run(extra), cases, none), null)
