@@ -71,8 +71,8 @@ test('the server lane runs its cached steps in one part and its tests in the par
   const start = workflow.indexOf('\n  server:\n')
   const job = workflow.slice(start, workflow.indexOf('\n\n  ', start + 1))
   assert.ok(job.includes('part: ${{ fromJSON(needs.changes.outputs.lanes).server }}'))
-  assert.ok(job.includes("- run: node ci/run.mjs server:static\n        if: matrix.part == 'static'\n"))
-  assert.ok(job.includes("- if: matrix.part != 'static'\n        run: node ci/run.mjs server --shard \"${{ matrix.part }}\"\n"))
+  assert.ok(job.includes("- run: exec node ci/run.mjs server:static\n        if: matrix.part == 'static'\n"))
+  assert.ok(job.includes("- if: matrix.part != 'static'\n        run: exec node ci/run.mjs server --shard \"${{ matrix.part }}\"\n"))
   assert.equal(job.match(/ci\/run\.mjs/g).length, 2)
 })
 
