@@ -75,10 +75,10 @@ const place = (name: string, path: string, box: string, row: string, height: num
 
 const HEAD = '.panel-head'
 
-export const HeaderPlain = place('A name in a page header, a saved view', '/view/launch-by-owner', `${HEAD} .crumb-item:last-child .crumb-label`, HEAD, 44)
+export const HeaderPlain = place('A name in a page header, a saved view', '/view/launch-by-owner', `${HEAD} .crumb-item:not(.crumb-parent) .crumb-label`, HEAD, 44)
 export const HeaderIssue = place('A name in a page header, an issue', '/issue/ADV-82', '.iss-crumb-title', HEAD, 44)
 export const HeaderIssueTeam = place('A name in a page header, the team of an issue', '/issue/ADV-82', '.iss-crumb-team-name', HEAD, 44)
-export const HeaderProject = place('A name in a page header, a project', `/project/${PROJECT}`, `${HEAD} .crumb-item:last-child .ws-crumb-name`, HEAD, 44)
+export const HeaderProject = place('A name in a page header, a project', `/project/${PROJECT}`, `${HEAD} .crumb-item:not(.crumb-parent) .ws-crumb-name`, HEAD, 44)
 export const HeaderDocument = place('A name in a page header, a document', '/document/q1-brief', '.ws-crumb-title', HEAD, 44)
 export const HeaderTeamIssues = place('A name in a page header, the issues of a team', `/team/${TEAM}/issues`, `${HEAD} .il-crumb`, HEAD, 44)
 
