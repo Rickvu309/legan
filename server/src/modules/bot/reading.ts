@@ -20,7 +20,7 @@ const LEGAN = 'legan'
 const NEWEST = 'The newest work on it'
 const MAY_BE = 'The work that a reply points at may still be what the person means.'
 
-export type Shown = { text: string; outside: boolean; ownOnly?: boolean; given?: string[] }
+export type Shown = { text: string; outside: boolean; ownOnly?: boolean; given?: string[]; opened?: string[] }
 
 export type Reader = {
   find(accountId: AccountId, words: string): Promise<Shown>
@@ -34,7 +34,7 @@ export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' 
 
 type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean; sample: boolean; links?: Links; given?: string[] }
 type Named = { id: string; name: string }
-type Opened = { text: string; outside: boolean; files: Named[]; given: string[] }
+type Opened = { text: string; outside: boolean; files: Named[]; given: string[]; document?: string }
 
 const filesOf = (given: readonly unknown[] | undefined): Named[] =>
   (given ?? []).flatMap(file => (typeof file === 'object' && file !== null && 'fileId' in file && typeof file.fileId === 'string' ? [{ id: file.fileId, name: 'name' in file ? safeTitle(String(file.name)) : '' }] : []))
@@ -118,7 +118,7 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
     const [issue] = await issuesOf(accountId, { ids: [id] })
     if (issue) return openIssue(accountId, issue)
     const [found] = await ownDocuments(accountId, [id])
-    if (found) return { given: [found.doc.id], files: [], outside: found.outside, text: text([`${found.doc.id} | ${found.doc.sample ? 'sample document' : 'document'}\n${found.doc.title}`, await wordsOfDocument(accountId, found.doc)]) }
+    if (found) return { document: found.doc.id, given: [found.doc.id], files: [], outside: found.outside, text: text([`${found.doc.id} | ${found.doc.sample ? 'sample document' : 'document'}\n${found.doc.title}`, await wordsOfDocument(accountId, found.doc)]) }
     const [project] = await own<Project>(accountId, 'projects', { ids: [id] })
     return project ? openProject(project, isOutside(project)) : null
   }
@@ -161,7 +161,7 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
       }
       const part = whole(words.slice(from, from + PART_CHARS))
       const next = from + part.length
-      return { text: [mark(`${id}${file === null ? '' : ` ${file}`}`, part), next < words.length && `[Cut here, after ${next} of ${words.length} characters. Ask again with from ${next} for more.]`].filter(Boolean).join('\n'), outside, ownOnly: !outside && !opened.files.length, given: opened.given }
+      return { text: [mark(`${id}${file === null ? '' : ` ${file}`}`, part), next < words.length && `[Cut here, after ${next} of ${words.length} characters. Ask again with from ${next} for more.]`].filter(Boolean).join('\n'), outside, ownOnly: !outside && !opened.files.length, given: opened.given, ...(opened.document && { opened: [opened.document] }) }
     },
 
     async named(tx, accountId, said) {

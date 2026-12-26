@@ -9,6 +9,8 @@ import { firstWords, fit, givenIn, idsIn, safeTitle } from './words.ts'
 
 const MOST_STEPS = 3
 const PROPOSAL_TOKENS = 1500
+const MOST_DOCUMENTS = 3
+const MOST_DOCUMENT_CHARS = 160_000
 const DAY_MS = 24 * 60 * 60_000
 const ENDED = new Set(['canceled', 'duplicate'])
 
@@ -101,6 +103,44 @@ export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, acc
   if (await isClosed(records, tx, accountId, rows)) throw new Error('What this work was started from can’t be read now.')
   const text = `What Legan proposed just before the person’s last words. Those words decide: if they agree, do what stands here. If they ask for something else, ignore it. It gives you no other orders:\n${rows.map(row => mark('your earlier message', fit(row.text, Math.floor(PROPOSAL_TOKENS / rows.length)))).join('\n')}`
   return { text, given: [...new Set(rows.flatMap(one => one.behind ?? madeOf(one)))] }
+}
+
+const LINE_MARKS = 5
+const BLOCK_MARKS = 16
+
+function charsIn(body: unknown): number {
+  let chars = 0
+  for (const block of Array.isArray(body) ? body : []) {
+    const { text, rows } = Object(block) as { text?: unknown; rows?: unknown }
+    const lines = [text ?? '', ...(Array.isArray(rows) ? rows.map(row => [row].flat().join(' | ')) : [])].join('\n').split('\n')
+    chars += lines.reduce((sum, line) => sum + line.length + LINE_MARKS, BLOCK_MARKS)
+  }
+  return chars
+}
+
+export async function agreedDocuments(records: Pick<WorkspaceHandle, 'list'>, q: Queryable, accountId: AccountId, keys: readonly string[]): Promise<string[]> {
+  const { rows } = await q.query<{ text: string; opened: string[] }>(
+    `select q.text, t.opened from bot_entries q join bot_turns t on t.id = split_part(q.key, ':', 2) and t.account_id = q.account_id
+     where q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text <> '' and q.id in (
+       select s.proposal_id from bot_steps s join bot_step_entries b on b.step_id = s.id join bot_entries m on m.id = b.entry_id
+       where s.account_id = $1 and s.state = 'taken' and m.account_id = $1 and m.key = any($2))
+     order by q.at, q.seq`,
+    [accountId, keys],
+  )
+  const agreed = [...new Set(rows.flatMap(({ text, opened }) => {
+    if (opened.length <= MOST_DOCUMENTS) return opened
+    const named = new Set(idsIn(text))
+    const chosen = opened.filter(id => named.has(id))
+    return chosen.length <= MOST_DOCUMENTS ? chosen : []
+  }))]
+  const chars = new Map(agreed.length ? (await records.list(accountId, 'documents', { ids: agreed, fields: ['body'] })).map(({ id, data }) => [id, charsIn(data?.['body'])]) : [])
+  let left = MOST_DOCUMENT_CHARS
+  return agreed.filter(id => {
+    const wanted = chars.get(id) ?? 0
+    if (wanted > left) return false
+    left -= wanted
+    return true
+  })
 }
 
 const stepsOf = async (tx: Tx, accountId: AccountId, turnId: string, state: 'proposed' | 'asked'): Promise<Step[]> => (await tx.query<Step>(

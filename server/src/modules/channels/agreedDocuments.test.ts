@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import { signIn } from './testing/support.ts'
+import { talking } from './testing/talking.ts'
+
+const FAILS = [{ seq: 1, type: 'started' }, { seq: 2, type: 'failed', error: 'Out of credit' }]
+
+const rules = (n: number) => ({ title: `Rules ${n}`, issue: null, owner: null, body: [{ type: 'p', text: `Rule ${n} says to open at eight.` }] })
+
+async function withDocuments(t: TestContext, made: number | readonly Record<string, unknown>[] = 1) {
+  const c = await talking(t)
+  let writes = 0
+  const write = async (collection: string, id: string, op: 'put' | 'patch' | 'delete', data: Record<string, unknown> = {}, accountId = c.accountId, baseRev?: number) => {
+    const [result] = await c.records.mutate<string>(accountId, 'browser', [{ mutationId: `w-${++writes}`, collection, id, op, ...(op !== 'delete' && { data }), ...(baseRev !== undefined && { baseRev }) }])
+    assert.equal(result?.status, 'applied')
+  }
+  for (const [i, data] of (typeof made === 'number' ? Array.from({ length: made }, (_, n) => rules(n + 1)) : made).entries()) await write('documents', `doc-rules${i + 1}`, 'put', data)
+  const propose = async (open: readonly string[], text: string) => {
+    await c.write('Look at my rules. Say what you would cut and ask me')
+    const turn = await c.turn()
+    assert.match(await turn.use('find_work', { words: 'Rules' }), /doc-rules1/)
+    for (const id of open) assert.match(await turn.use('read_work', { id }), /open at eight/)
+    await turn.done(`${text}\nLEGAN_ASKS: Is that fine?`)
+    await c.settle()
+    c.platform.clock.advance(1000)
+  }
+  const agree = async (item?: string) => {
+    await c.write('Yes, do exactly that')
+    const turn = await c.turn()
+    assert.match(await turn.use(item ? 'continue_work' : 'start_work', { ...(item && { item }), messages: turn.ids }), /goes with it/)
+    await turn.done()
+    await c.settle()
+  }
+  const started = async () => {
+    const [run] = await c.work()
+    assert.ok(run)
+    const view = await c.s.runs.get(c.accountId, run.id)
+    return { run, sources: view?.sources.toSorted(), has: [...run.prompt.matchAll(/Rule (\d) says/g)].map(found => Number(found[1])).toSorted() }
+  }
+  return { ...c, put: write, propose, agree, started }
+}
+
+test('work that the person agrees to gets the document the proposal was made from, and so does the work when it is tried again', async t => {
+  const c = await withDocuments(t, 2)
+  await c.propose(['doc-rules1'], 'I would cut the first rule.')
+  await c.agree()
+  const first = await c.started()
+  assert.deepEqual([first.sources, first.has, first.run.mode, first.run.web], [['doc-rules1'], [1], 'work', true])
+  await c.computer.events(first.run, FAILS)
+  await c.settle()
+  c.platform.clock.advance(1000)
+  await c.write('Try again')
+  const turn = await c.turn()
+  assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: turn.ids }), /^Noted\./)
+  await turn.done()
+  await c.settle()
+  const again = await c.started()
+  assert.deepEqual([again.has, again.run.mode, again.run.web], [[1], 'work', true])
+  assert.match(again.run.prompt, /I would cut the first rule\./)
+  assert.equal((await c.records.list(c.accountId, 'documents')).length, 2)
+})
+
+test('a yes that answers the question of a work gives it the document of the newer proposal', async t => {
+  const c = await withDocuments(t)
+  await c.asked('Write a memo')
+  await c.settle()
+  const [memo] = await c.work()
+  assert.ok(memo)
+  await c.computer.events(memo, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: 'For whom?' }])
+  await c.settle()
+  c.platform.clock.advance(1000)
+  await c.propose(['doc-rules1'], 'I would cut the first rule.')
+  await c.agree('ISS-1')
+  assert.deepEqual((await c.started()).has, [1])
+})
+
+test('an answer starts without a document that was closed to Legan after the proposal', async t => {
+  const c = await withDocuments(t)
+  await c.put('issues', 'SHUT-1', 'put', { title: 'Salary', importedPrivate: true, project: null })
+  await c.asked('Write a memo')
+  await c.settle()
+  const [memo] = await c.work()
+  assert.ok(memo)
+  await c.computer.events(memo, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: 'For whom?' }])
+  await c.settle()
+  c.platform.clock.advance(1000)
+  await c.propose(['doc-rules1'], 'I would cut the first rule.')
+  await c.put('documents', 'doc-rules1', 'patch', { issue: 'SHUT-1' })
+  await c.write('Yes, do exactly that')
+  const turn = await c.turn()
+  const [item] = (await c.items()).filter(one => one.title === 'Write a memo')
+  assert.match(await turn.use('continue_work', { item: item?.id, messages: turn.ids }), /^Noted/)
+  await turn.done()
+  await c.settle()
+  const { run, has } = await c.started()
+  assert.deepEqual(has, [])
+  assert.doesNotMatch(run.prompt, /I would cut the first rule/)
+})
+
+test('a document that the conversation already has is listed once when a yes brings it again', async t => {
+  const c = await withDocuments(t)
+  await c.propose(['doc-rules1'], 'I would cut the first rule.')
+  await c.agree()
+  const first = await c.started()
+  assert.deepEqual(first.has, [1])
+  await c.computer.events(first.run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: 'All of it?' }])
+  await c.settle()
+  c.platform.clock.advance(1000)
+  await c.propose(['doc-rules1'], 'I would cut half of the first rule.')
+  await c.agree('ISS-1')
+  const next = await c.started()
+  assert.deepEqual([next.sources, next.has], [['doc-rules1'], [1]])
+})
+
+for (const [what, text, expected] of [
+  ['the one that the proposal names', 'I would cut a rule in doc-rules2.', [2]],
+  ['none when the proposal names none', 'I would cut a rule.', []],
+  ['none when it names all four', 'I would cut doc-rules1, doc-rules2, doc-rules3 and doc-rules4.', []],
+] as const) test(`of four opened documents the work gets ${what}`, async t => {
+  const c = await withDocuments(t, 4)
+  await c.propose(['doc-rules1', 'doc-rules2', 'doc-rules3', 'doc-rules4'], text)
+  await c.agree()
+  assert.deepEqual((await c.started()).has, expected)
+})
+
+const LONG = 160_000
+const long = (n: number, chars: number) => ({ ...rules(n), body: [{ type: 'p', text: `Rule ${n} says to open at eight.${'x'.repeat(chars)}` }] })
+const code = (n: number, lines: number) => ({ ...rules(n), body: [{ type: 'code', text: [`Rule ${n} says to open at eight.`, ...Array.from({ length: lines }, () => '')].join('\n') }] })
+const table = (n: number, rows: number) => ({ ...rules(n), body: [{ type: 'p', text: `Rule ${n} says to open at eight.` }, { type: 'table', rows: Array.from({ length: rows }, () => ['', '', '']) }] })
+
+for (const [what, documents, expected] of [
+  ['too long a document stays out, and the work starts with the proposal', [long(1, LONG)], []],
+  ['a document just short enough goes along', [long(1, LONG - 100)], [1]],
+  ['of two that are too long together the first goes', [long(1, LONG * 0.6), long(2, LONG * 0.6)], [1]],
+  ['after one that is too long a short one still goes', [long(1, LONG), rules(2)], [2]],
+  ['a document of very many empty lines stays out', [code(1, LONG / 3)], []],
+  ['a table of very many empty rows stays out', [table(1, LONG / 9)], []],
+] as const) test(`${what}, also when the work is tried again`, async t => {
+  const c = await withDocuments(t, documents)
+  await c.propose(documents.map((_, i) => `doc-rules${i + 1}`), 'I would cut a rule.')
+  await c.agree()
+  const first = await c.started()
+  assert.deepEqual([first.has, first.run.mode, first.run.web], [expected, 'work', true])
+  assert.match(first.run.prompt, /I would cut a rule\./)
+  assert.ok(first.run.prompt.length < LONG + 10_000)
+  await c.computer.events(first.run, FAILS)
+  await c.settle()
+  c.platform.clock.advance(1000)
+  await c.write('Try again')
+  const turn = await c.turn()
+  assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: turn.ids }), /^Noted\./)
+  await turn.done()
+  await c.settle()
+  const again = await c.started()
+  assert.deepEqual([again.has, again.run.mode, again.run.web], [expected, 'work', true])
+  assert.match(again.run.prompt, /I would cut a rule\./)
+})
+
+test('a document that grew too long after the proposal stays out', async t => {
+  const c = await withDocuments(t)
+  await c.propose(['doc-rules1'], 'I would cut a rule.')
+  await c.put('documents', 'doc-rules1', 'patch', { body: long(1, LONG).body }, c.accountId, (await c.records.get(c.accountId, 'documents', 'doc-rules1'))?.rev)
+  await c.agree()
+  const { run, has } = await c.started()
+  assert.deepEqual(has, [])
+  assert.match(run.prompt, /I would cut a rule\./)
+})
+
+test('a document that is deleted, closed to Legan or of another account is not given', async t => {
+  const c = await withDocuments(t, 3)
+  const other = await signIn(c.s, 'binh@khachhang.vn')
+  await c.put('documents', 'doc-theirs', 'put', rules(9), other.accountId)
+  await c.put('issues', 'SHUT-1', 'put', { title: 'Salary', importedPrivate: true, project: null })
+  await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut the first rule.')
+  await c.agree()
+  const first = await c.started()
+  await c.computer.events(first.run, FAILS)
+  await c.settle()
+  await c.put('documents', 'doc-rules1', 'delete')
+  await c.put('documents', 'doc-rules2', 'patch', { issue: 'SHUT-1' })
+  const { rows: said } = await c.platform.db.query<{ id: string }>("select id from channels_inbound where account_id = $1 and payload->'message'->>'text' = 'Yes, do exactly that'", [c.accountId])
+  assert.equal(said.length, 1)
+  const agreed = await c.conversation.agreedDocuments(c.accountId, said.map(row => row.id))
+  assert.deepEqual(agreed.toSorted(), ['doc-rules1', 'doc-rules2'])
+  const run = await c.s.runs.start(c.accountId, { sessionId: 'ses-new', message: 'Cut it', sources: [...agreed, 'doc-theirs'] })
+  assert.deepEqual(run.sources.toSorted(), ['doc-rules1', 'doc-rules2', 'doc-theirs'])
+  const spec = (await c.work()).find(one => one.id === run.id)
+  assert.ok(spec)
+  assert.doesNotMatch(spec.prompt, /Rule \d says/)
+  assert.match(spec.prompt, /private and was left out/)
+})
+
+test('a document that someone else’s text came into since closes the work off', async t => {
+  const c = await withDocuments(t)
+  await c.propose(['doc-rules1'], 'I would cut the first rule.')
+  await c.put('documents', 'doc-rules1', 'patch', { outside: true })
+  await c.write('Yes, do exactly that')
+  const turn = await c.turn()
+  await turn.use('start_work', { messages: turn.ids })
+  await turn.done()
+  await c.settle()
+  const { run, has } = await c.started()
+  assert.deepEqual([has, run.mode, run.web], [[1], 'outside', false])
+})
