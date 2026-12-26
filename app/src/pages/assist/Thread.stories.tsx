@@ -321,6 +321,12 @@ export const ActionsAtRest: Story = {
     const [u1, a1, u2, a2] = doc.querySelectorAll<HTMLElement>('.as-sess-scroll .as-msg')
     const shown = (msg: HTMLElement | undefined) => getComputedStyle(msg!.querySelector('.as-msg-acts')!).opacity
     await waitFor(() => expect([u1, a1, u2, a2].map(shown)).toEqual(['0', '0', '0', '1']))
+    const reply = within(doc.body).getByRole('textbox', { name: 'Reply' })
+    await userEvent.type(reply, 'Draft answer')
+    await userEvent.click(within(u1!).getByRole('button', { name: 'Edit message' }))
+    await waitFor(() => expect(reply).toHaveValue('Which issues block the tax alert email?'))
+    await waitFor(() => expect(reply).toHaveFocus())
+    await userEvent.clear(reply)
     within(a1!).getByRole('button', { name: 'Copy message' }).focus()
     await waitFor(() => expect(shown(a1)).toBe('1'))
     const links = within(a1!).getAllByRole('link', { name: 'ADV-1' })

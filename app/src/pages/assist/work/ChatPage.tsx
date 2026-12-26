@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type { AgentChat, ChatMessage } from '../../../../../shared/index.ts'
 import { ActionMenu, Icon, ModelLogo, Panel, WorkSpinner, toast, useHotkey, useToastClearance } from '../../../design-system/index.ts'
-import { getRoute, navigate } from '../../../lib/router.ts'
+import { getRoute, hrefTo, navigate } from '../../../lib/router.ts'
 import { productOf } from '../../../lib/places/places.ts'
 import { getState } from '../../../lib/store.ts'
 import { ReplyPill, Thread, stampOf, startTask, useConversation } from '../chat.tsx'
@@ -35,7 +35,6 @@ export function ChatPage({ run }: { run: AgentChat }) {
   useEffect(() => { document.title = run.title; return () => { document.title = productOf(getRoute().path)?.title ?? 'Legan' } }, [run.title])
   useEffect(() => { if (run.markedUnread) markUnread(run.id, false) }, [run.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const focusReply = (t?: string) => { if (t != null) setText(t); setTimeout(() => input.current?.focus(), 0) }
   const send = () => {
     const t = text.trim()
     if (!t) return
@@ -49,13 +48,25 @@ export function ChatPage({ run }: { run: AgentChat }) {
     follow.anchor([...scroller.current!.querySelectorAll<HTMLElement>('.as-msg.user')].at(-1) ?? null)
   }, [run.messages.length]) // eslint-disable-line react-hooks/exhaustive-deps
   const scrollRef = useCallback((node: HTMLElement | null) => { scroller.current = node; follow.ref(node) }, [follow.ref])
-  const branch = (upto: number): ReturnType<typeof toast> | void => {
-    const id = newRun(run)
-    if (!id) return toast('Legan doesn’t have access here')
-    patchRun(id, { title: run.title + ' (branch)', messages: run.messages.slice(0, upto + 1), live: 'Branched chat', parent: run.id })
-    navigate('/workbench/' + id)
-    toast('Chat branched')
-  }
+  const runRef = useRef(run)
+  useLayoutEffect(() => { runRef.current = run }, [run])
+  const workspace = hrefTo('/')
+  const thread = useMemo(() => {
+    const focusReply = (draft?: string) => {
+      if (draft != null) patchRun(runRef.current.id, { draft })
+      setTimeout(() => input.current?.focus(), 0)
+    }
+    const branch = (upto: number): ReturnType<typeof toast> | void => {
+      const source = runRef.current
+      const id = newRun(source)
+      if (!id) return toast('Legan doesn’t have access here')
+      patchRun(id, { title: source.title + ' (branch)', messages: source.messages.slice(0, upto + 1), live: 'Branched chat', parent: source.id })
+      navigate('/workbench/' + id)
+      toast('Chat branched')
+    }
+    return <Thread key={workspace} follow={false} messages={run.messages} stream={conv.stream} stamp={stampOf(run.createdAt, now)}
+      onTask={(prompt, issue) => startTask(prompt, issue, runRef.current)} onEdit={m => focusReply(m.text)} onReply={() => focusReply()} onBranch={branch} />
+  }, [run.messages, run.createdAt, conv.stream, now, workspace])
   useHotkey('shift+r', () => openRename(run.id))
 
   const title = (
@@ -70,9 +81,7 @@ export function ChatPage({ run }: { run: AgentChat }) {
     <div className="as-session">
       <Panel className="as-sess" title={title} bodyClassName="as-sess-body">
         <div ref={scrollRef} className="as-sess-scroll">
-          <div className="as-sess-col">
-            <Thread follow={false} messages={run.messages} stream={conv.stream} stamp={stampOf(run.createdAt, now)} onTask={(prompt, issue) => startTask(prompt, issue, run)} onEdit={m => focusReply(m.text)} onReply={() => focusReply()} onBranch={branch} />
-          </div>
+          <div className="as-sess-col">{thread}</div>
         </div>
         <div ref={foot} className="as-sess-col foot">
           <LatestPill follow={follow} />
