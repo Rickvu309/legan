@@ -282,6 +282,33 @@
       "note": "how your tests did without the change"
     }
   },
+  "../runs/work.ts fitting": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "answer": "whether the build conflicts with the default branch",
+      "branch": "that branch's name",
+      "commit": "its commit"
+    }
+  },
+  "../runs/work.ts conflicting": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "answer": "whether the build conflicts with the default branch",
+      "branch": "that branch's name",
+      "commit": "its commit",
+      "files": "the names of the files",
+      "more": "the names of the files"
+    }
+  },
+  "../runs/work.ts notCompared": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "answer": "whether the build conflicts with the default branch",
+      "branch": "that branch's name",
+      "commit": "its commit",
+      "why": "whether the build conflicts with the default branch"
+    }
+  },
   "../runs/work.ts changedLists": {
     "page": "your-computer/what-runs-where",
     "says": {

@@ -51,13 +51,13 @@ const without = z.object({ result: z.enum(['fail', 'pass', 'none', 'not_run']), 
 
 const changedLists = z.object({ changed: z.array(line(4096)).min(1).max(100) })
 
-const compared = { branch: line(300), commit }
+const fitting = z.object({ answer: z.literal('yes'), branch: line(300), commit })
 
-const fits = z.discriminatedUnion('answer', [
-  z.object({ answer: z.literal('yes'), ...compared }),
-  z.object({ answer: z.literal('no'), ...compared, files: z.array(line(600)).min(1).max(50), more: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() }),
-  z.object({ answer: z.literal('unknown'), ...compared, commit: commit.optional(), why: z.enum(['not_fetched', 'git_old', 'too_slow', 'history', 'failed']) }),
-])
+const conflicting = z.object({ answer: z.literal('no'), branch: line(300), commit, files: z.array(line(600)).min(1).max(50), more: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() })
+
+const notCompared = z.object({ answer: z.literal('unknown'), branch: line(300), commit: commit.optional(), why: z.enum(['not_fetched', 'git_old', 'too_slow', 'history', 'failed']) })
+
+const fits = z.discriminatedUnion('answer', [fitting, conflicting, notCompared])
 
 function comparedAt(found: z.output<typeof fits>, now: Date): WorkFits {
   const at = now.toISOString()
