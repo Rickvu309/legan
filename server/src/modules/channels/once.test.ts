@@ -65,6 +65,28 @@ const answers = (status: number, more: object = {}) => ({ status, body: { ok: fa
 const BUSY = answers(429, { parameters: { retry_after: 60 } })
 const BUSY_FOR_UNKNOWN = answers(429)
 
+const STOPPED = new Error('the database went away')
+
+type Fails = (write: () => Promise<unknown>) => Promise<never>
+
+const FAULTS: Array<[what: string, heldBack: string | null, fails: Fails]> = [
+  ['the fault comes before the arrival is written', 'lost_contact', async () => { throw STOPPED }],
+  ['the arrival is written', null, async write => { await write(); throw STOPPED }],
+]
+
+function arrivesBeforeAFault(s: Setup, fails: Fails) {
+  const { db } = s.platform
+  const { tx } = db
+  s.telegramAnswer.next = () => {
+    s.telegramAnswer.next = null
+    db.tx = (run => {
+      db.tx = tx
+      return fails(() => tx.call(db, run))
+    }) as typeof db.tx
+    return null
+  }
+}
+
 for (const [name, topic] of topics) {
   for (const [moment, sentAtKill, heldBack] of [['before', 0, null], ['during', 1, 'lost_contact'], ['after', 1, null]] as const) {
     test(`${name}: a message goes out once when the server is stopped ${moment} the send`, async t => {
@@ -92,6 +114,20 @@ for (const [name, topic] of topics) {
     assert.equal(texts(c.s).length, 1)
     assert.equal((await c.entry())?.heldBack, 'lost_contact')
   })
+
+  for (const [what, heldBack, fails] of FAULTS) {
+    test(`${name}: a message that arrived is not sent again after a fault of the database: ${what}`, async t => {
+      const c = await queued(t, topic)
+      arrivesBeforeAFault(c.s, fails)
+      await c.s.platform.outbox.drain()
+      assert.ok((await c.waiting()).includes(name), 'the message is still queued')
+      await c.later()
+      await c.later()
+      assert.equal(texts(c.s).length, 1)
+      assert.equal((await c.waiting()).includes(name), false)
+      assert.equal((await c.entry())?.heldBack, heldBack)
+    })
+  }
 
   test(`${name}: a message Telegram asked to send later is sent again until it arrives, and not after that`, async t => {
     const c = await queued(t, topic)
@@ -316,28 +352,14 @@ test('nothing is written about a chat that was never linked when the bot is disc
   assert.deepEqual(await kept(), before)
 })
 
-const STOPPED = new Error('the database went away')
-
-for (const [what, heldBack, fails] of [
-  ['the fault comes before the arrival is written', 'lost_contact', async () => { throw STOPPED }],
-  ['the arrival is written', null, async (write: () => Promise<unknown>) => { await write(); throw STOPPED }],
-] as const) {
+for (const [what, heldBack, fails] of FAULTS) {
   test(`${SAY_TOPIC}: a fault of the server at the last try is not called a refusal: ${what}`, async t => {
     const c = await queued(t, TOPICS[SAY_TOPIC])
     for (let i = 0; i < 4; i++) {
       c.s.telegramAnswer.next = () => BUSY_FOR_UNKNOWN
       await c.later()
     }
-    const { db } = c.s.platform
-    const { tx } = db
-    c.s.telegramAnswer.next = () => {
-      c.s.telegramAnswer.next = null
-      db.tx = (run => {
-        db.tx = tx
-        return fails(() => tx.call(db, run))
-      }) as typeof db.tx
-      return null
-    }
+    arrivesBeforeAFault(c.s, fails)
     await c.later()
     await c.later()
     assert.equal(texts(c.s).length, 5)
