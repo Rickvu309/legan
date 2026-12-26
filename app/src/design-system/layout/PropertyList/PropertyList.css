@@ -13,7 +13,7 @@ a.proplist-row { text-decoration: none; }
 [data-focus=key] .proplist-row.interactive:focus-visible { outline-offset: var(--focus-offset, 0); background: var(--hover-row); }
 
 .proplist-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; color: var(--muted); }
-.proplist-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proplist-value { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .proplist-value.placeholder { color: var(--muted); }
 .proplist-trailing { display: inline-flex; align-items: center; gap: var(--space-1-5); flex: none; color: var(--caption); font-weight: var(--weight-regular); font-size: var(--text-xs); }
 .proplist-chevron { flex: none; color: var(--status); opacity: 0; transition: opacity var(--duration-fast) var(--ease-quad-out); }

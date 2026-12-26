@@ -22,6 +22,10 @@ export type PairingCode = { code: string; expiresAt: string; commands: InstallCo
 
 export type PairInput = { code: string; name: string; os: string; previousToken?: string | undefined }
 
+type EarlierRow = { id: MachineId; name: string; account_id: AccountId; owner: AccountId; revoked: boolean; replaced_by: MachineId | null }
+
+const EARLIER = 'id, name, account_id, coalesce(owner_id, account_id) as owner, revoked_at is not null as revoked, replaced_by'
+
 type ListedRow = ComputerRow & { id: MachineId; owner: AccountId }
 
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex')
@@ -42,7 +46,7 @@ export type Store = {
   createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
   forgetPairFailures(): Promise<void>
   pair(client: string, input: PairInput, onRevoked: (machineId: MachineId) => void): Promise<{ token: string; machineId: MachineId; sameAccount: boolean }>
-  byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; name: string } | null>
+  byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; name: string; os: string } | null>
   heartbeat(machineId: MachineId, report: Report): Promise<boolean>
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
   get(accountId: AccountId, machineId: MachineId, q?: Queryable): Promise<Computer | null>
@@ -114,14 +118,24 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
           'insert into machines_computers (id, account_id, owner_id, name, os, token_hash, created_at) values ($1, $2, $3, $4, $5, $6, $7)',
           [machineId, accountId, owner, input.name, input.os, sha256(token), now],
         )
-        const earlier = input.previousToken && (await tx.query<{ id: MachineId; name: string; account_id: AccountId; owner: AccountId; revoked: boolean }>(
-          'select id, name, account_id, coalesce(owner_id, account_id) as owner, revoked_at is not null as revoked from machines_computers where token_hash = $1 for update',
+        const linked = input.previousToken && (await tx.query<EarlierRow>(
+          `select ${EARLIER} from machines_computers where token_hash = $1 for update`,
           [sha256(input.previousToken)],
         )).rows[0]
-        const sameAccount = !!earlier && earlier.account_id === accountId && earlier.owner === owner
+        const sameAccount = !!linked && linked.account_id === accountId && linked.owner === owner
+        const neverReported = async (id: MachineId) => (await tx.query<EarlierRow>(
+          `select ${EARLIER} from machines_computers
+           where id = $1 and account_id = $2 and coalesce(owner_id, account_id) = $3 and revoked_at is null and last_seen_at is null for update`,
+          [id, accountId, owner],
+        )).rows[0]
+        const earlier = linked && linked.revoked && sameAccount && linked.replaced_by ? await neverReported(linked.replaced_by) : linked
         if (earlier && !earlier.revoked) {
           const before = { accountId: earlier.account_id, machineId: earlier.id, name: earlier.name }
-          if (sameAccount) await takeOver(tx, before, { accountId, machineId, name: input.name })
+          if (sameAccount) {
+            await takeOver(tx, before, { accountId, machineId, name: input.name })
+            await tx.query('update machines_computers entry set paused_at = was.paused_at, at_once = was.at_once from machines_computers was where entry.id = $2 and was.id = $1', [before.machineId, machineId])
+            await tx.query('update machines_computers set replaced_by = $2 where account_id = $3 and (id = $1 or replaced_by = $1)', [before.machineId, machineId, accountId])
+          }
           await drop(tx, before, () => onRevoked(before.machineId))
         }
         await mirror.reconcile(tx, machineId)
@@ -134,13 +148,13 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       return { token, machineId, ...paired }
     },
 
-    async byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; name: string } | null> {
-      const { rows } = await db.query<{ id: MachineId; account_id: AccountId; name: string }>(
-        'select id, account_id, name from machines_computers where token_hash = $1 and revoked_at is null',
+    async byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; name: string; os: string } | null> {
+      const { rows } = await db.query<{ id: MachineId; account_id: AccountId; name: string; os: string }>(
+        'select id, account_id, name, os from machines_computers where token_hash = $1 and revoked_at is null',
         [sha256(token)],
       )
       const row = rows[0]
-      return row ? { machineId: row.id, accountId: row.account_id, name: row.name } : null
+      return row ? { machineId: row.id, accountId: row.account_id, name: row.name, os: row.os } : null
     },
 
     async heartbeat(machineId: MachineId, report: Report): Promise<boolean> {

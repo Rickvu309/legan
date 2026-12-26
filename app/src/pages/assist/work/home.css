@@ -27,6 +27,7 @@
 .as-hero-composer .composer-modes-row .as-computer.btn > :not(.ico) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .as-hero-composer .composer-card > .composer-foot { margin-top: auto; }
 .as-computer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.as-hero-composer .composer-modes-row .as-computer.btn > :is(.as-computer-name, .as-computer-label) { margin-block: -3px; padding-block: 3px; }
 .as-computer-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--status-backlog); }
 .as-computer-dot[data-state=checking] { background: var(--pending); animation: as-computer-pulse 1s var(--ease-in-out) infinite alternate; }
 @keyframes as-computer-pulse { to { opacity: .35; } }
@@ -61,7 +62,7 @@
 .as-shelf-title { margin: 0 0 var(--space-1); padding-inline: var(--space-3); font-size: var(--text-xs); line-height: 16px; font-weight: var(--weight-medium); color: var(--muted); }
 .as-shelf-row.btn { justify-content: flex-start; gap: var(--space-2); width: 100%; height: 36px; padding-inline: var(--space-3); border-radius: var(--r-item); font-weight: var(--weight-regular); color: var(--body); }
 .as-shelf-icon { display: flex; flex: none; justify-content: center; width: 18px; color: var(--caption); }
-.as-shelf-name { flex: 1; min-width: 0; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.as-shelf-name { flex: 1; min-width: 0; overflow: var(--shorten); text-align: start; text-overflow: ellipsis; white-space: nowrap; }
 .as-shelf-meta { flex: none; font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .as-greeting { display: flex; flex-direction: column; align-items: center; gap: var(--space-4); margin-bottom: var(--space-6); text-align: center; }
 .as-greeting h1 { margin: 0; font: 475 var(--text-3xl)/1.1 var(--font-sans); font-variation-settings: var(--optical-title); letter-spacing: -.045em; text-wrap: balance; color: var(--heading); }

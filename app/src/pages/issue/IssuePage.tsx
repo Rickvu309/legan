@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { ActivityAttachment, ActivityItem as FeedItem, AgentId, AgentSession, Delivery, Doc, Issue, IssueFile, Project, Team } from '../../../../shared/index.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import {
-  Inline, Spinner, Stack, Text, copyWithToast, Chip, Textarea, STATUSES,
+  Inline, Spinner, Stack, WorkSessionMark, Text, copyWithToast, Chip, Textarea, STATUSES,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
   SplitButton, LeganLogo, ModelLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
   Popover, usePopover, Tooltip, Callout, useCut, breakable,
@@ -40,6 +40,7 @@ import { IssueSource, TriageActions } from './TriageActions.tsx'
 import { IssueWeb } from './IssueWeb.tsx'
 import { stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.ts'
 import { documentMark } from '../../lib/documentMark.ts'
+import { useWaiting, waitingText } from '../../lib/waiting/waiting.ts'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
@@ -162,6 +163,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   }
   const tooled = canUseTools() && canUseAgent && canAgentRead(issue)
   const work = useIssueWork(id)
+  const waiting = useWaiting(session)
   const making = tooled && work.busy
   const { office, tried, formOpen, startTool, cancelTool, toolMenu, openTool, start, stop } = useIssueTool(issue, tooled && !work.busy, making, buildChoice)
   const refused = tried ? work.refused : null
@@ -300,7 +302,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
       <PropertyRow ref={refs.status} icon={<StatusIcon status={issue.status} />} label="Status" aria-expanded={menu?.kind === 'status'} onClick={() => openMenu('status')}>
         {statusLabel(issue.status)}
       </PropertyRow>
-      <PropertyRow icon={team?.icon || 'teamClient'} label="Team" onClick={() => navigate(team ? '/team/' + team.id : '/issues')}>{team?.name}</PropertyRow>
+      <PropertyRow icon={team?.icon || 'teamClient'} label="Team" placeholder="No team" onClick={() => navigate(team ? '/team/' + team.id : '/issues')}>{team?.name}</PropertyRow>
       <PropertyRow ref={refs.priority} icon={<PriorityIcon priority={issue.priority} />} label="Priority" placeholder="Set priority" aria-expanded={menu?.kind === 'priority'} onClick={() => openMenu('priority')}>
         {hasPriority ? priorityLabel(issue.priority) : null}
       </PropertyRow>
@@ -407,8 +409,8 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
             </div>
           )}
           {making && (
-            <Inline className="iss-working" role="status" gap={2} wrap>
-              <Spinner size="sm" /><Text>Legan is working on this issue.</Text>
+            <Inline className="iss-working" role="status" gap={2} wrap={!waiting}>
+              {waiting ? <WorkSessionMark status="waiting" /> : <Spinner size="sm" />}<Text>{waiting ? waitingText(waiting) : 'Legan is working on this issue.'}</Text>
               <Button ref={stop} size="sm" onClick={() => work.id && stopWork(work.id)}>Stop</Button>
             </Inline>
           )}

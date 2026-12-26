@@ -35,9 +35,9 @@ export function kindOf(query) {
   return 'words'
 }
 
-const DEFINES = name => [
-  '-e', `(function\\*?|class|interface|type|enum)[[:space:]]+${name}\\b`,
-  '-e', `(const|let|var)[[:space:]]+${name}[[:space:]]*[=:]`,
+const prefiltered = (literals, ...patterns) => [
+  '-E', '(', ...literals.flatMap(s => ['-e', escapeRe(s)]), ')',
+  '--and', '(', ...patterns.flatMap(s => ['-e', s]), ')',
 ]
 
 const ENCLOSING = /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function\*?\s+([A-Za-z_$][\w$]*)|(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:memo\(|forwardRef\(|async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>|class\s+([A-Za-z_$][\w$]*))/
@@ -64,7 +64,10 @@ const rankDefinition = (hit, name) => {
 }
 
 async function definitions(r, name, within) {
-  const hits = await r.grep(['-E', ...DEFINES(escapeRe(name))], [...CODE], within)
+  const hits = await r.grep(prefiltered([name],
+    `(function\\*?|class|interface|type|enum)[[:space:]]+${escapeRe(name)}\\b`,
+    `(const|let|var)[[:space:]]+${escapeRe(name)}[[:space:]]*[=:]`,
+  ), CODE, within)
   return hits.filter(h => !/^\s*(\/\/|\*)/.test(h.text)).sort((a, b) => rankDefinition(b, name) - rankDefinition(a, name))
 }
 
@@ -84,7 +87,8 @@ function ownerLine(r, file) {
 }
 
 async function storyIndex(r, within) {
-  const hits = await r.grep(['-E', '-e', "^\\s*title:\\s*['\"]", '-e', '^export const [A-Z]'], ['*.stories.tsx', '*.stories.ts', '*.stories.jsx', '*.stories.js'], within)
+  const headings = prefiltered(['title:', 'export const '], "^\\s*title:\\s*['\"]", '^export const [A-Z]')
+  const hits = await r.grep(headings, ['*.stories.tsx', '*.stories.ts', '*.stories.jsx', '*.stories.js'], within)
   const stories = new Map()
   for (const h of hits) {
     const entry = stories.get(h.file) ?? { file: h.file, title: null, exports: [] }
@@ -265,7 +269,7 @@ async function answerClass(r, query, opts) {
   const pattern = `(^|[^[:alnum:]_-])${escapeRe(name)}($|[^[:alnum:]_-])`
   const [rules, refs] = await Promise.all([
     r.grep(['-E', `\\.${escapeRe(name)}($|[^[:alnum:]_-])`], STYLE, opts.within),
-    r.grep(['-E', pattern], CODE.filter(c => c !== '*.html'), opts.within),
+    r.grep(prefiltered([name], pattern), CODE.filter(c => c !== '*.html'), opts.within),
   ])
   const markup = refs.filter(h => /class(Name)?|cls|cx\(|['"`]/.test(h.text))
   const roles = r.parity().filter(role => new RegExp(`\\.${escapeRe(name)}($|[^\\w-])`).test(role.selector))
@@ -345,7 +349,7 @@ async function answerPath(r, query, opts) {
     const base = posix.basename(file).replace(/\.[^.]+$/, '')
     const lines = r.lines(file)
     const exports = lines.map((l, i) => ({ l, i })).filter(({ l }) => /^export\s/.test(l)).map(({ l, i }) => `${l.match(/^export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|const|let|class|type|interface)?\s*([\w$]+)/)?.[1] ?? 'default'}:${i + 1}`)
-    const importers = await r.grep(['-E', `from ['"][^'"]*/${escapeRe(base)}(\\.[a-z]+)?['"]|import\\(['"][^'"]*/${escapeRe(base)}`], CODE)
+    const importers = await r.grep(prefiltered([base], `from ['"][^'"]*/${escapeRe(base)}(\\.[a-z]+)?['"]|import\\(['"][^'"]*/${escapeRe(base)}`), CODE)
     const out = [`${file}  ${plural(lines.length, 'line')}${exact.length > 1 ? `; also ${exact.slice(1, 3).join(', ')}` : ''}`]
     out.push(ownerLine(r, file))
     if (exports.length) out.push(`exports  ${exports.slice(0, 10).join(', ')}${exports.length > 10 ? ` and ${exports.length - 10} more` : ''}`)

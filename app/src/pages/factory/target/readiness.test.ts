@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, Computer, Hub, MachineRepository, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
+import { hubPlaces } from '../../../lib/hubs/hubs.ts'
 import { readinessOf } from './readiness.ts'
 import { readTarget, type Choice, type Facts } from './target.ts'
 
@@ -146,13 +147,15 @@ test('a person who may not build reads that first, then what is left to set up',
   assert.equal(read({ block: 'machine_paused', mayBuild: false }).says, 'Building isn’t open for your account yet. One thing to fix before then.')
 })
 
+const hub: Hub = { id: 'm9', machine: 'm9', on: true, address: '100.64.0.9:47820', version: null, accounts: [{ id: 'k', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'j1', machine: 'm1', name: 'Studio Mac', state: 'joined', refusal: null, lastUsedAt: null }] }
+
 test('the setup names a hub, and says when it doesn’t answer or can’t be used', () => {
   const HUB = 'claude/hub/m9'
   const through = account({ id: HUB, source: HUB, method: 'hub', label: 'the hub on Desktop' })
   const row = (reason: string | null) => {
     const one = { block: reason ? { reason: reason as WorkBlock['reason'], about: 'account' as const, text: 'No.' } : null, warning: null }
     const answer: WorkTargets = { repository: REPO, computers: [{ id: 'm1', block: null, warning: null, accounts: { [HUB]: one } }], accounts: { [HUB]: one } }
-    return read({ choice: { ...CHOSEN, account: HUB }, facts: { accounts: [through], answer } }).rows.find(found => found.id === 'account')!
+    return read({ choice: { ...CHOSEN, account: HUB }, facts: { accounts: [through], hubs: hubPlaces([hub], [], [studio(), studio({ id: 'm9', name: 'Desktop' })]), answer } }).rows.find(found => found.id === 'account')!
   }
   assert.deepEqual([row(null).state, row(null).value], ['good', 'Claude Code, through the hub on Desktop'])
   assert.deepEqual([row('hub_off').state, row('hub_off').value, row('hub_off').fix?.command], ['fix', 'Its hub doesn’t answer', '~/.legan/bin/legan hub on'])
@@ -163,10 +166,9 @@ test('the setup names a hub, and says when it doesn’t answer or can’t be use
 test('the setup says what a hub costs, before what Legan can’t see', () => {
   const HUB = 'claude/hub/m9'
   const through = account({ id: HUB, source: HUB, method: 'hub', label: 'the hub on Desktop' })
-  const hub: Hub = { id: 'm9', machine: 'm9', on: true, address: '100.64.0.9:47820', version: null, accounts: [{ id: 'k', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'j1', machine: 'm1', name: 'Studio Mac', state: 'joined', refusal: null, lastUsedAt: null }] }
   const free = { block: null, warning: null }
   const answer: WorkTargets = { repository: REPO, computers: [{ id: 'm1', ...free, accounts: { [HUB]: free } }], accounts: { [HUB]: free } }
-  const note = (hubBecause?: 'no_sign_in') => read({ choice: { ...CHOSEN, account: HUB, ...(hubBecause && { hubBecause }) }, facts: { computers: [studio(), studio({ id: 'm9', name: 'Desktop' })], accounts: [through], hubs: [hub], answer } }).note
+  const note = (hubBecause?: 'no_sign_in') => read({ choice: { ...CHOSEN, account: HUB, ...(hubBecause && { hubBecause }) }, facts: { computers: [studio(), studio({ id: 'm9', name: 'Desktop' })], accounts: [through], hubs: hubPlaces([hub], [], [studio(), studio({ id: 'm9', name: 'Desktop' })]), answer } }).note
   assert.match(note()!, /^The hub on Desktop uses an API key, so your provider charges per use\. /)
   assert.match(note('no_sign_in')!, /^None of your computers has a connected Claude Code account, so this runs through the hub on Desktop\. It uses an API key, so your provider charges per use\. /)
 })

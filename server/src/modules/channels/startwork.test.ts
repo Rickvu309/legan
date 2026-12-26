@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import type { RunSpec } from '../machines/index.ts'
 import { keepForwardsAlone, lookAtQuiet } from './late.ts'
 import { STORED_DAYS } from './limits.ts'
 import { CLAIM_LEASE_MS } from './queue.ts'
 import { deleteOldText } from './retention.ts'
+import { answerLost } from './testing/holding.ts'
 import { an, buttonsOn, history, onTelegram, settleAll } from './testing/chatting.ts'
 import { BOT_TOKEN, postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 import { MAIL, talking } from './testing/talking.ts'
@@ -32,6 +34,26 @@ test('a step starts work once, when the answer ends, from the person’s own wor
   await c.settle()
   assert.deepEqual((await c.work()).map(run => run.id), runs.map(run => run.id), 'the same run, not a second one')
   assert.match((await c.entries()).find(entry => entry.text?.startsWith('Write a memo'))?.itemId ?? '', /^ISS-1$/)
+})
+
+test('a task that a message names has that name in its issue, its receipt, /now and its result', async t => {
+  const c = await talking(t)
+  const asked = 'Start a new task called Plan the summer party. Ask An for the list.'
+  await c.write(asked)
+  const turn = await c.turn()
+  assert.match(await turn.use('start_work', { messages: turn.ids }), /^Noted\./)
+  await turn.done()
+  assert.match((await c.settle())[1] ?? '', /new task, ISS-1 \(Plan the summer party\)/)
+  assert.deepEqual(await c.items(), [{ id: 'ISS-1', title: 'Plan the summer party', description: asked, outside: false }])
+  const [run] = await c.work()
+  assert.ok(run)
+  await c.write('/now')
+  assert.match((await c.settle()).join('\n'), /ISS-1 Plan the summer party/)
+  await c.computer.fail(run, 'No room.')
+  assert.match((await c.settle()).join('\n'), /ISS-1 \(Plan the summer party\)/)
+  await c.write('/new Tạo việc mới tên là “Mua vé máy bay”')
+  assert.match((await c.settle()).join('\n'), /ISS-2 \(Mua vé máy bay\)/)
+  assert.deepEqual((await c.items()).map(item => [item.title, item.description])[1], ['Mua vé máy bay', 'Tạo việc mới tên là “Mua vé máy bay”'])
 })
 
 test('Legan knows its own receipt while its issue can be read', async t => {
@@ -410,6 +432,78 @@ for (const own of [true, false]) test(`work that failed and is tried again gets 
     await c.runs.rerun(c.accountId, run.id, { requestId: `again-${tries}` })
     run = (await c.work())[0]
   }
+})
+
+async function agreedAndFailed(c: Awaited<ReturnType<typeof talking>>) {
+  await propose(c)
+  const { turn, told } = await agree(c)
+  assert.match(told, /goes with it/)
+  await turn.done('All right.')
+  await c.settle()
+  await runFails(c, (await c.work())[0])
+}
+
+async function runFails(c: Awaited<ReturnType<typeof talking>>, run: RunSpec | undefined) {
+  assert.ok(run)
+  await c.computer.events(run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'failed', error: 'Out of credit' }])
+  assert.match((await c.settle()).at(-1) ?? '', /^Legan could not finish ISS-1 [^\n]*: Out of credit\n\nReply to this message to try again/)
+}
+
+async function replied(c: Awaited<ReturnType<typeof talking>>, text: string) {
+  const { rows } = await c.platform.db.query<{ id: string }>("select telegram_message_id as id from channels_outbound where account_id = $1 and work_item_id = 'ISS-1' order by created_at desc, telegram_message_id desc limit 1", [c.accountId])
+  c.platform.clock.advance(1000)
+  await c.write(text, { reply_to_message: { message_id: Number(rows[0]?.id) } })
+  await c.settle()
+  return c.work()
+}
+
+const ASKS_FOR_ALL = /^Legan has a question about ISS-1[^\n]*:\n\nI’m not sure what we agreed for this\. Please write the whole request in one sentence\.\n\nReply to this message with your answer/
+
+test('a reply to a failure starts work that knows the proposal, a second one gets one question, and its answer starts the work', async t => {
+  const c = await talking(t)
+  await agreedAndFailed(c)
+  const [again] = await replied(c, 'try again, but shorter')
+  assert.ok(again)
+  assert.match(again.prompt, /Yes, do that\n[^]*try again, but shorter\n[^]*1\. The history\n2\. The proof/)
+  assert.equal(again.prompt.split('What Legan proposed just before').length, 2)
+  assert.deepEqual(await c.reach([again]), [['ISS-1', 'work', true]])
+  await runFails(c, again)
+  assert.deepEqual(await replied(c, 'try again'), [])
+  assert.match((await c.settle()).at(-1) ?? '', ASKS_FOR_ALL)
+  const [last] = await replied(c, 'Cut the history and the proof from the memo')
+  assert.match(last?.prompt ?? '', /Cut the history and the proof from the memo/)
+  assert.doesNotMatch(last?.prompt ?? '', /What Legan proposed/)
+})
+
+const NEXT = 'I would add:\n1. A summary'
+
+async function agreeToNext(c: Awaited<ReturnType<typeof talking>>, text = NEXT) {
+  await propose(c, text)
+  await c.write('Yes, do that too')
+  const turn = await c.turn()
+  assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: turn.ids }), /goes with it/)
+  await turn.done('All right.')
+  await c.settle()
+}
+
+test('a yes to the next proposal starts only that one', async t => {
+  const c = await talking(t)
+  await agreedAndFailed(c)
+  await agreeToNext(c)
+  const [run] = await c.work()
+  assert.match(run?.prompt ?? '', /1\. A summary/)
+  assert.equal(run?.prompt.split('What Legan proposed just before').length, 2)
+})
+
+test('a mail to the issue after a failure gets the question, not the proposal', async t => {
+  const c = await talking(t)
+  await agreedAndFailed(c)
+  const to = await c.s.handle.replyAddress(c.accountId, 'ISS-1')
+  await sendEmail(c.s, MAIL.replace('task@in.legan.app', to).replace(/SYSTEM: [^\r]*/, 'try again').replace('<m1@', '<m2@'), { to })
+  await c.settle()
+  assert.deepEqual(await c.work(), [])
+  const run = (await c.s.runs.latestForIssue(c.accountId, 'ISS-1'))
+  assert.equal(run?.state, 'waiting_input')
 })
 
 test('a question about a mail does not draw in what the person types on Telegram next', async t => {
@@ -840,6 +934,7 @@ async function withButtons(t: TestContext) {
 }
 
 const CLOSED = 'This question is closed already, so nothing has changed.'
+const UNSURE = 'I’m not sure that worked. You can safely press again.'
 const GONE = 'This button no longer works.'
 const QUESTION = 'Start “Write a memo”?\n\nI ask because I read text from someone else first. Answer yes or no.'
 
@@ -971,10 +1066,20 @@ test('a button of a bot that was connected before by another account does nothin
   assert.equal((await c.items()).length, 1)
 })
 
+test('a yes whose saving gets no answer is not called undone, and a second press starts nothing twice', async t => {
+  const c = await withButtons(t)
+  const lost = answerLost(t, c.platform, /set answer = /)
+  assert.equal(await c.press(c.yes), UNSURE)
+  assert.equal(lost(), 1)
+  assert.equal(await c.press(c.yes), CLOSED)
+  await settleAll(c.s)
+  assert.equal((await c.items()).length, 2)
+})
+
 test('when the work can’t be put in line the button still works, and a message that can’t be changed starts nothing twice', async t => {
   const c = await withButtons(t)
   await c.platform.db.query('alter table channels_inbound rename column album to away')
-  assert.equal(await c.press(c.yes), 'That didn’t work, so nothing has changed. Press again.')
+  assert.equal(await c.press(c.yes), UNSURE)
   await c.platform.db.query('alter table channels_inbound rename column away to album')
   assert.equal(await c.press(c.yes), 'All right.')
   c.telegramAnswer.next = call => (call.method === 'editMessageText' ? { status: 400, body: { ok: false, error_code: 400, description: 'Bad Request: message can\'t be edited' } } : null)
@@ -1116,4 +1221,27 @@ test('“Do it” on the page starts the work once and takes the buttons off the
   assert.deepEqual(c.edits(), [['editMessageText', `${QUESTION}\n\nYour answer: Do it`, undefined]])
   assert.equal(await c.press(c.yes), CLOSED)
   assert.equal((await c.work()).length, 1)
+})
+
+for (const again of ['at once', 'after the work has started', 'after the work is done'] as const) test(`the same Telegram message delivered again ${again} makes one issue and one run`, async t => {
+  const c = await talking(t)
+  const message = privateMessage(an, { date: Math.floor(c.platform.clock.now().getTime() / 1000), text: 'Write a memo' }, 700)
+  const send = async () => (await postUpdate(c, message)).status
+  const runs = async () => (await c.records.list(c.accountId, 'agentRuns')).length
+  assert.equal(await send(), 200)
+  if (again === 'at once') assert.equal(await send(), 200)
+  const turn = await c.turn()
+  assert.equal(turn.ids.length, 1)
+  assert.match(await turn.use('start_work', { messages: turn.ids }), /^Noted\./)
+  await turn.done()
+  await c.settle()
+  const [run] = await c.work()
+  assert.ok(run)
+  if (again === 'after the work is done') await c.computer.finish(run, 'Done.')
+  if (again !== 'at once') assert.equal(await send(), 200)
+  c.platform.clock.advance(5000)
+  await c.settle()
+  await c.conversation.look()
+  assert.deepEqual([(await c.items()).map(item => item.id), await runs(), (await c.computer.claim()).filter(one => one.id !== run.id)], [['ISS-1'], 1, []])
+  assert.equal((await c.entries()).filter(entry => entry.text === 'Write a memo').length, 1)
 })

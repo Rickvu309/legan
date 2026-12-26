@@ -34,7 +34,7 @@ const GATE = `const gate = (check, dir = process.env.LEGAN_FAKE_PROBE_GATE) => {
   if (!dir) return
   const { existsSync, writeFileSync } = require('node:fs')
   if (existsSync(dir)) writeFileSync(dir + '/' + check, '')
-  while (existsSync(dir) && !existsSync(dir + '/open')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+  while (existsSync(dir) && !existsSync(dir + '/open') && process.kill(${process.pid}, 0)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
 }
 `
 
@@ -54,7 +54,7 @@ const init = () => out({ type: 'system', subtype: 'init', session_id: resume ?? 
 const say = text => out({ type: 'assistant', message: { model: 'claude-haiku-5-5', content: [{ type: 'text', text }] } })
 const result = text => out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0.001, duration_ms: 900 })
 let prompt = ''
-process.stdin.on('data', d => prompt += d).on('end', () => {
+process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
   if (process.argv[process.argv.indexOf('--tools') + 1] !== '') fs.writeFileSync('.prompt', prompt)
   ${SAY}
   if (resume && prompt.includes('[gone')) {
@@ -267,7 +267,7 @@ if (process.argv[2] === 'debug') {
 const planted = ${JSON.stringify(join(dir, 'codex.account.json'))}
 const limits = ${JSON.stringify(join(dir, 'codex.limits.json'))}
 const quiet = ${JSON.stringify(join(dir, 'codex.silences'))}
-if (process.argv[2] === 'app-server') {
+if (process.argv.includes('app-server')) {
   const silences = Number(fs.existsSync(quiet) && fs.readFileSync(quiet, 'utf8'))
   if (silences > 0) { fs.writeFileSync(quiet, String(silences - 1)); process.exit(2) }
   if (!fs.existsSync(planted) && !fs.existsSync(limits)) process.exit(2)
@@ -333,7 +333,7 @@ async function askSource(provider) {
   out({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: 'It is ' + key } })
   out({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } })
 }
-process.stdin.on('data', d => prompt += d).on('end', () => {
+process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
   if (given('model_provider')) return askSource(given('model_provider'))
   ${SAY}
   if (resume && prompt.includes('[gone]')) { process.stderr.write(${goneWords('codex-missing-session', 'stderr.txt')}); process.exitCode = 1; return }
@@ -382,7 +382,7 @@ export const SAME_SIGN_INS = [
   ['the same cloud provider', { env: { CLAUDE_CODE_USE_BEDROCK: 'true', AWS_REGION: 'eu-west-1' } }, 'third_party', { CLAUDE_CODE_USE_BEDROCK: '1' }],
 ]
 
-export const lentCodex = ({ deaf = false, helpers = false, status = 0, mute = false, hangs = false, seen = null, asked = [] } = {}) => `if (process.argv[2] === 'sandbox') { if (!process.argv.at(-1).includes('.legan-check-')) process.exit(1); process.stdout.write('shown'); process.exit(0) }
+export const lentCodex = ({ deaf = false, helpers = false, status = 0, mute = false, hangs = false, seen = null, asked = [] } = {}) => `if (process.argv[2] === 'sandbox') { if (process.argv.at(-1).endsWith('/made-up')) { process.stdout.write('looked'); process.exit(0) } if (!process.argv.at(-1).includes('.legan-check-')) process.exit(1); process.stdout.write('shown'); process.exit(0) }
 const checkedAt = process.argv.map(arg => /^model_providers\\.legan_check=.*base_url="([^"]+)"/.exec(arg)?.[1]).find(Boolean)
 if (checkedAt) {
   ${seen ? `${RECORDED}  require('node:fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify(recorded(process.env, ${JSON.stringify(asked)})))` : ''}
