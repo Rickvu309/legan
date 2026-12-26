@@ -145,6 +145,13 @@ async function main() {
     return 'a Word file and a PowerPoint file made under the limit'
   })
 
+  await step('file reader', () => {
+    const made = docker(['exec', '-i', '--user', 'node', app, 'node', '--input-type=module', '-'], { input: readFileSync(join(import.meta.dirname, 'image-read.mjs'), 'utf8'), allowFail: true })
+    const expected = { status: 'ok', lines: [{ text: 'Rent goes up in May', page: 1 }], isLimited: true }
+    if (made.code !== 0 || !isDeepStrictEqual(jsonLines(made.out).at(-1), expected)) throw new Error('the file was not read under the limit')
+    return 'a PDF file read under the limit'
+  })
+
   await step('smoke through the Worker', async () => {
     const backend = `http://127.0.0.1:${port}`
     const site = await startSite({ backendOrigin: backend, edgeSecret })
