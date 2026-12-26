@@ -1,8 +1,8 @@
 import type { VersionChecks } from '../../../../shared/index.ts'
-import { HttpError, shortened, type AccountId, type FileId, type Platform } from '../../platform/index.ts'
+import { HttpError, shortened, type AccountId, type FileId, type OutboxMessage, type Platform } from '../../platform/index.ts'
 import { READ_BACK_FILES, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
-import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
+import type { Agent, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
 import type { ActivityEntry, WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels, Descriptor, Outgoing, SendResult, Thread } from './channel.ts'
 import { checkList } from './checkList.ts'
@@ -11,19 +11,28 @@ import { COMPUTERS_PAGE, type Links } from './links.ts'
 import type { Notice } from './process.ts'
 import type { Sender } from './send.ts'
 import { isEnded, isStep, ITEM, NEXT_TOPIC, type NextStep, type Steps } from './steps.ts'
-import { channelsAsking, readThread, wasClosed, wentInPart } from './store.ts'
+import { channelsAsking, howItWent, readThread, wasClosed } from './store.ts'
 import { namesOf, oneLine, TELEGRAM_TEXT_LIMIT } from './text.ts'
 
 export const DOCUMENT_WAIT_ATTEMPTS = 6
 
+const MOST_WAITS = 20
 const FILE_AGAIN_MS = 30_000
+const DOCUMENT_WAIT_MS = 5 * 60_000
+const DOCUMENT_LOOK_MS = { least: 2_000, most: 15_000 }
 
-type NotSent = { attempts: number; why: string; againMs?: number }
+type Tried = Pick<OutboxMessage, 'attempt' | 'waits'>
+
+const askAgain = (why: string, retryAfterMs: number): Error => Object.assign(new Error(why), { retryAfterMs })
+
+const notYet = (why: string, notDueMs: number): Error => Object.assign(new Error(why), { notDueMs })
+
+type NotSent = { attempts: number; why: string } | { waits: number; why: string }
 
 const NOT_SENT: ReadonlyMap<string, NotSent> = new Map([
   ['document_too_large', { attempts: 1, why: 'is too large to send' }],
   ['document_too_slow', { attempts: 1, why: 'took too long to make' }],
-  ['files_busy', { attempts: 20, why: 'could not be made just now', againMs: FILE_AGAIN_MS }],
+  ['files_busy', { waits: MOST_WAITS, why: 'could not be made just now' }],
   ['file_not_made', { attempts: DOCUMENT_WAIT_ATTEMPTS, why: 'could not be made just now' }],
 ])
 
@@ -168,7 +177,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return rowCount === 1
   }
 
-  async function exported(accountId: AccountId, run: RunView, { document, version }: { document: string; version: number | null }, attempt: number, until: number, also = ''): Promise<{ file: ReplyFile } | { note: string } | null> {
+  async function exported(accountId: AccountId, run: RunView, { document, version }: { document: string; version: number | null }, tried: Tried, until: number, also = ''): Promise<{ file: ReplyFile } | { note: string } | null> {
     try {
       const made = await docs.exportFor(accountId, document, version, until)
       if (!made) return null
@@ -177,13 +186,15 @@ export function createReplies({ platform, records, work, sender, steps, channels
     } catch (error) {
       const refused = error instanceof HttpError ? NOT_SENT.get(error.code) : undefined
       if (!refused) throw error
-      if (attempt < refused.attempts) throw refused.againMs ? Object.assign(new Error(`the file of run ${run.id} waits for its turn`), { retryAfterMs: refused.againMs }) : error
-      log.warn('channels.file_not_sent', { runId: run.id, accountId, attempt, why: refused.why })
+      if ('waits' in refused) {
+        if (tried.waits + 1 < refused.waits) throw askAgain(`the file of run ${run.id} waits for its turn`, FILE_AGAIN_MS)
+      } else if (tried.attempt < refused.attempts) throw error
+      log.warn('channels.file_not_sent', { runId: run.id, accountId, attempt: tried.attempt, waits: tried.waits, why: refused.why })
       return { note: `\n\nThe Word or PowerPoint file ${refused.why}. Open the work item in Legan for the document.` }
     }
   }
 
-  async function eachResult(accountId: AccountId, run: RunView, results: AgentOutcome['results'], attempt: number, until: number): Promise<Result> {
+  async function eachResult(accountId: AccountId, run: RunView, results: AgentOutcome['results'], tried: Tried, until: number): Promise<Result> {
     const files = run.files.filter(f => !WORKING_FILES.has(f.path)).map(fileOf)
     const renamed: Result['renamed'] = []
     const notes = new Set<string>()
@@ -198,7 +209,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
         notes.add(notApplied(working.length > 0))
         continue
       }
-      const made = await exported(accountId, run, { document: result.document, version: result.version }, attempt, until, i === 0 ? '' : `:${i + 1}`)
+      const made = await exported(accountId, run, { document: result.document, version: result.version }, tried, until, i === 0 ? '' : `:${i + 1}`)
       if (!made || 'note' in made) {
         files.push(...working)
         if (made) notes.add(made.note)
@@ -210,29 +221,39 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return { files, note: [...notes].join(''), renamed }
   }
 
-  async function resultFiles(accountId: AccountId, run: RunView, attempt: number): Promise<Result | null> {
+  async function outcomeOf(accountId: AccountId, run: RunView): Promise<AgentOutcome | null> {
+    const taken = await docs.agentOutcome(accountId, run.id)
+    if (taken) return taken
+    const taking = await docs.resultTries(accountId, run.id)
+    if (!taking) return docs.agentOutcome(accountId, run.id)
+    const endedMs = run.endedAt ? platform.clock.now().getTime() - Date.parse(run.endedAt) : Infinity
+    const leftMs = DOCUMENT_WAIT_MS - endedMs
+    if (leftMs <= 0 || taking.failures >= DOCUMENT_WAIT_ATTEMPTS) return null
+    throw notYet(`documents has not taken run ${run.id} yet`, Math.min(Math.max(endedMs, DOCUMENT_LOOK_MS.least), DOCUMENT_LOOK_MS.most, leftMs))
+  }
+
+  async function resultFiles(accountId: AccountId, run: RunView, tried: Tried): Promise<Result | null> {
     if (!run.issueId) return null
     const until = docs.messageDeadline()
     const working = run.files.filter(f => WORKING_FILES.has(f.path))
     const others = run.files.filter(f => !WORKING_FILES.has(f.path)).map(fileOf)
     const plain: Result = { files: run.files.map(fileOf), note: '', renamed: [] }
-    const taken = await docs.agentOutcome(accountId, run.id)
+    const taken = await outcomeOf(accountId, run)
     if (!taken) {
-      if (attempt < DOCUMENT_WAIT_ATTEMPTS) throw new Error(`documents has not taken run ${run.id} yet`)
-      log.warn('channels.document_not_ready', { runId: run.id, accountId })
+      log.warn('channels.document_not_ready', { runId: run.id, accountId, attempt: tried.attempt, waits: tried.waits })
       if (!working.length) return { ...plain, note: '\n\nThe PowerPoint file was not ready. Open the work item in Legan for the deck.' }
       return { ...plain, note: '\n\nThe Word or PowerPoint file was not ready, so Legan’s working file is attached instead. Open the work item in Legan for the document.' }
     }
     const [first, ...rest] = taken.results
     if (!first) return null
-    if (rest.length) return { ...(await eachResult(accountId, run, taken.results, attempt, until)), checks: first.checks }
+    if (rest.length) return { ...(await eachResult(accountId, run, taken.results, tried, until)), checks: first.checks }
     const raw: Result = { ...plain, checks: first.checks }
     const documentId = taken.document
     if (documentId === null) return raw
     if (!taken.applied) {
       return { ...raw, note: notApplied(working.length > 0) }
     }
-    const made = await exported(accountId, run, { document: documentId, version: first.version }, attempt, until)
+    const made = await exported(accountId, run, { document: documentId, version: first.version }, tried, until)
     if (!made) return raw
     if ('note' in made) return { ...raw, note: made.note }
     return { files: [...others, made.file], note: '', renamed: replaced(taken.results, working).map(from => [from, made.file.name]), checks: first.checks }
@@ -276,7 +297,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     })
   }
 
-  async function settled(accountId: AccountId, runId: string, attempt: number): Promise<void> {
+  async function settled({ accountId, runId, converts }: Pick<RunSettled, 'accountId' | 'runId' | 'converts'>, tried: Tried): Promise<void> {
     const { rows } = await db.query<{ work_item_id: string; stopped_by: string | null }>('select work_item_id, stopped_by from channels_runs where run_id = $1 and account_id = $2', [runId, accountId])
     const run = await work.get(accountId, runId as RunView['id'])
     if (!run || !['done', 'failed', 'stopped', 'waiting_input'].includes(run.state)) return
@@ -286,14 +307,17 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const { messages, starting } = await steps.waiting(accountId, workItemId)
     const starts = run.state !== 'waiting_input'
     const held = starts && isEnded((await records.issue(accountId, workItemId))?.status) ? 0 : starting
-    if (messages && starts) await db.tx(tx => platform.outbox.add(tx, NEXT_TOPIC, runId, { accountId, workItemId } satisfies NextStep))
+    if (messages && starts) {
+      const next: NextStep = { accountId, workItemId, converts: converts !== false || (await docs.handsText(accountId, workItemId, run.sessionId)) }
+      await db.tx(tx => platform.outbox.add(tx, NEXT_TOPIC, runId, next))
+    }
     const asking = rows[0] ? await channelsAsking(db, runId) : run.state === 'done' ? await following(accountId, workItemId) : []
     const isListed = run.state === 'stopped' && !run.unchecked && !held && !!rows[0]?.stopped_by
     const to = (await threads(accountId, workItemId, asking)).filter(t => !(isListed && t.chats))
     if (!to.length) return
     const isHidden = async () => (await isPrivate(accountId, workItemId)) || (await work.closedRuns(accountId, [runId])).size > 0
     const read = async () => ({
-      files: run.state === 'done' || run.unchecked ? await resultFiles(accountId, run, attempt) : null,
+      files: run.state === 'done' || run.unchecked ? await resultFiles(accountId, run, tried) : null,
       above: (run.state === 'waiting_input' && await work.textAbove(accountId, run.id)) || '',
     })
     let own: Awaited<ReturnType<typeof read>> | null = null
@@ -307,7 +331,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
       const key = replyKey(runId, index ? t.channel : null)
       const first = await sender.send(key, t, { ...words, isClosed: isHidden }, 'outside')
       const [outgoing, result] = first === 'cut' ? [fixed, await sender.send(key, t, fixed, 'outside')] : [words, first]
-      const went = result === 'sent' && (await wentInPart(db, accountId, key)) ? 'part' : result
+      const went = result === 'sent' && (await howItWent(db, accountId, key)).how === 'part' ? 'part' : result
       if (went !== 'deleted' && went !== 'cut') await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', went, went === 'sent' && !(await wasClosed(db, key)) ? outgoing.files : [], also)
       log.info('channels.replied', { runId, workItemId, state: run.state, result, accountId })
     }

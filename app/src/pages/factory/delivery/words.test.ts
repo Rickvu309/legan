@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { branchPlace, failureWords, isLate, openedOf, pullTrouble, type Place, waitingWords } from './words.ts'
+import { branchPlace, failureWords, isLate, laterOf, openedOf, pullTrouble, type Place, unseenWords, waitingWords } from './words.ts'
 
 const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'github.com/kestrel/client-portal' }
 
@@ -37,6 +37,20 @@ test('work that only a new build can deliver says it is reviewed again', () => {
   assert.equal(failureWords({ reason: 'not_github', error: null }, place).act, 'none')
 })
 
+test('when Legan can’t check a pull request, the words say why and what to do', () => {
+  const words = (reason: string) => unseenWords({ reason, error: 'The disk is full.' }, place)
+  assert.deepEqual([words('gh_signed_out').command, words('repo_missing').command?.endsWith('repo add .')], ['gh auth login', true])
+  for (const reason of ['gh_signed_out', 'gh_missing', 'repo_missing', 'delivery_failed']) assert.match(words(reason).text, /hoose Check GitHub/, reason)
+  for (const reason of ['gh_signed_out', 'gh_missing', 'repo_missing', 'machine_revoked', 'github_unreachable']) assert.match(words(reason).text, /Studio Mac/, reason)
+  assert.equal(words('delivery_failed').text, 'The disk is full. Choose Check GitHub to try again.')
+  assert.equal(words('machine_revoked').text, 'Studio Mac was removed from Legan. Follow this pull request on GitHub.')
+})
+
+test('the time of the last check is the later of the two, or the record’s when the server has no answer', () => {
+  const [early, late] = ['2026-01-01T08:00:00Z', '2026-01-01T08:00:00.500Z']
+  assert.deepEqual([laterOf(early, late), laterOf(late, early), laterOf(early, null), laterOf(early, undefined)], [late, late, early, early])
+})
+
 test('only a Mac is told to use brew', () => {
   assert.equal(failureWords({ reason: 'gh_missing', error: null }, place).command, 'brew install gh')
   assert.ok(failureWords({ reason: 'gh_missing', error: null }, { ...place, os: 'Ubuntu 24.04' }).link)
@@ -46,6 +60,7 @@ test('a delivery that waits says for what, and one that runs says nothing', () =
   const run = { state: 'queued', queuedCause: 'chosen_offline', queuedReason: 'Wake it up.' } as const
   assert.equal(waitingWords(run, 'Studio Mac', 'The delivery starts when it’s back.'), 'Studio Mac is offline. The delivery starts when it’s back.')
   assert.equal(waitingWords({ ...run, queuedCause: 'still_held' }, 'Studio Mac', 'x'), 'Wake it up.')
+  assert.equal(waitingWords({ ...run, queuedCause: 'hub_limit', queuedReason: 'Your limit on Mira’s hub is reached.' }, 'Studio Mac', 'x'), 'Your limit on Mira’s hub is reached.')
   assert.equal(waitingWords({ ...run, queuedCause: null, queuedReason: null }, 'Studio Mac', 'x'), 'Waiting for Studio Mac.')
   assert.equal(waitingWords({ ...run, state: 'running' }, 'Studio Mac', 'x'), null)
 })

@@ -149,11 +149,11 @@ export function createAgentLane(factory: Factory): Lane {
     return found.filter(({ data }) => !data.archivedAt).map(({ kind, id, data }) => rowOf(kind, id, data, texts))
   }
 
-  const shown = async (record: OpenRecord, mine: readonly FactorySuggestion[], rows: readonly Row[], room = RECORD_CHARS): Promise<string> => {
+  const shown = async (accountId: AccountId, record: OpenRecord, mine: readonly FactorySuggestion[], rows: readonly Row[], room = RECORD_CHARS): Promise<string> => {
     const open = mine.find(item => item.of === record.id && item.state === 'open') ?? null
     const waiting = open?.changes.filter(change => change.state === 'open').length ?? 0
     const text = withOpen(record, open)
-    const words = await documents.markdown(text.body)
+    const words = (await documents.markdown(accountId, [text.body])).join('')
     const refused = mine.filter(item => item.of === record.id).flatMap(item => item.changes).filter(change => change.state === 'rejected' && change.after)
     const links = linksOf(record, rows)
     const state = rows.find(row => row.id === record.id)?.state
@@ -190,7 +190,7 @@ export function createAgentLane(factory: Factory): Lane {
       parts.push(part)
     }
     for (const record of open) {
-      const text = await shown(record, mine, rows, Math.min(RECORD_CHARS, left - LEAST_RECORD_CHARS))
+      const text = await shown(place.accountId, record, mine, rows, Math.min(RECORD_CHARS, left - LEAST_RECORD_CHARS))
       if (left < 2 * LEAST_RECORD_CHARS || text.length + AROUND_CHARS > left) {
         leftOut.push(record.key)
         continue
@@ -248,7 +248,7 @@ export function createAgentLane(factory: Factory): Lane {
   const deskOf = (place: Place): ToolDesk => ({
     change: make => change(place, tx => make(tx, place)),
     suggestions,
-    documents,
+    documents: { markdown: async body => (await documents.markdown(place.accountId, [body])).join(''), blocks: (text, previous) => documents.blocks(place.accountId, text, previous) },
     find: async (tx, words, kind) => {
       const wanted = words.toLocaleLowerCase().split(/\s+/).filter(Boolean)
       const rows = (await rowsOf(tx, place.accountId, place.project)).filter(row => (!kind || row.kind === kind) && wanted.every(word => row.words.includes(word)))
@@ -263,7 +263,7 @@ export function createAgentLane(factory: Factory): Lane {
       await keepRead(tx, place.accountId, place.session, shownCases(record.kind, record.id, record.data))
       const mine = await suggestions.mine(tx, place)
       const rows = await rowsOf(tx, place.accountId, place.project)
-      return () => shown(record, mine, rows, READ_CHARS)
+      return () => shown(place.accountId, record, mine, rows, READ_CHARS)
     },
     uncovered: async (tx, { id, key, criteria }) => leftText(key, coverOf(id, criteria, await rowsOf(tx, place.accountId, place.project), await suggestions.mine(tx, place))),
     tests: async (tx, texts) => {

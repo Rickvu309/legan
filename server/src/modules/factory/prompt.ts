@@ -20,8 +20,6 @@ export type BuildPrompt = {
   list: boolean
 }
 
-type Markdown = (body: Block[]) => Promise<string>
-
 const TAG = /<(?=\s*(?:\/\s*)?(?:work-order|test-case|not-included|acceptance-criteria|checks|check-result|language-sample|blueprint|requirement|feedback|notes|earlier-attempt|earlier-question|earlier-answer|project-records|record)\b)/gi
 
 const attribute = (value: string) => value.replace(/[&"<>\n]/g, ' ')
@@ -150,16 +148,18 @@ const resultSection = (attempt: number) => (result: CheckResult): string =>
 
 const lengthOf = (texts: readonly string[]): number => texts.reduce((sum, text) => sum + text.length, 0)
 
-export async function buildPrompt({ inputs, checks, feedback, answers, guidance, earlier, questionPrefix, list }: BuildPrompt, toMarkdown: Markdown): Promise<string> {
-  const markdown: Markdown = blocks => toMarkdown(keepQuotesClosed(blocks))
-  const { order, n, title, body, outOfScope, criteria, blueprint, requirements } = inputs
-  const spec = async (tag: string, { key, n: revision, title: name, body: text, criteria: own }: SpecRevisionContent) =>
-    section(tag, { key, revision, title: name }, [(await markdown(text)).trim(), own.length ? `Acceptance criteria of ${key}:\n${listed(own.map(item => item.text))}` : ''].filter(Boolean).join('\n\n'))
-  const words = await markdown(body)
-  const ownWords = await markdown(body.filter(block => block.type !== 'quote'))
+export const bodiesOf = ({ body, blueprint, requirements }: BuildPrompt['inputs']): Block[][] =>
+  [body, body.filter(block => block.type !== 'quote'), blueprint.body, ...requirements.map(item => item.body)].map(keepQuotesClosed)
+
+export function buildPrompt({ inputs, checks, feedback, answers, guidance, earlier, questionPrefix, list }: BuildPrompt, texts: readonly string[]): string {
+  const { order, n, title, outOfScope, criteria, blueprint, requirements } = inputs
+  const [words, ownWords, designed, ...needed] = texts
+  if (words === undefined || ownWords === undefined || designed === undefined || needed.length !== requirements.length) throw new Error(`The prompt of ${order.key} needs ${requirements.length + 3} texts and got ${texts.length}.`)
+  const spec = (tag: string, { key, n: revision, title: name, criteria: own }: SpecRevisionContent, text: string) =>
+    section(tag, { key, revision, title: name }, [text.trim(), own.length ? `Acceptance criteria of ${key}:\n${listed(own.map(item => item.text))}` : ''].filter(Boolean).join('\n\n'))
   const listedCriteria = numbered(criteria.map(item => item.text))
-  const design = await spec('blueprint', blueprint)
-  const reasons = await Promise.all(requirements.map(item => spec('requirement', item)))
+  const design = spec('blueprint', blueprint, designed)
+  const reasons = needed.map((text, i) => spec('requirement', requirements[i]!, text))
   const requests = feedback.map(item => section('feedback', { attempt: item.attempt }, feedbackText(item)))
   const parts = [
     rules(questionPrefix, checks.length > 0, list ? listRules(n > 1) : '', answers.some(({ question }) => question) || (earlier !== null && !earlier.head)),

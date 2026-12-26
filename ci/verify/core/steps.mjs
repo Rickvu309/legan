@@ -55,7 +55,9 @@ export const GRAMMAR = [
   ['find-no <role> <name>', 'wait until no such control is on screen, and name it when one stays'],
   ['in <role> <name>: <step>', 'run a click, find, find-no, fill, value, mark, point or arrow step inside that region only, such as in complementary Agent: click button Reply'],
   ['see <text>', 'wait until the page text holds it'],
+  ['see-later <text>', 'the same, with a reload every ten seconds for up to a minute, for a page that asks once for what a computer reports later'],
   ['see-once <text>', 'wait until the page text holds it exactly once'],
+  ['see-after <earlier> = <words>', 'wait until the page text holds the words, in any letter case, after the last place where it holds the earlier text, as an answer below its question'],
   ['see-no <text>', 'wait until the page text no longer holds it; see no <text> is the same'],
   ['url <text>', 'wait until the address holds it; {site}, {task}, {factory} and so on are the addresses of the stack, and {path} is the path of {link}'],
   ['value <role> <name> = <text>', 'wait until that field holds exactly the text, which see cannot read; != waits until it does not; \\n in the text is a new line'],
@@ -81,28 +83,39 @@ export const GRAMMAR = [
   ['same-computer', 'the computer from connect-computer still runs in the same process, with the same saved server address and identity, so nobody connected it again'],
   ['agent-finish', 'tell an agent that works until told, from {stand-in:until-told}, to finish; in a chat it has written the first half of its answer by then'],
   ['connect-second-computer [name]', 'pair a second computer with the code in the open Add computer dialog; it has its own Claude Code sign-in and no repository'],
-  ['second-computer stop|start|proxy-on|proxy-off|sign-in', 'kill the second computer, start it again, or run legan proxy on, legan proxy off or legan account login claude on it'],
+  ['second-computer stop|start|proxy-on|proxy-off|sign-in|hub-on|hub-off', 'kill the second computer, start it again, or run legan proxy on, legan proxy off, legan account login claude, legan hub on or legan hub off on it; hub-on also adds a stand-in provider with a made-up key; the stack needs --on hub'],
+  ['hub-key-hidden', "check that the stand-in provider was asked with its made-up key, and that the key is in no log of the stack and not on the page"],
+  ['hub-asked <n>', 'wait until the stand-in provider behind the hub has answered at least that many requests since the stack started, and the hub has saved their count'],
   ['agents-ran <n> here, <n> there', 'wait until the coding stand-in was started exactly that many times on the connected computer and on the second one, since the first page of this drive'],
+  ['jobs-started <n> here, <n> there', 'the same count for every job of the stand-in: chats, work on issues, tools and builds'],
   ['pull-requests <n> [with <words>]', 'wait until GitHub holds exactly that many pull requests, and one of them has the words in its title or text'],
   ['stand-in <tool> <mode> [there]', `change what a stand-in on the connected computer, or there on the second one, answers from now on: ${Object.entries(TOOLS).map(([tool, modes]) => `${tool} ${Object.keys(modes).join('|')}`).join(', ')}`],
   ['repository add|remove', 'on the connected computer, let Legan build in the stock-room repository with its two checks, or stop letting it'],
   ['remote <action> [<branch>]', `change the stock-room repository's remote: ${Object.keys(REMOTE).join(', ')}`],
   ['telegram-start <name>', 'send /start with the code from the link with that name, as the Telegram user'],
   ['telegram <text>', 'send a Telegram message to the connected bot as the Telegram user'],
+  ['telegram-reply <words> = <text>', 'reply in Telegram to the newest bot message holding the words'],
+  ['agree in telegram', 'wait until the request made in Telegram starts a run, and answer yes when Legan asks for a yes or no first; any other question fails'],
+  ['agree on page', 'the same for a request made on the page Bot, which must be open: press Do it when Legan asks first'],
   ['email <subject> = <text>', 'send a task email from the signed-in address to task@in.legan.app'],
   ['email-reply <text>', "wait until Legan sent a task email, then reply to the latest one, to its reply address and in its thread, as a person replies in their mail app"],
+  ['email-forward <file>', 'forward a mail to task@in.legan.app from the signed-in address with no words of your own; the first line of the file is Subject: … and the rest is the text as the mail program writes it'],
   ['mail-sent <words>', 'wait until a mail the local stack sent to the signed-in address has the words in its subject or file names'],
   ['telegram-sent <words>', 'wait until a message or file the bot sent on the local stack holds the words'],
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'address', 'move', 'sign-in-here', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'signed-out', 'asks-for-sign-in', 'unsent', 'workspace-copy', 'session-expires', 'kept-page', 'connect-second-computer', 'second-computer', 'agents-ran', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'email', 'email-reply', 'mail-sent', 'telegram-sent']
+export const LOCAL_ONLY = ['sign-in', 'move', 'sign-in-here', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'unsent', 'workspace-copy', 'session-expires', 'kept-page', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-reply', 'mail-sent', 'telegram-sent']
 
 const STAND_IN_SLOT = /\{stand-in:([a-z-]+(?::[a-z]+(?:,[a-z]+)*)?)\} ?/g
-const ONLY = /^\{(real|stand-in)\} /
-export const forAgent = (lines, real) => lines
-  .filter(line => !ONLY.test(line) || ONLY.exec(line)[1] === (real ? 'real' : 'stand-in'))
-  .map(line => line.replace(ONLY, '').replace(STAND_IN_SLOT, (_, marker) => (real ? '' : `[stand-in:${marker}] `)))
+const ONLY = /^(?:\{(?:real|stand-in|live|local)\} )+/
+const ZONES = ['Asia/Bangkok', 'America/Bogota', 'Pacific/Honolulu']
+const hourIn = (timeZone, now) => Number(new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(now))
+export const daytimeZone = (now = new Date()) => ZONES.find(zone => hourIn(zone, now) >= 8 && hourIn(zone, now) < 20)
+
+export const forAgent = (lines, real, live = false, zone = daytimeZone()) => lines
+  .filter(line => (ONLY.exec(line)?.[0].match(/[a-z-]+/g) ?? []).every(mark => [real ? 'real' : 'stand-in', live ? 'live' : 'local'].includes(mark)))
+  .map(line => line.replace(ONLY, '').replace(STAND_IN_SLOT, (_, marker) => (real ? '' : `[stand-in:${marker}] `)).replaceAll('{daytime-zone}', zone))
 
 export const stepHelp = () => `Steps:\n${GRAMMAR.map(([form, what]) => `  ${form.padEnd(38)} ${what}`).join('\n')}\n\nNames match in full: click button Save does not match a button named Save version, and the failure names it.\nWhile a modal dialog is open, a control step looks in the topmost one first, and outside it only at controls nothing covers. A step that matches more than one control says how many and which it took.\nThere are no time waits. Wait for what a person would see.\nA film holds only CSS transitions, CSS animations and Web Animations. Motion driven by JavaScript runs in real time during the step; the film names it as not held, and moved fails on it rather than guess. Frames are sampled states: they prove values and geometry, not how motion feels.`
 
@@ -113,6 +126,12 @@ export class StepError extends Error {}
 const SCOPED = ['click', 'find', 'find-no', 'fill', 'value', 'mark', 'point', 'arrow']
 const FILMABLE = ['click', 'press', 'fill', 'type', 'go', 'open', 'reload']
 const TIME = /^(\d*\.?\d+(ms|s)|--[\w-]+)$/
+
+function startsIn(verb, rest) {
+  const found = /^(\d+) here, (\d+) there$/.exec(rest)
+  if (!found) refuse(`"${verb} ${rest}" reads as ${verb} <n> here, <n> there`)
+  return { here: Number(found[1]), there: Number(found[2]) }
+}
 
 const refuse = message => {
   throw new StepError(message)
@@ -280,7 +299,13 @@ const PARSERS = {
     const text = needs('see', rest, 'see <text>')
     return text.startsWith('no ') ? { verb: 'see-no', text: text.slice(3).trim() } : { text }
   },
+  'see-later': rest => ({ text: needs('see-later', rest, 'see-later <text>') }),
   'see-once': rest => ({ text: needs('see-once', rest, 'see-once <text>') }),
+  'see-after': rest => {
+    const found = /^(.+?) = (.+)$/.exec(rest)
+    if (!found) refuse(`"see-after ${rest}" reads as see-after <earlier> = <words>, such as see-after Why did it stop? = stopped`)
+    return { earlier: found[1], text: found[2] }
+  },
   'see-no': rest => ({ text: needs('see-no', rest, 'see-no <text>') }),
   url: rest => ({ text: needs('url', rest, 'url <text>') }),
   value: rest => {
@@ -355,14 +380,16 @@ const PARSERS = {
   },
   'connect-second-computer': rest => ({ name: rest || 'Second computer' }),
   'second-computer': rest => {
-    if (!['stop', 'start', 'proxy-on', 'proxy-off', 'sign-in'].includes(rest)) refuse(`"second-computer ${rest}" reads as second-computer stop, start, proxy-on, proxy-off or sign-in`)
+    if (!['stop', 'start', 'proxy-on', 'proxy-off', 'sign-in', 'hub-on', 'hub-off'].includes(rest)) refuse(`"second-computer ${rest}" reads as second-computer stop, start, proxy-on, proxy-off, sign-in, hub-on or hub-off`)
     return { action: rest }
   },
-  'agents-ran': rest => {
-    const found = /^(\d+) here, (\d+) there$/.exec(rest)
-    if (!found) refuse(`"agents-ran ${rest}" reads as agents-ran <n> here, <n> there`)
-    return { here: Number(found[1]), there: Number(found[2]) }
+  'hub-key-hidden': () => ({}),
+  'hub-asked': rest => {
+    if (!/^\d+$/.test(rest)) refuse(`"hub-asked ${rest}" reads as hub-asked <n>`)
+    return { n: Number(rest) }
   },
+  'agents-ran': rest => startsIn('agents-ran', rest),
+  'jobs-started': rest => startsIn('jobs-started', rest),
   'pull-requests': rest => {
     const found = /^(\d+)(?: with (.+))?$/.exec(rest)
     if (!found) refuse(`"pull-requests ${rest}" reads as pull-requests <n> [with <words>], such as pull-requests 1 with REQ-1`)
@@ -379,6 +406,12 @@ const PARSERS = {
   },
   'telegram-start': rest => ({ name: needs('telegram-start', rest, 'telegram-start <link name>') }),
   telegram: rest => ({ text: needs('telegram', rest, 'telegram <text>') }),
+  agree: rest => ({ where: oneOf('agree', ['in telegram', 'on page'])(rest) }),
+  'telegram-reply': rest => {
+    const [words, text] = valued('telegram-reply', rest, 'is ready = Make it shorter')
+    return { words: needs('telegram-reply', words, 'telegram-reply <words> = <text>'), text: needs('telegram-reply', text, 'telegram-reply <words> = <text>') }
+  },
+  'email-forward': rest => ({ file: needs('email-forward', rest, 'email-forward <file>') }),
   'mail-sent': rest => ({ words: needs('mail-sent', rest, 'mail-sent <words>') }),
   'telegram-sent': rest => ({ words: needs('telegram-sent', rest, 'telegram-sent <words>') }),
   'email-reply': rest => ({ text: needs('email-reply', rest, 'email-reply <text>') }),

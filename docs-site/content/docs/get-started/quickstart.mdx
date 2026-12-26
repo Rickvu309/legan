@@ -1,9 +1,11 @@
 ---
 title: Quickstart
-description: Create your workspace, connect your computer, send a first request and download the document Legan writes.
+description: Create your workspace, connect your computer, turn an email thread into a memo and download it as a Word file.
 ---
 
-This page takes you from a new account to a finished Word document. It takes about ten minutes, most of it while Legan works.
+This page takes you from a new account to a Word file on your computer. Legan turns a short email thread into a client memo, and you check it before you send it.
+
+To plan and build software, use the [Factory quickstart](/software-factory/quickstart).
 
 ## Before you start
 
@@ -13,79 +15,95 @@ You need:
 - [Claude Code](https://claude.com/product/claude-code) or [Codex](https://openai.com/codex) installed on that computer, and signed in with your own account. Legan does the work through one of them.
 - An email address you can open now. Legan signs you in with a code, not a password.
 
-## Get your first document
+## Make your first document
 
 <Steps>
 <Step title="Sign in">
 Go to [office.legan.app/login](https://office.legan.app/login). Enter your email address and select **Continue with email**. If you are new to Legan, this creates your account.
 
-Open the email from Legan and type the 6-digit code under **Check your email**, then select **Continue**. You can also open the link in that email and select **Log in**. The code works for 10 minutes.
+The page now says **Check your email**. Open the email from Legan and type its 6-digit code. Legan goes on by itself after the last digit.
 
 <Screenshot story="pages--log-in-email" alt="Log in to Legan: an email address field and the Continue with email button." />
 </Step>
 <Step title="Create your workspace">
-The first time you sign in, Legan asks you to **Create your workspace**. Enter a **Workspace name**, such as your company or practice. Legan suggests an address under `office.legan.app/` from the name. Select **Create workspace**.
+A new account sees **Name your workspace**. Enter a **Workspace name**, such as your company or practice, and select **Create workspace**.
 
-Your projects, documents and runs live in this workspace. It opens on **Home**, where **Get started** shows two samples: a memo and a deck. Open or download them to see what Legan makes. They need no computer.
-
-<Screenshot story="pages--log-in-workspace-typed" alt="Create your workspace, with Tran Advisory typed as the workspace name." />
+**Home** opens, with **Get started** at the top. It holds two samples, a memo and a deck. Open one to see what Legan makes. They need no computer.
 </Step>
 <Step title="Connect your computer">
-On **Home**, under **Connect your computer**, choose **macOS / Linux** or **Windows**, then select **Copy command**. Paste it into Terminal or PowerShell on your computer and press <Kbd>Enter</Kbd>.
+Under **Connect your computer**, choose **macOS / Linux**. Select the command to copy it, paste it into Terminal on your computer and press <Kbd>Enter</Kbd>.
 
-When the computer joins, it appears under **Your computer**. If you hid **Get started**, open **Settings**, then **Router**, and select **Add computer**. [Connect your computer](/get-started/connect-your-computer) covers each screen and what to do if a step fails.
+<Screenshot story="pages--home-start" alt="Home in a new workspace: two samples, and the command that connects a computer." />
+
+After a moment, your computer's name appears under **Your computer**, and the next step says **Put Legan to work**. If something else happens, see [Connect your computer](/get-started/connect-your-computer).
 </Step>
-<Step title="Send your first request">
-Open **Work** in the sidebar. Type your request in the message box, where it says **Ask Legan…**. Keep the mode on **Chat**.
+<Step title="Choose a tool">
+On **Home**, under **Put Legan to work**, select **New issue**. A window opens. At its top right, select **Templates**, the icon of a sheet with a folded corner. Under **Tools**, choose **Client memo from an email thread**.
 
-To give Legan files to work from, select **Add to chat**, then **Upload files…**. You can also drop files onto the message box.
-
-Check that the computer chip under the message box shows your computer. Then press <Kbd>Enter</Kbd> or select **Start chat**.
+The window now asks for three things: **Email thread**, **Reader** and **What to leave out**. The title is filled in.
+</Step>
+<Step title="Give it the email thread">
+Copy this thread into **Email thread**. With a thread of your own, paste it the same way, or select **Attach file**.
 
 ```text
-Turn the attached workshop notes into a one-page brief for the client. Use short headings and end with the next steps.
+From: Lan, 12 January
+Can you deliver the 40 desks before we open on 2 March?
+And is delivery to the second floor included?
+
+From: Minh, 13 January
+Yes, all 40 by 26 February. The price is $12,400.
+I still have to ask the carrier about the second floor.
+
+From: Lan, 14 January
+The price is fine. Please confirm the second floor before I sign.
 ```
 
-<Screenshot story="pages--work-home-computer" alt="The Work page: a message box, the Chat and Code modes, and the computer that will run the work." />
+In **Reader**, type `Finance director`. Leave the last field empty. Then select **Create issue**.
+
+The thread is saved in Legan, and the agent on your computer sends it to its AI provider. See [What runs where](/your-computer/what-runs-where).
 </Step>
-<Step title="Follow the run">
-Legan opens the chat and sends the request to your computer. While it works, the chat shows each step as it happens. When Legan starts a document, it opens beside the chat and you see the text appear as Legan writes it.
-
-You can close the page. The work keeps running on your computer. To end it early, select **Stop**.
+<Step title="Let Legan work">
+The new issue opens and says **Legan is working on this issue.** You can close the page. The work goes on, as long as your computer stays on and online. To end it early, select **Stop**.
 </Step>
-<Step title="Review the document">
-When the run finishes, select the document in the chat to open it beside the conversation. Read it and edit it in place, like any document.
+<Step title="Check the memo">
+When Legan is done, the memo is on the issue, under **Activity**. **Check before sending** names what to look at first, or says that the check found nothing or didn't run. In this thread, the second floor is still an open question, so read what the memo says about it.
 
-To change more than a line, send a follow-up in the same chat, such as `Make the next steps a numbered list`. Legan writes a new version. When it changes text that was already there, the document opens on what changed, so you can keep Legan's version or restore the previous one.
+Select **Open** to read the whole memo. You can edit it on the page, like any document.
 
-<Screenshot story="pages--session-with-document" alt="A finished chat with the document Legan wrote open beside it." />
+<Screenshot story="pages-result-checks--three-checks" alt="A finished memo with Open and Download, and three points under Check before sending." />
 </Step>
 <Step title="Download it">
-With the document open beside the chat, select **Document options**, then **Download as Word**. For a deck, select **Download as PowerPoint**. The file downloads to your computer, ready to send.
+Go back to the issue and select **Download** next to the memo. If the button says **Export**, select that, then choose Word. With the memo open, the same thing is under **Document options**: point to **Download**, then select **Download as Word**.
+
+Your browser saves a `.docx` file. Open it in Word and read it once more before you send it.
 </Step>
 </Steps>
 
-You now have a workspace, a connected computer and your first document from Legan.
+You now have a workspace, a connected computer and a Word file that Legan made from an email thread.
+
+## Ask in your own words
+
+A tool asks for what it needs. For anything else, open **Work** in the sidebar, write your request where it says **Ask Legan…**, add your files with **Add to chat**, and select **Start chat**. To change a document, write what should be different in the same chat, and Legan makes a new version.
 
 ## If something goes wrong
 
 <Accordion title="The code email did not arrive">
-Check your spam folder. Then select **Resend code** under the code field. A new code replaces the old one, so use the code from the newest email.
+Check your spam folder. Then select **Resend code**. A new code replaces the old one, so use the code from the newest email. A code works for 10 minutes.
 </Accordion>
 
-<Accordion title="Start chat is greyed out">
-The line above the message box says why. **Add a computer so Legan can start** means no computer is connected yet. If it says your computer is offline, wake it, or run the command from **Add computer** on it again.
+<Accordion title="Legan says to connect a computer, or that it is offline">
+Your text stays in the window. Wake your computer, or select **Add computer** in the message and run the new command on it. Then select **Create issue** again.
 </Accordion>
 
-<Accordion title="The computer shows Not signed in or Not installed">
-Legan found the runner but not a working Claude Code or Codex. Install one, then sign in on that computer: run `claude` for Claude Code, or `codex login` for Codex. Legan checks again within 10 minutes. See [Troubleshooting](/your-computer/troubleshooting).
+<Accordion title="Legan couldn't create the file">
+Your inputs are saved on the issue. Read the reason there, then select **Try again**. If the computer shows **Not signed in** or **Not installed**, see [Troubleshooting](/your-computer/troubleshooting).
 </Accordion>
 
 ## See also
 
 <Cards>
-<Card title="Connect your computer" href="/get-started/connect-your-computer" icon="computer">Every step of Add computer, and how to check it is online.</Card>
+<Card title="Client memo from an email thread" href="/use-cases/client-memo-from-email-thread" icon="docRow">The same job with your own mail.</Card>
+<Card title="Factory quickstart" href="/software-factory/quickstart" icon="automations">Plan a change to your software, step by step.</Card>
 <Card title="How one request runs" href="/how-it-works/how-it-fits-together" icon="views">What happens between your request and the finished document.</Card>
-<Card title="The agent" href="/product/agent" icon="railWorkbench">Chats, follow-ups and the run steps in detail.</Card>
 <Card title="Email" href="/channels/email" icon="mail">Send the same kind of request by email.</Card>
 </Cards>

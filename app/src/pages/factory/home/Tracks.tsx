@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from 'react'
-import { Button, Icon } from '../../../design-system/index.ts'
+import type { ReactNode } from 'react'
+import { Icon } from '../../../design-system/index.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { SpecMark, StageMark, stageOf } from '../kit/marks.tsx'
 import { recordPath } from '../kit/kinds.ts'
+import { useShortList } from '../kit/ShortList.tsx'
 import type { Track } from './home.ts'
 
 const SHOWN = 6
@@ -10,8 +11,7 @@ const SHOWN = 6
 const BLUEPRINT = { draft: 'Draft', approved: 'Approved', edited: 'Edited' }
 
 export function Tracks({ tracks }: { tracks: readonly Track[] }) {
-  const [all, setAll] = useState(false)
-  const shown = all ? tracks : tracks.slice(0, SHOWN)
+  const { shown, more } = useShortList(tracks, { first: SHOWN })
   return (
     <>
       <div className="fac-tracks" role="table" aria-label="From requirement to pull request">
@@ -20,7 +20,7 @@ export function Tracks({ tracks }: { tracks: readonly Track[] }) {
         </div>
         {shown.map(one => <TrackRow key={one.requirement.id} track={one} />)}
       </div>
-      {tracks.length > SHOWN && <Button kind="ghost" size="sm" className="fac-tracks-more" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${tracks.length}`}</Button>}
+      {more}
     </>
   )
 }

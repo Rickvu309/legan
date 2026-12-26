@@ -1,18 +1,21 @@
 import { nfc } from '../../platform/whole.ts'
 
 export type FileKind = 'txt' | 'md' | 'csv' | 'docx' | 'pptx' | 'xlsx' | 'pdf' | 'doc' | 'xls' | 'ppt' | 'img' | 'video' | 'other'
-export type TextStatus = 'ok' | 'none' | 'unsupported' | 'failed'
+type ReadStatus = 'ok' | 'none' | 'unsupported' | 'failed'
+export type TextStatus = ReadStatus | 'waiting' | 'unread'
 export type TextLine = { text: string; page?: number; slide?: number; sheet?: string; row?: number }
-export type Extracted = { status: TextStatus; lines: TextLine[]; truncated: boolean; reason?: string }
+export type Extracted = { status: ReadStatus; lines: TextLine[]; truncated: boolean; reason?: string }
 
 export const READER_HEAP_MB = 512
 export const TEXT_LIMITS = { chars: 2_000_000, lines: 100_000 }
 export const HELD_CHARS: number = 2 * TEXT_LIMITS.chars
 export type Cut = { cut: string | null }
-export type ReadLine = TextLine | Cut
+export type Damage = { damaged: true }
+export type ReadLine = TextLine | Cut | Damage
 export const CUT: Cut = { cut: 'too_long' }
 export const LATE: Cut = { cut: 'timeout' }
 export const LAST_PAGE: Cut = { cut: null }
+export const DAMAGED: Damage = { damaged: true }
 
 const LINE_FEED = 10
 const RETURN = 13
@@ -121,7 +124,7 @@ export function decodePlain(bytes: Uint8Array): string {
   return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)
 }
 
-const STATUSES: ReadonlySet<unknown> = new Set(Object.keys({ ok: true, none: true, unsupported: true, failed: true } satisfies Record<TextStatus, true>))
+const STATUSES: ReadonlySet<unknown> = new Set(Object.keys({ ok: true, none: true, unsupported: true, failed: true } satisfies Record<ReadStatus, true>))
 
 export function isExtracted(message: unknown): message is Extracted {
   return typeof message === 'object' && message !== null
@@ -146,13 +149,18 @@ export function* linesOf(text: string, returns = true): Generator<string> {
 export async function finish(parts: Iterable<Iterable<ReadLine>> | AsyncIterable<Iterable<ReadLine>>): Promise<Extracted> {
   const lines: TextLine[] = []
   let chars = 0
+  let damaged = false
   const cutShort = (reason: string | null): Extracted => {
     if (lines.length) return { status: 'ok', lines, truncated: true }
-    return reason ? { status: 'failed', lines, truncated: false, reason } : { status: 'none', lines, truncated: false }
+    return reason ? { status: 'failed', lines, truncated: false, reason } : { status: 'none', lines, truncated: true }
   }
   for await (const part of parts) {
     for (const line of part) {
       if ('cut' in line) return cutShort(line.cut)
+      if ('damaged' in line) {
+        damaged = true
+        continue
+      }
       if (!/\S/.test(line.text)) continue
       const tooLong = line.text.length > HELD_CHARS
       const text = cleanText(tooLong ? line.text.slice(0, HELD_CHARS) : line.text)
@@ -163,5 +171,6 @@ export async function finish(parts: Iterable<Iterable<ReadLine>> | AsyncIterable
       chars += text.length
     }
   }
+  if (damaged && !lines.length) return { status: 'failed', lines, truncated: false, reason: 'damaged' }
   return { status: lines.length ? 'ok' : 'none', lines, truncated: false }
 }

@@ -6,13 +6,15 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { REPLY_FD, REPLY_HEAD_BYTES, REQUEST_HEAD_BYTES } from './frame.ts'
 
-type PoolLimits = { ms: number; memoryMb: number; replyBytes: number; concurrent: number; dataMb?: number }
-type Program<T> = { args: readonly string[]; home: { cwd: string; env: Record<string, string> }; limits: PoolLimits; read: (body: Buffer) => T | null; once?: boolean }
-export type Ran<T> = { answer: T } | { ended: string; lastMb: number }
+type PoolLimits = { ms: number; memoryMb: number; replyBytes: number; dataMb?: number }
+type Program<T> = { args: readonly string[]; home: { cwd: string; env: Record<string, string> }; limits: PoolLimits; read: (body: Buffer) => T | null; once?: boolean; stays: () => void }
+type End<T> = { answer: T } | { ended: string; lastMb: number }
+export type Ran<T> = End<T> & { exited?: Promise<void> }
 type Run<T> = (kind: string, bytes: Uint8Array, ms?: number) => Promise<Ran<T>>
 
 const IDLE_MS = 30_000
 const MEMORY_CHECK_MS = 200
+const EXIT_MS = 5_000
 const THREADS_OF_NODE = 4
 const MAX_JOB = 2 ** 32
 const HERE = import.meta.dirname
@@ -20,6 +22,7 @@ const HERE = import.meta.dirname
 type Job<T> = { kind: string; bytes: Uint8Array; ms: number; resolve: (ran: Ran<T>) => void }
 type Worker<T> = {
   process: ChildProcess
+  exited: Promise<void>
   input: Socket
   output: Socket
   idleTimer: NodeJS.Timeout | undefined
@@ -57,10 +60,8 @@ function hold({ process: child, input, output }: Pick<Worker<unknown>, 'process'
   }
 }
 
-export function createPool<T>({ args, home, limits, read, once = false }: Program<T>): Run<T> {
+export function createPool<T>({ args, home, limits, read, once = false, stays }: Program<T>): Run<T> {
   const idle: Worker<T>[] = []
-  const queue: Job<T>[] = []
-  let total = 0
   let jobs = 0
 
   function retire(worker: Worker<T>) {
@@ -77,25 +78,27 @@ export function createPool<T>({ args, home, limits, read, once = false }: Progra
     retire(worker)
   }
 
-  function finish(worker: Worker<T>, ran: Ran<T>, keep: boolean) {
+  function finish(worker: Worker<T>, ran: End<T>, keep: boolean) {
     const active = worker.active
     if (!active) return
     worker.active = null
     clearTimeout(active.timer)
-    active.resolve(ran)
-    if (!keep || worker.dead) {
-      retire(worker)
+    if (keep && !worker.dead) {
+      hold(worker, false)
+      worker.idleTimer = setTimeout(() => end(worker, 'idle'), IDLE_MS)
+      worker.idleTimer.unref()
+      idle.push(worker)
+      active.resolve(ran)
       return
     }
-    const next = queue.shift()
-    if (next) {
-      dispatch(worker, next)
-      return
-    }
-    hold(worker, false)
-    worker.idleTimer = setTimeout(() => end(worker, 'idle'), IDLE_MS)
-    worker.idleTimer.unref()
-    idle.push(worker)
+    retire(worker)
+    const { exited } = worker
+    const answer = () => active.resolve({ ...ran, exited })
+    const late = setTimeout(() => {
+      stays()
+      answer()
+    }, EXIT_MS)
+    void exited.then(() => clearTimeout(late)).then(answer)
   }
 
   function take(worker: Worker<T>, chunk: Buffer) {
@@ -129,10 +132,10 @@ export function createPool<T>({ args, home, limits, read, once = false }: Progra
   function startWorker(): Worker<T> | null {
     const child = start()
     if (!child) return null
-    total++
     const input = child.stdin as Socket
     const output = child.stdio[REPLY_FD] as Socket
-    const worker: Worker<T> = { process: child, input, output, idleTimer: undefined, active: null, lastMb: 0, dead: false }
+    const { promise: exited, resolve: exit } = Promise.withResolvers<void>()
+    const worker: Worker<T> = { process: child, exited, input, output, idleTimer: undefined, active: null, lastMb: 0, dead: false }
     const look = async (pid: number) => {
       const mb = await memoryMb(pid)
       worker.lastMb = Math.max(worker.lastMb, mb)
@@ -150,8 +153,7 @@ export function createPool<T>({ args, home, limits, read, once = false }: Progra
     child.on('exit', (code, signal) => {
       end(worker, NOT_FOUND_BY_SHELL.has(code) ? 'not_started' : `exit_${code ?? signal}`)
       clearInterval(watch)
-      total--
-      pump()
+      exit()
     })
     return worker
   }
@@ -171,20 +173,9 @@ export function createPool<T>({ args, home, limits, read, once = false }: Progra
     worker.input.write(bytes)
   }
 
-  function pump() {
-    while (queue.length > 0) {
-      const rested = idle.pop()
-      if (!rested && total >= limits.concurrent) return
-      const worker = rested ?? startWorker()
-      const next = queue.shift()
-      if (!next) return
-      if (worker) dispatch(worker, next)
-      else next.resolve({ ended: 'not_started', lastMb: 0 })
-    }
-  }
-
   return (kind, bytes, ms = limits.ms) => new Promise(done => {
-    queue.push({ kind, bytes, ms, resolve: done })
-    pump()
+    const worker = idle.pop() ?? startWorker()
+    if (worker) dispatch(worker, { kind, bytes, ms, resolve: done })
+    else done({ ended: 'not_started', lastMb: 0 })
   })
 }
