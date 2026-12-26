@@ -1,4 +1,4 @@
-import type { AccountId, FileId, Queryable, Tx } from '../../platform/index.ts'
+import { cut, type AccountId, type FileId, type Queryable, type Tx } from '../../platform/index.ts'
 import type { ActivityItem, Doc, Issue, Project } from '../../../../shared/index.ts'
 import type { DecksHandle } from '../decks/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
@@ -10,7 +10,7 @@ import { documentsOf, issueOf, LINK_FIELDS, madeAt, readableDocuments, workLine,
 import { mark } from './marks.ts'
 import { endedText, HAS_ENDED, reasonOf } from './noticeWords.ts'
 import { behindNeeds, closedAmong } from './needs.ts'
-import { folded, idsIn, safeTitle, whole } from './words.ts'
+import { folded, idsIn, safeTitle } from './words.ts'
 
 const ROWS = 30
 const COMMENTS = 30
@@ -47,12 +47,12 @@ const text = (parts: readonly (string | null | undefined | false)[]): string => 
 
 function openProject(project: Project, marked: boolean): Opened {
   const attached = filesOf(project.files)
-  const notes = (project.files ?? []).filter(file => file.text || file.excerpt?.length)
+  const listed = project.files ?? []
   return {
     given: [project.id],
-    outside: notes.length > 0 || marked,
+    outside: listed.some(file => file.text || file.excerpt?.length) || marked,
     files: attached,
-    text: text([`${project.id} | project | ${project.status}\n${project.name}`, project.summary, project.description, fileLines(attached), ...notes.map(file => `From ${safeTitle(file.name)}:\n${file.excerpt?.join('\n') ?? file.text}`)]),
+    text: text([`${project.id} | project | ${project.status}\n${project.name}`, project.summary, project.description, fileLines(attached), ...listed.map(file => !!file.excerpt?.length && `From ${safeTitle(file.name)}:\n${file.excerpt.join('\n')}`)]),
   }
 }
 
@@ -159,7 +159,7 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
         if (read.truncated) words += '\n[The end of this file could not be kept.]'
         outside = true
       }
-      const part = whole(words.slice(from, from + PART_CHARS))
+      const part = cut(words.slice(from), PART_CHARS)
       const next = from + part.length
       return { text: [mark(`${id}${file === null ? '' : ` ${file}`}`, part), next < words.length && `[Cut here, after ${next} of ${words.length} characters. Ask again with from ${next} for more.]`].filter(Boolean).join('\n'), outside, ownOnly: !outside && !opened.files.length, given: opened.given }
     },
@@ -168,8 +168,8 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
       const tokens = idsIn(said).slice(0, 500)
       if (!tokens.length) return []
       const hidden = await hiddenAmong(records, accountId, tokens, tx)
-      const known = await Promise.all(['issues', 'documents', 'projects'].map(collection => records.list(accountId, collection, { ids: tokens, fields: [], tx })))
-      const ids = new Set(known.flat().map(record => record.id))
+      const ids = new Set<string>()
+      for (const collection of ['issues', 'documents', 'projects']) for (const record of await records.list(accountId, collection, { ids: tokens, fields: [], tx })) ids.add(record.id)
       return tokens.filter(token => ids.has(token) && !hidden.has(token))
     },
   }

@@ -1,0 +1,50 @@
+import type { AgentId, AgentRun } from '../../../../shared/index.ts'
+import { AGENT_NAME, latestRun } from '../agent/agentSession.ts'
+import { useStore } from '../store.ts'
+
+type RunRecord = Pick<AgentRun, 'id'> & Partial<Pick<AgentRun, 'machine' | 'requestedMachine' | 'queuedCause' | 'queuedReason' | 'unconfirmed'>>
+
+type Run = { id: string; state?: string; agent?: AgentId | undefined }
+
+export type Waiting = { cause: string | null; label: string; reason: string | null }
+
+const LABEL: Partial<Record<string, (name: string) => string>> = {
+  no_computer: () => 'Waiting for a computer',
+  all_offline: () => 'Waiting for a computer to come online',
+  agent_not_ready: name => `Waiting for ${name} to be ready`,
+  chosen_removed: () => 'Waiting for another computer',
+  chosen_offline: () => 'Waiting for its computer to come online',
+  all_paused: () => 'Waiting for a paused computer',
+  chosen_paused: () => 'Waiting for its computer to resume',
+  chosen_not_ready: name => `Waiting for ${name} on its computer`,
+  sign_in: name => `Waiting for a ${name} account`,
+  source_gone: name => `Waiting for its ${name} account`,
+  hub_off: () => 'Waiting for the hub',
+  hub_limit: () => 'Waiting for your limit to start again',
+  computer_full: () => 'Waiting for its turn',
+}
+
+export function waitingOf(run: Run | null | undefined, agentRuns: readonly RunRecord[] | null | undefined): Waiting | null {
+  if (run?.state !== 'queued') return null
+  const record = agentRuns?.find(r => r.id === run.id)
+  if (!record || (!record.queuedCause && !record.queuedReason)) return null
+  const label = LABEL[String(record.queuedCause)]?.(AGENT_NAME[run.agent!] ?? 'the agent') ?? 'Waiting to start'
+  return { cause: record.queuedCause ?? null, label, reason: record.queuedReason ?? null }
+}
+
+const factsOf = ({ id, machine, requestedMachine, queuedCause, queuedReason, unconfirmed }: RunRecord): RunRecord => ({ id, machine, requestedMachine, queuedCause, queuedReason, ...(unconfirmed && { unconfirmed }) })
+const sameFacts = (a: RunRecord, b: RunRecord | undefined): boolean => a.id === b?.id && a.machine === b.machine && a.requestedMachine === b.requestedMachine && a.queuedCause === b.queuedCause && a.queuedReason === b.queuedReason && a.unconfirmed === b.unconfirmed
+
+let known: { from: readonly RunRecord[] | undefined; facts: readonly RunRecord[] } = { from: undefined, facts: [] }
+
+export function runFacts(s: { agentRuns?: readonly RunRecord[] | undefined }): readonly RunRecord[] {
+  if (s.agentRuns === known.from) return known.facts
+  const facts = (s.agentRuns ?? []).map(factsOf)
+  const kept = facts.length === known.facts.length && facts.every((run, i) => sameFacts(run, known.facts[i]))
+  known = { from: s.agentRuns, facts: kept ? known.facts : facts }
+  return known.facts
+}
+
+export const useWaiting = (session: { runs: readonly Run[] } | null | undefined): Waiting | null => waitingOf(session && latestRun(session), useStore(runFacts))
+
+export const waitingText = ({ label, reason }: Waiting): string => (reason ? `${label}. ${reason}` : `${label}.`)

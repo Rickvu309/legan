@@ -12,7 +12,7 @@ const NEW = fixture('1-new-request.eml')
 const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
 const FIXED = 'Work on one of your issues is done. Open Legan to see it.'
 const LATER = 11 * 60_000
-const REFUSED = new MailError(422, 'validation_error')
+const REFUSED = new MailError(429, 'daily_quota_exceeded')
 
 type Try = { text: string; key: string; files: string[]; id: string }
 
@@ -277,6 +277,37 @@ test('a Telegram message in parts follows the state on the next try', async t =>
   await c.again()
   assert.equal(c.chats().length, 2)
   assert.deepEqual(said(c), [[FIXED, []]])
+})
+
+const whileFilesLoad = (c: Case, act: () => Promise<unknown>) => {
+  const open = c.s.files.open.bind(c.s.files)
+  c.s.files.open = async (...args) => {
+    c.s.files.open = open
+    await act()
+    return open(...args)
+  }
+}
+
+test('a mail whose issue becomes private while its files load goes out in the fixed words alone', async t => {
+  const c = await byMail(t)
+  whileFilesLoad(c, () => c.isPrivate('ISS-1', true))
+  await rent(c)
+  await c.settle()
+  assert.deepEqual(said(c), [[FIXED, []]])
+  assert.deepEqual(await c.card(), [])
+  assert.deepEqual(await c.deliveries(), [['email', 'sent', []]])
+})
+
+test('no other words follow a mail that may have arrived when its issue becomes private while its files load again', async t => {
+  const c = await byMail(t)
+  c.answers.push(new MailError(null, 'no answer in 10000 ms'))
+  await rent(c)
+  await c.settle()
+  whileFilesLoad(c, () => c.isPrivate('ISS-1', true))
+  await c.again()
+  assert.deepEqual(said(c), [OWN])
+  assert.deepEqual(await c.held(), ['lost_contact'])
+  assert.deepEqual(await c.deliveries(), [['email', 'unknown', []]])
 })
 
 const LONG = `The rent is nine. ${'More of it. '.repeat(700)}`

@@ -13,6 +13,7 @@ import { createButtons, SAID, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness } from './computers.ts'
 import { askedZone, ownZone, zoneIn, type ZoneShown } from './controls.ts'
 import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
+import { isAboutStopped, isQuestion } from './asking.ts'
 import { exportRoute } from './exporting.ts'
 import { createFacts } from './facts.ts'
 import { createLive } from './live.ts'
@@ -32,7 +33,7 @@ export type { Answered, EntryFile, NewCard, NewEntry }
 
 type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; partly: Partly; stopWork: StopWork; takeWork: TakeWork; undoWork: UndoWork; over: Over; sent: Sent; typing(accountId: AccountId, channel: string): Promise<void>; tells: Tells; reach: Reach; begun: Begun; showChoice: ShowChoice }
 
-type Route = 'command' | 'turn' | 'needs_claude' | 'work'
+type Route = 'command' | 'turn' | 'question' | 'needs_claude' | 'work'
 
 export type BotHandle = {
   record(tx: Queryable, accountId: AccountId, entry: NewEntry): Promise<string>
@@ -49,7 +50,7 @@ export type BotHandle = {
   connect(parts: Partial<Parts>): void
   isOn(accountId: AccountId): boolean
   openAmong(tx: Queryable, accountId: AccountId, keys: readonly string[]): Promise<ReadonlySet<string>>
-  route(accountId: AccountId, typed: string): Promise<Route>
+  route(accountId: AccountId, typed: string, repliesTo?: readonly string[]): Promise<Route>
   shownAt(accountId: AccountId, entryId: string): Promise<Date | null>
   lock(tx: Tx, accountId: AccountId): Promise<unknown>
   hear(tx: Tx, accountId: AccountId, key: string, route: Route, writtenAt: Date | null, pressed?: Pressed | null): Promise<void>
@@ -146,11 +147,13 @@ export const bot: Module<BotHandle> = {
       isOn,
       openAmong,
       shownAt: (accountId, entryId) => shownAt(db, accountId, entryId),
-      async route(accountId, typed) {
+      async route(accountId, typed, repliesTo = []) {
         if (commandIn(typed)) return 'command'
         if (!isOn(accountId)) return 'work'
         if (facts.isPlain(typed) || (await facts.canUndo(accountId, typed))) return 'command'
-        return readiness(await computers.list(accountId), config.windowsTries.has(accountId)).is === 'codex_only' ? 'needs_claude' : 'turn'
+        const { is } = readiness(await computers.list(accountId), config.windowsTries.has(accountId))
+        if (is === 'codex_only') return 'needs_claude'
+        return is === 'ready' && repliesTo.length && isQuestion(typed) && (await isAboutStopped({ db, records, work }, accountId, repliesTo)) ? 'question' : 'turn'
       },
       lock: lockConversation,
       async hear(tx, accountId, key, route, writtenAt, pressed = null) {
@@ -162,7 +165,7 @@ export const bot: Module<BotHandle> = {
           if (message.origin === 'outside') await turns.waitLonger(tx, accountId, message.at)
           return facts.unsaved(tx, accountId, message, isOn(accountId))
         }
-        if (route === 'turn') return turns.hear(tx, accountId, { ...message, writtenAt, pressed })
+        if (route === 'turn' || route === 'question') return turns.hear(tx, accountId, { ...message, writtenAt, pressed })
         if (route === 'needs_claude') {
           const day = clock.now().toISOString().slice(0, 10)
           await voice.say(tx, accountId, { key: `needs_claude:${accountId}:${day}`, channel: message.channel, text: 'To talk with me here, connect a computer with Claude Code. Until then, each message becomes a piece of work.', belongsTo: message.id, ownOnly: true })

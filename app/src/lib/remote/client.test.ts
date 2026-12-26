@@ -409,6 +409,55 @@ const issueTab = async (server: FakeServer, extra: Partial<ClientOptions> = {}) 
   return tab
 }
 
+test('a 304 reuses cached issues without reading them again unless the local list changed', async () => {
+  for (const changed of [false, true]) {
+    const server = fakeServer()
+    withIssues(server, 'ADV-1')
+    let reads = 0
+    const data = { get id() { reads++; return 'ADV-1' }, title: 'One' }
+    const cache = { read: async () => ({ seq: 2, numbers: { ADV: 1 }, records: [{ collection: 'issues', id: 'ADV-1', data, rev: 1 }] }), write() {} }
+    const gate = deferred()
+    const snapshot = gate.promise.then(() => ({ seq: 2, res: { status: 304, ok: false, json: async () => null } }))
+    const { client, store } = open(server, undefined, { cache, snapshot, defaults: () => ({}) })
+    await client.start()
+    const issues = store.getState().issues
+    if (changed) store.update({ issues: [...issues, ...issues] })
+    assert.equal(client.pendingCount(), 0)
+    reads = 0
+    gate.resolve()
+    await settled(client)
+    assert.equal(client.status, 'live')
+    if (!changed) {
+      assert.equal(reads, 0)
+      assert.equal(store.getState().issues, issues)
+    }
+    assert.deepEqual(store.getState().issues, [data])
+    client.stop()
+  }
+})
+
+test('a 304 still adds issue defaults that arrived while checking the cache', async () => {
+  const server = fakeServer()
+  withIssues(server)
+  const cache = { read: async () => ({ seq: 1, numbers: {}, records: [] }), write() {} }
+  const snapshot = Promise.resolve({ seq: 1, res: { status: 304, ok: false, json: async () => null } })
+  const issue = { id: 'ADV-1', title: 'One' }
+  let calls = 0
+  const { client, store } = await issueTab(server, { cache, snapshot, defaults: () => ++calls === 1 ? {} : { issues: [issue] } })
+  assert.deepEqual(store.getState().issues, [issue])
+  assert.deepEqual(server.records.get('issues/ADV-1').data, issue)
+  client.stop()
+})
+
+test('a full snapshot at the cached sequence can remove the last issue', async () => {
+  const server = fakeServer()
+  withIssues(server)
+  const cache = { read: async () => ({ seq: 1, numbers: { ADV: 1 }, records: [{ collection: 'issues', id: 'ADV-1', data: { id: 'ADV-1' }, rev: 1 }] }), write() {} }
+  const { client, store } = await issueTab(server, { cache })
+  assert.deepEqual(store.getState().issues, [])
+  client.stop()
+})
+
 test('a number is used once: after a deletion the next issue gets a new number in the same tab, after a reload and on another device', async () => {
   const server = fakeServer()
   withIssues(server, 'ADV-1', 'ADV-2')
@@ -554,12 +603,12 @@ test('a local edit still waiting to be sent survives a remote change to the same
   assert.deepEqual(server.records.get('projects/p').data, { id: 'p', name: 'Mine', lead: 'y' })
 })
 
-for (const collection of ['projects', 'issues'] as const) {
-  test(`removing a field from ${collection} during replay keeps the lead another person just set`, async () => {
+for (const [collection, replay] of [['projects', true], ['issues', true], ['issues', false]] as const) {
+  test(`removing a field from ${collection} ${replay ? 'during replay' : 'after the stream goes live'} keeps the lead another person just set`, async () => {
     const server = fakeServer()
     server.mutate([{ mutationId: 'seed', op: 'put', collection, id: 'p', data: { id: 'p', name: 'A', lead: 'x', pinned: true } }])
     const EventSource = heldReady(server)
-    EventSource.hold = true
+    EventSource.hold = replay
     const clock = fakeLater()
     const { client, store } = open({ ...server, EventSource }, fakeStore(base()), { defaults: () => ({}), later: clock.later })
     await client.start()
@@ -577,21 +626,26 @@ for (const collection of ['projects', 'issues'] as const) {
   })
 }
 
-test('issue replay keeps order and untouched rows, including multiple events in the same turn', async () => {
+for (const replay of [true, false]) test(`${replay ? 'issue replay keeps' : 'live issue changes keep'} order and untouched rows, including multiple events in the same turn`, async () => {
   const server = fakeServer()
+  let orderReads = 0
   server.mutate([
     { mutationId: 'a', op: 'put', collection: 'issues', id: 'a', data: { id: 'a', title: 'First' } },
     { mutationId: 'b', op: 'put', collection: 'issues', id: 'b', data: { id: 'b', title: 'Second' } },
-    { mutationId: 'order', op: 'put', collection: 'storeOrder', id: 'issues', data: { ids: ['b', 'a'] } },
+    { mutationId: 'order', op: 'put', collection: 'storeOrder', id: 'issues', data: { get ids() { orderReads++; return ['b', 'a'] } } },
   ])
   const EventSource = heldReady(server)
-  EventSource.hold = true
+  EventSource.hold = replay
   const { client, store } = open({ ...server, EventSource }, fakeStore(base()), { defaults: () => ({}) })
   await client.start()
+  assert.equal(client.status, replay ? 'connecting' : 'live')
   const original = store.getState().issues
+  const initialReads = orderReads
   const patch = (id: string, title: string): Sent => ({ mutationId: title, op: 'patch', collection: 'issues', id, data: { title } })
+  const reached = client.reached('issues', 'a', 2)
   server.mutate([patch('a', 'A')])
-  await tick()
+  await reached
+  assert.equal(orderReads, initialReads)
   const edited = store.getState().issues
   assert.equal(original[1]?.title, 'First')
   assert.equal(edited[0], original[0])
@@ -615,6 +669,28 @@ test('issue replay keeps order and untouched rows, including multiple events in 
   assert.equal(store.getState().issues[1]?.id, 'other')
   assert.equal(client.cursor, 12)
   assert.equal(server.calls.mutations.length, 0)
+  client.stop()
+})
+
+test('a live issue change preserves a pending edit and held document text', async () => {
+  const server = fakeServer()
+  withIssues(server, 'a')
+  server.mutate([{ mutationId: 'doc', op: 'put', collection: 'documents', id: 'd', data: { id: 'd', body: ['Saved'] } }])
+  const { fetch, gate } = slowSync(server)
+  const { client, store } = await issueTab(server, { fetch })
+  const pending = deferred()
+  gate.before = () => pending.promise
+  store.update(s => ({ issues: s.issues.map(i => ({ ...i, pinned: true })), documents: [{ id: 'd', body: ['Typing'] }] }))
+  server.mutate([{ mutationId: 'other', op: 'patch', collection: 'issues', id: 'a', data: { title: 'New' } }])
+  await tick()
+  assert.equal(client.pendingCount(), 1)
+  assert.equal(store.getState().issues[0]?.pinned, true)
+  assert.equal(store.getState().issues[0]?.title, 'New')
+  assert.deepEqual(client.held('documents', 'd')?.fields, { body: ['Typing'] })
+  pending.resolve()
+  await settled(client)
+  assert.deepEqual(store.getState().issues[0], server.records.get('issues/a').data)
+  assert.deepEqual(server.calls.mutations.flat().map(m => m.data), [{ pinned: true }])
   client.stop()
 })
 
@@ -916,13 +992,13 @@ const lineOf = (id: string, kind: string, text: string): Row => ({ id, kind, tex
 const onMine = (change: Row) => (list: Row[]) => list.map(row => (row.id === 'act-me1' ? { ...row, ...change } : row))
 const WAITS: Record<string, [(list: Row[]) => Row[], Record<string, unknown>[]]> = {
   'only a history line': [list => list, [{ collection: 'activity', history: true }]],
-  'a reply to a saved comment': [onMine({ replies: [{ id: 'r', text: 'Yes' }] }), [{ collection: 'activity' }]],
-  'an edit of a saved comment': [onMine({ text: 'Looks better' }), [{ collection: 'activity' }]],
-  'a reaction on a saved comment': [onMine({ reactions: { '👍': ['mv'] } }), [{ collection: 'activity' }]],
+  'a reply to a saved comment': [onMine({ replies: [{ id: 'r', text: 'Yes' }] }), [{ collection: 'comments' }]],
+  'an edit of a saved comment': [onMine({ text: 'Looks better' }), [{ collection: 'comments' }]],
+  'a reaction on a saved comment': [onMine({ reactions: { '👍': ['mv'] } }), [{ collection: 'reactions' }]],
   'a saved comment deleted': [list => list.filter(row => row.id !== 'act-me1'), [{ collection: 'deletedComments' }]],
   'a saved comment deleted and a new one': [list => [...list.filter(row => row.id !== 'act-me1'), lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }, { collection: 'deletedComments' }]],
   'a new comment': [list => [...list, lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }]],
-  'a new comment and a reply to a saved one': [list => [...onMine({ replies: [{ id: 'r', text: 'Yes' }] })(list), lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }, { collection: 'activity' }]],
+  'a new comment and a reply to a saved one': [list => [...onMine({ replies: [{ id: 'r', text: 'Yes' }] })(list), lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }]],
 }
 for (const [name, [change, expected]] of Object.entries(WAITS)) test(`what waits beside a changed status: ${name}`, async () => {
   const server = fakeServer()

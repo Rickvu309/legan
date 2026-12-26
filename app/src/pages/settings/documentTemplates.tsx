@@ -1,9 +1,10 @@
 import { useState, type ComponentProps } from 'react'
-import type { Block, BlockType, DocumentTemplate, PageMargins, TemplateField } from '../../../../shared/index.ts'
+import type { Block, BlockType, DocumentTemplate, PageMargins } from '../../../../shared/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { update, uid, useStore } from '../../lib/store.ts'
 import { Button, Checkbox, EmptyState, Icon, IconButton, Input, Textarea, Tooltip, toast } from '../../design-system/index.ts'
 import { Page, SettingsTable, confirmDialog } from './kit.tsx'
+import { NO_CHANGES, editField, removeField, templateNow, templateSaved, type FieldsDraft, type TemplateDraft } from './formDrafts.ts'
 
 type RowActions = NonNullable<ComponentProps<typeof SettingsTable<DocumentTemplate>>['rowActions']>
 
@@ -63,28 +64,26 @@ export function EditDocumentTemplate({ id }: { id: string }) {
   const existing = templates.find(t => t.id === id)
   const isNew = id === 'new'
   const base = existing || BLANK
-  const [name, setName] = useState(base.name)
-  const [summary, setSummary] = useState(base.summary || '')
-  const [standard, setStandard] = useState(base.standard || '')
-  const [format, setFormat] = useState(base.format)
-  const [fields, setFields] = useState(() => (base.fields || []).map(f => ({ ...f })))
-  const [outline, setOutline] = useState(() => outlineText(base.blocks || []))
+  const [draft, setDraft] = useState(NO_CHANGES)
+  const [typedOutline, setOutline] = useState<string | null>(null)
   const [err, setErr] = useState('')
   if (!existing && !isNew) {
     return <Page crumbs={CRUMBS}><EmptyState title="Template not found" text="It may have been deleted." /></Page>
   }
   const num = (v: string) => Math.max(0, Number(String(v).replace(',', '.')) || 0)
-  const setMargin = (k: keyof PageMargins, v: string) => setFormat(f => ({ ...f, margins: { ...f.margins, [k]: num(v) } }))
-  const setField = (i: number, changes: Partial<TemplateField>) => setFields(list => list.map((f, j) => j === i ? { ...f, ...changes } : f))
+  const { name, summary, standard, format, fields } = templateNow(base, draft)
+  const outline = typedOutline ?? outlineText(base.blocks)
+  const change = (part: 'words' | 'page' | 'margins', changes: TemplateDraft[typeof part]) => setDraft(d => ({ ...d, [part]: { ...d[part], ...changes } }))
+  const setFields = (next: (fields: FieldsDraft) => FieldsDraft) => setDraft(d => ({ ...d, fields: next(d.fields) }))
   const save = () => {
     if (!name.trim()) { setErr('Enter a template name'); return }
-    const rec = {
-      name: name.trim(), summary: summary.trim(), standard: standard.trim(), format,
-      fields: fields.filter(f => f.label.trim()).map(f => ({ ...f, label: f.label.trim(), id: f.id || uid('field') })),
-      blocks: outlineBlocks(outline),
+    const saved = <T extends typeof base>(now: T): T => {
+      const next = templateSaved(now, draft)
+      const text = typedOutline ?? outlineText(now.blocks)
+      return isNew || text !== outlineText(now.blocks) ? { ...next, blocks: outlineBlocks(text) } : next
     }
-    if (isNew) update(s => ({ documentTemplates: [...s.documentTemplates, { ...BLANK, id: uid('dt'), ...rec }] }))
-    else update(s => ({ documentTemplates: s.documentTemplates.map(t => t.id === id ? { ...t, ...rec } : t) }))
+    if (isNew) update(s => ({ documentTemplates: [...s.documentTemplates, saved({ ...BLANK, id: uid('dt') })] }))
+    else update(s => ({ documentTemplates: s.documentTemplates.map(t => t.id === id ? saved(t) : t) }))
     toast(isNew ? 'Template created' : 'Template saved')
     back()
   }
@@ -93,40 +92,40 @@ export function EditDocumentTemplate({ id }: { id: string }) {
       <div className="s-form s-dtpl">
         <div className="grp">
           <label className="s-fl" htmlFor="dt-name">Name</label>
-          <Input id="dt-name" autoFocus={isNew} invalid={!!err} value={name} onChange={e => { setName(e.target.value); setErr('') }} spellCheck={false} />
+          <Input id="dt-name" autoFocus={isNew} invalid={!!err} value={name} onChange={e => { change('words', { name: e.target.value }); setErr('') }} spellCheck={false} />
           {err && <div className="s-err" style={{ padding: '6px 0 0' }}>{err}</div>}
         </div>
         <div className="grp">
           <label className="s-fl" htmlFor="dt-summary">Description</label>
-          <Input id="dt-summary" value={summary} onChange={e => setSummary(e.target.value)} />
+          <Input id="dt-summary" value={summary || ''} onChange={e => change('words', { summary: e.target.value })} />
         </div>
         <div className="grp">
           <label className="s-fl" htmlFor="dt-standard">Standard</label>
-          <Input id="dt-standard" value={standard} placeholder="For example, Nghị định 30/2020/NĐ-CP" onChange={e => setStandard(e.target.value)} />
+          <Input id="dt-standard" value={standard || ''} placeholder="For example, Nghị định 30/2020/NĐ-CP" onChange={e => change('words', { standard: e.target.value })} />
         </div>
         <div className="grp">
           <div className="s-fl">Page</div>
           <div className="s-dtpl-page">
             {MARGINS.map(([k, label]) => (
               <label key={k} className="s-dtpl-num"><span>{label} margin</span>
-                <Input inputMode="decimal" value={String(format.margins[k])} aria-label={`${label} margin in millimetres`} onChange={e => setMargin(k, e.target.value)} /><i>mm</i></label>
+                <Input inputMode="decimal" value={String(format.margins[k])} aria-label={`${label} margin in millimetres`} onChange={e => change('margins', { [k]: num(e.target.value) })} /><i>mm</i></label>
             ))}
-            <label className="s-dtpl-num s-dtpl-font"><span>Font</span><Input value={format.font} aria-label="Font" onChange={e => setFormat(f => ({ ...f, font: e.target.value }))} /></label>
-            <label className="s-dtpl-num"><span>Size</span><Input inputMode="decimal" value={String(format.size)} aria-label="Font size in points" onChange={e => setFormat(f => ({ ...f, size: num(e.target.value) || 11 }))} /><i>pt</i></label>
+            <label className="s-dtpl-num s-dtpl-font"><span>Font</span><Input value={format.font} aria-label="Font" onChange={e => change('page', { font: e.target.value })} /></label>
+            <label className="s-dtpl-num"><span>Size</span><Input inputMode="decimal" value={String(format.size)} aria-label="Font size in points" onChange={e => change('page', { size: num(e.target.value) || 11 })} /><i>pt</i></label>
           </div>
           <div className="s-hint">{format.paper}, {format.width} by {format.height} mm.</div>
         </div>
         <div className="grp">
           <div className="s-fl"><span>Fields</span>
             {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
-            <button type="button" className="s-fieldbtn" onClick={() => setFields(list => [...list, { id: '', label: '', required: false }])}>Add field</button>
+            <button type="button" className="s-fieldbtn" onClick={() => setFields(d => ({ ...d, added: [...d.added, { id: uid('field'), label: '', required: false }] }))}>Add field</button>
           </div>
           <div className="s-dtpl-fields" role="list" aria-label="Fields">
             {fields.map((f, i) => (
-              <div key={f.id || 'new' + i} className="s-dtpl-field" role="listitem">
-                <Input value={f.label} placeholder="Field name" aria-label={`Field ${i + 1} name`} onChange={e => setField(i, { label: e.target.value })} />
-                <label className="s-dtpl-req"><Checkbox checked={!!f.required} label={`${f.label || 'Field ' + (i + 1)} is required`} onChange={on => setField(i, { required: on })} />Required</label>
-                <IconButton icon="close" size="sm" label={`Remove ${f.label || 'field ' + (i + 1)}`} onClick={() => setFields(list => list.filter((_, j) => j !== i))} />
+              <div key={f.id} className="s-dtpl-field" role="listitem">
+                <Input value={f.label} placeholder="Field name" aria-label={`Field ${i + 1} name`} onChange={e => setFields(d => editField(d, f, { label: e.target.value }))} />
+                <label className="s-dtpl-req"><Checkbox checked={!!f.required} label={`${f.label || 'Field ' + (i + 1)} is required`} onChange={on => setFields(d => editField(d, f, { required: on }))} />Required</label>
+                <IconButton icon="close" size="sm" label={`Remove ${f.label || 'field ' + (i + 1)}`} onClick={() => setFields(d => removeField(d, base.fields || [], f.id))} />
               </div>
             ))}
             {!fields.length && <div className="s-hint" style={{ marginTop: 0 }}>No fields. The document starts with its outline only.</div>}

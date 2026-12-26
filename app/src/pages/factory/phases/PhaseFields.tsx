@@ -1,6 +1,6 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { FactoryPhase } from '../../../../../shared/index.ts'
-import { Button, DatePopover, Input, usePopover } from '../../../design-system/index.ts'
+import { Button, DatePopover, Input, toast, usePopover } from '../../../design-system/index.ts'
 import { todayISO } from '../../../lib/issueFields.ts'
 import { dateText, editPhase, endsBeforeStart, isoDay, lengthText, nameTaken, overlapOf, type Dates } from './phases.ts'
 import './phases.css'
@@ -12,15 +12,21 @@ const NAME = 120
 export function PhaseName({ phase, phases }: FieldProps) {
   const [typed, setTyped] = useState<string | null>(null)
   const [problem, setProblem] = useState('')
+  const taken = useRef('')
   const note = useId()
+  useEffect(() => () => { if (taken.current) toast(`“${taken.current}” is taken. Not renamed.`, { tone: 'error' }) }, [])
   const forget = () => {
     setTyped(null)
     setProblem('')
+    taken.current = ''
   }
   const save = () => {
     if (typed === null) return
     const name = typed.trim()
-    if (name && name !== phase.name && nameTaken(phases, phase.id, name)) return setProblem('Another phase has this name. Choose a different one.')
+    if (name && name !== phase.name && nameTaken(phases, phase.id, name)) {
+      taken.current = name
+      return setProblem('Another phase has this name. Choose a different one.')
+    }
     if (name && name !== phase.name) editPhase(phase.id, { name })
     forget()
   }
@@ -28,7 +34,7 @@ export function PhaseName({ phase, phases }: FieldProps) {
     <div className="ph-name">
       <Input size="sm" className="ph-name-field" aria-label={`Name of ${phase.name}`} value={typed ?? phase.name} maxLength={NAME} autoComplete="off"
         invalid={!!problem} aria-describedby={problem ? note : undefined}
-        onChange={e => { setTyped(e.target.value); setProblem('') }}
+        onChange={e => { setTyped(e.target.value); setProblem(''); taken.current = '' }}
         onBlur={save}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing) return
