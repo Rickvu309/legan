@@ -92,7 +92,7 @@ export type WorkspaceHandle = {
   madeAgainAt(accountId: AccountId, issueIds: readonly string[], options?: Reading): Promise<ReadonlyMap<string, Date>>
   known(accountId: AccountId, ids: readonly string[]): Promise<string[]>
   past(accountId: AccountId, collection: string, id: string, fields: readonly string[], options?: Options & { upTo?: number | null }): Promise<Readonly<Record<string, unknown>>[]>
-  trueSince(accountId: AccountId, collection: string, id: string, path: readonly string[], since: number | null, options?: Options): Promise<{ rev: number; now: boolean; always: boolean } | null>
+  trueSince(accountId: AccountId, collection: string, id: string, path: readonly string[], since: number | null, options?: Options): Promise<{ rev: number; now: boolean; from: number } | null>
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
   markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
   unmarkInPlace(tx: Tx, accountId: AccountId, collection: string, clean: () => Promise<readonly string[]>): Promise<void>

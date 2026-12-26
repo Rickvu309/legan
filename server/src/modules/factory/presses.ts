@@ -158,7 +158,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
         const order = await inLineOf(tx, accountId, pressId, id)
         if (!order || await heldBy(tx, accountId, order)) throw new NoLongerFree()
         const attempt = await starts.start(tx, accountId, id, asStart(pick), logs)
-        if (await onEverSince(records, tx, accountId, switchRev) === null) throw new NoLongerFree()
+        if ((await onEverSince(records, tx, accountId, [switchRev]))(switchRev) === null) throw new NoLongerFree()
         return attempt.id
       })
     } catch (error) {
@@ -183,12 +183,10 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
   const stillOpen = (accountId: AccountId, presses: readonly OpenPress[]): Promise<OpenPress[]> => db.tx(async tx => {
     await store.lock(tx, accountId)
     const closed = (await buildGate(tx, accountId)) && CLOSED
-    const answers = new Map<number | null, number | null>()
+    const onSince = await onEverSince(records, tx, accountId, presses.map(one => one.switchRev))
     const open: OpenPress[] = []
     for (const one of presses) {
-      const known = answers.get(one.switchRev)
-      const switchRev = known === undefined ? await onEverSince(records, tx, accountId, one.switchRev) : known
-      answers.set(one.switchRev, switchRev)
+      const switchRev = onSince(one.switchRev)
       const ends = switchRev === null ? TURNED_OFF : closed
       if (ends) await end(tx, accountId, one, ends)
       else open.push({ ...one, switchRev })
