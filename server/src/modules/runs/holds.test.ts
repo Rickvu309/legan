@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { QueuedCause, WorkSpec } from '../../../../shared/index.ts'
+import type { RunId } from '../../platform/index.ts'
+import { LIMITED, type BuildHold } from './holds.ts'
+import { AGENTS, account, bench, MARK, REPO, RUNNER, type Paired } from './testing/router.ts'
+
+const SAID = 'Waiting for your plan. It resets at 14:00 UTC.'
+const OFFLINE_MS = 61_000
+
+type Asked = Parameters<BuildHold>[2]
+
+const holding = async () => {
+  const s = await bench()
+  const laptop = await s.computer('Laptop')
+  const { id: source } = await s.keyOf(laptop, 'claude')
+  let n = 0
+  const build = (more: object = {}) => {
+    const at = ++n
+    s.platform.clock.advance(1)
+    return s.start({ sessionId: `wo-${at}`, machineId: laptop.machineId, work: { action: 'build', order: `wor_${at}`, key: `WO-${at}`, attempt: 1, title: 'Add it', repository: REPO, from: null, account: source, proxy: null, ...more } as WorkSpec })
+  }
+  const held = new Set<string>()
+  const asked: Asked[] = []
+  const hold = () => s.runs.buildHold(async (_tx, _accountId, builds) => {
+    asked.push(builds)
+    return new Map(builds.waiting.filter(({ run }) => held.has(run)).map(({ run }) => [run, SAID]))
+  })
+  const taken = async (running: string[] = [], on: Paired = laptop) => (await s.poll(on, undefined, running)).flatMap(command => (command.type === 'run' ? [command.run] : []))
+  const ids = async (running: string[] = []) => (await taken(running)).map(run => run.id)
+  const said = async (id: RunId) => {
+    const { state, queuedCause, queuedReason } = await s.run(id)
+    return [state, queuedCause, queuedReason]
+  }
+  const statements = async (work: () => Promise<unknown>): Promise<string[]> => {
+    const seen: string[] = []
+    const { db } = s.platform
+    const { tx, query } = db
+    db.query = (sql, params) => (seen.push(sql), query.call(db, sql, params)) as never
+    db.tx = fn => tx.call(db, inner => fn({ ...inner, query: (sql, params) => (seen.push(sql), inner.query(sql, params)) })) as never
+    try {
+      await work()
+    } finally {
+      Object.assign(db, { tx, query })
+    }
+    return seen
+  }
+  return { ...s, laptop, source, build, held, asked, hold, taken, ids, said, statements }
+}
+
+test('without a question every build is taken as before, with not one query more', async () => {
+  const polls = []
+  for (const asks of [false, true]) {
+    const s = await holding()
+    if (asks) s.hold()
+    const builds = [await s.build(), await s.build(), await s.build()].map(run => run.id)
+    let given: string[] = []
+    const seen = await s.statements(async () => { given = await s.ids() })
+    assert.deepEqual(given, builds.slice(0, 2))
+    const swept = await s.statements(s.settled)
+    polls.push({ seen, own: [...seen, ...swept].filter(sql => sql === LIMITED || /build_hold|statement_timeout|claimed_at is null and work/.test(sql)).length })
+  }
+  const [without, asking] = polls
+  assert.equal(without?.own, 0)
+  assert.ok(asking && asking.own > 0, 'the look finds the queries of a question')
+  assert.equal(asking.seen.length - without.seen.length, 5)
+})
+
+test('a held build stays queued with its reason, takes no place, and nobody waits behind it', async () => {
+  const s = await holding()
+  s.hold()
+  const [a, b, c, d] = [await s.build(), await s.build(), await s.build(), await s.start()]
+  s.held.add(a.id)
+  assert.deepEqual(await s.ids(), [b.id, c.id])
+  await s.settled()
+  assert.deepEqual(await s.said(a.id), ['queued', 'plan_limit', SAID])
+  assert.deepEqual(await s.said(d.id), ['queued', 'computer_full', 'Waiting for “Laptop”. This is next.'])
+  const next = await s.start()
+  assert.equal(next.queuedReason, 'Waiting for “Laptop”. 1 job is ahead.')
+  s.held.clear()
+  await s.settled()
+  assert.deepEqual(await s.said(a.id), ['queued', 'computer_full', 'Waiting for “Laptop”. This is next.'])
+})
+
+test('a held build can be stopped, and does not come back when the hold ends', async () => {
+  const s = await holding()
+  s.hold()
+  const { id } = await s.build()
+  s.held.add(id)
+  assert.deepEqual(await s.ids(), [])
+  await s.runs.stop(s.person.accountId, id)
+  assert.deepEqual(await s.said(id), ['stopped', null, null])
+  s.held.clear()
+  await s.settled()
+  assert.deepEqual([await s.ids(), (await s.run(id)).state], [[], 'stopped'])
+})
+
+test('only builds are asked about, with the builds that stopped at the limit in the last ten minutes', async () => {
+  const s = await holding()
+  const resetsAt = '2030-01-01T05:00:00.000Z'
+  const [limited, broken] = [await s.build(), await s.build()]
+  const given = await s.taken()
+  const lease = (id: string) => given.find(run => run.id === id)?.leaseToken ?? ''
+  await s.finish(s.laptop, limited.id, lease(limited.id), { type: 'failed', error: 'Usage limit reached.', reason: 'plan_limit', limit: { window: 'five_hour', resetsAt } })
+  await s.finish(s.laptop, broken.id, lease(broken.id), { type: 'failed', error: 'It broke.' })
+  const endedAt = s.platform.clock.now()
+  s.hold()
+  await s.ids()
+  assert.deepEqual(s.asked, [], 'nothing is asked while no build waits')
+  await s.start()
+  await s.start({ sessionId: 'checks', machineId: s.laptop.machineId, work: { action: 'checks', order: null, key: null, attempt: null, repository: REPO, commit: null, install: true, online: true } as WorkSpec })
+  const waits = await s.build({ attempt: 3 })
+  s.held.add(waits.id)
+  await s.ids()
+  const waiting = [{ run: waits.id, order: 'wor_3', attempt: 3, account: s.source }]
+  assert.deepEqual(s.asked.at(-1), { waiting, limited: [{ run: limited.id, order: 'wor_1', attempt: 1, account: s.source, endedAt, resetsAt }] })
+  s.platform.clock.advance(10 * 60_000)
+  await s.ids()
+  assert.deepEqual(s.asked.at(-1), { waiting, limited: [] })
+})
+
+test('a build that was given out once is never held, also when it is given out again', async () => {
+  const s = await holding()
+  const { id } = await s.build()
+  assert.deepEqual(await s.ids(), [id])
+  s.hold()
+  s.held.add(id)
+  s.platform.clock.advance(5_000)
+  assert.deepEqual(await s.ids(), [id])
+  s.platform.clock.advance(OFFLINE_MS)
+  await s.runs.sweep()
+  assert.equal((await s.run(id)).state, 'queued')
+  assert.deepEqual(await s.ids(), [id])
+  assert.deepEqual(s.asked, [])
+})
+
+for (const [kind, fails] of [
+  ['throws', async () => { throw new Error('No answer.') }],
+  ['asks for something the database refuses', tx => tx.query('select nothing_like_this from runs_runs') as never],
+  ['takes too long', tx => tx.query('select pg_sleep(20)') as never],
+] as const satisfies readonly (readonly [string, BuildHold])[]) test(`a question that ${kind} keeps only the builds waiting, and leaves their sentence as it was`, async () => {
+  const s = await holding()
+  s.hold()
+  const [held, build, other] = [await s.build(), await s.build(), await s.start()]
+  s.held.add(held.id)
+  await s.settled()
+  s.runs.buildHold(fails)
+  assert.deepEqual(await s.ids(), [other.id])
+  const failures = () => s.platform.logs.filter(line => line['event'] === 'runs.build_hold_failed').length
+  assert.equal(failures(), 1)
+  await s.settled()
+  assert.equal(failures(), 1)
+  assert.deepEqual([await s.said(held.id), await s.said(build.id)], [['queued', 'plan_limit', SAID], ['queued', null, null]])
+  s.platform.clock.advance(60_000)
+  await s.ids([other.id])
+  assert.equal(failures(), 2, 'one line a minute')
+  s.hold()
+  assert.deepEqual(await s.ids([other.id]), [build.id])
+})
+
+test('a computer that waits for work gets a held build soon after the hold ends', async () => {
+  const s = await holding()
+  s.hold()
+  const { id } = await s.build()
+  s.held.add(id)
+  await s.settled()
+  const { commands } = await s.heldPoll(20_000, s.laptop.token, [], AGENTS, { ...RUNNER, accounts: [account('claude', MARK), account('codex', null)] })
+  s.held.clear()
+  await s.settled()
+  assert.deepEqual((await commands).flatMap(command => (command.type === 'run' ? [command.run.id] : [])), [id])
+})
+
+test('the builds that stopped at the limit are read through the index of the account and the time', async t => {
+  const s = await holding()
+  const { id } = await s.build()
+  const { db, clock } = s.platform
+  const { rows: columns } = await db.query<{ name: string }>(`select column_name as name from information_schema.columns where table_name = 'runs_runs' and column_name not in ('id', 'n', 'request_id', 'session_id', 'state', 'reason', 'ended_at')`)
+  const rest = columns.map(column => column.name).join(', ')
+  await db.query(
+    `insert into runs_runs (id, request_id, session_id, state, reason, ended_at, ${rest}) select 'run_plan_' || i, null, 'ses-' || i, 'failed', 'plan_limit', $2::timestamptz - i * interval '1 minute', ${rest}
+     from runs_runs, generate_series(1, 12000) i where id = $1`,
+    [id, clock.now()],
+  )
+  await db.query('analyze runs_runs')
+  const { rows } = await db.query<{ 'QUERY PLAN': string }>(`explain (analyze, buffers) ${LIMITED}`, [s.person.accountId, new Date(clock.now().getTime() - 10 * 60_000)])
+  const plan = rows.map(row => row['QUERY PLAN']).join('\n')
+  t.diagnostic(plan)
+  assert.match(plan, /runs_runs_ended/)
+  assert.match(plan, /Index Cond: \(\(account_id = .*ended_at > /)
+  assert.doesNotMatch(plan, /Seq Scan/)
+})
+
+const CAUSES = {
+  no_computer: true, all_offline: true, agent_not_ready: true, chosen_removed: true, chosen_offline: true, chosen_not_ready: true, still_held: true, all_paused: true, chosen_paused: true,
+  sign_in: true, source_gone: true, hub_off: true, hub_limit: true, computer_full: true, plan_limit: true,
+} satisfies Record<QueuedCause, true>
+
+test('the table takes every cause a queued job can wait for', async () => {
+  const s = await holding()
+  const { id } = await s.build()
+  const put = (cause: string) => s.platform.db.query('update runs_runs set queued_cause = $2 where id = $1', [id, cause])
+  for (const cause of Object.keys(CAUSES)) await put(cause)
+  await assert.rejects(put('another'), /runs_runs_queued_cause_check/)
+})
