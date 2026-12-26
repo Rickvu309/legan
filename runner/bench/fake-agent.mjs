@@ -12,12 +12,17 @@ const args = process.argv.slice(2)
 async function answer(entry, fallback, code = 0) {
   await sleep((entry?.ms ?? 0) / speed)
   if (entry?.stdout ?? fallback) console.log(entry?.stdout ?? fallback)
-  process.exit(code)
+  process.exitCode = code
 }
 
 if (args.includes('--version')) await answer(probe.version, agent === 'codex' ? 'codex-cli 0.177.3' : '2.1.347 (Claude Code)')
 else if (args[0] === 'auth' || args[0] === 'login') await answer(probe.auth, agent === 'codex' ? 'Logged in using ChatGPT' : '{"loggedIn":true}')
-else if (args.includes('sandbox')) await answer({ ms: probe.sandbox?.ms ?? 0 }, '')
+else if (args.includes('sandbox')) {
+  const inside = join(process.cwd(), 'inside.txt')
+  const allowed = args.at(-1) === `echo legan> "${inside}"`
+  if (allowed) writeFileSync(inside, 'legan', { flag: 'wx' })
+  await answer({ ms: probe.sandbox?.ms ?? 0 }, '', allowed ? 0 : 1)
+}
 else await replay()
 
 async function replay() {
@@ -47,5 +52,5 @@ async function replay() {
   if (wait > 1) await sleep(wait)
   const exitAt = now()
   if (logFile) writeFileSync(logFile, JSON.stringify({ start: performance.timeOrigin, stdinEnd, promptBytes: Buffer.byteLength(prompt), emitted, exitAt, pid: process.pid }))
-  process.exit(timeline.exitCode ?? 0)
+  process.exitCode = timeline.exitCode ?? 0
 }
