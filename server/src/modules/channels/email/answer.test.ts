@@ -35,7 +35,7 @@ test('what stands above the quoted question is the answer', async () => {
 })
 
 test('the subject may gain reply prefixes in any language, and nothing else', async () => {
-  for (const subject of ['Re: Re: Client memo', 'AW: Client memo', 'SV: Re: Client memo', 'Trả lời: Re: Client memo', '回复：Client memo', 'Re[2]: Client memo', 'client memo'.replace('c', 'C')]) assert.equal(await answerOf({ subject }), 'Drop the annex.', subject)
+  for (const subject of ['Re: Re: Client memo', 'AW: Client memo', 'SV: Re: Client memo', 'Trả lời: Re: Client memo', '回复：Client memo', 'Re[2]: Client memo', 'TL: Client memo', '[EXT] Re: Client memo', 'client memo'.replace('c', 'C')]) assert.equal(await answerOf({ subject }), 'Drop the annex.', subject)
   for (const subject of ['Fwd: Re: Client memo', 'FW: Client memo', 'WG: Client memo', 'TR: Client memo', 'Re: Client mem', 'Re: Client memo and more', 'Automatic reply: Client memo', '']) assert.equal(await answerOf({ subject }), '', subject)
 })
 
