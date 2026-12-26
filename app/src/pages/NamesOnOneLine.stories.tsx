@@ -1,10 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { ReactNode } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { RunStep, WorkSessionPreview, WorkSessionTree } from '../design-system/index.ts'
+import { ResourceLink, RunStep, WorkSessionPreview, WorkSessionTree } from '../design-system/index.ts'
 import { STORY_NOW, atClock } from '../design-system/testing/clock.ts'
 import { update, type AppState } from '../lib/store.ts'
-import { cutsBetween, measured, NAME, type Place } from '../design-system/testing/lettersWhole.ts'
+import { cutsBetween, measured, NAME as SHORT, type Place } from '../design-system/testing/lettersWhole.ts'
 import { page, pageParameters } from './StoryPage.tsx'
 
 export default {
@@ -19,17 +19,17 @@ type Story = StoryObj
 const PROJECT = 'q1-launch', TEAM = 'mkt'
 
 const CHAT = {
-  id: 'run-names', kind: 'chat', title: NAME, prompt: NAME, issue: 'ADV-82', model: null, team: TEAM, project: null, status: 'ready',
+  id: 'run-names', kind: 'chat', title: SHORT, prompt: SHORT, issue: 'ADV-82', model: null, team: TEAM, project: null, status: 'ready',
   startedAt: '9:40 AM', createdAt: '2026-12-18T09:40:00.000Z', updatedAt: '2026-12-18T09:41:00.000Z', sources: [], files: [], sessionOnly: true,
-  messages: [{ id: 'names-asked', role: 'user', text: NAME }, { id: 'names-said', role: 'agent', text: 'Done.', cites: [], steps: [], worked: 2 }],
+  messages: [{ id: 'names-asked', role: 'user', text: SHORT }, { id: 'names-said', role: 'agent', text: 'Done.', cites: [], steps: [], worked: 2 }],
 } as unknown as AppState['runs'][number]
 
-const named = () => update(s => ({
+const named = (NAME = SHORT) => update(s => ({
   people: s.people.map(one => ({ ...one, name: NAME })),
   teams: s.teams.map(one => one.id === TEAM ? { ...one, name: NAME } : one),
   projects: s.projects.map(one => one.id === PROJECT ? { ...one, name: NAME, milestones: [{ id: 'names-milestone', name: NAME, date: 'Jan 15', done: false, count: 0, total: 0 }] } : one),
   issues: s.issues.map(one => ({ ...one, title: NAME })),
-  documents: s.documents.map(one => ({ ...one, title: NAME, body: [{ id: 'names-body', type: 'p', text: `${NAME} kiosk` }] })),
+  documents: s.documents.map(one => ({ ...one, title: NAME, body: [{ id: 'names-body', type: 'p', text: `Kiosk ${NAME}` }] })),
   agentSessions: s.agentSessions.map(one => ({ ...one, title: NAME })),
   runs: [CHAT, ...s.runs],
   inbox: s.inbox.map(one => ({ ...one, kind: 'mention', line: NAME, body: { ...one.body, text: NAME } })) as AppState['inbox'],
@@ -39,7 +39,7 @@ const named = () => update(s => ({
 }))
 
 const place = (name: string, path: string, box: string, row: string, height: number, open?: Place['open']): Story => ({
-  ...page(path, { setup: named }),
+  ...page(path, { setup: () => named() }),
   name,
   play: measured({ box, row, height, ...(open && { open }) }),
 })
@@ -74,6 +74,7 @@ export const ListDocumentPlace = place('A name of the place of a document', '/do
 
 export const DetailProperty = place('A name in a property', '/issue/ADV-82', '.proplist-value', '.proplist-row', 28)
 export const DetailResource = place('A name in the resources of a project', `/project/${PROJECT}`, '.ws-resdocs .reslink-title', '.reslink', 32)
+export const DetailResourceNote = part('A name in the second text of a resource', <ResourceLink title="Guests.csv" subtitle={SHORT} />, '.reslink-sub', '.reslink', 28)
 export const DetailMilestone = place('A name of a milestone', `/project/${PROJECT}`, '.ws-mname', '.ws-mrow', 32)
 
 const earlier = async () => userEvent.click(await screen.findByRole('button', { name: /earlier/ }, { timeout: 8000 }))
@@ -88,6 +89,38 @@ export const SearchTeam = place('A name of the team of a search result', '/searc
 export const SearchLine = place('A name in the line a search found', '/search?q=kiosk&type=documents', '.as-s-match', '.as-s-row', 52)
 export const SearchRecent = place('A name in the recent searches', '/search', '.as-s-term', '.as-s-recent', 32)
 
+const ends = (name: string, path: string, box: string, row: string, open?: Place['open']): Story => ({
+  ...page(path, { setup: () => named(Array(12).fill(SHORT).join(', ')) }),
+  name,
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument
+    await open?.()
+    const found = await waitFor(() => {
+      const shown = [...doc.querySelectorAll<HTMLElement>(box)].find(one => one.checkVisibility() && one.textContent.includes(SHORT))
+      expect(shown, `${box} shows the name`).toBeTruthy()
+      return shown!
+    }, { timeout: 8000 })
+    await doc.fonts.ready
+    const holder = found.closest<HTMLElement>(row)!
+    await waitFor(() => expect(doc.getAnimations().filter(one => one.effect?.getComputedTiming().iterations !== Infinity && one.playState === 'running')).toHaveLength(0))
+    const places = () => [holder, ...holder.querySelectorAll('*')].map(one => { const { x, y, width, height } = one.getBoundingClientRect(); return [x, y, width, height].map(px => px.toFixed(2)).join(' ') })
+    const cut = [...found.querySelectorAll('span')].filter(one => one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).textOverflow === 'ellipsis')
+    await expect(cut.length, 'texts in the box that end in an ellipsis').toBeGreaterThan(0)
+    await expect(getComputedStyle(found).overflowX, 'the box cuts at its sides').not.toBe('visible')
+    await expect(found.getBoundingClientRect().right, 'the right side of the box').toBeLessThanOrEqual(holder.getBoundingClientRect().right)
+    const now = places()
+    for (const one of [found, ...cut]) one.style.overflow = 'hidden'
+    const before = places()
+    for (const one of [found, ...cut]) one.style.overflow = ''
+    await expect(now, 'nothing moves or changes its size').toEqual(before)
+  },
+})
+
+export const InboxLatestEnds = ends('A long name in the latest notification ends at its box', '/inbox/n1', '.in-latest-text', HEAD)
+export const InboxEarlierEnds = ends('A long name in the earlier notifications ends at its box', '/inbox/n1', '.in-event-text', '.in-event', earlier)
+export const SearchContextEnds = ends('A long name beside a search result ends at its box', '/search?q=gao&type=documents', '.as-s-ctx', '.as-s-row')
+export const SearchTeamEnds = ends('A long name of the team of a search result ends at its box', '/search?q=gao&type=issues', '.as-s-team', '.as-s-row')
+
 export const PanelTitle: Story = {
   ...page('/issue/ADV-82', { setup: () => {
     named()
@@ -97,17 +130,17 @@ export const PanelTitle: Story = {
   play: measured({ box: '.ap-title', row: '.ap-head', height: 44 }),
 }
 export const Mention: Story = {
-  ...page('/requirement/REQ-1', { now: atClock(STORY_NOW), setup: named }),
+  ...page('/requirement/REQ-1', { now: atClock(STORY_NOW), setup: () => named() }),
   name: 'A name in the list of records to mention',
   play: measured({ box: '.as-mention-title', row: '[role=option]', height: 32, open: async () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Agent' }, { timeout: 8000 }))
-    await userEvent.type(await within(await screen.findByRole('complementary', { name: 'Agent' })).findByRole('textbox'), '@nghi')
+    await userEvent.type(await within(await screen.findByRole('complementary', { name: 'Agent' })).findByRole('textbox'), '@nghị')
   } }),
 }
 
-export const RunStepTitle = part('A name of a run step', <RunStep title={NAME} detail={NAME} />, '.wsess-step-title', '.wsess-step-head', 32)
-export const RunStepDetail = part('A name in the detail of a run step', <RunStep title="Read" detail={NAME} />, '.wsess-step-detail', '.wsess-step-head', 32)
-export const PreviewArtifact = part('A name in the preview of a chat', <WorkSessionPreview state="Finished" artifacts={[{ icon: 'docRow', label: NAME }]} />, '.wsess-preview-artifact-label', '.wsess-preview-artifact', 28)
+export const RunStepTitle = part('A name of a run step', <RunStep title={SHORT} detail={SHORT} />, '.wsess-step-title', '.wsess-step-head', 32)
+export const RunStepDetail = part('A name in the detail of a run step', <RunStep title="Read" detail={SHORT} />, '.wsess-step-detail', '.wsess-step-head', 32)
+export const PreviewArtifact = part('A name in the preview of a chat', <WorkSessionPreview state="Finished" artifacts={[{ icon: 'docRow', label: SHORT }]} />, '.wsess-preview-artifact-label', '.wsess-preview-artifact', 28)
 
 const TALL = 'Ữ Ẫ Ặ Ỗ Ệ ậ ệ ợ ỵ g'
 const LONG = `${TALL}: nghị quyết về hạn ngạch gạo và kế hoạch kiểm kê cuối năm`
@@ -116,7 +149,7 @@ const middle = (box: DOMRect) => box.top + box.height / 2
 
 function hits(line: DOMRect, wanted: Element) {
   const top = middle(line) - 8
-  return Array.from({ length: 16 }, (_, i) => wanted.contains(document.elementFromPoint(line.left + 4, top + i + .5))).filter(Boolean).length
+  return Array.from({ length: 16 }, (_, i) => wanted.contains(document.elementFromPoint(line.left + 4, top + i + .25))).filter(Boolean).length
 }
 
 export const ChatRow: Story = {

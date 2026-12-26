@@ -45,7 +45,9 @@ export const measured = ({ box, row, height, open }: Place): NonNullable<StoryOb
     return found!
   }, { timeout: 8000 })
   await doc.fonts.ready
-  const holder = text.parentElement!.closest(row)!, high = holder.getBoundingClientRect().height
+  const holder = text.parentElement!.closest(row)!
+  if (height) await waitFor(() => expect(holder.getBoundingClientRect().height, 'the height of the row').toBe(height))
+  const high = holder.getBoundingClientRect().height
   const cuts = cutsBetween(text, holder)
   await expect(cuts.length, `${cuts.join('; ')}; the row is ${high.toFixed(2)} px high`).toBe(0)
   await expect(high, `the row is ${high.toFixed(2)} px high`).toBe(height ?? highWhenCut(text, holder))
