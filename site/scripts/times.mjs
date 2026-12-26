@@ -28,7 +28,7 @@ const SOURCES = {
   erasedAccount: { file: COPIES, name: 'erasedAccountDays', unit: 'day', waits: 'LEG-384' },
   pairingFailure: { file: 'server/src/modules/machines/days.json', name: 'pairingFailureMinutes', unit: 'minute', waits: 'LEG-384' },
   hubLog: { file: 'runner/hub-log.mjs', pattern: /^const KEEP_DAYS = (\d+)$/gm, unit: 'day' },
-  hubTold: { file: 'runner/hub-invite.mjs', pattern: /^const TOLD_DAYS = (\d+)$/gm, unit: 'day' },
+  hubTold: { file: 'runner/hub-invite.mjs', pattern: /^export const TOLD_DAYS = (\d+)$/gm, unit: 'day' },
   hubRecord: { file: 'runner/hub-usage.mjs', pattern: /^const KEEP_DAYS = (\d+)$/gm, unit: 'day' },
 }
 const SUMS = { mailInCopy: ['mail', 'databaseCopy'], heldInCopy: ['held', 'databaseCopy'] }

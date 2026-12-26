@@ -2,6 +2,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { hashOf } from './hub-callers.mjs'
 import { byCommand, formsOf, stillHere } from './hub-store.mjs'
+import { firstOf } from './hub-usage.mjs'
 import { readPrompt, refuse } from './hub-wire.mjs'
 import { plain } from './proxy-wire.mjs'
 import { splitAddress, withPort } from './tailscale.mjs'
@@ -9,12 +10,11 @@ import { splitAddress, withPort } from './tailscale.mjs'
 export const JOIN = '/hub/join'
 export const ME = '/hub/me'
 export const MOST_OPEN = 20
+export const TOLD_DAYS = 31
 export const GUEST_KINDS = new Set(['key', 'local'])
 
 const LASTS_MS = 24 * 60 * 60_000
 const SLIP_MS = 5 * 60_000
-const DAY_MS = 24 * 60 * 60_000
-const TOLD_DAYS = 31
 const MOST_BEFORE = 5
 const MAX_BODY = 4096
 const WAIT_MS = 5000
@@ -124,8 +124,7 @@ export function createGuests({ store, unsure = () => false, stranger, accounts, 
 
   async function tell(res, caller) {
     const { id } = caller
-    const from = new Date(Date.now() - TOLD_DAYS * DAY_MS).toISOString().slice(0, 10)
-    const { ledger = null, days = {} } = await totals({ from }) ?? {}
+    const { ledger = null, days = {} } = await totals({ from: firstOf(TOLD_DAYS, new Date()) }) ?? {}
     const own = Object.entries(days).flatMap(([day, all]) => {
       const sums = new Map()
       for (const { caller: by, model, kind, ...counts } of all) {

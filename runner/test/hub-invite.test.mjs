@@ -12,7 +12,7 @@ import { legan } from '../home.mjs'
 import { hashOf, newKey } from '../hub-callers.mjs'
 import { hubCommand } from '../hub-command.mjs'
 import { askHub, createVisit } from '../hub-guest.mjs'
-import { newInvitation, readCode } from '../hub-invite.mjs'
+import { createGuests, newInvitation, readCode, TOLD_DAYS } from '../hub-invite.mjs'
 import { createHubJoin, hubUse } from '../hub-join.mjs'
 import { createHub } from '../hub-listen.mjs'
 import { openNear } from '../hub-near.mjs'
@@ -921,6 +921,30 @@ test('Legan hears of a reached limit before the job that met it ends', LINUX, as
   assert.equal(new Date(second.limited.until).getTime(), new Date(second.fact.until).getTime())
   await sleep(100)
   assert.equal(told.changes, changes + 1)
+})
+
+test('a hub tells a teammate the count of its last 31 days, today included, and their computer takes each of them', LINUX, async t => {
+  const zone = process.env.TZ
+  t.after(() => zone === undefined ? delete process.env.TZ : process.env.TZ = zone)
+  const count = { fresh: 1, cached: 0, written: 0, output: 1, requests: 1, notCounted: 0 }
+  const guests = createGuests({ store: { settings: () => ({}) }, accounts: () => [], log() {}, totals: async ({ from }) => ({ ledger: 'ledger-one', days: Object.fromEntries(all.filter(day => day >= from).map(day => [day, [{ caller: 'guest_an', account: 'a1', model: 'm', kind: null, ...count }]])) }) })
+  let all = []
+  const far = createServer((req, res) => void guests.me(req, res, { id: 'guest_an' }))
+  await new Promise(ok => far.listen(0, HUB, ok))
+  t.after(() => far.close())
+  for (const place of ['UTC', 'Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+    process.env.TZ = place
+    const now = new Date()
+    all = Array.from({ length: 40 }, (_, ago) => {
+      const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ago, 12)
+      return [at.getFullYear(), at.getMonth() + 1, at.getDate()].map(part => String(part).padStart(2, '0')).join('-')
+    })
+    const told = JSON.parse((await call(far.address().port, { method: 'GET', path: '/hub/me' })).text)
+    assert.deepEqual(told.days.map(({ day }) => day), all.slice(0, TOLD_DAYS), place)
+    const heard = await askHub({ address: `${HUB}:${far.address().port}`, key: 'lgh_made-up' }, async () => true)
+    assert.deepEqual(heard.days.map(({ day }) => day), all.slice(0, TOLD_DAYS), place)
+  }
+  assert.equal(TOLD_DAYS, 31)
 })
 
 test('what another person’s hub says is read by its shape, and the rest is left out', LINUX, async t => {
