@@ -16,3 +16,17 @@ export function remembered({ facts, closed }: Pick<BotFacts, 'facts' | 'closed'>
     .toSorted((a, b) => (b.first?.savedAt ?? '').localeCompare(a.first?.savedAt ?? ''))
     .map(({ first, ...one }) => ({ key: first?.id ?? '', ...one }))
 }
+
+export type Edit = { one: Remembered; at: number }
+
+export function withEdits(shown: readonly Remembered[], list: readonly Remembered[], edits: readonly Edit[]): Remembered[] {
+  const kept = [...shown]
+  for (const { one, at } of edits) {
+    const listed = list.find(({ key }) => key === one.key)
+    const row = listed?.now ? listed : one
+    const place = kept.findIndex(({ key }) => key === one.key)
+    if (place < 0) kept.splice(at, 0, row)
+    else kept[place] = row
+  }
+  return kept
+}

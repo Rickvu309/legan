@@ -721,6 +721,54 @@ export const CorrectedTooLate: Story = {
   },
 }
 
+export const DeletedWhileCorrecting: Story = {
+  ...show(() => {
+    let kept = facts()
+    let entries = [...talk(4), ...day()]
+    return {
+      ...scripted(),
+      page: () => Promise.resolve({ entries: entries.toReversed(), before: null }),
+      facts: () => Promise.resolve(kept),
+      follow: (_account, { read }) => {
+        const changed = () => {
+          kept = facts({ facts: [...kept.facts.filter(one => one.text !== MIRA), { id: 'fact-new', text: 'The garden house opens at 7.', savedAt: at(11, 0).toISOString() }] })
+          entries = [...entries, entry({ at: at(11, 0), author: 'person', text: 'Remember: the garden house opens at 7.' })]
+          read()
+        }
+        window.addEventListener('story:changed', changed)
+        return () => window.removeEventListener('story:changed', changed)
+      },
+      correctFact: () => Promise.reject(Object.assign(new Error('Legan doesn’t remember this any more.'), { status: 404, code: 'not_found' })),
+    }
+  }),
+  name: 'A fact deleted somewhere else while it is corrected here',
+  play: async ({ canvasElement }) => {
+    const pane = within(await openSettings(canvasElement))
+    await userEvent.click(await pane.findByRole('button', { name: `Correct “${MIRA}”` }))
+    const field = pane.getByRole('textbox', { name: 'What to remember' })
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Jo books the caterer.')
+    window.dispatchEvent(new Event('story:changed'))
+    await expect(await pane.findByText('The garden house opens at 7.')).toBeInTheDocument()
+    await expect(field).toBeInTheDocument()
+    await userEvent.click(pane.getByRole('button', { name: 'Save' }))
+    await expect(await pane.findByRole('alert')).toHaveTextContent('Legan doesn’t remember this any more.')
+    await expect(field).toHaveValue('Jo books the caterer.')
+    await userEvent.click(pane.getByRole('button', { name: 'Cancel' }))
+    await expect(pane.queryByRole('textbox', { name: 'What to remember' })).toBeNull()
+  },
+}
+
+export const CorrectionNotSaved: Story = {
+  ...show(() => ({ ...scripted(), facts: () => Promise.resolve(facts()) })),
+  name: 'A correction that can’t be saved',
+  play: async ({ canvasElement }) => {
+    const pane = await correcting(canvasElement, 'Jo books the caterer.')
+    await expect(await pane.findByRole('alert')).toHaveTextContent('Couldn’t save this. Check your connection and try again.')
+    await expect(pane.getByRole('textbox', { name: 'What to remember' })).toHaveValue('Jo books the caterer.')
+  },
+}
+
 export const CorrectedTooLatePhone: Story = inFrame('pages-bot--corrected-too-late', 390, 'A correction that comes too late, on a phone')
 
 export const DeletedTooLate: Story = {
