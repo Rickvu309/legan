@@ -9,8 +9,7 @@ import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
 import { fixture, sendEmail, setup, signIn } from './testing/support.ts'
-import { outboxState } from '../../platform/testing/index.ts'
-import { ENDS_WITH_TEST } from '../../platform/testing/ends-with-test.ts'
+import { ENDS_WITH_TEST, outboxState } from '../../platform/testing/index.ts'
 
 const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
 const LOOK_EVERY_MS = 50
