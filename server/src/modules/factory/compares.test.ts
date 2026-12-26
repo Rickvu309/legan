@@ -369,6 +369,7 @@ test('a new result asks only for its own pairs, and a merge asks for none that a
   assert.ok(out)
   assert.deepEqual(askedPairs(out.work), ['WO-1 WO-4', 'WO-2 WO-4', 'WO-3 WO-4'])
   await s.answer(out)
+  assert.equal((await s.allOf())?.main?.answer, 'yes', 'the results that waited get a new answer about main too')
   await s.merge()
   const again = await s.round()
   assert.ok(again)
