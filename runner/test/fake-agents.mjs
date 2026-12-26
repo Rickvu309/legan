@@ -267,7 +267,7 @@ if (process.argv[2] === 'debug') {
 const planted = ${JSON.stringify(join(dir, 'codex.account.json'))}
 const limits = ${JSON.stringify(join(dir, 'codex.limits.json'))}
 const quiet = ${JSON.stringify(join(dir, 'codex.silences'))}
-if (process.argv[2] === 'app-server') {
+if (process.argv.includes('app-server')) {
   const silences = Number(fs.existsSync(quiet) && fs.readFileSync(quiet, 'utf8'))
   if (silences > 0) { fs.writeFileSync(quiet, String(silences - 1)); process.exit(2) }
   if (!fs.existsSync(planted) && !fs.existsSync(limits)) process.exit(2)
