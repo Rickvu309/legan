@@ -305,9 +305,14 @@ export function tracks(facts: HomeFacts): Track[] {
 export type Starter = { label: string; prompt: string }
 
 export function starters(facts: HomeFacts): Starter[] {
-  const written = facts.requirements.filter(one => one.criteria.length)
-  const unplanned = written.find(one => !facts.blueprints.some(blueprint => blueprint.requirements.includes(one.id)))
-  const uncut = facts.blueprints.find(one => blueprintState(one, facts.every.requirements, facts.revisions).state === 'approved' && !facts.orders.some(order => order.pins?.blueprint.id === one.id))
+  const planned = new Set<string>()
+  for (const blueprint of facts.blueprints) for (const id of blueprint.requirements ?? []) planned.add(id)
+  const cut = new Set<string>()
+  if (facts.blueprints.length) {
+    for (const order of facts.orders) if (order.pins?.blueprint) cut.add(order.pins.blueprint.id)
+  }
+  const unplanned = facts.requirements.find(one => one.criteria.length && !planned.has(one.id))
+  const uncut = facts.blueprints.find(one => !cut.has(one.id) && blueprintState(one, facts.every.requirements, facts.revisions).state === 'approved')
   const bare = facts.requirements.find(one => !one.criteria.length)
   const list: (Starter | false | undefined)[] = [
     !facts.requirements.length && { label: 'Draft the first requirements', prompt: 'Draft the first requirements for this project. It should ' },
