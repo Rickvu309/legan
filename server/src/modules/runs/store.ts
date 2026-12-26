@@ -1387,7 +1387,7 @@ async function lockPlaces(tx: Tx, machineIds: readonly (string | null)[]) {
 
 export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: BuildHold | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; standing: Standing | null; startedIn: StartedIn | null }): Store {
   const { db, clock } = platform
-  const holdsFor = createHolds(platform, rules)
+  const buildHolds = createHolds(platform, rules)
   const triesWindows = (accountId: AccountId): boolean => platform.config.windowsTries.has(accountId)
   const heldBy = (computer: Parameters<MachinesHandle['tooOldFor']>[0] | null | undefined, asked: WorkSpec | null, computers: readonly Computer[], signIns: SignIns): TooOld | null => (computer && asked ? machines.tooOldFor(computer, asked, computers, signIns) : null)
   const logFor = (row: Pick<RunRow, 'id' | 'account_id' | 'claimed_by'>): Log =>
@@ -1962,7 +1962,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const now = clock.now()
       const target = targetOf(computers, chosen ? chosen.bound?.only as MachineId | null : input.machineId)
       const next: Job = { id, machine: chosen?.machine ?? null, lender: null, counts: !TAKES_NO_PLACE.has(kind), turn: kind === 'thread' ? input.startedBy : null }
-      const waiting = chosen ? chosen.waiting ?? (platform.config.router ? turnOf((await inLine(tx, accountId, known, unreadSince, { held: await holdsFor(accountId, tx), next })).get(id), known) : null) : waitingWithHubs(computers.filter(c => mayUse(c, input.startedBy)), signIns, await machines.hubs.places(tx, accountId, computers), { agent, work: null, mode: reach.mode }, target.machineId, target.moved, triesWindows(accountId), kind)
+      const waiting = chosen ? chosen.waiting ?? (platform.config.router ? turnOf((await inLine(tx, accountId, known, unreadSince, { held: await buildHolds.forRequest(tx, accountId), next })).get(id), known) : null) : waitingWithHubs(computers.filter(c => mayUse(c, input.startedBy)), signIns, await machines.hubs.places(tx, accountId, computers), { agent, work: null, mode: reach.mode }, target.machineId, target.moved, triesWindows(accountId), kind)
       const inserted = await one(
         tx,
         `insert into runs_runs (id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs,
@@ -2031,7 +2031,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const id = newId('run', clock.now().getTime())
     const next = platform.config.router && known ? jobOf({ id, kind, work: input.work, factory: null, document_id: null, started_by: input.startedBy }, input.machineId, known) : null
     const bound = hub && chosen?.bound ? { ...chosen.bound, only: input.machineId } : null
-    const waiting = waitingForWork(computer, computersPage(kind), input.work, heldBy({ ...computer, id: input.machineId }, input.work, computers, await machines.signIns(tx, accountId))) ?? (bound ? chosen?.waiting : null) ?? (next && known ? turnOf((await inLine(tx, accountId, known, unreadSince, { held: await holdsFor(accountId, tx), next })).get(id), known) : null)
+    const waiting = waitingForWork(computer, computersPage(kind), input.work, heldBy({ ...computer, id: input.machineId }, input.work, computers, await machines.signIns(tx, accountId))) ?? (bound ? chosen?.waiting : null) ?? (next && known ? turnOf((await inLine(tx, accountId, known, unreadSince, { held: await buildHolds.forRequest(tx, accountId), next })).get(id), known) : null)
     const inserted = await one(
       tx,
       `insert into runs_runs (id, account_id, session_id, request_id, project_id, agent, model, message, prompt, inputs, folder, machine_id, state, queued_reason, queued_cause, created_at, work,
@@ -2120,7 +2120,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
          where id = $1 returning ${COLUMNS}`,
         [row.id, agent, chosen.model, ...choiceColumns(chosen), chosen.bound?.only ?? null],
       ))!
-      const waiting = chosen.waiting ?? turnOf((await inLine(tx, accountId, known, unreadSince, { held: await holdsFor(accountId, tx) })).get(row.id), known)
+      const waiting = chosen.waiting ?? turnOf((await inLine(tx, accountId, known, unreadSince, { held: await buildHolds.forRequest(tx, accountId) })).get(row.id), known)
       Object.assign(moved, { queued_reason: waiting?.text ?? null, queued_cause: waiting?.cause ?? null })
       await show(tx, moved, true)
       await wake.notify(tx, accountId)
@@ -2393,7 +2393,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const now = clock.now()
       const commands: RunnerCommand[] = []
       const left: Left = { unsure: [], sessions: [] }
-      const holds: Holds = mayClaim ? await holdsFor(poll.accountId, tx) : new Map()
+      const holds: Holds = mayClaim ? await buildHolds.forRequest(tx, poll.accountId) : new Map()
       let lookAgain = [...holds.values()].includes(null)
       const builder = await records.get(poll.accountId, 'computers', poll.machineId, { tx })
       const caller: Held = { runnerVersion: poll.version, os: builder?.data?.os ?? null }
@@ -3188,7 +3188,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const queued = await db.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued' and turn is null`, [accountId])
       const known = platform.config.router || queued.rows.some(isBound) ? await chooserFacts(db, accountId, computers, await settingsOf(accountId)) : null
       const places = known?.places ?? await machines.hubs.places(db, accountId, computers)
-      const held = await holdsFor(accountId)
+      const held = await buildHolds.forSweep(accountId)
+      if (!held) continue
       const line = known && platform.config.router ? await inLine(db, accountId, known, unreadSince, { held }) : null
       const turn = (row: RunRow) => held.has(row.id) ? held.get(row.id) ?? saidNow(row) : known && turnOf(line?.get(row.id), known)
       const due = queued.rows.filter(row => goneTarget(computers, row) ?? (known && isBound(row) ? boundChange(known, row, turn(row)) : reasonChange(computers, signIns, places, row, triesWindows(accountId), turn(row), heldBy(computers.find(c => c.id === row.machine_id), row.work, computers, signIns)))).map(row => row.id)

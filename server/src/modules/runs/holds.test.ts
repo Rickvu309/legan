@@ -7,6 +7,8 @@ import { AGENTS, account, bench, MARK, REPO, RUNNER, type Paired } from './testi
 
 const SAID = 'Waiting for your plan. It resets at 14:00 UTC.'
 const OFFLINE_MS = 61_000
+const LIMIT_MS = 2000
+const SLACK_MS = 2500
 
 type Asked = Parameters<BuildHold>[2]
 
@@ -136,8 +138,18 @@ test('a build that was given out once is never held, also when it is given out a
 
 for (const [kind, fails] of [
   ['throws', async () => { throw new Error('No answer.') }],
-  ['asks for something the database refuses', tx => tx.query('select nothing_like_this from runs_runs') as never],
-  ['takes too long', tx => tx.query('select pg_sleep(20)') as never],
+  ['asks for something the database refuses', q => q.query('select nothing_like_this from runs_runs') as never],
+  ['takes too long', q => q.query('select pg_sleep(20)') as never],
+  ['never answers', () => new Promise<never>(() => {})],
+  ['takes a little too long four times', async q => {
+    for (let i = 0; i < 4; i++) await q.query('select pg_sleep(1.5)')
+    return new Map()
+  }],
+  ['fails while its query still runs', async q => {
+    void q.query('select pg_sleep(20)')
+    void q.query('select pg_sleep(20)')
+    throw new Error('No answer.')
+  }],
 ] as const satisfies readonly (readonly [string, BuildHold])[]) test(`a question that ${kind} keeps only the builds waiting, and leaves their sentence as it was`, async () => {
   const s = await holding()
   s.hold()
@@ -145,7 +157,10 @@ for (const [kind, fails] of [
   s.held.add(held.id)
   await s.settled()
   s.runs.buildHold(fails)
+  const began = performance.now()
   assert.deepEqual(await s.ids(), [other.id])
+  const took = performance.now() - began
+  assert.ok(took < LIMIT_MS + SLACK_MS, `the request for work took ${took} ms`)
   const failures = () => s.platform.logs.filter(line => line['event'] === 'runs.build_hold_failed').length
   assert.equal(failures(), 1)
   await s.settled()
@@ -156,6 +171,43 @@ for (const [kind, fails] of [
   assert.equal(failures(), 2, 'one line a minute')
   s.hold()
   assert.deepEqual(await s.ids([other.id]), [build.id])
+})
+
+test('a question that is over can not use the transaction of the request any more', async () => {
+  const s = await holding()
+  const kept: Parameters<BuildHold>[0][] = []
+  s.runs.buildHold(async q => {
+    kept.push(q)
+    return new Map()
+  })
+  const { id } = await s.build()
+  const seen = await s.statements(async () => {
+    assert.deepEqual(await s.ids(), [id])
+    await assert.rejects(kept.at(-1)!.query('select 42 as after_the_end'), /The question is over/)
+  })
+  assert.equal(seen.filter(sql => sql.includes('after_the_end')).length, 0)
+})
+
+const NO_ANSWER: readonly [string, BuildHold][] = [
+  ['never answers', () => new Promise<never>(() => {})],
+  ['fails', async () => { throw new Error('No answer.') }],
+]
+
+for (const [kind, fails] of NO_ANSWER) test(`the sweep goes on with the other workspaces when the question of one ${kind}`, async () => {
+  const s = await holding()
+  const beside = await Promise.all([1, 2].map(async () => {
+    const other = await s.beside()
+    const desk = await other.computer('Desk')
+    const { id: source } = await other.keyOf(desk, 'claude')
+    const run = await other.start({ sessionId: 'wo-1', machineId: desk.machineId, work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, from: null, account: source, proxy: null } as WorkSpec })
+    return { other, id: run.id }
+  }))
+  await s.build()
+  s.runs.buildHold(async (q, accountId, builds) => accountId === s.person.accountId ? fails(q, accountId, builds) : new Map(builds.waiting.map(({ run }) => [run, SAID])))
+  const began = performance.now()
+  for (let i = 0; i < 5; i++) await s.runs.sweep()
+  assert.ok(performance.now() - began < LIMIT_MS + SLACK_MS)
+  for (const { other, id } of beside) assert.equal((await other.run(id)).queuedReason, SAID)
 })
 
 test('a computer that waits for work gets a held build soon after the hold ends', async () => {

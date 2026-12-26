@@ -1,10 +1,10 @@
 import type { WorkSpec } from '../../../../shared/index.ts'
-import type { AccountId, Platform, RunId, Tx } from '../../platform/index.ts'
+import type { AccountId, Platform, Queryable, RunId, Tx } from '../../platform/index.ts'
 import type { Waiting } from './store.ts'
 
 export type WaitingBuild = { run: RunId; order: string; attempt: number; account: string }
 export type LimitedBuild = WaitingBuild & { endedAt: Date; resetsAt: string | null }
-export type BuildHold = (tx: Tx, accountId: AccountId, builds: { waiting: readonly WaitingBuild[]; limited: readonly LimitedBuild[] }) => Promise<ReadonlyMap<RunId, string>>
+export type BuildHold = (q: Queryable, accountId: AccountId, builds: { waiting: readonly WaitingBuild[]; limited: readonly LimitedBuild[] }) => Promise<ReadonlyMap<RunId, string>>
 
 export type Holds = ReadonlyMap<RunId, Waiting | null>
 
@@ -19,6 +19,37 @@ const WAITING = `select id, work from runs_runs where account_id = $1 and state 
 
 export const LIMITED = `select id, work, ended_at, plan_limit->>'resetsAt' as resets_at from runs_runs
   where account_id = $1 and ended_at > $2 and state = 'failed' and reason = 'plan_limit' and work->>'action' = 'build' order by ended_at`
+
+async function inTime<T>(tx: Tx, ask: (q: Queryable) => Promise<T>): Promise<T> {
+  const endsAt = performance.now() + ANSWER_MS
+  let isOver = false
+  const left = () => {
+    const ms = Math.ceil(endsAt - performance.now())
+    if (isOver || ms <= 0) throw new Error('The question is over.')
+    return ms
+  }
+  let last: Promise<unknown> = Promise.resolve()
+  const q: Queryable = {
+    query(sql, params) {
+      const answer = last.then(async () => {
+        await tx.query(`set local statement_timeout = ${left()}`)
+        left()
+        return tx.query(sql, params) as never
+      })
+      last = answer.catch(() => {})
+      return answer
+    },
+  }
+  const { promise: timeIsUp, reject } = Promise.withResolvers<never>()
+  const timer = setTimeout(reject, ANSWER_MS, new Error('The question took too long.'))
+  try {
+    return await Promise.race([ask(q), timeIsUp])
+  } finally {
+    clearTimeout(timer)
+    isOver = true
+    await last
+  }
+}
 
 const buildOf = ({ id, work }: Build): WaitingBuild => ({ run: id, order: work.order, attempt: work.attempt, account: work.account })
 
@@ -38,9 +69,10 @@ export function createHolds({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     if (!waiting.length) return NONE
     await tx.query('savepoint build_hold')
     try {
-      await tx.query(`set local statement_timeout = ${ANSWER_MS}`)
-      const { rows } = await tx.query<Build & { ended_at: Date; resets_at: string | null }>(LIMITED, [accountId, new Date(clock.now().getTime() - LIMITED_FOR_MS)])
-      const held = await hold(tx, accountId, { waiting, limited: rows.map(row => ({ ...buildOf(row), endedAt: row.ended_at, resetsAt: row.resets_at })) })
+      const held = await inTime(tx, async q => {
+        const { rows } = await q.query<Build & { ended_at: Date; resets_at: string | null }>(LIMITED, [accountId, new Date(clock.now().getTime() - LIMITED_FOR_MS)])
+        return hold(q, accountId, { waiting, limited: rows.map(row => ({ ...buildOf(row), endedAt: row.ended_at, resetsAt: row.resets_at })) })
+      })
       return new Map(waiting.flatMap(({ run }) => {
         const text = held.get(run)
         return text === undefined ? [] : [[run, { cause: 'plan_limit', text }]]
@@ -53,9 +85,19 @@ export function createHolds({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     }
   }
 
-  return async (accountId: AccountId, tx?: Tx): Promise<Holds> => {
-    const hold = rules.buildHold
-    if (!hold) return NONE
-    return tx ? ask(tx, accountId, hold) : db.tx(own => ask(own, accountId, hold))
+  return {
+    async forRequest(tx: Tx, accountId: AccountId): Promise<Holds> {
+      return rules.buildHold ? ask(tx, accountId, rules.buildHold) : NONE
+    },
+    async forSweep(accountId: AccountId): Promise<Holds | null> {
+      const hold = rules.buildHold
+      if (!hold) return NONE
+      try {
+        return await db.tx(tx => ask(tx, accountId, hold))
+      } catch (error) {
+        say(accountId, 0, error)
+        return null
+      }
+    },
   }
 }
