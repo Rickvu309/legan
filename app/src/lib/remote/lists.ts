@@ -61,7 +61,7 @@ function commented(now: unknown, from: unknown, to: unknown): unknown {
 }
 
 const NEWEST_FIRST = ['comments', 'activity']
-const LISTS = ['labels', 'files', 'links', 'resources', 'milestones', 'projects', 'fields', 'value']
+const LISTS = ['labels', 'files', 'links', 'resources', 'milestones', 'projects', 'members', 'teams', 'fields', 'value']
 
 const WORDS = ['name', 'label', 'placeholder', 'text']
 
