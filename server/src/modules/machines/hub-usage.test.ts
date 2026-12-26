@@ -249,13 +249,15 @@ test('while hubs are closed for a workspace nothing is taken and nothing is show
 
 const ANNA = 'guest_anna'
 const BEN = 'guest_ben'
-const listed = (id: string, before?: string[]) => ({ id, ...(before && { before }), by: 'code', name: `Listed ${id.slice(6)}`, computer: null, lastUsedAt: null, limit: null, used: null, reached: false, change: null })
+const CLEO = '0b9f6a52-7c1e-4d3a-9b8f-1a2b3c4d5e6f'
+const DAN = '1c8e7b63-8d2f-4e4b-8c90-2b3c4d5e6f70'
+const listed = (id: string, before?: string[]) => ({ id, ...(before && { before }), by: id.startsWith('guest_') ? 'code' : 'command', name: `Listed ${id.slice(6)}`, computer: null, lastUsedAt: null, limit: null, used: null, reached: false, change: null })
 
 async function leaving(t: TestContext, options?: TestPlatformOptions) {
   const ctx = await setup(t, options)
   setPollHold(ctx.platform, 0)
-  const lists = async (guests: string[] | undefined, machine = ctx.desktop, before: Record<string, string[]> = {}) => {
-    const report = { address: '100.64.0.9:47820', version: null, accounts: [], callers: [], ...(guests && { guests: guests.map(id => listed(id, before[id])) }) }
+  const lists = async (guests: string[] | undefined, machine = ctx.desktop, before: Record<string, string[]> = {}, on = true) => {
+    const report = on ? { address: '100.64.0.9:47820', version: null, accounts: [], callers: [], ...(guests && { guests: guests.map(id => listed(id, before[id])) }) } : null
     const { status } = await ctx.send('POST', '/runner/poll', by(machine), { agents: [], running: [], version: LATEST_RUNNER_VERSION, hub: { rev: null, state: report } })
     assert.equal(status, 200)
   }
@@ -268,13 +270,26 @@ async function leaving(t: TestContext, options?: TestPlatformOptions) {
     return code ?? status
   }
   const remove = (guest = ANNA) => ctx.send('DELETE', `/machines/${ctx.desktop.machineId}/hub/guests/${guest}`, ctx.owner.headers)
-  const names = { [ANNA]: 'Anna', [BEN]: 'Ben' }
+  const names = { [ANNA]: 'Anna', [BEN]: 'Ben', [CLEO]: 'Cleo', [DAN]: 'Dan', [HAND]: 'My laptop' }
   const stored = async () => (await ctx.platform.db.query<{ caller: string; name: string | null; n: number }>(
     'select caller, caller_name as name, sum(requests)::int as n from machines_hub_usage group by caller, caller_name order by caller, caller_name',
   )).rows.map(({ caller, name, n }) => [caller, name, n])
   const marks = async () => (await ctx.platform.db.query<{ hub_id: string; caller: string }>('select hub_id, caller from machines_hub_unnamed order by hub_id, caller')).rows.map(({ hub_id, caller }) => [hub_id, caller])
   const callers = async (machine = ctx.desktop) => (await ctx.week(undefined, ctx.owner, machine)).body.callers.map(({ id, name, former: gone }) => [id, name, gone])
-  return { ...ctx, lists, former, unname, remove, names, stored, marks, callers }
+  const again = async (person: Person, before: Paired) => {
+    const { code } = await ctx.computers.createPairingCode(person.accountId)
+    const { status, body } = await ctx.send<Paired>('POST', '/runner/pair', {}, { code, name: 'Desktop', os: 'Linux', previousToken: before.token })
+    assert.equal(status, 200)
+    return body
+  }
+  const waiting = async (n: number) => {
+    for (const end = Date.now() + 5000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 10))) {
+      const { rows } = await ctx.platform.db.query<{ n: number }>("select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")
+      if (rows[0]!.n === n) return
+    }
+    throw new Error(`Timed out waiting for ${n} calls to wait`)
+  }
+  return { ...ctx, lists, former, unname, remove, names, stored, marks, callers, waiting, again }
 }
 
 test('a name leaves the counts of every day and ledger, the counts stay, and no later report brings it back', async t => {
@@ -322,15 +337,8 @@ test('once the last counts of a person are deleted as too old, their name is no 
 
 test('a report and the press at the same moment leave no name, whichever comes first', async t => {
   const ctx = await leaving(t)
-  const { names, desktop, today, platform } = ctx
+  const { names, desktop, today, platform, waiting } = ctx
   await ctx.lists([])
-  const waiting = async (n: number) => {
-    for (const end = Date.now() + 5000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 10))) {
-      const { rows } = await platform.db.query<{ n: number }>("select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")
-      if (rows[0]!.n === n) return
-    }
-    throw new Error(`Timed out waiting for ${n} calls to wait`)
-  }
   for (const [guest, first] of [[ANNA, 'report'], [BEN, 'press']] as const) {
     await ctx.count(desktop, { [today()]: [total({ caller: guest })] }, { names })
     const calls = { report: () => ctx.count(desktop, { [today()]: [total({ caller: guest, requests: 4 })] }, { names }).then(({ status }) => status), press: () => ctx.unname(guest) }
@@ -372,22 +380,21 @@ test('a name is offered only once the hub’s whole list no longer has the perso
   assert.deepEqual(await ctx.stored(), [[ANNA, null, 1]])
 })
 
-test('only the hub’s owner sees and removes a name, and only of a person who joined with a code', async t => {
+test('the hub’s owner sees and removes the name of a teammate the hub told Legan about', async t => {
   const ctx = await leaving(t)
   const { names, desktop, laptop, today } = ctx
-  const command = '0b9f6a52-7c1e-4d3a-9b8f-1a2b3c4d5e6f'
   await ctx.lists([])
   await ctx.lists([], laptop)
-  await ctx.count(desktop, { [today()]: [total({ caller: ANNA }), total({ caller: BEN }), total({ caller: command }), total()] }, { names: { [ANNA]: 'Anna', [BEN]: 'Anna', [command]: 'Anna', [HAND]: 'Anna' } })
+  await ctx.count(desktop, { [today()]: [total({ caller: ANNA }), total({ caller: BEN }), total({ caller: CLEO }), total()] }, { names: { [ANNA]: 'Anna', [BEN]: 'Anna', [CLEO]: 'Anna', [HAND]: 'Anna' } })
   await ctx.count(laptop, { [today()]: [total({ caller: ANNA })] }, { names })
   const other = await testSignIn(ctx.app, ctx.platform)
   assert.deepEqual([await ctx.former(other), await ctx.unname(ANNA, other)], ['computer_not_found', 'computer_not_found'])
   assert.equal((await ctx.send('GET', `/machines/${desktop.machineId}/hub/former`, {})).status, 401)
   assert.deepEqual(await ctx.former(), [[ANNA, 'Anna'], [BEN, 'Anna']])
-  for (const id of [command, HAND, 'nonsense', 'guest_nobody']) assert.equal(await ctx.unname(id), 204, id)
+  for (const id of [CLEO, HAND, 'nonsense', 'guest_nobody']) assert.equal(await ctx.unname(id), 204, id)
   assert.deepEqual(await ctx.marks(), [])
   assert.equal(await ctx.unname(), 204)
-  assert.deepEqual(await ctx.callers(), [[command, 'Anna', undefined], [HAND, 'Anna', undefined], [ANNA, null, true], [BEN, 'Anna', undefined]].toSorted((a, b) => String(a[0]).localeCompare(String(b[0]))))
+  assert.deepEqual(await ctx.callers(), [[CLEO, 'Anna', undefined], [HAND, 'Anna', undefined], [ANNA, null, true], [BEN, 'Anna', undefined]].toSorted((a, b) => String(a[0]).localeCompare(String(b[0]))))
   assert.deepEqual(await ctx.former(ctx.owner, laptop), [[ANNA, 'Anna']])
   Object.assign(ctx.platform.config.hub, { mode: 'off' })
   assert.equal(await ctx.former(), 'hub_closed')
@@ -521,12 +528,6 @@ test('while the hub lists a person whose name was removed, the week shows the li
 test('a removed name stays removed when the same account connects the hub’s computer again, and goes with the computer', async t => {
   const ctx = await leaving(t)
   const { names, desktop, today, platform } = ctx
-  const again = async (person: Person, before: Paired) => {
-    const { code } = await ctx.computers.createPairingCode(person.accountId)
-    const { status, body } = await ctx.send<Paired>('POST', '/runner/pair', {}, { code, name: 'Desktop', os: 'Linux', previousToken: before.token })
-    assert.equal(status, 200)
-    return body
-  }
   await ctx.lists([])
   await ctx.count(desktop, { [today()]: [total({ caller: ANNA })] }, { names })
   assert.equal(await ctx.unname(), 204)
@@ -538,7 +539,7 @@ test('a removed name stays removed when the same account connects the hub’s co
   assert.deepEqual([await ctx.marks(), await ctx.stored()], [[[desktop.machineId, ANNA]], [[ANNA, null, 1]]])
   await platform.db.query('drop trigger stop on machines_hub_unnamed')
 
-  const second = await again(ctx.owner, desktop)
+  const second = await ctx.again(ctx.owner, desktop)
   assert.deepEqual([await ctx.marks(), await ctx.stored()], [[[second.machineId, ANNA]], []])
   await ctx.lists([], second)
   await ctx.count(second, { [today()]: [total({ caller: ANNA })] }, { names })
@@ -550,6 +551,136 @@ test('a removed name stays removed when the same account connects the hub’s co
   assert.equal(await ctx.unname(ANNA, ctx.owner, second), 204)
 
   const other = await testSignIn(ctx.app, platform)
-  await again(other, second)
+  await ctx.again(other, second)
   assert.deepEqual([await ctx.marks(), await ctx.stored()], [[], []])
+})
+
+test('a person let in with a command is offered once the hub’s whole list no longer has them, like one with a code', async t => {
+  const ctx = await leaving(t)
+  const { names, desktop, today } = ctx
+  const kept = async (what: string) => {
+    assert.deepEqual([await ctx.former(), await ctx.unname(CLEO), await ctx.marks()], [[], 'hub_guest_stays', []], what)
+    assert.deepEqual(await ctx.stored(), [[CLEO, 'Cleo', 1]], what)
+  }
+  await ctx.lists([CLEO])
+  await ctx.count(desktop, { [today()]: [total({ caller: CLEO })] }, { names })
+  await kept('the person is listed')
+  await ctx.lists(undefined)
+  await kept('the hub left its list out')
+  await ctx.lists(undefined, desktop, {}, false)
+  await kept('the hub is off')
+  await ctx.lists(Array.from({ length: 200 }, (_, i) => `guest_n${i}`))
+  await kept('the list is full')
+  await ctx.lists([])
+  assert.deepEqual(await ctx.former(), [[CLEO, 'Cleo']])
+  assert.equal(await ctx.unname(CLEO), 204)
+  await ctx.count(desktop, { [today()]: [total({ caller: CLEO, requests: 3 })], [today(-1)]: [total({ caller: CLEO })] }, { names })
+  assert.deepEqual([await ctx.former(), await ctx.stored(), await ctx.callers()], [[], [[CLEO, null, 4]], [[CLEO, null, true]]])
+})
+
+test('a former teammate let in with a command is offered when the same account reconnects the hub’s computer and stays out of another account', async t => {
+  const ctx = await leaving(t)
+  const { names, desktop, today } = ctx
+  await ctx.lists([CLEO])
+  await ctx.lists([])
+  const second = await ctx.again(ctx.owner, await ctx.again(ctx.owner, desktop))
+  await ctx.count(second, { [today()]: [total({ caller: CLEO }), total()] }, { names })
+  assert.deepEqual(await ctx.former(ctx.owner, second), [[CLEO, 'Cleo']], 'before the hub sent its first list')
+  await ctx.lists([], second)
+  assert.deepEqual(await ctx.former(ctx.owner, second), [[CLEO, 'Cleo']])
+  const other = await testSignIn(ctx.app, ctx.platform)
+  const theirs = await ctx.again(other, second)
+  await ctx.lists([], theirs)
+  await ctx.count(theirs, { [today()]: [total({ caller: CLEO })] }, { names })
+  assert.deepEqual([await ctx.former(other, theirs), await ctx.unname(CLEO, other, theirs), await ctx.stored()], [[], 204, [[CLEO, 'Cleo', 1]]])
+})
+
+test('a page opened before reconnecting can remove a former teammate’s name, and the first new list can show it again', async t => {
+  const ctx = await leaving(t)
+  const { desktop, names, owner, today } = ctx
+  await ctx.lists([CLEO])
+  await ctx.lists([])
+  const second = await ctx.again(owner, desktop)
+  const count = (requests: number) => ctx.count(second, { [today()]: [total({ caller: CLEO, requests })] }, { names })
+  assert.equal((await count(1)).status, 200)
+  assert.deepEqual(await ctx.former(), [[CLEO, 'Cleo']])
+  assert.equal(await ctx.unname(CLEO), 204)
+  assert.deepEqual(await ctx.marks(), [[second.machineId, CLEO]])
+  assert.equal((await count(2)).status, 200)
+  assert.deepEqual(await ctx.callers(second), [[CLEO, null, true]])
+  await ctx.lists([CLEO], second)
+  assert.deepEqual(await ctx.callers(second), [[CLEO, listed(CLEO).name, undefined]])
+  assert.deepEqual(await ctx.stored(), [[CLEO, null, 2]])
+  await ctx.lists([], second)
+  assert.deepEqual([await ctx.former(), await ctx.callers(second)], [[], [[CLEO, null, true]]])
+})
+
+test('a mark kept for a teammate let in with a command offers no name once the counts are older than 400 days', async t => {
+  const daily: Array<() => unknown> = []
+  const ctx = await leaving(t, { hub: { mode: 'on' }, start: new Date('2026-12-27T10:00:00.000Z'), every: (ms, job) => void (ms === DAY_MS && daily.push(job)) })
+  const { desktop, names, platform, today } = ctx
+  await ctx.lists([CLEO])
+  await ctx.lists([])
+  assert.equal((await ctx.count(desktop, { [today(-399)]: [total({ caller: CLEO })] }, { names })).status, 200)
+  assert.deepEqual(await ctx.former(), [[CLEO, 'Cleo']])
+  platform.clock.advance(DAY_MS)
+  assert.equal(daily.length, 1)
+  await daily[0]!()
+  assert.deepEqual([await ctx.stored(), await ctx.former()], [[], []])
+  assert.deepEqual((await platform.db.query('select let_in from machines_hubs where machine_id = $1', [desktop.machineId])).rows, [{ let_in: [CLEO] }])
+})
+
+test('a person let in with a command whom no report of this hub had is not offered, and the owner’s own computers never are', async t => {
+  const ctx = await leaving(t)
+  const { names, desktop, laptop, today } = ctx
+  await ctx.lists([DAN])
+  await ctx.lists([CLEO], laptop)
+  await ctx.count(desktop, { [today()]: [total({ caller: CLEO }), total({ caller: DAN }), total()] }, { names })
+  await ctx.lists([])
+  assert.deepEqual(await ctx.former(), [[DAN, 'Dan']])
+  for (const id of [CLEO, HAND]) assert.equal(await ctx.unname(id), 204, id)
+  assert.deepEqual([await ctx.marks(), await ctx.stored()], [[], [[CLEO, 'Cleo', 1], [DAN, 'Dan', 1], [HAND, 'My laptop', 1]].toSorted((a, b) => String(a[0]).localeCompare(String(b[0])))])
+})
+
+test('a person who comes back is no longer offered, and a removed name stays removed, with a code or a command', async t => {
+  for (const guest of [ANNA, CLEO] as const) {
+    const ctx = await leaving(t)
+    const { names, desktop, today } = ctx
+    const name = names[guest]
+    await ctx.lists([guest])
+    await ctx.count(desktop, { [today()]: [total({ caller: guest })] }, { names })
+    await ctx.lists([])
+    assert.deepEqual(await ctx.former(), [[guest, name]])
+    await ctx.lists([guest])
+    assert.deepEqual([await ctx.former(), await ctx.unname(guest)], [[], 'hub_guest_stays'])
+    await ctx.lists([])
+    assert.equal(await ctx.unname(guest), 204)
+    await ctx.lists([guest])
+    await ctx.count(desktop, { [today()]: [total({ caller: guest, requests: 2 })] }, { names })
+    assert.deepEqual([await ctx.former(), await ctx.callers(), await ctx.stored()], [[], [[guest, listed(guest).name, undefined]], [[guest, null, 2]]])
+    await ctx.lists([])
+    assert.deepEqual([await ctx.former(), await ctx.callers(), await ctx.marks()], [[], [[guest, null, true]], [[desktop.machineId, guest]]])
+  }
+})
+
+test('the hub’s list and the press at the same moment: the first one counts for both', async t => {
+  const ctx = await leaving(t)
+  const { names, desktop, today, platform, waiting } = ctx
+  await ctx.lists([CLEO, DAN])
+  await ctx.count(desktop, { [today()]: [total({ caller: CLEO }), total({ caller: DAN })] }, { names })
+  await ctx.lists([])
+  const together = async (calls: (() => Promise<unknown>)[]) => Promise.all(await platform.db.tx(async tx => {
+    await tx.query('select 1 from machines_computers where id = $1 for update', [desktop.machineId])
+    const started = []
+    for (const call of calls) {
+      started.push(call())
+      await waiting(started.length)
+    }
+    return started
+  }))
+  assert.deepEqual(await together([() => ctx.lists([CLEO]), () => ctx.unname(CLEO)]), [undefined, 'hub_guest_stays'])
+  assert.deepEqual(await together([() => ctx.unname(DAN), () => ctx.lists([CLEO, DAN])]), [204, undefined])
+  assert.deepEqual([await ctx.stored(), await ctx.marks()], [[[CLEO, 'Cleo', 1], [DAN, null, 1]], [[desktop.machineId, DAN]]])
+  assert.deepEqual(await together([() => ctx.lists([]), () => ctx.unname(CLEO)]), [undefined, 204])
+  assert.deepEqual(await ctx.stored(), [[CLEO, null, 1], [DAN, null, 1]])
 })

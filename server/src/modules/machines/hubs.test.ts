@@ -818,6 +818,80 @@ test('a computer let in on the hub itself is in the list and can have a limit, a
   assert.equal((await ctx.guest(own.id))?.removed, false)
 })
 
+const BO = { ...BEN, id: '3f0c1a52-8f5e-4f5b-9a63-0d8a6c1f2b11', by: 'command' as const }
+const CLEO = { ...BO, id: '7b9e2d14-1c3a-4e58-8f27-5a6b7c8d9e0f', name: 'Cleo' }
+
+test('Legan keeps who was let in on the hub itself, from the lists that the hub sends, also after they left', async t => {
+  const ctx = await setup(t)
+  const { desktop, platform } = ctx
+  const kept = async () => (await platform.db.query<{ let_in: string[] }>('select let_in from machines_hubs where machine_id = $1', [desktop.machineId])).rows[0]?.let_in
+  await ctx.awake()
+  await ctx.joined()
+  await ctx.settled(desktop, report({ guests: [ANNA] }))
+  assert.deepEqual(await kept(), [], 'a teammate with a code, and a computer that joined with one press')
+  await ctx.settled(desktop, report({ guests: [ANNA, BO] }))
+  await ctx.settled(desktop, report({ guests: [CLEO, BO] }))
+  assert.deepEqual(await kept(), [BO.id, CLEO.id])
+  for (const state of [report(), report({ guests: [] }), null, report({ guests: [BO] })]) {
+    await ctx.settled(desktop, state)
+    assert.deepEqual(await kept(), [BO.id, CLEO.id], JSON.stringify(state?.guests))
+  }
+  await ctx.computers.revoke(ctx.owner.accountId, desktop.machineId)
+  assert.equal(await kept(), undefined)
+})
+
+test('a waiting removal survives removing and reconnecting the hub’s computer without keeping the marks of former teammates let in with a command', async t => {
+  const ctx = await setup(t)
+  const { computers, desktop, owner, platform } = ctx
+  const kept = async () => (await platform.db.query('select machine_id, removed, let_in from machines_hubs where account_id = $1', [owner.accountId])).rows
+  await ctx.settled(desktop, report({ guests: [ANNA, BO] }))
+  await ctx.settled(desktop, report({ guests: [ANNA] }))
+  assert.equal((await ctx.send('DELETE', `/machines/${desktop.machineId}/hub/guests/${ANNA.id}`, owner.headers)).status, 204)
+  assert.deepEqual(await kept(), [{ machine_id: desktop.machineId, removed: [ANNA.id], let_in: [BO.id] }])
+  await computers.revoke(owner.accountId, desktop.machineId)
+  assert.deepEqual(await kept(), [{ machine_id: desktop.machineId, removed: [ANNA.id], let_in: [] }])
+  const { code } = await computers.createPairingCode(owner.accountId)
+  const { status, body } = await ctx.send('POST', '/runner/pair', {}, { code, name: 'Desktop', os: 'Linux', previousToken: desktop.token })
+  assert.equal(status, 200)
+  assert.deepEqual(await kept(), [{ machine_id: (body as Paired).machineId, removed: [ANNA.id], let_in: [] }])
+})
+
+test('who was in the list before Legan kept it is taken from the next report, also when nothing else is new', async t => {
+  const ctx = await setup(t)
+  const { desktop, platform } = ctx
+  const kept = async () => (await platform.db.query<{ let_in: string[] }>('select let_in from machines_hubs where machine_id = $1', [desktop.machineId])).rows[0]?.let_in
+  await ctx.awake()
+  await ctx.settled(desktop, report({ guests: [ANNA, BO] }))
+  await platform.db.query("update machines_hubs set let_in = '{}'")
+  const [before] = await ctx.rows()
+  await ctx.settled(desktop, report({ guests: [ANNA, BO] }))
+  assert.deepEqual(await kept(), [BO.id])
+  assert.equal((await ctx.rows())[0]?.rev, before?.rev)
+})
+
+test('Legan keeps at most 500 marks of people let in on the hub itself, and one who is still listed comes back with the next report', async t => {
+  const ctx = await setup(t)
+  const { desktop, platform } = ctx
+  const kept = async () => (await platform.db.query<{ let_in: string[] }>('select let_in from machines_hubs where machine_id = $1', [desktop.machineId])).rows[0]?.let_in ?? []
+  const many = (round: number) => Array.from({ length: 190 }, (_, n) => ({ ...BO, id: `${round}f0c1a52-8f5e-4f5b-9a63-${String(n).padStart(12, '0')}`, name: `Guest ${round}-${n}` }))
+  const rounds = [many(4), many(5), many(6)]
+  await ctx.awake()
+  await ctx.settled(desktop, report({ guests: [BO] }))
+  for (const guests of rounds) await ctx.settled(desktop, report({ guests: [BO, ...guests] }))
+  assert.deepEqual(await kept(), rounds.flat().slice(-500).map(({ id }) => id))
+  await ctx.settled(desktop, report({ guests: [BO, ...many(6)] }))
+  assert.deepEqual(await kept(), [...rounds.flat().slice(-499).map(({ id }) => id), BO.id])
+})
+
+test('reports that arrive together lose nobody who was let in on the hub itself', async t => {
+  const ctx = await setup(t)
+  const { desktop, platform } = ctx
+  await ctx.awake()
+  await Promise.all([[BO], [CLEO], [BO, CLEO], [ANNA]].map((guests, n) => ctx.poll(desktop, { rev: null, state: report({ version: `0.2.${n}`, guests }) })))
+  const { rows: [row] } = await platform.db.query<{ let_in: string[] }>('select let_in from machines_hubs where machine_id = $1', [desktop.machineId])
+  assert.deepEqual(row?.let_in.toSorted(), [BO.id, CLEO.id])
+})
+
 test('a hub that waits hears of a limit at once, and one that arrives while the hub reports is kept', async t => {
   const ctx = await limiting(t, ANNA)
   const { rev } = await ctx.wanted(ctx.desktop)
