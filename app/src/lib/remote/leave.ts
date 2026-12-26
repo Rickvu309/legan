@@ -4,6 +4,8 @@ import type { Saver } from './documents.ts'
 import { NEW_TAB, ONE_WRITER, PLACE, markLeft, wipeText } from './device.ts'
 import type { DeviceStorage } from './device.ts'
 import { PREFIX, endDrafts, moveOlder } from './drafts.ts'
+import { dropKept, keptOn, tabOf } from './onDevice.ts'
+import type { Kept } from './onDevice.ts'
 import { joined, waitingAs } from './stored.ts'
 import type { TabLocks } from './tabs.ts'
 
@@ -261,12 +263,17 @@ export async function endSession({ ask, hold, onSignedOut, out, failed, alone = 
   return false
 }
 
-export function forgetDrafts(storage: DeviceStorage | null | undefined, account: string) {
+export const unreadHere = (storage: DeviceStorage | null, account: string, tabs: readonly string[]): Kept[] => (storage ? keptOn(storage, account, namedDrafts).filter(({ parts, unread }) => unread && !tabs.includes(tabOf(account, parts) ?? '')) : [])
+
+export function forgetDrafts(storage: DeviceStorage | null | undefined, account: string, counted: readonly Kept[] = []) {
   endDrafts()
   if (!storage) return
   markLeft(storage, account, true)
   try {
     for (const list of ['back', 'sent']) storage.removeItem(PREFIX + list)
+    dropKept(storage, account, namedDrafts, counted)
+  } catch {}
+  try {
     wipeText(storage, account)
   } catch {}
 }
