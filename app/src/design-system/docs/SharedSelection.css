@@ -20,7 +20,7 @@
 .shared-picked .row { height: var(--space-12); padding-inline: var(--space-3) var(--space-1); }
 .shared-picked .title { display: flex; flex-direction: column; gap: var(--space-0-5); }
 .shared-key { display: flex; gap: var(--space-1-5); align-items: center; font-size: var(--text-xs); color: var(--muted); font-feature-settings: var(--features-id); letter-spacing: var(--tracking-id); }
-.shared-title { width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.shared-title { width: 100%; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .shared-empty { flex: 1; display: grid; justify-items: center; align-content: center; gap: var(--space-3); padding: var(--space-6); color: var(--muted); }
 .shared-status {
   display: flex; align-items: center; justify-content: space-between; margin-top: auto;
