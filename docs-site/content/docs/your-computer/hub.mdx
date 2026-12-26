@@ -196,7 +196,7 @@ Send it only to them. It works once, for 24 hours. Whoever uses it first joins t
 
 When they have joined, they show in **Router**, on your hub's page, under **Teammates**: their name, their computer and when they last used the hub. Under **Tokens** you see what each person used.
 
-To end their access, press **Remove** there, or run `hub forget "Their name"` on the hub. An answer that is running is finished. If the hub is offline, a removal in Router waits until it's back, and until then the teammate may still use the hub. `hub forget` works at once.
+To end their access, press **Remove** there, or run `hub forget "Their name"` on the hub. An answer that is running is finished. If the hub is offline, a removal in Router waits until it's back, and until then the teammate may still use the hub. Invite them again only once they're gone from the list, because a removal that waits also ends their new access. Two teammates who share one Tailscale login count as one person here, so removing one can end the other's access too. `hub forget` works at once.
 
 `hub forget "Their name"` also cancels a code that nobody has used. So does `hub off`, for all of them.
 

@@ -106,16 +106,30 @@ function wantedOf(machineId: MachineId, { links, removed, limits }: Pick<Standin
   return { rev: createHash('sha256').update(JSON.stringify([callers, join, ...removed, ...limits])).digest('hex').slice(0, 32), callers, join, ...ends }
 }
 
-function namesNow(guests: readonly Guest[]): Record<string, string> {
+type Heirs = Record<string, string[]>
+
+function heirsOf(guests: readonly Guest[]): Heirs {
   const listed = new Set(guests.map(({ id }) => id))
-  const claims = guests.flatMap(({ id, before = [] }) => [...new Set(before)].filter(mark => !listed.has(mark)).map(mark => [mark, id] as const))
-  return Object.fromEntries(claims.filter(([mark]) => claims.filter(([other]) => other === mark).length === 1))
+  const heirs: Heirs = {}
+  for (const { id, before = [] } of guests) for (const mark of new Set(before)) if (!listed.has(mark)) (heirs[mark] ??= []).push(id)
+  return heirs
 }
 
-function waitingLimits(limits: readonly Change[], guests: readonly Guest[], names: Record<string, string>): Change[] {
-  const now = limits.map(one => ({ ...one, guest: names[one.guest] ?? one.guest }))
+function waitingLimits(limits: readonly Change[], guests: readonly Guest[], heirs: Heirs): Change[] {
+  const now = limits.map(one => {
+    const [heir, ...more] = heirs[one.guest] ?? []
+    return heir && !more.length ? { ...one, guest: heir } : one
+  })
   return now.filter((one, at) => !now.slice(at + 1).some(later => later.guest === one.guest) && guests.some(guest => guest.id === one.guest && guest.change !== one.change))
 }
+
+const waitingRemovals = (removed: readonly string[], guests: readonly Guest[], heirs: Heirs): string[] =>
+  [...new Set(removed.flatMap(id => heirs[id] ?? [id]))].filter(id => guests.some(guest => guest.id === id))
+
+const removedNow = (guests: string, heirs: string) => `array(select id from (
+  select coalesce(heir, old) as id, min(n * 1000 + coalesce(m, 0)) as place from unnest(machines_hubs.removed) with ordinality each(old, n)
+  left join lateral jsonb_array_elements_text(${heirs}::jsonb->old) with ordinality heirs(heir, m) on true group by 1) now
+  where ${guests} @> jsonb_build_array(jsonb_build_object('id', id)) order by place)`
 
 async function standings(db: Queryable, machineIds: readonly MachineId[]): Promise<Map<MachineId, Standing>> {
   const { rows } = await db.query<Standing & { machine_id: MachineId }>(
@@ -146,13 +160,13 @@ const remember = (tx: Tx, { id, caller_id, hub_id }: Pick<JoinRow, 'id' | 'calle
     [hub_id, id, caller_id, MAX_ENDED],
   )
 
-async function ended(tx: Tx, machineId: MachineId, ids: readonly string[]) {
+async function ended(tx: Tx, machineId: MachineId, ids: readonly string[], guests: readonly Guest[], heirs: Heirs) {
   if (!ids.length) return
   await tx.query(
-    `update machines_hubs set removed = array(select id from unnest(removed) with ordinality each(id, n) where id <> all($2) order by n),
+    `update machines_hubs set removed = ${removedNow('$3::jsonb', '$4')},
        report = jsonb_set(report, '{guests}', (select coalesce(jsonb_agg(guest order by n), '[]') from jsonb_array_elements(report->'guests') with ordinality each(guest, n) where guest->>'id' <> all($2)))
      where machine_id = $1`,
-    [machineId, ids],
+    [machineId, ids, JSON.stringify(guests), JSON.stringify(heirs)],
   )
 }
 
@@ -378,23 +392,23 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
       const state = reported.parse(field.data['state'] ?? null)
       const guests = state?.guests?.map(({ before: _before, ...guest }) => guest) ?? now.report?.guests
       const report = state ? { ...state, ...(guests && { guests }) } : now.report
-      const left = now.removed.filter(id => !state?.guests || state.guests.some(guest => guest.id === id))
-      const names = namesNow(state?.guests ?? [])
-      const waits = state?.guests ? waitingLimits(now.limits, state.guests, names) : now.limits
+      const heirs = heirsOf(state?.guests ?? [])
+      const left = state?.guests ? waitingRemovals(now.removed, state.guests, heirs) : now.removed
+      const waits = state?.guests ? waitingLimits(now.limits, state.guests, heirs) : now.limits
       tell(machineId, wantedNow(accountId, machineId, { ...now, removed: left, limits: waits }).rev)
-      if (!open(accountId)) return ended(tx, machineId, now.removed.filter(id => !left.includes(id)))
+      if (!open(accountId)) return ended(tx, machineId, now.removed.filter(id => !left.includes(id)), state?.guests ?? [], heirs)
       if (now.answering === (state !== null) && isDeepStrictEqual(now.report, report)) return
       await tx.query(
         `insert into machines_hubs (machine_id, account_id, answering, report) values ($1, $2, $3, $4)
          on conflict (machine_id) do update set answering = excluded.answering, report = excluded.report,
-           removed = case when $5 then array(select id from unnest(machines_hubs.removed) id where excluded.report->'guests' @> jsonb_build_array(jsonb_build_object('id', id))) else machines_hubs.removed end,
+           removed = case when $5 then ${removedNow("excluded.report->'guests'", '$6')} else machines_hubs.removed end,
            limits = case when $5 then (select coalesce(jsonb_agg(one order by n), '[]') from (
              select distinct on (guest) jsonb_set(one, '{guest}', to_jsonb(guest)) as one, n
-             from (select one, n, coalesce($6::jsonb->>(one->>'guest'), one->>'guest') as guest from jsonb_array_elements(machines_hubs.limits) with ordinality each(one, n)) named
+             from (select one, n, coalesce(case when jsonb_array_length($6::jsonb->(one->>'guest')) = 1 then $6::jsonb->(one->>'guest')->>0 end, one->>'guest') as guest from jsonb_array_elements(machines_hubs.limits) with ordinality each(one, n)) named
              order by guest, n desc) last
              where excluded.report->'guests' @> jsonb_build_array(jsonb_build_object('id', one->'guest'))
                and not excluded.report->'guests' @> jsonb_build_array(jsonb_build_object('id', one->'guest', 'change', one->'change'))) else machines_hubs.limits end`,
-        [machineId, accountId, state !== null, report && JSON.stringify(report), !!state?.guests, JSON.stringify(names)],
+        [machineId, accountId, state !== null, report && JSON.stringify(report), !!state?.guests, JSON.stringify(heirs)],
       )
       await reconcile(tx, machineId)
       if (now.report?.address !== report?.address) await touch(tx, now.links.flatMap(link => (link.hub_id === machineId ? [link.caller_id] : [])))
