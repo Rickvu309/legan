@@ -13,6 +13,7 @@
 .doc-column > .callout { margin-top: var(--space-4); }
 .doc-column .callout-text > .btn { margin-top: var(--space-2); }
 .doc-column .callout-title { overflow-wrap: anywhere; }
+.doc-note-line.btn { display: flex; width: fit-content; max-width: 100%; height: auto; min-height: var(--control-sm); margin: var(--space-1) 0 0 calc(-1 * var(--space-2)); text-align: start; white-space: normal; text-decoration: underline; text-underline-offset: 2px; }
 .doc-facts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-4); }
 .doc-page .doc-facts > :is(.fac-note, .iss-inline) { margin: 0; }
 .doc-details { flex: none; box-sizing: border-box; width: 300px; overflow: hidden auto; overscroll-behavior: contain; padding: var(--space-5) var(--space-4) var(--space-8); border-inline-start: .5px solid var(--rule); }
