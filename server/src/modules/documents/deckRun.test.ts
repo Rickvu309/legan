@@ -177,6 +177,78 @@ test('when the deck changed while Legan worked, both sides are kept and nothing 
   assert.equal((await s.painted(`/api/documents/${id}/versions/${versions[0]?.n}/slides`)).slides[0]?.title, 'Costs, from Legan')
 })
 
+const editedDeck = async (sessionId: string) => {
+  const first = await s.start('Make slides about costs', { sessionId })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Costs')
+  await s.finish(spec)
+  await s.start('Add a slide', { sessionId })
+  const second = await s.claim()
+  await s.call(toolsOf(second), 'airdesign_execute', { deck: await deckIdOf(toolsOf(second)), script: divider })
+  await s.finish(second)
+  const id = `deck-${first.id}`
+  assert.equal((await titlesOf(id)).length, 2)
+  return id
+}
+const restoreFirst = (id: string) => s.post(`/api/documents/${id}/versions/1/restore`, { requestId: `restore-${id}` })
+const newestOf = async (id: string) => ((await (await s.get(`/api/documents/${id}/versions`)).json()) as { versions: { n: number; reason: string; applied: boolean }[] }).versions[0]
+
+test('work on a deck that was edited only while the work waited is applied, on top of the edit', async () => {
+  const id = await editedDeck('ses-waited')
+  await s.start('Rename it', { sessionId: 'ses-waited' })
+  await restoreFirst(id)
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Costs, renamed')
+  await s.finish(spec)
+  assert.deepEqual(await titlesOf(id), ['Costs, renamed'])
+  const newest = await newestOf(id)
+  assert.deepEqual([newest?.reason, newest?.applied], ['agent', true])
+})
+
+test('work on a deck that was edited while it waited and again after it started keeps both sides', async () => {
+  const id = await editedDeck('ses-waited-worked')
+  await s.start('Rename it', { sessionId: 'ses-waited-worked' })
+  await restoreFirst(id)
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Costs, from Legan')
+  await s.post(`/api/documents/${id}/versions/2/restore`, { requestId: 'restore-worked' })
+  await s.finish(spec)
+  assert.equal((await titlesOf(id)).length, 2)
+  const newest = await newestOf(id)
+  assert.deepEqual([newest?.reason, newest?.applied], ['agent_not_applied', false])
+  assert.deepEqual((await s.painted(`/api/documents/${id}/versions/${newest?.n}/slides`)).slides.map(({ title }) => title), ['Costs, from Legan'])
+})
+
+test('work given out again is compared with the deck it first opened, not with an edit made in between', async () => {
+  const id = await editedDeck('ses-twice')
+  await s.start('Rename it', { sessionId: 'ses-twice' })
+  const lost = await s.claim()
+  await restoreFirst(id)
+  s.platform.clock.advance(61_000)
+  const spec = await s.claim()
+  assert.deepEqual([spec.id, spec.leaseToken === lost.leaseToken], [lost.id, false])
+  await s.title(toolsOf(spec), 'Costs, from Legan')
+  await s.finish(spec)
+  assert.deepEqual(await titlesOf(id), ['Costs'])
+  const newest = await newestOf(id)
+  assert.deepEqual([newest?.reason, newest?.applied], ['agent_not_applied', false])
+})
+
+test('an older deck that Legan was handed as a file keeps both sides when it is edited while the work waits', async () => {
+  const id = 'deck-older'
+  const slides = [{ id: 's1', layout: 'title', title: 'Older plan', body: '', notes: '', source: '' }]
+  await writeAll({ op: 'put', collection: 'documents', id, data: { kind: 'deck', title: 'Older plan', body: [], slides } })
+  await s.start('Rename it', { sessionId: 'ses-older', documentId: id })
+  const edited = [{ ...slides[0], title: 'Edited by hand' }]
+  await writeAll({ op: 'patch', collection: 'documents', id, baseRev: 1, data: { slides: edited } })
+  const spec = await s.claim()
+  const fileId = await upload(spec, 'deck.json', JSON.stringify({ slides: [{ ...slides[0], title: 'From Legan' }] }), false)
+  await s.report(spec, { type: 'done', text: 'Done.', files: [fileId] })
+  assert.deepEqual((await s.records.get(s.browser.accountId, 'documents', id))?.data?.['slides'], edited)
+  const newest = await newestOf(id)
+  assert.deepEqual([newest?.reason, newest?.applied], ['agent_not_applied', false])
+})
+
 test('the deck token opens only its own run’s deck, and nothing once the run has ended, is stopped or is given out again', async () => {
   const run = await s.start('Make slides', { sessionId: 'ses-token' })
   const spec = await s.claim()
