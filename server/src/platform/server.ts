@@ -51,6 +51,7 @@ export async function runServer(modules: readonly Module[], env: Record<string, 
     (stopping ??= (async () => {
       log.info('server.stopping', { signal, drainMs: DRAIN_MS })
       shutdown.abort()
+      const sent = outbox.stop()
       const closed = new Promise<boolean>(resolve => server.close(() => resolve(true)))
       if ('closeIdleConnections' in server) server.closeIdleConnections()
       const drain = new AbortController()
@@ -60,7 +61,7 @@ export async function runServer(modules: readonly Module[], env: Record<string, 
         log.warn('server.drain_timeout', { drainMs: DRAIN_MS })
         if ('closeAllConnections' in server) server.closeAllConnections()
       }
-      await outbox.stop()
+      await sent
       await db.close()
       log.info('server.stopped', {})
     })())

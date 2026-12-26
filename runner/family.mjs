@@ -5,6 +5,7 @@ const LINUX = process.platform === 'linux'
 const MARK = 'LEGAN_KEPT'
 const ENV = { PATH: '/bin:/usr/bin', TZ: 'UTC', LC_ALL: 'C' }
 const LONGEST_MS = 5000
+const LISTS_MS = 13000
 export const ENDING_MS = 15000
 
 const read = path => {
@@ -31,11 +32,11 @@ function listed(line) {
 
 const sleep = ms => new Promise(ok => setTimeout(ok, ms))
 
-async function everyProcess(marks = false) {
+async function everyProcess(marks = false, timeout = LONGEST_MS) {
   if (LINUX) return readdirSync('/proc').filter(name => /^\d+$/.test(name)).map(name => linuxProcess(Number(name))).filter(Boolean)
   let asked = null
   const said = await new Promise((ok, no) => {
-    asked = execFile('/bin/ps', ['-A', ...(marks ? ['-Eww'] : []), '-o', `pid=,ppid=,pgid=,stat=,lstart=${marks ? ',command=' : ''}`], { env: ENV, timeout: LONGEST_MS, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => error ? no(error) : ok(stdout))
+    asked = execFile('/bin/ps', ['-A', ...(marks ? ['-Eww'] : []), '-o', `pid=,ppid=,pgid=,stat=,lstart=${marks ? ',command=' : ''}`], { env: ENV, timeout, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => error ? no(error) : ok(stdout))
   })
   return said.split('\n').map(listed).filter(one => one && one.pid !== asked.pid)
 }
@@ -142,25 +143,33 @@ export function family(root, mark, first = null) {
     },
     async end() {
       const held = new Set()
-      const last = performance.now() + LONGEST_MS
+      const began = performance.now()
+      const list = marks => everyProcess(marks, Math.max(1, Math.min(LONGEST_MS, Math.floor(began + LISTS_MS - performance.now())))).catch(() => null)
+      const named = one => `${one.pid} ${one.start}`
       await looking
       for (let left = []; ;) {
-        const listed = await everyProcess(true).catch(() => null)
-        if (listed) left = mine(listed)
-        if (listed && !left.length) return 0
-        if (performance.now() > last) {
+        const full = await list(true)
+        const all = full ?? await list(false)
+        if (all) left = mine(all)
+        if (full && !left.length) return 0
+        const fresh = left.filter(one => !held.has(named(one)))
+        if (performance.now() > began + LONGEST_MS) {
           signal(left, 'SIGKILL')
-          return Math.max(await stillThere(left), listed ? 0 : 1)
+          const after = await list(true)
+          const ended = new Set(left.map(named))
+          const more = after ? mine(after).filter(one => !ended.has(named(one))) : []
+          signal(more, 'SIGKILL')
+          return Math.max(await stillThere([...left, ...more]), more.length, after || (full && !fresh.length) ? 0 : 1)
         }
-        if (!listed) {
+        if (!all || !left.length) {
           await sleep(50)
           continue
         }
-        const fresh = left.filter(one => !held.has(`${one.pid} ${one.start}`))
-        for (const one of fresh) held.add(`${one.pid} ${one.start}`)
+        for (const one of fresh) held.add(named(one))
         signal(fresh, 'SIGSTOP')
         if (fresh.length) continue
         signal(left, 'SIGKILL')
+        left = []
         await sleep(10)
       }
     },

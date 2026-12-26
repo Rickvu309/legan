@@ -45,7 +45,7 @@ test('only an address the person wrote, as a whole, or one of Legan stays', () =
 test('a title loses an address whole, also one across the place where the title is cut', () => {
   const start = 'a'.repeat(105)
   assert.equal(safeTitle(`${start} https://evil.example/one/two?three=four, now`), `${start} [link], now`)
-  assert.equal(safeTitle(`${start} https://evil.example/one/two?three=four, and then more`), `${start} [link], and t…`)
+  assert.equal(safeTitle(`${start} https://evil.example/one/two?three=four, and then more`), `${start} [link], and…`)
 })
 
 test('a title is read from its start, up to a whole word', () => {

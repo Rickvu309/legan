@@ -21,6 +21,9 @@ export type OutboxOptions = { db: Db; clock: Clock; log: Log; leaseMs?: number; 
 const HOUR = 60 * 60_000
 const DAY = 24 * HOUR
 const CLEAR_BATCH = 500
+const LOOK_AHEAD = 20
+const RENEWALS_PER_LEASE = 3
+const LONG_IN_HAND_MS = 5 * 60_000
 
 type Claimed = { id: string; topic: string; key: string; payload: unknown; attempts: number }
 
@@ -36,42 +39,89 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
   let running: Promise<number> | null = null
   let again = false
   let started = false
+  let stopping = false
   let timer: NodeJS.Timeout | undefined
   let clearedAt = -Infinity
 
+  const isOpen = () => !stopping
+
   const at = (ms: number) => new Date(clock.now().getTime() + ms)
+
+  const mine = 'id = $1 and attempts = $2 and delivered_at is null'
+
+  function keep(row: Claimed): () => Promise<void> {
+    const since = clock.now().getTime()
+    let isLong = false
+    let renewing: Promise<void> = Promise.resolve()
+    const renew = async () => {
+      try {
+        await db.query(`update platform_outbox set next_attempt_at = $3 where ${mine}`, [row.id, row.attempts, at(leaseMs)])
+      } catch (error) {
+        log.warn('outbox.renew_failed', { topic: row.topic, outboxId: row.id, error })
+      }
+    }
+    const renewal = setInterval(() => {
+      const heldMs = clock.now().getTime() - since
+      if (!isLong && heldMs >= LONG_IN_HAND_MS) {
+        isLong = true
+        log.warn('outbox.long_in_hand', { topic: row.topic, outboxId: row.id, heldMs })
+      }
+      renewing = renewing.then(renew)
+    }, leaseMs / RENEWALS_PER_LEASE)
+    renewal.unref()
+    return () => {
+      clearInterval(renewal)
+      return renewing
+    }
+  }
+
+  async function deliver(row: Claimed, handler: OutboxHandler): Promise<boolean> {
+    const letGo = keep(row)
+    let failed: { error: unknown } | null = null
+    try {
+      await handler({ topic: row.topic, key: row.key, payload: row.payload, attempt: row.attempts })
+    } catch (error) {
+      failed = { error }
+    }
+    await letGo()
+    if (!failed) {
+      const { rowCount } = await db.query(`update platform_outbox set delivered_at = $3, last_error = null where ${mine}`, [row.id, row.attempts, clock.now()])
+      return rowCount === 1
+    }
+    const { error } = failed
+    const retryMs = toldToWait(error) ?? Math.min(1000 * 2 ** row.attempts, 10 * 60_000)
+    const message = error instanceof Error ? error.message : String(error)
+    await db.query(`update platform_outbox set next_attempt_at = $3, last_error = $4 where ${mine}`, [row.id, row.attempts, at(retryMs), message])
+    log.warn('outbox.handler_failed', { topic: row.topic, outboxId: row.id, outboxKey: named(row.key), attempt: row.attempts, retryMs, error })
+    return false
+  }
+
+  async function claim(id: string): Promise<Claimed | undefined> {
+    const { rows } = await db.query<Claimed>(
+      `update platform_outbox set attempts = attempts + 1, next_attempt_at = $3
+       where id = $1 and delivered_at is null and next_attempt_at <= $2
+       returning id, topic, key, payload, attempts`,
+      [id, clock.now(), at(leaseMs)],
+    )
+    return rows[0]
+  }
 
   async function deliverDue(): Promise<number> {
     const topics = [...handlers.keys()]
-    if (!topics.length) return 0
     let delivered = 0
-    for (;;) {
-      const { rows } = await db.query<Claimed>(
-        `update platform_outbox set attempts = attempts + 1, next_attempt_at = $2
-         where id in (
-           select id from platform_outbox
-           where delivered_at is null and next_attempt_at <= $1 and topic = any($3)
-           order by id limit 20 for update skip locked)
-         returning id, topic, key, payload, attempts`,
-        [clock.now(), at(leaseMs), topics],
+    while (topics.length && isOpen()) {
+      const { rows: due } = await db.query<{ id: string }>(
+        'select id from platform_outbox where delivered_at is null and next_attempt_at <= $1 and topic = any($2) order by id limit $3',
+        [clock.now(), topics, LOOK_AHEAD],
       )
-      if (!rows.length) return delivered
-      rows.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0))
-      for (const row of rows) {
-        const handler = handlers.get(row.topic)
-        if (!handler) continue
-        try {
-          await handler({ topic: row.topic, key: row.key, payload: row.payload, attempt: row.attempts })
-          await db.query('update platform_outbox set delivered_at = $2, last_error = null where id = $1', [row.id, clock.now()])
-          delivered++
-        } catch (error) {
-          const retryMs = toldToWait(error) ?? Math.min(1000 * 2 ** row.attempts, 10 * 60_000)
-          const message = error instanceof Error ? error.message : String(error)
-          await db.query('update platform_outbox set next_attempt_at = $2, last_error = $3 where id = $1', [row.id, at(retryMs), message])
-          log.warn('outbox.handler_failed', { topic: row.topic, outboxId: row.id, outboxKey: named(row.key), attempt: row.attempts, retryMs, error })
-        }
+      if (!due.length) break
+      for (const { id } of due) {
+        const row = isOpen() ? await claim(id) : undefined
+        const handler = row && handlers.get(row.topic)
+        if (handler && (await deliver(row, handler))) delivered++
       }
     }
+    return delivered
   }
 
   async function clearDelivered(): Promise<void> {
@@ -93,8 +143,8 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
     do {
       again = false
       total += await deliverDue()
-    } while (again)
-    await clearDelivered().catch((error: unknown) => log.warn('outbox.clear_failed', { error }))
+    } while (again && isOpen())
+    if (isOpen()) await clearDelivered().catch((error: unknown) => log.warn('outbox.clear_failed', { error }))
     return total
   }
 
@@ -145,7 +195,9 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
     async stop() {
       started = false
       clearInterval(timer)
+      stopping = true
       await running?.catch(() => 0)
+      stopping = false
     },
   }
 }
