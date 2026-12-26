@@ -9,7 +9,7 @@ import { trialMerges } from './fits.mjs'
 import { capture, runCheck } from './checks.mjs'
 import { branchOf, builtHere, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
 import { createEnding, limitFields } from './limits.mjs'
-import { newestCommit } from './newest.mjs'
+import { newestOnRemote } from './newest.mjs'
 import { AGENT_HOME, claimFolder, isFolder, isHeld, keepPackages, keptFor, packageLists, removeTree } from './place.mjs'
 import { mayOpen, real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
@@ -716,7 +716,7 @@ async function comparedWithBase(head, { dir }, { repo, signal, secrets, log, com
   const branch = redact(repo.defaultBranch, secrets)
   let commit
   try {
-    commit = await newestCommit(repo, { signal, ms })
+    commit = await newestOnRemote(repo, { signal, ms })
   } catch {
     signal.throwIfAborted()
     log("couldn't compare with the default branch: not_fetched")

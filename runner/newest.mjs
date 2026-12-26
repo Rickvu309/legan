@@ -3,7 +3,7 @@ import { git } from './git.mjs'
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const HERE = { GIT_NO_LAZY_FETCH: '1' }
 
-export async function newestCommit(repo, { signal, ms }) {
+export async function newestOnRemote(repo, { signal, ms }) {
   const limited = AbortSignal.any([signal, AbortSignal.timeout(ms)])
   const branch = `refs/heads/${repo.defaultBranch}`
   const ask = async (args, env) => {

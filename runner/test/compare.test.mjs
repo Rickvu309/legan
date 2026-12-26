@@ -1,11 +1,12 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { sendable } from '../compare.mjs'
-import { newestCommit } from '../newest.mjs'
+import { compareResults, sendable } from '../compare.mjs'
+import { newestOnRemote } from '../newest.mjs'
 import { FIX, SLOW_BUILD, UNIX, builder, plainly } from './builder.mjs'
 import { commit, repository, run } from './git-fixture.mjs'
 import { eventually } from './harness.mjs'
@@ -123,6 +124,45 @@ test('an answer with more long names than one report holds names fewer files and
   }
 })
 
+function cloned(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'legan-compare-test-')))
+  t.after(() => rmSync(dir, REMOVE))
+  const { bare, folder } = repository(dir)
+  const clone = join(dir, 'clone')
+  run(dir, 'clone', '-q', `file://${bare}`, clone)
+  const push = changes => {
+    const pushed = commit(folder, changes)
+    run(folder, 'push', '-q', 'origin', 'main')
+    return pushed
+  }
+  return { clone, push, repo: { path: clone, remote: 'origin', defaultBranch: 'main' } }
+}
+
+test('asking for the newest commit leaves the remote branch and FETCH_HEAD of the person as they were', UNIX, async t => {
+  const { clone, push, repo } = cloned(t)
+  push({ 'a.txt': '1\n' })
+  run(clone, 'fetch', '-q')
+  const known = () => [run(clone, 'rev-parse', 'refs/remotes/origin/main'), readFileSync(join(clone, '.git/FETCH_HEAD'), 'utf8')]
+  const before = known()
+  const pushed = push({ 'a.txt': '2\n' })
+  assert.equal(await newestOnRemote(repo, { signal: t.signal, ms: 30_000 }), pushed)
+  assert.equal(run(clone, 'cat-file', '-t', pushed), 'commit')
+  assert.deepEqual(known(), before)
+})
+
+test('when Git can’t list what was built here, no commit is said to be gone', UNIX, async t => {
+  const { clone, repo } = cloned(t)
+  const main = run(clone, 'rev-parse', 'HEAD')
+  const [bin, path] = [mkdtempSync(join(clone, '../bin-')), process.env.PATH]
+  const git = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" for-each-ref "*) exit 1;; esac\nexec ${JSON.stringify(git)} "$@"\n`)
+  chmodSync(join(bin, 'git'), 0o755)
+  process.env.PATH = `${bin}:${path}`
+  t.after(() => { process.env.PATH = path })
+  const { compared } = await compareResults({ results: [{ key: 'WO-1', attempt: 1, commit: main }] }, { repo, signal: t.signal, log() {} })
+  assert.deepEqual(compared.results[0].fits, { branch: 'main', commit: main, answer: 'unknown', why: 'failed' })
+})
+
 const LOCKED = [['a full clone', []], ['a shallow clone', ['--depth', '1']], ['a shallow clone of two commits', ['--depth', '2']]]
 for (const [what, depth] of LOCKED) {
   test(`the newest commit arrives in ${what} while its locks are taken, and no branch there moves`, UNIX, async t => {
@@ -138,9 +178,9 @@ for (const [what, depth] of LOCKED) {
     const before = run(clone, 'for-each-ref')
     for (const lock of ['shallow.lock', 'refs/remotes/origin/main.lock']) writeFileSync(join(clone, '.git', lock), '')
     const repo = { path: clone, remote: 'origin', defaultBranch: 'main' }
-    for (let i = 0; i < 2; i++) assert.equal(await newestCommit(repo, { signal: t.signal, ms: 30_000 }), pushed)
+    for (let i = 0; i < 2; i++) assert.equal(await newestOnRemote(repo, { signal: t.signal, ms: 30_000 }), pushed)
     assert.equal(run(clone, 'cat-file', '-t', pushed), 'commit')
     assert.equal(run(clone, 'for-each-ref'), before)
-    await assert.rejects(newestCommit({ ...repo, defaultBranch: 'mai' }, { signal: t.signal, ms: 30_000 }))
+    await assert.rejects(newestOnRemote({ ...repo, defaultBranch: 'mai' }, { signal: t.signal, ms: 30_000 }))
   })
 }
