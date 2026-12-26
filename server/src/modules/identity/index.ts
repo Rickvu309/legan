@@ -1,7 +1,7 @@
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type ModuleHandle, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type ModuleHandle, type Platform, type Queryable, type Tx, whole } from '../../platform/index.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
 import { createHandover, onward } from './handover.ts'
 import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
@@ -56,11 +56,12 @@ const email = z
   .pipe(z.email().max(254))
 
 const startBody = z.object({ email, app: z.string().max(40).optional().catch(undefined), next: z.string().max(MAX_NEXT).optional().catch(undefined) })
+const VISIBLE = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\u2800\ufff9-\ufffb]/u
 const workspaceName = z
   .string()
   .max(1000)
-  .transform(value => value.normalize('NFC').replace(/\s+/g, ' ').trim())
-  .pipe(z.string().min(1).max(64))
+  .transform(value => whole(value).normalize('NFC').replace(/\s+/g, ' ').trim())
+  .pipe(z.string().max(64).regex(VISIBLE, 'Enter a name that can be seen.'))
 const slugText = z
   .string()
   .max(200)
@@ -287,7 +288,11 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       log.error('identity.mail_failed', { signInId, error })
       throw new HttpError(503, 'mail_failed', 'We could not send the sign-in email. Try again in a minute.')
     }
-    await db.tx(tx => openSignIn(tx, address, signInId))
+    const open = () => db.tx(tx => openSignIn(tx, address, signInId))
+    await open().catch((error: unknown) => {
+      log.warn('identity.open_repeated', { signInId, reason: error instanceof Error && 'code' in error ? error.code : 'unknown' })
+      return open()
+    })
     log.info('identity.sign_in_sent', { signInId })
     await cleanUp(now).catch(error => log.error('identity.clean_up_failed', { error }))
     return c.body(null, 204)

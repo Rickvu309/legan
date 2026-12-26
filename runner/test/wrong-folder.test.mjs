@@ -38,6 +38,7 @@ for (const [name, agent] of Object.entries(NAMES)) test(`${name} is refused as t
     const { error } = agentFolderProblem(agent ?? 'claude')
     assert.match(error, said)
     assert.ok(error.startsWith(`${name} on this computer`), error)
+    assert.ok(error.endsWith(agent ? 'Set it to a folder of its own, then restart Legan on this computer.' : 'Set it to a new folder, then run a fresh command from Add computer in Legan (Router) in the same terminal. After that, remove the old computer in Legan (Router).'), error)
   }
   for (const place of ['people/me/work/claude', 'people/me/work/claude/', 'srv/claude', 'srv/not-yet']) {
     withEnv(t, { [name]: `${dir}/${place}` })

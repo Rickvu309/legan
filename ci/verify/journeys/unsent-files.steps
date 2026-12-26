@@ -114,7 +114,7 @@ click button ~Workspace menu
 click menuitem ~Log out
 find alertdialog 2 drafts aren’t sent yet
 see A new issue
-see A reply to a comment
+see An unfinished reply to a comment
 shot log-out-names-the-files
 click button Log out and lose them
 url /login

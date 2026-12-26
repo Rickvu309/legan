@@ -116,6 +116,7 @@ export { OverlayHost, openDialog, closeDialog, toast, copyWithToast, useOverlay,
 export { Tooltip } from './overlays/Tooltip/Tooltip.tsx'
 export { HoverCard } from './overlays/HoverCard/HoverCard.tsx'
 export { CommandMenu, CommandShortcut } from './overlays/CommandMenu/CommandMenu.tsx'
+export { keepFound } from './overlays/CommandMenu/command/search.ts'
 export { ShortcutSheet } from './overlays/ShortcutSheet/ShortcutSheet.tsx'
 export { DisplayPopover } from './overlays/DisplayPopover/DisplayPopover.tsx'
 export { FilterPanel } from './overlays/FilterPanel/FilterPanel.tsx'

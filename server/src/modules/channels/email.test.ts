@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MAX_EMAIL_BYTES } from './email/email.ts'
+import { MAX_EMAIL_BYTES, MAX_SIGNED_BYTES } from './email/email.ts'
 import { account, emailOf, fixture, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
@@ -300,4 +300,16 @@ test('a reply with no body to a work item is ignored as empty, so it answers no 
   await s.handle.recordSent(owner, { channel: 'email', workItemId: 'ISS-1', emailMessageId: '<out.1@in.legan.app>' })
   await expectStatus(await sendEmail(s, plain('blank1', 'Re: Báo cáo', '', 'In-Reply-To: <out.1@in.legan.app>\r\n')), 202, 'ignored', 'empty')
   assert.equal(await s.handle.claimNextInbound(), null)
+})
+
+test('a signed message of the largest size is taken, and one byte more is refused before its signature is read', async t => {
+  const s = await setup(t)
+  await withSender(s)
+  const largest = `${NEW.trimEnd()}\r\n`.padEnd(MAX_EMAIL_BYTES, 'a line of the message\r\n')
+  assert.equal(largest.length, MAX_EMAIL_BYTES)
+  assert.equal((await sendEmail(s, largest)).status, 202)
+  for (const said of [{ 'content-length': String(MAX_SIGNED_BYTES + 1) }, {}] as Array<Record<string, string>>) {
+    const res = await s.app.request('/api/channels/email/inbound', { method: 'POST', headers: { 'content-type': 'message/rfc822', ...said }, body: new Uint8Array(MAX_SIGNED_BYTES + 1) })
+    assert.deepEqual([res.status, ((await res.json()) as { error: { code: string } }).error.code], [413, 'too_large'])
+  }
 })

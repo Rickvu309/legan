@@ -1,8 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Hono } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
-import { answerTools, HttpError, tool, ToolRefused, type AccountId, type Env, type Platform, type Queryable, type Tool, type Tx } from '../../platform/index.ts'
+import { answerTools, HttpError, tool, ToolRefused, takesUpTo, type AccountId, type Env, type Platform, type Queryable, type Tool, type Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import { SAID_NOW, type Facts } from './facts.ts'
 import { listOf } from './hidden.ts'
@@ -140,7 +139,7 @@ export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'cha
 
   return {
     routes(app) {
-      app.all(PATH, bodyLimit({ maxSize: MAX_REQUEST_BYTES, onError: () => { throw new HttpError(413, 'too_large', 'This request is too large.') } }), async c => {
+      app.all(PATH, takesUpTo(MAX_REQUEST_BYTES), async c => {
         if (c.req.header('origin') !== undefined || c.req.header('cookie') !== undefined) throw closed()
         const turn = await turnOf(c.req.header('authorization'))
         if (c.req.method !== 'POST') return c.body(null, 405)

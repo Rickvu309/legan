@@ -6,7 +6,8 @@ import test, { describe } from 'node:test'
 import { capture } from '../checks.mjs'
 import { bootOf, endLeft, markOf, startOf } from '../family.mjs'
 import { drained, keep } from '../launch.mjs'
-import { SAY_PID, alive, eventually, keepersLoad, likeMac, pidsIn } from './harness.mjs'
+import { within } from './clock.mjs'
+import { SAY_PID, WIDE, alive, eventually, keepersLoad, likeMac, pidsIn } from './harness.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Windows ends the whole tree by itself' }
 const LAUNCH = new URL('../launch.mjs', import.meta.url).href
@@ -41,11 +42,11 @@ test('a stop gives the command its own signal first, and ends the rest when it d
   const polite = kept(t, `process.on('SIGINT', () => process.exit(7)); sayPid(${AWAY}.pid); ${WAIT}`, { stopSignal: 'SIGINT', graceMs: 5000 })
   await eventually(() => polite.pids().length, 'the first command')
   polite.stop()
-  assert.deepEqual([(await polite.ended).code, polite.pids().map(alive)], [7, [false]])
+  assert.deepEqual([(await within(WIDE, polite.ended, 'the end of the first command')).code, polite.pids().map(alive)], [7, [false]])
   const deaf = kept(t, `process.on('SIGINT', () => {}); sayPid(process.pid); sayPid(${AWAY}.pid); ${WAIT}`, { stopSignal: 'SIGINT', graceMs: 200 })
   await eventually(() => deaf.pids().length === 2, 'the second command')
   deaf.stop()
-  const { code, signal } = await deaf.ended
+  const { code, signal } = await within(WIDE, deaf.ended, 'the end of the second command')
   assert.deepEqual([code, signal, deaf.pids().map(alive)], [null, 'SIGKILL', [false, false]])
 })
 
@@ -58,14 +59,15 @@ for (const [name, end] of [['the runner is killed', runner => runner.kill('SIGKI
       run.child.stdout.pipe(process.stdout)
       process.stdin.resume().once('end', () => { run.stop(); setTimeout(() => process.exit(), 100) })
     `], { stdio: ['pipe', 'pipe', 'inherit'] })
+    t.after(() => runner.kill('SIGKILL'))
     const ended = new Promise(ok => { runner.once('exit', ok) })
     let said = ''
     runner.stdout.on('data', data => { said += data })
-    await eventually(() => said.split('\n').length === 3, 'the run')
+    await eventually(() => said.split('\n').length === 3, 'the run', undefined, { during: ended })
     const pids = pidsIn(said)
     t.after(() => { for (const pid of pids) if (alive(pid)) process.kill(pid, 'SIGKILL') })
     end(runner)
-    await ended
+    await within(WIDE, ended, 'the end of the runner')
     assert.deepEqual(pids.map(alive), [true, true], 'the runner did not wait')
     await eventually(() => !pids.some(alive), 'both to end')
   })
@@ -75,7 +77,7 @@ test('a run whose keeper was killed is ended by the runner', UNIX, async t => {
   const run = kept(t, `sayPid(process.pid); sayPid(${AWAY}.pid); ${WAIT}`)
   await eventually(() => run.record() && run.pids().length === 2, 'the run')
   process.kill(run.record().pid, 'SIGKILL')
-  assert.equal((await run.ended).signal, 'SIGKILL')
+  assert.equal((await within(WIDE, run.ended, 'the end of the run')).signal, 'SIGKILL')
   assert.deepEqual(run.pids().map(alive), [false, false])
 })
 
@@ -106,13 +108,15 @@ async function leaderless(t, mark) {
   const code = `${SAY_PID} const more = env => { const one = require('node:child_process').spawn(process.execPath, ['-e', '${WAIT}'], { stdio: 'ignore', env: { ...process.env, ...env } }); one.unref(); sayPid(one.pid) }; more({}); more(${JSON.stringify(markOf(mark))}); process.stdin.once('data', () => process.exit())`
   const leader = spawn(process.execPath, ['-e', code], { detached: true, stdio: ['pipe', 'pipe', 'inherit'] })
   let said = ''
+  t.after(() => leader.kill('SIGKILL'))
+  const ended = new Promise(ok => { leader.once('exit', ok) })
   leader.stdout.on('data', data => { said += data })
-  await eventually(() => said.split('\n').length === 3, 'both')
+  await eventually(() => said.split('\n').length === 3, 'both', undefined, { during: ended })
   const [stranger, ours] = pidsIn(said)
   t.after(() => { for (const pid of [stranger, ours]) if (alive(pid)) process.kill(pid, 'SIGKILL') })
   const child = { pid: leader.pid, started: startOf(leader.pid) }
   leader.stdin.end('x')
-  await new Promise(ok => { leader.once('exit', ok) })
+  await within(WIDE, ended, 'the end of the first process of the group')
   return { child, stranger, ours }
 }
 

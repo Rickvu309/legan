@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 import { LICENCES } from '../../app/scripts/licences.mjs'
 import { icons } from '../../app/src/design-system/icons/icons.ts'
 import { vesselRing, vesselBody } from '../../app/src/design-system/foundations/brand.ts'
+import { headersFile } from '../../docs-site/scripts/routing.mjs'
+import { EVERY_FILE, IMMUTABLE } from '../worker/headers.js'
 
 export const site = join(dirname(fileURLToPath(import.meta.url)), '..')
 export const appDir = join(site, '../app')
@@ -88,14 +90,9 @@ export function openDist(name) {
   return dist
 }
 
-export function writeShared(dist, { fonts, immutable = [] }) {
+export function writeShared(dist, { fonts, immutable = [], rules = [] }) {
   for (const { name, bytes } of fonts) writeFileSync(join(dist, 'fonts', name), bytes)
   copyFileSync(join(system, 'fonts/Inter-OFL.txt'), join(dist, 'fonts/Inter-OFL.txt'))
   writeFileSync(join(dist, 'favicon.svg'), favicon)
-  writeFileSync(join(dist, '_headers'), `${[...fonts.map(({ url }) => url), ...immutable].map(path => `${path}\n  Cache-Control: public, max-age=31536000, immutable`).join('\n')}
-/*
-  X-Content-Type-Options: nosniff
-  Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=()
-`)
+  writeFileSync(join(dist, '_headers'), headersFile([EVERY_FILE, ...[...fonts.map(({ url }) => url), ...immutable].map(path => [path, { 'cache-control': IMMUTABLE }]), ...rules]))
 }

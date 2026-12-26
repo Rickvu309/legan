@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import type { MouseEvent } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { AuthResult, SignInEnv, Step, StepProps } from './live.ts'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { AuthFlow } from './AuthFlow.tsx'
 import { Auth, resetAuth } from './Auth.tsx'
 import { Login } from './Login.tsx'
+import { Button } from '../design-system/index.ts'
 import { COPY, UNREACHABLE, startMessage, verifyMessage } from './copy.ts'
 import { reset, update } from '../lib/store.ts'
 import { navigate } from '../lib/router.ts'
@@ -449,5 +451,73 @@ export const LogInLegalLinksHeld: Story = {
     const email = await c.findByRole('textbox', { name: 'Email address' })
     await expect(c.queryByRole('link', { name: /Privacy|Terms/ })).toBeNull()
     await expect(formEnd(canvasElement)).toContainElement(email)
+  },
+}
+const behindEnv: SignInEnv = { ...plainEnv, location: () => ({ pathname: '/login', search: '?here', hash: '', origin: location.origin }), wasBehind: () => true }
+export const LogInAfterSomethingStayed: Story = {
+  name: 'After a logout that may have left something',
+  render: () => <Login env={behindEnv} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByText(COPY.mayBeLeft)).toBeVisible())
+    await expect(c.getByRole('textbox', { name: 'Email address' })).toHaveFocus()
+  },
+}
+export const LogInAfterSomethingStayedDark = { ...LogInAfterSomethingStayed, ...dark, name: 'After a logout that may have left something, dark' }
+
+const officeLogin = () => ({ pathname: '/login', search: '?app=task', hash: '', origin: 'https://legan.app' })
+const tryAgainEnv = () => {
+  let page: 'still-in' | null = 'still-in'
+  let behind = true
+  const env: SignInEnv = {
+    ...behindEnv,
+    shows: () => page,
+    wasBehind: () => {
+      const said = behind
+      behind = false
+      return said
+    },
+  }
+  return { env, loadsLogin: () => { page = null } }
+}
+function LoadsTwice() {
+  const [{ env }] = useState(tryAgainEnv)
+  const [loads, setLoads] = useState(0)
+  const atOffice: SignInEnv = { ...env, shows: () => null, location: officeLogin }
+  return <><Login key={loads} env={atOffice} /><Button onClick={() => setLoads(n => n + 1)}>Load again</Button></>
+}
+export const LogInWarnsOnceThenNamesTheProduct: Story = {
+  name: 'After a logout that may have left something, then loaded again',
+  render: () => <LoadsTwice />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const product = 'You’ll continue to Office.'
+    await waitFor(() => expect(c.getByText(COPY.mayBeLeft)).toBeVisible())
+    await expect(c.queryByText(product), 'the warning stands alone').toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Load again' }))
+    await waitFor(() => expect(c.getByText(product)).toBeVisible())
+    await expect(c.queryByText(COPY.mayBeLeft)).toBeNull()
+  },
+}
+function LogsOutAgain() {
+  const [{ env, loadsLogin }] = useState(tryAgainEnv)
+  const [loads, setLoads] = useState(0)
+  const follow = (event: MouseEvent) => {
+    if (!(event.target as Element).closest('a[href="/logout"]')) return
+    event.preventDefault()
+    loadsLogin()
+    setLoads(n => n + 1)
+  }
+  return <div onClickCapture={follow}><Login key={loads} env={env} /></div>
+}
+export const LogInAfterASecondLogout: Story = {
+  name: 'After a second logout, when the first did not reach the server',
+  render: () => <LogsOutAgain />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const again = await c.findByRole('link', { name: 'Try again' })
+    await expect(c.queryByText(COPY.mayBeLeft)).toBeNull()
+    await userEvent.click(again)
+    await waitFor(() => expect(c.getByText(COPY.mayBeLeft)).toBeVisible())
   },
 }

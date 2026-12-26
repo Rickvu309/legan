@@ -28,6 +28,7 @@ const EXAMPLES = {
   [`workspace-copy ${AT} has [no] <words>`]: ['workspace-copy task has Oat milk', { verb: 'workspace-copy', at: 'task', absent: false, words: 'Oat milk' }],
   'mail-later [email]': ['mail-later', { verb: 'mail-later', email: null }],
   [`signed-out ${AT}`]: ['signed-out site', { verb: 'signed-out', at: 'site' }],
+  [`asks-for-sign-in ${AT}`]: ['asks-for-sign-in factory', { verb: 'asks-for-sign-in', at: 'factory' }],
   'copy-link': ['copy-link', { verb: 'copy-link' }],
   [`mail-link <subject> at ${AT}`]: ['mail-link Tea at noon at task', { verb: 'mail-link', words: 'Tea at noon', at: 'task' }],
   [`telegram-link <words> at ${AT}`]: ['telegram-link Wrote report.md at site', { verb: 'telegram-link', words: 'Wrote report.md', at: 'site' }],

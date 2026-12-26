@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
-import { HttpError, parseId, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
+import { HttpError, parseId, takesUpTo, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import type { Block, Criterion, DataOf, KnownCases, OrderSource, RunState, SpecPin, SpecRevisionContent, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage, WorkPins, WorkReview } from '../../../../shared/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { body, criteria, labels, links, longText, place, priority, recordId, requestId, title } from './content.ts'
+import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import type { Revisions } from './revisions.ts'
 import { stopDelivery, stopPresses } from './unwanted.ts'
@@ -227,6 +227,7 @@ const inputsOf = (attempt: DataOf<'workAttempts'>) => ({
   startedAt: attempt.startedAt,
 })
 
+const MAX_PINS_REQUEST = 1_000_000
 const repository = z.string().trim().min(1).max(300)
 
 const createBody = z.object({
@@ -351,7 +352,7 @@ export function createWorkOrders(factory: Factory): Lane {
 
   return {
     routes(app) {
-      app.post('/factory/work-orders', async c => {
+      app.post('/factory/work-orders', oneRecord, async c => {
         const accountId = await requireAccount(c)
         const { requestId: request, ...input } = createBody.parse(await c.req.json())
         const workOrder = await store.once(accountId, `work-order:${request}`, tx => createWorkOrderIn(factory, tx, accountId, input))
@@ -366,7 +367,7 @@ export function createWorkOrders(factory: Factory): Lane {
         return c.json({ workOrder })
       })
 
-      app.post('/factory/work-orders/:id/pins', async c => {
+      app.post('/factory/work-orders/:id/pins', takesUpTo(MAX_PINS_REQUEST), async c => {
         const accountId = await requireAccount(c)
         const id = idIn(c)
         const input = pinsBody.parse(await c.req.json())

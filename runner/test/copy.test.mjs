@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { COPY_LIMITS, copyNote, copyRepository, filesOf, lookUp, newestCommit } from '../copy.mjs'
 import { secretInRepository } from '../reach.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
+import { eventually } from './harness.mjs'
 import { REMOVE } from './remove.mjs'
 
 const made = realpathSync(mkdtempSync(join(tmpdir(), 'legan-copy-first-')))
@@ -138,6 +139,31 @@ test('a name that points out of the copy or into Git’s own folder is never wri
   assert.deepEqual(filesOf([...bad, 'a/b.txt', '.gitignore'].map(line).join('\0')).files.map(file => file.path), ['a/b.txt', '.gitignore'])
 })
 
+test('a file name Legan can’t judge is left out of the copy and counted', () => {
+  const line = path => `100644 blob ${'a'.repeat(40)}       3\t${path}`
+  const name = (length, end) => 'a'.repeat(length - end.length) + end
+  const folder = 'f'.repeat(300)
+  const kept = [name(255, ''), name(255, '.txt'), name(255, '.key.pub'), `docs/${name(255, '.txt')}`, `${folder}/a.txt`]
+  const leftOut = [name(255, '.key'), name(255, '.key.bak'), ...['', '.txt', '.key', '.key.pub', '.env.example'].map(end => name(256, end)), `docs/${name(256, '.txt')}`, `${folder}/.env`, `.ssh/${folder}/a.txt`]
+  const seen = filesOf([...kept, ...leftOut].map(line).join('\0'))
+  assert.deepEqual(seen.files.map(file => file.path), kept)
+  assert.equal(seen.leftOut, leftOut.length)
+})
+
+test('a repository with too many files is refused before a file is judged', () => {
+  const line = path => `100644 blob ${'a'.repeat(40)}       3\t${path}`
+  const listed = ['a.txt', '.env', 'b.txt'].map(line).join('\0')
+  assert.deepEqual(filesOf(listed, 2), { tooMany: true })
+  assert.equal(filesOf(listed, 3).files.length, 2)
+})
+
+test('a file is judged by its own name', () => {
+  for (const folder of ['', 'docs/', 'tài liệu/', 'проект/']) {
+    for (const name of ['.env.production', 'secrets.yml', 'id_rsa', 'server.key', '.ssh/x']) assert.equal(secretInRepository(folder + name), true, folder + name)
+    for (const name of ['readme.md', 'id_rsa.pub']) assert.equal(secretInRepository(folder + name), false, folder + name)
+  }
+})
+
 test('the remote is asked once in five minutes, also when it doesn’t answer', async t => {
   t.mock.method(performance, 'now', () => now)
   let now = 1_000_000
@@ -206,14 +232,16 @@ test('a copy that is stopped halfway, or can’t write a file, has no write left
   const b = bench(t)
   many(b, 1200)
   const part = join(b.cwd, '.legan-repository/many')
-  const halfway = async then => { while (!existsSync(join(part, '0/0.md'))) await immediate(); then() }
+  const halfway = copying => eventually(() => existsSync(join(part, '0/0.md')), 'the first file of the copy', undefined, { during: copying, pause: immediate })
   const stop = new AbortController()
   const stopping = b.copy({ signal: stop.signal })
-  await halfway(() => stop.abort())
+  await halfway(stopping).finally(() => stop.abort())
   await assert.rejects(stopping, { name: 'AbortError' })
   assert.deepEqual(readdirSync(b.cwd), [])
   const failing = b.copy()
-  await halfway(() => { rmSync(join(part, '99'), { recursive: true, force: true }); writeFileSync(join(part, '../full'), '') })
+  await halfway(failing)
+  rmSync(join(part, '99'), { recursive: true, force: true })
+  writeFileSync(join(part, '../full'), '')
   await assert.rejects(failing, { code: 'ENOENT' })
   assert.deepEqual(readdirSync(b.cwd), [])
   await sleep(100)

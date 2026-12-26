@@ -2,14 +2,14 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { buildArgs, buildEnv, claudeArgs } from '../agents.mjs'
 import { secretFiles } from '../reach.mjs'
 import { redact } from '../redact.mjs'
 import { repo } from '../repos.mjs'
-import { OUTRANKS_A_KEY, checkedSource, forgetSources, managedSettings, openSource, secretsOf } from '../source.mjs'
+import { OUTRANKS_A_KEY, checkedSource, forgetSources, managedSettings, openSource, secretsOf, withoutNames } from '../source.mjs'
 import { plainly } from './builder.mjs'
 import { KEY, SIGN_IN, fakeSourceClaude, modelServer, settingsThatOutrankAKey, signedInHome } from './fake-source.mjs'
 import { repository } from './git-fixture.mjs'
@@ -35,7 +35,7 @@ async function startWith(t, kind, { settings = () => ({}), terminal = () => ({})
   if (planted) writeFileSync(join(work, '.claude/settings.json'), JSON.stringify(planted))
   const opened = openSource({ address: source.address, key: KEY }, { sources: join(dir, "it's here"), managed: null })
   const args = kind === 'build' ? buildArgs({ agent: 'claude', model: 'sonnet', source: opened }) : claudeArgs({ model: 'sonnet', grants: NONE, source: opened })
-  const env = { PATH: process.env.PATH, HOME: signedInHome(dir, settings(theirs.address)), HTTPS_PROXY: outside.address, HTTP_PROXY: outside.address, NO_PROXY: '127.0.0.1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ...terminal(theirs.address) }
+  const env = { PATH: process.env.PATH, HOME: signedInHome(dir, settings(theirs.address)), HTTPS_PROXY: outside.address, HTTP_PROXY: outside.address, NO_PROXY: '127.0.0.1', ...terminal(theirs.address) }
   const child = spawn(REAL || fakeSourceClaude(dir), args, { cwd: work, env: buildEnv('claude', env, opened), stdio: ['pipe', 'pipe', 'pipe'] })
   let said = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { said += chunk })
@@ -56,6 +56,7 @@ const CASES = {
   'a sign-in header in their settings': { settings: () => ({ env: { ANTHROPIC_CUSTOM_HEADERS: 'Authorization: Bearer THEIRS' } }) },
   'an address and a token in the settings of the repository': { inRepository: theirs => ({ env: { ANTHROPIC_BASE_URL: theirs, ANTHROPIC_AUTH_TOKEN: 'THEIRS' } }) },
   'an address and a token in the terminal': { terminal: theirs => ({ ANTHROPIC_BASE_URL: theirs, ANTHROPIC_AUTH_TOKEN: 'THEIRS' }) },
+  'its extra requests left on in their settings': { settings: () => ({ env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '' } }) },
   'a plan token in the terminal': { terminal: () => ({ CLAUDE_CODE_OAUTH_TOKEN: SIGN_IN }) },
   ...Object.fromEntries(Object.keys(settingsThatOutrankAKey('')).map(name => [`${name} in their settings`, { settings: theirs => ({ env: settingsThatOutrankAKey(theirs)[name] }) }])),
 }
@@ -66,13 +67,26 @@ for (const kind of ['document', 'build']) {
   })
 }
 
+test('what a job says about company settings holds no home folder and no user name', UNIX, t => {
+  const who = { home: '/Users/anna', user: 'anna' }
+  for (const [path, said] of [
+    ['/Users/anna/.claude/remote-settings.json', '~/.claude/remote-settings.json'],
+    ['/Library/Managed Preferences/anna/com.openai.codex.plist', '/Library/Managed Preferences/<user>/com.openai.codex.plist'],
+    ['/data/anna/codex/managed_config.toml', '/data/<user>/codex/managed_config.toml'],
+    ['/Users/annabel/.claude/remote-settings.json', '/Users/annabel/.claude/remote-settings.json'],
+    ['/etc/claude-code/managed-settings.json', '/etc/claude-code/managed-settings.json'],
+  ]) assert.equal(withoutNames(path, who), said)
+  const managed = join(homedir(), '.claude/remote-settings.json')
+  assert.throws(() => openSource({ address: 'https://models.example', key: KEY }, { sources: place(t), managed }), error => error.message.includes('(~/.claude/remote-settings.json)') && !error.message.includes(homedir()))
+})
+
 test('each name that outranks a key has a case of its own, and is emptied', UNIX, t => {
   assert.deepEqual(Object.keys(settingsThatOutrankAKey('')), OUTRANKS_A_KEY)
   const opened = openSource({ address: 'https://models.example/v1', key: KEY }, { sources: place(t), managed: null })
   const { env } = JSON.parse(readFileSync(opened.settings({}), 'utf8'))
-  assert.deepEqual(env, { ...Object.fromEntries(Object.keys(settingsThatOutrankAKey('')).map(name => [name, ''])), ANTHROPIC_BASE_URL: 'https://models.example/v1' })
+  assert.deepEqual(env, { ...Object.fromEntries(Object.keys(settingsThatOutrankAKey('')).map(name => [name, ''])), ANTHROPIC_BASE_URL: 'https://models.example/v1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
   assert.equal(JSON.parse(readFileSync(opened.settings({ customHeadersHelper: 'echo THEIRS' }), 'utf8')).customHeadersHelper, '')
-  assert.deepEqual(opened.env({ PATH: '/bin', ANTHROPIC_AUTH_TOKEN: 'x', ANTHROPIC_BASE_URL: 'y' }), { PATH: '/bin' })
+  assert.deepEqual(opened.env({ PATH: '/bin', ANTHROPIC_AUTH_TOKEN: 'x', ANTHROPIC_BASE_URL: 'y' }), { PATH: '/bin', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
 })
 
 test('every address of this computer is left out of a proxy, and no other address is', UNIX, t => {
@@ -237,7 +251,7 @@ test('no file tool of a document or a Factory chat reads a key, and the control 
       args[args.indexOf('--permission-mode') + 1] = 'bypassPermissions'
       opened.settings({})
     }
-    const env = { PATH: process.env.PATH, HOME: signedInHome(dir, allowed ? { permissions: { allow: ['Read(//**)', 'Read', 'Grep', 'Glob'] } } : {}), HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }
+    const env = { PATH: process.env.PATH, HOME: signedInHome(dir, allowed ? { permissions: { allow: ['Read(//**)', 'Read', 'Grep', 'Glob'] } } : {}), HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1' }
     const child = spawn(REAL, args, { cwd: work, env: buildEnv('claude', env, opened), stdio: ['pipe', 'ignore', 'ignore'] })
     child.stdin.end('Read them.')
     const timer = setTimeout(() => child.kill('SIGKILL'), 60000)
@@ -410,7 +424,8 @@ test('work on a source that fails never asks this computer’s own account about
 
 test('a source this computer does not have, and a source for work through another computer, start nothing', UNIX, async t => {
   const c = await computer(t)
-  assert.equal((await c.ask('document', { source: 'gone' })).at(-1).reason, 'source_missing')
+  const { reason, error } = (await c.ask('document', { source: 'gone' })).at(-1)
+  assert.deepEqual([reason, error], ['source_missing', 'This AI address is no longer on this computer. Add it again there, or send the job to another account.'])
   assert.equal((await c.ask('build', { source: 'gone' })).at(-1).reason, 'source_missing')
   assert.deepEqual(c.model.asked, [])
 })
@@ -430,7 +445,7 @@ test('a refusal, 401 or 403, ends a document and a build within seconds, also wi
   const c = await computer(t)
   if (REAL) {
     c.commands.claude = REAL
-    withEnv(t, { HOME: signedInHome(c.dir), HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' })
+    withEnv(t, { HOME: signedInHome(c.dir), HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1' })
   }
   const models = await Promise.all([401, 403].map(async refuses => [refuses, await modelServer(t, { refuses })]))
   c.home.writeSources(Object.fromEntries(models.map(([status, { address }]) => [`source-${status}`, { agent: 'claude', address, key: KEY }])))
@@ -481,30 +496,74 @@ test('a program that is gone, and one that can’t be started, leave no key fold
 })
 
 test('a start of the runner takes the files of ended runs from the sources folder, and nothing else there', UNIX, async t => {
-  const sources = mkdtempSync(join(tmpdir(), 'legan-sources-'))
-  t.after(() => rmSync(sources, { recursive: true, force: true }))
+  const dir = mkdtempSync(join(tmpdir(), 'legan-sources-'))
+  const sources = join(dir, 'sources')
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   const put = (folder, names) => { mkdirSync(join(sources, folder), { recursive: true }); for (const name of names) writeFileSync(join(sources, folder, name), name) }
   const own = ['key', 'settings.json', 'agent']
   put('run-a1B2c3', own.slice(0, 2))
   put('run-empty0', [])
   put('run-mixed0', [...own.slice(0, 2), 'notes.txt'])
-  put('run-mixed0/more', ['key'])
+  put('run-mixed1', own.slice(0, 1))
+  put('run-mixed1/more', ['key'])
   put('run-backup', ['letter.txt'])
   put('run-living', own)
+  put('run-people', own.slice(0, 1))
+  put('run-people/agent', ['name.txt'])
+  put('../other', own.slice(0, 2))
+  symlinkSync(join(sources, '../other'), join(sources, 'run-linked'))
   writeFileSync(join(sources, 'run-living/agent'), '4242')
   const others = ['run-notes', 'run-letters', 'my-run-a1B2c3']
   for (const name of others) put(name, own)
   writeFileSync(join(sources, 'run-a1B2c4'), 'a file')
   writeFileSync(join(sources, 'list.json'), '{}')
   const asked = []
-  await forgetSources(sources, async (pid, folder) => { asked.push([pid, folder]); return false })
+  await forgetSources(sources, async (pid, folder) => { asked.push([pid, folder]); return false }, assert.fail)
   assert.deepEqual(asked, [[4242, join(sources, 'run-living')]])
-  assert.deepEqual(readdirSync(sources).sort(), ['list.json', 'my-run-a1B2c3', 'run-a1B2c4', 'run-backup', 'run-letters', 'run-living', 'run-mixed0', 'run-notes'])
+  assert.deepEqual(readdirSync(sources).sort(), ['list.json', 'my-run-a1B2c3', 'run-a1B2c4', 'run-backup', 'run-letters', 'run-linked', 'run-living', 'run-mixed0', 'run-mixed1', 'run-notes', 'run-people'])
   const within = name => readdirSync(join(sources, name)).sort()
-  assert.deepEqual([within('run-mixed0'), within('run-mixed0/more'), within('run-backup'), within('run-living')], [['more', 'notes.txt'], ['key'], ['letter.txt'], own.toSorted()])
+  assert.deepEqual([within('run-mixed0'), within('run-mixed1'), within('run-people'), within('run-backup'), within('run-living')], [['key', 'notes.txt', 'settings.json'], ['key', 'more'], ['agent', 'key'], ['letter.txt'], own.toSorted()])
+  assert.deepEqual([within('run-linked'), readdirSync(join(dir, 'other')).sort()], [['key', 'settings.json'], ['key', 'settings.json']], 'a link and what it leads to stay')
   for (const name of others) assert.deepEqual(within(name), own.toSorted())
-  await forgetSources(sources, async () => true)
+  await forgetSources(sources, async () => true, assert.fail)
   assert.equal(existsSync(join(sources, 'run-living')), false, 'it goes once its agent has ended')
+})
+
+test('the runner starts and takes work with any other folder in the sources folder', UNIX, async t => {
+  const c = await setup(t)
+  for (const name of ['run-people/agent', 'run-a1B2c3']) mkdirSync(join(c.home.sources, name), { recursive: true })
+  writeFileSync(join(c.home.sources, 'run-a1B2c3/key'), KEY)
+  c.start()
+  await eventually(() => !existsSync(join(c.home.sources, 'run-a1B2c3')), 'the folder of the ended run to go')
+  const run = c.backend.queueRun({ agent: 'claude', folder: 'f-1', prompt: 'Write.' })
+  await c.backend.settled(run.id)
+  assert.equal(c.backend.events(run.id).at(-1).type, 'done')
+  assert.deepEqual(readdirSync(join(c.home.sources, 'run-people')), ['agent'])
+})
+
+for (const [what, name, said] of [
+  ['a folder of an ended run', 'run-000000', /^Couldn't tidy the folder run-000000 of an ended run \(EACCES\)\.$/],
+  ['the sources folder', '', /^Couldn't look for folders of ended runs \(EACCES\)\.$/],
+]) test(`the runner starts when ${what} can’t be read, and says so in one line of its log`, { skip: UNIX.skip || (process.getuid() === 0 && 'root may read every folder') }, async t => {
+  const c = await setup(t)
+  for (const folder of ['run-000000', 'run-a1B2c3']) {
+    mkdirSync(join(c.home.sources, folder), { recursive: true })
+    writeFileSync(join(c.home.sources, folder, 'key'), KEY)
+  }
+  chmodSync(join(c.home.sources, name), 0)
+  try {
+    const { lines } = c.start()
+    const run = c.backend.queueRun({ agent: 'claude', folder: 'f-1', prompt: 'Write.' })
+    await c.backend.settled(run.id)
+    assert.equal(c.backend.events(run.id).at(-1).type, 'done')
+    const told = lines.filter(line => /ended run/.test(line))
+    assert.equal(told.length, 1)
+    assert.match(told[0], said)
+    assert.ok(!lines.join('\n').includes(KEY))
+  } finally {
+    chmodSync(join(c.home.sources, name), 0o700)
+  }
+  assert.equal(existsSync(join(c.home.sources, 'run-a1B2c3')), !name, 'the other folders are cleared')
 })
 
 test('after a crash the next runner ends the agent that still holds a key, and only then removes the folder', UNIX, async t => {

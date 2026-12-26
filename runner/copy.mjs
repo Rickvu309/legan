@@ -46,13 +46,18 @@ export async function newestCommit(repo, { signal, log, fetched = new Map(), lim
   return commit
 }
 
-export function filesOf(listed) {
-  const files = []
-  let leftOut = 0
-  let absent = 0
+export function filesOf(listed, most = Infinity) {
+  const named = []
   for (const line of listed.split('\0')) {
     const [, type, hash, size, path] = /^(\d{6}) blob ([0-9a-f]+) +(\d+|BAD)\t([\s\S]+)$/.exec(line) ?? []
     if ((type !== '100644' && type !== '100755') || !mayWrite(path)) continue
+    if (named.length === most) return { tooMany: true }
+    named.push({ path, hash, size })
+  }
+  const files = []
+  let leftOut = 0
+  let absent = 0
+  for (const { path, hash, size } of named) {
     if (secretInRepository(path)) leftOut++
     else if (size === 'BAD') absent++
     else files.push({ path, hash, size: Number(size) })
@@ -114,9 +119,11 @@ export async function copyRepository(repo, cwd, { signal, log, fetched, limits =
     if (!ok) throw new CopyError('failed', `Git couldn't read the files of ${repo.key}.`)
     return stdout
   }
-  const { files, leftOut, absent } = filesOf(await read(['ls-tree', '-r', '-l', '-z', '--full-tree', commit]))
+  const { files, leftOut, absent, tooMany } = filesOf(await read(['ls-tree', '-r', '-l', '-z', '--full-tree', commit]), limits.files)
+  const tooLarge = () => new CopyError('too_large', `${repo.key} is too large to copy for a chat.`)
+  if (tooMany) throw tooLarge()
   if (absent) throw new CopyError('failed', `${absent} files of ${repo.key} are not on this computer, because it has only a part of the repository.`)
-  if (files.length > limits.files || files.reduce((sum, file) => sum + file.size, 0) > limits.bytes) throw new CopyError('too_large', `${repo.key} is too large to copy for a chat.`)
+  if (files.reduce((sum, file) => sum + file.size, 0) > limits.bytes) throw tooLarge()
   const part = join(cwd, COPY_PART)
   let written = 0
   try {

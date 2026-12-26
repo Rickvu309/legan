@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
@@ -5,7 +6,7 @@ import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { buildSite, KIT_URL } from '../scripts/build.mjs'
 import { EVERYTHING, OPEN } from '../src/held.mjs'
-import { productRows } from '../src/mdx/product-rows.mjs'
+import { addressRows, productRows } from '../src/mdx/product-rows.mjs'
 import { readContent } from '../src/tree/tree.mjs'
 
 const dist = join(import.meta.dirname, '../dist')
@@ -31,6 +32,7 @@ test('the build renders every page as a full document', async () => {
     assert.ok(html.includes('<meta name="description"'), page.url)
     assert.ok(!/<script\b(?![^>]*\ssrc=)[^>]*>/i.test(html), `${page.url} has an inline script`)
     assert.ok(html.includes('href="/resources/support">Contact support'), page.url)
+    assert.match(html, /<header class="docs-header">[\s\S]*?<a href="https:\/\/legan\.app\/home"[^>]*>legan\.app<\/a>[\s\S]*?<\/header>/, page.url)
   }
   assert.ok(existsSync(join(dist, '404.html')))
   assert.ok(existsSync(join(dist, 'favicon.svg')))
@@ -39,6 +41,12 @@ test('the build renders every page as a full document', async () => {
   const printed = home.split('<li class="mdx-product">').slice(1).map(row => row.split('</li>')[0])
   assert.deepEqual(printed.map(row => [row.match(/href="([^"]+)"/)?.[1] ?? null, row.includes('<strong>')]), productRows().map(({ link }) => [link, !link]))
   productRows().forEach(({ name, stage, line, parts }, i) => { for (const said of [name, stage, line, ...parts.flatMap(part => [part.name, part.stage])]) assert.ok(printed[i].includes(said), said) })
+  const [, table] = readFileSync(join(dist, 'resources/new-address/index.html'), 'utf8').match(/<div class="mdx-table"[^>]*><table>(.*?)<\/table>/s)
+  const addresses = table.split('<tr>').slice(2).map(row => [...row.matchAll(/>([^<]+)/g)].map(found => found[1]).join(''))
+  assert.deepEqual(addresses.slice(1), addressRows().map(({ host, name, line }) => `${host}${name}: ${line}`))
+  assert.equal(addresses[0], 'legan.appSign-in, and a page to choose a product.')
+  const { commit, dirty, ...rest } = JSON.parse(readFileSync(join(dist, 'version.json'), 'utf8'))
+  assert.deepEqual([commit, typeof dirty, rest], [execFileSync('git', ['rev-parse', 'HEAD'], { cwd: import.meta.dirname, encoding: 'utf8' }).trim(), 'boolean', {}])
   const styles = readdirSync(join(dist, 'assets')).filter(name => name.endsWith('.css')).map(name => readFileSync(join(dist, 'assets', name), 'utf8')).join('')
   for (const part of ['.badge.sm', '.docs-body a:is(:not([class]),.mdx-link-external)']) assert.ok(styles.includes(part), `no style for ${part}`)
   const site = tree.pages.map(page => readFileSync(join(dist, page.url, 'index.html'), 'utf8')).join('\n')

@@ -335,7 +335,7 @@ export function createProxyHost({
 
   async function sweep() {
     let names = []
-    try { names = readdirSync(records) } catch {}
+    try { names = readdirSync(records).filter(name => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.json$/.test(name)) } catch {}
     for (const name of names) {
       const record = join(records, name)
       try {

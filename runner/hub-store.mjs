@@ -59,13 +59,17 @@ const OWN_FILES = [
 ]
 const NOT_THERE = ['ENOENT', 'ENOTDIR']
 
-export function removeFiles(folder, names) {
+function filesIn(folder, names) {
   let entries = []
   try { entries = readdirSync(folder, { withFileTypes: true }) } catch (error) { if (!NOT_THERE.includes(error.code)) throw error }
-  for (const entry of entries) if (!entry.isDirectory() && names.test(entry.name)) rmSync(join(folder, entry.name), { force: true })
+  return entries.filter(entry => !entry.isDirectory() && names.test(entry.name)).map(({ name }) => join(folder, name))
 }
 
-export function removeEmpty(folder) {
+export function removeFiles(folder, names) {
+  for (const file of filesIn(folder, names)) rmSync(file, { force: true })
+}
+
+function removeEmpty(folder) {
   if (existsSync(folder) && lstatSync(folder).isDirectory() && !readdirSync(folder).length) rmdirSync(folder)
 }
 
@@ -123,6 +127,7 @@ export function hubStore(home) {
       }
     },
     live,
+    exists: () => OWN_FILES.some(([name, names]) => filesIn(join(folder, name), names).length),
     remove() {
       for (const [name, names] of OWN_FILES) removeFiles(join(folder, name), names)
       for (const [name] of OWN_FILES.toReversed()) removeEmpty(join(folder, name))

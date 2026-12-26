@@ -116,3 +116,9 @@ test('a bot connected now gets presses at once, and connecting an earlier bot ag
   assert.equal(await arrives(old), 404)
   assert.deepEqual((await rowsOf(s)).map(row => [row.updates, row.old_secret_hash, row.look_at]), [[2, null, null]])
 })
+
+test('an update that is too large to read is answered as received, so Telegram does not send it again', async t => {
+  const { s } = await connectedEarlier(t)
+  const res = await postTo(s, webhookOf(s), privateMessage(an, { text: 'a'.repeat(300_000) }))
+  assert.deepEqual([res.status, await res.json()], [200, { ok: true }])
+})
