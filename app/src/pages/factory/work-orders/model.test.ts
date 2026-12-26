@@ -24,6 +24,8 @@ test('another blueprint replaces untouched offers and keeps what the person wrot
   const now = offersOf(approved(['REQ-2', 1]), revisions)
   const own = [{ id: 'REQ-1-c1', text: 'One, changed.' }, { id: 'REQ-1-c2', text: 'Two.' }, { id: 'mine', text: 'Mine.' }]
   assert.deepEqual(withOffers(own, before, now).map(one => one.text), ['Three.', 'One, changed.', 'Mine.'])
+  assert.deepEqual(withOffers(own, before, [...before, ...now], [now[0]!.id, 'gone']).map(one => one.text), ['Three.', 'One, changed.', 'Mine.'])
+  assert.deepEqual(withOffers([], [], now, ['gone']), [])
 })
 
 test('a repository on two computers is one choice, and a computer that reports none adds nothing', () => {

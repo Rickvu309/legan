@@ -31,6 +31,8 @@
 .fac-crit-text { flex: 1; min-width: 0; margin: 0; color: var(--body); overflow-wrap: anywhere; resize: none; }
 .fac-crit-text::placeholder { color: var(--caption); }
 .fac-crit-text:focus-visible { outline: none; }
+.fac-left { margin-top: var(--space-5); }
+.fac-left-before { display: block; }
 .fac-crit-x { opacity: 0; }
 .fac-crit:is(:hover, :focus-within) .fac-crit-x { opacity: 1; }
 @media (hover: none) {
@@ -50,7 +52,9 @@
 
 .fac-ni-name { padding-inline-start: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
 .fac-ni-fields { overflow-y: auto; }
-.fac-ni-fields .ni-desc { flex: none; }
+.fac-ni-fields > * { flex: none; }
+.dialog.ni .ni-frame:has(.fac-ni-fields) { display: flex; flex-direction: column; min-height: 0; }
+.ni-frame:has(.fac-ni-fields) :is(.ni-head, .ni-foot, .fac-ni-error) { flex: none; }
 .fac-ni-fields .fac-criteria { margin-top: var(--space-2); }
 .fac-ni-fields .fac-head { font: var(--type-caption); color: var(--caption); }
 .fac-ni-error { margin-top: var(--space-2); padding-inline: var(--space-5); font-size: var(--text-sm); color: var(--error-text); overflow-wrap: anywhere; }

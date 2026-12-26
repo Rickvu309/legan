@@ -128,6 +128,27 @@ test('a first message Telegram asked to send later goes out in the words already
   assert.deepEqual((await history(s, headers)).map(entry => entry.text), [LINKED_TO_CONVERSATION])
 })
 
+for (const [how, status, parameters, most] of [['is told to wait', 429, { retry_after: 60 }, 20], ['fails', 500, undefined, 5]] as const) {
+  test(`a short answer that ${how} each time is given up after ${most} tries`, async t => {
+    const s = await setup(t)
+    await linkBot(s, account(), an)
+    await s.platform.outbox.drain()
+    const before = sends(s).length
+    await postUpdate(s, privateMessage(binh, { text: 'xin chào' }))
+    const pass = async () => {
+      s.telegramAnswer.next = () => ({ status, body: { ok: false, error_code: status, ...(parameters && { parameters }) } })
+      await s.platform.outbox.drain()
+      s.platform.clock.advance(120_000)
+    }
+    const dropped = () => s.platform.logs.filter(line => line['event'] === 'channels.telegram_say_dropped').length
+    for (let tries = 1; tries < most; tries++) await pass()
+    assert.deepEqual([sends(s).length - before, dropped()], [most - 1, 0])
+    await pass()
+    await pass()
+    assert.deepEqual([sends(s).length - before, dropped()], [most, 1])
+  })
+}
+
 test('a stranger gets one short refusal however often they write, and creates nothing', async t => {
   const s = await setup(t)
   await linkBot(s, account(), an)
