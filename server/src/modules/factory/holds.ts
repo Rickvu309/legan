@@ -61,7 +61,6 @@ export function createHolds({ platform, requireAccount, records, runs, store, or
 
   const question: Question = async (tx, accountId, { waiting, limited }) => {
     const answers = new Map<RunId, string>()
-    if (!accounts.has(accountId)) return answers
     const { rows } = await tx.query<Row>(ASK, [accountId, [...waiting, ...limited].map(keyOf)])
     const pressOf = new Map(rows.map(row => [row.attempt, row.press]))
     const holds = (press: string, source: string) => rows.filter(row => row.press === press && row.source === source)
@@ -156,7 +155,7 @@ export function createHolds({ platform, requireAccount, records, runs, store, or
     left = true
   }
 
-  if (accounts.size) runs.buildHold(question)
+  runs.buildHold(question, accounts)
 
   return {
     async free() {
