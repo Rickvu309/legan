@@ -6,7 +6,7 @@ import type { WaitsFor } from './rule.ts'
 import { saysWaiting } from './waits.ts'
 
 const asked = { kind: 'message' as WorkKind, agent: 'codex' as const, source: 'codex/mark/1', computers: [{ state: 'ready' as const }] }
-const NAMED: WaitsFor['state'][] = ['offline', 'paused', 'agent_missing', 'agent_not_ready', 'agent_outdated', 'runner_outdated', 'windows', 'signed_out', 'expired', 'changed', 'disconnected', 'hub_off', 'source_removed', 'source_off', 'key_refused', 'no_repository', 'not_shared']
+const NAMED: WaitsFor['state'][] = ['offline', 'paused', 'agent_missing', 'agent_not_ready', 'agent_outdated', 'runner_outdated', 'windows', 'signed_out', 'expired', 'changed', 'disconnected', 'hub_off', 'hub_limit', 'source_removed', 'source_off', 'key_refused', 'no_repository', 'not_shared']
 
 test('every wait on a computer names the computer and ends with what makes the work begin', () => {
   for (const state of NAMED) {

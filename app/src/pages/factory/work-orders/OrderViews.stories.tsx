@@ -1,10 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { WorkOrdersView } from '../../../../../shared/index.ts'
+import type { OtherFits, WorkFits, WorkOrdersView } from '../../../../../shared/index.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { demoOrders } from '../demoOrders.ts'
 import { smallProject } from '../home/storyRecords.ts'
+import { sampleAttempt } from './samples.ts'
 import { DEFAULT_VIEW } from './view.ts'
 
 const meta = { title: 'Pages/Work order views', id: 'pages-work-order-views', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -37,6 +38,40 @@ export const Table: Story = {
     const c = within(canvasElement)
     await expect(await c.findByRole('rowgroup', { name: 'Phase 2: Client portal' })).toHaveTextContent('Current')
     await expect(c.getByText(COUNT)).toBeVisible()
+  },
+}
+
+const conflicts = () => {
+  const [one, two] = ['WO-3', 'WO-10'].map(orderOf)
+  if (!one || !two) return
+  const [head, base, at] = ['a'.repeat(40), 'b'.repeat(40), '2027-01-13T02:00:00.000Z']
+  const built = [one, two].map(order => sampleAttempt(order, 1, 'done', { evidence: { repository: 'github.com/kestrel/client-portal', base, head, branch: `legan/${order.key.toLowerCase()}`, files: [], patch: '', patchTruncated: false, redacted: false, checks: [] } }))
+  const others = built.map(({ id, order }): OtherFits => ({ order, attempt: id, head, at, answer: 'no', files: ['server/schedule.ts'] }))
+  const main: WorkFits = { answer: 'no', branch: 'main', commit: base, at, files: ['server/schedule.ts'] }
+  update(s => ({
+    workAttempts: [...(s.workAttempts ?? []).filter(old => !built.some(({ order }) => order === old.order)), ...built],
+    workOrders: s.workOrders!.map(order => {
+      const i = built.findIndex(attempt => attempt.order === order.id)
+      return i < 0 ? order : { ...order, stage: 'review' as const, latestAttempt: built[i]!.id, acceptedAttempt: null, latestDelivery: null, line: null, fits: { attempt: built[i]!.id, head, main: i ? main : null, others: [others[1 - i]!] } }
+    }),
+  }))
+}
+
+export const Conflicts: Story = {
+  ...showing({}, conflicts),
+  name: 'Results that conflict say with what',
+  play: async ({ canvasElement }) => {
+    const rowOf = async (key: string) => (await within(canvasElement).findByText(key, { selector: '.ot-key' })).closest('[role="row"]')
+    await expect(await rowOf('WO-3')).toHaveTextContent('Conflicts with WO-10')
+    await expect(await rowOf('WO-10')).toHaveTextContent('Conflicts with main and WO-3')
+  },
+}
+
+export const ConflictsAt390: Story = {
+  ...phone('conflicts'),
+  name: 'Results that conflict, 390 px',
+  play: async ({ canvasElement }) => {
+    await fits(canvasElement, 'conflicts', '.ot-why-under')
   },
 }
 

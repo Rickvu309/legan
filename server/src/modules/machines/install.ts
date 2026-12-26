@@ -1,4 +1,4 @@
-export const LATEST_RUNNER_VERSION = '0.2.172'
+export const LATEST_RUNNER_VERSION = '0.2.183'
 
 export const TRIES_CHECKS_FROM = '0.2.86'
 
@@ -8,11 +8,15 @@ export const LENDS_CODEX_FROM = '0.2.135'
 
 export const TESTS_FROM = '0.2.148'
 
+export const COMPARES_FROM = '0.2.174'
+
 const DEFAULT_SITE = 'https://legan.app'
 export const MARKS_FROM = '0.2.41'
 export const HUB_JOBS_FROM = '0.2.82'
+export const HUB_GUESTS_FROM = '0.2.178'
 export const SAYS_UNSURE_FROM = '0.2.167'
 export const SOURCES_FROM = '0.2.59'
+export const CONNECT_FROM = '0.2.181'
 
 export type InstallCommands = { unix: string; windows: string }
 

@@ -1,18 +1,16 @@
 import { useMemo } from 'react'
 import type { ActivityItem, Issue, IssueFilter, IssueListPrefs, Team } from '../../../../shared/index.ts'
-import { reviewIndex, todayDay, todayISO, weekEnd } from '../../lib/issueFields.ts'
+import { reviewIndex, todayDay } from '../../lib/issueFields.ts'
+import { applyFilters, dueBounds, dueBucket, isClosed, type ReviewIndex } from './issueFilters.ts'
 import { STATUSES, PRIORITIES, formatDate } from '../../design-system/index.ts'
 import { update, useStore, type AppState } from '../../lib/store.ts'
 import { isSubscribed, setStatus, setPriority, setAssignee, setProject } from '../issue/lib.ts'
 
 type Prefs = Omit<IssueListPrefs, 'completed'> & { completed: IssueListPrefs['completed'] | boolean }
 type PrefsChange = Partial<Prefs> | ((cur: Prefs) => Partial<Prefs>)
-type ReviewIndex = ReturnType<typeof reviewIndex>
-type ReviewEntry = ReviewIndex extends Map<string, infer E> ? E : never
 type Named = { id: string; name: string }
 type Ctx = { people: readonly Named[]; labels: readonly (Named & { color: string })[]; projects: readonly Named[]; teams?: readonly Team[] | undefined }
 type ViewRecord = { kind: string; spec?: IssueFilter[] | undefined; rules?: string[] | undefined; team?: string | null | undefined; prefs?: Partial<Prefs> | undefined }
-type Bounds = ReturnType<typeof dueBounds>
 type Group = {
   key: string
   label: string | null
@@ -33,7 +31,7 @@ type TreeRow = { issue: Issue; depth: number; last: boolean; parentTitle: string
 type Setter = (ids: readonly string[], value: string | null) => void
 
 export const ME = 'mv'
-const CLOSED = ['done', 'canceled']
+export { applyFilters, dueBounds, dueBucket, isClosed }
 
 export const GROUPINGS = [
   { id: 'none', label: 'No grouping' },
@@ -139,8 +137,6 @@ export function setFilters(scope: string, fn: IssueFilter[] | ((cur: IssueFilter
   })
 }
 
-export const isClosed = (i: Pick<Issue, 'status'>): boolean => CLOSED.includes(i.status)
-
 export const COMPLETED_WINDOWS = [
   { id: 'all', label: 'All' },
   { id: 'day', label: 'Past day', days: 1 },
@@ -167,42 +163,6 @@ export function useReviewIndex() {
   const sessions = useStore(s => s.agentSessions)
   const me = useStore(s => s.session.me)
   return useMemo(() => reviewIndex(reviews, sessions, me), [reviews, sessions, me])
-}
-
-export function dueBounds() {
-  const today = todayDay()
-  const monthStart = today - Number(todayISO().slice(8, 10)) + 1
-  return { today, weekEnd: weekEnd(), monthStart, monthEnd: monthStart + 30 }
-}
-export function dueBucket(i: Pick<Issue, 'dueSort' | 'status'>, bounds: Bounds = dueBounds()): string {
-  if (i.dueSort == null) return 'none'
-  if (i.dueSort < bounds.today) return isClosed(i) ? 'earlier' : 'overdue'
-  if (i.dueSort <= bounds.weekEnd) return 'week'
-  return 'later'
-}
-
-function valuesMatch(f: IssueFilter, i: Issue, review: ReviewEntry | undefined, bounds: Bounds): boolean {
-  const v: readonly unknown[] = f.values
-  const states: ReadonlySet<string> | undefined = review?.states
-  switch (f.field) {
-    case 'team': return v.includes(i.team)
-    case 'status': return v.includes(i.status)
-    case 'priority': return v.includes(i.priority || 'none')
-    case 'owner': return v.includes(i.assignee ?? 'none')
-    case 'prepared': return v.includes(review?.by ?? (i.draft ? 'legan' : i.assignee))
-    case 'creator': return v.includes(i.creator)
-    case 'review': return f.values.some(r => states?.has(r))
-    case 'labels': return (i.labels || []).some(l => v.includes(l))
-    case 'project': return v.includes(i.project ?? 'none')
-    case 'due': { const b = dueBucket(i, bounds); return v.includes(b === 'earlier' ? 'overdue' : b) || (v.includes('month') && i.dueSort != null && i.dueSort >= bounds.monthStart && i.dueSort <= bounds.monthEnd) }
-    case 'text': return v.every(t => (i.id + ' ' + i.title).toLowerCase().includes(String(t).toLowerCase()))
-    default: return true
-  }
-}
-export function applyFilters(issues: Issue[], filters: readonly IssueFilter[], index?: ReviewIndex): Issue[] {
-  if (!filters.length) return issues
-  const bounds = dueBounds()
-  return issues.filter(i => filters.every(f => valuesMatch(f, i, index?.get(i.id), bounds) !== !!f.not))
 }
 
 export function filterLabel(f: IssueFilter, state: Ctx): string {

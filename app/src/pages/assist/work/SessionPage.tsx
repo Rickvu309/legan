@@ -13,7 +13,8 @@ import { computersOf, modelName, modelsOf } from '../../../lib/agent/computer.ts
 import { AccountLine, usesText } from '../AccountLine.tsx'
 import { useWorkTarget } from '../workTarget.ts'
 import { dayAt, duration, useMinute } from '../time.ts'
-import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useCheckingOn, useWaiting } from '../SessionView.tsx'
+import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useCheckingOn } from '../SessionView.tsx'
+import { useWaiting } from '../../../lib/waiting/waiting.ts'
 import { sessionDocumentIds, useSessionDocuments } from '../sessionDocuments.ts'
 import { DocumentPane } from './DocumentPane.tsx'
 import { SlideSteps, useBuildingDeck } from './buildingDeck.ts'
@@ -257,7 +258,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
           <div ref={column} className="as-sess-col as-ses-col">
             {stamp && <div className="as-stamp">{stamp}</div>}
             <SessionActivities session={session} showRequest openDocument={pane.document} onOpenDocument={id => pane.show(id)}
-              onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); reply.current?.focus() }} />
+              onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); reply.current?.focus() }} replyBox={reply} />
             <SessionFiles session={session} />
             <SlideSteps session={session} onCount={setSlideSteps} />
           </div>

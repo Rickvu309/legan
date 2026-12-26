@@ -69,6 +69,14 @@ export function Insights({ issues, state, onClose }: { issues: Issue[]; state: C
     if (slice === 'label') return state.labels.find(l => l.id === g.key)?.color ?? 'var(--chart-neutral)'
     return RAMP[0]
   }
+  const barOf = (g: { key: string; items: Issue[] }) => {
+    if (segment === 'none') return <i style={{ background: colorOf(g), flex: 1 }} />
+    const counts = new Map(groupIssues(g.items, segment, state).map(x => [x.key, x.count]))
+    return segs.map((s, k) => {
+      const count = counts.get(s.key)
+      return count ? <i key={s.key} title={`${s.label}: ${count}`} style={{ background: RAMP[k % RAMP.length], flex: count }} /> : null
+    })
+  }
   const glyphOf = (g: { key: string }) => slice === 'status' ? <StatusIcon status={g.key} />
     : slice === 'priority' ? <PriorityIcon priority={g.key} />
     : slice === 'label' && g.key !== 'none' ? <span className="il-dot" style={{ background: colorOf(g) }} />
@@ -131,10 +139,7 @@ export function Insights({ issues, state, onClose }: { issues: Issue[]; state: C
               <div key={g.key} className="il-col" title={`${g.label}: ${g.n}`}>
                 <div className="il-col-plot">
                   <div className="il-bar" style={{ height: `${(g.n / top) * 100}%` }}>
-                    {segment === 'none' ? <i style={{ background: colorOf(g), flex: 1 }} /> : segs.map((s, k) => {
-                      const c = groupIssues(g.items, segment, state).find(x => x.key === s.key)?.count || 0
-                      return c ? <i key={s.key} title={`${s.label}: ${c}`} style={{ background: RAMP[k % RAMP.length], flex: c }} /> : null
-                    })}
+                    {barOf(g)}
                   </div>
                 </div>
                 <div className="il-col-tick">{glyphOf(g) ?? <span className="il-col-label">{g.label}</span>}</div>

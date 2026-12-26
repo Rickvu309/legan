@@ -27,6 +27,8 @@ import { modelsOf } from '../../lib/agent/computer.ts'
 import { AccountLine, usesText } from './AccountLine.tsx'
 import { useWorkTarget } from './workTarget.ts'
 import { documentRun } from '../workspace/documents/index.ts'
+import { useWaiting } from '../../lib/waiting/waiting.ts'
+import { lower } from './work/sendReason.ts'
 import { useReplySources } from './replySources.ts'
 import { keepExtras, useKeptExtras } from './keptExtras.ts'
 import { documentMark } from '../../lib/documentMark.ts'
@@ -571,7 +573,9 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   }, [st.quoteKey])
   useToastClearance(footer)
   const historyMenu = usePopover<HTMLButtonElement>()
-  const holder = useStore(s => !dropped && st.document ? documentRun(s, st.document)?.id ?? null : null)
+  const holding = useStore(s => !dropped && st.document ? documentRun(s, st.document) : null)
+  const holder = holding?.id ?? null
+  const holderWaits = useWaiting(holding)
   const started = !!chat || !!session
   const title = session ? sessionName(session as Parameters<typeof sessionName>[0], issue) : chat?.title || st.title || 'New chat'
   const shown = session ?? chat
@@ -697,7 +701,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       {session && (
         <RecordLinks value={place && factory ? factory.link : null}>
         <div className="ap-session">
-          <SessionActivities session={session} onChoose={choice => { followUp(session.id, choice, { factory: about }) }} onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); input.current?.focus({ preventScroll: true }) }} />
+          <SessionActivities session={session} onChoose={choice => { followUp(session.id, choice, { factory: about }) }} onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); input.current?.focus({ preventScroll: true }) }} replyBox={input} />
           <SessionFiles session={session} />
         </div>
         </RecordLinks>
@@ -721,7 +725,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       )}
       {!session && holder && toldHeld && (
         <p className="ap-held" role="status">
-          <span>Legan is still working on this document.</span>
+          <span>{holderWaits ? `Legan is ${lower(holderWaits.label)}.` : 'Legan is still working on this document.'}</span>
           <Button size="sm" kind="ghost" onClick={() => showChat({ session: holder, issue: st.issue, document: st.document, team: st.team, project: st.project })}>Open its chat</Button>
         </p>
       )}

@@ -19,14 +19,24 @@ interface StandInChannelsOptions {
   senders?: StandInSender[]
   held?: StandInHeldMail[]
   telegram?: object
+  points?: 'here' | 'elsewhere' | 'unknown'
 }
 
-export function standInChannels({ address, senders = [], held = [], telegram = { available: false } }: StandInChannelsOptions): () => void {
+export function standInChannels({ address, senders = [], held = [], telegram = { available: false }, points = 'here' }: StandInChannelsOptions): () => void {
   const real = globalThis.fetch
   let known = senders
+  let bot = telegram
+  let pointing = points
   globalThis.fetch = async (url: RequestInfo | URL, init: RequestInit = {}) => {
     const path = new URL(String(url), location.origin).pathname
-    if (path === '/api/channels') return json(200, { email: { available: true, address, senders: known }, telegram })
+    if (path === '/api/channels') return json(200, { email: { available: true, address, senders: known }, telegram: bot })
+    if (path === '/api/channels/telegram/bot/points') return json(200, { points: pointing })
+    if (path === '/api/channels/telegram/bot' && init.method === 'POST' && 'bot' in bot) {
+      const again = { ...(bot.bot as object), connectedAt: new Date().toISOString() }
+      bot = { ...bot, bot: again }
+      pointing = 'here'
+      return json(201, { bot: again })
+    }
     if (path === '/api/channels/email/held') return json(200, { held })
     const allow = /^\/api\/channels\/email\/held\/([^/]+)\/allow$/.exec(path)
     const mail = allow && init.method === 'POST' && held.find(m => m.id === decodeURIComponent(allow[1] ?? '') && m.reason === 'unknown_sender')

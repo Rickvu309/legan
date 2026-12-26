@@ -68,10 +68,10 @@ function marker(dir) {
 }
 
 function livingIn(t, home) {
-  const own = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME }
+  const own = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL }
   const set = env => { for (const [key, value] of Object.entries(env)) if (value === undefined) delete process.env[key]; else process.env[key] = value }
   t.after(() => set(own))
-  set({ HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, '.config') })
+  set({ HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, '.config'), GIT_CONFIG_GLOBAL: undefined })
 }
 
 test('two results that change the same lines collide, and the file is named', async t => {
@@ -315,6 +315,14 @@ test('out of time is unknown, for one comparison and for all of them', async t =
   const { ask, first, temp } = project(t)
   for (const limits of [{ each: 0 }, { all: 0 }]) assert.deepEqual(await ask(first, { main: first }, { limits }), [{ name: 'main', unknown: 'too_slow' }])
   assert.deepEqual(readdirSync(temp), [])
+})
+
+test('a computer’s clock that jumps ends no comparison', async t => {
+  const { ask, first } = project(t)
+  const day = 24 * 60 * 60 * 1000
+  let jumps = 0
+  t.mock.method(Date, 'now', () => day * ++jumps)
+  assert.deepEqual(await ask(first, { main: first }), [{ name: 'main', fits: true }])
 })
 
 test('a Git that hangs is ended at the time limit', { skip: !UNIX && 'the stand-in for Git is a shell script' }, async t => {
