@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RunId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
-import { setup } from './testing/setup.ts'
+import { CLAUDE, setup } from './testing/setup.ts'
 
 const BESIDE = { text: 'Beside the request', given: ['SAID-1'] }
 
@@ -129,15 +129,18 @@ test('ten minutes after its lookup first failed, work ends and says what to do; 
 })
 
 const SESSION = '0b9f5a52-7c55-4f0e-9d0e-2f8a4f1f6a11'
+const OTHER_SESSION = '0b9f5a52-7c55-4f0e-9d0e-2f8a4f1f6a12'
 const FAILED = { type: 'failed', error: 'Out of credit' }
 const QUESTION = 'I’m not sure what we agreed for this. Please write the whole request in one sentence.'
+const AGENTS = [CLAUDE, { id: 'codex', name: 'Codex', version: '0.177.3' }]
 const times = (prompt: string) => prompt.split('Agreed').length - 1
 
 async function followed() {
   const s = await setup()
   const { accountId } = await testSignIn(s.app, s.platform)
-  const { token } = await s.pair(accountId)
-  await s.poll(token)
+  const { token, machineId } = await s.pair(accountId)
+  const claim = async (from: string) => (await s.poll(from, [], AGENTS)).flatMap(command => command.type === 'run' ? [command.run] : [])
+  await claim(token)
   const answers: Record<string, string | null> = { 'channels:inb_1': 'Agreed' }
   const gone = new Set<string>()
   const alone = new Set<string>()
@@ -149,9 +152,9 @@ async function followed() {
     if (alone.has(run.requestId)) return 'alone'
     return text ? { text, given: ['SAID-1'] } : null
   })
-  const start = (n: number, message = `Message ${n}`) => s.start(accountId, { requestId: `channels:inb_${n}`, sessionId: 'ses_1', message })
+  const start = (n: number, message = `Message ${n}`, more: Pick<Parameters<typeof s.start>[1] & object, 'machineId' | 'agent'> = {}) => s.start(accountId, { requestId: `channels:inb_${n}`, sessionId: 'ses_1', message, ...more })
   const take = async (from = token) => {
-    const [run] = await s.claim(from)
+    const [run] = await claim(from)
     assert.ok(run, 'nothing was claimed')
     return run
   }
@@ -162,11 +165,11 @@ async function followed() {
     return run
   }
   const asks = async (id: RunId, from = token) => {
-    assert.deepEqual(await s.claim(from), [], 'nothing goes to a computer')
+    assert.deepEqual(await claim(from), [], 'nothing goes to a computer')
     const run = await s.runs.get(accountId, id)
     assert.deepEqual([run?.state, run?.question], ['waiting_input', QUESTION])
   }
-  return { ...s, accountId, token, asked, answers, gone, alone, start, take, end, asks }
+  return { ...s, accountId, token, machineId, asked, answers, gone, alone, start, take, end, asks }
 }
 
 for (const how of ['failed', 'was stopped', 'was lost'] as const) test(`work after work that ${how} gets its material, with the words that came with it`, async () => {
@@ -284,6 +287,82 @@ test('the next request after work whose agreement is gone leads to the question'
   await s.asks((await s.start(2, 'try again')).id)
 })
 
+for (const agent of ['claude', 'codex'] as const) test(`the next request in the same conversation of ${agent} leads to the question once the agreement is gone, and the answer starts a new conversation in the same folder`, async () => {
+  const s = await followed()
+  await s.start(1, 'Yes, do that', { agent })
+  const first = await s.end(FAILED, { sessionId: SESSION, read: true })
+  s.gone.add('channels:inb_1')
+  const { id } = await s.start(2, 'try again', { agent })
+  await s.asks(id)
+  assert.deepEqual((await s.platform.db.query('select 1 from runs_runs where agent_session_id = $1 or (id = $2 and agent_session_id is not null)', [SESSION, id])).rows, [])
+  await s.runs.answer(s.accountId, id, { text: 'Cut the memo to half a page', requestId: 'channels:inb_3' })
+  const answered = await s.end(FAILED, { sessionId: OTHER_SESSION, read: true })
+  assert.equal(answered.resumeSessionId, undefined)
+  assert.match(answered.prompt, /Cut the memo to half a page[^]*don’t say on their own what to do, change nothing/)
+  assert.equal(answered.folder, first.folder)
+  await s.start(4, 'go on', { agent })
+  assert.equal((await s.take()).resumeSessionId, OTHER_SESSION)
+})
+
+test('the conversation on another computer is not gone on with either after the question', async () => {
+  const s = await followed()
+  const desk = await s.pair(s.accountId, 'Desk')
+  await s.poll(desk.token)
+  await s.start(1)
+  await s.end(FAILED, { sessionId: SESSION, read: true })
+  s.gone.add('channels:inb_1')
+  const { id } = await s.start(2, 'try again', { machineId: desk.machineId })
+  await s.asks(id, desk.token)
+  await s.start(3, 'Cut the memo to half a page', { machineId: s.machineId })
+  assert.equal((await s.take()).resumeSessionId, undefined)
+})
+
+test('a question of the agent itself is answered in the same conversation', async () => {
+  const s = await followed()
+  await s.start(1)
+  const { id } = await s.end({ type: 'question', text: 'Which part?' }, { sessionId: SESSION, read: true })
+  await s.runs.answer(s.accountId, id, { text: 'The first one', requestId: 'channels:inb_2' })
+  assert.equal((await s.take()).resumeSessionId, SESSION)
+})
+
+for (const [way, gone] of [['is deleted', 'channels:inb_1'], ['is still there', null]] as const) test(`work far down a conversation ${gone ? 'leads to the question' : 'goes on'} when the agreement at its start ${way}`, async () => {
+  const s = await followed()
+  const { id } = await s.start(1)
+  await s.end(FAILED)
+  await s.runs.rerun(s.accountId, id, { requestId: 'again' })
+  await s.end(FAILED, { sessionId: SESSION, read: true })
+  for (const n of [2, 3]) {
+    await s.start(n, 'try again')
+    assert.equal((await s.end(FAILED, { sessionId: SESSION, read: true })).resumeSessionId, SESSION)
+  }
+  if (gone) s.gone.add(gone)
+  const last = await s.start(4, 'try again')
+  if (gone) return s.asks(last.id)
+  assert.equal((await s.take()).resumeSessionId, SESSION)
+})
+
+test('work goes on in a conversation that was given the agreement of work before it only while that is there', async () => {
+  const s = await followed()
+  await s.start(1)
+  await s.end(FAILED)
+  await s.start(2, 'try again')
+  assert.equal(times((await s.end(FAILED, { sessionId: SESSION, read: true })).prompt), 1)
+  await s.start(3, 'try again')
+  assert.equal((await s.end(FAILED, { sessionId: SESSION, read: true })).resumeSessionId, SESSION)
+  s.gone.add('channels:inb_1')
+  await s.asks((await s.start(4, 'try again')).id)
+})
+
+test('work whose first run was erased leads to the question', async () => {
+  const s = await followed()
+  await s.start(1)
+  await s.end(FAILED, { sessionId: SESSION, read: true })
+  await s.start(2, 'try again')
+  await s.end(FAILED, { sessionId: SESSION, read: true })
+  await s.platform.db.query("delete from runs_runs where request_id = 'channels:inb_1'")
+  await s.asks((await s.start(3, 'try again')).id)
+})
+
 test('work that got its material from the work before it leads to the question when it is tried again', async () => {
   const s = await followed()
   await s.start(1)
@@ -314,6 +393,30 @@ for (const [what, change] of [
   const next = await s.start(2)
   if (!change) await s.platform.db.query("update runs_runs set mode = 'outside' where id = $1", [next.id])
   await s.asks(next.id)
+})
+
+test('work that answers the question gets the files from another computer when the question came before its computer confirmed the work', async () => {
+  const s = await followed()
+  const desk = await s.pair(s.accountId, 'Desk')
+  await s.poll(desk.token)
+  await s.start(1)
+  const first = await s.take()
+  const form = new FormData()
+  for (const [name, value] of Object.entries({ leaseToken: first.leaseToken, path: 'memo.md' })) form.set(name, value)
+  form.set('file', new Blob(['The memo']), 'memo.md')
+  const saved = await s.app.request(`/api/runner/runs/${first.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${s.token}` }, body: form })
+  const { fileId } = (await saved.json()) as { fileId: string }
+  assert.equal((await s.report(s.token, first.id, first.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'Written', files: [fileId] }])).status, 200)
+  s.answers['channels:inb_2'] = 'Its own'
+  const { id } = await s.start(2, 'Shorten it', { machineId: desk.machineId })
+  assert.deepEqual((await s.take(desk.token)).inputs.map(file => file.path), ['memo.md'])
+  s.gone.add('channels:inb_2')
+  s.platform.clock.advance(20_000)
+  await s.asks(id, desk.token)
+  await s.runs.answer(s.accountId, id, { text: 'Cut the memo to half a page', requestId: 'channels:inb_3' })
+  const answered = await s.take(desk.token)
+  assert.match(answered.prompt, /Cut the memo to half a page/)
+  assert.deepEqual(answered.inputs.map(file => file.path), ['memo.md'])
 })
 
 test('a computer that holds the conversation goes on without the material, another one starts afresh with it, once', async () => {

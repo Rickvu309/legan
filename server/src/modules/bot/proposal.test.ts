@@ -194,6 +194,17 @@ for (const [what, statement, left] of [
   assert.equal((rows[0] as { step: { proposal_id: string | null } }).step.proposal_id, null, 'only that there was one is kept')
 })
 
+for (const [what, change] of [['is Legan’s own', "origin = 'outside'"], ['came only from the person’s own words', 'own_only = null']] as const) test(`a proposal is handed over only while its record says that it ${what}`, async t => {
+  const c = await proposing(t)
+  await c.propose()
+  const yes = await c.turn('Yes, do that')
+  await yes.start()
+  await yes.reply('All right.')
+  assert.match((await c.handed(c.taken.flat())) ?? '', /I would cut/)
+  await c.db.query(`update bot_entries set ${change} where kind = 'question'`)
+  assert.equal(await c.handed(c.taken.flat()), 'gone')
+})
+
 for (const [how, replies] of [['said right after it', false], ['that replies to it after a notice', true]] as const) test(`a “yes” ${how} takes a proposal along only while what it was made from can be read`, async t => {
   const c = await proposing(t)
   await c.item('ISS-1', false)
