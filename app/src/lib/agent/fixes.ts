@@ -39,10 +39,39 @@ profile bwrap /usr/bin/bwrap flags=(unconfined) {
 EOF
 sudo systemctl reload apparmor`
 
-export const BUILD_STEPS: AgentStep[] = [
-  { title: 'Install bubblewrap and socat', text: 'The safety sandbox is made with these two small tools. Run this on that computer.', command: 'sudo apt install bubblewrap socat' },
-  { title: 'Allow bubblewrap in AppArmor', text: 'Ubuntu’s AppArmor stops apps from creating user namespaces. This lets bubblewrap, and the commands it starts, create them.', command: BWRAP_PROFILE },
-]
+type Os = string | null | undefined
+
+const isMac = (os: Os): boolean => /^mac/i.test(os ?? '')
+const isUbuntu = (os: Os): boolean => /^ubuntu\b/i.test(os ?? '')
+const isDebian = (os: Os): boolean => /^debian\b/i.test(os ?? '')
+
+export const buildSteps = (os: Os): AgentStep[] => {
+  const title = 'Install bubblewrap and socat'
+  const text = 'The safety sandbox is made with these two small tools.'
+  const install: AgentStep = isUbuntu(os) || isDebian(os)
+    ? { title, text: `${text} Run this on that computer.`, command: 'sudo apt install bubblewrap socat' }
+    : { title, text: `${text} Install them on that computer with your system’s package manager.` }
+  return isUbuntu(os) ? [
+    install,
+    { title: 'Allow bubblewrap in AppArmor', text: 'Ubuntu’s AppArmor stops apps from creating user namespaces. This lets bubblewrap, and the commands it starts, create them.', command: BWRAP_PROFILE },
+  ] : [install]
+}
+
+export function agentSandboxSteps(os: Os, id: AgentId): AgentStep[] {
+  const { label } = AGENTS[id]
+  if (isMac(os)) return []
+  if (isUbuntu(os)) return [
+    { title: 'Install bubblewrap and Ubuntu’s rules', text: `${label} uses bubblewrap, a small tool, to build its sandbox. The second package holds Ubuntu’s own rule for it.`, command: 'sudo apt install bubblewrap apparmor-profiles' },
+    { title: 'Load Ubuntu’s rule for bubblewrap', text: 'Ubuntu’s AppArmor stops apps from creating user namespaces. Its own rule lets bubblewrap create them for a sandbox.', command: LOAD_UBUNTU_RULE },
+  ]
+  const [title, text] = ['Install bubblewrap', `${label} uses this small tool to build its sandbox.`]
+  return [isDebian(os) ? { title, text, command: 'sudo apt install bubblewrap' } : { title, text: `${text} Install it with your system’s package manager.` }]
+}
+
+const sandboxText = (os: Os, label: string): string => {
+  const why = isUbuntu(os) ? ': bubblewrap isn’t installed, and Ubuntu restricts the user namespaces it needs' : ''
+  return `${label} saves files from inside a ${isMac(os) ? '' : 'bubblewrap '}sandbox, and the sandbox can’t start here${why}. Legan never runs ${label} without its sandbox.`
+}
 
 export function agentIssue(c: Partial<Pick<ThisComputer, 'agents' | 'os'>>, id: AgentId): AgentProblem | null {
   const a = AGENTS[id]
@@ -66,12 +95,8 @@ export function agentIssue(c: Partial<Pick<ThisComputer, 'agents' | 'os'>>, id: 
   }
   if (st.state === 'sandbox') return {
     title: `${a.label} can’t write files on this computer`,
-    text: `${a.label} saves files from inside a bubblewrap sandbox, and the sandbox can’t start here: bubblewrap isn’t installed, and Ubuntu restricts the user namespaces it needs. Legan never runs ${a.label} without its sandbox.`,
-    steps: [
-      { title: 'Install bubblewrap and Ubuntu’s rules', text: `${a.label} uses bubblewrap, a small tool, to build its sandbox. The second package holds Ubuntu’s own rule for it.`, command: 'sudo apt install bubblewrap apparmor-profiles' },
-      { title: 'Load Ubuntu’s rule for bubblewrap', text: 'Ubuntu’s AppArmor stops apps from creating user namespaces. Its own rule lets bubblewrap create them for a sandbox.', command: LOAD_UBUNTU_RULE },
-      check,
-    ],
+    text: sandboxText(c.os, a.label),
+    steps: [...agentSandboxSteps(c.os, id), check],
   }
   return null
 }

@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import type { AgentAccount, AiSource, Computer, Hub } from '../../../../shared/index.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { chosenComputer } from '../../lib/agent/computer.ts'
-import { computerLine, checkWords, computerMark, givenName, problemsFirst, repositoryName, sandboxSteps } from './computerFacts.ts'
+import { computerLine, checkWords, computerMark, givenName, problemsFirst, repositoryName } from './computerFacts.ts'
+import { buildSteps } from '../../lib/agent/fixes.ts'
 
 const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }
 const codex = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
@@ -137,12 +138,12 @@ test('a problem Legan doesn’t know, or a word every object answers to, is said
 })
 
 test('the steps for the safety sandbox fit the system: Ubuntu gets both commands, Debian the first, any other only the names', () => {
-  const steps = (os: string | null) => sandboxSteps(os).map(({ title, command }) => [title, command?.split('\n')[0]])
+  const steps = (os: string | null) => buildSteps(os).map(({ title, command }) => [title, command?.split('\n')[0]])
   const INSTALL = ['Install bubblewrap and socat', 'sudo apt install bubblewrap socat']
-  assert.deepEqual(steps('Ubuntu 24.04.1 LTS'), [INSTALL, ['Allow bubblewrap in AppArmor', "sudo tee /etc/apparmor.d/bwrap > /dev/null <<'EOF'"]])
+  assert.deepEqual(steps('Ubuntu 24.04.1 LTS'), [INSTALL, ['Allow bubblewrap in AppArmor', 'if [ -e /etc/apparmor.d/bwrap-userns-restrict ]; then']])
   assert.deepEqual(steps('Debian GNU/Linux 12 (bookworm)'), [INSTALL])
   for (const os of ['Fedora Linux 43 (Workstation Edition)', 'Arch Linux', 'Linux', '', null]) {
     assert.deepEqual(steps(os), [['Install bubblewrap and socat', undefined]], String(os))
-    assert.match(sandboxSteps(os)[0]!.text, /with your system’s package manager\.$/)
+    assert.match(buildSteps(os)[0]!.text, /with your system’s package manager\.$/)
   }
 })
