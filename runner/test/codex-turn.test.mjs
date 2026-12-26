@@ -1,7 +1,7 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { answerLine, builtSaid, codexTurn, faultLines, keyLooks, lookReport, ranLine, refusedLines, startsLine } from '../install/codex-turn.mjs'
+import { answerLine, builtSaid, codexAnswers, codexTurn, endOf, faultLines, keyLooks, lookReport, ranLine, refusedLines, startsLine } from '../install/codex-turn.mjs'
 
 function codex(parts) {
   const input = []
@@ -35,6 +35,50 @@ test('what a command prints is never taken for a word of Codex', () => {
 test('the head of every part is kept beside the answer', () => {
   const part = (head, said) => ({ type: 'function_call_output', output: `${head}\nOutput:\n${said}` })
   assert.equal(codexTurn([part('Process running with session ID 7', 'one'), part('Process exited with code 0', 'two')], 'look').heads, 'Process running with session ID 7\nProcess exited with code 0\n')
+})
+
+function standIn(commands, limit) {
+  const input = [{ type: 'message', role: 'user' }]
+  const asked = []
+  for (let turn = 0; ;) {
+    const { answers, more } = codexAnswers(input, limit)
+    if (!more && turn === commands.length) return { answers: [...answers.values()], asked }
+    const { call_id, name } = more ?? { call_id: `call_${++turn}`, name: 'exec_command' }
+    if (more) assert.deepEqual(JSON.parse(more.arguments), { session_id: turn, chars: '' })
+    asked.push([call_id, name])
+    const parts = commands[turn - 1]
+    const at = asked.filter(([id]) => id.split('-')[0] === `call_${turn}`).length - 1
+    const ends = parts.at(-1) !== null && at >= parts.length - 1
+    input.push({ type: 'function_call', call_id, name }, { type: 'function_call_output', call_id, output: `Chunk ID: a1\nWall time: 10.0 seconds\n${ends ? 'Process exited with code 0' : `Process running with session ID ${turn}`}\nOutput:\n${parts[at] ?? ''}` })
+  }
+}
+
+test('a command that runs longer than Codex waits is asked again until it ends, and its answer is whole', () => {
+  const slow = [['', 'an alias\ngit-', 'ended-0\n']]
+  assert.deepEqual(standIn(slow, 0).answers.map(({ said, open }) => [said, open]), [['', '1']])
+  const { answers, asked } = standIn(slow)
+  assert.deepEqual(answers.map(({ said, open, code, again }) => ({ said, open, code, again })), [{ said: 'an alias\ngit-ended-0\n', open: undefined, code: '0', again: 2 }])
+  assert.deepEqual(asked, [['call_1', 'exec_command'], ['call_1-again-1', 'write_stdin'], ['call_1-again-2', 'write_stdin']])
+})
+
+test('a command that ends at once is asked once, and every command keeps its place', () => {
+  const { answers, asked } = standIn([['one'], ['', 'two'], ['three']])
+  assert.deepEqual(answers.map(({ id, said, again }) => [id, said, again]), [['call_1', 'one', 0], ['call_2', 'two', 1], ['call_3', 'three', 0]])
+  assert.deepEqual(asked.map(([id]) => id), ['call_1', 'call_2', 'call_2-again-1', 'call_3'])
+})
+
+test('a command that never ends is asked a limited number of times, and the next one still gets its turn', () => {
+  const { answers, asked } = standIn([['a', null], ['two']], 3)
+  assert.deepEqual(answers.map(({ said, open, again }) => [said, open, again]), [['a', '1', 3], ['two', undefined, 0]])
+  assert.equal(asked.length, 5)
+  assert.equal(standIn([[null]]).asked.length, 13)
+})
+
+test('the end of an answer says how the command ended, without a key or a home folder', () => {
+  const hidden = { 'key-7': 'THE-KEY', '/Users/one': '~' }
+  assert.equal(endOf({ said: '', again: 12, open: '7' }, hidden), 'still running, asked again 12 times, its end: nothing')
+  assert.equal(endOf({ said: `${'long '.repeat(40)}\n/Users/one/x: key-7\ngit-ended-1\n`, again: 0, code: '0' }, hidden), `code 0, its end: ${`${'long '.repeat(40)}~/x: THE-KEY git-ended-1`.slice(-100)}`)
+  assert.equal(endOf({ said: 'no answer' }), 'its end: no answer')
 })
 
 const [USER, COMPUTER] = ['made-up-person', 'made-up-shelf.local']
@@ -84,5 +128,5 @@ test('the name of a fault is one short line that no reader counts as a check', (
   const lines = faultLines(['a file stays closed', `it builds: code 1\nFAIL  ${'more '.repeat(100)}`])
   assert.equal(lines[0], '  failed | a file stays closed')
   assert.match(lines[1], /^  failed \| it builds: code 1 FAIL more /)
-  assert.deepEqual([lines.length, lines[1].length, lines.join('\n').match(/^(pass|FAIL) /gm)], [2, 171, null])
+  assert.deepEqual([lines.length, lines[1].length, lines.join('\n').match(/^(pass|FAIL) /gm)], [2, 251, null])
 })
