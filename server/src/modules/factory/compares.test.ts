@@ -24,13 +24,13 @@ async function bench(count = 1) {
   const s = await setupPresses()
   const { clock, db } = s.platform
   const start = s.runs.start.bind(s.runs)
-  let made = 0
+  const made: string[] = []
   s.runs.start = async (...input) => {
     const run = await start(...input)
-    if (run.work?.action === 'compare') made += 1
+    if (run.work?.action === 'compare') made.push(run.id)
     return run
   }
-  const runsMade = () => made
+  const runsMade = () => made.length
   const open = await s.review(count)
   const first = open[0] ?? ''
   const fitsOf = async (id = first) => (await s.orderOf(id)).data.fits ?? null
@@ -61,7 +61,7 @@ async function bench(count = 1) {
     const due = (await row())?.due_at
     return due ? Math.round((due.getTime() - clock.now().getTime()) / MINUTE) : null
   }
-  return { ...s, clock, first, results: open, fitsOf, handed, round, later, answer, fail, merge, mergeAlso, runsMade, row, minutesLeft }
+  return { ...s, clock, first, results: open, fitsOf, handed, round, later, answer, fail, merge, mergeAlso, made, runsMade, row, minutesLeft }
 }
 
 test('after a merge the results that wait in the same repository are compared again, and the answer names its two commits', async () => {
@@ -250,4 +250,39 @@ test('a conflict that a comparison finds stops neither Accept nor Deliver, and n
   assert.deepEqual(runs.map(run => run.work?.action).toSorted(), ['build', 'deliver'])
   const told = JSON.stringify([preview, runs.map(({ work, prompt }) => [work, prompt])])
   for (const word of ['trunk-of-theirs', MAIN, 'collides']) assert.ok(!told.includes(word), word)
+})
+
+test('a comparison counts nowhere as a delivery: orders keep their stage, and can be canceled and delivered while it waits and while it runs', async () => {
+  const s = await bench(4)
+  const [reviewed = '', accepted = '', canceled = '', later = ''] = s.results
+  for (const id of [accepted, later]) assert.equal((await s.decide(id, { decision: 'accepted', acceptUnproved: true, note: '' })).status, 200)
+  await s.merge()
+  const deliveries = async () => (await s.records.snapshot(s.person.accountId)).records.filter(one => one.collection === 'workDeliveries').length
+  const known = await deliveries()
+  const seen = async () => {
+    assert.deepEqual((await s.runs.latest(s.person.accountId)).filter(run => s.made.includes(run.id)), [])
+    assert.equal(await deliveries(), known)
+    return Promise.all([reviewed, accepted].map(async id => {
+      const { stage, latestDelivery } = (await s.orderOf(id)).data
+      return [stage, latestDelivery ?? null]
+    }))
+  }
+  const untouched = [['review', null], ['accepted', null]]
+  const cancel = async (id: string) => (await s.post(`/factory/work-orders/${id}/cancel`)).status
+
+  await s.desk.claim([], { version: '9.0.0' })
+  await s.askGitHub()
+  assert.equal(s.runsMade(), 1)
+  assert.deepEqual([await seen(), await cancel(canceled)], [untouched, 200])
+
+  const out = await s.handed()
+  assert.ok(out)
+  assert.equal(await s.desk.report(out.spec, [{ seq: 1, type: 'started' }]), 200)
+  assert.deepEqual([await seen(), await cancel(later)], [untouched, 200])
+  assert.equal((await s.post(`/factory/attempts/${accepted}:1/deliver`)).status, 200)
+  const [run, ...rest] = await s.desk.claim([out.spec.id])
+  assert.ok(run?.work?.action === 'deliver')
+  assert.deepEqual([rest.length, await s.stage(accepted)], [0, 'delivering'])
+  await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: pullRequest({ branch: run.work.branch, seenAt: s.clock.now().toISOString() }) }])
+  assert.equal(await s.stage(accepted), 'delivered')
 })

@@ -100,7 +100,7 @@ test('builds that wait go out in the next poll, also behind more comparisons tha
   }
   assert.deepEqual(builds.map(one => one.queuedReason), [null, null])
   const taken = (await s.poll()).map(one => one.id)
-  assert.deepEqual([taken.length, builds.every(one => taken.includes(one.id)), taken.filter(id => compares.includes(id)).length], [5, true, 3])
+  assert.deepEqual([taken.length, builds.every(one => taken.includes(one.id)), taken.filter(one => compares.includes(one)).length], [5, true, 3])
 })
 
 test('a comparison may send no files', async () => {

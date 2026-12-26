@@ -60,6 +60,29 @@ test('a commit that Legan did not build here is said to be gone, and the others 
   assert.deepEqual(fits, [{ branch: 'main', answer: 'unknown', why: 'gone' }, { branch: 'main', answer: 'unknown', why: 'gone' }, { branch: 'main', commit: b.first, answer: 'yes' }])
 })
 
+function shallow(dir, name, files) {
+  const { bare, folder: source, key } = repository(dir, `${name}-source`, files)
+  commit(source, { 'src/later.js': 'x\n' })
+  run(source, 'push', '-q', 'origin', 'main')
+  const folder = join(dir, name)
+  const url = `https://${key}.git`
+  run(dir, 'clone', '-q', '--depth', '1', `file://${bare}`, folder)
+  for (const [setting, value] of [['user.name', 'An'], ['user.email', 'an@kestrel.example'], ['commit.gpgsign', 'false'], [`url.file://${bare}.insteadOf`, url]]) run(folder, 'config', setting, value)
+  run(folder, 'remote', 'set-url', 'origin', url)
+  return { bare, folder, source, key, first: run(folder, 'rev-parse', 'HEAD') }
+}
+
+test('in a shallow clone of one commit the results are compared with what was merged since, and the clone stays shallow', UNIX, async t => {
+  const b = await comparing(t, { sourceIn: shallow })
+  const results = [await b.built(1, change('src/sum.js', 'ours\n')), await b.built(2, change('src/other.js', 'x\n'))]
+  const pushed = commit(b.source, { 'src/sum.js': 'theirs\n' }, 'Merged')
+  run(b.source, 'push', '-q', 'origin', 'main')
+  const at = { branch: 'main', commit: pushed }
+  assert.deepEqual(await b.compared(results), [{ ...at, answer: 'no', files: ['src/sum.js'] }, { ...at, answer: 'yes' }])
+  assert.equal(run(b.folder, 'rev-parse', '--is-shallow-repository'), 'true')
+  assert.equal(run(b.folder, 'rev-list', '--count', 'main'), '1')
+})
+
 test('while a comparison waits for a remote that doesn’t answer, a build of the same repository starts and ends', UNIX, async t => {
   const b = await comparing(t, { compareFetchMs: 60_000 })
   const mine = await b.built(1, change('src/other.js', 'x\n'))
