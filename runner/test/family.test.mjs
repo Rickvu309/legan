@@ -26,7 +26,7 @@ async function madeUpComputer(t, platform) {
   const lists = []
   const waiting = []
   const on = { signal() {} }
-  const state = { holds: false, hangs: false }
+  const state = { holds: false, silent: () => false, fails: () => false, listMs: 10 }
   const began = Math.floor(Date.now() / 1000)
   let clock = 1000
   const begins = (pid, { parent = 1, group = pid, at = 60, marked = false } = {}) => there.set(pid, { parent, group, at, marked })
@@ -48,13 +48,13 @@ async function madeUpComputer(t, platform) {
   const real = { execFile: child.execFile, readFileSync: fs.readFileSync, readdirSync: fs.readdirSync }
   child.execFile = (file, args, options, done) => {
     assert.equal(file, '/bin/ps')
-    clock += 10
-    const list = said(args.includes('-Eww'))
+    const marks = args.includes('-Eww')
+    const list = said(marks)
     lists.push(list)
-    if (state.hangs && options.timeout && lists.length < 40) {
-      clock += options.timeout
-      setImmediate(() => done(new Error('No answer in time')))
-    } else if (state.holds) waiting.push(() => done(null, list, ''))
+    const late = lists.length < 40 && (state.silent(marks) || state.listMs > options.timeout)
+    clock += late ? options.timeout : state.listMs
+    if (late || state.fails(marks)) setImmediate(() => done(new Error('No answer in time')))
+    else if (state.holds) waiting.push(() => done(null, list, ''))
     else setImmediate(() => done(null, list, ''))
     return { pid: 0 }
   }
@@ -172,7 +172,7 @@ test('the end of a run waits for a look that has begun, and uses what it saw', a
 test('a list of processes that never comes is given up in time, and the end says that something may be left', async t => {
   const mac = await madeUpComputer(t, 'darwin')
   mac.begins(FIRST, { parent: ROOT })
-  mac.state.hangs = true
+  mac.state.silent = () => true
   assert.equal(await mac.family(ROOT, MARK).end(), 1)
 })
 
@@ -183,4 +183,73 @@ test('a process that ends by itself just before its turn does no harm', async t 
   mac.on.signal = (name, pid) => { if (name === 'SIGKILL' && pid === FIRST) mac.goes(SECOND) }
   assert.equal(await mac.family(ROOT, MARK).end(), 0)
   assert.deepEqual(mac.left(), [])
+})
+
+test('what the last list shows is ended and counted', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  mac.state.listMs = 2600
+  mac.on.signal = (name, pid) => { if (name === 'SIGKILL' && pid === FIRST) mac.begins(SECOND, { group: FIRST, at: LATER }) }
+  assert.equal(await mac.family(ROOT, MARK).end(), 1)
+  assert.deepEqual(mac.left(), [])
+  assert.equal(mac.lists.length, 3)
+})
+
+test('the end of a run says that something may be left when it could not look again', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  mac.state.listMs = 2600
+  mac.state.fails = () => mac.lists.length > 2
+  mac.on.signal = (name, pid) => { if (name === 'SIGSTOP' && pid === FIRST) mac.begins(SECOND, { group: FIRST, at: LATER }) }
+  assert.equal(await mac.family(ROOT, MARK).end(), 1)
+})
+
+test('a computer that is only slow with its list ends a run in full', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.state.listMs = 4900
+  mac.begins(FIRST, { parent: ROOT })
+  assert.equal(await mac.family(ROOT, MARK).end(), 0)
+  assert.deepEqual(mac.left(), [])
+})
+
+test('the end of a run ends what it knows, never a stranger, and says when something may be left', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  mac.begins(SECOND, { group: SECOND })
+  mac.begins(THIRD, { parent: FIRST, group: THIRD })
+  const run = mac.family(ROOT, MARK)
+  await run.look()
+  mac.goes(THIRD)
+  mac.begins(THIRD, { at: LATER })
+  mac.state.silent = marks => marks
+  assert.equal(await run.end(), 1)
+  assert.deepEqual(mac.left(), [SECOND, THIRD])
+})
+
+test('a number that was ended is not signalled again when no more lists come', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  mac.on.signal = (name, pid) => {
+    if (name !== 'SIGKILL') return
+    mac.begins(pid, { at: LATER })
+    mac.state.silent = () => true
+  }
+  assert.equal(await mac.family(ROOT, MARK).end(), 1)
+  assert.deepEqual(mac.sent, [`SIGSTOP ${FIRST}`, `SIGKILL ${FIRST}`])
+  assert.deepEqual(mac.left(), [FIRST])
+})
+
+test('when the full list comes again, the end of a run says what it shows', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  mac.state.fails = marks => marks && mac.left().length > 0
+  assert.equal(await mac.family(ROOT, MARK).end(), 0)
+  assert.deepEqual(mac.left(), [])
+})
+
+for (const [what, lists, starts] of [['nothing left', 1, () => {}], ['one process left', 3, mac => mac.begins(FIRST, { parent: ROOT })]]) test(`the end of an ordinary run with ${what} asks for ${lists === 1 ? 'one list' : `${lists} lists`}`, async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  starts(mac)
+  assert.equal(await mac.family(ROOT, MARK).end(), 0)
+  assert.equal(mac.lists.length, lists)
 })
