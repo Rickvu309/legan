@@ -22,6 +22,7 @@ export type DecksHandle = {
   edit(deck: DeckFile, edit: SlideEdit): Promise<EditOutcome>
   file(kind: 'pptx' | 'pdf', deck: DeckFile): Promise<Uint8Array>
   draft(accountId: AccountId, runId: string): Promise<DeckDraft | null>
+  hasDraft(tx: Tx, accountId: AccountId, runId: string): Promise<boolean>
   kept(tx: Tx, accountId: AccountId, runId: string): Promise<void>
   targets(provider: (accountId: AccountId, run: TargetRun, options: { tx: Tx }) => Promise<DeckTarget | null>): void
 }
@@ -235,6 +236,7 @@ export const decks: Module<DecksHandle> = {
       edit: engine.edit,
       file: engine.file,
       draft,
+      hasDraft: async (tx, accountId, runId) => (await tx.query('select 1 from decks_drafts where account_id = $1 and run_id = $2 and rev > 0', [accountId, runId])).rowCount > 0,
       async kept(tx, accountId, runId) {
         await tx.query('update decks_drafts set kept = true where account_id = $1 and run_id = $2', [accountId, runId])
         engine.close(runId)
