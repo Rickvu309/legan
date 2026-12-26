@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync, statSync } from 'node:fs'
-import { join } from 'node:path'
+import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 export const summary = 'no file brings back the old seed persona, so the public repo names made-up people only'
 export const fix = 'write the seed persona from app/src/data/seed.ts (Tuấn Đỗ at Kestrel Co, kestrel.example) or another made-up person with a reserved domain such as example.com.'
@@ -70,12 +70,56 @@ const isFile = path => {
   }
 }
 
+export const CLEAN_FILES = '.legan/cache/persona-clean.json'
+const OWN_SOURCE = readFileSync(import.meta.filename)
+
+const ruleOf = persona => createHash('sha256').update(OWN_SOURCE).update(JSON.stringify([process.versions.unicode, persona.longest, [...persona.digests].sort()])).digest('hex')
+
+function readClean(path, rule) {
+  try {
+    const kept = JSON.parse(readFileSync(path, 'utf8'))
+    return kept.rule === rule && Array.isArray(kept.clean) ? new Set(kept.clean) : new Set()
+  } catch {
+    return new Set()
+  }
+}
+
+function writeClean(path, rule, clean) {
+  try {
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(`${path}.${process.pid}`, JSON.stringify({ rule, clean: [...clean] }))
+    renameSync(`${path}.${process.pid}`, path)
+  } catch {}
+}
+
+const ignored = (root, path) => {
+  try {
+    execFileSync('git', ['check-ignore', '-q', path], { cwd: root, stdio: 'ignore' })
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function check({ root, persona = OLD_PERSONA }) {
-  return execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' }).split('\0')
+  const kept = ignored(root, CLEAN_FILES) ? join(root, CLEAN_FILES) : null
+  const rule = ruleOf(persona)
+  const known = kept ? readClean(kept, rule) : new Set()
+  const clean = new Set()
+  const found = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' }).split('\0')
     .filter(file => file && !/(^|\/)node_modules(\/|$)/.test(file) && isFile(join(root, file)))
     .flatMap(file => {
       const bytes = readFileSync(join(root, file))
       if (bytes.includes(0)) return []
-      return linesNaming(bytes.toString('utf8'), persona).map(line => `${file}:${line} names the old seed persona.`)
+      const content = createHash('sha256').update(bytes).digest('base64')
+      if (known.has(content)) {
+        clean.add(content)
+        return []
+      }
+      const lines = linesNaming(bytes.toString('utf8'), persona)
+      if (!lines.length) clean.add(content)
+      return lines.map(line => `${file}:${line} names the old seed persona.`)
     })
+  if (kept && (clean.size !== known.size || [...clean].some(content => !known.has(content)))) writeClean(kept, rule, clean)
+  return found
 }

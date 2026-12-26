@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { after, test } from 'node:test'
-import { OLD_PERSONA, check, digest, linesNaming } from './persona.mjs'
+import { CLEAN_FILES, OLD_PERSONA, check, digest, linesNaming } from './persona.mjs'
 import { repo } from './fixtures/repo.mjs'
 
 const banned = { longest: 12, digests: new Set([digest('ada lovelace'), digest('zoë'), digest('lovelacecorp')]) }
@@ -38,4 +40,31 @@ test('finds a banned phrase in any case, spacing or accents, and names only the 
   ])
   r.remove('app/src/people.js')
   r.remove('site/src/page.html')
+})
+
+test('a file found clean is not read through again while its content and the rule stay the same, and a file that names the persona is never kept', () => {
+  const kept = repo({ '.gitignore': '.legan/\n', 'docs/notes.md': 'Ada wrote to Lovelace.\n', 'docs/bad.md': 'From Ada Lovelace\n' })
+  try {
+    const list = () => JSON.parse(readFileSync(join(kept.root, CLEAN_FILES), 'utf8'))
+    const bad = ['docs/bad.md:1 names the old seed persona.']
+    assert.deepEqual(check({ ...kept, persona: banned }), bad)
+    assert.equal(list().clean.length, 2, 'the ignore file and the notes, not the file that names the persona')
+    assert.deepEqual(check({ ...kept, persona: banned }), bad, 'the second look finds it again')
+    kept.write('docs/notes.md', 'Ada Lovelace wrote this.\n')
+    assert.deepEqual(check({ ...kept, persona: banned }), [...bad, 'docs/notes.md:1 names the old seed persona.'], 'new content is read, whatever its path was before')
+    assert.equal(list().clean.length, 1)
+    kept.write('docs/notes.md', 'Ada wrote to Lovelace.\n')
+    kept.write('docs/bad.md', 'Zoe wrote this.\n')
+    assert.deepEqual(check({ ...kept, persona: banned }), [])
+    const wider = { longest: 12, digests: new Set([...banned.digests, digest('zoe')]) }
+    assert.deepEqual(check({ ...kept, persona: wider }), ['docs/bad.md:1 names the old seed persona.'], 'another rule trusts nothing kept under the old one')
+    assert.notEqual(list().rule, undefined)
+  } finally {
+    kept.cleanup()
+  }
+})
+
+test('where .legan is not ignored, nothing is kept, so the check adds no file to the repository', () => {
+  assert.deepEqual(check({ ...r, persona: banned }), [])
+  assert.equal(existsSync(join(r.root, CLEAN_FILES)), false)
 })
