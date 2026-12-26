@@ -11,6 +11,7 @@ import { workspace } from '../workspace/index.ts'
 import { commandIn, createCommands, type StopWork } from './commands.ts'
 import { createButtons, SAID, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness } from './computers.ts'
+import { isOwnNow } from './context.ts'
 import { askedZone, ownZone, zoneIn, type ZoneShown } from './controls.ts'
 import { APP, ERASE_LOCK, answer, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin } from './entries.ts'
 import { isAboutStopped, isQuestion } from './asking.ts'
@@ -73,6 +74,7 @@ export const bot: Module<BotHandle> = {
     const { db, clock, config, log } = platform
     const records = use(workspace)
     const every = use(needs)
+    const written = use(documents)
     const work = use(runs)
     const listed = { zone: every.zone, list: async (accountId: AccountId) => every.list(accountId, await ownZone(db, accountId)) }
     const readable = readNeeds({ ...listed, zone: async accountId => (await ownZone(db, accountId)) ?? every.zone(accountId) }, records, work)
@@ -85,12 +87,12 @@ export const bot: Module<BotHandle> = {
     const typing = (accountId: AccountId, channel: string): void => {
       if (channel !== APP) parts.typing?.(accountId, channel).catch((error: unknown) => log.debug('bot.typing_failed', { accountId, error }))
     }
-    const reader = createReader({ db, records, documents: use(documents), decks: use(decks), files: use(files), work })
+    const reader = createReader({ db, records, documents: written, decks: use(decks), files: use(files), work })
     const facts = createFacts(platform, voice)
     const over: Over = async (tx, accountId) => parts.over?.(tx, accountId)
     const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null, over)
     const tools = createTools(platform, work, records, reader, steps, facts)
-    const turns = createTurns({ ...outside, records, work, documents: use(documents), names: reader, steps, buttons, computers, isOn, typing, over })
+    const turns = createTurns({ ...outside, records, work, documents: written, names: reader, steps, buttons, computers, isOn, typing, over })
     const chatTurns = work.chatTurns({ begin: turns.begin, ended: turns.ended, cleaner: turns.cleaner })
     parts.thinking = chatTurns
     const answering = async (accountId: AccountId): Promise<BotAnswering | null> => {
@@ -129,7 +131,8 @@ export const bot: Module<BotHandle> = {
       async record(tx, accountId, entry) {
         if (entry.author !== 'legan' || entry.origin !== 'legan' || entry.kind !== 'message') return record(tx, accountId, entry)
         const about = [...(entry.content.behind ?? []), ...(entry.itemId ? [entry.itemId] : []), ...(await reader.named(tx, accountId, entry.text ?? ''))]
-        return record(tx, accountId, { ...entry, content: { ...entry.content, behind: await records.withOrigins(accountId, about, { tx }) } })
+        const ownOnly = entry.ownOnly ?? (entry.itemId ? await isOwnNow({ records, documents: written }, tx, accountId, entry.itemId) : undefined)
+        return record(tx, accountId, { ...entry, ...(ownOnly !== undefined && { ownOnly }), content: { ...entry.content, behind: await records.withOrigins(accountId, about, { tx }) } })
       },
       join,
       card,

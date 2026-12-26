@@ -320,6 +320,11 @@ export async function readIds(q: Queryable, accountId: AccountId, collection: st
   return rows.map(row => row.id)
 }
 
+export async function countVersions(q: Queryable, accountId: AccountId, collection: string, upTo: number): Promise<number> {
+  const { rows: [counted] } = await q.query<{ count: number }>('select count(*)::int as count from (select from workspace_changes where account_id = $1 and collection = $2 limit $3) as versions', [accountId, collection, upTo])
+  return counted?.count ?? 0
+}
+
 export type ValueRow<K extends keyof SyncedValues> = { id: K; data: ValueRecord<K> | null; rev: number }
 
 export async function readValue<K extends keyof SyncedValues>(q: Queryable, accountId: AccountId, key: K): Promise<ValueRow<K> | null> {

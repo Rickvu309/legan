@@ -1071,6 +1071,7 @@ export type Store = {
   textAbove(q: Queryable, accountId: AccountId, runId: RunId): Promise<string | null>
   find(accountId: AccountId, runId: RunId, tx?: Tx): Promise<RunView | null>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
+  cleanSessions(accountId: AccountId, sessionIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   givenTo(accountId: AccountId, runIds: RunId | readonly string[], options?: { tx?: Tx }): Promise<string[]>
   newestOn(accountId: AccountId, issueId: string): Promise<RunView | null>
   issueOf(accountId: AccountId, run: { issueId: string | null; createdAt: string | Date }, options?: { tx?: Tx }): Promise<string | null>
@@ -1686,6 +1687,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const project = projectId ? await records.get(accountId, 'projects', projectId) : null
     const { projectFiles } = readContext(project ? [project] : [], { issueId: null, documentId: null, projectId, sourceIds: [] })
     return (await markedOf(accountId, { read: [], own: [], asked: [], before: earlier, projectFiles, held })).outside
+  }
+
+  const cleanSessions: Store['cleanSessions'] = async (accountId, sessionIds, { tx } = {}) => {
+    if (!sessionIds.length) return new Set()
+    const { rows } = await (tx ?? db).query<Pick<RunRow, 'id' | 'session_id' | 'mode' | 'factory'> & { has_file: boolean }>("select id, session_id, mode, factory, exists (select 1 from jsonb_array_elements(inputs) i where not i ? 'document') as has_file from runs_runs where account_id = $1 and session_id = any($2) order by n", [accountId, [...new Set(sessionIds)]])
+    return new Set([...Map.groupBy(rows, run => run.session_id)].flatMap(([id, runs]) => (cleanRuns(runs).size === runs.length && !runs.some(run => run.has_file) ? [id] : [])))
   }
 
   type Given = Pick<RunRow, 'id' | 'session_id' | 'created_at' | 'without' | 'document_id'> & { n: string; given: string[]; named: string[] }
@@ -3125,6 +3132,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       return row ? view(row) : null
     },
     wroteOutside,
+    cleanSessions,
     givenTo,
     newestOn: (accountId, issueId) => newestOn(db, accountId, issueId),
     issueOf,

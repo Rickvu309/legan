@@ -27,11 +27,11 @@ export type Work = Pick<RunsHandle, 'closedRuns'>
 
 type Listing = Pick<RunsHandle, 'latest'>
 
-export type Behind = { issues: readonly string[]; documents: readonly string[]; runs?: readonly string[] }
+export type Behind = { issues: readonly string[]; documents: readonly string[]; runs?: readonly string[]; chat?: { session: string; project: string | null } }
 
 export const behindNeed = (need: Need): Behind => need.behind ?? { issues: need.issue ? [need.issue] : [], documents: [] }
 
-export async function behindNeeds(records: Records, work: Listing, accountId: AccountId, rows: readonly Pick<Listed, 'id' | 'issue' | 'session' | 'run'>[]): Promise<(id: string) => Behind> {
+export async function behindNeeds(records: Records, work: Listing, accountId: AccountId, rows: readonly Pick<Listed, 'id' | 'issue' | 'session' | 'run' | 'project'>[]): Promise<(id: string) => Behind> {
   const ids = [...new Set(rows.flatMap(row => row.session ?? []))]
   const [sessions, latest] = await Promise.all([
     ids.length ? records.list(accountId, 'agentSessions', { ids, fields: ['issue', 'document', 'documents', 'sources'] }) : [],
@@ -39,13 +39,14 @@ export async function behindNeeds(records: Records, work: Listing, accountId: Ac
   ])
   const runOf = new Map(latest.map(run => [run.id as string, run]))
   const chats = new Map(sessions.map(({ id, data }) => [id, data]))
-  const behind = new Map(rows.map(({ id, issue, session, run }) => {
+  const behind = new Map(rows.map(({ id, issue, session, run, project }) => {
     const chat = session ? chats.get(session) : null
     const last = run ? runOf.get(run) : null
     return [id, {
       issues: [...new Set([issue ?? [], chat?.issue ?? [], last?.issueId ?? []].flat())],
       documents: [...new Set([chat?.document ?? [], chat?.documents ?? [], chat?.sources ?? [], last?.documentId ?? [], last?.sources ?? []].flat())],
       ...(run && { runs: [run] }),
+      ...(run && session && !issue && { chat: { session, project } }),
     }]
   }))
   return id => behind.get(id) ?? { issues: [], documents: [] }

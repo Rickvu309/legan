@@ -28,8 +28,8 @@ const closed = () => new HttpError(401, 'tools_closed', 'These tools are closed,
 export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'account_id' | 'zone'>, asked: string, now: Date, reader: Pick<Reader, 'closedParts' | 'unknownOrigin'>): Promise<Shown> {
   const wanted = wantedIn(asked)
   if (!wanted.length) throw new ToolRefused('Say which words to look for.')
-  const { rows: all } = await db.query<{ author: 'person' | 'legan'; at: Date; text: string; own_only: boolean | null; items: string[]; behind: string[] | null }>(
-    `select author, at, ${SAID_NOW} as text, own_only, e.content->'behind' as behind, array_remove(array_append(array(select jsonb_array_elements_text(coalesce(e.content->'items', '[]'))), e.item_id), null) as items from bot_entries e
+  const { rows: all } = await db.query<{ author: 'person' | 'legan'; at: Date; text: string; own_only: boolean | null; item_id: string | null; items: string[]; behind: string[] | null }>(
+    `select author, at, ${SAID_NOW} as text, own_only, e.item_id, e.content->'behind' as behind, array_remove(array_append(array(select jsonb_array_elements_text(coalesce(e.content->'items', '[]'))), e.item_id), null) as items from bot_entries e
      where account_id = $1 and folded is not null and not apart
        and not exists (select 1 from unnest($2::text[]) as word where strpos(e.folded, word) = 0)
        and not exists (select 1 from bot_turn_entries t where t.entry_id = e.id and t.turn_id = $3)
@@ -51,7 +51,7 @@ export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'accou
     kept.push(said)
     for (const id of row.author === 'legan' ? listOf(reader, row.behind) : []) given.add(id)
   }
-  return { outside: false, given: [...given], ownOnly: rows.every(row => row.author === 'person' || row.own_only === true), text: kept.length ? `Newest first:\n${mark('earlier messages', kept.join('\n'))}` : 'No earlier message has all these words. Try fewer or other words.' }
+  return { outside: false, given: [...given], ownOnly: rows.every(row => row.author === 'person' || (row.own_only === true && row.item_id === null)), text: kept.length ? `Newest first:\n${mark('earlier messages', kept.join('\n'))}` : 'No earlier message has all these words. Try fewer or other words.' }
 }
 
 export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'chatTools'>, records: Pick<WorkspaceHandle, 'withOrigins'>, reader: Reader, steps: Pick<Steps, 'propose'>, facts: Pick<Facts, 'save'>): { routes(app: Hono<Env>): void } {
