@@ -162,6 +162,29 @@ export const IssueFromChannels: Story = {
   },
 }
 
+export const IssueFromMailWithoutTeam: Story = {
+  ...page('/issue', { setup: () => {
+    const to = channelRequest()
+    update(s => ({ issues: s.issues.map(i => i.id === ID ? { ...i, team: null } : i) }))
+    return to
+  } }),
+  name: 'Request from email in no team',
+  play: async () => {
+    const row = await screen.findByRole('button', { name: 'Team: No team' })
+    await waitFor(() => expect(row).toBeVisible())
+  },
+}
+
+export const IssueFromMailWithTeam: Story = {
+  ...page('/issue', { setup: channelRequest }),
+  name: 'Request from email in a team',
+  play: async () => {
+    const team = getState().teams.find(t => t.id === getState().issues.find(i => i.id === ID)?.team)!
+    const row = await screen.findByRole('button', { name: `Team: ${team.name}` })
+    await waitFor(() => expect(row).toBeVisible())
+  },
+}
+
 const openMenuOf = async (name: string) => {
   await userEvent.click(await screen.findByRole('button', { name }))
   const menu = await screen.findByRole('menu')

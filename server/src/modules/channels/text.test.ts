@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chunks, inputPaths, namesOf, replySubject, titleFrom } from './text.ts'
+import { chunks, hasReplyPrefix, inputPaths, namesOf, replySubject, titleFrom, withoutReplyPrefix } from './text.ts'
 
 const FALLBACK = 'Request from Telegram'
 const title = (text: string) => titleFrom(null, text, FALLBACK)
@@ -54,6 +54,23 @@ test('a long first sentence is cut at a word with an ellipsis, never mid-word, o
 test('an email keeps its subject, and an empty message gets the fallback', () => {
   assert.equal(titleFrom('Re: Fwd: Hợp đồng thuê nhà', 'Xem giúp mình. Cảm ơn.', FALLBACK), 'Hợp đồng thuê nhà')
   assert.equal(title('   '), FALLBACK)
+})
+
+test('one list says which subjects reply and which forward, for the title and for an answer', () => {
+  for (const prefix of ['Re:', 'AW:', 'SV:', 'VS:', 'Re: Re:']) {
+    assert.equal(hasReplyPrefix(`${prefix} Hợp đồng`), true, prefix)
+    assert.equal(titleFrom(`${prefix} Hợp đồng`, '', ''), 'Hợp đồng', prefix)
+    assert.equal(withoutReplyPrefix(`${prefix} Hợp đồng`), 'Hợp đồng', prefix)
+  }
+  for (const prefix of ['Fwd:', 'FW:', 'TR:', 'WG:', 'RV:', 'Enc:', 'Re: Fwd:']) {
+    assert.equal(titleFrom(`${prefix} Hợp đồng`, '', ''), 'Hợp đồng', prefix)
+    assert.equal(hasReplyPrefix(`${prefix} Hợp đồng`), true, prefix)
+    assert.notEqual(withoutReplyPrefix(`${prefix} Hợp đồng`), 'Hợp đồng', `${prefix} is no answer`)
+  }
+  for (const subject of ['Lease', 'Reply to Mai', 'Trả lời khách hàng', 'Review: lease', 'External audit: lease']) {
+    assert.equal(hasReplyPrefix(subject), false, subject)
+    assert.equal(titleFrom(subject, '', ''), subject)
+  }
 })
 
 test('a title and a file name are cut between whole characters', () => {

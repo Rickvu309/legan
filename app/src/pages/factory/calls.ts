@@ -31,6 +31,12 @@ function kept<T extends WithRequestId>(input: T): T {
 
 const at = (value: string | number): string => encodeURIComponent(String(value))
 
+export type Pressed = { id: string; started: string[]; waiting: string[]; refused: { order: string; reason: string; text: string }[] }
+
+export type PressAsk = { project: string; orders: string[]; pick: SourcePick; anyway?: true }
+
+export type StoppedAll = { stopped: string[]; removed: string[] }
+
 export type Access = { enabled: boolean; mayEnable?: boolean; mayBuild?: boolean; mayTest?: boolean }
 
 export const createCalls = (request: Request) => ({
@@ -61,8 +67,11 @@ export const createCalls = (request: Request) => ({
   undoSuggestions: async (input: { requestId: string; decision: string }): Promise<void> => { await request('POST', '/factory/suggestions/undo', { json: kept(input) }) },
   decideGuidance: async (id: string, decision: 'keep' | 'dismiss', input: WithRequestId) => (await request<{ note: GuidanceNote }>('POST', `/factory/guidance/${at(id)}/${decision}`, { json: kept(input) })).note,
   startAttempt: async (id: string, input: WithRequestId & { machine: string, account: string, model: string | null, pick?: SourcePick, answer?: string, anyway?: true }) => (await request<{ attempt: WorkAttempt }>('POST', `/factory/work-orders/${at(id)}/attempts`, { json: kept(input) })).attempt,
+  press: async (input: WithRequestId & PressAsk) => (await request<{ press: Pressed }>('POST', '/factory/presses', { json: kept(input) })).press,
+  stopAll: (project: string, input: WithRequestId) => request<StoppedAll>('POST', `/factory/projects/${at(project)}/stop-all`, { json: kept(input) }),
+  leaveLine: async (id: string, input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/leave-line`, { json: kept(input) })).workOrder,
   attempt: async (id: string, options?: ReadOptions) => (await request<{ attempt: WorkAttemptContent }>('GET', `/factory/attempts/${at(id)}`, options)).attempt,
-  pullRequestText: async (attemptId: string, options?: ReadOptions) => (await request<{ pullRequest: { title: string; body: string; branch: string; head: string; redacted: boolean } }>('GET', `/factory/attempts/${at(attemptId)}/pull-request`, options)).pullRequest,
+  pullRequestText: async (attemptId: string, options?: ReadOptions) => (await request<{ pullRequest: { title: string; body: string; branch: string; head: string; redacted: boolean; checkedAt?: string | null } }>('GET', `/factory/attempts/${at(attemptId)}/pull-request`, options)).pullRequest,
   deliverAttempt: async (attemptId: string, input: WithRequestId) => (await request<{ delivery: WorkDelivery }>('POST', `/factory/attempts/${at(attemptId)}/deliver`, { json: kept(input) })).delivery,
   refreshDelivery: async (deliveryId: string, input: WithRequestId) => (await request<{ run: string }>('POST', `/factory/deliveries/${at(deliveryId)}/refresh`, { json: kept(input) })).run,
   usualTarget: async (repository: string | null, sessionId: string | null = null): Promise<Choice | null> => {

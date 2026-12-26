@@ -325,7 +325,7 @@ for (const [platform, system] of PLATFORMS) test(`on an ordinary computer with $
   const files = [':minimal', ...system, ...reads].map(path => `${JSON.stringify(path)}="read"`)
   const build = `{${[...files, '":tmpdir"="write"', '":workspace_roots"={"."="write"}'].join(',')}}`
   assert.ok(buildArgs({ agent: 'codex', commands: true, reads, folder: '/work' }).includes(`permissions.legan_build.filesystem=${build}`))
-  assert.ok(lentArgs({ agent: 'codex', model: null, folder: '/work' }).includes('permissions.legan_proxy.filesystem={":minimal"="read","~"="deny",":workspace_roots"={"."="write"}}'))
+  assert.ok(lentArgs({ agent: 'codex', model: null, folder: '/work' }).includes(`permissions.legan_proxy.filesystem={":minimal"="read",${existsSync('/System/Library/Perl') ? '"/System/Library/Perl"="read",' : ''}"~"="deny",":workspace_roots"={"."="write"}}`))
   const { args } = contained('true', placed(here, reads, false))
   if (platform === 'darwin') assert.ok(args[1].includes(`\n(deny file-read* ${[...HIDDEN_ON_MAC, here.at('people/me/.legan')].map(path => `(subpath ${JSON.stringify(path)})`).join(' ')})\n`))
   else assert.deepEqual(args.flatMap((arg, i) => arg === '--tmpfs' ? [args[i + 1]] : arg === '/dev/null' ? [arg] : []), ['/run'])

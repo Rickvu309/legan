@@ -12,7 +12,7 @@ import { Refused, Revoked } from './api.mjs'
 import { endLeft } from './family.mjs'
 import { createEnding } from './limits.mjs'
 import { startAgent, validModel } from './proxy-agent.mjs'
-import { askLegan, failureOf, keepAsking } from './proxy-grant.mjs'
+import { askLegan, failureOf, keepAsking, saidOf } from './proxy-grant.mjs'
 import { hiddenText, lineHider } from './proxy-hide.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
 import { dropLeftChecks } from './lent-check.mjs'
@@ -79,6 +79,14 @@ export function createProxyHost({
     setTimeout(() => socket.destroy(), CHECK_MS).unref()
   }
 
+  function hangUp(socket) {
+    const left = new AbortController()
+    const leave = () => left.abort()
+    const look = () => { if (socket.readableLength) leave(); else socket.read(0) }
+    socket.once('end', leave).once('close', leave).on('readable', look)
+    return { signal: left.signal, off: () => socket.off('end', leave).off('close', leave).off('readable', look) }
+  }
+
   async function welcome(req, socket, head) {
     socket.on('error', () => {})
     const from = plainAddress(req.socket.remoteAddress)
@@ -93,15 +101,20 @@ export function createProxyHost({
     const full = () => refuse(socket, 503, 'proxy_busy', `The computer with the account is already working on ${sessions.size === 1 ? 'a run' : `${sessions.size} runs`} for other computers. Run it again when one has finished.`)
     if (sessions.size >= maxSessions) return full()
     const session = randomUUID()
+    const caller = hangUp(socket)
     count(asking, from, 1)
     let allowedRun = null
     let here = []
     let welcomed = false
     try {
-      await askLegan(() => api.grants.check({ grant, session, address: from }), undefined, true)
+      await askLegan(() => api.grants.check({ grant, session, address: from }), caller.signal, true)
       joining++
       welcomed = true
-      allowedRun = await askLegan(async () => api.grants.redeem({ grant, session, address: from, signedIn: here = await signedIn() }), undefined, true)
+      allowedRun = await askLegan(async () => {
+        here = await signedIn(caller.signal)
+        if (caller.signal.aborted) throw cut('The computer that asked didn’t wait until the run started.')
+        return api.grants.redeem({ grant, session, address: from, ...saidOf(here) })
+      }, caller.signal, true)
     } catch (error) {
       if (error.reason === 'grant_refused' && !error.unheard) missed(from)
       log(`proxy: refused a request (${error.reason ?? 'error'}): ${error.message}`)
@@ -109,8 +122,9 @@ export function createProxyHost({
     } finally {
       count(asking, from, -1)
       if (welcomed) joining--
+      caller.off()
     }
-    const gone = closed || !server || socket.destroyed
+    const gone = closed || !server || socket.destroyed || caller.signal.aborted
     const off = !turned.on()
     if (gone || off || sessions.size >= maxSessions) {
       if (gone) socket.destroy()

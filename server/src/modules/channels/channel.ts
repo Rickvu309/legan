@@ -26,6 +26,7 @@ export type Claim<P> = {
   album: P[]
   claimToken: string
   attempt: number
+  after?: string
 }
 
 export type Heard = { refs: string[]; repliesTo: string[] } & (

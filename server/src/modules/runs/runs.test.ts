@@ -1353,7 +1353,7 @@ test('done settles once: the work item gets the result, the session is updated, 
   assert.deepEqual(((session?.['runs'] ?? []) as Array<{ state: string }>).map(r => r.state), ['done'])
   const rows = await s.outbox()
   assert.deepEqual(rows.map(r => [r.topic, r.key]), SETTLED_TOPICS.map(topic => [topic, run.id]))
-  assert.deepEqual(rows[0]?.payload, { runId: run.id, accountId, sessionId: 'ses-done', state: 'done', issueId: 'MKT-1', documentId: null })
+  assert.deepEqual(rows[0]?.payload, { runId: run.id, accountId, sessionId: 'ses-done', state: 'done', issueId: 'MKT-1', documentId: null, converts: false })
   const unknown = await s.start(accountId, { sessionId: 'ses-files' })
   const [other] = await s.claim(token)
   const refused = await s.report(token, unknown.id, other?.leaseToken ?? '', [{ seq: 1, type: 'done', text: 'x', files: [newId('file')] }])

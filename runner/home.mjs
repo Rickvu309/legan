@@ -60,8 +60,14 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
       const saved = readJson(path('repos.json'), 'Fix it, or move it away and add your repositories again.')
       const known = secrets()
       const whole = check => String(check?.name).endsWith('…') ? { ...check, name: checkName(check.command, known) } : check
+      const cutName = ({ name, key }) => {
+        const [, start, sign] = /^(.*?)(…?)$/su.exec(name)
+        const shown = hiding({}, known).push(start).trim()
+        return shown ? shown + sign : key
+      }
+      const wasCut = name => typeof name === 'string' && (name.endsWith('…') || name.length >= MAX_REPO_NAME)
       const named = repo => repo && ({
-        ...repo, ...(repo?.name?.length >= MAX_REPO_NAME && { name: hiding({}, known).push(repo.name).trim() || repo.key }), ...(Array.isArray(repo?.checks) && { checks: repo.checks.map(whole) }),
+        ...repo, ...(wasCut(repo.name) && { name: cutName(repo) }), ...(Array.isArray(repo?.checks) && { checks: repo.checks.map(whole) }),
       })
       return Array.isArray(saved?.repositories) ? saved.repositories.map(named) : []
     },

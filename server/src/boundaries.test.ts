@@ -166,7 +166,7 @@ function forbidProxy<T extends object>(cap: string, allow: Record<string, unknow
 test('module start() performs no I/O', () => {
   const noIoPlatform = {
     ...platform,
-    outbox: forbidProxy<typeof platform.outbox>('outbox', { on() {} }),
+    outbox: forbidProxy<typeof platform.outbox>('outbox', { on() {}, atMost() {} }),
     db: forbidProxy<typeof platform.db>('db'),
     mail: forbidProxy<typeof platform.mail>('mail'),
     files: forbidProxy<typeof platform.files>('files'),

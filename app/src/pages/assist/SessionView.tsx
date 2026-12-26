@@ -12,7 +12,8 @@ import { agentDocument, agentIssue } from './access.ts'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
 import { computersOf, modelName } from '../../lib/agent/computer.ts'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.ts'
-import { checkingOn, computerList, runFacts, waitingForComputer, waitingOf, withConfirmation } from './waiting.ts'
+import { checkingOn, computerList, runFacts, runLine, waitingForComputer, waitingOf, withConfirmation } from './waiting.ts'
+import type { Line } from './waiting.ts'
 import { limitTitle, resetLine } from './planLimit.ts'
 import { readLine } from './readWords.ts'
 import { pendingRerun, withRerun } from './rerun.ts'
@@ -41,7 +42,8 @@ import { QuietSteps, RecordLinks } from './kit/RecordText.tsx'
 import { hubEnding, isHubSource } from '../../lib/hubs/hubs.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { useReveal } from './useReveal.ts'
-import { writingTail } from './writingTail.ts'
+import { toolSteps } from './toolSummary.ts'
+import { showsWriting, writingTail } from './writingTail.ts'
 import { useLiveSession } from '../../lib/remote/index.ts'
 import './icons.ts'
 import './session.css'
@@ -69,8 +71,6 @@ type RunDoc = ReturnType<typeof runDocuments> extends Map<string, (infer D)[]> ?
 type TurnItem = Partial<RunDoc> & { id: string; title: string | undefined; kind: 'deck' | 'document'; did?: string | undefined }
 
 type Made = { byRun: Map<string, TurnItem[]>; loose: TurnItem[] }
-
-type Line = { text: string; detail?: string | null; moving?: boolean; state?: boolean }
 
 type MenuItem = Extract<ComponentProps<typeof Menu>['items'], readonly unknown[]>[number]
 
@@ -316,8 +316,6 @@ function Request({ text, via, icon, files }: NonNullable<ReturnType<typeof useRe
   )
 }
 
-const stepOf = (a: Shown) => ({ id: a.id, tool: a.action!.tool, title: plainLabel(a.action!.label), detail: a.action!.detail, status: a.action!.state === 'failed' ? 'error' : 'done', folded: a.action!.folded })
-
 function Waiting({ waiting, stated, elsewhere, refused }: { waiting: Waiting; stated: boolean; elsewhere: ReactNode; refused: string | null }) {
   return (
     <Callout tone="pending" icon="server" title={stated ? null : waiting.label} className="ses-callout ses-waiting" role="status">
@@ -491,14 +489,6 @@ function useRunSaid(now: RunSaid): RunSaid {
   return isLive(said.current.run) ? said.current : { ...now, run: { ...run!, sending: true }, waiting: null, computer: null, checking: null }
 }
 
-function runLine(run: Run, now: Shown['action'], computer: string | null, checking: string | null): Line {
-  if (run.sending) return { text: run.elsewhere ? 'Sending in another tab…' : 'Sending…' }
-  if (run.state === 'stopping') return { text: stateLine('stopping'), state: true }
-  if (checking) return { text: waitingForComputer(checking) }
-  if (run.state === 'queued' || run.unconfirmed) return computer ? { text: `Sent to ${computer}` } : run.requestId ? { text: 'Sent' } : { text: stateLine('pending'), state: true }
-  return now ? { text: plainLabel(now.label), detail: now.detail || null, moving: true } : { text: stateLine('active'), moving: true, state: true }
-}
-
 const STATUS_EXIT: Parameters<typeof exitGhost>[1] = [[null, [{ opacity: 1 }, { opacity: 0 }]]]
 
 function useStatusExit(live: boolean) {
@@ -523,9 +513,10 @@ function sameProps(a: object, b: object): boolean {
   return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && same(a[key], b[key]))
 }
 
-const Tools = memo(function Tools({ items, flat, className }: { items: readonly Shown[]; flat: boolean; className: string }) {
+const Tools = memo(function Tools({ items, run, flat, className }: { items: readonly Shown[]; run: string | undefined; flat: boolean; className: string }) {
   const records = useContext(RecordLinks)
-  return records ? <QuietSteps steps={items.map(stepOf)} className={className} /> : <ToolsFold steps={items.map(stepOf)} flat={flat} className={className} />
+  const steps = toolSteps(items, run)
+  return records ? <QuietSteps steps={steps} className={className} /> : <ToolsFold steps={steps} flat={flat} className={className} />
 }, sameProps)
 
 const RunWork = memo(function RunWork({ items = [], run = null, live = false, stated = false, fresh = () => '', waiting = null, computer = null, checking = null, reply = null, fold = null, after = [], draft = null, documents = [], elsewhere = null, refused = null }: {
@@ -566,7 +557,7 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
       {fold}
       {[
         ...parts.map(p => Array.isArray(p)
-          ? <Tools key={p[0]!.id} items={p} flat={!live} className={fresh(p[0]!.id)} />
+          ? <Tools key={p[0]!.id} items={p} run={run?.state} flat={!live} className={fresh(p[0]!.id)} />
           : <Activity key={keyOf(p)} a={p} className={fresh(keyOf(p))} />),
         ...after,
       ]}
@@ -578,7 +569,7 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
         </div>
       )}
       {live && draft && <DraftCard draft={draft} documents={documents} writing={isDraft} />}
-      {live && !waiting && run?.state === 'running' && !isDraft && writing?.body !== undefined && <Writing text={writing.body} label={writing.action!.label} />}
+      {live && !waiting && run?.state === 'running' && !isDraft && writing?.body !== undefined && showsWriting(writing.action!.label) && <Writing text={writing.body} label={writing.action!.label} />}
     </div>
   )
 }, sameProps)
@@ -591,9 +582,7 @@ const WRITES = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 
 function writtenLine(items: readonly Shown[], runId: string) {
   const last = items.findLast(a => a.runId === runId && a.action && a.action.state !== 'active' && WRITES.has(a.action.tool))?.action
-  if (!last) return ''
-  const label = plainLabel(last.label)
-  return last.state === 'failed' ? `${label} didn’t finish` : label
+  return last && last.state !== 'failed' ? plainLabel(last.label) : ''
 }
 
 const YOU_DECIDE = 'You decide'

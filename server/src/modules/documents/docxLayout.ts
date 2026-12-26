@@ -49,7 +49,7 @@ export const textWidth = (format: PageFormat): number => mmToTwips(format.width 
 const LINE = { style: BorderStyle.SINGLE, size: 6, color: '000000' }
 const NO_BORDERS = TableBorders.NONE
 
-const clean = (s: string) => withoutControls(nfc(s).replace(/\r\n?/g, '\n'))
+export const clean = (s: string) => withoutControls(nfc(s).replace(/\r\n?/g, '\n'))
 
 const num = (value: unknown, fallback: number, min: number, max: number) =>
   (typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? value : fallback)

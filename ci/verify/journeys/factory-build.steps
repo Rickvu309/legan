@@ -189,3 +189,64 @@ drawn
 find button Deliver
 find button Show attempt 1
 find button See what it was given
+note 2.8: one press builds three work orders, and Stop all leaves nothing running or waiting
+go /blueprint/BP-1
+drawn
+click button Blueprint options
+click menuitem New work order
+fill textbox Work order title = Count the units per shelf
+fill textbox Description = {stand-in:work:stall} Add it to src/stock.mjs and write a test for it.
+click button ~Repository
+click menuitemradio ~stock-room
+click button Create work order
+find-no dialog New work order
+go /blueprint/BP-1
+drawn
+click button Blueprint options
+click menuitem New work order
+fill textbox Work order title = List what arrives tomorrow
+fill textbox Description = {stand-in:work:stall} Add it to src/stock.mjs and write a test for it.
+click button ~Repository
+click menuitemradio ~stock-room
+click button Create work order
+find-no dialog New work order
+go /blueprint/BP-1
+drawn
+click button Blueprint options
+click menuitem New work order
+fill textbox Work order title = Name the supplier of each item
+fill textbox Description = {stand-in:work:stall} Add it to src/stock.mjs and write a test for it.
+click button ~Repository
+click menuitemradio ~stock-room
+click button Create work order
+find-no dialog New work order
+click button Blueprints, back to the main menu
+in complementary Factory: click link ~Work orders
+url /work-orders
+drawn
+click checkbox Select Count the units per shelf
+click checkbox Select List what arrives tomorrow
+click checkbox Select Name the supplier of each item
+in toolbar Bulk actions: find button Build 0 of 3
+in toolbar Bulk actions: click button Stage
+click menuitem Mark ready
+in toolbar Bulk actions: click button Build
+find dialog Build 3 work orders
+see all name src/stock.mjs. Their pull requests may conflict.
+shot d-build-three
+in dialog Build 3 work orders: click button Build 3
+find-no dialog Build 3 work orders
+server workOrders has "stage":"running"
+shot d-three-started
+click button Work order list options
+click menuitem Stop all…
+shot d-stop-all-asks
+in alertdialog ~Stop: click button Stop all
+find-no alertdialog ~Stop
+wait run settled stopped
+server workOrders has no "stage":"queued"
+server workOrders has no "stage":"running"
+server workOrders has no "line":{
+server workOrders has "stage":"accepted"
+find-no button Work order list options
+shot d-nothing-left
