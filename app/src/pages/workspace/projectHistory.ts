@@ -27,7 +27,9 @@ const LABELS: Record<string, string> = {
   'Los Angeles': 'America/Los_Angeles',
 }
 
-export function zoneOf(setting: string | null | undefined): string {
+const LONGEST_ZONE = 100
+export function zoneOf(saved: string | null | undefined): string {
+  const setting = saved && saved.length <= LONGEST_ZONE ? saved : null
   const name = LABELS[(setting ?? '').replace(/\s*\(GMT[^)]*\)$/, '')] ?? setting
   try {
     if (name) return new Intl.DateTimeFormat('en-US', { timeZone: name }).resolvedOptions().timeZone
