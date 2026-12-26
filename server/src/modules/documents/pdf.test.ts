@@ -101,7 +101,7 @@ test('a sign that no font here has is drawn as one with the same meaning', async
 
 test('letters and signs that no font here has stop the PDF and are named', async () => {
   const at = AT.toISOString()
-  for (const [said, name] of [['会议记录', 'Chinese letters'], ['レポート', 'Japanese letters'], ['보고서', 'Korean letters'], ['تقرير', 'Arabic letters'], ['דוח', 'Hebrew letters'], ['զեկույց', 'some letters'], ['∈', 'the sign ∈'], ['\ue000', 'some signs']]) {
+  for (const [said, name] of [['会议记录', 'Chinese'], ['レポート', 'Japanese'], ['보고서', 'Korean'], ['تقرير', 'Arabic'], ['דוח', 'Hebrew'], ['զեկույց', 'some letters'], ['∈', 'the sign ∈'], ['\ue000', 'some signs']]) {
     await assert.rejects(exportFile({ op: 'pdf', title: 'Tên', body: [p('1', `Tên: ${said}`)], template: null, at }), (error: unknown) => error instanceof ConvertError && error.reason === 'no_letters' && error.detail === name)
   }
 })

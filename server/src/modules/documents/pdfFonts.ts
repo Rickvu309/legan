@@ -42,7 +42,7 @@ const NAMELESS = /[\p{M}\p{Z}\p{Co}\p{Cn}\p{Cs}]/u
 
 function noLetters(text: string): CannotMake {
   const script = SCRIPTS.find(([, letters]) => letters.test(text))?.[0]
-  return new CannotMake(NO_LETTERS, script ? `${script} letters` : LETTER.test(text) ? 'some letters' : NAMELESS.test(text) ? 'some signs' : `the sign ${text}`)
+  return new CannotMake(NO_LETTERS, script ?? (LETTER.test(text) ? 'some letters' : NAMELESS.test(text) ? 'some signs' : `the sign ${text}`))
 }
 
 const FROM_THE_RIGHT = /[\p{Script=Hebrew}\p{Script=Arabic}]/u
