@@ -1,7 +1,7 @@
 import { isValidElement, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ComponentProps, ReactElement, ReactNode } from 'react'
+import type { ComponentProps, ReactElement, ReactNode, RefObject } from 'react'
 import {
-  ActivityItem, Avatar, Badge, Button, Callout, Composer, DURATION, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, exitGhost, openDialog, toast, usePopover,
+  ActivityItem, Avatar, Badge, Button, Callout, Composer, DURATION, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, exitGhost, openDialog, toast, useArrived, usePopover,
 } from '../../design-system/index.ts'
 import { hrefTo, navigate } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
@@ -28,7 +28,7 @@ import { useSources } from './Sources.tsx'
 import { QuoteChip } from './kit/QuotedText.tsx'
 import { WorkFiles } from './workFiles.tsx'
 import { failedFiles } from './work/sendReason.ts'
-import { REPLY_REASON, discardReply, focusReply, holdReplyBox, keyOf, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, withReply } from './replies.ts'
+import { REPLY_REASON, discardReply, editReply, focusReply, holdReplyBox, keyOf, meetsNewQuestion, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, whyRefused, withReply } from './replies.ts'
 import { runDocuments, sessionDocumentIds, unversionedDocuments, useSessionDocuments } from './sessionDocuments.ts'
 import { ResultCard } from './ResultCard.tsx'
 import { DraftCard } from './DraftCard.tsx'
@@ -141,7 +141,7 @@ export function SessionPlan({ plan }: { plan: PlanItem[] | null | undefined }) {
 const PLAN_STATUS: Partial<Record<string, ComponentProps<typeof StatusIcon>['status']>> = { pending: 'todo', inProgress: 'in-progress', completed: 'done', canceled: 'canceled' }
 
 const ENDED: ReadonlySet<string> = new Set(['response', 'error', 'elicitation'])
-export function SessionActivities({ session: stored, stated = false, skipFirstPrompt = false, hideEnding = false, showRequest = false, onChoose = null, openDocument = null, onOpenDocument = id => navigate('/document/' + id), onReply = null }: {
+export function SessionActivities({ session: stored, stated = false, skipFirstPrompt = false, hideEnding = false, showRequest = false, onChoose = null, openDocument = null, onOpenDocument = id => navigate('/document/' + id), onReply = null, replyBox = null }: {
   session: Session
   stated?: boolean
   skipFirstPrompt?: boolean
@@ -150,13 +150,15 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   openDocument?: string | null | undefined
   onOpenDocument?: (id: string) => void
   onReply?: ((a: LooseShown) => void) | null
+  replyBox?: RefObject<HTMLTextAreaElement | null> | null
   onChoose?: ((choice: string) => void) | null
 }) {
   const followed = useLiveSession(stored)
   const facts = useStore(runFacts)
   const session = useMemo(() => withConfirmation(followed, facts), [followed, facts])
   const reply = usePendingReply(session)
-  const segments: Seg[] = withReply(thread(session), reply)
+  const whyNot = whyRefused(session, reply)
+  const segments: Seg[] = withReply(thread(session), whyNot && reply ? { ...reply, note: whyNot } : reply)
   const made = useRunDocuments(session)
   const last = latestRun(session)
   const live = isLive(last)
@@ -176,11 +178,19 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const landed = (key: string) => known.current!.results.has(key) ? '' : 'fade-in'
   const late = (key: string) => fresh(key) && !seenLive.current.has(key) ? 'arrived ses-late' : fresh(key)
   const openRun = openDocument && segments.findLast(({ run }) => run && made.byRun.get(run.id)?.some(item => item.id === openDocument))?.run?.id
+  const mustEdit = meetsNewQuestion(session, reply)
   const retry = useCallback(() => {
+    if (mustEdit) {
+      editReply(stored.id)
+      if (replyBox) replyBox.current?.focus()
+      else focusReply(stored.id)
+      return
+    }
     if (retryReply(stored.id)) return
     const saved = unsentReply(stored.id)
-    if (saved && !followUp(stored.id, saved.text, { quote: saved.quote, requestId: saved.requestId, ...saved.with }) && live) toast('Legan is still working. Send this once it’s done.')
-  }, [stored.id, live])
+    const how = saved?.reason === 'refused' ? { documentId: saved.with?.documentId, past: saved.with?.answers } : { requestId: saved?.requestId, ...saved?.with }
+    if (saved && !followUp(stored.id, saved.text, { quote: saved.quote, ...how }) && live) toast('Legan is still working. Send this once it’s done.')
+  }, [stored.id, live, mustEdit, replyBox])
   const discard = useCallback(() => discardReply(stored.id), [stored.id])
   const refused = useStore(s => s.refusedRuns?.[session.id] ?? null)
   const machineOf = useRunMachines()
@@ -230,7 +240,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           <div key={again ? 'again:' + shown[i - 1]!.run?.id : key ?? keyOf(run!)} className="ses-seg">
             {again && <p className="ses-rerun">{tried}Ran again at {timeOf(again)}{machineOf(run!) ? ` on ${machineOf(run!)}` : ''}{tried && '.'}</p>}
             {run && !prompts.length && !again && <SentWith session={session} run={run} />}
-            {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} onDiscard={discard} sentSession={stored} sentRun={run && n === prompts.length - 1 ? run : null} />)}
+            {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} retryLabel={mustEdit ? 'Edit reply' : whyNot ? 'Send as new message' : 'Try again'} onDiscard={discard} sentSession={stored} sentRun={run && n === prompts.length - 1 ? run : null} />)}
             {run?.startedFrom && <p className="ses-rerun">Sent by email from {run.startedFrom}.</p>}
             {run?.continued && <p className="ses-rerun">Continued from the saved text.</p>}
             {whyOpen && <RunWhy run={run} />}
@@ -595,11 +605,12 @@ function Writing({ text, label }: { text: string; label: string }) {
   )
 }
 
-const Activity = memo(function Activity({ a, answered = false, className = '', onRetry, onDiscard, sentSession, sentRun = null, onReply, onChoose }: {
+const Activity = memo(function Activity({ a, answered = false, className = '', onRetry, retryLabel, onDiscard, sentSession, sentRun = null, onReply, onChoose }: {
   a: LooseShown
   answered?: boolean
   className?: string
   onRetry?: () => void
+  retryLabel?: string
   onDiscard?: () => void
   sentSession?: Session
   sentRun?: Run | null
@@ -616,7 +627,7 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
             {a.reply === 'failed' && (
               <>
                 <span>{a.reason === 'unsure' ? REPLY_REASON.unsure : a.note || a.reason ? `Not sent. ${a.note ?? REPLY_REASON[a.reason as keyof typeof REPLY_REASON]}` : 'Not sent.'}</span>
-                <Button size="sm" variant="ghost" onClick={onRetry}>Try again</Button>
+                <Button size="sm" variant="ghost" onClick={onRetry}>{retryLabel}</Button>
                 <Button size="sm" variant="ghost" onClick={onDiscard}>Discard</Button>
               </>
             )}
@@ -668,7 +679,7 @@ const sizes = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
 const fileSize = (bytes: unknown) => typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0 ? undefined : bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${sizes.format(bytes / 1024)} KB` : `${sizes.format(bytes / 1048576)} MB`
 
 export function useSessionFiles(session: Session) {
-  const [files, setFiles] = useState<FolderFile[]>([])
+  const [files, setFiles] = useState<FolderFile[] | null>(null)
   const run = latestRun(session)
   const key = `${session.runs.length}:${run?.state}:${session.activities.length}`
   useEffect(() => {
@@ -761,9 +772,10 @@ function useSavingStatus(last: Run | undefined, made: Made) {
 
 export function SessionFiles({ session }: { session: Session }) {
   const files = useSessionFiles(session)
-  if (!files.length) return null
+  const arrived = useArrived(files && (files.length ? ['files'] : []))
+  if (!files?.length) return null
   return (
-    <section className="ses-files" aria-label="Files">
+    <section className={'ses-files' + (arrived('files') ? ' arrived' : '')} aria-label="Files">
       <div className="ses-label">Files <span>{files.length}</span></div>
       <div className="ses-file-list">
         {files.map(f => <ResourceLink key={f.name} block icon="file" title={f.name} subtitle={fileSize(f.size)} onClick={() => openSessionFile(session, f.name)} />)}

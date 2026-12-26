@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import { MailError } from '../../platform/index.ts'
+import type { RunSpec } from '../machines/index.ts'
+import { an, onTelegram, settleAll } from './testing/chatting.ts'
+import { fixture, postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
+
+const DELETED = 'You deleted the issue Legan was working on, so nothing from it is sent.'
+const REPORT = '# Lease review\n\nThe rent is nine.\n'
+const CHANNELS = ['email', 'telegram'] as const
+const MOMENTS = ['while the work runs', 'after the work ended', 'while the reply is being sent', 'before the next try'] as const
+
+type Channel = (typeof CHANNELS)[number]
+
+async function working(t: TestContext, channel: Channel) {
+  const s = await setup(t)
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  await onTelegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  if (channel === 'email') await sendEmail(s, fixture('1-new-request.eml'))
+  else await postUpdate(s, privateMessage(an, { text: 'Read the lease' }))
+  await settleAll(s)
+  const [run] = await computer.claim()
+  assert.ok(run)
+  const issue = await s.records.get(accountId, 'issues', 'ISS-1')
+  assert.ok(issue?.data)
+  s.platform.mail.sent.length = 0
+  s.telegramCalls.length = 0
+  let change = 0
+  const applied = async (mutation: object) => {
+    const [result] = await s.records.mutate(accountId, 'browser', [{ mutationId: `change-${++change}`, collection: 'issues', id: 'ISS-1', ...mutation } as never])
+    assert.equal(result?.status, 'applied')
+  }
+  const again = async () => {
+    s.platform.clock.advance(11 * 60_000)
+    await settleAll(s)
+  }
+  const sent = () => [
+    ...s.platform.mail.sent.map(mail => ['email', mail.text, (mail.attachments ?? []).map(file => file.filename)]),
+    ...s.telegramCalls.filter(call => call.method !== 'sendChatAction').map(call => ['telegram', call.method === 'sendMessage' ? call.body['text'] : call.method, []]),
+  ]
+  const refuseOnce = () => {
+    if (channel === 'telegram') {
+      s.telegramAnswer.next = () => {
+        s.telegramAnswer.next = null
+        s.telegramCalls.length = 0
+        return { status: 429, body: { ok: false, error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 1 } } }
+      }
+      return
+    }
+    const { send } = s.platform.mail
+    s.platform.mail.send = async () => {
+      s.platform.mail.send = send
+      throw new MailError(422, 'validation_error')
+    }
+  }
+  const whileSending = (act: () => Promise<unknown>) => {
+    const { record } = s.conversation
+    s.conversation.record = async (...args) => {
+      s.conversation.record = record
+      await act()
+      return record(...args)
+    }
+  }
+  return { s, accountId, computer, run, again, sent, refuseOnce, whileSending, remove: () => applied({ op: 'delete' }), restore: () => applied({ op: 'put', data: issue.data }), hide: () => applied({ op: 'patch', data: { importedPrivate: true } }) }
+}
+
+type Case = Awaited<ReturnType<typeof working>>
+
+const ENDS: Record<string, (c: Case, run: RunSpec) => Promise<unknown>> = {
+  'a result with a Word file': (c, run) => c.computer.finish(run, 'The rent is nine.', [{ path: 'report.md', content: REPORT }]),
+  'a result with a file': (c, run) => c.computer.finish(run, 'The rent is nine.', [{ path: 'rent.txt', content: 'nine' }]),
+  'a question': (c, run) => c.computer.ask(run, 'Is the rent nine?'),
+  'a failure': (c, run) => c.computer.events(run, [{ seq: 1, type: 'failed', error: 'The rent is nine' }]),
+  'a stop': async (c, run) => {
+    await c.s.runs.stop(c.accountId, run.id)
+    await c.computer.events(run, [{ seq: 1, type: 'stopped' }])
+  },
+}
+
+for (const channel of CHANNELS)
+for (const [what, ends] of Object.entries(ENDS))
+for (const when of MOMENTS)
+  test(`${channel}: ${what} on an issue that was deleted ${when} is one sentence`, async t => {
+    const c = await working(t, channel)
+    if (when === 'while the work runs') await c.remove()
+    if (when === 'before the next try') c.refuseOnce()
+    if (when === 'while the reply is being sent') c.whileSending(c.remove)
+    await ends(c, c.run)
+    if (when === 'after the work ended') {
+      assert.deepEqual(c.sent(), [])
+      await c.remove()
+    }
+    await settleAll(c.s)
+    if (when === 'before the next try') {
+      assert.deepEqual(c.sent(), [])
+      await c.remove()
+    }
+    await c.again()
+    await c.again()
+    assert.deepEqual(c.sent(), [[channel, DELETED, []]])
+    assert.doesNotMatch(JSON.stringify(c.sent()), /ISS-1|legan\.test|rent/)
+  })
+
+for (const channel of CHANNELS) {
+  test(`${channel}: an issue that was private and then deleted is told as deleted`, async t => {
+    const c = await working(t, channel)
+    await c.hide()
+    await c.remove()
+    await ENDS['a result with a file']!(c, c.run)
+    await settleAll(c.s)
+    assert.deepEqual(c.sent(), [[channel, DELETED, []]])
+  })
+
+  test(`${channel}: an issue that is private keeps its own sentence`, async t => {
+    const c = await working(t, channel)
+    await c.hide()
+    await ENDS['a result with a file']!(c, c.run)
+    await settleAll(c.s)
+    assert.deepEqual(c.sent().map(([to, text, files]) => [to, String(text).split('\n')[0], files]), [[channel, 'Work on one of your issues is done. Open Legan to see it.', []]])
+  })
+
+  for (const when of ['while the work runs', 'after the work ended', 'before the next try'] as const) test(`${channel}: an issue that was deleted and brought back ${when} gets its reply as usual`, async t => {
+    const c = await working(t, channel)
+    const back = async () => {
+      await c.remove()
+      await c.restore()
+    }
+    if (when === 'while the work runs') await back()
+    if (when === 'before the next try') c.refuseOnce()
+    await ENDS['a result with a file']!(c, c.run)
+    if (when === 'after the work ended') await back()
+    await settleAll(c.s)
+    if (when === 'before the next try') await back()
+    await c.again()
+    const [first, ...rest] = c.sent()
+    assert.match(String(first?.[1]), /^The rent is nine\./)
+    assert.deepEqual(channel === 'email' ? [first?.[2], rest] : rest, channel === 'email' ? [['rent.txt'], []] : [['telegram', 'sendDocument', []]])
+  })
+}
+
+for (const drafted of [false, true]) test(`work on a deleted issue that /stop ended is in its list only${drafted ? ', also when it had a draft' : ''}`, async t => {
+  const c = await working(t, 'telegram')
+  if (drafted) await c.computer.upload(c.run, 'report.md', REPORT, true)
+  await c.remove()
+  await postUpdate(c.s, privateMessage(an, { text: '/stop' }))
+  await settleAll(c.s)
+  assert.deepEqual(c.sent(), [['telegram', 'Stopped:\n• ISS-1', []]])
+  await c.computer.events(c.run, [{ seq: 1, type: 'stopped' }])
+  await settleAll(c.s)
+  await c.again()
+  const run = await c.s.runs.get(c.accountId, c.run.id)
+  assert.deepEqual([run?.state, !!run?.unchecked], ['stopped', drafted])
+  assert.equal(c.sent().length, 1)
+})

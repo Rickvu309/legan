@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import JSZip from 'jszip'
 import type { FileId, Module, RunId } from '../../platform/index.ts'
-import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, secondIn, testApp } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
@@ -366,6 +366,32 @@ test('slides begun from a source that is private now are not where the next run 
   await s.call(toolsOf(again), 'airdesign_execute', { deck: /"deck":\s*"([^"]+)"/.exec(await s.call(toolsOf(again), 'airdesign_get_app_state'))?.[1], script: 'insert({ kind: "slide" })' })
   assert.doesNotMatch(JSON.stringify(await s.painted(`/api/decks/runs/${again.id}`)), /Pay goes up/)
   await ended(again)
+})
+
+test('what a run’s slides start from is read over the connection that hands the run out', async () => {
+  await s.records.mutate<string>(s.browser.accountId, 'browser', [{ mutationId: 'one-doc', collection: 'documents', id: 'doc-one', op: 'put', baseRev: 0, data: { title: 'Lease', kind: 'document', body: [{ type: 'p', id: 'b', text: 'It ends in June.' }] } }])
+  await issue('ISS-31', 'Lease', '', 'doc-one')
+  await issue('ISS-32', 'Slides about the lease', '')
+  const cases: [string, string, Record<string, unknown>, boolean][] = [
+    ['a new chat', 'Make slides', { sessionId: 'ses-one' }, true],
+    ['the same chat again, with its slides', 'Shorter', { sessionId: 'ses-one' }, true],
+    ['an issue that holds a text', 'Make slides of it', { sessionId: 'ses-31', issueId: 'ISS-31' }, true],
+    ['an issue that holds a text, no slides asked', 'Shorten the text', { sessionId: 'ses-31', issueId: 'ISS-31' }, false],
+    ['an issue that holds nothing', '', { sessionId: 'ses-32', issueId: 'ISS-32' }, true],
+    ['a tool beside a text', 'Make slides', { sessionId: 'ses-31', issueId: 'ISS-31', tool: { id: 'board-deck' } }, true],
+    ['a tool on the page of a text', 'Make slides', { sessionId: 'ses-33', documentId: 'doc-one', tool: { id: 'board-deck' } }, true],
+  ]
+  for (const [what, message, more, wanted] of cases) {
+    await s.start(message, more)
+    let spec: RunSpec | undefined
+    assert.deepEqual(await secondIn(s, async () => { spec = await s.claim() }), [], what)
+    assert.ok(spec)
+    assert.equal(spec.tools !== undefined, wanted, what)
+    if (what === 'a new chat') {
+      await s.title(toolsOf(spec), 'Nine')
+      await s.finish(spec)
+    } else await ended(spec)
+  }
 })
 
 test('a run that was handed the slides an issue holds was given them, also when only the issue is named', async () => {

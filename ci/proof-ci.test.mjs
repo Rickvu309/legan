@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { faults } from './pr-body.mjs'
 import { blockOf, lineOf, replaceSection, shownPair } from './proof/body.mjs'
 import { AREAS, busyBoxes, compare, decode, describeDifference, encode, groupAreas } from './proof/png.mjs'
-import { areaBox, calloutsOf, capture, cardOf, controlsOf, markAll, markable, markedName, playStill, reusableStorybook, storyIds } from './proof/shoot.mjs'
+import { areaBox, calloutsOf, capture, cardOf, controlsOf, indexForNewStories, markAll, markable, markedName, playStill, reusableStorybook, storyIds } from './proof/shoot.mjs'
 import { restoreStorybook } from './proof/restore.mjs'
 import { SHEET, arrow, cropOf, place, shapeOf, sheetHtml, sheetPlan } from './proof/sheet.mjs'
 import { MAX_MARKS, checkTarget, checkTargets, labelOf, parseMark, parseTarget, slugOf, targetsOf } from './proof/targets.mjs'
@@ -44,7 +44,20 @@ test('proof accepts the main push artifact only for the exact merge base and a u
   mkdirSync(dir)
   writeFileSync(join(dir, 'index.json'), JSON.stringify({ v: 5, entries: { x: { id: 'x' } } }))
   assert.equal(reusableStorybook(dir, base), false)
-  writeFileSync(join(dir, 'iframe.html'), '<html></html>')
+  const frame = join(dir, 'iframe.html')
+  writeFileSync(frame, '')
+  assert.equal(reusableStorybook(dir, base), false)
+  const html = '<html><script type="module" crossorigin src="./assets/iframe-123.js"></script><div id="storybook-root"></div></html>'
+  writeFileSync(frame, html)
+  assert.equal(reusableStorybook(dir, base), false)
+  mkdirSync(join(dir, 'assets'))
+  const bundle = join(dir, 'assets/iframe-123.js')
+  writeFileSync(bundle, '')
+  assert.equal(reusableStorybook(dir, base), false)
+  writeFileSync(bundle, 'start()')
+  writeFileSync(frame, html.slice(0, -7))
+  assert.equal(reusableStorybook(dir, base), false)
+  writeFileSync(frame, html)
   assert.equal(reusableStorybook(dir, base), true)
   assert.equal(reusableStorybook(dir, 'b'.repeat(40)), false)
   writeFileSync(join(dir, 'index.json'), '{')
@@ -76,6 +89,30 @@ test('proof falls back for routes, drives, mismatched runs and missing artifacts
   assert.equal(downloads, 0)
   assert.equal(restore([story], ci), undefined)
   assert.equal(downloads, 1)
+})
+
+test('only an index that rules out every requested story replaces the base build', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-new-stories-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const app = join(dir, 'app')
+  const added = { story: 'pages--new' }
+  const old = { story: 'pages--old' }
+  const index = { v: 5, entries: { [old.story]: { id: old.story } } }
+  const check = (targets, data = index, status = 0) => indexForNewStories(app, targets, dir, (cmd, argv, options) => {
+    assert.equal(cmd, 'storybook')
+    assert.equal(argv[0], 'index')
+    assert.equal(options.cwd, app)
+    assert.equal(options.env.LEGAN_CHECK_FLOWS, '1')
+    writeFileSync(argv[argv.indexOf('--output-file') + 1], JSON.stringify(data))
+    return { status }
+  })
+  assert.deepEqual(check([added, { story: 'pages--another' }]), new Set([old.story]))
+  assert.equal(check([added, old]), null)
+  assert.equal(check([added], { ...index, v: 4 }), null)
+  assert.equal(check([added], { v: 5, entries: {} }), null)
+  assert.equal(check([added], index, 1), null)
+  assert.equal(check([added], index, null), null)
+  assert.equal(indexForNewStories(app, [added, { route: '/inbox' }], dir, assert.fail), null)
 })
 
 test('proof skips a story absent on one side but opens it on the side that has it', async t => {
