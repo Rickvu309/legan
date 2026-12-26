@@ -3,7 +3,8 @@ import type { ComponentProps, ReactNode } from 'react'
 import { Button, ContextMenu, Dialog, Icon, ResourceLink, openDialog, registerIcons } from '../../design-system/index.ts'
 import { available } from '../available.ts'
 import { api } from '../remote/index.ts'
-import { KINDS, fileNote, fileSubtitle, formatSize, kindOf, previewText } from './files.ts'
+import { KINDS, fileNote, fileSubtitle, formatSize, kindOf } from './files.ts'
+import { previewText } from './preview.ts'
 
 type FileKind = NonNullable<ReturnType<typeof kindOf>>
 
