@@ -17,6 +17,7 @@ const MANY = 200
 const SOURCE = 'Buổi họp tổng kết quý với phòng tài chính và các chi nhánh phía Nam tại Thành phố Hồ Chí Minh'
 const SENDER = 'bartholomew.fitzgerald@northwind-industries-holdings.example'
 const PERSON = 'Aleksandra Wisniewska-Kowalczyk'
+const LABEL = 'Khách hàng doanh nghiệp có vốn đầu tư nước ngoài cần hồ sơ trước kỳ kiểm toán cuối năm'
 
 const itemOf = (key: string) => getState().feedback!.find(one => one.key === key)!
 const themeOf = (key: string) => getState().feedbackThemes!.find(one => one.key === key)!
@@ -120,5 +121,24 @@ export const ManyLabels: Story = {
       await expect(chip.bottom).toBeLessThanOrEqual(control.bottom)
       await expect(chip.right).toBeLessThanOrEqual(control.right)
     }
+  },
+}
+
+export const LongLabel: Story = {
+  ...page('/feedback/FB-6', { now, setup: () => {
+    update(s => ({ labels: [...s.labels, { id: 'worst-label', name: LABEL, color: s.labels[0]!.color }] }))
+    patch('feedback', itemOf('FB-6').id, { labels: ['worst-label'] })
+  } }),
+  name: 'One very long label of feedback can be read whole',
+  play: async ({ canvasElement }) => {
+    const details = within(await within(canvasElement).findByRole('complementary', { name: 'Feedback details' }))
+    const chip = (await details.findByText(LABEL)).getBoundingClientRect()
+    const row = details.getByRole('button', { name: /^Labels/ })
+    const value = row.querySelector('.proplist-value')!
+    await expect(value.scrollWidth, 'no part of the label is cut').toBeLessThanOrEqual(value.clientWidth)
+    const box = row.getBoundingClientRect()
+    await expect(chip.right).toBeLessThanOrEqual(box.right)
+    await expect(chip.top).toBeGreaterThanOrEqual(box.top)
+    await expect(chip.bottom).toBeLessThanOrEqual(box.bottom)
   },
 }
