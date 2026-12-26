@@ -4,4 +4,6 @@ export const tellKey = (inboundId: string, what: 'failed' | 'limit' | 'answers_n
 
 export const waitingKey = (runId: string): string => `channels:waiting:${runId}`
 
+export const goneKey = (runId: string): string => `channels:gone:${runId}`
+
 export const replyKey = (runId: string, also: string | null = null): string => `channels:reply:${runId}${also ? `:${also}` : ''}`
