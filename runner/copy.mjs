@@ -12,7 +12,7 @@ export const COPY_LIMITS = { bytes: 200 * 1024 * 1024, files: 20_000, fetchMs: 1
 const AT_ONCE = 32 * 1024 * 1024
 const WRITERS = 16
 const LOOK_MS = 10_000
-const EVENT_BYTES = 256 * 1024
+export const EVENT_BYTES = 256 * 1024
 
 export class CopyError extends Error {
   constructor(reason, message) {

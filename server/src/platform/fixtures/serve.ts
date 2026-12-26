@@ -15,7 +15,7 @@ const slow: Module = {
     return { routes(app) {
       app.post('/messages', async c => {
         await platform.db.tx(async tx => {
-          for (const key of ['a', 'b']) await platform.outbox.add(tx, 'slow.message', key, {})
+          for (const key of ['a', 'b']) await platform.outbox.add(tx, 'slow.message', key, { accountId: 'acct_1' })
         })
         return c.json({})
       })

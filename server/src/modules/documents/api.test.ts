@@ -2477,7 +2477,8 @@ test('samples from before are covered once by who wrote them, and a sample or a 
 
 const started: ChildProcess[] = []
 subscribe('child_process', message => started.push((message as { process: ChildProcess }).process))
-const converting = () => started.filter(each => each.exitCode === null && each.signalCode === null && each.spawnargs?.some(arg => arg.endsWith('convert-process.ts')))
+const converters = () => started.filter(each => each.spawnargs?.some(arg => arg.endsWith('convert-process.ts')))
+const converting = () => converters().filter(each => each.exitCode === null && each.signalCode === null)
 
 async function whileLimited<T>(limits: Partial<typeof CONVERT_LIMITS>, work: () => Promise<T>): Promise<T> {
   const before = { ...CONVERT_LIMITS }
@@ -2719,9 +2720,9 @@ test('two companion documents that cannot be handed over end the search for more
   for (const id of ids) await s.newDocument(s.browser, id, { title: id, body: [p('x', 'dài '.repeat(1_000))] })
   await s.sync(s.browser, [{ mutationId: 'ses-1', collection: 'agentSessions', id: 'ses-1', op: 'put', data: { title: 'Tham khảo', document: 'doc-2' } }])
   for (const id of ids.slice(1)) await s.runs.linkDocument(s.browser.accountId, 'ses-1', id)
-  const before = started.length
+  const before = converters().length
   await whileLimited({ replyBytes: 2_000 }, () => startWork(s, s.browser, { sessionId: 'ses-1', documentId: 'doc-1', message: 'Tóm tắt' }))
-  assert.equal(started.length - before, 2, 'two tries and no more')
+  assert.equal(converters().length - before, 2, 'two tries and no more')
   const spec = await runner.claim()
   assert.deepEqual(spec.inputs.map(input => input.path), ['report.md'])
   assert.match(headOf(spec), /4 older documents of this work item were left out/)
