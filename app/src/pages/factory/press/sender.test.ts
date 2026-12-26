@@ -93,3 +93,9 @@ test('a press whose edits aren’t saved doesn’t leave', async () => {
   assert.equal(await waiting.run(), DONE)
   assert.deepEqual([waiting.sent, waiting.steps], [['press-1'], ['saving', 'saving']])
 })
+
+test('a press that is canceled while its edits are saved is never sent', async () => {
+  const canceled = setUp([() => DONE], async () => { canceled.stop.abort() })
+  await assert.rejects(canceled.run(), { name: 'AbortError' })
+  assert.deepEqual([canceled.sent, canceled.steps], [[], []])
+})

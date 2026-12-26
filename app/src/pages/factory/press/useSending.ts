@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from '../../../design-system/index.ts'
 import { newRequestId } from '../../../lib/remote/index.ts'
-import { NotSent, refusalOf } from '../kit/refusal.ts'
+import { refusalOf } from '../kit/refusal.ts'
 import { sendUntilAnswered } from './sender.ts'
 
 export type SendState = 'idle' | 'sending' | 'lost'
@@ -44,7 +44,8 @@ export function useSending(prefix: string) {
       setState('idle')
       if (own.signal.aborted) {
         if (lost) toast('The list shows what happened')
-        else toast(refusalOf(problem === own.signal.reason ? new NotSent() : problem), { tone: 'error' })
+        else if (problem === own.signal.reason) toast('Nothing changed')
+        else toast(refusalOf(problem), { tone: 'error' })
       } else if (!refused?.(problem)) setError(refusalOf(problem))
       return
     }
