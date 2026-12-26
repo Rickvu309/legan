@@ -1,11 +1,12 @@
 import { useMemo } from 'react'
 import type { PullRequest, WorkOrderGrouping, WorkOrderSort } from '../../../../../shared/index.ts'
-import { Avatar, Button, CellText, Icon, PriorityIcon, Tag, Tooltip, priorityLabel, type RecordTableColumn } from '../../../design-system/index.ts'
+import { Avatar, Button, CellText, Icon, PriorityIcon, Tooltip, priorityLabel, type RecordTableColumn } from '../../../design-system/index.ts'
 import { asksYou } from '../home/home.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText } from '../kit/kinds.ts'
 import { StageMark } from '../kit/marks.tsx'
 import { useRecords } from '../kit/useEdits.ts'
+import { WholeTag } from '../kit/WholeTag.tsx'
 import type { OrderFacts } from './arrange.ts'
 import { editOrder, pickBlueprint } from './changes.ts'
 import { assigneeItems, blueprintItems, labelItems, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
@@ -79,11 +80,9 @@ function NameCell({ row, folds }: { row: OrderRow; folds: Folds }) {
 }
 
 const StageCell = ({ row }: { row: OrderRow }) => (
-  <Tooltip label={row.short === row.words ? '' : row.words}>
-    <Tag tone={row.tone} iconNode={<StageMark stage={row.stage} latestAttempt={row.state} />}>
-      {row.short === row.words ? row.words : <><span aria-hidden="true">{row.short}</span><span className="sr-only">{row.words}</span></>}
-    </Tag>
-  </Tooltip>
+  <WholeTag tip={row.short === row.words ? '' : row.words} tone={row.tone} iconNode={<StageMark stage={row.stage} latestAttempt={row.state} />}>
+    {row.short === row.words ? row.words : <><span aria-hidden="true">{row.short}</span><span className="sr-only">{row.words}</span></>}
+  </WholeTag>
 )
 
 function LabelsCell({ ids, facts }: { ids: readonly string[]; facts: OrderFacts }) {
