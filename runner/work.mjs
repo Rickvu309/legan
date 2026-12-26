@@ -9,6 +9,7 @@ import { trialMerges } from './fits.mjs'
 import { capture, runCheck } from './checks.mjs'
 import { branchOf, builtHere, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
 import { createEnding, limitFields } from './limits.mjs'
+import { newestCommit } from './newest.mjs'
 import { AGENT_HOME, claimFolder, isFolder, isHeld, keepPackages, keptFor, packageLists, removeTree } from './place.mjs'
 import { mayOpen, real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
@@ -99,15 +100,6 @@ async function fetchBase(repo, signal, log) {
       : `This computer couldn't get the latest ${repo.defaultBranch} branch of ${repo.key}. Its remote can't be reached, or Git here isn't signed in to an account that can read it. Check that git fetch works in its folder, then try again.`)
   }
   return must(['rev-parse', '--verify', `${tracking}^{commit}`], { cwd: repo.path, signal }, `Couldn't read the ${repo.defaultBranch} branch`)
-}
-
-function newestBase(repo, signal, log, ms) {
-  const limited = AbortSignal.any([signal, AbortSignal.timeout(ms)])
-  const ended = new Promise((_, no) => { limited.addEventListener('abort', () => no(limited.reason), { once: true }) })
-  return Promise.race([ended, alone(repo.path, () => {
-    limited.throwIfAborted()
-    return fetchBase(repo, limited, log)
-  })])
 }
 
 async function startingPoint(repo, from, signal, log) {
@@ -720,11 +712,11 @@ async function placed(said, files, { mine }, { head }, { signal, log }) {
   }
 }
 
-async function comparedWithBase(head, { dir }, { repo, signal, secrets, log, compareFetchMs = COMPARE_FETCH_MS }) {
+async function comparedWithBase(head, { dir }, { repo, signal, secrets, log, compareFetchMs: ms = COMPARE_FETCH_MS }) {
   const branch = redact(repo.defaultBranch, secrets)
   let commit
   try {
-    commit = await newestBase(repo, signal, log, compareFetchMs)
+    commit = await newestCommit(repo, { signal, ms })
   } catch {
     signal.throwIfAborted()
     log("couldn't compare with the default branch: not_fetched")
