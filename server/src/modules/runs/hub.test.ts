@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { HubReport, RunChoice, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
-import type { Tx } from '../../platform/index.ts'
+import type { RunId, Tx } from '../../platform/index.ts'
 import { CHECKS_BUILDS_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, oneBefore } from '../machines/testing/install.ts'
 import type { StartInput } from './index.ts'
 import { HUB_MOVED_TOPIC, type HubMoved } from './store.ts'
@@ -998,6 +998,36 @@ for (const router of [true, false]) {
     const next = await s.start({ ...DOCUMENT, pick: { source: MIRAS } })
     assert.equal(next.queuedCause, 'hub_limit')
     assert.deepEqual((await s.beat({ limited: null })).map(({ id }) => id), [next.id])
+  })
+
+  for (const [what, reason, cause, why] of [['the limit there', 'plan_limit', 'hub_limit', LIMITED], ['the silence of the hub', 'hub_off', 'hub_off', GUEST_OFF]] as const) test(`${name}: work through another person’s hub that ended by ${what} is tried again on the same hub, waits while that lasts, and runs after it`, async () => {
+    const s = await guestBench(router)
+    await s.beat()
+    const until = new Date(s.platform.clock.now().getTime() + 60 * 60_000).toISOString()
+    const stopped = reason === 'plan_limit' ? { limited: { until } } : { state: 'silent' }
+    const over = reason === 'plan_limit' ? stopped : {}
+    const end = async ([spec]: Awaited<ReturnType<typeof s.beat>>, id: RunId) => {
+      assert.deepEqual([spec?.id, spec?.hub?.join], [id, 'guest_anna'])
+      await s.finish(s.laptop, id, spec!.leaseToken, { type: 'failed', error: 'It ended.', reason, ...(reason === 'plan_limit' && { limit: { resetsAt: until } }) })
+      const ended = await s.run(id)
+      assert.deepEqual([ended.state, ended.reason], ['failed', reason])
+    }
+    const again = async (id: RunId) => {
+      const { status, body } = await s.post(`/api/runs/${id}/rerun`, {})
+      assert.deepEqual([status, body.run.choice?.source], [200, MIRAS])
+      assert.notEqual(body.run.id, id)
+      return body.run.id as RunId
+    }
+    const first = await s.start({ ...DOCUMENT, pick: { source: MIRAS } })
+    await end(await s.beat(), first.id)
+    assert.deepEqual(await s.beat(stopped), [])
+    const waiting = await again(first.id)
+    assert.deepEqual(await s.beat(stopped), [])
+    assert.deepEqual(await s.why(waiting), ['queued', cause, why])
+    s.platform.clock.advance(61 * 60_000)
+    await end(await s.beat(over), waiting)
+    const last = await again(waiting)
+    assert.deepEqual((await s.beat(over)).map(({ id, hub }) => [id, hub?.join]), [[last, 'guest_anna']])
   })
 
   for (const [what, own] of [['no sign-in', SIGNED_OUT], ['an expired sign-in', EXPIRED]] as const) test(`${name}: a computer with ${what} sends nothing through another person’s hub until its person chooses it`, async () => {
