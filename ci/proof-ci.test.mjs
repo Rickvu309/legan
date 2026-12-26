@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { faults } from './pr-body.mjs'
 import { blockOf, lineOf, replaceSection, shownPair } from './proof/body.mjs'
 import { AREAS, busyBoxes, compare, decode, describeDifference, encode, groupAreas } from './proof/png.mjs'
-import { areaBox, calloutsOf, cardOf, controlsOf, markAll, markable, markedName, playStill } from './proof/shoot.mjs'
+import { areaBox, calloutsOf, capture, cardOf, controlsOf, markAll, markable, markedName, playStill, storyIds } from './proof/shoot.mjs'
 import { SHEET, arrow, cropOf, place, shapeOf, sheetHtml, sheetPlan } from './proof/sheet.mjs'
 import { MAX_MARKS, checkTarget, checkTargets, labelOf, parseMark, parseTarget, slugOf, targetsOf } from './proof/targets.mjs'
 import { TASKS, checkTask, planOf } from './remote/tasks.mjs'
@@ -19,6 +19,31 @@ const image = (width, height, paint = () => [255, 255, 255, 255]) => {
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.set(paint(x, y), (y * width + x) * 4)
   return encode({ width, height, data })
 }
+
+test('proof skips a story absent on one side but opens it on the side that has it', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-proof-index-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const index = join(dir, 'index.json')
+  const target = { story: 'pages--new' }
+  const page = { cdp: { send: () => { throw new Error('browser called') } } }
+  const visit = ids => capture(page, target, { ids })
+  writeFileSync(index, JSON.stringify({ v: 5, entries: { 'pages--old': { id: 'pages--old' } } }))
+  const before = storyIds(dir)
+  writeFileSync(index, JSON.stringify({ v: 5, entries: { 'pages--new': { id: 'pages--new' } } }))
+  await assert.rejects(visit(before), /story pages--new: missing from the Storybook index/)
+  await assert.rejects(visit(storyIds(dir)), /browser called/)
+  await assert.rejects(capture(page, { route: '/inbox' }, { ids: before }), /browser called/)
+})
+
+test('proof falls back to the browser if the built index cannot be trusted', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-proof-index-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  assert.equal(storyIds(dir), null)
+  for (const data of ['{', 'null', '{"v":5,"entries":{}}', '{"v":5,"entries":[]}', '{"v":5,"entries":{"x":{"id":"y"}}}', '{"v":6,"entries":{"x":{"id":"x"}}}']) {
+    writeFileSync(join(dir, 'index.json'), data)
+    assert.equal(storyIds(dir), null)
+  }
+})
 
 test('a PNG decodes to the pixels it was encoded from', () => {
   const png = image(3, 2, (x, y) => [x * 80, y * 100, 7, 255])
