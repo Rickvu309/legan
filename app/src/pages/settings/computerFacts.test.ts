@@ -4,6 +4,7 @@ import type { AgentAccount, AiSource, Computer, Hub } from '../../../../shared/i
 import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { chosenComputer } from '../../lib/agent/computer.ts'
 import { computerLine, checkWords, computerMark, givenName, problemsFirst, repositoryName } from './computerFacts.ts'
+import { sandboxSteps } from '../../lib/agent/fixes.ts'
 
 const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }
 const codex = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
@@ -134,4 +135,24 @@ test('a problem Legan doesn’t know, or a word every object answers to, is said
     assert.equal(line({ agents: [{ ...codex, problem }] }), 'macOS 16.2, Claude Code not installed, Codex not ready')
     assert.equal(computerMark({ ...mac, agents: [{ ...codex, problem }] }, []).label, 'Not ready')
   }
+})
+
+test('the steps for the safety sandbox fit the system: Ubuntu gets both commands, Debian the first, any other only the names', () => {
+  const steps = (os: string | null) => sandboxSteps({ os }).map(({ title, command }) => [title, command?.split('\n')[0]])
+  const INSTALL = ['Install bubblewrap and socat', 'sudo apt install bubblewrap socat']
+  assert.deepEqual(steps('Ubuntu 24.04.1 LTS'), [INSTALL, ['Allow bubblewrap in AppArmor', 'if [ -e /etc/apparmor.d/bwrap-userns-restrict ]; then']])
+  assert.deepEqual(steps('Debian GNU/Linux 12 (bookworm)'), [INSTALL])
+  for (const os of ['Fedora Linux 43 (Workstation Edition)', 'Arch Linux', 'Linux', '', null]) {
+    assert.deepEqual(steps(os), [['Install bubblewrap and socat', undefined]], String(os))
+    assert.match(sandboxSteps({ os })[0]!.text, /with your system’s package manager\.$/)
+  }
+})
+
+test('a computer that another person’s hub lets in is online without the green mark, as work goes there only by choice', () => {
+  const here = { ...mac, agents: [{ ...claude, problem: 'signed_out' }] }
+  const mark = (state: 'answers' | 'silent' | 'refused') => {
+    const { tone, label } = computerMark(here, accountsOf({ computers: [here], hubUses: [{ id: here.id, machine: here.id, mark: 'guest_1', name: 'Mira', state, limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }] }))
+    return `${tone} ${label}`
+  }
+  assert.deepEqual([mark('answers'), mark('silent'), mark('refused')], ['neutral Online', 'pending Not ready', 'pending Not ready'])
 })

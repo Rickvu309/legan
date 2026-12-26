@@ -10,11 +10,14 @@ import { fileURLToPath } from 'node:url'
 import { startOfLiving } from '../family.mjs'
 import { legan } from '../home.mjs'
 import { bornAt, endLeft, hubLoop, hubServiceOf, isStill, recordOf, removeHub } from '../hub-service.mjs'
-import { hubStore, removeFiles } from '../hub-store.mjs'
+import { hubCommand, hubService } from '../hub-command.mjs'
+import { hubStore } from '../hub-store.mjs'
+import { removeFiles } from '../own-files.mjs'
 import { installer, startMadeUp, withoutItsStart } from './installer.mjs'
 import { ciOnly } from './real-processes.mjs'
 import { HOURS, ownClock, within } from './clock.mjs'
 import { fakeAgent } from './fake-agents.mjs'
+import { BESIDE_A_HUB, BESIDE_THE_LOGS, HUB_FILES, HUB_LOGS, TEMP } from './hub-files.mjs'
 import { WITH_ME } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
 
@@ -89,6 +92,16 @@ for (const [platform, file, started, stopped] of [
   })
 }
 
+test('one time that systemd doesn’t answer doesn’t make a running service look like none', POSIX, async t => {
+  const here = computer(t)
+  await here.make().start()
+  let silent = 1
+  const run = async (command, args) => args.includes('show-environment') && silent-- > 0 ? { failed: true, stdout: '' } : here.options.run(command, args)
+  const service = hubServiceOf(here.home, here.store, { ...here.options, env: { PATH: `${join(here.dir, 'tools')}:/usr/bin` }, run })
+  assert.equal(await service.current(), false)
+  assert.equal(await service.current(), true)
+})
+
 test('a home folder with odd characters is written the way each service file asks', POSIX, async t => {
   const name = 'a $c 100% <d> & e'
   const linux = computer(t, { name })
@@ -101,29 +114,60 @@ test('a home folder with odd characters is written the way each service file ask
   assert.match(readFileSync(join(mac.dir, 'person/Library/LaunchAgents/app.legan.hub.plist'), 'utf8'), /a \$c 100% &lt;d&gt; &amp; e\/node/)
 })
 
+for (const [platform, file, onlyAfterAFault, notAtOnce] of [
+  ['linux', '.config/systemd/user/legan-hub.service', /^Restart=on-failure$/m, /^RestartSec=5$/m],
+  ['darwin', 'Library/LaunchAgents/app.legan.hub.plist', /<key>KeepAlive<\/key>\s*<dict>\s*<key>SuccessfulExit<\/key><false\/>\s*<\/dict>/, /<key>ThrottleInterval<\/key><integer>10<\/integer>/],
+]) {
+  test(`while a hub can’t be ended its service stays on ${platform}, and starts nothing once the hub is turned off`, POSIX, async t => {
+    const here = computer(t, { platform })
+    const path = join(here.dir, 'person', file)
+    here.store.saveSettings({ on: true, port: 20_001 })
+    await here.make().start()
+    const text = readFileSync(path, 'utf8')
+    let stuck = { pid: 99_999_999 }
+    const options = { ...here.options, endEarlier: async () => stuck }
+    await assert.rejects(removeHub(here.home, options), /can’t be ended \(process 99999999\)/)
+    assert.equal(readFileSync(path, 'utf8'), text)
+    assert.deepEqual([here.store.settings().on, here.calls.some(line => /disable/.test(line))], [true, false])
+
+    const said = []
+    const network = { address: () => assert.fail('a hub that is off asks for no address') }
+    assert.equal(await hubCommand(here.home, ['off'], line => said.push(line), { platform, network, service: hubServiceOf(here.home, here.store, options) }), 1)
+    assert.match(said.at(-1), /can’t be ended \(process 99999999\)/)
+    assert.equal(readFileSync(path, 'utf8'), text)
+    const lines = []
+    assert.equal(await within(5000, hubService({ home: here.home, store: here.store, network, log: line => lines.push(line), lookMs: 60_000 }), 'one start by the service'), 0)
+    assert.deepEqual([lines, here.store.live()], [['The hub is off.'], null])
+    assert.match(text, onlyAfterAFault)
+    assert.match(text, notAtOnce)
+
+    stuck = null
+    assert.equal(await hubCommand(here.home, ['off'], line => said.push(line), { platform, network, service: hubServiceOf(here.home, here.store, options) }), 0)
+    assert.equal(existsSync(path), false)
+  })
+}
+
 test('forgetting this computer takes the hub with it, its service, its keys and its log, and nothing else', POSIX, async t => {
   const here = computer(t)
   assert.equal(await removeHub(here.home, here.options), false)
   await here.make().start()
   here.store.saveAccounts([{ key: 'sk-made-up' }])
-  for (const name of ['hub.log', 'hub.log.1', 'hub-use.json', 'runner.log']) writeFileSync(join(here.home.home, name), '')
+  here.store.saveLimit('guest_an', { tokens: null, requests: 1 })
+  mkdirSync(join(here.store.folder, 'usage'))
+  writeFileSync(join(here.store.folder, 'usage', 'stopped'), '')
+  for (const name of ['hub.log', 'hub.log.1', 'hub.log.next', 'hub.log.lock', 'hub-use.json', 'runner.log']) writeFileSync(join(here.home.home, name), '')
   assert.equal(await removeHub(here.home, here.options), true)
   assert.match(here.calls.join('\n'), /disable legan-hub\.service/)
   assert.equal(existsSync(join(here.dir, 'person/.config/systemd/user/legan-hub.service')), false)
   assert.deepEqual(readdirSync(here.home.home).sort(), ['runner', 'runner.log'])
 })
 
-const TEMP = '.123.tmp'
-const HUB_FILES = [
-  ...['hub', 'accounts', 'callers', 'joined', 'forgotten', 'live', 'background', 'seen', 'usage-sent', 'usage/ledger', 'usage/days/2026-12-24'].flatMap(name => [`${name}.json`, `${name}.json${TEMP}`]),
-  'errors.log', 'usage/records/2026-12-24.jsonl',
-]
 const put = (folder, names) => { for (const name of names) { mkdirSync(dirname(join(folder, name)), { recursive: true }); writeFileSync(join(folder, name), name) } }
 const filesIn = folder => readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => !entry.isDirectory()).map(entry => relative(folder, join(entry.parentPath, entry.name)).split(sep).join('/')).sort()
 
 test('removing the hub takes every file it writes and leaves no folder of it behind', POSIX, async t => {
   const here = computer(t, { installed: false })
-  const top = ['hub.log', 'hub.log.1', 'hub-use.json', `hub-use.json${TEMP}`]
+  const top = [...HUB_LOGS, 'hub-use.json', `hub-use.json${TEMP}`]
   put(here.home.home, ['runner.log', ...top, ...HUB_FILES.map(name => `hub/${name}`)])
   assert.equal(await removeHub(here.home, here.options), true)
   assert.deepEqual(readdirSync(here.home.home), ['runner.log'])
@@ -131,8 +175,8 @@ test('removing the hub takes every file it writes and leaves no folder of it beh
 
 test('removing the hub takes only its own files from its folder', POSIX, async t => {
   const here = computer(t, { installed: false })
-  const others = ['notes.txt', 'accounts.json.old', 'accounts.json.a1.tmp', 'my-accounts.json', 'photos/hub.json', 'live.json.d/file', 'accounts.json/letter.txt', 'usage/notes.txt', 'usage/ledger.json.old', 'usage/records/letters.jsonl', 'usage/days/plan.json'].map(name => `hub/${name}`)
-  put(here.home.home, [...others, ...HUB_FILES.filter(name => name !== 'accounts.json').map(name => `hub/${name}`)])
+  const others = [...BESIDE_THE_LOGS, ...[...BESIDE_A_HUB, 'accounts.json/letter.txt'].map(name => `hub/${name}`)]
+  put(here.home.home, [...others, ...HUB_LOGS, ...HUB_FILES.filter(name => name !== 'accounts.json').map(name => `hub/${name}`)])
   assert.equal(await removeHub(here.home, here.options), true)
   assert.deepEqual(filesIn(here.home.home), others.sort())
   for (const name of others) assert.equal(readFileSync(join(here.home.home, name), 'utf8'), name)
@@ -245,6 +289,7 @@ for (const system of ['linux', 'darwin']) {
       await once(child, 'spawn')
       hubs.push(await recordOf(child.pid))
     }
+    await here.make().start()
     here.store.saveAccounts([{ key: 'sk-made-up' }])
     here.store.setLive({ ...hubs[0], address: null, before: [hubs[1]] })
     writeFileSync(join(here.home.home, 'runner.json'), '{}')
@@ -253,12 +298,15 @@ for (const system of ['linux', 'darwin']) {
     assert.equal(held.stderr.trim(), `The hub on this computer can't be ended (process ${hubs[0].pid}), so Legan was not removed. Restart this computer, then run the command again.`)
     assert.equal(held.stdout, '')
     assert.deepEqual(['hub/accounts.json', 'hub/live.json', 'runner.json', 'runner/current/cli.mjs'].filter(file => !existsSync(join(here.home.home, file))), [])
+    assert.equal(existsSync(place(here)), true, 'the service is still there to start the hub again')
+    assert.doesNotMatch(held.calls, /disable/)
     const signals = join(here.dir, 'signals')
     const [one, two] = hubs.map(({ pid }) => pid)
     const bothGone = `local looks=0; while { legan_is_hub ${one} || legan_is_hub ${two}; } && [ "$looks" -lt 100 ]; do command sleep 0.05; looks=$((looks + 1)); done`
     const last = uninstall(here, { stop: `kill() { if [ "$1" = -0 ]; then builtin kill "$@"; else echo "$*" >> '${signals}'; builtin kill -9 ${one} ${two}; ${bothGone}; fi; }; legan_stop_hub` })
     assert.equal(last.status, 0, last.stderr)
     assert.equal(readFileSync(signals, 'utf8'), `${hubs[0].pid}\n`)
+    assert.equal(existsSync(place(here)), false)
     const again = uninstall(here, { stop: 'legan_uninstall' })
     assert.equal(again.status, 0, again.stderr)
     assert.match(again.stdout, /The hub on this computer is gone too/)
@@ -624,6 +672,27 @@ test('on macOS a process is gone only when that is sure, and is signalled only w
   assert.deepEqual([unborn.stuck, unborn.there, unborn.asked], [unborn.me, true, 0])
   const another = await ends('', 'look => false', { record: { started: record.started - 60 } })
   assert.deepEqual([another.stuck, another.there, another.asked], [null, true, 0])
+})
+
+test('on macOS a hub writes itself down only with its start, and asks again when the system doesn’t say it', POSIX, async () => {
+  const START = 'Fri Dec 25 00:00:00 2026'
+  const recorded = async fails => {
+    const script = `import child from 'node:child_process'
+      import { syncBuiltinESMExports } from 'node:module'
+      Object.defineProperty(process, 'platform', { value: 'darwin' })
+      const fails = ${fails}
+      let [look, ask] = [0, 0]
+      child.spawnSync = () => ({ stdout: fails(++look) ? '' : '${START}' })
+      child.execFile = (file, args, options, done) => fails(++ask) ? done(new Error('no answer'), '') : done(null, '${START}')
+      syncBuiltinESMExports()
+      const { recordOf } = await import(${JSON.stringify(new URL('../hub-service.mjs', import.meta.url).href)})
+      console.log(JSON.stringify(await recordOf(process.pid).catch(error => error.message)))`
+    const run = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] })
+    return JSON.parse(String((await once(run.stdout, 'data'))[0]))
+  }
+  const [slow, never] = await Promise.all([recorded('look => look < 4'), recorded('look => true')])
+  assert.deepEqual([slow.start, slow.started], [START, Date.parse(`${START} UTC`) / 1000])
+  assert.equal(never, 'This computer doesn’t say when a program on it started.')
 })
 
 test('a start time that isn’t told in time is not known', POSIX, async t => {

@@ -17,17 +17,18 @@ async function run(job: ConvertJob): Promise<ConvertReply> {
       markdownMod ??= await import('./markdown.ts')
       return { op: 'readReport', result: markdownMod.markdownToBlocks(job.text, { previous: job.previous, ...(job.by !== null && { by: job.by }) }) }
     }
-    case 'writeReport': {
+    case 'writeReports': {
       markdownMod ??= await import('./markdown.ts')
-      return { op: 'writeReport', text: markdownMod.blocksToMarkdown(job.body) }
+      const { blocksToMarkdown } = markdownMod
+      return { op: 'writeReports', texts: job.bodies.map(body => blocksToMarkdown(body)) }
     }
     case 'docx': {
       docxMod ??= await import('./docx.ts')
-      return { op: 'file', file: await docxMod.exportDocx({ title: job.title, project: job.project ?? null, body: job.body, template: job.template }, { at: new Date(job.at) }) }
+      return { op: 'file', file: await docxMod.exportDocx({ title: job.title, project: job.project ?? null, body: job.body, template: job.template, language: job.language }, { at: new Date(job.at) }) }
     }
     case 'pdf': {
       pdfMod ??= await import('./pdf.ts')
-      return { op: 'file', file: await pdfMod.exportPdf({ title: job.title, project: job.project ?? null, body: job.body, template: job.template }, { at: new Date(job.at) }) }
+      return { op: 'file', file: await pdfMod.exportPdf({ title: job.title, project: job.project ?? null, body: job.body, template: job.template, language: job.language }, { at: new Date(job.at) }) }
     }
     case 'pptx': {
       pptxMod ??= await import('./pptx.ts')

@@ -39,7 +39,7 @@
 
 .fac-page .iss-inline .proplist-chevron { opacity: 1; }
 .fac-next { margin-bottom: var(--space-6); }
-.fac-page .fac-note { margin-top: var(--space-2); font: var(--type-caption); color: var(--caption); text-wrap: pretty; }
+:is(.fac-page, .doc-page) .fac-note { margin-top: var(--space-2); font: var(--type-caption); color: var(--caption); text-wrap: pretty; overflow-wrap: anywhere; }
 
 .fac-refs { margin: var(--space-1) calc(-1 * var(--space-2)) 0; }
 .fac-ref { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: var(--space-1) var(--space-2); border-radius: var(--r-item); font-size: var(--text-sm); }
@@ -65,5 +65,6 @@
   .fac-crumb-key { color: inherit; font-weight: inherit; }
 }
 
-.fac-command.btn { max-width: 100%; height: auto; min-height: var(--control-sm); padding-block: var(--space-1); white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.fac-command.btn { max-width: 100%; border-radius: calc(var(--control-sm) / 2); height: auto; min-height: var(--control-sm); padding-block: var(--space-1); white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.fac-command-text > span { display: inline-block; max-width: 100%; }
 .fac-command code { font-family: var(--font-mono); font-size: var(--text-xs); }

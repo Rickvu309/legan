@@ -7,10 +7,13 @@ export type OutboxMessage<T = unknown> = { topic: string; key: string; payload: 
 type OrderedBy = { accountId: string; address?: never; order?: never } | { address: string; accountId?: never; order?: never } | { order: 'none'; accountId?: never; address?: never }
 type OutboxPayload = OrderedBy & Record<string, unknown>
 export type OutboxHandler<T = unknown> = (message: OutboxMessage<T>) => Promise<void>
+export type Need = 'converter' | 'chat' | 'line'
+type Needs<T> = (payload: T) => readonly Need[]
 
 export type Outbox = {
   add(tx: Tx, topic: string, key: string, payload: OutboxPayload): Promise<void>
-  on<T>(topic: string, handler: OutboxHandler<T>): void
+  on<T>(topic: string, handler: OutboxHandler<T>, needs?: Needs<T>): void
+  atMost(need: Need, places: number): void
   waiting<T>(topics: readonly string[]): Promise<T[]>
   tries(topic: string, key: string): Promise<{ failures: number; waits: number } | null>
   forget(topic: string, before: Date): Promise<number>
@@ -25,6 +28,7 @@ const HOUR = 60 * 60_000
 const DAY = 24 * HOUR
 const CLEAR_BATCH = 500
 const PLACES = 4
+const PLACES_FOR_NEEDS = PLACES - 1
 const LOOK_AHEAD = 1000
 const LOOK_AHEAD_PER_GROUP = 100
 const SEARCH_AGAIN_MS = 1000
@@ -35,7 +39,8 @@ const LEAST_NOT_DUE_MS = 1000
 const GROUP = "coalesce(payload->>'accountId', payload->>'address', id::text)"
 const IN_HAND = 'delivered_at is null and attempts > 0 and last_error is null'
 
-type Due = { id: string; group: string }
+type Due = { id: string; group: string; topic: string; payload: unknown }
+type Queued = Pick<Due, 'id' | 'group' | 'topic'> & { needed: readonly Need[]; round: string; seenAt: number }
 type Claimed = { id: string; topic: string; key: string; payload: unknown; attempts: number; claims: number; waits: number }
 
 const claimOf = (row: Claimed) => [row.id, row.attempts, row.claims]
@@ -54,6 +59,8 @@ function notDueFor(error: unknown): number | null {
 
 export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000 }: OutboxOptions): Outbox {
   const handlers = new Map<string, OutboxHandler>()
+  const needs = new Map<string, Needs<unknown>>()
+  const most = new Map<Need, number>()
   const inHand = new Map<string, Promise<void>>()
   let running: Promise<number> | null = null
   let wake: (() => void) | null = null
@@ -125,17 +132,17 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
 
   async function look(topics: string[]): Promise<Due[]> {
     const { rows } = await db.query<Due>(
-      `select id, "group" from (
-         select id, ${GROUP} as "group", row_number() over (partition by ${GROUP} order by id) as place from platform_outbox
+      `select id, "group", topic, payload from (
+         select id, ${GROUP} as "group", topic, case when topic = any($5) then payload end as payload, row_number() over (partition by ${GROUP} order by id) as place from platform_outbox
          where delivered_at is null and next_attempt_at <= $1 and topic = any($2)) due
        where place <= $3 and "group" not in (select ${GROUP} from platform_outbox where ${IN_HAND} and next_attempt_at > $1)
        order by place, id limit $4`,
-      [clock.now(), topics, LOOK_AHEAD_PER_GROUP, LOOK_AHEAD],
+      [clock.now(), topics, LOOK_AHEAD_PER_GROUP, LOOK_AHEAD, [...needs.keys()]],
     )
     return rows
   }
 
-  function claim({ id, group }: Due): Promise<Claimed | undefined> {
+  function claim({ id, group }: Pick<Due, 'id' | 'group'>): Promise<Claimed | undefined> {
     return db.tx(async tx => {
       await tx.query("select pg_advisory_xact_lock(hashtextextended('outbox:' || $1, 0))", [group])
       const { rows } = await tx.query<Claimed>(
@@ -153,7 +160,8 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
     const topics = [...handlers.keys()]
     let failed: { error: unknown } | null = null
     let delivered = 0
-    let due: Array<Due & { seenAt: number }> = []
+    let due: Queued[] = []
+    const taken = new Map<string, Queued>()
     const turns = new Map<string, number>()
     let turn = 0
     let lookedAt = -Infinity
@@ -172,21 +180,45 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
       if (others) log.warn('outbox.step_failed', { inHand: others, error })
     }
 
-    const take = (row: Claimed, group: string) => {
+    const take = (row: Claimed, one: Queued) => {
+      const { group } = one
       const handler = handlers.get(row.topic)
       const work = (handler ? deliver(row, handler) : Promise.resolve(false))
         .then(isDelivered => void (delivered += Number(isDelivered)), (error: unknown) => fail(error, inHand.size - 1))
         .finally(() => {
           inHand.delete(group)
-          if (!due.some(one => one.group === group)) isSearched = false
+          taken.delete(group)
+          if (!due.some(other => other.group === group)) isSearched = false
           wake?.()
         })
       inHand.set(group, work)
-      turns.set(group, ++turn)
+      turn++
+      for (const other of [one, ...due]) if (other.group === group && (other.round === one.round || !isFull(other.needed))) turns.set(other.round, turn)
+      taken.set(group, one)
     }
 
-    const turnOf = ({ group }: Due) => turns.get(group) ?? 0
-    const free = () => due.reduce<Due | undefined>((next, one) => (inHand.has(one.group) || (next && turnOf(next) <= turnOf(one)) ? next : one), undefined)
+    const isFull = (needed: readonly Need[]) => {
+      if (!needed.length) return false
+      const others = [...taken.values()].map(one => one.needed).filter(each => each.length)
+      return others.length >= PLACES_FOR_NEEDS || needed.some(need => others.filter(each => each.includes(need)).length >= (most.get(need) ?? PLACES_FOR_NEEDS))
+    }
+    const turnOf = ({ round }: Queued) => turns.get(round) ?? 0
+    const free = () => {
+      const seen = new Set<string>()
+      const waiting = new Set<string>()
+      let next: Queued | undefined
+      for (const one of due) {
+        const line = `${one.topic} ${one.group}`
+        if (seen.has(one.group) || waiting.has(line) || inHand.has(one.group)) continue
+        if (isFull(one.needed)) {
+          waiting.add(line)
+          continue
+        }
+        seen.add(one.group)
+        if (!next || turnOf(one) < turnOf(next)) next = one
+      }
+      return next
+    }
 
     async function search(): Promise<void> {
       const held = new Set(inHand.keys())
@@ -196,10 +228,14 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
       lookedAt = seenAt
       const found = await look(topics)
       const groups = new Set(found.map(({ group }) => group))
-      due = [...due.filter(({ group }) => held.has(group) && !groups.has(group)), ...found.map(one => ({ ...one, seenAt }))]
-      const listed = new Set(due.map(({ group }) => group))
-      for (const group of turns.keys()) if (!listed.has(group) && !inHand.has(group)) turns.delete(group)
-      for (const group of listed) if (!turns.has(group)) turns.set(group, ++turn)
+      due = [...due.filter(({ group }) => held.has(group) && !groups.has(group)), ...found.map(({ id, group, topic, payload }) => {
+        const needed = needs.get(topic)?.(payload) ?? []
+        return { id, group, topic, needed, round: `${needed.join()} ${group}`, seenAt }
+      })]
+      const listed = new Set(due.map(({ round }) => round))
+      const kept = new Set([...listed, ...[...taken.values()].map(({ round }) => round)])
+      for (const round of turns.keys()) if (!kept.has(round)) turns.delete(round)
+      for (const round of listed) if (!turns.has(round)) turns.set(round, ++turn)
     }
 
     async function fill(): Promise<void> {
@@ -214,7 +250,7 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
         const { id, group } = next
         const row = await claim(next)
         due = due.filter(one => (row ? one.id !== id : one.group !== group))
-        if (row) take(row, group)
+        if (row) take(row, next)
         else isSearched = false
       }
     }
@@ -282,9 +318,13 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
       )
       tx.afterCommit(kick)
     },
-    on(topic, handler) {
+    on(topic, handler, needed) {
       if (handlers.has(topic)) throw new Error(`The outbox topic ${topic} already has a handler.`)
       handlers.set(topic, handler as OutboxHandler)
+      if (needed) needs.set(topic, needed as Needs<unknown>)
+    },
+    atMost(need, places) {
+      most.set(need, places)
     },
     async waiting<T>(topics: readonly string[]) {
       const { rows } = await db.query<{ payload: T }>('select payload from platform_outbox where delivered_at is null and topic = any($1)', [topics])

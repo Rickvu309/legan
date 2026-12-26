@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { gzipSync } from 'node:zlib'
 import { legan } from '../home.mjs'
+import { createQuestion } from '../hub-count.mjs'
 import { createUsage, readTotals } from '../hub-usage.mjs'
 import { createDoor } from '../hub.mjs'
 import { fixture } from './fake-agents.mjs'
@@ -37,20 +38,25 @@ const openai = (type, usage = OPENAI_USAGE) => [
 ]
 const wrote = tokens => ({ ...OPENAI_USAGE, input_tokens_details: { cached_tokens: 900, cache_write_tokens: tokens } })
 const OPENAI_COUNT = { model: 'gpt-made-up-2', fresh: 100, cached: 900, written: 0, output: 50, counted: true }
+const CHAT_USAGE = { prompt_tokens: 1000, completion_tokens: 50, total_tokens: 1050, prompt_tokens_details: { cached_tokens: 900 } }
+const piece = (more = {}) => ({ id: 'c1', object: 'chat.completion.chunk', model: 'chat-made-up-3', choices: [{ index: 0, delta: { content: 'chào "usage":{"completion_tokens":1} [DONE]' }, finish_reason: null }], ...more })
+const chat = (pieces, end = 'data: [DONE]\n\n') => pieces.map(one => `data: ${JSON.stringify(one)}\n\n`).join('') + end
+const CHAT_COUNT = { model: 'chat-made-up-3', fresh: 100, cached: 900, written: 0, output: 50, counted: true }
 const NOTHING = { fresh: 0, cached: 0, written: 0, output: 0, counted: false }
 
-async function door(t, { answer, key = KEY, form = 'anthropic', usage } = {}) {
+async function door(t, { answer, key = KEY, form = 'anthropic', usage, guest = false, models = null } = {}) {
   const provider = await standInProvider(t, answer)
   const records = []
   const lines = []
   const made = createDoor({
-    admit: async () => ({ caller: { id: 'c1', name: 'Laptop' }, done() {} }),
-    accounts: () => ['anthropic', 'responses'].map(one => ({ id: `account-${one}`, label: 'Work key', form: one, address: provider.address, key, models: null, on: true })),
+    admit: async () => ({ caller: { id: 'c1', name: 'Laptop', ...(guest && { guest }) }, done() {} }),
+    guard: { enter: async () => ({ leave() {}, tokens: guest === 'limited' }), again: async () => null },
+    accounts: () => ['anthropic', 'responses', 'chat'].map(one => ({ id: `account-${one}`, kind: 'key', label: 'Work key', form: one, address: provider.address, key, models, on: true })),
     usage: usage ?? { add: record => records.push(record) }, log: line => lines.push(line),
   })
   const port = await listen(made.server)
   t.after(() => made.close({ waitMs: 0 }))
-  const path = form === 'anthropic' ? '/v1/messages' : '/v1/responses'
+  const path = { anthropic: '/v1/messages', responses: '/v1/responses', chat: '/v1/chat/completions' }[form]
   return { provider, records, lines, port, path, made }
 }
 
@@ -80,6 +86,11 @@ const SHAPES = {
   'Responses, whole, with cache writes': ['responses', JSON.stringify(openai('x', wrote(100))[2].response), { ...OPENAI_COUNT, fresh: 0, written: 100 }],
   'cached input and cache writes above the whole input': ['responses', JSON.stringify({ usage: wrote(101) }), { ...NOTHING, model: 'asked-for' }],
   'cache writes below zero': ['responses', JSON.stringify({ usage: wrote(-1) }), { ...NOTHING, model: 'asked-for' }],
+  'chat, streamed with its count asked for': ['chat', chat([piece({ usage: null }), piece({ usage: null }), piece({ choices: [], usage: CHAT_USAGE })]), CHAT_COUNT],
+  'chat, whole': ['chat', JSON.stringify(piece({ object: 'chat.completion', usage: CHAT_USAGE })), CHAT_COUNT],
+  'chat, without cached input': ['chat', chat([piece({ usage: { prompt_tokens: 3, completion_tokens: 4 } })]), { ...CHAT_COUNT, fresh: 3, cached: 0, output: 4 }],
+  'chat, streamed without a count': ['chat', chat([piece(), piece()]), { ...NOTHING, model: 'chat-made-up-3' }],
+  'chat, cut before its end': ['chat', chat([piece({ usage: CHAT_USAGE })], ''), { ...NOTHING, model: 'chat-made-up-3' }],
   'a provider that sends no count': ['anthropic', sse(CLAUDE.map(event => ({ ...event, usage: undefined }))), { ...NOTHING, model: 'claude-made-up-1' }],
   'cached input above the whole input': ['responses', JSON.stringify({ usage: { ...OPENAI_USAGE, input_tokens: 1 } }), { ...NOTHING, model: 'asked-for' }],
   'numbers that are no counts': ['anthropic', JSON.stringify({ usage: { input_tokens: -1, output_tokens: 1e300 } }), { ...NOTHING, model: 'asked-for' }],
@@ -107,6 +118,77 @@ for (const [what, [name, kind, count]] of Object.entries(RECORDED)) {
     assert.deepEqual(records.map(facts), [count])
   })
 }
+
+const LONG = 'x y '.repeat(1000)
+const PICTURE = 'QUJD'.repeat(100_000)
+const NUMBERS = '1,20,300\n'.repeat(1000)
+const begun = (...deltas) => [CLAUDE[0], ...deltas.map(delta => ({ type: 'content_block_delta', index: 0, delta }))]
+const talk = content => ({ model: 'mmmm', messages: [{ role: 'user', content }] })
+const choice = (kind, said) => ({ ...piece(), choices: [{ index: 0, [kind]: said }, { index: 1, [kind]: { content: 'x'.repeat(40) } }] })
+const said = { role: 'assistant', content: LONG, reasoning_content: 'x'.repeat(400), tool_calls: [{ index: 0, id: 't1', function: { name: 'read', arguments: 'x'.repeat(80) } }] }
+const thought = { reasoning: LONG, refusal: 'x'.repeat(40) }
+const GUESSES = {
+  'chat, streamed without a count': ['chat', talk(LONG), chat([choice('delta', said)]), 1002 + 1130],
+  'chat, whole without a count': ['chat', talk('x'), JSON.stringify(choice('message', said)), 3 + 1130],
+  'chat, its thinking and a refusal': ['chat', talk('x'), chat([choice('delta', thought), choice('delta', thought)]), 3 + 2040],
+  'chat, its thinking under two names': ['chat', talk('x'), chat([choice('delta', { ...thought, reasoning_content: 'x'.repeat(400) }), choice('delta', { reasoning: 'xx', reasoning_content: LONG })]), 3 + 2030],
+  'chat, whole, its thinking under two names': ['chat', talk('x'), JSON.stringify(choice('message', { ...thought, reasoning_content: LONG })), 3 + 1020],
+  'long text without a space': ['chat', talk(`${NUMBERS}${'one_word_'.repeat(1000)}`), chat([]), 4752],
+  'chat, with a count for the input only': ['chat', talk(LONG), chat([piece({ usage: { prompt_tokens: 7 } })], ''), 7 + 12],
+  'Anthropic, cut after its input': ['anthropic', talk('x'), sse(begun({ type: 'text_delta', text: LONG }, { type: 'thinking_delta', thinking: 'x'.repeat(400) }, { type: 'signature_delta', signature: LONG }, { type: 'input_json_delta', partial_json: 'x'.repeat(40) })), 4312 + 1110],
+  'Anthropic, cut after a count in the middle': ['anthropic', talk('x'), sse(CLAUDE.slice(0, 6)), 4312 + 40],
+  'Anthropic, cut, with an input of zero': ['anthropic', talk(LONG), sse([{ type: 'message_start', message: { usage: { input_tokens: 0, output_tokens: 0 } } }]), 1002],
+  'Responses, cut': ['responses', { model: 'mmmm', input: LONG }, sse([openai('x')[0], { type: 'response.output_text.delta', delta: LONG }, { type: 'response.function_call_arguments.delta', delta: 'x'.repeat(40) }, { type: 'response.output_text.done', text: LONG }, { type: 'response.output_audio.delta', delta: LONG }]), 1001 + 1010],
+  'Responses, whole without a count': ['responses', { model: 'mmmm', input: 'xxxx' }, JSON.stringify({ output: [{ type: 'reasoning', summary: [] }, { type: 'message', content: [{ type: 'output_text', text: LONG }] }, { arguments: 'xxxx' }] }), 2 + 1001],
+  'a picture and a file, Anthropic': ['anthropic', talk([{ type: 'image', source: { type: 'base64', data: PICTURE } }, { type: 'document', source: { type: 'text', data: LONG } }]), sse([{ type: 'ping' }]), 8],
+  'a picture, a sound and a file, chat': ['chat', talk([{ type: 'image_url', image_url: { url: `data:image/png;base64,${PICTURE}` } }, { type: 'input_audio', input_audio: { data: PICTURE, format: 'wav' } }, { type: 'file', file: { file_data: PICTURE } }]), chat([]), 9],
+  'a picture and a file, Responses': ['responses', { model: 'mmmm', input: [{ type: 'input_image', image_url: `data:image/png;base64,${PICTURE}` }, { type: 'input_file', file_data: PICTURE }] }, sse([openai('x')[0]]), 7],
+  'numbers that are no counts': ['anthropic', talk('xxxx'), JSON.stringify({ usage: { input_tokens: -1, output_tokens: 1e300 } }), 3],
+}
+
+for (const [what, [form, question, body, guess]] of Object.entries(GUESSES)) {
+  test(`the estimate of an answer without a count: ${what}`, async t => {
+    const all = Buffer.from(body)
+    for (const size of [all.length, 61]) {
+      const answer = (_, res) => { for (let at = 0; at < all.length; at += size) res.write(all.subarray(at, at + size)); res.end() }
+      const [one] = await counted(t, { form, asked: JSON.stringify(question), answer, guest: 'limited' })
+      assert.deepEqual([one.guess, one.counted, one.fresh + one.cached + one.written + one.output], [guess, false, 0], `in pieces of ${size}`)
+    }
+  })
+}
+
+test('only an answer without a count is estimated, and only for a limit of tokens', async t => {
+  const guesses = async options => (await counted(t, options)).map(({ guess }) => guess)
+  assert.deepEqual(await guesses({ body: '{}' }), [undefined])
+  assert.deepEqual(await guesses({ body: '{}', guest: true }), [undefined])
+  assert.deepEqual(await guesses({ body: sse(CLAUDE), guest: 'limited' }), [undefined])
+  assert.deepEqual(await guesses({ answer: (_, res) => res.writeHead(500).end(LONG), guest: 'limited' }), [])
+  assert.deepEqual(await guesses({ body: '{}', asked: '{"model":"m', guest: 'limited' }), [0])
+  assert.deepEqual(await guesses({ body: '{}', asked: `{ "model" : "mmmm", "content": "${'\\u4e2d'.repeat(1000)}\\"xx" }`, guest: 'limited' }), [1502])
+})
+
+test('a question that arrives in pieces is read the same as in one', () => {
+  const texts = ['plain', '', 'say "hi"\\', '\\\\"', 'chào\n', ':', '{"background":true}', 'data:', LONG]
+  const nested = { background: true, previous_response_id: 'x', conversation: [':', '"'] }
+  const cases = [[{ model: 'm', input: texts, nested, n: -1.5e3, yes: true }, false], [{ input: [nested], background: false, previous_response_id: null, conversation: null }, false], [[nested], false]]
+  for (const [name, value] of [['background', true], ['previous_response_id', 'resp_1'], ['conversation', { id: 'c' }], ['conversation', 'c']]) cases.push([{ input: texts, [name]: value }, true], [{ [name]: value, input: texts }, true])
+  const sum = value => typeof value === 'string' ? Buffer.byteLength(JSON.stringify(value)) - 2 : value && typeof value === 'object' ? Object.values(value).reduce((all, one) => all + sum(one), 0) : 0
+  for (const [question, stored] of cases) {
+    for (const space of [0, 2]) {
+      const bytes = Buffer.from(JSON.stringify(question, null, space))
+      for (const size of [1, 2, 3, 7, bytes.length]) {
+        const read = createQuestion()
+        for (let at = 0; at < bytes.length; at += size) read.take(bytes.subarray(at, at + size))
+        assert.deepEqual([read.size(), read.stored()], [sum(question), stored], `${bytes.subarray(0, 80)} in pieces of ${size}`)
+      }
+    }
+  }
+  for (const [text, stored] of [['{"b\\u0061ckground" : true}', true], ['{"background":false,"background":true}', true], ['{"\\x":1,"input":"background"}', false], [`{"${'x'.repeat(5000)}":true}`, false]]) {
+    const read = createQuestion()
+    read.take(Buffer.from(text))
+    assert.equal(read.stored(), stored, text.slice(0, 60))
+  }
+})
 
 test('compact is counted, and models, count_tokens and errors are no requests', async t => {
   const whole = JSON.stringify(openai('x')[2].response)
@@ -268,6 +350,34 @@ async function days(home, options) {
   const { days: all } = await readTotals(home, options)
   return Object.fromEntries(Object.entries(all).map(([day, rows]) => [day, rows.map(row => ({ ...row }))]))
 }
+
+test('the name that chose the account is the name that is counted', async t => {
+  const asked = '{"model":"first","model":"second"}'
+  assert.deepEqual((await counted(t, { body: '{}', asked, models: ['second'] })).map(({ model }) => model), ['second'])
+  assert.deepEqual((await counted(t, { body: sse(CLAUDE), asked, models: ['second'] })).map(({ model }) => model), ['claude-made-up-1'])
+})
+
+test('two hubs that count on one computer hide nothing of each other', async t => {
+  const { home, open, records } = folder(t)
+  const [one, two] = [await open(), await open()]
+  const start = at('2026-12-24')
+  const row = (caller, output) => ({ start, caller, account: 'a1', model: 'm', kind: null, fresh: 0, cached: 0, written: 0, output, counted: true, result: 'done' })
+  const seen = async () => Object.fromEntries(((await readTotals(home))?.days['2026-12-24'] ?? []).map(({ caller, output, requests }) => [caller, [output, requests]]))
+  const spent = store => store.spent(['c1', 'c2'], { from: '2026-12-24', to: '2026-12-24' })
+  one.add(row('c1', 1))
+  await eventually(async () => (await seen()).c1)
+  two.add(row('c2', 10))
+  await eventually(async () => (await seen()).c2)
+  assert.deepEqual([await seen(), await spent(two)], [{ c1: [1, 1], c2: [10, 1] }, 11])
+  one.add(row('c1', 100))
+  await eventually(async () => (await seen()).c1?.[1] === 2)
+  assert.deepEqual([await seen(), await spent(one)], [{ c1: [101, 2], c2: [10, 1] }, 111])
+  one.add(row('c1', 1000))
+  await one.close()
+  two.add(row('c2', 10_000))
+  await two.close()
+  assert.deepEqual([await seen(), await spent(two), records()], [{ c1: [1101, 3], c2: [10_010, 2] }, 11_111, ['2026-12-24.jsonl']])
+})
 
 test('a day keeps one total for each caller, account, model and kind, and says what was not counted', async t => {
   const { home, open } = folder(t)

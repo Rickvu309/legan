@@ -569,7 +569,7 @@ test('a secret or an address planted in what a CLI prints reaches no poll, log, 
 
 test('an account check that never answers holds up neither a document run nor the news of new agents', { skip: process.platform === 'win32' && 'the stand-in needs a Unix script' }, async t => {
   const ctx = await setup(t)
-  const codex = fakeAgent(ctx.dir, 'hung-codex', `if (process.argv[2] === 'app-server') setInterval(() => {}, 1000)
+  const codex = fakeAgent(ctx.dir, 'hung-codex', `if (process.argv.includes('app-server')) setInterval(() => {}, 1000)
 else require(${JSON.stringify(ctx.commands.codex)})`)
   ctx.home.writeState({ folders: {}, agents: CACHED })
   const began = performance.now()

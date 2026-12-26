@@ -65,7 +65,9 @@ test('a file Claude Code is still writing shows up as a step while the agent wor
 })
 
 test('a server that does not say it takes live pieces never gets one, and the run ends done', async t => {
-  const { backend, start } = await setup(t)
+  const { backend, home, start } = await setup(t)
+  const reads = t.mock.method(home, 'readConfig')
+  const places = t.mock.method(home.unsent, 'place')
   start()
   const run = backend.queueRun({ prompt: '[streamed] write the report', folder: 'stream-old' })
   await backend.settled(run.id)
@@ -74,6 +76,8 @@ test('a server that does not say it takes live pieces never gets one, and the ru
   const live = backend.queueRun({ prompt: '[streamed] write the report', folder: 'stream-new', streams: ['textDelta', 'writeDelta'] })
   await backend.settled(live.id)
   assert.deepEqual(types(backend.events(live.id)), ['started', 'step', 'writeDelta', 'stepDone', 'textDelta', 'text', 'done'])
+  assert.equal(reads.mock.callCount(), 0)
+  assert.equal(places.mock.callCount(), 0)
 })
 
 test('a Codex run stays in its folder, has its own place for temporary files and names the model it was given', async t => {

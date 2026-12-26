@@ -11,7 +11,7 @@ import { knownFiles, sentDocuments, sentFiles } from './sentWith.ts'
 import { buildSends } from './buildInputs.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 
-const UNREAD_NOTE: Record<string, string> = { failed: 'Couldn’t read', unsupported: 'Can’t read this kind of file' }
+const UNREAD_NOTE: Record<string, string> = { failed: 'Couldn’t read', unsupported: 'Can’t read this kind of file', waiting: 'Couldn’t read it then', unread: 'Couldn’t read it then' }
 
 type SentSession = Parameters<typeof sentDocuments>[1]
 type SentRun = Parameters<typeof sentDocuments>[2]

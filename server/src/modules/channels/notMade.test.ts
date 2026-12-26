@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { HttpError, type AccountId } from '../../platform/index.ts'
+import { DeckEngineError, decks, type DeckFile } from '../decks/index.ts'
 import { documents } from '../documents/index.ts'
 import { an, texts } from './testing/chatting.ts'
 import { fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
@@ -27,7 +28,7 @@ async function answering(t: TestContext, refusal: (accountId: AccountId, documen
     return made
   })
   const s = await setup(t)
-  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
   const computer = await runner(s, accountId)
   await computer.claim()
   await sendEmail(s, fixture('1-new-request.eml'))
@@ -43,7 +44,7 @@ async function answering(t: TestContext, refusal: (accountId: AccountId, documen
       await s.platform.outbox.drain()
     }
   }
-  return { s, accountId, computer, spec, asked, deadlines, mails, passes }
+  return { s, accountId, headers, computer, spec, asked, deadlines, mails, passes }
 }
 
 for (const [code, line] of [['document_too_large', 'is too large to send'], ['document_too_slow', 'took too long to make']] as const) {
@@ -135,3 +136,78 @@ for (const [status, code, looks, line] of [
     assert.deepEqual(await c.computer.claim(), [])
   })
 }
+
+const NOT_JUST_NOW = 'Done.\n\nThe Word or PowerPoint file could not be made just now. Open the work item in Legan for the document.\n\nAttached: deck.json.'
+const FILES = [{ path: 'deck.json', content: DECK }]
+
+async function withEngine(t: TestContext, failure: (tries: number) => Error | null) {
+  const deck = { id: 'lease-plan' } as unknown as DeckFile
+  let tries = 0
+  const { start } = decks
+  t.mock.method(decks, 'start', (...args: Parameters<typeof start>) => {
+    const made = start(...args)
+    made.draft = async () => ({ deck, rev: 1, complete: true, beganEmpty: true })
+    made.check = async () => deck
+    made.outline = async () => [{ id: 's1', title: 'Lease plan', texts: ['Lease plan'], notes: '' }]
+    made.file = async () => {
+      const error = failure(++tries)
+      if (error) throw error
+      return new TextEncoder().encode('slides')
+    }
+    return made
+  })
+  const c = await answering(t, () => null)
+  const told = () => c.s.platform.logs.flatMap(line => (line['event'] === 'documents.file_not_made' ? [[line['reason'], line['detail']]] : []))
+  return { ...c, tries: () => tries, told }
+}
+
+for (const [reason, tries, seconds] of [['no_slot', 20, 30], ['stopped', 20, 30], ['memory', 6, 600], ['timeout', 6, 600]] as const) {
+  test(`a reply with a deck whose engine answers ${reason} goes out once, after ${tries} tries, with the run’s own files and a line that says so`, async t => {
+    const c = await withEngine(t, () => new DeckEngineError(reason))
+    await c.computer.finish(c.spec, 'Done.', FILES)
+    await c.passes(seconds, 25)
+    assert.deepEqual(c.mails(), [[NOT_JUST_NOW, ['deck.json']]])
+    assert.equal(c.tries(), tries)
+    await c.s.platform.db.tx(tx => c.s.platform.outbox.add(tx, 'runs.settled.channels', `${c.spec.id}:again`, { runId: c.spec.id, accountId: c.accountId }))
+    await c.passes(seconds, 25)
+    assert.equal(c.mails().length, 1, 'the same message again sends nothing more')
+  })
+}
+
+test('a reply with a deck that is made on a later try goes out once, with the deck', async t => {
+  const c = await withEngine(t, tries => (tries < 3 ? new DeckEngineError('memory') : null))
+  await c.computer.finish(c.spec, 'Done.', FILES)
+  await c.passes(600, 25)
+  assert.deepEqual(c.mails(), [['Done.\n\nAttached: Lease plan.pptx.', ['Lease plan.pptx']]])
+  assert.equal(c.tries(), 3)
+})
+
+test('a download of a deck is refused with the codes of a Word file, the log says what the engine answered, and a deck that is gone is not found', async t => {
+  let failure: Error | null = null
+  const c = await withEngine(t, () => failure)
+  await c.computer.finish(c.spec, 'Done.', FILES)
+  await c.passes(10)
+  const path = `/api/documents/deck-${c.spec.id}/export`
+  const busy = { code: 'files_busy', message: 'Many files are being made right now. Try again in a minute.' }
+  const notMade = { code: 'file_not_made', message: 'The file could not be made. Try again.' }
+  for (const [error, refusal, line] of [
+    [new DeckEngineError('no_slot'), busy, ['busy', undefined]],
+    [new DeckEngineError('stopped'), busy, ['busy', undefined]],
+    [new DeckEngineError('memory'), notMade, ['lost', 'deck engine: memory']],
+    [new DeckEngineError('timeout'), notMade, ['lost', 'deck engine: timeout']],
+    [new DeckEngineError('This shape has no size'), notMade, ['lost', 'deck engine: This shape has no size']],
+    [new TypeError('no such slide'), notMade, ['lost', 'deck engine: TypeError: no such slide']],
+  ] as const) {
+    failure = error
+    for (const format of ['', '?format=pdf']) {
+      const res = await c.s.app.request(path + format, { headers: c.headers })
+      assert.deepEqual([res.status, await res.json()], [503, { error: refusal }])
+      assert.deepEqual(c.told().at(-1), line)
+    }
+  }
+  failure = null
+  assert.equal((await c.s.app.request(path, { headers: c.headers })).status, 200)
+  failure = new DeckEngineError('memory')
+  await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'gone', collection: 'documents', id: `deck-${c.spec.id}`, op: 'delete' }])
+  assert.equal((await c.s.app.request(path, { headers: c.headers })).status, 404)
+})

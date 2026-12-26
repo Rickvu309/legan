@@ -1,6 +1,6 @@
 import PostalMime from 'postal-mime'
 import { headerFields, type ParsedEmail } from './email.ts'
-import { htmlToText } from './html.ts'
+import { address, htmlToText } from './html.ts'
 import { mayHide } from './page.ts'
 import { withoutReplyPrefix } from '../text.ts'
 import { aboveQuote, hasOwnWords } from './words.ts'
@@ -23,16 +23,28 @@ function repeats(text: string, original: string): boolean {
   return inFours(text).some(four => theirs.has(four))
 }
 
-const SEEN = /\ue000?(?:[\p{L}\p{N}]+|\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator})/gu
+const SEEN = /[\ue000\ue001]?(?:[\p{L}\p{N}]+|\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator})/gu
 
 const seen = (text: string): string[] => text.normalize('NFKC').toLowerCase().match(SEEN) ?? []
-const PICTURED = '\ue000'
-const asPicture = (alt: string): string => alt.normalize('NFKC').replace(SEEN, `${PICTURED}$&`)
+const MARKS = /[\ue000\ue001]/g
+const markedWith = (mark: string) => (text: string): string => text.normalize('NFKC').toLowerCase().replace(MARKS, '').replace(SEEN, `${mark}$&`)
+const marks = { picture: markedWith('\ue000'), address: markedWith('\ue001') }
+const MAILBOX = '(?:mailto:)?[^\\s@()<>[\\]]+@[^\\s@()<>[\\]]+'
+const BESIDE_LINK = new RegExp(`\\((${MAILBOX}|https?://[^\\s()<>]*(?:\\([^\\s()<>]*\\)[^\\s()<>]*)*)\\)|<(${MAILBOX}|https?://[^\\s<>]*)>`, 'gi')
+
+function withMarks(own: string, sameAsBefore: string | null): string {
+  const text = own.replace(MARKS, '').replace(/\[([^[\]\n]*)\]/g, (_, inside: string) => `[${marks.picture(inside)}]`)
+  return text.replace(BESIDE_LINK, (_, round: string | undefined, angle: string | undefined, at: number) => {
+    const link = (round ?? angle ?? '').replace(/^mailto:/i, '')
+    const before = text.slice(Math.max(0, at - link.length - 10), at).trimEnd().split(/\s/).at(-1) ?? ''
+    return (address(before) === address(link) ? sameAsBefore : null) ?? `(${marks.address(link)})`
+  })
+}
 
 function startsWith(page: string, own: string): boolean {
   const shown = seen(page)
-  const said = seen(own.replaceAll(PICTURED, '').replace(/\[([^[\]\n]*)\]/g, (_, inside: string) => `[${asPicture(inside)}]`))
-  return said.length ? said.every((one, i) => shown[i] === one || (one.startsWith(PICTURED) && shown[i] === one.slice(1))) : page.replace(/\s+/g, '').startsWith(own.replace(/\s+/g, ''))
+  const matches = (said: string[]) => said.every((one, i) => shown[i] === one || (one.search(MARKS) === 0 && shown[i] === one.slice(1)))
+  return seen(own).length ? [null, ' '].some(sameAsBefore => matches(seen(withMarks(own, sameAsBefore)))) : page.replace(/\s+/g, '').startsWith(own.replace(/\s+/g, ''))
 }
 
 function sentByHand(raw: Uint8Array): boolean {
@@ -81,6 +93,6 @@ export async function answerLength(mail: ParsedEmail, raw: Uint8Array, text: str
   if (!hasOwnWords(own, mail.from?.name || null) || UNSEEN.test(own)) return 0
   if (own.toLowerCase().includes(`@${domain}`) || repeats(own, `${asked.subject}\n${asked.text}`)) return 0
   const page = await pageOf(raw)
-  if (!page || (page.html && (mayHide(page.html) || !startsWith(aboveQuote(htmlToText(page.html, asPicture)), own)))) return 0
+  if (!page || (page.html && (mayHide(page.html) || !startsWith(aboveQuote(htmlToText(page.html, marks)), own)))) return 0
   return sharedStart(text, own)
 }
