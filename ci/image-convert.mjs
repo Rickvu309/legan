@@ -16,7 +16,8 @@ const text = await writeReport(body)
 const read = await readReport(text, body, null)
 const limitMb = Number(/Max data size\s+(\d+)/.exec(readFileSync(`/proc/${converter.pid}/limits`, 'utf8'))[1]) / 1024 / 1024
 const word = await exportFile({ op: 'docx', title: 'Doanh thu', body, template: null, at })
+const pdf = await exportFile({ op: 'pdf', title: 'Doanh thu', body, template: null, at })
 const deck = await exportFile({ op: 'pptx', title: 'Doanh thu', slides: [{ id: 's1', layout: 'chart', title: 'Doanh thu', body: '', notes: '', source: '', chart: { label: 'Q', unit: '%', series: [{ label: 'Q1', value: 12 }] } }], at })
 
-console.log(JSON.stringify({ blocks: read.ok && read.value.length, word: kind(word), powerpoint: kind(deck), isLimited: limitMb === CONVERT_LIMITS.dataMb }))
+console.log(JSON.stringify({ blocks: read.ok && read.value.length, word: kind(word), powerpoint: kind(deck), pdf: kind(pdf), isLimited: limitMb === CONVERT_LIMITS.dataMb }))
 process.exit(0)
