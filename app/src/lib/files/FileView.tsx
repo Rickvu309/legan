@@ -3,8 +3,10 @@ import type { ComponentProps, ReactNode } from 'react'
 import { Button, ContextMenu, Dialog, Icon, ResourceLink, openDialog, registerIcons } from '../../design-system/index.ts'
 import { available } from '../available.ts'
 import { api } from '../remote/index.ts'
-import { KINDS, fileNote, fileSubtitle, formatSize, kindOf } from './files.ts'
+import { KINDS, fileNote, formatSize, kindOf } from './files.ts'
+import { knownText, rememberText } from './knownText.ts'
 import { previewText } from './preview.ts'
+import { fileSubtitle } from './subtitle.ts'
 
 type FileKind = NonNullable<ReturnType<typeof kindOf>>
 
@@ -72,7 +74,10 @@ function useStoredText(fileId: FileId): TextRead | null {
     api().files.text(fileId, { signal: controller.signal }).then(
       answer => {
         const t = answer as { status: string; lines?: { text: string }[]; truncated?: boolean; damaged?: true }
-        setRead({ status: t.status, lines: (t.lines || []).map(l => l.text), truncated: !!t.truncated, ...(t.damaged && { damaged: true }) })
+        const rest = { truncated: !!t.truncated, ...(t.damaged && { damaged: true as const }) }
+        const lines = (t.lines || []).map(l => l.text)
+        rememberText(fileId, { text: t.status, lineCount: lines.length, ...rest })
+        setRead({ status: t.status, lines, ...rest })
       },
       (error: unknown) => (error as Error | null)?.name !== 'AbortError' && setRead({ status: 'error', lines: [] }),
     )
@@ -119,9 +124,12 @@ export function FilePreview({ fileId, name, size, kind = kindOf(name), text, not
 export const openFilePreview = (props: Omit<FilePreviewProps, 'onClose'>) => openDialog(close => <FilePreview {...props} onClose={close} />)
 
 function useCurrent(file: ShownFile): ShownFile {
-  const isWaiting = file.text === 'waiting'
-  const read = useStoredText(isWaiting ? file.fileId : null)
-  if (!isWaiting || !read || read.status === 'error') return file
+  const waiting = file.text === 'waiting' ? file.fileId : null
+  const known = waiting ? knownText(waiting) : undefined
+  const read = useStoredText(known ? null : waiting)
+  if (known) return { ...file, ...known }
+  if (!waiting || read?.status === 'error') return file
+  if (!read) return { ...file, reading: true }
   return { ...file, text: read.status, lineCount: read.lines.length, truncated: read.truncated, damaged: read.damaged }
 }
 
