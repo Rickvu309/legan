@@ -47,12 +47,12 @@ const text = (parts: readonly (string | null | undefined | false)[]): string => 
 
 function openProject(project: Project, marked: boolean): Opened {
   const attached = filesOf(project.files)
-  const notes = (project.files ?? []).filter(file => file.text || file.excerpt?.length)
+  const listed = project.files ?? []
   return {
     given: [project.id],
-    outside: notes.length > 0 || marked,
+    outside: listed.some(file => file.text || file.excerpt?.length) || marked,
     files: attached,
-    text: text([`${project.id} | project | ${project.status}\n${project.name}`, project.summary, project.description, fileLines(attached), ...notes.map(file => `From ${safeTitle(file.name)}:\n${file.excerpt?.join('\n') ?? file.text}`)]),
+    text: text([`${project.id} | project | ${project.status}\n${project.name}`, project.summary, project.description, fileLines(attached), ...listed.map(file => !!file.excerpt?.length && `From ${safeTitle(file.name)}:\n${file.excerpt.join('\n')}`)]),
   }
 }
 
