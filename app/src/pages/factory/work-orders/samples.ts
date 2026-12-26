@@ -23,7 +23,7 @@ export const sampleOrder = (n: number, stage: WorkOrderStage, extra: Partial<Wor
 
 const ATTEMPT_STATE: Partial<Record<WorkOrderStage, WorkAttempt['state']>> = { queued: 'queued', running: 'running', needs_input: 'waiting_input', failed: 'failed' }
 
-const sampleAttempt = (order: WorkOrder, n: number, state: WorkAttempt['state'], extra: Partial<WorkAttempt> = {}): WorkAttempt => ({
+export const sampleAttempt = (order: WorkOrder, n: number, state: WorkAttempt['state'], extra: Partial<WorkAttempt> = {}): WorkAttempt => ({
   id: `${order.id}:${n}`, order: order.id, project: order.project, n, run: `run-${order.id}-${n}`, session: `wo-${order.id}`, state, title: order.title, outOfScope: order.outOfScope, criteria: order.criteria, pins: order.pins ?? pinsAt(2),
   target: { machine: 'studio', machineName: 'Studio Mac', account: 'claude', accountLabel: 'Claude Code Max', accountMachine: 'studio', accountMachineName: 'Studio Mac', agent: 'claude', model: null },
   repository: 'github.com/kestrel/client-portal', checks: [], feedback: [], builtOn: null, evidence: null, summary: null, error: null, reason: null, review: null, startedAt: at(10 + n), endedAt: state === 'running' || state === 'queued' ? null : at(10 + n, '03:14'), ...extra,
