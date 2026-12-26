@@ -22,6 +22,7 @@ const useSchema = z.object({
   name,
   state: z.enum(['answers', 'refused', 'silent']),
   forms: z.array(formSchema).max(MAX_FORMS).nullable().default(null),
+  limited: z.object({ until: z.iso.datetime() }).nullable().catch(null),
 })
 
 const fieldSchema = z.object({ uses: useSchema.nullable() })
@@ -32,11 +33,11 @@ const total = z
 
 const usedBody = z.object({ mark, name, ledger: z.string().regex(LEDGER), days: daysOf(total, ({ model, kind }) => JSON.stringify([model, kind])) })
 
-export type UseRow = { machine_id: MachineId; mark: string; name: string | null; state: HubUse['state']; forms: HubUse['forms'] }
+export type UseRow = { machine_id: MachineId; mark: string; name: string | null; state: HubUse['state']; forms: HubUse['forms']; limited: HubUse['limited'] }
 
-const USE_COLUMNS = 'machine_id, mark, name, state, forms'
+const USE_COLUMNS = 'machine_id, mark, name, state, forms, limited'
 
-const shown = ({ machine_id, mark: by, name: called, state, forms }: UseRow): Omit<HubUse, 'id'> => ({ machine: machine_id, mark: by, name: called, state, forms })
+const shown = ({ machine_id, mark: by, name: called, state, forms, limited }: UseRow): Omit<HubUse, 'id'> => ({ machine: machine_id, mark: by, name: called, state, forms, limited })
 
 export async function usesOf(q: Queryable, accountId: AccountId, machineId: MachineId | null, lock: '' | 'for share'): Promise<UseRow[]> {
   const { rows } = await q.query<UseRow>(`select ${USE_COLUMNS} from machines_hub_uses where account_id = $1 and ($2::text is null or machine_id = $2) order by machine_id ${lock}`, [accountId, machineId])
@@ -63,7 +64,7 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
     inRange(days, clock.now())
     const totals = days.flatMap(({ day, totals: all }) => all.map(({ notCounted, kind, ...each }) => ({ ...each, day, kind: kind ?? '', not_counted: notCounted })))
     await db.tx(async tx => {
-      const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and account_id = $2 and revoked_at is null for share', [machineId, accountId])
+      const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and account_id = $2 and revoked_at is null for no key update', [machineId, accountId])
       if (!rowCount) throw notFound()
       await tx.query(
         `insert into machines_hub_used as kept (machine_id, account_id, mark, ledger, name, day, model, kind, fresh, cached, written, output, requests, not_counted)
@@ -111,9 +112,9 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
       const next: UseRow = { machine_id: machineId, ...uses, forms }
       if (isDeepStrictEqual(before, next)) return
       await tx.query(
-        `insert into machines_hub_uses (machine_id, account_id, mark, name, state, forms) values ($1, $2, $3, $4, $5, $6)
-         on conflict (machine_id) do update set mark = excluded.mark, name = excluded.name, state = excluded.state, forms = excluded.forms`,
-        [machineId, accountId, next.mark, next.name, next.state, JSON.stringify(forms)],
+        `insert into machines_hub_uses (machine_id, account_id, mark, name, state, forms, limited) values ($1, $2, $3, $4, $5, $6, $7)
+         on conflict (machine_id) do update set mark = excluded.mark, name = excluded.name, state = excluded.state, forms = excluded.forms, limited = excluded.limited`,
+        [machineId, accountId, next.mark, next.name, next.state, JSON.stringify(forms), next.limited && JSON.stringify(next.limited)],
       )
       await mirror(tx, accountId, machineId, next)
     },

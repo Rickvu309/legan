@@ -1,16 +1,19 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { writePrivate } from './home.mjs'
+import { isLimit } from './hub-limits.mjs'
 import { withLists } from './hub-lock.mjs'
 import { filesIn, removeEmpty, removeFiles } from './own-files.mjs'
 import { secretsOf } from './source.mjs'
 
 export const FORMS = ['anthropic', 'responses', 'chat']
-const KEPT_ASIDE = { 'guests.json': 'guests.ended.json' }
+const KEPT_ASIDE = { 'guests.json': 'guests.ended.json', 'limits.json': 'limits.ended.json' }
 const SEEN_MS = 30_000
 const MOST_MARKS = 500
 const WITH_TEAMMATES = 'with_teammates'
 const REMOVED = 'It says who may no longer use this hub, so don’t move it away. Fix it.'
+const LIMITS = 'It says how much each teammate may use, so don’t move it away. Fix it.'
+const MOST_BEFORE = 50
 
 const isText = value => typeof value === 'string' && value !== ''
 export const formsOf = ({ form, also = [] }) => [...new Set([form, ...also])]
@@ -19,6 +22,7 @@ const isCaller = caller => holds(caller) && caller.device.tag === undefined
 export const byCommand = guest => guest.by === 'command'
 const isGuest = guest => holds(guest) && (byCommand(guest) ? guest.invite === undefined && guest.device.tag === undefined : isText(guest.invite) && [undefined, true].includes(guest.device.tag))
 const isInvitation = one => isText(one?.id) && isText(one.name) && /^[0-9a-f]{64}$/.test(one.hash) && isText(one.made) && isText(one.until)
+const isLimited = one => isText(one?.guest) && isLimit(one.limit) && (one.change === null || isText(one.change)) && (one.before === undefined || (Array.isArray(one.before) && one.before.every(isText)))
 export const stillHere = (guests, gone) => guests.filter(({ id, invite, left }) => !left && !gone.includes(id) && !gone.includes(invite))
 const isAccount = account => isText(account?.id) && isText(account.label) && FORMS.includes(account.form) && URL.canParse(account.address) && (account.key === null || isText(account.key))
   && (account.models === null || (Array.isArray(account.models) && account.models.every(isText))) && typeof account.on === 'boolean'
@@ -37,6 +41,13 @@ function readList(file, key, way) {
   const list = read(file, { [key]: [] }, way)?.[key]
   if (!Array.isArray(list)) throw new Error(`${file} holds no list of ${key}. ${way ?? 'Fix it, or move it away.'}`)
   return list
+}
+
+function allOf(known) {
+  return one => {
+    if (!known(one)) throw new TypeError()
+    return true
+  }
 }
 
 function lastGood(file, key, known, log, more = '') {
@@ -73,8 +84,8 @@ function lastGood(file, key, known, log, more = '') {
 
 const DAY = String.raw`\d{4}-\d{2}-\d{2}`
 const OWN_FILES = [
-  ['.', /^(?:errors\.log|guests\.ended\.json|(?:hub|accounts|callers|joined|forgotten|invites|guests|live|background|seen|usage-sent)\.json(?:\.\d+\.tmp)?|lists\.(?:lock\.\d+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp))$/],
-  ['usage', /^ledger\.json(?:\.\d+\.tmp)?$/],
+  ['.', /^(?:errors\.log|(?:guests|limits)\.ended\.json|(?:hub|accounts|callers|joined|forgotten|invites|guests|limits|live|background|seen|usage-sent)\.json(?:\.\d+\.tmp)?|lists\.(?:lock\.\d+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp))$/],
+  ['usage', /^(?:ledger\.json(?:\.\d+\.tmp)?|stopped)$/],
   ['usage/days', new RegExp(`^${DAY}\\.json(?:\\.\\d+\\.tmp)?$`)],
   ['usage/records', new RegExp(`^${DAY}\\.jsonl$`)],
 ]
@@ -115,16 +126,29 @@ export function hubStore(home, log = () => {}) {
       return false
     }
   }
-  const ofTeammates = (name, key) => (isNew() ? [] : readList(path(name), key))
+  const ofTeammates = (name, key, way) => (isNew() ? [] : readList(path(name), key, way))
   const invitations = () => ofTeammates('invites.json', 'invitations').filter(isInvitation)
+  const limits = () => {
+    const all = ofTeammates('limits.json', 'limits', LIMITS)
+    if (!all.every(isLimited)) throw new Error(`${path('limits.json')} holds a limit that can’t be read. ${LIMITS}`)
+    return all
+  }
+  const saveLimits = all => write('limits.json', { limits: all })
+  const withoutLimits = ids => {
+    const all = limits()
+    const kept = all.filter(({ guest }) => !ids.includes(guest))
+    if (kept.length < all.length) saveLimits(kept)
+  }
   const locked = (act, options) => {
     home.ensure()
-    return withLists(folder, () => {
-      if (isNew()) begin()
-      return act()
-    }, options)
+    return withLists(folder, act, options)
   }
+  const amongTeammates = (act, options) => locked(() => {
+    begin()
+    return act()
+  }, options)
   function begin() {
+    if (!isNew()) return
     const done = []
     try {
       for (const [name, aside] of Object.entries(KEPT_ASIDE)) if (existsSync(path(name))) {
@@ -148,7 +172,7 @@ export function hubStore(home, log = () => {}) {
     }
   }
   const guests = () => ofTeammates('guests.json', 'guests').filter(isGuest)
-  const changeGuests = (next, options) => locked(() => write('guests.json', { guests: next(guests()) }), options)
+  const changeGuests = (next, options) => amongTeammates(() => write('guests.json', { guests: next(guests()) }), options)
   const listed = () => {
     try {
       return new Set([['joined.json', 'callers'], ['guests.json', 'guests'], ['invites.json', 'invitations']].flatMap(([name, key]) => readList(path(name), key)).flatMap(one => [one?.id, one?.invite]))
@@ -160,8 +184,18 @@ export function hubStore(home, log = () => {}) {
     const [marks, kept] = [[...new Set([...forgotten().filter(id => !ids.includes(id)), ...ids])], listed()]
     const joins = kept ? [...marks.filter(id => !kept.has(id)).slice(-MOST_MARKS), ...marks.filter(id => kept.has(id))] : marks
     write('forgotten.json', { joins: [...joins, WITH_TEAMMATES] })
+    try { withoutLimits(ids) } catch {}
   }
-  const mark = (ids, options) => locked(() => saveMarks(ids), options)
+  const mark = (ids, options) => amongTeammates(() => saveMarks(ids), options)
+  const callers = () => readList(path('callers.json'), 'callers')
+  const saveCallers = callers => write('callers.json', { callers })
+  const changeCallers = next => locked(() => saveCallers(next(callers())))
+  const changeLimit = (guest, next, options) => amongTeammates(() => {
+    const all = limits()
+    const old = all.find(one => one.guest === guest)
+    const now = { guest, change: old?.change ?? null, ...next(old), ...(old?.before && { before: old.before }) }
+    saveLimits([...all.filter(one => one !== old), ...(now.limit || now.change || now.before ? [now] : [])])
+  }, options)
   return {
     folder,
     settings() {
@@ -171,21 +205,38 @@ export function hubStore(home, log = () => {}) {
     saveSettings: ({ on, port, owner = null }) => write('hub.json', { on, port, ...(owner && { owner }) }),
     accounts: () => readList(path('accounts.json'), 'accounts'),
     saveAccounts: accounts => write('accounts.json', { accounts }),
-    callers: () => readList(path('callers.json'), 'callers'),
-    saveCallers: callers => write('callers.json', { callers }),
+    callers,
+    changeCallers,
+    saveCallers: callers => changeCallers(() => callers),
+    end: ({ marks, allowed }) => locked(() => {
+      if (marks.length) {
+        begin()
+        saveMarks(marks)
+      }
+      if (allowed.length) saveCallers(callers().filter(({ id }) => !allowed.includes(id)))
+    }),
     joined: () => readList(path('joined.json'), 'callers'),
     saveJoined: callers => write('joined.json', { callers }),
     guests,
     changeGuests,
     saveGuests: guests => changeGuests(() => guests),
     invitations,
-    saveInvitations: invitations => locked(() => write('invites.json', { invitations })),
-    addInvitation: one => locked(() => write('invites.json', { invitations: [...invitations().filter(({ until }) => Date.parse(until) > Date.now()), one] })),
+    saveInvitations: invitations => amongTeammates(() => write('invites.json', { invitations })),
+    addInvitation: one => amongTeammates(() => write('invites.json', { invitations: [...invitations().filter(({ until }) => Date.parse(until) > Date.now()), one] })),
     forgotten,
+    limits,
+    changeLimit,
+    saveLimit: (guest, limit, change) => changeLimit(guest, () => ({ limit, ...(change !== undefined && { change }) })),
+    copyLimit: (from, to, options) => amongTeammates(() => {
+      const all = limits()
+      const old = all.find(({ guest }) => guest === from)
+      if (old) saveLimits([...all, { ...old, guest: to, before: [from, ...old.before ?? []].slice(0, MOST_BEFORE) }])
+    }, options),
+    dropLimits: (ids, options) => amongTeammates(() => withoutLimits(ids), options),
     mark,
     cancel(ids, options) {
       if (!ids.length) return
-      locked(() => {
+      amongTeammates(() => {
         saveMarks(ids)
         write('invites.json', { invitations: invitations().filter(({ id }) => !ids.includes(id)) })
       }, options)
@@ -206,6 +257,7 @@ export function hubStore(home, log = () => {}) {
         ],
         joined,
         forgotten,
+        limits: lastGood(path('limits.json'), 'limits', allOf(isLimited), log, ', and no teammate gets an answer until it can'),
         guests: () => listed.isSound() && marks.isSound() ? guests() : null,
         unsure: () => !listed.isSound() || !marks.isSound(),
       }

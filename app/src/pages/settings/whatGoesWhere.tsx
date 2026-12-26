@@ -4,6 +4,7 @@ import { namesApart, useAccounts, type Account } from '../../lib/accounts/accoun
 import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { available } from '../../lib/available.ts'
 import { getState, useStore } from '../../lib/store.ts'
+import { useTime } from '../../lib/presentation.ts'
 import { actions } from '../../shell/actions.ts'
 import { AGENTS, modelName, modelsOf, recordAgents, setComputer } from '../../lib/agent/computer.ts'
 import { Select, SettingsCard, SettingsRow, SettingsSection, toast } from '../../design-system/index.ts'
@@ -26,8 +27,10 @@ function ModelChoice({ row, route, account, save }: { row: WorkRow; route: Sourc
 }
 
 function KindRow({ row, computer, accounts }: { row: WorkRow; computer: ThisComputer; accounts: readonly Account[] }) {
+  const time = useTime()
   const route = inUse(routeOf(row, computer.routes), accounts)
   const account = accountOf(route, accounts)
+  const line = lineOf(row, route, accounts)
   const save = (setting: SourceSetting | null) => {
     setComputer({ routes: withRoute(computer.routes, row.kind, setting) })
     toast('Saved for new work')
@@ -37,7 +40,7 @@ function KindRow({ row, computer, accounts }: { row: WorkRow; computer: ThisComp
     beforePick(next?.hub, () => save(next ? settingOf(next, next.ownModel ? null : computer.models?.[next.agent]) : null))
   }
   return (
-    <SettingsRow className="pc-goes" data-part={`work:${row.kind}`} label={row.label} description={lineOf(row, route, accounts)}>
+    <SettingsRow className="pc-goes" data-part={`work:${row.kind}`} label={row.label} description={line && time(line)}>
       <Select {...fieldPick} value={valueOf(route)} ariaLabel={row.label} width={320} options={optionsFor(row, route, accounts, computer.agent)}
         onChange={value => { if (value === DEFAULT || accounts.some(one => one.source === value)) choose(value) }} />
       {route && account && !account.ownModel && <ModelChoice row={row} route={route} account={account} save={save} />}

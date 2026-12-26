@@ -10,7 +10,7 @@ const LOCAL: HubAccount = { ...KEY, id: 'l', kind: 'local' }
 const COMPUTERS = [{ id: 'desktop', name: 'Desktop', status: 'online' }, { id: 'laptop', name: 'Laptop', status: 'online' }] as const
 const joined = (more = {}) => ({ join: 'j1', machine: 'laptop', name: 'Laptop', state: 'joined', refusal: null, lastUsedAt: null, ...more }) as const
 const hub = (more: Partial<Hub> = {}): Hub => ({ id: 'desktop', machine: 'desktop', on: true, address: '100.64.0.9:47820', version: null, accounts: [KEY], callers: [joined()], ...more })
-const inUse = (more: Partial<HubUse> = {}): HubUse => ({ id: 'laptop', machine: 'laptop', mark: 'guest_1', name: 'Mira', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }], ...more })
+const inUse = (more: Partial<HubUse> = {}): HubUse => ({ id: 'laptop', machine: 'laptop', mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }], ...more })
 const ofMira = (more: Partial<HubUse> = {}) => hubPlaces([], [inUse(more)], COMPUTERS)[0]!
 
 test('a hub is saved under the key the server gives it, and a sign-in is never taken for one', () => {
@@ -70,6 +70,24 @@ test('when the hub of another person ends a job, the way on goes through its own
   for (const reason of ['hub_off', 'hub_no_account', 'hub_account_refused']) assert.match(said(reason).text, /^Ask its owner .* then try again\./)
   assert.equal(said('hub_left').text, 'Later work no longer goes through this hub. Try again to use your own account, or ask its owner for a new code.')
   assert.match(ended('account_changed', { source: 'claude/hub/guest_1', label: 'Mira’s hub' })!.text, /settings on Laptop and remove it/)
+})
+
+test('a limit that a teammate’s hub names is reached only until its time', () => {
+  const now = new Date('2026-12-24T10:00:00.000Z')
+  const at = (more: Partial<HubUse>) => { const [place] = hubPlaces([], [inUse(more)], COMPUTERS, now); return [place!.state, place!.until] }
+  const until = '2026-12-24T17:00:00.000Z'
+  assert.deepEqual(at({ limited: { until } }), ['limited', until])
+  assert.deepEqual(at({ limited: { until: '2026-12-24T10:00:00.000Z' } }), ['answers', null])
+  assert.deepEqual(at({ limited: { until }, state: 'silent' }), ['silent', null])
+  assert.deepEqual(hubPlaces([], [inUse({ limited: { until }, state: 'refused' })], COMPUTERS, now), [])
+})
+
+test('a teammate at a limit isn’t told that every account rests, because it may be their own limit', () => {
+  const said = (more = {}) => ended('plan_limit', { source: 'claude/hub/guest_1', label: 'Mira’s hub', ...more })!
+  assert.deepEqual(said(), { title: 'Limit reached on Mira’s hub', text: 'Wait until it starts again, or ask its owner. Anything it had written is kept on Laptop.' })
+  assert.match(said({ sendsOn: true }).text, /^Wait until it starts again, or ask its owner\. Or send this to another account\./)
+  assert.match(said({ limit: { resetsAt: '2999-12-24T14:00:00.000Z' }, kind: 'build' }).text, /^Build again then, or ask its owner\. Or choose another account on the work order\./)
+  assert.match(said({ limit: { resetsAt: '2020-12-24T14:00:00.000Z' } }).text, /^You can try again now\. Anything/)
 })
 
 test('each way a hub ends a job has its title and the way on', () => {

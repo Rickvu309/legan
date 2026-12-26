@@ -976,8 +976,29 @@ const MIRAS = 'claude/hub/guest_anna'
 const GUEST_OFF = 'Mira’s hub doesn’t answer. Ask its owner to check that its computer is awake and the hub is on, and the work begins.'
 const GUEST_OFFERED = 'No Claude Code account is ready on your computers. Mira’s hub is used only when you choose it. Sign in to Claude Code and the work begins, or send this again with Mira’s hub.'
 
+const LIMITED = 'Your limit on Mira’s hub is reached. Wait until it starts again, or ask its owner for a higher one, and the work begins.'
+
 for (const router of [true, false]) {
   const name = router ? 'with the router on' : 'with ROUTER=off'
+
+  test(`${name}: work waits for a reached limit, and begins by itself when the time is over or the owner raised it`, async () => {
+    const s = await guestBench(router)
+    const inAnHour = () => ({ limited: { until: new Date(s.platform.clock.now().getTime() + 60 * 60_000).toISOString() } })
+    const limited = inAnHour()
+    await s.set({ routes: { thread: { agent: 'claude', source: MIRAS, model: null } } })
+    await s.beat(limited)
+    const run = await s.start({ ...DOCUMENT, pick: { source: MIRAS } })
+    assert.deepEqual([run.queuedCause, run.queuedReason], ['hub_limit', LIMITED])
+    assert.deepEqual(await s.beat(limited), [])
+    const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
+    assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), { state: 'hub_limit', computer: 'Mira', guest: true })
+    s.platform.clock.advance(61 * 60_000)
+    assert.deepEqual((await s.beat(limited)).map(({ id }) => id), [run.id])
+    await s.beat(inAnHour())
+    const next = await s.start({ ...DOCUMENT, pick: { source: MIRAS } })
+    assert.equal(next.queuedCause, 'hub_limit')
+    assert.deepEqual((await s.beat({ limited: null })).map(({ id }) => id), [next.id])
+  })
 
   for (const [what, own] of [['no sign-in', SIGNED_OUT], ['an expired sign-in', EXPIRED]] as const) test(`${name}: a computer with ${what} sends nothing through another person’s hub until its person chooses it`, async () => {
     const s = await guestBench(router, own)
@@ -1154,6 +1175,9 @@ test('a build can go to another person’s hub from the computer that uses it, a
   await s.beat({ state: 'silent' })
   const off = await target()
   assert.deepEqual('block' in off && [off.block.reason, off.block.text], ['hub_off', 'Mira’s hub doesn’t answer. Ask its owner to check that its computer is awake and the hub is on, then try again.'])
+  await s.beat({ limited: { until: new Date(s.platform.clock.now().getTime() + 60_000).toISOString() } })
+  const limited = await target()
+  assert.deepEqual('block' in limited && [limited.block.reason, limited.block.text], ['hub_limit', 'Your limit on Mira’s hub is reached. Wait until it starts again, or ask its owner for a higher one.'])
   await s.beat({ forms: [] })
   const none = await target()
   assert.deepEqual('block' in none && [none.block.reason, none.block.text], ['hub_no_account', 'Mira’s hub has no account that this program can use. Ask its owner to add one or turn one on, then try again.'])

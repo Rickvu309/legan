@@ -10,7 +10,7 @@ type ComputerReason = 'windows' | 'machine_offline' | 'machine_paused' | 'machin
 
 type AccountReason =
   | 'account_signed_out' | 'account_expired' | 'account_changed' | 'account_unasked' | 'account_unnamed' | 'account_disconnected' | 'account_unknown' | 'account_removed' | 'account_paused'
-  | 'account_windows' | 'account_sandbox' | 'account_folder' | 'account_computer_folder' | 'account_runner' | 'agent_missing' | 'agent_outdated' | 'agent_signed_out' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused' | 'address_blocked' | 'address_removed' | 'hub_off' | 'hub_left' | 'hub_no_account' | 'hub_unused' | 'hub_own'
+  | 'account_windows' | 'account_sandbox' | 'account_folder' | 'account_computer_folder' | 'account_runner' | 'agent_missing' | 'agent_outdated' | 'agent_signed_out' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused' | 'address_blocked' | 'address_removed' | 'hub_off' | 'hub_limit' | 'hub_left' | 'hub_no_account' | 'hub_unused' | 'hub_own'
 
 type ChoiceReason = 'unchecked' | 'no_repository' | 'no_computers' | 'no_usable_computer' | 'no_accounts' | 'no_usable_account' | 'nothing_chosen' | 'computer_not_chosen' | 'account_not_chosen'
 
@@ -31,6 +31,7 @@ export type TargetNames = {
   repository: string
   hub: string
   guest?: boolean | undefined
+  until?: string | null | undefined
   os?: string | undefined
   runnerVersion?: string | null | undefined
   seen?: string | null | undefined
@@ -99,6 +100,7 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   proxy_unreachable: n => ({ says: `${n.computer} couldn’t reach ${n.accountComputer} over Tailscale.`, fix: { text: `Check that both are connected. Run this on ${n.computer}.`, command: 'tailscale status' } }),
   grant_refused: n => ({ says: `${n.accountComputer} refused the build because its one-time permission was used or ran out.`, fix: { text: 'Build again. Legan makes a new permission each time.' } }),
   hub_off: n => ({ says: `${capital(n.hub)} doesn’t answer.`, fix: n.guest ? { text: 'Ask its owner to check that its computer is awake and the hub is on.' } : { text: 'Run this on the hub’s computer, and check that it’s awake.', command: leganCommand('hub on') } }),
+  hub_limit: n => ({ says: `Your limit on ${n.hub} is reached${n.until ? ` until ${whenText(n.until, { mid: true })}` : ''}.`, fix: { text: 'Wait until it starts again, ask its owner for a higher one, or choose another account.', action: CHOOSE.account } }),
   hub_left: n => ({ says: `${n.computer} doesn’t use ${n.hub} now.`, fix: { text: n.guest ? `Ask its owner for a code for ${n.computer}, or choose another account.` : `Connect ${n.computer} to the hub in Router, or choose another account.`, action: CHOOSE.account } }),
   hub_no_account: n => ({ says: `${capital(n.hub)} has no account for ${agentName(n)}.`, fix: { text: n.guest ? 'Ask its owner to turn on or add one, or choose another account.' : 'Turn on or add one on the hub’s computer, or choose another account.', action: CHOOSE.account } }),
   hub_unused: n => ({ says: `No Mac or Linux computer uses ${n.hub} now.`, fix: { text: 'Connect one to the hub in Router, or choose another account.', action: CHOOSE.account } }),
@@ -174,7 +176,7 @@ function throughOption(one: AgentAccount, through: HubPlace, { computers, hubs =
   const account = builder && !away ? { ...one, machine: builder.id } : one
   const computer = computers.find(c => c.id === account.machine) ?? null
   if (!computer) return { account, computer, blocked: explain('account_removed'), warning: null }
-  const names = { accountComputer: computer.name, computer: (builder ?? computer).name, hub: through.label, guest: through.guest, agent: account.agent, os: computer.os, seen: computer.lastSeenAt }
+  const names = { accountComputer: computer.name, computer: (builder ?? computer).name, hub: through.label, guest: through.guest, until: through.until, agent: account.agent, os: computer.os, seen: computer.lastSeenAt }
   const own = away && hubs.some(place => place.guest && place.label === through.label && place.users.includes(builder!.id))
   const reason = away ? own ? 'hub_own' : 'hub_left' : answer && !found ? notListed(through, builder) : null
   return { account, computer, blocked: reason ? explain(reason, names) : found?.block ? explainBlock(found.block, names) : null, warning: (!away && found?.warning) || null, through }

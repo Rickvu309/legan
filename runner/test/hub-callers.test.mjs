@@ -417,7 +417,7 @@ test('no key of a caller is in a file or a log line, and the files are the owner
   await ask(hub.address(), { key: WRONG })
   await eventually(() => store.seen().c1?.at && store.seen().c2?.refused, 'both callers to be seen')
   const names = readdirSync(store.folder).filter(name => name !== 'usage')
-  assert.deepEqual(names.sort(), ['accounts.json', 'callers.json', 'hub.json', 'live.json', 'seen.json'])
+  assert.deepEqual(names.map(name => name.replace(/^(lists\.lock)\.\d+$/, '$1')).sort(), ['accounts.json', 'callers.json', 'hub.json', 'lists.lock', 'live.json', 'seen.json'])
   const text = [...names.map(name => readFileSync(join(store.folder, name), 'utf8')), ...lines].join('\n')
   assert.ok(text.includes(hashOf(keys.laptop)))
   for (const key of [keys.laptop, keys.mini, WRONG]) assert.ok(!text.includes(key.slice(4)))

@@ -43,6 +43,8 @@ const JOIN = `join_${'0'.repeat(26)}`
 
 const GUEST = `guest_${randomUUID()}`
 
+const guestOf = (over: object) => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [], guests: [{ id: GUEST, name: 'An', computer: null, lastUsedAt: null, by: 'code', limit: { tokens: { max: 5, per: 'day' }, requests: null }, used: { tokens: 1, until: '2027-01-02T00:00:00.000Z' }, reached: false, change: 'one', ...over }] } } })
+
 const REPORTS: Record<string, (v: string) => object> = {
   'agents.id': v => ({ agents: [{ ...FINE.agents[0], id: v }] }),
   'agents.name': v => ({ agents: [{ ...FINE.agents[0], name: v }] }),
@@ -91,6 +93,11 @@ const REPORTS: Record<string, (v: string) => object> = {
   'hub.accounts.id': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [{ id: v, label: 'Key', kind: 'key', form: 'anthropic', on: true }], callers: [] } } }),
   'hub.guests': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [], guests: [{ id: GUEST, name: v, computer: v, lastUsedAt: v }] } } }),
   'hub.guests.id': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [], guests: [{ id: v, name: 'An', computer: 'Laptop', lastUsedAt: null }] } } }),
+  'hub.guests.by': v => guestOf({ by: v }),
+  'hub.guests.limit': v => guestOf({ limit: { tokens: { max: 5, per: v }, requests: null } }),
+  'hub.guests.used': v => guestOf({ used: { tokens: 1, until: v } }),
+  'hub.guests.change': v => guestOf({ change: v }),
+  'hub.uses.limited': v => ({ hub: { rev: null, state: null, uses: { mark: GUEST, name: 'Mira', state: 'answers', forms: [], limited: { until: v } } } }),
   'hub.uses.name': v => ({ hub: { rev: null, state: null, uses: { mark: GUEST, name: v, state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }] } } }),
   'hub.uses.mark': v => ({ hub: { rev: null, state: null, uses: { mark: v, name: 'Mira', state: 'answers', forms: [] } } }),
   'hub.uses.state': v => ({ hub: { rev: null, state: null, uses: { mark: GUEST, name: 'Mira', state: v, forms: [] } } }),
@@ -168,6 +175,8 @@ async function setup(t: TestContext) {
     'read used from': v => send('GET', `/machines/${laptop.machineId}/hub/used?from=${well(v)}`, person.headers),
     'remove guest': v => send('DELETE', `/machines/${desk.machineId}/hub/guests/${well(v)}`, person.headers),
     'remove guest hub': v => send('DELETE', `/machines/${well(v)}/hub/guests/${GUEST}`, person.headers),
+    'limit guest': v => send('PUT', `/machines/${desk.machineId}/hub/guests/${well(v)}/limit`, person.headers, { limit: null }),
+    'limit guest hub': v => send('PUT', `/machines/${well(v)}/hub/guests/${GUEST}/limit`, person.headers, { limit: null }),
     'offer join': v => send('POST', '/runner/hub/offer', by(laptop), { join: v, hash: HEX, address: '100.64.0.7' }),
     'offer hash': v => send('POST', '/runner/hub/offer', by(laptop), { join: JOIN, hash: v, address: '100.64.0.7' }),
     'offer address': v => send('POST', '/runner/hub/offer', by(laptop), { join: JOIN, hash: HEX, address: v }),
@@ -227,7 +236,7 @@ test('no text breaks a write path, is stored in pieces, is refused without a rea
 })
 
 const ID_PATHS: Record<string, string> = {
-  'offer join': 'join', 'answer join': 'join', 'answer refused': 'join', 'choose hub': 'mach', 'choose caller': 'mach', 'stop caller': 'mach', 'read usage': 'mach', 'read used': 'mach', 'remove guest hub': 'mach', 'remove guest': 'guest', 'read others': 'mach',
+  'offer join': 'join', 'answer join': 'join', 'answer refused': 'join', 'choose hub': 'mach', 'choose caller': 'mach', 'stop caller': 'mach', 'read usage': 'mach', 'read used': 'mach', 'remove guest hub': 'mach', 'remove guest': 'guest', 'limit guest hub': 'mach', 'limit guest': 'guest', 'read others': 'mach',
   'read addresses': 'mach', 'turn source': 'asrc', 'turn source machine': 'mach', 'check source': 'asrc', disconnect: 'agac', remove: 'mach', pause: 'mach',
 }
 

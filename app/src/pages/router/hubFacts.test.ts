@@ -106,16 +106,55 @@ test('the hub page names every kind of work that is set to it, also the conversa
   assert.equal(kindsUsing('claude/hub/desktop', { thread: { ...to, source: 'claude/hub/studio' } }), '')
 })
 
-const guest = (more: Partial<NonNullable<Hub['guests']>[number]> = {}) => ({ id: 'guest_1', name: 'An', computer: 'an-laptop', lastUsedAt: null, removed: false, ...more })
+const guest = (more: Partial<NonNullable<Hub['guests']>[number]> = {}) => ({ id: 'guest_1', name: 'An', computer: 'an-laptop', lastUsedAt: null, removed: false, by: 'code' as const, limit: null, used: null, reached: false, ...more })
 
 test('a teammate is named with their computer, and one without a readable name can still be told', () => {
-  const says = (own: Hub, computers = [DESKTOP]) => guestRows(own, hubView(own, computers, NOW), NOW)?.map(({ name, mark, line }) => [name, mark?.label ?? null, line])
+  const says = (own: Hub, computers = [DESKTOP]) => guestRows(own, hubView(own, computers, NOW), NOW)?.map(({ name, mark, lines }) => [name, mark?.label ?? null, lines.join(' ')])
   assert.deepEqual(says(hub([], { guests: [guest({ lastUsedAt: before(125) }), guest({ id: 'guest_2', name: null, computer: null })] })), [['An', null, 'On an-laptop. Last used 2 hours ago.'], ['Teammate without a readable name', null, 'Not used yet.']])
   const removed = { guests: [guest({ removed: true })] }
   assert.deepEqual(says(hub([], removed)), [['An', 'Removing…', 'Ends as soon as the hub hears from Legan.']])
   assert.deepEqual(says(hub([], { ...removed, on: false }))![0]![2], 'The hub is off, so they can’t use it. When it’s on again, their access ends as soon as it hears from Legan.')
   assert.deepEqual(says(hub([], removed), [computer('desktop', 'Desktop', 'offline')])![0]![2], 'Waiting for Desktop to come back. Until it hears from Legan, they may still use the hub.')
   assert.deepEqual([says(hub([], { guests: [] })), says(hub())], [[], undefined])
+})
+
+const TOKENS = { tokens: { max: 500, per: 'day' as const }, requests: null }
+const LATER = new Date(NOW.getTime() + 60 * 60_000).toISOString()
+const guestRow = (one: NonNullable<Hub['guests']>[number]) => {
+  const own = hub([], { guests: [one] })
+  return guestRows(own, hubView(own, [DESKTOP], NOW), NOW)![0]!
+}
+const rowFor = (more: Parameters<typeof guest>[0]) => guestRow(guest(more))
+
+test('a person let in with a command has no Remove, is told how their access ends, and can have a limit', () => {
+  assert.deepEqual([rowFor({ by: 'code' }).removable, rowFor({ by: 'command' }).removable], [true, false])
+  const row = rowFor({ by: 'command', limit: TOKENS, used: { tokens: 1, until: LATER } })
+  assert.deepEqual([row.lines.at(-1), row.limit], ['They were let in with a command. To end their access, run ~/.legan/bin/legan hub forget with their name on Desktop.', TOKENS])
+})
+
+test('a limit can be set only when the hub’s limits are known, also while a change waits', () => {
+  const { limit: _, ...unknown } = guest()
+  const wanted = { limit: TOKENS }
+  assert.deepEqual([guestRow(unknown).limit, guestRow({ ...unknown, wanted }).limit], [undefined, undefined])
+  assert.deepEqual([rowFor({}).limit, rowFor({ wanted }).limit], [null, TOKENS])
+})
+
+test('a token limit without a count is marked, and a limit of requests alone is not', () => {
+  const mark = (more: Parameters<typeof guest>[0]) => rowFor(more).mark
+  assert.deepEqual(mark({ limit: TOKENS }), { tone: 'error', label: 'Can’t count' })
+  assert.deepEqual(mark({ limit: TOKENS, reached: true }), { tone: 'error', label: 'Can’t count' })
+  assert.deepEqual([mark({ limit: TOKENS, used: { tokens: 0, until: LATER } }), mark({ limit: { tokens: null, requests: 2 } })], [null, null])
+})
+
+test('a reached limit reads as reached only until its time, for the owner and for the teammate', () => {
+  const owner = (until: string) => rowFor({ limit: TOKENS, used: { tokens: 512, until }, reached: true }).mark?.label ?? null
+  assert.deepEqual([owner(LATER), owner(NOW.toISOString()), owner(before(1))], ['Limit reached', null, null])
+  const teammate = (until: string) => {
+    const { state, tone, label, line } = usedView({ id: 'laptop', machine: 'laptop', mark: 'guest_1', name: 'Mira', state: 'answers', limited: { until }, forms: [] }, [LAPTOP], NOW)
+    return [state, tone, label, line]
+  }
+  assert.deepEqual(teammate(LATER).slice(0, 3), ['limited', 'pending', 'Limit reached'])
+  for (const until of [NOW.toISOString(), before(1)]) assert.deepEqual(teammate(until), ['answers', 'review', 'Online', 'Laptop uses it.'], until)
 })
 
 test('the count of who uses a hub has computers and teammates, without a teammate who was removed', () => {
@@ -127,7 +166,7 @@ test('the count of who uses a hub has computers and teammates, without a teammat
 
 test('the hub of another person says how it is, and never guesses while its computer is offline', () => {
   const says = (state: HubUse['state'], status: 'online' | 'offline' = 'online', name: string | null = 'Mira') => {
-    const view = usedView({ id: 'laptop', machine: 'laptop', mark: 'guest_1', name, state, forms: [] }, [computer('laptop', 'Laptop', status)])
+    const view = usedView({ id: 'laptop', machine: 'laptop', mark: 'guest_1', name, state, limited: null, forms: [] }, [computer('laptop', 'Laptop', status)])
     return [view.title, view.label, view.line]
   }
   assert.deepEqual(says('answers'), ['Mira’s hub', 'Online', 'Laptop uses it.'])
@@ -143,16 +182,16 @@ test('a hub offers a teammate only what Claude Code can use there', () => {
 })
 
 test('removing a computer that uses the hub of another person says who still lists it', () => {
-  const uses = (state: HubUse['state']): HubUse[] => [{ id: 'laptop', machine: 'laptop', mark: 'guest_1', name: 'Mira', state, forms: [] }]
+  const uses = (state: HubUse['state']): HubUse[] => [{ id: 'laptop', machine: 'laptop', mark: 'guest_1', name: 'Mira', state, limited: null, forms: [] }]
   assert.equal(removalText('laptop', [], uses('silent')), 'Mira’s hub lists it until the hub’s owner removes it.')
   assert.equal(removalText('laptop', [], uses('refused')), null)
 })
 
 test('removing the computer of a hub says that teammates keep their access and how to end it, also for one whose removal the hub hasn’t heard', () => {
   const hub = (guests?: Hub['guests']): Hub => ({ id: 'desktop', machine: 'desktop', on: true, address: '', version: null, accounts: [], callers: [], ...(guests && { guests }) })
-  const guest = { id: 'guest_1', name: 'An', computer: null, lastUsedAt: null, removed: false }
+  const guest = { id: 'guest_1', name: 'An', computer: null, lastUsedAt: null, removed: false, by: 'code' as const, used: null, reached: false }
   const plain = 'Computers that use its hub can’t use it any more.'
-  const more = `${plain} Teammates who joined its hub with a code keep their access while the hub is on. To end that, run ~/.legan/bin/legan hub forget there with each name, or turn off the hub.`
+  const more = `${plain} Teammates keep their access to its hub while it’s on. To end that, run ~/.legan/bin/legan hub forget there with each name, or turn off the hub.`
   assert.deepEqual([hub(), hub([]), hub([guest]), hub([{ ...guest, removed: true }])].map(one => removalText('desktop', [one])), [plain, plain, more, more])
   assert.equal(removalText('laptop', [hub([guest])]), null)
 })

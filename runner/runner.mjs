@@ -492,7 +492,7 @@ export function createRunner({
     if (!run.source && !run.hub) return null
     if (run.job?.proxy) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
     const loads = run.job || run.agent === 'codex' ? [] : [settingsOfPerson()]
-    if (run.hub) return run.near = await openHub(run, { home, network, limits: hubLimits, loads, log: line => log(`run ${run.id}: ${line}`) })
+    if (run.hub) return run.near = await openHub(run, { home, network, limits: hubLimits, loads, onLimit: () => visit?.askNow(), log: line => log(`run ${run.id}: ${line}`) })
     const known = home.readSources()
     if (!Object.hasOwn(known, run.source)) throw Object.assign(new Error('This AI address is no longer on this computer. Add it again there, or send the job to another account.'), { reason: 'source_missing' })
     if ((known[run.source].agent ?? 'claude') !== run.agent) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })

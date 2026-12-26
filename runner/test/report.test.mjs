@@ -40,6 +40,14 @@ test('no field of a report holds a stored value', () => {
   }
 })
 
+test('a limit that doesn’t fit is left out, so it never looks like no limit', () => {
+  const guest = ['hub', 'state', 'guests', 0]
+  const sent = (path, value) => at(pollReport(swapped(REPORT, [...guest, ...path], () => value), []), guest)
+  for (const [path, value] of [[['limit', 'tokens', 'max'], 'many'], [['limit', 'tokens'], 'many'], [['limit', 'requests'], '2'], [['limit'], 'none']]) assert.equal('limit' in sent(path, value), false, path.join('.'))
+  assert.equal(sent(['limit'], null).limit, null)
+  assert.equal('used' in sent(['used', 'tokens'], '7'), false)
+})
+
 test('a field that report.mjs does not name is not sent', () => {
   const more = value => value && typeof value === 'object' ? Array.isArray(value) ? value.map(more) : { ...Object.fromEntries(Object.entries(value).map(([key, item]) => [key, more(item)])), extra: 'words' } : value
   assert.deepEqual(pollReport(more(REPORT), []), REPORT)
@@ -59,6 +67,7 @@ test('every form says where a field is that it does not name, and never what the
   for (const [form, whole, path, said] of [
     [pollReport, REPORT, [], 'madeUp'], [pollReport, REPORT, ['agents', 0], 'agents[].madeUp'], [pollReport, REPORT, ['accounts', 0, 'address'], 'accounts[].address.madeUp'], [pollReport, REPORT, ['proxy'], 'proxy.madeUp'],
     [pollReport, REPORT, ['repos', 0, 'checks', 0], 'repos[].checks[].madeUp'], [pollReport, REPORT, ['hub', 'state', 'callers', 0], 'hub.state.callers[].madeUp'], [pollReport, REPORT, ['hub', 'state', 'guests', 0], 'hub.state.guests[].madeUp'], [pollReport, REPORT, ['hub', 'uses'], 'hub.uses.madeUp'],
+    ...[['used'], ['limit'], ['limit', 'tokens']].map(inner => [pollReport, REPORT, ['hub', 'state', 'guests', 0, ...inner], `hub.state.guests[].${inner.join('.')}.madeUp`]), [pollReport, REPORT, ['hub', 'uses', 'limited'], 'hub.uses.limited.madeUp'],
     [repository, REPORT.repos[0], ['checks', 0], 'checks[].madeUp'], [pairing, { name: 'Desk', os: 'Linux' }, [], 'madeUp'], [hubCount, COUNT, ['days', 0, 'totals', 0], 'days[].totals[].madeUp'], [hubUsed, USED, ['days', 0, 'totals', 0], 'days[].totals[].madeUp'],
   ]) {
     assert.deepEqual(heardBy(form, whole), [])
@@ -171,7 +180,7 @@ if (process.argv[2] === 'debug') { console.log(JSON.stringify({ models: [{ slug:
   await eventually(() => machine().accounts && machine().repos?.[0].problem && machine().hub?.state && machine().hub.uses && machine().sources && machine().looked && machine().agents.some(({ models }) => models), 'a full report')
   const { agents, accounts, repos, hub, sources, running, version, github, proxy } = machine()
   unstored({ agents, accounts, repos, hub, sources, running, version, github, proxy, lines })
-  assert.deepEqual([hub.state.guests, hub.uses], [[{ id: 'guest_1', name: `guest ${MARK}`, computer: MARK, lastUsedAt: null }], { mark: 'guest_2', name: `owner ${MARK}`, state: 'silent' }])
+  assert.deepEqual([hub.state.guests, hub.uses], [[{ id: 'guest_1', name: `guest ${MARK}`, computer: MARK, lastUsedAt: null, by: 'code', limit: null, used: null, reached: false, change: null }], { mark: 'guest_2', name: `owner ${MARK}`, state: 'silent' }])
   assert.deepEqual(agents.find(({ id }) => id === 'codex').models, ['gpt-made-up'])
   assert.deepEqual([repos[0].name, repos[0].defaultBranch, hub.state.accounts[0].label, sources[0].name, sources[0].model], [`name ${MARK}`, null, `label ${MARK}`, `made ${MARK}`, null])
 })

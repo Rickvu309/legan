@@ -13,10 +13,13 @@ import { createHubCheck, newKey } from './hub-callers.mjs'
 import { askHub, byCode, hubOf, leaveHub, starting, useCode } from './hub-guest.mjs'
 import { MOST_OPEN, cancelUnused, newInvitation, openInvitations } from './hub-invite.mjs'
 import { hubUse } from './hub-join.mjs'
+import { MOST_COUNTED, limitWords, readLimit, usedWords } from './hub-limits.mjs'
 import { createHub } from './hub-listen.mjs'
 import { hubRun } from './hub-run.mjs'
+import { LIMITS } from './hub.mjs'
 import { endLeft, foundAgain, hubLoop, hubServiceOf, isStill, recordOf } from './hub-service.mjs'
 import { hubStore, stillHere } from './hub-store.mjs'
+import { usedOf } from './hub-usage.mjs'
 import { real } from './reach.mjs'
 import { splitAddress, tailnetOf, withPort } from './tailscale.mjs'
 import { UPDATE_EXIT } from './update.mjs'
@@ -36,6 +39,10 @@ const USAGE = `Usage:
   legan hub allow <computer>              make a key for one of your own computers
   legan hub allow <computer> --for "An"   make a key for the computer of another person
   legan hub invite "An"                   make a code that lets one computer of another person use this hub
+  legan hub limit "An" --tokens <n> --per day|week
+                                          stop new requests of a person at this many tokens
+  legan hub limit "An" --requests <n>     let a person have this many requests at once
+  legan hub limit "An" --none             end the limit. Without an option: show it, and what is used
   legan hub join                          use the hub of another person, with their code
   legan hub leave                         stop using that hub
   legan hub forget <computer or name>     end the key of a computer, or cancel an invitation
@@ -211,7 +218,7 @@ export async function hubService({ home, store, network, log, finishMs = FINISH_
 }
 
 export async function hubCommand(home, argv, print, options = {}) {
-  const { platform = process.platform, input, output, log = print, startMs = START_MS, finishMs = FINISH_MS, againMs = AGAIN_MS, myRecord = () => recordOf(process.pid) } = options
+  const { platform = process.platform, input, output, log = print, startMs = START_MS, finishMs = FINISH_MS, againMs = AGAIN_MS, myRecord = () => recordOf(process.pid), now: clock = () => new Date() } = options
   const [action, ...rest] = argv
   const command = line => `${leganHere()} hub ${line}`
   const config = home.readConfig()
@@ -399,7 +406,15 @@ export async function hubCommand(home, argv, print, options = {}) {
     }
   }
 
-  function list() {
+  function limitsNow() {
+    try {
+      return { limits: store.limits() }
+    } catch (error) {
+      return { limits: [], problem: error.message }
+    }
+  }
+
+  async function list() {
     const [accounts, callers, seen] = [store.accounts(), everyone(), store.seen()]
     print(accounts.length ? 'Accounts, in the order the hub uses them:' : `No accounts yet. Add one with ${command('add key')} or ${command('add local')}.`)
     for (const account of accounts) {
@@ -408,12 +423,16 @@ export async function hubCommand(home, argv, print, options = {}) {
       print(`    ${address}, ${wordsOf(account)}, ${models ? models.join(', ') : 'every model'}`)
     }
     print(callers.length ? 'Computers that can use this hub:' : `No computer can use this hub yet. Allow one with: ${command('allow <computer>')}`)
+    const { limits, problem } = limitsNow()
     const when = at => new Date(at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
     for (const { id, name, computer } of callers) {
       const { at, refused } = seen?.[id] ?? {}
       print(`  ${name}${computer && computer !== name ? `, on ${computer}` : ''}  (${at ? `last used it ${when(at)}` : 'has not used it yet'})`)
       if (refused) print(`    Last refused ${when(refused.at)}: ${REFUSED[refused.reason] ?? 'its request did not pass a check'}.`)
+      const entry = limits.find(({ guest, limit }) => guest === id && limit)
+      if (entry) print(`    Limit: ${limitWords(entry.limit)}.${entry.limit.tokens ? ` ${usedWords(entry.limit, await usedOf(home, entry, { now: clock() }))}` : ''}`)
     }
+    if (problem) print(`The limits can’t be read, so no teammate gets an answer until they can. ${problem}`)
     const open = openInvitations(store)
     if (open.length) print('Open invitations. Each works once:')
     for (const { name, until } of open) print(`  ${name}  (until ${when(until)})`)
@@ -538,23 +557,61 @@ export async function hubCommand(home, argv, print, options = {}) {
       choices()
       return 1
     }
-    if (person) readPerson(person, takenNames())
-    const callers = store.callers()
-    if (everyone().some(caller => caller.device.id === device.id)) return no(`${device.name} can already use this hub. For a new key, run ${command(`forget ${device.name}`)} first.`)
+    const check = () => {
+      if (person) readPerson(person, takenNames())
+      if (everyone().some(caller => caller.device.id === device.id)) throw new Error(`${device.name} can already use this hub. For a new key, run ${command(`forget ${device.name}`)} first.`)
+    }
+    check()
     const known = await asked(() => network.whois(device.addresses[0]))
     if (known?.routes.length) return no(`${device.name} passes on another network in Tailscale, so the hub can’t tell its own requests from those of other devices. It can’t use this hub.`)
     const live = await reachable()
     if (!live) return 1
     const { key, hash } = newKey()
     const caller = { id: randomUUID(), name: person ?? device.name, hash, device: { id: device.id, user: device.user }, addedAt: new Date().toISOString() }
-    if (person) store.changeGuests(guests => [...guests, { ...caller, computer: device.name, by: 'command' }])
-    else store.saveCallers([...callers, caller])
+    const add = one => list => {
+      check()
+      return [...list, one]
+    }
+    if (person) store.changeGuests(add({ ...caller, computer: device.name, by: 'command' }))
+    else store.changeCallers(add(caller))
     if (person) print(`Whoever uses ${device.name} can use every key and local model of this hub that is on, until you remove them. ${costs(person)}`)
     print(`${device.name} can use this hub now. This key is shown only once:`)
     print(`  ${key}`)
     print(`The address of the hub is http://${live.address}.`)
     print(`Give the key and the address to ${person ? 'the tool' : 'Claude Code or Codex'} on ${device.name}. The steps: ${GUIDE}`)
     print(`The key works only from ${device.name}. To end it, run: ${command(`forget ${device.name}`)}`)
+    return 0
+  }
+
+  async function limit({ name, set, none }) {
+    const named = one => [one.name, one.computer].some(own => own?.toLowerCase() === name.toLowerCase())
+    const people = guests()
+    const person = people.find(named)
+    if (!person) {
+      if (everyone().some(named)) return no(`${name} is your own computer. A limit is only for the computer of another person.`)
+      if (openInvitations(store).some(named)) return no(`${name} hasn’t joined yet. Set the limit when they have.`)
+      return no(people.length ? `Nobody named “${name}” uses this hub. These people do: ${people.map(one => one.name).join(', ')}.` : 'Nobody else uses this hub yet, so there is nobody to limit.')
+    }
+    const now = store.limits().find(({ guest }) => guest === person.id)?.limit ?? null
+    if (none) {
+      if (now) store.saveLimit(person.id, null)
+      print(now ? `${person.name} has no limit any more.` : `${person.name} has no limit.`)
+      return 0
+    }
+    if (set) store.changeLimit(person.id, old => ({ limit: { tokens: null, requests: null, ...old?.limit, ...set } }))
+    const entry = store.limits().find(({ guest, limit: one }) => guest === person.id && one)
+    if (!entry) {
+      print(`${person.name} has no limit. Set one with: ${command(`limit "${person.name}" --tokens <n> --per day|week`)}`)
+      return 0
+    }
+    const { tokens } = entry.limit
+    print(`${person.name} may use at most ${limitWords(entry.limit)}.`)
+    if (tokens) print(usedWords(entry.limit, await usedOf(home, entry, { now: clock() })))
+    if (tokens && !entry.limit.requests) print(`While a limit of tokens is set, at most ${MOST_COUNTED} requests run at once. Choose another number with --requests <n>.`)
+    if (!set) return 0
+    if (entry.limit.requests > LIMITS.each) print(`The hub itself answers at most ${LIMITS.each} requests of one computer at once.`)
+    print(`The limit stops new requests. A request that is already running is finished${tokens ? `, so ${person.name} can go a little over it` : ''}.`)
+    if (tokens) print('It counts input, cached input and output, like the Tokens table in Legan. An answer that comes without a token count is estimated from its length.')
     return 0
   }
 
@@ -575,17 +632,22 @@ export async function hubCommand(home, argv, print, options = {}) {
     const found = callers.filter(named)
     const open = trying(() => openInvitations(store).filter(named))
     const left = byCodes.filter(named)
+    const ended = trying(() => {
+      const limited = new Set(store.limits().filter(({ limit: one }) => one).map(({ guest }) => guest))
+      return store.guests().filter(one => one.left && named(one) && limited.has(one.id))
+    })
     const codes = [...open.map(({ id }) => id), ...left.flatMap(({ invite }) => invite ?? [])]
-    const marks = [...[...byPress.filter(named), ...left].map(({ id }) => id), ...codes]
-    if (marks.length) store.mark(marks)
-    if (allowed.some(named)) store.saveCallers(allowed.filter(one => !named(one)))
+    const marks = [...[...byPress.filter(named), ...left, ...ended].map(({ id }) => id), ...codes]
+    const byName = allowed.filter(named).map(({ id }) => id)
+    if (marks.length || byName.length) store.end({ marks, allowed: byName })
     if (found.length) print(`${found.map(one => one.computer && one.computer !== one.name ? `${one.name} (${one.computer})` : one.name).join(' and ')} can no longer use this hub. An answer that is running is finished.`)
     try {
       store.cancel(codes)
     } catch {}
     if (open.length) print(`The invitation for ${open[0].name} is cancelled. Its code no longer works.`)
+    if (ended.length && !found.length) print(`The limit that ${ended[0].name} had is gone.`)
     for (const problem of problems) print(`Legan couldn’t look for more under that name. ${problem}`)
-    if (found.length || open.length) return 0
+    if (found.length || open.length || ended.length) return 0
     if (problems.size) return 1
     return no(callers.length ? `No computer named “${name}” can use this hub. These can: ${callers.map(one => one.name).join(', ')}.` : 'No computer can use this hub yet.')
   }
@@ -595,7 +657,7 @@ export async function hubCommand(home, argv, print, options = {}) {
     if (action === 'on' && !name) return await on()
     if (action === 'off' && !name) return await off()
     if (action === 'status' && !name) return await status()
-    if (action === 'list' && !name) return list()
+    if (action === 'list' && !name) return await list()
     if (action === 'service' && !name) return await hubService({ home, store, network, log, finishMs })
     if (action === 'background' && !name) return await hubLoop({ home, store, log })
     if (action === 'add' && ['key', 'local'].includes(rest[0])) {
@@ -613,6 +675,8 @@ export async function hubCommand(home, argv, print, options = {}) {
     if (action === 'join') return no(`Nothing was changed. Run ${command('join')} with nothing after it, and it asks for the code. If you typed a code, it may now be in the history of your terminal: ask for a new one.`)
     if (action === 'leave' && !name) return await leave()
     if (action === 'forget' && name) return forget(name)
+    const asked = action === 'limit' && readLimit(rest)
+    if (asked) return await limit(asked)
   } catch (error) {
     if (['service', 'background'].includes(action)) log(`The hub stopped on an error: ${error.message}`)
     return no(error.message)

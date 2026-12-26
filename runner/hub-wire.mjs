@@ -45,7 +45,7 @@ export function routeOf({ method, url, headers }) {
   return form === undefined ? null : { form: form ?? formOf(headers), path }
 }
 
-async function readBody(req, limit, idleMs = TIMES.idleMs) {
+async function readBody(req, limit, idleMs = TIMES.idleMs, take = () => {}) {
   if (Number(req.headers['content-length']) > limit) throw new TooLarge()
   if (req.destroyed) throw new Left()
   const pieces = []
@@ -59,6 +59,7 @@ async function readBody(req, limit, idleMs = TIMES.idleMs) {
       size += piece.length
       if (size > limit) return settle.no(new TooLarge())
       pieces.push(piece)
+      take(piece)
     },
     end: () => settle.ok(),
     close: () => settle.no(new Left()),
@@ -85,10 +86,10 @@ export function newServer(welcome) {
   return server
 }
 
-export async function readPrompt(req, res, limit, idleMs) {
+export async function readPrompt(req, res, limit, idleMs, take) {
   try {
     if (/^100-continue$/i.test(req.headers.expect) && !(Number(req.headers['content-length']) > limit)) res.writeContinue()
-    return { body: await readBody(req, limit, idleMs) }
+    return { body: await readBody(req, limit, idleMs, take) }
   } catch (error) {
     if (error instanceof TooLarge) return { status: 413, message: `The request is larger than the ${Math.floor(limit / 1024 / 1024)} MB the hub takes.` }
     if (error instanceof Stalled) return { status: 408, message: 'The request stopped arriving at the hub.' }

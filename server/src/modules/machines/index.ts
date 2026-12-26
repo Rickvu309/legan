@@ -149,7 +149,7 @@ export const machines: Module<MachinesHandle> = {
     const ownSources = createOwnSources(context)
     const permits = createGrants(context, signIns.now)
     const hubs = createHubs(context)
-    const hubPlaces = createHubPlaces(hubs.open)
+    const hubPlaces = createHubPlaces(hubs.open, platform.clock)
     const addressing = createAddressing(context, ownSources.inUse)
     const parts: Part[] = [hubs.part, createHubUsage(context, hubs), createHubUses(context, hubs), signIns.part, ownSources.part, createLeft(context), permits.part, createNetworks(context, hubs.open, ownSources.inUse), addressing.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await ownSources.sweep())

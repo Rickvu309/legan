@@ -62,7 +62,7 @@ test('a computer that uses a hub by a code shows it in its own account, until it
   const laptop = await ctx.pair(anna, 'Laptop')
   await ctx.beat(laptop, {})
   assert.deepEqual(await ctx.shown(anna), [])
-  const record = { machine: laptop.machineId, ...use() }
+  const record = { machine: laptop.machineId, ...use(), limited: null }
   await ctx.beat(laptop, { uses: use() })
   assert.deepEqual(await ctx.shown(anna), [record])
   await ctx.beat(laptop, {})
@@ -200,14 +200,41 @@ test('a computer that is connected again keeps its use of a hub until it reports
   const first = await ctx.pair(anna, 'Laptop')
   await ctx.beat(first, { uses: use() })
   const second = await again(anna, first)
-  assert.deepEqual(await ctx.shown(anna), [{ machine: second.machineId, ...use({ state: 'silent' }) }])
+  assert.deepEqual(await ctx.shown(anna), [{ machine: second.machineId, ...use({ state: 'silent', limited: null }) }])
   await ctx.beat(second, { uses: null })
   assert.deepEqual(await ctx.shown(anna), [])
   await ctx.beat(second, { uses: use({ state: 'refused' }) })
   const third = await again(anna, second)
-  assert.deepEqual(await ctx.shown(anna), [{ machine: third.machineId, ...use({ state: 'refused' }) }])
+  assert.deepEqual(await ctx.shown(anna), [{ machine: third.machineId, ...use({ state: 'refused', limited: null }) }])
   await ctx.beat(third, { uses: use() })
   await again(ben, third)
   assert.deepEqual([await ctx.shown(anna), await ctx.shown(ben)], [[], []])
   assert.equal((await ctx.platform.db.query('select 1 from machines_hub_uses')).rowCount, 0)
+})
+
+test('a reached limit shows its end in the teammate’s own account only, and no number of it', async t => {
+  const ctx = await setup(t)
+  const [mira, anna] = [await ctx.person(), await ctx.person()]
+  const [desktop, laptop] = [await ctx.pair(mira, 'Desktop'), await ctx.pair(anna, 'Laptop')]
+  const limited = { until: '2026-01-02T00:00:00.000Z' }
+  await ctx.beat(desktop, {})
+  await ctx.beat(laptop, { uses: use({ limited: { ...limited, max: 73_551, tokens: 73_552 } }) })
+  assert.deepEqual((await ctx.shown(anna)).map(each => each.limited), [limited])
+  never(JSON.stringify(await ctx.records(anna)), ['73551', '73552'])
+  assert.deepEqual(await ctx.shown(mira), [])
+  for (const odd of [{ until: 'soon' }, 'yes', undefined, null]) {
+    await ctx.beat(laptop, { uses: use({ limited: odd }) })
+    assert.deepEqual((await ctx.shown(anna)).map(each => each.limited), [null])
+    await ctx.beat(laptop, { uses: use({ limited }) })
+  }
+})
+
+test('two calls at the same moment keep no more than a day may hold', async t => {
+  const ctx = await setup(t)
+  const laptop = await ctx.pair(await ctx.person(), 'Laptop')
+  const full = (ledger: string) => ctx.count(laptop, Array.from({ length: 1000 }, (_, i) => total({ model: `m${i}` })), { ledger })
+  for (const ledger of ['ledger-01', 'ledger-02']) assert.equal((await full(ledger)).status, 200)
+  await ctx.platform.db.query('create function slow() returns trigger language plpgsql as $$ begin perform pg_sleep(0.4); return null; end $$')
+  await ctx.platform.db.query("create constraint trigger slow after insert on machines_hub_used deferrable initially deferred for each row when (new.model = 'm0') execute function slow()")
+  assert.deepEqual((await Promise.all([full('ledger-03'), full('ledger-04')])).map(({ status }) => status).toSorted(), [200, 400])
 })

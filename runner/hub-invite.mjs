@@ -66,9 +66,15 @@ function send(res, body) {
   res.end(text)
 }
 
-export function createGuests({ store, unsure = () => false, stranger, accounts, totals, log, waitMs = WAIT_MS }) {
+export function createGuests({ store, unsure = () => false, stranger, accounts, totals, limited = async () => null, log, waitMs = WAIT_MS }) {
   const nameOfHub = () => plain(store.settings().owner ?? '', 60) || null
   const welcomed = ({ id }) => ({ mark: id, name: nameOfHub() })
+
+  function earlierLimited(guests, device) {
+    const limited = new Set(store.limits().map(({ guest }) => guest))
+    const had = guests.filter(({ id }) => limited.has(id)).toReversed()
+    return had.find(one => one.device.id === device.id) ?? had.find(one => one.left && !device.tag && !one.device.tag && one.device.user === device.user) ?? null
+  }
 
   function letIn({ secret, hash }, who) {
     if (!store.settings().on) return null
@@ -82,7 +88,12 @@ export function createGuests({ store, unsure = () => false, stranger, accounts, 
     if (used) return !used.left && !gone.includes(used.id) && used.hash === hash && isDeepStrictEqual(used.device, device) ? welcomed(used) : null
     if ([...store.callers(), ...store.joined(), ...guests].some(one => one.hash === hash)) return null
     const guest = { id: `guest_${randomUUID()}`, name: invitation.name, computer: plain(who.name ?? '', 100) || null, hash, device, invite: invitation.id, addedAt: new Date().toISOString() }
+    const earlier = earlierLimited(guests.filter(one => !byCommand(one) && !gone.includes(one.id) && !gone.includes(one.invite)), device)
+    if (earlier) store.copyLimit(earlier.id, guest.id, SOON)
     store.changeGuests(now => [...now.map(one => !one.left && !byCommand(one) && one.device.id === device.id ? { ...one, left: guest.addedAt } : one), guest], SOON)
+    try {
+      if (earlier) store.dropLimits([earlier.id], SOON)
+    } catch {}
     log(`hub: ${plain(guest.name, 80)} joined with a code.`)
     return welcomed(guest)
   }
@@ -107,13 +118,14 @@ export function createGuests({ store, unsure = () => false, stranger, accounts, 
     }
   }
 
-  async function tell(res, { id }) {
+  async function tell(res, caller) {
+    const { id } = caller
     const from = new Date(Date.now() - TOLD_DAYS * DAY_MS).toISOString().slice(0, 10)
     const { ledger = null, days = {} } = await totals({ from }) ?? {}
     const own = Object.entries(days).flatMap(([day, all]) => {
       const sums = new Map()
-      for (const { caller, model, kind, ...counts } of all) {
-        if (caller !== id) continue
+      for (const { caller: by, model, kind, ...counts } of all) {
+        if (by !== id) continue
         const key = JSON.stringify([model, kind])
         const sum = sums.get(key) ?? { model, kind, ...Object.fromEntries(COUNTS.map(name => [name, 0])) }
         for (const name of COUNTS) sum[name] += counts[name]
@@ -122,7 +134,7 @@ export function createGuests({ store, unsure = () => false, stranger, accounts, 
       return sums.size ? [{ day, totals: [...sums.values()] }] : []
     })
     const forms = accounts().filter(({ on, kind }) => on && GUEST_KINDS.has(kind)).flatMap(account => formsOf(account).map(form => `${form} ${account.kind}`))
-    send(res, { name: nameOfHub(), forms: [...new Set(forms)].sort().map(one => ({ form: one.split(' ')[0], kind: one.split(' ')[1] })), ledger, days: own })
+    send(res, { name: nameOfHub(), forms: [...new Set(forms)].sort().map(one => ({ form: one.split(' ')[0], kind: one.split(' ')[1] })), ledger, days: own, limited: await limited(caller) })
   }
 
   function leave(res, { id }) {
@@ -140,9 +152,10 @@ export function createGuests({ store, unsure = () => false, stranger, accounts, 
     tidy() {
       try {
         const held = new Set(store.invitations().map(({ id }) => id))
+        const limited = new Set(store.limits().filter(({ limit }) => limit).map(({ guest }) => guest))
         const stays = guests => {
           const here = new Set(stillHere(guests, store.forgotten()))
-          return guests.filter(one => here.has(one) || held.has(one.invite))
+          return guests.filter(one => here.has(one) || held.has(one.invite) || limited.has(one.id))
         }
         const guests = store.guests()
         if (stays(guests).length < guests.length) store.changeGuests(stays, SOON)

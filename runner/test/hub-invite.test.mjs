@@ -286,7 +286,7 @@ test('a guest sees the hub’s name, its forms and their own numbers, and nothin
   const said = JSON.parse(text)
   assert.deepEqual([said.name, said.forms], ['Mira', [{ form: 'anthropic', kind: 'key' }, { form: 'chat', kind: 'key' }]])
   assert.deepEqual(said.days.map(({ totals }) => totals), [[{ model: 'm1', kind: null, fresh: 6, cached: 0, written: 0, output: 8, requests: 2, notCounted: 0 }]])
-  assert.deepEqual(Object.keys(said).sort(), ['days', 'forms', 'ledger', 'name'])
+  assert.deepEqual(Object.keys(said).sort(), ['days', 'forms', 'ledger', 'limited', 'name'])
   for (const hidden of ['Work key', 'Second key', 'Off model', 'Bo', '"a1"', '127.0.0', PROVIDER_KEY]) assert.ok(!text.includes(hidden), hidden)
   for (const method of ['GET', 'DELETE']) {
     assert.equal((await me(own.key, { from: OWN, method })).status, 404)
@@ -829,6 +829,26 @@ test('a teammate’s computer counts as out after three refusals, stays out thro
   assert.equal(told.lines.at(-1), 'hub: this computer uses a teammate’s hub again.')
 })
 
+test('jobs that ask about the hub at once make one refusal count once', LINUX, async t => {
+  const w = await world(t)
+  let status = 200
+  let asked = 0
+  const far = createServer((req, res) => {
+    asked++
+    res.writeHead(status).end('{"forms":[]}')
+  })
+  await new Promise(ok => far.listen(0, HUB, ok))
+  t.after(() => far.close())
+  const { an, told, visit } = visitOf(t, w, { silentMs: 60_000, everyMs: 60_000 })
+  hubUse(an.home).save({ join: 'guest_1', by: 'code', name: 'Mira', address: `${HUB}:${far.address().port}`, device: { id: 'nHUB', user: '7' }, key: newKey().key })
+  await eventually(() => visit.uses().uses?.state === 'answers', 'the first answer')
+  status = 401
+  const before = asked
+  for (let n = 0; n < 4; n++) await visit.askNow()
+  assert.ok(asked - before >= 4)
+  assert.deepEqual([visit.uses().uses.state, told.lines], ['silent', []])
+})
+
 test('a teammate’s computer sends its own count to its own account, each day again only when it changed', LINUX, async t => {
   const w = await world(t, { answer: (_, res) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ model: 'm', usage: { input_tokens: 5, output_tokens: 7 } })) })
   const { an, told } = visitOf(t, w)
@@ -863,16 +883,56 @@ test('a count for one’s own account holds no stored value, and models without 
   assert.deepEqual(sent, [{ mark: 'guest_1', name: 'Mira [redacted]', ledger: 'ledger-one', days: [{ day: '2027-01-02', totals: [{ model: 'm', ...count }, { model: 'other', kind: null, fresh: 2, cached: 4, written: 6, output: 8, requests: 10, notCounted: 0 }] }] }])
 })
 
+test('a teammate’s computer tells its own account when its limit starts again, and nothing else of it', LINUX, async t => {
+  const w = await world(t, { answer: (_, res) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ model: 'm', usage: { input_tokens: 5, output_tokens: 7 } })) })
+  const { an, visit } = visitOf(t, w)
+  await an.run(['join'], { input: ['yes', await w.invite()] })
+  await eventually(() => visit.uses().uses, 'the hub to be reported')
+  assert.equal('limited' in visit.uses().uses, false)
+  assert.equal((await w.desk.run(['limit', 'An', '--tokens', '12', '--per', 'day'])).code, 0)
+  await w.message(an.use().key, { from: HUB })
+  await eventually(() => visit.uses().uses.limited, 'the reached limit')
+  const { limited, state } = visit.uses().uses
+  const [now, until] = [new Date(), new Date(limited.until)]
+  assert.deepEqual([state, Object.keys(limited), until.getHours(), until > now, until - now <= 25 * 3600_000], ['answers', ['until'], 0, true, true])
+  await w.desk.run(['limit', 'An', '--none'])
+  await eventually(() => !visit.uses().uses.limited, 'the end of the limit')
+})
+
+test('Legan hears of a reached limit before the job that met it ends', LINUX, async t => {
+  const w = await world(t, { answer: (_, res) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ model: 'm', usage: { input_tokens: 5, output_tokens: 7 } })) })
+  const { an, told, visit } = visitOf(t, w, { everyMs: 3600_000 })
+  await an.run(['join'], { input: ['yes', await w.invite()] })
+  await eventually(() => visit.uses().uses, 'the hub to be reported')
+  await w.desk.run(['limit', 'An', '--tokens', '12', '--per', 'day'])
+  const { changes } = told
+  const job = async () => {
+    const near = await openNear({ home: an.home, join: an.use().join, kind: 'document', network: an.network, onLimit: visit.askNow })
+    const seen = near.ended.then(fact => ({ fact, limited: visit.uses().uses.limited, changes: told.changes }))
+    const { port, host } = new URL(near.address)
+    const { status } = await call(port, { from: HUB, path: '/v1/messages', key: near.key, headers: { host }, body: '{}' })
+    await near.close()
+    return { status, ...await seen }
+  }
+  const first = await job()
+  assert.deepEqual([first.status, first.fact, first.limited], [200, null, undefined])
+  const second = await job()
+  assert.deepEqual([second.status, second.fact.reason, second.changes], [402, 'plan_limit', changes + 1])
+  assert.equal(new Date(second.limited.until).getTime(), new Date(second.fact.until).getTime())
+  await sleep(100)
+  assert.equal(told.changes, changes + 1)
+})
+
 test('what another person’s hub says is read by its shape, and the rest is left out', LINUX, async t => {
   const count = { fresh: 1, cached: 0, written: 0, output: 1, requests: 1, notCounted: 0 }
-  const far = createServer((req, res) => req.resume() && res.end(JSON.stringify({ name: 7, ledger: 'short', forms: [{ form: 'shell', kind: 'key' }, { form: 'chat', kind: 'local' }], days: [
+  const far = createServer((req, res) => req.resume() && res.end(JSON.stringify({ name: 7, ledger: 'short', limited: { until: 'soon' }, forms: [{ form: 'shell', kind: 'key' }, { form: 'chat', kind: 'local' }], days: [
     { day: nowIn(), totals: [{ model: 'm\u202e ', kind: null, ...count }, { model: 'm', kind: null, ...count, fresh: 9 }, { model: ' ', kind: null, ...count }, { model: 'n', kind: null, ...count, requests: 0 }, { model: 'n', kind: null, ...count, notCounted: 2 }] },
     { day: 'today', totals: [] },
   ] })))
   await new Promise(ok => far.listen(0, HUB, ok))
   t.after(() => far.close())
   const heard = await askHub({ address: `${HUB}:${far.address().port}`, key: 'lgh_made-up' }, async () => true)
-  assert.deepEqual(heard, { state: 'answers', forms: [{ form: 'chat', kind: 'local' }], ledger: null, days: [{ day: nowIn(), totals: [{ model: 'm', kind: null, ...count, fresh: 9 }] }] })
+  assert.deepEqual(heard, { state: 'answers', forms: [{ form: 'chat', kind: 'local' }], ledger: null, limited: null, days: [{ day: nowIn(), totals: [{ model: 'm', kind: null, ...count, fresh: 9 }] }] })
 })
 
 test('the hub tells its owner’s account who joined with a code, and a removal there ends their access', LINUX, async t => {
@@ -1176,4 +1236,35 @@ test('when the list of old teammates can’t be moved aside, nothing changes, no
   assert.doesNotMatch(said, /lgi_/)
   assert.deepEqual([['guests.json', 'invites.json'].map(name => w.read(name)), w.there('forgotten.json')], [before, false])
   await w.nobody()
+})
+
+test('what changes in the list of computers while another one is let in stays, and both are checked against it', LINUX, async t => {
+  const w = await world(t)
+  const names = () => w.desk.store.lists(() => {}).guests().map(({ name }) => name)
+  const { whois } = w.desk.network
+  const meanwhile = act => {
+    w.desk.network.whois = async address => {
+      w.desk.network.whois = whois
+      await act()
+      return whois(address)
+    }
+  }
+  const ask = w.own()
+  assert.equal((await ask()).status, 200)
+  meanwhile(async () => assert.equal((await w.desk.run(['forget', 'nown'])).code, 0))
+  assert.equal((await w.desk.run(['allow', 'nan', '--for', 'An'])).code, 0)
+  assert.deepEqual([w.desk.store.callers(), names()], [[], ['An']])
+  assert.equal((await ask()).status, 401)
+
+  let inner
+  meanwhile(async () => { inner = await w.desk.run(['allow', 'nbo', '--for', 'Bo']) })
+  const { code, said } = await w.desk.run(['allow', 'nbo', '--for', 'Cy'])
+  assert.deepEqual([inner.code, code], [0, 1])
+  assert.match(said, /^nbo can already use this hub\./)
+  assert.deepEqual(names(), ['An', 'Bo'])
+
+  assert.equal((await w.desk.run(['forget', 'Bo'])).code, 0)
+  meanwhile(() => w.desk.store.changeCallers(callers => [...callers, { id: 'c9', name: 'Bo', hash: newKey().hash, device: { id: 'nOTHER', user: '9' } }]))
+  assert.equal((await w.desk.run(['allow', 'nbo', '--for', 'Bo'])).code, 1)
+  assert.deepEqual([w.desk.store.callers().map(({ id }) => id), names()], [['c9'], ['An']])
 })

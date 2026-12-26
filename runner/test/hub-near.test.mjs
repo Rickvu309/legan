@@ -404,6 +404,67 @@ test('when every account rests, the job ends with the time, and only the hub can
   assert.deepEqual(forged.facts, [])
 })
 
+test('at the limit of this person the job ends with the time, and only the hub can say so', async t => {
+  const until = new Date()
+  until.setDate(until.getDate() + 1)
+  until.setHours(0, 5, 0, 0)
+  const rest = { 'x-legan-hub': 'person_limit', 'x-legan-until': until.toISOString() }
+  const limited = await standInHub(t, (_, res) => res.writeHead(429, rest).end('{}'))
+  const refused = await ask(limited.port, { headers: limited.headers, body: '{}' })
+  const fact = await limited.door.ended
+  assert.deepEqual({ ...fact, message: null }, { reason: 'plan_limit', message: null, until: until.toISOString(), account: null })
+  assert.match(fact.message, /^You have used the tokens that the owner of the hub .+ allows you, until .+ 00:05\. If you need more, ask them\.$/)
+  assert.deepEqual([refused.status, refused.headers['x-should-retry'], said(refused)], [402, 'false', fact.message])
+
+  const forged = await chain(t, { answer: (_, res) => res.writeHead(429, rest).end('{"error":"slow down"}') })
+  const passed = await ask(forged.port, { headers: forged.headers, body: '{}' })
+  assert.deepEqual([passed.status, passed.headers['x-legan-hub'], forged.facts], [429, undefined, []])
+})
+
+test('the end of a job waits until the reached limit is passed on, and no longer than a while', async t => {
+  const rest = { 'x-legan-hub': 'person_limit', 'x-legan-until': '2026-12-25T00:00:00.000Z' }
+  const refuse = (_, res) => res.writeHead(429, rest).end('{}')
+  const { promise: passed, resolve } = Promise.withResolvers()
+  let calls = 0
+  const first = await standInHub(t, refuse, { onLimit: () => { calls++; return passed } })
+  for (let i = 0; i < 2; i++) assert.equal((await ask(first.port, { headers: first.headers, body: '{}' })).status, 402)
+  let closed = false
+  const closing = (async () => {
+    await first.door.close()
+    closed = true
+  })()
+  await sleep(50)
+  assert.deepEqual([calls, first.facts, closed], [1, [], false])
+  resolve()
+  await closing
+  assert.equal((await first.door.ended).reason, 'plan_limit')
+
+  for (const onLimit of [() => new Promise(() => {}), () => { throw new Error('no') }, async () => { throw new Error('no') }]) {
+    const lines = []
+    const each = await standInHub(t, refuse, { onLimit, limits: { tellMs: 40 }, log: line => lines.push(line) })
+    assert.equal((await ask(each.port, { headers: each.headers, body: '{}' })).status, 402)
+    assert.equal((await each.door.ended).reason, 'plan_limit')
+  }
+
+  let others = 0
+  const resting = await standInHub(t, (_, res) => res.writeHead(429, { 'x-legan-hub': 'all_rest' }).end('{}'), { onLimit: () => { others++ } })
+  await ask(resting.port, { headers: resting.headers, body: '{}' })
+  assert.equal((await resting.door.ended).reason, 'plan_limit')
+  assert.equal(others, 0)
+})
+
+test('too many requests of this person at once pass to the program, and the job goes on', async t => {
+  let first = true
+  const { port, headers, facts } = await standInHub(t, (_, res) => {
+    if (!first) return res.end('{}')
+    first = false
+    return res.writeHead(429, { 'x-legan-hub': 'person_busy', 'retry-after': '2' }).end('{}')
+  })
+  const refused = await ask(port, { headers, body: '{}' })
+  assert.deepEqual([refused.status, refused.headers['retry-after']], [429, '2'])
+  assert.deepEqual([(await ask(port, { headers, body: '{}' })).status, facts ?? []], [200, []])
+})
+
 test('a time that can’t be read is no time', async t => {
   const { port, headers, door } = await standInHub(t, (_, res) => res.writeHead(429, { 'x-legan-hub': 'all_rest', 'x-legan-until': 'soon', 'x-legan-account': '%E0%A4%A' }).end())
   await ask(port, { headers, body: '{}' })
@@ -448,6 +509,19 @@ test('a session: Tailscale that doesn’t know the hub for a while ends nothing'
   const { port, headers, facts, hubSaw } = await chain(t, { ...session, network: tailnet({ whois: async () => (known ? DESKTOP : null) }) })
   assert.deepEqual([(await ask(port, { headers, body: '{}' })).status, hubSaw.length], [503, 0])
   known = true
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 200)
+  assert.deepEqual(facts, [])
+})
+
+test('a session: the limit of this person is said once per request, and it works again after it', async t => {
+  let over = true
+  const { port, headers, facts } = await standInHub(t, (_, res) => over ? res.writeHead(429, { 'x-legan-hub': 'person_limit' }).end('{}') : res.end('{}'), session)
+  for (let turn = 0; turn < 2; turn++) {
+    const refused = await ask(port, { headers, body: '{}' })
+    assert.deepEqual([refused.status, refused.headers['x-should-retry']], [503, 'false'])
+    assert.match(said(refused), /^You have used the tokens that the owner of the hub on Desktop allows you\. If you need more, ask them\.$/)
+  }
+  over = false
   assert.equal((await ask(port, { headers, body: '{}' })).status, 200)
   assert.deepEqual(facts, [])
 })
@@ -638,6 +712,34 @@ test('each piece of an answer starts the limit again', async t => {
   const from = performance.now()
   await assert.rejects(start(hub).then(bytesOf))
   assert.ok(await untilLost(hub, from) >= 2.5 * WATCH.lostMs + WATCH.lostMs)
+})
+
+test('the limit of this person is no lost hub: an open answer goes on, and the job’s reason stays the limit', async t => {
+  let first
+  const until = '2026-12-25T00:00:00.000Z'
+  const serve = (_, res) => {
+    if (first) return res.writeHead(429, { 'x-legan-hub': 'person_limit', 'x-legan-until': until }).end('{}')
+    first = res
+    res.write('one ')
+  }
+  const hub = await quietHub(t, { life: 200, serve })
+  const open = start(hub).then(bytesOf)
+  await eventually(() => first, 'the first request')
+  assert.equal((await start(hub)).statusCode, 402)
+  assert.deepEqual([(await hub.door.ended).reason, hub.facts[0].until], ['plan_limit', until])
+  await sleep(3 * WATCH.lostMs)
+  first.end('two')
+  assert.equal(String(await open), 'one two')
+  assert.deepEqual(hub.facts.map(({ reason }) => reason), ['plan_limit'])
+
+  first = null
+  const lost = await quietHub(t, { life: 200, serve })
+  const cut = assert.rejects(start(lost).then(bytesOf))
+  await eventually(() => first, 'the request that stays open')
+  assert.equal((await start(lost)).statusCode, 402)
+  lost.life = null
+  await cut
+  assert.deepEqual(lost.facts.map(({ reason }) => reason), ['plan_limit'])
 })
 
 test('a sign of life starts the limit again', async t => {

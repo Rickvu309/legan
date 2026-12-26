@@ -37,7 +37,7 @@ type Watched = Pick<AppState, 'computers' | 'agentAccounts' | 'aiSources' | 'hub
 export function factsOf(s: Watched, { sessionId, issueId, documentId, sources = [] }: Partial<RunsAsk>): string {
   const setting = s.computer
   return JSON.stringify([
-    s.computers?.map(c => [c.id, c.status, c.pausedAt, c.agents]), s.agentAccounts?.map(a => [a.id, a.state, a.source]), s.aiSources?.map(a => [a.source, a.state, a.model, a.name]), s.hubs?.map(({ machine, on, accounts, callers }) => [machine, on, accounts, callers.map(c => [c.machine, c.state, c.refusal])]), s.hubUses?.map(({ machine, mark, name, state, forms }) => [machine, mark, name, state, forms]), setting?.agent, setting?.models, setting?.machine, setting?.routes,
+    s.computers?.map(c => [c.id, c.status, c.pausedAt, c.agents]), s.agentAccounts?.map(a => [a.id, a.state, a.source]), s.aiSources?.map(a => [a.source, a.state, a.model, a.name]), s.hubs?.map(({ machine, on, accounts, callers }) => [machine, on, accounts, callers.map(c => [c.machine, c.state, c.refusal])]), s.hubUses?.map(({ machine, mark, name, state, forms, limited }) => [machine, mark, name, state, forms, limited?.until]), setting?.agent, setting?.models, setting?.machine, setting?.routes,
     sessionId && s.agentSessions?.find(one => one.id === sessionId)?.runs.map(run => [run.id, run.state]).at(-1),
     [issueId, documentId, ...sources].map(id => id && marksOf(s.issues.find(one => one.id === id) ?? s.documents.find(one => one.id === id))),
   ])

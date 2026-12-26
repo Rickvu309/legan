@@ -32,6 +32,7 @@ const FILE_URLS_OUTSIDE_PACK: Record<string, string> = {
   'server/src/platform/config.ts': 'server/package.json',
   'server/src/runnerRefusal.test.ts': 'runner/api.mjs',
   'server/src/modules/runs/real-runner.test.ts': 'runner/cli.mjs',
+  'server/src/modules/runs/hub-guest-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/documents/real-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/accounts-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/network-runner.test.ts': 'runner/cli.mjs',

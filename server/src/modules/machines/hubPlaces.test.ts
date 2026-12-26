@@ -117,6 +117,8 @@ test('a hub used by a code is a place under the same rule, named after its perso
   const place = { source: 'claude/hub/guest_1', own: 'claude/hub/guest_1', agent: 'claude', label: 'Mira’s hub', machine: 'laptop', machineName: 'Laptop', owner: 'acct_1', state: 'ready', on: true, shares: false, hub: 'Mira', guest: true }
   assert.deepEqual(byCode(), [place])
   assert.deepEqual(byCode({ state: 'silent' }), [{ ...place, state: 'hub_off' }])
+  assert.deepEqual(byCode({ limited: { until: '2026-01-02T00:00:00.000Z' } }), [{ ...place, state: 'hub_limit' }])
+  assert.deepEqual(byCode({ state: 'silent', limited: { until: '2026-01-02T00:00:00.000Z' } }), [{ ...place, state: 'hub_off' }])
   assert.deepEqual(byCode({ name: null }).map(({ label, hub }) => [label, hub]), [['another person’s hub', 'another person']])
   assert.deepEqual([byCode({ state: 'refused' }), byCode({ forms: [{ form: 'chat', kind: 'local' }] }), byCode({ forms: [] })], [[], [], []])
   assert.deepEqual(byCode({}, [join()]).map(({ source }) => source), [KEY])

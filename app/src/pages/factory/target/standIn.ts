@@ -28,7 +28,7 @@ const addressesAt = (addresses: readonly AiSource[], machine: string | null) =>
   Object.fromEntries(addresses.map(({ id, machine: home, state }) => [id, state === 'ready' && (machine === null || machine === home) ? FINE : no(state === 'key_refused' ? 'source_refused' : 'source_missing', 'account')]))
 
 const hubsFor = (hubs: readonly HubPlace[], user: (machine: string) => boolean) => Object.fromEntries(hubs.filter(({ users }) => users.length).map(({ source, users, state }) =>
-  [source, !users.some(user) ? no('hub_left', 'account') : state === 'off' || state === 'silent' ? no('hub_off', 'account') : FINE]))
+  [source, !users.some(user) ? no('hub_left', 'account') : state === 'off' || state === 'silent' ? no('hub_off', 'account') : state === 'limited' ? no('hub_limit', 'account') : FINE]))
 
 async function answer(repository: string | null): Promise<WorkTargets> {
   const { computers, accounts: agentAccounts } = fleet()

@@ -1,26 +1,32 @@
 import type { Computer, HubUse } from '../../../../shared/index.ts'
 import { Button, EmptyState, Icon, Inline, SettingsCard, SettingsPage, SettingsRow, SettingsSection } from '../../design-system/index.ts'
+import { useTime } from '../../lib/presentation.ts'
 import { useStore } from '../../lib/store.ts'
 import { offersOf, usedView, type UsedView } from './hubFacts.ts'
 import { BackToRouter, Command, State, UsedFor } from './hubParts.tsx'
 import { HUB_WORDS, OWN_GROUPINGS, thisWeek, weekLine } from './hubTokens.ts'
 import { Tokens, useHubWeek, type WeekRead } from './hubUsage.tsx'
 import { ROUTER, usedHubPath } from './moved.ts'
+import { useTimePassed } from '../../lib/timePassed/useTimePassed.ts'
 
 const NO_COMPUTERS: Computer[] = []
 
-const withRequests = ({ state, line }: UsedView, { answer }: WeekRead): string => state === 'answers' && answer?.week ? `${line} ${weekLine(answer.week)}`.trim() : line
+const withRequests = ({ state, line }: UsedView, { answer }: WeekRead): string => (state === 'answers' || state === 'limited') && answer?.week ? `${line} ${weekLine(answer.week)}`.trim() : line
 
 export function UsedHubRow({ use }: { use: HubUse }) {
   const computers = useStore(s => s.computers) ?? NO_COMPUTERS
-  const view = usedView(use, computers)
+  const time = useTime()
+  const view = usedView(use, computers, useTimePassed([use.limited?.until]))
   const week = useHubWeek(use.machine, thisWeek(), 'used')
-  return <SettingsRow className="pc-row" to={usedHubPath(use.machine)} label={view.title} description={withRequests(view, week)}><State tone={view.tone} label={view.label} /><Icon name="chevronRight" /></SettingsRow>
+  return <SettingsRow className="pc-row" to={usedHubPath(use.machine)} label={view.title} description={time(withRequests(view, week))}><State tone={view.tone} label={view.label} /><Icon name="chevronRight" /></SettingsRow>
 }
 
 function WayOn({ state, owner, computer }: UsedView) {
   if (state === 'silent') {
     return <SettingsCard flush><SettingsRow className="pc-row" label={`Ask ${owner} to check the hub`} description="Its computer may be asleep, or the hub may be off. Work you send through it waits until it answers." /></SettingsCard>
+  }
+  if (state === 'limited') {
+    return <SettingsCard flush><SettingsRow className="pc-row" label={`Ask ${owner} for a higher limit, or wait`} description="Its owner limits what you can use. Work you send through it waits until your limit starts again." /></SettingsCard>
   }
   if (state !== 'refused') return null
   return (
@@ -48,7 +54,8 @@ function Offers({ use, view }: { use: HubUse; view: UsedView }) {
 export function UsedHubPage({ id }: { id: string }) {
   const computers = useStore(s => s.computers) ?? NO_COMPUTERS
   const use = useStore(s => s.hubUses?.find(one => one.machine === id))
-  if (use) return <UsedHub use={use} view={usedView(use, computers)} />
+  const now = useTimePassed([use?.limited?.until])
+  if (use) return <UsedHub use={use} view={usedView(use, computers, now)} />
   return (
     <SettingsPage className="s-page">
       <EmptyState title="Hub not found" text="This computer may have stopped using it, or it was removed." action={<Button to={ROUTER}>Back to Router</Button>} />
@@ -59,9 +66,10 @@ export function UsedHubPage({ id }: { id: string }) {
 function UsedHub({ use, view }: { use: HubUse; view: UsedView }) {
   const { title, tone, label, computer, state } = view
   const current = thisWeek()
+  const time = useTime()
   const now = useHubWeek(use.machine, current, 'used')
   return (
-    <SettingsPage className="s-page" title={title} above={<BackToRouter />} description={<Inline gap={3} wrap><State tone={tone} label={label} /><span className="pc-line">{withRequests(view, now)}</span></Inline>}>
+    <SettingsPage className="s-page" title={title} above={<BackToRouter />} description={<Inline gap={3} wrap><State tone={tone} label={label} /><span className="pc-line">{time(withRequests(view, now))}</span></Inline>}>
       <SettingsSection className="s-section" aria-label="Using this hub">
         <WayOn {...view} />
         <SettingsCard flush>

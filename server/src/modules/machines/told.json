@@ -141,7 +141,7 @@
       "version": "its version of Legan",
       "accounts": "The name and the form of each account",
       "callers": "For each computer that joined through Legan",
-      "guests": "For each teammate who joined with a code"
+      "guests": "For each teammate"
     }
   },
   "hubs.ts accountSchema": {
@@ -168,7 +168,12 @@
       "id": "a random mark that the hub made for them",
       "name": "the name you wrote for them",
       "computer": "their computer's name in Tailscale",
-      "lastUsedAt": "when they last used the hub"
+      "lastUsedAt": "when they last used the hub",
+      "by": "whether they joined with a code or you let them in with a command",
+      "limit": "the limit you set for them",
+      "used": "how many tokens of it they have used and when it starts again",
+      "reached": "whether it is reached",
+      "change": "the mark of the last change of it that you made in Legan"
     }
   },
   "grants.ts openBody": {
@@ -244,7 +249,8 @@
       "mark": "the mark that the hub gave it",
       "name": "the name of the hub's owner",
       "state": "whether the hub answers",
-      "forms": "the forms and kinds of accounts it offers you"
+      "forms": "the forms and kinds of accounts it offers you",
+      "limited": "when your limit there starts again, if it is reached"
     }
   },
   "hub-uses.ts formSchema": {

@@ -261,7 +261,7 @@ export const ThroughAHub: Story = {
   },
 }
 
-const USE: HubUse = { id: 'studio', machine: 'studio', mark: 'guest_1', name: 'Mira', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }] }
+const USE: HubUse = { id: 'studio', machine: 'studio', mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }
 const OF_MIRA = { machine: 'studio', account: 'claude/hub/guest_1', model: null }
 
 export const ThroughAnotherPersonsHub: Story = {
@@ -293,6 +293,17 @@ export const AnotherPersonsHubRefused: Story = {
     const c = within(canvasElement)
     await expect(await c.findByText('Claude Code Max')).toBeVisible()
     await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+    await expect(getState().workOrders?.[0]?.target).toEqual(OF_MIRA)
+  },
+}
+
+export const AnotherPersonsHubLimited: Story = {
+  name: 'A work order keeps another person’s hub while the limit there is reached, and says until when',
+  args: { scene: { computers: [STUDIO], accounts: [HERE], order: order(OF_MIRA), use: { ...USE, limited: { until: '2999-01-01T12:00:00+07:00' } } } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Mira’s hub')).toBeVisible()
+    await expect(await c.findByText(/^Your limit on Mira’s hub is reached until .+\./)).toBeVisible()
     await expect(getState().workOrders?.[0]?.target).toEqual(OF_MIRA)
   },
 }

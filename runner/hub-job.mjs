@@ -16,11 +16,11 @@ const endOf = ({ reason, message, until }) => ({
   ...(reason === 'plan_limit' && { limit: until ? { resetsAt: until } : {} }),
 })
 
-export async function openHub(run, { home, network, limits, loads, log }) {
+export async function openHub(run, { home, network, limits, loads, onLimit, log }) {
   const { join, name, kind } = run.hub
   const hub = hubNamed({ name }, join.startsWith('guest_'))
   if (hubUse(home).read()?.join !== join) throw Object.assign(new Error(`This computer no longer uses ${hub}.`), { reason: 'hub_left' })
-  const door = await openNear({ home, join, kind: KIND.test(kind ?? '') ? kind : null, network, limits, log })
+  const door = await openNear({ home, join, kind: KIND.test(kind ?? '') ? kind : null, network, limits, onLimit, log })
   let source
   let model = null
   try {

@@ -64,7 +64,7 @@ function sourceFor({ agent, prefer, only, repository }: Bound, { places, home }:
   return { source: usual?.source ?? null, choose: several && !usual }
 }
 
-export const waitAt = ({ state, machineName, version, hub, guest, custom, label }: SourcePlace): WaitsFor => ({ state, computer: machineName, ...(version && { version }), ...(custom && { name: label }), ...(state === 'hub_off' && hub && { hub, ...(guest && { guest }) }) })
+export const waitAt = ({ state, machineName, version, hub, guest, custom, label }: SourcePlace): WaitsFor => ({ state, computer: machineName, ...(version && { version }), ...(custom && { name: label }), ...((state === 'hub_off' || state === 'hub_limit') && hub && { hub, ...(guest && { guest }) }) })
 
 const first = <T extends { machine: string }>(list: readonly T[], order: readonly (string | null)[]): T[] => {
   const rank = ({ machine }: T) => { const at = order.indexOf(machine); return at < 0 ? order.length : at }

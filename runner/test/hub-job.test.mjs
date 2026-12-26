@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { Server } from 'node:net'
 import { join } from 'node:path'
 import test from 'node:test'
+import { ME } from '../hub-invite.mjs'
 import { hubUse } from '../hub-join.mjs'
 import { createDoor } from '../hub.mjs'
 import { repo } from '../repos.mjs'
@@ -168,6 +169,32 @@ for (const kind of KINDS) {
     const end = await c.ask(kind, { prompt: 'await ask(); await wait(60000)' })
     assert.deepEqual([end.type, end.reason, end.limit], ['failed', 'plan_limit', { resetsAt: until }])
     assert.match(end.error, /^Every account on the hub that you may use rests until (.+ )?\d\d:\d\d\.$/)
+    await c.shut()
+  })
+
+  test(`Legan hears that this person’s limit is reached before the ${kind} that met it ends`, UNIX, async t => {
+    const until = new Date(Date.now() + 3600e3).toISOString()
+    let over = false
+    const server = createServer((req, res) => { req.resume().on('end', () => {
+      if (req.url === ME) return res.end(JSON.stringify({ name: 'Mira', forms: [{ form: 'anthropic', kind: 'key' }], ledger: 'made-up-ledger', days: [], limited: over ? { until } : null }))
+      over = true
+      res.writeHead(429, { 'x-legan-hub': 'person_limit', 'x-legan-until': until }).end('{}')
+    }) })
+    const port = await listen(server)
+    t.after(() => { server.closeAllConnections(); server.close() })
+    const c = await computer(t, { port, backend: {} })
+    c.use.save({ ...c.use.read(), join: 'guest_1', by: 'code', name: 'Mira' })
+    const uses = () => c.backend.machines.get(c.config.machineId).hub?.uses
+    await eventually(() => uses()?.state === 'answers', 'the first answer of the hub')
+    const sent = []
+    const { fetch } = globalThis
+    t.mock.method(globalThis, 'fetch', (url, options) => { sent.push(String(options?.body)); return fetch(url, options) })
+    const end = await c.ask(kind, { hub: { join: 'guest_1', name: 'Mira', kind: 'chat' }, prompt: 'await ask(); await wait(60000)' })
+    assert.deepEqual([end.type, end.reason, end.limit], ['failed', 'plan_limit', { resetsAt: until }])
+    assert.match(end.error, /^You have used the tokens that the owner of Mira’s hub allows you, until .+\. If you need more, ask them\.$/)
+    const [heard, ended] = ['"limited":{', '"type":"failed"'].map(text => sent.findIndex(body => body.includes(text)))
+    assert.ok(heard >= 0 && heard < ended, `${heard} before ${ended} of ${sent.length}`)
+    assert.deepEqual(uses().limited, { until })
     await c.shut()
   })
 

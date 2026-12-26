@@ -1,9 +1,10 @@
-import type { AiKind, Computer, Hub, HubAccount, HubCaller, HubRefusal, HubServes, HubUse, SourceRoutes } from '../../../../shared/index.ts'
+import type { AiKind, Computer, Hub, HubAccount, HubCaller, HubLimit, HubRefusal, HubServes, HubUse, SourceRoutes } from '../../../../shared/index.ts'
 import { AGENTS, isWindows } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { capital, hubPlaces } from '../../lib/hubs/hubs.ts'
 import { WORK_NAMES } from '../../lib/why/why.ts'
 import { recentText, whenText } from '../../lib/when.ts'
+import { isReached, isUncounted, limitLines } from './hubLimits.ts'
 
 type Tone = 'neutral' | 'review' | 'pending' | 'error'
 
@@ -15,9 +16,9 @@ export type Mark = { tone: Tone; label: string }
 
 export type CallerRow = { machine: string; name: string; join: string | null; mark: Mark | null; line: string; actions: CallerAction[] }
 
-export type GuestRow = { id: string; name: string; mark: Mark | null; line: string }
+export type GuestRow = { id: string; name: string; mark: Mark | null; lines: string[]; removable: boolean; limit: HubLimit | null | undefined }
 
-export type UsedView = { title: string; owner: string; computer: string; state: HubUse['state'] | 'unknown'; tone: Tone; label: string; line: string }
+export type UsedView = { title: string; owner: string; computer: string; state: HubUse['state'] | 'limited' | 'unknown'; tone: Tone; label: string; line: string }
 
 export type HubView = { id: string; name: string; state: 'online' | 'off' | 'offline'; tone: Tone; label: string; line: string }
 
@@ -77,21 +78,29 @@ const LEAVING: Record<HubView['state'], (hub: string) => string> = {
   offline: hub => `Waiting for ${hub} to come back. Until it hears from Legan, they may still use the hub.`,
 }
 
+const ENDED_THERE = (hub: string): string => `They were let in with a command. To end their access, run ${leganCommand('hub forget')} with their name on ${hub}.`
+
 export function guestRows({ guests }: Pick<Hub, 'guests'>, view: HubView, now = new Date()): GuestRow[] | null {
-  return guests?.map(({ id, name, computer, lastUsedAt, removed }) => ({
-    id, name: name ?? 'Teammate without a readable name',
-    mark: removed ? { tone: 'pending', label: 'Removing…' } : null,
-    line: removed ? LEAVING[view.state](view.name) : `${computer ? `On ${computer}. ` : ''}${usedText(lastUsedAt, now)}`,
-  })) ?? null
+  return guests?.map(guest => {
+    const { id, name, computer, lastUsedAt, removed, by, wanted } = guest
+    const row = { id, name: name ?? 'Teammate without a readable name' }
+    if (removed) return { ...row, mark: { tone: 'pending', label: 'Removing…' }, lines: [LEAVING[view.state](view.name)], removable: false, limit: undefined }
+    return {
+      ...row, removable: by !== 'command', limit: guest.limit === undefined ? undefined : wanted ? wanted.limit : guest.limit,
+      mark: wanted ? { tone: 'pending', label: 'Changing limit…' } : isUncounted(guest) ? { tone: 'error', label: 'Can’t count' } : isReached(guest, now) ? { tone: 'pending', label: 'Limit reached' } : null,
+      lines: [`${computer ? `On ${computer}. ` : ''}${usedText(lastUsedAt, now)}`, ...limitLines(guest, view, now), ...(by === 'command' ? [ENDED_THERE(view.name)] : [])],
+    }
+  }) ?? null
 }
 
-export function usedView({ machine, name, state }: HubUse, computers: readonly Known[]): UsedView {
+export function usedView({ machine, name, state, limited }: HubUse, computers: readonly Known[], now = new Date()): UsedView {
   const holder = computers.find(({ id }) => id === machine)
   const computer = holder?.name ?? 'your computer'
   const about = { title: capital(`${name ?? 'another person'}’s hub`), owner: name ?? 'its owner', computer }
   if (state === 'refused') return { ...about, state, tone: 'error', label: 'Refused', line: `It no longer accepts ${computer}, so no work goes through it.` }
   if (holder?.status !== 'online') return { ...about, state: 'unknown', tone: 'neutral', label: 'Not known', line: `Legan hears about this hub from ${computer}, which is offline.` }
   if (state === 'silent') return { ...about, state, tone: 'pending', label: 'Doesn’t answer', line: `${computer} can’t reach it now.` }
+  if (limited && Date.parse(limited.until) > now.getTime()) return { ...about, state: 'limited', tone: 'pending', label: 'Limit reached', line: `Your limit starts again ${whenText(limited.until, { mid: true, now })}.` }
   return { ...about, state, tone: 'review', label: 'Online', line: `${computer} uses it.` }
 }
 
@@ -157,7 +166,7 @@ export function removalText(id: string, hubs: readonly Hub[], uses: readonly Hub
   const own = hubs.find(hub => hub.machine === id)
   const lines = [
     own && 'Computers that use its hub can’t use it any more.',
-    own?.guests?.length && `Teammates who joined its hub with a code keep their access while the hub is on. To end that, run ${leganCommand('hub forget')} there with each name, or turn off the hub.`,
+    own?.guests?.length && `Teammates keep their access to its hub while it’s on. To end that, run ${leganCommand('hub forget')} there with each name, or turn off the hub.`,
     hubs.some(hub => hub.callers.some(caller => caller.machine === id && caller.state !== 'refused')) && `Its key for the hub ${KEY_ENDS}`,
     guest && `${capital(guest.name ?? 'another person')}’s hub lists it until the hub’s owner removes it.`,
   ].filter(line => !!line)

@@ -85,6 +85,7 @@ const REASON = {
   all_offline: 'None of your computers is online. Wake one up, or run the command from Router on it again, and the work begins.',
   chosen_removed: 'The computer chosen for this work was removed, so it runs on another of your computers. None of your computers is online yet.',
   hub_off: 'The hub on “Desktop” doesn’t answer. Check that its computer is awake and the hub is on, and the work begins.',
+  hub_limit: 'Your limit on Mira’s hub is reached. Wait until it starts again, or ask its owner for a higher one, and the work begins.',
   still_held: '“Bàn làm việc” took this work but hasn’t reported back. Stop it, then send it again.',
 }
 
@@ -1503,6 +1504,16 @@ export const SessionWaitsForHub: Story = {
     const t = await waitFor(() => within(thread(canvasElement)))
     await waitFor(() => expect(t.getByText('Waiting for the hub')).toBeVisible())
     await expect(t.getByText('The hub on “Desktop” doesn’t answer. Check that its computer is awake and the hub is on, and the work begins.')).toBeVisible()
+  },
+}
+
+export const SessionWaitsForLimit: Story = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, waiting: 'hub_limit' }) }),
+  name: 'Session that waits until a limit on a teammate’s hub starts again',
+  play: async ({ canvasElement }) => {
+    const t = await waitFor(() => within(thread(canvasElement)))
+    await waitFor(() => expect(t.getByText('Waiting for your limit to start again')).toBeVisible())
+    await expect(t.getByText('Your limit on Mira’s hub is reached. Wait until it starts again, or ask its owner for a higher one, and the work begins.')).toBeVisible()
   },
 }
 

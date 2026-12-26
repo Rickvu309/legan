@@ -85,7 +85,7 @@ test('in the list a hub that can’t work says so in two or three words, and sti
   assert.equal(said({ on: false, accounts: [LOCAL] }), 'Hub is off')
 })
 
-const used = (more: Partial<HubUse> = {}): HubUse => ({ id: 'laptop', machine: 'laptop', mark: 'guest_1', name: 'Mira', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }], ...more })
+const used = (more: Partial<HubUse> = {}): HubUse => ({ id: 'laptop', machine: 'laptop', mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }], ...more })
 const OF_MIRA: SourceSetting = { agent: 'claude', source: 'claude/hub/guest_1', model: null }
 
 test('the hub of another person is a choice for Claude Code only, and says that its owner pays', () => {
@@ -99,6 +99,8 @@ test('a chosen hub of another person that can’t work says why', () => {
   const says = (more: Partial<HubUse>) => lineOf(CHAT, OF_MIRA, listOf(ALL, [], [], [used(more)]))
   assert.equal(says({}), 'Mira’s hub uses an API key, so its owner pays for your use.')
   assert.equal(says({ state: 'silent' }), 'Mira’s hub doesn’t answer. New work waits for this hub. Its owner pays.')
+  assert.match(says({ limited: { until: '2999-01-01T12:00:00.000Z' } })!, /^Your limit on Mira’s hub is reached until Jan 1, 2999, .+\. You can ask its owner for a higher one\. New work waits for this hub\. Its owner pays\.$/)
+  assert.equal(says({ limited: { until: '2020-01-01T12:00:00.000Z' } }), says({}))
   assert.equal(says({ forms: [] }), 'Mira’s hub has no account for Claude Code. New work waits for this hub.')
 })
 

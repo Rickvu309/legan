@@ -103,6 +103,7 @@ export async function leaveHub(use, network) {
   }
 }
 
+const isTime = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(value) && !Number.isNaN(Date.parse(value))
 const isCount = value => Number.isSafeInteger(value) && value >= 0
 const isTotal = total => typeof total?.model === 'string' && total.model.length <= 100 && (total.kind === null || matches(/^[a-z_]{1,40}$/, total.kind)) && COUNTS.every(name => isCount(total[name])) && total.requests > 0 && total.notCounted <= total.requests
 const list = value => Array.isArray(value) ? value : []
@@ -117,6 +118,7 @@ function readFacts(said) {
   return {
     forms: list(said?.forms).filter(one => FORMS.includes(one?.form) && KINDS.includes(one.kind)).slice(0, FORMS.length * KINDS.length).map(({ form, kind }) => ({ form, kind })),
     ledger: matches(/^[\w-]{8,64}$/, said?.ledger) ? said.ledger : null,
+    limited: isTime(said?.limited?.until) ? { until: said.limited.until } : null,
     days: days.map(({ day, totals }) => ({ day, totals: readTotals(totals) })),
   }
 }
@@ -141,14 +143,15 @@ export function createVisit({ home, network, api, log, signal, onChange = () => 
   let refusals = 0
   let refusedAt = -Infinity
   let asked = -Infinity
-  let looking = false
+  let looking = null
+  let telling = Promise.resolve()
   let last = {}
 
   function uses() {
     if (mark === null) return { uses: null }
     if (!facts) return {}
-    const { name, state, forms } = facts
-    return { uses: { mark, name, state, ...(forms && { forms }) } }
+    const { name, state, forms, limited } = facts
+    return { uses: { mark, name, state, ...(forms && { forms }), ...(limited && { limited }) } }
   }
 
   function changed() {
@@ -179,34 +182,39 @@ export function createVisit({ home, network, api, log, signal, onChange = () => 
     return isOut() ? 'refused' : 'silent'
   }
 
-  async function look() {
-    if (looking || signal.aborted) return
-    looking = true
-    try {
-      const use = file.read()
-      const now = byCode(use) ? use.join : null
-      if (now !== mark) {
-        mark = now
-        facts = null
-        refusals = 0
-        refusedAt = -Infinity
-        asked = -Infinity
-      }
-      changed()
-      if (!mark || performance.now() - asked < waitMs()) return
-      asked = performance.now()
-      const heard = await askHub(use, isHub)
-      if (signal.aborted || file.read()?.join !== mark) return
-      facts = { mark, name: use.name, ...heard, state: stateAfter(heard) }
-      changed()
-      if (heard.state === 'answers') await tell(use, heard)
-    } finally {
-      looking = false
+  function look() {
+    if (signal.aborted) return null
+    return looking ??= ask().finally(() => { looking = null })
+  }
+
+  async function askNow() {
+    await looking
+    asked = -Infinity
+    await look()
+  }
+
+  async function ask() {
+    const use = file.read()
+    const now = byCode(use) ? use.join : null
+    if (now !== mark) {
+      mark = now
+      facts = null
+      refusals = 0
+      refusedAt = -Infinity
+      asked = -Infinity
     }
+    changed()
+    if (!mark || performance.now() - asked < waitMs()) return
+    asked = performance.now()
+    const heard = await askHub(use, isHub)
+    if (signal.aborted || file.read()?.join !== mark) return
+    facts = { mark, name: use.name, ...heard, state: stateAfter(heard) }
+    changed()
+    if (heard.state === 'answers') telling = telling.then(() => tell(use, heard))
   }
 
   const timer = setInterval(() => void look(), lookMs).unref()
   signal.addEventListener('abort', () => clearInterval(timer), { once: true })
   void look()
-  return { facts: () => facts, uses }
+  return { facts: () => facts, uses, askNow }
 }

@@ -569,8 +569,13 @@ test('the switch decides for each workspace, also while computers are joined', a
 
 const newAccount = () => `acct_${'0'.repeat(26)}`
 
-const ANNA = { id: 'guest_anna', name: 'Anna', computer: 'annas-macbook', lastUsedAt: '2026-12-24T10:00:00.000Z' }
-const BEN = { id: 'guest_ben', name: 'Ben', computer: null, lastUsedAt: null }
+const NONE = { limit: null, used: null, reached: false, change: null }
+const ANNA = { id: 'guest_anna', by: 'code' as const, name: 'Anna', computer: 'annas-macbook', lastUsedAt: '2026-12-24T10:00:00.000Z', ...NONE }
+const BEN = { id: 'guest_ben', by: 'code' as const, name: 'Ben', computer: null, lastUsedAt: null, ...NONE }
+function seenOf(one: NonNullable<HubReport['guests']>[number], over: object = {}) {
+  const { change: _, ...guest } = one
+  return { ...guest, removed: false, ...over }
+}
 
 test('the hub’s owner sees each teammate with a code, apart from the computers that joined with one press', async t => {
   const ctx = await setup(t)
@@ -580,7 +585,7 @@ test('the hub’s owner sees each teammate with a code, apart from the computers
   await ctx.settled(ctx.desktop, report({ guests: [ANNA, BEN] }))
   const { callers, guests } = await ctx.only()
   assert.deepEqual(callers.map(({ join }) => join), [id])
-  assert.deepEqual(guests, [{ ...ANNA, removed: false }, { ...BEN, removed: false }])
+  assert.deepEqual(guests, [seenOf(ANNA), seenOf(BEN)])
   assert.equal('removed' in (await ctx.wanted(ctx.desktop)), false)
 })
 
@@ -610,7 +615,7 @@ test('a removal in the app waits for the hub until the hub no longer lists the t
 
   await ctx.poll(desktop, { rev: wanted.rev, state: report({ guests: [BEN] }) })
   assert.equal((await ctx.wanted(desktop)).rev, rev)
-  assert.deepEqual((await ctx.only()).guests, [{ ...BEN, removed: false }])
+  assert.deepEqual((await ctx.only()).guests, [seenOf(BEN)])
   await ctx.poll(desktop, { rev, state: report({ guests: [] }) })
   assert.deepEqual((await ctx.only()).guests, [])
 })
@@ -678,4 +683,170 @@ test('a local model that only speaks chat is an account of the hub', async t => 
   await ctx.awake()
   await ctx.settled(ctx.desktop, report({ accounts: [{ id: 'acc-9', label: 'Llama', kind: 'local', form: 'chat', on: true }] }))
   assert.deepEqual((await ctx.only()).accounts.map(({ form }) => form), ['chat'])
+})
+
+const DAILY = { tokens: { max: 200_000, per: 'day' as const }, requests: 2 }
+const WEEKLY = { tokens: { max: 5_000_000, per: 'week' as const }, requests: null }
+const USED = { used: { tokens: 1200, until: '2026-12-25T00:00:00.000Z' }, reached: false }
+
+async function limiting(t: TestContext, ...guests: NonNullable<HubReport['guests']>) {
+  const ctx = await setup(t)
+  await ctx.awake()
+  await ctx.settled(ctx.desktop, report({ guests }))
+  const limit = (guest: string, body: unknown, headers = ctx.owner.headers) => ctx.send('PUT', `/machines/${ctx.desktop.machineId}/hub/guests/${guest}/limit`, headers, body)
+  const says = async (...now: NonNullable<HubReport['guests']>) => ctx.poll(ctx.desktop, { rev: null, state: report({ guests: now }) })
+  const waits = async () => (await ctx.wanted(ctx.desktop)).limits
+  const guest = async (id = ANNA.id) => (await ctx.only()).guests?.find(one => one.id === id)
+  return { ...ctx, limit, says, waits, guest }
+}
+
+test('a limit set in the app waits for the hub, and is the hub’s own once the hub has written it', async t => {
+  const ctx = await limiting(t, ANNA, BEN)
+  const { rev } = await ctx.wanted(ctx.desktop)
+  assert.equal((await ctx.limit(ANNA.id, { limit: DAILY })).status, 204)
+  const [asked, ...more] = await ctx.waits() ?? []
+  assert.ok(asked)
+  assert.deepEqual([asked.guest, asked.limit, asked.was, more], [ANNA.id, DAILY, [null], []])
+  const wanted = await ctx.wanted(ctx.desktop)
+  assert.notEqual(wanted.rev, rev)
+  assert.deepEqual([await ctx.guest(), await ctx.guest(BEN.id)], [seenOf(ANNA, { wanted: { limit: DAILY } }), seenOf(BEN)])
+
+  await ctx.limit(ANNA.id, { limit: DAILY })
+  assert.equal((await ctx.wanted(ctx.desktop)).rev, wanted.rev)
+  assert.equal((await ctx.says(ANNA, BEN)).hub, wanted.rev)
+  await ctx.poll(ctx.desktop, { rev: null, state: report() })
+  await ctx.poll(ctx.desktop, { rev: null, state: null })
+  assert.deepEqual(await ctx.waits(), [asked])
+
+  const heard = { ...ANNA, ...USED, limit: DAILY, change: asked.change }
+  assert.equal((await ctx.says(heard, BEN)).hub, rev)
+  assert.equal(await ctx.waits(), undefined)
+  assert.deepEqual(await ctx.guest(), seenOf(heard))
+})
+
+test('the last change wins, in the app and on the hub', async t => {
+  const ctx = await limiting(t, ANNA)
+  await ctx.limit(ANNA.id, { limit: DAILY })
+  const [first] = await ctx.waits() ?? []
+  await ctx.limit(ANNA.id, { limit: null })
+  const [second, ...more] = await ctx.waits() ?? []
+  assert.ok(first && second)
+  assert.deepEqual([second.limit, more], [null, []])
+  assert.notEqual(second.change, first.change)
+  await ctx.says({ ...ANNA, limit: DAILY, change: first.change })
+  assert.deepEqual(await ctx.waits(), [second])
+  await ctx.says({ ...ANNA, change: second.change })
+  assert.equal(await ctx.waits(), undefined)
+  await ctx.says({ ...ANNA, limit: WEEKLY, change: second.change })
+  assert.deepEqual([await ctx.waits(), (await ctx.guest())?.limit, (await ctx.guest())?.wanted], [undefined, WEEKLY, undefined])
+})
+
+test('a change names each limit that its owner saw, so that the hub can keep one that is newer', async t => {
+  const ctx = await limiting(t, { ...ANNA, limit: WEEKLY })
+  const was = async () => (await ctx.waits())?.map(one => one.was)
+  await ctx.limit(ANNA.id, { limit: DAILY })
+  assert.deepEqual(await was(), [[WEEKLY]])
+  await ctx.limit(ANNA.id, { limit: null })
+  assert.deepEqual(await was(), [[WEEKLY, DAILY]])
+  await ctx.limit(ANNA.id, { limit: WEEKLY })
+  const [last] = await ctx.waits() ?? []
+  assert.deepEqual([last?.limit, last?.was], [WEEKLY, [WEEKLY, DAILY, null]])
+
+  const own = { tokens: null, requests: 7 }
+  await ctx.says({ ...ANNA, limit: own, change: last?.change ?? null })
+  assert.deepEqual([await ctx.waits(), await ctx.guest()], [undefined, seenOf({ ...ANNA, limit: own })])
+  for (let n = 1; n <= 30; n++) await ctx.limit(ANNA.id, { limit: { tokens: null, requests: 100 + n } })
+  const [many] = await was() ?? []
+  assert.deepEqual([many?.length, many?.[0], many?.at(-1)], [20, own, { tokens: null, requests: 129 }])
+})
+
+test('a limit that waits ends with its teammate, and a removal ends it too', async t => {
+  const ctx = await limiting(t, ANNA, BEN)
+  await ctx.limit(ANNA.id, { limit: DAILY })
+  await ctx.limit(BEN.id, { limit: WEEKLY })
+  assert.equal((await ctx.send('DELETE', `/machines/${ctx.desktop.machineId}/hub/guests/${ANNA.id}`, ctx.owner.headers)).status, 204)
+  assert.deepEqual((await ctx.waits())?.map(one => one.guest), [BEN.id])
+  await refused(ctx.limit(ANNA.id, { limit: DAILY }), 'hub_guest_gone', /no longer/)
+  await ctx.says()
+  assert.deepEqual([await ctx.waits(), (await ctx.only()).guests], [undefined, []])
+  await refused(ctx.limit(BEN.id, { limit: DAILY }), 'hub_guest_gone', /no longer/)
+})
+
+test('only the hub’s own account sets a limit, in whole numbers above 0, on a hub that knows limits', async t => {
+  const { limit: _, ...unknown } = BEN
+  const ctx = await limiting(t, ANNA, unknown)
+  const other = await testSignIn(ctx.app, ctx.platform)
+  assert.equal((await ctx.limit(ANNA.id, { limit: DAILY }, other.headers)).status, 404)
+  assert.equal((await ctx.limit(ANNA.id, { limit: DAILY }, {})).status, 401)
+  for (const limit of [undefined, 5, {}, { tokens: null }, { ...DAILY, requests: 0 }, { ...DAILY, requests: 1.5 }, { ...DAILY, requests: 1e15 + 1 }, { ...DAILY, tokens: { max: -1, per: 'day' } }, { ...DAILY, tokens: { max: 5, per: 'month' } }, { ...DAILY, for: 'x' }]) {
+    assert.equal((await ctx.limit(ANNA.id, { limit })).status, 400, JSON.stringify(limit))
+  }
+  await refused(ctx.limit(BEN.id, { limit: DAILY }), 'hub_limit_unknown', /up to date/)
+  assert.equal('limit' in (await ctx.guest(BEN.id) ?? {}), false)
+  assert.equal((await ctx.limit(ANNA.id, { limit: { tokens: null, requests: null } })).status, 204)
+  assert.equal(await ctx.waits(), undefined)
+})
+
+test('a limit is set only for an account that may have a hub', async t => {
+  const ctx = await limiting(t, ANNA)
+  for (const hub of [{ mode: 'off' }, { mode: 'list', accounts: new Set([newAccount()]) }] as const) {
+    ctx.use(hub)
+    const res = await ctx.limit(ANNA.id, { limit: DAILY })
+    assert.deepEqual([res.status, res.code], [403, 'hub_closed'])
+  }
+  ctx.use({ mode: 'on' })
+  assert.equal(await ctx.waits(), undefined)
+  assert.equal((await ctx.limit(ANNA.id, { limit: DAILY })).status, 204)
+  assert.deepEqual((await ctx.waits())?.map(one => one.limit), [DAILY])
+})
+
+test('what a hub says about a limit is read or left out, and never loses the teammate', async t => {
+  const ctx = await limiting(t, ANNA)
+  const odd = { ...ANNA, limit: { tokens: { max: 'many', per: 'day' }, requests: 1 }, used: { tokens: -1, until: 'soon' }, reached: 'yes', change: 'not an id!' }
+  await ctx.poll(ctx.desktop, { rev: null, state: { ...report(), guests: [odd, { id: BEN.id, name: 'Ben', computer: null, lastUsedAt: null }] } })
+  const { limit: _, ...without } = seenOf(ANNA)
+  assert.deepEqual(await ctx.guest(), without)
+  assert.equal((await ctx.guest(BEN.id))?.name, 'Ben')
+})
+
+test('a computer let in on the hub itself is in the list and can have a limit, and is removed there', async t => {
+  const own = { ...BEN, id: '3f0c1a52-8f5e-4f5b-9a63-0d8a6c1f2b11', by: 'command' as const }
+  const ctx = await limiting(t, own)
+  assert.equal((await ctx.limit(own.id, { limit: WEEKLY })).status, 204)
+  assert.deepEqual(await ctx.guest(own.id), seenOf(own, { wanted: { limit: WEEKLY } }))
+  await refused(ctx.send('DELETE', `/machines/${ctx.desktop.machineId}/hub/guests/${own.id}`, ctx.owner.headers), 'hub_guest_by_command', /legan hub forget/)
+  assert.equal((await ctx.guest(own.id))?.removed, false)
+})
+
+test('a hub that waits hears of a limit at once, and one that arrives while the hub reports is kept', async t => {
+  const ctx = await limiting(t, ANNA)
+  const { rev } = await ctx.wanted(ctx.desktop)
+  const held = await ctx.hold(ctx.desktop, rev, report({ guests: [ANNA] }))
+  await ctx.limit(ANNA.id, { limit: DAILY })
+  assert.equal((await held.told).hub, (await ctx.wanted(ctx.desktop)).rev)
+  await Promise.all([ctx.limit(ANNA.id, { limit: WEEKLY }), ...[1, 2, 3].map(n => ctx.poll(ctx.desktop, { rev: null, state: report({ version: `0.2.${n}`, guests: [ANNA, BEN] }) }))])
+  assert.deepEqual((await ctx.waits())?.map(one => one.limit), [WEEKLY])
+})
+
+test('a computer that left before its first count came keeps its place in the week', async t => {
+  for (const [how, leave] of [
+    ['it stopped', ctx => ctx.stop()],
+    ['it chose another hub', async ctx => {
+      const mini = await ctx.pair(ctx.owner.accountId, 'Mini')
+      await ctx.poll(mini, { rev: null, state: report({ address: '100.64.0.11:47820' }) })
+      return ctx.press(ctx.laptop, mini)
+    }],
+    ['it was removed', ctx => ctx.computers.revoke(ctx.owner.accountId, ctx.laptop.machineId)],
+  ] as [string, (ctx: Awaited<ReturnType<typeof setup>>) => Promise<unknown>][]) {
+    const ctx = await setup(t)
+    await ctx.awake()
+    const id = await ctx.joined()
+    await leave(ctx)
+    const day = new Date(ctx.platform.clock.now().getTime()).toISOString().slice(0, 10)
+    const totals = [id, `join_${'0'.repeat(26)}`].map(caller => ({ caller, account: 'acc-1', model: 'm', kind: null, fresh: 1, cached: 0, written: 0, output: 1, requests: 1, notCounted: 0 }))
+    assert.equal((await ctx.send('POST', '/runner/hub/usage', by(ctx.desktop), { ledger: 'ledger-one', names: { [id]: 'Old name' }, days: [{ day, totals }] })).status, 200)
+    const { body } = await ctx.send('GET', `/machines/${ctx.desktop.machineId}/hub/usage?from=${day}`, ctx.owner.headers)
+    const { callers } = body as { callers: { id: string; machine: string | null; name: string | null }[] }
+    assert.deepEqual(callers.map(({ machine, name }) => [machine, name]).toSorted(), [[ctx.laptop.machineId, 'Laptop'], [null, null]].toSorted(), how)
+  }
 })

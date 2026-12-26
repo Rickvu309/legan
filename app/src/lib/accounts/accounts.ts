@@ -3,6 +3,7 @@ import type { AgentAccount, AgentId, AiSource, Computer, Hub, HubUse, WorkKind }
 import { AGENTS, AGENT_IDS, isWindows } from '../agent/computer.ts'
 import { hubPlaces, type HubPlace } from '../hubs/hubs.ts'
 import { useStore } from '../store.ts'
+import { useTimePassed } from '../timePassed/useTimePassed.ts'
 import { recentText, whenText } from '../when.ts'
 import { sourcesOf, type Source } from './accountStates.ts'
 import { fromHub } from './fromHub.ts'
@@ -63,7 +64,7 @@ function fromAddress({ source, agent, name, kind, state }: AiSource, computer: C
   }
 }
 
-export function accountsOf({ computers = [], agentAccounts = [], aiSources = [], hubs, hubUses }: Listed): Account[] {
+export function accountsOf({ computers = [], agentAccounts = [], aiSources = [], hubs, hubUses }: Listed, now: Date = new Date()): Account[] {
   const seen = new Set<string>()
   const signIns = sourcesOf(computers, agentAccounts).filter((one): one is Source & { source: string } => {
     if (!one.source || seen.has(one.source) || one.held.every(({ computer }) => isWindows(computer))) return false
@@ -74,7 +75,7 @@ export function accountsOf({ computers = [], agentAccounts = [], aiSources = [],
     const computer = computers.find(({ id }) => id === address.machine)
     return computer && !isWindows(computer) ? [fromAddress(address, computer)] : []
   })
-  return [...signIns.map(fromSignIn), ...addresses, ...hubPlaces(hubs, hubUses, computers).map(place => fromHub(place, computers))].map(one => ({ ...one, on: now => (one.computer && namesApart(computers, { now }).get(one.computer.id)) ?? null }))
+  return [...signIns.map(fromSignIn), ...addresses, ...hubPlaces(hubs, hubUses, computers, now).map(place => fromHub(place, computers))].map(one => ({ ...one, on: now => (one.computer && namesApart(computers, { now }).get(one.computer.id)) ?? null }))
 }
 
 export function useAccounts(): Account[] {
@@ -83,7 +84,8 @@ export function useAccounts(): Account[] {
   const aiSources = useStore(s => s.aiSources)
   const hubs = useStore(s => s.hubs)
   const hubUses = useStore(s => s.hubUses)
-  return useMemo(() => accountsOf({ computers, agentAccounts, aiSources, hubs, hubUses }), [computers, agentAccounts, aiSources, hubs, hubUses])
+  const now = useTimePassed(hubUses?.map(({ limited }) => limited?.until) ?? [])
+  return useMemo(() => accountsOf({ computers, agentAccounts, aiSources, hubs, hubUses }, now), [computers, agentAccounts, aiSources, hubs, hubUses, now])
 }
 
 const CLAUDE_ONLY: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat', 'test'])

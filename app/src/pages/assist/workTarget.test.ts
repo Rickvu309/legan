@@ -100,11 +100,11 @@ test('a hub that Legan chose for a chat says why and what it costs, and one with
   assert.equal(why([key], { hubBecause: undefined }), null)
 })
 
-const use: HubUse = { id: 'mach_1', machine: 'mach_1', mark: 'guest_1', name: 'Mira', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }] }
+const use: HubUse = { id: 'mach_1', machine: 'mach_1', mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }
 
 test('the rule is asked again when the hub of another person changes, and it counts as one more account while it lets the computer in', () => {
   const asks = (hubUses: HubUse[]) => factsOf({ computers: [claudeOnly], agentAccounts: [account], aiSources: [], hubs: [], hubUses, computer: settings({}), agentSessions: [], issues: [], documents: [] }, {})
-  for (const more of [{ state: 'silent' }, { mark: 'guest_2' }, { name: 'An' }, { forms: [] }] as Partial<HubUse>[]) assert.notEqual(asks([{ ...use, ...more }]), asks([use]), JSON.stringify(more))
+  for (const more of [{ state: 'silent' }, { mark: 'guest_2' }, { name: 'An' }, { forms: [] }, { limited: { until: '2999-01-01T12:00:00.000Z' } }] as Partial<HubUse>[]) assert.notEqual(asks([{ ...use, ...more }]), asks([use]), JSON.stringify(more))
   const several = (...hubUses: HubUse[]) => severalOf({ agentAccounts: [account], hubUses }, 'claude')
   assert.deepEqual([several(), several(use), several({ ...use, state: 'refused' })], [false, true, false])
 })

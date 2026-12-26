@@ -98,12 +98,12 @@ test('with own addresses switched off the server lists none, so none is named or
 })
 
 test('the hub of another person never makes the page ready, and is only named as a choice while it can take work', () => {
-  const use: HubUse = { id: 'laptop', machine: 'laptop', mark: 'guest_1', name: 'Mira', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }] }
+  const use: HubUse = { id: 'laptop', machine: 'laptop', mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }
   const says = (more: Partial<HubUse> = {}, on: Partial<Computer> = {}, accounts: AgentAccount[] = []) => saysWith({ hubUses: [{ ...use, ...more }] }, [{ ...out(LAPTOP), ...on }], accounts)
   assert.deepEqual(says(), ['Sign in on Laptop', 'Sign in to Claude Code or Codex to start work. Work can also go through Mira’s hub once you choose it in What goes where.'])
   assert.match(says({ name: null })[1]!, /through another person’s hub once you choose it/)
   assert.deepEqual(says({}, {}, [{ ...CLAUDE, state: 'disconnected' }]), ['Claude Code is disconnected', 'Connect Claude Code to let it take new work. Work can also go through Mira’s hub once you choose it in What goes where.'])
-  for (const more of [{ state: 'silent' }, { state: 'refused' }, { forms: [{ form: 'chat', kind: 'local' }] }] as Partial<HubUse>[]) assert.deepEqual(says(more), ['Sign in on Laptop', 'Sign in to Claude Code or Codex to start work.'])
+  for (const more of [{ state: 'silent' }, { state: 'refused' }, { limited: { until: '2999-01-01T12:00:00.000Z' } }, { forms: [{ form: 'chat', kind: 'local' }] }] as Partial<HubUse>[]) assert.deepEqual(says(more), ['Sign in on Laptop', 'Sign in to Claude Code or Codex to start work.'])
   assert.deepEqual(says({}, { pausedAt: '2026-12-24T03:00:00.000Z' }), ['Laptop is paused', 'Open a computer’s page to let it take new work.'])
   assert.equal(says({}, { agents: [LAPTOP.agents[1]!] })[1], 'Sign in to Claude Code or Codex to start work.')
   assert.deepEqual(saysWith({ hubUses: [use] }, [LAPTOP], [CLAUDE]), ['Ready for work', 'Laptop is online. Claude Code is ready.'])

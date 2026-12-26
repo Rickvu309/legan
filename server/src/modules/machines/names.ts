@@ -5,6 +5,7 @@ const LINKS = /(?<=\S)[.:/\\@]+(?=\S)|[[\]<>*_`~|#]+/gu
 const A_KEY = /(?<![A-Za-z0-9])(?:lg[a-z]_[\w-]{20}|sk-[\w-]{16})/
 
 export const GUEST = /^guest_[\w-]{1,64}$/
+export const TEAMMATE = /^(?:guest_[\w-]{1,64}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/
 
 export const holdsKey = (value: unknown): boolean => A_KEY.test(JSON.stringify(value) ?? '')
 

@@ -32,6 +32,7 @@ const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' |
   changed: (agent, computer, page) => ({ cause: 'sign_in', text: `Another account is signed in to ${AGENT_NAMES[agent]} on ${computer} now, so this work waits for the one it was sent to. To use the new one, connect it in ${page}, then send this again.` }),
   disconnected: (agent, computer, page) => ({ cause: 'sign_in', text: `${AGENT_NAMES[agent]} on ${computer} is disconnected in Legan. Connect it in ${page}, and the work begins.` }),
   hub_off: (_agent, computer) => ({ cause: 'hub_off', text: `The hub on ${computer} doesn’t answer. Check that its computer is awake and the hub is on, and the work begins.` }),
+  hub_limit: (_agent, computer) => ({ cause: 'hub_limit', text: `Your limit on ${computer}’s hub is reached. Wait until it starts again, or ask its owner for a higher one, and the work begins.` }),
   source_removed: (_agent, computer, _page, _version, name) => ({ cause: 'source_gone', text: `${name} was removed from ${computer}. Add it there again, and the work begins.` }),
   sources_off: (_agent, _computer, _page, _version, name) => ({ cause: 'source_gone', text: `Legan isn’t using AI addresses of your own at the moment, so this work waits for ${name}. To run it now, send it again with another AI.` }),
   source_off: (_agent, computer, page, _version, name) => ({ cause: 'sign_in', text: `${name} on ${computer} is off in Legan. Turn it on in ${page}, and the work begins.` }),
@@ -63,6 +64,7 @@ export function saysWaiting({ state, computer, version = null, hub, guest, name,
     cause: 'agent_not_ready',
     text: `No ${AGENT_NAMES[agent]} account is ready on your computers. “${name}” ${costs ? 'costs money per use, so Legan uses it only when you choose it' : 'is used only when you choose it'}. Sign in to ${AGENT_NAMES[agent]} and the work begins, or send this again with “${name}”.`,
   }
+  if (hub && state === 'hub_limit') return NAMED.hub_limit(agent, hub, page, version, '')
   if (hub && guest) return { cause: 'hub_off', text: `${starting(hub)}’s hub doesn’t answer. Ask its owner to check that its computer is awake and the hub is on, and the work begins.` }
   if (hub) return NAMED.hub_off(agent, `“${hub}”`, page, version, '')
   if (state !== 'no_place' && state !== 'ready') return NAMED[state](agent, computer ? `“${computer}”` : 'your computer', page, version, name ? `“${name}”` : 'The AI chosen for this work')

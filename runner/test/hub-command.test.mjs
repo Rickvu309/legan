@@ -506,13 +506,14 @@ for (const ending of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   })
 }
 
-test('pairing that the person ends keeps the hub’s teammates and open codes as they were, also when the hub has stopped by then', POSIX, async t => {
-  const LISTS = ['guests.json', 'invites.json', 'forgotten.json', 'callers.json']
+test('pairing that the person ends keeps the hub’s teammates, their limits and open codes as they were, also when the hub has stopped by then', POSIX, async t => {
+  const LISTS = ['guests.json', 'limits.json', 'invites.json', 'forgotten.json', 'callers.json']
   const lists = ({ store }) => LISTS.map(name => readFileSync(join(store.folder, name), 'utf8'))
   let were, pid
   const { here, child, answer, finish, asked, end, nothingDeleted } = await pairingHeld(t, here => {
     here.store.saveGuests([{ id: 'guest_1', name: 'Bo', hash: 'c'.repeat(64), device: { id: 'n3', user: '8' }, invite: 'invite_1' }])
     here.store.saveInvitations([newInvitation({ name: 'An', address: '100.64.0.1:4200' }).invitation])
+    here.store.saveLimit('guest_1', { tokens: { max: 1000, per: 'day' }, requests: 2 })
     here.store.mark(['guest_2'])
     were = lists(here)
     pid = here.store.live().pid

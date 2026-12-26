@@ -1,5 +1,5 @@
 import type { AgentId, HubForm, HubReport, HubSource, SourcePlace, SourceState } from '../../../../shared/index.ts'
-import { parseId, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
+import { parseId, type AccountId, type Clock, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { usesOf, type UseRow } from './hub-uses.ts'
 import { HUB_GUESTS_FROM, HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { placeState } from './sources.ts'
@@ -24,7 +24,7 @@ export type JoinedHub = { id: string; caller: string; hub: string; name: string;
 const SOMEBODY = 'another person'
 const labelOf = ({ name }: Pick<UseRow, 'name'>) => `${name ?? SOMEBODY}’s hub`
 
-type Reach = { caller: string; hub: string; name: string; label: string; on: boolean; forms: readonly string[]; guest?: true }
+type Reach = { caller: string; hub: string; name: string; label: string; on: boolean; forms: readonly string[]; guest?: true; limited?: boolean }
 
 const throughJoins = (joins: readonly JoinedHub[], computers: readonly Computer[]): Reach[] => joins.map(({ caller, hub, name, answering, report }) => ({
   caller, hub, name, label: `the hub on ${name}`,
@@ -33,16 +33,16 @@ const throughJoins = (joins: readonly JoinedHub[], computers: readonly Computer[
 }))
 
 const throughUses = (uses: readonly UseRow[]): Reach[] => uses.filter(({ state }) => state !== 'refused').map(use => ({
-  caller: use.machine_id, hub: use.mark, name: use.name ?? SOMEBODY, label: labelOf(use), on: use.state === 'answers', forms: use.forms.map(({ form }) => form), guest: true,
+  caller: use.machine_id, hub: use.mark, name: use.name ?? SOMEBODY, label: labelOf(use), on: use.state === 'answers', forms: use.forms.map(({ form }) => form), guest: true, limited: !!use.limited,
 }))
 
 const needs = ({ guest }: Pick<Reach, 'guest'>): string => (guest ? HUB_GUESTS_FROM : HUB_JOBS_FROM)
 
-function hubState(computer: Computer, agent: AgentId, { on, guest }: Reach): SourceState {
+function hubState(computer: Computer, agent: AgentId, { on, guest, limited }: Reach): SourceState {
   const state = placeState(computer, { agent }, null)
   if (state !== 'ready' && state !== 'signed_out') return state
   if (isBehind(computer.runnerVersion ?? null, needs({ guest }))) return 'runner_outdated'
-  return on ? 'ready' : 'hub_off'
+  return !on ? 'hub_off' : limited ? 'hub_limit' : 'ready'
 }
 
 export function placesOf(joins: readonly JoinedHub[], computers: readonly Computer[], latest: string = LATEST_RUNNER_VERSION, uses: readonly UseRow[] = []): SourcePlace[] {
@@ -79,9 +79,11 @@ export type HubPlaces = {
   hold(tx: Tx, accountId: AccountId, machineId: MachineId): Promise<HeldHub | null>
 }
 
-export const createHubPlaces = (open: (accountId: AccountId) => boolean): HubPlaces => ({
+const limitedAt = (now: Date) => (use: UseRow): UseRow => ({ ...use, limited: use.limited && Date.parse(use.limited.until) > now.getTime() ? use.limited : null })
+
+export const createHubPlaces = (open: (accountId: AccountId) => boolean, clock: Clock): HubPlaces => ({
   open,
-  places: async (q, accountId, computers) => (open(accountId) ? placesOf(await joinsOf(q, accountId, null, ''), computers, LATEST_RUNNER_VERSION, await usesOf(q, accountId, null, '')) : []),
+  places: async (q, accountId, computers) => (open(accountId) ? placesOf(await joinsOf(q, accountId, null, ''), computers, LATEST_RUNNER_VERSION, (await usesOf(q, accountId, null, '')).map(limitedAt(clock.now()))) : []),
   async others(q, accountId) {
     if (!open(accountId)) return { left: new Map(), guests: isGuestKey, ended: () => false }
     const uses = await usesOf(q, accountId, null, '')

@@ -1,13 +1,14 @@
 import type { AgentId, Computer } from '../../../../shared/index.ts'
 import { AGENTS } from '../agent/computer.ts'
 import { capital, throughHub, type HubPlace } from '../hubs/hubs.ts'
+import { whenText } from '../when.ts'
 import type { Account } from './accounts.ts'
 import { runsWithoutSignIn } from './states.ts'
 
 const AGENT: AgentId = 'claude'
 
 export function fromHub(hub: HubPlace, computers: readonly Computer[]): Omit<Account, 'on'> {
-  const { source, label: name, guest, machine, users: ids, state, serves, cost, price } = hub
+  const { source, label: name, guest, machine, users: ids, state, until, serves, cost, price } = hub
   const holder = computers.find(({ id }) => id === machine) ?? null
   const users = computers.filter(({ id }) => ids.includes(id))
   const able = users.filter(computer => runsWithoutSignIn(computer, AGENT))
@@ -16,6 +17,7 @@ export function fromHub(hub: HubPlace, computers: readonly Computer[]): Omit<Acc
     if (!users.length) return ['Not used', `No Mac or Linux computer uses ${name}`]
     if (state === 'silent') return ['Doesn’t answer', `${Name} doesn’t answer`]
     if (!serves) return ['No account', `${Name} has no account for ${AGENTS[AGENT].label}`]
+    if (state === 'limited') return ['Limit reached', `Your limit on ${name} is reached until ${whenText(until, { mid: true })}. You can ask its owner for a higher one`]
     if (state === 'off') return ['Hub is off', `${Name} is off`]
     if (state === 'offline') return ['Hub is offline', `${Name} is offline`]
     return able.length ? null : ['No computer ready', `No computer that uses ${name} is ready`]

@@ -199,7 +199,7 @@ export const SendHubJobElsewhere: Story = {
 
 const shareHub = () => {
   localStorage.removeItem('legan.hubs.agreed')
-  update({ hubUses: [{ id: OFFICE.id, machine: OFFICE.id, mark: 'guest_1', name: 'Mira', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }] }] })
+  update({ hubUses: [{ id: OFFICE.id, machine: OFFICE.id, mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }] })
 }
 const shared = () => {
   const to = session('failed')

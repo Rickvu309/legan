@@ -310,19 +310,22 @@ test('a hub that the person chose says only its price, a local model says nothin
 
 test('the hub of another person sends the reader to its owner, never to a command', () => {
   const GUEST = 'claude/hub/guest_1'
-  const said = (at: ReturnType<typeof block> | null, state: 'answers' | 'silent') => {
-    const hubs = hubPlaces([], [{ id: 'studio', machine: 'studio', mark: 'guest_1', name: 'Mira', state, forms: [] }], [studio, desk])
+  const said = (at: ReturnType<typeof block> | null, state: 'answers' | 'silent', until: string | null = null) => {
+    const hubs = hubPlaces([], [{ id: 'studio', machine: 'studio', mark: 'guest_1', name: 'Mira', state, limited: until ? { until } : null, forms: [] }], [studio, desk])
     const listed = at && { [GUEST]: at }
     const { blocked } = accountOptions(facts({ computers: [{ id: 'studio', ...FINE, accounts: { ...listed } }], accounts: { ...listed } }, { accounts: hubAccounts(hubs, [studio, desk]), hubs }), 'studio')[0]!
     return [blocked?.says, blocked?.fix.text, blocked?.fix.command]
   }
   assert.deepEqual(said(block('hub_off', 'account'), 'silent'), ['Mira’s hub doesn’t answer.', 'Ask its owner to check that its computer is awake and the hub is on.', undefined])
   assert.deepEqual(said(null, 'answers'), ['Mira’s hub has no account for Claude Code.', 'Ask its owner to turn on or add one, or choose another account.', undefined])
+  const limited = said(block('hub_limit', 'account'), 'answers', '2999-01-01T12:00:00.000Z')
+  assert.match(limited[0]!, /^Your limit on Mira’s hub is reached until Jan 1, 2999, .+\.$/)
+  assert.equal(limited[1], 'Wait until it starts again, ask its owner for a higher one, or choose another account.')
 })
 
 const [ON_STUDIO, ON_DESK] = ['claude/hub/guest_1', 'claude/hub/guest_2']
 const twice = (deskName = 'Mira', studioState: 'answers' | 'silent' | 'refused' = 'answers') => {
-  const joins = (id: string, mark: string, name: string, state: typeof studioState = 'answers') => ({ id, machine: id, mark, name, state, forms: [{ form: 'anthropic' as const, kind: 'key' as const }] })
+  const joins = (id: string, mark: string, name: string, state: typeof studioState = 'answers') => ({ id, machine: id, mark, name, state, limited: null, forms: [{ form: 'anthropic' as const, kind: 'key' as const }] })
   const hubs = hubPlaces([], [joins('studio', 'guest_1', 'Mira', studioState), joins('desk', 'guest_2', deskName)], [studio, desk])
   return facts({ computers: [{ id: 'studio', ...FINE, accounts: { [ON_STUDIO]: FINE } }, { id: 'desk', ...FINE, accounts: { [ON_DESK]: FINE } }], accounts: { [ON_STUDIO]: FINE, [ON_DESK]: FINE } }, { accounts: hubAccounts(hubs, [studio, desk]), hubs })
 }
@@ -359,6 +362,8 @@ test('a hub of another person is never the usual account, and its pick counts on
   const from = { ...twice(), answer: { ...twice().answer!, usual: null } }
   for (const state of ['answers', 'silent', 'refused'] as const) assert.deepEqual(usualChoice({ ...from, ...twice('Mira', state), answer: from.answer }, REPO, choose('studio', ON_STUDIO)), choose('studio', null), state)
   assert.deepEqual(usualChoice(from, REPO, choose('studio', 'claude/hub/guest_9')), choose('studio', null))
+  const atLimit = hubPlaces([], [{ id: 'studio', machine: 'studio', mark: 'guest_1', name: 'Mira', state: 'answers', limited: { until: '2999-01-01T12:00:00.000Z' }, forms: [{ form: 'anthropic', kind: 'key' }] }], [studio, desk])
+  assert.deepEqual([atLimit[0]!.state, endedPick(choose('studio', ON_STUDIO), atLimit)], ['limited', false])
   const ended = (state: 'answers' | 'silent' | 'refused', account: string | null) => endedPick(choose('studio', account), twice('Mira', state).hubs!)
   assert.deepEqual([ended('answers', ON_STUDIO), ended('silent', ON_STUDIO), ended('refused', ON_STUDIO), ended('answers', 'claude/hub/guest_9'), ended('answers', HUB), ended('answers', 'a-studio'), ended('answers', null)], [false, false, true, true, false, false, false])
 })

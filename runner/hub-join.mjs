@@ -7,7 +7,9 @@ import { brokenRule, hashOf, newKey } from './hub-callers.mjs'
 import { isStill } from './hub-service.mjs'
 import { leaveHub } from './hub-guest.mjs'
 import { SOON, cancelUnused } from './hub-invite.mjs'
+import { isLimit } from './hub-limits.mjs'
 import { byCommand, hubStore } from './hub-store.mjs'
+import { usedOf } from './hub-usage.mjs'
 import { removeFiles } from './own-files.mjs'
 import { plain } from './proxy-wire.mjs'
 import { secretsOf } from './source.mjs'
@@ -31,12 +33,12 @@ function stepOf(at) {
 }
 
 function readWanted(answer) {
-  const { rev, callers, join: own, removed = [] } = answer ?? {}
-  const sound = isText(rev) && Array.isArray(callers) && Array.isArray(removed) && removed.every(isText)
+  const { rev, callers, join: own, removed = [], limits = [] } = answer ?? {}
+  const sound = isText(rev) && Array.isArray(callers) && Array.isArray(removed) && removed.every(isText) && Array.isArray(limits)
     && callers.every(one => isText(one?.join) && isText(one.name) && isHash(one.hash) && isText(one.address) && STATES.includes(one.state))
     && (own === null || (isText(own?.id) && STATES.includes(own.state) && (own.hash === null || isHash(own.hash)) && isText(own.hub?.name) && typeof own.hub.address === 'string'))
   if (!sound) throw new Error('Legan gave an answer about the hub that can’t be read.')
-  return { rev, callers, own, removed }
+  return { rev, callers, own, removed, limits: limits.filter(one => isText(one?.guest) && isText(one.change) && isLimit(one.limit) && Array.isArray(one.was)) }
 }
 
 export const useSecrets = home => secretsOf(hubUse(home).read() ?? {})
@@ -81,6 +83,7 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
   const lists = store.lists(() => {})
   const file = hubUse(home, { platform, protect })
   const silent = new Map()
+  const stepped = new Map()
   let rev = null
   let state = null
   let known = null
@@ -186,6 +189,40 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
     store.cancel(invites, SOON)
   }
 
+  const teammates = () => lists.callers().filter(({ guest }) => guest)
+
+  function setLimits(wanted) {
+    if (!wanted.length) return
+    const here = teammates()
+    for (const { guest, change, limit, was } of wanted) {
+      const one = here.find(({ id }) => id === guest)
+      if (!one || store.limits().find(old => old.guest === guest)?.change === change) continue
+      going()
+      let known = false
+      store.changeLimit(guest, old => {
+        const own = old?.limit ?? null
+        known = was.some(seen => isDeepStrictEqual(seen, own))
+        return { limit: known ? limit : own, change }
+      }, SOON)
+      const name = plain(one.name, 80)
+      log(known ? `hub: the limit of ${name} was ${limit ? 'set' : 'ended'} in Legan.` : `hub: the limit of ${name} stays as it was set on this computer. A change in Legan came from before that.`)
+    }
+  }
+
+  async function limitOf(id) {
+    if (!lists.limits.isSound()) return {}
+    const { limit = null, change = null, ...entry } = lists.limits().find(({ guest }) => guest === id) ?? {}
+    const at = now()
+    const heard = limit && await usedOf(home, { ...entry, limit }, { now: new Date(at) })
+    const { tokens, until, reached = false } = heard ?? {}
+    const facts = JSON.stringify([limit, change, until, reached])
+    const before = stepped.get(id)
+    const same = before?.facts === facts && Math.floor(before.at / USED_STEP_MS) === Math.floor(at / USED_STEP_MS)
+    const last = same ? before : { facts, at, tokens }
+    stepped.set(id, last)
+    return { limit, used: heard && { tokens: last.tokens, until }, reached, change }
+  }
+
   async function useHub(own) {
     const saved = file.read()
     const mine = saved?.join === own?.id ? saved : null
@@ -229,6 +266,7 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
       }
     }
     await step(() => endGuests(wanted.removed))
+    await step(() => setLimits(wanted.limits))
     await step(() => letNoneBut(wanted.callers))
     for (const caller of wanted.callers) await step(() => lists.forgotten().includes(caller.join) ? forget(caller.join) : letIn(caller))
     await step(() => useHub(wanted.own))
@@ -275,7 +313,8 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
     if (!live) return null
     const seen = store.seen()
     const forgotten = lists.forgotten()
-    const guests = lists.guests()
+    const guests = lists.guests() && await Promise.all(teammates().map(async one =>
+      ({ id: one.id, by: byCommand(one) ? 'command' : 'code', name: plain(one.name, 80), computer: one.computer, lastUsedAt: stepOf(seen[one.id]?.at), ...await limitOf(one.id) })))
     return {
       address: live.address,
       version,
@@ -284,7 +323,7 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
         const { at, refused } = seen[id] ?? {}
         return { join: id, lastUsedAt: stepOf(at), refused: refused && !(Date.parse(at) >= Date.parse(refused.at)) ? REASONS[refused.reason] ?? null : null }
       }),
-      ...(guests && { guests: guests.filter(one => !byCommand(one)).map(({ id, name, computer }) => ({ id, name: plain(name, 80), computer, lastUsedAt: stepOf(seen[id]?.at) })) }),
+      ...(guests && { guests }),
     }
   }
 

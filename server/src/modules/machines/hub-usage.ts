@@ -60,7 +60,7 @@ export function createHubUsage({ platform, requireAccount }: PartContext, { open
       ...each, day, kind: kind ?? '', not_counted: notCounted, caller_name: names[each.caller] ?? null, account_name: names[each.account] ?? null,
     })))
     await db.tx(async tx => {
-      const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and account_id = $2 and revoked_at is null for share', [hubId, accountId])
+      const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and account_id = $2 and revoked_at is null for no key update', [hubId, accountId])
       if (!rowCount) throw notFound()
       await tx.query(
         `with sent as (
@@ -72,10 +72,11 @@ export function createHubUsage({ platform, requireAccount }: PartContext, { open
            select caller, max(u.caller_machine) as machine from ended join machines_hub_usage u using (caller) where u.hub_id = $1 group by caller
          )
          insert into machines_hub_usage as kept (hub_id, account_id, ledger, day, caller, account, model, kind, caller_machine, caller_name, account_name, fresh, cached, written, output, requests, not_counted)
-         select $1, $2, $3, t.day, t.caller, t.account, t.model, t.kind, coalesce(j.caller_id, b.machine), t.caller_name, t.account_name, t.fresh, t.cached, t.written, t.output, t.requests, t.not_counted
+         select $1, $2, $3, t.day, t.caller, t.account, t.model, t.kind, coalesce(j.caller_id, b.machine, h.ended->>t.caller), t.caller_name, t.account_name, t.fresh, t.cached, t.written, t.output, t.requests, t.not_counted
          from sent t
          left join machines_hub_joins j on j.id = t.caller and j.hub_id = $1
          left join before b on b.caller = t.caller
+         left join machines_hubs h on h.machine_id = $1
          order by t.day, t.caller, t.account, t.model, t.kind
          on conflict (hub_id, day, ledger, caller, account, model, kind) do update set
            caller_machine = coalesce(excluded.caller_machine, kept.caller_machine),

@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises'
-import { createCount } from './hub-count.mjs'
+import { createCount, createQuestion } from './hub-count.mjs'
 import { GUEST_KINDS, JOIN, ME } from './hub-invite.mjs'
 import { formsOf } from './hub-store.mjs'
 import { MODEL_PATH, TIMES, formOf, forward, newServer, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
@@ -9,11 +9,19 @@ export const LIMITS = { body: 50 * 1024 * 1024, each: 32, all: 64, guests: 32, j
 
 function modelOf(body) {
   try {
-    return JSON.parse(body)?.model ?? null
+    const { model } = JSON.parse(body)
+    return typeof model === 'string' ? model : null
   } catch {
     return null
   }
 }
+
+const UNCOUNTED = {
+  packed: 'This hub counts your tokens, and it can’t count a packed request. Send it without “content-encoding”.',
+  stored: 'This hub counts your tokens, and it can’t count this kind of request. Send it without “background”, “previous_response_id” and “conversation”.',
+}
+
+const isPacked = headers => (headers['content-encoding'] ?? 'identity').trim().toLowerCase() !== 'identity'
 
 const WORDS = { anthropic: 'Anthropic’s form', responses: 'OpenAI’s Responses form', chat: 'OpenAI’s chat form' }
 
@@ -23,12 +31,13 @@ function accountFor(accounts, { form, path }, body, guest) {
   const allows = ({ models }) => !models || path === '/v1/models' || models.includes(named())
   const lists = path === '/v1/models' && form === 'responses' ? ['responses', 'chat'] : [form]
   const answers = account => formsOf(account).some(one => lists.includes(one))
-  return accounts.find(account => account.on && answers(account) && (!guest || GUEST_KINDS.has(account.kind)) && allows(account))
+  const account = accounts.find(account => account.on && answers(account) && (!guest || GUEST_KINDS.has(account.kind)) && allows(account))
+  return { account, model }
 }
 
 const modelForAll = (accounts, guest) => accounts.find(({ on, form, kind }) => on && form === 'anthropic' && (!guest || GUEST_KINDS.has(kind)))?.models?.[0] ?? null
 
-export function createDoor({ admit, accounts, guests = null, limits, usage = null, log = () => {} }) {
+export function createDoor({ admit, accounts, guests = null, guard = null, limits, usage = null, log = () => {}, now = () => new Date() }) {
   if (typeof admit !== 'function') throw new TypeError('A hub needs a check of who may call.')
   const { body: maxBody, all, guests: mostOfGuests, joins: mostJoins, connectMs, idleMs, lingerMs } = { ...LIMITS, ...limits }
   const open = new Set()
@@ -72,12 +81,12 @@ export function createDoor({ admit, accounts, guests = null, limits, usage = nul
   }
 
   async function serve(req, res, caller) {
-    const start = new Date()
     const route = routeOf(req)
     const form = route?.form ?? formOf(req.headers)
     const say = (label, { status, outcome }) => log(`hub: ${plain(caller.name, 80)}, ${plain(label, 80)}, ${form}: ${status} ${outcome}`)
-    const no = async (status, message) => {
+    const no = async (status, message, headers = {}) => {
       say('no account', { status, outcome: 'refused' })
+      for (const [name, value] of Object.entries(headers)) res.setHeader(name, value)
       await refuse(res, form, status, message, lingerMs)
     }
     if (closing) return no(503, 'The hub is stopping. Try again in a minute.')
@@ -88,16 +97,32 @@ export function createDoor({ admit, accounts, guests = null, limits, usage = nul
     }
     if (asksMe(req, caller)) return guests.me(req, res, caller)
     if (!route) return no(404, 'The hub doesn’t answer this address.')
-    const prompt = await readPrompt(req, res, maxBody, idleMs)
-    if (prompt.status === 499) return say('no account', { status: 499, outcome: 'left' })
-    if (prompt.status) return no(prompt.status, prompt.message)
-    const account = accountFor(accounts(), route, prompt.body, caller.guest)
-    if (!account) return no(403, `No account on the hub answers this request. Add or switch on one for ${WORDS[form]} and this model on the hub.`)
-    const count = usage && createCount(route, { key: account.key, headers: req.headers })
-    const ended = await forward({ req, res, prompt, route, search: searchOf(req.url), account, connectMs, count, guest: !!caller.guest })
-    say(account.label, ended)
-    const counted = count?.read()
-    if (counted) usage.add({ start, caller: caller.id, account: account.id, ...counted, result: ended.outcome })
+    if (!guard || route.path === '/v1/models') return answer()
+    const { refused, leave, tokens } = await guard.enter(caller)
+    if (refused) return no(refused.status, refused.message, refused.headers)
+    try {
+      if (tokens && isPacked(req.headers)) await no(415, UNCOUNTED.packed)
+      else await answer(tokens ? createQuestion() : null)
+    } finally {
+      leave()
+    }
+
+    async function answer(question = null) {
+      const prompt = await readPrompt(req, res, maxBody, idleMs, question?.take)
+      if (prompt.status === 499) return say('no account', { status: 499, outcome: 'left' })
+      if (prompt.status) return no(prompt.status, prompt.message)
+      if (question?.stored()) return no(400, UNCOUNTED.stored)
+      const late = route.path === '/v1/models' ? null : await guard?.again(caller)
+      if (late) return no(late.status, late.message, late.headers)
+      const start = now()
+      const { account, model } = accountFor(accounts(), route, prompt.body, caller.guest)
+      if (!account) return no(403, `No account on the hub answers this request. Add or switch on one for ${WORDS[form]} and this model on the hub.`)
+      const count = usage && createCount(route, { key: account.key, headers: req.headers, question, model })
+      const ended = await forward({ req, res, prompt, route, search: searchOf(req.url), account, connectMs, count, guest: !!caller.guest })
+      say(account.label, ended)
+      const counted = count?.read()
+      if (counted) usage.add({ start, caller: caller.id, account: account.id, ...counted, result: ended.outcome })
+    }
   }
 
   return {

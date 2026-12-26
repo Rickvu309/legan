@@ -19,7 +19,8 @@ export type HubPlace = {
   guest: boolean
   machine: string
   users: readonly string[]
-  state: 'answers' | 'off' | 'offline' | 'silent'
+  state: 'answers' | 'off' | 'offline' | 'silent' | 'limited'
+  until: string | null
   serves: boolean
   paid: Paid
   cost: string | null
@@ -38,7 +39,7 @@ function costOf({ paid, guest }: Pick<HubPlace, 'paid' | 'guest'>): string | nul
   return paid === 'always' ? 'Charged per use' : 'May be charged per use'
 }
 
-function placed(id: string, offers: readonly HubServes[], place: Pick<HubPlace, 'label' | 'guest' | 'machine' | 'users' | 'state'>): HubPlace {
+function placed(id: string, offers: readonly HubServes[], place: Pick<HubPlace, 'label' | 'guest' | 'machine' | 'users' | 'state' | 'until'>): HubPlace {
   const usable = offers.filter(({ form }) => form === 'anthropic')
   const keys = usable.filter(({ kind }) => kind === 'key').length
   const paid: Paid = !keys ? null : keys === usable.length ? 'always' : 'sometimes'
@@ -48,19 +49,24 @@ function placed(id: string, offers: readonly HubServes[], place: Pick<HubPlace, 
 
 type Known = Pick<Computer, 'id' | 'name' | 'status'> & Partial<Pick<Computer, 'os'>>
 
-export function hubPlaces(hubs: readonly Hub[] = [], uses: readonly HubUse[] = [], computers: readonly Known[] = []): HubPlace[] {
+function guestState({ state, limited }: HubUse, now: Date): Pick<HubPlace, 'state' | 'until'> {
+  if (state === 'silent') return { state, until: null }
+  return limited && Date.parse(limited.until) > now.getTime() ? { state: 'limited', until: limited.until } : { state: 'answers', until: null }
+}
+
+export function hubPlaces(hubs: readonly Hub[] = [], uses: readonly HubUse[] = [], computers: readonly Known[] = [], now: Date = new Date()): HubPlace[] {
   const able = (id: string): boolean => !computers.some(computer => computer.id === id && isWindows(computer))
   const own = hubs.map(({ machine, on, accounts, callers }) => {
     const holder = computers.find(({ id }) => id === machine)
     return placed(machine, accounts.filter(account => account.on), {
       label: `the hub on ${holder?.name ?? 'a computer'}`, guest: false, machine,
       users: callers.filter(({ state, refusal }) => state === 'joined' && !refusal).map(caller => caller.machine).filter(able),
-      state: !on ? 'off' : holder?.status === 'online' ? 'answers' : 'offline',
+      state: !on ? 'off' : holder?.status === 'online' ? 'answers' : 'offline', until: null,
     })
   })
   const joined = new Set(hubs.flatMap(({ callers }) => callers.filter(({ state, refusal }) => state === 'joined' && !refusal).map(({ machine }) => machine)))
-  const guests = uses.filter(({ machine, state }) => !joined.has(machine) && state !== 'refused').map(({ machine, mark, name, state, forms }) =>
-    placed(mark, forms, { label: `${name ?? 'another person'}’s hub`, guest: true, machine, users: [machine].filter(able), state: state === 'silent' ? state : 'answers' }))
+  const guests = uses.filter(({ machine, state }) => !joined.has(machine) && state !== 'refused').map(use =>
+    placed(use.mark, use.forms, { label: `${use.name ?? 'another person'}’s hub`, guest: true, machine: use.machine, users: [use.machine].filter(able), ...guestState(use, now) }))
   return [...own, ...guests]
 }
 
@@ -114,6 +120,11 @@ function atLimit(resetsAt: string | undefined, again: string, other: string | nu
   return Date.parse(resetsAt) > Date.now() ? `${capital(again)} then` : `You can ${again} now`
 }
 
+function guestAtLimit(hub: string, resetsAt: string | undefined, again: string, other: string | null): Said {
+  const wait = !resetsAt ? 'Wait until it starts again, or ask its owner' : Date.parse(resetsAt) > Date.now() ? `${capital(again)} then, or ask its owner` : `You can ${again} now`
+  return { title: `Limit reached on ${hub}`, text: `${wait}.${or(other)}` }
+}
+
 function otherAccount({ kind, issue, document, sendsOn }: Ended): string | null {
   if (kind === 'build') return 'choose another account on the work order'
   if (sendsOn) return 'send this to another account'
@@ -132,6 +143,7 @@ function endingOf(ended: Ended): Said | null {
   const name = hub ?? 'the hub'
   const again = ended.kind === 'build' ? 'build again' : 'try again'
   const other = otherAccount(ended)
+  if (reason === 'plan_limit' && hub && isHubSource(source, 'guest')) return guestAtLimit(hub, limit?.resetsAt, again, other)
   if (reason === 'plan_limit') return hub ? { title: `Every account on ${name} is at its limit`, text: `${atLimit(limit?.resetsAt, again, other)}${other ? `, or ${other}` : ''}.` } : null
   if (!reason || !Object.hasOwn(ENDINGS, reason) || (reason === 'account_changed' && !hub)) return null
   const facts: Facts = { hub: name, Hub: capital(name), program: AGENT_NAME[agent], computer: computer ?? 'this computer', Computer: computer ?? 'This computer', again, other, model: otherModel(ended) }

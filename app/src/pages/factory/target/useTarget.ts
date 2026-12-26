@@ -4,6 +4,7 @@ import { hubPlaces } from '../../../lib/hubs/hubs.ts'
 import { remote } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
+import { useTimePassed } from '../../../lib/timePassed/useTimePassed.ts'
 import { actions } from '../../../shell/actions.ts'
 import { serverCalls } from '../api.ts'
 import { computersPath } from '../frame/paths.ts'
@@ -34,7 +35,8 @@ export function useTargetFacts(repository: string | null, session: string | null
   const addresses = useStore(s => s.aiSources) ?? NO_ADDRESSES
   const held = useStore(s => s.hubs)
   const uses = useStore(s => s.hubUses)
-  const hubs = useMemo(() => hubPlaces(held, uses, computers), [held, uses, computers])
+  const now = useTimePassed(uses?.map(({ limited }) => limited?.until) ?? [])
+  const hubs = useMemo(() => hubPlaces(held, uses, computers, now), [held, uses, computers, now])
   const accounts = useMemo(() => hubs.length ? [...signIns, ...hubAccounts(hubs, computers)] : signIns, [hubs, signIns, computers])
   const setting = useStore(s => s.computer)
   const key = useMemo(() => JSON.stringify([computers, accounts, addresses, hubs, setting?.machine, setting?.agent, setting?.models, setting?.routes]), [computers, accounts, addresses, hubs, setting])

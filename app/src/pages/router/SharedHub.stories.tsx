@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentRun, Computer, Hub, HubUse, HubUsedWeek, SourceSetting } from '../../../../shared/index.ts'
+import type { AgentRun, Computer, Hub, HubLimit, HubUse, HubUsedWeek, SourceSetting } from '../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { getRoute } from '../../lib/router.ts'
@@ -28,13 +28,13 @@ const AWAY = { status: 'offline', lastSeenAt: ago(62) } as const
 const LONG = 'WAREHOUSE_WORKSTATION_CATALOGUE_PRODUCTION_northwind_holding'
 const NAMES = ['J', 'Nguyễn Thị Minh Khai from the winter catalogue team in Đà Nẵng', '🦊 Fox', '👩🏽‍💻 Priya', 'نور الهدى', '王秀英', '<b>Lab</b> &amp; **shop** https://example.test', LONG]
 
-const guest = (id: string, more: Partial<Guest> = {}): Guest => ({ id: `guest_${id}`, name: 'An', computer: 'an-macbook', lastUsedAt: ago(125), removed: false, ...more })
+const guest = (id: string, more: Partial<Guest> = {}): Guest => ({ id: `guest_${id}`, name: 'An', computer: 'an-macbook', lastUsedAt: ago(125), removed: false, by: 'code', limit: null, used: null, reached: false, ...more })
 const hub = (more: Partial<Hub> = {}): Hub => ({
   id: 'desktop', machine: 'desktop', on: true, address: '100.64.0.9:47820', version: null, callers: [],
   accounts: [{ id: 'key', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }, { id: 'chat', label: 'Gemma 4', kind: 'local', form: 'chat', on: true }], ...more,
 })
 const TEAM = [guest('an'), guest('minh', { name: 'Minh', computer: 'minh-desktop', lastUsedAt: null })]
-const inUse = (more: Partial<HubUse> = {}): HubUse => ({ id: 'laptop', machine: 'laptop', mark: 'guest_an', name: 'Mira', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }, { form: 'anthropic', kind: 'local' }, { form: 'chat', kind: 'local' }], ...more })
+const inUse = (more: Partial<HubUse> = {}): HubUse => ({ id: 'laptop', machine: 'laptop', mark: 'guest_an', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }, { form: 'anthropic', kind: 'local' }, { form: 'chat', kind: 'local' }], ...more })
 
 const usedWeek: Calls['used'] = async (_machine, from): Promise<HubUsedWeek> => ({
   from, first: '2026-12-02', hubs: [{ id: 'guest_an', name: 'Mira' }, { id: 'guest_old', name: null }],
@@ -75,7 +75,7 @@ export const Teammates: Story = {
     await heading(canvasElement, 'Hub on Desktop')
     const c = within(canvasElement)
     await expect(c.getByText('2 accounts. 2 teammates use it.')).toBeVisible()
-    await expect(await rows(canvasElement, 'Teammates')).toEqual(['AnOn an-macbook. Last used 2 hours ago.Remove', 'MinhOn minh-desktop. Not used yet.Remove'])
+    await expect(await rows(canvasElement, 'Teammates')).toEqual(['AnOn an-macbook. Last used 2 hours ago.Set limitRemove', 'MinhOn minh-desktop. Not used yet.Set limitRemove'])
     await expect(c.queryByText('~/.legan/bin/legan hub invite "Their name"')).toBeNull()
     await userEvent.click(c.getByRole('button', { name: 'Invite teammate' }))
     await expect(c.getByText('~/.legan/bin/legan hub invite "Their name"')).toBeVisible()
@@ -108,7 +108,7 @@ export const RemoveTeammate: Story = {
     await waitFor(async () => expect((await rows(canvasElement, 'Teammates'))[0]).toBe('AnEnds as soon as the hub hears from Legan.Removing…'))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     update(s => ({ hubs: s.hubs!.map(one => ({ ...one, guests: one.guests!.filter(each => !each.removed) })) }))
-    await waitFor(async () => expect(await rows(canvasElement, 'Teammates')).toEqual(['MinhOn minh-desktop. Not used yet.Remove']))
+    await waitFor(async () => expect(await rows(canvasElement, 'Teammates')).toEqual(['MinhOn minh-desktop. Not used yet.Set limitRemove']))
   },
 }
 
@@ -121,7 +121,7 @@ export const RemoveFails: Story = {
     await userEvent.click(dialog.getByRole('button', { name: 'Remove' }))
     await expect(await dialog.findByText('Legan can’t be reached right now. Check your connection, then try again.')).toBeInTheDocument()
     await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
-    await expect((await rows(canvasElement, 'Teammates'))[0]).toBe('AnOn an-macbook. Last used 2 hours ago.Remove')
+    await expect((await rows(canvasElement, 'Teammates'))[0]).toBe('AnOn an-macbook. Last used 2 hours ago.Set limitRemove')
   },
 }
 
@@ -164,6 +164,158 @@ export const TeammatesLongNames: Story = {
   },
 }
 
+const HALF_DAY = new Date(2026, 11, 19).toISOString()
+const MONDAY = new Date(2026, 11, 21).toISOString()
+const DAILY: HubLimit = { tokens: { max: 2_000_000, per: 'day' }, requests: 3 }
+const limited = (more: Partial<Guest> = {}) => guest('an', { limit: DAILY, used: { tokens: 1_254_300, until: HALF_DAY }, ...more })
+const first = async (canvasElement: HTMLElement) => (await rows(canvasElement, 'Teammates'))[0]
+const editor = async (canvasElement: HTMLElement, words: string) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: `${words} limit: An` }))
+  return within(await within(canvasElement).findByRole('form', { name: 'Limit for An' }))
+}
+
+export const Limited: Story = {
+  ...owns({ guests: [limited(), guest('minh', { name: 'Minh', computer: 'minh-desktop', limit: { tokens: null, requests: 1 } })] }),
+  name: 'Teammates with a limit, and what is used of it',
+  play: async ({ canvasElement }) => {
+    await expect(await rows(canvasElement, 'Teammates')).toEqual([
+      'AnOn an-macbook. Last used 2 hours ago.Limit: 2,000,000 tokens a day and 3 requests at once.Used 1,254,300 of 2,000,000 tokens today. The count starts again tomorrow, 12:00 AM.Change limitRemove',
+      'MinhOn minh-desktop. Last used 2 hours ago.Limit: 1 request at once.Change limitRemove',
+    ])
+  },
+}
+
+export const LimitReached: Story = {
+  ...owns({ guests: [limited({ limit: { tokens: { max: 500_000, per: 'week' }, requests: null }, used: { tokens: 503_118, until: MONDAY }, reached: true })] }),
+  name: 'A teammate who reached their limit, and by a little more',
+  play: async ({ canvasElement }) => {
+    await expect(await first(canvasElement)).toBe('AnOn an-macbook. Last used 2 hours ago.Limit: 500,000 tokens a week.Used 503,118 of 500,000 tokens this week. Limit reached until Dec 21, 12:00 AM.Limit reachedChange limitRemove')
+  },
+}
+
+export const LimitNotCounted: Story = {
+  ...owns({ guests: [limited({ used: null })] }),
+  name: 'A hub that can’t count tokens says so, never 0',
+  play: async ({ canvasElement }) => {
+    const row = await first(canvasElement)
+    await expect(row).toContain('The hub can’t count tokens now, so it takes no new requests from them. On Desktop, make sure that the disk has room, then run ~/.legan/bin/legan hub off and ~/.legan/bin/legan hub on.')
+    await expect(row).toContain('Can’t count')
+    await expect(row).not.toContain('Used')
+  },
+}
+
+export const LimitWaits: Story = {
+  ...owns({ guests: [limited({ wanted: { limit: { tokens: { max: 5_000_000, per: 'week' }, requests: null } } }), guest('minh', { name: 'Minh', limit: { tokens: null, requests: 2 }, wanted: { limit: null } })] }, { computers: [{ ...DESKTOP, ...AWAY }, LAPTOP] }),
+  name: 'A changed limit waits for a hub that is offline',
+  play: async ({ canvasElement }) => {
+    const [an, minh] = await rows(canvasElement, 'Teammates')
+    await expect(an).toContain('Limit: 2,000,000 tokens a day and 3 requests at once.Used 1,254,300 of 2,000,000 tokens today. The count starts again tomorrow, 12:00 AM.New limit: 5,000,000 tokens a week. Waiting for Desktop to come back. Until then, nothing changes.Changing limit…')
+    await expect(minh).toContain('Limit: 2 requests at once.The limit ends. Waiting for Desktop to come back. Until then, nothing changes.Changing limit…')
+    await expect(await editor(canvasElement, 'Change').then(form => form.getByRole('textbox', { name: 'Tokens' }))).toHaveValue('5,000,000')
+  },
+}
+
+export const LimitByCommand: Story = {
+  ...owns({ guests: [guest('an', { by: 'command' })] }),
+  name: 'A person who was let in with a command has a limit, and no Remove',
+  play: async ({ canvasElement }) => {
+    await expect(await first(canvasElement)).toBe('AnOn an-macbook. Last used 2 hours ago.They were let in with a command. To end their access, run ~/.legan/bin/legan hub forget with their name on Desktop.Set limit')
+  },
+}
+
+const { limit: _limit, ...withoutLimit } = guest('an')
+
+export const LimitsNotKnown: Story = {
+  ...owns({ guests: [withoutLimit] }),
+  name: 'A hub that can’t say which limits it has offers no control',
+  play: async ({ canvasElement }) => {
+    await expect(await rows(canvasElement, 'Teammates')).toEqual(['AnOn an-macbook. Last used 2 hours ago.Remove', 'Limits aren’t available nowLegan on Desktop hasn’t said which limits it has. It may need its next version, which it installs by itself. If this stays, check the hub on that computer.'])
+  },
+}
+
+const saving = (asked: (HubLimit | null)[]): Calls['limit'] => async (_hub, id, limit) => {
+  asked.push(limit)
+  update(s => ({ hubs: s.hubs!.map(one => ({ ...one, guests: one.guests!.map(each => each.id === id ? { ...each, wanted: { limit } } : each) })) }))
+}
+const wished: (HubLimit | null)[] = []
+
+export const SetLimit: Story = {
+  ...owns({ guests: TEAM }, {}, { limit: saving(wished) }),
+  name: 'Set a limit for a teammate',
+  play: async ({ canvasElement }) => {
+    wished.length = 0
+    const form = await editor(canvasElement, 'Set')
+    const tokens = form.getByRole('textbox', { name: 'Tokens' })
+    await expect(tokens).toHaveFocus()
+    await expect(form.queryByRole('button', { name: 'End limit' })).toBeNull()
+    await userEvent.type(tokens, '1.5')
+    await userEvent.click(form.getByRole('button', { name: 'Save limit' }))
+    await expect(form.getByRole('alert')).toHaveTextContent('Enter a whole number above 0, such as 2,000,000.')
+    await expect(wished).toEqual([])
+    await userEvent.clear(tokens)
+    await userEvent.type(tokens, '2,000,000')
+    await userEvent.type(form.getByRole('textbox', { name: 'Requests at once' }), '3{Enter}')
+    await waitFor(() => expect(wished).toEqual([{ tokens: { max: 2_000_000, per: 'week' }, requests: 3 }]))
+    await waitFor(async () => expect(await first(canvasElement)).toContain('New limit: 2,000,000 tokens a week and 3 requests at once. It applies as soon as the hub hears from Legan.'))
+    await expect(within(canvasElement).queryByRole('form')).toBeNull()
+    await expect(within(canvasElement).getByRole('button', { name: 'Change limit: An' })).toHaveFocus()
+  },
+}
+
+const ended: (HubLimit | null)[] = []
+export const EndLimit: Story = {
+  ...owns({ guests: [limited()] }, {}, { limit: saving(ended) }),
+  name: 'End a limit, or leave it as it is with Escape',
+  play: async ({ canvasElement }) => {
+    ended.length = 0
+    await editor(canvasElement, 'Change')
+    await userEvent.keyboard('{Escape}')
+    await expect(within(canvasElement).queryByRole('form')).toBeNull()
+    await expect(getRoute().path).toBe('/router/hub/desktop')
+    await userEvent.click((await editor(canvasElement, 'Change')).getByRole('button', { name: 'Save limit' }))
+    await expect(ended).toEqual([])
+    await userEvent.click((await editor(canvasElement, 'Change')).getByRole('button', { name: 'End limit' }))
+    await waitFor(() => expect(ended).toEqual([null]))
+    await waitFor(async () => expect(await first(canvasElement)).toContain('The limit ends. It applies as soon as the hub hears from Legan.'))
+  },
+}
+
+export const LimitEditor: Story = {
+  ...owns({ guests: [limited(), guest('minh', { name: 'Minh', computer: 'minh-desktop' })] }),
+  name: 'The rows that change a limit',
+  play: async ({ canvasElement }) => {
+    const form = await editor(canvasElement, 'Change')
+    await expect(form.getByRole('textbox', { name: 'Tokens' })).toHaveValue('2,000,000')
+    await expect(form.getByText('A request that is already running is finished, so they can go a little over it.')).toBeVisible()
+    await expect(form.getByText('More than this are refused until one is finished. Empty means no limit, or 8 with a token limit.')).toBeVisible()
+    await fits(canvasElement)
+  },
+}
+
+export const LimitFails: Story = {
+  ...owns({ guests: [limited()] }, {}, { limit: async () => { throw new ApiError({ code: 'network', message: '', status: 0 }) } }),
+  name: 'A limit that couldn’t be saved keeps what was typed',
+  play: async ({ canvasElement }) => {
+    const form = await editor(canvasElement, 'Change')
+    const tokens = form.getByRole('textbox', { name: 'Tokens' })
+    await userEvent.clear(tokens)
+    await userEvent.type(tokens, '9000')
+    await userEvent.click(form.getByRole('button', { name: 'Save limit' }))
+    await expect(await form.findByRole('alert')).toHaveTextContent('Legan can’t be reached right now.')
+    await expect(tokens).toHaveValue('9000')
+  },
+}
+
+const MOST = 999_999_999_999_999
+export const LimitLongNames: Story = {
+  ...owns({ guests: [guest('an', { name: LONG, computer: `${LONG}Computer`, by: 'command', limit: { tokens: { max: MOST, per: 'week' }, requests: MOST }, used: { tokens: MOST, until: MONDAY }, reached: true, wanted: { limit: { tokens: { max: MOST, per: 'day' }, requests: MOST } } })] }),
+  name: 'A limit with the longest name and numbers',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: `Change limit: ${LONG}` }))
+    await fits(canvasElement)
+  },
+}
+
 export const Used: Story = {
   ...uses(),
   name: 'The hub of another person',
@@ -201,6 +353,25 @@ export const UsedSilent: Story = {
     const c = within(canvasElement)
     await expect(await c.findByText('Doesn’t answer')).toBeVisible()
     await expect(c.getByText('Ask Mira to check the hub')).toBeVisible()
+  },
+}
+
+export const UsedLimited: Story = {
+  ...uses({ limited: { until: HALF_DAY } }),
+  name: 'Your limit on the hub of another person is reached',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText(/^Your limit starts again tomorrow, 12:00 AM\./)).toBeVisible()
+    await expect(c.getByText('Ask Mira for a higher limit, or wait')).toBeVisible()
+  },
+}
+
+export const UsedLimitPassed: Story = {
+  ...uses({ limited: { until: ago(1) } }),
+  name: 'A limit whose time has passed is no longer shown',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Online')).toBeVisible()
+    await expect(within(canvasElement).queryByText(/imit reached/)).toBeNull()
   },
 }
 
@@ -275,6 +446,19 @@ export const UsedOnRouter: Story = {
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(getRoute().path).toBe('/router'))
     await expect(getState().hubUses).toHaveLength(1)
+  },
+}
+
+export const LimitedOnRouter: Story = {
+  ...page('/router', {
+    setup: () => update(s => ({ computers: [LAPTOP], hubs: [], hubUses: [inUse({ limited: { until: '2999-01-01T12:00:00+07:00' } })], agentAccounts: [], agentRuns: [], computer: { ...s.computer, agent: 'claude', routes: { document: OF_MIRA } } })),
+    now: atClock(STORY_NOW), beforeEach: calling({}),
+  }),
+  name: 'A reached limit on Router and in What goes where',
+  play: async ({ canvasElement }) => {
+    const work = within(await within(canvasElement).findByRole('region', { name: 'What goes where' }))
+    await expect(work.getByText(/^Your limit on Mira’s hub is reached until .*\. You can ask its owner for a higher one\. New work waits for this hub\. Its owner may pay\.$/)).toBeVisible()
+    await expect(within(canvasElement).queryByRole('heading', { level: 1, name: 'Ready for work' })).toBeNull()
   },
 }
 
@@ -387,6 +571,9 @@ const phone = (id: string, title: string, text: RegExp): Story => ({
 })
 export const TeammatesOnAPhone: Story = phone('pages-router-shared-hub--teammates', 'Teammates on a phone', /an-macbook/)
 export const LongNamesOnAPhone: Story = phone('pages-router-shared-hub--teammates-long-names', 'Teammates with long names on a phone', /without a readable name/)
+export const LimitEditorOnAPhone: Story = phone('pages-router-shared-hub--limit-editor', 'The rows that change a limit, on a phone', /Save limit/)
+export const LimitLongNamesOnAPhone: Story = phone('pages-router-shared-hub--limit-long-names', 'A limit with the longest name and numbers, on a phone', /Save limit/)
+export const UsedLimitedOnAPhone: Story = phone('pages-router-shared-hub--used-limited', 'A reached limit on the hub of another person, on a phone', /higher limit/)
 export const UsedOnAPhone: Story = phone('pages-router-shared-hub--used', 'The hub of another person on a phone', /What it offers/)
 export const UsedLongNameOnAPhone: Story = phone('pages-router-shared-hub--used-long-name', 'The hub of a person with a long name on a phone', /to check the hub/)
 export const OnlyAHubOnAPhone: Story = phone('pages-router-shared-hub--only-a-hub', 'A person whose only AI is the hub of another person, on a phone', /through Mira’s hub once you choose it/)

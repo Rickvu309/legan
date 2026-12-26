@@ -14,24 +14,36 @@ export type HubJoinState = 'asked' | 'offered' | 'joined' | 'refused'
 
 export type HubCaller = { join: string; machine: string; name: string; state: HubJoinState; refusal: HubRefusal | null; lastUsedAt: string | null }
 
-export type HubGuest = { id: string; name: string | null; computer: string | null; lastUsedAt: string | null }
+export type HubLimit = { tokens: { max: number; per: 'day' | 'week' } | null; requests: number | null }
 
-export type HubUse = { id: string; machine: string; mark: string; name: string | null; state: 'answers' | 'refused' | 'silent'; forms: HubServes[] }
+export type HubGuest = {
+  id: string
+  by: 'code' | 'command'
+  name: string | null
+  computer: string | null
+  lastUsedAt: string | null
+  limit?: HubLimit | null
+  used: { tokens: number; until: string } | null
+  reached: boolean
+}
 
-export type Hub = { id: string; machine: string; on: boolean; address: string; version: string | null; accounts: HubAccount[]; callers: HubCaller[]; guests?: (HubGuest & { removed: boolean })[] }
+export type HubUse = { id: string; machine: string; mark: string; name: string | null; state: 'answers' | 'refused' | 'silent'; forms: HubServes[]; limited: { until: string } | null }
+
+export type Hub = { id: string; machine: string; on: boolean; address: string; version: string | null; accounts: HubAccount[]; callers: HubCaller[]; guests?: (HubGuest & { removed: boolean; wanted?: { limit: HubLimit | null } })[] }
 
 export type HubReport = {
   address: string
   version: string | null
   accounts: HubAccount[]
   callers: { join: string; lastUsedAt: string | null; refused: HubRefusalReason | null }[]
-  guests?: HubGuest[]
+  guests?: (HubGuest & { change: string | null })[]
 }
 
 export type HubWanted = {
   rev: string
   callers: { join: string; name: string; hash: string; address: string; state: HubJoinState }[]
   removed?: string[]
+  limits?: { guest: string; change: string; limit: HubLimit | null; was: (HubLimit | null)[] }[]
   join: { id: string; hub: { name: string; address: string }; state: HubJoinState; hash: string | null } | null
 }
 

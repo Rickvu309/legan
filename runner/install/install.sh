@@ -558,8 +558,8 @@ legan_names() {
     sources/run) printf '%s' '^(key|settings\.json|agent)$' ;;
     proxy-sessions) printf '%s' "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.json$number\$" ;;
     hub-sessions) printf '%s' '^[0-9]+-[0-9a-f]{16}$' ;;
-    hub) printf '%s' "^(errors\.log|guests\.ended\.json|(hub|accounts|callers|joined|forgotten|invites|guests|live|background|seen|usage-sent)\.json$number|lists\.(lock\.[0-9]+|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp))\$" ;;
-    hub/usage) printf '%s' "^ledger\.json$number\$" ;;
+    hub) printf '%s' "^(errors\.log|(guests|limits)\.ended\.json|(hub|accounts|callers|joined|forgotten|invites|guests|limits|live|background|seen|usage-sent)\.json$number|lists\.(lock\.[0-9]+|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp))\$" ;;
+    hub/usage) printf '%s' "^(ledger\.json$number|stopped)\$" ;;
     hub/usage/days) printf '%s' "^$day\.json$number\$" ;;
     hub/usage/records) printf '%s' "^$day\.jsonl\$" ;;
     node/link) printf '%s' "/runtime/node-v$version-(linux|darwin)-(x64|arm64)\$" ;;
