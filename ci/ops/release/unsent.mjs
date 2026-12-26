@@ -8,6 +8,7 @@ const STORED = 'app/src/lib/remote/stored.ts'
 export const BEFORE_FORM = {
   format: ['1'],
   stores: ['one', 'changes', 'documents'],
+  wrapper: ['over', 'format', 'changes'],
   drafts: ['issueDrafts', 'composerDrafts'],
   ops: ['put', 'patch'],
   fields: ['id', 'turn', 'at', 'op', 'collection', 'record', 'data', 'from', 'own', 'ask', 'rev', 'follow', 'gone', 'said'],
@@ -55,7 +56,7 @@ export function unsentLoss({ root, target, site, newest }) {
   if (!keepsUnread(root, target)) {
     const was = known.find(commit => writesNewer(root, commit))
     const may = was || !gap ? null : git(root, 'log', '--format=%H', newest, '--', FORM).split('\n').filter(Boolean).find(commit => writesNewer(root, commit))
-    const what = commit => `the waiting changes and the put-aside drafts in the newer form that ${commit.slice(0, 7)} writes`
+    const what = commit => `the drafts, waiting changes and document text in the newer form that ${commit.slice(0, 7)} writes`
     const why = `the app at ${at} deletes unsent text it cannot read`
     if (was) loss = `people would lose unsent text on their device: ${what(was)}. That version was live, and ${why}`
     else if (may) loss = `people may lose unsent text on their device: ${what(may)}. Whether that version was live is unknown, because ${gap}, and ${why}`

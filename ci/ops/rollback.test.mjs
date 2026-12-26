@@ -440,7 +440,7 @@ async function setupForms(t) {
   return { ...at, before, comments, keeps, listed, newer, newest, live, plan }
 }
 
-const LOSS = (kind, from, to, sure) => `${kind}people ${sure === true ? 'would' : 'may'} lose unsent text on their device: the waiting changes and the put-aside drafts in the newer form that ${from.slice(0, 7)} writes. ${sure === true ? 'That version was live' : `Whether that version was live is unknown, because ${sure}`}, and the app at ${to.slice(0, 7)} deletes unsent text it cannot read`
+const LOSS = (kind, from, to, sure) => `${kind}people ${sure === true ? 'would' : 'may'} lose unsent text on their device: the drafts, waiting changes and document text in the newer form that ${from.slice(0, 7)} writes. ${sure === true ? 'That version was live' : `Whether that version was live is unknown, because ${sure}`}, and the app at ${to.slice(0, 7)} deletes unsent text it cannot read`
 const NOTE = to => `note    at ${to.slice(0, 7)}, a comment deleted without a connection can come back. A comment or an edit that couldn't be saved shows there without its words, and "Dismiss" there deletes them. Until then they stay on the device, unless the browser's storage is full: then a change made there can push them out.`
 const has = (text, line) => assert.ok(text.split('\n').includes(line), `${line}\n\n${text}`)
 const PASS = '. Pass --lose-unsent-text if you accept that'
