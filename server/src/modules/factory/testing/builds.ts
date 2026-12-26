@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import type { AgentAccount, WorkAttempt, WorkAttemptContent, WorkEvidence, WorkOrder } from '../../../../../shared/index.ts'
 import type { MachineId, Module, Tx } from '../../../platform/index.ts'
-import type { TestPlatformOptions } from '../../../platform/testing/index.ts'
+import { isOutboxClaim, type TestPlatformOptions } from '../../../platform/testing/index.ts'
 import type { TestSignIn } from '../../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle, type RunSpec } from '../../machines/index.ts'
 import { runs, type RunsHandle } from '../../runs/index.ts'
@@ -113,7 +113,7 @@ export async function setupBuilds(more: Record<string, unknown> = {}, options: T
     platform.db.tx = run => tx.call(platform.db, inner => run({
       ...inner,
       query: (sql, params) => {
-        seen(sql)
+        if (!isOutboxClaim(sql)) seen(sql)
         return inner.query(sql, params)
       },
     })) as ReturnType<typeof run>
