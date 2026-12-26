@@ -9,10 +9,16 @@ export const SHAKY_DIR = 'ci-shaky'
 export const RUN_FILE = 'shaky-run.json'
 export const ARTIFACT = 'shaky'
 export const ISSUE_TITLE = 'Shaky tests and stories'
+export const LIST_AUTHOR = 'github-actions[bot]'
 export const WINDOW_DAYS = 30
 const DAY = 24 * 60 * 60 * 1000
 export const MAX_FRESH = 8
 export const READ_BUDGET_MS = 60 * 1000
+export const BODY_LIMIT = 65_000
+const SEEN_DAYS = 3
+const ERROR_CHARS = 160
+const FEWEST_ROWS = 20
+const MINUTE = 60 * 1000
 
 export function readShaky(dir) {
   if (!existsSync(dir)) return []
@@ -82,7 +88,7 @@ export function sightingOf(record, list, now = new Date()) {
   const since = now.getTime() - WINDOW_DAYS * DAY
   const seen = Object.values(list?.entries ?? {})
     .filter(entry => entry.name === record.name && sameTest(record, entry.lane))
-    .flatMap(entry => entry.times.filter(time => !time.own && Date.parse(time.at) >= since).map(time => ({ lane: entry.lane, ...time })))
+    .flatMap(entry => entry.times.filter(time => time.url && !time.own && Date.parse(time.at) >= since).map(time => ({ lane: entry.lane, ...time })))
   return seen.sort((a, b) => b.at.localeCompare(a.at))[0] ?? null
 }
 
@@ -176,12 +182,49 @@ export function merge(data, runs, now = new Date()) {
     if (!entry.times.length) delete entries[key]
   }
   for (const [artifact, at] of Object.entries(seen)) if (Date.parse(at) < since) delete seen[artifact]
-  return { entries, seen }
+  return { entries, seen, ...(data.before && { before: data.before }) }
+}
+
+export function forgetOldRuns({ entries, seen, before }, now = new Date()) {
+  const mark = Math.max(Math.floor(now.getTime() / DAY - SEEN_DAYS) * DAY, before ? Date.parse(before) : 0)
+  return { entries, seen: Object.fromEntries(Object.entries(seen).filter(([, at]) => Date.parse(at) >= mark)), before: new Date(mark).toISOString() }
+}
+
+const minuteOf = at => Math.floor(Date.parse(at) / MINUTE)
+const atOf = minute => new Date(minute * MINUTE).toISOString()
+const mapped = (object, change) => Object.fromEntries(Object.entries(object).map(([key, value]) => [key, change(value, key)]))
+
+function packed({ entries, seen, before }) {
+  const newest = Object.values(entries).flatMap(({ times }) => times.at(-1)).sort((a, b) => b.at.localeCompare(a.at))[0]
+  const pack = ({ at, url, pr, own }) => [minuteOf(at), Number(url.split('/').at(-1)), pr, own ? 1 : 0]
+  return {
+    runs: newest?.url.replace(/\d+$/, '') ?? null,
+    entries: mapped(entries, ({ times }) => {
+      const last = times.at(-1)
+      const elsewhere = times.findLast(time => time.url && !time.own)
+      const whole = [...new Set([elsewhere, last])].filter(Boolean)
+      return { earlier: times.filter(time => !whole.includes(time)).map(time => minuteOf(time.at)), whole: whole.map(pack), error: String(last.error).slice(0, ERROR_CHARS) }
+    }),
+    seen: mapped(seen, minuteOf),
+    ...(before && { before }),
+  }
+}
+
+function unpacked({ runs, entries, seen, before }) {
+  return {
+    entries: mapped(entries, ({ earlier, whole, error }, key) => ({
+      lane: key.slice(0, key.indexOf(' ')),
+      name: key.slice(key.indexOf(' ') + 1),
+      times: [...earlier.map(minute => ({ at: atOf(minute) })), ...whole.map(([minute, run, pr, own]) => ({ at: atOf(minute), url: `${runs}${run}`, pr, own: !!own, error }))].sort((a, b) => a.at.localeCompare(b.at)),
+    })),
+    seen: mapped(seen, atOf),
+    ...(before && { before }),
+  }
 }
 
 const cell = text => String(text).replaceAll('|', '\\|').replaceAll('\n', ' ')
 
-export function render(data) {
+export function render(data, shown = Infinity) {
   const rows = Object.values(data.entries)
     .map(entry => ({ ...entry, last: entry.times.at(-1) }))
     .sort((a, b) => b.times.length - a.times.length || b.last.at.localeCompare(a.last.at))
@@ -189,7 +232,8 @@ export function render(data) {
     ? [
         '| Name | Lane | Times | Last seen | Last run | Last first failure |',
         '| --- | --- | --- | --- | --- | --- |',
-        ...rows.map(row => `| \`${cell(row.name)}\` | ${row.lane} | ${row.times.length} | ${row.last.at.slice(0, 16).replace('T', ' ')} UTC | [run](${row.last.url})${row.last.pr ? ` (PR #${row.last.pr}${row.last.own ? ', its own' : ''})` : ''} | ${cell(row.last.error).slice(0, 160)} |`),
+        ...rows.slice(0, shown).map(row => `| \`${cell(row.name)}\` | ${row.lane} | ${row.times.length} | ${row.last.at.slice(0, 16).replace('T', ' ')} UTC | [run](${row.last.url})${row.last.pr ? ` (PR #${row.last.pr}${row.last.own ? ', its own' : ''})` : ''} | ${cell(row.last.error).slice(0, ERROR_CHARS)} |`),
+        ...(rows.length > shown ? ['', `${rows.length - shown} more, with fewer times, are only in the data below. \`node ci/shaky.mjs list\` prints them all.`] : []),
       ].join('\n')
     : 'Nothing has been shaky in the last 30 days.'
   return [
@@ -197,12 +241,12 @@ export function render(data) {
     '',
     table,
     '',
-    'A shaky entry that a pull request changed, or whose folder it changed, turns that pull request red, unless a run that did not touch it saw it shaky in the last 30 days (a story in any of stories, a11y and parity). Any other shaky entry passes with a mark. Make the top rows steady. `.github/workflows/shaky.yml` rewrites this issue after every ci run; read it with `node ci/shaky.mjs list`.',
+    'A shaky entry that a pull request changed, or whose folder it changed, turns that pull request red, unless a run that did not touch it saw it shaky in the last 30 days (a story in any of stories, a11y and parity). Any other shaky entry passes with a mark. Make the top rows steady. `.github/workflows/shaky.yml` rewrites this issue after every ci run; read it with `node ci/shaky.mjs list`. When the text reaches GitHub\'s limit, the tests not seen for the longest leave it first.',
     '',
     '<details><summary>Data</summary>',
     '',
     '```json',
-    JSON.stringify(data),
+    JSON.stringify(packed(data)),
     '```',
     '',
     '</details>',
@@ -210,23 +254,51 @@ export function render(data) {
   ].join('\n')
 }
 
+const fits = body => Buffer.byteLength(body) <= BODY_LIMIT
+
+function firstThatFits(from, to, bodyOf) {
+  let [low, high] = [from, to]
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2)
+    if (fits(bodyOf(middle))) high = middle
+    else low = middle + 1
+  }
+  return bodyOf(low)
+}
+
+export function renderWithinLimit(data) {
+  const lastAt = key => data.entries[key].times.at(-1).at
+  const oldestFirst = Object.keys(data.entries).sort((a, b) => lastAt(a).localeCompare(lastAt(b)))
+  const count = oldestFirst.length
+  const without = (dropped, hidden) => {
+    const gone = new Set(oldestFirst.slice(0, dropped))
+    return render({ ...data, entries: Object.fromEntries(Object.entries(data.entries).filter(([key]) => !gone.has(key))) }, count - dropped - hidden)
+  }
+  const mostHidden = Math.max(0, count - FEWEST_ROWS)
+  if (fits(without(0, mostHidden))) return firstThatFits(0, mostHidden, hidden => without(0, hidden))
+  const body = firstThatFits(0, count, dropped => without(dropped, Math.max(0, count - dropped - FEWEST_ROWS)))
+  if (!fits(body)) throw new Error('the shaky list does not fit into an issue even without a test')
+  return body
+}
+
 export function dataOf(body) {
   const block = String(body ?? '').match(/```json\n([\s\S]*?)\n```/)
   if (!block) return { entries: {}, seen: {} }
   try {
-    return JSON.parse(block[1])
+    const data = JSON.parse(block[1])
+    return 'runs' in data ? unpacked(data) : data
   } catch {
     return { entries: {}, seen: {} }
   }
 }
 
-function openIssue(repo, { call = ghCall, deadline = Infinity } = {}) {
-  const pages = call(['api', `repos/${repo}/issues?state=open&per_page=100`, '--paginate', '--jq', `.[] | select(.pull_request == null and .title == ${JSON.stringify(ISSUE_TITLE)}) | {number, body}`], { deadline })
-  return pages.split('\n').filter(Boolean).map(line => JSON.parse(line)).sort((a, b) => a.number - b.number)[0] ?? null
+function listIssue(repo, { call = ghCall, deadline = Infinity } = {}) {
+  const pages = call(['api', `repos/${repo}/issues?state=all&creator=${encodeURIComponent(LIST_AUTHOR)}&per_page=100`, '--paginate', '--jq', `.[] | select(.pull_request == null and .title == ${JSON.stringify(ISSUE_TITLE)}) | {number, state, body}`], { deadline })
+  return pages.split('\n').filter(Boolean).map(line => JSON.parse(line)).sort((a, b) => (b.state === 'open') - (a.state === 'open') || a.number - b.number)[0] ?? null
 }
 
-function newRuns(repo, seen, now, { call = ghCall, deadline = Infinity, limit = Infinity, log = console.log } = {}) {
-  const since = now.getTime() - WINDOW_DAYS * DAY
+function newRuns(repo, { seen = {}, before }, now, { call = ghCall, deadline = Infinity, limit = Infinity, log = console.log } = {}) {
+  const since = Math.max(now.getTime() - WINDOW_DAYS * DAY, before ? Date.parse(before) : 0)
   const pages = Number.isFinite(limit) ? [] : ['--paginate']
   const listed = call(['api', `repos/${repo}/actions/artifacts?name=${ARTIFACT}&per_page=100`, ...pages, '--jq', '.artifacts[] | {id, expired, created_at}'], { deadline })
     .split('\n').filter(Boolean).map(line => JSON.parse(line))
@@ -256,41 +328,37 @@ export function readList(env, { call = ghCall, now = new Date(), budget = READ_B
   try {
     const repo = env.GITHUB_REPOSITORY
     if (!repo) throw new Error('GITHUB_REPOSITORY is not set')
-    const data = dataOf(openIssue(repo, { call, deadline })?.body)
-    const runs = newRuns(repo, data.seen ?? {}, now, { call, deadline, limit: MAX_FRESH, log })
+    const data = dataOf(listIssue(repo, { call, deadline })?.body)
+    const runs = newRuns(repo, data, now, { call, deadline, limit: MAX_FRESH, log })
     return { list: merge(data, runs, now) }
   } catch (error) {
     return { listError: String(error.message).split('\n')[0].slice(0, 200) }
   }
 }
 
-function updateIssue(repo, { dryRun }) {
-  const now = new Date()
-  const issue = openIssue(repo)
+export function updateIssue(repo, { dryRun, call = ghCall, now = new Date(), log = console.log }) {
+  const issue = listIssue(repo, { call })
   const before = dataOf(issue?.body)
-  const runs = newRuns(repo, before.seen ?? {}, now)
-  const body = render(merge(before, runs, now))
-  console.log(`${runs.length} new ci run${runs.length === 1 ? '' : 's'} with a shaky entry.`)
-  if (dryRun) {
-    console.log(body)
-    return
-  }
-  if (issue && issue.body === body) return console.log(`Issue #${issue.number} is up to date.`)
+  const runs = newRuns(repo, before, now, { call, log })
+  const body = renderWithinLimit(forgetOldRuns(merge(before, runs, now), now))
+  log(`${runs.length} new ci run${runs.length === 1 ? '' : 's'} with a shaky entry.`)
+  if (dryRun) return log(body)
+  if (issue?.state === 'open' && issue.body === body) return log(`Issue #${issue.number} is up to date.`)
   const file = join(mkdtempSync(join(tmpdir(), 'shaky-body-')), 'body.md')
   writeFileSync(file, body)
   if (issue) {
-    gh('api', '-X', 'PATCH', `repos/${repo}/issues/${issue.number}`, '-F', `body=@${file}`)
-    console.log(`Updated issue #${issue.number}.`)
+    call(['api', '-X', 'PATCH', `repos/${repo}/issues/${issue.number}`, '-f', 'state=open', '-F', `body=@${file}`])
+    log(`${issue.state === 'open' ? 'Updated' : 'Reopened and updated'} issue #${issue.number}.`)
   } else {
-    console.log(gh('issue', 'create', '--repo', repo, '--title', ISSUE_TITLE, '--body-file', file).trim())
+    log(call(['issue', 'create', '--repo', repo, '--title', ISSUE_TITLE, '--body-file', file]).trim())
   }
 }
 
 function list(repo) {
-  const issue = openIssue(repo)
-  if (!issue) return console.log(`No open issue named "${ISSUE_TITLE}" yet, so nothing has been shaky since the list began.`)
-  console.log(`Issue #${issue.number}: https://github.com/${repo}/issues/${issue.number}`)
-  console.log(issue.body.split('\n<details>')[0].trimEnd())
+  const issue = listIssue(repo)
+  if (!issue) return console.log(`No issue named "${ISSUE_TITLE}" yet, so nothing has been shaky since the list began.`)
+  console.log(`Issue #${issue.number}${issue.state === 'open' ? '' : ' (closed; the next ci run opens it again)'}: https://github.com/${repo}/issues/${issue.number}`)
+  console.log(render(dataOf(issue.body)).split('\n<details>')[0].trimEnd())
 }
 
 const COMMANDS = {
