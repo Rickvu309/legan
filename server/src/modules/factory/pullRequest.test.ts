@@ -161,11 +161,11 @@ test('an accept with gaps says each one first, without the computer’s own word
   const unproved: PullRequestFacts['unproved'] = [
     { kind: 'evidence' }, { kind: 'checks' }, { kind: 'changes' },
     { kind: 'check', name: 'lint @team', status: 'not_run', reason: '/home/someone/app has no sandbox' },
-    { kind: 'check_doubt', name: 'e2e', reason: 'The agent changed /home/someone/e2e.sh.' }, { kind: 'weak_tests' }, { kind: 'unseen', files: ['secret-plan.bin'] }, { kind: 'unseen', files: ['a.bin', 'b.bin'] },
+    { kind: 'check_doubt', name: 'e2e', reason: 'The agent changed /home/someone/e2e.sh.' }, { kind: 'weak_tests' }, { kind: 'unseen', files: ['secret-plan.bin'] }, { kind: 'unseen', files: ['a.bin', 'b.bin'] }, { kind: 'unseen', files: ['a.bin'], more: 6 }, { kind: 'unread_tests', files: ['secret-plan.test.js'] }, { kind: 'unread_tests', files: ['a.test.js'], more: 3 },
     { kind: 'criterion', id: 'c1', text: 'It is **logged**.', verdict: 'unmet' }, { kind: 'criterion', id: 'c2', text: 'It stops.', verdict: null },
   ]
   const text = pullRequestBody(facts({ unproved }))
-  assert.match(text, /## Accepted without proof\n\n- The attempt sent no evidence\.\n- No checks were run on this attempt\.\n- Part of the diff was missing when this was reviewed\.\n- The check lint @\u2060team wasn’t run\.\n- e2e passed, but its result needed a look\.\n- The checks also passed without this change, so the new tests don’t show that it works\.\n- 1 changed file had no text to show in the review\.\n- 2 changed files had no text to show in the review\.\n- Not met: It is \\\*\\\*logged\\\*\\\*\.\n- Not judged: It stops\.\n\n## Acceptance criteria/)
+  assert.match(text, /## Accepted without proof\n\n- The attempt sent no evidence\.\n- No checks were run on this attempt\.\n- Part of the diff was missing when this was reviewed\.\n- The check lint @\u2060team wasn’t run\.\n- e2e passed, but its result needed a look\.\n- The checks also passed without this change, so the new tests don’t show that it works\.\n- 1 changed file had no text to show in the review\.\n- 2 changed files had no text to show in the review\.\n- 7 changed files had no text to show in the review\.\n- Legan couldn’t read 1 changed test to see if any test was switched off\.\n- Legan couldn’t read 4 changed tests to see if any test was switched off\.\n- Not met: It is \\\*\\\*logged\\\*\\\*\.\n- Not judged: It stops\.\n\n## Acceptance criteria/)
   assert.doesNotMatch(text, /someone|secret-plan|\.bin/)
   assert.doesNotMatch(pullRequestBody(facts()), /without proof/)
 })
@@ -197,4 +197,11 @@ test('only the requests that fit are written out, newest first, and an unmet cri
   assert.equal(written, some)
   assert.ok(long.includes('After attempt 100:') && !long.includes('After attempt 1:\n') && long.includes('There are more requests than fit here.'))
   assert.match(bodyOf(1), /- It is sent once\n  Reviewer: Twice for Mai\.\n  Now: \*\*Not judged\*\*/)
+})
+
+test('files that were left out of the list are counted with the ones that don’t fit here', () => {
+  const files = Array.from({ length: 60 }, (_, i) => ({ path: `src/${i}.ts`, change: 'added' as const, added: 1, removed: 0 }))
+  assert.match(pullRequestBody(facts({ files, moreFiles: 4000 })), /\n- And 4010 more\./)
+  assert.match(pullRequestBody(facts({ files: files.slice(0, 2), moreFiles: 7 })), /1\.ts \(added\)\n- And 7 more\./)
+  assert.doesNotMatch(pullRequestBody(facts({ files: files.slice(0, 50) })), /And .* more/)
 })
