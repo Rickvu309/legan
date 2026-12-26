@@ -1063,6 +1063,25 @@ test('a value stayed true from the last change that made it something else, and 
   assert.equal((await since(8))?.from, 100)
 })
 
+test('whether a value stayed true through one revision needs only the current record', async () => {
+  const a = account()
+  const asked: string[] = []
+  const tx = { query: (sql: string, params?: unknown[]) => {
+    asked.push(sql)
+    return platform.db.query(sql, params)
+  } } as unknown as Tx
+  const since = (rev: number) => ws.trueSince(a, 'choices', 's-1', ['value', 'on'], rev, { tx })
+  await ws.mutate(a, 'browser', [choice(true), choice(true)])
+  assert.deepEqual(await since(1), { rev: 2, now: true, from: 1 })
+  assert.equal(asked.length, 1)
+  assert.match(asked[0]!, /workspace_records/)
+  await ws.mutate(a, 'browser', [choice(false), choice(true)])
+  assert.deepEqual(await since(2), { rev: 4, now: true, from: 3 })
+  assert.ok(asked.some(sql => sql.includes('workspace_changes')))
+  await platform.db.query(`delete from workspace_changes where account_id = $1 and rev = 3`, [a])
+  assert.deepEqual(await since(2), { rev: 4, now: true, from: 3 })
+})
+
 type PlanNode = { 'Relation Name'?: string; 'Actual Rows'?: number; 'Actual Loops'?: number; 'Rows Removed by Filter'?: number; Plans?: PlanNode[] }
 
 const rowsReadOf = (node: PlanNode): number => (node['Relation Name'] === 'workspace_changes' ? ((node['Actual Rows'] ?? 0) + (node['Rows Removed by Filter'] ?? 0)) * (node['Actual Loops'] ?? 1) : 0) + (node.Plans ?? []).reduce((sum, one) => sum + rowsReadOf(one), 0)

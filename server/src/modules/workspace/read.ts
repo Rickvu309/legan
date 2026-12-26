@@ -209,6 +209,7 @@ export async function readTrueSince(q: Queryable, accountId: AccountId, collecti
   if (!record) return null
   const { now } = record, rev = Number(record.rev)
   if (!now || since === null || since >= rev) return { rev, now, from: rev }
+  if (since === rev - 1 && Number.isSafeInteger(rev)) return { rev, now, from: since }
   const { rows: [walked] } = await q.query<{ held: string }>(
     `with recursive walk as (
        select 9223372036854775807::bigint as first, $6::bigint + 1 as held, false as broken
