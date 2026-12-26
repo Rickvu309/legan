@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { newTests, rulesOf, touchedBy, touchedIn } from '../facts.mjs'
-import { must } from '../work.mjs'
+import { newTests, rulesOf, touchedBy } from '../facts.mjs'
+import { fileReader } from '../git.mjs'
 import { FIX, SLOW_BUILD, UNIX, builder, plainly } from './builder.mjs'
 import { commit, repository, run } from './git-fixture.mjs'
 import { eventually } from './harness.mjs'
@@ -170,7 +171,7 @@ test('what a file does to the tests is read from the change', async () => {
   assert.ok(JSON.stringify(listed).length < 45000 && listed[0].how === 'deleted')
 })
 
-test('test evidence keeps Git blob boundaries and falls back for unusual paths, missing objects and oversized batches', UNIX, async t => {
+test('test evidence keeps Git blob boundaries, also for unusual paths, missing objects and oversized batches', UNIX, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-facts-'))
   t.after(() => rmSync(dir, REMOVE))
   const old = 'test/a: b.js'
@@ -186,27 +187,29 @@ test('test evidence keeps Git blob boundaries and falls back for unusual paths, 
     'test/empty.js': '',
     'test/big.js': big,
   })
-  const reads = []
-  const mine = async args => {
-    reads.push(args.at(-1))
-    return must(args, { cwd: folder })
+  const trace = join(dir, 'trace')
+  const reads = () => {
+    const seen = existsSync(trace) ? [...readFileSync(trace, 'utf8').matchAll(/built-in: git cat-file (\S+)/g)].map(([, how]) => how) : []
+    rmSync(trace, { force: true })
+    return seen
   }
-  const check = (files, own = folder, signal) => touchedIn(files, rulesOf([]), { base, head }, { own, mine }, { signal })
+  const idsAt = commit => new Map(run(folder, 'ls-tree', '-r', '-z', commit).split('\0').filter(Boolean).map(line => [line.slice(line.indexOf('\t') + 1), line.split(/[ \t]/)[2]]))
+  const [before, after] = [base, head].map(idsAt)
+  const check = (files, own = folder, signal) => {
+    const read = fileReader({ cwd: own, env: { GIT_TRACE: trace }, signal })
+    const textIn = ids => path => read(ids.get(path) ?? '1'.repeat(40))
+    return touchedBy(files, rulesOf([]), { before: textIn(before), after: textIn(after) })
+  }
   const changed = [{ path: 'test/gone.js', change: 'deleted' }, { path: renamed, from: old, change: 'renamed' }, { path: newline, change: 'added' }, { path: 'test/empty.js', change: 'added' }, { path: 'package.json', change: 'modified' }]
   const expected = [{ path: 'package.json', how: 'decides' }, { path: renamed, how: 'switched_off' }, { path: newline, how: 'switched_off' }, { path: 'test/gone.js', how: 'deleted' }, { path: 'test/empty.js', how: 'added' }]
-  assert.deepEqual(await check(changed), expected)
-  assert.deepEqual(reads.splice(0), [`${head}:${newline}`])
+  assert.deepEqual([await check(changed), reads()], [expected, ['--batch-check', '--batch']])
   const added = path => ({ path, change: 'added' })
-  for (const path of ['test/absent.js', 'test/big.js']) {
-    assert.deepEqual(await check([added(path), added(renamed)]), path.endsWith('big.js')
-      ? [{ path, how: 'switched_off' }, { path: renamed, how: 'switched_off' }]
-      : [{ path: renamed, how: 'switched_off' }, { path, how: 'added' }])
-    assert.deepEqual(reads.splice(0), [`${head}:${path}`, `${head}:${renamed}`])
-  }
-  assert.deepEqual(await check(changed, join(dir, 'missing')), expected)
-  assert.equal(reads.splice(0).length, 6)
+  const unread = path => ({ path, how: 'decides' })
+  assert.deepEqual([await check([added('test/absent.js'), added(renamed)]), reads()], [[unread('test/absent.js'), { path: renamed, how: 'switched_off' }], ['--batch-check', '--batch']])
+  assert.deepEqual([await check([added('test/big.js'), added(renamed)]), reads()], [['test/big.js', renamed].map(path => ({ path, how: 'switched_off' })), ['--batch-check', 'blob', '--batch']])
+  assert.deepEqual(await check(changed, join(dir, 'missing')), [unread(renamed), unread(newline), unread('test/empty.js'), unread('package.json'), { path: 'test/gone.js', how: 'deleted' }])
   await assert.rejects(check(changed, folder, AbortSignal.abort()), { name: 'AbortError' })
-  assert.deepEqual(reads, [])
+  assert.deepEqual(reads(), [])
 })
 
 const listOf = places => ['Done.', '```legan', JSON.stringify({ criteria: [{ n: 1, claim: 'done', places }] }), '```'].join('\n')
@@ -227,4 +230,72 @@ test('the result of an ordinary build is the same, letter for letter', UNIX, asy
     },
     said: { criteria: [{ n: 1, claim: 'done', places: [{ path: 'src/sum.js', found: true }, { path: 'test/old.sh', found: true }, { path: 'src/none.js', found: false }] }], decisions: [], differs: [], notRun: [], missing: [], alsoFound: [] },
   }))
+})
+
+function reading(t, texts, options = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-reading-'))
+  t.after(() => rmSync(dir, REMOVE))
+  const { folder, first } = repository(dir, 'app', texts)
+  const ids = new Map(run(folder, 'ls-tree', '-r', '-z', first).split('\0').filter(Boolean).map(line => line.split(/\t([^]*)/, 2)).map(([facts, path]) => [path, facts.split(' ')[2]]))
+  const trace = join(dir, 'trace')
+  const said = []
+  const read = fileReader({ cwd: folder, env: { GIT_TRACE: trace }, log: line => said.push(line), ...options })
+  return {
+    said, read: path => read(ids.get(path) ?? null), texts: paths => Promise.all(paths.map(path => read(ids.get(path) ?? null))),
+    starts: () => existsSync(trace) ? readFileSync(trace, 'utf8').split('\n').filter(line => line.includes('trace: built-in: git')).length : 0,
+    tear(path) {
+      const id = ids.get(path)
+      const object = join(folder, '.git/objects', id.slice(0, 2), id.slice(2))
+      chmodSync(object, 0o600)
+      truncateSync(object, 2000)
+    },
+  }
+}
+const longTexts = count => Object.fromEntries(Array.from({ length: count }, (_, n) => [`${n}.test.js`, randomBytes(9000).toString('hex')]))
+
+test('changed files are read together, whatever their texts are', UNIX, async t => {
+  const texts = { 'a.js': 'one\n', 'empty.js': '', 'blank.js': '\n \n', 'tên tệp ế.js': 'Một câu dài 👩‍🚀\n\nb blob 5\nxxxxx', 'with\nline.js': 'odd', 'last.js': '\n'.repeat(100) }
+  const r = reading(t, texts)
+  assert.deepEqual(await r.texts([...Object.keys(texts), 'none.js']), [...Object.values(texts).map(text => text.trim()), null])
+  assert.equal(r.starts(), 2, 'the sizes and the texts')
+})
+
+test('files are read together only up to a size, and a larger one alone', UNIX, async t => {
+  const texts = { 'a.js': 'a'.repeat(60), 'b.js': 'b'.repeat(60), 'large.js': 'c'.repeat(101), 'd.js': 'd'.repeat(40) }
+  const r = reading(t, texts, { together: 100 })
+  assert.deepEqual(await r.texts(Object.keys(texts)), Object.values(texts))
+  assert.equal(r.starts(), 4, 'the sizes, one file, the large one, and two that fit together')
+})
+
+test('a file that Git cannot read takes no other with it, and reading ends after a number of them', UNIX, async t => {
+  const few = longTexts(12)
+  const one = reading(t, few)
+  one.tear('3.test.js')
+  assert.deepEqual(await one.texts(Object.keys(few)), Object.values(few).map((text, n) => n === 3 ? null : text))
+  assert.deepEqual([one.starts(), one.said], [3, ['couldn\'t read a changed file']])
+  const many = longTexts(40)
+  const most = reading(t, many)
+  for (const path of Object.keys(many).slice(5)) most.tear(path)
+  assert.deepEqual(await most.texts(Object.keys(many)), Object.values(many).map((text, n) => n < 5 ? text : null))
+  assert.deepEqual([most.starts(), most.said.length, most.said.at(-1)], [21, 20, 'couldn\'t read a changed file, and reads no more of them'])
+})
+
+test('Stop ends the reading, and Git is not started again', UNIX, async t => {
+  const stop = new AbortController()
+  const texts = longTexts(5)
+  const r = reading(t, texts, { signal: stop.signal })
+  await r.texts(Object.keys(texts))
+  const before = r.starts()
+  stop.abort()
+  const files = Array.from({ length: 1000 }, (_, n) => ({ path: `${n % 5}.test.js`, change: 'modified' }))
+  await assert.rejects(touchedBy(files, rulesOf([]), { before: r.read, after: r.read }), { name: 'AbortError' })
+  assert.equal(r.starts(), before)
+})
+
+test('a test that could not be read, before or after, is one to look at', async () => {
+  const files = [{ path: 'package.json', change: 'modified' }, { path: 'a.test.js', change: 'modified' }, { path: 'b.test.js', change: 'added' }, { path: 'c.test.js', change: 'deleted' }]
+  const looked = (before, after) => touchedBy(files, rulesOf([]), { before: async () => before, after: async () => after })
+  const unread = [{ path: 'package.json', how: 'decides' }, { path: 'a.test.js', how: 'decides' }, { path: 'b.test.js', how: 'decides' }, { path: 'c.test.js', how: 'deleted' }]
+  assert.deepEqual([await looked(null, null), await looked('', null)], [unread, unread])
+  assert.deepEqual((await looked(null, '')).map(({ how }) => how), ['decides', 'decides', 'deleted', 'added'])
 })

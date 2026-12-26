@@ -1,5 +1,4 @@
 import { basename, matchesGlob } from 'node:path'
-import { git } from './git.mjs'
 
 const TEST_FOLDER = /(?:^|\/)(?:tests?|__tests__|specs?|e2e|fixtures?|__fixtures__|mocks?|__mocks__)\//i
 const TEST_FILE = /(?:\.|_|-)(?:test|spec)s?\.[^/]+$|(?:^|\/)test_[^/]*$|(?:^|\/)[^/]+(?:Test|Tests|Spec)\.(?:java|kt|kts|scala|cs|fs|swift|php|groovy)$/
@@ -16,6 +15,8 @@ const SWITCHES_OFF = new RegExp([
 ].join('|'), 'gm')
 const WEIGHT = ['decides', 'switched_off', 'deleted', 'changed', 'added']
 const MAX_BYTES = 40 * 1024
+const OWN_BYTES = MAX_BYTES / WEIGHT.length
+const AT_ONCE = 200
 
 const words = command => command.split(/[\s;&|()<>"'`=]+/).map(word => word.replace(/^\.\//, '')).filter(Boolean)
 
@@ -34,62 +35,40 @@ const scriptsOf = text => {
     return text
   }
 }
-const switchedOff = text => text.match(SWITCHES_OFF)?.length ?? 0
+const offIn = text => text === null ? null : text.match(SWITCHES_OFF)?.length ?? 0
 
-const removedTest = ({ path, from, change }, isTest) => (change === 'deleted' || (from && !isTest(path))) && isTest(from ?? path)
+const sizeOf = item => Buffer.byteLength(JSON.stringify(item)) + 1
+const startWithin = (items, room) => items.filter(item => sizeOf(item) < room && (room -= sizeOf(item)))
 
-async function testBlobs(names, options) {
-  const texts = new Map()
-  const batch = names.filter(name => !/[\r\n]/.test(name))
-  if (batch.length < 2) return texts
-  const input = batch.map(name => `${name}\n`).join('')
-  const { ok, stdout } = await git(['cat-file', '--batch'], { ...options, input, encoding: 'buffer', maxBuffer: 8 * 1024 * 1024 })
-  options.signal?.throwIfAborted()
-  if (!ok) return texts
-  let at = 0
-  for (const name of batch) {
-    const start = stdout.indexOf(10, at) + 1
-    if (!start) break
-    const header = /^[0-9a-f]+ blob (\d+)$/.exec(stdout.toString('latin1', at, start - 1))
-    if (!header) break
-    const end = start + Number(header[1])
-    if (stdout[end] !== 10) break
-    texts.set(name, stdout.toString('utf8', start, end).trim())
-    at = end + 1
-  }
-  return texts
-}
-
-export async function touchedIn(files, rules, { base, head }, { mine, own, env }, options) {
-  const names = []
-  for (const file of files) {
-    if (removedTest(file, rules.isTest)) continue
-    const { path, from, change } = file
-    if (!rules.isTest(path) && basename(path) !== 'package.json') continue
-    if (change !== 'added') names.push(`${base}:${from ?? path}`)
-    if (change !== 'deleted') names.push(`${head}:${path}`)
-  }
-  const texts = await testBlobs(names, { cwd: own, env, ...options })
-  const textAt = commit => path => texts.get(`${commit}:${path}`) ?? mine(['cat-file', 'blob', `${commit}:${path}`]).catch(() => {
-    options.signal?.throwIfAborted()
-    return ''
-  })
-  return touchedBy(files, rules, { before: textAt(base), after: textAt(head) })
+function withinRoom(touched) {
+  const kept = new Set(WEIGHT.flatMap(kind => startWithin(touched.filter(({ how }) => how === kind), OWN_BYTES)))
+  const left = MAX_BYTES - [...kept].reduce((sum, item) => sum + sizeOf(item), 0)
+  for (const item of startWithin(touched.filter(item => !kept.has(item)), left)) kept.add(item)
+  return touched.filter(item => kept.has(item))
 }
 
 export async function touchedBy(files, { isTest, decides }, { before, after }) {
-  const touched = []
-  for (const file of files) {
+  async function scriptsChanged(file) {
+    const { path, from, change } = file
+    const [old, now] = await Promise.all([change === 'added' ? '{}' : before(from ?? path, file), change === 'deleted' ? '{}' : after(path, file)])
+    return old === null || now === null || scriptsOf(old) !== scriptsOf(now)
+  }
+
+  async function howOf(file) {
     const { path, from, change } = file
     const old = from ?? path
-    if (removedTest(file, isTest)) touched.push({ path: old, how: 'deleted' })
-    else if (isTest(path)) {
-      const off = switchedOff(await after(path)) > (change === 'added' ? 0 : switchedOff(await before(old)))
-      touched.push({ path, how: off ? 'switched_off' : change === 'added' ? 'added' : 'changed' })
-    } else if (basename(path) === 'package.json' ? scriptsOf(change === 'added' ? '{}' : await before(old)) !== scriptsOf(change === 'deleted' ? '{}' : await after(path)) : decides(path) || decides(old)) touched.push({ path, how: 'decides' })
+    if (isTest(old) && (change === 'deleted' || (from && !isTest(path)))) return { path: old, how: 'deleted' }
+    if (isTest(path)) {
+      const [then, now] = (await Promise.all([change === 'added' ? '' : before(old, file), after(path, file)])).map(offIn)
+      if (now === null || then === null) return { path, how: 'decides' }
+      return { path, how: now > then ? 'switched_off' : change === 'added' ? 'added' : 'changed' }
+    }
+    return (basename(path) === 'package.json' ? await scriptsChanged(file) : decides(path) || decides(old)) ? { path, how: 'decides' } : null
   }
-  let room = MAX_BYTES
-  return touched.sort((a, b) => WEIGHT.indexOf(a.how) - WEIGHT.indexOf(b.how)).filter(item => (room -= Buffer.byteLength(JSON.stringify(item)) + 1) > 0)
+
+  const touched = []
+  for (let at = 0; at < files.length; at += AT_ONCE) touched.push(...(await Promise.all(files.slice(at, at + AT_ONCE).map(howOf))).filter(Boolean))
+  return withinRoom(touched.sort((a, b) => WEIGHT.indexOf(a.how) - WEIGHT.indexOf(b.how)))
 }
 
 export const newTests = (files, { isTest }) => files.filter(({ path, change }) => change !== 'deleted' && isTest(path)).map(({ path }) => path)
