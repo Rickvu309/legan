@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, delimiter, extname, join, resolve, sep } from 'node:path'
@@ -326,7 +326,17 @@ export async function playStill(rest, shootAgain) {
 }
 
 export function reusableStorybook(storybook, base) {
-  return Boolean(storybook && basename(storybook) === base && existsSync(join(storybook, 'iframe.html')) && storyIds(storybook))
+  if (!storybook || basename(storybook) !== base || !storyIds(storybook)) return false
+  try {
+    const html = readFileSync(join(storybook, 'iframe.html'), 'utf8')
+    if (!html.includes('id="storybook-root"') || !html.includes('</html>')) return false
+    const bundle = html.match(/<script\b[^>]*\bsrc="(?:\.\/|\/)?(assets\/iframe-[\w-]+\.js)"/)?.[1]
+    if (!bundle) return false
+    const file = statSync(join(storybook, bundle))
+    return file.isFile() && file.size > 0
+  } catch {
+    return false
+  }
 }
 
 async function buildBefore({ needs, base, root, scratch, storybook }) {
