@@ -80,10 +80,10 @@
 .iss-body { position: relative; overflow: auto; }
 .iss-page .crumb-item:first-child, .iss-crumb-id { flex: none; }
 .iss-crumb-record { display: inline-flex; }
-.iss-crumb-title { overflow: hidden; text-overflow: ellipsis; }
+.iss-crumb-title { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .star.on .ico svg path { fill: var(--pending); stroke: var(--pending); }
 .iss-crumb-team { display: inline-flex; align-items: center; gap: 6px; }
-.iss-crumb-team-name { overflow: hidden; text-overflow: ellipsis; }
+.iss-crumb-team-name { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .iss-crumb-id { margin-right: 8px; }
 .iss-pager { display: flex; align-items: center; gap: var(--space-0-5); }
 .iss-pager-at { margin-inline-end: var(--space-1-5); font-size: var(--text-sm); color: var(--caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
