@@ -77,7 +77,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
 
   async function allocate(accountId: AccountId, tx?: Tx): Promise<{ id: string; team: string | null }> {
     const teams = await records.list(accountId, 'teams', { tx })
-    const issueIds = await records.everyId(accountId, 'issues', tx)
+    const issueIds = await records.everyId(accountId, 'issues', { tx })
     const team = teams.find(t => t.data && !t.deleted && !t.data['archived'] && t.data['joined'] !== false) ?? null
     const key = typeof team?.data?.['key'] === 'string' && team.data['key'] ? team.data['key'] : 'ISS'
     let last = 0

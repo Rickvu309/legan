@@ -6,7 +6,7 @@ import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { gzipSync } from 'node:zlib'
 import { LIMITS, createDoor } from '../hub.mjs'
-import { ask, begin, bytesOf, freePort, listen, standInProvider } from './hub-provider.mjs'
+import { HUBS_SAY, ask, begin, bytesOf, freePort, listen, standInProvider } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
 
 const KEY = 'made-up-provider-key-0123456789'
@@ -310,7 +310,7 @@ for (const [name, headers] of [['with a length', { 'content-length': 1000 }], ['
 }
 
 const MANAGEMENT = ['/v0/management/config', '/v0/management/auth-files', '/v0/management/api-call', '/v8/management/usage', '/management.html', '/keep-alive', '/v1/tunnel', '/plugins', '/plugin/x', '/credentials/download', '/oauth/callback', '/config']
-const ELSEWHERE = ['/', '/v1', '/v1/chat/completions', '/v1beta/models/x', '/backend-api/codex/responses', '/v1/files', '/v1/models/m', '/v1/responses/abc', '/healthz']
+const ELSEWHERE = ['/', '/v1', '/v1/chat', '/v1/completions', '/hub/join', '/hub/me', '/v1beta/models/x', '/backend-api/codex/responses', '/v1/files', '/v1/models/m', '/v1/responses/abc', '/healthz']
 const SPELLINGS = ['//v1/messages', '/v1//messages', '/v1/messages/', '/V1/messages', '/v1/%6dessages', '/v1/x/../messages', '/./v1/messages', '/v1/messages;x', '/v1/messages/../../v0/management/config', '/v1/messages%3Fbeta', '/v1\\messages', 'http://127.0.0.1/v1/messages', '/constructor']
 
 test('every path that is not on the list is refused, for every method, in the form of the caller', async t => {
@@ -318,12 +318,13 @@ test('every path that is not on the list is refused, for every method, in the fo
   for (const path of [...MANAGEMENT, ...ELSEWHERE, ...SPELLINGS]) {
     for (const method of ['GET', 'POST', 'PUT', 'DELETE']) assert.equal((await ask(port, { method, path })).status, 404, `${method} ${path}`)
   }
-  for (const [method, path] of [['GET', '/v1/messages'], ['PUT', '/v1/messages'], ['GET', '/v1/responses'], ['POST', '/v1/models'], ['DELETE', '/v1/models'], ['OPTIONS', '/v1/messages'], ['HEAD', '/v1/models']]) {
+  for (const [method, path] of [['GET', '/v1/messages'], ['PUT', '/v1/messages'], ['GET', '/v1/responses'], ['POST', '/v1/models'], ['DELETE', '/v1/models'], ['OPTIONS', '/v1/messages'], ['HEAD', '/v1/models'], ['GET', '/v1/chat/completions']]) {
     assert.equal((await ask(port, { method, path })).status, 404, `${method} ${path}`)
   }
-  const claude = JSON.parse((await ask(port, { path: '/v1/chat/completions', headers: { 'anthropic-version': '2023-06-01' } })).body)
+  const claude = JSON.parse((await ask(port, { path: '/v1/files', headers: { 'anthropic-version': '2023-06-01' } })).body)
   assert.deepEqual([claude.type, claude.error.type], ['error', 'not_found_error'])
-  assert.equal(JSON.parse((await ask(port, { path: '/v1/chat/completions' })).body).type, undefined)
+  const other = JSON.parse((await ask(port, { path: '/v1/files' })).body)
+  assert.deepEqual([other.type, other.error.message, claude.error.message], [undefined, HUBS_SAY, HUBS_SAY])
   assert.equal(provider.requests.length, 0)
   assert.equal((await ask(port, { body: '{}' })).status, 200, 'the same door answers a path on the list')
 })

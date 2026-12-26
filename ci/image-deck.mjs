@@ -1,12 +1,11 @@
 const { createEngine, missedPicture } = await import(new URL('src/modules/decks/engine.ts', `file://${process.cwd()}/`))
 const ended = []
 const log = { info: (event, fields) => ended.push({ event, ...fields }), warn: (event, fields) => ended.push({ event, ...fields }) }
-const engine = createEngine({ working: 4, awake: 8, memoryMb: 700 }, log)
-const deck = await engine.start('Image check')
-let latest = deck
+const engine = createEngine({ working: 2, awake: 8, memoryMb: 700, togetherMb: 1_940 }, log)
+let latest = null
 const call = async (name, args) => {
   const reply = await engine.request({
-    runId: 'image', rev: 0, deck: async () => deck, open: async () => true, signal: undefined,
+    runId: 'image', rev: 0, deck: start => start('Image check'), open: async () => true, signal: undefined,
     request: { url: 'https://legan.app/api/decks/tools', method: 'POST', headers: [['content-type', 'application/json'], ['accept', 'application/json, text/event-stream'], ['mcp-protocol-version', '2025-06-18']], body: new TextEncoder().encode(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })) },
   })
   if (reply.changed) latest = reply.changed

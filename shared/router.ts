@@ -12,7 +12,7 @@ export type HubBecause = 'no_sign_in' | 'no_sign_in_there'
 
 export type SourcePick = ({ source: string; agent?: AgentId } | { source?: null; agent: AgentId }) & { model?: string | null; machine?: string | null }
 
-export type SourceState = 'ready' | 'offline' | 'paused' | 'agent_missing' | 'agent_not_ready' | 'agent_outdated' | 'runner_outdated' | 'windows' | 'signed_out' | 'expired' | 'changed' | 'disconnected' | 'hub_off' | 'source_removed' | 'source_off' | 'sources_off' | 'key_refused' | 'company_settings'
+export type SourceState = 'ready' | 'offline' | 'paused' | 'agent_missing' | 'agent_not_ready' | 'agent_outdated' | 'runner_outdated' | 'windows' | 'signed_out' | 'expired' | 'changed' | 'disconnected' | 'hub_off' | 'hub_limit' | 'source_removed' | 'source_off' | 'sources_off' | 'key_refused' | 'company_settings'
 
 export type OwnSourceKind = 'key' | 'local'
 
@@ -43,6 +43,7 @@ export type SourcePlace = {
   version?: string | null
   shares: boolean
   hub?: string
+  guest?: true
   off?: true
   custom?: { kind: OwnSourceKind; model: string | null }
 }

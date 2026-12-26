@@ -70,8 +70,9 @@ export type WorkspaceHandle = {
   mutateInParts(accountId: AccountId, mutations: readonly Mutation[]): Promise<MutationResult[] | null>
   snapshot(accountId: AccountId): Promise<Snapshot>
   get<C extends string>(accountId: AccountId, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
-  everyId(accountId: AccountId, collection: string, q?: Queryable): Promise<string[]>
+  everyId(accountId: AccountId, collection: string, options?: Reading): Promise<string[]>
   list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
+  issueCandidates(accountId: AccountId, options: { ids: readonly string[]; dueBy: string; fields: readonly string[] }): Promise<WorkspaceRecord<'issues'>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number }): Promise<ChangesSince>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   policy(collection: string, rules: Policy): void
@@ -124,8 +125,9 @@ export const workspace: Module<WorkspaceHandle> = {
       mutateInParts: (accountId, mutations) => applyInParts(platform.db, rules, accountId, mutations, part => handle.mutate(accountId, 'browser', part)),
       snapshot: accountId => readSnapshot(platform.db, accountId),
       get: (accountId, collection, id, options = {}) => readOne(options.tx ?? platform.db, accountId, collection, id),
-      everyId: (accountId, collection, q = platform.db) => readIds(q, accountId, collection),
+      everyId: (accountId, collection, options = {}) => readIds(options.tx ?? platform.db, accountId, collection),
       list: (accountId, collection, options = {}) => readList(options.tx ?? platform.db, accountId, collection, options),
+      issueCandidates: (accountId, { ids, dueBy, fields }) => readList(platform.db, accountId, ISSUES_COLLECTION, { ids, fields }, dueBy),
       changesSince: (accountId, after, options = {}) => readChanges(platform.db, accountId, after, Math.min(options.limit ?? LIMITS.changesPerRead, LIMITS.changesPerRead)),
       subscribe: subscriptions.subscribe,
       listenerCount: subscriptions.count,

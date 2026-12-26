@@ -45,7 +45,7 @@ function setup(t) {
         if (answer === 'before') throw new Unreachable('gone')
         ctx.calls.push(structuredClone(body))
         if (answer) throw answer
-        if (ctx.refuses?.(body)) throw new Refused(400, 'invalid_request', 'Not this.')
+        if (ctx.refuses?.(body)) throw new Refused(ctx.status ?? 400, 'refused', 'Not this.')
       },
     },
   }
@@ -141,6 +141,16 @@ test('a year goes out in calls that the server takes, and a day it never takes s
   ctx.refuses = ({ days }) => days.some(({ day }) => day === daysAgo(1))
   assert.deepEqual(daysOf(await ctx.once()), [[daysAgo(0), daysAgo(1), daysAgo(2)], [daysAgo(0)], [daysAgo(1)], [daysAgo(2)]])
   assert.deepEqual(ctx.lines, [`hub: Legan didn’t take the count of ${daysAgo(1)}: Not this.`])
+})
+
+test('a count that is too large for one call goes out day by day, and only the day that is too large alone waits', async t => {
+  const ctx = setup(t)
+  ctx.status = 413
+  ctx.totals.days = Object.fromEntries([0, 1, 2].map(ago => [daysAgo(ago), [total()]]))
+  ctx.refuses = ({ days }) => days.length > 1 || days[0].day === daysAgo(1)
+  assert.deepEqual(daysOf(await ctx.once()), [[daysAgo(0), daysAgo(1), daysAgo(2)], [daysAgo(0)], [daysAgo(1)], [daysAgo(2)]])
+  assert.deepEqual(ctx.lines, [`hub: Legan didn’t take the count of ${daysAgo(1)}: Not this.`])
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(ctx.file, 'utf8')).days).sort(), [daysAgo(2), daysAgo(0)])
 })
 
 test('a day that was refused is tried again after a while and after a new start, with one line in the log', async t => {

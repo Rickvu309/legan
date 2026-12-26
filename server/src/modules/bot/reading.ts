@@ -47,12 +47,12 @@ const text = (parts: readonly (string | null | undefined | false)[]): string => 
 
 function openProject(project: Project, marked: boolean): Opened {
   const attached = filesOf(project.files)
-  const notes = (project.files ?? []).filter(file => file.text || file.excerpt?.length)
+  const listed = project.files ?? []
   return {
     given: [project.id],
-    outside: notes.length > 0 || marked,
+    outside: listed.some(file => file.text || file.excerpt?.length) || marked,
     files: attached,
-    text: text([`${project.id} | project | ${project.status}\n${project.name}`, project.summary, project.description, fileLines(attached), ...notes.map(file => `From ${safeTitle(file.name)}:\n${file.excerpt?.join('\n') ?? file.text}`)]),
+    text: text([`${project.id} | project | ${project.status}\n${project.name}`, project.summary, project.description, fileLines(attached), ...listed.map(file => !!file.excerpt?.length && `From ${safeTitle(file.name)}:\n${file.excerpt.join('\n')}`)]),
   }
 }
 
@@ -66,10 +66,10 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
 
   const ownDocuments = (accountId: AccountId, ids: string[], fields?: string[]) => readableDocuments({ records, documents }, db, accountId, ids, { fields })
 
-  async function wordsOfDocument(doc: Doc): Promise<string> {
+  async function wordsOfDocument(accountId: AccountId, doc: Doc): Promise<string> {
     if (doc.design) return (await decks.outline(doc.design as Parameters<DecksHandle['outline']>[0])).map(({ title, texts, notes }, i) => text([`Slide ${i + 1}: ${title}`, ...texts, notes && `Notes: ${notes}`])).join('\n\n')
     if (doc.slides) return doc.slides.map(({ title, body, notes, columns, table }, i) => text([`Slide ${i + 1}: ${title}`, body, ...(columns ?? []).map(column => `${column.heading}\n${column.text}`), table && [table.columns, ...table.rows].map(row => row.join(' | ')).join('\n'), notes && `Notes: ${notes}`])).join('\n\n')
-    return documents.markdown(doc.body ?? [])
+    return (await documents.markdown(accountId, [doc.body ?? []])).join('')
   }
 
   async function endOf(accountId: AccountId, issue: string): Promise<{ text: string; outside: boolean; given: string[] } | null> {
@@ -118,7 +118,7 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
     const [issue] = await issuesOf(accountId, { ids: [id] })
     if (issue) return openIssue(accountId, issue)
     const [found] = await ownDocuments(accountId, [id])
-    if (found) return { given: [found.doc.id], files: [], outside: found.outside, text: text([`${found.doc.id} | ${found.doc.sample ? 'sample document' : 'document'}\n${found.doc.title}`, await wordsOfDocument(found.doc)]) }
+    if (found) return { given: [found.doc.id], files: [], outside: found.outside, text: text([`${found.doc.id} | ${found.doc.sample ? 'sample document' : 'document'}\n${found.doc.title}`, await wordsOfDocument(accountId, found.doc)]) }
     const [project] = await own<Project>(accountId, 'projects', { ids: [id] })
     return project ? openProject(project, isOutside(project)) : null
   }
@@ -154,7 +154,8 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
       if (file !== null) {
         const read = opened.files.some(one => one.id === file) ? await files.text(accountId, file as FileId) : null
         if (!read) return null
-        words = read.lines.map(line => line.text).join('\n') || 'No text could be read from this file.'
+        const none = read.status === 'waiting' ? 'Legan could not read this file right now. It will try again.' : 'No text could be read from this file.'
+        words = read.lines.map(line => line.text).join('\n') || none
         if (read.truncated) words += '\n[The end of this file could not be kept.]'
         outside = true
       }
@@ -167,8 +168,8 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
       const tokens = idsIn(said).slice(0, 500)
       if (!tokens.length) return []
       const hidden = await hiddenAmong(records, accountId, tokens, tx)
-      const known = await Promise.all(['issues', 'documents', 'projects'].map(collection => records.list(accountId, collection, { ids: tokens, fields: [], tx })))
-      const ids = new Set(known.flat().map(record => record.id))
+      const ids = new Set<string>()
+      for (const collection of ['issues', 'documents', 'projects']) for (const record of await records.list(accountId, collection, { ids: tokens, fields: [], tx })) ids.add(record.id)
       return tokens.filter(token => ids.has(token) && !hidden.has(token))
     },
   }

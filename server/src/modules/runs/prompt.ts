@@ -21,6 +21,7 @@ export type PromptInput = {
   earlier: readonly PromptMessage[]
   files: string[]
   earlierFiles: string[]
+  notReadNow?: readonly string[]
   message: string
   quoted?: readonly Span[]
   answer?: Span | null
@@ -66,12 +67,16 @@ const TEXT_COPY = /\.(docx|pptx|xlsx|pdf)\.txt$/i
 
 const COPIES = 'Each file ending in .txt next to a Word, PowerPoint, Excel or PDF file of the same name holds the text Legan read from it, with its page, slide or sheet row in brackets. Read that copy, not the original.'
 
-function filesLine(files: string[], earlier: string[], resuming: boolean): string {
+const HAS_TEXT_COPY = /\.(docx|pptx|xlsx|pdf)$/i
+
+function filesLine({ files, earlierFiles: earlier, notReadNow = [] }: PromptInput, resuming: boolean): string {
   const all = new Set([...files, ...earlier])
+  const without = notReadNow.filter(f => HAS_TEXT_COPY.test(f) && files.includes(f) && !all.has(`${f}.txt`))
   return [
     files.length ? `The files for this request are in this folder: ${files.join(', ')}.` : !resuming && 'The person gave you no files for this request.',
     earlier.length > 0 && `Files from earlier in this conversation are in this folder too: ${earlier.join(', ')}.`,
     [...all].some(f => TEXT_COPY.test(f) && all.has(f.slice(0, -4))) && COPIES,
+    without.length > 0 && `Legan could not read the text of these files right now, so they have no text copy: ${without.join(', ')}. Nothing is known to be wrong with them. Open them yourself.`,
   ].filter(Boolean).join('\n')
 }
 
@@ -217,7 +222,7 @@ export const PROMPT_BREAK = '\n\n---\n\n'
 export function buildPrompt(input: PromptInput): string {
   const { work, project, sources } = contextParts(input)
   const followUp = input.resuming && !input.retry
-  const head = [...rules(input), input.instructions?.trim(), filesLine(input.files, input.earlierFiles, followUp), input.retry && RETRY].filter(Boolean).join('\n')
+  const head = [...rules(input), input.instructions?.trim(), filesLine(input, followUp), input.retry && RETRY].filter(Boolean).join('\n')
   const request = [
     work,
     !followUp && input.document && `Document: ${input.outside?.has(input.document.id) ? cleaned(input.document.title) : input.document.title} (${input.document.kind === 'deck' ? 'a slide deck' : 'a document'} in Legan, id ${input.document.id})`,
