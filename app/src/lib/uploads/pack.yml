@@ -3,7 +3,7 @@ metadata:
 layer: platform
 public:
   runtime: [uploads.ts, keptUploads.ts]
-  testing: [testing/keptUploads.ts]
+  testing: [testing/keptUploads.ts, testing/unsent.ts]
 dependencies:
   - app/src/lib
   - app/src/lib/files

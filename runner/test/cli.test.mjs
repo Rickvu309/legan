@@ -10,6 +10,7 @@ import { hubStore } from '../hub-store.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
 import { alive, eventually, grantees, NO_TAILSCALE, pidIn, setup, WIDE } from './harness.mjs'
+import { ciOnly } from './real-processes.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 
@@ -130,7 +131,7 @@ test('when the hub can’t be stopped, the computer keeps everything, is not con
 
 const HURRIED = `--import=data:text/javascript,${encodeURIComponent('const now = performance.now.bind(performance); performance.now = () => now() * 100')}`
 
-test('while a hub can’t be ended, the computer is not connected to the new account and keeps everything, as often as it is tried', { skip: (process.platform !== 'linux' || !existsSync('/proc/2') || process.getuid() === 0) && 'needs a process of another user' }, async t => {
+test('while a hub can’t be ended, the computer is not connected to the new account and keeps everything, as often as it is tried', ciOnly({ skip: (process.platform !== 'linux' || !existsSync('/proc/2') || process.getuid() === 0) && 'needs a process of another user' }), async t => {
   const ctx = await setup(t)
   ctx.home.writeRepos(REPOS)
   asHub(ctx.home)

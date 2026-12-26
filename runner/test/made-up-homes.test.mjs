@@ -7,6 +7,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import test from 'node:test'
 import { resolveCommand } from '../launch.mjs'
 import { fakeSourceClaude } from './fake-source.mjs'
+import { SWITCH, withoutSwitch } from './real-processes.mjs'
 import { literal, lookFor } from './recorded.mjs'
 import { REMOVE } from './remove.mjs'
 
@@ -30,6 +31,56 @@ test('every test file starts with folders of its own, and no program that the te
   assert.deepEqual(without, [], without.join('\n'))
   assert.ok(all.includes(join(runner, 'install/build-check.mjs')))
   assert.deepEqual(all.filter(file => !file.startsWith(HERE) && !files.includes(file) && reaches(file)), [])
+})
+
+test('a test that starts the installer, or hands on a process it did not start, runs in CI only', () => {
+  const files = Object.fromEntries(readdirSync(HERE).filter(name => name.endsWith('.mjs') && join(HERE, name) !== import.meta.filename).map(name => [name, readFileSync(join(HERE, name), 'utf8')]))
+  assert.deepEqual(withoutSwitch(files), [], 'give each of these ciOnly(…) from real-processes.mjs in the place of its options')
+  const ends = 'await endLeft([left], 100)'
+  const risky = {
+    'process 2': `const left = await recordOf(2)\n  ${ends}`,
+    'the process above': `const left = { pid: process.ppid }\n  ${ends}`,
+    'a number': `const left = { pid: 4_321, started: 1 }\n  ${ends}`,
+    'a signal': 'process.kill(1234)',
+    'the installer': "startMadeUp(dir, ['-c', text], env)",
+    'a function of the file': 'remove(here)',
+    'a function in a function': 'here.main([])',
+    'a list of functions': 'ROUTES.one()',
+    'a function of another file': 'elsewhere(t)',
+    'text over several lines': 'const text = `a\n}\nb`\n  remove(here)',
+  }
+  const text = (body, options) => `const remove = here => {
+  startMadeUp(here.dir, [], {})
+}
+function computer(t) {
+  const main = args => startMadeUp(t, args, {})
+  return { main }
+}
+const ROUTES = {
+  one: here => remove(here),
+}
+const CI_ONLY = ciOnly({ skip: false })
+
+for (const one of [1, 2]) test(\`it (\${one})\`, ${options}, async t => {
+  ${body}
+})
+
+test('another', async t => {
+  const child = spawn('sleep', ['1'])
+  await endLeft([{ pid: child.pid }, { pid: 2 ** 22 + 1 }, { pid: 99_999_999 }])
+})
+`
+  const found = (body, options) => withoutSwitch({ 'helper.mjs': 'export function elsewhere(t) {\n  return startMadeUp(t, [], {})\n}\n', 'one.test.mjs': text(body, options) })
+  for (const [what, body] of Object.entries(risky)) {
+    assert.deepEqual([found(body, '{}').length, found(body, 'CI_ONLY'), found(body, 'ciOnly({ skip: false })')], [1, [], []], what)
+  }
+  assert.deepEqual(found('computer(t)', '{}'), [])
+})
+
+test('the installer is refused where the tests of CI are left out', () => {
+  const { status, stderr } = started(`const { startMadeUp } = await import(${JSON.stringify(new URL('installer.mjs', import.meta.url).href)})\nstartMadeUp('/', [], { PATH: '' })`, { [SWITCH]: '' })
+  assert.equal(status, 1)
+  assert.match(stderr, new RegExp(`the installer runs in CI only, with ${SWITCH}=1`))
 })
 
 test('a stand-in agent sees nothing that was set outside', t => {

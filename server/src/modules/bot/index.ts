@@ -121,7 +121,8 @@ export const bot: Module<BotHandle> = {
         lock: ERASE_LOCK,
         keeps: { bot_notice_start: 'when this server began to tell notices, one time for all accounts' },
         async stop(accountId) {
-          for (const turn of (await db.tx(tx => turns.close(tx, accountId))).turns) await parts.thinking?.stop(accountId, turn)
+          await db.tx(tx => turns.close(tx, accountId))
+          await turns.endStopped(accountId)
         },
       },
       async record(tx, accountId, entry) {
