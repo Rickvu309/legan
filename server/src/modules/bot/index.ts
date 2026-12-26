@@ -170,7 +170,7 @@ export const bot: Module<BotHandle> = {
         }
         const command = commandIn(message.text ?? '')
         if (!command) await facts.hear(tx, accountId, message, writtenAt)
-        else await commands.run(tx, accountId, command, message)
+        else await commands.run(tx, accountId, command, { ...message, key })
       },
       look: turns.look,
       lookAtNotices: notices.look,

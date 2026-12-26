@@ -49,23 +49,26 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     return true
   }
 
-  async function stopWork(accountId: AccountId): Promise<{ stopped: Item[]; letGo: Item[] }> {
-    const { rows } = await db.query<{ run_id: RunId; work_item_id: string }>(
-      `select r.run_id, r.work_item_id from channels_runs r
+  async function stopWork(accountId: AccountId, command: string): Promise<{ stopped: Item[]; letGo: Item[] }> {
+    const { rows } = await db.query<{ run_id: RunId; work_item_id: string; isStopped: boolean }>(
+      `select r.run_id, r.work_item_id, r.stopped_by is not distinct from $3 as "isStopped" from channels_runs r
        where r.account_id = $1 and r.work_item_id is not null
          and exists (select 1 from channels_inbound i where i.run_id = r.run_id and i.channel = any($2))
        order by r.created_at desc`,
-      [accountId, chats],
+      [accountId, chats, command],
     )
     const active = new Set(await work.going(accountId, rows.map(row => row.run_id)))
-    const items = [...new Set(rows.flatMap(row => (active.has(row.run_id) ? [row.work_item_id] : [])))]
+    const items = [...new Set(rows.flatMap(row => (active.has(row.run_id) || row.isStopped ? [row.work_item_id] : [])))]
     const { rows: unstarted } = await db.query<{ id: string; item: string | null; payload: unknown; channel: string }>(
       "update channels_inbound set status = 'processed', processed_at = $2 where account_id = $1 and kind = 'step' and status = 'accepted' and claim_token is null returning id, continues_item_id as item, payload, channel",
       [accountId, clock.now()],
     )
     const released = await steps.letGo(accountId, { items, channels: chats })
     await db.tx(tx => lookAtQuiet(platform, tx, accountId))
-    await db.tx(tx => work.stopTogether(tx, accountId, [...active], () => true))
+    await db.tx(async tx => {
+      const ended = await work.stopTogether(tx, accountId, [...active], () => true)
+      await tx.query('update channels_runs set stopped_by = $3 where account_id = $1 and run_id = any($2) and stopped_by is null', [accountId, ended.map(({ asked }) => asked), command])
+    })
     return {
       stopped: await Promise.all(items.map(id => named(accountId, id))),
       letGo: [
@@ -98,6 +101,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     undoWork: createUndo({ clock, outbox: platform.outbox, conversation, channels, records, work }),
     over: (tx, accountId) => lookAtQuiet(platform, tx, accountId),
     sent: {
+      lock: sent.lock,
       about: sent.about,
       async forget(tx, accountId, keys) {
         await sent.forget(tx, accountId, keys)

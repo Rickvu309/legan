@@ -12,7 +12,7 @@ export async function clearInbound(tx: Tx, outbox: Platform['outbox'], row: { id
     await lockRawFile(tx, row.raw_file_key)
     const shared = await tx.query('select 1 from channels_inbound where raw_file_key = $1 and id <> $2 limit 1', [row.raw_file_key, row.id])
     if (!shared.rowCount) {
-      await outbox.add(tx, RAW_FILE_TOPIC, row.id, { key: row.raw_file_key, inboundId: row.id } satisfies RawFile)
+      await outbox.add(tx, RAW_FILE_TOPIC, row.id, { order: 'none', key: row.raw_file_key, inboundId: row.id } satisfies RawFile & { order: 'none' })
       file = row.raw_file_key
     }
   }
@@ -41,10 +41,14 @@ export async function removeWaitingFiles(platform: Pick<Platform, 'db' | 'files'
 const TOGETHER = '(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null))'
 const ONE_MESSAGE = "(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null and kind is distinct from 'step'))"
 
+async function lockInbound(tx: Tx, accountId: AccountId, which: readonly string[] | null): Promise<void> {
+  await tx.query(`select 1 from channels_inbound where account_id = $1 and ($2::text[] is null or ${TOGETHER}) order by seq for update`, [accountId, which])
+}
+
 const forgetting = ({ clock, outbox }: Pick<Platform, 'clock' | 'outbox'>): Sent['forget'] => async (tx, accountId, keys) => {
   const now = clock.now()
   const which = keys === 'all' ? null : keys
-  await tx.query(`select 1 from channels_inbound where account_id = $1 and ($2::text[] is null or ${TOGETHER}) order by seq for update`, [accountId, which])
+  await lockInbound(tx, accountId, which)
   if (which) {
     await tx.query(
       `update channels_inbound set joined_to = null where account_id = $1 and status = 'accepted' and joined_to in (
@@ -76,5 +80,6 @@ export const createSent = (platform: Pick<Platform, 'clock' | 'outbox'>, channel
       ...runs.flatMap(run => [waitingKey(run), replyKey(run), ...channels.all().map(([channel]) => replyKey(run, channel))]),
     ]
   },
+  lock: (tx, accountId) => lockInbound(tx, accountId, null),
   forget: forgetting(platform),
 })

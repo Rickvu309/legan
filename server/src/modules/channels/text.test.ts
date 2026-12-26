@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chunks, inputPaths, titleFrom } from './text.ts'
+import { chunks, inputPaths, namesOf, replySubject, titleFrom } from './text.ts'
 
 const FALLBACK = 'Request from Telegram'
 const title = (text: string) => titleFrom(null, text, FALLBACK)
@@ -11,6 +11,35 @@ test('a message title is its first sentence', () => {
   assert.equal(title('Làm báo cáo tháng 12'), 'Làm báo cáo tháng 12')
   assert.equal(title('Rà soát hợp đồng thuê nhà trước thứ Sáu. Gửi lại cho mình nhé.'), 'Rà soát hợp đồng thuê nhà trước thứ Sáu')
   assert.equal(title('\n\n  Soạn slide giới thiệu\nThêm số liệu quý 4'), 'Soạn slide giới thiệu')
+})
+
+test('a list sign or an abbreviation at the start is not taken for the title', () => {
+  for (const [text, said] of Object.entries({
+    '1. Call Bo\n2. Write the memo': 'Call Bo',
+    '2) Call Bo': 'Call Bo',
+    '- Call Bo. Then write': 'Call Bo',
+    '• Gọi cho Bo': 'Gọi cho Bo',
+    'Gửi giúp em ạ. Em cảm ơn': 'Gửi giúp em ạ',
+    'The answer is no. Tell Bo': 'The answer is no',
+    '2026. A new plan': '2026',
+    'Mr. Bo asks for a memo. Write it': 'Mr. Bo asks for a memo',
+    'Ask Dr. An about the lease. Then write': 'Ask Dr. An about the lease',
+    'Compare prices, e.g. of paper. Then buy': 'Compare prices, e.g. of paper',
+    'Tìm nhà ở TP. HCM. Gửi mình nhé': 'Tìm nhà ở TP. HCM',
+    'Gửi ThS. An bản mới. Cảm ơn': 'Gửi ThS. An bản mới',
+    'J. S. Bach concert': 'J. S. Bach concert',
+    'Is it plan B. Or C?': 'Is it plan B. Or C?',
+    '...': '...',
+    'Wait... I have more': 'Wait...',
+    'Call Bo.': 'Call Bo',
+  })) assert.equal(title(text), said, text)
+})
+
+test('a reply always has a subject with words', () => {
+  for (const subject of [null, '', '  ', 'Re:', 'RE: re :', 'AW: ', 'Re: Fwd: ']) assert.equal(replySubject(subject), 'Re: Your request to Legan', String(subject))
+  assert.equal(replySubject('Lease'), 'Re: Lease')
+  assert.equal(replySubject('Re:  Lease'), 'Re: Lease')
+  assert.equal(replySubject('Fwd: Lease'), 'Re: Fwd: Lease')
 })
 
 test('a long first sentence is cut at a word with an ellipsis, never mid-word, on a comma or an open quote', () => {
@@ -39,4 +68,9 @@ test('a long message is sent in parts of whole characters, and nothing of it is 
     assert.ok(parts.every(part => part.isWellFormed() && part.length <= 4096))
     assert.equal(parts.join(''), text)
   }
+})
+
+test('a list of names ends after five', () => {
+  const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+  assert.deepEqual([1, 5, 6, 7].map(n => namesOf(names.slice(0, n))), ['a', 'a, b, c, d, e', 'a, b, c, d, e and 1 more', 'a, b, c, d, e and 2 more'])
 })
