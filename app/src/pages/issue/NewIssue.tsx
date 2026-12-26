@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Button, Inline, Tabs, Input, Textarea, Dialog, Menu, Tooltip, openDialog, toast, Text, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, STATUSES, PRIORITIES, useCut } from '../../design-system/index.ts'
+import { Button, Inline, Tabs, Input, Textarea, Dialog, Field, Menu, Tooltip, openDialog, toast, Text, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, STATUSES, PRIORITIES, useCut } from '../../design-system/index.ts'
+import { titleTooLong } from '../../lib/titles/titles.ts'
 import { useStore, getState, insert, update, uid } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { agentDocument, canAssign } from '../assist/access.ts'
@@ -117,6 +118,9 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
 
   const create = (build: boolean) => {
     if (!d.title.trim()) { setError(true); title.current?.focus(); return }
+    if (titleTooLong(d.title)) return title.current?.focus()
+    const longSub = d.subs.findIndex(sub => titleTooLong(sub))
+    if (longSub >= 0) return subRefs.current[longSub]?.focus()
     if (d.tool && !office.check()) return
     if (stillUploading(d.tool ? office.uploads : uploads)) return
     const work = d.tool ? office.start() : null
@@ -232,6 +236,7 @@ function IssueFields({ f }: { f: Form }) {
   const delegated = d.delegate && canDraft
   const parent = issues.find(i => i.id === d.parent)
   const dueLabel = d.due ? dueFields(d.due).due : null
+  const titleProblem = titleTooLong(d.title)
   return (
     <>
       <div className="ni-fields">
@@ -242,26 +247,26 @@ function IssueFields({ f }: { f: Form }) {
             <IconButton size="xs" icon="close" label="Remove tool" onClick={f.closeTool} />
           </Inline>
         )}
-        <Input bare ref={title} className={'ni-title' + (error ? ' error' : '')} placeholder="Issue title" value={d.title} aria-label="Issue title"
+        <Field {...(titleProblem && { error: titleProblem })}><Input bare ref={title} className={'ni-title' + (error ? ' error' : '')} placeholder="Issue title" value={d.title} aria-label="Issue title"
           onChange={e => { set('title', e.target.value); setError(false) }}
-          onKeyDown={e => { if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); (desc.current ?? f.office.root.current?.querySelector<HTMLElement>('[data-field]'))?.focus() } }} />
+          onKeyDown={e => { if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); (desc.current ?? f.office.root.current?.querySelector<HTMLElement>('[data-field]'))?.focus() } }} /></Field>
         {d.tool && error && <Text as="p" size="xs" tone="error" role="alert">Enter an issue title.</Text>}
         {d.tool ? <OfficeInputs office={f.office} /> : <Textarea bare autoSize ref={desc} className="ni-desc" rows={1} placeholder="Add description…" aria-label="Description" value={d.description}
           onChange={e => set('description', e.target.value)} />}
         {d.subs.length > 0 && (
           <div className="ni-subs">
-            {d.subs.map((s, i) => (
+            {d.subs.map((s, i) => { const problem = titleTooLong(s); return (
               <div key={i} className="ni-sub">
                 <StatusIcon status="backlog" />
-                <Input bare ref={el => { subRefs.current[i] = el }} className="ni-sub-title" value={s} placeholder="Sub-issue title" aria-label={`Sub-issue ${i + 1} title`}
+                <Field {...(problem && { error: problem })}><Input bare ref={el => { subRefs.current[i] = el }} className="ni-sub-title" value={s} placeholder="Sub-issue title" aria-label={`Sub-issue ${i + 1} title`}
                   onChange={e => setSub(i, e.target.value)}
                   onKeyDown={e => {
                     if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) { e.preventDefault(); addSub(i + 1) }
                     else if (e.key === 'Backspace' && !s) { e.preventDefault(); dropSub(i) }
-                  }} />
+                  }} /></Field>
                 <IconButton size="sm" icon="close" label={`Remove sub-issue ${i + 1}`} tooltip={false} onClick={() => dropSub(i)} />
               </div>
-            ))}
+            ) })}
           </div>
         )}
       </div>

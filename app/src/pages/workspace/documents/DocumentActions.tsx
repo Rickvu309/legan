@@ -1,6 +1,7 @@
 import { useState, type ComponentProps } from 'react'
 import type { Block, Doc, DocReminder, Team } from '../../../../../shared/index.ts'
-import { Avatar, Button, Dialog, Input, Menu, copyWithToast, openDialog, registerIcons, toast, useHotkey } from '../../../design-system/index.ts'
+import { Avatar, Button, Dialog, Field, Input, Menu, copyWithToast, openDialog, registerIcons, toast, useHotkey } from '../../../design-system/index.ts'
+import { cutTitle, titleTooLong } from '../../../lib/titles/titles.ts'
 import { pageLink } from '../../../lib/pageLink.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState, insert, patch, uid, useStore } from '../../../lib/store.ts'
@@ -90,7 +91,7 @@ export function duplicateDocument(id: string): ReturnType<typeof toast> | void {
   const { documents, session: { me } } = getState()
   const doc = documents.find(d => d.id === id)
   if (!doc) return
-  const title = doc.title + ' copy'
+  const title = cutTitle(doc.title, ' copy')
   const nid = slug(title, documentIds())
   if (isDeck(doc)) {
     duplicateDeck(doc, { id: nid, title, place: { visibility: 'Restricted', draft: true, team: undefined, project: undefined, access: undefined, ...touch() } })
@@ -188,15 +189,16 @@ function reminderItems(doc: Pick<Doc, 'id' | 'reminder'>): MenuItem[] {
 
 function RenameDialog({ doc, close }: RenameProps) {
   const [title, setTitle] = useState(doc.title)
+  const problem = titleTooLong(title, doc.title)
   const save = () => {
-    if (!title.trim()) return
+    if (!title.trim() || problem) return
     patch('documents', doc.id, { title: title.trim(), updated: todayShort(), touched: Date.now() })
     toast('Document renamed')
     close()
   }
   return (
-    <Dialog title="Rename document" onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={!title.trim()} onClick={save}>Save</Button></>}>
-      <div className="dialog-body"><Input autoFocus value={title} onChange={e => setTitle(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save() } }} aria-label="Document title" /></div>
+    <Dialog title="Rename document" onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={!title.trim() || !!problem} onClick={save}>Save</Button></>}>
+      <div className="dialog-body"><Field {...(problem && { error: problem })}><Input autoFocus value={title} onChange={e => setTitle(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save() } }} aria-label="Document title" /></Field></div>
     </Dialog>
   )
 }

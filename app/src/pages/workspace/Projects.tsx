@@ -2,6 +2,7 @@ import { useDisplayPeople } from '../../lib/presentation.ts'
 import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import type { Milestone, PriorityId, ProjectStatus, ProjectsView, Team } from '../../../../shared/index.ts'
 import { PRIORITIES, Dialog, Input, Textarea, Avatar, AvatarStack, Board, BoardCard, BoardColumn, Button, Crumbs, DataTable, DisplayPopover, EmptyChord, EmptyState, FilterBar, FilterMenu, HealthBadge, Icon, IconButton, Menu, Popover, Select, Sparkline, Collection, openDialog, toast, useHotkey } from '../../design-system/index.ts'
+import { titleTooLong } from '../../lib/titles/titles.ts'
 import { navigate } from '../../lib/router.ts'
 import { getState, insert, patch, uid, update, useStore } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
@@ -67,9 +68,11 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
     if (ms?.name.trim()) set({ milestones: [...f.milestones, { id: uid('m'), name: ms.name.trim(), date: ms.date, done: false, count: 0, total: 0 }] })
     setMs(null)
   }
+  const problem = titleTooLong(f.name, undefined, 'name')
   const create = () => {
     if (!f.team) return
     if (!f.name.trim()) { setError(true); return }
+    if (problem) return
     const s = getState()
     const id = slug(f.name, s.projects.map(p => p.id))
     const milestones = ms?.name.trim() ? [...f.milestones, { id: uid('m'), name: ms.name.trim(), date: ms.date, done: false, count: 0, total: 0 }] : f.milestones
@@ -104,7 +107,7 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
       <div className="ws-pform">
         <IconTileSmall color={projectColor(f)} colorId={f.color} onColor={color => set({ color })} />
         <Input bare className={'ws-pname' + (error ? ' error' : '')} autoFocus placeholder="Project name" aria-label="Project name" value={f.name} onChange={e => { set({ name: e.target.value }); setError(false) }} onKeyDown={e => { if (e.key === 'Enter') create() }} />
-        {error && <div className="ws-ferr">Enter a name for the project.</div>}
+        {(error || problem) && <div className="ws-ferr" role="alert">{problem ?? 'Enter a name for the project.'}</div>}
         <Input bare className="ws-psummary" placeholder="Add a short summary…" aria-label="Project summary" value={f.summary} onChange={e => set({ summary: e.target.value })} />
         <div className="ws-pchips">
           <PickButton className="ws-pchip" items={projectStatusItems(f.status, st => set({ status: st.id }))} {...STATUS_MENU} hotkey={undefined} label="Status">
