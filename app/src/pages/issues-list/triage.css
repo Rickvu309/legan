@@ -6,11 +6,11 @@
 .tri-filters { margin: 0 var(--panel-gutter) var(--space-2); }
 .row.tri-row { height: auto; gap: var(--space-1-5); padding: var(--space-2-5) 14px; }
 .tri-row > .title { display: flex; flex-direction: column; gap: var(--space-1-5); text-align: start; }
-.tri-row-title { overflow: hidden; text-overflow: ellipsis; line-height: var(--space-4); font-weight: var(--weight-medium); }
+.tri-row-title { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; line-height: var(--space-4); font-weight: var(--weight-medium); }
 .tri-row-meta { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; height: var(--space-4); font: var(--type-caption); color: var(--muted); }
 .tri-row-meta > .ico { min-width: var(--space-4); color: var(--muted); }
 .tri-row-meta > * { flex: none; }
-.tri-row-meta > .tri-row-from { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tri-row-meta > .tri-row-from { flex: 0 1 auto; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .tri-row-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1-5); }
 .row.tri-row .tri-row-side > .id { width: auto; line-height: var(--space-4); }
 .row.tri-row .date { width: auto; height: var(--space-4); line-height: var(--space-4); }

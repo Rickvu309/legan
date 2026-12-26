@@ -27,7 +27,7 @@
 .fac-work-rows :is(a, .btn) { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-2); width: 100%; height: auto; min-height: var(--nav-pitch, 32px); padding: var(--space-1) var(--space-2); border-radius: var(--r-item); font-size: var(--text-sm); font-weight: var(--weight-regular); color: var(--body); text-align: start; }
 .fac-work-rows a:hover { background: var(--hover-row); }
 .fac-work-rows .ico { flex: none; color: var(--muted); }
-.fac-work-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fac-work-name { flex: 1; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .fac-work-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .fac-work-rows .type-id, .fac-work-state { flex: none; color: var(--caption); }
 .fac-work-rows :is(a, .btn):hover :is(.type-id, .fac-work-state) { color: var(--muted); }

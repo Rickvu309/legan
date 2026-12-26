@@ -65,7 +65,7 @@ async function commandLineOf(pid) {
 
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log: print = line => console.log(line),
-  killGraceMs = 3000, codexEndsMs = 8000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now,
+  killGraceMs = 3000, codexEndsMs = 8000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now, steady = () => performance.now(),
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
   buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained }, network = tailnetOf(api.origin), managed = managedFor, hubLimits,
 } = {}) {
@@ -263,7 +263,7 @@ export function createRunner({
     try {
       while (run.state !== 'lost' && !lifetime.signal.aborted && (run.pending.length || beat)) {
         const alone = run.pending[0]?.seq <= tries.oneTo
-        const asks = tries.attempt > 0 && !tries.well && (alone || tries.refused >= TRIES || Date.now() - run.sentAt >= heartbeatMs)
+        const asks = tries.attempt > 0 && !tries.well && (alone || tries.refused >= TRIES || performance.now() - run.sentAt >= heartbeatMs)
         const batch = asks ? [] : run.pending.slice(0, alone ? 1 : BATCH)
         if ((batch.at(-1)?.seq ?? 0) > run.savedSeq) save(run)
         let answer
@@ -281,7 +281,7 @@ export function createRunner({
           return
         }
         beat = false
-        run.sentAt = Date.now()
+        run.sentAt = performance.now()
         const last = batch.at(-1)?.seq ?? 0
         run.pending = run.pending.filter(e => e.seq > last)
         run.acked = Math.max(run.acked, last)
@@ -440,10 +440,14 @@ export function createRunner({
     return new Promise(ok => child.once('exit', ok))
   }
 
+  function beat(run) {
+    if (!run.flushing && run.state !== 'settling') void flush(run, true)
+  }
+
   function watch(run) {
-    run.sentAt = Date.now()
+    run.sentAt = performance.now()
     run.beat = setInterval(() => {
-      if (!run.flushing && Date.now() - run.sentAt >= heartbeatMs && run.state !== 'settling') void flush(run, true)
+      if (performance.now() - run.sentAt >= heartbeatMs) beat(run)
     }, Math.max(50, heartbeatMs / 4))
     run.beat.unref()
   }
@@ -939,9 +943,9 @@ export function createRunner({
     log(`Ending agent process ${pid}, left from before the runner restarted.`)
     if (WINDOWS) await killTree(pid)
     else try { process.kill(pid, 'SIGTERM') } catch {}
-    for (const end = Date.now() + killGraceMs; Date.now() < end && alive(pid);) await sleep(50)
+    for (const end = performance.now() + killGraceMs; performance.now() < end && alive(pid);) await sleep(50)
     if (alive(pid)) try { process.kill(pid, 'SIGKILL') } catch {}
-    for (const end = Date.now() + 2000; Date.now() < end && alive(pid);) await sleep(50)
+    for (const end = performance.now() + 2000; performance.now() < end && alive(pid);) await sleep(50)
     return !alive(pid)
   }
 
@@ -1130,6 +1134,7 @@ export function createRunner({
       if (passed < wakeCheckMs + wokeAfterMs) return
       log('This computer was asleep. Polling again.')
       woke.abort()
+      for (const run of runs.values()) beat(run)
     }, wakeCheckMs).unref()
   }
 
@@ -1171,7 +1176,7 @@ export function createRunner({
         woke = new AbortController()
         attempt = 0
       }
-      const began = Date.now()
+      const began = performance.now()
       const cut = new AbortController()
       try {
         const working = [...runs.values()].filter(r => UNSETTLED.has(r.state))
@@ -1185,12 +1190,12 @@ export function createRunner({
         if (cut.signal.aborted || woke.signal.aborted) continue
         wellSince = null
         if (attempt === 0) log(`Couldn't poll ${api.origin}: ${error.message} Trying again.`)
-        await pause(Math.max(0, retryIn(error, attempt++) - (Date.now() - began)), woke.signal)
+        await pause(Math.max(0, retryIn(error, attempt++) - (performance.now() - began)), woke.signal)
         continue
       } finally {
         polling = null
       }
-      wellSince ??= clock()
+      wellSince ??= steady()
       if (attempt > 0) log(`Polling ${api.origin} again.`)
       attempt = 0
       for (const command of Array.isArray(answer?.commands) ? answer.commands : []) {
@@ -1251,6 +1256,6 @@ export function createRunner({
     runs,
     busy,
     secrets,
-    wellFor: () => wellSince === null ? 0 : clock() - wellSince,
+    wellFor: () => wellSince === null ? 0 : steady() - wellSince,
   }
 }

@@ -250,7 +250,7 @@ test('a document of a private issue is not found, opened or named until the issu
   const notes = await turn.use('read_work', { id: 'doc-4' })
   assert.match(notes, /Own notes[\s\S]*Mine/, 'a link in the text does not hide a document')
   assert.doesNotMatch(notes, /Salary/)
-  const reader = createReader({ db: c.db, records: c.records, documents: { unjudged: async () => [], markdown: async () => '' }, decks: { outline: async () => [] }, files: c.files, work: c.runs })
+  const reader = createReader({ db: c.db, records: c.records, documents: { unjudged: async () => [], markdown: async () => [''] }, decks: { outline: async () => [] }, files: c.files, work: c.runs })
   const named = (text: string) => c.db.tx(tx => reader.named(tx, c.accountId, text))
   assert.deepEqual(await named('See doc-1 and doc-9.'), ['doc-1'])
 

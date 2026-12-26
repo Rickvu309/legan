@@ -6,13 +6,14 @@ import { afterEach, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import JSZip from 'jszip'
 import { HttpError, type AccountId, type FileId, type Module } from '../../platform/index.ts'
-import { NO_MIGRATIONS, holdBack, testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, holdBack, outboxMessages, testApp } from '../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn, type TestSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunFile, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
 import { decks } from '../decks/index.ts'
+import { FILE_FOR } from './agent.ts'
 import { inTurn } from './convert.ts'
 import { readPdf } from './fixtures.testkit.ts'
 import { documents, type DocumentsHandle } from './index.ts'
@@ -2579,7 +2580,7 @@ async function whileLimited<T>(limits: Partial<typeof CONVERT_LIMITS>, work: () 
 
 const whileTaken = async <T>(work: () => Promise<T>): Promise<T> => {
   const gate = Promise.withResolvers<void>()
-  const held = Array.from({ length: CONVERT_LIMITS.concurrent }, () => inTurn(() => gate.promise))
+  const held = Array.from({ length: CONVERT_LIMITS.concurrent }, () => inTurn(() => gate.promise, { line: 'downloads', account: 'held' }))
   try {
     return await work()
   } finally {
@@ -2736,6 +2737,43 @@ test('one account fills its places in the line of downloads, another still gets 
   assert.deepEqual((await Promise.all(waiting)).map(({ status }) => status), Array.from({ length: 6 }, () => 200))
 })
 
+test('the texts Legan reads and writes for Factory and a chat count as places of their account', async () => {
+  const s = await oneDocument()
+  const body = [{ type: 'p' as const, id: 'b1', text: 'One' }]
+  const other = await testSignIn(s.app, s.platform, 'binh@khachhang.vn')
+  const waiting: Promise<unknown>[] = []
+  await whileTaken(async () => {
+    waiting.push(...Array.from({ length: 3 }, () => s.documents.markdown(s.browser.accountId, [body])), ...Array.from({ length: 2 }, () => s.documents.blocks(s.browser.accountId, 'One', [])))
+    await assert.rejects(s.documents.markdown(s.browser.accountId, [body]), { status: 503, code: 'document_not_ready' })
+    assert.deepEqual(await s.documents.blocks(s.browser.accountId, 'One', []), { ok: false, problems: ['Legan could not read the text just now. Try again.'] })
+    waiting.push(s.documents.markdown(other.accountId, [body]))
+  })
+  assert.equal((await Promise.all(waiting)).length, 6)
+})
+
+test('an old version of a long conversation is restored with one place in line, and a restore without a place asks to try again', async () => {
+  const s = await outsideSetup()
+  await s.newDocument(s.browser, 'doc-1', { title: 'Mine', body: BODY })
+  const given = fileOf(await s.work({ documentId: 'doc-1' }, {}))
+  for (let n = 0; n < 8; n++) {
+    s.platform.clock.advance(60_000)
+    await s.work({ sessionId: 'ses-1', documentId: 'doc-1', inputs: [{ fileId: given, path: 'reference/report.md' }] }, { 'report.md': `# Memo\n\nText ${n}.\n` })
+  }
+  await s.platform.db.query('update documents_versions set outside = null where run_id is not null')
+  const last = (await s.versions(s.browser, 'doc-1')).find(version => version.run)
+  assert.ok(last)
+  const restore = async (requestId: string) => s.call(s.browser, 'POST', `/api/documents/doc-1/versions/${last.n}/restore`, { requestId })
+  const waiting: Promise<unknown>[] = []
+  await whileTaken(async () => {
+    waiting.push(restore('restore-1').then(({ status }) => status))
+    await sleep(300)
+    waiting.push(...Array.from({ length: 4 }, () => inTurn(async () => 200, { line: 'downloads', account: s.accountId })))
+    const refused = await restore('restore-2')
+    assert.deepEqual([refused.status, ((await refused.json()) as { error: { code: string } }).error.code], [503, 'document_not_ready'])
+  })
+  assert.deepEqual(await Promise.all(waiting), [200, 200, 200, 200, 200])
+})
+
 test('a result that finds no free converter is read a little later, and becomes the document', async () => {
   const s = await finishedRun()
   const before = await s.body()
@@ -2762,6 +2800,29 @@ test('a result that stays unread leaves the document as it is and ends after a f
   assert.deepEqual(said, [['Legan’s changes to “Báo cáo” were not applied, because Legan could not read report.md just now. The file is attached.', 1]])
   await s.settle(2, 60_000)
   assert.deepEqual([await s.body(), await s.said()], [before, said])
+})
+
+test('every file that becomes a document counts as one to convert, and so does a message that does not say', async () => {
+  const s = await finishedRun()
+  const { needsConverter } = s.documents
+  assert.deepEqual([needsConverter({}), needsConverter({ converts: true }), needsConverter({ converts: false })], [['converter'], ['converter'], []])
+  await s.end()
+  const told = (await outboxMessages(s.platform)).find(({ topic }) => topic === 'runs.settled.documents')?.payload as { converts?: boolean }
+  assert.equal(told.converts, true)
+  assert.deepEqual(Object.values(FILE_FOR).toSorted(), ['deck.json', 'report.md'])
+})
+
+test('a work item hands over text while it or its conversation holds a document, not for slides or without one', async () => {
+  const s = await oneDocument()
+  const { accountId } = s.browser
+  const issue = (id: string, document?: string) => s.sync(s.browser, [{ mutationId: `issue-${id}`, collection: 'issues', id, op: 'put', data: { title: id, status: 'todo', team: 'mkt', ...(document && { document }) } }])
+  await issue('MKT-1')
+  await issue('MKT-2', 'doc-1')
+  await s.newDocument(s.browser, 'deck-1', { kind: 'deck', title: 'Slide', slides: SLIDES })
+  await issue('MKT-3', 'deck-1')
+  assert.equal(await s.documents.handsText(accountId, 'MKT-1', 'ses-none'), false)
+  assert.equal(await s.documents.handsText(accountId, 'MKT-2', 'ses-none'), true)
+  assert.equal(await s.documents.handsText(accountId, 'MKT-3', 'ses-none'), false)
 })
 
 test('a result that never finds a free converter is given up after 40 tries, and the document stays as it is', async () => {

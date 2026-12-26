@@ -8,7 +8,7 @@ export type RunState = 'queued' | 'running' | 'stopping' | 'waiting_input' | 'do
 
 export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready' | 'still_held' | 'all_paused' | 'chosen_paused' | 'sign_in' | 'source_gone' | 'hub_off' | 'computer_full'
 
-export type FileTextStatus = 'ok' | 'none' | 'unsupported' | 'failed'
+export type FileTextStatus = 'ok' | 'none' | 'unsupported' | 'failed' | 'waiting' | 'unread'
 
 export type RunFile = {
   fileId: string

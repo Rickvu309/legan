@@ -25,3 +25,7 @@ export function writingTail(text: string): string {
   const head = tableHead(before)
   return head ? head + '\n' + tail : tail
 }
+
+const JSON_FILE = /\.(\w*json\w*|ipynb)$/i
+
+export const showsWriting = (label: string): boolean => !JSON_FILE.test(label)

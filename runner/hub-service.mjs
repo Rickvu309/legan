@@ -24,6 +24,8 @@ const AGAIN_MS = 5000
 const CLOCK_SLIP = 2
 const TICKS = 100
 const PS_MS = 2000
+const START_TRIES = 5
+const START_TRY_MS = 200
 const LINKED = join('runner', 'current', 'cli.mjs')
 
 const ps = pid => new Promise(ok => {
@@ -46,7 +48,13 @@ export async function bornAt(pid) {
   return Number.isNaN(at) ? null : at / 1000
 }
 
-export const recordOf = async pid => ({ pid, started: await bornAt(pid), start: startOfLiving(pid) })
+export async function recordOf(pid) {
+  for (let left = START_TRIES; ; await sleep(START_TRY_MS)) {
+    const record = { pid, started: await bornAt(pid), start: startOfLiving(pid) }
+    if (record.start !== undefined || record.started !== null) return record
+    if (--left === 0) throw new Error('This computer doesn’t say when a program on it started.')
+  }
+}
 
 export async function foundAgain({ pid, started, start, ...rest } = {}) {
   if (!Number.isInteger(pid) || pid <= 1 || !alive(pid)) return null
@@ -172,7 +180,7 @@ function userName() {
 
 const linksOf = home => ({ node: join(home.home, 'node', 'bin', 'node'), linked: join(home.home, LINKED) })
 
-export function hubServiceOf(home, store, { env = process.env, platform = process.platform, userHome = homedir(), run = quiet, launch = detach, tryMs = 1000, endMs, killMs } = {}) {
+export function hubServiceOf(home, store, { env = process.env, platform = process.platform, userHome = homedir(), run = quiet, launch = detach, tryMs = 1000, endMs, killMs, endEarlier = endLeft } = {}) {
   const { node, linked } = linksOf(home)
   const wanted = { command: [node, linked, 'hub', 'service'], env: serviceEnv(home, env), home: home.home }
   const uid = process.getuid?.()
@@ -242,7 +250,9 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
 
   async function canTurnOff() {
     if (mac || written() === null || await owner() === 'another' || await systemctl('show-environment')) return
-    throw new Error(`The hub runs as a service of systemd, and this terminal can’t reach it, so nothing was changed. Run this, then try again: export XDG_RUNTIME_DIR=/run/user/${uid}\nIf this computer has no systemd any more, delete ${manager.file} and try again.`)
+    const why = 'The hub runs as a service of systemd, and this terminal can’t reach it'
+    const then = `Run this, then try again: export XDG_RUNTIME_DIR=/run/user/${uid}\nIf this computer has no systemd any more, delete ${manager.file} and try again.`
+    throw Object.assign(new Error(`${why}, so nothing was changed. ${then}`), { kept: `${why}. ${then}` })
   }
 
   async function canTurnOn() {
@@ -251,18 +261,21 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
   }
 
   async function clear({ keep = false } = {}) {
-    if (await owner() === 'this') {
-      await manager.stop()
-      if (!keep) await manager.forget()
+    const ours = await owner() === 'this'
+    if (ours) await manager.stop()
+    const stuck = await endEarlier([store.loop(), ...store.leftBehind()].filter(Boolean), endMs, killMs)
+    if (stuck) {
+      const why = `The hub that runs on this computer can’t be ended (process ${stuck.pid}). Restart this computer, then try again.`
+      throw Object.assign(new Error(why), { kept: why })
     }
-    const stuck = await endLeft([store.loop(), ...store.leftBehind()].filter(Boolean), endMs, killMs)
-    if (stuck) throw new Error(`The hub that runs on this computer can’t be ended (process ${stuck.pid}). Restart this computer, then try again.`)
+    if (ours && !keep) await manager.forget()
   }
 
   return {
     canTurnOn,
     canTurnOff,
     async current() {
+      found = null
       const name = await kind()
       if (name === 'detached') return true
       if (name === 'background') return isStill(store.loop() ?? undefined)
@@ -299,10 +312,11 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
   }
 }
 
-export async function removeHub(home, options) {
+export async function removeHub(home, { signal, ...options } = {}) {
   const store = hubStore(home)
   const had = store.exists()
   await hubServiceOf(home, store, options).remove()
+  signal?.throwIfAborted()
   removeFiles(home.home, /^(?:hub\.log(?:\.1)?|hub-use\.json(?:\.\d+\.tmp)?)$/)
   store.remove()
   return had

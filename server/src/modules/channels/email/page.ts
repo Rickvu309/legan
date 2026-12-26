@@ -187,8 +187,8 @@ const never: Takes = () => false
 const edge = (most: number): Takes => (_, said, tag) =>
   !said.includes('inherit') && said.replace(/\([^)]*\)/g, '').split(' ').every(token => !/^[+\-.\d]/.test(token) || lengths(token, 0, BLOCKS.has(tag) || PICTURES.has(tag) ? most : SMALL_EDGE))
 const sized = (most: number): Takes => (_, said, tag) => said === 'auto' || ((PICTURES.has(tag) || TABLE.has(tag)) && lengths(said, 1, most))
-const takesDisplay: Takes = (_, said, tag) => {
-  if (!tag || TABLE.has(tag)) return false
+const takesDisplay: Takes = (look, said, tag) => {
+  if (!tag || TABLE.has(tag) || (look.inItem && said === 'block')) return false
   if (PICTURES.has(tag)) return /^(?:block|inline|inline-block)$/.test(said)
   return said === 'block' || said === (tag === 'li' ? 'list-item' : BLOCKS.has(tag) ? 'block' : 'inline')
 }

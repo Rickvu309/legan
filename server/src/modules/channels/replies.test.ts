@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { HttpError, migrate, type AccountId, type FileId } from '../../platform/index.ts'
-import { testPlatform } from '../../platform/testing/index.ts'
+import { outboxMessages, testPlatform } from '../../platform/testing/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import { BOT_TOKEN, fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
@@ -65,6 +65,18 @@ async function onItemPage(s: Setup, accountId: AccountId, message: string) {
   const session = (await s.runs.latestForIssue(accountId, 'ISS-1'))?.sessionId
   assert.ok(session)
   return s.runs.start(accountId, { sessionId: session, issueId: 'ISS-1', message, agent: 'claude' })
+}
+
+for (const [what, files, converts] of [['only text', [], false], ['a report', [{ path: 'report.md', content: '# Lease\n\nThree points.' }], true]] as const) {
+  test(`a message that waits behind work which ends with ${what} is ${converts ? '' : 'not '}counted as one that converts a file, and starts its work`, async t => {
+    const { s, accountId, computer, first, say } = await mailItem(t)
+    await say('r1', 'Add the deposit.')
+    await computer.finish(first, 'Done.', [...files])
+    await drain(s)
+    const next = (await outboxMessages(s.platform)).filter(({ topic }) => topic === 'channels.next').map(({ key, payload }) => [key, payload])
+    assert.deepEqual(next, [[first.id, { accountId, workItemId: 'ISS-1', converts }]])
+    assert.equal(await runCount(s, accountId), 2)
+  })
 }
 
 test('replies that wait start one next run with all of them and their files, once, also when the end is reported twice', async t => {

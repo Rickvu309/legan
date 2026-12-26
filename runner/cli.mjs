@@ -11,7 +11,7 @@ import { account } from './accounts.mjs'
 import { agentFolderProblem, computerName, personalGrants, probeAgents, runProblem, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
-import { isStill, removeHub } from './hub-service.mjs'
+import { hubServiceOf, isStill, removeHub } from './hub-service.mjs'
 import { hubStore } from './hub-store.mjs'
 import { sourceCommand } from './own-sources.mjs'
 import { proxyCommand } from './proxy.mjs'
@@ -81,30 +81,75 @@ async function pair(home, code, { server, name }) {
     const said = pairing({ name: name || await computerName(), os: await systemName() }, home.secrets(), unnamed(line => fileLog(home)(line)))
     name = said.name
     const { token, machineId, sameAccount } = await api.pair({ code: code.trim().toUpperCase(), ...said, previousToken })
+    const gone = previousToken && sameAccount === false
     let cleared = null
     try {
-      if (sameAccount !== true) cleared = await startEmpty(home)
+      if (sameAccount !== true) cleared = await unlessEnded(signal => startEmpty(home, signal))
     } catch (error) {
-      print(`This computer is not connected to the new account, because Legan couldn’t clear what it had before. ${error.message}\nAfter that, copy a fresh command from Legan (Router) and run it.`)
-      await createApi({ server: api.origin, token }).forget().catch(() => print('Legan may already list this computer in the new account. Remove it there (Router).'))
+      if (error instanceof Ended) return await stopped(api.origin, token, stillHere(true, gone))
+      print(`This computer is not connected to the new account, because Legan couldn’t clear what it had before.${stillHere(error.kept, gone)} ${error.kept ?? error.message}\nAfter that, copy a fresh command from Legan (Router) and run it.`)
+      if (!await takenBack(api.origin, token)) print(STILL_LISTED)
       return 1
     }
     home.writeConfig({ server: api.origin, machineId, name, token })
     rmSync(home.disconnected, { force: true })
     print(`Connected this computer to ${api.origin} as “${name}”. Its key is saved in ${join(home.home, 'runner.json')}, readable only by you.`)
-    if (previousToken && sameAccount === false) print('The Legan account it was connected to before no longer lists it.')
+    if (gone) print('The Legan account it was connected to before no longer lists it.')
     if (cleared) print(cleared)
     if (previous?.token && !previousToken) await retire(previous)
     return 0
   } catch (error) {
     if (error instanceof Refused && error.code === 'pairing_code_invalid') print(`This command has expired or was used already. ${FRESH_COMMAND}`)
     else if (error instanceof Refused) print(`Couldn't connect this computer: ${error.message}`)
-    else print(`Couldn't connect this computer: ${error.message} Check the internet connection, then run the command again.`)
+    else print(`Couldn't connect this computer: ${error.message}${error instanceof Unreachable ? ' Check the internet connection, then run the command again.' : ''}`)
     return 1
   }
 }
 
-async function startEmpty(home) {
+function stillHere(kept, gone) {
+  const lost = gone ? 'the Legan account it was connected to before no longer lists it.' : ''
+  if (kept) return ` Everything is still on this computer${lost ? `, but ${lost}` : '.'}`
+  return lost && ` ${lost[0].toUpperCase()}${lost.slice(1)}`
+}
+
+const STILL_LISTED = 'Legan may already list this computer in the new account. Remove it there (Router).'
+const ENDINGS = ['SIGINT', 'SIGTERM', 'SIGHUP']
+const GIVE_BACK_MS = 10_000
+
+class Ended extends Error {}
+
+async function unlessEnded(work) {
+  const ending = new AbortController()
+  const ended = Promise.withResolvers()
+  const end = () => {
+    ending.abort(new Ended())
+    ended.reject(ending.signal.reason)
+  }
+  for (const name of ENDINGS) process.on(name, end)
+  try {
+    return await Promise.race([work(ending.signal), ended.promise])
+  } finally {
+    if (!ending.signal.aborted) for (const name of ENDINGS) process.off(name, end)
+  }
+}
+
+async function takenBack(server, token) {
+  const goOn = () => {}
+  for (const name of ENDINGS) process.on(name, goOn)
+  try {
+    return await createApi({ server, token }).forget({ timeout: GIVE_BACK_MS }).then(() => true, () => false)
+  } finally {
+    for (const name of ENDINGS) process.off(name, goOn)
+  }
+}
+
+async function stopped(server, token, kept) {
+  const left = await takenBack(server, token) ? '' : `\n${STILL_LISTED}`
+  print(`Stopped. This computer is not connected to the new account.${kept} A hub on it may have stopped. To connect this computer, copy a fresh command from Legan (Router) and run it.${left}`)
+  process.exit(1)
+}
+
+async function startEmpty(home, signal) {
   const sharing = proxySwitch(home)
   const store = hubStore(home)
   const hub = store.exists()
@@ -116,8 +161,9 @@ async function startEmpty(home) {
     sources && ['removed its AI addresses, with their keys', `${leganHere()} source add`],
     sharing.on() && ['turned off the sharing of its AI accounts', `${leganHere()} proxy on`],
   ].filter(Boolean)
+  await hubServiceOf(home, store).canTurnOff()
   if (await isStill(store.live() ?? undefined)) print('The hub on this computer is stopping. Open answers have up to 30 seconds to finish.')
-  await removeHub(home)
+  await removeHub(home, { signal })
   rmSync(home.repos, { force: true })
   rmSync(home.sourceList, { force: true })
   if (sharing.on()) sharing.turn(false)

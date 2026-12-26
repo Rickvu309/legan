@@ -1202,3 +1202,26 @@ test('“Do it” on the page starts the work once and takes the buttons off the
   assert.equal(await c.press(c.yes), CLOSED)
   assert.equal((await c.work()).length, 1)
 })
+
+for (const again of ['at once', 'after the work has started', 'after the work is done'] as const) test(`the same Telegram message delivered again ${again} makes one issue and one run`, async t => {
+  const c = await talking(t)
+  const message = privateMessage(an, { date: Math.floor(c.platform.clock.now().getTime() / 1000), text: 'Write a memo' }, 700)
+  const send = async () => (await postUpdate(c, message)).status
+  const runs = async () => (await c.records.list(c.accountId, 'agentRuns')).length
+  assert.equal(await send(), 200)
+  if (again === 'at once') assert.equal(await send(), 200)
+  const turn = await c.turn()
+  assert.equal(turn.ids.length, 1)
+  assert.match(await turn.use('start_work', { messages: turn.ids }), /^Noted\./)
+  await turn.done()
+  await c.settle()
+  const [run] = await c.work()
+  assert.ok(run)
+  if (again === 'after the work is done') await c.computer.finish(run, 'Done.')
+  if (again !== 'at once') assert.equal(await send(), 200)
+  c.platform.clock.advance(5000)
+  await c.settle()
+  await c.conversation.look()
+  assert.deepEqual([(await c.items()).map(item => item.id), await runs(), (await c.computer.claim()).filter(one => one.id !== run.id)], [['ISS-1'], 1, []])
+  assert.equal((await c.entries()).filter(entry => entry.text === 'Write a memo').length, 1)
+})

@@ -6,6 +6,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { askToLook } from './line.ts'
+import { waitedFor } from './pulls.ts'
 import type { Revisions } from './revisions.ts'
 import { stopDelivery, stopPresses } from './unwanted.ts'
 import { stageOf } from './stage.ts'
@@ -291,6 +292,7 @@ export async function createWorkOrderIn(factory: Pick<Factory, 'store' | 'platfo
   await requireLinked(factory, tx, accountId, planning.project, [...(planning.parent ? [planning.parent] : []), ...(planning.blockedBy ?? [])])
   if (planning.from) await requireFinding(factory, tx, accountId, planning.from)
   const pins = blueprint ? await pinsOf(factory, tx, accountId, planning.project, blueprint) : null
+  await waitedFor(tx, accountId, factory.platform.clock.now(), planning.blockedBy ?? [])
   const { data } = await factory.store.create(tx, accountId, 'workOrder', {
     ...planning, body: text ?? [], outOfScope: outOfScope ?? '', criteria: listed ?? [], ready: false,
     repository: chosen ?? null, target: target ?? null, pins, stage: 'draft', attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: null, ...(tests && { tests }),
@@ -327,6 +329,7 @@ export async function linkOrder(factory: Factory, tx: Tx, accountId: AccountId, 
   await requireLinked(factory, tx, accountId, order.project, [...(parent && parent !== order.parent ? [parent] : []), ...added])
   if (parent && await reaches(factory, tx, accountId, [parent], id, one => one.parent ? [one.parent] : [])) throw new HttpError(422, 'parent_loop', parent === id ? `${order.key} can’t be its own parent.` : `That work order already sits under ${order.key}. Choose another parent.`)
   if (await reaches(factory, tx, accountId, added, id, one => one.blockedBy ?? [])) throw new HttpError(422, 'blocker_loop', added.includes(id) ? `${order.key} can’t block itself.` : `That work order already waits for ${order.key}, so both would wait forever. Choose another one.`)
+  await waitedFor(tx, accountId, factory.platform.clock.now(), added)
   return settle(tx, accountId, order, { ...(parent !== undefined && { parent }), ...(blockedBy && { blockedBy: [...new Set(blockedBy)] }) })
 }
 
