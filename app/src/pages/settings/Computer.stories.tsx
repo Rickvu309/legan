@@ -271,8 +271,9 @@ export const ComputerCodexSandbox: Story = {
   name: 'One computer, only Codex can’t start its sandbox',
   play: async ({ canvasElement }) => {
     const run = await region(canvasElement, 'What it can run')
-    await expect(run.getAllByText('Install bubblewrap and socat')).toHaveLength(1)
-    await expect(run.getByText('Allow bubblewrap in AppArmor')).toBeVisible()
+    await expect(run.getAllByText('Install bubblewrap and Ubuntu’s rules')).toHaveLength(1)
+    await expect(run.getByText('Load Ubuntu’s rule for bubblewrap')).toBeVisible()
+    await expect(run.queryByText('Allow bubblewrap in AppArmor')).toBeNull()
   },
 }
 

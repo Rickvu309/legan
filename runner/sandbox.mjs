@@ -8,6 +8,7 @@ import { ANYWHERE } from './command.mjs'
 
 const RESTRICTED = '/proc/sys/kernel/apparmor_restrict_unprivileged_userns'
 const STRICT_PROFILE = '/etc/apparmor.d/bwrap-userns-restrict'
+const SWITCHED_OFF = '/etc/apparmor.d/disable/bwrap-userns-restrict'
 const SHIPPED_PROFILE = '/usr/share/apparmor/extra-profiles/bwrap-userns-restrict'
 const BWRAP = '/usr/bin/bwrap'
 const CODEX_PAGE = 'https://learn.chatgpt.com/docs/sandboxing'
@@ -35,10 +36,10 @@ const canRun = path => {
 
 const firstBwrap = (path = process.env.PATH ?? '') => path.split(delimiter).filter(Boolean).map(folder => join(folder, 'bwrap')).find(canRun) ?? null
 
-export function codexFix({ restricted, starts, bwrap, installed, strict, shipped, apt }) {
+export function codexFix({ restricted, starts, bwrap, installed, strict, shipped, off, apt }) {
   if (!restricted || starts) return null
   const stopped = 'Ubuntu stops Codex’s safety sandbox from starting.'
-  if (bwrap && !installed) return { problem: `${stopped} Codex uses the first bwrap on the PATH, and here that is ${bwrap}. Ubuntu’s own rule covers only ${BWRAP}, so Legan shows no commands. Install bubblewrap from Ubuntu, and put /usr/bin before ${dirname(bwrap)} in the PATH.`, fix: [] }
+  if (bwrap && !installed) return { problem: stopped, change: `Codex uses the first bwrap on the PATH, and here that is ${bwrap}. Ubuntu’s own rule covers only ${BWRAP}, so Legan shows no commands. Install bubblewrap from Ubuntu, and put /usr/bin before ${dirname(bwrap)} in the PATH.`, fix: [] }
   if (!apt) return { problem: stopped, change: 'To see how to fix that, open', fix: [CODEX_PAGE] }
   const packages = [!installed && 'bubblewrap', !strict && !shipped && 'apparmor-profiles'].filter(Boolean)
   return {
@@ -47,6 +48,7 @@ export function codexFix({ restricted, starts, bwrap, installed, strict, shipped
     fix: [
       ...(packages.length ? [`sudo apt-get install -y ${packages.join(' ')}`] : []),
       ...(strict ? [] : [`sudo install -m 0644 ${SHIPPED_PROFILE} ${STRICT_PROFILE}`]),
+      ...(off ? [`sudo rm ${SWITCHED_OFF}`] : []),
       `sudo apparmor_parser -r ${STRICT_PROFILE}`,
     ],
   }
@@ -57,7 +59,7 @@ async function codexState() {
   const bwrap = firstBwrap()
   return codexFix({
     restricted: restrictsMe(), bwrap, installed: !!bwrap && realpathSync(bwrap) === BWRAP, starts: !!bwrap && !(await quiet(bwrap, START)).failed,
-    strict: existsSync(STRICT_PROFILE), shipped: existsSync(SHIPPED_PROFILE), apt: existsSync('/usr/bin/apt-get'),
+    strict: existsSync(STRICT_PROFILE), shipped: existsSync(SHIPPED_PROFILE), off: !!lstatSync(SWITCHED_OFF, { throwIfNoEntry: false }), apt: existsSync('/usr/bin/apt-get'),
   })
 }
 
@@ -80,16 +82,16 @@ export async function sandboxState() {
   return failed ? { problem: 'macOS stops the safety sandbox from starting.', fix: ['See https://code.claude.com/docs/en/sandbox-troubleshooting'] } : null
 }
 
-const told = state => state && `${state.problem}${state.fix.length ? ` Run ${ANYWHERE} status on it to see how to fix that.` : ''}`
+export const told = state => state && `${state.problem}${state.fix.length || state.change ? ` Run ${ANYWHERE} status on it to see how to fix that.` : ''}`
 
 export const sandboxProblem = async () => told(await sandboxState())
 
 export const codexProblem = async () => told(await codexState())
 
-export async function codexLines() {
+export async function codexLines({ builds = false } = {}) {
   const state = await codexState()
-  if (!state) return []
-  return state.fix.length ? [`${state.problem} ${state.change}:`, ...state.fix.map(line => `  ${line}`)] : [state.problem]
+  if (!state || (builds && state.fix.length)) return []
+  return state.fix.length ? [`${state.problem} ${state.change}:`, ...state.fix.map(line => `  ${line}`)] : [`${state.problem} ${state.change}`]
 }
 
 export async function sandboxLines() {
