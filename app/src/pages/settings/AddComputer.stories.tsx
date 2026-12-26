@@ -262,6 +262,17 @@ export const AddComputerWentBack: Story = {
   },
 }
 
+export const AddComputerNewVersionNotStarted: Story = {
+  ...computersPage([]),
+  name: 'Add computer, connected, the new version didn’t start',
+  decorators: [opened({ ...UBUNTU, runnerVersion: '0.2.170', updateAvailable: true, notTaken: { version: '0.2.171', why: 'not_started' } }), ...pairing(), onMac],
+  play: async () => {
+    const { dialog } = await openDialog()
+    await waitFor(() => expect(dialog.getByText('The new version didn’t start. Runner 0.2.171 didn’t start when this computer tried it, so it stays on 0.2.170. It takes the next version by itself. You don’t need to do anything.')).toBeVisible())
+    await expect(dialog.queryByText(/Update available/)).toBeNull()
+  },
+}
+
 export const AddComputerOthers: Story = {
   ...computersPage([STUDIO, THINKPAD]),
   name: 'Add computer, computers already on the account',
