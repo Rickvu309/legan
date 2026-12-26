@@ -49,7 +49,7 @@ export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false,
 }
 
 const CODEX_PROFILE = 'legan_document'
-const CODEX_CLOSED = ['features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]']
+const CODEX_CLOSED = ['features.apps=false', 'features.plugins=false', 'features.hooks=false', 'features.memories=false', 'notify=[]']
 const CODEX_ALONE = ['shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', ...CODEX_CLOSED]
 const CODEX_NO_SKILLS = ['skills.include_instructions=false']
 const CODEX_NO_WEB = ['web_search="disabled"', 'features.browser_use=false', 'features.browser_use_external=false']

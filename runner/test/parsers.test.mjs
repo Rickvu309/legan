@@ -265,7 +265,7 @@ test('a closed run can’t reach the person’s own MCP servers, apps, hooks or 
   for (const args of closedCodex) for (const wanted of ['--ignore-rules', ...CODEX_ALONE]) assert.ok(args.includes(wanted), wanted)
 })
 
-const CODEX_ALONE = ['approval_policy="never"', 'default_permissions="legan_document"', 'permissions.legan_document.network.enabled=false', 'shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]']
+const CODEX_ALONE = ['approval_policy="never"', 'default_permissions="legan_document"', 'permissions.legan_document.network.enabled=false', 'shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'features.memories=false', 'notify=[]']
 const UNTRUSTED = `projects={"${TASK}"={"trust_level"="untrusted"}}`
 const SYSTEM = ['/usr', '/opt', '/nix', '/System/Library/Perl'].filter(path => existsSync(path)).map(path => `"${path}"="read",`).join('')
 

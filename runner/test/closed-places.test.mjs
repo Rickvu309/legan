@@ -174,6 +174,22 @@ for (const [platform, system] of PLATFORMS) for (const [name, file] of Object.en
   if (!looks) assert.deepEqual(named, [])
 })
 
+const onlyOnce = (args, name, value) => assert.deepEqual(args.filter((arg, at) => args[at - 1] === '-c' && arg.startsWith(`${name}=`)), [`${name}=${value}`])
+
+for (const [platform, system] of PLATFORMS) for (const [where, place] of Object.entries({ 'in the home folder': 'people/me/lib', 'in a system folder': 'system/lib', 'named nowhere': null })) test(`a lent Codex on ${system} asks nobody, follows no rules file and remembers nothing: its program ${where}`, UNIX, t => {
+  const here = computer(t, platform)
+  const command = place && here.put(`${place}/node_modules/@openai/codex/bin/codex.js`)
+  const args = lentArgs({ agent: 'codex', model: null, folder: here.at('work/code'), command })
+  if (platform === 'linux' && place === 'people/me/lib') assert.ok(!filesystemOf(args).includes('"deny"'), filesystemOf(args))
+  assert.deepEqual([args[0], args.filter(arg => arg === '--ignore-rules').length], ['exec', 1])
+  onlyOnce(args, 'approval_policy', '"never"')
+  onlyOnce(args, 'features.memories', 'false')
+})
+
+test('Codex remembers nothing in an own build and in a document', UNIX, () => {
+  for (const args of [buildArgs({ agent: 'codex', commands: true, folder: '/work' }), ...[false, true].flatMap(closed => [null, []].map(servers => codexArgs({ closed, servers, task: '/work' })))]) onlyOnce(args, 'features.memories', 'false')
+})
+
 test('beside Legan\'s folder Codex opens what is there, and no link that leads to it or away', UNIX, t => {
   const here = computer(t)
   here.put('system/deep/apart/runner.json')
