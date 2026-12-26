@@ -163,6 +163,21 @@ test('an Idempotency-Key header makes a resent upload return the first file', as
   assert.equal(again.id, first.id)
 })
 
+test('an upload takes a key of 1 to 200 characters, and stores nothing under a shorter or longer one', async () => {
+  const { accountId, headers } = await signIn()
+  const send = (key: string) => upload(headers, form([{ name: 'plan.md', bytes: fixture('plan.md') }]), { 'idempotency-key': key })
+  const stored = () => readdirSync(join(platform.config.filesDir, accountId)).length
+  const ids = new Set<string>()
+  for (const key of ['k', 'k'.repeat(199), 'k'.repeat(200), 'k'.repeat(200)]) {
+    const res = await send(key)
+    assert.equal(res.status, 201, `${key.length} characters`)
+    ids.add(((await res.json()) as { id: string }).id)
+  }
+  assert.deepEqual([ids.size, stored()], [3, 3])
+  for (const key of ['', 'k'.repeat(201)]) await refused(await send(key), 400, 'idempotency_key_invalid')
+  assert.equal(stored(), 3)
+})
+
 const CUT_BOUNDARY = 'legan-boundary'
 const filePart = (name: string, bytes: string) => `--${CUT_BOUNDARY}\r\ncontent-disposition: form-data; name="file"; filename="${name}"\r\n\r\n${bytes}`
 
@@ -239,7 +254,10 @@ test('nothing the browser sends changes where a stored file came from', async ()
     const key = `kept-${source}-${outside}`
     const { id } = await store.put(accountId, { name: 'note.txt', body: Buffer.from('words'), source, outside, idempotencyKey: key })
     const again = await upload(headers, form([{ name: 'note.txt', bytes: Buffer.from('words') }]), { 'idempotency-key': key })
-    assert.deepEqual([again.status, ((await again.json()) as { id: string }).id], [201, id])
+    assert.equal(again.status, 201)
+    const uploaded = (await again.json()) as { id: string }
+    assert.notEqual(uploaded.id, id, 'the key of an upload is never the key of another file')
+    assert.deepEqual(await originOf(uploaded.id), { source: 'upload', outside: false }, key)
     for (const method of ['PUT', 'PATCH', 'POST', 'DELETE']) {
       const res = await app.request(`/api/files/${id}`, { method, headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ source: 'upload', outside: false }) })
       assert.ok(res.status === 404 || res.status === 405, `${method} answered ${res.status}`)

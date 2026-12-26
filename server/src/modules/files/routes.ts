@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { Readable } from 'node:stream'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
@@ -11,6 +12,7 @@ const MULTIPART_OVERHEAD = 64 * 1024
 const TOO_LARGE = 'The file is larger than 50 MB.'
 const tooLarge = () => new HttpError(413, 'file_too_large', TOO_LARGE)
 const invalid = () => new HttpError(400, 'multipart_invalid', 'The upload is not valid multipart/form-data.')
+const keyInvalid = () => new HttpError(400, 'idempotency_key_invalid', 'The idempotency key must be 1 to 200 characters.')
 const notFound = () => new HttpError(404, 'file_not_found', 'This file does not exist.')
 
 function disposition(name: string): string {
@@ -21,7 +23,9 @@ function disposition(name: string): string {
 function receive(c: Context<Env>, accountId: AccountId, store: FileFunctions): Promise<FileRef> {
   const type = c.req.header('content-type') ?? ''
   if (!/^multipart\/form-data\s*;/i.test(type)) throw new HttpError(415, 'multipart_required', 'Send the file as multipart/form-data.')
-  const idempotencyKey = c.req.header('idempotency-key')
+  const given = c.req.header('idempotency-key')
+  if (given !== undefined && (given.length === 0 || given.length > 200)) throw keyInvalid()
+  const idempotencyKey = given === undefined ? undefined : `upload:${createHash('sha256').update(given).digest('hex')}`
   const body = c.req.raw.body
   if (!body) throw new HttpError(400, 'file_missing', 'Attach one file.')
 
