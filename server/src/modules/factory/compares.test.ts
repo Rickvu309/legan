@@ -3,13 +3,14 @@ import { test } from 'node:test'
 import type { FitsUnknown, WorkDelivery, WorkSpec } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { COMPARES_FROM, oneBefore } from '../machines/testing/install.ts'
-import { HEAD, REPO } from './testing/builds.ts'
+import { evidence, HEAD, REPO } from './testing/builds.ts'
 import { pullRequest } from './testing/deliveries.ts'
 import { setupPresses } from './testing/presses.ts'
 
 type Compare = Extract<WorkSpec, { action: 'compare' }>
 
 const MAIN = 'c'.repeat(40)
+const NEWER = 'e'.repeat(40)
 const MINUTE = 60_000
 
 const unknown = (why: FitsUnknown) => ({ answer: 'unknown', branch: 'main', why })
@@ -31,6 +32,15 @@ async function bench(count = 1, { paired = true } = {}) {
     return run
   }
   const runsMade = () => made.length
+  const press = async (id: string) => assert.equal((await s.post(`/factory/work-orders/${id}/attempts`, { pick: s.pick, anyway: true })).status, 200)
+  const buildAgain = async (id: string, running: string[] = []) => {
+    assert.equal((await s.decide(id)).status, 200)
+    await press(id)
+    const [run] = (await s.desk.claim(running)).filter(one => one.work?.action === 'build')
+    assert.ok(run?.work?.action === 'build' && run.work.branch)
+    assert.equal(await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Done.', evidence: evidence({ branch: run.work.branch, head: NEWER }) }]), 200)
+    assert.equal(await s.stage(id), 'review')
+  }
   const open = await s.review(count)
   const first = open[0] ?? ''
   const allOf = async (id = first) => (await s.orderOf(id)).data.fits ?? null
@@ -71,7 +81,7 @@ async function bench(count = 1, { paired = true } = {}) {
     assert.equal(await answer(out, unknown('not_fetched')), 200)
     made.length = 0
   }
-  return { ...s, clock, first, results: open, allOf, fitsOf, handed, round, later, answer, fail, merge, mergeAlso, made, runsMade, row, minutesLeft }
+  return { ...s, clock, first, results: open, allOf, fitsOf, handed, round, later, answer, fail, merge, mergeAlso, press, buildAgain, made, runsMade, row, minutesLeft }
 }
 
 test('after a merge the results that wait in the same repository are compared again, and the answer names its two commits', async () => {
@@ -398,4 +408,73 @@ test('a pair is answered also while main can’t be read, and an old answer abou
   const fits = await s.allOf()
   assert.deepEqual([fits?.others?.map(one => one.answer), fits?.old?.why, await s.minutesLeft()], [['no'], 'not_fetched', 5])
   assert.deepEqual(askedPairs((await s.later(5))!.work), [])
+})
+
+const others = async (s: Awaited<ReturnType<typeof bench>>, id: string) => (await s.allOf(id))?.others?.map(one => [one.order, one.attempt, one.head]) ?? []
+
+test('a result that is built again during a comparison gets no answer about its earlier commit, and is compared again', async () => {
+  const s = await bench(2, { paired: false })
+  const [a = '', b = ''] = s.results
+  const out = await s.round()
+  assert.ok(out)
+  await s.buildAgain(b, [out.spec.id])
+  assert.equal(await s.answer(out), 200)
+  assert.deepEqual([await others(s, a), await others(s, b)], [[[s.id, `${s.id}:1`, HEAD]], []])
+  const again = await s.round()
+  assert.ok(again)
+  assert.deepEqual(askedPairs(again.work), ['WO-1 WO-3', 'WO-2 WO-3'])
+  assert.equal(again.work.results.find(one => one.order === b)?.commit, NEWER)
+  await s.answer(again)
+  assert.deepEqual((await others(s, a)).toSorted(), [[s.id, `${s.id}:1`, HEAD], [b, `${b}:2`, NEWER]].toSorted())
+})
+
+test('what was known about a pair is dropped once the other result is built again', async () => {
+  const s = await bench(2)
+  const [a = '', b = ''] = s.results
+  assert.equal((await others(s, a)).length, 2)
+  await s.merge()
+  const out = await s.round()
+  assert.ok(out)
+  assert.deepEqual(askedPairs(out.work), [])
+  await s.buildAgain(b, [out.spec.id])
+  assert.equal(await s.answer(out), 200)
+  assert.deepEqual(await others(s, a), [])
+  assert.deepEqual(askedPairs((await s.round())!.work), ['WO-2 WO-3'])
+})
+
+test('an answer about a pair is not kept once the pull request of the other result got newer commits', async () => {
+  const s = await bench(2, { paired: false })
+  const [a = '', b = ''] = s.results
+  assert.equal((await s.decide(b, { decision: 'accepted', acceptUnproved: true, note: '' })).status, 200)
+  const { body } = await s.post<{ delivery: WorkDelivery }>(`/factory/attempts/${b}:1/deliver`)
+  const [run] = await s.desk.claim()
+  assert.ok(run?.work?.action === 'deliver')
+  const { branch } = run.work
+  const pulled = (head: string) => pullRequest({ branch, head, seenAt: s.clock.now().toISOString() })
+  await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: pulled(HEAD) }])
+  const out = await s.round()
+  assert.ok(out)
+  assert.deepEqual(askedPairs(out.work), ['WO-1 WO-2', 'WO-1 WO-3', 'WO-2 WO-3'])
+  assert.equal((await s.post(`/factory/deliveries/${body.delivery.id}/refresh`)).status, 200)
+  const [look] = (await s.desk.claim([out.spec.id])).filter(one => one.work?.action === 'deliver')
+  assert.ok(look)
+  s.clock.advance(1000)
+  await s.desk.report(look, [{ seq: 1, type: 'done', text: 'Seen.', pullRequest: pulled(NEWER) }])
+  assert.equal(await s.answer(out), 200)
+  assert.deepEqual(await others(s, a), [[s.id, `${s.id}:1`, HEAD]])
+})
+
+test('only a result that starts to wait asks for a comparison: a decision, a cancel and the start of a build ask for none', async () => {
+  const s = await bench(3)
+  const [accepted = '', changed = '', canceled = ''] = s.results
+  assert.equal(await s.minutesLeft(), null)
+  assert.equal((await s.decide(accepted, { decision: 'accepted', acceptUnproved: true, note: '' })).status, 200)
+  assert.equal(await s.minutesLeft(), null)
+  assert.equal((await s.post(`/factory/work-orders/${canceled}/cancel`)).status, 200)
+  assert.equal(await s.minutesLeft(), null)
+  assert.equal((await s.decide(changed)).status, 200)
+  assert.equal(await s.minutesLeft(), null)
+  await s.press(changed)
+  assert.equal(await s.stage(changed), 'queued')
+  assert.equal(await s.minutesLeft(), null)
 })
