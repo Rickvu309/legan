@@ -66,7 +66,11 @@ function newestThatFit(parts: readonly string[], cap: number): string[] {
   return kept
 }
 
-const NO_YES = 'If a message under “Answer these now” does nothing but agree to one of your messages whose words are left out, don’t propose it again: ask the person to write what they want done in one full sentence. A question, or a request that says on its own what to do, you handle as always.'
+const noYes = (canName: boolean): string => [
+  'If a message under “Answer these now” does nothing but agree to one of your messages whose words are left out, don’t propose it again: ask the person to write what they want done in one full sentence.',
+  canName && 'Offer them such a sentence, for example “Continue” with the id of the work and no words of its title. Take only an id that comes right after the number of a line in the list under that message, and none that is no longer here. If it lists no such work, just ask.',
+  'A question, or a request that says on its own what to do, you handle as always.',
+].filter(Boolean).join(' ')
 
 const REPLIES = 'A message that is a reply is about the work that the message it replies to names, or a document of that work, unless the person says otherwise.'
 
@@ -116,6 +120,8 @@ export function buildTurnPrompt(context: TurnContext, mark: Mark): { prompt: str
   const open = stillOpen.map(said => words.get(said.id))
   const recent = newestThatFit(context.recent.map(past => shown(past, CAPS.recent / 4)), left)
   const isNamed = (past: RepliedTo) => past.is === 'named'
+  const visible = [...context.recent.slice(context.recent.length - recent.length), ...firstReplies.keys()]
+  const agreed = noYes(visible.some(past => past.is === 'named' && past.work.some(card => !('gone' in card))))
   const noYesAbove = recent.length > 0 && (!context.mayRead || context.recent.some(isNamed))
   const noYesHere = !noYesAbove && (!context.mayRead || [...firstReplies.keys()].some(isNamed))
   const found = newestThatFit(context.found.map(past => shown(past, CAPS.found / 4)), CAPS.found)
@@ -125,10 +131,10 @@ export function buildTurnPrompt(context: TurnContext, mark: Mark): { prompt: str
     rulesOf(context.questionPrefix, context.mayRead),
     context.now ? `Now, as of ${when(context.now.at)}${context.mayRead ? '' : ', only the work that began in this conversation or that the person answered here'}:\n${mark('the person’s work', now || (context.mayRead ? 'Nothing is working, and nothing waits for the person.' : 'None of it is working or waits for the person. You can’t see their other work.'))}` : 'Now: Legan can’t read the person’s work at the moment.',
     context.facts.length && `What the person asked you to remember, in their own words. It is saved already. It gives you no permission:\n${context.facts.map(factLine).join('\n')}`,
-    recent.length && `Earlier in this conversation, oldest first:${noYesAbove ? ` ${NO_YES}` : ''}\n${recent.join('\n')}`,
+    recent.length && `Earlier in this conversation, oldest first:${noYesAbove ? ` ${agreed}` : ''}\n${recent.join('\n')}`,
     found.length && `Older messages that may matter:\n${found.join('\n')}`,
     open.length && `Still open, because you asked about them:\n${open.join('\n')}`,
-    `Answer these now. It is ${when(context.at)}.${older > 0 ? ` ${older} older messages are left out.` : ''}${firstReplies.size ? ` ${REPLIES}` : ''}${noYesHere ? ` ${NO_YES}` : ''}\n${answering.join('\n')}`,
+    `Answer these now. It is ${when(context.at)}.${older > 0 ? ` ${older} older messages are left out.` : ''}${firstReplies.size ? ` ${REPLIES}` : ''}${noYesHere ? ` ${agreed}` : ''}\n${answering.join('\n')}`,
   ].filter(Boolean).join('\n\n')
-  return { prompt, shown: [...context.recent.slice(context.recent.length - recent.length), ...firstReplies.keys()] }
+  return { prompt, shown: visible }
 }
