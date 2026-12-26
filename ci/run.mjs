@@ -140,7 +140,7 @@ function quick() {
     ...(steps.some(step => step.name.startsWith('server')) ? ['server'] : []),
     ...(steps.some(step => step.name === 'runner tests') && existsSync(join(root, 'runner/bun.lock')) ? ['runner'] : []),
   ])
-  const env = { ...process.env, PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH }
+  const env = { ...process.env, LEGAN_REUSE_PERSONA: fresh ? '0' : '1', PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH }
   let failed = false
   const total = performance.now()
   for (const { name, cwd, cmd } of steps) {
@@ -406,6 +406,7 @@ const REMOTE_CACHE = /^NX_SELF_HOSTED_REMOTE_CACHE_/
 const remoteCache = Object.fromEntries(Object.entries(process.env).filter(([name]) => REMOTE_CACHE.test(name)))
 const env = {
   ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !REMOTE_CACHE.test(name))),
+  LEGAN_REUSE_PERSONA: preflight && !fresh ? '1' : '0',
   ...(shakyFile ? { LEGAN_SHAKY_FILE: shakyFile } : {}),
   PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH,
   ...(picked && !picked.all ? { LEGAN_STORIES: JSON.stringify(picked) } : {}),

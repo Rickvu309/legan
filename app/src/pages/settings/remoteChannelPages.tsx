@@ -10,7 +10,7 @@ import { Page, Val, MetaGap, RowMenu, confirmDialog } from './kit.tsx'
 import { CHANNELS, EMAIL } from './channels.ts'
 import { useDates } from './dates.ts'
 import {
-  channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, telegramRule, telegramSteps, telegramView, withBot, withSender, withoutSender,
+  channelCards, confirmParts, emailView, failureOf, feedingKinds, heldRows, linkedLabel, senderRows, TELEGRAM_STEPS, telegramRule, telegramSteps, telegramView, withBot, withSender, withoutSender,
 } from './remoteChannels.ts'
 import type { ChannelsState, HeldMail as HeldItem, RemoteBot, RemoteSender } from './remoteChannels.ts'
 import './channels.css'
@@ -319,6 +319,29 @@ function disconnectBot(bot: RemoteBot) {
   })
 }
 
+function usePointsElsewhere(bot: RemoteBot | null): boolean {
+  const connection = bot && `${bot.username} ${bot.connectedAt}`
+  const [elsewhere, setElsewhere] = useState<string | null>(null)
+  useEffect(() => {
+    if (!connection) return
+    const leaving = new AbortController()
+    api().channels.telegramPoints({ signal: leaving.signal }).then(points => { if (!leaving.signal.aborted) setElsewhere(points === 'elsewhere' ? connection : null) }, () => {})
+    return () => leaving.abort()
+  }, [connection])
+  return connection !== null && elsewhere === connection
+}
+
+function ConnectAgain() {
+  return (
+    <SettingsSection className="s-section">
+      <Callout tone="pending" icon="alert" role="alert" title="Messages to this bot don’t reach Legan">Connect it again to fix this. If another service uses this bot, that service stops getting its messages.</Callout>
+      <SettingsCard flush>
+        <SettingsRow label="Connect it again" description={TELEGRAM_STEPS[1]}><TokenField /></SettingsRow>
+      </SettingsCard>
+    </SettingsSection>
+  )
+}
+
 function Steps({ view }: { view: StepsView }) {
   const [make, connect, start] = telegramSteps(view.bot)
   return (
@@ -344,15 +367,18 @@ export function RemoteTelegram() {
   const peek = useSyncExternalStore(subscribe, snapshot)
   const current = useChannels({ waitForStart: telegramView(peek.state).step === 'start' })
   const view = telegramView(current.state)
+  const elsewhere = usePointsElsewhere(view.available ? view.bot : null)
   const d = useDates()
   const sub = !current.state ? null
     : !view.available ? status(false, 'Not available')
+    : elsewhere ? status(false, 'Not receiving messages')
     : view.step === 'linked' ? status(true, 'Connected')
     : view.step === 'start' ? status(false, `Waiting for Start in @${view.bot.username}`)
     : status(false, 'Not connected')
   return (
     <Page {...brand('telegram')} docs="telegram" sub={sub}>
       <Body current={current}>
+        {elsewhere && <ConnectAgain />}
         {!view.available ? <Unavailable label="Telegram" /> : view.step === 'linked' ? <>
           <SettingsSection className="s-section" title="Requests">
             <SettingsCard flush>
