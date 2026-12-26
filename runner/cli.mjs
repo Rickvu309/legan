@@ -100,7 +100,7 @@ async function pair(home, code, { server, name }) {
   } catch (error) {
     if (error instanceof Refused && error.code === 'pairing_code_invalid') print(`This command has expired or was used already. ${FRESH_COMMAND}`)
     else if (error instanceof Refused) print(`Couldn't connect this computer: ${error.message}`)
-    else print(`Couldn't connect this computer: ${error.message} Check the internet connection, then run the command again.`)
+    else print(`Couldn't connect this computer: ${error.message}${error instanceof Unreachable ? ' Check the internet connection, then run the command again.' : ''}`)
     return 1
   }
 }

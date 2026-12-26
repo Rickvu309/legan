@@ -135,6 +135,28 @@ test('when the hub can’t be stopped, the computer keeps everything, is not con
   assert.ok([...ctx.backend.machines.values()].every(({ revoked }) => revoked))
 })
 
+test('with a damaged runner.json the person hears what pairing again deletes, before anything is deleted', async t => {
+  const ctx = await setup(t)
+  asHub(ctx.home)
+  const file = join(ctx.home.home, 'runner.json')
+  writeFileSync(file, '{"token":')
+  const machines = ctx.backend.machines.size
+  const pairing = async server => {
+    const run = cli({ ...envOf(ctx), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', server])
+    assert.equal(await run.exited, 1, run.output())
+    return run.output()
+  }
+  const said = await pairing(ctx.backend.url)
+  assert.match(said, /runner\.json is not readable JSON\. Move it away and pair again\. This computer then starts empty: pairing deletes its hub with every key in it, its AI addresses and its list of repositories\./)
+  assert.doesNotMatch(said, /internet connection/)
+  assert.deepEqual([readFileSync(file, 'utf8'), hubFiles(ctx.home).length, ctx.backend.machines.size], ['{"token":', 5, machines])
+  rmSync(file)
+  assert.match(await pairing('http://127.0.0.1:1'), /Check the internet connection, then run the command again/)
+  const state = join(ctx.home.home, 'runner-state.json')
+  writeFileSync(state, '{')
+  assert.throws(() => ctx.home.readState(), /runner-state\.json is not readable JSON\. Move it away and start Legan again\./)
+})
+
 const HURRIED = `--import=data:text/javascript,${encodeURIComponent('const now = performance.now.bind(performance); performance.now = () => now() * 100')}`
 
 test('while a hub can’t be ended, the computer is not connected to the new account and keeps everything, as often as it is tried', ciOnly({ skip: (process.platform !== 'linux' || !existsSync('/proc/2') || process.getuid() === 0) && 'needs a process of another user' }), async t => {
