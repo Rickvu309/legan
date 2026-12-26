@@ -1,4 +1,5 @@
-import type { Computer, FitsUnknown, FitsWait, OrderFits, OtherFits, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
+import type { Computer, FitsUnknown, FitsWait, OrderFits, OtherFits, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import { stageIs } from '../kit/stages.ts'
 import { visibleText } from './changes/parse.ts'
 import { fitsNow } from './fitsNow.ts'
 import { listed } from '../press/words.ts'
@@ -9,15 +10,13 @@ type Open = { order: WorkOrder; attempt: WorkAttempt; head: string; moved: boole
 
 export type OpenResults = ReadonlyMap<string, Open>
 
-const OPEN: ReadonlySet<WorkOrderStage> = new Set(['review', 'accepted', 'delivering', 'delivery_failed', 'delivered'])
-
 export function openIn({ orders, attempts, deliveries }: PairFacts): OpenResults {
   const attemptBy = new Map(attempts.map(one => [one.id, one]))
   const deliveryBy = new Map(deliveries.map(one => [one.id, one]))
   return new Map(orders.flatMap((order): [string, Open][] => {
     const attempt = attemptBy.get(order.acceptedAttempt ?? order.latestAttempt ?? '')
     const head = attempt?.evidence?.head
-    if (!attempt || attempt.state !== 'done' || !head || head === attempt.evidence?.base || order.archivedAt || !OPEN.has(order.stage)) return []
+    if (!attempt || attempt.state !== 'done' || !head || head === attempt.evidence?.base || order.archivedAt || !stageIs(order.stage, 'openResult')) return []
     const delivery = deliveryBy.get(order.latestDelivery ?? '')
     const pull = delivery?.attempt === attempt.id ? delivery.pullRequest : null
     return pull?.state === 'merged' ? [] : [[order.id, { order, attempt, head, moved: !!pull && pull.head !== delivery?.head }]]
