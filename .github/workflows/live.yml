@@ -76,7 +76,6 @@ jobs:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
           cache-scope: app-server
-      - run: bun install --frozen-lockfile --cwd server
       - env:
           LEGAN_VERIFY_OUT: ${{ runner.temp }}/verify-out
         run: node ci/verify.mjs live check --stack --out live-out
