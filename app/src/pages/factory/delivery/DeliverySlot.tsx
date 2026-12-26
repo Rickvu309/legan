@@ -9,7 +9,7 @@ import { recordPath, type RecordKind } from '../kit/kinds.ts'
 import { Section } from '../kit/RecordPage.tsx'
 import { onGitHub } from '../kit/repository.ts'
 import { revisionPath } from '../work-orders/links.ts'
-import { refusalOf } from '../work-orders/useOrderAction.ts'
+import { loadProblem } from '../kit/refusal.ts'
 import { factoryApi } from '../api.ts'
 import { useAsk, useDelivering } from './useDelivery.tsx'
 import { failureWords, holdsKey, isLate, openedOf, pullTrouble, waitingWords, type Opened } from './words.ts'
@@ -145,13 +145,13 @@ function CheckAgain({ delivery, computer, kind = 'ghost' }: { delivery: WorkDeli
   const time = useTime()
   const [asked, setAsked] = useState('')
   const run = useStore(s => s.agentRuns?.find(one => one.id === asked))
-  const { busy, ask } = useAsk(delivery.pullRequest?.seenAt)
+  const { busy, ask } = useAsk('refresh', delivery.pullRequest?.seenAt)
   const live = run?.state === 'queued' || run?.state === 'running' || run?.state === 'stopping'
   const waiting = waitingWords(run ?? null, computer, `This is from ${seenText(delivery.pullRequest?.seenAt, time)}.`)
   const trouble = waiting ?? (run && ENDED_BADLY.has(run.state) ? run.error ?? 'Legan couldn’t check GitHub. Try again.' : null)
   const check = async () => {
     setAsked('')
-    const id = await ask('refresh', input => factoryApi().refreshDelivery(delivery.id, input))
+    const id = await ask(input => factoryApi().refreshDelivery(delivery.id, input))
     if (id) setAsked(id)
   }
   return (
@@ -175,7 +175,7 @@ function WhatItSays({ attempt }: { attempt: string }) {
       const { body } = await factoryApi().pullRequestText(attempt)
       setText({ state: 'ready', body })
     } catch (error) {
-      setText({ state: 'failed', error: refusalOf(error) })
+      setText({ state: 'failed', error: loadProblem(error) })
     }
   }
   const toggle = () => {
