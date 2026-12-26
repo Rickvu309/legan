@@ -4,6 +4,7 @@ import { Button, ContextMenu, Dialog, Icon, ResourceLink, openDialog, registerIc
 import { available } from '../available.ts'
 import { api } from '../remote/index.ts'
 import { KINDS, fileNote, formatSize, kindOf } from './files.ts'
+import { followText } from './followText.ts'
 import { previewText } from './preview.ts'
 import { fileSubtitle } from './subtitle.ts'
 
@@ -122,6 +123,7 @@ export const openFilePreview = (props: Omit<FilePreviewProps, 'onClose'>) => ope
 function useCurrent(file: ShownFile): ShownFile {
   const waiting = file.text === 'waiting' ? file.fileId : null
   const read = useStoredText(waiting)
+  useEffect(() => { if (waiting) void followText(waiting) }, [waiting])
   if (!waiting || read?.status === 'error') return file
   if (!read) return { ...file, reading: true }
   return { ...file, text: read.status, lineCount: read.lines.length, truncated: read.truncated }

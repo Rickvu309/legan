@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { Readable } from 'node:stream'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { newId, type AccountId, type FileId, type Module, type RunId } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { files } from '../files/index.ts'
@@ -1647,10 +1647,7 @@ test('a run that starts while a file still waits to be read gets the file, and t
   assert.deepEqual(spec?.inputs.map(i => Object.keys(i).toSorted()), [['fileId', 'path', 'sha256', 'size']])
 })
 
-test('a run waits for the text of a file that is stored and still in line, and gets it', async t => {
-  const s = await setup()
-  const accountId = newAccount()
-  const { token } = await s.pair(accountId)
+async function startInLine(t: TestContext, s: Setup, accountId: AccountId) {
   const { promise: free, resolve: release } = Promise.withResolvers<void>()
   t.after(() => release())
   const { open } = s.platform.files
@@ -1664,10 +1661,31 @@ test('a run waits for the text of a file that is stored and still in line, and g
   const start = s.start(accountId, { sessionId: 'ses-in-line', inputs: [{ fileId: docx.id, path: 'inputs/report.docx' }] }).finally(() => { isStarted = true })
   await new Promise(resolve => setTimeout(resolve, 300))
   assert.equal(isStarted, false)
+  return { docx, start, release }
+}
+
+test('a run waits for the text of a file that is stored and still in line, and gets it', async t => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const { start, release } = await startInLine(t, s, accountId)
   release()
   assert.deepEqual((await start).inputs.map(i => [i.path, i.text]), [['inputs/report.docx', 'ok'], ['inputs/report.docx.txt', undefined]])
   const [spec] = await s.claim(token)
   assert.doesNotMatch(spec?.prompt ?? '', NOT_READ)
+})
+
+test('a file deleted while a run waits for its text is not named as one Legan could not read right now', async t => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const { docx, start, release } = await startInLine(t, s, accountId)
+  await s.files.remove(accountId, docx.id)
+  release()
+  assert.deepEqual((await start).inputs.map(i => [i.path, i.text]), [['inputs/report.docx', undefined]])
+  const [spec] = await s.claim(token)
+  assert.doesNotMatch(spec?.prompt ?? '', NOT_READ)
+  assert.deepEqual(spec?.inputs.map(i => [i.path, i.sha256, i.size]), [['inputs/report.docx', undefined, undefined]])
 })
 
 test('a file that is read while a run starts goes along with its text copy and is not named as not read', async () => {

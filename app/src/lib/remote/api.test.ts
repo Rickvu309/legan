@@ -37,6 +37,7 @@ test('a text that is still being read is asked for again until it is there, in o
   const { files } = createApi({ fetch })
   const left = new AbortController()
   const asks = [files.text('file_1'), files.text('file_1'), files.text('file_1', { signal: left.signal })]
+  assert.equal((await files.text('file_1', { once: true }))['reading'], true)
   left.abort()
   const [first, second, third] = await Promise.allSettled(asks)
   assert.deepEqual([first, second].map(ask => ask?.status === 'fulfilled' && ask.value['status']), ['ok', 'ok'])

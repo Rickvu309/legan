@@ -36,6 +36,31 @@ test('the text of an uploaded file is written into the records that hold the fil
   assert.deepEqual([issues[1] === otherIssue, projects[1] === otherProject], [true, true])
 })
 
+test('a file taken off the item while its text is on its way is not put back, and the item is not written', async () => {
+  records()
+  const { promise, resolve } = Promise.withResolvers<Record<string, unknown>>()
+  files.text = () => promise
+  const followed = followText('file_1')
+  update(s => ({
+    issues: s.issues.map(issue => issue.id === 'ENG-1' ? { ...issue, files: [waiting('file_2')] } : issue),
+    projects: s.projects.map(project => project.id === 'prj-1' ? { ...project, files: [] } : project),
+  }))
+  const [issue, , project] = [...getState().issues, ...getState().projects]
+  resolve({ status: 'ok', lines: [{ text: 'a' }], truncated: false })
+  await followed
+  assert.deepEqual([getState().issues[0] === issue, getState().projects[0] === project], [true, true])
+})
+
+test('an answer that comes twice is written once, and a file with a final status is left as it is', async () => {
+  records()
+  files.text = async () => ({ status: 'ok', lines: [{ text: 'a' }], truncated: false })
+  await followText('file_1')
+  const { issues, projects } = getState()
+  files.text = async () => ({ status: 'failed', lines: [], truncated: false })
+  await followText('file_1')
+  assert.deepEqual([getState().issues[0] === issues[0], getState().projects[0] === projects[0]], [true, true])
+})
+
 test('a file that is put off, or that cannot be asked for, stays waiting in its record', async () => {
   const { issues } = (records(), getState())
   files.text = async () => ({ status: 'waiting', lines: [], truncated: false })

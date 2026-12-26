@@ -1007,13 +1007,17 @@ const READING_FILES = [
   { fileId: 'file_story_reading', name: 'lease-agreement.pdf', size: 524288, text: 'waiting', lineCount: 0, truncated: false },
   { fileId: 'file_story_read', name: 'opening-hours.txt', size: 2048, text: 'ok', lineCount: 1, truncated: false },
 ]
-const heldText: { answer: (text: Record<string, unknown>) => void } = { answer: () => {} }
+const heldText: { answer: (text: Record<string, unknown>) => void; asked: number } = { answer: () => {}, asked: 0 }
 const holdText = () => {
   const stored = api().files
   const { text } = stored
   const { promise, resolve } = Promise.withResolvers<Record<string, unknown>>()
   heldText.answer = resolve
-  stored.text = () => promise
+  heldText.asked = 0
+  stored.text = () => {
+    heldText.asked++
+    return promise
+  }
   return () => { stored.text = text }
 }
 const READING = 'Reading the text…'
@@ -1036,6 +1040,13 @@ export const IssueFilesReadingEnds: Story = {
     await waitFor(async () => expect(await fileRow('lease-agreement.pdf')).toHaveAccessibleName(expect.stringContaining(READING)))
     heldText.answer(readNow)
     await waitFor(async () => expect(await fileRow('lease-agreement.pdf')).not.toHaveAccessibleName(/Legan|read/i))
+    await waitFor(() => expect(getState().issues.find(issue => issue.id === 'ADV-1')?.files?.map(file => file.text)).toEqual(['ok', 'ok']))
+    const { asked } = heldText
+    navigate('/issues')
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^lease-agreement\.pdf/ })).toBeNull())
+    navigate('/issue/ADV-1')
+    await waitFor(async () => expect(await fileRow('lease-agreement.pdf')).not.toHaveAccessibleName(/Legan|read/i))
+    await expect(heldText.asked).toBe(asked)
   },
 }
 

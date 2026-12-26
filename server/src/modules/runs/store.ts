@@ -1583,14 +1583,16 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const sent: RunFile[] = []
     for (const input of inputs) {
       const copy = input.path.endsWith('.txt') && taken.has(input.path.slice(0, -4))
-      const meta = await stored.meta(accountId, input.fileId)
+      const known = await stored.meta(accountId, input.fileId)
       const { text: _was, sha256: _sha, size: _size, ...file } = input
-      const bytes = meta ? { sha256: meta.sha256, size: meta.size } : {}
       const path = `${input.path}.txt`
-      const isCopied = !!meta && !copy && !taken.has(path) && READ_AS_TEXT.has(meta.kind)
-      const text = meta && !copy && (meta.text.status === 'waiting' || (isCopied && meta.text.status === 'ok')) ? await stored.text(accountId, input.fileId) : null
+      const isCopied = !!known && !copy && !taken.has(path) && READ_AS_TEXT.has(known.kind)
+      const isAsked = !!known && !copy && (known.text.status === 'waiting' || (isCopied && known.text.status === 'ok'))
+      const text = isAsked ? await stored.text(accountId, input.fileId) : null
+      const meta = isAsked && !text ? null : known
+      const bytes = meta ? { sha256: meta.sha256, size: meta.size } : {}
       sent.push(meta && !copy ? { ...file, ...bytes, text: text?.status ?? meta.text.status } : { ...file, ...bytes })
-      if (!isCopied || text?.status !== 'ok') continue
+      if (!meta || !isCopied || text?.status !== 'ok') continue
       const body = new TextEncoder().encode(text.lines.map(textLine).join('\n') + '\n')
       const ref = await stored.put(accountId, { name: `${meta.name}.txt`, body, source: 'export', outside: meta.source === 'upload' ? null : meta.outside, idempotencyKey: `runs:text:${input.fileId}` })
       taken.add(path)

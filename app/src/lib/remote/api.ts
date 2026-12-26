@@ -254,12 +254,12 @@ export function createApi({
     return asked
   }
 
-  async function text(fileId: string, { signal }: ReadOptions = {}): Promise<Fields> {
+  async function text(fileId: string, { signal, once }: ReadOptions & { once?: boolean } = {}): Promise<Fields> {
     for (;;) {
       signal?.throwIfAborted()
       const answer = await askText(fileId)
       signal?.throwIfAborted()
-      if (answer['reading'] !== true) return answer
+      if (once || answer['reading'] !== true) return answer
     }
   }
 
