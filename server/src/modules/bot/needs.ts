@@ -96,24 +96,30 @@ function lineOf(need: Need, told: Told): string {
 
 export const shownIn = <N extends Need>(needs: readonly N[]): N[] => GROUPS.flatMap(({ reasons }) => needs.filter(need => !need.hidden && reasons.includes(need.reason)).slice(0, MOST_SHOWN))
 
-function groupsOf(needs: readonly Need[], bullet: string, most: number, told: Told = TO_PERSON): string[] {
+type Group = { heading: string; lines: readonly string[]; count: number }
+
+function groupsOf(needs: readonly Need[], bullet: string, told: Told): (most: number) => string[] {
   const hidden = needs.filter(need => need.hidden).length
-  return [...GROUPS.flatMap(({ heading, reasons }) => {
+  const groups = GROUPS.flatMap(({ heading, reasons }): Group[] => {
     const here = needs.filter(need => !need.hidden && reasons.includes(need.reason))
-    const more = here.length - most
-    return here.length ? [[heading, ...here.slice(0, most).map(need => `${bullet} ${lineOf(need, told)}`), ...(more > 0 ? [`and ${more} more`] : [])].join('\n')] : []
-  }), ...(hidden ? [moreInLegan(hidden)] : [])]
+    return here.length ? [{ heading, lines: here.slice(0, MOST_SHOWN).map(need => `${bullet} ${lineOf(need, told)}`), count: here.length }] : []
+  })
+  return most => [
+    ...groups.map(({ heading, lines, count }) => [heading, ...lines.slice(0, most), ...(count > most ? [`and ${count - most} more`] : [])].join('\n')),
+    ...(hidden ? [moreInLegan(hidden)] : []),
+  ]
 }
 
 export function nowText(needs: readonly Need[] | null): string {
   if (!needs) return 'I can’t read your work right now. Open Legan to see it.'
-  return groupsOf(needs, '•', MOST_SHOWN).join('\n\n') || 'Nothing is working, and nothing waits for you.'
+  return groupsOf(needs, '•', TO_PERSON)(MOST_SHOWN).join('\n\n') || 'Nothing is working, and nothing waits for you.'
 }
 
 export function nowWithin(needs: readonly Need[], cap: number): string {
+  const groups = groupsOf(needs, '-', TO_MODEL)
   for (let most = MOST_SHOWN; most > 1; most--) {
-    const text = groupsOf(needs, '-', most, TO_MODEL).join('\n')
+    const text = groups(most).join('\n')
     if (tokens(text) <= cap) return text
   }
-  return fit(groupsOf(needs, '-', 1, TO_MODEL).join('\n'), cap)
+  return fit(groups(1).join('\n'), cap)
 }
