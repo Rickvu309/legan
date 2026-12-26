@@ -57,12 +57,13 @@ test('an email keeps its subject, and an empty message gets the fallback', () =>
 })
 
 test('one list says which subjects reply and which forward, for the title and for an answer', () => {
-  for (const prefix of ['Re:', 'AW:', 'SV:', 'VS:', 'Re: Re:']) {
-    assert.equal(hasReplyPrefix(`${prefix} Hợp đồng`), true, prefix)
-    assert.equal(titleFrom(`${prefix} Hợp đồng`, '', ''), 'Hợp đồng', prefix)
-    assert.equal(withoutReplyPrefix(`${prefix} Hợp đồng`), 'Hợp đồng', prefix)
+  for (const prefix of ['Re:', 'Re: Re:', 'R:', 'AW:', 'Antw:', 'SV:', 'VS:', 'Odp:', 'YNT:', 'Atb:', 'TL:', 'Trả lời:', '回复：', '回覆：', '答复：', '答覆：', 'Re[2]:', '[EXT] Re:', 'Re: [External] TL:']) for (const form of ['NFC', 'NFD'] as const) {
+    const subject = `${prefix} Hợp đồng`.normalize(form)
+    assert.equal(hasReplyPrefix(subject), true, subject)
+    assert.equal(titleFrom(subject, '', ''), 'Hợp đồng', subject)
+    assert.equal(withoutReplyPrefix(subject), 'Hợp đồng', subject)
   }
-  for (const prefix of ['Fwd:', 'FW:', 'TR:', 'WG:', 'RV:', 'Enc:', 'Re: Fwd:']) {
+  for (const prefix of ['Fwd:', 'FW:', 'TR:', 'WG:', 'RV:', 'Enc:', 'Chuyển tiếp:', 'Re: Fwd:']) {
     assert.equal(titleFrom(`${prefix} Hợp đồng`, '', ''), 'Hợp đồng', prefix)
     assert.equal(hasReplyPrefix(`${prefix} Hợp đồng`), true, prefix)
     assert.notEqual(withoutReplyPrefix(`${prefix} Hợp đồng`), 'Hợp đồng', `${prefix} is no answer`)
@@ -101,4 +102,193 @@ test('the words of a reply stay as the person wrote them, also when they look li
     'Theo thư Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 Nam <nam@khachhang.vn> đã viết:\n\nLàm lại phần 2',
   ]
   for (const reply of replies) for (const form of ['NFC', 'NFD']) assert.equal(stripQuoted(reply.normalize(form)), reply.normalize(form))
+})
+
+const NAMED: Record<string, readonly string[]> = {
+  'Plan the summer party': [
+    'Start a new task called Plan the summer party',
+    'start a new task called Plan the summer party.',
+    'Start a new task called Plan the summer party. Ask An for the list.',
+    'Start a new task called Plan the summer party\nAsk An for the list',
+    '\n\n  Start  a new task\tcalled  Plan the summer party',
+    'Create an issue named Plan the summer party',
+    'Please create an issue titled Plan the summer party',
+    'Please, add a task: Plan the summer party',
+    'Add a task: Plan the summer party',
+    'Create task: Plan the summer party',
+    'Open new ticket: Plan the summer party',
+    'Make me a to-do called: Plan the summer party',
+    'Add another task for me called Plan the summer party',
+    'Can you start a task called Plan the summer party?',
+    'Could you please create a new issue named Plan the summer party?',
+    'Start a new task called "Plan the summer party"',
+    'Start a new task called "Plan the summer party" and invite everyone',
+    'Start a new task called “Plan the summer party”. One page.',
+    'Start a new task called “Plan the summer party.”',
+    'Create an issue named \'Plan the summer party\', please',
+    'Create an issue named ‘Plan the summer party’',
+    'Create an issue named ”Plan the summer party”',
+    'Create an issue named «Plan the summer party»',
+    'Create an issue named « Plan the summer party »',
+    'Create an issue named »Plan the summer party«',
+    'Create an issue named „Plan the summer party“',
+    'Add a task:"Plan the summer party"',
+    'Add a task “Plan the summer party”',
+    'Add a task: “Plan the summer party” please',
+    'Add a task: "Plan the summer party", one page',
+    'Add a task “Plan the summer party” - one page',
+    'Add a task “Plan the summer party” — one page',
+    'Can you add a task “Plan the summer party”?',
+    'Add a task: “Plan the summer party”. One page.',
+    'Add a task:\nPlan the summer party',
+    'Add a task: \r\n\r\n  Plan the  summer party.\r\nAsk An for the list',
+    'Please create an issue:\n\nPlan the summer party. One page.',
+    'Start a new task called:\n“Plan the summer party”',
+    'Can you add a task:\n- Plan the summer party',
+    'Add a task:\n🎉\nPlan the summer party',
+    'Add a task:\nPlan the summer party\n- ask An\n- book a room',
+  ],
+  'Mua vé máy bay': [
+    'Tạo việc mới tên là Mua vé máy bay',
+    'tạo một công việc mới tên là Mua vé máy bay. Đi thứ Sáu.',
+    'Tạo việc mới tên là Mua vé máy bay'.normalize('NFD'),
+    'Tạo task mới: Mua vé máy bay',
+    'Tạo task: Mua vé máy bay\nĐi thứ Sáu',
+    'Thêm công việc: Mua vé máy bay',
+    'Thêm công việc “Mua vé máy bay”',
+    'Thêm công việc “Mua vé máy bay” nhé',
+    'Tạo task: “Mua vé máy bay” giúp mình',
+    'Tạo việc mới:\nMua vé máy bay',
+    'Thêm công việc giúp mình:\n\nMua vé máy bay\nĐi thứ Sáu',
+    'Tạo việc mới tên là:\nMua vé máy bay'.normalize('NFD'),
+    'Thêm việc tên “Mua vé máy bay” giúp mình',
+    'Tạo giúp mình một việc mới có tên là "Mua vé máy bay" nhé',
+    'Làm ơn tạo việc mới gọi là Mua vé máy bay',
+    'Vui lòng tạo nhiệm vụ mới mang tên Mua vé máy bay',
+    'Hãy mở một issue mới với tên là Mua vé máy bay',
+    'Bắt đầu việc mới: Mua vé máy bay',
+    'Bạn có thể tạo việc mới tên là Mua vé máy bay không?',
+    'Bạn có thể tạo việc mới tên là Mua vé máy bay được không?',
+  ],
+  'For sale sign': ['Start a task called For sale sign', 'Start a task called “For sale sign”'],
+  'for sale': ['Start a task called “for sale”', 'Add a task: for sale'],
+  'An’s party': ['Start a task called ‘An’s party’', 'Start a task called An’s party'],
+  'Dr': ['Start a task called Dr.', 'Start a task called “Dr.” and invite everyone'],
+  'Budget': ['Start a task called Budget. One page.'],
+  'Who pays?': ['Start a task called Who pays?', 'Start a task called “Who pays?”', 'Can you start a task called “Who pays?”', 'Can you add a task: Who pays?'],
+  'Plan the party and invite Binh': ['Start a task called Plan the party and invite Binh'],
+  'Plan the summer party...': ['Start a task called Plan the summer party...', 'Start a task called “Plan the summer party...”'],
+  'Dr. Smith visits': ['Start a task called Dr. Smith visits', 'Add a task: Dr. Smith visits. One page.'],
+  'TS. Nam đến thăm': ['Tạo việc mới tên là TS. Nam đến thăm'],
+  'theo dõi đơn hàng': ['Tạo việc mới tên là theo dõi đơn hàng'],
+}
+
+const AS_BEFORE = [
+  'Start a task called No. 5 is late',
+  'Start a new task called for in the contract',
+  'START A NEW TASK CALLED FOR IN THE CONTRACT',
+  'Create a ticket named in the contract',
+  'Create an issue named after the client',
+  'Start a task called off last week',
+  'Create a task called whatever you like',
+  'Create a task called the same as the file',
+  'What is a task called Plan the party?',
+  'Is there a task called Plan the party?',
+  'Create an issue in GitHub named Plan the party',
+  'Create a GitHub issue named Plan the party',
+  'Create an issue named “Plan the party” in GitHub',
+  'Create a document called Plan the party',
+  'Create a task list called Plan the party',
+  'Create a task template: Plan the party',
+  'Start the task called Plan the party',
+  'Start task called Plan the party',
+  'Open the issue named Plan the party',
+  'Don’t start a task called Plan the party',
+  'I started a task called Plan the party',
+  'Add a task for An: call the bank',
+  'Add tasks: call the bank, book a room',
+  'Start a new task calledPlan the party',
+  'Start a new task to plan the party',
+  'Start a task "as discussed"',
+  'Start a new task called',
+  'Start a new task called it',
+  'Start a new task called “this”',
+  'Add a task: "Save" button is missing',
+  'Create an issue "Save" button does nothing',
+  'Add a task “Login” page is slow',
+  'Add a task “Login”-page is slow',
+  'Create an issue: “Plan B” needs a budget',
+  'Thêm công việc: “Lưu” không hoạt động',
+  'Thêm công việc “Lưu” cho khách hàng',
+  'Create an issue named “”',
+  'Create an issue named ...',
+  'Add a task:',
+  'Add a task :)',
+  'Add a task: 1. Call the bank 2. Book a room',
+  'Create an issue named “Plan the party',
+  'Create an issue named "The "big" party"',
+  'Create an issue named \'The kids\' party\'',
+  'Create an issue named “Plan the party” and one named “Book a room”',
+  'Tạo việc mới tên là gì?',
+  'Tạo việc mới tên là nó',
+  'Tạo việc mới tên là',
+  'Tạo việc mới theo hợp đồng: phần hai',
+  'Tạo việc mới tên là theo hợp đồng',
+  'Tạo việc mới cho An: gọi ngân hàng',
+  'Tạo việc làm mới: năm ý tưởng',
+  'Tạo tài liệu mới tên là Mua vé',
+  'Tạo issue mới trên GitHub tên là Mua vé',
+  'Thêm công việc “gấp” vào lịch',
+  'Thêm công việc mua vé máy bay',
+  'Thêm công việc tên khách hàng',
+  'Mở việc tên là Mua vé',
+  'Bắt đầu công việc mới: lời khuyên cho ngày đầu',
+  'Có việc nào tên là Mua vé không?',
+  'Đừng tạo việc mới tên là Mua vé',
+]
+
+const FIRST_LINE_AS_BEFORE = [
+  'Add a task:\n- Call the bank\n- Book a room',
+  'Add a task:\n• Call the bank\n\n• Book a room',
+  'Add a task:\n– Call the bank\n– Book a room',
+  'Add a task:\n1. Call the bank\n2. Book a room',
+  'Add a task:\nCall the bank,\nBook a room',
+  'Add a task:\nFor An:\nCall the bank',
+  'Add a task:\nthis',
+  'Add a task:\n...\n🎉',
+  'Add a task:\n“Save” button is missing',
+  'Add a task\nPlan the party',
+  'Add tasks:\nPlan the party',
+  'Add a task for An:\nCall the bank',
+  'What is a task called:\nPlan the party',
+  'Tạo việc mới:\n- Mua vé\n- Đặt phòng',
+  'Bắt đầu công việc mới:\nLời khuyên cho ngày đầu',
+]
+
+test('a message that names its task gives the task that name', () => {
+  for (const [name, messages] of Object.entries(NAMED)) for (const message of messages) assert.equal(title(message), name, message)
+})
+
+test('a message that only looks as if it names a task has its first sentence as the title', () => {
+  for (const message of AS_BEFORE) assert.equal(title(message), titleFrom(message.split('. ')[0] ?? '', '', FALLBACK).replace(/(?<!\.)\.$/, ''), message)
+})
+
+test('a message whose next lines are a list, or don’t name the task, has its first line as the title', () => {
+  for (const message of FIRST_LINE_AS_BEFORE) assert.equal(title(message), message.split('\n')[0], message)
+})
+
+test('the name of a task is shortened like any title, and a mail keeps its subject', () => {
+  const long = 'the new travel policy, the expense limits and the approval steps for every team and guest'
+  assert.equal(title(`Start a task called “Check ${long}”`), title(`Check ${long}`))
+  assert.equal(titleFrom('Summer', 'Start a task called Plan the party', FALLBACK), 'Summer')
+  assert.equal(titleFrom('', 'Start a task called Plan the party', FALLBACK), 'Plan the party')
+})
+
+test('a task is named from the start of a message only, however long the message is', () => {
+  assert.equal(title(`Start a task called ${'very '.repeat(80)}long`), title('very '.repeat(80)))
+  assert.equal(title(`Start a task called “${'very '.repeat(80)}long”`), 'Start a task called…')
+  assert.equal(title(`Add a task:${'\n'.repeat(5000)}Plan the ${'very '.repeat(80)}long`), title(`Plan the ${'very '.repeat(80)}`))
+  assert.equal(title(`Add a task:\n- ${'Call the bank '.repeat(40)}\n- Book a room`), 'Add a task:')
+  const [first, more] = ['Start a task called Plan the party. ', 'please can you “ ” \' : called '.repeat(30_000)]
+  assert.equal(title(first + more), 'Plan the party')
 })

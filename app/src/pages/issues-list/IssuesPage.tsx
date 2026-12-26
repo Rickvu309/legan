@@ -167,6 +167,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   }
 
   const model = useMemo(() => {
+    if (board) return { sections: [], visible: [] }
     const visible: Issue[] = []
     function rowsFor(items: Issue[], hidden: boolean) {
       const rows = treeRows(items, { all: issues, nested, extra: unlisted })
@@ -185,7 +186,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
       return { g, key, closed, subgroups, rows: split ? [] : rowsFor(g.items, closed) }
     })
     return { sections, visible }
-  }, [groups, grouping, activityTab, prefs.subGrouping, prefs.collapsed, issues, nested, unlisted, ctx])
+  }, [board, groups, grouping, activityTab, prefs.subGrouping, prefs.collapsed, issues, nested, unlisted, ctx])
   const flat = board ? boardOrder : model.visible
   const flatIds = useMemo(() => flat.map(i => i.id), [flat])
   const keyColumn = useMemo(() => IssueRow.keyColumn(flatIds), [flatIds])

@@ -5,16 +5,18 @@ import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, w
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { declarationProblems, readEasings, readTodo, settleTodo, TODO_FILE, todoKey } from './motion-rules.mjs'
+import { declarationProblems, MOTION_RULES, readEasings, readTodo, settleTodo, TODO_FILE, todoKey } from './motion-rules.mjs'
 
 const APP = fileURLToPath(new URL('..', import.meta.url))
 const easings = readEasings(readFileSync(join(APP, 'src', 'design-system', 'tokens', 'tokens.css'), 'utf8'))
 const rulesOf = input => declarationProblems({ easings, ...input }).map(p => p.rule)
 
 const GONE = 'css/motion-token-only | src/pages/gone.css | .gone { transition: opacity .2s }'
+const motionRules = ['css/motion-duration-cap', ...Object.keys(MOTION_RULES)]
+const motionFlags = motionRules.map(id => `--rule=${id}`)
 const harness = (root, ...flags) => {
   try {
-    return { code: 0, out: execFileSync(process.execPath, [join(APP, 'scripts', 'check-harness.mjs'), '--root', root, ...flags], { encoding: 'utf8' }) }
+    return { code: 0, out: execFileSync(process.execPath, [join(APP, 'scripts', 'check-harness.mjs'), '--root', root, ...motionFlags, ...flags], { encoding: 'utf8' }) }
   } catch (error) {
     return { code: error.status, out: error.stdout }
   }
@@ -22,7 +24,7 @@ const harness = (root, ...flags) => {
 
 const CEILING = {
   'css/enter-needs-exit': 3,
-  'css/entrance-on-arrival': 5,
+  'css/entrance-on-arrival': 0,
   'css/highlight-in-zero': 61,
   'css/motion-explicit-easing': 55,
   'css/motion-token-only': 75,
@@ -124,9 +126,10 @@ test('every motion rule fails on a planted line that is not listed, and passes i
     const chat = join(root, 'src', 'pages', 'assist', 'chat.tsx')
     const chatLines = readFileSync(chat, 'utf8').split('\n').length
     appendFileSync(chat, 'export const plantedScroll = el => { el.scrollTop = 0 }\n')
-    let out = ''
-    try { out = execFileSync(process.execPath, [join(APP, 'scripts', 'check-harness.mjs'), '--root', root, '--json'], { encoding: 'utf8' }) } catch (e) { out = e.stdout }
-    const findings = JSON.parse(out).findings
+    const run = harness(root, '--json')
+    assert.equal(run.code, 1)
+    const { rules, findings } = JSON.parse(run.out)
+    assert.deepEqual(rules, motionRules)
     const found = findings.map(f => `${f.file}:${f.line} ${f.rule}`)
     const css = 'src/pages/planted-motion.css'
     const jsx = 'src/pages/assist/PlantedMotion.jsx'
@@ -196,7 +199,7 @@ test('renaming a name or a selector next to a listed hit neither frees its entry
     writeFileSync(chip, readFileSync(chip, 'utf8').replaceAll('.mchip', '.mention-chip'))
     const run = harness(root, '--json')
     const json = JSON.parse(run.out)
-    assert.deepEqual(json.findings.filter(f => f.rule.startsWith('js/') || /motion|highlight|easing/.test(f.rule)), [])
+    assert.deepEqual(json.findings, [])
     assert.deepEqual(json.motionStale, [])
   } finally {
     rmSync(root, { recursive: true, force: true })

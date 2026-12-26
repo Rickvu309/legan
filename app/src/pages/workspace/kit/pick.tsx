@@ -1,5 +1,5 @@
 import { useEffect, type ComponentProps, type ReactNode } from 'react'
-import { Menu, useHotkey, usePopover } from '../../../design-system/index.ts'
+import { Menu, Tooltip, useCut, useHotkey, usePopover } from '../../../design-system/index.ts'
 
 type MenuProps = ComponentProps<typeof Menu>
 type PickItem = Extract<NonNullable<MenuProps['items']>, unknown[]>[number]
@@ -48,15 +48,17 @@ type PickButtonProps = Omit<PickMenuProps, 'pick'> & PickOptions & {
   children?: ReactNode
   className?: string
   label?: string
+  text?: string | undefined
 }
 
-export function PickButton({ items, children, className = '', label, disabled, hotkey, numberKeys, ...menu }: PickButtonProps) {
+export function PickButton({ items, children, className = '', label, text, disabled, hotkey, numberKeys, ...menu }: PickButtonProps) {
   const p = usePick(items, { hotkey, numberKeys, disabled })
+  const [textRef, cut] = useCut<HTMLSpanElement>()
   return (
     <>
-      <button type="button" ref={p.ref} className={'ws-pick ' + className} aria-haspopup="menu" aria-expanded={p.open} disabled={disabled} onClick={p.toggle}>
-        {label && <span className="sr-only">{label} </span>}{children}
-      </button>
+      <Tooltip label={text == null ? false : cut ? text : ''}><button type="button" ref={p.ref} className={'ws-pick ' + className} aria-haspopup="menu" aria-expanded={p.open} disabled={disabled} onClick={p.toggle}>
+        {label && <span className="sr-only">{label} </span>}{children}{text != null && <span ref={textRef} className="ws-pill-text">{text}</span>}
+      </button></Tooltip>
       <PickMenu pick={p} items={items} {...menu} />
     </>
   )

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import JSZip from 'jszip'
 import type { FileId, Module, RunId } from '../../platform/index.ts'
-import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, secondIn, testApp } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
@@ -366,6 +366,32 @@ test('slides begun from a source that is private now are not where the next run 
   await s.call(toolsOf(again), 'airdesign_execute', { deck: /"deck":\s*"([^"]+)"/.exec(await s.call(toolsOf(again), 'airdesign_get_app_state'))?.[1], script: 'insert({ kind: "slide" })' })
   assert.doesNotMatch(JSON.stringify(await s.painted(`/api/decks/runs/${again.id}`)), /Pay goes up/)
   await ended(again)
+})
+
+test('what a run’s slides start from is read over the connection that hands the run out', async () => {
+  await s.records.mutate<string>(s.browser.accountId, 'browser', [{ mutationId: 'one-doc', collection: 'documents', id: 'doc-one', op: 'put', baseRev: 0, data: { title: 'Lease', kind: 'document', body: [{ type: 'p', id: 'b', text: 'It ends in June.' }] } }])
+  await issue('ISS-31', 'Lease', '', 'doc-one')
+  await issue('ISS-32', 'Slides about the lease', '')
+  const cases: [string, string, Record<string, unknown>, boolean][] = [
+    ['a new chat', 'Make slides', { sessionId: 'ses-one' }, true],
+    ['the same chat again, with its slides', 'Shorter', { sessionId: 'ses-one' }, true],
+    ['an issue that holds a text', 'Make slides of it', { sessionId: 'ses-31', issueId: 'ISS-31' }, true],
+    ['an issue that holds a text, no slides asked', 'Shorten the text', { sessionId: 'ses-31', issueId: 'ISS-31' }, false],
+    ['an issue that holds nothing', '', { sessionId: 'ses-32', issueId: 'ISS-32' }, true],
+    ['a tool beside a text', 'Make slides', { sessionId: 'ses-31', issueId: 'ISS-31', tool: { id: 'board-deck' } }, true],
+    ['a tool on the page of a text', 'Make slides', { sessionId: 'ses-33', documentId: 'doc-one', tool: { id: 'board-deck' } }, true],
+  ]
+  for (const [what, message, more, wanted] of cases) {
+    await s.start(message, more)
+    let spec: RunSpec | undefined
+    assert.deepEqual(await secondIn(s, async () => { spec = await s.claim() }), [], what)
+    assert.ok(spec)
+    assert.equal(spec.tools !== undefined, wanted, what)
+    if (what === 'a new chat') {
+      await s.title(toolsOf(spec), 'Nine')
+      await s.finish(spec)
+    } else await ended(spec)
+  }
 })
 
 test('a run that was handed the slides an issue holds was given them, also when only the issue is named', async () => {
@@ -1259,4 +1285,147 @@ test('when only the slides of a report and slides are deleted after a loss, the 
   await s.report(spec, { type: 'done', text: 'Done.', files: [await upload(spec, 'report.md', '# Report\n\nCorrected.\n', false)] })
   assert.equal(await s.records.get(s.browser.accountId, 'documents', `deck-${run.id}`), null)
   assert.deepEqual((await commentsOf(run.id)).filter(entry => String(entry['text']).startsWith('Legan finished')).map(entry => entry['text']), [DROPPED.slides])
+})
+
+const GIVE_UP_MS = 5 * 60_000
+const savingOf = async (run: { id: string; sessionId: string }) => {
+  const view = await s.runs.get(s.browser.accountId, run.id as RunId)
+  const session = (await s.records.get(s.browser.accountId, 'agentSessions', run.sessionId))?.data as { runs: Record<string, unknown>[] } | undefined
+  const shown = session?.runs.find(({ id }) => id === run.id)
+  assert.deepEqual([shown?.['saving'] ?? false, shown?.['notKept'] ?? false], [view?.saving, view?.notKept])
+  return view?.saving ? 'saving' : view?.notKept ? 'not kept' : 'nothing'
+}
+const later = async (ms: number) => {
+  s.platform.clock.advance(ms)
+  await s.platform.outbox.drain()
+  for (let n = 0; n < 5; n++) await s.runs.sweep()
+}
+const whileUnsaved = async <T>(isRefused: (id: string) => boolean, work: () => Promise<T>): Promise<T> => {
+  const { mutate } = s.records
+  s.records.mutate = (async (...given: Parameters<typeof mutate>) => {
+    if (given[2].some(one => one.collection === 'documents' && isRefused(one.id))) throw new Error('The document can’t be saved.')
+    return mutate(...given)
+  }) as typeof mutate
+  try {
+    return await work()
+  } finally {
+    s.records.mutate = mutate
+  }
+}
+
+for (const kind of ['new slides', 'changed slides', 'a report'] as const) test(`${kind} are being saved from the end of the run, are not kept after five minutes, and say neither once they are saved`, async () => {
+  const sessionId = `ses-saving-${kind.replace(' ', '-')}`
+  const documentId = kind === 'changed slides' ? await twoSlides(sessionId) : null
+  const run = await s.start(kind === 'a report' ? 'Write the report' : 'Make slides', { sessionId, ...(documentId && { documentId }) })
+  const spec = await s.claim()
+  const sent = kind === 'a report' ? [await upload(spec, 'report.md', 'Nine and ten.\n', false)] : []
+  if (kind !== 'a report') await s.title(toolsOf(spec), 'Ten')
+  await whileUnsaved(() => true, async () => {
+    await s.report(spec, { type: 'done', text: 'Done.', files: sent })
+    assert.equal(await savingOf(run), 'saving')
+    await later(GIVE_UP_MS - 1000)
+    assert.equal(await savingOf(run), 'saving')
+    await later(1000)
+    assert.equal(await savingOf(run), 'not kept')
+  })
+  await later(10 * 60_000)
+  assert.equal(await savingOf(run), 'nothing')
+  assert.ok(await s.records.get(s.browser.accountId, 'documents', documentId ?? `${kind === 'a report' ? 'doc' : 'deck'}-${run.id}`))
+})
+
+test('slides beside a report are being saved until both are kept', async () => {
+  const run = await s.start('Write the report and make slides', { sessionId: 'ses-saving-both' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Ten')
+  const fileId = await upload(spec, 'report.md', 'Nine and ten.\n', false)
+  await whileUnsaved(id => id === `deck-${run.id}`, async () => {
+    await s.report(spec, { type: 'done', text: 'Done.', files: [fileId] })
+    assert.deepEqual(await documentsIn(run.sessionId), [`doc-${run.id}`])
+    assert.equal(await savingOf(run), 'saving')
+  })
+  await later(60_000)
+  assert.deepEqual(await documentsIn(run.sessionId), [`doc-${run.id}`, `deck-${run.id}`])
+  assert.equal(await savingOf(run), 'nothing')
+})
+
+for (const [what, work] of [
+  ['opened the deck tools and changed nothing', async (spec: RunSpec) => void (await s.call(toolsOf(spec), 'airdesign_get_app_state'))],
+  ['never opened the deck tools', async () => {}],
+] as const) test(`a run that ${what} never says that it saves slides`, async () => {
+  const run = await s.start('Make slides', { sessionId: `ses-no-slides-${what.length}` })
+  const spec = await s.claim()
+  await work(spec)
+  await s.report(spec, { type: 'done', text: 'Done.', files: [] }, { delivered: false })
+  assert.equal(await savingOf(run), 'nothing')
+  await later(GIVE_UP_MS)
+  assert.equal(await savingOf(run), 'nothing')
+})
+
+test('slides of a run that was stopped, failed or lost are never said to be saving, and those of a lost run that finishes after all are', async () => {
+  for (const [how, event] of [['stopped', { type: 'stopped' }], ['failed', { type: 'failed', error: 'The agent crashed.' }], ['lost', null]] as const) {
+    const run = await s.start('Make slides', { sessionId: `ses-saving-${how}` })
+    const spec = await s.claim()
+    await s.title(toolsOf(spec), 'Ten')
+    await note(spec)
+    await whileUnsaved(() => true, async () => {
+      if (event) await s.report(spec, event)
+      else await loses()
+      assert.equal((await s.runs.get(s.browser.accountId, run.id as RunId))?.state, how)
+      assert.equal(await savingOf(run), 'nothing')
+      if (event) return
+      await s.report(spec, { type: 'done', text: 'Done.', files: [] })
+      assert.equal(await savingOf(run), 'saving')
+    })
+    await later(10 * 60_000)
+    assert.equal(await savingOf(run), 'nothing')
+  }
+})
+
+test('changed slides whose deck was deleted meanwhile say neither line once the person is told, also when they were already not kept', async () => {
+  for (const isLate of [false, true]) {
+    const one = await held('slides', `saving-gone-${isLate}`)
+    const run = await one.work()
+    const spec = await s.claim()
+    await one.change(spec)
+    await one.remove()
+    await s.report(spec, { type: 'done', text: 'Done.', files: [] }, { delivered: false })
+    assert.equal(await savingOf(run), 'saving')
+    if (isLate) {
+      s.platform.clock.advance(GIVE_UP_MS)
+      for (let n = 0; n < 5; n++) await s.runs.sweep()
+      assert.equal(await savingOf(run), 'not kept')
+    }
+    await s.platform.outbox.drain()
+    assert.equal(await savingOf(run), 'nothing')
+    assert.deepEqual((await commentsOf(run.id)).map(entry => entry['text']), [DROPPED.slides])
+    await later(GIVE_UP_MS)
+    assert.equal(await savingOf(run), 'nothing')
+  }
+})
+
+test('a tool whose slides are being saved, or were not kept, never says that no document came; one that changed no slides says only that', async () => {
+  const noDocument = async (run: { id: string; sessionId: string }) => {
+    const session = (await s.records.get(s.browser.accountId, 'agentSessions', run.sessionId))?.data as { runs: Record<string, unknown>[] } | undefined
+    return [session?.runs.find(({ id }) => id === run.id)?.['noDocument'] ?? false, (await s.documents.agentOutcome(s.browser.accountId, run.id))?.noDocument ?? false]
+  }
+  const run = await s.start('Make slides', { sessionId: 'ses-tool-saving', tool: { id: 'board-deck' } })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Ten')
+  await whileUnsaved(() => true, async () => {
+    await s.report(spec, { type: 'done', text: 'Done.', files: [] })
+    assert.deepEqual([await savingOf(run), await noDocument(run)], ['saving', [false, false]])
+    await later(GIVE_UP_MS)
+    assert.deepEqual([await savingOf(run), await noDocument(run)], ['not kept', [false, false]])
+  })
+  await later(10 * 60_000)
+  assert.ok(await s.documentOf(run.id))
+  assert.deepEqual([await savingOf(run), await noDocument(run)], ['nothing', [false, false]])
+
+  const looked = await s.start('Make slides', { sessionId: 'ses-tool-looked', tool: { id: 'board-deck' } })
+  const other = await s.claim()
+  await s.call(toolsOf(other), 'airdesign_get_app_state')
+  await s.report(other, { type: 'done', text: 'Done.', files: [] }, { delivered: false })
+  assert.equal(await savingOf(looked), 'nothing')
+  await s.platform.outbox.drain()
+  assert.deepEqual([await savingOf(looked), await noDocument(looked)], ['nothing', [true, true]])
 })

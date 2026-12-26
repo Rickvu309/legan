@@ -1,6 +1,6 @@
 import type { useDraft } from '../lib/drafts.ts'
 import type { ComponentProps, ComponentType, ReactNode } from 'react'
-import type { AgentSession, Doc, Issue, Team } from '../../../shared/index.ts'
+import type { AgentSession, Computer, Doc, Issue, Team } from '../../../shared/index.ts'
 import type { CommandMenu, Menu, usePopover } from '../design-system/index.ts'
 import type { AppState } from '../lib/store.ts'
 import type { AgentId, Label } from '../../../shared/index.ts'
@@ -138,6 +138,7 @@ type Actions = {
   addComputer: (() => void) | null
   editLabel: ((label: Label | null) => void) | null
   Computers: ComponentType<{ at: ComputersAt; id: string | null }> | null
+  ComputerState: ComponentType<{ computer: Computer }> | null
   FeedingChannels: ComponentType<{ teamId: string; children: (channels: unknown) => ReactNode }> | null
   ModelChip: ComponentType<Record<string, unknown>> | null
   AccountLine: ComponentType<Record<string, unknown>> | null
@@ -184,6 +185,7 @@ export const actions: Actions = {
   addComputer: null,
   editLabel: null,
   Computers: null,
+  ComputerState: null,
   FeedingChannels: null,
   ModelChip: null,
   AccountLine: null,

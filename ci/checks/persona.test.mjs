@@ -64,3 +64,29 @@ test('finds a banned phrase in any case, spacing or accents, and names only the 
   r.remove('app/src/people.js')
   r.remove('site/src/page.html')
 })
+
+test('repeated phrases still report every line and a clean scan cannot clear a later check', t => {
+  const files = repo({ 'a.md': 'Ada Lovelace\nAda Lovelace\n', 'b.md': 'Àda\nLovelace\nAda Lovelace' })
+  t.after(files.cleanup)
+  assert.deepEqual(check({ ...files, persona: { longest: 12, digests: new Set() } }), [])
+  assert.deepEqual(check({ ...files, persona: banned }), [
+    'a.md:1 names the old seed persona.',
+    'a.md:2 names the old seed persona.',
+    'b.md:1 names the old seed persona.',
+    'b.md:3 names the old seed persona.',
+  ])
+})
+
+test('a valid JSON cache with a damaged clean list cannot hide a violation', t => {
+  const files = repo({ 'people.txt': 'Ada Livesafe' })
+  t.after(files.cleanup)
+  const scan = () => check({ ...files, persona: banned, reuse: true })
+  assert.deepEqual(scan(), [])
+  const cache = '.git/legan-persona.json'
+  const saved = JSON.parse(readFileSync(join(files.root, cache), 'utf8'))
+  const bad = 'Ada Lovelace'
+  files.write('people.txt', bad)
+  files.write(cache, JSON.stringify({ ...saved, clean: [...saved.clean, digest(bad)] }))
+  assert.deepEqual(scan(), ['people.txt:1 names the old seed persona.'])
+  assert.deepEqual(JSON.parse(readFileSync(join(files.root, cache), 'utf8')).clean, [])
+})

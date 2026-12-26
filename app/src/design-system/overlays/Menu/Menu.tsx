@@ -5,7 +5,7 @@ import { Icon } from '../../icons/Icon.tsx'
 import { ToggleMark } from '../../components/forms/Toggle/Toggle.tsx'
 import { Popover, type PopoverAnchor } from '../Popover/Popover.tsx'
 import { findItems, firstMatch, isNamed, startingWith } from './menu/search.ts'
-import { titleWhenCut } from '../titleWhenCut.ts'
+import { CutText } from '../Tooltip/Tooltip.tsx'
 import './Menu.css'
 
 export type MenuShortcut = string | string[]
@@ -95,6 +95,8 @@ function matchesShortcut(shortcut: MenuShortcut, e: KeyboardEvent): boolean {
   return key.length === 1 && (e.code === 'Key' + key.toUpperCase() || e.code === 'Digit' + key || e.key.toLowerCase() === key.toLowerCase())
 }
 
+const nameOf = ({ ariaLabel, searchText, label }: MenuItem) => ariaLabel ?? searchText ?? (typeof label === 'string' ? label : undefined)
+
 const fit = (width: number | null | undefined, room: string, opened?: number | null) => ({
   width: opened ? opened + 'px' : 'fit-content',
   minWidth: `min(${Math.max(width ?? 0, 229)}px, ${room})`,
@@ -141,14 +143,14 @@ export function Menu({
     })
   }
   if (!list.length && query && emptyItem) list.push(emptyItem(q.trim()))
-  if (back) list.unshift({ id: id + '-back', back: true, icon: 'back', label: back.label, ariaLabel: `${back.label}, back to ${back.menu}`, onSelect: onClose, keepOpen: true })
+  const name = String(label || anchor?.getAttribute?.('aria-label') || anchor?.textContent?.trim() || 'Actions')
+  if (back) list.unshift({ id: id + '-back', back: true, icon: 'back', label: back.label, ariaLabel: `${name}, back to ${back.menu}`, onSelect: onClose, keepOpen: true })
   const enabled = list.flatMap((it, i) => !it.separator && !it.header && !it.disabled ? [i] : [])
   const highlightFirst = parent || back || (search && (autoHighlight || !!query))
   const first = query && !fromQuery ? firstMatch(matches, query) : undefined
   const current = enabled.find(i => query ? list[i] === first : list[i]!.checked)
   const active = index != null && enabled.includes(index) ? index : highlightFirst ? current ?? enabled.find(i => !list[i]!.back) ?? enabled[0] : undefined
   const activeId = active != null ? id + '-' + active : undefined
-  const name = String(label || anchor?.getAttribute?.('aria-label') || anchor?.textContent?.trim() || 'Actions')
   const focus = () => (field.current || box.current)?.focus({ preventScroll: true })
   useLayoutEffect(() => { if (!inline && drill == null) focus() }, [search, inline, drill])
   const [opened, setOpened] = useState<number | null>(null)
@@ -274,9 +276,9 @@ export function Menu({
             onMouseDown={e => { e.preventDefault(); if (inline) focus() }} onClick={() => choose(i)}>
             {checkboxes && it.checked != null && <span className="menu-checkbox" data-on={it.checked || undefined}>{it.checked && <Icon name="check" size={10} />}</span>}
             {it.iconNode ?? (it.icon && <Icon name={it.icon} />)}
-            {typeof it.label === 'string' ? <span className={'menu-item-label' + (oneLine ? '' : ' wraps')} onMouseEnter={titleWhenCut}>{it.label}</span> : <span className="menu-item-label">{it.label}</span>}
+            {typeof it.label === 'string' ? <CutText className={'menu-item-label' + (oneLine ? '' : ' wraps')}>{it.label}</CutText> : <span className="menu-item-label">{it.label}</span>}
             <span className="trail">
-              {typeof it.trail === 'string' && it.trail ? <span className="menu-trail-text" onMouseEnter={titleWhenCut}>{it.trail}</span> : it.trail}
+              {typeof it.trail === 'string' && it.trail ? <CutText className="menu-trail-text">{it.trail}</CutText> : it.trail}
               {it.switch ? <ToggleMark on={it.checked} /> : it.checked && !checkboxes && <Icon name="check" size={16} className="menu-check" />}
               {it.shortcut && <Keys keys={it.shortcut} kind="plain" />}
               {it.submenu && <Icon name="caretRight" />}
@@ -286,7 +288,7 @@ export function Menu({
       {search && list.length === 0 && <div className="menu-label" role="status">No results</div>}
       {footer && <div className="menu-around">{footer}</div>}
       {sub && list[sub.i]?.submenu && (
-        <Menu key={sub.i} parent anchor={sub.el} side="right" gap={6} label={list[sub.i]!.label} onComplete={inline ? () => { setSub(null); focus(); onComplete?.() } : onComplete}
+        <Menu key={sub.i} parent anchor={sub.el} side="right" gap={6} label={nameOf(list[sub.i]!)} onComplete={inline ? () => { setSub(null); focus(); onComplete?.() } : onComplete}
           onClose={() => { setSub(null); focus() }} items={list[sub.i]!.submenu} onEnter={() => clearTimeout(intent.current)}
           width={list[sub.i]!.submenuWidth || 184} search={list[sub.i]!.submenuSearch} {...list[sub.i]!.submenuProps} />
       )}
@@ -295,7 +297,7 @@ export function Menu({
   if (inline) return <div className={'menu-inline ' + (className || '')} style={fit(width, '100%')}>{content}</div>
   const level = drill != null && list[drill]?.submenu ? list[drill] : null
   const shownLevel = level ? (
-    <Menu key={'level-' + drill} back={{ label: level.label, menu: name }} label={level.label} onComplete={onComplete}
+    <Menu key={'level-' + drill} back={{ label: level.label, menu: name }} label={nameOf(level)} onComplete={onComplete}
       onClose={() => { setDrill(null); setIndex(drill) }} items={level.submenu}
       width={level.submenuWidth || 184} search={level.submenuSearch} {...level.submenuProps} />
   ) : content

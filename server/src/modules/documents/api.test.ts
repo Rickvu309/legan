@@ -377,6 +377,25 @@ test('a result that arrives after someone edited the document is kept as a versi
   assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], (await s.version(browser, 'doc-1', 3)).body)
 })
 
+test('work on a document that is edited while the work waits gets the text as it was when asked, and its result is kept as a version, not applied', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
+  const { run } = await s.ask(browser, 'doc-1')
+  assert.equal((await s.save(browser, 'doc-1', { requestId: 'edit-1', baseRev: 1, body: TAB_A })).status, 'saved')
+  assert.equal((await s.runs.get(browser.accountId, run.id))?.state, 'queued')
+
+  const spec = await runner.claim()
+  assert.equal(spec.id, run.id)
+  const given = await runner.input(spec, 'report.md')
+  assert.match(given, /Đoạn mở đầu\./)
+  assert.doesNotMatch(given, /Tab A viết thêm\./)
+  await runner.finish(spec, { 'report.md': '# Báo cáo của Legan\n\nNội dung mới.\n' })
+  assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], TAB_A)
+  assert.deepEqual((await s.versions(browser, 'doc-1')).map(v => [v.n, v.reason, v.applied]), [[3, 'agent_not_applied', false], [2, 'saved', true], [1, 'saved', true]])
+})
+
 test('a result is applied when only the record changed while Legan worked: a field value, a link, a viewed stamp or the title', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
@@ -844,6 +863,37 @@ test('export returns DOCX and PPTX with an encoded Vietnamese file name, the pla
 
 const everyPart = async (bytes: Uint8Array) => (await Promise.all(Object.values((await JSZip.loadAsync(bytes)).files).map(f => f.async('string')))).join('\n')
 
+test('export reads linked titles once per collection and checks privacy even for deleted links', async t => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.sync(browser, [
+    { mutationId: 'i-1', collection: 'issues', id: 'SHUT-1', op: 'put', data: { title: 'Secret', importedPrivate: true, source: { kind: 'mail' } } },
+    { mutationId: 'i-2', collection: 'issues', id: 'GONE-1', op: 'put', data: { title: 'Former secret', importedPrivate: true } },
+    { mutationId: 'i-3', collection: 'issues', id: 'GONE-1', op: 'delete' },
+  ])
+  await s.newDocument(browser, 'SHUT-1', { title: 'Public memo', body: BODY })
+  await s.newDocument(browser, 'doc-1', { title: 'Index', body: [
+    { type: 'issue', id: 'a', ref: 'SHUT-1' },
+    { type: 'doc', id: 'b', ref: 'SHUT-1' },
+    { type: 'doc', id: 'c', ref: 'missing' },
+    { type: 'issue', id: 'd', ref: 'GONE-1' },
+    { type: 'doc', id: 'e', ref: 'SHUT-1' },
+  ] })
+  const reads = t.mock.method(s.records, 'list')
+  const file = await s.documents.exportFor(browser.accountId, 'doc-1')
+  assert.ok(file)
+  assert.deepEqual(reads.mock.calls.map(({ arguments: [, collection, options] }) => [collection, options?.ids]), [
+    ['issues', ['SHUT-1', 'GONE-1']],
+    ['documents', ['SHUT-1', 'missing']],
+  ])
+  const xml = await everyPart(file.bytes)
+  assert.match(xml, /A private issue in Legan[\s\S]*Public memo[\s\S]*missing[\s\S]*A private issue in Legan[\s\S]*Public memo/)
+  assert.doesNotMatch(xml, /SHUT-1|GONE-1|Secret/)
+  assert.equal(file.outside, false)
+  await s.sync(browser, [{ mutationId: 'i-4', collection: 'issues', id: 'SHUT-1', op: 'patch', data: { importedPrivate: false } }])
+  assert.equal((await s.documents.exportFor(browser.accountId, 'doc-1'))?.outside, true)
+})
+
 test('the file a person downloads names its project, and the file handed to a reply channel never does', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
@@ -855,6 +905,21 @@ test('the file a person downloads names its project, and the file handed to a re
   const handed = await everyPart((await s.documents.exportFor(browser.accountId, 'doc-1'))?.bytes ?? new Uint8Array())
   assert.match(handed, /Nội dung\./)
   assert.doesNotMatch(handed, /Chim Ưng/)
+})
+
+test('the titles of linked issues do not change the language of a memo, so the file has the labels of the page', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const links = Array.from({ length: 6 }, (_, i) => ({ type: 'issue', id: `x${i}`, ref: `OPS-${i}` }))
+  await s.sync(browser, [
+    ...links.map(({ ref }) => ({ mutationId: ref, collection: 'issues', id: ref, op: 'put', data: { title: 'Gia hạn hợp đồng thuê văn phòng trước cuối tháng' } })),
+    { mutationId: 't-1', collection: 'documentTemplates', id: 'consulting-memo', op: 'put', data: { name: 'Client memo', layout: 'consulting-memo' } },
+  ])
+  await s.newDocument(browser, 'doc-1', { title: 'Open points', template: 'consulting-memo', body: [p('x', 'Please read these before we meet.'), ...links] })
+  const file = await everyPart(new Uint8Array(await (await s.call(browser, 'GET', '/api/documents/doc-1/export')).arrayBuffer()))
+  assert.match(file, />MEMO<[\s\S]*>To:<[\s\S]*Gia hạn hợp đồng/)
+  assert.match(file, /<w:lang w:val="en-US"/)
+  assert.doesNotMatch(file, /GHI NHỚ/)
 })
 
 const dated = (at: unknown) => `D:${new Date(String(at)).toISOString().replace(/\D/g, '').slice(0, 14)}Z`
@@ -3083,6 +3148,20 @@ test('how often a result was tried is told only to the account of its run, until
   assert.equal(await s.documents.resultTries(other.accountId, s.runId), null)
   await s.settle(1, 5_000)
   assert.equal(await s.documents.resultTries(s.browser.accountId, s.runId), null)
+})
+
+test('a result that waited for its turn before still gets all its tries when the converter ends', { skip: !isLinux }, async () => {
+  const s = await finishedRun()
+  await withMessageMs(50, () => whileTaken(async () => {
+    await s.end()
+    await s.settle(6, 5_000)
+  }))
+  await whileLimited(NOT_STARTING, async () => {
+    await s.settle(3, 60_000)
+    assert.deepEqual(await s.said(), [])
+  })
+  await s.settle(1, 60_000)
+  assert.match(await s.body(), /Bản mới/)
 })
 
 test('work on a document that cannot be handed over does not start, and says why', async () => {

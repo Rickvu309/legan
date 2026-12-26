@@ -32,6 +32,7 @@ async function chatting() {
 }
 
 const said = (chat: Stored<AgentSession> | null) => chat?.activities.map(a => a.body)
+const putDocument = (id: string) => ({ collection: 'documents', id, op: 'put' as const, data: { title: id } })
 
 test('Undo after an issue was deleted brings its chat back', async () => {
   const s = await chatting()
@@ -42,6 +43,43 @@ test('Undo after an issue was deleted brings its chat back', async () => {
   assert.equal(await s.chat(), null)
   assert.deepEqual(await s.undo(held!), ['applied', 'applied'])
   assert.deepEqual(await s.chat(), held)
+})
+
+test('Undo checks live documents in batches and restores them in the order they were written', async t => {
+  const s = await chatting()
+  await s.answer(await s.ask('Which room?'), 'The large one.')
+  await s.browser(...['old', 'z', 'a', 'b', 'gone'].map(putDocument), { collection: 'documents', id: 'gone', op: 'delete' })
+  await s.records.mutate<string>(newAccount(), 'browser', [{ ...putDocument('theirs'), mutationId: 'other' }])
+  await s.runs.linkDocument(s.accountId, SESSION, 'old')
+  const held = (await s.chat())!
+  await s.remove()
+  const first = ['z', 'gone', 'old', 'a', 'z']
+  const second = ['theirs', 'missing']
+  s.runs.written(async () => first)
+  s.runs.written(async () => [])
+  s.runs.written(async () => ['b'])
+  s.runs.written(async () => second)
+  const get = t.mock.method(s.records, 'get')
+  const list = t.mock.method(s.records, 'list')
+  assert.deepEqual(await s.undo(held), ['applied', 'applied'])
+  const back = (await s.chat())!
+  assert.deepEqual(back.documents, ['old', 'z', 'a', 'z', 'b'])
+  assert.equal(back.document, 'b')
+  assert.deepEqual(get.mock.calls.map(call => call.arguments[2]), ['b'])
+  assert.ok(get.mock.calls[0]?.arguments[3]?.tx)
+  assert.deepEqual(list.mock.calls.map(call => call.arguments[2]?.ids), [first, second])
+  for (const { arguments: [, collection, options] } of list.mock.calls) {
+    assert.equal(collection, 'documents')
+    assert.deepEqual(options?.fields, [])
+    assert.ok(options?.tx)
+  }
+  await s.remove()
+  await s.browser(putDocument('new'))
+  s.runs.written(async () => ['new', 'old'])
+  assert.deepEqual(await s.undo(back), ['applied', 'applied'])
+  const again = (await s.chat())!
+  assert.deepEqual(again.documents, ['old', 'z', 'a', 'b', 'new'])
+  assert.equal(again.document, 'b')
 })
 
 test('Undo shows the work that ended while the issue was deleted, and that work goes on in the same chat', async () => {

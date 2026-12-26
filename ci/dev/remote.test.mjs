@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
+import { skipFixtureMaintenance } from '../git-fixture.mjs'
 import { UNREACHABLE, findRun, run, taskFromArgs, verdictOf } from './remote.mjs'
 
 const fixtures = join(import.meta.dirname, '../failing-lines')
@@ -45,6 +46,7 @@ function setup(rules = []) {
   const git = (...args) => execFileSync('git', args, { cwd: work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote])
   execFileSync('git', ['init', '-q', '-b', 'main', work])
+  skipFixtureMaintenance(work, remote)
   git('config', 'user.email', 'remote@example.com')
   git('config', 'user.name', 'Remote Test')
   git('remote', 'add', 'origin', remote)
@@ -210,6 +212,7 @@ test('--machines dispatches a single suite across one matrix and follows the wor
   assert.ok(posts[0].includes('inputs[copies]=[1,2]'))
   assert.ok(posts[0].includes('inputs[options]={"only":"^pages-","machines":2}'))
   const result = JSON.parse(r.text)
+  assert.deepEqual(s.ghCalls().find(c => c[0] === 'run').slice(-2), ['--pattern', 'remote-*'])
   assert.equal(result.label, 'stories --only ^pages- --machines 2')
   assert.equal(result.copies, undefined)
   assert.equal(result.tally, undefined)

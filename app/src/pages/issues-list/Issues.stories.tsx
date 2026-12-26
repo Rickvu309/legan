@@ -139,6 +139,26 @@ export const CommandMenuToSearch: Story = {
   },
 }
 export const MarketingBoard: Story = { ...page('/team/mkt/issues?view=board'), name: 'Board' }
+export const BoardRelationships: Story = {
+  ...page('/team/mkt/issues?view=board&tab=active', { setup: () => {
+    const card: IssueRecord = { id: 'ADV-2', title: 'Publish', team: 'mkt', status: 'todo', parent: 'ADV-1', priority: 'none', assignee: null, creator: 'mv', labels: ['report', 'missing', 'brief'] }
+    const parent = { ...card, id: 'ADV-1', parent: null, status: 'done', title: 'Quarterly report' }
+    update({ issues: [
+      parent, card, { ...parent, title: 'Later duplicate' },
+      { ...parent, id: 'ADV-3', parent: card.id, title: 'Proofread' },
+      { ...parent, id: 'ADV-4', parent: card.id, title: 'Schedule', status: 'backlog' },
+    ] })
+  } }),
+  name: 'Board cards include parents and progress outside the active tab',
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('article')
+    await expect(card.querySelector('.board-card-parent')).toHaveTextContent('Quarterly report')
+    await expect(card.querySelector('.board-card-chips')).toHaveTextContent(/Report.*Brief/)
+    await expect(within(card).getByRole('progressbar', { name: '1 of 2 done' })).toBeVisible()
+    update(s => ({ issues: s.issues.map(i => i.id === 'ADV-4' ? { ...i, status: 'done' } : i) }))
+    await within(card).findByRole('progressbar', { name: '2 of 2 done' })
+  },
+}
 export const BoardCardProperties: Story = {
   ...page('/team/mkt/issues?view=board'),
   name: 'Board cards, empty properties hidden',
@@ -158,6 +178,29 @@ export const BoardCardProperties: Story = {
     await userEvent.click(within(display.getByRole('group', { name: 'Display properties' })).getByRole('button', { name: 'Created' }))
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(cards().filter(card => /Created /.test(card.textContent!)).length).toBeGreaterThan(0))
+  },
+}
+const LONG_CHIP = 'Kế hoạch mở rộng thị trường Đông Nam Á cho khách hàng doanh nghiệp'
+const longChips = () => update(s => ({
+  projects: s.projects.map(p => ({ ...p, name: LONG_CHIP + ', dự án' })),
+  labels: s.labels.map(l => ({ ...l, name: LONG_CHIP + ', nhãn' })),
+}))
+
+export const BoardCardLongChips: Story = {
+  ...page('/team/mkt/issues?view=board', { setup: longChips }),
+  name: 'Board cards, a long project and a long label show their names in one tooltip',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    for (const name of [LONG_CHIP + ', dự án', LONG_CHIP + ', nhãn']) {
+      const [chip] = await c.findAllByRole('button', { name })
+      const text = within(chip!).getByText(name)
+      await expect(text.scrollWidth, name + ' is cut short').toBeGreaterThan(text.clientWidth)
+      await expect(chip!.getBoundingClientRect().right, name + ' ends inside its card').toBeLessThanOrEqual(chip!.closest('article')!.getBoundingClientRect().right)
+      await userEvent.hover(chip!)
+      await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(name), { timeout: 3000 })
+      await userEvent.unhover(chip!)
+      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    }
   },
 }
 export const NoOneTabBars: Story = {
@@ -215,6 +258,29 @@ export const InsightsPicks: Story = {
     }
     await userEvent.click(c.getByRole('button', { name: 'Insights' }))
     await waitFor(() => expect(c.queryByRole('complementary', { name: 'Insights' })).toBeNull())
+  },
+}
+export const InsightsSegments: Story = {
+  ...page('/team/mkt/issues', { setup: () => {
+    const issue: IssueRecord = { id: 'ADV-1', title: 'Draft', team: 'mkt', status: 'todo', priority: 'high', assignee: 'former', creator: 'mv', labels: [] }
+    update({ issues: [
+      issue,
+      { ...issue, id: 'ADV-2', title: 'Proofread', assignee: null },
+      { ...issue, id: 'ADV-3', title: 'Schedule', assignee: null },
+      { ...issue, id: 'ADV-4', title: 'Publish', status: 'done' },
+    ] })
+  } }),
+  name: 'Insights, sparse bars follow the assignee legend',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Insights' }))
+    const panel = await c.findByRole('complementary', { name: 'Insights' })
+    await userEvent.click(within(panel).getByRole('button', { name: /^Segment:/ }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Assignee' }))
+    const bars = () => [...panel.querySelectorAll<HTMLElement>('.il-bar i')].map(el => el.title)
+    await waitFor(() => expect(bars()).toEqual(['Unassigned: 2', 'former: 1', 'former: 1']))
+    update(s => ({ issues: s.issues.map(i => i.id === 'ADV-1' ? { ...i, status: 'done' } : i) }))
+    await waitFor(() => expect(bars()).toEqual(['Unassigned: 2', 'former: 2']))
   },
 }
 export const Issue: Story = { ...page('/issue/ADV-1'), name: 'Issue detail' }

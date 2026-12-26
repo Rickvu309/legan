@@ -52,16 +52,17 @@ const reportWith = (threads: (s: AppState) => AgentSession[]) => () => {
   return '/document/' + REPORT
 }
 
-let server: { starts: Input[] } | null = null
+let server: { starts: Input[]; answers: string[]; down: boolean } | null = null
 
 const deckStory = (name: string, setup: () => string, play: Story['play']) => ({
   ...page('/documents', { setup }),
   name,
   beforeEach: () => {
-    server = { starts: [] }
+    server = { starts: [], answers: [], down: false }
     scriptRuns({
       start: async (input: Input) => {
         server!.starts.push(input)
+        if (server!.down) throw Object.assign(new Error('Legan can’t be reached.'), { network: true })
         const id = 'run-deck-from-' + server!.starts.length
         const at = new Date().toISOString()
         update(s => ({
@@ -73,6 +74,10 @@ const deckStory = (name: string, setup: () => string, play: Story['play']) => ({
           }),
         }))
         return { run: { id, requestId: input.requestId, state: 'queued' } }
+      },
+      answer: async (run: string, { text }: { text: string }) => {
+        server!.answers.push(text)
+        return { run: { id: run, state: 'queued' } }
       },
     } as unknown as Scripted)
     return () => scriptRuns(null)
@@ -133,6 +138,33 @@ export const DeckFromReportWorkItem = deckStory('Deck from a report, the work it
   await expect(input.sessionId).toBe('ses-report-item')
   await expect(input.issueId).toBe(getState().issues[0]!.id)
   await namesReport(canvasElement, 'ses-report-item')
+})
+
+const QUESTION = 'Which land plots should the memo cover?'
+const waits = (id: string) => (s: AppState): AgentSession => {
+  const asked = thread(id)(s)
+  return { ...asked, runs: [{ ...asked.runs[0]!, state: 'waiting_input' }], activities: [asked.activities[0]!, { id: id + '-end', runId: id + '-r1', at: ago(30), type: 'elicitation', body: QUESTION }] }
+}
+
+export const DeckFromReportWhileAsked = deckStory('Deck from a report whose chat waits for an answer, the deck is new work with the report and no answer', reportWith(s => [waits('ses-report-asked')(s)]), async ({ canvasElement }) => {
+  const input = await makeDeck(canvasElement)
+  await expect(input.sessionId).toBe('ses-report-asked')
+  await expect(server!.answers).toEqual([])
+  await namesReport(canvasElement, 'ses-report-asked')
+  await expect(within(canvasElement).getByText(QUESTION)).toBeVisible()
+})
+
+export const DeckFromReportWhileAskedOffline = deckStory('Deck from a report whose chat waits for an answer, sent again after a reload, is still no answer', reportWith(s => [waits('ses-report-later')(s)]), async ({ canvasElement }) => {
+  server!.down = true
+  const first = await makeDeck(canvasElement)
+  await within(canvasElement).findByText('Not sent. You’re offline.')
+  update({ pendingReplies: {}, olderReplies: {} })
+  server!.down = false
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Try again' }))
+  await waitFor(() => expect(server!.starts).toHaveLength(2))
+  await expect(server!.starts[1]).toMatchObject({ requestId: first.requestId, message: ASK, sources: [REPORT] })
+  await expect(server!.answers).toEqual([])
+  await namesReport(canvasElement, 'ses-report-later')
 })
 
 export const DeckFromReportNotForDecks = deckStory('Deck from a report, not offered on a deck', () => {

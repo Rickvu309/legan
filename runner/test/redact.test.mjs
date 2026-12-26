@@ -44,6 +44,20 @@ for (const [kind, name] of [['lgg', 'a permission to lend an account'], ['lgh', 
   })
 }
 
+test('each key and code of a hub, alone or right after another one, comes out in two pieces as it does whole, wherever it is cut', () => {
+  const kinds = ['lgg', 'lgh', 'lgj', 'lgi'].map(kind => `${kind}_${mixed(10)}-_a`)
+  const [code] = kinds.slice(-1)
+  const all = [...kinds, `${code}_${mixed(6)}`]
+  const texts = all.flatMap(key => ['', ' ', 'all', ...all].map(before => ({ text: `${before}${key} now`, shown: before && !before.startsWith('lg') ? `${before}${MARK} now` : before.startsWith('lgi') || !before ? `${MARK} now` : `${MARK}${MARK} now` })))
+  for (const { text, shown } of texts) {
+    assert.equal(redact(text), shown)
+    for (let cut = 0; cut <= text.length; cut++) {
+      const hider = hiding({})
+      assert.equal(hider.push(text.slice(0, cut)) + hider.push(text.slice(cut)) + hider.end(), shown, `cut at ${cut}`)
+    }
+  }
+})
+
 test('a key is hidden in every form of text', () => {
   for (const key of KEYS.filter(key => /^(?:sk|rk|gh|github|glpat|npm|AKIA|ASIA|AIza|ya29|xoxb|lin|lg[ghj])/.test(key))) for (const before of ['\\n', '\\r', '\\t', '\\\\n', '\x1b[32m', '\x1b[1;38;5;200m', '\\u001b[0m', '\\x1b[31m']) {
     const text = `{"text":"see${before}${key}"}`

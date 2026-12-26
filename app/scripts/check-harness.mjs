@@ -4,7 +4,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkLayers, inspectModule, localPath, partDirectories } from './atomic-design.mjs'
 import { validateExceptions } from './exceptions.mjs'
-import { declarationProblems, pruneTodo, readEasings, readTodo, settleTodo, TODO_FILE } from './motion-rules.mjs'
+import { declarationProblems, MOTION_RULES, pruneTodo, readEasings, readTodo, settleTodo, TODO_FILE } from './motion-rules.mjs'
 
 const rootArg = process.argv.indexOf('--root')
 const APP = rootArg > 0 ? resolve(process.argv[rootArg + 1]) : fileURLToPath(new URL('..', import.meta.url))
@@ -34,7 +34,10 @@ const productFiles = all.filter(f => under(f, pagesDir) || under(f, shellDir))
 const productCss = productFiles.filter(f => f.endsWith('.css'))
 const productCode = productFiles.filter(f => /\.[jt]sx?$/.test(f))
 
+const uncommented = new Map()
 function stripJsComments(src) {
+  if (!src.includes('//') && !src.includes('/*')) return src
+  if (uncommented.has(src)) return uncommented.get(src)
   let out = '', i = 0, quote = null
   while (i < src.length) {
     const c = src[i], n = src[i + 1]
@@ -49,6 +52,7 @@ function stripJsComments(src) {
     if (c === '"' || c === "'" || c === '`') quote = c
     out += c; i++
   }
+  uncommented.set(src, out)
   return out
 }
 const stripCssComments = src => src.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
@@ -109,6 +113,7 @@ rule('brand/no-linear-blue', 'error', "Linear's indigo is Linear's brand. Legan'
 rule('brand/no-workbench-copy', 'error', 'Legan calls the agent space Work. "Workbench" stays only in routes, icon names, file names and the Linear mapping docs.', report => {
   for (const f of [...dsCode, ...pageCode, ...appChromeCode]) {
     const code = stripJsComments(read(f))
+    if (!code.includes('Workbench')) continue
     for (const frag of copyFragments(code)) {
       if (!/\bWorkbench\b/.test(frag.text)) continue
       if (frag.kind === 'string' && /^[./@]|\.[jt]sx?$|^\/|^[a-z][\w-]*$/.test(frag.text)) continue
@@ -284,6 +289,27 @@ rule('css/shadow-token', 'error', 'A soft shadow is a --shadow-* token, and the 
     const raw = [...shadow.matchAll(/#[\da-f]+|(?<![\w.-])[a-z][\w-]*/gi)].map(m => m[0]).filter(word => !SHADOW_WORDS.has(word.toLowerCase()))
     for (const word of raw) report(f, r.line, `${at} writes a shadow color by hand; take ${word} from a color token or a --shadow-* token`)
     if (!raw.length) for (const [, blur] of shadow.matchAll(SHADOW_BLUR)) if (parseFloat(blur) !== 0) report(f, r.line, `${at} writes a soft shadow by hand; a blur of ${blur} takes the whole shadow from a --shadow-* token`)
+  }
+})
+
+const CLAMPS = /^(?:-webkit-)?line-clamp$/
+const HIDES = /^hidden\b/
+rule('css/shorten-keeps-accents', 'error', 'overflow: hidden cuts the top accent off a capital such as Ế. Text that ends in an ellipsis is cut at its sides only, with overflow: var(--shorten) and a min-width in the same rule; code that measures the text keeps overflow: hidden with padding-block.', report => {
+  for (const f of all.filter(f => f.endsWith('.css'))) for (const r of cssRules(read(f))) {
+    const style = new Map(r.declarations.map(d => [d.prop, d.value]))
+    const at = r.selector.replace(/\s+/g, ' '), overflow = style.get('overflow') ?? style.get('overflow-x') ?? ''
+    if (overflow.startsWith('var(--shorten)')) {
+      if (!style.has('min-width')) report(f, r.line, `${at} shortens with var(--shorten) and sets no min-width; a flex or grid item then keeps its full width, so add min-width: 0`)
+    } else if (/^ellipsis\b/.test(style.get('text-overflow') ?? '') && HIDES.test(overflow) && !style.has('padding-block') && ![...style.keys()].some(prop => CLAMPS.test(prop))) {
+      report(f, r.line, `${at} shortens text with overflow: ${overflow}; use overflow: var(--shorten) with a min-width`)
+    }
+  }
+  for (const f of all.filter(f => /\.[jt]sx$/.test(f) && !/\.stories\.[jt]sx$/.test(f))) {
+    const code = stripJsComments(read(f))
+    for (const m of code.matchAll(/\{[^{}]*\btextOverflow:\s*['"]ellipsis['"][^{}]*\}/g)) {
+      const hidden = m[0].match(/\boverflow(?:X)?:\s*['"](hidden\b[^'"]*)/)
+      if (hidden && !/\bpaddingBlock:/.test(m[0])) report(f, lineAt(code, m.index), `an inline style shortens text with overflow: ${hidden[1]}; use overflow: 'var(--shorten)' with a minWidth`)
+    }
   }
 })
 
@@ -464,23 +490,6 @@ const motionFindings = (() => {
 
 const motionTodo = readTodo(APP)
 const motionStale = []
-const MOTION_RULES = {
-  'css/motion-token-only': 'A transition or animation reads its duration and curve from the motion tokens (--duration-*, --speed-*, --ease-*). Infinite loops and @keyframes bodies are exempt.',
-  'css/motion-explicit-easing': 'Every transition names its timing function as a var(--ease-…) token. Without one it runs ease.',
-  'css/highlight-in-zero': 'Hover and active highlights light at once and fade out: background and color transitions run on --speed-highlight-out, and the :hover rule sets --speed-highlight-in (or use .hl).',
-  'css/no-layout-transition': 'Motion never animates layout (width, height, margin, padding, inset, grid-template, flex-basis, gap). Animate transform or opacity, or hold the space.',
-  'css/no-transition-all': 'A transition names each property. transition: all, or one with no property, animates whatever changes next.',
-  'css/no-unused-keyframes': 'Every @keyframes is played by a CSS animation or a JS animate.',
-  'css/no-duplicate-keyframes': 'Two @keyframes never hold the same motion. Play the first one.',
-  'css/enter-needs-exit': 'An overlay that animates in (.popover, .hcard, .dialog, .ap, .side-peek, .cmdm, .selbar) has a component beside it that calls useExit, so it also leaves.',
-  'css/reduced-motion-opacity-only': 'Under prefers-reduced-motion: reduce, only opacity, color and background-color may change over time.',
-  'css/entrance-on-arrival': 'In pages, an entrance animation (as-enter, enter, rise, pop, fade) sits under .arrived or an overlay class, so a reload or a thread switch does not replay it.',
-  'css/shimmer-owner': 'A text shimmer (background-clip: text with an animation) is drawn only by the shimmer class in design-system/foundations.',
-  'js/motion-token-only': 'JS motion (.animate, useExit, exitGhost, useFlip) takes its durations and curves from design-system/foundations/motion.ts, never a number literal or a cubic-bezier string.',
-  'js/thread-scroll-owner': 'In the thread files, only useFollow scrolls: no scrollIntoView( and no scrollTop = elsewhere.',
-  'js/keys-use-mod': 'A keys prop never spells Ctrl; it writes Mod, which shows ⌘ on a Mac and Ctrl elsewhere.',
-  'js/status-stable-key': 'In pages/assist, a role="status" element has no key, so it stays one live region whose text changes.',
-}
 for (const [id, why] of Object.entries(MOTION_RULES)) rule(id, 'error', `${why} Hits already on main sit in ${TODO_FILE}, which can only shrink.`, report => {
   const mine = motionFindings().filter(f => f.rule === id)
   const { fresh, stale } = settleTodo(mine, motionTodo.filter(line => line.startsWith(`${id} | `)))
