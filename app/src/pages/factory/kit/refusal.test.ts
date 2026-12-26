@@ -40,6 +40,13 @@ for (const [name, ask] of Object.entries(SAVE_FIRST)) {
   })
 }
 
+test('a refusal without words never shows its code', async () => {
+  const { request } = createApi({ fetch: async () => new Response('', { status: 404 }) })
+  const error = await createCalls(request).leaveLine('a', { requestId: 'one' }).then(() => assert.fail('answered'), (found: unknown) => found)
+  assert.equal((error as ApiError).message, 'http_404')
+  for (const words of [refusalOf(error), refusalOf(error, 'Look at the list.'), loadProblem(error)]) assert.doesNotMatch(words, /http_|404/)
+})
+
 test('edits that wait to be saved are still tried again later', () => {
   const error = new NotSent()
   assert.deepEqual([error.network, error.forNow], [true, true])
