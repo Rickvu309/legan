@@ -2497,7 +2497,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       await remember(first)
       return { fileId: first, sha256: hint }
     }
-    const ref = await stored.put(row.account_id, { name: path.split('/').at(-1) ?? path, body, source: 'run', outside: row.mode !== 'work' })
+    const ref = await stored.put(row.account_id, { name: path.split('/').at(-1) ?? path, body, source: 'run', outside: row.mode !== 'work', idempotencyKey: content => `runs:artifact:${runId}:${sha256(path)}:${content}` })
     await db.query('insert into runs_artifacts (run_id, path, sha256, file_id, created_at) select id, $2, $3, $4, $5 from runs_runs where id = $1 for key share on conflict do nothing', [runId, path, ref.sha256, ref.id, clock.now()])
     const fileId = await saved(ref.sha256)
     if (!fileId) {

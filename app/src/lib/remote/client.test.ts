@@ -848,6 +848,30 @@ test('server activity records fold onto their work item by time, and loading the
   client.stop()
 })
 
+const lineOf = (id: string, kind: string, text: string): Row => ({ id, kind, text, replies: [] })
+const onMine = (change: Row) => (list: Row[]) => list.map(row => (row.id === 'act-me1' ? { ...row, ...change } : row))
+const WAITS: Record<string, [(list: Row[]) => Row[], Record<string, unknown>[]]> = {
+  'only a history line': [list => list, [{ collection: 'activity', history: true }]],
+  'a reply to a saved comment': [onMine({ replies: [{ id: 'r', text: 'Yes' }] }), [{ collection: 'activity' }]],
+  'an edit of a saved comment': [onMine({ text: 'Looks better' }), [{ collection: 'activity' }]],
+  'a reaction on a saved comment': [onMine({ reactions: { '👍': ['mv'] } }), [{ collection: 'activity' }]],
+  'a saved comment deleted': [list => list.filter(row => row.id !== 'act-me1'), [{ collection: 'activity' }]],
+  'a new comment': [list => [...list, lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }]],
+  'a new comment and a reply to a saved one': [list => [...onMine({ replies: [{ id: 'r', text: 'Yes' }] })(list), lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }, { collection: 'activity' }]],
+}
+for (const [name, [change, expected]] of Object.entries(WAITS)) test(`what waits beside a changed status: ${name}`, async () => {
+  const server = fakeServer()
+  seedRecords(server, channelRecords())
+  const { client, store } = open(server, fakeStore(base()), { defaults: () => ({}) })
+  await client.start()
+  await settled(client)
+  store.update(s => ({ activity: { ...s.activity, 'ADV-7': change([...s.activity['ADV-7']!, lineOf('act-h', 'event', 'changed the status')]) } }))
+  assert.deepEqual(client.waiting(), expected.map(item => ({ id: 'ADV-7', ...item })))
+  await settled(client)
+  assert.deepEqual(client.waiting(), [])
+  client.stop()
+})
+
 test('an edit to a server comment patches only that record, and an own comment writes only the work item record', async () => {
   const server = fakeServer()
   seedRecords(server, channelRecords())
