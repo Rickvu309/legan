@@ -1,7 +1,7 @@
 import type { TestContext } from 'node:test'
 import type { Platform, Tx } from '../../../platform/index.ts'
 
-export { inThisOrder } from '../../../platform/testing/index.ts'
+export { inThisOrder, untilWaiting } from '../../../platform/testing/index.ts'
 
 export function answerLost(t: TestContext, { db }: Pick<Platform, 'db'>, saving: RegExp): () => number {
   const tx = db.tx.bind(db)
