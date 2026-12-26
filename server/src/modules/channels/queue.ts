@@ -72,8 +72,9 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
 
   const fullFor = (kind: Counted, now: Date) => [kind, new Date(now.getTime() - HOUR_MS), platform.config.channels.perHour[kind]]
 
-  const tell = (tx: Tx, rows: Stuck[], what: Tell['what']) =>
-    Promise.all(rows.map(row => platform.outbox.add(tx, TELL_TOPIC, `${row.id}:${what}`, { accountId: row.account_id, inboundId: row.id, what } satisfies Tell)))
+  async function tell(tx: Tx, rows: Stuck[], what: Tell['what']): Promise<void> {
+    for (const row of rows) await platform.outbox.add(tx, TELL_TOPIC, `${row.id}:${what}`, { accountId: row.account_id, inboundId: row.id, what } satisfies Tell)
+  }
 
   return {
     async claimNextInbound(): Promise<InboundClaim | null> {

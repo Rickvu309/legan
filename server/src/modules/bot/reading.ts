@@ -167,8 +167,8 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
       const tokens = idsIn(said).slice(0, 500)
       if (!tokens.length) return []
       const hidden = await hiddenAmong(records, accountId, tokens, tx)
-      const known = await Promise.all(['issues', 'documents', 'projects'].map(collection => records.list(accountId, collection, { ids: tokens, fields: [], tx })))
-      const ids = new Set(known.flat().map(record => record.id))
+      const ids = new Set<string>()
+      for (const collection of ['issues', 'documents', 'projects']) for (const record of await records.list(accountId, collection, { ids: tokens, fields: [], tx })) ids.add(record.id)
       return tokens.filter(token => ids.has(token) && !hidden.has(token))
     },
   }
