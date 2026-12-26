@@ -14,6 +14,7 @@ import { useTarget } from '../target/useTarget.ts'
 import { askAnyway } from '../work-orders/OrderBlocked.tsx'
 import type { Before, Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../kit/refusal.ts'
+import { holdOf } from './held.ts'
 import { CHECKING, useHold } from './hold.ts'
 import { dropAnswer, focusAnswer, unsentAnswer, useReviewOf, useRuns, useStop } from './useAttempt.ts'
 import { useSend } from './useSend.ts'
@@ -103,7 +104,7 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     case 'closed':
     case 'failed': return build('Build again')
     case 'changes_requested': return build(`Build attempt ${n}`)
-    case 'queued': return step(runs.at(-1)?.queuedReason ? `Waiting for ${name}.` : `Waiting for ${name}. The build starts when it’s free.`, stopButton)
+    case 'queued': return step(latest && holdOf(latest, runs.at(-1)) ? 'Waiting for your plan.' : runs.at(-1)?.queuedReason ? `Waiting for ${name}.` : `Waiting for ${name}. The build starts when it’s free.`, stopButton)
     case 'running': return step(latest?.state === 'stopping' ? `Stopping on ${name}.` : `Building on ${name}. You can leave this page.`, stopButton)
     case 'needs_input': return step('The build is waiting for you.', <Button kind="primary" onClick={() => latest && focusAnswer(latest.id)}>Answer</Button>)
     case 'delivery_failed': return { primary: null, note: targetNote, buildAgain: { press, busy: waiting } }

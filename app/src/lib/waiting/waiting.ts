@@ -22,6 +22,7 @@ const LABEL: Partial<Record<string, (name: string) => string>> = {
   hub_off: () => 'Waiting for the hub',
   hub_limit: () => 'Waiting for your limit to start again',
   computer_full: () => 'Waiting for its turn',
+  plan_limit: () => 'Waiting for your plan',
 }
 
 export function waitingOf(run: Run | null | undefined, agentRuns: readonly RunRecord[] | null | undefined): Waiting | null {

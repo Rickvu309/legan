@@ -24,7 +24,7 @@ test('a waiting row says why in one sentence', () => {
   assert.equal(says({ kind: 'not_merged', order: '14' }), 'WO-14 was canceled without a merge')
   assert.equal(says({ kind: 'not_merged', order: '15' }), 'WO-15 was archived without a merge')
   assert.equal(says({ kind: 'not_merged', order: 'gone' }), 'A work order it waits for was deleted')
-  assert.equal(says({ kind: 'reviews', count: 0 }), 'Starts when a running build is reviewed')
+  assert.equal(says({ kind: 'reviews', count: 0 }), 'Starts when a build of this project is reviewed')
   assert.equal(says({ kind: 'reviews', count: 1 }), '1 result waits for your review')
   assert.equal(says({ kind: 'reviews', count: 3 }), '3 results wait for your review')
   assert.equal(says({ kind: 'refused', reason: 'machine_offline', text: 'Laptop is offline.' }), 'Laptop is offline.')

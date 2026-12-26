@@ -61,7 +61,7 @@ export async function endPresses({ db, clock }: Pick<Factory['platform'], 'db' |
   await db.query('update factory_presses set ended_at = $2 where account_id = $1 and ended_at is null', [accountId, clock.now()])
 }
 
-export function createOrderPresses({ requireAccount, platform, records, runs, store, orders, buildGate, starts }: Factory): Lane {
+export function createOrderPresses({ requireAccount, platform, records, runs, store, orders, buildGate, starts, holds }: Factory): Lane {
   const { db, clock, log } = platform
   const joined = createJoined()
 
@@ -117,7 +117,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
         const { order, repository } = await orders.startAttempt(tx, accountId, id)
         const why = waitOf(await unmergedOf({ records, store }, tx, accountId, order))
         if (!why) {
-          await starts.start(tx, accountId, id, asStart(pick), prepared.get(id))
+          await starts.start(tx, accountId, id, asStart(pick), prepared.get(id), pressed.id)
           return null
         }
         const own = await keptPick(tx, accountId, order, repository, pick)
@@ -178,7 +178,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
       await store.once(accountId, `line:${pressId}:${id}`, async tx => {
         const order = await inLineOf(tx, accountId, pressId, id)
         if (!order || await heldBy(tx, accountId, order)) throw new NoLongerFree()
-        const attempt = await starts.start(tx, accountId, id, asStart(pick), prepared)
+        const attempt = await starts.start(tx, accountId, id, asStart(pick), prepared, pressId)
         if ((await onEverSince(records, tx, accountId, [switchRev]))(switchRev) === null) throw new NoLongerFree()
         return attempt.id
       })
@@ -251,6 +251,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
     if (looking) return
     looking = true
     try {
+      await holds.free().catch((error: unknown) => log.warn('factory.holds_not_looked_at', { error }))
       const { rows } = await db.query<{ account_id: AccountId; id: string }>('select account_id, id from factory_presses where ended_at is null order by account_id')
       const open = new Set(rows.map(one => one.id))
       for (const key of lookedAt.keys()) if (!open.has(key.slice(0, key.indexOf(':')))) lookedAt.delete(key)

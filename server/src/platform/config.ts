@@ -60,6 +60,7 @@ const schema = z.object({
   HOST: z.string().trim().min(1).default('0.0.0.0'),
   SITE_ORIGIN: origin,
   FACTORY_BUILDERS: workspaceIds,
+  FACTORY_LIMIT_HOLD: workspaceIds,
   WINDOWS_TRIES: workspaceIds,
   BOT_THREAD: z.enum(['off', 'list', 'on']).default('off'),
   BOT_THREAD_ACCOUNTS: workspaceIds,
@@ -197,6 +198,7 @@ export type Config = {
   apps: Readonly<Record<string, string>>
   ownOrigins: readonly string[]
   factoryBuilders: ReadonlySet<string>
+  factoryLimitHold: ReadonlySet<string>
   windowsTries: ReadonlySet<string>
   filesDir: string
   logLevel: 'debug' | 'info' | 'warn' | 'error'
@@ -247,6 +249,7 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
     apps: addresses.apps,
     ownOrigins: addresses.own,
     factoryBuilders: e.FACTORY_BUILDERS,
+    factoryLimitHold: e.FACTORY_LIMIT_HOLD,
     windowsTries: e.WINDOWS_TRIES,
     filesDir: e.FILES_DIR,
     logLevel: e.LOG_LEVEL,
