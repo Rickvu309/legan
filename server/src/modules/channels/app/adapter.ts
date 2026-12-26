@@ -41,7 +41,7 @@ export const app = defineChannel<AppPayload, null>({
     address: () => null,
     about: payload => titleFrom(null, payload.text || (payload.files[0]?.name ?? ''), '') || null,
     told: (_payload, text) => ({ kind: 'message', text, content: { files: [] }, refs: [], repliesTo: [] }),
-    tell: async () => null,
+    tell: async () => {},
     send: async () => 'sent',
     routes: () => {},
   }),

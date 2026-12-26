@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { MailError } from '../../platform/index.ts'
 import { an, buttonsOn, history, onTelegram, settleAll, type Entry } from './testing/chatting.ts'
-import { postUpdate, privateMessage, runner, setup, signIn, type TelegramCall } from './testing/support.ts'
+import { postUpdate, privateMessage, runner, setup, signIn, UNREADABLE, type TelegramCall } from './testing/support.ts'
 
 const CANT_SEND = 'I can’t send this here, because it may be about an issue that is private now. Open Legan to see it.'
 const DROPPED = 'I wanted to ask you something, but it may be about an issue that is private now, so I dropped the question. Open Legan to see it.'
@@ -51,7 +51,7 @@ async function talking(t: TestContext) {
     s.platform.clock.advance(LATER)
     await settleAll(s)
   }
-  const answers = (answer: { status: number; body: object }) => {
+  const answers = (answer: { status: number; body: object } | (typeof UNREADABLE)['breaks off']) => {
     s.telegramAnswer.next = call => (call.method === 'sendChatAction' ? null : answer)
   }
   const shut = (importedPrivate = true) => put('PAY-1', { importedPrivate })
@@ -113,9 +113,9 @@ test('an answer that was refused and is tried again follows its issue’s state'
   assert.deepEqual([text, heldBack], ['It is nine.', 'not_readable'])
 })
 
-test('an answer that may have arrived says so, and no other words follow it', async t => {
+for (const [how, fault] of Object.entries({ 'is a fault': FAULT, ...UNREADABLE })) test(`an answer that may have arrived says so, and no other words follow it: what Telegram says ${how}`, async t => {
   const c = await talking(t)
-  c.answers(FAULT)
+  c.answers(fault)
   await c.answer()
   await c.settle()
   assert.equal((await c.last()).heldBack, 'lost_contact')

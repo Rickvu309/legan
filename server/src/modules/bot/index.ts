@@ -41,7 +41,7 @@ export type BotHandle = {
   card(tx: Queryable, accountId: AccountId, card: NewCard): Promise<{ id: string; version: number }>
   place(tx: Queryable, accountId: AccountId, keys: readonly string[], itemId: string | null): Promise<void>
   sent(tx: Queryable, accountId: AccountId, key: string, ref: string): Promise<void>
-  holdBack(tx: Queryable, accountId: AccountId, key: string, why: string): Promise<void>
+  holdBack(tx: Queryable, accountId: AccountId, key: string, why: string | null): Promise<void>
   hold(tx: Tx, accountId: AccountId, key: string): Promise<boolean>
   withoutFiles(tx: Queryable, accountId: AccountId, key: string, but?: readonly string[]): Promise<void>
   answer(tx: Queryable, accountId: AccountId, question: string, given: string, at: Date): Promise<Answered>

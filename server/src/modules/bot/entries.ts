@@ -264,7 +264,7 @@ export async function hold(tx: Tx, accountId: AccountId, key: string): Promise<b
   return (await tx.query('select 1 from bot_entries where account_id = $1 and key = $2 for key share', [accountId, key])).rowCount === 1
 }
 
-export async function holdBack(tx: Queryable, accountId: AccountId, key: string, why: string): Promise<void> {
+export async function holdBack(tx: Queryable, accountId: AccountId, key: string, why: string | null): Promise<void> {
   await tx.query('update bot_entries set held_back = $3 where account_id = $1 and key = $2', [accountId, key, why])
 }
 

@@ -69,6 +69,9 @@ export async function howItWent(q: Queryable, accountId: string, key: string): P
   return { how: !rows.length ? 'nothing' : isWhole ? 'whole' : 'part', isUnsure: rows.some(row => row.isUnsure) }
 }
 
+export const sendBegan = async (q: Queryable, key: string): Promise<boolean> =>
+  (await q.query('select 1 from channels_sends where key = $1', [key])).rowCount > 0
+
 export const lockRawFile = (tx: Tx, key: string) => tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [key])
 
 export type Stored = { id: InboundId; stored: boolean; status: InboundStatus; reason: Decision['reason'] }

@@ -67,7 +67,7 @@ export function telegramApi(base: string, token: string, timeoutMs = 20_000): Te
       throw new TelegramError(`Telegram ${method} ${timedOut ? 'did not answer' : 'could not be reached'}`, !timedOut && isRefused(error), null)
     }
     const answer = (await response.json().catch(() => null)) as Answer | null
-    if (!answer?.ok) throw new TelegramError(`Telegram ${method} refused with ${response.status}`, response.status < 500, response.status, retryAfterMs(answer), whyOf(answer))
+    if (!answer?.ok) throw new TelegramError(`Telegram ${method} refused with ${response.status}`, response.status < 500 && !(response.ok && answer === null), response.status, retryAfterMs(answer), whyOf(answer))
     return answer.result
   }
   return {
