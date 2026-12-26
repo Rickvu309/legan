@@ -326,7 +326,7 @@ test('a run stopped at the plan’s limit keeps the window and the reset time be
   }
 })
 
-test('a lost run is never rerun by the server, and once the person runs it again its late report is refused', async () => {
+test('a lost run is never rerun by the server, and once the person runs it again its late report changes no run', async () => {
   const s = await setup()
   const { accountId, token, spec } = await claimedRun(s)
   await s.report(token, spec.id, spec.leaseToken, [])
@@ -337,8 +337,9 @@ test('a lost run is never rerun by the server, and once the person runs it again
   assert.notEqual(again.id, spec.id)
   assert.equal(again.state, 'queued')
   const late = await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'old result' }])
-  assert.equal(late.status, 409)
+  assert.equal(late.status, 200)
   assert.equal((await s.runs.get(accountId, again.id))?.text, null)
+  assert.equal((await s.runs.get(accountId, spec.id))?.text, null)
   assert.equal((await s.runs.get(accountId, spec.id))?.state, 'lost')
 })
 
