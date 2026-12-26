@@ -22,7 +22,7 @@ import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, turnOutcome, turnWait, type TurnKeeper, type TurnWait } from './turn.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
-import { computersPage, isAddress, saysLine, saysWaiting } from './waits.ts'
+import { buildsAgain, computersPage, isAddress, saysLine, saysWaiting } from './waits.ts'
 import type { Wake } from './wake.ts'
 import { UNREADABLE, answeredPrompt, saidBy, workResult, type BuildSpec } from './work.ts'
 
@@ -574,7 +574,7 @@ function mayHaveArrived(row: RunRow, at: Date, now: Date): boolean {
 }
 
 const usesOwn = ({ source }: Pick<RunRow, 'source'>): boolean => isAddress(source)
-const sourceGone = ({ source_label: label }: Pick<RunRow, 'source_label'>) => ({ reason: 'source_missing' as const, error: `“${label ?? 'The AI chosen for this work'}” can’t be used on its computer now. Send this again, or choose another account.` })
+const sourceGone = (row: RunRow) => ({ reason: 'source_missing' as const, error: `“${row.source_label ?? 'The AI chosen for this work'}” can’t be used on its computer now. Send this again, or ${buildsAgain(kindOf(row)) ? 'choose another account' : 'send it to another account'}.` })
 
 const signInUsed = (row: RunRow, own: SignIns[number] | null): string | null => (isHubKey(row.source) ? null : row.work ? (row.work.action === 'build' ? row.work.account : null) : own?.id ?? null)
 
