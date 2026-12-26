@@ -24,7 +24,7 @@ async function setup(t, { accounts, admit, limits, answer, more } = {}) {
   const door = createDoor({
     admit: admit ?? (async () => { counts.admitted++; return { caller: laptop, done: () => { counts.done++ } } }),
     accounts: () => list,
-    usage: { add() {} }, limits, log: line => lines.push(line),
+    usage: { begin() {}, add() {} }, limits, log: line => lines.push(line),
   })
   const port = await listen(door.server)
   t.after(() => door.close({ waitMs: 0 }))

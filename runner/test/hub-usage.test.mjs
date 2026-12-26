@@ -52,7 +52,7 @@ async function door(t, { answer, key = KEY, form = 'anthropic', usage, guest = f
     admit: async () => ({ caller: { id: 'c1', name: 'Laptop', ...(guest && { guest }) }, done() {} }),
     guard: { enter: async () => ({ leave() {}, tokens: guest === 'limited' }), again: async () => null },
     accounts: () => ['anthropic', 'responses', 'chat'].map(one => ({ id: `account-${one}`, kind: 'key', label: 'Work key', form: one, address: provider.address, key, models, on: true })),
-    usage: usage ?? { add: record => records.push(record) }, log: line => lines.push(line),
+    usage: usage ?? { begin: () => null, add: record => { delete record.id; records.push(record) } }, log: line => lines.push(line),
   })
   const port = await listen(made.server)
   t.after(() => made.close({ waitMs: 0 }))
@@ -323,7 +323,7 @@ test('names are cleaned before they are kept', async t => {
 })
 
 test('a fault in the store never reaches the caller', async t => {
-  const { port, path } = await door(t, { usage: { add() { throw new Error('planted') } }, answer: (_, res) => res.end(sse(CLAUDE)) })
+  const { port, path } = await door(t, { usage: { begin() { throw new Error('planted') }, add() { throw new Error('planted') } }, answer: (_, res) => res.end(sse(CLAUDE)) })
   for (let i = 0; i < 2; i++) assert.equal((await ask(port, { path, body: '{}' })).status, 200)
 })
 
@@ -577,6 +577,6 @@ test('neither a key nor a prompt is in the store or the log, and its files are t
   const text = [...files.map(name => readFileSync(name, 'utf8')), ...names, ...lines, ...storeLines].join('\n')
   for (const secret of [PROMPT, KEY, CALLER, 'Work key', '127.0.0.1']) assert.ok(!text.replaceAll(lines.join('\n'), '').includes(secret), secret)
   for (const secret of [PROMPT, KEY, CALLER]) assert.ok(!lines.join('\n').includes(secret), secret)
-  assert.equal(readFileSync(join(usage, 'records', readdirSync(join(usage, 'records'))[0]), 'utf8').trim().split('\n').length, 3)
+  assert.equal(readFileSync(join(usage, 'records', readdirSync(join(usage, 'records'))[0]), 'utf8').trim().split('\n').filter(line => 'counted' in JSON.parse(line)).length, 3)
   for (const name of names) assert.equal(statSync(name).mode & 0o777, statSync(name).isFile() ? 0o600 : 0o700, name)
 })

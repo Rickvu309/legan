@@ -3,16 +3,22 @@ import { existsSync } from 'node:fs'
 import { appendFile, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { alive } from './home.mjs'
 import { idsOf, windowOf } from './hub-limits.mjs'
+import { isStill, recordOf } from './hub-service.mjs'
+import { hubStore } from './hub-store.mjs'
 
 const KEEP_DAYS = 7
 const MAX_TOTALS = 500
+const SAVE_ROUNDS = 3
 const SAVE_MS = 2000
+const OTHERS_MS = 60_000
 const TIDY_MS = 60 * 60_000
 const AGAIN_MS = 20
 const GIVE_UP_MS = 1000
 const HELD = ['EPERM', 'EACCES', 'EBUSY']
 const COUNTS = ['fresh', 'cached', 'written', 'output']
+const NOTHING = { fresh: 0, cached: 0, written: 0, output: 0 }
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 const dayOf = date => [String(date.getFullYear()).padStart(4, '0'), ...[date.getMonth() + 1, date.getDate()].map(part => String(part).padStart(2, '0'))].join('-')
@@ -22,6 +28,7 @@ const isCount = value => Number.isSafeInteger(value) && value >= 0
 const isText = value => typeof value === 'string' && value !== ''
 const isRow = row => isText(row?.caller) && isText(row.account) && isText(row.model) && (row.kind === null || isText(row.kind)) && COUNTS.every(name => isCount(row[name]))
 const isRecord = row => isRow(row) && typeof row.counted === 'boolean'
+const isBegun = row => isText(row?.begun) && isRow({ ...NOTHING, ...row })
 const isTotal = row => isRow(row) && isCount(row.requests) && isCount(row.notCounted)
 
 const parsed = text => {
@@ -40,6 +47,15 @@ const missing = otherwise => error => {
 const pathsOf = home => {
   const folder = join(home.home, 'hub', 'usage')
   return { records: join(folder, 'records'), days: join(folder, 'days'), ledger: join(folder, 'ledger.json'), stopped: join(folder, 'stopped') }
+}
+
+function createLine() {
+  let last = Promise.resolve()
+  return act => {
+    const done = last.then(act)
+    last = done.catch(() => {})
+    return done
+  }
 }
 
 async function replace(file, value, move) {
@@ -97,6 +113,22 @@ function addTo(totals, { caller, account, model, kind, counted, ...record }) {
 
 const sizeOf = record => COUNTS.reduce((sum, name) => sum + record[name], isCount(record.guess) ? record.guess : 0)
 
+function createLines(running = new Map()) {
+  const ended = new Set()
+  return line => {
+    const row = line && parsed(line)
+    if (isBegun(row)) running.set(row.begun, row)
+    if (!isRecord(row) || ended.has(row.id)) return null
+    if (isText(row.id)) {
+      ended.add(row.id)
+      running.delete(row.id)
+    }
+    return row
+  }
+}
+
+const runs = async by => by?.start || Number.isFinite(by?.started) ? isStill(by) : Number.isInteger(by?.pid) && by.pid > 1 && by.pid !== process.pid && alive(by.pid)
+
 function spend(sums, record) {
   sums.set(record.caller, (sums.get(record.caller) ?? 0) + sizeOf(record))
 }
@@ -107,6 +139,8 @@ function sumOf(days, callers, { from, to }) {
   return sum
 }
 
+const guessed = (rows, callers) => rows.reduce((sum, { caller, guess }) => sum + (isCount(guess) && callers.includes(caller) ? guess : 0), 0)
+
 function createTally(folder) {
   const days = new Map()
   let working = Promise.resolve()
@@ -116,7 +150,11 @@ function createTally(folder) {
     try {
       const { ino, size } = await file.stat()
       const before = days.get(day)
-      const known = before?.ino === ino && before.at <= size ? before : { ino, at: 0, sums: new Map() }
+      const fresh = () => {
+        const running = new Map()
+        return { ino, at: 0, sums: new Map(), running, take: createLines(running) }
+      }
+      const known = before?.ino === ino && before.at <= size ? before : fresh()
       days.set(day, known)
       if (known.at === size) return
       let held = Buffer.alloc(0)
@@ -124,8 +162,8 @@ function createTally(folder) {
         const bytes = Buffer.concat([held, piece])
         const whole = bytes.lastIndexOf(10) + 1
         for (const line of bytes.toString('utf8', 0, whole).split('\n')) {
-          const record = line && parsed(line)
-          if (isRecord(record)) spend(known.sums, record)
+          const record = known.take(line)
+          if (record) spend(known.sums, record)
         }
         known.at += whole
         held = bytes.subarray(whole)
@@ -135,15 +173,16 @@ function createTally(folder) {
     }
   }
 
-  async function read(callers, { from, to }) {
+  async function read(callers, { from, to }, hub) {
     const here = (await daysIn(folder, '.jsonl')).filter(day => day >= from && day <= to)
     for (const day of days.keys()) if (!here.includes(day)) days.delete(day)
     for (const day of here) await readOn(day)
-    return sumOf([...days].map(([day, { sums }]) => [day, sums]), callers, { from, to })
+    const open = [...days.values()].flatMap(({ running }) => [...running.values()]).filter(({ by }) => by?.pid !== hub)
+    return sumOf([...days].map(([day, { sums }]) => [day, sums]), callers, { from, to }) + guessed(open, callers)
   }
 
-  return (callers, span) => {
-    const asked = working.then(() => read(callers, span))
+  return (callers, span, hub) => {
+    const asked = working.then(() => read(callers, span, hub))
     working = asked.catch(() => days.clear())
     return asked
   }
@@ -160,39 +199,51 @@ export async function usedOf(home, entry, { now = new Date() } = {}) {
   const key = `${records} ${tokens.per}`
   if (!tallies.has(key)) tallies.set(key, createTally(records))
   try {
-    const used = await tallies.get(key)(idsOf(entry), { from, to })
+    const used = await tallies.get(key)(idsOf(entry), { from, to }, hubStore(home).live()?.pid)
     return { tokens: used, until: until.toISOString(), reached: used >= tokens.max }
   } catch {
     return null
   }
 }
 
-export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_MS, move = rename }) {
+export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_MS, againMs = OTHERS_MS, move = rename, still = runs, myRecord = () => recordOf(process.pid) }) {
   const paths = pathsOf(home)
   const totals = new Map()
   const appended = new Set()
   const spent = new Map()
   const sizes = new Map()
+  const unsaved = new Set()
+  const begun = new Map()
   let ledger = null
   let ledgerSaved = false
+  let me = null
   let waiting = []
-  let working = Promise.resolve()
+  let flying = []
+  let loading = null
+  let writing = false
+  let closing = false
+  let halting = null
   let saving = null
   let tidying = null
+  let looking = null
   let stopped = false
   let ready = null
 
-  function next(act) {
-    working = working.then(() => stopped || act()).catch(async error => {
-      stopped = true
-      waiting = []
-      totals.clear()
-      spent.clear()
-      log(`hub: tokens are not counted until the hub starts again, because its count can’t be saved (${error.code ?? error.name}).`)
-      await writeFile(paths.stopped, '', { mode: 0o600 }).catch(() => {})
-    })
-    return working
+  const inWork = createLine()
+  const inWrites = createLine()
+  const markStopped = () => Promise.race([writeFile(paths.stopped, '', { mode: 0o600 }).catch(() => {}), sleep(GIVE_UP_MS, null, { ref: false })])
+
+  async function stopCounting(error) {
+    stopped = true
+    waiting = []
+    for (const kept of [totals, spent, unsaved, begun]) kept.clear()
+    log(`hub: tokens are not counted until the hub starts again, because its count can’t be saved (${error.code ?? error.name}).`)
+    await markStopped()
   }
+
+  const halt = error => halting ??= stopCounting(error)
+
+  const next = act => inWork(() => stopped || act()).catch(halt)
 
   function spentOn(day) {
     if (!spent.has(day)) spent.set(day, new Map())
@@ -201,32 +252,99 @@ export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_M
 
   const sizeNow = async day => (await stat(join(paths.records, `${day}.jsonl`)).catch(missing(null)))?.size ?? 0
 
-  async function load(day, rows = []) {
+  async function load(day) {
     const sums = new Map()
-    sizes.set(day, await sizeNow(day))
+    const running = new Map()
+    const take = createLines(running)
+    const size = await inWrites(async () => {
+      loading = { day, rows: [], bytes: 0 }
+      return sizeNow(day)
+    })
     const saved = (await readDay(paths.days, day))?.totals ?? []
     const made = new Map(saved.map(total => [keyOf(total), emptyTotal(total)]))
-    const file = await open(join(paths.records, `${day}.jsonl`)).catch(missing(null))
-    if (file) {
-      for await (const line of file.readLines()) {
-        const record = parsed(line)
-        if (!isRecord(record)) continue
-        addTo(made, record)
-        spend(sums, record)
-      }
+    const count = line => {
+      const record = take(line)
+      if (!record) return
+      addTo(made, record)
+      spend(sums, record)
     }
+    const file = size ? await open(join(paths.records, `${day}.jsonl`)).catch(missing(null)) : null
+    if (file) for await (const line of file.readLines({ end: size - 1 })) count(line)
+    const { rows, bytes } = loading
+    loading = null
+    for (const row of rows) count(JSON.stringify(row))
     for (const total of saved) {
       const now = made.get(keyOf(total))
       for (const name of [...COUNTS, 'requests', 'notCounted']) now[name] = Math.max(now[name], total[name])
       now.notCounted = Math.min(now.notCounted, now.requests)
     }
-    for (const row of [...rows, ...waiting.filter(one => one.day === day)]) spend(sums, row)
+    for (const row of [...flying, ...waiting]) if (row.day === day && isRecord(row)) spend(sums, row)
+    sizes.set(day, size + bytes)
     spent.set(day, sums)
     totals.set(day, made)
+    begun.set(day, [...running.values()].filter(({ by }) => by?.pid !== me.pid || by.start !== me.start))
   }
 
+  const isRead = day => inWrites(async () => totals.has(day) && await sizeNow(day) === sizes.get(day))
+
   async function saveDay(day) {
-    await replace(join(paths.days, `${day}.json`), { ledger, totals: [...totals.get(day).values()] }, move)
+    for (let round = 0; round < SAVE_ROUNDS; round++) {
+      if (!await isRead(day)) await load(day)
+      unsaved.delete(day)
+      if (totals.get(day).size) await replace(join(paths.days, `${day}.json`), { ledger, totals: [...totals.get(day).values()] }, move)
+      if (await isRead(day)) return
+    }
+    unsaved.add(day)
+    saveSoon()
+  }
+
+  async function append(day, rows) {
+    const lines = (appended.has(day) ? '' : '\n') + rows.map(row => JSON.stringify(row) + '\n').join('')
+    await appendFile(join(paths.records, `${day}.jsonl`), lines, { mode: 0o600 })
+    appended.add(day)
+    flying = flying.filter(row => row.day !== day)
+    if (loading?.day === day) {
+      loading.rows.push(...rows)
+      loading.bytes += Buffer.byteLength(lines)
+      return
+    }
+    if (!totals.has(day)) return
+    sizes.set(day, sizes.get(day) + Buffer.byteLength(lines))
+    for (const row of rows) if (isRecord(row)) addTo(totals.get(day), row)
+  }
+
+  async function findLost(day) {
+    const living = new Map()
+    const lives = async ({ by }) => {
+      const key = JSON.stringify(by ?? null)
+      if (!living.has(key)) living.set(key, await still(by ?? undefined))
+      return living.get(key)
+    }
+    for (const row of begun.get(day)) await lives(row)
+    if (![...living.values()].includes(false)) return false
+    await load(day)
+    const lost = []
+    for (const row of begun.get(day)) if (!await lives(row)) lost.push(row)
+    if (!lost.length) return true
+    const rows = lost.map(({ begun: id, at, caller, account, model, kind, guess }) => ({ id, at, day, caller, account, model, kind, ...NOTHING, counted: false, guess, result: 'lost' }))
+    await inWrites(() => append(day, rows))
+    begun.set(day, begun.get(day).filter(row => !lost.includes(row)))
+    for (const row of rows) spend(spent.get(day), row)
+    return true
+  }
+
+  async function lookAgain() {
+    for (const day of begun.keys()) if (await findLost(day)) await saveDay(day)
+    lookSoon()
+  }
+
+  function lookSoon() {
+    if (looking || ![...begun.values()].some(rows => rows.length)) return
+    looking = setTimeout(() => {
+      looking = null
+      next(lookAgain)
+    }, againMs)
+    looking.unref()
   }
 
   async function prepare() {
@@ -253,26 +371,40 @@ export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_M
   async function tidy() {
     const first = firstKept(now())
     for (const day of await daysIn(paths.records, '.jsonl')) if (day < first) await rm(join(paths.records, `${day}.jsonl`), { force: true })
-    for (const kept of [totals, spent, sizes]) for (const day of kept.keys()) if (day < first) kept.delete(day)
+    for (const kept of [totals, spent, sizes, begun]) for (const day of kept.keys()) if (day < first) kept.delete(day)
+  }
+
+  async function write() {
+    writing = false
+    const rows = waiting
+    waiting = []
+    flying = rows
+    if (!rows.length) return
+    await prepare()
+    for (const [day, ofDay] of Object.entries(Object.groupBy(rows, ({ day }) => day))) {
+      await append(day, ofDay.map(row => isBegun(row) ? { ...row, by: me } : row))
+      if (ofDay.some(isRecord)) unsaved.add(day)
+    }
+    if (unsaved.size) saveSoon()
   }
 
   async function save() {
-    const records = Object.groupBy(waiting, ({ day }) => day)
-    waiting = []
-    await prepare()
-    for (const [day, rows] of Object.entries(records)) {
-      if (!totals.has(day) || await sizeNow(day) !== sizes.get(day)) await load(day, rows)
-      const lines = (appended.has(day) ? '' : '\n') + rows.map(row => JSON.stringify(row) + '\n').join('')
-      await appendFile(join(paths.records, `${day}.jsonl`), lines, { mode: 0o600 })
-      sizes.set(day, sizes.get(day) + Buffer.byteLength(lines))
-      appended.add(day)
-      for (const row of rows) addTo(totals.get(day), row)
-      await saveDay(day)
-    }
+    for (const day of [...unsaved]) await saveDay(day)
     await tidy()
+    lookSoon()
   }
 
-  const saveSoon = () => {
+  function put(row) {
+    waiting.push(row)
+    if (writing) return
+    writing = true
+    writeNow()
+  }
+
+  const writeNow = () => inWrites(() => stopped || write()).catch(halt)
+
+  function saveSoon() {
+    if (closing) return
     saving ??= setTimeout(() => {
       saving = null
       next(save)
@@ -283,34 +415,58 @@ export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_M
     start() {
       tidying = setInterval(() => next(tidy), TIDY_MS)
       tidying.unref()
-      ready = next(async () => {
+      const known = inWrites(async () => {
+        me = await myRecord().catch(() => ({ pid: process.pid }))
         ledger = await findLedger()
         await tidy()
+      }).catch(halt)
+      ready = next(async () => {
+        await known
+        if (stopped) return
         for (const day of await daysIn(paths.records, '.jsonl')) {
           await load(day)
-          await prepare()
+          await inWrites(prepare)
+          await findLost(day)
           await saveDay(day)
         }
+        lookSoon()
+        if (stopped) return
         await rm(paths.stopped, { force: true })
+        if (stopped) await markStopped()
       })
       return ready
     },
     async spent(callers, span) {
       await ready
-      return stopped ? null : sumOf(spent, callers, span)
+      if (stopped) return null
+      const open = [...begun].filter(([day]) => day >= span.from && day <= span.to).flatMap(([, rows]) => rows)
+      return sumOf(spent, callers, span) + guessed(open, callers)
     },
-    add({ start, caller, account, model, kind, fresh, cached, written, output, counted, guess, result }) {
+    begin({ start, caller, account, model, kind, guess }) {
+      if (stopped) return null
+      const id = randomUUID()
+      put({ begun: id, at: start.toISOString(), day: dayOf(start), caller, account, model, kind, guess })
+      return id
+    },
+    add({ id, start, caller, account, model, kind, fresh, cached, written, output, counted, guess, result }) {
       if (stopped) return
       const day = dayOf(start)
+      const unwritten = id ? waiting.findIndex(({ begun }) => begun === id) : -1
+      if (unwritten >= 0) waiting.splice(unwritten, 1)
       spend(spentOn(day), { caller, fresh, cached, written, output, guess })
-      waiting.push({ at: start.toISOString(), day, caller, account, model, kind, fresh, cached, written, output, counted, guess, result })
-      saveSoon()
+      put({ id: id ?? undefined, at: start.toISOString(), day, caller, account, model, kind, fresh, cached, written, output, counted, guess, result })
     },
-    close() {
+    async close() {
+      closing = true
       clearInterval(tidying)
       clearTimeout(saving)
-      saving = null
-      return next(() => waiting.length ? save() : null)
+      clearTimeout(looking)
+      await writeNow()
+      await next(async () => {
+        if (unsaved.size) await save()
+        clearTimeout(looking)
+      })
+      await halting
     },
   }
 }
