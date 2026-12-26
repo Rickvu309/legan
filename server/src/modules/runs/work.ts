@@ -1,9 +1,19 @@
 import { z } from 'zod'
-import type { CheckedCommit, PullRequest, SaidByNumber, SaidPlace, WithoutChange, WorkCheck, WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
+import type { CheckedCommit, PullRequest, RanCase, RanTests, SaidByNumber, SaidPlace, TestPlanItem, WithoutChange, WorkCheck, WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
 
 export type BuildSpec = Extract<WorkSpec, { action: 'build' }>
 
-export type WorkResult = { evidence: WorkEvidence } | { pullRequest: PullRequest } | { checked: CheckedCommit }
+type TestSpec = Extract<WorkSpec, { action: 'test' }>
+
+export type AgentSpec = BuildSpec | TestSpec
+
+const WITH_AGENT: Record<WorkSpec['action'], boolean> = { build: true, deliver: false, checks: false, test: true }
+
+export const AGENT_ACTIONS: readonly string[] = Object.entries(WITH_AGENT).filter(([, on]) => on).map(([action]) => action)
+
+export const hasAgent = (work: WorkSpec | null | undefined): work is AgentSpec => !!work && WITH_AGENT[work.action]
+
+export type WorkResult = { evidence: WorkEvidence } | { pullRequest: PullRequest } | { checked: CheckedCommit } | { tested: true }
 
 const commit = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
 const line = (max: number) => z.string().min(1).max(max)
@@ -82,6 +92,7 @@ export function workResult(work: WorkSpec, event: Record<string, unknown>, isUpl
     const found = checked.safeParse(event['checked'])
     return found.success && [found.data.install, ...found.data.checks].every(item => !item?.log || isUploaded(item.log)) ? { checked: found.data } : null
   }
+  if (work.action === 'test') return { tested: true }
   const found = evidence.safeParse(event['evidence'])
   if (!found.success || found.data.repository !== work.repository || !isOwnBranch(work, found.data.branch)) return null
   const files = [found.data.patch, found.data.without?.log ?? null, ...found.data.checks.map(item => item.log)]
@@ -120,6 +131,36 @@ const MAX_SAID = 64 * 1024
 export function saidBy(work: WorkSpec, event: Record<string, unknown>): SaidByNumber | null {
   const found = work.action === 'build' ? saidList.safeParse(event['said']) : null
   return found?.success && Buffer.byteLength(JSON.stringify(found.data)) <= MAX_SAID ? found.data : null
+}
+
+const plainLine = (max: number) => z.string().max(max).regex(/^[^\p{Cc}\p{Cf}]*$/u)
+
+const planItem = z.object({ case: line(200), command: plainLine(2000), expected: cleaned(1000), why: cleaned(600).optional() })
+  .transform(({ why, ...rest }): TestPlanItem => ({ ...rest, ...(why && { why }) }))
+
+const ranCase = z.object({
+  case: line(200),
+  command: plainLine(2000),
+  exitCode: z.number().int().nullable(),
+  durationMs: z.number().min(0).nullable(),
+  log: uploaded,
+  blocked: z.string().transform(shortened).nullable(),
+})
+
+export function plannedBy(work: WorkSpec, before: RanTests | null, event: Record<string, unknown>): RanTests | null {
+  if (before) return before
+  const found = z.array(planItem).safeParse(event['plan'])
+  const whole = work.action === 'test' && found.success && JSON.stringify(found.data.map(item => item.case)) === JSON.stringify(work.cases)
+  return whole ? { plan: found.data, ran: [] } : null
+}
+
+export function ranBy(before: RanTests | null, event: Record<string, unknown>, isUploaded: (fileId: string) => boolean): RanTests | null {
+  const found = ranCase.safeParse(event['result'])
+  if (!before || !found.success) return null
+  const result: RanCase = { ...found.data, log: found.data.log && isUploaded(found.data.log) ? found.data.log : null }
+  const planned = before.plan.some(item => item.case === result.case && item.command === result.command)
+  if (!planned) return null
+  return before.ran.some(one => one.case === result.case) ? before : { ...before, ran: [...before.ran, result] }
 }
 
 export const UNREADABLE = {

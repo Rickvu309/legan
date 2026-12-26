@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import type { Block } from '../../../../shared/index.ts'
-import { HttpError, parseId, whole, type AccountId, type Env, type MachineId, type Module, type Queryable } from '../../platform/index.ts'
+import { parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Queryable } from '../../platform/index.ts'
 import { decks } from '../decks/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -38,6 +38,7 @@ export type DocumentsHandle = {
 }
 
 const MAX_SAVE_BODY = 2_000_000
+const MAX_ASK_BODY = 1_000_000
 
 const recordId = z.string().regex(/^(?!\s)\P{Cc}{1,128}$/u)
 const requestId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,100}$/)
@@ -129,10 +130,9 @@ export const documents: Module<DocumentsHandle> = {
     return {
       ...handle,
       routes(app) {
-        app.post('/documents/:id/save', async c => {
+        app.post('/documents/:id/save', takesUpTo(MAX_SAVE_BODY, 'This document is too large to save. Split it into two documents.'), async c => {
           const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
-          if (Number(c.req.header('content-length') ?? 0) > MAX_SAVE_BODY) throw new HttpError(413, 'too_large', 'This document is too large to save. Split it into two documents.')
           const body = saveBody.parse(await c.req.json())
           return c.json(await store.save(accountId, id, accountId, body))
         })
@@ -156,10 +156,9 @@ export const documents: Module<DocumentsHandle> = {
           c.header('cache-control', 'no-store')
           return c.json(await slidesOf(accountId, { ...doc, content: doc.content }))
         })
-        app.post('/documents/:id/slides/edit', async c => {
+        app.post('/documents/:id/slides/edit', takesUpTo(MAX_SAVE_BODY, 'This change is too large for a slide.'), async c => {
           const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
-          if (Number(c.req.header('content-length') ?? 0) > MAX_SAVE_BODY) throw new HttpError(413, 'too_large', 'This change is too large for a slide.')
           const { status, doc } = await editSlides(accountId, id, slideEditBody.parse(await c.req.json()))
           return c.json({ status, deck: await slidesOf(accountId, doc) })
         })
@@ -179,7 +178,7 @@ export const documents: Module<DocumentsHandle> = {
           const body = restoreBody.parse(await c.req.json())
           return c.json(await store.restore(accountId, id, n, accountId, body.requestId))
         })
-        app.post('/documents/:id/ask', async c => {
+        app.post('/documents/:id/ask', takesUpTo(MAX_ASK_BODY), async c => {
           const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
           const body = askBody.parse(whole(await c.req.json()))

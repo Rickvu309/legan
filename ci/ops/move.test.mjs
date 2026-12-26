@@ -5,6 +5,7 @@ import { describe, test } from 'node:test'
 import { promisify } from 'node:util'
 import { run as deployRun } from './deploy.mjs'
 import { run } from './move.mjs'
+import { smoke } from '../smoke.mjs'
 import { MOVED, collect, fakeTools, listed, makeRepo, startPlatform, wranglerAt } from './release/harness.mjs'
 import { run as rollbackRun } from './rollback.mjs'
 import { run as statusRun } from './status.mjs'
@@ -448,6 +449,27 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     assert.deepEqual(changes(), [])
   })
 
+  test('a rollback of the site to a commit that opens an address the backend does not know is refused in the split, and only noted while nobody is sent there', async t => {
+    const { platform, repo, call } = await setup(t)
+    const opens = repo.commit(listed(platform))
+    const closed = repo.commit(listed(platform, { open: ['task', 'factory'] }))
+    const room = new URL(platform.room).host
+    platform.seed([opens, closed])
+    Object.assign(platform.state, { site: { commit: closed, dirty: false }, move: 'split' })
+    const back = (...flags) => call(rollbackRun, '--to', opens, '--dry-run', ...ROLLBACK, ...flags)
+    const refused = await back('--site')
+    assert.equal(refused.code, 1, refused.text)
+    assert.match(refused.text, new RegExp(`^refuse .*opens ${room}, which the backend at \\w{7} does not know.*Roll the backend back to the same commit too`, 'm'))
+    assert.match((await back('--site', '--lose-new-address')).text, new RegExp(`^note .*opens ${room}, which the backend`, 'm'))
+    const both = await back()
+    assert.equal(both.code, 0, both.text)
+    assert.doesNotMatch(both.text, /which the backend at/)
+    platform.state.move = 'on'
+    const noted = await back('--site')
+    assert.equal(noted.code, 0, noted.text)
+    assert.match(noted.text, new RegExp(`^note .*opens ${room}, .*Nobody is sent there$`, 'm'))
+  })
+
   test('a backend that reads the list needs no address variable, so Railway puts its image back, and with three apps the way back from the split works', async t => {
     const { platform, repo, call, move, changes } = await setup(t)
     const good = repo.commit(listed(platform))
@@ -459,6 +481,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     assert.equal(code, 0, text)
     assert.doesNotMatch(text, /_ORIGIN/)
     assert.match(text, /railway api deploymentRollback/)
+    assert.match(text, /^note {4}Railway puts back the variables .* set by hand is undone\. Look at each of them afterwards$/m)
     const status = await call(statusRun)
     for (const name of ['Task', 'Task, before', 'Factory', 'Room']) assert.match(status.text, new RegExp(`^${name.padEnd(12)} 127\\.0\\.0\\.1:\\d+ (opens|goes to \\S+), serves \\w{7}, saves, and never redirects /api$`, 'm'))
     for (const state of ['split', 'on', 'back']) {
@@ -857,6 +880,66 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
       assert.deepEqual(changes(), [])
     })
 
+    test('next on is refused while the switch is half done, the live Worker does not know it, its commit is unknown, or another address is broken', async t => {
+      const { platform, repo, move, changes, commit } = await known(t)
+      const deaf = repo.commit({ 'site/worker/addresses.js': "import { PRODUCTS } from '../products.js'\nexport const split = env => env.TASK_MOVE && env.SPLIT_SINCE\n" })
+      const refused = async (change, expected) => {
+        Object.assign(platform.state, { site: { commit, dirty: false }, switching: null, factoryUp: true, ...change })
+        const { code, text } = await move('next', 'on', '--dry-run')
+        assert.equal(code, 1, text)
+        assert.match(text, expected)
+      }
+      await refused({ switching: { to: 'on', answers: -1e6 } }, /^refuse {2}next address: the switch is changing: .*Wait until node ci\/ops\.mjs move names one state$/m)
+      await refused({ site: { commit: deaf, dirty: false } }, /^refuse {2}the Worker at the live commit \w{7} does not know NEXT_ADDRESS: deploy the site first$/m)
+      await refused({ site: { commit: 'f'.repeat(40), dirty: false } }, /^refuse {2}the live site's commit is f{12}, which this checkout does not know$/m)
+      await refused({ factoryUp: false }, /^refuse {2}Factory: /m)
+      assert.deepEqual(changes(), [])
+    })
+
+    test('a rollback to a Worker that lists the next address and does not know the switch is refused while people are sent there', async t => {
+      const { platform, repo, call, without } = await known(t)
+      const deaf = repo.commit({ ...listed(platform, { next: 'known' }), 'site/worker/addresses.js': "import { PRODUCTS } from '../products.js'\nexport const split = env => env.TASK_MOVE && env.SPLIT_SINCE\n" })
+      const newer = repo.commit(listed(platform, { next: 'known' }))
+      platform.seed([without, newer])
+      Object.assign(platform.state, { site: { commit: newer, dirty: false }, switch: 'on', secrets: { NEXT_ADDRESS: 'x' } })
+      const { code, text } = await call(rollbackRun, '--to', deaf, '--site', '--dry-run', '--lose-new-address', ...ROLLBACK)
+      assert.equal(code, 1, text)
+      assert.match(text, /^refuse {2}the Worker at \w{7} does not know the switch to the next address, and people are sent there\. Run node ci\/ops\.mjs move next back first/m)
+    })
+
+    test('an error at the next address is only a note of the smoke check while nobody was ever sent there, and fails it from next ready on', async t => {
+      const { platform } = await known(t)
+      const apps = [{ key: 'task', name: 'Task', main: true, link: '/previous-release/issues?from=old-link', address: platform.task, old: [platform.before], next: platform.next }]
+      const look = async change => {
+        Object.assign(platform.state, { nextSays: null, taskUp: true, switch: 'never', switching: null, ...change })
+        return (await smoke({ site: platform.site, apps })).find(result => result.name === 'next address')
+      }
+      const failed = async () => (await smoke({ site: platform.site, apps })).filter(result => !result.ok).map(result => result.name)
+      for (const state of ['never', 'back', 'on']) for (const wrong of [{ nextSays: 500 }, { nextUp: false }]) {
+        Object.assign(platform.state, { nextSays: null, nextUp: true, switch: state })
+        const healthy = await failed()
+        Object.assign(platform.state, wrong)
+        const what = `${state}, ${JSON.stringify(wrong)}`
+        if (state === 'never') assert.deepEqual(await failed(), healthy, what)
+        else assert.ok((await failed()).includes('kept page') && !healthy.includes('kept page'), what)
+      }
+      platform.state.nextUp = true
+      const never = await look({ nextSays: 500 })
+      assert.deepEqual([never.ok, never.note], [true, true], never.detail)
+      assert.match(never.detail, /Nobody was ever sent there/)
+      for (const keptSays of [403, 404, 302]) {
+        const unread = await look({ nextSays: 500, keptSays })
+        assert.equal(unread.ok, false, `/kept answers ${keptSays}: ${unread.detail}`)
+        assert.doesNotMatch(unread.detail, /Nobody was ever sent there/)
+      }
+      platform.state.keptSays = null
+      const back = await look({ switch: 'back', nextSays: 500 })
+      assert.equal(back.ok, false, back.detail)
+      for (const change of [{ switching: { to: 'on', answers: -1e6 } }, { taskUp: false }, { nextSays: 403 }]) assert.equal((await look(change)).ok, false, JSON.stringify(change))
+      const on = await smoke({ site: platform.site, apps: (Object.assign(platform.state, { nextSays: 500, taskUp: true, switch: 'on', switching: null }), apps) })
+      assert.ok(on.some(result => !result.ok), 'the smoke check fails')
+    })
+
     test('once the live list names the next address as the address, next back is refused and says which release goes back first', async t => {
       const { platform, repo, move, changes, commit } = await known(t)
       platform.state.switch = 'on'
@@ -997,7 +1080,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
       test('a confirmed back needs the flag, for each part alone too', async t => {
         const { plan } = await stage(t, { switch: 'back', secrets: SET })
         for (const part of Object.keys(PARTS)) {
-          await refuses(plan, part, [], /^refuse .*Pass --lose-new-address if you accept that$/m)
+          await refuses(plan, part, [], /^refuse .*If that is from move next ready alone, nobody was led there\. After a switch that went back, people lose .*Pass --lose-new-address if you accept that$/m)
           await goes(plan, part, LOSE, /^note .* for about \d+s more/m)
         }
       })
@@ -1130,6 +1213,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
           const { code, text } = await call(rollbackRun, '--to', commit, '--site', ...ROLLBACK)
           assert.equal(code, 1, text)
           assert.match(text, new RegExp(`^refuse {2}the site at \\w{7} follows NEXT_ADDRESS, ${why}, .*Deploy the backend first: node ci/ops\\.mjs deploy --backend --commit ${commit}$`, 'm'))
+          assert.doesNotMatch(text, /Nobody is sent there/)
           assert.deepEqual(platform.state.controls, [])
           repo.git('switch', '--quiet', '--detach', commit)
           const out = await call(deployRun, '--backend', '--commit', commit, '--dry-run')
@@ -1137,6 +1221,67 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
           assert.match(out.text, /^Plan: backend\.$/m)
           platform.seed([commit])
           assert.equal((await call(rollbackRun, '--to', commit, '--site', '--dry-run', ...ROLLBACK)).code, 0)
+        }
+      })
+
+      test('a rollback of the site alone says when it could not check whether the live backend knows the address, and is silent when nobody was ever sent there', async t => {
+        const line = /^note {4}not checked: whether the live backend knows .*, because its commit (cannot be read|\w{12} is unknown to this checkout)\. The site at \w{7} follows NEXT_ADDRESS, .*: if that backend does not know the address, nobody could sign in there/m
+        for (const [backend, options, secrets, isNoted] of [
+          [null, { tools: { railwayListFails: true } }, SET, true],
+          ['e'.repeat(40), {}, SET, true],
+          [null, { tools: { railwayListFails: true, secretListFails: true } }, {}, true],
+          [null, { tools: { railwayListFails: true } }, {}, false],
+        ]) {
+          const { platform, call, commit } = await stage(t, { secrets, site: { commit: 'f'.repeat(40), dirty: false } }, options)
+          platform.state.backend = backend
+          const { code, text } = await call(rollbackRun, '--to', commit, '--site', '--dry-run', ...ROLLBACK)
+          assert.equal(code, 0, text)
+          assert.equal(line.test(text), isNoted, text)
+        }
+      })
+
+      test('a rollback of the site alone checks a backend that does not answer by its newest deployment, and says so when that cannot be read either', async t => {
+        const { platform, repo, call } = await setup(t)
+        const opens = repo.commit(listed(platform))
+        const closed = repo.commit(listed(platform, { open: ['task', 'factory'] }))
+        const room = new URL(platform.room).host
+        platform.seed([opens, closed])
+        Object.assign(platform.state, { site: { commit: closed, dirty: false }, backend: null, move: 'split' })
+        const back = () => call(rollbackRun, '--to', opens, '--site', '--dry-run', ...ROLLBACK)
+        const refused = await back()
+        assert.equal(refused.code, 1, refused.text)
+        assert.match(refused.text, new RegExp(`^refuse .*opens ${room}, which the backend at \\w{7} does not know`, 'm'))
+        const line = new RegExp(`^note {4}not checked: whether the live backend knows ${room}, because its commit cannot be read\\. The site at \\w{7} sends people there`, 'm')
+        assert.doesNotMatch(refused.text, line)
+        platform.state.deployments = []
+        const unread = await back()
+        assert.equal(unread.code, 0, unread.text)
+        assert.match(unread.text, line)
+        platform.state.move = 'on'
+        assert.doesNotMatch((await back()).text, line)
+      })
+
+      test('a rollback of the site alone says that the commit came from Railway when the backend does not answer and that commit knows the address', async t => {
+        const line = host => new RegExp(`^note {4}the live backend did not say its commit, so whether it knows ${host} was checked with \\w{7}, which Railway deployed last$`, 'm')
+        const { platform, repo, call } = await setup(t)
+        const opens = repo.commit(listed(platform))
+        const closed = repo.commit(listed(platform, { open: ['task', 'factory'] }))
+        const room = new URL(platform.room).host
+        platform.seed([closed, opens])
+        Object.assign(platform.state, { site: { commit: closed, dirty: false }, backend: null, move: 'split' })
+        const back = () => call(rollbackRun, '--to', opens, '--site', '--dry-run', ...ROLLBACK)
+        const silent = await back()
+        assert.equal(silent.code, 0, silent.text)
+        assert.match(silent.text, line(room))
+        platform.state.backend = opens
+        assert.doesNotMatch((await back()).text, /which Railway deployed last/)
+        for (const [secrets, isNoted] of [[SET, true], [{}, false]]) {
+          const at = await stage(t, { secrets, site: { commit: 'f'.repeat(40), dirty: false } })
+          at.platform.seed([at.commit])
+          at.platform.state.backend = null
+          const { code, text } = await at.call(rollbackRun, '--to', at.commit, '--site', '--dry-run', ...ROLLBACK)
+          assert.equal(code, 0, text)
+          assert.equal(line(new URL(at.platform.next).host).test(text), isNoted, text)
         }
       })
 
@@ -1230,6 +1375,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
         const at = await broken(t)
         const { code, text } = await back(at, '60')
         assert.match(text, /^Plan: site, then backend \(the site goes first, although the runner changed: /m)
+        assert.match(text, /^Plan: .* for two minutes or more, computers look for the newer runner and do not find it\)\.$/m)
         assert.equal(at.platform.state.site.commit, at.without, text)
         assert.equal(at.platform.state.backend, at.without, text)
         assert.ok(at.platform.state.controls.indexOf('site') < at.platform.state.controls.indexOf('rollback'), text)

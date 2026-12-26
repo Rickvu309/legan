@@ -5,7 +5,7 @@ import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, whole, type Tx } from '../../platform/index.ts'
+import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, whole, type Tx } from '../../platform/index.ts'
 import type { SourcePick, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -85,7 +85,7 @@ export type RunsHandle = {
   buildGate(gate: BuildGate): void
   onWorkChange(handler: (accountId: AccountId, run: RunView) => Promise<void>): void
   questionPrefix: string
-  get(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  get(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<RunView | null>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   givenTo(accountId: AccountId, runIds: RunId | readonly string[], options?: { tx?: Tx }): Promise<string[]>
   issueOf(accountId: AccountId, run: { issueId: string | null; createdAt: string | Date }, options?: { tx?: Tx }): Promise<string | null>
@@ -115,12 +115,14 @@ export type RunsHandle = {
 const SWEEP_EVERY_MS = 1000
 const EVENTS_HOLD_MS = 25_000
 const REASONS_EVERY = 5
-const EVENT_TYPES = ['started', 'step', 'stepDone', 'text', 'textDelta', 'writeDelta', 'plan', 'done', 'failed', 'stopped', 'question'] as const
+const EVENT_TYPES = ['started', 'step', 'stepDone', 'text', 'textDelta', 'writeDelta', 'plan', 'testPlan', 'testResult', 'done', 'failed', 'stopped', 'question'] as const
+const MAX_MESSAGE_BODY = 1_000_000
 const MAX_EVENT_BYTES = 256 * 1024
 const MAX_EVENTS_BODY = 4 * 1024 * 1024
 const MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
 
-const tooLarge = () => new HttpError(413, 'file_too_large', 'A result file may be at most 50 MB.')
+const TOO_LARGE = 'A result file may be at most 50 MB.'
+const tooLarge = () => new HttpError(413, 'file_too_large', TOO_LARGE)
 const invalidArtifact = () => new HttpError(400, 'invalid_artifact', 'Send leaseToken, a path inside the task folder, and the file.')
 
 const cutOff = () => new HttpError(503, 'upload_cut_off', 'The file was cut off on its way here. Send it again.')
@@ -474,7 +476,7 @@ export const runs: Module<RunsHandle> = {
       stop: (accountId, runId) => store.stop(accountId, runId),
       stopTogether: store.stopTogether,
       going: store.going,
-      get: (accountId, runId) => store.find(accountId, runId),
+      get: (accountId, runId, options = {}) => store.find(accountId, runId, options.tx),
       erase: {
         async stop(accountId, waitMs) {
           for (const runId of await store.unfinished(accountId)) await store.stop(accountId, runId)
@@ -558,7 +560,7 @@ export const runs: Module<RunsHandle> = {
     return {
       ...handle,
       routes(app) {
-        app.post('/runs', async c => {
+        app.post('/runs', takesUpTo(MAX_MESSAGE_BODY), async c => {
           const accountId = await accounts.requireAccount(c)
           const body = startBody.parse(whole(await c.req.json()))
           const { inputs, missing } = await attached(accountId, body.files)
@@ -613,7 +615,7 @@ export const runs: Module<RunsHandle> = {
           if (!run) throw notFound()
           return c.json({ run })
         })
-        app.post('/runs/:id/answer', async c => {
+        app.post('/runs/:id/answer', takesUpTo(MAX_MESSAGE_BODY), async c => {
           const accountId = await accounts.requireAccount(c)
           const body = answerBody.parse(whole(await c.req.json()))
           return c.json({ run: await answer(accountId, runParam(c), body) })
@@ -632,11 +634,9 @@ export const runs: Module<RunsHandle> = {
             headers: { 'content-type': 'application/octet-stream', 'content-length': String(meta.size), 'cache-control': 'no-store' },
           })
         })
-        app.post('/runner/runs/:id/artifacts', async c => {
+        app.post('/runner/runs/:id/artifacts', takesUpTo(MAX_ARTIFACT_BYTES + 64 * 1024, TOO_LARGE, 'file_too_large'), async c => {
           const machine = await computers.requireMachine(c)
           const runId = runParam(c)
-          const length = Number(c.req.header('content-length') ?? 0)
-          if (length > MAX_ARTIFACT_BYTES + 64 * 1024) throw tooLarge()
           return c.json(await receiveArtifact(c, (fields, body) => {
             const target = path.safeParse(fields.get('path'))
             const leaseToken = fields.get('leaseToken')
@@ -649,11 +649,9 @@ export const runs: Module<RunsHandle> = {
           const { leaseToken } = namesBody.parse(whole(await c.req.json()))
           return c.json({ files: await store.namesFor(machine, runParam(c), leaseToken) })
         })
-        app.post('/runner/runs/:id/events', async c => {
+        app.post('/runner/runs/:id/events', takesUpTo(MAX_EVENTS_BODY, 'Send fewer events at once.', 'events_too_large'), async c => {
           const machine = await computers.requireMachine(c)
           const runId = runParam(c)
-          const length = Number(c.req.header('content-length') ?? 0)
-          if (length > MAX_EVENTS_BODY) throw new HttpError(413, 'events_too_large', 'Send fewer events at once.')
           const body = eventsBody.parse(whole(await c.req.json()))
           for (const event of body.events) {
             if (Buffer.byteLength(JSON.stringify(event)) > MAX_EVENT_BYTES) throw new HttpError(413, 'event_too_large', 'One event is too large.')

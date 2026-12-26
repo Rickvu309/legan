@@ -19,6 +19,8 @@ export type Net = (path: string, method: string, page: Page) => { before?: numbe
 const ACCOUNT = 'acct_1'
 const HOME = 'https://legan.test'
 const KEPT = readFileSync(new URL('../../../../../site/src/kept.js', import.meta.url), 'utf8')
+export const owning: { owners: [string, string[]][] | null } = { owners: null }
+const owned = (code: string) => (owning.owners ? code.replace(/OWNERS(:.*)? = \[[^]*?\]\n(?=\n| )/, (_, type = '') => `OWNERS${type} = ${JSON.stringify(owning.owners)}\n`) : code)
 const pages = new Map<string, object>()
 const sharing = new Set<string>()
 const sources = new Map<string, LoadFnOutput>()
@@ -47,7 +49,7 @@ registerHooks({
     const file = sharing.has(page) ? url.split('?')[0]! : url
     const loaded = sources.get(file) ?? next(url, context)
     if (sharing.has(page)) sources.set(file, loaded)
-    return { ...loaded, source: `const globalThis = self.leganPages.get('${page}'), { ${SHADOWED.join(', ')} } = globalThis; ${String(loaded.source)}`, shortCircuit: true }
+    return { ...loaded, source: `const globalThis = self.leganPages.get('${page}'), { ${SHADOWED.join(', ')} } = globalThis; ${url.includes('/owners.ts') ? owned(String(loaded.source)) : String(loaded.source)}`, shortCircuit: true }
   },
 })
 Object.assign(globalThis, { self: globalThis })
@@ -149,7 +151,7 @@ export class Browser {
   storage = this.at(HOME).storage
   copies = this.at(HOME).copies
   locks = this.at(HOME).locks
-  blocked = false
+  blocked: boolean | string = false
   pages: Page[] = []
   private transactions: { page: Page; begun: boolean; begin: Work }[] = []
   cookie = true
@@ -158,11 +160,18 @@ export class Browser {
   sessionsEnded = 0
   documents = new Map<string, { data: Json; rev: number }>([['d', { data: { id: 'd', title: 'Plan', kind: 'doc', body: [] }, rev: 1 }], ['s', { data: { id: 's', title: 'Deck', kind: 'deck', slides: [] }, rev: 1 }]])
   written: string[] = []
+  others = new Map<string, Json>()
   streams = new Set<(change: Json) => void>()
   private changed: Json[] = []
   typed: Typed[] = []
   allowed = new Set<string>()
   net: Net = () => null
+  keptPage: string | null = null
+  answerKept({ page = null, ...how }: { page?: string | null; before?: number; fail?: 'refused' | 'cut' }) {
+    this.keptPage = page
+    const { net } = this
+    this.net = (path, method, from) => (path === '/kept' ? how : net(path, method, from))
+  }
   clock = new Clock()
   code: string
   readonly readOnce: boolean
@@ -175,12 +184,23 @@ export class Browser {
     await page.load()
     return page
   }
+  async openHub(origin = HOME): Promise<Page> {
+    const page = new Page(this, 'hub', origin)
+    await page.load()
+    return page
+  }
   async signInPage(): Promise<Page> {
     const page = new Page(this, 'login')
     await page.load()
     return page
   }
+  storesAfter: Record<string, number> = {}
   transact(page: Page, work: Work) {
+    const wait = this.storesAfter[page.origin]
+    if (wait === undefined) return this.queue(page, work)
+    if (wait < Infinity) page.soon(() => this.queue(page, work), wait)
+  }
+  private queue(page: Page, work: Work) {
     const one = { page, begun: false, begin: () => { page.soon(() => { work(); this.transactions.splice(this.transactions.indexOf(one), 1); this.nextTransaction() }, 2) } }
     this.transactions.push(one)
     this.nextTransaction()
@@ -235,7 +255,7 @@ export class Browser {
       this.sessionsEnded++
       return { status: 204 }
     }
-    if (path === '/sync/snapshot') return { status: 200, body: { seq: this.changed.length, records: [...this.documents].map(([id, { data, rev }]) => ({ collection: 'documents', id, data, rev, deleted: false })) } }
+    if (path === '/sync/snapshot') return { status: 200, body: { seq: this.changed.length, records: [...[...this.documents].map(([id, { data, rev }]) => ({ collection: 'documents', id, data, rev, deleted: false })), ...this.others.values()] } }
     if (path === '/sync/mutations') {
       return { status: 200, body: { results: (body['mutations'] as Json[]).map((m, i) => {
         this.written.push(JSON.stringify(m['data'] ?? ''))
@@ -245,7 +265,7 @@ export class Browser {
         if (known) {
           this.documents.set(String(m['id']), { data, rev })
           this.change(String(m['id']), m['mutationId'])
-        }
+        } else if (m['op'] !== 'delete') this.others.set(`${m['collection']}/${m['id']}`, { collection: m['collection'], id: m['id'], data: m['op'] === 'patch' ? { ...(this.others.get(`${m['collection']}/${m['id']}`)?.['data'] as Json), ...(m['data'] as Json) } : m['data'], rev: 1, deleted: false } as Json)
         return { mutationId: m['mutationId'], status: 'applied', seq: i + 1, record: { collection: m['collection'], id: m['id'], data: data ?? null, rev, deleted: m['op'] === 'delete' } }
       }) } }
     }
@@ -275,10 +295,10 @@ class Field {
 
 export class Page {
   browser: Browser
-  kind: 'app' | 'login' | 'kept'
+  kind: 'app' | 'hub' | 'login' | 'kept'
   origin: string
   readonly device: Device
-  private frames: Page[] = []
+  frames: Page[] = []
   id = `p${++nextPage}`
   closed = false
   openedAt: number
@@ -291,8 +311,13 @@ export class Page {
   private remote!: typeof import('../index.ts')
   private store!: typeof import('../../store.ts')
   started = false
+  private hub: ReturnType<typeof import('../leaveHub.ts').leaveHub> | null = null
+  private asks: import('../../store.ts').AppState['leaving'] = null
+  failures = 0
+  behind = false
+  records: Record<string, Json[]> = {}
   private tags: Record<string, string>
-  constructor(browser: Browser, kind: 'app' | 'login' | 'kept', origin = HOME) {
+  constructor(browser: Browser, kind: 'app' | 'hub' | 'login' | 'kept', origin = HOME) {
     this.origin = origin
     this.device = browser.at(origin)
     this.browser = browser
@@ -410,9 +435,9 @@ export class Page {
   }
   private append(frame: Json) {
     const { origin } = new URL(String(frame['src']))
-    if (this.browser.blocked) return
+    if (this.browser.blocked === true || this.browser.blocked === origin) return
     const kept = new Page(this.browser, 'kept', origin)
-    kept.tags = { 'legan-places': this.tags['legan-places'] ?? '', 'legan-other-address': this.origin }
+    kept.tags = { 'legan-places': this.browser.tags['legan-places'] ?? '', 'legan-other-address': this.origin }
     this.frames.push(kept)
     const parent = { postMessage: (data: unknown) => { const copy = structuredClone(data); this.soon(() => this.fire('message', { source: frame['contentWindow'], origin, data: copy })) } }
     frame['contentWindow'] = { postMessage: (data: unknown) => { const copy = structuredClone(data); kept.soon(() => kept.fire('message', { source: parent, origin: this.origin, data: copy })) } }
@@ -420,25 +445,27 @@ export class Page {
     const { storage } = kept.device
     const names = ['document', 'location', 'navigator', 'indexedDB', 'setTimeout', 'clearTimeout', 'Date', 'BroadcastChannel', 'addEventListener']
     const localStorage = new Proxy(window['localStorage'] as object, { ownKeys: () => [...storage.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) })
-    vm.runInNewContext(`var window = globalThis;${KEPT}`, { ...Object.fromEntries(names.map(name => [name, window[name]])), localStorage, parent, AbortController, URL })
+    vm.runInNewContext(`var window = globalThis;${owned(KEPT)}`, { ...Object.fromEntries(names.map(name => [name, window[name]])), localStorage, parent, AbortController, URL })
   }
   private fetch(url: string, init: RequestInit): Promise<unknown> {
     const { browser } = this
     const path = url.replace(/^\/api/, '')
     const method = init.method ?? 'GET'
+    if (this.kind === 'hub') this.account = new Headers(init.headers).get('x-legan-account') ?? ''
     const how = browser.net(path, method, this) ?? {}
     return new Promise((resolve, reject) => {
       init.signal?.addEventListener('abort', () => reject(new Error('aborted')))
       const session = browser.signedInAt
       const reply = (answer: Answer, ms: number) => this.soon(() => {
         if (answer === 'cut') return reject(new TypeError('Failed to fetch'))
-        resolve({ status: answer.status, ok: answer.status < 300, headers: new Headers(), json: async () => structuredClone(answer.body ?? {}) })
+        resolve({ status: answer.status, ok: answer.status < 300, headers: new Headers(), json: async () => structuredClone(answer.body ?? {}), text: async () => String(answer.body) })
       }, ms)
       const { before = 10, after = 10, fail } = how
       if (fail === 'cut') return void reply('cut', before)
       browser.clock.at(before, () => {
         if (init.signal?.aborted || (this.closed && !init.keepalive && !this.sentBeforeClose(before))) return
         if (fail === 'refused') return void reply({ status: 503, body: {} }, after)
+        if (path === '/kept') return void reply({ status: 200, body: browser.keptPage ?? Object.entries(browser.tags).map(([name, content]) => `<meta name="${name}" content="${content}">`).join('\n') }, after)
         const answer = session !== browser.signedInAt ? { status: path === '/auth/sign-out' ? 204 : 401, body: {} } : browser.answer(path, method, JSON.parse(String(init.body ?? '{}')) as Json, this)
         reply(fail === 'answer lost' ? 'cut' : answer, after)
       })
@@ -459,14 +486,24 @@ export class Page {
       })
       return
     }
+    if (this.kind === 'hub') {
+      const { leaveHub } = await import(at('leaveHub.ts')) as typeof import('../leaveHub.ts')
+      this.hub = leaveHub({ account: ACCOUNT, show: next => { this.asks = next }, known: records => { this.records = records }, leave: path => this.leave(path), again: () => this.leave('again'), behind: () => { this.behind = true }, failed: () => { this.failures++ } })
+      this.hub.warm()
+      this.started = true
+      return
+    }
     this.remote = await import(at('index.ts')) as typeof import('../index.ts')
     this.store = await import(at('../store.ts')) as typeof import('../../store.ts')
     this.store.startStore([])
     void this.remote.startRemote().then(() => { this.started = true })
   }
   clear(key: string) { this.store.update(({ composerDrafts: { [key]: _sent, ...rest } = {} }) => ({ composerDrafts: rest })) }
+  set(key: string, text: string) { if (text) this.store.update(({ composerDrafts }) => ({ composerDrafts: { ...composerDrafts, [key]: text } })); else this.clear(key) }
+  change(make: Parameters<typeof this.store.update>[0]) { this.store.update(make) }
+  draft(key: string): string | undefined { return this.store.getState().composerDrafts?.[key] }
   shows(token: string): boolean { return !this.closed && JSON.stringify(this.store.getState().composerDrafts).includes(token) }
-  get leaving() { return this.closed ? null : this.store.getState().leaving ?? null }
+  get leaving() { return this.closed ? null : this.hub ? this.asks : this.store.getState().leaving ?? null }
   type(kind: Kind, token: string): boolean {
     if (this.closed || this.frozen || !this.started || this.leaving || !this.store.getState().documents?.length) return false
     const entry: Typed = { token, kind, window: this, committed: false, at: this.browser.clock.now }
@@ -503,16 +540,17 @@ export class Page {
     this.pressedAt = this.browser.clock.now
     this.leaveField()
     for (const token of this.unsentSlides) this.sendSlide(token)
-    return this.remote.signOut()
+    return this.hub ? this.hub.press() : this.remote.signOut()
   }
-  stay() { void this.remote.signOut('stay') }
+  stay() { void this.hub?.stay(); if (!this.hub) void this.remote.signOut('stay') }
   lose() {
     const named = new Set(this.leaving?.left.map(item => `${item.collection}/${item.id}`) ?? [])
     const allow = (typed: Typed[]) => { for (const { token, kind } of typed) if (named.has('tabs/other') || named.has(placeOf(token, kind))) this.browser.allowed.add(token) }
     const before = this.browser.typed.length
     allow(this.browser.typed)
     this.browser.clock.at(1000, () => allow(this.browser.typed.slice(before)))
-    void this.remote.signOut('lose')
+    if (this.hub) void this.hub.lose()
+    else void this.remote.signOut('lose')
   }
   freeze(frozen: boolean, hears = false) {
     this.hears = hears

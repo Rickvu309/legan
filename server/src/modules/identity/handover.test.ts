@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { TEST_FACTORY_ORIGIN as FACTORY, TEST_SITE_ORIGIN as HUB, TEST_TASK_ORIGIN as TASK, testApp } from '../../platform/testing/index.ts'
+import { TEST_FACTORY_ORIGIN as FACTORY, TEST_SITE_ORIGIN as HUB, TEST_TASK_ORIGIN as TASK, testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { safeNext } from './handover.ts'
 import { identity } from './index.ts'
 
@@ -28,8 +28,8 @@ const fallback = (origin: string, next: string | null = NEXT) => withNext(`${ori
 const hubLogin = (app = 'task', next: string | null = NEXT) => withNext(`${HUB}/login?app=${app}`, next)
 const secretOf = (cookie: string | undefined) => cookie?.split('.')[0] ?? ''
 
-async function setup(t: test.TestContext) {
-  const { app, platform } = await testApp([identity], { taskOrigin: TASK, factoryOrigin: FACTORY, officeOrigin: OFFICE, edgeSecret: EDGE, start: START })
+async function setup(t: test.TestContext, addresses?: TestPlatformOptions['addresses']) {
+  const { app, platform } = await testApp([identity], { taskOrigin: TASK, factoryOrigin: FACTORY, officeOrigin: OFFICE, ...(addresses && { addresses }), edgeSecret: EDGE, start: START })
   t.after(() => platform.close())
   const state: { said: string | undefined } = { said: split() }
   const later = (seconds: number) => platform.clock.advance(seconds * SECOND)
@@ -160,6 +160,15 @@ test('both addresses of a product sign in on their own: each comes back to the a
   assert.equal((await codes()).length, 2)
   assert.equal((await person.signOut(OFFICE)).status, 204)
   for (const origin of [HUB, TASK, OFFICE]) assert.equal(await person.who(origin), null)
+})
+
+test('an app is known by the name the config gives it, whatever its address is called', async t => {
+  const { browser } = await setup(t, { taskOrigin: OFFICE, apps: { task: OFFICE }, ownOrigins: [HUB, OFFICE] })
+  const person = browser()
+  assert.equal((await person.follow(begin(OFFICE))).end, hubLogin('task'))
+  await person.signIn(HUB, 'ada@example.com')
+  assert.equal((await person.follow(begin(OFFICE))).end, OFFICE + NEXT)
+  assert.equal(await person.who(OFFICE), 'ada@example.com')
 })
 
 test('an app asks legan.app and nobody else, and legan.app asks nobody', async t => {

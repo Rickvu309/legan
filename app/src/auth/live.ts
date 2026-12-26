@@ -30,11 +30,12 @@ export type SignInEnv = {
   leave: (path: string) => void
   now: () => number
   shows?: () => string | null
+  wasBehind?: () => boolean
 }
 
 export type SessionData = { account?: { email?: string | null } | null; workspace?: { slug?: string } | null; onward?: string } | null | undefined
 
-export type EmailProps = { email?: string; product?: string | undefined; error?: string; busy?: boolean; focus?: number; onEmailChange: (email: string) => void; onSubmit: () => void; extra?: ReactNode }
+export type EmailProps = { email?: string; notice?: string; product?: string | undefined; error?: string; busy?: boolean; focus?: number; onEmailChange: (email: string) => void; onSubmit: () => void; extra?: ReactNode }
 
 export type CodeProps = {
   email?: string
@@ -123,8 +124,10 @@ const SLUG_REFUSALS = ['slug_taken', 'slug_reserved', 'slug_invalid']
 const RESEND_WAIT = 60
 const SECOND_LOOK_MS = 2000
 
+const api = createAuthApi()
 const browser: SignInEnv = {
-  auth: createAuthApi(),
+  auth: api,
+  wasBehind: api.wasBehind,
   location: () => globalThis.location,
   replaceAddress: (path: string) => history.replaceState(null, '', path),
   leave: (path: string) => location.replace(path),
@@ -161,6 +164,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     const shows = env.shows?.()
     return shows === 'again' || shows === 'still-in' ? { ...START, step: shows } : START
   })
+  const [notice] = useState(() => (state.step === 'email' && env.wasBehind?.() ? COPY.mayBeLeft : ''))
   const current = useRef(state)
   current.current = state
   const unlockAt = useRef(0)
@@ -336,7 +340,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
 
   const screen: StepProps = {
     email: {
-      email: state.email, product: productAt(env.location()), error: state.emailError, busy: state.emailBusy, focus: state.focus,
+      email: state.email, notice, product: productAt(env.location()), error: state.emailError, busy: state.emailBusy, focus: state.focus,
       onEmailChange: (email: string) => set({ email, emailError: '' }),
       onSubmit: submitEmail,
     },
