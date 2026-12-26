@@ -8,7 +8,7 @@ import { HttpError, newId, parseId, type AccountId, type Env, type Id, type Mach
 import { cleanName, holdsKey, strangerName, TEAMMATE } from './names.ts'
 import type { MachineRef, Part, PartContext } from './parts.ts'
 import { hostAndPort, text, type Report } from './poll.ts'
-import { REVOKED_CHANNEL } from './store.ts'
+import { REVOKED_CHANNEL, sameOwner } from './store.ts'
 
 const COLLECTION = 'hubs'
 const NOTICE = 'hub:'
@@ -141,7 +141,7 @@ async function standings(db: Queryable, machineIds: readonly MachineId[]): Promi
          'caller', caller.name, 'hub', holder.name, 'hub_address', at.report->>'address') order by j.id)
        from machines_hub_joins j
        join machines_computers caller on caller.id = j.caller_id
-       join machines_computers holder on holder.id = j.hub_id
+       join machines_computers holder on holder.id = j.hub_id and ${sameOwner('caller', 'holder')}
        left join machines_hubs at on at.machine_id = j.hub_id
        where j.caller_id = m.id or j.hub_id = m.id), '[]') as links
      from unnest($1::text[]) m(id) left join machines_hubs h on h.machine_id = m.id`,
@@ -362,7 +362,13 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     const id = parseId('join', asked)
     if (!id) throw gone()
     return db.tx(async tx => {
-      const { rows: [join] } = await tx.query<JoinRow>('select * from machines_hub_joins where id = $1 and (caller_id = $2 or hub_id = $2) for update', [id, machineId])
+      const { rows: [join] } = await tx.query<JoinRow>(
+        `select j.* from machines_hub_joins j
+         join machines_computers caller on caller.id = j.caller_id
+         join machines_computers holder on holder.id = j.hub_id and ${sameOwner('caller', 'holder')}
+         where j.id = $1 and (j.caller_id = $2 or j.hub_id = $2) for update of j`,
+        [id, machineId],
+      )
       if (!join) throw gone()
       const next = decide(join)
       if (next !== join) {
