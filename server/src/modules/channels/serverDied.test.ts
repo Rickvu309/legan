@@ -72,10 +72,10 @@ test('a reply by email whose server died while sending goes again with the same 
   assert.deepEqual(await deliveries(s, accountId), ['Sent the result by email.'])
 })
 
-test('Legan’s “could not read” whose server died while sending goes again, by email with the same key', async t => {
+test('Legan’s “could not read” whose server died while sending is not sent again on Telegram, and goes again by email with the same key', async t => {
   const chat = await working(t, 'telegram')
   await chat.couldNotRead()
-  assert.equal((await diesWhileSending(t, chat.s)).telegram, 2)
+  assert.equal((await diesWhileSending(t, chat.s)).telegram, 1)
   const mail = await working(t, 'email')
   await mail.couldNotRead()
   const { mailKeys } = await diesWhileSending(t, mail.s)
@@ -84,11 +84,11 @@ test('Legan’s “could not read” whose server died while sending goes again,
   assert.equal(new Set(mailKeys).size, 1)
 })
 
-test('the greeting of a linked chat goes again when its server died while sending it', async t => {
+test('the greeting of a linked chat is not sent again when its server died while sending it', async t => {
   const s = await setup(t)
   const { accountId } = await signIn(s, 'an@khachhang.vn')
   await linkBot(s, accountId, an)
-  assert.equal((await diesWhileSending(t, s)).telegram, 2)
+  assert.equal((await diesWhileSending(t, s)).telegram, 1)
 })
 
 test('the answer to an unknown address goes again with the same key when its server died while sending it', async t => {
