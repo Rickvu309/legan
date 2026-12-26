@@ -321,7 +321,9 @@ test('a blank answer to Legan’s question asks again and does not answer the ru
   assert.equal((await view(s, accountId, first.id)).state, 'waiting_input')
 })
 
-test('an automatic reply starts nothing, as a new request and as a reply', async t => {
+const ofType = (type: string) => (raw: Uint8Array) => Buffer.from(Buffer.from(raw).toString().replace('Content-Type: multipart/alternative', `Content-Type: ${type}`))
+
+test('an automatic mail starts nothing, as a new request and as a reply', async t => {
   const { s, accountId, computer } = await start(t)
   await receive(s, Buffer.from(NEW, 'latin1'))
   const [first] = await computer.claim()
@@ -332,14 +334,18 @@ test('an automatic reply starts nothing, as a new request and as a reply', async
   const kept = async () => [(await issues(s, accountId)).length, await runCount(s, accountId), (await comments(s, accountId)).length, s.platform.mail.sent.length]
   const before = await kept()
   const build = (id: string, headers: string[], reply: boolean) => mail({ id, subject: 'Re: Lease', headers: [...headers, ...(reply ? [`In-Reply-To: ${sent?.headers?.['Message-ID']}`] : [])], ...(reply && { to: sent?.replyTo ?? '' }), parts: [{ type: 'text/plain', body: 'Please book the room.' }] })
-  const kinds = ['Auto-Submitted: auto-replied', 'Precedence: bulk', 'X-Autoreply: yes', 'List-Id: <team.example>']
-  for (const [i, header] of kinds.entries()) for (const reply of [false, true]) {
-    const { status, reason } = await receive(s, build(`auto-${i}-${reply}`, [header], reply), reply ? sent?.replyTo : undefined)
-    assert.deepEqual([status, reason], ['ignored', 'automatic'], header)
+  type Kind = [string, string[], (raw: Uint8Array) => Uint8Array]
+  const kinds: Kind[] = [
+    ...['Auto-Submitted: auto-replied', 'Precedence: bulk', 'X-Autoreply: yes', 'List-Id: <team.example>', 'Return-Path: <>', 'Return-Path:   <>  '].map((header): Kind => [header, [header], raw => raw]),
+    ...['multipart/report; report-type=delivery-status', 'multipart/report; report-type=disposition-notification', 'Multipart/Report'].map((type): Kind => [type, [], ofType(type)]),
+  ]
+  for (const [i, [name, headers, made]] of kinds.entries()) for (const reply of [false, true]) {
+    const { status, reason } = await receive(s, made(build(`auto-${i}-${reply}`, headers, reply)), reply ? sent?.replyTo : undefined)
+    assert.deepEqual([status, reason], ['ignored', 'automatic'], name)
   }
   assert.deepEqual(await kept(), before)
 
-  await receive(s, build('by-hand', ['Auto-Submitted: no'], true), sent?.replyTo)
+  await receive(s, build('by-hand', ['Auto-Submitted: no', 'Return-Path: <an@khachhang.vn>'], true), sent?.replyTo)
   assert.equal(await runCount(s, accountId), 2, 'a reply by a person starts work')
   await receive(s, build('by-hand-too', [], false))
   assert.equal((await issues(s, accountId)).length, 2, 'a new request by a person makes an issue')

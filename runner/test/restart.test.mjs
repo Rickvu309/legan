@@ -288,6 +288,7 @@ describe('ends and starts that take their real time', { concurrency: 4 }, () => 
     await eventually(() => asked.length, 'the next check', WIDE)
     await polling(ctx)
     assert.deepEqual([asked, current()], [['/runner/manifest.json'], '98.0.0'])
+    assert.deepEqual([machine(ctx).version, machine(ctx).notTaken], ['98.0.0', { version: '99.0.0', why: 'went_back' }])
     run.child.kill('SIGTERM')
     assert.equal(await run.exited, 130)
   })

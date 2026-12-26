@@ -279,6 +279,37 @@ test('a Telegram message in parts follows the state on the next try', async t =>
   assert.deepEqual(said(c), [[FIXED, []]])
 })
 
+const whileFilesLoad = (c: Case, act: () => Promise<unknown>) => {
+  const open = c.s.files.open.bind(c.s.files)
+  c.s.files.open = async (...args) => {
+    c.s.files.open = open
+    await act()
+    return open(...args)
+  }
+}
+
+test('a mail whose issue becomes private while its files load goes out in the fixed words alone', async t => {
+  const c = await byMail(t)
+  whileFilesLoad(c, () => c.isPrivate('ISS-1', true))
+  await rent(c)
+  await c.settle()
+  assert.deepEqual(said(c), [[FIXED, []]])
+  assert.deepEqual(await c.card(), [])
+  assert.deepEqual(await c.deliveries(), [['email', 'sent', []]])
+})
+
+test('no other words follow a mail that may have arrived when its issue becomes private while its files load again', async t => {
+  const c = await byMail(t)
+  c.answers.push(new MailError(null, 'no answer in 10000 ms'))
+  await rent(c)
+  await c.settle()
+  whileFilesLoad(c, () => c.isPrivate('ISS-1', true))
+  await c.again()
+  assert.deepEqual(said(c), [OWN])
+  assert.deepEqual(await c.held(), ['lost_contact'])
+  assert.deepEqual(await c.deliveries(), [['email', 'unknown', []]])
+})
+
 const LONG = `The rent is nine. ${'More of it. '.repeat(700)}`
 const TOLD = 'Read it.'
 const BUSY = { status: 429, body: { ok: false, error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 1 } } }
@@ -395,6 +426,23 @@ test('the card of a Telegram message names only the files that went when its iss
   await c.isPrivate('ISS-2', true)
   await c.again()
   assert.equal(c.chats().length, 3)
+  assert.deepEqual(await cardFiles(c), ['rent.txt'])
+})
+
+test('a Telegram message that arrived whole is not followed by the fixed words, and its card names only the files that went', async t => {
+  const c = await bothAsk(t, 'telegram')
+  const { meta } = c.s.files
+  c.s.files.meta = async (...args) => {
+    const file = await meta(...args)
+    return file && file.name === 'deposit.txt' ? { ...file, size: 60 * 1024 * 1024 } : file
+  }
+  c.answers.push(REFUSED)
+  await c.computer.finish(c.next, TOLD, FILES)
+  await c.settle()
+  assert.equal(c.chats().length, 2)
+  await c.isPrivate('ISS-2', true)
+  await c.again()
+  assert.equal(c.chats().length, 2)
   assert.deepEqual(await cardFiles(c), ['rent.txt'])
 })
 

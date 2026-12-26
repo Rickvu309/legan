@@ -7,6 +7,7 @@
 
 .tri-source { display: flex; align-items: center; gap: var(--space-1-5); margin-top: var(--space-2); font-size: var(--text-xs); color: var(--caption); line-height: 16px; }
 .tri-source > .ico { flex: none; color: var(--muted); }
+.tri-source > span { min-width: 0; overflow-wrap: anywhere; }
 .tri-from { color: var(--body); }
 
 .tri-decline p { margin: 0 0 var(--space-3); }

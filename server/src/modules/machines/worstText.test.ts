@@ -55,6 +55,8 @@ const REPORTS: Record<string, (v: string) => object> = {
   'agents.models': v => ({ agents: [{ ...FINE.agents[0], models: [v] }] }),
   running: v => ({ running: [v] }),
   version: v => ({ version: v }),
+  'notTaken.version': v => ({ version: '0.0.1', notTaken: { version: v, why: 'went_back' } }),
+  'notTaken.why': v => ({ version: '0.0.1', notTaken: { version: LATEST_RUNNER_VERSION, why: v } }),
   checking: v => ({ sources: [SOURCE], checking: [v] }),
   github: v => ({ github: { host: 'github.com', state: v } }),
   'repos.key': v => ({ repos: [{ ...REPO, key: `github.com/kestrel/${v}` }] }),

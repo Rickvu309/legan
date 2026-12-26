@@ -7,6 +7,7 @@ import { ApiError, api } from '../../lib/remote/index.ts'
 import { getState, update } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { OverlayHost, SettingsPage } from '../../design-system/index.ts'
+import { expectedErrors } from '../../design-system/testing/errors.ts'
 import { ComputersPlace } from './computerFacts.ts'
 import { ComputerSettings } from './computers.tsx'
 import { ComputerPage } from './oneComputer.tsx'
@@ -443,6 +444,35 @@ export const ComputerWindowsWithoutFactory: Story = {
 
 export const ComputerWorstCaseAt320: Story = { ...inFrame('pages--computer-worst-case', 320, 'One computer at 320 pixels'), name: 'One computer, worst case at 320 px', play: fits('pages--computer-worst-case', LONG) }
 
+const LONG_VIETNAMESE = 'Máy tính xách tay của phòng thiết kế và truyền thông, tầng hai, trụ sở Thành phố Hồ Chí Minh'
+const NEXT = ' It takes the next version by itself when it’s online and not working. You don’t need to do anything.'
+const notTaken = (why: NonNullable<Computer['notTaken']>['why'], name: string, title: string, says: string): Story => {
+  const computer = { name: LONG_VIETNAMESE, runnerVersion: '0.2.170', updateAvailable: true, notTaken: { version: '0.2.171', why } }
+  return {
+    ...shows(computer),
+    name,
+    play: async ({ canvasElement }) => {
+      const c = within(canvasElement)
+      await expect(await c.findByText(title)).toBeVisible()
+      await expect(c.getByText(says + NEXT)).toBeVisible()
+      await expect(c.queryByText('Update available')).toBeNull()
+      update({ computers: [{ ...STUDIO, runnerVersion: '0.2.170', updateAvailable: true }] })
+      await expect(await c.findByText('Update available')).toBeVisible()
+      await expect(c.queryByText(title)).toBeNull()
+      update({ computers: [{ ...STUDIO, ...computer }] })
+      await expect(await c.findByText(says + NEXT)).toBeVisible()
+    },
+  }
+}
+
+export const ComputerWentBack: Story = notTaken('went_back', 'One computer, back on an earlier version', 'Back on an earlier version', 'Runner 0.2.171 didn’t stay running here, so this computer went back to 0.2.170.')
+
+export const ComputerWentBackAt320: Story = { ...inFrame('pages--computer-went-back', 320, 'One computer at 320 pixels'), name: 'One computer, back on an earlier version at 320 px', play: fits('pages--computer-went-back', LONG_VIETNAMESE) }
+
+export const ComputerNewVersionNotStarted: Story = notTaken('not_started', 'One computer, the new version didn’t start', 'The new version didn’t start', 'Runner 0.2.171 didn’t start when this computer tried it, so it stays on 0.2.170.')
+
+export const ComputerNewVersionNotStartedAt320: Story = { ...inFrame('pages--computer-new-version-not-started', 320, 'One computer at 320 pixels'), name: 'One computer, the new version didn’t start at 320 px', play: fits('pages--computer-new-version-not-started', LONG_VIETNAMESE) }
+
 const EVERY = () => update({
     agentAccounts: [account('acc_studio', ID)],
     computers: [
@@ -544,11 +574,6 @@ export const WhatLeganMayDoOnAPhone: Story = { ...inFrame('pages--what-legan-may
 
 export const WhatLeganMayDoWithoutFactory: Story = { ...mayDo(false, `Work you start in the app reaches only its own folder, and the web. ${CODEX_REACH}`), name: 'What Legan may do, the software factory is off' }
 
-const expectedErrors = () => {
-  const before = console.error
-  console.error = () => {}
-  return () => { console.error = before }
-}
 const unreadable = { repos: { length: Symbol('broken') } as never }
 export const ComputersOneUnreadable: Story = {
   ...page(HOME, { setup: () => update({ computers: [{ ...STUDIO, ...unreadable }, { ...LINUX, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null, problem: 'constructor' }] }] }), beforeEach: expectedErrors }),

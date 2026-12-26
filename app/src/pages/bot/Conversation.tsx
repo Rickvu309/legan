@@ -14,7 +14,7 @@ import { Left } from './Left.tsx'
 import { createOutbox, type Outbox, type Unsent } from './outbox.ts'
 import { removeDay, removeMessage } from './removing.tsx'
 import { WorkHead } from './Work.tsx'
-import { cardPlaces, itemWork, type Work } from './work.ts'
+import { workFor, type Work } from './work.ts'
 import { channelName, dayOf, heldWhy, noticeWhy, recapOf, sameDay, timeOf } from './words.ts'
 import { Write } from './Write.tsx'
 
@@ -144,7 +144,7 @@ export function Conversation({ loaded: { entries, more, older, after, newer, fou
   const [shown, setShown] = useState<string | null>(null)
   const issues = useStore(s => s.issues)
   const sessions = useStore(s => s.agentSessions)
-  const places = useMemo(() => cardPlaces(entries), [entries])
+  const cardFor = useMemo(() => workFor(entries, issues, sessions), [entries, issues, sessions])
   const isLive = after === null
   const follow = useFollow([isLive && entries.at(-1)?.id], isLive)
   const pane = useRef<HTMLElement | null>(null)
@@ -238,7 +238,7 @@ export function Conversation({ loaded: { entries, more, older, after, newer, fou
           {entries.map((entry, i) => (
             <Fragment key={entry.id}>
               {(i > 0 || !more) && <Break entry={entry} before={entries[i - 1]} needs={needs} now={now} remove={() => void removeDay(entry.at, source, store, now)} />}
-              <Message entry={entry} work={entry.itemId && places.get(entry.itemId) === entry.id ? itemWork(entry.itemId, issues, sessions) : null}
+              <Message entry={entry} work={cardFor(entry)}
                 give={on && !waiting.some(message => message.answer?.to === entry.id) ? give : null}
                 latest={isLive && i === entries.length - 1 && !waiting.length && !answering} found={found?.id === entry.id} shown={shown === entry.id} show={() => setShown(shown === entry.id ? null : entry.id)} remove={() => void remove(entry)} settings={settings}
                 less={() => { source.less(entry.id).then(store.refresh, () => toast('Couldn’t change these notices', { tone: 'error' })) }} />

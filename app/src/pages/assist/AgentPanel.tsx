@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { ActionMenu, Callout, DURATION, EASE, Input, Button, Dialog, Icon, IconButton, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useEdgeResize, usePopover, useToastClearance } from '../../design-system/index.ts'
+import { ActionMenu, Callout, DURATION, EASE, Input, Button, Dialog, Icon, IconButton, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useArrived, useEdgeResize, usePopover, useToastClearance } from '../../design-system/index.ts'
 import { getState, patch, remove, uid, update, useStore } from '../../lib/store.ts'
 import { getRoute, match, navigate } from '../../lib/router.ts'
 import { agentDocument, canAssign } from './access.ts'
@@ -532,6 +532,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
     files: chat?.files || st.files as string[] | undefined, connection: chat?.connection || st.connection,
   }
   const messages = chat?.messages || []
+  const arrived = useArrived(chatId.current && !chat ? null : messages.map(m => m.id))
   const box = useDrawerPosition()
   const defaultModel = useStore(s => s.agentModel)
   const model = chat?.model || defaultModel || MODELS[0]
@@ -653,7 +654,9 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   }, [])
 
   const about = place && { record: dropped ? null : place.record }
-  const mentioned = (q: string) => factory?.mentioned(q, getState()) ?? []
+  const asking = session && latestRun(session)
+  const answersBuild = asking?.state === 'waiting_input' && !!agentRuns?.find(r => r.id === asking.id)?.work
+  const mentioned = (q: string) => (answersBuild ? [] : factory?.mentioned(q, getState()) ?? [])
   const startSession = (q: string): void | ReturnType<typeof toast> => {
     if (session) {
       const sent = attach.sent()
@@ -701,12 +704,12 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       {session && (
         <RecordLinks value={place && factory ? factory.link : null}>
         <div className="ap-session">
-          <SessionActivities session={session} onChoose={choice => { followUp(session.id, choice, { factory: about }) }} onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); input.current?.focus({ preventScroll: true }) }} />
+          <SessionActivities session={session} onChoose={choice => { followUp(session.id, choice, { factory: about }) }} onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); input.current?.focus({ preventScroll: true }) }} replyBox={input} />
           <SessionFiles session={session} />
         </div>
         </RecordLinks>
       )}
-      {chat && <Thread messages={messages} stream={conv.stream} onTask={(t, i) => { if (startTask(t, i, chat)) closeAgentPanel() }} onEdit={m => { setText(m.text); input.current?.focus() }} onReply={() => input.current?.focus()} />}
+      {chat && <Thread messages={messages} stream={conv.stream} arrived={arrived} onTask={(t, i) => { if (startTask(t, i, chat)) closeAgentPanel() }} onEdit={m => { setText(m.text); input.current?.focus() }} onReply={() => input.current?.focus()} />}
     </div>
   )
   const foot = (
