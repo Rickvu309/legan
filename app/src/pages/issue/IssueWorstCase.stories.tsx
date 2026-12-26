@@ -46,7 +46,7 @@ const holding = (root: Element, text: string) =>
   [root as HTMLElement, ...root.querySelectorAll<HTMLElement>('*')].find(el => [...el.childNodes].some(child => child.nodeType === 3 && child.textContent === text))!
 
 const shown = (el: Element): DOMRect =>
-  el.ownerDocument.defaultView!.getComputedStyle(el).overflowX === 'hidden' ? box(el) : words(el)
+  ['hidden', 'clip'].includes(el.ownerDocument.defaultView!.getComputedStyle(el).overflowX) ? box(el) : words(el)
 
 const longIssue = () => update(s => ({
   labels: s.labels.map(l => l.id === 'email' ? { ...l, name: LONG_LABEL } : l),
