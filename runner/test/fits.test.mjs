@@ -7,6 +7,7 @@ import { delimiter, join } from 'node:path'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { trialMerges } from '../fits.mjs'
+import { redact } from '../redact.mjs'
 import { put, repository, run } from './git-fixture.mjs'
 
 const UNIX = process.platform !== 'win32'
@@ -270,6 +271,38 @@ test('a long list is cut and says how many more there are, and only so many resu
   assert.deepEqual(await ask(result, { other: save(folder, files('two'), start), main: start, third: start }, { limits: { files: 2, against: 2 } }), [
     { name: 'other', fits: false, files: ['a', 'b'], more: 3 }, { name: 'main', fits: true }, { name: 'third', unknown: 'too_many' },
   ])
+})
+
+test('all names together stay within their bytes as they are sent, the rest is counted, and one name always stays', async t => {
+  const { folder, ask } = project(t)
+  const names = Array.from({ length: 45 }, (_, n) => `${String(n).padStart(2, '0')}\n${Buffer.from('ấ'.repeat(n % 2 ? 400 : 40)).toString('latin1')}`)
+  const files = to => Object.fromEntries(names.map((name, n) => [name, changed(5, `${n} ${to}`)]))
+  const start = save(folder, files('start'))
+  const [result, other] = ['one', 'two'].map(to => save(folder, files(to), start))
+  const answer = async limits => (await ask(result, { other }, { limits }))[0]
+  const size = list => Buffer.byteLength(JSON.stringify(list))
+  const all = await answer({ bytes: Infinity })
+  assert.deepEqual([all.files.length, all.more], [45, undefined])
+  const { files: named, more } = await answer()
+  assert.deepEqual(named, all.files.slice(0, named.length))
+  assert.equal(named.length + more, 45)
+  assert.ok(size(named) <= 8192 && size(all.files.slice(0, named.length + 1)) > 8192, `${named.length} names, ${size(named)} bytes`)
+  assert.deepEqual(await answer({ bytes: 1 }), { name: 'other', fits: false, files: all.files.slice(0, 1), more: 44 })
+  assert.deepEqual((await answer({ files: 3 })).more, 42)
+})
+
+test('a key in a long path is hidden before the path is cut, wherever the cut goes through it', async t => {
+  const { folder, ask } = project(t)
+  const key = `ghp_${'Q7'.repeat(18)}`
+  const names = [`${'x'.repeat(74)}.${key}.${'y'.repeat(400)}`, `${'x'.repeat(400)}.${key}.${'y'.repeat(180)}`]
+  const files = to => ({ deep: Object.fromEntries(names.map((name, n) => [name, changed(5, `${n} ${to}`)])) })
+  const start = save(folder, files('start'))
+  const [{ files: named }] = await ask(save(folder, files('one'), start), { other: save(folder, files('two'), start) }, { hide: name => redact(name) })
+  assert.equal(named.length, 2)
+  for (const name of named) {
+    assert.ok(name.includes('[redacted]') && name.includes('…') && [...name].length === 300, name)
+    assert.doesNotMatch(name, /ghp|Q|7/)
+  }
 })
 
 test('out of time is unknown, for one comparison and for all of them', async t => {

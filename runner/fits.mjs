@@ -3,7 +3,7 @@ import { devNull, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { git } from './git.mjs'
 
-const LIMITS = { each: 30_000, all: 120_000, against: 50, files: 50, name: 300 }
+const LIMITS = { each: 30_000, all: 120_000, against: 50, files: 50, name: 300, bytes: 8192 }
 const LOWEST = [2, 38]
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const FAILED = /^(?:error|fatal): /m
@@ -34,11 +34,18 @@ function shortened(name, most) {
   return `${letters.slice(0, start).join('')}…${letters.slice(start + 1 - most).join('')}`
 }
 
+function within(names, most) {
+  let room = most - 1
+  const end = names.findIndex((name, n) => (room -= Buffer.byteLength(JSON.stringify(name)) + 1) < 0 && n > 0)
+  return end < 0 ? names : names.slice(0, end)
+}
+
 function collision(listed, commits, limits, hide) {
   const moved = new RegExp(`~(?:${commits.join('|')})(?:_\\d+)?$`)
   const files = [...new Set(listed.map(name => name.replace(moved, '')))].sort()
-  const more = files.length - limits.files
-  return { fits: false, files: files.slice(0, limits.files).map(name => shortened(hide(readable(name)), limits.name)), ...(more > 0 && { more }) }
+  const named = within(files.slice(0, limits.files).map(name => shortened(hide(readable(name)), limits.name)), limits.bytes)
+  const more = files.length - named.length
+  return { fits: false, files: named, ...(more > 0 && { more }) }
 }
 
 function answerOf({ ok, stdout, stderr, tooLong }, commits, limits, hide) {
