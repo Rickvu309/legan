@@ -1,11 +1,12 @@
 import { buffer } from 'node:stream/consumers'
 import { pipeline, Readable, Transform } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
+import type { MaxFileBytes } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, whole, type AccountId, type FileId, type Platform, type Row } from '../../platform/index.ts'
 import { extract, needsBytes } from './extract.ts'
 import { cleanName, detect, type FileKind, type TextLine, type TextStatus } from './text.ts'
 
-export const MAX_FILE_BYTES: number = 50 * 1024 * 1024
+export const MAX_FILE_BYTES: MaxFileBytes = 52_428_800
 const HEAD_BYTES = 4096
 const STALE_CLAIM_MS = 2 * 60_000
 const SETTLE_MS = 60_000
