@@ -168,6 +168,7 @@ export function serverProcess({ root: codeRoot = root, work, databaseUrl, port, 
       return code
     },
     pid: () => child?.pid ?? null,
+    set: values => Object.assign(env, values),
   }
 }
 
