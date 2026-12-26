@@ -1,4 +1,5 @@
 import type { HubTotal } from '../../../../shared/index.ts'
+import { capital } from '../../lib/hubs/hubs.ts'
 
 type Numbers = Pick<HubTotal, 'fresh' | 'cached' | 'written' | 'output'>
 
@@ -6,13 +7,13 @@ type Count = Numbers & { model: string | null; notCounted: number; requests?: nu
 
 type Names = { id: string; name: string | null }[]
 
-export type Week = { from: string; first: string | null; since?: string | null; callers?: Names; accounts?: Names; rows: (Count & { day: string; caller?: string; account?: string; kind: string | null; work?: string })[] }
+export type Week = { from: string; first: string | null; since?: string | null; callers?: Names; accounts?: Names; hubs?: Names; rows: (Count & { day: string; caller?: string; account?: string; hub?: string; kind: string | null; work?: string })[] }
 
 export type Words = { unit: 'request' | 'job'; never: { label: string; description: string }; lost: (n: number) => string }
 
 export type TokenRow = { id: string; name: string; requests: number; notCounted: number; numbers: Numbers & { total: number } | null }
 
-export type Grouping = 'day' | 'computer' | 'account' | 'model' | 'tool' | 'work'
+export type Grouping = 'day' | 'computer' | 'account' | 'model' | 'tool' | 'work' | 'hub'
 
 export type TokenTable = { rows: TokenRow[]; week: TokenRow; ownTools: number }
 
@@ -30,6 +31,8 @@ export const GROUPINGS: readonly Choice[] = [
   { value: 'model', label: 'By model', column: 'Model' },
   { value: 'tool', label: 'By tool', column: 'Tool' },
 ]
+
+export const OWN_GROUPINGS: readonly Choice[] = [...GROUPINGS.filter(({ value }) => value !== 'computer' && value !== 'account'), { value: 'hub', label: 'By hub', column: 'Hub' }]
 
 export const HUB_WORDS: Words = {
   unit: 'request',
@@ -95,7 +98,7 @@ function sumOf(id: string, name: string, totals: readonly Count[]): TokenRow {
 
 const size = ({ numbers }: TokenRow): number => numbers?.total ?? -1
 
-export function tokenTable({ rows, callers = [], accounts = [] }: Week, by: Grouping): TokenTable {
+export function tokenTable({ rows, callers = [], accounts = [], hubs = [] }: Week, by: Grouping): TokenTable {
   const read: Record<Grouping, (row: Week['rows'][number]) => [string, string]> = {
     day: ({ day }) => [day, dayText(day)],
     computer: ({ caller = REST }) => [caller, caller === REST ? 'Other computers' : callers.find(({ id }) => id === caller)?.name ?? 'Unnamed computer'],
@@ -103,6 +106,7 @@ export function tokenTable({ rows, callers = [], accounts = [] }: Week, by: Grou
     model: ({ model }) => [model ?? '', model === REST ? 'Other models' : model || 'Model not named'],
     tool: ({ kind }) => kind === null ? ['own', 'Your own tools'] : ['legan', 'Legan’s jobs'],
     work: ({ work = '' }) => [work, work],
+    hub: ({ hub = '' }) => [hub, capital(`${hubs.find(({ id }) => id === hub)?.name ?? 'another person'}’s hub`)],
   }
   const groups = new Map<string, { name: string; totals: Count[] }>()
   for (const row of rows) {

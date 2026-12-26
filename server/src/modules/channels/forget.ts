@@ -59,7 +59,7 @@ const forgetting = ({ clock, outbox }: Pick<Platform, 'clock' | 'outbox'>): Sent
   )
   for (const row of rows) await clearInbound(tx, outbox, row, now)
   await tx.query(
-    `update channels_sends set payload = '{}', text_deleted_at = $3 where account_id = $1 and text_deleted_at is null and ($2::text[] is null or key = any($2) or regexp_replace(key, '(:[0-9]+)+$', '') = any($2))`,
+    `update channels_sends set payload = '{}', text_deleted_at = $3 where account_id = $1 and text_deleted_at is null and ($2::text[] is null or key = any($2) or said = any($2) or (said is null and (regexp_replace(key, ':[0-9]+$', '') = any($2) or regexp_replace(key, ':[0-9]+:[0-9]+$', '') = any($2))))`,
     [accountId, which, now],
   )
 }

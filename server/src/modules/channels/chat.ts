@@ -11,7 +11,7 @@ import { lookAtQuiet } from './late.ts'
 import type { Replies } from './reply.ts'
 import type { Sender } from './send.ts'
 import { ENDED_BY, isStep, type Steps } from './steps.ts'
-import { howItWent, INBOUND_NOTIFY, wasClosed } from './store.ts'
+import { howItWent, INBOUND_NOTIFY, partOf, wasClosed } from './store.ts'
 import { createUndo } from './undo.ts'
 
 type Spoken = Parameters<NonNullable<Parameters<BotHandle['connect']>[0]['speak']>>[0]
@@ -123,7 +123,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
   const sent = createSent(platform, channels)
 
   const begun = async (accountId: AccountId, key: string): Promise<boolean> =>
-    (await db.query("select 1 from channels_sends where account_id = $1 and (key = $2 or starts_with(key, $2 || ':')) limit 1", [accountId, key])).rowCount > 0
+    (await db.query(`select 1 from channels_sends where account_id = $1 and (key = $2 or ${partOf('$2')}) limit 1`, [accountId, key])).rowCount > 0
 
   async function outgoingOf({ accountId, channel, text, answer, notice, buttons, again, open, closed, isClosed }: Spoken): Promise<Outgoing> {
     const { adapter } = channels.of(channel)

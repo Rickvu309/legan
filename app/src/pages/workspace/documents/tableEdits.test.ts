@@ -46,11 +46,13 @@ test('rows past a slide read as one row or many', () => {
 
 test('splitting a table slide keeps the first rows and moves the rest to a continued slide, as the PowerPoint export does', () => {
   const slide = { id: 's1', layout: 'table' as const, title: 'Pilot plan', body: '', notes: 'Say why', source: 'Field survey', table: { columns: ['Item', 'Plan'], rows: [['a', '1'], ['b', '2'], ['c', '3']] } }
-  const [kept, moved] = edits.splitTableSlide(slide, 2)
+  const [kept, moved] = edits.splitTableSlide(slide, 2, 'en')
   assert.deepEqual(kept, { ...slide, table: { columns: ['Item', 'Plan'], rows: [['a', '1'], ['b', '2']] } })
   assert.deepEqual(moved, { ...slide, title: 'Pilot plan (continued)', notes: '', table: { columns: ['Item', 'Plan'], rows: [['c', '3']] } })
   assert.notEqual(moved.table.columns, slide.table.columns)
-  assert.equal(edits.splitTableSlide(moved, 0)[1].title, 'Pilot plan (continued)')
+  assert.equal(edits.splitTableSlide(moved, 0, 'en')[1].title, 'Pilot plan (continued)')
+  assert.equal(edits.splitTableSlide(moved, 0, 'vi')[1].title, 'Pilot plan (continued)')
+  assert.equal(edits.splitTableSlide({ ...slide, title: 'Kế hoạch' }, 2, 'vi')[1].title, 'Kế hoạch (tiếp theo)')
   assert.equal(edits.rowsMove(1), 'Move 1 row to a new slide')
   assert.equal(edits.rowsMove(6), 'Move 6 rows to a new slide')
 })

@@ -63,6 +63,11 @@ function firstById<T extends { id: string }>(list: readonly T[]): Map<string | n
   return map
 }
 
+function used<T extends { id: string }>(ids: readonly (string | null | undefined)[], list: readonly T[]): T[] {
+  const usedIds = new Set(ids)
+  return list.filter(x => usedIds.has(x.id))
+}
+
 export function Inbox({ params }: { params: { id?: string } }) {
   const t = useNavigationLabel()
   const inbox = useStore(s => s.inbox)
@@ -193,19 +198,23 @@ export function Inbox({ params }: { params: { id?: string } }) {
   const markAllRead = () => { updateInbox(l => l.map(n => ({ ...n, read: true }))); toast('All marked as read') }
   const archiveRead = () => { updateInbox(l => l.map(n => n.read ? { ...n, archived: true } : n)); toast('Read notifications archived') }
 
-  const inboxIssues = kept.map(issueOf).filter((i): i is IssueRecord => !!i)
-  const used = <T extends { id: string }>(ids: readonly (string | null | undefined)[], list: readonly T[]) => list.filter(x => ids.includes(x.id))
-  const projectIds = inboxIssues.map(i => i.project)
-  const on = (key: string, val: string | number) => filters.some(f => f.key === key && f.val === val)
-  const definitions = [
-    { id: 'kind', label: t('Notification type'), icon: 'bell', options: used(kept.map(n => n.kind), KINDS).map(k => ({ value: k.id, label: t(k.label) })) },
-    { id: 'from', label: t('From'), icon: 'person', options: [...new Set(kept.map(n => n.who))].map(id => ({ value: id, label: id === 'legan' ? agentName : people.find(p => p.id === id)?.name || id, iconNode: <Avatar id={id} size={16} /> })) },
-    { id: 'team', label: t('Team'), icon: 'teams', options: used(inboxIssues.map(i => i.team), teams).map(x => ({ value: x.id, label: x.name })) },
-    { id: 'project', label: t('Project'), icon: 'project', options: used(projectIds, projects).map(x => ({ value: x.id, label: x.name, icon: 'project' })) },
-    { id: 'initiative', label: t('Initiative'), icon: 'initiatives', options: used(projects.filter(p => projectIds.includes(p.id)).map(p => p.initiative), initiatives).map(x => ({ value: x.id, label: x.name, icon: 'initiatives' })) },
-    { id: 'priority', label: t('Issue priority'), icon: 'priorityHigh', options: PRIORITIES.filter(p => inboxIssues.some(i => (i.priority || 'none') === p.id)).map(p => ({ value: p.id, label: p.label, iconNode: <PriorityIcon priority={p.id} /> })) },
-    { id: 'status', label: t('Issue status type'), icon: 'statusTodo', options: STATUSES.filter(s => inboxIssues.some(i => i.status === s.id)).map(s => ({ value: s.id, label: s.label, iconNode: <StatusIcon status={s.id} /> })) },
-  ].map((d: Definition) => ({ ...d, options: d.options.map(o => ({ ...o, checked: on(d.id, o.value) })) }))
+  const needsOptions = filterMenu.open || filters.length > 0
+  const definitions = useMemo(() => {
+    if (!needsOptions) return []
+    const inboxIssues = kept.map(n => issueById.get(n.issue)).filter((i): i is IssueRecord => !!i)
+    const personById = firstById(people)
+    const usedProjects = used(inboxIssues.map(i => i.project), projects)
+    const on = (key: string, val: string | number) => filters.some(f => f.key === key && f.val === val)
+    return [
+      { id: 'kind', label: t('Notification type'), icon: 'bell', options: used(kept.map(n => n.kind), KINDS).map(k => ({ value: k.id, label: t(k.label) })) },
+      { id: 'from', label: t('From'), icon: 'person', options: [...new Set(kept.map(n => n.who))].map(id => ({ value: id, label: id === 'legan' ? agentName : personById.get(id)?.name || id, iconNode: <Avatar id={id} size={16} /> })) },
+      { id: 'team', label: t('Team'), icon: 'teams', options: used(inboxIssues.map(i => i.team), teams).map(x => ({ value: x.id, label: x.name })) },
+      { id: 'project', label: t('Project'), icon: 'project', options: usedProjects.map(x => ({ value: x.id, label: x.name, icon: 'project' })) },
+      { id: 'initiative', label: t('Initiative'), icon: 'initiatives', options: used(usedProjects.map(p => p.initiative), initiatives).map(x => ({ value: x.id, label: x.name, icon: 'initiatives' })) },
+      { id: 'priority', label: t('Issue priority'), icon: 'priorityHigh', options: PRIORITIES.filter(p => inboxIssues.some(i => (i.priority || 'none') === p.id)).map(p => ({ value: p.id, label: p.label, iconNode: <PriorityIcon priority={p.id} /> })) },
+      { id: 'status', label: t('Issue status type'), icon: 'statusTodo', options: STATUSES.filter(s => inboxIssues.some(i => i.status === s.id)).map(s => ({ value: s.id, label: s.label, iconNode: <StatusIcon status={s.id} /> })) },
+    ].map((d: Definition) => ({ ...d, options: d.options.map(o => ({ ...o, checked: on(d.id, o.value) })) }))
+  }, [needsOptions, filters, kept, issueById, people, teams, projects, initiatives, agentName, t])
   const addFilter: AddFilter = (filter, def, option) => setFilters(list => list.some(f => f.key === def.id && f.val === option!.value)
     ? list.filter(f => !(f.key === def.id && f.val === option!.value))
     : [...list, { id: def.id + ':' + option!.value, key: def.id, val: option!.value as string, field: def.label, fieldIcon: def.icon!, operator: 'is', value: option!.label }])
@@ -224,7 +233,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
           <IconButton ref={moreMenu.ref} icon="more" label={t('Inbox options')} pressed={moreMenu.open} onClick={moreMenu.toggle} />
           <span className="spacer" />
           <IconButton className="in-unread" icon="asUnreadOnly" label={t('Show unreads only')} pressed={!!view.unreadOnly} onClick={() => setView({ unreadOnly: !view.unreadOnly })} />
-          <IconButton ref={filterMenu.ref} icon="filter" label={t('Filter')} keys="F" pressed={filterMenu.open || filters.length > 0} onClick={filterMenu.toggle} />
+          <IconButton ref={filterMenu.ref} icon="filter" label={t('Filter')} keys="F" pressed={needsOptions} onClick={filterMenu.toggle} />
           <IconButton ref={displayMenu.ref} icon="display" label={t('Display options')} pressed={displayMenu.open} onClick={displayMenu.toggle} />
           <IconButton icon="compose" label={t('Create new…')} kind="tinted" onClick={() => actions.newIssue?.()}
             tooltip={<span className="in-create-tip"><span><Kbd>C</Kbd>{t('to create an issue')}</span><span><Kbd>B</Kbd>{t('to start an agent chat')}</span></span>} />
