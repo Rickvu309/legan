@@ -60,7 +60,7 @@ export type Started = { run: RunView | null; busy: boolean; blockedBy: string | 
 
 export const NOT_STARTED: Started = { run: null, busy: false, blockedBy: null }
 
-export type NextStep = { accountId: AccountId; workItemId: string }
+export type NextStep = { accountId: AccountId; workItemId: string; converts?: boolean }
 
 type Waiting = { id: string; wordless: boolean; step: string | null }
 
@@ -72,7 +72,7 @@ type Begun = Started & { refused?: string; causes?: string[] }
 
 type Refused = { accountId: AccountId; workItemId: string; inboundId: string }
 
-type Deps = { platform: Platform; records: WorkspaceHandle; stored: Pick<FilesHandle, 'meta'>; work: RunsHandle; kinds: Channels; computers: Pick<MachinesHandle, 'get' | 'onChange'>; onSettledLate: (accountId: AccountId, runId: string) => Promise<void>; onRefused: (tx: Tx, refused: Refused) => Promise<void> }
+type Deps = { platform: Platform; records: WorkspaceHandle; stored: Pick<FilesHandle, 'meta'>; work: RunsHandle; kinds: Channels; computers: Pick<MachinesHandle, 'get' | 'onChange'>; onSettledLate: (accountId: AccountId, run: RunView) => Promise<void>; onRefused: (tx: Tx, refused: Refused) => Promise<void> }
 
 export type Steps = ReturnType<typeof createSteps>
 
@@ -281,7 +281,7 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
       await work.stop(accountId, runId)
       return { ...NOT_STARTED, refused: STOPPED, causes: ids }
     }
-    if (SETTLED.has(run.state)) await onSettledLate(accountId, run.id)
+    if (SETTLED.has(run.state)) await onSettledLate(accountId, run)
     return { run, busy: false, blockedBy: null }
   }
 
@@ -314,7 +314,7 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
     const known = rows[0]?.run_id
     if (known) {
       const run = await work.get(accountId, known as RunView['id'])
-      if (run && SETTLED.has(run.state)) await onSettledLate(accountId, run.id)
+      if (run && SETTLED.has(run.state)) await onSettledLate(accountId, run)
       return { run, busy: false, blockedBy: null }
     }
     if (!rows[0]?.waits) return NOT_STARTED

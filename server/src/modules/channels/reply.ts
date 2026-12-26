@@ -2,7 +2,7 @@ import type { VersionChecks } from '../../../../shared/index.ts'
 import { HttpError, shortened, type AccountId, type FileId, type OutboxMessage, type Platform } from '../../platform/index.ts'
 import { READ_BACK_FILES, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
-import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
+import type { Agent, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
 import type { ActivityEntry, WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels, Descriptor, Outgoing, SendResult, Thread } from './channel.ts'
 import { checkList } from './checkList.ts'
@@ -289,7 +289,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     })
   }
 
-  async function settled(accountId: AccountId, runId: string, tried: Tried): Promise<void> {
+  async function settled({ accountId, runId, converts }: Pick<RunSettled, 'accountId' | 'runId' | 'converts'>, tried: Tried): Promise<void> {
     const { rows } = await db.query<{ work_item_id: string; stopped_by: string | null }>('select work_item_id, stopped_by from channels_runs where run_id = $1 and account_id = $2', [runId, accountId])
     const run = await work.get(accountId, runId as RunView['id'])
     if (!run || !['done', 'failed', 'stopped', 'waiting_input'].includes(run.state)) return
@@ -299,7 +299,10 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const { messages, starting } = await steps.waiting(accountId, workItemId)
     const starts = run.state !== 'waiting_input'
     const held = starts && isEnded((await records.issue(accountId, workItemId))?.status) ? 0 : starting
-    if (messages && starts) await db.tx(tx => platform.outbox.add(tx, NEXT_TOPIC, runId, { accountId, workItemId } satisfies NextStep))
+    if (messages && starts) {
+      const next: NextStep = { accountId, workItemId, converts: converts !== false || (await docs.handsText(accountId, workItemId, run.sessionId)) }
+      await db.tx(tx => platform.outbox.add(tx, NEXT_TOPIC, runId, next))
+    }
     const asking = rows[0] ? await channelsAsking(db, runId) : run.state === 'done' ? await following(accountId, workItemId) : []
     const isListed = run.state === 'stopped' && !run.unchecked && !held && !!rows[0]?.stopped_by
     const to = (await threads(accountId, workItemId, asking)).filter(t => !(isListed && t.chats))

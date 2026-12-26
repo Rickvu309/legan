@@ -22,6 +22,8 @@ import { VERSIONS_COLLECTION, contentHash, versionRecordId, type DocumentKind, t
 
 export const SETTLED_TOPIC = 'runs.settled.documents'
 
+export const needsConverter = ({ converts }: { converts?: boolean }): readonly 'converter'[] => (converts === false ? [] : ['converter'])
+
 const BUSY_AGAIN_MS = 5_000
 const BUSY_ATTEMPTS = 40
 const LOST_ATTEMPTS = 4
@@ -264,6 +266,7 @@ export const startedAfter = (one: string, other: string): boolean => one.slice(0
 
 export type AgentWork = {
   outcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
+  handsText(accountId: AccountId, issueId: string, sessionId: string): Promise<boolean>
   ask(accountId: AccountId, documentId: string, input: AskInput): Promise<RunView>
   promptRules: PromptRules
   onSettled(message: OutboxMessage<RunSettled>): Promise<void>
@@ -576,6 +579,11 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { ...chosen, issue, others, left, creates: others.some(d => d.kind === wanted) ? null : wanted }
   }
 
+  const handsText: AgentWork['handsText'] = async (accountId, issueId, sessionId) => {
+    const target = await targetOf(accountId, { issueId, sessionId, documentId: null })
+    return target?.doc ? [target.doc, ...target.others].some(doc => 'body' in doc.content) : false
+  }
+
   const textOf = async ({ content }: DocState, turn: TurnOptions): Promise<string> => {
     if (!('design' in content)) return fileText(content, turn)
     const slides = (await decks.outline(content.design)).map(({ title, texts, notes }) => ({ title, texts, notes }))
@@ -780,5 +788,5 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { document: lead?.document ?? null, applied: lead?.applied ?? false, results }
   }
 
-  return { ask, onSettled, promptRules, outcome }
+  return { ask, onSettled, promptRules, outcome, handsText }
 }

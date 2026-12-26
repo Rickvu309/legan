@@ -6,13 +6,14 @@ import { afterEach, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import JSZip from 'jszip'
 import { HttpError, type AccountId, type FileId, type Module } from '../../platform/index.ts'
-import { NO_MIGRATIONS, holdBack, testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, holdBack, outboxMessages, testApp } from '../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn, type TestSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunFile, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
 import { decks } from '../decks/index.ts'
+import { FILE_FOR } from './agent.ts'
 import { inTurn } from './convert.ts'
 import { readPdf } from './fixtures.testkit.ts'
 import { documents, type DocumentsHandle } from './index.ts'
@@ -2762,6 +2763,29 @@ test('a result that stays unread leaves the document as it is and ends after a f
   assert.deepEqual(said, [['Legan’s changes to “Báo cáo” were not applied, because Legan could not read report.md just now. The file is attached.', 1]])
   await s.settle(2, 60_000)
   assert.deepEqual([await s.body(), await s.said()], [before, said])
+})
+
+test('every file that becomes a document counts as one to convert, and so does a message that does not say', async () => {
+  const s = await finishedRun()
+  const { needsConverter } = s.documents
+  assert.deepEqual([needsConverter({}), needsConverter({ converts: true }), needsConverter({ converts: false })], [['converter'], ['converter'], []])
+  await s.end()
+  const told = (await outboxMessages(s.platform)).find(({ topic }) => topic === 'runs.settled.documents')?.payload as { converts?: boolean }
+  assert.equal(told.converts, true)
+  assert.deepEqual(Object.values(FILE_FOR).toSorted(), ['deck.json', 'report.md'])
+})
+
+test('a work item hands over text while it or its conversation holds a document, not for slides or without one', async () => {
+  const s = await oneDocument()
+  const { accountId } = s.browser
+  const issue = (id: string, document?: string) => s.sync(s.browser, [{ mutationId: `issue-${id}`, collection: 'issues', id, op: 'put', data: { title: id, status: 'todo', team: 'mkt', ...(document && { document }) } }])
+  await issue('MKT-1')
+  await issue('MKT-2', 'doc-1')
+  await s.newDocument(s.browser, 'deck-1', { kind: 'deck', title: 'Slide', slides: SLIDES })
+  await issue('MKT-3', 'deck-1')
+  assert.equal(await s.documents.handsText(accountId, 'MKT-1', 'ses-none'), false)
+  assert.equal(await s.documents.handsText(accountId, 'MKT-2', 'ses-none'), true)
+  assert.equal(await s.documents.handsText(accountId, 'MKT-3', 'ses-none'), false)
 })
 
 test('a result that never finds a free converter is given up after 40 tries, and the document stays as it is', async () => {
