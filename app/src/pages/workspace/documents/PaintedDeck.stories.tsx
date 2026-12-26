@@ -148,7 +148,7 @@ const refused = (code: string, line: string, button: string | null): Story => {
       await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Download' }))
       await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as PowerPoint' }))
       const told = (await screen.findByText(line)).closest<HTMLElement>('.toast')!
-      await expect(told).toBeVisible()
+      await waitFor(() => expect(told).toBeVisible())
       await expect(within(told).queryAllByRole('button').map(each => each.textContent).filter(Boolean)).toEqual(button ? [button] : [])
     },
   }
