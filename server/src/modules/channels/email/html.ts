@@ -1,4 +1,5 @@
 import { setImmediate as nextTurn } from 'node:timers/promises'
+import { commentEnd, tagAt, type Tag } from './tag.ts'
 
 const LATIN = 'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml'
 
@@ -25,16 +26,14 @@ const decode = (text: string): string =>
 const PARAGRAPHS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'dl', 'table', 'blockquote', 'pre'])
 const BLOCKS = new Set(['div', 'li', 'dt', 'dd', 'tr', 'caption', 'section', 'article', 'header', 'footer', 'main', 'aside', 'address', 'center', 'fieldset', 'form', 'figure', 'figcaption', 'body'])
 const UNSHOWN = new Set(['script', 'style', 'title'])
-const TAG = /<(\/?)([a-z][a-z0-9:]{0,38})/iy
+const TAG = /<(\/?)[a-z]/iy
 const LAYOUT = /[ \t\r\n\f]+/g
 const INVISIBLE = /\u00ad|\u034f|\u200b|\u2060|\ufeff/g
 
 const MAX_ATTRIBUTE_CHARS = 2_600_000
 
-function attribute(tag: string, name: string): string {
-  const found = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i').exec(tag)
-  return decode((found?.[1] ?? found?.[2] ?? found?.[3] ?? '').slice(0, MAX_ATTRIBUTE_CHARS)).trim()
-}
+const attribute = (tag: Tag | null, name: string): string =>
+  decode((tag?.attributes.find(([key]) => key === name)?.[1] ?? '').slice(0, MAX_ATTRIBUTE_CHARS)).trim()
 
 function target(href: string): string {
   const mailbox = /^mailto:([^?]+)/i.exec(href)?.[1]
@@ -222,18 +221,6 @@ class Page {
   }
 }
 
-function tagEnd(html: string, from: number): number {
-  for (let i = from; i >= 0 && i < html.length; i++) {
-    const ch = html[i]
-    if (ch === '>') return i
-    if ((ch === '"' || ch === "'") && /[=\s]/.test(html[i - 1] ?? '')) {
-      i = html.indexOf(ch, i + 1)
-      if (i < 0) return -1
-    }
-  }
-  return -1
-}
-
 const PIECE_CHARS = 16_384
 const STEPS = 1000
 const TURN_MS = 20
@@ -267,29 +254,28 @@ function* reading(html: string, enough: number, { picture, address: linked }: Ma
     if (at < to) break
     if (open < 0) break
     if (html.startsWith('<!--', open)) {
-      const end = unclosed.has('<!--') ? -1 : html.indexOf('-->', open + 4)
+      const end = unclosed.has('<!--') ? -1 : (commentEnd(html, open)?.ends ?? -1)
       if (end < 0) unclosed.add('<!--')
-      at = end < 0 ? open + 4 : end + 3
+      at = end < 0 ? open + 4 : end
       continue
     }
     TAG.lastIndex = open
-    const tag = TAG.exec(html)
-    if (!tag && !'!?/'.includes(html[open + 1] ?? ' ')) {
+    const opened = TAG.exec(html)
+    if (!opened && !'!?/'.includes(html[open + 1] ?? ' ')) {
       page.text('<')
       at = open + 1
       continue
     }
-    let end = quotesClose ? tagEnd(html, open + 1) : -1
-    if (end < 0) {
-      quotesClose = false
-      end = html.indexOf('>', open)
-    }
-    if (end < 0) break
-    at = end + 1
-    if (!tag) continue
-    const source = html.slice(open, end)
-    const closes = tag[1] === '/'
-    const name = (tag[2] ?? '').toLowerCase()
+    const starts = open + (opened?.[0].length ?? 1) - 1
+    let tag = opened && quotesClose ? tagAt(html, starts) : null
+    if (opened && !tag) quotesClose = false
+    const end = tag ? tag.end : html.indexOf('>', open) + 1
+    if (!end) break
+    at = end
+    if (!opened) continue
+    tag ??= tagAt(html.slice(starts, end), 0)
+    const closes = opened[1] === '/'
+    const name = tag?.name ?? /^[a-z][a-z0-9:]*/i.exec(html.slice(starts, end))?.[0].toLowerCase() ?? ''
     if (UNSHOWN.has(name)) {
       if (closes || unclosed.has(name)) continue
       const closer = new RegExp(`</${name}`, 'gi')
@@ -303,14 +289,14 @@ function* reading(html: string, enough: number, { picture, address: linked }: Ma
     else if (name === 'hr') page.rule()
     else if (name === 'a') {
       if (closes) page.close()
-      else page.open(target(attribute(source, 'href')))
+      else page.open(target(attribute(tag, 'href')))
     } else if (name === 'img') {
-      const alt = attribute(source, 'alt').replace(LAYOUT, ' ')
+      const alt = attribute(tag, 'alt').replace(LAYOUT, ' ')
       if (alt) page.text(` [${picture(alt).replace(/&/g, '&amp;')}] `)
     } else if (name === 'td' || name === 'th') {
       if (!closes) page.cell()
     } else if (name === 'tr') page.row(!closes)
-    else if (PARAGRAPHS.has(name)) page.paragraph(!closes, /\sclass=["']?Mso/i.test(source))
+    else if (PARAGRAPHS.has(name)) page.paragraph(!closes, /^mso/i.test(attribute(tag, 'class')))
     else if (BLOCKS.has(name)) page.block(1)
     if (name === 'blockquote') page.quote(closes ? -1 : 1)
     if (name === 'pre') page.pre(closes ? -1 : 1)
