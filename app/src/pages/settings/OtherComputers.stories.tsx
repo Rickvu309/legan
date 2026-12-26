@@ -68,7 +68,12 @@ const shows = (lines: OtherComputer[], read: Read = async () => ({ others: lines
   beforeEach: answering(read),
 })
 
-const section = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('region', { name: TITLE }))
+const section = async (canvasElement: HTMLElement) => {
+  const region = await within(canvasElement).findByRole('region', { name: TITLE })
+  await waitFor(() => expect(region).toHaveAttribute('aria-busy', 'false'))
+  region.scrollIntoView({ block: 'start' })
+  return within(region)
+}
 const rowOf = (c: ReturnType<typeof within>, label: string) => c.getByText(label).closest('.setlist-row') as HTMLElement
 
 export const OtherComputersEveryReason: Story = {
