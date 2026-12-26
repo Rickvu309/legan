@@ -262,3 +262,20 @@ test('a racing creator keeps its files and an interrupted write leaves no partia
   assert.throws(() => writeFeature(app, partial), { code: 'ERR_INVALID_ARG_TYPE' })
   assert.equal(existsSync(join(pages, 'partial-write')), false)
 })
+
+test('a comment masks copy only within its own span and preserves later line numbers', t => {
+  const { root, pages } = checkout(t)
+  const file = join(pages, 'Copy.ts')
+  writeFileSync(file, [
+    "const link = 'https://example.com' // &mdash;",
+    '/* &mdash;',
+    '&middot; */',
+    "export const title = '&mdash;'",
+    'export const detail = `/* &middot; */`',
+  ].join('\r\n'))
+  const { findings } = JSON.parse(run(root, 'audit', file, '--json').stdout)
+  assert.deepEqual(findings.filter(f => f.rule.startsWith('copy/')).map(f => [f.rule, f.line]), [
+    ['copy/no-em-dash', 4],
+    ['copy/no-middle-dot', 5],
+  ])
+})
