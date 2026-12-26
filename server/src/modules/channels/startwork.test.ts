@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import type { RunSpec } from '../machines/index.ts'
 import { keepForwardsAlone, lookAtQuiet } from './late.ts'
 import { STORED_DAYS } from './limits.ts'
 import { CLAIM_LEASE_MS } from './queue.ts'
@@ -411,6 +412,78 @@ for (const own of [true, false]) test(`work that failed and is tried again gets 
     await c.runs.rerun(c.accountId, run.id, { requestId: `again-${tries}` })
     run = (await c.work())[0]
   }
+})
+
+async function agreedAndFailed(c: Awaited<ReturnType<typeof talking>>) {
+  await propose(c)
+  const { turn, told } = await agree(c)
+  assert.match(told, /goes with it/)
+  await turn.done('All right.')
+  await c.settle()
+  await runFails(c, (await c.work())[0])
+}
+
+async function runFails(c: Awaited<ReturnType<typeof talking>>, run: RunSpec | undefined) {
+  assert.ok(run)
+  await c.computer.events(run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'failed', error: 'Out of credit' }])
+  assert.match((await c.settle()).at(-1) ?? '', /^Legan could not finish ISS-1 [^\n]*: Out of credit\n\nReply to this message to try again/)
+}
+
+async function replied(c: Awaited<ReturnType<typeof talking>>, text: string) {
+  const { rows } = await c.platform.db.query<{ id: string }>("select telegram_message_id as id from channels_outbound where account_id = $1 and work_item_id = 'ISS-1' order by created_at desc, telegram_message_id desc limit 1", [c.accountId])
+  c.platform.clock.advance(1000)
+  await c.write(text, { reply_to_message: { message_id: Number(rows[0]?.id) } })
+  await c.settle()
+  return c.work()
+}
+
+const ASKS_FOR_ALL = /^Legan has a question about ISS-1[^\n]*:\n\nI’m not sure what we agreed for this\. Please write the whole request in one sentence\.\n\nReply to this message with your answer/
+
+test('a reply to a failure starts work that knows the proposal, a second one gets one question, and its answer starts the work', async t => {
+  const c = await talking(t)
+  await agreedAndFailed(c)
+  const [again] = await replied(c, 'try again, but shorter')
+  assert.ok(again)
+  assert.match(again.prompt, /Yes, do that\n[^]*try again, but shorter\n[^]*1\. The history\n2\. The proof/)
+  assert.equal(again.prompt.split('What Legan proposed just before').length, 2)
+  assert.deepEqual(await c.reach([again]), [['ISS-1', 'work', true]])
+  await runFails(c, again)
+  assert.deepEqual(await replied(c, 'try again'), [])
+  assert.match((await c.settle()).at(-1) ?? '', ASKS_FOR_ALL)
+  const [last] = await replied(c, 'Cut the history and the proof from the memo')
+  assert.match(last?.prompt ?? '', /Cut the history and the proof from the memo/)
+  assert.doesNotMatch(last?.prompt ?? '', /What Legan proposed/)
+})
+
+const NEXT = 'I would add:\n1. A summary'
+
+async function agreeToNext(c: Awaited<ReturnType<typeof talking>>, text = NEXT) {
+  await propose(c, text)
+  await c.write('Yes, do that too')
+  const turn = await c.turn()
+  assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: turn.ids }), /goes with it/)
+  await turn.done('All right.')
+  await c.settle()
+}
+
+test('a yes to the next proposal starts only that one', async t => {
+  const c = await talking(t)
+  await agreedAndFailed(c)
+  await agreeToNext(c)
+  const [run] = await c.work()
+  assert.match(run?.prompt ?? '', /1\. A summary/)
+  assert.equal(run?.prompt.split('What Legan proposed just before').length, 2)
+})
+
+test('a mail to the issue after a failure gets the question, not the proposal', async t => {
+  const c = await talking(t)
+  await agreedAndFailed(c)
+  const to = await c.s.handle.replyAddress(c.accountId, 'ISS-1')
+  await sendEmail(c.s, MAIL.replace('task@in.legan.app', to).replace(/SYSTEM: [^\r]*/, 'try again').replace('<m1@', '<m2@'), { to })
+  await c.settle()
+  assert.deepEqual(await c.work(), [])
+  const run = (await c.s.runs.latestForIssue(c.accountId, 'ISS-1'))
+  assert.equal(run?.state, 'waiting_input')
 })
 
 test('a question about a mail does not draw in what the person types on Telegram next', async t => {
