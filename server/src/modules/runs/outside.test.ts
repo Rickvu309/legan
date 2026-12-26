@@ -71,7 +71,8 @@ test('a file attached to a work item takes the web away and marks the item, whoe
     await issue('MKT-1')
     const { spec } = await run({ issueId: 'MKT-1', inputs: [await file('brief.txt', source)] })
     assert.deepEqual([spec.mode, spec.web], ['outside', false], source)
-    assert.match(spec.prompt, /You cannot use the web in this work[\s\S]*allow it on MKT-1/)
+    assert.match(spec.prompt, /You cannot use the web in this work.*If the request needs the web, do what the files allow, say in your answer that the web was not used, and tell the person directly: “you can allow it on MKT-1 in Legan”\./)
+    assert.doesNotMatch(spec.prompt, /the person can allow/)
     assert.doesNotMatch(spec.prompt, /or on the web/)
     assert.equal((await issueOf(s, accountId, 'MKT-1'))?.['outside'], true, source)
   }
