@@ -9,6 +9,7 @@ import { nfc } from '../../platform/whole.ts'
 import { blockRuns, inlineFields, markOfTag, MARK_ORDER, openMarks, pushRun, safeHref, tableFields, tableRuns, textOf, withoutControls, type Mark, type Run } from './inline.ts'
 import { LIMITS, problem, problemsOf, type Block, type DocumentBody, type Result } from './model.ts'
 import { DocumentBodySchema } from './schemas.ts'
+import { underlinedHeadings } from './underline.ts'
 
 type Root = ReturnType<typeof fromMarkdown>
 type RootContent = Root['children'][number]
@@ -29,7 +30,7 @@ export type MarkdownToBlocksOptions = {
 
 function parseTree(markdown: string): Root {
   return fromMarkdown(markdown, {
-    extensions: [gfmTable(), gfmStrikethrough(), gfmTaskListItem()],
+    extensions: [gfmTable(), gfmStrikethrough(), gfmTaskListItem(), underlinedHeadings],
     mdastExtensions: [gfmTableFromMarkdown(), gfmStrikethroughFromMarkdown(), gfmTaskListItemFromMarkdown()],
   })
 }
@@ -68,7 +69,7 @@ function linesApart(lines: readonly string[]): Map<number, Kind> {
     if (!kind) { if ('children' in node) node.children.forEach(visit); return }
     if (start && end) for (let line = start.line; line <= end.line; line++) apart.set(line - 1, kind)
   }
-  visit(fromMarkdown(source, { extensions: [gfmTable(), { disable: { null: INLINE } }], mdastExtensions: [gfmTableFromMarkdown()] }))
+  visit(fromMarkdown(source, { extensions: [gfmTable(), underlinedHeadings, { disable: { null: INLINE } }], mdastExtensions: [gfmTableFromMarkdown()] }))
   return apart
 }
 
