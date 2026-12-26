@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { AccountId } from '../../platform/index.ts'
+import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import { readChecks } from './checks.ts'
+import { pageFormat } from './docxLayout.ts'
 import { fileNameFor } from './files.ts'
 import { htmlToRuns, textOf } from './inline.ts'
 import { markdownToBlocks, pastLimit } from './markdown.ts'
 import { LIMITS } from './model.ts'
+import { readProposals } from './proposals.ts'
+import { docState } from './store.ts'
+import { chosenTemplate, exportTemplate, templateChoices } from './templates.ts'
 
 const says = (text: string) => { const read = markdownToBlocks(text); return read.ok ? null : read.problems[0]?.message }
 
@@ -119,5 +126,42 @@ test('a report that is past a limit near its start is refused in a short time, w
   for (const part of ['*a*\n', `${'*word* '.repeat(12)}\n`, '*a* ', '1. *a*\n', '> *a*\n', '*a*\n---\n', '# *a*\n', '| *a* |\n']) {
     const refused = inShortTime(part, () => says(`a\n${part.repeat(Math.floor((LIMITS.markdownBytes - 2) / part.length))}`))
     assert.match(refused ?? '', /^report\.md: line \d+ takes a paragraph past 500 /, part)
+  }
+})
+
+const SIGNS = ['👋', '👨‍👩‍👧', '🇻🇳', 'ế'.normalize('NFD')]
+const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
+
+test('a file name, a font and what a run says about its checks and issues end with a whole sign', () => {
+  for (const sign of SIGNS) for (let room = 1; room < sign.length; room++) {
+    const kept = (most: number) => 'x'.repeat(most - room)
+    const long = (most: number) => `${kept(most)}${sign} and more`
+    if (sign === sign.normalize('NFC')) assert.equal(pageFormat({ font: long(64) }).font, kept(64))
+    const checks = readChecks(bytesOf({ checks: [{ says: long(499), where: long(99), source: long(299), quote: long(599) }] }))
+    assert.deepEqual(checks, { ran: true, entries: [{ says: `${kept(499)}…`, where: `${kept(99)}…`, source: `${kept(299)}…`, quote: `${kept(599)}…` }] })
+    const [issue] = readProposals(bytesOf({ issues: [{ title: long(119), description: long(999) }] })) ?? []
+    assert.deepEqual([issue?.title, issue?.description], [`${kept(119)}…`, `${kept(999)}…`])
+  }
+  for (const [sign, before] of [['👨‍👩‍👧', 118], ['🇻🇳', 119], ['👍🏽', 119]] as const) assert.equal(fileNameFor(`${'x'.repeat(before)}${sign} and more`, 'Untitled', 'docx'), `${'x'.repeat(before)}.docx`)
+})
+
+test('the fields and the names of a template end with a whole sign', async () => {
+  const account = 'acct_1' as AccountId
+  for (const sign of SIGNS) for (let room = 1; room < sign.length; room++) {
+    const kept = (most: number) => 'x'.repeat(most - room)
+    const long = (most: number) => `${kept(most)}${sign} and more`
+    const rows: Record<string, Record<string, unknown>> = {
+      documents: { title: 'Plan', kind: 'document', body: [], template: 't1', fields: { client: long(2_000) } },
+      documentTemplates: { name: long(200), summary: long(300), fields: [{ id: 'client', label: long(100) }] },
+    }
+    const recordOf = (collection: string, id: string) => ({ collection, id, rev: 1, deleted: false, data: rows[collection] }) as unknown as WorkspaceRecord
+    const handle = {
+      get: async (_account: AccountId, collection: string, id: string) => recordOf(collection, id),
+      list: async (_account: AccountId, collection: string) => [recordOf(collection, 't1')],
+    } as unknown as WorkspaceHandle
+    assert.equal((await exportTemplate(handle, account, docState(recordOf('documents', 'd1'))!))?.fields['client'], kept(2_000))
+    assert.equal((await chosenTemplate(handle, account, bytesOf({ template: 't1', fields: { client: long(2_000) } }), null, {}))?.fields['client'], kept(2_000))
+    const listed = await templateChoices(handle, account)
+    for (const said of [`“${kept(200)}”`, `, ${kept(300)} Fields:`, `(${kept(100)})`]) assert.ok(listed?.includes(said), said)
   }
 })

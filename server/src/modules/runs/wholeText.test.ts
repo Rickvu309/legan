@@ -103,3 +103,20 @@ test('a message or an answer of nothing but NULs is refused as empty, and a choi
   assert.deepEqual([answered.status, answered.body.error?.code], [400, 'invalid_request'])
   assert.equal((await s.post('/api/runs/resolve', { kind: 'build', repository: `${HALF}\0` })).status, 200)
 })
+
+test('an answer, a question, a choice and an error that are only half a character are stored whole', async () => {
+  const s = await bench()
+  const desk = await s.computer('Desk')
+  const cases: Record<string, [Json, (run: RunView) => unknown]> = {
+    answer: [{ type: 'done', text: HALF }, run => run.text],
+    question: [{ type: 'question', text: HALF }, run => run.question],
+    choice: [{ type: 'question', text: `${HALF} || ${HALF} || Two` }, run => run.question],
+    error: [{ type: 'failed', error: HALF }, run => run.error],
+  }
+  for (const [name, [end, said]] of Object.entries(cases)) {
+    const started = await s.start({ sessionId: `ses-${name}`, ...(name === 'choice' && { factory: { record: null } }) })
+    const report = await take(s, desk, started)
+    assert.equal((await report([{ type: 'started' }, end])).status, 200, name)
+    assert.equal(said((await read(s, started.id)).run), '\ufffd', name)
+  }
+})

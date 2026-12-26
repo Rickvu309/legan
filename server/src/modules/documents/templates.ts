@@ -1,5 +1,5 @@
 import type { AccountId, Tx } from '../../platform/index.ts'
-import { nfc } from '../../platform/whole.ts'
+import { cut, nfc } from '../../platform/whole.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { ConvertError, writeReport, type ConvertTurn } from './convert.ts'
 import { pageFormat, type DocxTemplate } from './docxLayout.ts'
@@ -25,7 +25,7 @@ const FILLED_RULE = `Where a field says that ${FILLED_IN}, never say in your rep
 
 const str = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
 const live = (record: WorkspaceRecord | null) => (record && !record.deleted && record.data ? record.data : null)
-const oneLine = (text: string, cap: number) => text.replace(/\s+/g, ' ').slice(0, cap).trim()
+const oneLine = (text: string, cap: number) => cut(text.replace(/\s+/g, ' '), cap).trim()
 const quote = (text: string) => `“${text}”`
 
 function fieldsOf(template: Record<string, unknown> | null): Field[] {
@@ -148,7 +148,7 @@ export async function titleBesideTemplate(records: WorkspaceHandle, accountId: A
 export async function exportTemplate(records: WorkspaceHandle, accountId: AccountId, doc: DocState): Promise<DocxTemplate | null> {
   const { templateId, template, values, guidelines } = await templateOf(records, accountId, doc)
   if (!template) return null
-  const fields = Object.fromEntries(Object.entries(values).flatMap(([k, v]) => (typeof v === 'string' ? [[k, v.slice(0, VALUE_CHARS)]] : [])))
+  const fields = Object.fromEntries(Object.entries(values).flatMap(([k, v]) => (typeof v === 'string' ? [[k, cut(v, VALUE_CHARS)]] : [])))
   return { layout: str(template['layout']) || templateId, format: pageFormat(template['format']), fields, guidelines }
 }
 
@@ -190,7 +190,7 @@ export async function chosenTemplate(records: WorkspaceHandle, accountId: Accoun
   const given = asked['fields'] && typeof asked['fields'] === 'object' ? (asked['fields'] as Record<string, unknown>) : {}
   const fields = Object.fromEntries(fieldsOf(template).map(f => {
     const value = given[f.id]
-    return [f.id, (typeof value === 'string' ? value.trim().slice(0, VALUE_CHARS) : '') || filledIn(id, f.id, known)]
+    return [f.id, (typeof value === 'string' ? cut(value.trim(), VALUE_CHARS) : '') || filledIn(id, f.id, known)]
   }))
   return { template: id, fields, guidelines: idsOf(template['guidelines']) }
 }
