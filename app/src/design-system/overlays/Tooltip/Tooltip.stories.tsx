@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState, type CSSProperties } from 'react'
 import { useHotkey } from '../../hooks/useHotkey.ts'
-import { useCut } from '../../hooks/useCut.ts'
+import { useCut, useCutTip } from '../../hooks/useCut.ts'
 import { Stack } from '../../components/primitives/Stack/Stack.tsx'
 import { IssueList } from '../../docs/IssueList.tsx'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
@@ -195,6 +195,7 @@ export const EscapeClosesDialogUnderPointerTip: Story = {
 
 const LONG_NAME = 'Biên bản họp hội đồng quản trị về kế hoạch mở rộng thị trường'
 const SHORT_NAME = 'Biên bản'
+const FIT_NAME = 'Hợp đồng dịch vụ số 0042'
 const nameBox: CSSProperties = { display: 'block', width: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
 
 interface CutNameProps {
@@ -257,7 +258,71 @@ export const CutNameRenamedLong: Story = {
   },
 }
 
-const FIT_NAME = 'Hợp đồng dịch vụ số 0042'
+function RestedName({ start = LONG_NAME }: { start?: string }) {
+  const [name, setName] = useState(start)
+  const [ref, tip] = useCutTip<HTMLSpanElement>(name)
+  useHotkey('r', () => setName(was => was === LONG_NAME ? SHORT_NAME : LONG_NAME))
+  return <Tooltip label={tip}><Button><span ref={ref} style={nameBox}>{name}</span></Button></Tooltip>
+}
+
+export const RoomChangesUnderPointer: Story = {
+  name: 'A name that gets less or more room under a resting pointer gains or loses its tooltip',
+  parameters: { controls: { disable: true } },
+  render: () => <RestedName start={FIT_NAME} />,
+  play: async ({ canvasElement }) => {
+    const name = within(canvasElement).getByText(FIT_NAME)
+    name.style.width = 'max-content'
+    await userEvent.hover(name)
+    await pause(900)
+    await expect(screen.queryByRole('tooltip'), 'the whole name shows').toBeNull()
+    for (let round = 0; round < 2; round++) {
+      name.style.width = '120px'
+      await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(FIT_NAME), { timeout: 2000 })
+      name.style.width = 'max-content'
+      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    }
+  },
+}
+
+export const RenamedUnderPointer: Story = {
+  name: 'A name that changes under a resting pointer gains or loses its tooltip',
+  parameters: { controls: { disable: true } },
+  render: () => <RestedName />,
+  play: async ({ canvasElement }) => {
+    await userEvent.hover(within(canvasElement).getByText(LONG_NAME))
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(LONG_NAME), { timeout: 2000 })
+    await userEvent.keyboard('r')
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    await userEvent.keyboard('r')
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(LONG_NAME), { timeout: 2000 })
+  },
+}
+
+export const OneAtATime: Story = {
+  name: 'A button inside something with a tooltip shows only its own',
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <Tooltip label="Engagement letters">
+      <div role="group" aria-label="Letters"><Tooltip label="New letter"><Button icon="plus" aria-label="New" /></Tooltip></div>
+    </Tooltip>
+  ),
+  play: async ({ canvasElement }) => {
+    const button = within(canvasElement).getByRole('button', { name: 'New' })
+    const onlyItsOwn = async () => {
+      await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent('New letter'), { timeout: 2000 })
+      await pause(700)
+      await expect(screen.getByRole('tooltip')).toHaveTextContent('New letter')
+    }
+    await userEvent.hover(button)
+    await onlyItsOwn()
+    await userEvent.unhover(button)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    await userEvent.tab()
+    await expect(button).toHaveFocus()
+    await onlyItsOwn()
+  },
+}
+
 const fitBox: CSSProperties = { display: 'block', width: 'fit-content', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', letterSpacing: '0.13px' }
 
 const fittedName = (label: string) => `${FIT_NAME}, ${label}`

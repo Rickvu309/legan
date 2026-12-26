@@ -135,7 +135,7 @@ const TreeRow = memo(function TreeRow({
     {open !== undefined && <Icon name="caretDown" className={'chev' + (open ? '' : ' shut')} />}
   </>
   return (
-    <Tooltip label={renaming ? '' : tip} side="right">
+    <Tooltip whileExpanded label={renaming ? '' : tip} side="right">
       <div role="treeitem" className={classes} data-row={rowKey} data-state={status ? true : undefined} tabIndex={reach} aria-label={name} aria-level={level} aria-posinset={position} aria-setsize={size}
         aria-expanded={open} aria-selected={item ? selected : undefined} aria-describedby={emptyId}
         style={{ '--depth': depth } as CSSProperties}>

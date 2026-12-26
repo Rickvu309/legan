@@ -38,9 +38,8 @@
 .board-card.wraps .board-card-title { align-items: flex-start; line-height: 18px; }
 .board-card.wraps .board-card-title > :last-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: normal; overflow-wrap: anywhere; }
 .board-card-chips, .board-card-foot { margin-block-start: var(--space-1); }
-.board-card-chips > .chip { background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule); max-width: 100%; }
-.board-card-chips > button.chip:is(:hover, [aria-expanded=true]) { color: var(--heading); background: var(--hover-control); }
-.board-card-chips > .chip > span:last-child { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
+.board-card-chips .chip { background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule); max-width: 100%; }
+.board-card-chips button.chip:is(:hover, [aria-expanded=true]) { color: var(--heading); background: var(--hover-control); }
 .board-card-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); }
 .board-card-foot { font-weight: var(--weight-normal); font-size: var(--text-xs); color: var(--caption); }
 

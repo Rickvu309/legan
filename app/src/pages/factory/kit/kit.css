@@ -45,8 +45,8 @@
 .fac-ref { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; padding: var(--space-1) var(--space-2); border-radius: var(--r-item); font-size: var(--text-sm); }
 .fac-ref:hover { background: var(--hover-row); }
 .fac-ref-id { flex: none; color: var(--muted); }
-.fac-ref-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--heading); }
-.fac-ref-end { flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--type-caption); color: var(--muted); }
+.fac-ref-title { flex: 1; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--heading); }
+.fac-ref-end { flex: 0 1 auto; min-width: 0; max-width: 50%; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; font: var(--type-caption); color: var(--muted); }
 
 .fac-ni-name { padding-inline-start: var(--space-2); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
 .fac-ni-fields { overflow-y: auto; }
@@ -56,7 +56,7 @@
 .fac-ni-error { margin-top: var(--space-2); padding-inline: var(--space-5); font-size: var(--text-sm); color: var(--error-text); overflow-wrap: anywhere; }
 
 .crumb-label > .fac-crumb:only-child { display: inline-flex; align-items: baseline; vertical-align: top; gap: var(--space-2); min-width: 0; max-width: 100%; }
-.fac-crumb-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fac-crumb-title { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .fac-crumb-key { flex: none; font-weight: var(--weight-normal); color: var(--caption); }
 @container fac-module (max-width: 560px) {
   .fac-crumb-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
