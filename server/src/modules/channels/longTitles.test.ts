@@ -4,8 +4,8 @@ import { an, settleAll, texts } from './testing/chatting.ts'
 import { sendEmail } from './testing/support.ts'
 import { atWork } from './testing/working.ts'
 
-const LONG = `${'Sales plan for the first quarter of the year with all teams'.slice(0, 58)}😀😀 and more`
-const SHOWN = 'Sales plan for the first quarter of the year with all team…'
+const LONG = `Sales plan for ${'x'.repeat(43)}😀😀 and more`
+const SHOWN = `Sales plan for ${'x'.repeat(43)}…`
 
 test('a long title with an emoji where it is shortened goes out on Telegram, from “Got it” to the result', async t => {
   const { s, accountId, computer, claimed, write } = await atWork(t)

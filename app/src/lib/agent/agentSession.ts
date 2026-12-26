@@ -73,7 +73,7 @@ export function createSession({ id, issue = null, document = null, project = nul
 
 export function sessionState(session: Pick<AgentSession, 'runs' | 'activities'>): ShownState {
   const run = latestRun(session)
-  const last = session.activities.at(-1)
+  const last = session.activities.findLast(a => !a.about)
   if (isLive(run)) return notStarted(run) ? 'pending' : run!.state === 'stopping' ? 'stopping' : 'active'
   if (run?.state === 'lost') return 'lost'
   if (!last) return 'pending'

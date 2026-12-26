@@ -199,6 +199,10 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           const opened = await stored.open(thread.accountId, file.fileId)
           if (opened) attachments.push({ filename: file.name, content: await kit.bytesOf(opened.stream), contentType: opened.meta.contentType })
         }
+        if (!payload.closed && (await outgoing.isClosed?.())) {
+          await kit.refused(key)
+          return 'cut'
+        }
         await platform.mail.send({
           to: payload.to,
           from: c.taskEmailFrom,

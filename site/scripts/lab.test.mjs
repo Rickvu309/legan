@@ -55,7 +55,8 @@ test('an entry that breaks what the page promises about its stage stops the buil
 
 test('every link of the page is a full address or a place on the page', () => {
   const links = [...page([sample]).matchAll(/href="([^"]*)"/g)].map(([, href]) => href)
-  assert.equal(links.filter(href => href === 'https://legan.app/login').length, 2)
+  assert.equal(links.filter(href => href === 'https://legan.app/login').length, 1)
+  assert.equal(links.filter(href => href === 'https://legan.app/signup').length, 1)
   for (const href of links) assert.match(href, /^(https:\/\/|#|\/favicon\.svg$|\/fonts\/)/)
 })
 

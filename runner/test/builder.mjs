@@ -20,7 +20,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => { out({ type: 'system
 `
 export const TOKENS = { total: { haiku: { fresh: 5, cached: 11, written: 13, output: 7 } } }
 export const FIX = "fs.writeFileSync('src/sum.js', 'export const sum = (a, b) => a + b\\n'); done('Fixed sum.')"
-export const plainly = { problem: async () => null, contained: (command, { folder, env }) => ({ file: '/bin/sh', args: ['-c', command], cwd: folder, env: { ...process.env, ...env } }) }
+export const plainly = { problem: async () => null, codexProblem: async () => null, contained: (command, { folder, env }) => ({ file: '/bin/sh', args: ['-c', command], cwd: folder, env: { ...process.env, ...env } }) }
 export const editOnly = { ...plainly, problem: async () => 'No sandbox in this test.' }
 
 export async function builder(t, { checks = [], install, files, sourceIn = repository, ...options } = {}) {

@@ -26,7 +26,7 @@ on:
         type: string
         default: ''
       copies:
-        description: The copies to run side by side, the JSON list 1 to n that node ci/dev.mjs remote --repeat n sends
+        description: The job numbers 1 to n for remote --repeat n or --machines n
         required: false
         type: string
         default: '[1]'
@@ -51,9 +51,11 @@ jobs:
         copy: ${{ fromJSON(inputs.copies || '[1]') }}
     timeout-minutes: 45
     env:
+      LEGAN_REAL_PROCESS_TESTS: '1'
       REMOTE_TASK: ${{ inputs.task }}
       REMOTE_OPTIONS: ${{ inputs.options }}
       REMOTE_SHA: ${{ inputs.sha }}
+      REMOTE_COPY: ${{ matrix.copy }}
       REMOTE_COPIES: ${{ inputs.copies || '[1]' }}
       REMOTE_OUT: ${{ github.workspace }}/remote-out
       CI_ARTIFACTS_DIR: ${{ github.workspace }}/remote-out/failures
@@ -71,7 +73,7 @@ jobs:
         with:
           browser: ${{ steps.plan.outputs.browser }}
           playwright-version: ${{ env.PLAYWRIGHT }}
-          cache-scope: ${{ contains(steps.plan.outputs.install, 'site') && 'app-server-site' || (contains(steps.plan.outputs.install, 'server') && 'app-server' || 'app') }}
+          cache-scope: ${{ steps.plan.outputs.scope }}
       - if: contains(fromJSON('["storybook","stories","a11y","parity"]'), inputs.task)
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:

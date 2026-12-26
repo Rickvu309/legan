@@ -1,7 +1,7 @@
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
 import { useEffect, useState } from 'react'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, AiSource, Computer, Hub, HubAccount, HubBecause, MachineRepository, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentAccount, AiSource, Computer, Hub, HubAccount, HubBecause, HubUse, MachineRepository, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, DesignSystemProvider, OverlayHost } from '../../../design-system/index.ts'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
 import { BuildWith, TargetNote } from './BuildWith.tsx'
@@ -47,6 +47,7 @@ type Scene = {
   width?: number
   last?: WorkOrder['target']
   hub?: Hub
+  use?: HubUse
   stoodIn?: HubBecause
 }
 
@@ -83,7 +84,7 @@ function Stage({ scene: next }: { scene: Scene }) {
     }
     scene.fail = next.fail ?? false
     reset()
-    update({ computers: next.computers, agentAccounts: next.accounts, aiSources: next.addresses ?? [], hubs: next.hub ? [next.hub] : [], workOrders: [next.order, ...(next.last ? [{ ...order(next.last), id: 'order-0', key: 'WO-0' }] : [])] })
+    update({ computers: next.computers, agentAccounts: next.accounts, aiSources: next.addresses ?? [], hubs: next.hub ? [next.hub] : [], hubUses: next.use ? [next.use] : [], workOrders: [next.order, ...(next.last ? [{ ...order(next.last), id: 'order-0', key: 'WO-0' }] : [])] })
     setReady(true)
     return () => { standIn.answer = before; reset() }
   }, [next])
@@ -257,6 +258,53 @@ export const ThroughAHub: Story = {
     await waitFor(() => expect(getState().workOrders?.[0]?.target).toEqual({ machine: 'studio', account: THROUGH, model: null }), { timeout: 5000 })
     await expect(await c.findByText('Hub on Workstation')).toBeVisible()
     await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+  },
+}
+
+const USE: HubUse = { id: 'studio', machine: 'studio', mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }
+const OF_MIRA = { machine: 'studio', account: 'claude/hub/guest_1', model: null }
+
+export const ThroughAnotherPersonsHub: Story = {
+  name: 'Another person’s hub is chosen only after a yes',
+  args: { scene: { ...both, order: order(chosen), use: USE } },
+  beforeEach: () => { localStorage.removeItem('legan.hubs.agreed') },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+    const choose = async () => {
+      await userEvent.click(c.getByRole('button', { name: /Account/ }))
+      await userEvent.click(within(await screen.findByRole('menu', { name: 'Account' })).getByText('Claude Code, through Mira’s hub'))
+      return within(await screen.findByRole('dialog', { name: 'Use Mira’s hub?' }))
+    }
+    await userEvent.click((await choose()).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await expect(getState().workOrders?.[0]?.target).toEqual(chosen)
+    await userEvent.click((await choose()).getByRole('button', { name: 'Use this hub' }))
+    await waitFor(() => expect(getState().workOrders?.[0]?.target).toEqual(OF_MIRA), { timeout: 5000 })
+    await expect(await c.findByText('Mira’s hub')).toBeVisible()
+    await expect(await c.findByText('Mira’s hub uses an API key, so its owner pays for your use.')).toBeVisible()
+  },
+}
+
+export const AnotherPersonsHubRefused: Story = {
+  name: 'A work order set to another person’s hub shows the usual account when that hub no longer lets the computer in',
+  args: { scene: { computers: [STUDIO], accounts: [HERE], order: order(OF_MIRA), use: { ...USE, state: 'refused' } } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Claude Code Max')).toBeVisible()
+    await waitFor(() => expect(c.getByRole('button', { name: 'Build' })).toBeEnabled())
+    await expect(getState().workOrders?.[0]?.target).toEqual(OF_MIRA)
+  },
+}
+
+export const AnotherPersonsHubLimited: Story = {
+  name: 'A work order keeps another person’s hub while the limit there is reached, and says until when',
+  args: { scene: { computers: [STUDIO], accounts: [HERE], order: order(OF_MIRA), use: { ...USE, limited: { until: '2999-01-01T12:00:00+07:00' } } } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Mira’s hub')).toBeVisible()
+    await expect(await c.findByText(/^Your limit on Mira’s hub is reached until .+\./)).toBeVisible()
+    await expect(getState().workOrders?.[0]?.target).toEqual(OF_MIRA)
   },
 }
 

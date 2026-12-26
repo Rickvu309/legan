@@ -200,6 +200,10 @@ export function changes(key: SyncedKey, prev: unknown, next: unknown): Change[] 
     for (const f of Object.keys(n.data)) if (n.data[f] !== undefined && !same(p.data[f], n.data[f])) fields[f] = n.data[f]
     out.push({ op: 'patch', collection: n.collection, id: n.id, data: plain(fields) })
   }
-  for (const [k, p] of before) if (!after.has(k)) out.push({ op: 'delete', collection: p.collection, id: p.id })
+  for (const [k, p] of before) {
+    if (after.has(k)) continue
+    if (FOLDS[key] && isData(next) && next[p.id] !== undefined && 'value' in p.data) out.push({ op: 'put', collection: p.collection, id: p.id, data: { value: [] } })
+    else out.push({ op: 'delete', collection: p.collection, id: p.id })
+  }
   return out
 }

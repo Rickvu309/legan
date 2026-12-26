@@ -9,6 +9,7 @@ import { nfc } from '../../platform/whole.ts'
 import { blockRuns, inlineFields, markOfTag, MARK_ORDER, openMarks, pushRun, safeHref, tableFields, tableRuns, textOf, withoutControls, type Mark, type Run } from './inline.ts'
 import { LIMITS, problem, problemsOf, type Block, type DocumentBody, type Result } from './model.ts'
 import { DocumentBodySchema } from './schemas.ts'
+import { underlinedHeadings } from './underline.ts'
 
 type Root = ReturnType<typeof fromMarkdown>
 type RootContent = Root['children'][number]
@@ -29,7 +30,7 @@ export type MarkdownToBlocksOptions = {
 
 function parseTree(markdown: string): Root {
   return fromMarkdown(markdown, {
-    extensions: [gfmTable(), gfmStrikethrough(), gfmTaskListItem()],
+    extensions: [gfmTable(), gfmStrikethrough(), gfmTaskListItem(), underlinedHeadings],
     mdastExtensions: [gfmTableFromMarkdown(), gfmStrikethroughFromMarkdown(), gfmTaskListItemFromMarkdown()],
   })
 }
@@ -40,30 +41,47 @@ const HTML_ENDS = /<!--|<\?|<!\[CDATA\[|<!(?=[a-zA-Z])|(?:--!?|\?|\]\])?>/g
 const OPENED_BY: Record<string, string> = { '-->': '<!--', '?>': '<?', ']]>': '<![CDATA[' }
 const emptyCount = () => ({ depth: 0, brackets: 0, delimiters: 0, html: new Map<string, number>() })
 
-function guard(markdown: string): string | null {
-  if (Buffer.byteLength(markdown, 'utf8') > LIMITS.markdownBytes) return `is larger than ${LIMITS.markdownBytes / 1_000_000} MB`
-  const lines = markdown.split('\n')
-  let fence: string | null = null
-  let block = emptyCount()
-  for (let n = 0; n < lines.length; n++) {
-    const line = lines[n] as string
-    const where = `line ${n + 1}`
-    const indent = /^[ \t]*/.exec(line)?.[0].replace(/\t/g, '    ').length ?? 0
-    if (indent > LIMITS.markdownIndent) return `${where} is indented more than ${LIMITS.markdownIndent} spaces`
-    let rest = line
-    let depth = 0
-    for (let m = CONTAINER.exec(rest); m; m = CONTAINER.exec(rest)) {
-      if (++depth > LIMITS.markdownQuoteDepth) return `${where} nests quotes or lists more than ${LIMITS.markdownQuoteDepth} levels deep`
+type Refusal = { line: number; says: string }
+
+function nestedTooDeep(lines: readonly string[]): Refusal | null {
+  for (const [line, text] of lines.entries()) {
+    const indent = /^[ \t]*/.exec(text)?.[0].replace(/\t/g, '    ').length ?? 0
+    if (indent > LIMITS.markdownIndent) return { line, says: `is indented more than ${LIMITS.markdownIndent} spaces` }
+    let rest = text
+    for (let depth = 0, m = CONTAINER.exec(rest); m; m = CONTAINER.exec(rest)) {
+      if (++depth > LIMITS.markdownQuoteDepth) return { line, says: `nests quotes or lists more than ${LIMITS.markdownQuoteDepth} levels deep` }
       rest = rest.slice(m[0].length)
     }
-    const marker = /^[ \t]*(`{3,}|~{3,})/.exec(rest)?.[1]
-    if (fence) {
-      if (marker && marker[0] === fence[0] && marker.length >= fence.length && !rest.trim().slice(marker.length).trim()) fence = null
-      continue
-    }
-    if (marker) { fence = marker; continue }
-    if (!line.trim()) { block = emptyCount(); continue }
-    const count = /^\s*\|/.test(rest) ? emptyCount() : block
+  }
+  return null
+}
+
+const INLINE = ['attention', 'autolink', 'characterEscape', 'characterReference', 'codeText', 'hardBreakEscape', 'htmlText', 'labelEnd', 'labelStartImage', 'labelStartLink']
+
+type Kind = 'code' | 'row'
+
+function linesApart(lines: readonly string[]): Map<number, Kind> {
+  const source = lines.join('\n')
+  const apart = new Map<number, Kind>()
+  const visit = (node: Nodes) => {
+    const { start, end } = node.position ?? {}
+    const kind = node.type === 'table' ? 'row' : node.type === 'code' ? 'code' : null
+    if (!kind) { if ('children' in node) node.children.forEach(visit); return }
+    if (start && end) for (let line = start.line; line <= end.line; line++) apart.set(line - 1, kind)
+  }
+  visit(fromMarkdown(source, { extensions: [gfmTable(), underlinedHeadings, { disable: { null: INLINE } }], mdastExtensions: [gfmTableFromMarkdown()] }))
+  return apart
+}
+
+const ITEM = /^ {0,3}[-+*] {1,4}[^ \t]/
+
+function crowded(lines: readonly string[], apart: ReadonlyMap<number, Kind>): Refusal | null {
+  let block = emptyCount()
+  for (const [n, line] of lines.entries()) {
+    if (!line.trim() || apart.get(n) === 'code') { block = emptyCount(); continue }
+    if (apart.get(n) === 'row' || ITEM.test(line)) block = emptyCount()
+    const count = apart.get(n) === 'row' ? emptyCount() : block
+    const refusal = (says: string): Refusal => ({ line: n, says })
     for (const [end] of line.matchAll(HTML_ENDS)) {
       if (end.endsWith('>')) {
         count.html.delete('<!')
@@ -71,23 +89,43 @@ function guard(markdown: string): string | null {
         continue
       }
       const opened = (count.html.get(end) ?? 0) + 1
-      if (opened > LIMITS.markdownOpenHtmlPerParagraph) return `${where} opens more than ${LIMITS.markdownOpenHtmlPerParagraph} HTML comments or instructions in a paragraph without closing them`
+      if (opened > LIMITS.markdownOpenHtmlPerParagraph) return refusal(`opens more than ${LIMITS.markdownOpenHtmlPerParagraph} HTML comments or instructions in a paragraph without closing them`)
       count.html.set(end, opened)
     }
     for (let i = 0; i < line.length; i++) {
       const c = line[i]
       if (c === '\\') i++
       else if (c === '[') {
-        if (++count.depth > LIMITS.markdownBracketDepth) return `${where} opens more than ${LIMITS.markdownBracketDepth} square brackets without closing them`
-        if (++count.brackets > LIMITS.markdownBracketsPerParagraph) return `${where} takes a paragraph past ${LIMITS.markdownBracketsPerParagraph} square brackets`
+        if (++count.depth > LIMITS.markdownBracketDepth) return refusal(`opens more than ${LIMITS.markdownBracketDepth} square brackets without closing them`)
+        if (++count.brackets > LIMITS.markdownBracketsPerParagraph) return refusal(`takes a paragraph past ${LIMITS.markdownBracketsPerParagraph} square brackets`)
       }
       else if (c === ']' && count.depth > 0) count.depth--
       else if ((c === '*' || c === '_' || c === '~') && ++count.delimiters > LIMITS.markdownDelimitersPerParagraph) {
-        return `${where} takes a paragraph past ${LIMITS.markdownDelimitersPerParagraph} unescaped * _ ~ characters`
+        return refusal(`takes a paragraph past ${LIMITS.markdownDelimitersPerParagraph} unescaped * _ ~ characters`)
       }
     }
   }
   return null
+}
+
+export function pastLimit(lines: readonly string[], first = 0): Refusal | null {
+  let found = crowded(lines, new Map())
+  for (let end = first; found && end < lines.length;) {
+    end = Math.max(found.line + 2, end * 8)
+    if (end * 2 > lines.length) end = lines.length
+    found = crowded(lines, linesApart(lines.slice(0, end)))
+    if (found && found.line < end - 1) break
+  }
+  return found
+}
+
+function guard(markdown: string): string | null {
+  if (Buffer.byteLength(markdown, 'utf8') > LIMITS.markdownBytes) return `is larger than ${LIMITS.markdownBytes / 1_000_000} MB`
+  const lines = markdown.split('\n')
+  const nested = nestedTooDeep(lines)
+  const readable = nested ? lines.slice(0, nested.line) : lines
+  const found = pastLimit(readable) ?? nested
+  return found && `line ${found.line + 1} ${found.says}`
 }
 
 type Walk = { src: string; defs: Map<string, string>; out: Draft[] }
