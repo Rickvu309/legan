@@ -1,4 +1,4 @@
-import type { InboundId, Platform, Tx } from '../../platform/index.ts'
+import type { AccountId, InboundId, Platform, Tx } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { Channels } from './channel.ts'
 import { noticeKey, replyKey, tellKey, waitingKey } from './keys.ts'
@@ -34,10 +34,14 @@ export const removeRawFile = ({ db, files }: Pick<Platform, 'db' | 'files'>, { k
 const TOGETHER = '(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null))'
 const ONE_MESSAGE = "(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null and kind is distinct from 'step'))"
 
+async function lockInbound(tx: Tx, accountId: AccountId, which: readonly string[] | null): Promise<void> {
+  await tx.query(`select 1 from channels_inbound where account_id = $1 and ($2::text[] is null or ${TOGETHER}) order by seq for update`, [accountId, which])
+}
+
 const forgetting = ({ clock, outbox }: Pick<Platform, 'clock' | 'outbox'>): Sent['forget'] => async (tx, accountId, keys) => {
   const now = clock.now()
   const which = keys === 'all' ? null : keys
-  await tx.query(`select 1 from channels_inbound where account_id = $1 and ($2::text[] is null or ${TOGETHER}) order by seq for update`, [accountId, which])
+  await lockInbound(tx, accountId, which)
   if (which) {
     await tx.query(
       `update channels_inbound set joined_to = null where account_id = $1 and status = 'accepted' and joined_to in (
@@ -69,5 +73,6 @@ export const createSent = (platform: Pick<Platform, 'clock' | 'outbox'>, channel
       ...runs.flatMap(run => [waitingKey(run), replyKey(run), ...channels.all().map(([channel]) => replyKey(run, channel))]),
     ]
   },
+  lock: (tx, accountId) => lockInbound(tx, accountId, null),
   forget: forgetting(platform),
 })
