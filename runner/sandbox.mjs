@@ -54,12 +54,20 @@ export function codexFix({ restricted, starts, bwrap, installed, strict, shipped
   }
 }
 
+export function switchedOff(look = lstatSync) {
+  try {
+    return !!look(SWITCHED_OFF, { throwIfNoEntry: false })
+  } catch {
+    return false
+  }
+}
+
 async function codexState() {
   if (process.platform !== 'linux') return null
   const bwrap = firstBwrap()
   return codexFix({
     restricted: restrictsMe(), bwrap, installed: !!bwrap && realpathSync(bwrap) === BWRAP, starts: !!bwrap && !(await quiet(bwrap, START)).failed,
-    strict: existsSync(STRICT_PROFILE), shipped: existsSync(SHIPPED_PROFILE), off: !!lstatSync(SWITCHED_OFF, { throwIfNoEntry: false }), apt: existsSync('/usr/bin/apt-get'),
+    strict: existsSync(STRICT_PROFILE), shipped: existsSync(SHIPPED_PROFILE), off: switchedOff(), apt: existsSync('/usr/bin/apt-get'),
   })
 }
 

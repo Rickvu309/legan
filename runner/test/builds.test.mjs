@@ -7,7 +7,7 @@ import { buildArgs, buildEnv, buildProblem, localAgent } from '../agents.mjs'
 import { branchOf } from '../git.mjs'
 import { runCheck } from '../checks.mjs'
 import { repo } from '../repos.mjs'
-import { codexFix, contained, linuxFix, told } from '../sandbox.mjs'
+import { codexFix, contained, linuxFix, switchedOff, told } from '../sandbox.mjs'
 import { claimFolder } from '../place.mjs'
 import { build, forgetOld, parseChanges } from '../work.mjs'
 import { TOKENS, FIX, SLOW_BUILD, UNIX, builder as anyBuilder, editOnly, plainly } from './builder.mjs'
@@ -798,6 +798,11 @@ test('when only Codex is stopped, the steps load Ubuntu’s own rule and install
   assert.match(codexSteps({ bwrap: null, installed: false }).change, /^The commands below change this computer: they install bubblewrap and apparmor-profiles from Ubuntu, and load Ubuntu’s own rule/)
   for (const state of [{}, { strict: true }, { shipped: true }, { bwrap: null, installed: false }]) assert.doesNotMatch(codexSteps(state).fix.join(), /unconfined|socat/)
   assert.deepEqual(codexSteps({ apt: false }).fix, ['https://learn.chatgpt.com/docs/sandboxing'])
+})
+
+test('Ubuntu’s rule counts as switched off only where its entry is seen', () => {
+  const refused = () => { throw Object.assign(new Error('made up'), { code: 'EACCES' }) }
+  assert.deepEqual([() => ({}), () => undefined, refused].map(look => switchedOff(look)), [true, false, false])
 })
 
 test('no steps for Codex are shown where Ubuntu doesn’t stop it, or where they couldn’t help', () => {
