@@ -592,51 +592,45 @@ function returnedExprs(fn) {
   return out
 }
 
-const astCache = new Map()
-function parseProduct(f) {
-  if (!astCache.has(f)) {
+let productFindings
+function checkProduct() {
+  if (productFindings) return productFindings
+  const selectors = [], nullValues = []
+  for (const f of productCode) {
+    if (/\.(?:stories|test)\.[jt]sx?$/.test(f)) continue
+    const code = read(f)
+    if (!/useStore|Select|\\u/.test(code)) continue
     const plugins = ['jsx', ...(f.endsWith('.ts') || f.endsWith('.tsx') ? ['typescript'] : [])]
+    let ast
     try {
-      astCache.set(f, parseBabel(read(f), { sourceType: 'module', plugins }))
+      ast = parseBabel(code, { sourceType: 'module', plugins })
     } catch {
-      astCache.set(f, null)
+      continue
     }
-  }
-  return astCache.get(f)
-}
-
-rule('store/no-allocating-selector', 'error', 'useStore selectors must return existing store values or primitives; deriving a fresh array or object inside useStore causes an infinite render loop. Derive with useMemo outside useStore.', report => {
-  for (const f of productCode) {
-    if (/\.(?:stories|test)\.[jt]sx?$/.test(f)) continue
-    const ast = parseProduct(f)
-    if (!ast) continue
     walkAst(ast.program, node => {
-      if (node.type !== 'CallExpression' || node.callee?.type !== 'Identifier' || node.callee.name !== 'useStore') return
-      const fn = node.arguments?.[0]
-      if (!fn || (fn.type !== 'ArrowFunctionExpression' && fn.type !== 'FunctionExpression')) return
-      if (returnedExprs(fn).some(allocatesRef)) {
-        report(f, node.loc?.start.line ?? 0, 'useStore selector allocates a new array or object reference; select the raw slice and derive with useMemo')
+      if (node.type === 'CallExpression' && node.callee?.type === 'Identifier' && node.callee.name === 'useStore') {
+        const fn = node.arguments?.[0]
+        if (!fn || (fn.type !== 'ArrowFunctionExpression' && fn.type !== 'FunctionExpression')) return
+        if (returnedExprs(fn).some(allocatesRef)) selectors.push([f, node.loc?.start.line ?? 0])
       }
-    })
-  }
-})
-
-rule('ds/select-no-null-value', 'error', 'Select coerces option values with String(o.value); pass non-null string sentinel values (for example "all") instead of null or undefined.', report => {
-  for (const f of productCode) {
-    if (/\.(?:stories|test)\.[jt]sx?$/.test(f)) continue
-    const ast = parseProduct(f)
-    if (!ast) continue
-    walkAst(ast.program, node => {
       if (node.type !== 'JSXOpeningElement' || node.name?.type !== 'JSXIdentifier' || node.name.name !== 'Select') return
       for (const attr of node.attributes ?? []) {
         if (attr.type !== 'JSXAttribute' || attr.name?.type !== 'JSXIdentifier' || attr.name.name !== 'value') continue
         const expr = attr.value?.type === 'JSXExpressionContainer' ? attr.value.expression : null
-        if (expr?.type === 'NullLiteral' || (expr?.type === 'Identifier' && expr.name === 'undefined')) {
-          report(f, attr.loc?.start.line ?? 0, 'Select passed null or undefined value; use an explicit string sentinel value instead')
-        }
+        if (expr?.type === 'NullLiteral' || (expr?.type === 'Identifier' && expr.name === 'undefined')) nullValues.push([f, attr.loc?.start.line ?? 0])
       }
     })
   }
+  productFindings = { selectors, nullValues }
+  return productFindings
+}
+
+rule('store/no-allocating-selector', 'error', 'useStore selectors must return existing store values or primitives; deriving a fresh array or object inside useStore causes an infinite render loop. Derive with useMemo outside useStore.', report => {
+  for (const [file, line] of checkProduct().selectors) report(file, line, 'useStore selector allocates a new array or object reference; select the raw slice and derive with useMemo')
+})
+
+rule('ds/select-no-null-value', 'error', 'Select coerces option values with String(o.value); pass non-null string sentinel values (for example "all") instead of null or undefined.', report => {
+  for (const [file, line] of checkProduct().nullValues) report(file, line, 'Select passed null or undefined value; use an explicit string sentinel value instead')
 })
 
 const SOURCE_OWNER = join(SRC, 'lib', 'triage.ts')
