@@ -62,8 +62,8 @@ export type ActivityLink = { label: string; to: string }
 export type Delivery = {
   channel: string
   what: 'result' | 'question' | 'stopped' | 'failed'
-  outcome: 'sent' | 'not_sent' | 'unknown'
-  reason: 'not_connected' | 'refused' | 'lost_contact' | null
+  outcome: 'sent' | 'part' | 'not_sent' | 'unknown'
+  reason: 'not_connected' | 'refused' | 'lost_contact' | 'held_back' | null
 }
 
 export type ActivityReply = {
