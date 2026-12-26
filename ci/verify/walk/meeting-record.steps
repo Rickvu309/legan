@@ -24,7 +24,7 @@ click button Use a tool
 click menuitem ~Meeting record from notes
 find group Meeting record from notes
 in group Meeting record from notes: fill textbox Meeting notes = {stand-in:meeting} We open on 6 March, that is decided. Linh calls the builder about the shelves by 20 January. That is the only next step.
-in group Meeting record from notes: fill textbox Meeting date = 12 January
+in group Meeting record from notes: fill textbox ~Meeting date = 12 January
 in group Meeting record from notes: click button Start
 wait run settled done
 note walk step 4: the person declines the proposed issue, takes that back, and no issue is made by itself
