@@ -173,13 +173,17 @@ export function Choose({ env = browser, apps = CHOICES }: { env?: ChooseEnv; app
 
 function Account({ ready, onLogOut }: { ready: Ready | null; onLogOut: () => void }) {
   const menu = usePopover()
+  const help = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (menu.open) help.current?.focus({ preventScroll: true })
+  }, [menu.open])
   const name = ready?.workspace.name ?? 'Account'
   return (
     <footer className="choose-footer">
       <h2 aria-label={name}>
         <Button ref={menu.ref} className="choose-account" kind="ghost" size="lg" onClick={menu.toggle}
           aria-haspopup="dialog" aria-expanded={menu.open} aria-label={ready ? 'Account: ' + name : name}>
-          {ready && <span className="choose-avatar" aria-hidden="true">{Array.from(name)[0]?.toUpperCase()}</span>}
+          {ready && <span className="choose-avatar" aria-hidden="true" data-initial={Array.from(name)[0]?.toUpperCase()} />}
           <bdi>{name}</bdi>
           <Icon name="chevronRight" size={12} />
         </Button>
@@ -189,7 +193,7 @@ function Account({ ready, onLogOut }: { ready: Ready | null; onLogOut: () => voi
           <Text size="md" weight="medium" tone="heading"><bdi>{name}</bdi></Text>
           {ready.email && <Text weight="regular" tone="muted"><bdi>{ready.email}</bdi></Text>}
         </Stack>}
-        <Button kind="ghost" size="lg" href={docsUrl('home')}>Help</Button>
+        <Button ref={help} kind="ghost" size="lg" href={docsUrl('home')}>Help</Button>
         <Button kind="ghost" size="lg" onClick={() => { menu.close(); onLogOut() }}>Log out</Button>
       </Popover>}
     </footer>
