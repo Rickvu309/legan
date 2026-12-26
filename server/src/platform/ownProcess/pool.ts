@@ -7,12 +7,13 @@ import { fileURLToPath } from 'node:url'
 import { REPLY_FD, REPLY_HEAD_BYTES, REQUEST_HEAD_BYTES } from './frame.ts'
 
 type PoolLimits = { ms: number; memoryMb: number; replyBytes: number; concurrent: number; dataMb?: number }
-type Program<T> = { args: readonly string[]; home: { cwd: string; env: Record<string, string> }; limits: PoolLimits; read: (body: Buffer) => T | null }
+type Program<T> = { args: readonly string[]; home: { cwd: string; env: Record<string, string> }; limits: PoolLimits; read: (body: Buffer) => T | null; once?: boolean }
 export type Ran<T> = { answer: T } | { ended: string; lastMb: number }
 type Run<T> = (kind: string, bytes: Uint8Array, ms?: number) => Promise<Ran<T>>
 
 const IDLE_MS = 30_000
 const MEMORY_CHECK_MS = 200
+const THREADS_OF_NODE = 4
 const MAX_JOB = 2 ** 32
 const HERE = import.meta.dirname
 
@@ -27,12 +28,12 @@ type Worker<T> = {
   dead: boolean
 }
 
-export function confined(program: string, installed: string): string[] {
+export function confined(program: string, installed: string, options: readonly string[]): string[] {
   const own = dirname(program)
   const found = realpathSync(fileURLToPath(installed))
   const modules = found.slice(0, found.lastIndexOf(`${sep}node_modules${sep}`) + `${sep}node_modules`.length)
   const mayRead = [own, HERE, resolve(HERE, '../whole.ts'), modules, join(dirname(modules), 'package.json')]
-  return ['--permission', '--allow-worker', '--no-experimental-sqlite', ...mayRead.map(path => `--allow-fs-read=${path}`), program]
+  return ['--permission', '--no-experimental-sqlite', ...options, ...mayRead.map(path => `--allow-fs-read=${path}`), program]
 }
 
 async function memoryMb(pid: number): Promise<number> {
@@ -40,13 +41,13 @@ async function memoryMb(pid: number): Promise<number> {
   return Number(/RssAnon:\s+(\d+)/.exec(status)?.[1] ?? 0) / 1024
 }
 
-const UNDER_LIMIT = 'ulimit -d "$0" 2>/dev/null; unset PWD OLDPWD SHLVL _; exec "$@"'
+const UNDER_LIMIT = 'ulimit -d "$0" && { [ "$1" = 0 ] || { ulimit -S -t "$1" && ulimit -H -t "$(($1 + 1))"; }; } && { /usr/bin/prlimit --pid $$ --core=1:1 || [ "$(ulimit -H -c)" = 0 ]; } || exit 126; shift; unset PWD OLDPWD SHLVL _; exec "$@"'
 
 const NOT_FOUND_BY_SHELL: ReadonlySet<number | null> = new Set([126, 127])
 
-function commandOf(args: readonly string[], dataMb: number | undefined): [string, readonly string[]] {
+function commandOf(args: readonly string[], dataMb: number | undefined, seconds: number): [string, readonly string[]] {
   if (dataMb === undefined || process.platform !== 'linux') return [process.execPath, args]
-  return ['/bin/sh', ['-c', UNDER_LIMIT, String(dataMb * 1024), process.execPath, ...args]]
+  return ['/bin/sh', ['-c', UNDER_LIMIT, String(dataMb * 1024), String(seconds), process.execPath, ...args]]
 }
 
 function hold({ process: child, input, output }: Pick<Worker<unknown>, 'process' | 'input' | 'output'>, awake: boolean) {
@@ -56,7 +57,7 @@ function hold({ process: child, input, output }: Pick<Worker<unknown>, 'process'
   }
 }
 
-export function createPool<T>({ args, home, limits, read }: Program<T>): Run<T> {
+export function createPool<T>({ args, home, limits, read, once = false }: Program<T>): Run<T> {
   const idle: Worker<T>[] = []
   const queue: Job<T>[] = []
   let total = 0
@@ -109,12 +110,12 @@ export function createPool<T>({ args, home, limits, read }: Program<T>): Run<T> 
     if (size > limits.replyBytes) return end(worker, 'too_long')
     if (active.held < REPLY_HEAD_BYTES + size) return
     const answer = active.held === REPLY_HEAD_BYTES + size ? read(Buffer.concat(active.chunks).subarray(REPLY_HEAD_BYTES)) : null
-    finish(worker, answer === null ? { ended: 'unreadable_reply', lastMb: worker.lastMb } : { answer }, answer !== null)
+    finish(worker, answer === null ? { ended: 'unreadable_reply', lastMb: worker.lastMb } : { answer }, answer !== null && !once)
   }
 
   function start(): ChildProcess | null {
     try {
-      const [command, given] = commandOf(args, limits.dataMb)
+      const [command, given] = commandOf(args, limits.dataMb, once ? Math.ceil(limits.ms / 1000) * THREADS_OF_NODE : 0)
       const child = spawn(command, given, { ...home, stdio: ['pipe', 'ignore', 'ignore', 'pipe'] })
       child.on('error', () => null)
       if (child.pid) return child

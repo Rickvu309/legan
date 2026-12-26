@@ -7,11 +7,23 @@ export const TIMEOUT = 'timeout'
 export const BUSY = 'busy'
 export const LOST = 'lost'
 export const FAILED = 'failed'
+export const NO_LETTERS = 'no_letters'
 
-export type ConvertReason = typeof OVER_LIMIT | typeof TIMEOUT | typeof BUSY | typeof LOST | typeof FAILED
+export type ConvertReason = typeof OVER_LIMIT | typeof TIMEOUT | typeof BUSY | typeof LOST | typeof FAILED | typeof NO_LETTERS
 
 export type ExportedFile = { fileName: string; contentType: string; bytes: Uint8Array }
 export type ExportOptions = { at?: Date }
+
+export const PDF_TYPE = 'application/pdf'
+
+export class CannotMake extends Error {
+  readonly reason: ConvertReason
+  constructor(reason: ConvertReason, detail: string = reason) {
+    super(detail)
+    this.name = 'CannotMake'
+    this.reason = reason
+  }
+}
 
 export function fileNameFor(title: string, fallback: string, extension: 'docx' | 'pptx' | 'pdf'): string {
   const name = withoutControls(nfc(title ?? '').replace(/[\t\n]/g, ' '))

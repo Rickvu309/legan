@@ -24,9 +24,11 @@ import { fakeAgent } from './fake-agents.mjs'
 import { fakeBackend } from './fake-backend.mjs'
 import { WIDE, eventually, pair, sleep } from './harness.mjs'
 import { WITH_ME, ask, begin, bytesOf, standInProvider } from './hub-provider.mjs'
+import { ciOnly } from './real-processes.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
+const CI_ONLY = ciOnly(POSIX)
 const alive = pid => !!startOfLiving(pid)
 
 async function earlier(t, onTerm = '{}') {
@@ -385,7 +387,7 @@ test('pairing with another account stops a running hub first, lets an open answe
   await assert.rejects(ask(port, message(key)))
 })
 
-test('a number and a port that others have now are not a hub', POSIX, async t => {
+test('a number and a port that others have now are not a hub', CI_ONLY, async t => {
   const here = await desk(t)
   const other = createServer().listen(0, '127.0.0.1')
   t.after(() => other.close())
@@ -534,7 +536,7 @@ describe('one hub at a time, side by side', { concurrency: 2 }, () => {
 })
 
 for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
-  test(`off waits as long as it says, whatever the clock does (${name})`, POSIX, async t => {
+  test(`off waits as long as it says, whatever the clock does (${name})`, CI_ONLY, async t => {
     const here = await desk(t)
     const setClock = ownClock(t)
     const provider = await standInProvider(t, async (_, res) => { await sleep(1500); res.end('{"done":true}') })
@@ -581,7 +583,7 @@ for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
   })
 }
 
-test('a hub that can’t be ended keeps the next one from starting, and status says so', { skip: !OTHERS && 'needs a process of another user' }, async t => {
+test('a hub that can’t be ended keeps the next one from starting, and status says so', ciOnly({ skip: !OTHERS && 'needs a process of another user' }), async t => {
   const here = await desk(t)
   here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
   const theirs = await recordOf(2)

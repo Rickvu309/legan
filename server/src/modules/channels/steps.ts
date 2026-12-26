@@ -1,4 +1,4 @@
-import { HttpError, type AccountId, type FileId, type Platform, type Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type FileId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import { modelName, type MachineChange, type MachineRef, type MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle, RunView, StartInput } from '../runs/index.ts'
@@ -97,8 +97,8 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
     for (const { waits_for: workItemId } of rows) await outbox.add(tx, NEXT_TOPIC, `${machineId}:${workItemId}`, { accountId, workItemId } satisfies NextStep)
   })
 
-  async function wait(inboundId: string, workItemId: string, wordless: boolean): Promise<void> {
-    await db.query("update channels_inbound set waits_for = $2, wordless = $3, outcome = outcome - 'why' where id = $1 and run_id is null", [inboundId, workItemId, wordless])
+  async function wait(inboundId: string, workItemId: string, wordless: boolean, q: Queryable = db): Promise<void> {
+    await q.query("update channels_inbound set waits_for = $2, wordless = $3, outcome = outcome - 'why' where id = $1 and run_id is null", [inboundId, workItemId, wordless])
   }
 
   async function waiting(accountId: AccountId, workItemId: string): Promise<{ messages: number; starting: number }> {
@@ -109,8 +109,8 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
     return rows[0] ?? { messages: 0, starting: 0 }
   }
 
-  async function isAskedAbout(accountId: AccountId, workItemId: string, inboundId: string): Promise<boolean> {
-    const { rows } = await db.query<Waiting>("select id, wordless, step from channels_inbound where account_id = $1 and waits_for = $2 and status <> 'failed' order by seq for share", [accountId, workItemId])
+  async function isAskedAbout(accountId: AccountId, workItemId: string, inboundId: string, q: Queryable = db): Promise<boolean> {
+    const { rows } = await q.query<Waiting>("select id, wordless, step from channels_inbound where account_id = $1 and waits_for = $2 and status <> 'failed' order by seq", [accountId, workItemId])
     const at = rows.findIndex(row => row.id === inboundId)
     if (at < 0 || rows[at]?.step) return true
     const answers = rows.flatMap((row, i) => (row.wordless ? [] : [{ taken: row.step !== null, later: i > at }]))

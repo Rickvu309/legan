@@ -497,7 +497,7 @@ export const IssueSessionRerunRunningStillDark: Story = { ...IssueSessionRerunRu
 const clockOf = (at: string | undefined) => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(new Date(at!))
 const RECOVERED_END = 'The checklist has twenty steps now, each with a short reason.'
 
-function recovered({ issue = null, tries = ['restarted'] }: { issue?: string | null; tries?: string[] } = {}) {
+function recovered({ issue = null, tries = ['restarted'], late }: { issue?: string | null; tries?: string[]; late?: NonNullable<AgentRun['late']> } = {}) {
   const id = 'story-recovered'
   const runs: Run[] = []
   const activities: Activity[] = [{ id: 'rec-1-ask', runId: 'rec-1', at: ago(30), type: 'prompt', body: 'Write the opening checklist for the shop.' }]
@@ -516,7 +516,7 @@ function recovered({ issue = null, tries = ['restarted'] }: { issue?: string | n
   activities.push(step(last, 1, 'Wrote checklist.md', '', 'done'), { id: last + '-end', runId: last, at: ago(9), type: 'response', body: RECOVERED_END })
   update(s => ({
     computers: [fixture<Computer>({ id: 'm-quay', name: 'Máy quầy', os: 'mac', status: 'online' })],
-    agentRuns: runs.map(r => fixture<AgentRun>({ id: r.id, machine: 'm-quay', state: r.state })),
+    agentRuns: runs.map((r, n) => fixture<AgentRun>({ id: r.id, machine: 'm-quay', state: r.state, ...(n === 0 && late && { late }) })),
     agentSessions: [{ id, issue, document: null, project: null, title: 'Write the opening checklist', creator: s.session.me, createdAt: ago(30), seenAt: ago(0), agent: 'claude', sessionId: id, plan: null, folder: 'work-' + id, runs, activities }, ...s.agentSessions],
   }))
   return issue ? '/issue/' + issue : '/workbench/' + id
@@ -626,6 +626,31 @@ export const SessionRecoveredThirdTry: Story = {
     await expect(lines[0]).toMatch(/^First try lost contact with Máy quầy at .+\. Ran again at /)
     await expect(lines[1]).toMatch(/^Second try couldn’t finish at .+\. Ran again at /)
     await noFailure(thread(canvasElement))
+  },
+}
+
+const LATE = { at: ago(7), text: 'The checklist has fifteen steps. The till comes **before** the lights.', again: true } as const
+
+export const SessionLateAnswer: Story = {
+  ...page('/workbench', { setup: () => recovered({ tries: ['lost'], late: { ...LATE, files: [{ fileId: 'fil_late', path: 'opening-checklist.pdf' }] } }) }),
+  name: 'Session with an answer that came in late',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    await t.findByText(RECOVERED_END)
+    const late = t.getByRole('region', { name: 'Late answer' })
+    await expect(within(late).getByText('This answer came in after you ran the job again.')).toBeVisible()
+    await expect(within(late).getByText(/The checklist has fifteen steps/)).toBeVisible()
+    await expect(within(late).getByText('opening-checklist.pdf')).toBeVisible()
+    await expect(late.compareDocumentPosition(t.getByText(RECOVERED_END))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  },
+}
+
+export const SessionLateAnswerWithoutFiles: Story = {
+  ...page('/workbench', { setup: () => recovered({ tries: ['lost'], late: { ...LATE, files: [], missing: true } }) }),
+  name: 'Session with an answer that came in late, without its files',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    await expect(await t.findByText('This answer came in after you ran the job again. Its files were not kept.')).toBeVisible()
   },
 }
 

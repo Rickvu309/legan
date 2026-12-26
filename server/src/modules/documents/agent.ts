@@ -1,5 +1,5 @@
 import { buffer } from 'node:stream/consumers'
-import { HttpError, type AccountId, type MachineId, type OutboxMessage, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type MachineId, type OutboxMessage, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { SourcePick, VersionChecks } from '../../../../shared/index.ts'
 import { asksForDeck, type DecksHandle } from '../decks/index.ts'
 import type { FilesHandle } from '../files/index.ts'
@@ -26,7 +26,8 @@ const BUSY_AGAIN_MS = 5_000
 const BUSY_ATTEMPTS = 40
 const LOST_ATTEMPTS = 4
 
-type EndedRun = RunView & { attempt: number; until: number }
+type Tried = Pick<OutboxMessage, 'attempt' | 'waits'>
+type EndedRun = RunView & Tried & { until: number }
 
 const unfinished = (run: RunView): string => (run.unchecked ? ` ${UNCHECKED}` : '')
 
@@ -310,7 +311,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   type NotRead = { ok: false; problems: Problem[]; unread?: true }
 
-  const readResult = async (accountId: AccountId, fileId: RunView['files'][number]['fileId'], kind: DocumentKind, previous: DocState | null, { attempt, until }: Pick<EndedRun, 'attempt' | 'until'>): Promise<{ ok: true; content: VersionContent } | NotRead> => {
+  const readResult = async (accountId: AccountId, fileId: RunView['files'][number]['fileId'], kind: DocumentKind, previous: DocState | null, { attempt, waits, until }: Tried & { until: number }): Promise<{ ok: true; content: VersionContent } | NotRead> => {
     const name = FILE_FOR[kind]
     const opened = await stored.open(accountId, fileId)
     if (!opened) return { ok: false, problems: [problem(name, 'is gone from the file store')] }
@@ -334,7 +335,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       }
     } catch (error) {
       if (error instanceof ConvertError && (error.reason === BUSY || error.reason === LOST)) {
-        if (attempt >= (error.reason === BUSY ? BUSY_ATTEMPTS : LOST_ATTEMPTS)) return { ok: false, unread: true, problems: [problem(name, 'could not be read just now')] }
+        if (error.reason === BUSY ? waits + 1 >= BUSY_ATTEMPTS : attempt >= LOST_ATTEMPTS) return { ok: false, unread: true, problems: [problem(name, 'could not be read just now')] }
         throw error.reason === BUSY ? Object.assign(new Error(`${name} waits for its turn to be read`), { retryAfterMs: BUSY_AGAIN_MS }) : error
       }
       if (error instanceof ConvertError) return { ok: false, problems: [problem(name, error.reason === TIMEOUT ? 'took too long to read; make it shorter or simpler' : 'is too complex to read; make it shorter or simpler')] }
@@ -552,21 +553,21 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const wantsSlides = (run: { message: string }, { doc, issue }: Pick<Target, 'doc' | 'issue'>): boolean => asksForDeck(run.message, ...(doc ? [] : [issue?.title, issue?.description]))
 
-  const targetOf = async (accountId: AccountId, run: { sessionId: string; issueId: string | null; documentId: string | null }): Promise<Target | null> => {
-    const issue = await liveIssue(accountId, run.issueId)
-    const session = await runs.session(accountId, run.sessionId)
+  const targetOf = async (accountId: AccountId, run: { sessionId: string; issueId: string | null; documentId: string | null }, options?: { tx?: Tx }): Promise<Target | null> => {
+    const issue = await liveIssue(accountId, run.issueId, options)
+    const session = await runs.session(accountId, run.sessionId, options)
     const held: DocState[] = []
     for (const id of new Set([...(issue?.document ? [issue.document] : []), ...(session?.documentIds ?? [])])) {
-      const doc = await liveDoc(accountId, id)
+      const doc = await liveDoc(accountId, id, options)
       if (doc) held.push(doc)
     }
-    const closed = await records.closedDocuments(accountId, held.map(d => d.id).filter(id => id !== run.documentId))
+    const closed = await records.closedDocuments(accountId, held.map(d => d.id).filter(id => id !== run.documentId), options)
     const listed = held.filter(d => !closed.has(d.id))
     const left = closed.size
     const own = listed.find(d => d.id === issue?.document) ?? null
     const latest = listed.find(d => d.id === session?.documentId) ?? listed.filter(d => d.id !== own?.id).at(-1) ?? null
     const chosen: { holder: Holder; doc: DocState } | null = run.documentId
-      ? await liveDoc(accountId, run.documentId).then(doc => (doc ? { holder: 'request' as const, doc } : null))
+      ? await liveDoc(accountId, run.documentId, options).then(doc => (doc ? { holder: 'request' as const, doc } : null))
       : own ? { holder: 'issue', doc: own } : latest ? { holder: 'session', doc: latest } : null
     if (run.documentId && !chosen) return null
     if (!chosen) return { holder: null, doc: null, issue, left }
@@ -616,13 +617,13 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { given, inputs, left: others.length - given.length }
   }
 
-  const handedTo = async (accountId: AccountId, runId: string): Promise<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null } | null> =>
-    (await db.query<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null }>('select kind, document_id, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0] ?? null
+  const handedTo = async (accountId: AccountId, runId: string, q: Queryable = db): Promise<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null } | null> =>
+    (await q.query<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null }>('select kind, document_id, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0] ?? null
 
-  const endedRun = async (accountId: AccountId, runId: RunId, attempt: number): Promise<EndedRun | null> => {
+  const endedRun = async (accountId: AccountId, runId: RunId, { attempt, waits }: Tried): Promise<EndedRun | null> => {
     const until = messageDeadline()
     const run = await runs.get(accountId, runId)
-    return run && { ...run, attempt, until, issueId: await runs.issueOf(accountId, run) }
+    return run && { ...run, attempt, waits, until, issueId: await runs.issueOf(accountId, run) }
   }
 
   const keep = async (message: OutboxMessage<RunSettled>): Promise<void> => {
@@ -631,7 +632,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const second = `run:${runId}:new`
     const drafted = await decks.draft(accountId, runId as RunId)
     if ((await store.remembered(db, accountId, `run:${runId}`)) && (!(handed?.creates ?? drafted) || (await store.remembered(db, accountId, second)))) return
-    const run = await endedRun(accountId, runId as RunId, message.attempt)
+    const run = await endedRun(accountId, runId as RunId, message)
     if (!run || run.factory) return
     const report = (result: Outcome) => log.info('documents.run_result', { runId, outcome: result.outcome, ...('document' in result && result.document ? { documentId: result.document } : {}) })
     const own = [`doc-${run.id}`, `deck-${run.id}`]
@@ -656,8 +657,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return create(accountId, run, await liveIssue(accountId, run.issueId), kind, made)
   }
 
-  const keepDraft = async (accountId: AccountId, runId: RunId, attempt: number): Promise<void> => {
-    const run = await endedRun(accountId, runId, attempt)
+  const keepDraft = async (accountId: AccountId, runId: RunId, tried: Tried): Promise<void> => {
+    const run = await endedRun(accountId, runId, tried)
     if (run?.state !== 'lost' || run.factory) return
     const slides = (await decks.draft(accountId, runId))?.complete ?? false
     if (!run.draft && !slides) return
@@ -674,7 +675,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const onSettled: AgentWork['onSettled'] = async message => {
     const { state, accountId, runId } = message.payload
-    if (state === 'lost') return keepDraft(accountId, runId as RunId, message.attempt)
+    if (state === 'lost') return keepDraft(accountId, runId as RunId, message)
     if (state === 'stopped' || state === 'failed') {
       const run = await runs.get(accountId, runId as RunId)
       if (run?.unchecked) await keep(message)
@@ -730,19 +731,19 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { instructions, check, slidesCheck, inputs: [...(file ? [{ fileId: file.id, path: name, document: doc.id }] : []), ...read.inputs] }
   }
 
-  decks.targets(async (accountId, run) => {
+  decks.targets(async (accountId, run, { tx }) => {
     const tool = toolOf(run.tool)
     if (tool?.kind === 'document') return null
-    const handed = await handedTo(accountId, run.runId)
-    const target = handed ? { doc: await liveDoc(accountId, handed.document_id), issue: await liveIssue(accountId, run.issueId), creates: handed.creates } : await targetOf(accountId, run).then(found => found && { ...found, doc: null, creates: null })
+    const handed = await handedTo(accountId, run.runId, tx)
+    const target = handed ? { doc: await liveDoc(accountId, handed.document_id, { tx }), issue: await liveIssue(accountId, run.issueId, { tx }), creates: handed.creates } : await targetOf(accountId, run, { tx }).then(found => found && { ...found, doc: null, creates: null })
     if (!target) return null
     if (!tool && target.doc && 'design' in target.doc.content) {
       const { id, rev, title, content } = target.doc
-      return { deck: content.design, title, opened: async tx => void (await tx.query('update documents_runs set base_rev = $4, base_sha256 = $5 where account_id = $1 and run_id = $2 and document_id = $3', [accountId, run.runId, id, rev, contentHash(content)])) }
+      return { deck: content.design, title, opened: async opening => void (await opening.query('update documents_runs set base_rev = $4, base_sha256 = $5 where account_id = $1 and run_id = $2 and document_id = $3', [accountId, run.runId, id, rev, contentHash(content)])) }
     }
     if (!tool && target.doc && target.creates !== 'deck') return null
     if (!tool && !wantsSlides(run, target)) return null
-    return { deck: null, title: target.issue?.title?.trim() || (await runs.session(accountId, run.sessionId))?.title || 'Untitled deck' }
+    return { deck: null, title: target.issue?.title?.trim() || (await runs.session(accountId, run.sessionId, { tx }))?.title || 'Untitled deck' }
   })
 
   const yetToTake = async (accountId: AccountId, runId: string): Promise<boolean> => {

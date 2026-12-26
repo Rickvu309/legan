@@ -185,16 +185,31 @@ test('work never starts on a question that did not get its turn, and a stop ends
   await sleep(300)
   const began = performance.now()
   stopping.abort()
-  const words = { error: 'Legan couldn’t ask Codex on this computer which account it uses, so this work did not start. Nothing else was tried. Try again.' }
-  assert.deepEqual(await stopped, words, 'no reason: nobody else has signed in')
+  const words = { reason: 'account_unasked', error: 'Legan couldn’t ask Codex on this computer which account it uses, so this work did not start. Nothing else was tried. Try again.' }
+  assert.deepEqual(await stopped, words, 'nobody else has signed in')
   assert.ok(performance.now() - began < 500)
   const before = b.accounts.report()
   const closing = closeCodex(b.commands.codex, 1000)
   assert.deepEqual(await closed, words)
+  assert.deepEqual(await signedInNow('codex', { command: b.commands.codex, home: b.home }), { unasked: true }, 'lent work is not told that nobody is signed in')
   await check
   assert.ok(performance.now() - began < 1000)
   assert.deepEqual(b.accounts.report(), before, 'the regular check changes nothing')
   await closing
+})
+
+test('a sign-in check for another computer ends with that computer’s call, while Codex is still busy', UNIX, async t => {
+  const b = await busyCodex(t)
+  void b.open(20000)
+  await b.hung()
+  const calling = new AbortController()
+  const now = signedInNow('codex', { command: b.commands.codex, home: b.home, signal: calling.signal })
+  await sleep(500)
+  const began = performance.now()
+  calling.abort()
+  assert.deepEqual(await now, { unasked: true })
+  assert.ok(performance.now() - began < 1000)
+  await closeCodex(b.commands.codex, 100)
 })
 
 test('a Codex that could not be asked is not called signed out', UNIX, async t => {

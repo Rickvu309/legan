@@ -5,14 +5,16 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Accounts } from './accounts.ts'
 import { withLink } from './text.ts'
-import type { Channels } from './channel.ts'
+import type { Channels, Outgoing } from './channel.ts'
 import { createSent } from './forget.ts'
 import { lookAtQuiet } from './late.ts'
 import type { Replies } from './reply.ts'
 import type { Sender } from './send.ts'
 import { isStep, type Steps } from './steps.ts'
-import { INBOUND_NOTIFY } from './store.ts'
+import { INBOUND_NOTIFY, wasClosed } from './store.ts'
 import { createUndo } from './undo.ts'
+
+type Spoken = Parameters<NonNullable<Parameters<BotHandle['connect']>[0]['speak']>>[0]
 
 type TakeWork = NonNullable<Parameters<BotHandle['connect']>[0]['takeWork']>
 
@@ -47,23 +49,26 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     return true
   }
 
-  async function stopWork(accountId: AccountId): Promise<{ stopped: Item[]; letGo: Item[] }> {
-    const { rows } = await db.query<{ run_id: RunId; work_item_id: string }>(
-      `select r.run_id, r.work_item_id from channels_runs r
+  async function stopWork(accountId: AccountId, command: string): Promise<{ stopped: Item[]; letGo: Item[] }> {
+    const { rows } = await db.query<{ run_id: RunId; work_item_id: string; isStopped: boolean }>(
+      `select r.run_id, r.work_item_id, r.stopped_by is not distinct from $3 as "isStopped" from channels_runs r
        where r.account_id = $1 and r.work_item_id is not null
          and exists (select 1 from channels_inbound i where i.run_id = r.run_id and i.channel = any($2))
        order by r.created_at desc`,
-      [accountId, chats],
+      [accountId, chats, command],
     )
     const active = new Set(await work.going(accountId, rows.map(row => row.run_id)))
-    const items = [...new Set(rows.flatMap(row => (active.has(row.run_id) ? [row.work_item_id] : [])))]
+    const items = [...new Set(rows.flatMap(row => (active.has(row.run_id) || row.isStopped ? [row.work_item_id] : [])))]
     const { rows: unstarted } = await db.query<{ id: string; item: string | null; payload: unknown; channel: string }>(
       "update channels_inbound set status = 'processed', processed_at = $2 where account_id = $1 and kind = 'step' and status = 'accepted' and claim_token is null returning id, continues_item_id as item, payload, channel",
       [accountId, clock.now()],
     )
     const released = await steps.letGo(accountId, { items, channels: chats })
     await db.tx(tx => lookAtQuiet(platform, tx, accountId))
-    await db.tx(tx => work.stopTogether(tx, accountId, [...active], () => true))
+    await db.tx(async tx => {
+      const ended = await work.stopTogether(tx, accountId, [...active], () => true)
+      await tx.query('update channels_runs set stopped_by = $3 where account_id = $1 and run_id = any($2) and stopped_by is null', [accountId, ended.map(({ asked }) => asked), command])
+    })
     return {
       stopped: await Promise.all(items.map(id => named(accountId, id))),
       letGo: [
@@ -84,12 +89,19 @@ export function joinConversation({ platform, conversation, channels, sender, ste
   const begun = async (accountId: AccountId, key: string): Promise<boolean> =>
     (await db.query("select 1 from channels_sends where account_id = $1 and (key = $2 or starts_with(key, $2 || ':')) limit 1", [accountId, key])).rowCount > 0
 
+  async function outgoingOf({ channel, text, answer, notice, buttons, again, open, closed, isClosed }: Spoken): Promise<Outgoing> {
+    const { adapter } = channels.of(channel)
+    const read = answer && await docs.blocks(keepingLines(answer.markdown), [], docs.messageDeadline())
+    return { text: (open && !adapter.chats ? withLink(text, open) : text) + (again && !adapter.chats ? `\n\nTry it again: ${await again()}` : ''), files: [], ...(closed && { closed }), ...(isClosed && { isClosed }), ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) }
+  }
+
   conversation.connect({
     stopWork,
     takeWork,
     undoWork: createUndo({ clock, outbox: platform.outbox, conversation, channels, records, work }),
     over: (tx, accountId) => lookAtQuiet(platform, tx, accountId),
     sent: {
+      lock: sent.lock,
       about: sent.about,
       async forget(tx, accountId, keys) {
         await sent.forget(tx, accountId, keys)
@@ -112,7 +124,19 @@ export function joinConversation({ platform, conversation, channels, sender, ste
       }
     },
     begun,
-    async speak({ accountId, key, channel, text, replyTo, answer, itemId = null, notice, buttons, again, open, closed, isClosed }) {
+    async partly(spoken) {
+      const { accountId, key, channel, replyTo } = spoken
+      const { adapter } = channels.of(channel)
+      if (!adapter.chats || !(await begun(accountId, key))) return false
+      const address = await adapter.chatAddress(accountId, replyTo)
+      if (!address) return true
+      let missing = false
+      const isClosed = async () => (missing = true)
+      await adapter.send(key, { accountId, workItemId: null, channel, address }, await outgoingOf({ ...spoken, isClosed }))
+      return missing
+    },
+    async speak(spoken) {
+      const { accountId, key, channel, replyTo, itemId = null, notice, closed } = spoken
       const { adapter } = channels.of(channel)
       const address = notice ? await adapter.noticeAddress(accountId) : await adapter.chatAddress(accountId, replyTo)
       if (!address) {
@@ -121,13 +145,16 @@ export function joinConversation({ platform, conversation, channels, sender, ste
       }
       const before = closed && (await begun(accountId, key))
       if (before && adapter.chats) {
+        if (await wasClosed(db, key)) return
         await conversation.holdBack(db, accountId, key, 'lost_contact')
         return 'may_have_arrived'
       }
-      const read = answer && await docs.blocks(keepingLines(answer.markdown), [], docs.messageDeadline())
-      const result = await sender.sendRecorded(key, { accountId, workItemId: itemId, channel, address }, { text: (open && !adapter.chats ? withLink(text, open) : text) + (again && !adapter.chats ? `\n\nTry it again: ${await again()}` : ''), files: [], ...(closed && { closed }), ...(isClosed && { isClosed }), ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) })
+      const { isClosed } = spoken
+      let held = false
+      const outgoing = await outgoingOf({ ...spoken, ...(isClosed && { isClosed: async () => (held = await isClosed()) }) })
+      const result = await sender.sendRecorded(key, { accountId, workItemId: itemId, channel, address }, outgoing)
       log.info('channels.said', { key, result, accountId })
-      if (result === 'cut') return 'cut'
+      if (result === 'cut' || (held && result === 'unknown')) return 'cut'
       return before && result === 'unknown' ? 'may_have_arrived' : undefined
     },
   })

@@ -1,4 +1,5 @@
 import { basename, isAbsolute, relative, sep } from 'node:path'
+import { firstPart } from './cut.mjs'
 import { claudeLimits } from './limits.mjs'
 import { hiding, redact } from './redact.mjs'
 import { claudeTokens } from './tokens.mjs'
@@ -160,7 +161,7 @@ export function taskPaths(cwd, secrets) {
     clean: text => text.split(folder + sep).join('').split(folder + '/').join('').split(folder).join('the task folder'),
     short: text => {
       const hidden = text ? redact(text, secrets) : ''
-      return hidden.length > 60 ? hidden.slice(0, 59).trimEnd() + '…' : hidden
+      return hidden.length > 60 ? firstPart(hidden, 59).trimEnd() + '…' : hidden
     },
     file: path => {
       if (!path) return 'a file'
