@@ -625,7 +625,9 @@ test('a list of named or due issues reads only the matching live rows of that ac
     del('issues', 'gone'), put('projects', 'project', { dueDate: today }),
   ])
   await ws.mutate(account(), 'browser', [put('issues', 'other', { dueDate: today })])
-  const read = async (ids: string[]) => (await ws.list(a, 'issues', { ids, orDueBy: today, fields: ['title'] })).map(row => row.id)
+  const read = async (ids: string[]) => (await ws.issueCandidates(a, { ids, dueBy: today, fields: ['title'] })).map(row => row.id)
+  assert.deepEqual(await ws.list(a, 'issues', { ids: [] }), [])
+  assert.deepEqual((await ws.list(a, 'issues', { ids: ['named'] })).map(row => row.id), ['named'])
   assert.deepEqual(await read([]), ['due', 'earlier'])
   assert.deepEqual(await read(['due', 'named', 'gone', 'undated', 'other']), ['due', 'earlier', 'named', 'undated'])
 })

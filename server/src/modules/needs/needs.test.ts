@@ -12,6 +12,7 @@ import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type
 import { runs, type RunsHandle } from '../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { needs, type NeedsHandle } from './index.ts'
+import { officeNeeds, readKnown } from './office.ts'
 
 let handles: { machines: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle; needs: NeedsHandle } | undefined
 const probe: Module = {
@@ -245,13 +246,28 @@ test('a due date of today gives its row at 00:30 in Ho Chi Minh City, and not at
   assert.deepEqual(await p.list(), [])
 })
 
-test('a run keeps its issue even with a future due date, and malformed dates give no due row', async () => {
+test('Office needs match a full issue read across local midnight, including runs on closed and undated issues', async () => {
   const p = await person()
+  const tomorrow = new Date(platform.clock.now().getTime() + 86_400_000).toISOString().slice(0, 10)
   await p.write('issues', 'ADV-1', { title: 'Later', status: 'todo', dueDate: '2099-01-01' })
   await p.write('issues', 'ADV-2', { title: 'Bad date', dueDate: '2020-13-01' })
   await p.write('issues', 'ADV-3', { title: 'Not a date', dueDate: 123 })
-  const run = await p.ends('ses-later', ASKS, { issueId: 'ADV-1' })
-  assert.deepEqual((await p.list()).map(one => [one.run, one.path, one.title]), [[run, '/issue/ADV-1', 'Later']])
+  await p.write('issues', 'ADV-4', { title: 'Undated', dueDate: null })
+  await p.write('issues', 'ADV-5', { title: 'Closed', dueDate: '2099-01-01' })
+  await p.write('issues', 'ADV-6', { title: 'Local day', dueDate: tomorrow })
+  await p.ends('ses-later', ASKS, { issueId: 'ADV-1' })
+  await p.ends('ses-undated', DONE, { issueId: 'ADV-4' })
+  await p.ends('ses-closed', ASKS, { issueId: 'ADV-5' })
+  await p.write('issues', 'ADV-5', { status: 'done' }, 'patch')
+  platform.clock.advance(Date.parse(tomorrow) - 6 * 3_600_000 - platform.clock.now().getTime())
+  const known = await readKnown(h.records, h.runs, p.accountId)
+  const full = officeNeeds({ ...h.records, issueCandidates: (id, { fields }) => h.records.list(id, 'issues', { fields }) }, platform.clock)
+  const selected = officeNeeds(h.records, platform.clock)
+  for (const zone of [null, 'UTC']) {
+    const rows = await selected(p.accountId, known, zone)
+    assert.deepEqual(rows, await full(p.accountId, known, zone))
+    assert.deepEqual(rows.map(row => row.title).toSorted(), zone ? ['Later', 'Undated'] : ['Later', 'Local day', 'Undated'])
+  }
 })
 
 test('Factory chats, deleted chats and other people’s work give no Office row', async () => {

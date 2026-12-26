@@ -107,7 +107,7 @@ export const officeNeeds = (records: WorkspaceHandle, clock: Clock) => async (ac
   const calendar = calendarIn(zone ?? zoneOf(zoneIn(settings)), clock.now())
   const officeRuns = latest.filter(run => !run.order && !run.factory)
   const ids = officeRuns.flatMap(run => run.issueId ?? [])
-  const issues = await records.list(accountId, 'issues', { ids, orDueBy: calendar.today, fields: ISSUE_FIELDS })
+  const issues = await records.issueCandidates(accountId, { ids, dueBy: calendar.today, fields: ISSUE_FIELDS })
   const issueOf = new Map(issues.map(one => [one.id, one.data as Item]))
   return [
     ...officeRuns.flatMap(run => {

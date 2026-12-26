@@ -93,13 +93,12 @@ export async function readOne<C extends string>(q: Queryable, accountId: Account
   return rows[0] ? toRecord<C>(rows[0]) : null
 }
 
-export async function readList<C extends string>(q: Queryable, accountId: AccountId, collection: C, { ids, orDueBy, fields }: { ids?: readonly string[]; orDueBy?: string; fields?: readonly string[] } = {}): Promise<WorkspaceRecord<C>[]> {
+export async function readList<C extends string>(q: Queryable, accountId: AccountId, collection: C, { ids, fields }: { ids?: readonly string[]; fields?: readonly string[] } = {}, dueBy?: string): Promise<WorkspaceRecord<C>[]> {
   const params: unknown[] = [accountId, collection]
   const data = fields ? `(select coalesce(jsonb_object_agg(key, value), '{}') from jsonb_each(data) where key = any($${params.push(fields)}::text[]))` : 'data'
-  const matches: string[] = []
-  if (ids) matches.push(`id = any($${params.push(ids)}::text[])`)
-  if (orDueBy !== undefined) matches.push(`(data ->> 'dueDate') collate "C" <= $${params.push(orDueBy)}`)
-  const chosen = matches.length ? `and (${matches.join(' or ')})` : ''
+  const chosen = dueBy !== undefined
+    ? `and (id = any($${params.push(ids)}::text[]) or (data ->> 'dueDate') collate "C" <= $${params.push(dueBy)})`
+    : ids ? `and id = any($${params.push(ids)}::text[])` : ''
   const { rows } = await q.query<RecordRow>(
     `select collection, id, ${data} as data, rev from workspace_records where account_id = $1 and collection = $2 ${chosen} and not deleted order by id`,
     params,
