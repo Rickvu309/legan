@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chunks, hasReplyPrefix, inputPaths, namesOf, replySubject, titleFrom, withoutReplyPrefix } from './text.ts'
+import { chunks, hasReplyPrefix, inputPaths, namesOf, replySubject, stripQuoted, titleFrom, withoutReplyPrefix } from './text.ts'
 
 const FALLBACK = 'Request from Telegram'
 const title = (text: string) => titleFrom(null, text, FALLBACK)
@@ -90,4 +90,15 @@ test('a long message is sent in parts of whole characters, and nothing of it is 
 test('a list of names ends after five', () => {
   const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
   assert.deepEqual([1, 5, 6, 7].map(n => namesOf(names.slice(0, n))), ['a', 'a, b, c, d, e', 'a, b, c, d, e and 1 more', 'a, b, c, d, e and 2 more'])
+})
+
+test('the words of a reply stay as the person wrote them, also when they look like the start of a quote', () => {
+  const replies = [
+    'Vào thứ hai anh Nam đã viết: làm lại phần 2',
+    'Vào thứ hai anh Nam đã viết:\nLàm lại phần 2',
+    'Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 tôi gọi anh Nam\nvà anh Nam <nam@khachhang.vn> đã viết: làm lại phần 2',
+    'Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 Nam <nam@khachhang.vn> đã viết:\n\nLàm lại phần 2',
+    'Theo thư Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 Nam <nam@khachhang.vn> đã viết:\n\nLàm lại phần 2',
+  ]
+  for (const reply of replies) for (const form of ['NFC', 'NFD']) assert.equal(stripQuoted(reply.normalize(form)), reply.normalize(form))
 })
