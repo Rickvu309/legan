@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import type { Block } from '../../../../shared/index.ts'
-import { parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Queryable } from '../../platform/index.ts'
+import { parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Outbox, type Queryable, type RunId } from '../../platform/index.ts'
 import { decks } from '../decks/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -31,6 +31,7 @@ export type DocumentsHandle = {
   exportFor(accountId: AccountId, documentId: string, version?: number | null, until?: number): Promise<(ExportedFile & { outside: boolean }) | null>
   messageDeadline(): number
   agentOutcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
+  resultTries(accountId: AccountId, runId: string): ReturnType<Outbox['tries']>
   toldOutside(text: string): string
   toolsFor(came: ReadonlyArray<'thread' | 'file'>): string[]
   markdown(body: Block[]): Promise<string>
@@ -128,7 +129,7 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults()
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline()) => exportFor(accountId, documentId, { version, sharedOnly: true, turn: { line: 'results', until } }), messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), toldOutside, toolsFor, markdown: body => writeReport(body as DocumentBody, { line: 'starts' }), unjudged: store.versions.unjudged, blocks, dayFrom: read => { dayOf = read } }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline()) => exportFor(accountId, documentId, { version, sharedOnly: true, turn: { line: 'results', until } }), messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), resultTries: async (accountId, runId) => ((await agentRuns.get(accountId, runId as RunId)) ? platform.outbox.tries(SETTLED_TOPIC, runId) : null), toldOutside, toolsFor, markdown: body => writeReport(body as DocumentBody, { line: 'starts' }), unjudged: store.versions.unjudged, blocks, dayFrom: read => { dayOf = read } }
 
     return {
       ...handle,

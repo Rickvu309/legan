@@ -21,7 +21,7 @@ export class ConvertError extends Error {
 
 const HERE = import.meta.dirname
 export const CONVERTER_HOME: { cwd: string; env: Record<string, string> } = { cwd: HERE, env: {} }
-export const CONVERTER_ARGS: readonly string[] = confined(join(HERE, 'convert-process.ts'), import.meta.resolve('jszip'))
+export const CONVERTER_ARGS: readonly string[] = confined(join(HERE, 'convert-process.ts'), import.meta.resolve('jszip'), ['--allow-worker'])
 
 const NOTHING = new Uint8Array()
 const ran = createPool({ args: CONVERTER_ARGS, home: CONVERTER_HOME, limits: CONVERT_LIMITS, read: readReply })

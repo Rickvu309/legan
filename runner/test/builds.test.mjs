@@ -7,7 +7,7 @@ import { buildArgs, buildEnv, buildProblem, localAgent } from '../agents.mjs'
 import { branchOf } from '../git.mjs'
 import { runCheck } from '../checks.mjs'
 import { repo } from '../repos.mjs'
-import { contained, linuxFix } from '../sandbox.mjs'
+import { codexFix, contained, linuxFix } from '../sandbox.mjs'
 import { claimFolder } from '../place.mjs'
 import { build, forgetOld, parseChanges } from '../work.mjs'
 import { TOKENS, FIX, SLOW_BUILD, UNIX, builder as anyBuilder, editOnly, plainly } from './builder.mjs'
@@ -781,6 +781,38 @@ test('each computer without a sandbox is told the steps for its own case', () =>
   assert.deepEqual(steps({ strict: true }).slice(0, 2), ['sudo ln -sf /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/', 'sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict'])
   assert.deepEqual(steps({ missing: true, restricted: false }), ['sudo apt-get install -y bubblewrap socat'])
   assert.match(steps({ missing: true, restricted: false, apt: false })[0], /package manager/)
+})
+
+const STRICT = '/etc/apparmor.d/bwrap-userns-restrict'
+const STOPPED = { restricted: true, starts: false, bwrap: '/usr/bin/bwrap', installed: true, strict: false, shipped: false, apt: true }
+const codexSteps = state => codexFix({ ...STOPPED, ...state })
+
+test('when only Codex is stopped, the steps load Ubuntu’s own rule and install only what is missing', () => {
+  const copy = `sudo install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict ${STRICT}`
+  const load = `sudo apparmor_parser -r ${STRICT}`
+  assert.deepEqual(codexSteps({}).fix, ['sudo apt-get install -y apparmor-profiles', copy, load])
+  assert.deepEqual(codexSteps({ bwrap: null, installed: false }).fix, ['sudo apt-get install -y bubblewrap apparmor-profiles', copy, load])
+  assert.deepEqual(codexSteps({ shipped: true }).fix, [copy, load])
+  assert.deepEqual(codexSteps({ bwrap: null, installed: false, strict: true }).fix, ['sudo apt-get install -y bubblewrap', load])
+  assert.match(codexSteps({ bwrap: null, installed: false }).change, /^The commands below change this computer: they install bubblewrap and apparmor-profiles from Ubuntu, and load Ubuntu’s own rule/)
+  for (const state of [{}, { strict: true }, { shipped: true }, { bwrap: null, installed: false }]) assert.doesNotMatch(codexSteps(state).fix.join(), /unconfined|socat/)
+  assert.deepEqual(codexSteps({ apt: false }).fix, ['https://learn.chatgpt.com/docs/sandboxing'])
+})
+
+test('no steps for Codex are shown where Ubuntu doesn’t stop it, or where they couldn’t help', () => {
+  assert.equal(codexSteps({ starts: true }), null)
+  assert.equal(codexSteps({ restricted: false }), null)
+  assert.equal(codexSteps({ restricted: false, bwrap: null, installed: false }), null)
+  const { problem, fix } = codexSteps({ bwrap: '/opt/tools/bin/bwrap', installed: false })
+  assert.deepEqual(fix, [])
+  assert.match(problem, /here that is \/opt\/tools\/bin\/bwrap\. .* put \/usr\/bin before \/opt\/tools\/bin in the PATH\.$/)
+})
+
+test('a repository that is added later replaces the rule that Codex alone needed', () => {
+  const loaded = codexSteps({}).fix.at(-1).split(' ').at(-1)
+  const [disable, unload, profile] = linuxFix({ missing: false, restricted: true, strict: true, apt: true })
+  assert.deepEqual([disable, unload], [`sudo ln -sf ${loaded} /etc/apparmor.d/disable/`, `sudo apparmor_parser -R ${loaded}`])
+  assert.match(profile, /profile bwrap \/usr\/bin\/bwrap flags=\(unconfined\)/)
 })
 
 test('every first poll carries the repositories and what a build can do here, also when a restart finds the checks slow', UNIX, async t => {

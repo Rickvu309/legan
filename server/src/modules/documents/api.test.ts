@@ -2477,7 +2477,8 @@ test('samples from before are covered once by who wrote them, and a sample or a 
 
 const started: ChildProcess[] = []
 subscribe('child_process', message => started.push((message as { process: ChildProcess }).process))
-const converting = () => started.filter(each => each.exitCode === null && each.signalCode === null && each.spawnargs?.some(arg => arg.endsWith('convert-process.ts')))
+const converters = () => started.filter(each => each.spawnargs?.some(arg => arg.endsWith('convert-process.ts')))
+const converting = () => converters().filter(each => each.exitCode === null && each.signalCode === null)
 
 async function whileLimited<T>(limits: Partial<typeof CONVERT_LIMITS>, work: () => Promise<T>): Promise<T> {
   const before = { ...CONVERT_LIMITS }
@@ -2599,7 +2600,7 @@ async function finishedRun() {
     }
   }
   const said = async () => (await s.activity(s.browser.accountId)).filter(entry => entry['text'] !== 'Xong.').map(entry => [entry['text'], (entry['attach'] as unknown[]).length])
-  return { ...s, end: () => runner.end(spec, { type: 'done', text: 'Xong.', files: uploaded }, false), settle, said, body: async () => JSON.stringify((await s.doc(s.browser.accountId, 'doc-1')).data['body']) }
+  return { ...s, runId: spec.id, end: () => runner.end(spec, { type: 'done', text: 'Xong.', files: uploaded }, false), settle, said, body: async () => JSON.stringify((await s.doc(s.browser.accountId, 'doc-1')).data['body']) }
 }
 
 async function whileDownloading<T>(work: () => Promise<T>): Promise<T> {
@@ -2676,6 +2677,32 @@ test('a result that stays unread leaves the document as it is and ends after a f
   assert.deepEqual([await s.body(), await s.said()], [before, said])
 })
 
+test('a result that never finds a free converter is given up after 40 tries, and the document stays as it is', async () => {
+  const s = await finishedRun()
+  const before = await s.body()
+  await withMessageMs(20, () => whileTaken(async () => {
+    await s.end()
+    await s.settle(39, 5_000)
+    assert.deepEqual(await s.said(), [])
+    await s.settle(1, 5_000)
+  }))
+  assert.equal(await s.body(), before)
+  assert.deepEqual(await s.said(), [['Legan’s changes to “Báo cáo” were not applied, because Legan could not read report.md just now. The file is attached.', 1]])
+})
+
+test('how often a result was tried is told only to the account of its run, until the result is taken', async () => {
+  const s = await finishedRun()
+  const other = await testSignIn(s.app, s.platform, 'binh@khachhang.vn')
+  await withMessageMs(20, () => whileTaken(async () => {
+    await s.end()
+    await s.settle(1, 5_000)
+  }))
+  assert.deepEqual(await s.documents.resultTries(s.browser.accountId, s.runId), { failures: 0, waits: 1 })
+  assert.equal(await s.documents.resultTries(other.accountId, s.runId), null)
+  await s.settle(1, 5_000)
+  assert.equal(await s.documents.resultTries(s.browser.accountId, s.runId), null)
+})
+
 test('work on a document that cannot be handed over does not start, and says why', async () => {
   const s = await oneDocument()
   await s.pair(s.browser.accountId)
@@ -2719,9 +2746,9 @@ test('two companion documents that cannot be handed over end the search for more
   for (const id of ids) await s.newDocument(s.browser, id, { title: id, body: [p('x', 'dài '.repeat(1_000))] })
   await s.sync(s.browser, [{ mutationId: 'ses-1', collection: 'agentSessions', id: 'ses-1', op: 'put', data: { title: 'Tham khảo', document: 'doc-2' } }])
   for (const id of ids.slice(1)) await s.runs.linkDocument(s.browser.accountId, 'ses-1', id)
-  const before = started.length
+  const before = converters().length
   await whileLimited({ replyBytes: 2_000 }, () => startWork(s, s.browser, { sessionId: 'ses-1', documentId: 'doc-1', message: 'Tóm tắt' }))
-  assert.equal(started.length - before, 2, 'two tries and no more')
+  assert.equal(converters().length - before, 2, 'two tries and no more')
   const spec = await runner.claim()
   assert.deepEqual(spec.inputs.map(input => input.path), ['report.md'])
   assert.match(headOf(spec), /4 older documents of this work item were left out/)

@@ -34,6 +34,7 @@ import { draftOf, plainLabel } from './resultDraft.ts'
 import type { ResultDraft } from './resultDraft.ts'
 import { ToolsFold, WorkedFor } from './chat.tsx'
 import { PromptBubble, Shimmer } from './kit/bubbles.tsx'
+import { LateAnswer } from './LateAnswer.tsx'
 import { SentWith } from './SentWith.tsx'
 import { Markdown } from './kit/Markdown.tsx'
 import { QuietSteps, RecordLinks } from './kit/RecordText.tsx'
@@ -251,6 +252,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
                   </WorkedFor>
                 )} />
               )}
+            {run && <LateAnswer run={run.id} />}
           </div>
         )
       })}
