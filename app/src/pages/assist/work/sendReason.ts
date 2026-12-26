@@ -15,7 +15,7 @@ type SendWork = {
 type SendReason = { text: string; action?: 'add' | 'choose' | 'computers'; blocked: boolean }
 
 const count = (n: number) => n === 1 ? '1 file' : `${n} files`
-const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
+export const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
 
 export function failedFiles(files: readonly { state: string }[]): string | null {
   const failed = files.filter(f => f.state === 'failed').length

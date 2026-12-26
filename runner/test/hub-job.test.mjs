@@ -357,6 +357,8 @@ for (const kind of KINDS) test(`on a computer with a hub and a source of its own
   assert.equal(second.env.ANTHROPIC_BASE_URL, own.address)
 })
 
+const BEFORE_ITS_KEY = 'Claude Code reported an error before it named the key it uses, so Legan stopped it. Nothing else was tried. Try again. If it happens again, run “claude” in a terminal on this computer to see what is wrong.'
+
 const STARTS = {
   'the computer’s own sign-in': 'init({ apiKeySource: "none" })',
   'another key': 'init({ apiKeySource: "ANTHROPIC_API_KEY" })',
@@ -374,6 +376,13 @@ for (const kind of KINDS) {
     assert.match(end.error, /^Claude Code didn’t start with the key of the hub on Desktop, so Legan stopped it\. Nothing else was tried\./)
     assert.deepEqual([hub.saw, c.calls().length], [[], 1])
     await c.shut()
+  })
+
+  test(`a ${kind} through a hub stops when Claude Code fails before it names its key, and nobody is sent to look for a wrong one`, UNIX, async t => {
+    const hub = await standInHub(t)
+    const c = await computer(t, hub)
+    const end = await c.ask(kind, { prompt: '/*own start*/ out({ type: "result", subtype: "error_during_execution", is_error: true, result: "The settings can’t be read." }); await wait(60000)' })
+    assert.deepEqual([end.type, end.reason ?? null, end.error, hub.saw, c.calls().length], ['failed', null, BEFORE_ITS_KEY, [], 1])
   })
 
   test(`a wrong key ends a ${kind} before what the hub has to say`, UNIX, async t => {
@@ -401,7 +410,7 @@ test('a document whose conversation is gone from this computer says so, and no o
   const failed = { subtype: 'error_during_execution', is_error: true }
   const gone = await says(failed, resumeSessionId)
   assert.deepEqual([gone.type, gone.reason], ['failed', 'conversation_gone'])
-  assert.equal((await says(failed, another)).reason, 'account_changed')
+  assert.deepEqual([(await says(failed, another)).reason ?? null, (await says(failed, another)).error], [null, BEFORE_ITS_KEY])
   assert.equal((await says({ subtype: 'success', is_error: false }, resumeSessionId)).reason, 'account_changed')
   const fresh = await c.ask('document', { prompt: '/*own start*/ init({ apiKeySource: "none" }); await wait(60000)' })
   assert.deepEqual([fresh.reason, hub.saw], ['account_changed', []])
