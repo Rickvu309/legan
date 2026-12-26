@@ -22,7 +22,7 @@ Legan splits the work between three places. The agent runs on your computer. Leg
 - **The agent's session history.** Claude Code and Codex keep their own history on your computer, in their own folders.
 - **Hidden files and very large files in the task folder.** Files and folders whose names start with a dot, and files over 50 MB, are not uploaded. Nor is anything past the first 200 files or more than four folders deep.
 - **The keys of a hub, and what you ask through it yourself.** Both stay on your network and with the providers you added through [a hub on your own network](/your-computer/hub). When Legan itself sends work through the hub, Legan keeps the request and the result, as for any other work.
-- **An answer that Legan couldn't store whole.** Its full text, in `.legan/unsent`. On macOS and Linux, only you can read that folder.
+- **An answer or a build's result that Legan couldn't store whole.** The full text of the answer and a longer version of the result, in `.legan/unsent`. On macOS and Linux, only you can read that folder.
 - **The logs**, `.legan/runner.log` and, on a hub, `.legan/hub.log`.
 
 ## What Legan's server receives

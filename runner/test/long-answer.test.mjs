@@ -151,7 +151,7 @@ test('a result with one fact over the limit is not cut there: it goes on as it w
   assert.equal(shortened({ ...event, text: undefined }, where), null)
 })
 
-const ABOUT = `The result of this work was too long for Legan, so parts of it are left out here. The whole result is still on “Desk”, in ${PLACE}.`
+const ABOUT = 'The result of this work was too long for Legan, so parts of it are left out here.'
 const LONG_NAME = 'a-long-folder/'.repeat(12)
 const changedFile = (path, more) => ({ path, change: 'modified', added: 1, removed: 0, ...more })
 function veryLarge({ files = 5000, letter = 'n', text = LONG } = {}) {
@@ -189,7 +189,7 @@ test('a very large result fits, whatever it is made of, and keeps every check, i
     if (event.text === LONG) assert.ok(text.endsWith(SAYS) && Buffer.byteLength(text) > 16_000, what)
     else assert.equal(text, [event.text, ABOUT].filter(Boolean).join('\n\n'), what)
     assert.equal(holdsAnswer(event, PLACE), true)
-    assert.equal(holdsAnswer(short, PLACE), false, 'the whole result stays on the computer')
+    assert.equal(holdsAnswer(short, PLACE), false, 'the longer version stays on the computer')
   }
 })
 

@@ -58,3 +58,10 @@ test('a change that holds what looks like a key says so', () => {
   assert.doesNotMatch(originLines({ builtOn: null, evidence: evidence({ redacted: true }) }, true).join(), /Read the review/)
   assert.deepEqual(originLines({ builtOn: null, evidence: evidence({ redacted: false }) }, false), [])
 })
+
+test('a long result counts as many changed files here as its pull request does', () => {
+  for (const [listed, left, total] of [[2, 0, '2'], [50, 7, '57'], [600, 4400, '5,000'], [3, 4997, '5,000']] as const) {
+    const files = Array.from({ length: listed }, (_, i) => ({ path: `src/${i}.ts`, change: 'modified' as const, added: 1, removed: 0 }))
+    assert.equal(filesOf({ files, ...(left && { left: { files: left, touched: 12 } }) })?.words, `${total} files changed`)
+  }
+})
