@@ -10,7 +10,7 @@ import { fixture, linkBot, MODULES, postUpdate, privateMessage, runner, sendEmai
 
 const REPORT = '# Lease review\n\nThree points.\n'
 const WITH_FILE = [['Done.\n\nAttached: Lease review.docx.', ['Lease review.docx']]]
-const NOT_READY = [['Done.\n\nThe Word or PowerPoint file was not ready, so Legan’s working file is attached instead. Open the work item in Legan for the document.\n\nAttached: report.md.', ['report.md']]]
+const NOT_READY = [['Done.\n\nLegan could not make the Word or PowerPoint file yet, so its working file is attached instead.\n\nAttached: report.md.', ['report.md']]]
 const FIXED = 'Work on one of your issues is done. Open Legan to see it.'
 const MINUTE = 60
 
