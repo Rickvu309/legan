@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import type { ChildProcess } from 'node:child_process'
+import { execFile, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { subscribe } from 'node:diagnostics_channel'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { setImmediate, setTimeout as sleep } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import { CONVERTER_ARGS, ConvertError, exportFile, inTurn, readReport, writeReport } from './convert.ts'
 import { isReply, readReply, writeReply, type ConvertReply } from './convertFrame.ts'
 import { createTurns, type TurnLine, type TurnOptions } from './convertTurns.ts'
@@ -110,6 +111,22 @@ test('a converter that is lost or does not start costs its own work only', async
   const closed = `const parse = JSON.parse; JSON.parse = text => { if (text.includes('closed')) throw Object.assign(new Error('Access'), { code: 'ERR_ACCESS_DENIED' }); return parse(text) }`
   assert.equal(await withConverters(closed, () => reasonOf(write('closed'))), 'lost')
   assert.equal(await write('b'), 'b')
+})
+
+test('a converter that cannot be given its memory limit does not start', { skip: process.platform !== 'linux' || process.getuid?.() === 0 }, async () => {
+  const code = `import { writeReport } from ${JSON.stringify(new URL('./convert.ts', import.meta.url).href)}
+console.log(JSON.stringify(await writeReport([{ type: 'p', id: 'b1', text: 'a' }]).then(() => 'made', error => [error.reason, error.detail])))
+process.exit(0)`
+  const { stdout } = await promisify(execFile)('/bin/sh', ['-c', 'ulimit -d 2000000 && exec "$0" "$@"', process.execPath, '--input-type=module', '--eval', code], { timeout: 30_000 })
+  assert.deepEqual(JSON.parse(stdout), ['lost', 'not_started'])
+})
+
+test('a document is converted on a machine that allows no core file', { skip: process.platform !== 'linux' }, async () => {
+  const code = `import { writeReport } from ${JSON.stringify(new URL('./convert.ts', import.meta.url).href)}
+console.log(await writeReport([{ type: 'p', id: 'b1', text: 'a' }]).catch(error => error.detail))
+process.exit(0)`
+  const { stdout } = await promisify(execFile)('/bin/sh', ['-c', 'ulimit -c 0 && exec "$0" "$@"', process.execPath, '--input-type=module', '--eval', code], { timeout: 30_000 })
+  assert.equal(stdout.trim(), 'a')
 })
 
 test('a converter ends when the server is gone', async () => {
