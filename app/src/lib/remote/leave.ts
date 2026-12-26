@@ -1,7 +1,7 @@
 import type { AppState } from '../store.ts'
 import type { Client } from './client.ts'
 import type { Saver } from './documents.ts'
-import { NEW_TAB, ONE_WRITER, PLACE, markLeft, wipeText } from './device.ts'
+import { markLeft, whenAlone, wipeText } from './device.ts'
 import type { DeviceStorage } from './device.ts'
 import { PREFIX, endDrafts, moveOlder } from './drafts.ts'
 import { dropKept, keptOn, tabOf } from './onDevice.ts'
@@ -285,17 +285,6 @@ export function forgetHere(storage: DeviceStorage | null | undefined, account: s
   } catch {}
 }
 
-const SEEN_BY_ALL_MS = 50
-
 export async function tidyDrafts(storage: DeviceStorage | null | undefined, account: string, tab: string, locks: TabLocks | null): Promise<void> {
-  if (!storage || !locks) return
-  const pause = () => new Promise(resolve => { setTimeout(resolve, SEEN_BY_ALL_MS) })
-  const open = [`${PREFIX}changes.${account}.`, `${PLACE}${account}.`, `${NEW_TAB}split.${account}.`, `${NEW_TAB}one.${account}.`]
-  await locks.request(ONE_WRITER, {}, async () => {
-    await pause()
-    const { held = [] } = await locks.query()
-    if (held.some(({ name = '' }) => open.some(prefix => name.startsWith(prefix) && name !== prefix + tab))) return
-    moveOlder(storage, account)
-    await pause()
-  })
+  if (storage) await whenAlone(account, tab, locks, () => moveOlder(storage, account))
 }

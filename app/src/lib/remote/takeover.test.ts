@@ -1039,3 +1039,24 @@ test('text that cannot be read goes only when the page names it: not for a page 
   assert.deepEqual(await kept.ask({ type: 'forget', account: ME, places: [place] }), { gone: [place], left: false })
   assert.deepEqual([box.getItem(mine), box.getItem(theirs)], [null, LATER[theirs]])
 })
+
+test('a draft of the version before goes without the text under its own key that cannot be read', async () => {
+  const own = `legan.drafts.one.${ME}.composerDrafts.work`
+  const text = JSON.stringify({ composerDrafts: { work: 'Later words' }, sheet: 'x' })
+  const box = storageOf({ [`legan.drafts.${ME}`]: JSON.stringify({ composerDrafts: { work: 'Words' } }), [own]: text })
+  const kept = keptPage(box)
+  const { drafts, unreadable } = await kept.ask({ type: 'list', account: ME }) as { drafts: { place: string; value: string }[]; unreadable: { place: string }[] }
+  assert.deepEqual([drafts, unreadable.map(({ place }) => place)], [[{ place: JSON.stringify(['drafts', 'composerDrafts', 'work']), value: '"Words"' }], [JSON.stringify(['unread', own])]])
+  await kept.ask({ type: 'forget', account: ME, places: [drafts[0]!.place] })
+  assert.deepEqual([box.getItem(`legan.drafts.${ME}`), box.getItem(own)], [null, text])
+})
+
+test('a change from another address is never written over changes of a later version under the same key', async () => {
+  const key = `legan.drafts.changes.${ME}.closed`
+  const change = { id: 'a', turn: 0, at: 1, op: 'patch', collection: 'issues', record: 'ENG-1', data: { title: 'New' }, from: {} }
+  const later = JSON.stringify({ format: 2, changes: [{ words: 'Later words' }] })
+  const here = storageOf({ [key]: later })
+  const old = storageOf({ [key]: JSON.stringify({ format: 1, changes: [change] }) })
+  await take(here, keptPage(old))
+  assert.deepEqual([here.getItem(key), old.getItem(key) !== null], [later, true])
+})

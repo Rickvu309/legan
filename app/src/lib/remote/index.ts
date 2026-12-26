@@ -17,7 +17,7 @@ import type { DraftStore } from './drafts.ts'
 import { lastSeq, snapshotCache } from './cache.ts'
 import { KEPT_PREFIX } from './stored.ts'
 import { LEADS_FOR_MS, LEFT_MARK, NEW_TAB, PLACE, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
-import { browserStorage, draftedOn, flushDrafts, keepDrafts, ownerOf, storedDrafts } from './drafts.ts'
+import { browserStorage, draftedOn, flushDrafts, hasAside, keepDrafts, ownerOf, storedDrafts } from './drafts.ts'
 import { OWNERS, REST } from './owners.ts'
 import { FRESH_WITHIN_MS, addressesNow, doorsFrom, said, tagged } from './doors.ts'
 import type { Door } from './doors.ts'
@@ -267,6 +267,7 @@ export async function startRemote({
   const askThere = (ask: (there: Handover) => Promise<unknown>) => handover && Promise.race([handover.then(ask).catch(() => {}), pause(TAKE_OVER_WITHIN_MS)])
   const bring = (only?: 'late') => askThere(there => there.bring({ account: account.id, storage: kept!, running: () => (running ? drafts : null), ...(only && { only }) }))
   if (handover && storage) await bring()
+  if (kept && hasAside(kept, account.id)) await import('./takeover.ts').then(m => m.putBackAlone(kept, account.id, tab, locks)).catch(() => {})
   running = true
   const useless = (key: string) => {
     const on = draftedOn(key)

@@ -64,6 +64,8 @@
     return `${text.length}.${a >>> 0}.${b >>> 0}`
   }
 
+  const isOwn = (saved, slice) => isData(saved) && Object.keys(saved).every(name => name === slice || name === 'over') && (saved[slice] === undefined || isData(saved[slice]))
+
   function draftsOf(account) {
     const all = new Map(Object.entries(olderOf(account)).flatMap(([slice, drafts]) => (SLICES.includes(slice) && isData(drafts) ? Object.entries(drafts).map(([key, value]) => [ownKey(account, slice, key), { parts: ['drafts', slice, key], value }]) : [])))
     for (const name of Object.keys(localStorage)) for (const slice of SLICES) {
@@ -72,7 +74,7 @@
       const saved = parsed(name)
       const key = name.slice(prefix.length)
       const older = all.get(name)
-      if (!isData(saved) || (older && saved.over !== printOf(older.value))) continue
+      if (!isOwn(saved, slice) || (older && saved.over !== printOf(older.value))) continue
       const value = saved[slice]?.[key]
       if (value === undefined) all.delete(name)
       else all.set(name, { parts: ['drafts', slice, key], value })
@@ -116,7 +118,7 @@
       if (name === PREFIX + account) return isData(saved) ? Object.entries(saved).filter(([slice, drafts]) => !SLICES.includes(slice) || !isData(drafts)).map(([slice, drafts]) => part(name, drafts, slice)) : whole
       if (name.startsWith(one)) {
         const slice = SLICES.find(slice => name.startsWith(ownKey(account, slice, '')))
-        return !slice || !isData(saved) || Object.keys(saved).some(key => key !== slice && key !== 'over') ? whole : []
+        return !slice || !isOwn(saved, slice) ? whole : []
       }
       if (name === documents || name.startsWith(`${documents}.`)) return isData(saved) ? [] : whole
       if (name.startsWith(`${PREFIX}changes.${account}.`)) return changesIn(saved)?.filter(change => typeof change?.id !== 'string').map(change => part(name, change, printOf(change))) ?? whole
@@ -167,7 +169,8 @@
         delete saved[a][b]
         put(PREFIX + account, saved, Object.values(saved).every(drafts => isData(drafts) && !Object.keys(drafts).length))
       }
-      localStorage.removeItem(ownKey(account, a, b))
+      const own = ownKey(account, a, b)
+      if (localStorage.getItem(own) !== null && isOwn(parsed(own), a)) localStorage.removeItem(own)
     } else if (store === 'documents') {
       const name = `${PREFIX}documents.${account}${b ? `.${b}` : ''}`
       const saved = parsed(name)
