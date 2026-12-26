@@ -6,7 +6,7 @@ import { answersWhen } from './computers.ts'
 import { CAPS } from './prompt.ts'
 import { answered, AT, chat, CODEX } from './testing/chat.ts'
 import { WAIT } from './turns.ts'
-import { tokens } from './words.ts'
+import { NOTHING_STOPPED, tokens, type Item } from './words.ts'
 
 const HOUR = 60 * 60_000
 
@@ -405,7 +405,7 @@ test('/now and /stop are answered by code with the computer off', async t => {
   assert.deepEqual(await c.said(), ['Nothing is working, and nothing waits for you.'])
   assert.deepEqual(await c.states(), [])
   await c.write('/stop')
-  assert.deepEqual(await c.said(), ['Nothing was running, so I stopped nothing.'])
+  assert.deepEqual(await c.said(), [NOTHING_STOPPED])
 })
 
 test('/stop ends the running and the waiting turn and the work, and says what it stopped', async t => {
@@ -424,6 +424,29 @@ test('/stop ends the running and the waiting turn and the work, and says what it
   c.at(6000)
   assert.equal(await c.next(), null)
   assert.deepEqual(await c.states(), ['stopped', 'stopped'])
+})
+
+const items = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `ABC-${i + 1}`, title: 'Deck' }))
+const hidden = (n: number) => Array.from({ length: n }, () => ({ id: null, title: '', hidden: true as const }))
+const lines = (n: number) => Array.from({ length: n }, (_, i) => `\n• ABC-${i + 1} Deck`).join('')
+
+test('/stop shows eight lines in each list and counts the rest with what is hidden in one line', async t => {
+  const c = await chat(t)
+  await c.computer('Office Mac')
+  const stops = async (stopped: Item[], letGo: Item[] = []) => {
+    c.handle.connect({ stopWork: async () => ({ stopped, letGo }) })
+    await c.write('/stop')
+    return (await c.said()).at(-1)
+  }
+  assert.equal(await stops(items(8)), `Stopped:${lines(8)}`)
+  assert.equal(await stops(items(9)), `Stopped:${lines(8)}\n• 1 more in Legan`)
+  assert.equal(await stops([...hidden(2), ...items(7)]), `Stopped:${lines(7)}\n• 2 more in Legan`)
+  assert.equal(await stops([...hidden(2), ...items(9)]), `Stopped:${lines(8)}\n• 3 more in Legan`)
+  assert.equal(await stops(hidden(9)), 'Stopped:\n• 9 more in Legan')
+  assert.equal(await stops(items(9), items(10)), `Stopped:${lines(8)}\n• 1 more in Legan\n\nYour waiting messages won’t start:${lines(8)}\n• 2 more in Legan`)
+  await c.write('What is waiting?')
+  await c.write('And due?')
+  assert.equal(await stops(items(7)), `Stopped:\n• My answer to “What is waiting?”\n• My answer to “And due?”${lines(6)}\n• 1 more in Legan`)
 })
 
 test('a deleted message leaves its waiting turn, and an empty turn ends without a word', async t => {

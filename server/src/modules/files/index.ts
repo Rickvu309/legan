@@ -3,7 +3,7 @@ import type { AccountId, FileId, Module } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { PARTIAL_IDLE_MS, sweepPartials } from './partials.ts'
 import { fileRoutes } from './routes.ts'
-import { fileStore, toRef, type FileMeta, type FileRef, type FileText, type PutInput } from './store.ts'
+import { WAITING_EVERY_MS, fileStore, toRef, type FileMeta, type FileRef, type FileText, type PutInput } from './store.ts'
 
 export type { FileKind, TextLine, TextStatus } from './text.ts'
 export type { FileMeta, FileRef, FileSource, FileText, PutInput } from './store.ts'
@@ -26,6 +26,7 @@ export const files: Module<FilesHandle> = {
     const sweep = () => sweepPartials(platform).catch((error: unknown) => platform.log.warn('files.partials_sweep_failed', { error }))
     void sweep()
     platform.every(PARTIAL_IDLE_MS, sweep)
+    platform.every(WAITING_EVERY_MS, store.readWaiting)
     return {
       put: async (accountId, input) => toRef(await store.put(accountId, input)),
       meta: store.meta,

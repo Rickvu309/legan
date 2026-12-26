@@ -8,7 +8,7 @@ export type RunState = 'queued' | 'running' | 'stopping' | 'waiting_input' | 'do
 
 export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready' | 'still_held' | 'all_paused' | 'chosen_paused' | 'sign_in' | 'source_gone' | 'hub_off' | 'computer_full'
 
-export type FileTextStatus = 'ok' | 'none' | 'unsupported' | 'failed'
+export type FileTextStatus = 'ok' | 'none' | 'unsupported' | 'failed' | 'waiting' | 'unread'
 
 export type RunFile = {
   fileId: string
@@ -178,6 +178,8 @@ export type NotReadHere = 'no_computer' | 'signed_out' | 'offline' | 'paused' | 
 
 export type RunRead = { repository: string; commit?: string; leftOut?: number; reason?: NotReadHere | 'old_runner' | 'too_large' | 'not_ready' | 'failed'; computer?: string }
 
+export type LateAnswer = { at: string; text: string; files: RunFile[]; again?: true; missing?: true; read?: RunRead }
+
 export type TokenCounts = { fresh: number; cached: number; written: number; output: number }
 
 export type JobTokens = TokenCounts & { model: string }
@@ -229,6 +231,7 @@ export type AgentRun = {
   unchecked?: boolean
   work?: Pick<WorkSpec, 'action' | 'order' | 'key' | 'attempt'> & { repository?: string }
   read?: RunRead
+  late?: LateAnswer
 }
 
 export type LocalAgentCheck = {

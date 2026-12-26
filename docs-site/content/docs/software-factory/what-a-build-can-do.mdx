@@ -30,7 +30,7 @@ No build with Codex can search the web or use connected apps, and none loads the
 
 - It uses none of the personal skills on that computer, also when the request names one.
 - It starts no helper agents.
-- That computer needs Codex 0.145 or newer.
+- That computer needs Codex 0.145 or newer, or 0.156 or newer if it is a Mac.
 - Newer versions of Codex don't load the repository's own skills there. The agent can still read them as files.
 - A link in the repository's `.agents/skills` or `.codex/skills` must stay inside the repository. If one leads out of it, the build doesn't start.
 
@@ -49,7 +49,7 @@ After a build, nothing uses the internet by itself. A check you added with `--on
 
 Both run your own commands with the internet, on the files the build changed. The review shows first which commands they are, and names the changed files that it knows decide what they do. Legan can't know every such file, so read the changes before you select either one. See [Run the online checks](/software-factory/review-and-accept#run-the-online-checks).
 
-Commands that run with the internet can reach whatever this computer can reach.
+Commands that run with the internet, including your `--install` command, can reach whatever this computer can reach. That includes servers that run on the computer itself.
 
 A computer with an older version of Legan can't build a repository that has an online check. Legan updates itself there when it is idle, or you can update it.
 
@@ -102,6 +102,7 @@ With an install command, Legan also keeps one copy of the installed packages the
 - The address of the repository, its name, its default branch and your install command. Also the names and commands of your checks, which of them may use the internet, the patterns you gave with `--tests`, the names of the variables you added with `--env`, never their values, and why Legan can't use the repository if something is wrong with it.
 - What the agent does and says, as it works.
 - The changed files as a list and a diff, and the log of each check.
+- Whether the build conflicts with the default branch, and the names of the files that do.
 - What it needs to know about your sign-ins. See [what the computer tells Legan about your accounts](/your-computer/what-runs-where#what-the-computer-tells-legan-about-your-accounts).
 
 It doesn't get a copy of your repository. Keys and tokens of known shapes are hidden before anything is sent. That doesn't catch every secret, such as an ordinary password, so keep secrets out of your repository.

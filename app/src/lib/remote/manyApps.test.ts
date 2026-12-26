@@ -340,7 +340,7 @@ test('an app asks the other apps for its text only once it can be used, so more 
 
 const CUPS = { id: 'ENG-7', title: 'Buy new cups', description: '', status: 'todo', team: 'ENG', labels: [], links: [], blockedBy: [] }
 const POSTED = { id: 'act-1', kind: 'comment', text: 'How many cups' }
-const WAITS = ['activity ENG-7', 'issues ENG-7', 'unsent comment:ENG-7']
+const WAITS = ['comments ENG-7', 'issues ENG-7', 'unsent comment:ENG-7']
 
 for (const from of ['Task', 'the Factory', 'the choose page', 'the choose page, with Task closed']) test(`an issue made offline and its comments, logged out from ${from}: the question names them, stay sends the issue first, lose clears them`, async () => {
   for (const answer of ['stay', 'lose'] as const) {

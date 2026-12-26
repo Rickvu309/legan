@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react'
-import { Menu, SelectionBar, useToastClearance } from '../../../design-system/index.ts'
+import { Menu, SelectionBar, useHotkey, useToastClearance } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
+import { openPress } from '../press/PressDialog.tsx'
+import { whoCanStart } from '../press/words.ts'
 import type { OrderFacts } from './arrange.ts'
 import { assigneeItems, labelItems, phaseItems, priorityItems, typeItems, type MenuItem } from './menus.tsx'
 import { allowing, changeMany, editMany } from './orders-bulk.ts'
@@ -58,9 +60,13 @@ export function OrdersSelection({ project, rows, facts, onClear }: Props) {
       }
     }
   }
+  const able = whoCanStart(rows).can.length
+  const build = () => openPress({ project, orders: rows.map(row => row.id), onPressed: onClear })
+  useHotkey('b', build, { enabled: rows.length > 0 })
+  const press = { id: 'build', label: able === rows.length ? 'Build' : `Build ${able} of ${rows.length}`, icon: 'bot', shortcut: 'B', onClick: build }
   return (
     <>
-      <SelectionBar count={rows.length} onClear={onClear} actions={FIELDS.map(({ id, label, icon }) => ({ id, label, icon, onClick: (event: { currentTarget: HTMLElement }) => setOpen({ kind: id, anchor: event.currentTarget, before: rows }) }))} />
+      <SelectionBar count={rows.length} onClear={onClear} actions={[press, ...FIELDS.map(({ id, label, icon }) => ({ id, label, icon, onClick: (event: { currentTarget: HTMLElement }) => setOpen({ kind: id, anchor: event.currentTarget, before: rows }) }))]} />
       {rows.length > 0 && <RoomForToasts />}
       {open && rows.length > 0 && <Menu anchor={open.anchor} side="top" onClose={() => setOpen(null)} items={itemsOf(open)} label={FIELDS.find(one => one.id === open.kind)!.label} search={open.kind === 'labels' || open.kind === 'assignee'} />}
     </>

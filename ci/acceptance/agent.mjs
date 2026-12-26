@@ -17,13 +17,11 @@ const capModel = (argv, cap) => {
   return at === -1 ? [...argv, '--model', cap] : argv.map((arg, i) => (i === at + 1 ? cap : arg))
 }
 
-if (args.includes('--version')) {
-  if (realClaude) {
-    const child = spawn(realClaude, ['--version'], { stdio: 'inherit' })
-    child.on('close', code => process.exit(code ?? 1))
-  } else {
-    console.log('2.1.347 (Claude Code)')
-  }
+if (realClaude && (args.includes('--version') || args.includes('auth'))) {
+  const child = spawn(realClaude, args.includes('--version') ? ['--version'] : args, { stdio: 'inherit' })
+  child.on('close', code => process.exit(code ?? 1))
+} else if (args.includes('--version')) {
+  console.log('2.1.347 (Claude Code)')
 } else {
   let prompt = ''
   process.stdin.setEncoding('utf8')
@@ -95,6 +93,23 @@ const write = (id, path, content) => {
   out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id }] } })
 }
 
+const MEMO = {
+  long: `# Memo: delivery of the spring order
+
+The client needs 400 cups before they open on 9 March 2027. The cups arrive on 6 March. The lids arrive on 20 March, two weeks later.
+
+They ask for both on 6 March. If that is not possible, they want 5 percent off the lids.
+
+Their finance director expects an answer by Friday.
+`,
+  short: `# Memo: delivery of the spring order
+
+The client wants cups and lids on 6 March, or 5 percent off the lids. Answer by Friday.
+`,
+  fields: { to: 'Finance director', from: 'Verify Owner', date: '14/12/2026' },
+  checks: [{ says: 'The cups arrive before the opening day.', where: 'First paragraph', source: 'The email thread', quote: 'We need the first 400 cups before we open on 9 March.' }],
+}
+
 function markerOfFolder() {
   if (!calls) return null
   return readCalls(calls).find(c => c.cwd === process.cwd() && c.marker)?.marker ?? null
@@ -106,7 +121,7 @@ function seenBefore(marker) {
 }
 
 function standIn(marker, prompt) {
-  out({ type: 'system', subtype: 'init', session_id: session, model: 'stand-in' })
+  out({ type: 'system', subtype: 'init', session_id: session, model: 'stand-in', ...(process.env.ACCEPTANCE_KEY_SOURCE && { apiKeySource: process.env.ACCEPTANCE_KEY_SOURCE }) })
   process.on('SIGTERM', () => process.exit(143))
   if (marker === 'wait' || (marker === 'wait-once' && seenBefore(marker) === 0)) {
     say('Working on it.')
@@ -174,6 +189,14 @@ function standIn(marker, prompt) {
     const inputs = folderFiles(process.cwd()).filter(f => f.path.startsWith('inputs/'))
     write('r1', 'report.md', `# Summary\n\nThe request came with ${inputs.length} file${inputs.length === 1 ? '' : 's'}.\n\n${inputs.map(f => `- ${f.path.slice(7)}: ${f.bytes} bytes`).join('\n') || '- none'}\n`)
     finish('Wrote report.md.')
+    return
+  }
+  if (marker === 'memo') {
+    const again = existsSync('report.md')
+    write('m1', 'report.md', again ? MEMO.short : MEMO.long)
+    write('m2', 'checks.json', JSON.stringify({ checks: MEMO.checks }))
+    if (!again) write('m3', 'template.json', JSON.stringify({ fields: MEMO.fields }))
+    finish(again ? 'Made the memo shorter.' : 'Wrote the memo.')
     return
   }
   if (marker === 'deck') {

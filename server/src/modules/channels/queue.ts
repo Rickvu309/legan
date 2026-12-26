@@ -37,9 +37,34 @@ type ClaimRow = {
   claim_token: string
   attempts: number
   album: string | null
+  after: string | null
 }
 
 export type Queue = Pick<ChannelsHandle, 'claimNextInbound' | 'finishInbound' | 'replyAddress'> & { tellStuck(): Promise<void>; recordSent(accountId: AccountId, sent: { key?: string; channel: string; workItemId: string | null } & OutboundColumns): Promise<void> }
+
+async function freeJoined(platform: Pick<Platform, 'clock' | 'outbox'>, conversation: Pick<BotHandle, 'place'>, tx: Tx): Promise<void> {
+  const { rows } = await tx.query<{ id: string; accountId: AccountId; item: string | null }>(
+    `update channels_inbound i set joined_to = case when work.run_id is not null then i.joined_to end, work_item_id = work.work_item_id,
+       status = case when work.run_id is null then i.status else 'processed' end, processed_at = case when work.run_id is not null then $1::timestamptz end
+     from channels_inbound deleted left join channels_runs work on work.run_id = deleted.run_id
+     where i.status = 'accepted' and i.joined_to = deleted.id and deleted.status = 'processed' and deleted.claimed_until <= $1
+     returning i.id, i.account_id as "accountId", i.work_item_id as item`,
+    [platform.clock.now()],
+  )
+  for (const { id, accountId, item } of rows.filter(row => row.item !== null)) {
+    await conversation.place(tx, accountId, [id], item)
+    await lookAtQuiet(platform, tx, accountId)
+  }
+}
+
+async function handOver(tx: Tx, deletedId: InboundId, workItemId: string): Promise<boolean> {
+  const { rowCount } = await tx.query(
+    `update channels_inbound set joined_to = null, continues_item_id = $2, outcome = coalesce(outcome, '{}') || jsonb_build_object('after', $1::text)
+     where joined_to = $1 and status = 'accepted' and text_deleted_at is null`,
+    [deletedId, workItemId],
+  )
+  return rowCount > 0
+}
 
 async function takeAlbum(tx: Tx, row: ClaimRow): Promise<{ payloads: unknown[]; continuesItemId: string | null }> {
   if (!row.album) return { payloads: [], continuesItemId: null }
@@ -57,6 +82,14 @@ async function takeAlbum(tx: Tx, row: ClaimRow): Promise<{ payloads: unknown[]; 
   return { payloads: rows.filter(r => r.joined_to === row.id).map(r => r.payload), continuesItemId: rows.find(r => r.item)?.item ?? null }
 }
 
+export async function stillOurs(tx: Tx, claim: InboundClaim, besideItem: string | null = null): Promise<boolean> {
+  const { rows } = await tx.query<{ id: string; ours: boolean }>(
+    'select id, (claim_token = $3 or text_deleted_at is not null) is true as ours from channels_inbound where id = $1 or (account_id = $2 and waits_for = $4) order by seq for update',
+    [claim.id, claim.accountId, claim.claimToken, besideItem],
+  )
+  return rows.some(row => row.id === claim.id && row.ours)
+}
+
 export function createQueue(platform: Platform, conversation: BotHandle): Queue {
   const { db, clock } = platform
   const domain = platform.config.channels.taskEmailDomain
@@ -72,6 +105,7 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
       const now = clock.now()
       const token = randomBytes(16).toString('hex')
       return db.tx(async tx => {
+        await freeJoined(platform, conversation, tx)
         const { rows } = await tx.query<ClaimRow>(
           `update channels_inbound set claim_token = $4, claimed_until = $5, attempts = attempts + 1
            where id = (
@@ -86,7 +120,7 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
                  where o.account_id = i.account_id and o.album = i.album
                    and (o.received_at > $8 or (o.id <> i.id and o.status = 'accepted' and o.joined_to is null and (o.attempts > 0 or o.seq < i.seq))))))
              order by i.seq limit 1 for update of i skip locked)
-           returning id, account_id, channel, kind, continues_item_id, received_at, payload, claim_token, attempts, album`,
+           returning id, account_id, channel, kind, continues_item_id, received_at, payload, claim_token, attempts, album, outcome->>'after' as after`,
           [
             ...fullFor('work', now), token, new Date(now.getTime() + CLAIM_LEASE_MS), now, MAX_CLAIM_ATTEMPTS,
             new Date(now.getTime() - ALBUM_QUIET_MS), startedAt, new Date(startedAt.getTime() + ALBUM_AFTER_RESTART_MS),
@@ -108,18 +142,24 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
           album: album.payloads,
           claimToken: row.claim_token,
           attempt: row.attempts,
+          ...(row.after !== null && { after: row.after }),
         }
       })
     },
 
     async finishInbound(claim: InboundClaim, workItemId: string | null): Promise<boolean> {
       const finished = await db.tx(async tx => {
+        if (!(await stillOurs(tx, claim))) return false
         const { rowCount } = await tx.query(
           `update channels_inbound set status = 'processed', work_item_id = $3, processed_at = $4, claim_token = null, claimed_until = null
            where id = $1 and status = 'accepted' and claim_token = $2`,
           [claim.id, claim.claimToken, workItemId, clock.now()],
         )
-        if (!rowCount && !(await tx.query('select 1 from channels_inbound where id = $1 and text_deleted_at is not null', [claim.id])).rowCount) return false
+        if (!rowCount) {
+          const { rows: [deleted] } = await tx.query<{ unbegun: boolean }>("select run_id is null and outcome->>'stopped' is null as unbegun from channels_inbound where id = $1 and text_deleted_at is not null", [claim.id])
+          if (!deleted) return false
+          if (deleted.unbegun && workItemId && (await handOver(tx, claim.id, workItemId))) return true
+        }
         const joined = await tx.query<{ id: string }>(
           `update channels_inbound set status = case when status = 'accepted' then 'processed' else status end, work_item_id = case when status = 'accepted' then $2 else work_item_id end,
              processed_at = case when status = 'accepted' then $3 else processed_at end

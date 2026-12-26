@@ -44,14 +44,15 @@ test('a run that cannot start carries why as a cause the channels can read, and 
 
 test('work for a computer with a wrong folder says so while it waits, and begins once the folder is right', async () => {
   const s = await setup()
-  for (const problem of ['own_folder', 'legan_folder', 'system_folder']) {
+  for (const problem of ['own_folder', 'legan_folder', 'system_folder', 'codex_folder']) {
+    const [agent, name, seen] = problem === 'codex_folder' ? ['codex', 'Codex', { ...CLAUDE, id: 'codex', name: 'Codex' }] as const : ['claude', 'Claude Code', CLAUDE] as const
     const accountId = newAccount()
     const laptop = await s.pair(accountId, 'Laptop')
-    await s.poll(laptop.token, [], [{ ...CLAUDE, problem }])
-    const run = await s.start(accountId, { requestId: `folder-${problem}`, machineId: laptop.machineId })
+    await s.poll(laptop.token, [], [{ ...seen, problem }])
+    const run = await s.start(accountId, { requestId: `folder-${problem}`, agent, machineId: laptop.machineId })
     assert.equal(run.queuedCause, 'chosen_not_ready')
-    assert.match(run.queuedReason ?? '', /^Claude Code can’t run on “Laptop” yet\. .+ says what to fix there, and then the work begins\.$/)
-    assert.deepEqual((await s.claim(laptop.token)).map(spec => spec.id), [run.id], problem)
+    assert.match(run.queuedReason ?? '', new RegExp(`^${name} can’t run on “Laptop” yet\\. .+ says what to fix there, and then the work begins\\.$`))
+    assert.deepEqual((await s.poll(laptop.token, [], [seen])).flatMap(command => (command.type === 'run' ? [command.run.id] : [])), [run.id], problem)
   }
 })
 
@@ -325,7 +326,7 @@ test('a run stopped at the plan’s limit keeps the window and the reset time be
   }
 })
 
-test('a lost run is never rerun by the server, and once the person runs it again its late report is refused', async () => {
+test('a lost run is never rerun by the server, and once the person runs it again its late report changes no run', async () => {
   const s = await setup()
   const { accountId, token, spec } = await claimedRun(s)
   await s.report(token, spec.id, spec.leaseToken, [])
@@ -336,8 +337,9 @@ test('a lost run is never rerun by the server, and once the person runs it again
   assert.notEqual(again.id, spec.id)
   assert.equal(again.state, 'queued')
   const late = await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'old result' }])
-  assert.equal(late.status, 409)
+  assert.equal(late.status, 200)
   assert.equal((await s.runs.get(accountId, again.id))?.text, null)
+  assert.equal((await s.runs.get(accountId, spec.id))?.text, null)
   assert.equal((await s.runs.get(accountId, spec.id))?.state, 'lost')
 })
 
@@ -1351,7 +1353,7 @@ test('done settles once: the work item gets the result, the session is updated, 
   assert.deepEqual(((session?.['runs'] ?? []) as Array<{ state: string }>).map(r => r.state), ['done'])
   const rows = await s.outbox()
   assert.deepEqual(rows.map(r => [r.topic, r.key]), SETTLED_TOPICS.map(topic => [topic, run.id]))
-  assert.deepEqual(rows[0]?.payload, { runId: run.id, accountId, sessionId: 'ses-done', state: 'done', issueId: 'MKT-1', documentId: null })
+  assert.deepEqual(rows[0]?.payload, { runId: run.id, accountId, sessionId: 'ses-done', state: 'done', issueId: 'MKT-1', documentId: null, converts: false })
   const unknown = await s.start(accountId, { sessionId: 'ses-files' })
   const [other] = await s.claim(token)
   const refused = await s.report(token, unknown.id, other?.leaseToken ?? '', [{ seq: 1, type: 'done', text: 'x', files: [newId('file')] }])
@@ -1495,7 +1497,7 @@ test('a result file streams in and answers with its sha256; a hint for bytes alr
   const before = stored()
   assert.deepEqual(await send('report.md', 'Bản một', sha('Bản một')), first)
   assert.deepEqual(await send('report.md', 'Bản một'), first)
-  assert.equal(stored(), before + 1, 'a hinted resend stores nothing; an unhinted one stores a copy it does not use')
+  assert.equal(stored(), before + 1, 'a hinted resend is not read; an unhinted one is, and ends as the file that is there')
   const lied = await send('report.md', 'Bản hai', sha('Bản ba'))
   assert.equal(lied.sha256, sha('Bản hai'))
   assert.notEqual(lied.fileId, first.fileId)
@@ -1617,6 +1619,51 @@ test('each input records whether Legan could read its text when the run was sent
   assert.deepEqual((await s.runs.get(accountId, run.id))?.inputs.map(i => [i.path, i.text]), expected)
   const [spec] = await s.claim(token)
   assert.deepEqual(spec?.inputs.map(i => Object.keys(i).toSorted()), expected.map(() => ['fileId', 'path', 'sha256', 'size']))
+})
+
+const waitingFile = async (s: Setup, accountId: AccountId) => {
+  const node = process.execPath
+  process.execPath = '/nowhere/node'
+  return s.files.put(accountId, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' }).finally(() => { process.execPath = node })
+}
+const NOT_READ = /could not read the text of these files right now, so they have no text copy: inputs\/report\.docx\./
+
+test('a run that starts while a file still waits to be read gets the file, and the agent reads that Legan could not read it right now', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const docx = await waitingFile(s, accountId)
+  const run = await s.start(accountId, { sessionId: 'ses-waits', inputs: [{ fileId: docx.id, path: 'inputs/report.docx' }] })
+  assert.deepEqual(run.inputs.map(i => [i.path, i.text]), [['inputs/report.docx', 'waiting']])
+  const [spec] = await s.claim(token)
+  assert.match(spec?.prompt ?? '', NOT_READ)
+  assert.deepEqual(spec?.inputs.map(i => Object.keys(i).toSorted()), [['fileId', 'path', 'sha256', 'size']])
+})
+
+test('a file that is read while a run starts goes along with its text copy or is named as not read, and never both', async () => {
+  const s = await setup()
+  const { meta } = s.files
+  const alone = [['inputs/report.docx'], true]
+  const withCopy = [['inputs/report.docx', 'inputs/report.docx.txt'], false]
+  for (const [readAfter, expected] of [[1, withCopy], [2, alone]] as const) {
+    const accountId = newAccount()
+    const { token } = await s.pair(accountId)
+    const docx = await waitingFile(s, accountId)
+    let looks = 0
+    s.files.meta = async (account, id) => {
+      const was = await meta(account, id)
+      if (id === docx.id && ++looks === readAfter) {
+        assert.equal(was?.text.status, 'waiting')
+        s.platform.clock.advance(60_000)
+        assert.equal((await s.files.text(account, id))?.status, 'ok')
+      }
+      return was
+    }
+    await s.start(accountId, { sessionId: `ses-${readAfter}`, inputs: [{ fileId: docx.id, path: 'inputs/report.docx' }] }).finally(() => { s.files.meta = meta })
+    assert.ok(looks >= readAfter)
+    const [spec] = await s.claim(token)
+    assert.deepEqual([spec?.inputs.map(i => i.path), NOT_READ.test(spec?.prompt ?? '')], expected, `read after look ${readAfter}`)
+  }
 })
 
 const shape = (record: Record<string, unknown> | null | undefined) => [record?.['sources'], record?.['inputs']]

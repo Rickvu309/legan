@@ -18,6 +18,9 @@ const RUNNER = { version: LATEST_RUNNER_VERSION }
 const OLDER = { version: oneBefore(TESTS_FROM) }
 const STEPS = [{ id: 's1', action: 'Pay the invoice.', expected: 'It shows as paid.' }]
 
+const upTo = (count: number): number[] => Array.from({ length: count }, (_, i) => i + 1)
+const numbers = ({ work }: RunSpec, cases: readonly TestCase[]): number[] => (work?.action === 'test' ? work.cases : []).map(id => cases.findIndex(one => one.id === id) + 1)
+
 type Pressed = { testRun?: TestRun; error?: { code: string; message: string } }
 
 async function bench(count = 2, options: Parameters<typeof setupBuilds>[1] = {}) {
@@ -204,16 +207,45 @@ test('a job that breaks after its first result has stopped with a reason, before
   assert.deepEqual((await t.said()).map(([, status]) => status), ['passed'])
 })
 
-test('one press takes twenty cases, says so on the others, and the next press starts with those', async () => {
+test('one press takes twenty cases, says so on the others, and the next press starts with those, also when the first one ended without a result', async () => {
   const t = await bench(22)
   await t.act('p1')
   const run = await t.claimed()
   assert.deepEqual(run.work?.action === 'test' && run.work.cases, t.cases.slice(0, 20).map(one => one.id))
   assert.deepEqual(await t.said(), [21, 22].map(n => [n, 'blocked', 'The agent takes at most 20 test cases at a time. Run it again for this one.', true]))
   await t.desk.report(run, [{ seq: 1, type: 'failed', error: 'No.' }])
+  t.platform.clock.advance(1000)
   await t.act('p2')
   const second = await t.claimed()
-  assert.equal(second.work?.action === 'test' && second.work.cases.length, 20)
+  assert.deepEqual(numbers(second, t.cases), [21, 22, ...upTo(18)])
+})
+
+test('pressing again and again reaches every case, whatever became of the jobs before', async () => {
+  const t = await bench(45)
+  const taken: number[][] = []
+  for (const press of ['p1', 'p2', 'p3']) {
+    assert.equal((await t.act(press)).status, 200)
+    const run = await t.claimed()
+    taken.push(numbers(run, t.cases))
+    await t.desk.report(run, [{ seq: 1, type: 'failed', error: 'No.' }])
+    t.platform.clock.advance(1000)
+  }
+  assert.deepEqual(taken, [upTo(20), upTo(20).map(n => n + 20), [41, 42, 43, 44, 45, ...upTo(15)]])
+})
+
+test('a case that has to wait keeps the result it has, and among cases of one press the blocked ones go first', async () => {
+  const t = await bench(22)
+  await t.act('p1')
+  const run = await t.claimed()
+  const log = await t.desk.upload(run, 'a.log', 'x')
+  await t.desk.report(run, [{ seq: 1, ...t.plan(run) }, ...upTo(20).map(n => ({ seq: n + 1, ...t.ran(n, n === 20 ? { exitCode: null, blocked: 'It took too long.' } : { exitCode: n === 19 ? 1 : 0, log }) })), { seq: 22, type: 'done', text: '', files: [] }])
+  const before = await t.results()
+  assert.equal(before.length, 22)
+  t.platform.clock.advance(1000)
+  await t.act('p2')
+  assert.deepEqual(numbers(await t.claimed(), t.cases), [21, 22, 20, ...upTo(17)])
+  assert.deepEqual((await t.said()).filter(([n]) => n === 18 || n === 19), [[18, 'passed', '', true], [19, 'failed', '', true]])
+  assert.deepEqual((await t.results()).map(one => one.id).toSorted(), before.map(one => one.id).toSorted(), 'nothing is recorded for a case that waits with a result')
 })
 
 test('test cases that are too long together are refused with the longest one named, and nothing is stored', async () => {

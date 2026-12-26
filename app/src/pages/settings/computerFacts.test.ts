@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { AgentAccount, AiSource, Computer, Hub } from '../../../../shared/index.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { chosenComputer } from '../../lib/agent/computer.ts'
-import { computerLine, checkWords, computerMark, givenName, problemsFirst, repositoryName } from './computerFacts.ts'
+import { computerLine, checkWords, computerMark, givenName, problemsFirst, repositoryName, sandboxSteps } from './computerFacts.ts'
 
 const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }
 const codex = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
@@ -25,7 +25,7 @@ test('with builds on, the line says what a work order needs', () => {
 test('with builds off, the line never mentions repositories or work orders', () => {
   assert.equal(line({}, false, [account]), 'macOS 16.2, Claude Code and Codex ready')
   assert.equal(line({ os: 'Ubuntu 24.04', agents: [claude, { ...codex, problem: 'signed_out' }] }, false), 'Ubuntu 24.04, Claude Code ready, Codex not signed in')
-  for (const problem of ['own_folder', 'legan_folder', 'system_folder']) assert.equal(line({ os: 'Ubuntu 24.04', agents: [claude, { ...codex, problem }] }, false), 'Ubuntu 24.04, Claude Code ready, Codex wrong folder')
+  for (const problem of ['own_folder', 'legan_folder', 'system_folder', 'codex_folder']) assert.equal(line({ os: 'Ubuntu 24.04', agents: [claude, { ...codex, problem }] }, false), 'Ubuntu 24.04, Claude Code ready, Codex wrong folder')
 })
 
 test('a Windows computer says that no work starts on it, with builds on or off, and has no green mark', () => {
@@ -104,7 +104,7 @@ test('a computer that holds a ready hub and can take no work itself is online wi
     assert.equal(mark({ holder: { agents: [{ ...claude, problem }] } }), 'pending Not ready')
     assert.equal(mark({ holder: { agents: [out, { ...codex, problem }] } }), 'pending Not ready')
   }
-  for (const problem of ['own_folder', 'legan_folder', 'system_folder']) assert.equal(mark({ holder: { agents: [out, { ...codex, problem }] } }), 'pending Not ready', problem)
+  for (const problem of ['own_folder', 'legan_folder', 'system_folder', 'codex_folder']) assert.equal(mark({ holder: { agents: [out, { ...codex, problem }] } }), 'pending Not ready', problem)
   assert.equal(mark({ holder: { status: 'offline' } }), 'neutral Offline')
   assert.equal(mark({ holder: { pausedAt: mac.lastSeenAt } }), 'neutral Paused')
   assert.equal(mark({ on: { ...hub, on: false } }), 'pending Not ready')
@@ -133,5 +133,16 @@ test('a problem Legan doesn’t know, or a word every object answers to, is said
   for (const problem of ['constructor', '__proto__', 'toString', 'brand_new']) {
     assert.equal(line({ agents: [{ ...codex, problem }] }), 'macOS 16.2, Claude Code not installed, Codex not ready')
     assert.equal(computerMark({ ...mac, agents: [{ ...codex, problem }] }, []).label, 'Not ready')
+  }
+})
+
+test('the steps for the safety sandbox fit the system: Ubuntu gets both commands, Debian the first, any other only the names', () => {
+  const steps = (os: string | null) => sandboxSteps(os).map(({ title, command }) => [title, command?.split('\n')[0]])
+  const INSTALL = ['Install bubblewrap and socat', 'sudo apt install bubblewrap socat']
+  assert.deepEqual(steps('Ubuntu 24.04.1 LTS'), [INSTALL, ['Allow bubblewrap in AppArmor', "sudo tee /etc/apparmor.d/bwrap > /dev/null <<'EOF'"]])
+  assert.deepEqual(steps('Debian GNU/Linux 12 (bookworm)'), [INSTALL])
+  for (const os of ['Fedora Linux 43 (Workstation Edition)', 'Arch Linux', 'Linux', '', null]) {
+    assert.deepEqual(steps(os), [['Install bubblewrap and socat', undefined]], String(os))
+    assert.match(sandboxSteps(os)[0]!.text, /with your system’s package manager\.$/)
   }
 })

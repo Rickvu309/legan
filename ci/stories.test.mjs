@@ -177,7 +177,7 @@ test('fail safe: a changed app file in no graph and not on the inert list runs e
   const got = pick(['app/src/lib/Orphan.jsx'], { 'app/src/lib/Orphan.jsx': 'export const x = 1' })
   assert.equal(got.all, true)
   assert.match(got.reason, /app\/src\/lib\/Orphan\.jsx is in no story's import graph/)
-  for (const path of ['app/src/x.test.mjs', 'app/src/x.test.js', 'app/src/GLOSSARY.md', 'app/src/pages/pack.yml', 'app/src/pages/pack_todo.yml']) {
+  for (const path of ['app/src/x.test.mjs', 'app/src/x.test.js', 'app/src/GLOSSARY.md', 'app/src/pages/pack.yml', 'app/src/pages/pack_todo.yml', 'app/src/pages/bot/testing/unsent.ts']) {
     assert.ok(INERT.some(r => r.test(path)), path)
     assert.equal(pick([path], { [path]: '' }).all, false, path)
   }
@@ -260,7 +260,7 @@ test('shards follow the estimated story checks, and lanes with nothing to check 
 
 test('the a11y count follows how wide the check reads', () => {
   const tag = 'app/src/design-system/Tag.stories.tsx', button = 'app/src/design-system/Button.stories.tsx', page = 'app/src/pages/Page.stories.tsx'
-  withTree({ [tag]: "const ROW = { title: 'Send the reminder' }\nexport default { title: 'Atoms/Data display/Tag' }\nexport const Playground = {}\nexport const Tones = {}\nexport const Dark = {}" }, root => {
+  withTree({ [tag]: "const ROW = { title: 'Send the reminder' }\nexport default { title: 'Molecules/Data display/Tag' }\nexport const Playground = {}\nexport const Tones = {}\nexport const Dark = {}" }, root => {
     const count = width => [tag, button, page].map(file => estimate(root, [file], false, width).a11y)
     assert.deepEqual(count('playground'), [1, 1, 2])
     assert.deepEqual(count('factory'), [3, 1, 2])

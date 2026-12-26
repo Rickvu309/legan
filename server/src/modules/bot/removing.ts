@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { HttpError, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import { cut, HttpError, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import { takeOver, type ZoneShown } from './controls.ts'
 import { edgesOf } from './day.ts'
 import { APP, card, withReplies } from './entries.ts'
@@ -7,6 +7,7 @@ import type { Thinking, Turns } from './turns.ts'
 import { firstWords, safeTitle } from './words.ts'
 
 export type Sent = {
+  lock(tx: Tx, accountId: AccountId): Promise<void>
   about(tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<string[]>
   forget(tx: Tx, accountId: AccountId, keys: readonly string[] | 'all'): Promise<void>
 }
@@ -76,9 +77,14 @@ const countsOf = ({ entries, facts, closedFacts }: Going): Counts => ({ messages
 
 const seenIn = ({ entries, facts, closedFacts }: Going): string => createHash('sha256').update(JSON.stringify([entries, facts, closedFacts].map(ids => ids.toSorted()))).digest('base64url')
 
+const formerWords = (text: string): string => {
+  const line = text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()
+  return line.length > 80 ? `${cut(line, 79).trimEnd()}…` : line
+}
+
 async function unlinkedQuotes(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<string[]> {
   const { rows } = await tx.query<{ text: string }>("select text from bot_entries where account_id = $1 and id = any($2) and author = 'person' and text <> ''", [accountId, ids])
-  const quotes = rows.flatMap(({ text }) => [firstWords(text), safeTitle(firstWords(text))]).flatMap(words => [`“${words}”`, `“${words} `, ` ${words}”`])
+  const quotes = rows.flatMap(({ text }) => [firstWords(text), formerWords(text)]).flatMap(words => [words, safeTitle(words)]).flatMap(words => [`“${words}”`, `“${words} `, ` ${words}”`])
   const { rows: said } = await tx.query<{ id: string }>(
     `select id from bot_entries where account_id = $1 and author = 'legan' and (key like 'command:%' or key like 'step:%:refused' or key like 'turn:%:steps') and not content ? 'quotes'
        and exists (select 1 from unnest($2::text[]) as quote where strpos(text, quote) > 0)`,
@@ -188,6 +194,7 @@ export function createRemoving({ db, log, clock }: Pick<Platform, 'db' | 'log' |
     async all(accountId) {
       const { ended, messages } = await db.tx(async tx => {
         const closed = await turns.close(tx, accountId)
+        await sent()?.lock(tx, accountId)
         await takeOver(tx, accountId)
         const { rowCount } = await tx.query('delete from bot_entries where account_id = $1', [accountId])
         await sent()?.forget(tx, accountId, 'all')

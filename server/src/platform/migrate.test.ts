@@ -28,8 +28,8 @@ test('two processes that migrate at once apply each file once', async t => {
   const outputs = await Promise.all([1, 2].map(() => run(process.execPath, [child, url, folder.href])))
   const applied = outputs.map(output => JSON.parse(output.stdout) as string[])
 
-  assert.deepEqual(applied.map(list => list.length).toSorted(), [0, 2])
-  assert.deepEqual(applied.flat().toSorted(), ['platform/001_outbox.sql', 'race/001_once.sql'])
+  assert.deepEqual(applied.map(list => list.length).toSorted(), [0, 3])
+  assert.deepEqual(applied.flat().toSorted(), ['platform/001_outbox.sql', 'platform/002_outbox_waits.sql', 'race/001_once.sql'])
   assert.deepEqual((await platform.db.query('select n from race_once')).rows, [{ n: 1 }])
   const { rows } = await platform.db.query("select module, file from platform_migrations where module = 'race'")
   assert.deepEqual(rows, [{ module: 'race', file: '001_once.sql' }])
@@ -41,7 +41,8 @@ test('a restarted process keeps saved rows and applies nothing again', async t =
   const notes = { name: 'notes', migrations: folder }
 
   const first = await testPlatform()
-  assert.deepEqual(await migrate(first.db, [notes]), ['platform/001_outbox.sql', 'notes/001_notes.sql'])
+  t.after(() => first.close())
+  assert.deepEqual(await migrate(first.db, [notes]), ['platform/001_outbox.sql', 'platform/002_outbox_waits.sql', 'notes/001_notes.sql'])
   await first.db.tx(tx => tx.query("insert into notes values ('n1', 'kept')"))
   await first.close()
 

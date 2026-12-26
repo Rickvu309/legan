@@ -8,6 +8,7 @@ import { filesOf, untested } from '../attempts/checks.ts'
 import type { HomeFacts } from '../home/home.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
+import { useShortList } from '../kit/ShortList.tsx'
 import { specState } from '../kit/spec.ts'
 import { stageIs } from '../kit/stages.ts'
 import { buildAnyway } from '../work-orders/OrderBlocked.tsx'
@@ -42,7 +43,7 @@ export function Workspace({ facts, following, tab, onTab }: WorkspaceProps) {
       <div ref={panel} id="fac-work" role="tabpanel" aria-labelledby={`fac-work-${tab}`} tabIndex={0} className="fac-work-body">
         {tab === 'requirements' ? <Requirements facts={facts} /> : tab === 'pulls' ? <Pulls pulls={pulls} /> : (
           <>
-            {chosen ? tab === 'files' ? <Files built={chosen} /> : <Review built={chosen} attempts={facts.attempts} />
+            {chosen ? tab === 'files' ? <Files key={chosen.order.id} built={chosen} /> : <Review built={chosen} attempts={facts.attempts} />
               : <EmptyState variant={following || built.length ? 'inline' : 'compact'} title={following ? 'Nothing to review yet' : 'No builds yet'} text={following ? 'The checks and the changed files show here when the build finishes.' : 'When an agent finishes a build, its checks and its changed files show here.'} />}
             <Others built={built.filter(one => one !== chosen)} onPick={pick} />
           </>
@@ -92,16 +93,16 @@ const signed = (sign: string, lines: number | null): string => lines === null ? 
 
 function Files({ built }: { built: Built }) {
   const { order, attempt } = built
-  const files = attempt.evidence?.files ?? []
+  const { shown, more } = useShortList(attempt.evidence?.files ?? [], { first: FIRST })
   const to = hrefTo(reviewPath(order.key, attempt.n))
   return (
     <>
       <Head built={built} />
-      {files.length ? (
+      {shown.length ? (
         <section aria-label="Changed files">
           <h3>{attempt.evidence && filesOf(attempt.evidence)?.words}</h3>
           <ul className="fac-work-rows">
-            {files.map(({ path, change, added, removed }) => (
+            {shown.map(({ path, change, added, removed }) => (
               <li key={path}>
                 <a href={to}>
                   <Icon name="file" /><span className="fac-work-path">{path}</span>
@@ -110,6 +111,7 @@ function Files({ built }: { built: Built }) {
               </li>
             ))}
           </ul>
+          {more}
         </section>
       ) : <EmptyState variant="inline" title="No files changed" />}
     </>
@@ -117,13 +119,13 @@ function Files({ built }: { built: Built }) {
 }
 
 function Others({ built, onPick }: { built: readonly Built[]; onPick: (order: string) => void }) {
-  const [all, setAll] = useState(false)
+  const { shown, more } = useShortList(built, { first: FIRST })
   if (!built.length) return null
   return (
     <section aria-label="Other builds">
       <h3>Other builds</h3>
       <ul className="fac-work-rows">
-        {(all ? built : built.slice(0, FIRST)).map(({ order, attempt }) => {
+        {shown.map(({ order, attempt }) => {
           const { words, short = words } = stageOf(order.stage, attempt.state)
           return (
             <li key={order.id}>
@@ -135,33 +137,37 @@ function Others({ built, onPick }: { built: readonly Built[]; onPick: (order: st
           )
         })}
       </ul>
-      {!all && built.length > FIRST && <Button kind="ghost" size="sm" onClick={() => setAll(true)}>Show all {built.length}</Button>}
+      {more}
     </section>
   )
 }
 
 function Pulls({ pulls }: { pulls: readonly Pull[] }) {
+  const { shown, more } = useShortList(pulls, { first: FIRST })
   if (!pulls.length) return <EmptyState variant="compact" title="No pull requests yet" text="When you deliver a work order, its pull request shows here." />
   return (
-    <ul className="fac-work-rows">
-      {pulls.map(({ order, pull }) => (
-        <li key={order.id}>
-          <a href={pull.url} target="_blank" rel="noreferrer">
-            <Icon name="openOut" /><span className="fac-work-name">{order.title}</span><span className="type-id">#{pull.number}</span><span className="fac-work-state" data-state={pull.state}>{PULL_WORDS[pull.state]}</span>
-          </a>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="fac-work-rows">
+        {shown.map(({ order, pull }) => (
+          <li key={order.id}>
+            <a href={pull.url} target="_blank" rel="noreferrer">
+              <Icon name="openOut" /><span className="fac-work-name">{order.title}</span><span className="type-id">#{pull.number}</span><span className="fac-work-state" data-state={pull.state}>{PULL_WORDS[pull.state]}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      {more}
+    </>
   )
 }
 
 function Requirements({ facts: { requirements } }: { facts: HomeFacts }) {
-  const [all, setAll] = useState(false)
+  const { shown, more } = useShortList(requirements, { first: FIRST })
   if (!requirements.length) return <EmptyState variant="compact" title="No requirements yet" text="Ask Legan to suggest the first one, or write it yourself." />
   return (
     <>
       <ul className="fac-work-rows">
-        {(all ? requirements : requirements.slice(0, FIRST)).map(one => (
+        {shown.map(one => (
           <li key={one.id}>
             <a href={hrefTo(recordPath('requirement', one.key))}>
               <Icon name="docRow" /><span className="fac-work-name">{one.title || one.key}</span><span className="fac-work-state">{specState(one).words}</span>
@@ -169,7 +175,7 @@ function Requirements({ facts: { requirements } }: { facts: HomeFacts }) {
           </li>
         ))}
       </ul>
-      {!all && requirements.length > FIRST && <Button kind="ghost" size="sm" onClick={() => setAll(true)}>Show all {requirements.length}</Button>}
+      {more}
     </>
   )
 }

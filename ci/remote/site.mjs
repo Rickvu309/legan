@@ -1,14 +1,14 @@
 import { join } from 'node:path'
-import { readList } from '../products.mjs'
+import { addressesOf, readList } from '../products.mjs'
 
-const list = readList(join(import.meta.dirname, '../..'))
-export const PUBLIC_SITES = ['https://design.legan.app', list.site, ...list.products.filter(product => product.open).flatMap(product => [product.address, ...product.oldAddresses]), 'https://lab.legan.app']
+export const sitesOf = list => ['https://design.legan.app', list.site, ...list.products.filter(product => product.open).flatMap(addressesOf), 'https://lab.legan.app']
+export const PUBLIC_SITES = sitesOf(readList(join(import.meta.dirname, '../..')))
 export const PAGES_PER_MACHINE = 20
 export const AUTO_MACHINES = 6
 
 const ACCOUNT_VERBS = new Set([
   'sign-in', 'go', 'server', 'wait', 'agent-started', 'connect-computer', 'stop-computer', 'start-computer',
-  'telegram-start', 'telegram', 'email', 'email-reply', 'mail-sent', 'telegram-sent',
+  'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-reply', 'mail-sent', 'telegram-sent',
 ])
 const STAND_IN = /\{(?:bot-token|stand-in[^}]*|real)\}/
 const OPENS = /^open\s/

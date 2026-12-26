@@ -1,0 +1,73 @@
+sign-in
+{live} address office
+note walk step 8 on the live site: only in the walk workspace that Release puts on BOT_THREAD_ACCOUNTS, with the memo that mail-to-memo.steps made. It runs with a real agent
+note walk step 8: the same memo gets shorter, with its file and with no new item
+go /bot
+drawn
+click textbox Message Legan
+type Make the memo about the delivery dates for the spring order shorter
+press Enter
+agree on page
+wait run settled done
+server issues has once Delivery dates for the spring order
+server new issues has no Make the memo
+shot shorter
+note walk step 8: Bot names the same work as Today. The shorter memo waits for a look, so there is work to name
+click textbox Message Legan
+type What is waiting for me?
+press Enter
+see-after What is waiting for me? = spring order
+see-no Writing…
+shot what-is-waiting
+go /workspace
+drawn
+find button Today
+in region Today: find link ~Delivery dates for the spring order
+shot today
+go /bot
+drawn
+find region Conversation
+note walk step 8: Remember keeps the person's words and offers a way back
+click textbox Message Legan
+type Remember: always show me a draft first
+press Enter
+see Remembered: “Remember: always show me a draft first”
+see Send “undo” to take it back.
+shot same-conversation
+note walk step 8: the Agent panel on Today holds the same conversation, with no new chat to start
+go /workspace
+drawn
+click button Agent
+find complementary Agent
+in complementary Agent: find heading Bot
+in complementary Agent: find link Open Bot
+in complementary Agent: find textbox Message Legan
+in complementary Agent: find-no button ~New chat
+see What is waiting for me?
+see Make the memo about the delivery dates
+see always show me a draft first
+shot same-conversation-in-the-panel of complementary Agent
+note walk step 8: the person stops work in Router, and Bot says why it stopped. The account also has a finished chat of no issue, from router.steps
+go /bot
+drawn
+click textbox Message Legan
+type Start a new task called “Handbook on returned cups”: write a handbook with twenty chapters of a full page each. It is only for me
+press Enter
+agree on page
+server issues has once Handbook on returned cups
+go /router
+drawn
+find region What happened
+click button ~Handbook on returned cups
+find alertdialog ~Handbook on returned cups
+click button Stop job
+wait run settled stopped
+go /bot
+drawn
+click textbox Message Legan
+type Why did it stop?
+press Enter
+see-after Why did it stop? = stopped
+see-no Writing…
+shot why-did-it-stop
+note read the picture: the answer names the handbook, says that the person stopped it, doesn't ask which work is meant and shows no code. Its words differ from run to run

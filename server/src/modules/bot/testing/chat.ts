@@ -57,6 +57,7 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
       async stop(_accountId, turnId) {
         stops.push(turnId)
       },
+      working: async () => [],
     } }),
     needs: { list: async () => work.needs, zone: async () => 'Asia/Ho_Chi_Minh' },
     typing: async (account, channel) => void typed.push(`${account}:${channel}`),

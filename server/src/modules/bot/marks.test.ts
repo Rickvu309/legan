@@ -130,7 +130,8 @@ test('a page that is read while its turn ends gives no text and no step', async 
   const own = marksIn(run.prompt)[0] ?? ''
   assert.ok(own)
   await computer.report(run, [{ type: 'started' }, { type: 'step', id: 's1', kind: 'tool', title: `read_work ${own}` }, { type: 'textDelta', id: 't1', text: `ABC-12 or ${own}` }])
-  const page = async () => ((await (await c.app.request(`/api/runs/${run.id}/events?after=0`, { headers: c.headers })).json()) as { events: { type: string }[] }).events
+  const read = async () => (await (await c.app.request(`/api/runs/${run.id}/events?after=0`, { headers: c.headers })).json()) as { events: { type: string }[]; live: boolean; more: boolean }
+  const page = async () => (await read()).events
   assert.deepEqual((await page()).map(event => event.type), ['started', 'step', 'text'])
   const query = c.db.query.bind(c.db)
   let ended = 0
@@ -138,7 +139,29 @@ test('a page that is read while its turn ends gives no text and no step', async 
     if (sql.startsWith('select marks from bot_turns') && !ended++) assert.equal(await computer.report(run, [{ type: 'done', files: [], text: 'It waits.' }], 4), 200)
     return query(sql, params)
   })
-  assert.deepEqual(await page(), [])
+  const last = await read()
+  assert.deepEqual([last.events, last.live, last.more], [[], false, false])
   assert.equal(ended, 1)
   assert.ok((await c.said()).includes('It waits.'))
+})
+
+test('a page of a stopped turn says that nothing more comes, also while its computer still stops', async t => {
+  const c = await chat(t, { ownRuns: true })
+  const computer = await c.computer('Office Mac', [CLAUDE], '1.0.0')
+  await c.write('Why did it stop?')
+  c.at(1000)
+  await c.handle.look()
+  const [run] = await computer.poll()
+  assert.ok(run)
+  await computer.report(run, [{ type: 'started' }, { type: 'textDelta', id: 't1', text: 'It waits.' }])
+  const page = async (after: number) => {
+    const { events, live, more } = (await (await c.app.request(`/api/runs/${run.id}/events?after=${after}`, { headers: c.headers })).json()) as { events: unknown[]; live: boolean; more: boolean }
+    return [events.length, live, more]
+  }
+  assert.deepEqual([await page(0), await page(2)], [[2, true, false], [0, true, false]])
+  await c.write('/stop')
+  for (const asked of ['before the computer hears of it', 'after']) {
+    assert.deepEqual([await page(0), await page(2)], [[0, false, false], [0, false, false]], asked)
+    await c.said()
+  }
 })

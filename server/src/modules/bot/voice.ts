@@ -18,6 +18,8 @@ export type Waiting = { kind: Kind; needId: string; entryId: string | null; abou
 
 export type MayGo = (accountId: AccountId, key: string, channel: string, told: readonly Waiting[], more?: { alone?: Kind; items?: readonly string[] | null; tried?: boolean }) => Promise<boolean>
 
+export type Partly = (spoken: Spoken) => Promise<boolean>
+
 export type Speak = (spoken: Spoken) => Promise<'may_have_arrived' | 'cut' | void>
 
 type Say = { key: string; channel: string; text: string; markdown?: boolean; belongsTo?: string | null; answers?: string[]; quotes?: string[]; items?: string[]; behind?: string[] | null; given?: string[]; origin?: 'legan' | 'outside'; ownOnly?: boolean; unasked?: boolean; told?: Waiting[]; question?: { reason: string; answers: Choice[] | null; expiresAt: Date }; notice?: About }
@@ -28,7 +30,7 @@ type Asked = { accountId: AccountId; key: string; markdown?: boolean; unasked?: 
 
 type CloseUnsent = (tx: Tx, accountId: AccountId, question: string) => Promise<void>
 
-export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, 'closedRefs' | 'withOrigins' | 'unknownOrigin'>, speak: () => Speak | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>, buttons: Pick<Buttons, 'add'>, closeUnsent: () => CloseUnsent): Voice {
+export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, 'closedRefs' | 'withOrigins' | 'unknownOrigin'>, speak: () => Speak | null, partly: () => Partly | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>, buttons: Pick<Buttons, 'add'>, closeUnsent: () => CloseUnsent): Voice {
   const { db, clock, outbox, config } = platform
 
   const tell = async (asked: Asked, cut = false): Promise<void> => {
@@ -45,13 +47,16 @@ export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, '
     if (!entry || entry.channel === APP) return
     if (unasked && !(await mayGo()(accountId, key, entry.channel, told, { items: entry.items, tried: entry.tried }))) return
     const isClosed = () => isClosedNow(records, accountId, [{ at: entry.at, ids: [...madeThen(entry), ...(entry.items ?? [])] }])
+    const quoted = entry.quoted.length > 1 ? entry.quoted.map(text => `“${firstWords(text)}”`) : []
+    const spoken: Spoken = { accountId, key, channel: entry.channel, text: [quoted.join('\n'), entry.text].filter(Boolean).join('\n\n'), origin: entry.origin, replyTo: entry.refs ?? [], answer: markdown ? { quoted, markdown: entry.text } : null }
     if (!unasked && (cut || entry.held || (await isClosed()))) {
-      if (entry.tried && !entry.held) return
       const asks = entry.kind === 'question'
+      const isPart = asks && !!(await partly()?.(spoken))
+      if (entry.tried && !entry.held && !isPart) return
       let first: Awaited<ReturnType<Speak>> = undefined
       await holdBack(db, accountId, key, 'not_readable')
       try {
-        if (!entry.tried) first = await speak()?.({ accountId, key, channel: entry.channel, text: asks ? QUESTION_DROPPED : CANT_SEND, origin: entry.origin, replyTo: entry.refs ?? [], answer: null, closed: true })
+        if (!entry.tried && !isPart) first = await speak()?.({ accountId, key, channel: entry.channel, text: asks ? QUESTION_DROPPED : CANT_SEND, origin: entry.origin, replyTo: entry.refs ?? [], answer: null, closed: true })
       } finally {
         if (first !== 'may_have_arrived') await db.tx(async tx => {
           await lockConversation(tx, accountId)
@@ -61,12 +66,11 @@ export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, '
       }
       return
     }
-    const quoted = entry.quoted.length > 1 ? entry.quoted.map(text => `“${firstWords(text)}”`) : []
-    const went = await speak()?.({ accountId, key, channel: entry.channel, text: [quoted.join('\n'), entry.text].filter(Boolean).join('\n\n'), origin: entry.origin, replyTo: entry.refs ?? [], answer: markdown ? { quoted, markdown: entry.text } : null, ...(notice && { notice: { subject: notice.subject, stop: () => stops().add(accountId, notice.kind, entry.channel) } }), ...(entry.asks && { buttons: () => buttons.add(accountId, key) }), ...(!unasked && { isClosed }) })
+    const went = await speak()?.({ ...spoken, ...(notice && { notice: { subject: notice.subject, stop: () => stops().add(accountId, notice.kind, entry.channel) } }), ...(entry.asks && { buttons: () => buttons.add(accountId, key) }), ...(!unasked && { isClosed }) })
     if (went === 'cut') await tell(asked, true)
   }
 
-  outbox.on<Asked>(SAY_TOPIC, ({ payload }) => tell(payload))
+  outbox.on<Asked>(SAY_TOPIC, ({ payload }) => tell(payload), ({ markdown }) => (markdown ? ['chat'] : []))
 
   return {
     async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], quotes = [], items, origin = 'legan', behind: madeFrom = items ?? (origin === 'legan' ? [] : null), given, ownOnly = false, unasked = false, told, question, markdown = false, notice }) {

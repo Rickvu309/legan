@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, realpathSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { closeSync, existsSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
 
@@ -38,9 +38,12 @@ export const closedNames = (added, env = process.env) => {
   return Object.keys(namedEnv(env)).filter(name => !open.has(name))
 }
 
-export const CODEX_SYSTEM = ['/usr', '/opt', '/nix']
+export const MAC_PERL = '/System/Library/Perl'
+export const CODEX_SYSTEM = ['/usr', '/opt', '/nix', MAC_PERL]
+export const CODEX_ALWAYS = ['/usr', '/etc', '/bin', '/sbin', '/lib', '/lib64', '/nix/store', '/run/current-system/sw']
 export const SYSTEM = [...CODEX_SYSTEM, '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/etc']
-export const HIDDEN_ON_MAC = ['/Users', '/Volumes', '/private/tmp', '/private/var/tmp', '/private/var/folders', '/private/var/root']
+export const SHARED_ON_MAC = ['/private/tmp', '/private/var/tmp']
+export const HIDDEN_ON_MAC = ['/Users', '/Volumes', ...SHARED_ON_MAC, '/private/var/folders', '/private/var/root']
 
 export const real = path => { try { return process.platform === 'darwin' ? realpathSync.native(path) : realpathSync(path) } catch { return null } }
 const inOneCase = path => process.platform === 'darwin' ? path.toLowerCase() : path
@@ -50,7 +53,15 @@ export const everyBuildReads = path => process.platform === 'darwin' ? !HIDDEN_O
 
 const ownHome = () => resolve(process.env.LEGAN_HOME || join(homedir(), '.legan'))
 const both = paths => [...new Set(paths.flatMap(path => [path, real(path)]).filter(Boolean))]
-const leganHomes = () => both([ownHome(), join(homedir(), '.legan')])
+export const sharedTemp = () => process.platform === 'darwin' ? SHARED_ON_MAC : []
+export function tempForRuns() {
+  const usual = tmpdir()
+  if (!sharedTemp().some(folder => holds(folder, real(usual) ?? resolve(usual)))) return usual
+  const own = join(ownHome(), 'tmp')
+  mkdirSync(own, { recursive: true, mode: 0o700 })
+  return own
+}
+export const leganHomes = () => both([ownHome(), join(homedir(), '.legan')])
 const signIns = () => both([...SECRET_PATHS.map(name => join(homedir(), name)), ...[process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME].filter(Boolean).map(path => resolve(path))])
 export const closedPlaces = () => [...signIns(), ...leganHomes()]
 
@@ -65,9 +76,13 @@ export function toolFolders(added = []) {
   return [...new Set(places.filter(mayOpen))]
 }
 
-export function installOf(command) {
+function programFile(command) {
   const places = isAbsolute(command) ? [command] : [...(process.env.PATH ?? '').split(delimiter).filter(Boolean), join(homedir(), '.local/bin')].map(folder => join(folder, command))
-  const file = places.map(real).find(Boolean)
+  return places.map(real).find(Boolean)
+}
+
+export function installOf(command) {
+  const file = programFile(command)
   if (!file) return []
   const [, scope] = /^(.*\/node_modules\/@[^/]+)\//.exec(file) ?? []
   const packages = real(join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'packages'))
@@ -82,7 +97,9 @@ const SECRET_INSIDE = [
   ...SECRET_PATHS.filter(path => !ORDINARY.has(path)), '.env', '.envs', '.secrets', '.password-store', '.htpasswd', '.dockercfg', '.dockerconfigjson', '_netrc', '.s3cfg', '.boto', '.my.cnf',
   ...['gh', 'hub', 'gcloud', 'doctl', 'rclone', 'op', 'stripe'].map(name => `.config/${name}`),
 ].map(path => `/${path.toLowerCase()}/`)
-const BACKUP = /(?:~|#| copy| \(\d+\)|[._-](?:bak|backup|old|orig|original|save|saved|copy|swp|swo|tmp|enc|\d{1,14}))+$/
+const BACKUP_BACKWARDS = /^(?:~|#|ypoc |\)\d+\( |(?:kab|pukcab|dlo|giro|lanigiro|evas|devas|ypoc|pws|ows|pmt|cne|\d{1,14})[._-])+/
+const withoutBackup = name => name.slice(0, name.length - (BACKUP_BACKWARDS.exec(name.split('').toReversed().join(''))?.[0].length ?? 0))
+const plainName = name => withoutBackup(name.replace(/^#/, ''))
 const KEY_FILE = /^(?:.*\.(?:pem|key|p8|p12|pfx|jks|jceks|bks|keystore|keytab|ppk|kdb|kdbx|agekey|ovpn)(?:\.txt)?|id_(?:rsa|dsa|ecdsa|ed25519)(?:[._-].*)?)$/
 const DATA = String.raw`\.(?:json|ya?ml|toml|ini|xml|properties|cfg|conf|csv|txt)`
 const SETTINGS_FILE = [
@@ -97,14 +114,21 @@ const EXAMPLE = new RegExp(String.raw`^(?:example|sample|template)\.(?:env|tfvar
 
 const spelled = name => [name, name.replace(/([a-z0-9])([A-Z])/g, '$1-$2')].map(one => one.toLowerCase())
 
-export function secretInRepository(path) {
-  const lower = path.toLowerCase()
-  const at = lower.lastIndexOf('/') + 1
-  const name = lower.slice(at).replace(/^#/, '').replace(BACKUP, '')
-  if (SECRET_INSIDE.some(secret => `/${lower.slice(0, at)}${name}/`.includes(secret))) return true
-  if (KEY_FILE.test(name) && !name.endsWith('.pub')) return true
-  const spellings = spelled(path.slice(at)).map(one => one.replace(/^#/, '').replace(BACKUP, ''))
+const settingsIn = file => {
+  const spellings = spelled(file).map(plainName)
   return spellings.some(one => SETTINGS_FILE.some(kind => kind.test(one))) && !spellings.some(one => EXAMPLE.test(one))
+}
+
+const LONGEST_NAME = 255
+export function secretInRepository(path) {
+  const at = path.lastIndexOf('/') + 1
+  if (path.length - at > LONGEST_NAME) return true
+  const lower = path.toLowerCase()
+  const lowerAt = lower.lastIndexOf('/') + 1
+  const name = plainName(lower.slice(lowerAt))
+  if (SECRET_INSIDE.some(secret => `/${lower.slice(0, lowerAt)}${name}/`.includes(secret))) return true
+  if (KEY_FILE.test(name) && !name.endsWith('.pub')) return true
+  return [...new Set([at, lowerAt])].some(start => settingsIn(path.slice(start)))
 }
 
 const KEEPS = [['LEGAN_HOME', null, 'Legan'], ['CLAUDE_CONFIG_DIR', 'claude', 'Claude Code'], ['CODEX_HOME', 'codex', 'Codex']]
@@ -147,12 +171,65 @@ export function secretFiles() {
   return [...SECRET_PATHS.map(path => `~/${path}`), ...moved.flatMap(path => closing(path, workOf(), homedir())), ...leganHomes().flatMap(filesOf)]
 }
 
-const within = (places, opened) => {
-  const found = [...new Set(places.map(place => real(place) ?? place).filter(place => everyBuildReads(place) || opened.some(open => holds(open, place))))]
+const within = (places, opened, inReach = () => true) => {
+  const found = [...new Set(places.map(place => real(place) ?? place).filter(place => everyBuildReads(place) || opened.some(open => holds(open, place))).filter(inReach))]
   return found.filter(place => !found.some(other => other !== place && holds(other, place)))
 }
 export const closedWithin = (opened = []) => within(closedPlaces(), opened)
-export function closedToCodex(reads) {
-  const opened = reads.map(real).filter(Boolean)
-  return within([...signIns(), ...leganHomes().flatMap(filesOf)], opened).flatMap(place => closing(place, [...opened, ...workOf()]))
+const alwaysAround = path => CODEX_ALWAYS.find(place => holds(real(place) ?? place, path))
+
+const ELF = Buffer.from([0x7f, 0x45, 0x4c, 0x46])
+function isProgram(path) {
+  let at
+  try {
+    if (!statSync(path).isFile()) return false
+    at = openSync(path, 'r')
+    const head = Buffer.alloc(ELF.length)
+    return readSync(at, head, 0, head.length, 0) === head.length && head.equals(ELF)
+  } catch {
+    return false
+  } finally {
+    if (at !== undefined) closeSync(at)
+  }
+}
+
+export function lentPlace(command) {
+  const asBefore = { reads: [], closesHome: true, usual: true }
+  const file = process.platform === 'linux' && command ? programFile(command) : null
+  if (!file) return asBefore
+  const home = real(homedir()) ?? homedir()
+  const inHome = holds(home, file)
+  if (alwaysAround(file)) return { ...asBefore, usual: !inHome }
+  const codexHome = resolve(process.env.CODEX_HOME || join(homedir(), '.codex'))
+  const packages = real(join(codexHome, 'packages'))
+  const release = packages && dirname(file) !== packages && holds(packages, file) ? dirname(file) : null
+  const npm = /^(.*\/node_modules\/@openai)\//.exec(file)?.[1]
+  const program = release ?? npm ?? file
+  const around = release ? both([codexHome]) : []
+  const mixed = holds(program, home) || closedPlaces().some(place => holds(program, place) || (holds(place, program) && !around.includes(place)))
+  if (mixed || (inHome && alwaysAround(home)) || (program === file && !isProgram(file))) return { ...asBefore, usual: false }
+  return { reads: [program], closesHome: !inHome, usual: !!(release ?? npm) }
+}
+export const leganInCodexPlace = () => process.platform === 'linux' ? leganHomes().map(alwaysAround).find(Boolean) ?? null : null
+
+function besideLegan(folder, top = folder) {
+  return entries(folder).flatMap(name => {
+    const path = join(folder, name)
+    const at = real(path)
+    if (!at || leganHomes().some(home => holds(home, at))) return []
+    const around = leganHomes().some(home => holds(at, home))
+    if (at !== path) return holds(top, at) && !around ? [path] : []
+    return around ? besideLegan(path, top) : [path]
+  })
+}
+export const openedToCodex = () => CODEX_SYSTEM.filter(path => existsSync(path)).flatMap(place => {
+  const at = real(place)
+  return process.platform === 'linux' && !alwaysAround(at) && leganHomes().some(home => holds(at, home)) ? besideLegan(at) : [place]
+})
+
+export function closedToCodex(kept, { opens = null } = {}) {
+  const opened = kept.map(real).filter(Boolean)
+  const inReachOf = folders => place => process.platform !== 'linux' || Boolean(alwaysAround(place)) || folders.some(open => holds(open, place))
+  const own = within(leganHomes(), opened, inReachOf(opens ?? opened))
+  return [...new Set([...within(signIns(), opened, opens ? inReachOf(opens) : undefined).flatMap(place => closing(place, [...opened, ...leganHomes()])), ...own, ...sharedTemp()])]
 }

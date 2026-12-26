@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
-import fs, { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { buildInstall } from '../install/build.mjs'
 import { legan } from '../home.mjs'
 import { createUpdater, installed, linkKeeper, newer, stageUpdate, switchTo } from '../update.mjs'
@@ -57,6 +59,19 @@ test('a newer runner is downloaded, checked against the manifest, and switched t
   switchTo(home, staged.dir)
   assert.equal(realpathSync(join(home.home, 'runner/current')), realpathSync(staged.dir))
   assert.equal(JSON.parse(readFileSync(join(home.home, 'runner/current/package.json'), 'utf8')).version, '9.0.0')
+})
+
+test('every file of the runner has a name that each earlier runner takes, and the uninstaller among them is the installer itself', async t => {
+  const { dir } = layout(t)
+  const { version, manifest } = buildInstall(join(dir, 'dist'))
+  const at = name => join(dir, 'dist/runner', version, name)
+  assert.deepEqual(manifest.files.filter(({ path }) => !/^[\w-]+\.(mjs|json)$/.test(path)), [])
+  assert.ok(manifest.files.some(({ path }) => path === 'uninstaller.mjs'))
+  for (const { path, sha256 } of manifest.files) assert.equal(createHash('sha256').update(readFileSync(at(path))).digest('hex'), sha256, path)
+  const functions = text => text.slice(text.indexOf('\nlegan_say()')).trimEnd()
+  const { uninstaller } = await import(pathToFileURL(at('uninstaller.mjs')).href)
+  assert.equal(functions(uninstaller), functions(readFileSync(join(dir, 'dist/install.sh'), 'utf8')))
+  assert.ok(Buffer.byteLength(uninstaller) < 100_000, 'bin/legan hands the uninstaller to bash as one argument, and Linux takes at most 128 KiB in one')
 })
 
 function onWindows(t, home, fails) {
@@ -150,7 +165,14 @@ async function hinted(t, { site = '9.0.0', newest, version = '0.0.1', ...options
   const { home, dir, config } = ctx
   mkdirSync(join(home.home, 'runner/0.0.1'), { recursive: true })
   symlinkSync(join(home.home, 'runner/0.0.1'), join(home.home, 'runner/current'), 'junction')
-  const publish = version => buildInstall(join(dir, 'dist'), { version })
+  const publish = (version, cli) => {
+    const dist = join(dir, 'dist')
+    const { manifest } = buildInstall(dist, { version })
+    if (cli === undefined) return
+    writeFileSync(join(dist, 'runner', version, 'cli.mjs'), cli)
+    const files = manifest.files.map(one => one.path === 'cli.mjs' ? { ...one, sha256: createHash('sha256').update(cli).digest('hex') } : one)
+    writeFileSync(join(dist, 'runner/manifest.json'), JSON.stringify({ ...manifest, files }))
+  }
   publish(site)
   const asked = []
   const origin = await serve(t, join(dir, 'dist'), false, asked)
@@ -158,13 +180,14 @@ async function hinted(t, { site = '9.0.0', newest, version = '0.0.1', ...options
   const time = { now: 1_000_000 }
   const delays = []
   const lines = []
-  const updater = createUpdater({
+  const again = () => createUpdater({
     home, config, version, log: line => lines.push(line), firstMs: DAY, everyMs: DAY, idleMs: 20, clock: () => time.now,
     later: (run, ms) => { delays.push(ms); setImmediate(run) }, ...options,
   })
+  const updater = again()
   const polls = () => ctx.backend.machines.get(config.machineId).polls
   return {
-    ...ctx, updater, publish, time, delays, lines, polls,
+    ...ctx, updater, again, asked, publish, time, delays, lines, polls,
     current: () => realpathSync(join(home.home, 'runner/current')).split(/[\\/]/).at(-1),
     checks: () => asked.filter(url => url === '/runner/manifest.json').length,
     morePolls: async count => { const from = polls(); await eventually(() => polls() >= from + count, 'more polls') },
@@ -226,6 +249,67 @@ test('after a rollback a runner stays on the version it has, whatever the server
   await morePolls(5)
   assert.equal(current(), '0.0.1')
   assert.equal(updater.switched(), false)
+})
+
+for (const [what, cli] of [['ends with an error', 'process.exit(3)'], ['names another version', "console.log('9.0.1')"], ['can’t be loaded', "import './not-there.mjs'"]]) {
+  test(`a downloaded version that ${what} is never switched to, and only a newer one is tried after it`, async t => {
+    const { updater, again, publish, current, lines, asked } = await hinted(t)
+    publish('9.0.0', cli)
+    assert.equal(await updater.takeNow(), false)
+    assert.equal(lines.length, 1)
+    assert.match(lines[0], /9\.0\.0 didn’t start.*waits for a newer version/)
+    asked.length = 0
+    assert.equal(await updater.takeNow(), false)
+    assert.equal(await again().takeNow(), false)
+    assert.deepEqual([asked, current(), lines.length], [['/runner/manifest.json', '/runner/manifest.json'], '0.0.1', 1])
+    publish('9.0.1')
+    assert.equal(await again().takeNow(), true)
+    assert.equal(current(), '9.0.1')
+  })
+}
+
+test('a downloaded version that gives no answer in time is tried once more, and then only a newer one', async t => {
+  const { again, publish, current, lines, asked } = await hinted(t, { tryMs: 500 })
+  publish('9.0.0', 'setInterval(() => {}, 1000)')
+  assert.equal(await again().takeNow(), false)
+  assert.match(lines.at(-1), /gave no answer.*tries it again at a later check/)
+  assert.equal(await again().takeNow(), false)
+  assert.match(lines.at(-1), /gave no answer.*waits for a newer version/)
+  asked.length = 0
+  assert.equal(await again().takeNow(), false)
+  assert.deepEqual([asked, current(), lines.length], [['/runner/manifest.json'], '0.0.1', 2])
+})
+
+const HANDED = ['LEGAN_HOME', 'HOME', 'USERPROFILE', 'SystemRoot', '__CF_USER_TEXT_ENCODING']
+const ADDED_BY_WINDOWS = ['HOMEDRIVE', 'HOMEPATH', 'LOGONSERVER', 'PATH', 'SYSTEMDRIVE', 'TEMP', 'USERDOMAIN', 'USERNAME', 'WINDIR']
+const PLANTED = ['LEGAN_SETUP', 'LEGAN_CODE', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CODEX_API_KEY', 'CLAUDE_CODE_SESSION_ID']
+
+function plant(t) {
+  const before = { ...process.env }
+  t.after(() => { for (const name of PLANTED) if (Object.hasOwn(before, name)) process.env[name] = before[name]; else delete process.env[name] })
+  const planted = Object.fromEntries(PLANTED.map(name => [name, `made-up value of ${name}`]))
+  Object.assign(process.env, planted)
+  return planted
+}
+
+test('a version is tried in an empty folder of its own, and learns nothing about the runner that tries it', async t => {
+  const { again, publish, current, dir } = await hinted(t)
+  const said = join(dir, 'said.json')
+  const planted = plant(t)
+  publish('9.0.0', `import { readdirSync, writeFileSync } from 'node:fs'
+const all = Object.values(process.env)
+const values = Object.entries(${JSON.stringify(planted)}).filter(([, value]) => all.some(one => one.includes(value))).map(([name]) => name)
+writeFileSync(${JSON.stringify(said)}, JSON.stringify({ names: Object.keys(process.env), values, home: process.env.LEGAN_HOME, at: process.cwd(), held: readdirSync('.') }))
+console.log('9.0.0')`)
+  assert.equal(await again().takeNow(), true)
+  assert.equal(current(), '9.0.0')
+  const { names, values, home, at, held } = JSON.parse(readFileSync(said, 'utf8'))
+  assert.deepEqual(names.filter(name => PLANTED.includes(name.toUpperCase())), [])
+  assert.deepEqual(values, [])
+  const known = process.platform === 'win32' ? [...HANDED, ...ADDED_BY_WINDOWS] : HANDED
+  assert.deepEqual(names.filter(name => !known.includes(name)), [])
+  assert.deepEqual([at.split(/[\\/]/).at(-1), held], [home.split(/[\\/]/).at(-1), []])
+  assert.equal(existsSync(home), false)
 })
 
 test('computers that hear of a version together check at different moments within two minutes, each once', async t => {

@@ -84,7 +84,7 @@
         <p>{{task.line}}</p>
         <div class="actions">
           {{task.open}}
-          <a class="read" href="https://docs.legan.app/get-started/quickstart">Read about {{task.name}} {{icon:chevronRight}}</a>
+          <a class="read" href="{{task.read}}">Read about {{task.name}} {{icon:chevronRight}}</a>
         </div>
       </div>
     </div>
@@ -105,7 +105,7 @@
         <p>{{factory.line}}</p>
         <div class="actions">
           {{factory.open}}
-          <a class="read" href="https://docs.legan.app/software-factory">Read about {{factory.name}} {{icon:chevronRight}}</a>
+          <a class="read" href="{{factory.read}}">Read about {{factory.name}} {{icon:chevronRight}}</a>
         </div>
       </div>
     </div>
@@ -127,11 +127,7 @@
     </figure>
   </section>
 
-  <div class="together wrap">
-    <p>You ask. Your computer and your AI do the work. Legan tells you when it’s ready.</p>
-    <a class="read" href="{{overview}}">How the products fit {{icon:chevronRight}}</a>
-  </div>
-
+  {{> homeSteps}}
   <section class="private field" aria-labelledby="computer-title">
     <div class="wrap">
       <h2 id="computer-title" class="display-2">The agent runs on your own computer.</h2>
@@ -197,7 +193,7 @@
       <div class="branches" aria-hidden="true"><svg viewBox="0 0 480 80" preserveAspectRatio="none"><use href="#split"/></svg></div>
       <span class="beacon" aria-hidden="true">{{mark:closing__mark}}<span class="orbit"></span></span>
       <h2 id="closing-title" class="display-2">Start with one piece of work.</h2>
-      <a class="button button--light" href="/login" data-primary>Get started<span class="button__disc" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 8h12M9 3l5 5-5 5"/></svg></span></a>
+      <a class="button button--light" href="/signup" data-primary>Get started<span class="button__disc" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 8h12M9 3l5 5-5 5"/></svg></span></a>
     </div>
   </section>
 </main>

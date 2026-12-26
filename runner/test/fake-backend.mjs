@@ -35,6 +35,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   const log = []
   const listeners = new Set()
   const answers = { hold: null }
+  let forgetting = null
   const stranger = { now: null, sent: [] }
   const grants = { asked: [], refuse: {}, answer: () => ({}) }
   const transfers = { input: { now: 0, peak: 0, held: null }, artifact: { now: 0, peak: 0, held: null } }
@@ -97,6 +98,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
 
     if (route === 'GET /api/runner/me') return send(res, 200, { machineId, name: machine.name, ...me })
     if (route === 'DELETE /api/runner/me') {
+      await forgetting
       machine.revoked = true
       machine.forgotten = true
       wake()
@@ -349,6 +351,11 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     },
     dropEvents(when) { drops.push(when) },
     pollModes, pollTimes, given,
+    holdForget() {
+      const { promise, resolve } = Promise.withResolvers()
+      forgetting = promise
+      return resolve
+    },
     behave(next) { ({ beatMs, holdMs, newest, cutUploads, sameAccount } = { beatMs, holdMs, newest, cutUploads, sameAccount, ...next }) },
     events: runId => [...runs.get(runId).events.values()].sort((a, b) => a.seq - b.seq),
     until,

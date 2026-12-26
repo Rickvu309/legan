@@ -1,11 +1,11 @@
 import { memo, type ReactNode } from 'react'
 import type { Label, WorkOrderGrouping } from '../../../../../shared/index.ts'
 import { ActionMenu, BoardCard, ContextMenu, PriorityIcon, priorityLabel, ProgressRing, Tag, Tooltip } from '../../../design-system/index.ts'
-import { StageMark } from '../kit/marks.tsx'
 import type { MenuItem } from './menus.tsx'
 import { typeLabel, type BlockerRef, type OrderRow } from './row.ts'
 import { blockerWords } from './waiting.ts'
 import { settled } from './rows.ts'
+import { RowMark } from './OrderStage.tsx'
 import './orders-icons.ts'
 
 const PULL_TONES = { open: 'progress', merged: 'review', closed: 'neutral' } as const
@@ -17,12 +17,13 @@ export const blockersOf = (row: OrderRow): readonly BlockerRef[] => settled(row)
 export const blockedWords = (row: OrderRow): string => blockersOf(row).map(blockerWords).join(', ')
 
 export const StageTag = ({ row }: { row: OrderRow }) => (
-  <Tag tone={row.tone} iconNode={<StageMark stage={row.stage} latestAttempt={row.state} />}>
+  <Tag tone={row.tone} iconNode={<RowMark row={row} />}>
     {row.short === row.words ? row.words : <><span aria-hidden="true">{row.short}</span><span className="sr-only">{row.words}</span></>}
   </Tag>
 )
 
 export function BlockedTag({ row, short = false }: { row: OrderRow; short?: boolean }) {
+  if (row.why) return <Tooltip label={row.why}><Tag className="wob-blocked-by" icon="clock">{short ? <>In line<span className="sr-only">. {row.why}</span></> : <span className="wob-blocker-name">{row.why}</span>}</Tag></Tooltip>
   const [first, ...others] = blockersOf(row)
   if (!first) return null
   return (
@@ -79,7 +80,7 @@ function chipsOf({ row, by, group, labels }: Pick<CardProps, 'row' | 'by' | 'gro
     row.children.total > 0 && <Tooltip key="children" label={`${row.children.done} of ${row.children.total} child work orders delivered`}><ProgressRing done={row.children.done} total={row.children.total} size="sm" /></Tooltip>,
     row.pull && <PullTag key="pull" row={row} />,
   ].filter(Boolean)
-  const blocked = blockersOf(row).length > 0
+  const blocked = !!row.why || blockersOf(row).length > 0
   return (facts.length > 0 || blocked) && <>{facts.length > 0 && <div className="wob-facts">{facts}</div>}{blocked && <BlockedTag row={row} />}</>
 }
 

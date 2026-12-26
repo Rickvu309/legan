@@ -26,7 +26,8 @@ import { isPainted, keptHere, type AnySlide, type ShownDoc } from './anySlide.ts
 import { usePaintedDeck } from './paintedDeck.ts'
 import { isDeck, setSlides, versionsOf } from './deckModel.ts'
 import { addDocumentPage, cloneBlocks, setDocumentOwner, touch } from './DocumentActions.tsx'
-import { canEditDocument, documentLocationChange, documentRole, documentTeam } from './documentState.ts'
+import { canEditDocument, documentLocationChange, documentRole, documentTeam, toPrivate } from './documentState.ts'
+import type { LocationChange } from './documentState.ts'
 import { editorIdOf, ownerIdOf, personOf } from './documentPeople.ts'
 import { daysSince, editStamp, editedWhen, timeNow, todayLong, updatedDay } from './documentDates.ts'
 import { templateOf } from './documentWork.ts'
@@ -319,8 +320,8 @@ function useMinuteClock() {
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
-const ownerItems = (doc: Pick<Doc, 'id' | 'owner' | 'access'>) => getState().people.map(p => ({
-  id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: doc.owner === p.id, onSelect: () => setDocumentOwner(doc, p.id),
+const ownerItems = (doc: Pick<Doc, 'id' | 'owner'>) => getState().people.map(p => ({
+  id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: doc.owner === p.id, onSelect: () => setDocumentOwner(doc.id, p.id),
 }))
 
 function DocWork({ doc, onOpen }: { doc: Doc; onOpen: (path: string) => (e: ReactMouseEvent) => void }) {
@@ -444,7 +445,7 @@ function DeckChips({ doc, readOnly, onOpenPage }: { doc: Doc; readOnly: boolean;
   const project = useStore(s => doc.project ? s.projects.find(p => p.id === doc.project) : undefined)
   const teamId = useStore(s => documentTeam(doc, s.projects))
   const team = useStore(s => s.teams.find(t => t.id === teamId && availableTeam(t)))
-  const place = (changes: Partial<Doc>) => patch('documents', doc.id, current => documentLocationChange(current, changes, getState().projects))
+  const place = (changes: LocationChange) => patch('documents', doc.id, current => documentLocationChange(current, changes, getState().projects))
   const { projects, teams: allTeams } = getState()
   const teams = allTeams.filter(availableTeam)
   const projectItems = [
@@ -452,7 +453,7 @@ function DeckChips({ doc, readOnly, onOpenPage }: { doc: Doc; readOnly: boolean;
     ...projects.map(p => ({ id: p.id, label: p.name, icon: 'projects', checked: doc.project === p.id, onSelect: () => place({ project: p.id, team: p.team, draft: false, visibility: teams.find(t => t.id === p.team)?.name || 'Restricted' }) })),
   ]
   const teamItems = [
-    { id: 'none', label: 'No team', checked: !team, onSelect: () => place({ team: undefined, project: undefined, visibility: 'Restricted', draft: !doc.access }) },
+    { id: 'none', label: 'No team', checked: !team, onSelect: () => place(toPrivate) },
     ...teams.map(t => ({ id: t.id, label: t.name, icon: t.icon, checked: team?.id === t.id, onSelect: () => place({ team: t.id, project: project?.team === t.id ? project.id : undefined, draft: false, visibility: t.name }) })),
   ]
   if (doc.sample && !items.length && !chat) return null

@@ -61,7 +61,7 @@ test('channels first: the reply waits for documents, then carries the export, an
   await settleFirst(s, accountId, spec)
   await computer.finish(spec, 'Đã rà soát.', [{ path: 'report.md', content: REPORT }])
   await s.platform.outbox.drain()
-  assert.ok(s.platform.logs.some(l => l['event'] === 'outbox.handler_failed' && l['outboxKey'] === `${spec.id}:first`), 'the first channels delivery waited for documents')
+  assert.equal((await s.platform.outbox.waiting(['runs.settled.channels'])).length, 1, 'the first channels delivery waits for documents')
   await drainUntilSent(s)
   s.platform.clock.advance(60 * 60_000)
   await s.platform.outbox.drain()

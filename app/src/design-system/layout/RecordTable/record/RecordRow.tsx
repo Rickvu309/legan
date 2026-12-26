@@ -1,4 +1,4 @@
-import { memo, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
+import { createContext, memo, useContext, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { isSurfaceClick } from '../../../foundations/interaction.ts'
 import { Checkbox } from '../../../components/forms/Checkbox/Checkbox.tsx'
@@ -14,6 +14,12 @@ export interface CellTextProps {
   children?: ReactNode
   trail?: ReactNode
 }
+
+const RowStop = createContext(false)
+export const useRowStop = (): boolean => useContext(RowStop)
+
+const RowAlone = createContext(false)
+export const useRowAlone = (): boolean => useContext(RowAlone)
 
 function isCut(text: HTMLElement) {
   const range = document.createRange()
@@ -106,7 +112,7 @@ function RecordRowInner<T extends object>({ item, top, columns, handlers, intera
       onKeyDown={event => {
         if (event.target === event.currentTarget && event.key === 'Enter' && !event.metaKey && !event.ctrlKey) handlers.current.open?.(row, event as KeyboardEvent<HTMLTableRowElement>)
       }}>
-      {cells}
+      {(openMenu, menuOpen) => <RowStop value={stop}><RowAlone value={columns.length === 1}>{cells(openMenu, menuOpen)}</RowAlone></RowStop>}
     </ContextMenu>
   )
 }

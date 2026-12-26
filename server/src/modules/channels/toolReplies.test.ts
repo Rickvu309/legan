@@ -17,11 +17,14 @@ const TEMPLATE = {
   name: 'Client proposal', guidelines: [], fields: [{ id: 'client', label: 'Client name' }],
   blocks: [{ type: 'p', id: 'b', text: 'Invoices are due in 30 days.' }],
 }
+const LETTER = { name: 'Công văn', guidelines: [], fields: [{ id: 'recipient', label: 'To' }], blocks: [{ type: 'p', id: 'b', text: 'Trân trọng cảm ơn./.' }] }
 const TOOLS = [
   { tool: { id: 'client-memo' }, file: 'Lease.docx' },
   { tool: { id: 'one-page-brief' }, file: 'Lease.docx' },
   { tool: { id: 'proposal', template: 'dt-offer' }, file: 'Lease.docx' },
   { tool: { id: 'board-deck' }, file: 'Lease.pptx' },
+  { tool: { id: 'cong-van' }, file: 'Lease.docx' },
+  { tool: { id: 'meeting-record' }, file: 'Lease.docx' },
 ] as const
 
 const drain = (s: Setup) => s.platform.outbox.drain()
@@ -45,7 +48,10 @@ async function item(t: TestContext, channel: 'email' | 'telegram') {
   const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
   const made = await s.app.request('/api/auth/workspace', { method: 'POST', headers, body: JSON.stringify({ name: 'An Legal', slug: 'an-legal' }) })
   assert.equal(made.status, 201)
-  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'tpl', collection: 'documentTemplates', id: 'dt-offer', op: 'put', data: TEMPLATE }])
+  await s.records.mutate<string>(accountId, 'browser', [
+    { mutationId: 'tpl', collection: 'documentTemplates', id: 'dt-offer', op: 'put', data: TEMPLATE },
+    { mutationId: 'letter', collection: 'documentTemplates', id: 'cong-van', op: 'put', data: LETTER },
+  ])
   if (channel === 'telegram') await linkBot(s, accountId, an)
   const computer = await runner(s, accountId)
   await computer.claim()
@@ -95,9 +101,11 @@ async function make(s: Setup, computer: Runner, spec: RunSpec, id: string, check
 const opens = (text: string | undefined) => assert.match(text ?? '', /\n\nOpen ISS-1 in Legan: https?:\/\/\S+$/)
 
 for (const { tool, file } of TOOLS) {
-  test(`by mail, ${tool.id} started in the app answers in the thread with its file, its list and the link`, async t => {
+  test(`by mail, ${tool.id} started in the app works as outside text with no web, and answers in the thread with its file, its list and the link`, async t => {
     const { s, computer, start } = await item(t, 'email')
-    await make(s, computer, await start(tool), tool.id, [POINT])
+    const spec = await start(tool)
+    assert.deepEqual([spec.mode, spec.web], ['outside', false])
+    await make(s, computer, spec, tool.id, [POINT])
     assert.equal(mails(s).length, 1)
     const [reply] = mails(s)
     assert.deepEqual(reply?.attachments?.map(a => a.filename), [file])
