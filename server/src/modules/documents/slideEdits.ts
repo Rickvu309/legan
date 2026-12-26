@@ -21,7 +21,7 @@ export const slideEditBody = z.object({
 })
 
 type SlideEditInput = z.infer<typeof slideEditBody>
-type DesignedDoc = DocState & { content: { design: Parameters<DecksHandle['edit']>[0] } }
+type DesignedDoc = DocState & { content: { design: Parameters<DecksHandle['edit']>[1] } }
 
 const busy = () => new HttpError(409, 'document_changed', 'The slides are changing right now. Try again in a moment.')
 
@@ -37,7 +37,7 @@ export function createSlideEdits(db: Queryable, store: Store, decks: DecksHandle
     for (let tried = 0; tried < TRIES; tried++) {
       const doc = await current(accountId, documentId)
       if (await store.remembered(db, accountId, key)) return { status: 'saved', doc }
-      const outcome = await decks.edit(doc.content.design, edit)
+      const outcome = await decks.edit(accountId, doc.content.design, edit)
       if (outcome.status === 'changed') return { status: 'changed', doc }
       if (outcome.status === 'refused') throw new HttpError(422, 'edit_refused', outcome.why)
       const saved = await store.locked(accountId, documentId, async (tx): Promise<DesignedDoc | 'before' | null> => {

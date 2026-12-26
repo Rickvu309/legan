@@ -67,7 +67,7 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
   const ownDocuments = (accountId: AccountId, ids: string[], fields?: string[]) => readableDocuments({ records, documents }, db, accountId, ids, { fields })
 
   async function wordsOfDocument(accountId: AccountId, doc: Doc): Promise<string> {
-    if (doc.design) return (await decks.outline(doc.design as Parameters<DecksHandle['outline']>[0])).map(({ title, texts, notes }, i) => text([`Slide ${i + 1}: ${title}`, ...texts, notes && `Notes: ${notes}`])).join('\n\n')
+    if (doc.design) return (await decks.outline(accountId, doc.design as Parameters<DecksHandle['outline']>[1])).map(({ title, texts, notes }, i) => text([`Slide ${i + 1}: ${title}`, ...texts, notes && `Notes: ${notes}`])).join('\n\n')
     if (doc.slides) return doc.slides.map(({ title, body, notes, columns, table }, i) => text([`Slide ${i + 1}: ${title}`, body, ...(columns ?? []).map(column => `${column.heading}\n${column.text}`), table && [table.columns, ...table.rows].map(row => row.join(' | ')).join('\n'), notes && `Notes: ${notes}`])).join('\n\n')
     return (await documents.markdown(accountId, [doc.body ?? []])).join('')
   }
