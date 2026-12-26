@@ -251,6 +251,17 @@ export const AddComputerSignedOut: Story = {
   },
 }
 
+export const AddComputerWentBack: Story = {
+  ...computersPage([]),
+  name: 'Add computer, connected on an earlier version',
+  decorators: [opened({ ...UBUNTU, runnerVersion: '0.2.170', updateAvailable: true, notTaken: { version: '0.2.171', why: 'went_back' } }), ...pairing(), onMac],
+  play: async () => {
+    const { dialog } = await openDialog()
+    await waitFor(() => expect(dialog.getByText('Back on an earlier version. Runner 0.2.171 didn’t stay running here, so this computer went back to 0.2.170. It takes the next version by itself. You don’t need to do anything.')).toBeVisible())
+    await expect(dialog.queryByText(/Update available/)).toBeNull()
+  },
+}
+
 export const AddComputerOthers: Story = {
   ...computersPage([STUDIO, THINKPAD]),
   name: 'Add computer, computers already on the account',
