@@ -4,7 +4,8 @@ import { nfc } from '../../platform/whole.ts'
 import { withoutControls } from './inline.ts'
 import type { Slide } from './model.ts'
 import { chartValueFormat } from './chartValues.ts'
-import { fileNameFor, setDates, type ExportedFile, type ExportOptions } from './files.ts'
+import { CONTINUED, TAKEAWAY, deckLanguage, withoutContinued, type DocumentLanguage } from './documentLanguage.ts'
+import { LANGUAGE_MARK, fileNameFor, setDates, type ExportedFile, type ExportOptions } from './files.ts'
 
 export type ExportableDeck = { title: string; slides: Slide[] }
 
@@ -21,7 +22,7 @@ const pt = (v: number) => Math.round(v * 9.6 * 10) / 10
 
 const C = { paper: 'FFFFFF', ink: '202124', caption: '62666D', rule: 'CDCFD2', header: 'F3F4F5', accent: '288164', estimate: 'A3C9BC', muted: 'BFC3C8' }
 const FONT = 'Arial'
-const LANG = 'vi-VN'
+const LANG = LANGUAGE_MARK.vi
 const MASTER_TYPE = 'application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml'
 const PPTX_TYPE = 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
 
@@ -31,7 +32,7 @@ const base = { fontFace: FONT, lang: LANG, color: C.ink, margin: 0, valign: 'top
 const clean = (s: string | undefined) => withoutControls(nfc(s ?? '').replace(/\r\n?/g, '\n'))
 const lines = (s: string | undefined) => clean(s).split('\n').filter(l => l.trim())
 
-type Ctx = { top: number; bottom: number; section: number; labels: string[][] }
+type Ctx = { top: number; bottom: number; section: number; labels: string[][]; language: DocumentLanguage }
 type Box = { x: number; y: number; w: number; h: number }
 type Decor = PptxModule.default.SlideMasterProps['objects']
 
@@ -44,7 +45,6 @@ const TABLE_HEAD_PT = pt(1.3)
 const TABLE_FLOOR_PT = 9.3
 const CELL_PAD = { y: cq(1.25), x: cq(1.2) }
 const BULLET_INDENT = cq(2.4)
-const CONTINUED = ' (continued)'
 
 function lineCount(text: string, size: number, width: number): number {
   const perLine = Math.max(1, Math.floor((width * 72) / (CHAR_EM * size)))
@@ -105,7 +105,7 @@ type LayoutSpec = {
   decor: Decor
   title: TitleStyle
   footer: boolean
-  pages?: (slide: Slide, slides: Slide[]) => Slide[]
+  pages?: (slide: Slide, slides: Slide[], language: DocumentLanguage) => Slide[]
   draw: (s: PSlide, slide: Slide, ctx: Ctx, pptx: Pptx) => void
 }
 
@@ -145,10 +145,10 @@ function ownScale(table: NonNullable<Slide['table']>): number {
   return TABLE_FLOOR_PT / TABLE_PT
 }
 
-const stem = (title: string) => (title.endsWith(CONTINUED) ? title.slice(0, -CONTINUED.length) : title)
 const sameColumns = (a: Slide | undefined, b: Slide | undefined) => a?.layout === 'table' && b?.layout === 'table' && !!a.table && !!b.table
   && JSON.stringify(a.table.columns) === JSON.stringify(b.table.columns)
-const continues = (prev: Slide | undefined, next: Slide | undefined) => !!next && sameColumns(prev, next) && clean(next.title) === clean(stem(prev?.title ?? '')) + CONTINUED
+const continues = (prev: Slide | undefined, next: Slide | undefined) => !!next && sameColumns(prev, next)
+  && Object.values(CONTINUED).some(words => clean(next.title) === withoutContinued(clean(prev?.title)) + words)
 
 function chainOf(slides: Slide[], slide: Slide): Slide[] {
   let start = slides.indexOf(slide)
@@ -159,7 +159,7 @@ function chainOf(slides: Slide[], slide: Slide): Slide[] {
   return slides.slice(start, end + 1)
 }
 
-function tablePages(slide: Slide, slides: Slide[]): Slide[] {
+function tablePages(slide: Slide, slides: Slide[], language: DocumentLanguage): Slide[] {
   const table = slide.table
   if (!table?.columns.length) return [slide]
   const scale = Math.min(...chainOf(slides, slide).map(s => (s.table ? ownScale(s.table) : 1)))
@@ -174,7 +174,7 @@ function tablePages(slide: Slide, slides: Slide[]): Slide[] {
     else { page.push(row); used += h }
   }
   return pages.map((rows, i) => {
-    const page = { ...slide, title: i ? clean(stem(slide.title)) + CONTINUED : slide.title, notes: i ? '' : slide.notes, table: { columns: table.columns, rows } }
+    const page = { ...slide, title: i ? withoutContinued(clean(slide.title)) + CONTINUED[language] : slide.title, notes: i ? '' : slide.notes, table: { columns: table.columns, rows } }
     tableScales.set(page, scale)
     return page
   })
@@ -268,7 +268,7 @@ const LAYOUTS: Record<Slide['layout'], LayoutSpec> = {
       const kicker = (pt(1.1) * LINE) / 72
       s.addShape('line', { x, y: midY - 0.75, w: 0, h: 1.5, line: { color: C.accent, width: 3 } })
       s.addText([
-        { text: 'KEY TAKEAWAY', options: { fontSize: pt(1.1), bold: true, color: C.accent, charSpacing: 1, breakLine: true } },
+        { text: TAKEAWAY[ctx.language], options: { fontSize: pt(1.1), bold: true, color: C.accent, charSpacing: 1, breakLine: true } },
         { text: takeaway.join('\n'), options: { fontSize: fitSize(takeaway, w - cq(2), 1.5 - kicker, BODY_PT, LINE), color: C.ink } },
       ], { ...base, x: x + cq(2), y: midY - 0.75, w: w - cq(2), h: 1.5, valign: 'middle', fit: 'shrink' })
     },
@@ -327,7 +327,7 @@ const LAYOUTS: Record<Slide['layout'], LayoutSpec> = {
 
 const titleText = (style: TitleStyle) => ({ ...base, x: style.x, y: style.y, w: style.w, h: style.h, fontSize: style.fontSize, bold: true, valign: style.valign, ...(style.lineSpacingMultiple ? { lineSpacingMultiple: style.lineSpacingMultiple } : {}) })
 
-function build(deck: ExportableDeck): { pptx: Pptx; labels: string[][] } {
+function build(deck: ExportableDeck, language: DocumentLanguage): { pptx: Pptx; labels: string[][] } {
   const pptx = new PptxGenJS()
   pptx.layout = 'LAYOUT_WIDE'
   pptx.title = clean(deck.title)
@@ -347,12 +347,12 @@ function build(deck: ExportableDeck): { pptx: Pptx; labels: string[][] } {
   for (const slide of deck.slides) {
     const spec = LAYOUTS[slide.layout]
     if (slide.layout === 'section') section += 1
-    for (const page of spec.pages?.(slide, deck.slides) ?? [slide]) {
+    for (const page of spec.pages?.(slide, deck.slides, language) ?? [slide]) {
       number += 1
       const s = pptx.addSlide({ masterName: spec.name })
       s.addText(clean(page.title) || ' ', { ...titleText(spec.title), placeholder: 'title', fit: 'shrink' })
       if (spec.footer) footer(s, page, number)
-      spec.draw(s, page, { top: BODY_TOP, bottom: spec.footer ? BODY_BOTTOM : H, section, labels }, pptx)
+      spec.draw(s, page, { top: BODY_TOP, bottom: spec.footer ? BODY_BOTTOM : H, section, labels, language }, pptx)
       if (page.notes.trim()) s.addNotes(clean(page.notes))
     }
   }
@@ -368,7 +368,7 @@ function ownLabels(group: string, formats: string[]): string {
   return group.replace('<c:dLbls>', () => '<c:dLbls>' + own.join(''))
 }
 
-async function repair(zip: JSZip, labels: string[][]) {
+async function repair(zip: JSZip, labels: string[][], lang: string) {
   const edit = async (path: string, fix: (xml: string) => string) => {
     const f = zip.file(path)
     if (f) zip.file(path, fix(await f.async('string')))
@@ -413,15 +413,16 @@ async function repair(zip: JSZip, labels: string[][]) {
     return kept.replace('</Types>', masters.join('') + '</Types>')
   })
   for (const path of Object.keys(zip.files).filter(p => /^ppt\/.*\.xml$/.test(p))) {
-    await edit(path, xml => xml.replace(/lang="en-US"/g, `lang="${LANG}"`).replace(/<c:lang val="en-US"\/>/g, `<c:lang val="${LANG}"/>`))
+    await edit(path, xml => xml.replace(/lang="(?:en-US|vi-VN)"/g, `lang="${lang}"`).replace(/<c:lang val="en-US"\/>/g, `<c:lang val="${lang}"/>`))
   }
 }
 
 export async function exportPptx(deck: ExportableDeck, options: ExportOptions = {}): Promise<ExportedFile> {
-  const { pptx, labels } = build(deck)
+  const language = deckLanguage(deck.slides)
+  const { pptx, labels } = build(deck, language)
   const written = await pptx.write({ outputType: 'uint8array' }) as Uint8Array
   const zip = await JSZip.loadAsync(written)
-  await repair(zip, labels)
+  await repair(zip, labels, LANGUAGE_MARK[language])
   if (options.at) await setDates(zip, options.at)
   const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: PPTX_TYPE })
   return { fileName: fileNameFor(deck.title, 'Untitled deck', 'pptx'), contentType: PPTX_TYPE, bytes }

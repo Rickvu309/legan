@@ -146,6 +146,7 @@ export function laneArgs({ task, options = {} }) {
     'ci/run.mjs', task,
     ...(options.only ? ['--only', options.only] : []),
     ...(options.shard ? ['--shard', options.shard] : []),
+    ...(options.noBuild ? ['--no-build'] : []),
     ...(options.files ?? []),
   ]
 }

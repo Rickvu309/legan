@@ -8,6 +8,7 @@ import type { AppState } from '../../../lib/store.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import { actions } from '../../../shell/actions.ts'
 import { STATE_LABEL, latestRun, sessionMark, sessionState } from '../../../lib/agent/agentSession.ts'
+import { useWaiting, waitingText } from '../../../lib/waiting/waiting.ts'
 import { documentRun } from './documentRun.ts'
 import { availableTeam } from '../../../lib/teamState.ts'
 import { available } from '../../../lib/available.ts'
@@ -45,6 +46,12 @@ import { markReviewed, useReviewRequest, useRunChanges } from './runReview.ts'
 import './DocumentSurface.css'
 
 type SessionStatus = ComponentProps<typeof WorkSessionMark>['status']
+
+const ThreadMark = ({ session }: { session: AgentSession }) => (
+  <WorkSessionMark status={useWaiting(session) ? 'waiting' : sessionMark(session) as SessionStatus} done={!!session.doneAt} icon="server" />
+)
+
+const ThreadState = ({ session }: { session: AgentSession }) => <small>{STATE_LABEL[useWaiting(session) ? 'waiting' : sessionState(session)]}</small>
 
 type Face = ComponentProps<typeof Avatar>['person']
 
@@ -188,7 +195,7 @@ function useLeaving(on: boolean) {
 
 const LEGAN_WORKING_SHORT = 'Legan is working'
 
-function WorkingText({ text }: { text: string }) {
+function WorkingText({ text, brief = LEGAN_WORKING_SHORT, cuts }: { text: string; brief?: string | undefined; cuts: boolean }) {
   const box = useRef<HTMLSpanElement>(null)
   const short = useRef<HTMLSpanElement>(null)
   const long = useRef<HTMLSpanElement>(null)
@@ -202,17 +209,18 @@ function WorkingText({ text }: { text: string }) {
       const gap = parseFloat(style.columnGap) || 0
       const others = [...strip.children].filter(child => child !== node).reduce((sum, child) => sum + (child as HTMLElement).offsetWidth + gap, 0)
       const room = strip.clientWidth - parseFloat(style.paddingInlineStart) - parseFloat(style.paddingInlineEnd) - others
-      setFit(long.current!.offsetWidth <= room ? 'long' : short.current!.offsetWidth <= room ? 'short' : 'none')
+      setFit(long.current!.offsetWidth <= room ? 'long' : Math.max(short.current!.offsetWidth, short.current!.scrollWidth) <= room ? 'short' : cuts ? 'cut' : 'none')
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(strip)
     return () => observer.disconnect()
-  }, [text])
+  }, [text, brief, cuts])
+  const inShort = fit === 'short' || fit === 'cut'
   return (
     <span ref={box} className="ds-working-text" title={text} data-fit={fit}>
-      <span ref={short} className="ds-working-short" aria-hidden={fit !== 'short' || undefined}>{LEGAN_WORKING_SHORT}</span>
-      <span ref={long} className="ds-working-long" aria-hidden={fit === 'short' || undefined}>{text}</span>
+      <span ref={short} className="ds-working-short" aria-hidden={!inShort || undefined}>{brief}</span>
+      <span ref={long} className="ds-working-long" aria-hidden={inShort || undefined}>{text}</span>
     </span>
   )
 }
@@ -270,9 +278,19 @@ function useOneRow(anchor: RefObject<HTMLElement | null>, shown: string, steps: 
   return fitted.split(' ')
 }
 
+const EDIT_WHILE_WORKING = {
+  title: 'Edit while Legan is working?',
+  body: 'Your edits save as usual. When Legan finishes, its result is kept as a separate version in Version history and does not replace your text.',
+}
+const EDIT_WHILE_WAITING = {
+  title: 'Edit while Legan is waiting?',
+  body: 'Your edits save as usual, but Legan works from the text as it was when you asked. Its result is kept as a separate version in Version history and does not replace your text.',
+}
+
 function useRunLock(id: string | null | undefined, { stop, painted, liveDeck }: { stop: boolean; painted: boolean; liveDeck: LiveDeck | null }) {
   const own = useStore(s => documentRun(s, id))
   const working = own ?? (liveDeck && !liveDeck.note ? liveDeck.session : null)
+  const waiting = useWaiting(working)
   const runId = working ? latestRun(working)!.id : null
   const session = useRef<string | null>(null)
   if (working) session.current = working.id
@@ -283,8 +301,7 @@ function useRunLock(id: string | null | undefined, { stop, painted, liveDeck }: 
   const leaving = useLeaving(locked)
   const editAnyway = async () => {
     const yes = await confirmDialog({
-      title: 'Edit while Legan is working?',
-      body: 'Your edits save as usual. When Legan finishes, its result is kept as a separate version in Version history and does not replace your text.',
+      ...(waiting ? EDIT_WHILE_WAITING : EDIT_WHILE_WORKING),
       confirm: 'Edit anyway',
       cancel: 'Keep waiting',
     })
@@ -292,8 +309,8 @@ function useRunLock(id: string | null | undefined, { stop, painted, liveDeck }: 
   }
   const line = (locked || leaving) && (
     <div ref={box} className={'ds-working' + (runId && runId !== atOpen ? ' fade-in' : '')} role="status" data-leaving={leaving ? '' : undefined} inert={leaving ? true : undefined}>
-      <span className="ds-working-mark" aria-hidden="true"><WorkSpinner /></span>
-      <WorkingText text={liveDeck?.line ?? LEGAN_WORKING} />
+      <span className="ds-working-mark" aria-hidden="true">{waiting ? <WorkSessionMark status="waiting" /> : <WorkSpinner />}</span>
+      <WorkingText text={waiting ? waitingText(waiting) : liveDeck?.line ?? LEGAN_WORKING} brief={waiting?.label} cuts={!!waiting} />
       {stop && actions.stopWork && <Button size="sm" onClick={() => actions.stopWork!(session.current!)}>Stop</Button>}
       {!painted && <Button size="sm" onClick={editAnyway}>Edit anyway</Button>}
     </div>
@@ -348,7 +365,7 @@ function DocWork({ doc, onOpen }: { doc: Doc; onOpen: (path: string) => (e: Reac
           <div className="ws-mp-list">
             {threads.map(t => (
               <a key={t.id} className="ws-mp-v" href={hrefTo('/workbench/' + t.id)} onClick={onOpen('/workbench/' + t.id)}>
-                <WorkSessionMark status={sessionMark(t) as SessionStatus} done={!!t.doneAt} icon="server" /><b className="ws-mp-cut">{threadTitle(t, issues)}</b><small>{STATE_LABEL[sessionState(t)]}</small>
+                <ThreadMark session={t} /><b className="ws-mp-cut">{threadTitle(t, issues)}</b><ThreadState session={t} />
               </a>
             ))}
           </div>
@@ -462,7 +479,7 @@ function DeckChips({ doc, readOnly, onOpenPage }: { doc: Doc; readOnly: boolean;
       {!doc.sample && <ScopeChip readOnly={readOnly} icon="projects" label={project?.name || 'Add project'} items={projectItems} className={project ? '' : 'noval'} />}
       {!doc.sample && (team || !readOnly) && <ScopeChip readOnly={readOnly} icon={team?.id === 'fin' ? 'finance' : team?.icon || 'teamClient'} label={team?.name || 'Add team'} items={teamItems} className={team ? '' : 'noval'} />}
       {items.map(issue => <a key={issue.id} className="ws-chip" href={hrefTo('/issue/' + issue.id)} onClick={openLink('/issue/' + issue.id, onOpenPage)}><StatusIcon status={issue.status} />{issue.id}</a>)}
-      {chat && <CutTip name={threadTitle(chat, issues)}>{ref => <a className="ws-chip" href={hrefTo('/workbench/' + chat.id)} onClick={openLink('/workbench/' + chat.id, onOpenPage)}><WorkSessionMark status={sessionMark(chat) as SessionStatus} done={!!chat.doneAt} icon="server" /><span ref={ref} className="ws-chip-cut">{threadTitle(chat, issues)}</span></a>}</CutTip>}
+      {chat && <CutTip name={threadTitle(chat, issues)}>{ref => <a className="ws-chip" href={hrefTo('/workbench/' + chat.id)} onClick={openLink('/workbench/' + chat.id, onOpenPage)}><ThreadMark session={chat} /><span ref={ref} className="ws-chip-cut">{threadTitle(chat, issues)}</span></a>}</CutTip>}
     </div>
   )
 }

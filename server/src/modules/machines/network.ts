@@ -3,6 +3,7 @@ import { z } from 'zod'
 import type { HubJoinState, HubRefusalReason, NetworkFacts, OtherComputer, OtherComputers, OtherReason } from '../../../../shared/index.ts'
 import { HttpError, parseId, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
 import { LEGAN } from './availability.ts'
+import { checksFrom, connectionOf, type Way } from './connections.ts'
 import { freshness } from './freshness.ts'
 import { isBehind } from './install.ts'
 import type { Part, PartContext } from './parts.ts'
@@ -134,7 +135,9 @@ const sideOf = (row: Row): Side => ({ name: row.name, os: row.os, lastSeenAt: ro
 
 type JoinRow = HubJoin & { hub: MachineId }
 
-export function createNetworks({ platform, requireAccount, mayBuild }: PartContext, hubsOpen: (accountId: AccountId) => boolean, addressesInUse: (accountId: AccountId) => boolean): Part {
+export type Networks = { part: Part; others(tx: Tx, accountId: AccountId, machineId: MachineId | null): Promise<OtherComputers | null> }
+
+export function createNetworks({ platform, requireAccount, mayBuild }: PartContext, hubsOpen: (accountId: AccountId) => boolean, addressesInUse: (accountId: AccountId) => boolean): Networks {
   const { db, clock } = platform
 
   async function others(tx: Tx, accountId: AccountId, machineId: MachineId | null): Promise<OtherComputers | null> {
@@ -158,14 +161,18 @@ export function createNetworks({ platform, requireAccount, mayBuild }: PartConte
       [own.id],
     )
     const holder = rows.find(row => row.id === join?.hub)
-    const lineOf = (row: Row, verdict: Verdict): OtherComputer => ({ id: row.id, name: row.name, seenAt: row.last_seen_at?.toISOString() ?? null, ...verdict })
+    const checks = await checksFrom(tx, own.id)
+    const lineOf = (row: Row, verdict: Verdict, way: Way): OtherComputer => ({
+      id: row.id, name: row.name, seenAt: row.last_seen_at?.toISOString() ?? null, ...verdict,
+      connection: connectionOf(way, sideOf(own), sideOf(row), verdict, checks.find(check => check.holder_id === row.id && check.way === way), now),
+    })
     return {
-      others: rows.filter(row => row !== own).map(row => lineOf(row, reachOf(sideOf(own), sideOf(row), open, now))),
-      hub: join && holder ? lineOf(holder, hubReachOf(sideOf(own), sideOf(holder), join, hubsOpen(accountId), now)) : null,
+      others: rows.filter(row => row !== own).map(row => lineOf(row, reachOf(sideOf(own), sideOf(row), open, now), 'accounts')),
+      hub: join && holder ? lineOf(holder, hubReachOf(sideOf(own), sideOf(holder), join, hubsOpen(accountId), now), 'hub') : null,
     }
   }
 
-  return {
+  const part: Part = {
     async reported(tx, { accountId, machineId }, report) {
       if (!report.network) return
       const { addresses, ...facts } = report.network
@@ -189,4 +196,6 @@ export function createNetworks({ platform, requireAccount, mayBuild }: PartConte
       })
     },
   }
+
+  return { part, others }
 }
