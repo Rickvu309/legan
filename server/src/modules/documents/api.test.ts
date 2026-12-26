@@ -377,6 +377,25 @@ test('a result that arrives after someone edited the document is kept as a versi
   assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], (await s.version(browser, 'doc-1', 3)).body)
 })
 
+test('work on a document that is edited while the work waits gets the text as it was when asked, and its result is kept as a version, not applied', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
+  const { run } = await s.ask(browser, 'doc-1')
+  assert.equal((await s.save(browser, 'doc-1', { requestId: 'edit-1', baseRev: 1, body: TAB_A })).status, 'saved')
+  assert.equal((await s.runs.get(browser.accountId, run.id))?.state, 'queued')
+
+  const spec = await runner.claim()
+  assert.equal(spec.id, run.id)
+  const given = await runner.input(spec, 'report.md')
+  assert.match(given, /Đoạn mở đầu\./)
+  assert.doesNotMatch(given, /Tab A viết thêm\./)
+  await runner.finish(spec, { 'report.md': '# Báo cáo của Legan\n\nNội dung mới.\n' })
+  assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], TAB_A)
+  assert.deepEqual((await s.versions(browser, 'doc-1')).map(v => [v.n, v.reason, v.applied]), [[3, 'agent_not_applied', false], [2, 'saved', true], [1, 'saved', true]])
+})
+
 test('a result is applied when only the record changed while Legan worked: a field value, a link, a viewed stamp or the title', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
