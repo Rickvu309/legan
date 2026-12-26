@@ -4,7 +4,7 @@ import type { SendKit } from '../channel.ts'
 import { telegramRef } from '../refs.ts'
 import { sendBegan } from '../store.ts'
 import type { Bots } from './bots.ts'
-import { sendOnce } from './once.ts'
+import { giveUp, sendOnce } from './once.ts'
 import { TelegramError } from './telegram-api.ts'
 import { cannotUse, type Unsupported } from './telegram.ts'
 
@@ -32,9 +32,9 @@ const textOf = ({ what, conversation }: Say): string => {
 export function answerInChat(platform: Platform, bots: Bots, conversation: BotHandle, kit: SendKit): void {
   platform.outbox.on<Say>(SAY_TOPIC, async message => {
     const { accountId, botId, chatId, what, replyTo } = message.payload
-    const bot = await bots.own(accountId)
-    if (!bot || bot.botId !== botId) return
     const key = `channels:say:${message.key}`
+    const bot = await bots.own(accountId)
+    if (!bot || bot.botId !== botId) return giveUp({ platform, conversation }, { accountId, key }, 'not_connected')
     const began = await sendBegan(platform.db, key)
     const kept = began || bot.chatId === chatId
     const text = textOf(message.payload)
@@ -45,11 +45,11 @@ export function answerInChat(platform: Platform, bots: Bots, conversation: BotHa
       if (kept) await sendOnce({ platform, kit, conversation }, { accountId, key, botId, chatId }, send)
       else await send()
     } catch (error) {
-      const final = error instanceof TelegramError && error.definite && error.status !== null && error.status !== 429
+      const refused = error instanceof TelegramError && error.definite && error.status !== null
       const isOver = error instanceof TelegramError && error.retryAfterMs !== null ? message.waits + 1 >= MAX_SAY_WAITS : message.attempt >= MAX_SAY_ATTEMPTS
-      if (final || isOver) {
+      if ((refused && error.status !== 429) || isOver) {
         platform.log.warn('channels.telegram_say_dropped', { botId, what, status: error instanceof TelegramError ? error.status : null })
-        await conversation.holdBack(platform.db, accountId, key, 'refused')
+        await giveUp({ platform, conversation }, { accountId, key }, refused ? 'refused' : 'lost_contact')
         return
       }
       throw error
