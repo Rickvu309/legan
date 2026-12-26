@@ -489,7 +489,8 @@ test('a poll is answered when the server can’t listen, and the next poll tries
 test('a computer says how long ago it looked, and a runner that never says so has no such time', async () => {
   const { handle, pair, poll, platform } = await setup()
   setPollHold(platform, 0)
-  const account = newId('acct')
+  const account = newId('acct', Date.parse('2026-12-26T07:20:00Z'))
+  assert.match(account, /MARK/)
   const { token, machineId } = await pair(account)
   const looked = async (more: object) => {
     assert.equal((await poll(token, { agents: [], running: [], ...more })).status, 200, JSON.stringify(more))
@@ -502,7 +503,10 @@ test('a computer says how long ago it looked, and a runner that never says so ha
   assert.equal(await looked({ looked: { mark: 8, agoMs: 0 } }), platform.clock.now().toISOString())
   platform.clock.advance(50)
   assert.equal(await looked({ looked: { mark: 9, agoMs: 0 } }), platform.clock.now().toISOString(), 'two looks 50 ms apart are two')
-  assert.doesNotMatch(JSON.stringify(await handle.get(account, machineId)), /mark/i)
+  const keysOf = (value: unknown): string[] => value && typeof value === 'object' ? Object.entries(value).flatMap(([key, inner]) => [key, ...keysOf(inner)]) : []
+  const names = keysOf(await handle.get(account, machineId))
+  assert.ok(names.includes('lookedAt'))
+  assert.deepEqual(names.filter(name => /mark/i.test(name)), [], 'the mark of a look is not given out')
   for (const bad of [{}, { looked: { mark: 9 } }, { looked: { mark: 9, agoMs: -1 } }, { looked: { mark: 'now', agoMs: 0 } }]) assert.equal(await looked(bad), null)
 })
 
