@@ -9,12 +9,13 @@ export type PatchSource =
   | { state: 'failed'; retry: () => void }
   | { state: 'ready'; text: string }
 
-export type ChangesInput = { files: readonly ChangedFile[]; patch: PatchSource; truncated: boolean }
+export type ChangesInput = { files: readonly ChangedFile[]; patch: PatchSource; truncated: boolean; left?: number }
 
 export type ChangesRequest = { key: string; align: 'start' | 'nearest'; focus: boolean }
 
 export type ChangesState = {
   entries: readonly ChangeEntry[]
+  total: number
   patch: PatchSource['state']
   retry: (() => void) | null
   cut: boolean
@@ -49,9 +50,10 @@ function usePatch(source: PatchSource, truncated: boolean): Patch | null {
   return small ?? (large && large.text === text && large.truncated === truncated ? large.patch : null)
 }
 
-export function useChanges({ files, patch: source, truncated }: ChangesInput): ChangesState {
+export function useChanges({ files, patch: source, truncated, left = 0 }: ChangesInput): ChangesState {
   const patch = usePatch(source, truncated)
-  const entries = useMemo(() => buildEntries(files, patch), [files, patch])
+  const entries = useMemo(() => buildEntries(files, patch, left), [files, patch, left])
+  const total = useMemo(() => Math.max(entries.length, new Set(files.map(file => file.path)).size + left), [entries, files, left])
   const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(() => new Map())
   const [active, setActive] = useState<string | null>(null)
   const [request, setRequest] = useState<ChangesRequest | null>(null)
@@ -73,11 +75,11 @@ export function useChanges({ files, patch: source, truncated }: ChangesInput): C
   }, [])
 
   return {
-    entries,
+    entries, total,
     patch: source.state === 'ready' && !patch ? 'loading' : source.state,
     retry: source.state === 'failed' ? source.retry : null,
     cut: patch?.cut ?? false,
-    whole: !!patch && !patch.cut && entries.every(entry => entry.whole),
+    whole: !!patch && !patch.cut && entries.length === total && entries.every(entry => entry.whole),
     active, request, isOpen, toggle, setAll, go, setActive,
   }
 }

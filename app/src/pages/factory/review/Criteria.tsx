@@ -10,11 +10,11 @@ import { VERDICTS } from './words.ts'
 const MARKS = VERDICTS.map(({ id, label }) => ({ id, label }))
 const ASK: Record<Verdict | 'none', string> = { met: 'Add a note', none: 'Add a note', unmet: 'What’s wrong?', unclear: 'What’s missing?' }
 
-function Says({ said }: { said: SaidCriterion | undefined }) {
+function Says({ said, cut }: { said: SaidCriterion | undefined; cut: boolean }) {
   return (
     <div className="fac-rv-says">
       <p><span className="fac-rv-who">Says the agent</span> {said ? CLAIM[said.claim] : 'Nothing about this'}</p>
-      {said && (said.places.length > 0 ? <Places places={said.places} /> : <p className="fac-rv-instead">It names no file.</p>)}
+      {said && (said.places.length > 0 ? <Places places={said.places} /> : <p className="fac-rv-instead">{cut ? 'No files are listed here, because the list was too long.' : 'It names no file.'}</p>)}
     </div>
   )
 }
@@ -45,7 +45,7 @@ function Row({ review, criterion, n }: { review: ReviewState; criterion: Criteri
         <p className="fac-rv-crit-text">{criterion.text}</p>
         {then && judging && <p className="fac-rv-then"><Icon name="reply" /><span><b>{then.verdict === 'unmet' ? 'Not met' : 'Unclear'} in attempt {before?.n}.</b> {then.note}</span></p>}
       </div>
-      {said && <Says said={said.criteria.find(item => item.id === id)} />}
+      {said && <Says said={said.criteria.find(item => item.id === id)} cut={!!said.short?.places} />}
       <div className="fac-rv-crit-set">
         {said && <span className="fac-rv-who">Your mark</span>}
         {judging

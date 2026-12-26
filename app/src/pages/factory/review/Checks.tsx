@@ -1,5 +1,5 @@
 import { useState, type Ref } from 'react'
-import type { TouchedFile, WithoutChange, WorkAttempt } from '../../../../../shared/index.ts'
+import type { TouchedFile, WithoutChange, WorkAttempt, WorkEvidence } from '../../../../../shared/index.ts'
 import { Button, Collapse, Icon } from '../../../design-system/index.ts'
 import { addRepository } from '../../../lib/agent/fixes.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -10,6 +10,7 @@ import { CLEAN_COPY } from '../kit/repository.ts'
 import { VisibleText } from './changes/parts.tsx'
 import { Box, clean, Row, Why } from './CheckRow.tsx'
 import { Fits } from './Fits.tsx'
+import { NotListed } from './NotListed.tsx'
 import { Head } from './Head.tsx'
 import { OnlineChecks } from './OnlineChecks.tsx'
 import { PathLink } from './Place.tsx'
@@ -33,7 +34,7 @@ function Without({ without: { result, log, note } }: { without: WithoutChange })
 
 const FILES = 8
 
-function Touched({ touched }: { touched: readonly TouchedFile[] }) {
+function Touched({ touched, left = 0 }: { touched: readonly TouchedFile[]; left?: number }) {
   const rows = byWeight(touched)
   const { shown, more } = useShortList(rows, { first: FILES })
   if (!rows.length) return null
@@ -42,6 +43,20 @@ function Touched({ touched }: { touched: readonly TouchedFile[] }) {
       <h3 className="fac-rv-label">Tests and checks in this change</h3>
       <ul>{shown.map(({ path, how }) => <li key={path}><PathLink path={path} /><span>{TOUCHED[how].word}</span></li>)}</ul>
       {more}
+      <NotListed n={left} />
+    </section>
+  )
+}
+
+function Unread({ files, more = 0 }: NonNullable<WorkEvidence['unread']>) {
+  const { shown, more: button } = useShortList(files, { first: FILES })
+  return (
+    <section className="fac-rv-touched" aria-label="Tests to look at yourself">
+      <h3 className="fac-rv-label">Tests to look at yourself</h3>
+      <p className="fac-rv-packages">Legan couldn’t read {files.length + more === 1 ? 'this changed test, so it doesn’t know if any test in it was switched off' : 'these changed tests, so it doesn’t know if any test in them was switched off'}.</p>
+      <ul>{shown.map(path => <li key={path}><PathLink path={path} /></li>)}</ul>
+      {button}
+      <NotListed n={more} />
     </section>
   )
 }
@@ -60,7 +75,7 @@ export function Checks({ attempt, section, open: undecided }: { attempt: WorkAtt
   return (
     <section ref={section} tabIndex={-1} className="fac-rv-checks" aria-label="Tests and checks">
       <Head title="Tests and checks" {...(all.length > 0 && { who: `Measured on ${machine}` })} />
-      {all.length > 0 && changed.length > 0 && <p className="fac-rv-packages">This build changed <VisibleText text={listed(changed)} />. {evidence?.again?.install?.status === 'passed' ? 'The packages were installed again for these checks.' : 'The packages are from before the build.'}</p>}
+      {all.length > 0 && changed.length > 0 && <p className="fac-rv-packages">This build changed <VisibleText text={listed(changed)} />{evidence?.left?.packages ? `, and ${plural(evidence.left.packages, 'more file', 'more files')} not listed here` : ''}. {evidence?.again?.install?.status === 'passed' ? 'The packages were installed again for these checks.' : 'The packages are from before the build.'}</p>}
       {!all.length && (evidence
         ? <div className="fac-rv-untested"><p>This repository has no checks on {machine}, so nothing was tested.</p><p>Add one there, with your own commands. {CLEAN_COPY} <code>{addRepository(computer)}</code></p></div>
         : <div className="fac-rv-untested"><p>Legan didn’t get the result of this build.</p></div>)}
@@ -74,7 +89,8 @@ export function Checks({ attempt, section, open: undecided }: { attempt: WorkAtt
       )}
       {undecided && <OnlineChecks attempt={attempt} />}
       {!undecided && evidence?.again && <p className="fac-rv-packages">The checks with the internet ran {whenText(evidence.again.at, { mid: true })}.</p>}
-      {evidence?.touched && <Touched touched={evidence.touched} />}
+      {evidence?.touched && <Touched touched={evidence.touched} {...(evidence.left?.touched && { left: evidence.left.touched })} />}
+      {evidence?.unread && <Unread {...evidence.unread} />}
       <Fits attempt={attempt} />
     </section>
   )
