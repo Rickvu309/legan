@@ -536,11 +536,12 @@ const WIDE_TITLE = Array.from({ length: 6 }, (_, n) => CHIP_TITLE + ', phần ' 
 interface HeldChipProps {
   top: number
   title?: string
+  wide?: boolean
 }
 
-function HeldChip({ top, title = CHIP_TITLE }: HeldChipProps) {
+function HeldChip({ top, title = CHIP_TITLE, wide = false }: HeldChipProps) {
   return (
-    <div style={{ position: 'fixed', top, left: 16, display: 'flex', width: 220 }}>
+    <div style={{ position: 'fixed', top, left: 16, display: 'flex', ...(wide ? { right: 16 } : { width: 220 }) }}>
       <ResourceLink title={title} icon="docRow" onRemove={() => {}} />
     </div>
   )
@@ -572,10 +573,27 @@ export const LongPressTipAbove: Story = {
 export const LongPressTipBelowAtTop: Story = {
   name: 'A long-pressed chip at the top of the screen whose tip fits on neither side shows it below',
   parameters: { controls: { disable: true } },
-  render: () => <HeldChip top={8} title={WIDE_TITLE} />,
+  render: () => <HeldChip top={8} title={WIDE_TITLE} wide />,
   play: async ({ canvasElement }) => {
     const { tip, chip } = await holdChip(canvasElement, WIDE_TITLE)
     await expect(tip.top, 'the tip falls back below the chip').toBeGreaterThanOrEqual(chip.bottom)
+  },
+}
+
+export const LongText: Story = {
+  name: 'A text of several sentences stands in lines of about 60 characters',
+  parameters: { controls: { disable: true } },
+  render: () => <Tooltip label={WIDE_TITLE}><Button>Minutes</Button></Tooltip>,
+  play: async ({ canvasElement }) => {
+    await userEvent.tab()
+    await expect(within(canvasElement).getByRole('button', { name: 'Minutes' })).toHaveFocus()
+    const tip = await screen.findByRole('tooltip')
+    await expect(tip).toHaveTextContent(WIDE_TITLE)
+    const words = document.createRange()
+    words.selectNodeContents(tip)
+    const lines = new Set([...words.getClientRects()].map(one => Math.round(one.top))).size
+    await expect(WIDE_TITLE.length / lines, 'characters in a line').toBeLessThanOrEqual(72)
+    await expect(WIDE_TITLE.length / lines, 'characters in a line').toBeGreaterThanOrEqual(45)
   },
 }
 

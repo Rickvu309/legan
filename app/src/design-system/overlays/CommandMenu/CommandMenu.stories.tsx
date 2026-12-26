@@ -294,7 +294,7 @@ export const RowsWithLines: Story = {
   play: async ({ canvasElement }) => {
     const height = (name: RegExp) => within(canvasElement).getByRole('option', { name }).getBoundingClientRect().height
     await expect(height(/^Send a reminder/)).toBe(50)
-    await expect(height(/^Keep a ledger/)).toBe(50)
+    await expect(height(/^Keep a ledger/), 'three lines').toBe(66)
     await expect(height(/^Copy link/)).toBeLessThan(50)
   },
 }

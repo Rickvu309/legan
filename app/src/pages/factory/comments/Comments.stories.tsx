@@ -154,6 +154,24 @@ export const EditIsKept: Story = {
   },
 }
 
+export const EditGivesFocusBack: Story = {
+  ...page(PATH, { now }),
+  name: 'Escape and Save give the focus back to the options of the edited comment',
+  play: async ({ canvasElement }) => {
+    const pane = await openPane(canvasElement)
+    await userEvent.type(pane.getByRole('textbox', { name: 'Comment on the document' }), 'Asked for the address{Enter}')
+    const card = within((await pane.findByText('Asked for the address')).closest('article')!)
+    for (const keys of ['{Escape}', ' again{Enter}']) {
+      await userEvent.click(card.getByRole('button', { name: 'Comment options' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+      await userEvent.type(await card.findByRole('textbox', { name: 'Edit comment' }), keys)
+      await waitFor(() => expect(card.queryByRole('textbox', { name: 'Edit comment' })).toBeNull())
+      await expect(card.getByRole('button', { name: 'Comment options' })).toHaveFocus()
+    }
+    await expect(card.getByText('Asked for the address again')).toBeVisible()
+  },
+}
+
 export const ResolveAndReopen: Story = {
   ...page(PATH, { now }),
   name: 'Resolve and reopen',

@@ -2,17 +2,14 @@ import { memo, type ReactNode } from 'react'
 import type { Label, WorkOrderGrouping } from '../../../../../shared/index.ts'
 import { ActionMenu, BoardCard, ContextMenu, PriorityIcon, priorityLabel, ProgressRing, Tag, Tooltip } from '../../../design-system/index.ts'
 import type { MenuItem } from './menus.tsx'
-import { typeLabel, type BlockerRef, type OrderRow } from './row.ts'
-import { blockerWords } from './waiting.ts'
-import { settled } from './rows.ts'
+import { typeLabel, type OrderRow } from './row.ts'
+import { blockersOf, blockerWords } from './waiting.ts'
 import { RowMark } from './OrderStage.tsx'
 import './orders-icons.ts'
 
 const PULL_TONES = { open: 'progress', merged: 'review', closed: 'neutral' } as const
 const PULL_ICONS = { open: 'woPullOpen', merged: 'woPullMerged', closed: 'woPullClosed' } as const
 const MOST_LABELS = 3
-
-export const blockersOf = (row: OrderRow): readonly BlockerRef[] => settled(row) ? [] : row.waitsFor
 
 export const blockedWords = (row: OrderRow): string => blockersOf(row).map(blockerWords).join(', ')
 
