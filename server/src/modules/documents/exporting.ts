@@ -100,13 +100,13 @@ export function createExporter(store: Store, records: WorkspaceHandle, decks: De
       return { fileName: fileNameFor(title, 'Untitled deck', kind), contentType: DECK_TYPES[kind], bytes, outside }
     }
 
-    const converted = async ({ doc, kept, content, outside, title }: Opened) => {
+    const converted = async ({ doc, kept, content, outside, title }: Opened, keepPlace: Parameters<typeof exportFile>[1]) => {
       if (!content) return null
       const at = clock.now().toISOString()
-      if ('slides' in content) return format ? null : { ...(await exportFile({ op: 'pptx', title, slides: content.slides, at })), outside }
+      if ('slides' in content) return format ? null : { ...(await exportFile({ op: 'pptx', title, slides: content.slides, at }, keepPlace)), outside }
       const titled = await withTitles(accountId, records, content.body, sharedOnly)
       const document = { title, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body: titled.body, template: await exportTemplate(records, accountId, doc) }
-      const file = await exportFile(format ? { op: 'pdf', ...document, at: savedAt(kept?.at ?? doc.data['updatedAt'], clock.now()) } : { op: 'docx', ...document, at })
+      const file = await exportFile(format ? { op: 'pdf', ...document, at: savedAt(kept?.at ?? doc.data['updatedAt'], clock.now()) } : { op: 'docx', ...document, at }, keepPlace)
       return { ...file, outside: outside || titled.outside }
     }
 
@@ -120,9 +120,9 @@ export function createExporter(store: Store, records: WorkspaceHandle, decks: De
     try {
       const first = await needsTurn()
       if (first !== 'turn') return first
-      return await inTurn(async () => {
+      return await inTurn(async keepPlace => {
         const now = await open()
-        return now && !now.design ? converted(now) : null
+        return now && !now.design ? converted(now, keepPlace) : null
       }, turn ?? { line: 'downloads', account: accountId })
     } catch (error) {
       if (!(error instanceof ConvertError)) throw error
