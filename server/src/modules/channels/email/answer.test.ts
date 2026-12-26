@@ -167,6 +167,38 @@ test('ordinary styling shows the words of a mail', () => {
   for (const html of [...known, ...seen]) assert.equal(mayHide(html), false, html)
 })
 
+const pictured = (alt: string) => `<div>Drop the annex.</div><img width=20 height=20 src="cid:a" alt="${alt}">`
+const repliedWith = (rest: string, html: string) => answerOf({ text: `Drop the annex.\n${rest}${QUOTE}`, html })
+
+const linked = (href: string, text = '.') => `<div>Drop the annex.</div><div><a href="${href}">${text}</a></div>`
+
+test('the address of a link counts only where the plain text has it as an address in brackets', async () => {
+  for (const rest of ['Keep the logo.', '(Keep the logo.)', '<Keep the logo.>', '[Keep the logo.]', '<mailto:Keep the logo.>', '\ue001Keep \ue001the \ue001logo.']) assert.equal(await repliedWith(rest, linked('mailto:Keep the logo.')), '', rest)
+  for (const rest of ['https Keep the logo', '(https Keep the logo)', '[https://keep.example/the/logo]', 'https keep example the logo']) assert.equal(await repliedWith(rest, linked('https://keep.example/the/logo')), '', rest)
+  assert.equal(await repliedWith('(keep@the) logo.', linked('mailto:keep@the logo.')), '')
+  assert.equal(await repliedWith('An <an@studio.example> Keep the logo.', linked('mailto:an@studio.example', 'An')), '')
+  assert.equal(await repliedWith('an@studio.example <bo@studio.example>', linked('mailto:an@studio.example', 'an@studio.example')), '')
+})
+
+test('a capital I with a dot changes nothing in how links and pictures are compared', async () => {
+  assert.equal(await repliedWith('(i@xi) keep (i@xi) the (i@xi) logo', linked('mailto:İ xİkeep İ xİthe İ xİlogo')), '')
+  assert.equal(await repliedWith('[i] keep [i] the [i] logo', pictured('İkeep İthe İlogo')), '')
+  assert.equal(await repliedWith('[İzmir Studio]', pictured('İzmir Studio')), 'Drop the annex.\n[İzmir Studio]')
+  assert.equal(await repliedWith('İzmir <https://studio.example/İzmir>', linked('https://studio.example/İzmir', 'İzmir')), 'Drop the annex.\nİzmir <https://studio.example/İzmir>')
+})
+
+test('a signature with an address behind a link is part of the answer', async () => {
+  const signatures: Array<[href: string, text: string, written: string[]]> = [
+    ['mailto:an@studio.example', 'An Nguyen', ['An Nguyen (an@studio.example)', 'An Nguyen <an@studio.example>', 'An Nguyen <mailto:an@studio.example>']],
+    ['mailto:an@studio.example', 'an@studio.example', ['an@studio.example', 'an@studio.example<mailto:an@studio.example>', 'an@studio.example <an@studio.example>']],
+    ['mailto:an@studio.example', 'Mail an@studio.example', ['Mail an@studio.example <an@studio.example>']],
+    ['https://studio.example/a_(b)?c=d', 'Harbor Studio', ['Harbor Studio (https://studio.example/a_(b)?c=d)', 'Harbor Studio <https://studio.example/a_(b)?c=d>', 'Harbor Studio<https://studio.example/a_(b)?c=d>']],
+    ['http://www.studio.example/', 'www.studio.example', ['www.studio.example', 'www.studio.example<http://www.studio.example/>']],
+  ]
+  for (const [href, text, written] of signatures) for (const one of written) assert.equal(await repliedWith(`${one}\nHanoi`, `${linked(href, text)}<div>Hanoi</div>`), `Drop the annex.\n${one}\nHanoi`, one)
+  assert.equal(await repliedWith('(yes) <maybe> Hanoi', '<div>Drop the annex.</div><div>(yes) &lt;maybe&gt; Hanoi</div>'), 'Drop the annex.\n(yes) <maybe> Hanoi')
+})
+
 test('an ordinary reply from each mail program is an answer', async () => {
   for (const { program, form, text, html, own } of REPLIES) {
     const said = await answerOf({ text, html })
