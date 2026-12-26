@@ -206,6 +206,19 @@ test('only the person whose builds wait can select Go on', async () => {
   assert.deepEqual([await s.openHolds(), await s.waits(rest), await s.claim()], [1, ['go_on', 'go_on'], []])
 })
 
+test('Go on is refused while the software factory is off, and releases the builds when it is on again', async () => {
+  const s = await holding()
+  const { rest } = await s.limited(3)
+  const { id } = (await s.holdOf(rest[0]!))!
+  await s.turn(s.person, false)
+  const { status, body } = await s.call<{ error?: { code: string } }>(s.person, 'POST', `/factory/holds/${id}/go-on`, {})
+  assert.deepEqual([status, body.error?.code], [403, 'factory_off'])
+  assert.deepEqual([await s.openHolds(), await s.waits(rest)], [1, ['go_on', 'go_on']])
+  await s.turn(s.person, true)
+  assert.deepEqual([(await s.goOn(id)).status, await s.openHolds(), await s.waits(rest)], [200, 0, [null, null]])
+  assert.deepEqual(ordersOf(await s.claim()), [rest[0]])
+})
+
 test('with an empty switch the holds are looked at once after the start, and never again', async () => {
   const s = await holding({ on: false })
   const { db } = s.platform
