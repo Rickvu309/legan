@@ -19,7 +19,18 @@ export const leganCommand = (args: string, os = ''): string => /^windows\b/i.tes
   ? `& "$env:USERPROFILE\\.legan\\bin\\legan.cmd" ${args}`
   : `~/.legan/bin/legan ${args}`
 
-const BWRAP_PROFILE = `sudo tee /etc/apparmor.d/bwrap > /dev/null <<'EOF'
+const UBUNTU_RULE = '/etc/apparmor.d/bwrap-userns-restrict'
+const RULE_OFF = '/etc/apparmor.d/disable/bwrap-userns-restrict'
+
+const LOAD_UBUNTU_RULE = `sudo install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict ${UBUNTU_RULE}
+sudo rm -f ${RULE_OFF}
+sudo apparmor_parser -r ${UBUNTU_RULE}`
+
+const BWRAP_PROFILE = `if [ -e ${UBUNTU_RULE} ]; then
+  sudo ln -sf ${UBUNTU_RULE} /etc/apparmor.d/disable/
+  sudo apparmor_parser -R ${UBUNTU_RULE}
+fi
+sudo tee /etc/apparmor.d/bwrap > /dev/null <<'EOF'
 abi <abi/4.0>,
 include <tunables/global>
 profile bwrap /usr/bin/bwrap flags=(unconfined) {
@@ -27,6 +38,11 @@ profile bwrap /usr/bin/bwrap flags=(unconfined) {
 }
 EOF
 sudo systemctl reload apparmor`
+
+export const BUILD_STEPS: AgentStep[] = [
+  { title: 'Install bubblewrap and socat', text: 'The safety sandbox is made with these two small tools. Run this on that computer.', command: 'sudo apt install bubblewrap socat' },
+  { title: 'Allow bubblewrap in AppArmor', text: 'Ubuntu’s AppArmor stops apps from creating user namespaces. This lets bubblewrap, and the commands it starts, create them.', command: BWRAP_PROFILE },
+]
 
 export function agentIssue(c: Partial<Pick<ThisComputer, 'agents' | 'os'>>, id: AgentId): AgentProblem | null {
   const a = AGENTS[id]
@@ -52,8 +68,8 @@ export function agentIssue(c: Partial<Pick<ThisComputer, 'agents' | 'os'>>, id: 
     title: `${a.label} can’t write files on this computer`,
     text: `${a.label} saves files from inside a bubblewrap sandbox, and the sandbox can’t start here: bubblewrap isn’t installed, and Ubuntu restricts the user namespaces it needs. Legan never runs ${a.label} without its sandbox.`,
     steps: [
-      { title: 'Install bubblewrap', text: `${a.label} uses this small tool to build its sandbox.`, command: 'sudo apt install bubblewrap' },
-      { title: 'Allow bubblewrap in AppArmor', text: 'Ubuntu’s AppArmor stops apps from creating user namespaces. This lets bubblewrap do it and nothing else.', command: BWRAP_PROFILE },
+      { title: 'Install bubblewrap and Ubuntu’s rules', text: `${a.label} uses bubblewrap, a small tool, to build its sandbox. The second package holds Ubuntu’s own rule for it.`, command: 'sudo apt install bubblewrap apparmor-profiles' },
+      { title: 'Load Ubuntu’s rule for bubblewrap', text: 'Ubuntu’s AppArmor stops apps from creating user namespaces. Its own rule lets bubblewrap create them for a sandbox.', command: LOAD_UBUNTU_RULE },
       check,
     ],
   }

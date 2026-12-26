@@ -7,7 +7,7 @@ import { navigate } from '../../lib/router.ts'
 import { recentText } from '../../lib/when.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { AGENTS, AGENT_IDS, chosenComputer, setComputer } from '../../lib/agent/computer.ts'
-import { addRepository, leganCommand } from '../../lib/agent/fixes.ts'
+import { addRepository, agentIssue, BUILD_STEPS, leganCommand } from '../../lib/agent/fixes.ts'
 import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, Select, SettingsCard, SettingsRow, SettingsSection, Toggle, toast } from '../../design-system/index.ts'
 import { Page, confirmDialog } from './kit.tsx'
 import { useDates } from './dates.ts'
@@ -15,7 +15,7 @@ import { DetailSection, State, readiness, type DetailProps } from './computerLis
 import { namesApart } from '../../lib/accounts/accounts.ts'
 import { installedView } from '../../lib/accounts/accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
-import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName, sandboxSteps } from './computerFacts.ts'
+import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
 import { HubReach, OtherComputers } from './otherComputers.tsx'
 import { Readable } from './readable.tsx'
 import { failureOf } from './remoteChannels.ts'
@@ -129,13 +129,13 @@ function AgentRow({ computer, id, builds }: { computer: Computer; id: AgentId; b
   )
 }
 
-function SandboxFix({ computer }: { computer: Computer }) {
+function SandboxFix({ computer, codexOnly = false }: { computer: Computer; codexOnly?: boolean }) {
   if (/^mac/i.test(computer.os)) return (
     <div className="pc-fix pc-steps">
       <div className="main"><div className="b">Its safety sandbox can’t start. <a className="pc-link" href={SANDBOX_HELP} target="_blank" rel="noreferrer">Fix the sandbox</a> on that computer, then restart Legan there.</div></div>
     </div>
   )
-  const steps = sandboxSteps(computer.os)
+  const steps = codexOnly ? agentIssue({ agents: { codex: { version: null, state: 'sandbox' } } }, 'codex')!.steps.slice(0, -1) : BUILD_STEPS
   return (
     <ol className="pc-fix pc-steps">
       {steps.map((step, i) => (
@@ -182,7 +182,7 @@ function CanRun({ computer, builds }: DetailProps & { builds: boolean }) {
       <SettingsCard flush>
         {AGENT_IDS.map(id => <AgentRow key={id} computer={computer} id={id} builds={builds} />)}
         {builds && computer.repos && !isWindows(computer) && <Commands computer={computer} />}
-        {builds && computer.commands !== false && !isWindows(computer) && computer.agents.some(agent => agent.problem === 'sandbox') && <SandboxFix computer={computer} />}
+        {builds && computer.commands !== false && !isWindows(computer) && computer.agents.some(agent => agent.problem === 'sandbox') && <SandboxFix computer={computer} codexOnly />}
       </SettingsCard>
     </DetailSection>
   )
