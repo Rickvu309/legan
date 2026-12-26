@@ -1,4 +1,4 @@
-import { newId, type AccountId, type InboundId, type Queryable, type Tx } from '../../platform/index.ts'
+import { newId, type AccountId, type InboundId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { Heard, Origin, ThreadColumns } from './channel.ts'
 
@@ -50,6 +50,22 @@ export const wasClosed = async (q: Queryable, key: string): Promise<boolean> =>
 
 export const partOf = (message: string): string =>
   `starts_with(key, ${message} || ':') and (said = ${message} or (said is null and substr(key, length(${message}) + 2) ~ '^[0-9]+(:[0-9]+)*$'))`
+
+const GONE = Symbol('gone')
+
+export async function recordOnce({ db }: Pick<Platform, 'db'>, conversation: BotHandle, accountId: AccountId, entry: Parameters<BotHandle['record']>[2], about: string | null = null): Promise<boolean> {
+  try {
+    return await db.tx(async tx => {
+      if (about && !(await stillThere(tx, about))) return false
+      await conversation.record(tx, accountId, entry)
+      if ((await tx.query('select 1 from channels_sends where account_id = $1 and key in ($2, $3) and text_deleted_at is not null', [accountId, entry.key, `${entry.key}:0`])).rowCount) throw GONE
+      return true
+    })
+  } catch (error) {
+    if (error === GONE) return false
+    throw error
+  }
+}
 
 export type Went = { how: 'nothing' | 'part' | 'whole'; isUnsure: boolean }
 
