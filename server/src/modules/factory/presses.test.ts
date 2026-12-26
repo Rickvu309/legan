@@ -4,6 +4,7 @@ import { intervals, startModules, type ModuleHandle } from '../../platform/index
 import { countAccount, eraseAccount, testPlatform } from '../../platform/testing/index.ts'
 import { reviewLimitOf } from './line.ts'
 import { setup, withFactory } from './testing/bench.ts'
+import { pullRequest } from './testing/deliveries.ts'
 import { orderIn, setupPresses } from './testing/presses.ts'
 
 type Bench = Awaited<ReturnType<typeof setupPresses>>
@@ -72,6 +73,22 @@ test('after the last merge a waiting order starts by itself, once, with the pick
   await s.look()
   assert.equal((await s.orderOf(id)).data.attempts, 1)
   assert.ok((await s.pressRows())[0]?.ended_at)
+})
+
+test('a merge that Legan finds by asking GitHub itself starts the order that waits for it', async () => {
+  const s = await setupPresses()
+  const { clock } = s.platform
+  await s.deliverAs('delivered', { seenAt: clock.now().toISOString() })
+  const waits = await s.add([s.id])
+  assert.deepEqual((await s.pressAll([waits])).body.press.waiting, [waits])
+  clock.advance(5 * 60_000)
+  await s.desk.claim()
+  await s.askGitHub()
+  const [asks] = await s.desk.claim()
+  assert.ok(asks?.work?.action === 'deliver' && asks.work.quiet)
+  assert.equal(await s.stage(waits), 'ready')
+  await s.settle(s.desk.report(asks, [{ seq: 1, type: 'done', text: '', pullRequest: pullRequest({ state: 'merged', seenAt: clock.now().toISOString() }) }]))
+  assert.deepEqual([await s.stage(waits), await s.why(waits), (await s.desk.claim()).map(orderIn)], ['queued', null, [waits]])
 })
 
 test('a pull request closed without a merge starts nothing and says so, until the person builds it anyway', async () => {
