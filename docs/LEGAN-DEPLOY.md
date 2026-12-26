@@ -204,7 +204,7 @@ To add an experiment, add an entry to `site/src/lab-entries.json` and deploy aga
 
 ## 3. Roll back
 
-Run `node ci/ops.mjs rollback --to <commit>`. Rollbacks fail closed if a destructive migration ran since the target commit; restore from backup instead (section 4.4). A rollback of the site to a commit with `site/scripts/check-routing.mjs` runs that check again on the files it ships, just before the upload. Files that would start or skip the Worker wrongly stop it there. A check that says it could not run doesn't.
+Run `node ci/ops.mjs rollback --to <commit>`. Rollbacks fail closed if a destructive migration ran since the target commit; restore from backup instead (section 4.4). The build of a commit with `site/scripts/check-routing.mjs` stops a rollback of the site if files would start or skip the Worker wrongly, but not if the check says it could not run. The rollback runs the check again after it carried the live release's files into the build. There it only names wrong files and goes on: a bad release may have brought them.
 
 ## 4. Back up and restore
 

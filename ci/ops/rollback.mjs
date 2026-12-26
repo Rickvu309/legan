@@ -22,8 +22,10 @@ const DEPLOYMENT = 'query($id: String!) { deployment(id: $id) { id status canRol
 const LONG_LOOK = { samples: 13, gapMs: 5000 }
 const short = sha => sha.slice(0, 7)
 const ROUTING = 'scripts/check-routing.mjs'
-const WRONG_ROUTING = /Which files start the Worker is wrong/
-const ROUTING_NOT_READ = /The routing check could not run\. This is not a routing fault/
+export const ROUTING_SAYS = {
+  wrong: /Which files start the Worker is wrong/,
+  notRun: /The routing check could not run\. This is not a routing fault/,
+}
 
 async function railwayApi(root, env, document, id) {
   const r = await runProgram('railway', ['api', document, '--var', `id=${id}`], { cwd: root, env, timeout: 2 * MINUTE })
@@ -364,7 +366,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
         ? 'bun install --frozen-lockfile --cwd app, bun install --frozen-lockfile --cwd site, bun run --cwd site build, in the worktree'
         : 'npm ci --prefix app, npm ci --prefix site, npm --prefix site run build, in the worktree',
       `carry the live release's files and history into the build with site/scripts/carry.mjs from this checkout`,
-      ...(checksRouting(sha) ? [`node ${ROUTING}, in the worktree: files that would start or skip the Worker wrongly stop the rollback before the deploy, a check that cannot run does not`] : []),
+      ...(checksRouting(sha) ? [`node ${ROUTING}, in the worktree: names carried files that would start or skip the Worker wrongly, and never stops the rollback. Only the build stops on such files`] : []),
       'npx --yes <wrangler pinned in that commit> deploy, in the worktree',
       `wait until ${siteUrl}/version.json answers commit ${short(sha)} and ${siteUrl}/ loads${awaited.map(place => `, and ${hostOf(place.address)} too`).join('')}`,
       ...(runnerChanged ? [`wait until ${siteUrl}/runner/manifest.json answers the version in runner/package.json at ${short(sha)}`] : []),
@@ -419,17 +421,27 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
   }
   const sent = new Set()
   let isRoutingWrong = false
-  const routed = async (name, command, args, options) => {
-    if (await step(name, command, args, options)) return true
+  const saidIn = name => {
     const log = join(logs, `${name}.log`)
-    const said = existsSync(log) ? readFileSync(log, 'utf8') : ''
-    isRoutingWrong = WRONG_ROUTING.test(said)
+    return { log, said: existsSync(log) ? readFileSync(log, 'utf8') : '' }
+  }
+  const NOT_CHECKED = 'note    the routing check could not run, which is not a routing fault: the rollback goes on without it'
+  const buildSite = async (dir, command, args) => {
+    if (await step('site-build', command, args, { cwd: dir, timeout: 30 * MINUTE })) return true
+    const { log, said } = saidIn('site-build')
+    isRoutingWrong = ROUTING_SAYS.wrong.test(said)
     if (isRoutingWrong) io.out(`failed  the build would start or skip the Worker for the wrong files, so the site was not deployed. ${log} names them`)
-    else if (ROUTING_NOT_READ.test(said) && existsSync(join(options.site, 'dist/version.json'))) {
-      io.out('note    the routing check could not run, which is not a routing fault: the rollback goes on without it')
-      return true
-    }
-    return false
+    if (isRoutingWrong || !ROUTING_SAYS.notRun.test(said)) return false
+    io.out(NOT_CHECKED)
+    return true
+  }
+  const lookAtCarried = async dir => {
+    if (await step('site-routing', 'node', [ROUTING], { cwd: join(dir, 'site'), timeout: 15 * MINUTE })) return
+    const { log, said } = saidIn('site-routing')
+    if (!ROUTING_SAYS.wrong.test(said)) return io.out(ROUTING_SAYS.notRun.test(said) ? NOT_CHECKED : `note    the routing check after the carry broke: the rollback goes on without it. ${log} says why`)
+    const paths = [...new Set([...said.matchAll(/^ {2}(\/\S*)/gm)].map(([, path]) => path))]
+    const more = paths.length > 5 ? ` and ${paths.length - 5} more` : ''
+    io.out(`note    with the live release's files carried in, these would start or skip the Worker wrongly: ${paths.slice(0, 5).join(', ')}${more}. The rollback goes on. ${log} says more`)
   }
   const roll = {
     site: async sha => {
@@ -440,11 +452,11 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
       if (siteUsesBun(sha)) {
         if (!(await step('app-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'app'], { cwd: dir, timeout: 15 * MINUTE }))) return false
         if (!(await step('site-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'site'], { cwd: dir, timeout: 15 * MINUTE }))) return false
-        if (!(await routed('site-build', 'bun', ['run', '--cwd', 'site', 'build'], { cwd: dir, site: join(dir, 'site'), timeout: 30 * MINUTE }))) return false
+        if (!(await buildSite(dir, 'bun', ['run', '--cwd', 'site', 'build']))) return false
       } else {
         if (!(await step('app-install', 'npm', ['ci', '--prefix', 'app'], { cwd: dir, timeout: 15 * MINUTE }))) return false
         if (!(await step('site-install', 'npm', ['ci', '--prefix', 'site'], { cwd: dir, timeout: 15 * MINUTE }))) return false
-        if (!(await routed('site-build', 'npm', ['--prefix', 'site', 'run', 'build'], { cwd: dir, site: join(dir, 'site'), timeout: 30 * MINUTE }))) return false
+        if (!(await buildSite(dir, 'npm', ['--prefix', 'site', 'run', 'build']))) return false
       }
       const store = storeOf(env)
       const bring = async kept => {
@@ -460,7 +472,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
         }
       }
       await bring(null)
-      if (checksRouting(sha) && !(await routed('site-routing', 'node', [ROUTING], { cwd: join(dir, 'site'), site: join(dir, 'site'), timeout: 15 * MINUTE }))) return false
+      if (checksRouting(sha)) await lookAtCarried(dir)
       let wrangler
       try {
         wrangler = siteConfig(dir).wrangler

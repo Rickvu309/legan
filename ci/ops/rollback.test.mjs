@@ -290,12 +290,12 @@ describe('ops rollback', { concurrency: 4 }, () => {
       assert.equal(platform.state.site.commit, to)
     })
 
-    test('stops the rollback before the deploy when files go the wrong way, and says what to do', async t => {
-      for (const [files, tools] of [[checker(WRONG, 1), {}], [checker(`${NOT_RUN}\n${WRONG}`, 1), {}], [checker('Routing: fine', 0), { siteBuildSays: WRONG }]]) {
-        const { platform, fakes, live, back, worktrees } = await stage(t, files, tools)
+    test('stops before the deploy when the build itself has wrong files, and says what to do', async t => {
+      for (const says of [WRONG, `${NOT_RUN}\n${WRONG}`]) {
+        const { platform, fakes, live, back, worktrees } = await stage(t, checker('Routing: fine', 0), { siteBuildSays: says })
         const { code, text } = await back()
         assert.equal(code, 1, text)
-        assert.match(text, /^failed {2}the build would start or skip the Worker for the wrong files, so the site was not deployed\. .*\.log names them$/m)
+        assert.match(text, /^failed {2}the build would start or skip the Worker for the wrong files, so the site was not deployed\. .*site-build\.log names them$/m)
         assert.match(text, /^The same command would stop here again\. Roll back to another commit with --to <commit>, or repair main and run node ci\/ops\.mjs deploy\.$/m)
         assert.doesNotMatch(text, /Run the same command again/)
         assert.equal(deployed(fakes), false)
@@ -304,24 +304,39 @@ describe('ops rollback', { concurrency: 4 }, () => {
       }
     })
 
-    test('goes on when the check could not run, in the build or after the carry', async t => {
-      for (const [files, tools] of [[checker(NOT_RUN, 1), {}], [checker('Routing: fine', 0), { siteBuildSays: NOT_RUN }]]) {
-        const { platform, to, back } = await stage(t, files, tools)
+    test('goes on after the carry whatever the check says there, and names the files a bad release brought', async t => {
+      const many = Array.from({ length: 7 }, (_, at) => `  /new-${at}.js skips the Worker and is not one of the free files`).join('\n')
+      for (const [says, line] of [
+        [`${WRONG}\n  /assets/app/Old.js has another body without the Worker\n  /new.js skips the Worker`, /^note {4}with the live release's files carried in, these would start or skip the Worker wrongly: \/assets\/app\/Old\.js, \/new\.js\. The rollback goes on\. .*site-routing\.log says more$/m],
+        [`Which files start the Worker is wrong in 7 place(s):\n${many}`, /wrongly: \/new-0\.js, .*\/new-4\.js and 2 more\. The rollback goes on\./],
+        [NOT_RUN, /^note {4}the routing check could not run, which is not a routing fault: the rollback goes on without it$/m],
+        ['TypeError: something else', /^note {4}the routing check after the carry broke: the rollback goes on without it\. .*site-routing\.log says why$/m],
+      ]) {
+        const { platform, fakes, to, back } = await stage(t, checker(says, 1))
         const { code, text } = await back()
         assert.equal(code, 0, text)
-        assert.match(text, /^note {4}the routing check could not run, which is not a routing fault: the rollback goes on without it$/m)
+        assert.match(text, line)
+        assert.equal(deployed(fakes), true)
         assert.equal(platform.state.site.commit, to)
       }
     })
 
-    test('stops when the check breaks without saying why, and a commit without the check hears nothing of it', async t => {
-      const broken = await stage(t, checker('TypeError: something else', 1))
+    test('goes on when the check in the build could not run, and stops when the build breaks for another reason', async t => {
+      const unread = await stage(t, checker('Routing: fine', 0), { siteBuildSays: NOT_RUN })
+      const went = await unread.back()
+      assert.equal(went.code, 0, went.text)
+      assert.match(went.text, /^note {4}the routing check could not run, which is not a routing fault: the rollback goes on without it$/m)
+      assert.equal(unread.platform.state.site.commit, unread.to)
+      const broken = await stage(t, checker('Routing: fine', 0), { siteBuildSays: 'TypeError: something else' })
       const stopped = await broken.back()
       assert.equal(stopped.code, 1, stopped.text)
-      assert.match(stopped.text, /^failed {2}node scripts\/check-routing\.mjs exited 1, its output is in .*site-routing\.log$/m)
+      assert.match(stopped.text, /^Run the same command again to finish/m)
       assert.equal(deployed(broken.fakes), false)
-      const without = await stage(t, { 'docs/notes.md': 'no check\n' })
-      const { code, text } = await without.back()
+    })
+
+    test('is not mentioned when the commit has no such check', async t => {
+      const { back } = await stage(t, { 'docs/notes.md': 'no check\n' })
+      const { code, text } = await back()
       assert.equal(code, 0, text)
       assert.doesNotMatch(text, /routing/)
     })
