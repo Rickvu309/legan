@@ -73,4 +73,15 @@ in complementary Agent: find-no button ~New chat
 see What is waiting for me?
 see Make the memo shorter
 shot same-conversation-in-the-panel of complementary Agent
+note walk step 8: /stop in Telegram gets one answer that lists what it stopped, and no second message for the stopped work
+{stand-in} telegram /new {stand-in:until-told} Handbook on returned cups
+{real} telegram /new Handbook on returned cups: write twenty chapters of a full page each. It is only for me
+server new agentRuns has "state":"running"
+telegram /stop
+telegram-sent Stopped:
+wait run settled stopped
+telegram Remember: the printer is on the second floor
+telegram-sent Remembered: “Remember: the printer is on the second floor”
+telegram-sent once Stopped:
+telegram-sent no was stopped.
 note not walked, waits for LEG-407: the card of the build. Its notice is in factory.steps
