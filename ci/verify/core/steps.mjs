@@ -101,7 +101,7 @@ export const GRAMMAR = [
   ['email-reply <text>', "wait until Legan sent a task email, then reply to the latest one, to its reply address and in its thread, as a person replies in their mail app"],
   ['email-forward <file>', 'forward a mail to task@in.legan.app from the signed-in address with no words of your own; the first line of the file is Subject: … and the rest is the text as the mail program writes it'],
   ['mail-sent <words>', 'wait until a mail the local stack sent to the signed-in address has the words in its subject or file names'],
-  ['telegram-sent <words>', 'wait until a message or file the bot sent on the local stack holds the words'],
+  ['telegram-sent [no|once] <words>', 'wait until a message or file the bot sent on the local stack holds the words; no and once count what was sent so far and wait for nothing more, so first wait for a later message'],
   ['note <line>', 'add a line to proof.md'],
 ]
 
@@ -413,7 +413,10 @@ const PARSERS = {
   },
   'email-forward': rest => ({ file: needs('email-forward', rest, 'email-forward <file>') }),
   'mail-sent': rest => ({ words: needs('mail-sent', rest, 'mail-sent <words>') }),
-  'telegram-sent': rest => ({ words: needs('telegram-sent', rest, 'telegram-sent <words>') }),
+  'telegram-sent': rest => {
+    const [, count, words] = /^(?:(no|once) )?(.*)$/.exec(rest)
+    return { words: needs('telegram-sent', words, 'telegram-sent [no|once] <words>'), ...(count && { times: count === 'no' ? 0 : 1 }) }
+  },
   'email-reply': rest => ({ text: needs('email-reply', rest, 'email-reply <text>') }),
   email: rest => {
     const [subject, text] = valued('email', rest, 'Weekly note = Please write it')

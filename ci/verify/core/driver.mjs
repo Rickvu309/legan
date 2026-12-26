@@ -773,6 +773,12 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         return { picked: `"${hit.subject}"${hit.files?.length ? ` with ${hit.files.join(', ')}` : ''}` }
       }
       case 'telegram-sent': {
+        if (step.times !== undefined) {
+          const { sent } = await ask('/telegram')
+          const hits = sent.filter(m => m.text.includes(step.words))
+          if (hits.length !== step.times) throw new Error(`the bot sent ${hits.length} messages holding "${step.words}", not ${step.times}${hits.length ? `; the last one says "${hits.at(-1).text.slice(0, 400)}"` : ''}`)
+          return { picked: `${hits.length} of ${sent.length} messages hold it` }
+        }
         let hit = null
         let last = null
         await waitFor(async () => {

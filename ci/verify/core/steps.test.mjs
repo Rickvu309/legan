@@ -96,7 +96,7 @@ const EXAMPLES = {
   'telegram-reply <words> = <text>': ['telegram-reply The memo = Make it shorter', { verb: 'telegram-reply', words: 'The memo', text: 'Make it shorter' }],
   'email-reply <text>': ['email-reply Focus on March', { verb: 'email-reply', text: 'Focus on March' }],
   'mail-sent <words>': ['mail-sent Re: Q1 cold brew note', { verb: 'mail-sent', words: 'Re: Q1 cold brew note' }],
-  'telegram-sent <words>': ['telegram-sent .docx', { verb: 'telegram-sent', words: '.docx' }],
+  'telegram-sent [no|once] <words>': ['telegram-sent once Stopped:', { verb: 'telegram-sent', words: 'Stopped:', times: 1 }],
   'note <line>': ['note the base had no Billing link', { verb: 'note', line: 'the base had no Billing link' }],
 }
 
