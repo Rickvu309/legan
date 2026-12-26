@@ -23,7 +23,7 @@ export type DecksHandle = {
   file(kind: 'pptx' | 'pdf', deck: DeckFile): Promise<Uint8Array>
   draft(accountId: AccountId, runId: string): Promise<DeckDraft | null>
   kept(tx: Tx, accountId: AccountId, runId: string): Promise<void>
-  targets(provider: (accountId: AccountId, run: TargetRun) => Promise<DeckTarget | null>): void
+  targets(provider: (accountId: AccountId, run: TargetRun, options: { tx: Tx }) => Promise<DeckTarget | null>): void
 }
 
 const DECK_TOOLS = ['airdesign_execute', 'airdesign_read_skill', 'airdesign_get_app_state', 'airdesign_stop_run', 'airdesign_undo_run'].map(name => `mcp__legan__${name}`)
@@ -89,7 +89,7 @@ export const decks: Module<DecksHandle> = {
     const agentRuns = use(runs)
     const engine = createEngine(platform.config.decks, log)
     platform.shutdown.addEventListener('abort', () => engine.end(), { once: true })
-    let target: ((accountId: AccountId, run: TargetRun) => Promise<DeckTarget | null>) | null = null
+    let target: ((accountId: AccountId, run: TargetRun, options: { tx: Tx }) => Promise<DeckTarget | null>) | null = null
     const painted = new Map<string, Promise<PaintedDeck>>()
 
     let outlined: { key: string; made: Promise<DeckOutline> } | null = null
@@ -113,7 +113,7 @@ export const decks: Module<DecksHandle> = {
 
     agentRuns.tools(async (tx, run) => {
       if (!platform.config.decks.on || run.factory || run.mode === 'chat' || run.agent !== 'claude' || !atLeast(run.runnerVersion, DECK_RUNNER) || !atLeast(run.agentVersion, DECK_CLAUDE)) return null
-      const wanted = await target?.(run.accountId, run)
+      const wanted = await target?.(run.accountId, run, { tx })
       if (!wanted) return null
       const token = `deck_${randomBytes(32).toString('base64url')}`
       const now = clock.now()
