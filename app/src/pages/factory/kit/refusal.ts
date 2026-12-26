@@ -3,7 +3,7 @@ import { ApiError } from '../../../lib/remote/index.ts'
 const NO_ANSWER = 'No answer from Legan'
 const NOT_SENT = 'Not sent. Try again later.'
 const UNREACHED = 'Legan can’t be reached. Nothing changed. Try again when you’re online.'
-const NOT_LOADED = 'Couldn’t load this. Try again.'
+const NOT_LOADED = 'Couldn’t load this.'
 
 export class NotSent extends ApiError {
   constructor() {

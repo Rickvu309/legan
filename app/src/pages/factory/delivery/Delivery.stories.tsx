@@ -94,7 +94,7 @@ export const Offline: Story = {
     const canvas = within(canvasElement)
     const card = await section(canvasElement)
     await userEvent.click(within(card).getByRole('button', { name: 'What it says' }))
-    await expect(await within(card).findByRole('alert')).toHaveTextContent('Couldn’t load this. Try again.')
+    await expect(await within(card).findByRole('alert')).toHaveTextContent('Couldn’t load this.')
     await userEvent.click(canvas.getByRole('button', { name: 'Deliver' }))
     await waitFor(() => expect(screen.getByText('No answer from Legan')).toBeVisible())
     await waitFor(() => expect(canvas.getByRole('button', { name: 'Deliver' })).toBeEnabled())
