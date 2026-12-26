@@ -91,7 +91,7 @@ function savedAt(value: unknown, now: Date): string {
 const NO_PLACE = new Set(['no_slot', 'stopped'])
 
 function deckNotMade(error: unknown): ConvertError {
-  const why = error instanceof DeckEngineError ? error.reason : String(error).slice(0, 300)
+  const why = error instanceof DeckEngineError ? error.reason : 'other'
   return new ConvertError(NO_PLACE.has(why) ? BUSY : LOST, `deck engine: ${why}`)
 }
 

@@ -38,6 +38,8 @@ const sandboxFlags = ({ heapMb, threads, first }: Allowed): string[] => [
 type Heard = { message: [message: unknown]; error: [error: Error]; exit: [code: number | null, signal: NodeJS.Signals | null] }
 type Sent = (error?: Error | null) => void
 
+const systemKind = ({ code }: NodeJS.ErrnoException): string => (code && /^E[A-Z0-9]{2,20}$/.test(code) ? `system_${code}` : 'system_ERROR')
+
 export class Helper extends EventEmitter<Heard> {
   readonly #process
   readonly #input: Socket | null
@@ -51,7 +53,7 @@ export class Helper extends EventEmitter<Heard> {
     this.#input = (this.#process.stdin as Socket | null | undefined) ?? null
     this.#output = (this.#process.stdio?.[CHANNEL_FD] as Socket | null | undefined) ?? null
     this.on('error', () => {})
-    this.#process.on('error', error => this.#fail(error.message))
+    this.#process.on('error', (error: NodeJS.ErrnoException) => this.#fail(systemKind(error)))
     this.#process.on('exit', (code, signal) => {
       this.#over()
       this.emit('exit', code, signal)

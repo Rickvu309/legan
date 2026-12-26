@@ -29,18 +29,34 @@ export type EngineReply =
   | { op: 'unopened' }
   | { op: 'failed'; reason: string }
 
+const REASONS: ReadonlySet<string> = new Set(['asleep', 'behind', 'broken_message', 'closed', 'gone', 'idle', 'left', 'limit', 'memory', 'no_deck', 'no_slot', 'not_ended', 'painter_name', 'room', 'stopped', 'timeout', 'too_large', 'unexpected', 'unexpected_reply', 'unread'])
+
+type Kind = { reason: string; length?: number }
+const kindOf = (said: string): Kind => (REASONS.has(said) || /^(exit_(null|\d{1,3})|system_E[A-Z0-9]{2,20})$/.test(said) ? { reason: said } : { reason: 'engine_error', length: said.length })
+
 export class DeckEngineError extends Error {
-  readonly reason: string
-  constructor(reason: string) {
-    super(`The deck engine failed: ${reason}`)
+  readonly kind: Kind
+  constructor(said: string) {
+    const kind = kindOf(said)
+    super(`The deck engine failed: ${kind.reason}`)
     this.name = 'DeckEngineError'
-    this.reason = reason
+    this.kind = kind
+  }
+  get reason(): string {
+    return this.kind.reason
   }
 }
 
 const NO_PICTURE = /No screenshot of .{1,200}?: (?!it is no longer)([^"\\]{1,200})/
+const PICTURE_KINDS = [['too_heavy', 'it is too heavy to paint '], ['busy', 'the server is painting other slides'], ['not_painted', 'the server could not paint it']] as const
 
-export const missedPicture = (body: Uint8Array): string | null => NO_PICTURE.exec(new TextDecoder().decode(body))?.[1] ?? null
+export type MissedPicture = { why: (typeof PICTURE_KINDS)[number][0] | 'other'; length: number }
+
+export function missedPicture(body: Uint8Array): MissedPicture | null {
+  const said = NO_PICTURE.exec(new TextDecoder().decode(body))?.[1]
+  if (said === undefined) return null
+  return { why: PICTURE_KINDS.find(([, start]) => said.startsWith(start))?.[0] ?? 'other', length: said.length }
+}
 
 const RUN_HEAP_MB = 384
 const PAINTERS_PER_CALL = 12
@@ -228,7 +244,7 @@ export function createEngine({ working, awake, memoryMb, togetherMb }: EngineLim
         turns.lookAgain()
       },
       gone(reason, peakMb) {
-        log[['memory', 'unread', 'painter_name', 'limit'].includes(reason) || reason.startsWith('exit') ? 'warn' : 'info']('decks.process_ended', { runId: key, reason, peakMb, processes: lanes.size - 1 })
+        log[['memory', 'unread', 'painter_name', 'limit'].includes(reason) || reason.startsWith('exit') ? 'warn' : 'info']('decks.process_ended', { runId: key, ...kindOf(reason), peakMb, processes: lanes.size - 1 })
         if (lanes.get(key) === made) lanes.delete(key)
         leaving.set(key, made)
       },

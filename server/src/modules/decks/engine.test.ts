@@ -372,9 +372,19 @@ test('the shared process shows, exports and edits a deck with a chart', { timeou
   for (const kind of ['pptx', 'pdf'] as const) assert.ok((await engine.file('a', kind, after)).byteLength > 1000)
 })
 
+test('an error keeps the kind of what went wrong and its length, and none of its words', () => {
+  const said = 'Unexpected token in "marker-7f3a"'
+  const error = new DeckEngineError(said)
+  assert.deepEqual([error.kind, error.reason], [{ reason: 'engine_error', length: said.length }, 'engine_error'])
+  assert.doesNotMatch(`${error.stack} ${JSON.stringify(error)}`, /marker-7f3a/)
+  assert.deepEqual(['timeout', 'not_ended', 'too_large', 'exit_null', 'exit_137', 'system_ENOENT', 'exit_marker'].map(reason => new DeckEngineError(reason).kind), [{ reason: 'timeout' }, { reason: 'not_ended' }, { reason: 'too_large' }, { reason: 'exit_null' }, { reason: 'exit_137' }, { reason: 'system_ENOENT' }, { reason: 'engine_error', length: 11 }])
+})
+
 test('an answer without the picture that was asked for is noticed, in the engine’s own words', () => {
   const said = String.raw`{"result":{"content":[{"type":"text","text":"{\"ok\":true,\"note\":\"Nothing changed: the script only read the deck. No screenshot of s:3: the server could not paint it without an open AirDesign tab. Use get for measured boxes.\"}"}]}}`
-  assert.equal(missedPicture(new TextEncoder().encode(said)), 'the server could not paint it without an open AirDesign tab. Use get for measured boxes.')
+  assert.deepEqual(missedPicture(new TextEncoder().encode(said)), { why: 'not_painted', length: 88 })
+  const heavy = 'No screenshot of s:3: it is too heavy to paint without an open AirDesign tab (painting took over 5 s).'
+  assert.equal(missedPicture(new TextEncoder().encode(heavy))?.why, 'too_heavy')
   assert.equal(missedPicture(new TextEncoder().encode('{"result":{"content":[{"type":"image","data":"x"}]}}')), null)
   assert.equal(missedPicture(new TextEncoder().encode('No screenshot of m1x2:3: it is no longer on the deck.')), null)
 })
