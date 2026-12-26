@@ -1,6 +1,7 @@
 import { homedir } from 'node:os'
 import { sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { firstPart, lastPart } from './cut.mjs'
 
 const MARK = '[redacted]'
 const SHAPES = [
@@ -281,9 +282,9 @@ export function hiding(owner, secrets = []) {
     tail(piece, most) {
       const kept = stream.tail + push(piece)
       stream.cut ||= kept.length > most
-      stream.tail = kept.slice(-most)
+      stream.tail = lastPart(kept, most)
       const long = steps.some(({ text, at }) => text.length - at > LONGEST_TAIL_HOLD)
-      return withoutLate(stream.tail + (long ? MARK : pass(steps.map(state => ({ ...state })), '', true)), stream.late, stream.cut).slice(-most)
+      return lastPart(withoutLate(stream.tail + (long ? MARK : pass(steps.map(state => ({ ...state })), '', true)), stream.late, stream.cut), most)
     },
   }
 }
@@ -326,5 +327,5 @@ export function errorLine(error, { secrets = [], home } = {}) {
   if (cut) text = text.replace(OPEN_AT_THE_CUT, '$1[path]')
   for (const [shape, mark] of PRIVATE) text = text.replace(shape, mark)
   const line = text.replace(/\s*[\r\n]+\s*/g, ' | ')
-  return cut ? `${line.slice(0, MAX_LINE - 1)}…` : line.slice(0, MAX_LINE)
+  return cut ? `${firstPart(line, MAX_LINE - 1)}…` : firstPart(line, MAX_LINE)
 }

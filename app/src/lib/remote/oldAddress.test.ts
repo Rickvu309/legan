@@ -269,6 +269,28 @@ for (const here of [SITE, OFFICE, FACTORY]) {
   })
 }
 
+for (const here of [OFFICE, FACTORY]) test(`after a no at ${here}, text whose writes are all refused there is still at the old address, and comes over once they work`, async () => {
+  const [key, word] = here === OFFICE ? [COMMENT, 'From Office'] : [REPLY, 'From the Factory']
+  for (const refused of [false, true]) {
+    const { browser, page } = await leavingFrom(here, { [TASK]: THERE })
+    const { storage } = browser.at(here)
+    let tries = 0
+    if (refused) storage.set = () => { tries++; throw new DOMException('full', 'QuotaExceededError') }
+    void page.logOut()
+    await browser.clock.run(3000)
+    assert.deepEqual(askedBy(page), ASKED[here])
+    page.stay()
+    await browser.clock.run(9000)
+    page.close()
+    await browser.clock.run(9000)
+    assert.deepEqual([browser.sessionsEnded, lyingAt(browser, TASK).includes(word), lyingAt(browser, here).includes(word), tries > 0], [0, refused, !refused, refused], key)
+    Reflect.deleteProperty(storage, 'set')
+    const again = await browser.open(here)
+    await browser.clock.run(9000)
+    assert.equal(again.shows(word), true)
+  }
+})
+
 for (const here of [SITE, FACTORY]) test(`a logout at ${here} while Office is just taking the text over loses none that it did not name, and none that it named comes back`, async () => {
   let [named, unnamed] = [0, 0]
   for (let ms = 0; ms <= 3000; ms += 100) {

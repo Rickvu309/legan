@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readDrafts } from './drafts.ts'
 import type { DraftStorage } from './drafts.ts'
+import { itemsOf } from './onDevice.ts'
 import { Browser } from './testing/browser.test.ts'
 import type { Page } from './testing/browser.test.ts'
 
@@ -280,4 +281,14 @@ test('document text of a closed Task tab is named by a logout of the Factory, al
   a.lose()
   await browser.clock.run(3000)
   assert.deepEqual([a.path, browser.left(TASK), browser.lost()], ['/logout', [], []])
+})
+
+test('changes on an item that the browser kept are counted, because they do not say whether a saved comment was changed too', () => {
+  const kept = (...value: object[]) => itemsOf(() => [], ['changes', 'tab', 'm-1'], { collection: 'activity', record: 'ENG-1', data: { value }, from: {} })
+  const line = (kind: string) => ({ id: kind, kind, text: 'x' })
+  assert.deepEqual([kept(line('event')), kept(), kept(line('event'), line('comment'))], [
+    [{ collection: 'activity', id: 'ENG-1', stuck: true }],
+    [{ collection: 'activity', id: 'ENG-1', stuck: true }],
+    [{ collection: 'comments', id: 'ENG-1', stuck: true }],
+  ])
 })

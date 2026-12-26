@@ -3,15 +3,36 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { test } from 'node:test'
 import days from './days.json' with { type: 'json' }
-import { migrate, type OutboxMessage } from './index.ts'
+import { createOutbox as openOutbox, migrate, type Outbox, type OutboxMessage } from './index.ts'
 import { testPlatform } from './testing/index.ts'
 
 const run = promisify(execFile)
 
+const LONGEST_MS = 20_000
+
+async function within<T>(what: string, wait: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} took longer than ${LONGEST_MS / 1000} s`)), LONGEST_MS)
+  })
+  try {
+    return await Promise.race([wait, late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function limited(outbox: Outbox): Outbox {
+  return { ...outbox, drain: () => within('a drain', outbox.drain()), stop: () => within('a stop', outbox.stop()) }
+}
+
+const createOutbox: typeof openOutbox = options => limited(openOutbox(options))
+
 async function setup(t: test.TestContext) {
-  const platform = await testPlatform()
-  t.after(() => platform.close())
-  await migrate(platform.db, [])
+  const opened = await within('opening the test database', testPlatform())
+  const platform = { ...opened, outbox: limited(opened.outbox) }
+  t.after(() => within('closing the test platform', opened.close()))
+  await within('making the table', migrate(platform.db, []))
   const seen: OutboxMessage[] = []
   return { platform, seen }
 }
@@ -21,16 +42,16 @@ test('a message is delivered after its transaction commits, and never when it ro
   platform.outbox.on('note.saved', async message => void seen.push(message))
 
   await platform.db.tx(async tx => {
-    await platform.outbox.add(tx, 'note.saved', 'n1', { id: 'n1' })
+    await platform.outbox.add(tx, 'note.saved', 'n1', { order: 'none', id: 'n1' })
     assert.equal(await platform.outbox.drain(), 0, 'not visible before commit')
   })
   await assert.rejects(platform.db.tx(async tx => {
-    await platform.outbox.add(tx, 'note.saved', 'n2', { id: 'n2' })
+    await platform.outbox.add(tx, 'note.saved', 'n2', { order: 'none', id: 'n2' })
     throw new Error('abort')
   }))
 
   assert.equal(await platform.outbox.drain(), 1)
-  assert.deepEqual(seen, [{ topic: 'note.saved', key: 'n1', payload: { id: 'n1' }, attempt: 1 }])
+  assert.deepEqual(seen, [{ topic: 'note.saved', key: 'n1', payload: { order: 'none', id: 'n1' }, attempt: 1, waits: 0 }])
   assert.equal(await platform.outbox.drain(), 0)
 })
 
@@ -41,18 +62,18 @@ test('a started outbox delivers right after commit without being asked', async t
     resolve()
   }))
   platform.outbox.start()
-  await platform.db.tx(tx => platform.outbox.add(tx, 'note.saved', 'n1', {}))
-  await delivered
+  await platform.db.tx(tx => platform.outbox.add(tx, 'note.saved', 'n1', { order: 'none' }))
+  await within('the delivery right after the commit', delivered)
   assert.equal(seen.length, 1)
 })
 
 test('a repeated key is a no-op', async t => {
   const { platform, seen } = await setup(t)
   platform.outbox.on('note.saved', async message => void seen.push(message))
-  await platform.db.tx(tx => platform.outbox.add(tx, 'note.saved', 'same', { v: 1 }))
-  await platform.db.tx(tx => platform.outbox.add(tx, 'note.saved', 'same', { v: 2 }))
+  await platform.db.tx(tx => platform.outbox.add(tx, 'note.saved', 'same', { order: 'none', v: 1 }))
+  await platform.db.tx(tx => platform.outbox.add(tx, 'note.saved', 'same', { order: 'none', v: 2 }))
   assert.equal(await platform.outbox.drain(), 1)
-  assert.deepEqual(seen.map(m => m.payload), [{ v: 1 }])
+  assert.deepEqual(seen.map(m => m.payload), [{ order: 'none', v: 1 }])
 })
 
 test('a message whose handler threw is delivered again later', async t => {
@@ -62,7 +83,7 @@ test('a message whose handler threw is delivered again later', async t => {
     if (fail) throw new Error('telegram is down')
     seen.push(message)
   })
-  await platform.db.tx(tx => platform.outbox.add(tx, 'note.saved', 'n1', {}))
+  await platform.db.tx(tx => platform.outbox.add(tx, 'note.saved', 'n1', { order: 'none' }))
 
   assert.equal(await platform.outbox.drain(), 0)
   assert.equal(await platform.outbox.drain(), 0, 'waits before the retry')
@@ -81,7 +102,7 @@ test('an error that says how long to wait sets the time of the next try, and onl
     if (error) throw error
     seen.push(message)
   })
-  await platform.db.tx(tx => platform.outbox.add(tx, 'note.saved', 'n1', {}))
+  await platform.db.tx(tx => platform.outbox.add(tx, 'note.saved', 'n1', { order: 'none' }))
   await platform.outbox.drain()
   platform.clock.advance(89_999)
   await platform.outbox.drain()
@@ -89,15 +110,141 @@ test('an error that says how long to wait sets the time of the next try, and onl
   platform.clock.advance(1)
   await platform.outbox.drain()
   assert.equal(errors.length, 0)
-  platform.clock.advance(4000)
+  platform.clock.advance(1999)
+  assert.equal(await platform.outbox.drain(), 0)
+  platform.clock.advance(1)
   assert.equal(await platform.outbox.drain(), 1, 'the next error waits its usual time')
-  assert.equal(seen[0]?.attempt, 3)
+  assert.deepEqual([seen[0]?.attempt, seen[0]?.waits], [2, 1])
+})
+
+const wait = (retryAfterMs = 1000) => Object.assign(new Error('not yet'), { retryAfterMs })
+
+test('tries told to wait and real failures are counted apart, in any order, and only the failures lengthen the pause', async t => {
+  const { platform } = await setup(t)
+  const { clock, db, outbox, logs } = platform
+  const told: Array<[number, number]> = []
+  const ends = [wait(), new Error('down'), wait(), wait(), new Error('down'), wait()]
+  outbox.on('note.saved', async ({ attempt, waits }) => {
+    told.push([attempt, waits])
+    const error = ends.shift()
+    if (error) throw error
+  })
+  await db.tx(tx => outbox.add(tx, 'note.saved', 'n1', { order: 'none' }))
+  assert.deepEqual(await outbox.tries('note.saved', 'n1'), { failures: 0, waits: 0 })
+  const counted = []
+  for (const pause of [1000, 2000, 1000, 1000, 4000, 1000]) {
+    await outbox.drain()
+    counted.push(await outbox.tries('note.saved', 'n1'))
+    clock.advance(pause - 1)
+    const before = told.length
+    await outbox.drain()
+    assert.equal(told.length, before)
+    clock.advance(1)
+  }
+  assert.equal(await outbox.drain(), 1)
+  assert.deepEqual(told, [[1, 0], [1, 1], [2, 1], [2, 2], [2, 3], [3, 3], [3, 4]])
+  assert.deepEqual(counted, [[0, 1], [1, 1], [1, 2], [1, 3], [2, 3], [2, 4]].map(([failures, waits]) => ({ failures, waits })))
+  assert.deepEqual(logs.filter(line => line['event'] === 'outbox.handler_failed').map(line => line['isWait']), [true, false, true, true, false, true])
+  assert.equal(await outbox.tries('note.saved', 'n1'), null, 'a delivered message has no open tries')
+  assert.equal(await outbox.tries('note.saved', 'never'), null)
+})
+
+const notDue = (notDueMs: number) => Object.assign(new Error('not due yet'), { notDueMs })
+
+test('a message that is not due yet comes back at its time with every try and every wait still whole, and no line in the log', async t => {
+  const { platform } = await setup(t)
+  const { clock, db, outbox, logs } = platform
+  const told: Array<[number, number]> = []
+  const ends = [notDue(5000), new Error('down'), notDue(5000), wait(), notDue(5000), notDue(0)]
+  outbox.on('note.saved', async ({ attempt, waits }) => {
+    told.push([attempt, waits])
+    const error = ends.shift()
+    if (error) throw error
+  })
+  await db.tx(tx => outbox.add(tx, 'note.saved', 'n1', { order: 'none' }))
+  const counted = []
+  for (const pause of [5000, 2000, 5000, 1000, 5000, 1000]) {
+    await outbox.drain()
+    counted.push(await outbox.tries('note.saved', 'n1'))
+    clock.advance(pause - 1)
+    const before = told.length
+    await outbox.drain()
+    assert.equal(told.length, before)
+    clock.advance(1)
+  }
+  assert.equal(await outbox.drain(), 1)
+  assert.deepEqual(told, [[1, 0], [1, 0], [2, 0], [2, 0], [2, 1], [2, 1], [2, 1]])
+  assert.deepEqual(counted, [[0, 0], [1, 0], [1, 0], [1, 1], [1, 1], [1, 1]].map(([failures, waits]) => ({ failures, waits })))
+  assert.equal(logs.filter(line => line['event'] === 'outbox.handler_failed').length, 2)
+})
+
+for (const [what, later] of [['told to wait', wait(60_000)], ['not due yet', notDue(60_000)]] as const) {
+  test(`a message that failed once and then is ${what} lets a later one of its account go first`, async t => {
+    const { platform } = await setup(t)
+    const { clock, db, outbox } = platform
+    const seen: string[] = []
+    const ends = [new Error('down'), later]
+    outbox.on('note.saved', async ({ key }) => {
+      seen.push(key)
+      const end = key === 'first' && ends.shift()
+      if (end) throw end
+    })
+    const add = (key: string) => db.tx(tx => outbox.add(tx, 'note.saved', key, { accountId: 'acct_1' }))
+    await add('first')
+    await outbox.drain()
+    clock.advance(2000)
+    await outbox.drain()
+    await add('second')
+    assert.equal(await outbox.drain(), 1)
+    assert.deepEqual(seen, ['first', 'first', 'second'])
+  })
+}
+
+test('a message that is never due is named in the log after a day, and is still there', async t => {
+  const { platform } = await setup(t)
+  const { clock, db, outbox, logs } = platform
+  outbox.on('note.saved', async () => {
+    throw notDue(60_000)
+  })
+  await db.tx(tx => outbox.add(tx, 'note.saved', 'n1', { order: 'none' }))
+  const named = () => logs.filter(line => line['event'] === 'outbox.undelivered').map(({ topic, messages }) => ({ topic, messages }))
+  await outbox.drain()
+  clock.advance(23 * 60 * 60_000)
+  await outbox.drain()
+  assert.deepEqual(named(), [])
+  clock.advance(2 * 60 * 60_000)
+  await outbox.drain()
+  assert.deepEqual(named(), [{ topic: 'note.saved', messages: 1 }])
+  assert.deepEqual(await outbox.tries('note.saved', 'n1'), { failures: 0, waits: 0 })
+})
+
+test('a message told to wait lets a later one of its account go first', async t => {
+  const { platform } = await setup(t)
+  const { clock, db, outbox } = platform
+  const seen: string[] = []
+  let isMade = false
+  outbox.on('reply', async () => {
+    seen.push('reply')
+    if (!isMade) throw wait()
+  })
+  outbox.on('result', async () => {
+    seen.push('result')
+    isMade = true
+  })
+  await db.tx(async tx => {
+    await outbox.add(tx, 'reply', 'r1', { accountId: 'acct_1' })
+    await outbox.add(tx, 'result', 'r1', { accountId: 'acct_1' })
+  })
+  assert.equal(await outbox.drain(), 1)
+  assert.deepEqual(seen, ['reply', 'result'])
+  clock.advance(1000)
+  assert.equal(await outbox.drain(), 1)
 })
 
 test('a message whose process died mid-delivery is delivered by the next process once its lease ends', async t => {
   const { platform, seen } = await setup(t)
   const child = new URL('./fixtures/outbox-crash.ts', import.meta.url).pathname
-  const crashed = await run(process.execPath, [child, platform.config.databaseUrl.reveal(), platform.clock.now().toISOString()]).then(
+  const crashed = await within('the process that dies', run(process.execPath, [child, platform.config.databaseUrl.reveal(), platform.clock.now().toISOString()], { timeout: LONGEST_MS })).then(
     () => null,
     (error: { code?: number }) => error.code,
   )
@@ -107,14 +254,14 @@ test('a message whose process died mid-delivery is delivered by the next process
   assert.equal(await platform.outbox.drain(), 0, 'the dead process still holds the lease')
   platform.clock.advance(60_001)
   assert.equal(await platform.outbox.drain(), 1)
-  assert.deepEqual(seen, [{ topic: 'crash.test', key: 'only', payload: { n: 1 }, attempt: 2 }])
+  assert.deepEqual(seen, [{ topic: 'crash.test', key: 'only', payload: { order: 'none', n: 1 }, attempt: 2, waits: 0 }])
 })
 
 test('only delivered messages of the named topic are forgotten, once old enough, and the undelivered ones can be read', async t => {
   const { platform } = await setup(t)
   const { outbox, clock, db } = platform
   const start = clock.now()
-  const add = (topic: string, key: string) => db.tx(tx => outbox.add(tx, topic, key, { key }))
+  const add = (topic: string, key: string) => db.tx(tx => outbox.add(tx, topic, key, { order: 'none', key }))
   outbox.on('note.saved', async message => {
     if (message.key === 'stuck') throw new Error('not yet')
   })
@@ -127,7 +274,7 @@ test('only delivered messages of the named topic are forgotten, once old enough,
   await add('note.saved', 'new')
   await outbox.drain()
 
-  assert.deepEqual(await outbox.waiting(['note.saved', 'note.other']), [{ key: 'stuck' }])
+  assert.deepEqual(await outbox.waiting(['note.saved', 'note.other']), [{ order: 'none', key: 'stuck' }])
   assert.equal(await outbox.forget('note.saved', start), 0)
   assert.equal(await outbox.forget('note.saved', clock.now()), 1)
   const { rows } = await db.query<{ key: string }>('select key from platform_outbox order by id')
@@ -143,7 +290,7 @@ test('a delivered message is deleted once it is old enough, in batches, and one 
     if (down) throw new Error('telegram is down')
   })
   await platform.db.query("insert into platform_outbox (topic, key, payload, created_at, next_attempt_at) select 'note.saved', 'n' || g, '{}', $1, $1 from generate_series(1, 1001) g", [platform.clock.now()])
-  await platform.db.tx(tx => platform.outbox.add(tx, 'note.stuck', 's1', { text: 'private words' }))
+  await platform.db.tx(tx => platform.outbox.add(tx, 'note.stuck', 's1', { order: 'none', text: 'private words' }))
   await platform.outbox.drain()
   const left = async () => (await platform.db.query<{ topic: string; n: number }>('select topic, count(*)::int as n from platform_outbox group by topic order by topic')).rows
 
@@ -178,4 +325,362 @@ test('messages that fall due together are handled in id order, even after an ear
     seen.map(message => message.key),
     Array.from({ length: 6 }, (_, i) => `k${i + 1}`),
   )
+})
+
+const answered = () => new Promise(resolve => setTimeout(resolve, 100))
+
+async function twoServers(t: test.TestContext) {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const { platform } = await setup(t)
+  const { db, clock, log, outbox: one, logs } = platform
+  const other = createOutbox({ db, clock, log })
+  const add = (key: string, accountId = 'acct_1', topic = 'note.saved') => db.tx(tx => one.add(tx, topic, key, { accountId, words: 'private words' }))
+  const pass = async (seconds: number) => {
+    for (let left = seconds; left > 0; left -= 20) {
+      clock.advance(20_000)
+      t.mock.timers.tick(20_000)
+      await answered()
+    }
+  }
+  const row = async (key: string) => (await db.query<{ attempts: number; delivered: boolean }>('select attempts, delivered_at is not null as delivered from platform_outbox where key = $1', [key])).rows[0]
+  return { platform, clock, logs, one, other, add, pass, row }
+}
+
+test('with two servers on one database, messages that wait behind slow ones are each handled once', async t => {
+  const { one, other, add, pass } = await twoServers(t)
+  const seen: string[] = []
+  const held = new Map(['a', 'b', 'c', 'd', 'e', 'f'].map(key => [key, Promise.withResolvers<void>()]))
+  for (const outbox of [one, other]) outbox.on('note.saved', async ({ key }) => {
+    seen.push(key)
+    if (outbox === one) await held.get(key)?.promise
+  })
+  for (const key of held.keys()) await add(key, `acct_${key}`)
+  const running = one.drain()
+  await pass(40)
+  held.get('a')?.resolve()
+  await pass(40)
+  await other.drain()
+  for (const { resolve } of held.values()) resolve()
+  await running
+  assert.deepEqual(seen.toSorted(), ['a', 'b', 'c', 'd', 'e', 'f'])
+})
+
+test('a message stays with its server for as long as its handler runs, and the log names one that takes five minutes, without its content', async t => {
+  const { platform, logs, one, other, add, pass, row } = await twoServers(t)
+  const held = Promise.withResolvers<void>()
+  one.on('note.saved', () => held.promise)
+  other.on('note.saved', async () => assert.fail('a second server took it'))
+  await add('a')
+  const running = one.drain()
+  const long = () => logs.filter(line => line['event'] === 'outbox.long_in_hand')
+  await pass(280)
+  assert.equal(await other.drain(), 0)
+  assert.equal(long().length, 0)
+  await pass(120)
+  const taken = await other.drain()
+  held.resolve()
+  const sent = await running
+  assert.equal(taken, 0)
+  const { rows: [named] } = await platform.db.query<{ id: string }>("select id from platform_outbox where key = 'a'")
+  assert.deepEqual(long().map(({ topic, outboxId, outboxKey }) => ({ topic, outboxId, outboxKey })), [{ topic: 'note.saved', outboxId: named?.id, outboxKey: undefined }])
+  assert.doesNotMatch(JSON.stringify(logs), /private words/)
+  assert.equal(sent, 1)
+  assert.deepEqual(await row('a'), { attempts: 1, delivered: true })
+})
+
+test('a message that fails while its time is renewed is tried again when its retry is due, also when the renewal answers late', async t => {
+  const { platform, clock, add } = await twoServers(t)
+  const { db, log } = platform
+  const late: typeof db.query = async (sql, params) => {
+    if (/set next_attempt_at = \$\d where/.test(sql)) await answered()
+    return db.query(sql, params)
+  }
+  const outbox = createOutbox({ db: { ...db, query: late }, clock, log })
+  const held = Promise.withResolvers<void>()
+  let tries = 0
+  outbox.on('note.saved', () => (++tries === 1 ? held.promise : Promise.resolve()))
+  await add('a')
+  const running = outbox.drain()
+  await answered()
+  t.mock.timers.tick(20_000)
+  held.reject(new Error('telegram is down'))
+  await running
+  await answered()
+  await answered()
+  clock.advance(2000)
+  assert.equal(await outbox.drain(), 1)
+})
+
+test('a server that lost a message to another one changes nothing about it afterwards', async t => {
+  const { clock, one, other, add, row } = await twoServers(t)
+  const first = Promise.withResolvers<void>()
+  const second = Promise.withResolvers<void>()
+  one.on('note.saved', () => first.promise)
+  other.on('note.saved', () => second.promise)
+  await add('a')
+  const lost = one.drain()
+  await answered()
+  clock.advance(60_001)
+  const taken = other.drain()
+  await answered()
+  first.resolve()
+  assert.equal(await lost, 0)
+  assert.deepEqual(await row('a'), { attempts: 2, delivered: false })
+  second.resolve()
+  assert.equal(await taken, 1)
+  assert.deepEqual(await row('a'), { attempts: 2, delivered: true })
+})
+
+test('stop waits for the message in hand and leaves the others to the next server, which sends them at once', async t => {
+  const { one, other, add } = await twoServers(t)
+  const seen: string[] = []
+  const held = Promise.withResolvers<void>()
+  one.on('note.saved', async ({ key }) => {
+    seen.push(`one ${key}`)
+    await held.promise
+  })
+  other.on('note.saved', async ({ key }) => void seen.push(`other ${key}`))
+  for (const key of ['a', 'b', 'c']) await add(key)
+  one.start()
+  await answered()
+  let isStopped = false
+  const stopping = one.stop().then(() => void (isStopped = true))
+  await answered()
+  assert.equal(isStopped, false)
+  held.resolve()
+  await stopping
+  assert.deepEqual(seen, ['one a'])
+  assert.equal(await other.drain(), 2)
+  assert.deepEqual(seen, ['one a', 'other b', 'other c'])
+})
+
+const backlog = (platform: Awaited<ReturnType<typeof setup>>['platform'], accounts: number, count: number) =>
+  platform.db.query(
+    `insert into platform_outbox (topic, key, payload, created_at, next_attempt_at)
+     select 'note.saved', 'old-' || n, jsonb_build_object('accountId', 'acct_old_' || n % $1), $2, $2 from generate_series(0, $3 - 1) n`,
+    [accounts, platform.clock.now(), count],
+  )
+
+test('what was deleted or taken by another server after the look is not sent, however long the list', async t => {
+  const { platform, one } = await twoServers(t)
+  const seen: string[] = []
+  one.on('note.saved', async ({ key }) => {
+    if (seen.push(key) !== 1) return
+    await platform.db.query("delete from platform_outbox where key = any($1)", [['old-10', 'old-500', 'old-999']])
+    await platform.db.query('update platform_outbox set attempts = attempts + 1, next_attempt_at = $2 where key = any($1)', [['old-11', 'old-501', 'old-998'], new Date(platform.clock.now().getTime() + 60_000)])
+  })
+  await backlog(platform, 1000, 1000)
+  assert.equal(await one.drain(), 994)
+  assert.equal(new Set(seen).size, 994)
+  for (const key of [10, 500, 999, 11, 501, 998]) assert.equal(seen.includes(`old-${key}`), false)
+})
+
+test('a failed message does not hold back the later ones of its account', async t => {
+  const { one, clock, add } = await twoServers(t)
+  const seen: string[] = []
+  one.on('note.saved', async ({ key, attempt }) => {
+    seen.push(key)
+    if (key === 'a' && attempt === 1) throw new Error('telegram is down')
+  })
+  await add('a')
+  await add('b')
+  assert.equal(await one.drain(), 1)
+  clock.advance(2000)
+  assert.equal(await one.drain(), 1)
+  assert.deepEqual(seen, ['a', 'b', 'a'])
+})
+
+test('what an older server had in hand or had failed goes once after its time, whichever account it belongs to', async t => {
+  const { platform, clock, one, add } = await twoServers(t)
+  const seen: string[] = []
+  one.on('note.saved', async ({ key }) => void seen.push(key))
+  for (const key of ['claimed', 'failed', 'claimed-again', 'waiting']) await add(key, key === 'waiting' ? 'acct_2' : 'acct_1')
+  const set = (key: string, attempts: number, seconds: number, error: string | null) => platform.db.query('update platform_outbox set attempts = $2, next_attempt_at = $3, last_error = $4 where key = $1', [key, attempts, new Date(clock.now().getTime() + seconds * 1000), error])
+  await set('claimed', 1, 60, null)
+  await set('failed', 1, 2, 'telegram is down')
+  await set('claimed-again', 2, 60, 'telegram is down')
+  await one.drain()
+  assert.deepEqual(seen, ['waiting'])
+  clock.advance(60_001)
+  await one.drain()
+  await one.drain()
+  assert.deepEqual(seen, ['waiting', 'claimed', 'failed', 'claimed-again'])
+})
+
+test('a drain asked for before any topic has a handler ends', async t => {
+  const { one } = await twoServers(t)
+  const first = one.drain()
+  void one.drain()
+  assert.equal(await first, 0)
+})
+
+test('what this server leaves in hand is due for an older one after its time, by the columns that one reads', async t => {
+  const { platform, one, clock, add } = await twoServers(t)
+  const end = Promise.withResolvers<void>()
+  one.on('note.saved', () => end.promise)
+  await add('a')
+  const running = one.drain()
+  await answered()
+  const { rows } = await platform.db.query<{ attempts: number; nextAttemptAt: Date; deliveredAt: Date | null }>('select attempts, next_attempt_at as "nextAttemptAt", delivered_at as "deliveredAt" from platform_outbox')
+  assert.deepEqual(rows, [{ attempts: 1, nextAttemptAt: new Date(clock.now().getTime() + 60_000), deliveredAt: null }])
+  end.resolve()
+  await running
+})
+
+test('a message that comes in while the one before it ends goes right after it', async t => {
+  const { platform, add } = await twoServers(t)
+  const { db, clock, log } = platform
+  let held: Promise<void> | null = null
+  const late: typeof db.query = async (sql, params) => {
+    const found = await db.query(sql, params)
+    if (sql.startsWith('select')) await held
+    return found as never
+  }
+  const one = createOutbox({ db: { ...db, query: late }, clock, log })
+  const seen: string[] = []
+  const end = Promise.withResolvers<void>()
+  const go = Promise.withResolvers<void>()
+  one.on('note.saved', async ({ key }) => {
+    seen.push(key)
+    if (key === 'a') await end.promise
+  })
+  await add('a')
+  const running = one.drain()
+  await answered()
+  held = go.promise
+  await add('b')
+  void one.drain()
+  await answered()
+  end.resolve()
+  await answered()
+  held = null
+  go.resolve()
+  assert.equal(await running, 2)
+  assert.deepEqual(seen, ['a', 'b'])
+})
+
+test('messages of one account that fall due together are handled in id order, even after an earlier try left the table in another order', async t => {
+  const { platform, seen } = await setup(t)
+  const count = 150
+  platform.outbox.on('note.saved', async message => void seen.push(message))
+  const now = platform.clock.now()
+  for (let id = 1; id <= count; id++) {
+    await platform.db.query('insert into platform_outbox (id, topic, key, payload, created_at, next_attempt_at) values ($1, $2, $3, $4, $5, $5)', [id, 'note.saved', `k${id}`, JSON.stringify({ accountId: 'a' }), now])
+  }
+  for (let id = count; id >= 1; id--) await platform.db.query('update platform_outbox set attempts = attempts + 1 where id = $1', [id])
+  await platform.db.query('analyze platform_outbox')
+  assert.equal(await platform.outbox.drain(), count)
+  assert.deepEqual(
+    seen.map(message => message.key),
+    Array.from({ length: count }, (_, i) => `k${i + 1}`),
+  )
+})
+
+test('a server that lost a message and then fails with it leaves it to the server that has it', async t => {
+  const { clock, one, other, add } = await twoServers(t)
+  const first = Promise.withResolvers<void>()
+  const second = Promise.withResolvers<void>()
+  let tries = 0
+  one.on('note.saved', () => (++tries === 1 ? first.promise : Promise.resolve()))
+  other.on('note.saved', () => second.promise)
+  await add('a')
+  const lost = one.drain()
+  await answered()
+  clock.advance(60_001)
+  const taken = other.drain()
+  await answered()
+  first.reject(new Error('telegram is down'))
+  await lost
+  clock.advance(10_000)
+  assert.equal(await one.drain(), 0)
+  assert.equal(tries, 1)
+  second.resolve()
+  assert.equal(await taken, 1)
+})
+
+test('a server that lost a message does not put off its next try at another server', async t => {
+  const { clock, one, other, add } = await twoServers(t)
+  const held = Promise.withResolvers<void>()
+  let tries = 0
+  one.on('note.saved', () => held.promise)
+  other.on('note.saved', async () => {
+    if (++tries === 1) throw new Error('telegram is down')
+  })
+  await add('a')
+  const lost = one.drain()
+  await answered()
+  clock.advance(60_001)
+  assert.equal(await other.drain(), 0)
+  t.mock.timers.tick(20_000)
+  await answered()
+  clock.advance(4000)
+  assert.equal(await other.drain(), 1)
+  held.resolve()
+  assert.equal(await lost, 0)
+})
+
+for (const [how, end] of [['is done with it', null], ['fails with it', new Error('down')], ['is told to wait', wait()], ['finds it not due yet', notDue(90_000)]] as const) {
+  test(`a server that lost a message changes nothing about it when it ${how}, also after another server put it off`, async t => {
+    const { platform, clock, one, other, add } = await twoServers(t)
+    const held = Promise.withResolvers<void>()
+    one.on('note.saved', async () => {
+      await held.promise
+      if (end) throw end
+    })
+    other.on('note.saved', async () => {
+      throw notDue(30_000)
+    })
+    const row = async () => (await platform.db.query('select * from platform_outbox')).rows
+    await add('a')
+    const lost = one.drain()
+    await answered()
+    clock.advance(60_001)
+    await other.drain()
+    const left = await row()
+    clock.advance(20_000)
+    t.mock.timers.tick(20_000)
+    await answered()
+    const renewed = await row()
+    held.resolve()
+    const sent = await lost
+    assert.deepEqual(renewed, left, 'its renewal')
+    assert.deepEqual(await row(), left, 'its end')
+    assert.equal(sent, 0)
+  })
+}
+
+test('a message whose time could not be renewed is still sent and marked, and the log names it by its row', async t => {
+  const { platform, logs, clock, add, pass, row } = await twoServers(t)
+  const { db, log } = platform
+  const broken: typeof db.query = async (sql, params) => {
+    if (/set next_attempt_at = \$\d where/.test(sql)) throw new Error('the connection failed')
+    return db.query(sql, params)
+  }
+  const outbox = createOutbox({ db: { ...db, query: broken }, clock, log })
+  const held = Promise.withResolvers<void>()
+  outbox.on('note.saved', () => held.promise)
+  await add('a')
+  const running = outbox.drain()
+  await answered()
+  await pass(40)
+  held.resolve()
+  assert.equal(await running, 1)
+  assert.deepEqual(await row('a'), { attempts: 1, delivered: true })
+  const failed = logs.filter(line => line['event'] === 'outbox.renew_failed')
+  assert.equal(failed.length, 2)
+  assert.ok(failed.every(line => line['outboxId'] && !('outboxKey' in line)))
+})
+
+test('a failed message is not put off by a renewal once its handler has ended', async t => {
+  const { one, clock, add } = await twoServers(t)
+  let tries = 0
+  one.on('note.saved', async () => {
+    if (++tries === 1) throw new Error('telegram is down')
+  })
+  await add('a')
+  assert.equal(await one.drain(), 0)
+  t.mock.timers.tick(20_000)
+  await answered()
+  clock.advance(2000)
+  assert.equal(await one.drain(), 1)
 })

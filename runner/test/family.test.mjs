@@ -1,0 +1,255 @@
+import './made-up-homes.mjs'
+import assert from 'node:assert/strict'
+import child from 'node:child_process'
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import { setImmediate as turn } from 'node:timers/promises'
+import test from 'node:test'
+
+const UNIX = { skip: process.platform === 'win32' && 'Windows ends the whole tree by itself' }
+const FAMILY = new URL('../family.mjs', import.meta.url).href
+const MARK = 'made-up-mark'
+const BOOT = 'made-up-boot'
+const [ROOT, FIRST, SECOND, THIRD, STRANGER] = [1, 2, 3, 4, 5].map(number => 2 ** 30 + number)
+const BEFORE = -3600
+const LATER = 120
+let loaded = 0
+
+function macDate(seconds) {
+  const [day, date, month, year, time] = new Date(seconds * 1000).toUTCString().replace(',', '').split(' ')
+  return `${day} ${month} ${date} ${time} ${year}`
+}
+
+async function madeUpComputer(t, platform) {
+  const there = new Map()
+  const sent = []
+  const lists = []
+  const waiting = []
+  const on = { signal() {} }
+  const state = { holds: false, silent: () => false, fails: () => false, listMs: 10 }
+  const began = Math.floor(Date.now() / 1000)
+  let clock = 1000
+  const begins = (pid, { parent = 1, group = pid, at = 60, marked = false } = {}) => there.set(pid, { parent, group, at, marked })
+  const said = marks => [...there].map(([pid, one]) => `${pid} ${one.parent} ${one.group} S ${macDate(began + one.at)}${marks ? ` program${one.marked ? ` LEGAN_KEPT=${MARK}` : ''}` : ''}\n`).join('')
+
+  t.mock.method(performance, 'now', () => clock)
+  t.mock.method(process, 'kill', (pid, name) => {
+    if (!there.has(pid)) throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' })
+    if (name === 0) {
+      clock += 100
+      return true
+    }
+    sent.push(`${name} ${pid}`)
+    if (name === 'SIGKILL') there.delete(pid)
+    on.signal(name, pid)
+    return true
+  })
+
+  const real = { execFile: child.execFile, readFileSync: fs.readFileSync, readdirSync: fs.readdirSync }
+  child.execFile = (file, args, options, done) => {
+    assert.equal(file, '/bin/ps')
+    const marks = args.includes('-Eww')
+    const list = said(marks)
+    lists.push(list)
+    const late = lists.length < 40 && (state.silent(marks) || state.listMs > options.timeout)
+    clock += late ? options.timeout : state.listMs
+    if (late || state.fails(marks)) setImmediate(() => done(new Error('No answer in time')))
+    else if (state.holds) waiting.push(() => done(null, list, ''))
+    else setImmediate(() => done(null, list, ''))
+    return { pid: 0 }
+  }
+  const files = path => {
+    if (path === '/proc/sys/kernel/random/boot_id') return `${BOOT}\n`
+    const [, pid, name] = /^\/proc\/(\d+)\/(stat|environ)$/.exec(path) ?? []
+    const one = there.get(Number(pid))
+    if (!one) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+    if (name === 'environ') return one.marked ? `LEGAN_KEPT=${MARK}\0` : ''
+    return `${pid} (program) S ${[one.parent, one.group, one.group, ...Array(13).fill(0), 1, 0, 100_000 + one.at].join(' ')}`
+  }
+  const inProc = path => typeof path === 'string' && /^\/proc(?:\/|$)/.test(path)
+  if (platform === 'linux') {
+    fs.readFileSync = (path, ...more) => inProc(path) ? files(path) : real.readFileSync(path, ...more)
+    fs.readdirSync = (path, ...more) => inProc(path) ? [...there.keys()].map(String) : real.readdirSync(path, ...more)
+  }
+  syncBuiltinESMExports()
+  t.after(() => {
+    child.execFile = real.execFile
+    Object.assign(fs, { readFileSync: real.readFileSync, readdirSync: real.readdirSync })
+    syncBuiltinESMExports()
+  })
+
+  const here = Object.getOwnPropertyDescriptor(process, 'platform')
+  Object.defineProperty(process, 'platform', { ...here, value: platform })
+  let code
+  try {
+    code = await import(`${FAMILY}?made-up=${++loaded}`)
+  } finally {
+    Object.defineProperty(process, 'platform', here)
+  }
+  begins(ROOT, { at: 0 })
+  return { ...code, begins, goes: pid => there.delete(pid), left: () => [...there.keys()].filter(pid => pid !== ROOT), sent, lists, on, state, answer: () => { for (const done of waiting.splice(0)) done() } }
+}
+
+test('a run ends what its first process left in its group', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  const run = mac.family(ROOT, MARK)
+  await run.look()
+  mac.goes(FIRST)
+  mac.begins(SECOND, { group: FIRST, at: LATER })
+  mac.begins(STRANGER, { at: LATER })
+  assert.equal(await run.end(), 0)
+  assert.deepEqual(mac.left(), [STRANGER])
+  assert.deepEqual(mac.sent, [`SIGSTOP ${SECOND}`, `SIGKILL ${SECOND}`])
+})
+
+test('a process that began before the run is never part of it', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  const run = mac.family(ROOT, MARK)
+  await run.look()
+  mac.begins(SECOND, { group: FIRST, at: BEFORE })
+  mac.begins(THIRD, { at: BEFORE, marked: true })
+  assert.equal(await run.end(), 0)
+  assert.deepEqual(mac.left(), [SECOND, THIRD])
+})
+
+test('a number that another process has taken no longer counts for the run, nor does its group', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  const run = mac.family(ROOT, MARK)
+  await run.look()
+  mac.goes(FIRST)
+  mac.begins(FIRST, { at: LATER })
+  mac.begins(SECOND, { parent: FIRST, group: FIRST, at: LATER })
+  assert.equal(await run.end(), 0)
+  assert.deepEqual([mac.left(), mac.sent], [[FIRST, SECOND], []])
+})
+
+test('after the computer started again only the mark of an earlier run counts, not its numbers', UNIX, async t => {
+  const linux = await madeUpComputer(t, 'linux')
+  linux.begins(FIRST, { at: LATER })
+  linux.begins(SECOND, { marked: true })
+  const started = `earlier-boot ${100_000 + LATER}`
+  assert.equal(await linux.endLeft({ pid: ROOT, started, mark: MARK, child: { pid: FIRST, started } }, 200), 0)
+  assert.deepEqual(linux.left(), [FIRST])
+})
+
+test('every process of a run is held before the first is ended, also one that began meanwhile', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  mac.on.signal = (name, pid) => { if (name === 'SIGSTOP' && pid === FIRST) mac.begins(SECOND, { parent: FIRST, at: LATER }) }
+  assert.equal(await mac.family(ROOT, MARK).end(), 0)
+  assert.deepEqual(mac.sent, [`SIGSTOP ${FIRST}`, `SIGSTOP ${SECOND}`, `SIGKILL ${FIRST}`, `SIGKILL ${SECOND}`])
+  assert.deepEqual(mac.left(), [])
+})
+
+test('a run is over only when a new list of processes shows nothing of it', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  mac.on.signal = (name, pid) => { if (name === 'SIGKILL' && pid === FIRST) mac.begins(SECOND, { at: LATER, marked: true }) }
+  assert.equal(await mac.family(ROOT, MARK).end(), 0)
+  assert.deepEqual(mac.left(), [])
+})
+
+test('the end of a run waits for a look that has begun, and uses what it saw', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  const run = mac.family(ROOT, MARK)
+  mac.state.holds = true
+  void run.look()
+  mac.state.holds = false
+  mac.goes(FIRST)
+  mac.begins(SECOND, { group: FIRST, at: LATER })
+  const ended = run.end()
+  for (let turns = 0; turns < 5; turns++) await turn()
+  assert.equal(mac.lists.length, 1)
+  mac.answer()
+  assert.equal(await ended, 0)
+  assert.deepEqual(mac.left(), [])
+})
+
+test('a list of processes that never comes is given up in time, and the end says that something may be left', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  mac.state.silent = () => true
+  assert.equal(await mac.family(ROOT, MARK).end(), 1)
+})
+
+test('a process that ends by itself just before its turn does no harm', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  mac.begins(SECOND, { parent: FIRST })
+  mac.on.signal = (name, pid) => { if (name === 'SIGKILL' && pid === FIRST) mac.goes(SECOND) }
+  assert.equal(await mac.family(ROOT, MARK).end(), 0)
+  assert.deepEqual(mac.left(), [])
+})
+
+test('what the last list shows is ended and counted', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  mac.state.listMs = 2600
+  mac.on.signal = (name, pid) => { if (name === 'SIGKILL' && pid === FIRST) mac.begins(SECOND, { group: FIRST, at: LATER }) }
+  assert.equal(await mac.family(ROOT, MARK).end(), 1)
+  assert.deepEqual(mac.left(), [])
+  assert.equal(mac.lists.length, 3)
+})
+
+test('the end of a run says that something may be left when it could not look again', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  mac.state.listMs = 2600
+  mac.state.fails = () => mac.lists.length > 2
+  mac.on.signal = (name, pid) => { if (name === 'SIGSTOP' && pid === FIRST) mac.begins(SECOND, { group: FIRST, at: LATER }) }
+  assert.equal(await mac.family(ROOT, MARK).end(), 1)
+})
+
+test('a computer that is only slow with its list ends a run in full', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.state.listMs = 4900
+  mac.begins(FIRST, { parent: ROOT })
+  assert.equal(await mac.family(ROOT, MARK).end(), 0)
+  assert.deepEqual(mac.left(), [])
+})
+
+test('the end of a run ends what it knows, never a stranger, and says when something may be left', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  mac.begins(SECOND, { group: SECOND })
+  mac.begins(THIRD, { parent: FIRST, group: THIRD })
+  const run = mac.family(ROOT, MARK)
+  await run.look()
+  mac.goes(THIRD)
+  mac.begins(THIRD, { at: LATER })
+  mac.state.silent = marks => marks
+  assert.equal(await run.end(), 1)
+  assert.deepEqual(mac.left(), [SECOND, THIRD])
+})
+
+test('a number that was ended is not signalled again when no more lists come', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  mac.on.signal = (name, pid) => {
+    if (name !== 'SIGKILL') return
+    mac.begins(pid, { at: LATER })
+    mac.state.silent = () => true
+  }
+  assert.equal(await mac.family(ROOT, MARK).end(), 1)
+  assert.deepEqual(mac.sent, [`SIGSTOP ${FIRST}`, `SIGKILL ${FIRST}`])
+  assert.deepEqual(mac.left(), [FIRST])
+})
+
+test('when the full list comes again, the end of a run says what it shows', async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  mac.begins(FIRST, { parent: ROOT })
+  mac.state.fails = marks => marks && mac.left().length > 0
+  assert.equal(await mac.family(ROOT, MARK).end(), 0)
+  assert.deepEqual(mac.left(), [])
+})
+
+for (const [what, lists, starts] of [['nothing left', 1, () => {}], ['one process left', 3, mac => mac.begins(FIRST, { parent: ROOT })]]) test(`the end of an ordinary run with ${what} asks for ${lists === 1 ? 'one list' : `${lists} lists`}`, async t => {
+  const mac = await madeUpComputer(t, 'darwin')
+  starts(mac)
+  assert.equal(await mac.family(ROOT, MARK).end(), 0)
+  assert.equal(mac.lists.length, lists)
+})

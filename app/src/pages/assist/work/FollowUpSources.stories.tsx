@@ -24,7 +24,7 @@ type Story = StoryObj
 
 type Sent = { requestId: string; sessionId?: unknown; sources?: unknown; files?: unknown }
 
-type Server = { starts: Sent[]; answers: Sent[]; held: Promise<unknown> | null }
+type Server = { starts: Sent[]; answers: Sent[]; uploads: string[]; held: Promise<unknown> | null }
 
 type Scripted = NonNullable<Parameters<typeof scriptRuns>[0]>
 
@@ -59,14 +59,14 @@ const followStory = (name: string, path: string, play: Story['play'], setup: () 
   name,
   ...(decorators && { decorators }),
   beforeEach: () => {
-    server = { starts: [], answers: [], held: null }
+    server = { starts: [], answers: [], uploads: [], held: null }
     scriptRuns({
       start: async (input: WithRequestId) => { server!.starts.push(input); return { run: { id: ID + '-r2', requestId: input.requestId, state: 'queued' } } },
       answer: async (id: string, input: WithRequestId) => { server!.answers.push(input); return { run: { id, state: 'running' } } },
     } as unknown as Scripted)
     const files = api().files
     const upload = files.upload
-    files.upload = async (file: Blob) => { await server!.held; return { id: UPLOADED, name: (file as File).name, size: file.size, text: { status: 'ok', lineCount: 1 } } }
+    files.upload = async (file: Blob) => { server!.uploads.push((file as File).name); await server!.held; return { id: UPLOADED, name: (file as File).name, size: file.size, text: { status: 'ok', lineCount: 1 } } }
     return () => { scriptRuns(null); files.upload = upload }
   },
   play,
@@ -219,6 +219,19 @@ export const FollowUpSourcesSessionMarks = followStory('Follow-up sources, a ses
   update(s => ({ agentSessions: s.agentSessions.map(x => x.id === ID ? { ...x, sources: [DOC, 'deck-run-1'] } : x) }))
   return '/workbench/' + ID
 })
+
+export const FollowUpSourcesTooLarge = followStory('Follow-up sources, a file over 50 MB is refused before it is sent', '/workbench', async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const box = await c.findByRole('textbox', { name: 'Reply' })
+  const pill = within(box.closest('.as-session') ?? canvasElement)
+  const film = Object.defineProperty(new File(['Jan 15'], 'Site visit.pdf', { type: 'application/pdf' }), 'size', { value: 50 * 1024 * 1024 + 1 })
+  await userEvent.upload(pill.getByLabelText('Upload files'), [film, new File(['Jan 15'], 'Send dates.csv', { type: 'text/csv' })])
+  const refused = (await pill.findByText('Site visit.pdf')).closest('.reslink')
+  await expect(refused).toHaveTextContent('It’s larger than 50 MB.')
+  await waitFor(() => expect(pill.getByText('Send dates.csv')).toBeVisible())
+  await waitFor(() => expect(pill.queryByText(/Uploading/)).toBeNull())
+  await expect(server!.uploads).toEqual(['Send dates.csv'])
+}, () => { followSession()(); return '/workbench/' + ID })
 
 function MenuOpenStill({ scope, children }: { scope: string; children: ReactNode }) {
   useEffect(() => whenFound(() => document.querySelector<HTMLElement>(scope + ' [aria-label="Add to chat"]:not([disabled])'), button => button.click()), [scope])

@@ -109,9 +109,11 @@ test('the pages beside the app files answer only through the Worker', async () =
       assert.deepEqual([path, status, started], [path, 404, true])
     }
   }
-  const login = await at('legan.app', '/login')
-  assert.deepEqual([login.status, login.started, login.headers['cache-control'], login.headers.vary], [200, true, 'private, no-store', 'cookie'])
-  assert.match(String(login.body), /login-B1igFZ6z/)
+  for (const path of ['/login', '/signup', '/signup/']) {
+    const page = await at('legan.app', path)
+    assert.deepEqual([page.status, page.started, page.headers['cache-control'], page.headers.vary], [200, true, 'private, no-store', 'cookie'])
+    assert.match(String(page.body), /login-B1igFZ6z/)
+  }
 })
 
 for (const { when, next, apps } of STATES) test(`the address of each app keeps the 404s it gives for files of the site, ${when}`, async () => {

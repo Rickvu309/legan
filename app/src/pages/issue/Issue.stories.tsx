@@ -1081,6 +1081,7 @@ const DELIVERIES = [
   replyRecord('run_story_sent', 40, { channel: 'email', what: 'result', outcome: 'sent', reason: null }, 'Legan replied by email with the brief.', [{ fileId: 'file_story_brief', name: 'q1-launch-brief.pdf' }]),
   replyRecord('run_story_refused', 41, { channel: 'telegram', what: 'question', outcome: 'not_sent', reason: 'not_connected' }, 'Legan’s question could not be sent on Telegram because Telegram is not connected.'),
   replyRecord('run_story_lost', 42, { channel: 'telegram', what: 'result', outcome: 'unknown', reason: 'lost_contact' }, 'Legan lost contact with Telegram while sending its reply, so it may not have arrived.'),
+  replyRecord('run_story_part', 43, { channel: 'telegram', what: 'result', outcome: 'part', reason: 'held_back' }, 'Sent part of the result on Telegram. Legan held back the rest because it can no longer be shared.'),
 ]
 const withDeliveries = () => {
   const path = channelRequest()
@@ -1101,9 +1102,9 @@ export const ChannelReplies: Story = {
       outcomes.push([...mark!.classList].find(c => c.startsWith('is-')))
       if (r.delivery.outcome === 'sent') expect(within(row).getByText('q1-launch-brief.pdf')).toBeInTheDocument()
     }
-    expect(outcomes).toEqual(['is-sent', 'is-not_sent', 'is-unknown'])
+    expect(outcomes).toEqual(['is-sent', 'is-not_sent', 'is-unknown', 'is-part'])
     const shapes = DELIVERIES.map(r => screen.getByText(r.text).closest('li')!.querySelector('.ev-delivery')!.innerHTML)
-    expect(new Set(shapes).size).toBe(3)
+    expect(new Set(shapes).size).toBe(4)
   },
 }
 export const ChannelRepliesDark: Story = { ...page('/issue', { setup: withDeliveries }), name: 'What happened to each reply on a channel, dark', globals: { theme: 'dark' } }

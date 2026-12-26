@@ -1,6 +1,6 @@
-import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync } from 'node:fs'
+import { accessSync, constants, existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { quiet } from './agents.mjs'
 import { ownEnv } from './git.mjs'
 import { HIDDEN_ON_MAC, SYSTEM, closedWithin, folderProblem, holds, openEnv, real, toolHomes } from './reach.mjs'
@@ -8,7 +8,11 @@ import { ANYWHERE } from './command.mjs'
 
 const RESTRICTED = '/proc/sys/kernel/apparmor_restrict_unprivileged_userns'
 const STRICT_PROFILE = '/etc/apparmor.d/bwrap-userns-restrict'
+const SHIPPED_PROFILE = '/usr/share/apparmor/extra-profiles/bwrap-userns-restrict'
+const BWRAP = '/usr/bin/bwrap'
+const CODEX_PAGE = 'https://learn.chatgpt.com/docs/sandboxing'
 const PROFILE = String.raw`printf 'abi <abi/4.0>,\ninclude <tunables/global>\n\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n  include if exists <local/bwrap>\n}\n' | sudo tee /etc/apparmor.d/bwrap >/dev/null`
+const START = ['--unshare-user', '--ro-bind', '/', '/', 'true']
 const PROBE = ['--unshare-user', '--unshare-pid', '--unshare-net', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', 'unshare', '--user', '--map-root-user', 'true']
 
 export function linuxFix({ missing, restricted, strict, apt }) {
@@ -18,11 +22,50 @@ export function linuxFix({ missing, restricted, strict, apt }) {
   return [...install, ...replace, PROFILE, 'sudo systemctl reload apparmor']
 }
 
+const restrictsMe = () => process.getuid?.() !== 0 && existsSync(RESTRICTED) && readFileSync(RESTRICTED, 'utf8').trim() === '1'
+
+const canRun = path => {
+  try {
+    accessSync(path, constants.X_OK)
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
+const firstBwrap = (path = process.env.PATH ?? '') => path.split(delimiter).filter(Boolean).map(folder => join(folder, 'bwrap')).find(canRun) ?? null
+
+export function codexFix({ restricted, starts, bwrap, installed, strict, shipped, apt }) {
+  if (!restricted || starts) return null
+  const stopped = 'Ubuntu stops Codex’s safety sandbox from starting.'
+  if (bwrap && !installed) return { problem: `${stopped} Codex uses the first bwrap on the PATH, and here that is ${bwrap}. Ubuntu’s own rule covers only ${BWRAP}, so Legan shows no commands. Install bubblewrap from Ubuntu, and put /usr/bin before ${dirname(bwrap)} in the PATH.`, fix: [] }
+  if (!apt) return { problem: stopped, change: 'To see how to fix that, open', fix: [CODEX_PAGE] }
+  const packages = [!installed && 'bubblewrap', !strict && !shipped && 'apparmor-profiles'].filter(Boolean)
+  return {
+    problem: stopped,
+    change: `The commands below change this computer: they ${packages.length ? `install ${packages.join(' and ')} from Ubuntu, and ` : ''}load Ubuntu’s own rule that lets ${BWRAP} make a sandbox. To fix it, run`,
+    fix: [
+      ...(packages.length ? [`sudo apt-get install -y ${packages.join(' ')}`] : []),
+      ...(strict ? [] : [`sudo install -m 0644 ${SHIPPED_PROFILE} ${STRICT_PROFILE}`]),
+      `sudo apparmor_parser -r ${STRICT_PROFILE}`,
+    ],
+  }
+}
+
+async function codexState() {
+  if (process.platform !== 'linux') return null
+  const bwrap = firstBwrap()
+  return codexFix({
+    restricted: restrictsMe(), bwrap, installed: !!bwrap && realpathSync(bwrap) === BWRAP, starts: !!bwrap && !(await quiet(bwrap, START)).failed,
+    strict: existsSync(STRICT_PROFILE), shipped: existsSync(SHIPPED_PROFILE), apt: existsSync('/usr/bin/apt-get'),
+  })
+}
+
 async function linuxState() {
   const [bubblewrap, socat] = await Promise.all([quiet('bwrap', ['--version']), quiet('socat', ['-V'])])
   const missing = bubblewrap.failed || socat.failed
   if (!missing && !(await quiet('bwrap', PROBE)).failed) return null
-  const restricted = existsSync(RESTRICTED) && readFileSync(RESTRICTED, 'utf8').trim() === '1'
+  const restricted = restrictsMe()
   const strict = existsSync(STRICT_PROFILE)
   const problem = missing ? 'The safety sandbox needs bubblewrap and socat, and this computer doesn’t have both.'
     : restricted ? `Ubuntu${strict ? '’s own profile for bubblewrap' : ''} stops the safety sandbox from starting.`
@@ -37,9 +80,16 @@ export async function sandboxState() {
   return failed ? { problem: 'macOS stops the safety sandbox from starting.', fix: ['See https://code.claude.com/docs/en/sandbox-troubleshooting'] } : null
 }
 
-export async function sandboxProblem() {
-  const state = await sandboxState()
-  return state && `${state.problem}${state.fix.length ? ` Run ${ANYWHERE} status on it to see how to fix that.` : ''}`
+const told = state => state && `${state.problem}${state.fix.length ? ` Run ${ANYWHERE} status on it to see how to fix that.` : ''}`
+
+export const sandboxProblem = async () => told(await sandboxState())
+
+export const codexProblem = async () => told(await codexState())
+
+export async function codexLines() {
+  const state = await codexState()
+  if (!state) return []
+  return state.fix.length ? [`${state.problem} ${state.change}:`, ...state.fix.map(line => `  ${line}`)] : [state.problem]
 }
 
 export async function sandboxLines() {

@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { answerLength } from './answer.ts'
 import { headerFields, parseEmail, questionAddress, recipient, withoutQuestionPart } from './email.ts'
 import { mayHide } from './page.ts'
+import { REPLIES } from '../testing/replies.ts'
 import { stripQuoted } from '../text.ts'
 import { saysSomething } from './words.ts'
 
@@ -81,7 +82,7 @@ test('the text of an answer is compared with the page of the mail', async () => 
     assert.equal(await answerOf({ text: `Drop the annex. Keep the logo.${QUOTE}`, html }), '')
   }
   assert.equal(await answerOf({ text: `Drop the annex. Keep the logo.${QUOTE}`, html: page('Drop the annex.') }), '', 'the page a person sees decides')
-  for (const style of ['color:#1F497D;font-size:11.0pt', 'color:rgb(34,34,34);border-width:0', 'line-height:1.5;font-size:0.9em', 'background-color:white', 'opacity:1;width:100%;height:0.5in']) assert.equal(mayHide(styled(style)), false, style)
+  for (const style of ['color:#1F497D;font-size:11.0pt', 'color:rgb(34,34,34);border-width:0', 'line-height:1.5;font-size:0.9em', 'background-color:white', 'opacity:1;width:auto']) assert.equal(mayHide(styled(style)), false, style)
   assert.equal(await answerOf({ text: `Drop the annex.\u{E0041}\u{E0042}${QUOTE}` }), '')
   assert.equal(await answerOf({ text: `Drop the\u200b annex.${QUOTE}` }), '')
 })
@@ -143,11 +144,35 @@ test('a page may hide text in its styles, tags and attributes', () => {
   ]
   for (const html of hides) assert.equal(mayHide(html), true, html)
   const shows = [
-    '<html><head><meta charset=utf-8><style><!-- /* Font Definitions */ @font-face {font-family:"Cambria Math"; panose-1:2 4 5 3 5 4 6 3 2 4;} @font-face {font-family:"\\@SimSun";} /* Style Definitions */ p.MsoNormal, li.MsoNormal {margin:0in; font-size:11.0pt; font-family:"Calibri",sans-serif; mso-ligatures:standardcontextual;} a:link, span.MsoHyperlink {mso-style-priority:99; color:#0563C1; text-decoration:underline;} span.EmailStyle17 {mso-style-type:personal-compose; color:windowtext;} @page WordSection1 {size:8.5in 11.0in; margin:1.0in 1.0in 1.0in 1.0in;} /* List Definitions */ @list l0:level1 {mso-level-text:\\F0B7; text-indent:-.25in; font-family:Symbol;} ol {margin-bottom:0in;} --></style><!--[if !mso]><style>v\\:* {behavior:url(#default#VML);}</style><![endif]--><!--[if gte mso 9]><xml><o:shapedefaults v:ext="edit" spidmax="1026" /></xml><![endif]--></head><body lang=EN-US link="#0563C1" vlink="#954F72" style=\'word-wrap:break-word\'><p class=MsoListParagraph style=\'margin-left:.5in;text-indent:-.25in;mso-list:l0 level1 lfo1\'><![if !supportLists]><span style=\'font-family:Symbol\'><span style=\'mso-list:Ignore\'>·<span style=\'font:7.0pt "Times New Roman"\'>&nbsp;</span></span></span><![endif]>Drop the annex<o:p></o:p></p></body></html>',
+    '<html><head><meta charset=utf-8><style><!-- /* Font Definitions */ @font-face {font-family:"Cambria Math"; panose-1:2 4 5 3 5 4 6 3 2 4;} @font-face {font-family:"\\@SimSun";} /* Style Definitions */ p.MsoNormal, li.MsoNormal {margin:0in; font-size:11.0pt; font-family:"Calibri",sans-serif; mso-ligatures:standardcontextual;} a:link, span.MsoHyperlink {mso-style-priority:99; color:#0563C1; text-decoration:underline;} span.EmailStyle17 {mso-style-type:personal-compose; color:windowtext;} @page WordSection1 {size:8.5in 11.0in; margin:1.0in 1.0in 1.0in 1.0in;} /* List Definitions */ @list l0:level1 {mso-level-text:\\F0B7; text-indent:-.25in; font-family:Symbol;} ol {margin-bottom:0in;} --></style><!--[if !mso]><style>v\\:* {behavior:url(#default#VML);}</style><![endif]--><!--[if gte mso 9]><xml><o:shapedefaults v:ext="edit" spidmax="1026" /></xml><![endif]--></head><body lang=EN-US link="#0563C1" vlink="#954F72" style=\'word-wrap:break-word\'><p class=MsoListParagraph style=\'margin-left:.5in;text-indent:-.25in;mso-list:l0 level1 lfo1\'><![if !supportLists]><span style=\'font-family:Symbol\'><span style=\'mso-list:Ignore\'>·<span style=\'font:7.0pt "Times New Roman"\'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>Drop the annex<o:p></o:p></p></body></html>',
     '<html><head></head><body style="overflow-wrap: break-word; -webkit-nbsp-mode: space; line-break: after-white-space;"><div><font color="#000000"><span style="caret-color: rgb(0, 0, 0); color: rgba(0, 0, 0, 0.85); font-family: Helvetica; font-size: 12px; letter-spacing: normal; text-indent: 0px; background-color: rgb(255, 255, 255); display: inline !important; float: none;">Drop the annex</span></font></div><br class="Apple-interchange-newline"></body></html>',
     page('Drop the annex'), '<p>2 < 3 and <3</p>', '<img width=0 height=0 src=a>', '<b style="font-family:&quot;Segoe UI&quot;;color:#1F497D">a</b>',
   ]
   for (const html of shows) assert.equal(mayHide(html), false, html)
+})
+
+const inStyle = (style: string) => `<p>Drop the annex. <span style="${style}">Keep the logo.</span></p>`
+
+const listed = (marker: string, { tag = 'p', style = 'text-indent:-.25in;mso-list:l0 level1 lfo1', after = '' } = {}) => `<${tag} style="${style}"><![if !supportLists]><span style="mso-list:Ignore">${marker}</span><![endif]>No. Keep the logo.${after}</${tag}>`
+
+test('ordinary styling shows the words of a mail', () => {
+  const known = [
+    ...['', 'color:#767676', 'background:#ff0;color:#000', 'background:white none repeat scroll 0% 0%', 'background-image:initial', 'border-top:3px double rgb(1, 2, 3)', 'font:inherit', 'font:bold 12px/1.5 Arial, sans-serif', 'margin:0px auto', 'a-later-property:initial', '--own:0'].map(inStyle),
+    '<td style="background:#000">&nbsp;</td><td>a</td>', '<base target=_blank>a', '1<sup>st</sup>, 2<sup>nd</sup>, 3<sup>rd</sup>, 4<sup>th</sup>, 5<sup>th</sup>, 6<sup>th</sup>',
+  ]
+  const seen = [
+    '<table height=1 style="height:1px"><tr style="height:1px"><td width=1 height=1 style="height:1px;width:1px">a</td><td style="background:#fff">&nbsp;</td></tr></table>', '<hr style="display:inline-block;width:98%">', '<img style="max-width:100%;height:auto" src="cid:a">', '<img style="display:block;width:64px;height:64px;padding:8px" src="cid:a">', '<ul style="list-style-type:disc"><li style="display:list-item">a</li></ul>',
+    listed('·&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; '), listed(`&#183;${'&nbsp;'.repeat(8)} `), listed(`<span style='font:7.0pt "Times New Roman"' dir=LTR>·</span ><span lang="EN-US" >${'&nbsp;'.repeat(8)} </span>`), listed('1.&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; '), listed('10.&nbsp; '), listed('iii.&nbsp;&nbsp;&nbsp; '), '<style>@list l0:level1 {text-indent:-.25in}</style>a', `<!--[if gte vml 1]><v:shape style="width:48pt;height:48pt"></v:shape><![endif]-->a`, '<div style="line-height:1.2;font-size:13px">a<br><span style="font-size:20px">b</span></div>', '<div style="line-height:15pt"><span style="font-size:14pt;background:#ff0">a</span></div>', '<h1 style="line-height:1.2">a</h1>', '<div style="border:20px solid #fff;padding:100px">a</div>', '<span style="padding:3px;border:3px solid #fff">a</span>', '<p dir=auto style="direction:ltr;tab-size:initial">a</p>',
+  ]
+  for (const html of [...known, ...seen]) assert.equal(mayHide(html), false, html)
+})
+
+test('an ordinary reply from each mail program is an answer', async () => {
+  for (const { program, form, text, html, own } of REPLIES) {
+    const said = await answerOf({ text, html })
+    assert.equal(mayHide(html), false, `${program}, ${form}`)
+    assert.ok(said && own.startsWith(said), `${program}, ${form}: ${said}`)
+  }
 })
 
 const timed = async (name: string, act: () => unknown) => {

@@ -1,12 +1,15 @@
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { checkServer } from './api.mjs'
 import { errorLine } from './redact.mjs'
+import { isVersion, restarts } from './restart.mjs'
 
-const VERSION = /^\d+\.\d+\.\d+$/
 const FILE = /^[\w-]+\.(mjs|json)$/
 const TIMEOUT = 60000
+const TRY_MS = 30_000
 export const UPDATE_EXIT = 75
 
 export function newer(a, b) {
@@ -39,7 +42,7 @@ async function get(url) {
 
 export async function stageUpdate({ home, origin, version, nodeVersion = process.versions.node }) {
   const manifest = JSON.parse((await get(`${origin}/runner/manifest.json`)).toString('utf8'))
-  if (!VERSION.test(manifest?.version ?? '') || !newer(manifest.version, version)) return { state: 'current' }
+  if (!isVersion(manifest?.version) || !newer(manifest.version, version)) return { state: 'current' }
   if (manifest.node?.version !== nodeVersion) return { state: 'needs-installer', version: manifest.version }
   const files = Array.isArray(manifest.files) ? manifest.files : []
   if (!files.length || !files.every(f => FILE.test(f?.path ?? '') && /^[0-9a-f]{64}$/.test(f?.sha256 ?? ''))) throw new Error('The runner manifest lists files Legan does not expect.')
@@ -59,6 +62,21 @@ export async function stageUpdate({ home, origin, version, nodeVersion = process
   rmSync(target, { recursive: true, force: true })
   renameSync(part, target)
   return { state: 'staged', version: manifest.version, dir: target }
+}
+
+async function tryOut({ dir, version, tryMs = TRY_MS }) {
+  const folder = mkdtempSync(join(tmpdir(), 'legan-try-'))
+  const env = { LEGAN_HOME: folder, HOME: folder, USERPROFILE: folder, ...(process.env.SystemRoot && { SystemRoot: process.env.SystemRoot }) }
+  try {
+    return await new Promise(ok => {
+      execFile(process.execPath, [join(dir, 'cli.mjs'), 'version'], { cwd: folder, env, timeout: tryMs, killSignal: 'SIGKILL', windowsHide: true }, (error, stdout) => {
+        if (error && typeof error.code !== 'number') ok('unsure')
+        else ok(!error && stdout.trim() === version ? 'starts' : 'broken')
+      })
+    })
+  } finally {
+    try { rmSync(folder, { recursive: true, force: true }) } catch {}
+  }
 }
 
 function linkedTo(link) {
@@ -93,6 +111,25 @@ function putBack(old, current, error) {
   }
 }
 
+export function goBack({ home, version, to, log }) {
+  const dir = join(home.home, 'runner', to)
+  const records = restarts(home, version)
+  if (!existsSync(join(dir, 'cli.mjs'))) {
+    records.noWayBack()
+    log(`Legan runner ${version} keeps stopping, and ${to} is no longer on this computer, so ${version} stays.`)
+    return false
+  }
+  if (!records.skip()) return false
+  try {
+    switchTo(home, dir)
+  } catch (error) {
+    log(`Couldn't go back to Legan runner ${to}: ${errorLine(error, { secrets: home.secrets(), home: home.home })}`)
+    return false
+  }
+  log(`Legan runner ${version} kept stopping before it worked well, so this computer goes back to ${to} until a newer version is out.`)
+  return true
+}
+
 export function linkKeeper(home, log) {
   const current = join(home.home, 'runner', 'current')
   let last = null
@@ -110,23 +147,28 @@ export function linkKeeper(home, log) {
 }
 
 export function createUpdater({
-  home, config, version, log, firstMs = 10_000, everyMs = 6 * 60 * 60 * 1000, idleMs = 2000, gapMs = 3 * 60 * 1000, spreadMs = 2 * 60 * 1000,
+  home, config, version, log, firstMs = 10_000, everyMs = 6 * 60 * 60 * 1000, idleMs = 2000, gapMs = 3 * 60 * 1000, spreadMs = 2 * 60 * 1000, tryMs,
   clock = Date.now, later = (run, ms) => setTimeout(run, ms).unref(),
 }) {
+  const records = restarts(home, version)
+  const skipped = records.skipped()
+  let oldest = skipped && newer(skipped, version) ? skipped : version
   let staged = null
   let checking = null
   let waiting = false
   let switched = false
   let checkedAt = null
-  let known = version
+  let known = oldest
+  let stop = () => {}
 
   const check = () => staged ? null : checking ??= download().finally(() => { checking = null })
 
   async function download() {
     checkedAt = clock()
     try {
-      const result = await stageUpdate({ home, origin: downloadsOf(home, config), version })
+      const result = await stageUpdate({ home, origin: downloadsOf(home, config), version: oldest })
       if (result.state === 'staged') {
+        if (!await startsHere(result)) return
         staged = result
         log(`Downloaded Legan runner ${result.version}. It takes over as soon as no work is running.`)
       } else if (result.state === 'needs-installer' && newer(result.version, known)) {
@@ -138,13 +180,23 @@ export function createUpdater({
     }
   }
 
+  async function startsHere({ dir, version: next }) {
+    const result = await tryOut({ dir, version: next, tryMs })
+    const skip = records.tried(next, result)
+    if (result === 'starts') return true
+    known = next
+    if (skip) oldest = next
+    log(`Legan runner ${next} ${result === 'broken' ? 'didn’t start' : 'gave no answer'} when Legan tried it, so version ${version} goes on. ${skip ? 'Legan waits for a newer version.' : 'Legan tries it again at a later check.'}`)
+    return false
+  }
+
   function justChecked() {
     const since = clock() - checkedAt
     return checkedAt !== null && since >= 0 && since < gapMs
   }
 
   function hear(newest) {
-    if (typeof newest !== 'string' || !VERSION.test(newest) || !newer(newest, known)) return
+    if (!isVersion(newest) || !newer(newest, known)) return
     if (staged || checking || waiting || justChecked()) return
     waiting = true
     later(() => {
@@ -155,6 +207,7 @@ export function createUpdater({
 
   function takeOver() {
     switchTo(home, staged.dir)
+    records.switched(staged.version)
     log(`Switching to Legan runner ${staged.version}.`)
     switched = true
   }
@@ -185,12 +238,12 @@ export function createUpdater({
         staged = null
         return
       }
-      for (const timer of [every, idle]) clearInterval(timer)
-      clearTimeout(first)
+      stop()
       void runner.close()
     }, idleMs)
     for (const timer of [first, every, idle]) timer.unref()
+    stop = () => { for (const timer of [first, every, idle]) clearTimeout(timer) }
   }
 
-  return { hear, watch, takeNow, switched: () => switched }
+  return { hear, watch, stop: () => stop(), takeNow, switched: () => switched }
 }

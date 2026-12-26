@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { Secret, startModules, type AccountId, type ModuleHandle, type Platform } from '../../platform/index.ts'
 import { countAccount, eraseAccount, outboxMessages, ownsAddress, testPlatform, type EraseOptions } from '../../platform/testing/index.ts'
+import { deleteOldText } from './retention.ts'
 import { BOT_TOKEN, fixture, linkBot, MODULES, OTHER_TOKEN, postTo, postUpdate, privateMessage, runner, sendEmail, setup, signIn, TOKEN_KEY, webhookOf, type Setup } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
@@ -17,7 +18,7 @@ const mailFrom = (address: string) => NEW.replace('<CAF1a2b3c4d5@', `<e${++next}
 async function eraser(t: TestContext, s: Setup) {
   const platform = await testPlatform({ database: s.platform.database, start: s.platform.clock.now(), channels: { ...s.platform.config.channels, tokenKey: new Secret(new Uint8Array(TOKEN_KEY)) } })
   t.after(() => platform.close())
-  const handles: ModuleHandle[] = startModules(MODULES, platform)
+  const handles: ModuleHandle[] = startModules(MODULES, { ...platform, files: s.platform.files })
   const own = { db: platform.db, log: platform.log, files: s.platform.files }
   return {
     count: (accountId: AccountId) => countAccount(own, handles, accountId),
@@ -132,6 +133,63 @@ test('raw mail goes with its account, except a file that another account’s mai
   assert.deepEqual([own, shared, unowned].map(row => onDisk(s, row?.raw_file_key)), [false, true, false])
   assert.equal((await inbound(s, 'true')).length, 1)
   assert.equal((await inbound(s, `account_id = '${binh.accountId}'`)).length, 1)
+})
+
+test('an account is not erased while the file of its deleted mail can’t be removed, and the next try removes both', async t => {
+  const s = await setup(t)
+  const an = await signIn(s, 'an@khachhang.vn')
+  await signIn(s, 'binh@khachhang.vn')
+  for (const address of ['an@khachhang.vn', 'binh@khachhang.vn']) await sendEmail(s, mailFrom(address))
+  const [own, theirs] = await inbound(s, 'true')
+  await s.platform.db.query("update channels_inbound set status = 'processed'")
+  s.platform.clock.advance(31 * 24 * 60 * 60_000)
+  const { count, erase } = await eraser(t, s)
+  const removing = t.mock.method(s.platform.files, 'remove', async () => { throw new Error('the disk is away') })
+  assert.equal((await deleteOldText(s.platform)).inbound, 2)
+  await s.platform.outbox.drain()
+  assert.deepEqual([own, theirs].map(row => onDisk(s, row?.raw_file_key)), [true, true])
+
+  const besidesSignIn = async () => Object.entries((await count(an.accountId)).rows).filter(([table]) => !table.startsWith('identity_'))
+  const before = await besidesSignIn()
+  await assert.rejects(erase(an.accountId), /the disk is away/)
+  assert.deepEqual(await besidesSignIn(), before)
+  assert.ok(before.length > 0)
+  assert.equal((await signIn(s, 'an@khachhang.vn')).accountId, an.accountId, 'the person was only signed out')
+  assert.equal(onDisk(s, own?.raw_file_key), true)
+  removing.mock.restore()
+  await erase(an.accountId)
+  assert.deepEqual(await count(an.accountId), { rows: {}, rawMails: 0 })
+  assert.deepEqual([own, theirs].map(row => onDisk(s, row?.raw_file_key)), [false, true])
+  assert.equal((await inbound(s, 'true')).length, 1)
+})
+
+test('raw mails from one address that moved to another account: an erase takes only those of its own account', async t => {
+  const s = await setup(t)
+  const [an, binh] = [await signIn(s, 'an@khachhang.vn'), await signIn(s, 'binh@khachhang.vn')]
+  const address = 'team@khachhang.vn'
+  const sendAs = async (accountId: AccountId) => {
+    const { verifyAddress } = await s.handle.addSender(accountId, address)
+    await sendEmail(s, mailFrom(address), { to: verifyAddress! })
+    await sendEmail(s, mailFrom(address))
+    const [row, ...more] = await inbound(s, `account_id = '${accountId}' and status = 'accepted'`)
+    assert.equal(more.length, 0)
+    assert.equal(onDisk(s, row?.raw_file_key), true)
+    return row?.raw_file_key
+  }
+  const own = await sendAs(an.accountId)
+  assert.equal(await s.handle.removeSender(an.accountId, address), true)
+  const theirs = await sendAs(binh.accountId)
+  await s.platform.db.query("update channels_inbound set status = 'processed' where status = 'accepted'")
+  s.platform.clock.advance(31 * 24 * 60 * 60_000)
+  await deleteOldText(s.platform)
+  assert.deepEqual([own, theirs].map(key => onDisk(s, key)), [true, true])
+
+  const { count, erase } = await eraser(t, s)
+  await erase(an.accountId)
+  assert.deepEqual(await count(an.accountId), { rows: {}, rawMails: 0 })
+  assert.deepEqual([own, theirs].map(key => onDisk(s, key)), [false, true])
+  await s.platform.outbox.drain()
+  assert.equal(onDisk(s, theirs), false)
 })
 
 test('an address the person never proved, or another account owns, erases nothing', async t => {
