@@ -94,6 +94,7 @@ const answerBody = z.union([z.object({ join: z.string(), joined: z.literal(true)
 
 export const closed = () => new HttpError(403, 'hub_closed', 'Hubs are not open for this workspace yet.')
 export const notFound = () => new HttpError(404, 'computer_not_found', 'This computer is not in your account.')
+const ofAnother = () => new HttpError(403, 'hub_of_another', 'This hub belongs to another person. To use it, ask them to invite you.')
 const gone = () => new HttpError(404, 'hub_join_gone', 'This computer has no such request to use a hub. It may have been stopped in Legan.')
 const guestGone = () => new HttpError(404, 'hub_guest_gone', 'This person no longer uses the hub.')
 const alreadyRefused = () => new HttpError(409, 'hub_join_refused', 'This request was refused. Choose the hub again in Legan to start a new one.')
@@ -258,19 +259,20 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     if (!same || report !== row.report) await tx.query('update machines_hubs set report = $2, shown = $3 where machine_id = $1', [machineId, report && JSON.stringify(report), next && JSON.stringify(next)])
   }
 
-  async function choose(accountId: AccountId, from: string, to: string) {
+  async function choose(accountId: AccountId, person: AccountId, from: string, to: string) {
     if (!open(accountId)) throw closed()
     const [callerId, hubId] = [parseId('mach', from), parseId('mach', to)]
     if (!callerId || !hubId) throw notFound()
     return db.tx(async tx => {
-      const { rows } = await tx.query<{ id: MachineId; name: string; os: string; revoked_at: Date | null; paused_at: Date | null; answering: boolean | null; heard: HubReport['callers'] | null }>(
-        `select c.id, c.name, c.os, c.revoked_at, c.paused_at, h.answering, h.report->'callers' as heard from machines_computers c left join machines_hubs h on h.machine_id = c.id
+      const { rows } = await tx.query<{ id: MachineId; owner: AccountId; name: string; os: string; revoked_at: Date | null; paused_at: Date | null; answering: boolean | null; heard: HubReport['callers'] | null }>(
+        `select c.id, coalesce(c.owner_id, c.account_id) as owner, c.name, c.os, c.revoked_at, c.paused_at, h.answering, h.report->'callers' as heard from machines_computers c left join machines_hubs h on h.machine_id = c.id
          where c.account_id = $1 and c.id = any($2) order by c.id for no key update of c`,
         [accountId, [callerId, hubId]],
       )
       const caller = rows.find(row => row.id === callerId)
       const hub = rows.find(row => row.id === hubId)
-      if (!caller || !hub) throw notFound()
+      if (!caller || !hub || caller.owner !== person) throw notFound()
+      if (hub.owner !== person) throw ofAnother()
       for (const { name, revoked_at } of [caller, hub]) if (revoked_at) throw new HttpError(409, 'computer_removed', `${name} was removed from Legan. Connect it again, then try again.`)
       if (/windows/i.test(hub.os)) throw new HttpError(409, 'windows_hub', `${hub.name} runs Windows. It can use a hub, but it can’t be one.`)
       for (const { name, paused_at, answering } of [caller, hub]) {
@@ -293,11 +295,11 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     })
   }
 
-  async function stop(accountId: AccountId, from: string) {
+  async function stop(accountId: AccountId, person: AccountId, from: string) {
     const callerId = parseId('mach', from)
     if (!callerId) throw notFound()
     await db.tx(async tx => {
-      const { rowCount } = await tx.query('select 1 from machines_computers where account_id = $1 and id = $2 and revoked_at is null for no key update', [accountId, callerId])
+      const { rowCount } = await tx.query('select 1 from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2 and id = $3 and revoked_at is null for no key update', [accountId, person, callerId])
       if (!rowCount) throw notFound()
       const { rows: [join] } = await tx.query<JoinRow>('delete from machines_hub_joins where caller_id = $1 returning *', [callerId])
       if (!join) return
@@ -429,10 +431,11 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
       app.put('/machines/:id/hub', async c => {
         const accountId = await requireAccount(c)
         const { hub } = chooseBody.parse(await c.req.json())
-        return c.json({ join: await choose(accountId, c.req.param('id'), hub) })
+        return c.json({ join: await choose(accountId, accountId, c.req.param('id'), hub) })
       })
       app.delete('/machines/:id/hub', async c => {
-        await stop(await requireAccount(c), c.req.param('id'))
+        const accountId = await requireAccount(c)
+        await stop(accountId, accountId, c.req.param('id'))
         return c.body(null, 204)
       })
       app.delete('/machines/:id/hub/guests/:guest', async c => {
