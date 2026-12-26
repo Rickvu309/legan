@@ -263,7 +263,7 @@ export function createRunner({
     try {
       while (run.state !== 'lost' && !lifetime.signal.aborted && (run.pending.length || beat)) {
         const alone = run.pending[0]?.seq <= tries.oneTo
-        const asks = tries.attempt > 0 && !tries.well && (alone || tries.refused >= TRIES || Date.now() - run.sentAt >= heartbeatMs)
+        const asks = tries.attempt > 0 && !tries.well && (alone || tries.refused >= TRIES || performance.now() - run.sentAt >= heartbeatMs)
         const batch = asks ? [] : run.pending.slice(0, alone ? 1 : BATCH)
         if ((batch.at(-1)?.seq ?? 0) > run.savedSeq) save(run)
         let answer
@@ -281,7 +281,7 @@ export function createRunner({
           return
         }
         beat = false
-        run.sentAt = Date.now()
+        run.sentAt = performance.now()
         const last = batch.at(-1)?.seq ?? 0
         run.pending = run.pending.filter(e => e.seq > last)
         run.acked = Math.max(run.acked, last)
@@ -440,10 +440,14 @@ export function createRunner({
     return new Promise(ok => child.once('exit', ok))
   }
 
+  function beat(run) {
+    if (!run.flushing && run.state !== 'settling') void flush(run, true)
+  }
+
   function watch(run) {
-    run.sentAt = Date.now()
+    run.sentAt = performance.now()
     run.beat = setInterval(() => {
-      if (!run.flushing && Date.now() - run.sentAt >= heartbeatMs && run.state !== 'settling') void flush(run, true)
+      if (performance.now() - run.sentAt >= heartbeatMs) beat(run)
     }, Math.max(50, heartbeatMs / 4))
     run.beat.unref()
   }
@@ -1130,6 +1134,7 @@ export function createRunner({
       if (passed < wakeCheckMs + wokeAfterMs) return
       log('This computer was asleep. Polling again.')
       woke.abort()
+      for (const run of runs.values()) beat(run)
     }, wakeCheckMs).unref()
   }
 
@@ -1171,7 +1176,7 @@ export function createRunner({
         woke = new AbortController()
         attempt = 0
       }
-      const began = Date.now()
+      const began = performance.now()
       const cut = new AbortController()
       try {
         const working = [...runs.values()].filter(r => UNSETTLED.has(r.state))
@@ -1185,7 +1190,7 @@ export function createRunner({
         if (cut.signal.aborted || woke.signal.aborted) continue
         wellSince = null
         if (attempt === 0) log(`Couldn't poll ${api.origin}: ${error.message} Trying again.`)
-        await pause(Math.max(0, retryIn(error, attempt++) - (Date.now() - began)), woke.signal)
+        await pause(Math.max(0, retryIn(error, attempt++) - (performance.now() - began)), woke.signal)
         continue
       } finally {
         polling = null
