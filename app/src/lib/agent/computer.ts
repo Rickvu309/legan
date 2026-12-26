@@ -121,7 +121,7 @@ export const setComputer = (changes: Partial<ThisComputer>): void => update(s =>
 export const computerOf = (): ThisComputer => getState().computer
 
 const readyAgents = (): ThisComputer['agents'] => Object.fromEntries(AGENT_IDS.map(id => [id, { version: AGENTS[id].version, state: 'ready' }]))
-const keep = (c: ThisComputer): Partial<ThisComputer> => ({ agent: c.agent, models: c.models, enabled: c.enabled, local: c.local })
+const keep = (c: ThisComputer): Partial<ThisComputer> => ({ agent: c.agent, models: c.models, enabled: c.enabled })
 
 export const isEnabled = (c: Partial<Pick<ThisComputer, 'enabled'>>, id: AgentId): boolean => c.enabled?.[id] !== false
 export const setEnabled = (id: AgentId, on: boolean): void => {

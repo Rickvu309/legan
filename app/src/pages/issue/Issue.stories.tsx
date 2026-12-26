@@ -1082,13 +1082,13 @@ export const UnsentChannelMessageSent: Story = {
   },
 }
 
-export const UnsentChannelMessageNoComputer: Story = {
-  ...page('/issue', { setup: () => { const path = withUnsent()(); update({ computer: emptyComputer() }); return path } }),
-  name: 'Sending a channel message to Legan with no computer',
+export const UnsentChannelMessageNoAgent: Story = {
+  ...page('/issue', { setup: () => { const path = withUnsent()(); update(s => ({ computer: { ...s.computer, enabled: { claude: false, codex: false } } })); return path } }),
+  name: 'Sending a channel message to Legan with every agent off',
   play: async () => {
     const comment = within(await lateComment())
     await userEvent.click(comment.getByRole('button', { name: 'Send to Legan' }))
-    expect(await screen.findByText(/Connect this computer to let Legan work/)).toBeInTheDocument()
+    expect(await screen.findByText(/No agent on this computer can run this yet/)).toBeInTheDocument()
     expect(lastAsk()?.body).toContain(LATE_TEXT)
   },
 }

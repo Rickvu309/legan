@@ -177,7 +177,6 @@ export const SettingsComputerCodexSandbox: Story = {
     await expect(c.getByRole('button', { name: 'Default agent: Claude Code' })).toBeVisible()
   },
 }
-export const SettingsComputerNoWorker: Story = { ...page('/router', { fresh: true }), name: 'This computer, no worker' }
 
 const seen = '2027-01-15T09:12:00.000Z'
 const STUDIO: Computer = {
