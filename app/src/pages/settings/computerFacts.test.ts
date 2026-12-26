@@ -156,3 +156,11 @@ test('a computer that another person’s hub lets in is online without the green
   }
   assert.deepEqual([mark('answers'), mark('silent'), mark('refused')], ['neutral Online', 'pending Not ready', 'pending Not ready'])
 })
+
+test('the line of a computer that is signed out counts a program as ready where its own address works', () => {
+  const out = { ...mac, agents: [{ ...claude, problem: 'signed_out' }, { ...codex, problem: 'signed_out' }] }
+  const address: AiSource = { id: 'asrc_one', machine: mac.id, agent: 'claude', name: 'Team gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', source: 'asrc_one/1', state: 'ready' }
+  const says = (aiSources: AiSource[]) => computerLine(out, { seen: 'now', builds: true, list: accountsOf({ computers: [out], aiSources }) })
+  assert.equal(says([address]), 'macOS 16.2, Claude Code ready, Codex not signed in')
+  assert.equal(says([]), 'macOS 16.2, Claude Code not signed in, Codex not signed in')
+})

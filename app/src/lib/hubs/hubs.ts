@@ -84,7 +84,7 @@ type Ended = { reason: string | null | undefined; source: string | null | undefi
 
 type Said = { title: string; text: string }
 
-type Facts = { hub: string; Hub: string; program: string; computer: string; Computer: string; again: string; other: string | null; model: string | null }
+type Facts = { hub: string; Hub: string; program: string; computer: string; Computer: string; again: string; other: string | null }
 
 const or = (way: string | null): string => (way ? ` Or ${way}.` : '')
 
@@ -92,7 +92,7 @@ const ENDINGS: Record<string, (facts: Facts) => Said> = {
   hub_off: ({ hub, again }) => ({ title: `Lost contact with ${hub}`, text: `Check that its computer is awake and the hub is on, then ${again}.` }),
   hub_refused: ({ Hub, computer, again }) => ({ title: `${Hub} refused ${computer}`, text: `Open the hub in Router and connect ${computer} again, then ${again}.` }),
   hub_left: ({ hub, Computer, again, other }) => ({ title: `${Computer} stopped using ${hub}`, text: `Connect it again in Router, then ${again}.${or(other)}` }),
-  hub_no_account: ({ Hub, program, again, model }) => ({ title: `${Hub} has no account for this work or this model`, text: `On the hub’s computer, turn on or add an account for ${program} that has this model, then ${again}.${or(model)}` }),
+  hub_no_account: ({ Hub, program, again, other }) => ({ title: `${Hub} has no account for this work or this model`, text: `On the hub’s computer, turn on or add an account for ${program} that has this model, then ${again}.${or(other)}` }),
   hub_account_refused: ({ hub, again }) => ({ title: `The provider refused the account on ${hub}`, text: `Check the key on the hub’s computer, then ${again}.` }),
   account_changed: ({ hub, program, computer, again }) => ({ title: `${program} didn’t start with the key of ${hub}`, text: `Legan stopped it, and nothing else was tried. Look for another key or sign-in in the ${program} settings on ${computer} and remove it, then ${again}.` }),
 }
@@ -103,7 +103,7 @@ const GUEST_WAYS: Record<string, (facts: Facts) => string> = {
   hub_off: ({ again }) => `Ask its owner to check that its computer is awake and the hub is on, then ${again}.`,
   hub_refused: goesHome,
   hub_left: goesHome,
-  hub_no_account: ({ program, again, model }) => `Ask its owner to turn on or add an account for ${program} that has this model, then ${again}.${or(model)}`,
+  hub_no_account: ({ program, again, other }) => `Ask its owner to turn on or add an account for ${program} that has this model, then ${again}.${or(other)}`,
   hub_account_refused: ({ again }) => `Ask its owner to check the key, then ${again}.`,
 }
 
@@ -132,11 +132,6 @@ function otherAccount({ kind, issue, document, sendsOn }: Ended): string | null 
   return startsFresh ? 'choose another account in Router and start a new chat' : null
 }
 
-function otherModel(ended: Ended): string | null {
-  const { kind, issue } = ended
-  return (kind === 'chat' || kind === 'document') && issue === null ? 'choose another model and send a new message' : otherAccount(ended)
-}
-
 function endingOf(ended: Ended): Said | null {
   const { reason, source, label, agent, computer, limit } = ended
   const hub = isHubSource(source) ? label ?? null : null
@@ -146,7 +141,7 @@ function endingOf(ended: Ended): Said | null {
   if (reason === 'plan_limit' && hub && isHubSource(source, 'guest')) return guestAtLimit(hub, limit?.resetsAt, again, other)
   if (reason === 'plan_limit') return hub ? { title: `Every account on ${name} is at its limit`, text: `${atLimit(limit?.resetsAt, again, other)}${other ? `, or ${other}` : ''}.` } : null
   if (!reason || !Object.hasOwn(ENDINGS, reason) || (reason === 'account_changed' && !hub)) return null
-  const facts: Facts = { hub: name, Hub: capital(name), program: AGENT_NAME[agent], computer: computer ?? 'this computer', Computer: computer ?? 'This computer', again, other, model: otherModel(ended) }
+  const facts: Facts = { hub: name, Hub: capital(name), program: AGENT_NAME[agent], computer: computer ?? 'this computer', Computer: computer ?? 'This computer', again, other }
   const said = ENDINGS[reason]!(facts)
   const way = isHubSource(source, 'guest') ? GUEST_WAYS[reason]?.(facts) : null
   return way ? { ...said, text: way } : said

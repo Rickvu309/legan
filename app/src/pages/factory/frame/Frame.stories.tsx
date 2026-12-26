@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { useRef } from 'react'
+import type { Computer, Hub } from '../../../../../shared/index.ts'
 import { DesignSystemProvider, Frame, OverlayHost } from '../../../design-system/index.ts'
 import { getRoute, hrefTo, navigate } from '../../../lib/router.ts'
 import { getState, reset, update, useStore } from '../../../lib/store.ts'
@@ -336,6 +337,18 @@ export const OffAskSomeone: Story = {
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText(/^Ask someone who manages .+ to turn on Factory\./)).toBeVisible()
     await expect(within(canvasElement).queryByRole('switch')).toBeNull()
+  },
+}
+
+const LAPTOP: Computer = { id: 'mach_laptop', name: 'Laptop', os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-24T10:00:00.000Z', runnerVersion: '0.2.58', updateAvailable: false, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null, problem: 'signed_out' }] }
+const HUB: Hub = { id: 'desk', machine: 'mach_desk', on: true, address: '100.64.0.9:47820', version: null, accounts: [{ id: 'key', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'j1', machine: LAPTOP.id, name: 'Laptop', state: 'joined', refusal: null, lastUsedAt: null }] }
+
+export const OffThroughHub: Story = {
+  ...page('/factory/invoices', { setup: () => { off(); update({ computers: [LAPTOP, { ...LAPTOP, id: 'mach_desk', name: 'Desktop' }], agentAccounts: [], aiSources: [], hubs: [HUB] }) } }),
+  name: 'The Factory is off and a hub works: no sign-in is asked for',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText(/A build can use the hub on Desktop, and Claude Code needs no sign-in for it\.$/)).toBeVisible()
+    await expect(within(canvasElement).queryByText(/signed in/)).toBeNull()
   },
 }
 
