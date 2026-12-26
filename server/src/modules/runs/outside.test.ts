@@ -112,6 +112,17 @@ test('a channel’s file and a marked note in a project are left out of work wit
   assert.equal(await finish(await claimOne()), 'Xong.')
 })
 
+test('a marked note stays out of work with the web, also after a page sends it without its mark', async () => {
+  const { issue, project, run } = await begin()
+  await project([{ name: 'Typed note', excerpt: ['ours'] }, { name: 'Their note', excerpt: ['THEIR WORDS'], outside: true }])
+  await project([{ name: 'Their note', excerpt: ['THEIR WORDS'] }, { name: 'Typed note', excerpt: ['ours'] }])
+  await issue('MKT-1', { project: 'p-1' })
+  const { spec } = await run({ issueId: 'MKT-1' })
+  assert.equal(spec.web, true)
+  assert.match(spec.prompt, /ours/)
+  assert.doesNotMatch(spec.prompt, /THEIR WORDS/)
+})
+
 test('work without the web is given the marked files and notes of its project', async () => {
   const { issue, file, project, run, finish } = await begin()
   await project([{ file: await file('mail.txt', 'channel'), name: 'mail.txt' }, { name: 'Their note', excerpt: ['THEIR WORDS'], outside: true }])
