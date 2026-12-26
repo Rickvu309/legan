@@ -317,6 +317,14 @@ test('out of time is unknown, for one comparison and for all of them', async t =
   assert.deepEqual(readdirSync(temp), [])
 })
 
+test('a computer’s clock that jumps ends no comparison', async t => {
+  const { ask, first } = project(t)
+  const day = 24 * 60 * 60 * 1000
+  let jumps = 0
+  t.mock.method(Date, 'now', () => day * ++jumps)
+  assert.deepEqual(await ask(first, { main: first }), [{ name: 'main', fits: true }])
+})
+
 test('a Git that hangs is ended at the time limit', { skip: !UNIX && 'the stand-in for Git is a shell script' }, async t => {
   const { dir, temp, ask, first } = project(t)
   const path = process.env.PATH

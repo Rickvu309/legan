@@ -1,6 +1,6 @@
 import type { MachineGitHub, MachineProxy, MachineRepository, WorkFailure, WorkSpec, WorkTarget } from './factory.ts'
 import type { RunChoice, SourceRoutes, WorkKind } from './router.ts'
-import type { ActivityLink } from './work.ts'
+import type { ActivityFile, ActivityLink } from './work.ts'
 
 export type AgentId = 'claude' | 'codex'
 
@@ -106,6 +106,8 @@ export type SessionActivity = {
   computer?: string
   reason?: string
   files?: string[]
+  about?: 'result'
+  attach?: ActivityFile[]
   connection?: string
   link?: ActivityLink
   choices?: string[]
