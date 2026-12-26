@@ -65,7 +65,7 @@ function neverRedirected(request, env, url) {
 
 function pageKind(path) {
   if (path === '/') return 'home'
-  if (path === '/login' || path === '/login/') return 'login'
+  if (path === '/login' || path === '/login/' || path === '/signup' || path === '/signup/') return 'login'
   if (path === '/logout') return 'logout'
   if (path === '/kept') return 'kept'
   if (isUnsent(path)) return 'unsent'

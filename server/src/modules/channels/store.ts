@@ -40,7 +40,7 @@ export const WAITING_TOPIC = 'runs.waiting.channels'
 export const RAW_MAIL_FOLDER = 'channels/email'
 export const RAW_FILE_TOPIC = 'channels.raw_file'
 
-export type RawFile = { key: string }
+export type RawFile = { key: string; inboundId: string }
 
 export const stillThere = async (tx: Tx, inboundId: string): Promise<boolean> =>
   (await tx.query('select 1 from channels_inbound where id = $1 and text_deleted_at is null for share', [inboundId])).rowCount === 1
@@ -48,8 +48,26 @@ export const stillThere = async (tx: Tx, inboundId: string): Promise<boolean> =>
 export const wasClosed = async (q: Queryable, key: string): Promise<boolean> =>
   (await q.query("select 1 from channels_sends where key in ($1, $1 || ':0') and payload ? 'closed'", [key])).rowCount > 0
 
-export const wentInPart = async (q: Queryable, accountId: string, key: string): Promise<boolean> =>
-  (await q.query<{ part: boolean | null }>("select bool_and(payload ? 'more') as part from channels_sends where account_id = $1 and starts_with(key, $2 || ':') and regexp_replace(key, '(:[0-9]+)+$', '') = $2", [accountId, key])).rows[0]?.part === true
+export const partOf = (message: string): string =>
+  `starts_with(key, ${message} || ':') and (said = ${message} or (said is null and substr(key, length(${message}) + 2) ~ '^[0-9]+(:[0-9]+)*$'))`
+
+export type Went = { how: 'nothing' | 'part' | 'whole'; isUnsure: boolean }
+
+const comesNext = (at: readonly number[], before: readonly number[]): boolean => {
+  const level = at.findIndex((n, i) => n !== before[i])
+  return level >= 0 && at.slice(level).every((n, i) => n === (i ? 0 : (before[level] ?? -1) + 1))
+}
+
+export async function howItWent(q: Queryable, accountId: string, key: string): Promise<Went> {
+  const { rows } = await q.query<{ at: number[]; more: boolean; isUnsure: boolean }>(
+    `select string_to_array(substr(key, length($2) + 2), ':')::int[] as at, payload ? 'more' as more, status = 'sending' as "isUnsure"
+     from channels_sends where account_id = $1 and ${partOf('$2')} and text_deleted_at is null order by at`,
+    [accountId, key],
+  )
+  const end = rows.findIndex(row => !row.more)
+  const isWhole = end >= 0 && rows.slice(0, end + 1).every((row, i) => comesNext(row.at, rows[i - 1]?.at ?? []))
+  return { how: !rows.length ? 'nothing' : isWhole ? 'whole' : 'part', isUnsure: rows.some(row => row.isUnsure) }
+}
 
 export const lockRawFile = (tx: Tx, key: string) => tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [key])
 
@@ -60,8 +78,10 @@ export type Kept = { id: InboundId; accountId: AccountId | null; channel: string
 const SAID = new Set(['accepted', 'processed', 'failed'])
 const SAID_TO_LEGAN = new Set(['armed', 'unsupported', 'answers_notice'])
 
+export const isHeard = ({ status, reason }: Pick<Kept, 'status' | 'reason'>): boolean => SAID.has(status) || (reason !== null && SAID_TO_LEGAN.has(reason))
+
 export async function keep(tx: Queryable, conversation: BotHandle, row: Kept, heard: Heard & { origin: Origin }): Promise<void> {
-  if (!row.accountId || !(SAID.has(row.status) || (row.reason && SAID_TO_LEGAN.has(row.reason)))) return
+  if (!row.accountId || !isHeard(row)) return
   if (row.album && heard.kind === 'message') {
     const { rows } = await tx.query<{ id: InboundId }>('select id from channels_inbound where account_id = $1 and album = $2 and text_deleted_at is null order by seq limit 1', [row.accountId, row.album])
     const first = rows[0]?.id

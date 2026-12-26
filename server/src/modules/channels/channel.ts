@@ -1,7 +1,7 @@
 import type { Readable } from 'node:stream'
 import type { Hono } from 'hono'
 import type { Block } from '../../../../shared/index.ts'
-import type { AccountId, Env, FileId, InboundId, Platform } from '../../platform/index.ts'
+import type { AccountId, Env, FileId, InboundId, Platform, Tx } from '../../platform/index.ts'
 import type { BotHandle, NewEntry } from '../bot/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
@@ -26,6 +26,7 @@ export type Claim<P> = {
   album: P[]
   claimToken: string
   attempt: number
+  after?: string
 }
 
 export type Heard = { refs: string[]; repliesTo: string[] } & (
@@ -93,7 +94,7 @@ export type ChannelDeps = {
   stored: FilesHandle
   records: WorkspaceHandle
   kit: SendKit
-  newestInChat(accountId: AccountId, channel: string, chatId: number | null): Promise<NewestItem | null>
+  newestInChat(accountId: AccountId, channel: string, chatId: number | null, tx?: Tx): Promise<NewestItem | null>
 }
 
 export type NewestItem = { id: string; working: boolean; asked: boolean }
@@ -109,7 +110,7 @@ export function placeByNewest(newest: NewestItem | null, answers: boolean): Plac
 
 export type Adapter<P, A> = {
   read(claim: Claim<P>): Promise<{ message: Standard<A>; notes: string[] }>
-  continues(claim: Claim<P>, message: Standard<A>): Promise<Placement>
+  continues(claim: Claim<P>, message: Standard<A>, tx?: Tx): Promise<Placement>
   columns(address: A): ThreadColumns
   address(columns: ThreadColumns): A
   send(key: string, thread: Thread<A>, outgoing: Outgoing): Promise<SendResult>

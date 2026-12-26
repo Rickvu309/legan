@@ -1,6 +1,6 @@
 import { senderDomain, type Config, type Secret } from './config.ts'
 
-export type MailAttachment = { filename: string; content: Uint8Array; contentType?: string }
+export type MailAttachment = { filename: string; content: Uint8Array; contentType?: string; contentId?: string }
 
 export type MailMessage = {
   to: string
@@ -91,6 +91,7 @@ export function resendMail({ apiKey, from, domainKeys = {}, url = 'https://api.r
                 filename: a.filename,
                 content: Buffer.from(a.content).toString('base64'),
                 ...(a.contentType === undefined ? {} : { content_type: a.contentType }),
+                ...(a.contentId === undefined ? {} : { content_id: a.contentId }),
               })),
             }),
       }

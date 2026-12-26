@@ -1,9 +1,11 @@
-import { useMemo, useState, type KeyboardEvent } from 'react'
-import { Button, EmptyState, IconButton, Input, SidebarItem, Tabs } from '../../../../design-system/index.ts'
+import { useMemo, type KeyboardEvent } from 'react'
+import { EmptyState, IconButton, Input, SidebarItem, Tabs } from '../../../../design-system/index.ts'
+import { byText } from '../../kit/byText.ts'
 import { useRecords } from '../../kit/useEdits.ts'
 import { recordPath } from '../../kit/kinds.ts'
 import type { DocKind } from '../../kit/spec.ts'
 import { Filtered } from '../../kit/Filtered.tsx'
+import { useShortList } from '../../kit/ShortList.tsx'
 import { matches } from '../../tests/view.ts'
 import { COLLECTION } from './sections.ts'
 
@@ -53,15 +55,14 @@ export function FoundSpecs({ kind, project, current, view, onClear }: { kind: Do
   const found = useMemo(() => {
     const kept = records.filter(one => !view.title.trim() || matches(view.title, one.title, one.key))
     if (view.order === 'recent') return kept.toSorted((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt))
-    return kept.toSorted((a, b) => a.title.localeCompare(b.title))
+    return kept.toSorted((a, b) => byText(a.title, b.title))
   }, [records, view])
-  const [all, setAll] = useState(false)
-  const drawn = all ? found : found.slice(0, DRAWN)
+  const { shown, more } = useShortList(found, { first: DRAWN })
   return (
     <nav aria-label="Found" onKeyDown={stepRows}>
       <Filtered count={found.length} total={records.length} search={view.title} onClear={onClear} />
-      {drawn.map(one => <SidebarItem key={one.id} icon={ICON[kind]} to={recordPath(kind, one.key)} current={one.key === current}>{one.title || one.key}</SidebarItem>)}
-      {found.length > drawn.length && <Button kind="ghost" size="sm" onClick={() => setAll(true)}>Show all {found.length.toLocaleString('en-US')}</Button>}
+      {shown.map(one => <SidebarItem key={one.id} icon={ICON[kind]} to={recordPath(kind, one.key)} current={one.key === current}>{one.title || one.key}</SidebarItem>)}
+      {more}
       {!found.length && <div role="status"><EmptyState variant="inline" title="No titles match" /></div>}
     </nav>
   )

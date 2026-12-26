@@ -16,6 +16,11 @@ function teamOf(record: WorkspaceRecord): Team | null {
   return { id: record.id, name: str(record.data['name']), archived: record.data['archived'] === true, joined: record.data['joined'] === true, private: access === 'invite' || access === 'private' }
 }
 
+export const openTeam = (record: WorkspaceRecord | null): boolean => {
+  const team = record && teamOf(record)
+  return !!team && available(team)
+}
+
 const available = (t: Team) => !t.archived && (!t.private || t.joined)
 
 export async function documentScope(records: WorkspaceHandle, accountId: AccountId, place: { project: string | null; team: string | null }): Promise<Scope> {

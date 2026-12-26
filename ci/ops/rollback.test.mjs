@@ -3,6 +3,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { run as deployRun } from './deploy.mjs'
+import { HISTORY } from '../../site/scripts/carry.mjs'
+import { BEFORE_FORM, FORM } from './release/unsent.mjs'
 import { collect, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
 import { ROUTING_SAYS, run } from './rollback.mjs'
 import { run as statusRun } from './status.mjs'
@@ -415,5 +417,132 @@ describe('ops rollback', { concurrency: 4 }, () => {
       assert.equal(worktrees(), 1)
       if (!limitAfter) assert.deepEqual(fakes.calls().filter(MUTATING), [])
     }
+  })
+})
+
+const STORED = 'app/src/lib/remote/stored.ts'
+const formWith = more => JSON.stringify({ ...BEFORE_FORM, ...more })
+
+async function setupForms(t) {
+  const at = await setup(t)
+  const { repo, platform, good: before } = at
+  const comments = repo.commit({ [STORED]: 'deletedComments\n' }, 'deleted comments are kept')
+  const keeps = repo.commit({ [STORED]: 'deletedComments asideOf\n' }, 'unread text is kept')
+  const listed = repo.commit({ [FORM]: formWith() }, 'the list of forms')
+  const newer = repo.commit({ [FORM]: formWith({ fields: [...BEFORE_FORM.fields, 'brandNew'] }) }, 'a new form')
+  const newest = repo.commit({ 'docs/notes.md': 'later\n' }, 'later')
+  const live = (commit, past, filled = true) => {
+    platform.state.site = { commit, dirty: false }
+    const all = [...past, ...(filled ? Array(HISTORY).fill(before) : [])].slice(0, HISTORY)
+    platform.state.siteHistory = all.map(one => ({ commit: one, replaced: '2026-12-18T09:00:00.000Z' }))
+  }
+  const plan = (to, ...args) => at.rollback('--to', to, '--site', '--dry-run', ...args)
+  return { ...at, before, comments, keeps, listed, newer, newest, live, plan }
+}
+
+const LOSS = (kind, from, to, sure) => `${kind}people ${sure === true ? 'would' : 'may'} lose unsent text on their device: the drafts, waiting changes and document text in the newer form that ${from.slice(0, 7)} writes. ${sure === true ? 'That version was live' : `Whether that version was live is unknown, because ${sure}`}, and the app at ${to.slice(0, 7)} deletes unsent text it cannot read`
+const NOTE = to => `note    at ${to.slice(0, 7)}, a comment deleted without a connection can come back. A comment or an edit that couldn't be saved shows there without its words, and "Dismiss" there deletes them. Until then they stay on the device, unless the browser's storage is full: then a change made there can push them out.`
+const has = (text, line) => assert.ok(text.split('\n').includes(line), `${line}\n\n${text}`)
+const PASS = '. Pass --lose-unsent-text if you accept that'
+
+describe('ops rollback and unsent text', { concurrency: 4 }, () => {
+  test('a site from before the app kept unread text is refused after a newer form was live, and goes on only with the flag', async t => {
+    const { comments, newer, live, plan, rollback, fakes } = await setupForms(t)
+    live(newer, [])
+    for (const { code, text } of [await plan(comments), await rollback('--to', comments, '--site')]) {
+      assert.equal(code, 1, text)
+      has(text, LOSS('refuse  ', newer, comments, true) + PASS)
+      has(text, 'Not rolled back: 1 check refused.')
+    }
+    assert.deepEqual(fakes.calls().filter(MUTATING), [])
+    const accepted = await plan(comments, '--lose-unsent-text')
+    assert.equal(accepted.code, 0, accepted.text)
+    has(accepted.text, LOSS('note    ', newer, comments, true))
+    assert.match(accepted.text, /^Plan: site\.$/m)
+  })
+
+  test('the newer form counts from every release that was live, also after a first rollback', async t => {
+    const { comments, keeps, newer, live, plan } = await setupForms(t)
+    live(keeps, [newer])
+    const { code, text } = await plan(comments)
+    assert.equal(code, 1, text)
+    has(text, LOSS('refuse  ', newer, comments, true) + PASS)
+  })
+
+  test('a version that keeps unread text is no loss, with the list of forms or from just before it', async t => {
+    const { keeps, listed, newer, live, plan } = await setupForms(t)
+    live(newer, [])
+    for (const to of [keeps, listed]) {
+      const { code, text } = await plan(to)
+      assert.equal(code, 0, text)
+      assert.doesNotMatch(text, /unsent text on their device|can come back/)
+    }
+  })
+
+  test('while no newer form was live nothing is refused, also when the release has the list or main has a newer form that is not live yet', async t => {
+    const { before, listed, newer, live, plan } = await setupForms(t)
+    live(listed, [])
+    const { code, text } = await plan(before)
+    assert.equal(code, 0, text)
+    assert.doesNotMatch(text, /unsent text on their device/)
+    assert.doesNotMatch(text, new RegExp(newer.slice(0, 7)))
+    has(text, NOTE(before))
+  })
+
+  test('a history that cannot tell refuses only when main has a newer form, and says why it is unknown', async t => {
+    const { platform, repo, comments, listed, newer, live, plan } = await setupForms(t)
+    const strange = 'e'.repeat(40)
+    const cases = [
+      [() => live(listed, [], false), '/version.json lists 0 earlier releases, so older ones may be missing'],
+      [() => live(listed, [strange]), `/version.json lists ${strange.slice(0, 12)}, which this checkout does not know`],
+      [() => live(strange, []), `the live site's commit is ${strange.slice(0, 12)}, which this checkout does not know`],
+      [() => { platform.state.site = null }, "the live site's commit is unknown"],
+    ]
+    for (const [put, why] of cases) {
+      put()
+      const { code, text } = await plan(comments)
+      assert.equal(code, 1, text)
+      has(text, LOSS('refuse  ', newer, comments, why) + PASS)
+      const accepted = await plan(comments, '--lose-unsent-text')
+      has(accepted.text, LOSS('note    ', newer, comments, why))
+    }
+    repo.git('push', '--quiet', '--force', 'origin', `${listed}:main`)
+    live(listed, [], false)
+    const { code, text } = await plan(comments)
+    assert.equal(code, 0, text)
+    assert.doesNotMatch(text, /unsent text on their device/)
+  })
+
+  test('a list that cannot be read counts as a newer form', async t => {
+    const { repo, comments, live, plan } = await setupForms(t)
+    const broken = repo.commit({ [FORM]: '{' }, 'a broken list')
+    live(broken, [])
+    has((await plan(comments)).text, LOSS('refuse  ', broken, comments, true) + PASS)
+  })
+
+  test('the backend alone carries no app, so nothing is refused or noted for unsent text', async t => {
+    const { before, newer, live, rollback } = await setupForms(t)
+    live(newer, [])
+    const { code, text } = await rollback('--to', before, '--backend', '--dry-run')
+    assert.equal(code, 0, text)
+    assert.doesNotMatch(text, /unsent text on their device|can come back/)
+  })
+
+  test('going back past the release that keeps deleted comments and unsaved words is a note, never a refusal', async t => {
+    const { before, comments, keeps, live, plan } = await setupForms(t)
+    for (const [commit, past] of [[comments, []], [keeps, []], [before, [comments]]]) {
+      live(commit, past)
+      const { code, text } = await plan(before)
+      assert.equal(code, 0, text)
+      if (commit !== before) has(text, NOTE(before))
+    }
+    live(keeps, [])
+    const { text } = await plan(comments)
+    assert.doesNotMatch(text, /can come back/)
+  })
+
+  test('the list of forms in this checkout still has every name from before the list', () => {
+    const form = JSON.parse(readFileSync(join(import.meta.dirname, '../..', FORM), 'utf8'))
+    for (const [kind, names] of Object.entries(BEFORE_FORM)) for (const name of names) assert.ok(form[kind]?.includes(name), `${FORM} lacks ${kind} ${name}`)
   })
 })

@@ -9,6 +9,7 @@ import { browserName } from './browser.ts'
 import { asToken, newToken, PAGE_FORGET_EVERY_MS, PAGE_REPEATS_MS, sessionKey, sha256 } from './secrets.ts'
 import { clearSession, endExpiredFamilies, endLinkedSessions, endMarkedFamilies, endUncounted, extendFamily, openSession, readSessionToken, setSessionCookie } from './session.ts'
 import { endEntry, endOtherSessions, signInEntries } from './sessionList.ts'
+import { signInMail } from './signInMail.ts'
 import { createSignInRule, MADE, madeOf, type Connection, type MadeRow, type SignInMade } from './signInRule.ts'
 
 export type Workspace = { slug: string; name: string }
@@ -24,7 +25,7 @@ export type IdentityHandle = {
   connection(c: Context<Env>): Promise<Connection>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
   account(accountId: AccountId): Promise<Account | null>
-  accountByEmail(email: string): Promise<Account | null>
+  accountByEmail(email: string, q?: Queryable): Promise<Account | null>
   onWorkspaceCreated(fill: (tx: Tx, accountId: AccountId) => Promise<void>): void
   accountIds(options: { after?: AccountId; limit: number }): Promise<AccountId[]>
 }
@@ -107,37 +108,6 @@ function retryAfter(times: Date[], limits: typeof EMAIL_LIMITS, now: number): nu
     if (blocking) wait = Math.max(wait, blocking.getTime() + window - now)
   }
   return Math.ceil(wait / 1000)
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`)
-}
-
-function signInMail(to: string, code: string, link: string) {
-  const text = [
-    'Sign in to Legan',
-    '',
-    'Enter this code to sign in:',
-    '',
-    code,
-    '',
-    'Or open this link:',
-    link,
-    '',
-    'The code and the link work once and expire in 10 minutes.',
-    'If you did not try to sign in, you can ignore this email.',
-  ].join('\n')
-  const html = `<!doctype html>
-<html><body style="margin:0;padding:32px 16px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#1b1b1f">
-<div style="max-width:420px;margin:0 auto">
-<h1 style="font-size:20px;font-weight:600;margin:0 0 24px">Sign in to Legan</h1>
-<p style="font-size:15px;line-height:22px;margin:0 0 16px">Enter this code to sign in:</p>
-<p style="font-size:28px;font-weight:600;letter-spacing:6px;font-family:ui-monospace,Menlo,Consolas,monospace;margin:0 0 24px">${escapeHtml(code)}</p>
-<p style="font-size:15px;line-height:22px;margin:0 0 24px"><a href="${escapeHtml(link)}" style="display:inline-block;background:#1b1b1f;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:500">Sign in to Legan</a></p>
-<p style="font-size:13px;line-height:20px;color:#6b6b76;margin:0">The code and the link work once and expire in 10 minutes. If you did not try to sign in, you can ignore this email.</p>
-</div>
-</body></html>`
-  return { to, subject: 'Sign in to Legan', text, html }
 }
 
 const sessionBody = (account: Account) => ({ account: { id: account.id, email: account.email }, workspace: account.workspace })
@@ -568,10 +538,10 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     return toAccount((await db.query<AccountRow>(`${accountSelect} where a.id = $1`, [accountId])).rows[0])
   }
 
-  async function accountWithEmail(address: string): Promise<Account | null> {
+  async function accountWithEmail(address: string, q: Queryable = db): Promise<Account | null> {
     const parsed = email.safeParse(address)
     if (!parsed.success) return null
-    return toAccount((await db.query<AccountRow>(`${accountSelect} where a.email = $1`, [parsed.data])).rows[0])
+    return toAccount((await q.query<AccountRow>(`${accountSelect} where a.email = $1`, [parsed.data])).rows[0])
   }
 
   return {

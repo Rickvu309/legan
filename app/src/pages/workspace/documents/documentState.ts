@@ -76,7 +76,12 @@ export const linkedDocument = <D extends Titled>(documents: readonly D[], link: 
 
 export const canLinkFromHome = (doc: Pick<Doc, 'draft' | 'visibility'>): boolean => !doc.draft && doc.visibility !== 'Only you'
 
-export function documentLocationChange<C extends Partial<Doc>>(doc: Pick<Doc, 'pinnedToTeam' | 'draft' | 'visibility' | 'project' | 'team'>, changes: C, projects: readonly TeamProject[]): C {
+export type LocationChange = Partial<Doc> | ((doc: Pick<Doc, 'access'>) => Partial<Doc>)
+
+export const toPrivate = ({ access }: Pick<Doc, 'access'>): Partial<Doc> => ({ team: undefined, project: undefined, visibility: 'Restricted', draft: !access })
+
+export function documentLocationChange(doc: Pick<Doc, 'pinnedToTeam' | 'draft' | 'visibility' | 'project' | 'team' | 'access'>, change: LocationChange, projects: readonly TeamProject[]): Partial<Doc> {
+  const changes = typeof change === 'function' ? change(doc) : change
   const next = { ...doc, ...changes }
   if (doc.pinnedToTeam && (!canLinkFromHome(next) || doc.pinnedToTeam !== documentTeam(next, projects))) {
     return { ...changes, pinnedToTeam: null }
@@ -96,7 +101,13 @@ type TabSource = {
 
 export function documentsForTab({ documents, library, projects, me, place = () => ({}) }: TabSource, tab: string, teamId?: string | null): Listed[] {
   const available = documents.filter(doc => documentRole(doc, me))
-  if (teamId) return available.filter(doc => !doc.sample && canLinkFromHome(doc) && documentTeam(doc, projects) === teamId)
+  if (teamId) {
+    const eligible = available.filter(doc => !doc.sample && canLinkFromHome(doc))
+    if (eligible.length < 2 || !projects.length) return eligible.filter(doc => documentTeam(doc, projects) === teamId)
+    const projectTeams = new Map<Doc['project'], string>()
+    for (const { id, team } of projects) if (!projectTeams.has(id)) projectTeams.set(id, team)
+    return eligible.filter(doc => (projectTeams.get(doc.project) || doc.team) === teamId)
+  }
   if (tab === 'workspace') return available.map(doc => doc.visibility ? doc : { ...doc, ...place(doc) }).filter(doc => !doc.draft && doc.visibility === 'Workspace')
   if (tab === 'library') {
     const byId = new Map(available.map(doc => [doc.id, doc]))

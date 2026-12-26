@@ -1,4 +1,4 @@
-import { rmdirSync, statSync } from 'node:fs'
+import { rmSync, rmdirSync, statSync } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -6,11 +6,13 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { buildSignInProblem, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, agentFolderProblem, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
+import { compareResults } from './compare.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
 import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
 import { alive, fromHome } from './home.mjs'
+import { createVisit } from './hub-guest.mjs'
 import { createHubJoin } from './hub-join.mjs'
 import { hubProblem, openHub } from './hub-job.mjs'
 import { sendHubUsage } from './hub-usage-send.mjs'
@@ -27,12 +29,12 @@ import { reportRepos, savedRepos } from './repos.mjs'
 import { folderProblem } from './reach.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { conversationGone, isHiddenPiece } from './stream-json.mjs'
-import { contained, sandboxProblem } from './sandbox.mjs'
-import { answerText, holdsAnswer, smaller } from './smallest.mjs'
+import { codexProblem, contained, sandboxProblem } from './sandbox.mjs'
+import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt } from './tokens.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
-import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, invalidJob, tryChecks } from './work.mjs'
+import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, invalidJob, mayBuild, tryChecks } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
@@ -65,9 +67,9 @@ async function commandLineOf(pid) {
 
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log: print = line => console.log(line),
-  killGraceMs = 3000, codexEndsMs = 8000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now,
+  killGraceMs = 3000, codexEndsMs = 8000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now, steady = () => performance.now(),
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
-  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, contained }, network = tailnetOf(api.origin), managed = managedFor, hubLimits,
+  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained }, network = tailnetOf(api.origin), managed = managedFor, hubLimits,
 } = {}) {
   const log = line => print(redact(line, secrets))
   const state = home.readState()
@@ -82,13 +84,14 @@ export function createRunner({
   const gathering = { open: false, turn: 0 }
   const copies = new Map()
   const fetched = new Map()
-  const signedIn = async () => {
-    const found = await Promise.all(Object.keys(AGENTS).map(async agent => ({ agent, now: await signedInNow(agent, { command: commands[agent], home }) })))
+  const signedIn = async signal => {
+    const found = await Promise.all(Object.keys(AGENTS).map(async agent => ({ agent, now: await signedInNow(agent, { command: commands[agent], home, signal }) })))
     return found.flatMap(({ agent, now }) => now ? [{ agent, ...now }] : [])
   }
   const host = createProxyHost({ home, api, signedIn, commands, log, killGraceMs, onChange: () => refreshPoll(), onEnded: (agent, error) => void accounts.ended(agent, error), hears: accounts.hears, ...network })
   const hub = createHubJoin({ home, api, network, version, log, lookMs: wakeCheckMs, onChange: () => refreshPoll(), onRevoked: () => revoke() })
   const around = watchNetwork({ home, network, open: () => sourcesOpen, tell: api.checked, everyMs: networkMs })
+  let visit = null
   let gitHub = null
   let probing = null
   let lookedAt = null
@@ -211,7 +214,24 @@ export function createRunner({
   function queue(run, event) {
     run.seq += 1
     const { tokens, ...sent } = { ...event, ...(ENDS.has(event.type) && run.spent) }
-    run.pending.push(withMarksThatFit({ seq: run.seq, ...redactAll(sent, secrets), ...(isHiddenPiece(event) && { text: event.text }), ...(tokens && { tokens: hiddenNames(tokens, secrets) }) }))
+    run.pending.push(fitting(run, withMarksThatFit({ seq: run.seq, ...redactAll(sent, secrets), ...(isHiddenPiece(event) && { text: event.text }), ...(tokens && { tokens: hiddenNames(tokens, secrets) }) })))
+  }
+
+  function fitting(run, event) {
+    const short = shortened(event, () => ({ computer: computerName(), place: home.unsent.place(run.id) }))
+    if (!short) return event
+    try {
+      keepAnswer(run, event)
+      log(`run ${run.id}: the answer was too long for Legan, so it goes out shortened. The whole text is in ${home.unsent.place(run.id)}.`)
+      return short
+    } catch (error) {
+      log(`run ${run.id}: couldn’t keep the whole answer, so it isn’t shortened: ${error.message}`)
+      return event
+    }
+  }
+
+  function keepAnswer(run, event) {
+    home.unsent.write(run.id, answerText(event, { folder: fromHome(join(home.tasks, run.folder)) ?? `tasks/${run.folder}`, names: redactAll(run.names ?? [], secrets) }))
   }
 
   function emit(run, event) {
@@ -245,7 +265,7 @@ export function createRunner({
     try {
       while (run.state !== 'lost' && !lifetime.signal.aborted && (run.pending.length || beat)) {
         const alone = run.pending[0]?.seq <= tries.oneTo
-        const asks = tries.attempt > 0 && !tries.well && (alone || tries.refused >= TRIES || Date.now() - run.sentAt >= heartbeatMs)
+        const asks = tries.attempt > 0 && !tries.well && (alone || tries.refused >= TRIES || performance.now() - run.sentAt >= heartbeatMs)
         const batch = asks ? [] : run.pending.slice(0, alone ? 1 : BATCH)
         if ((batch.at(-1)?.seq ?? 0) > run.savedSeq) save(run)
         let answer
@@ -263,7 +283,7 @@ export function createRunner({
           return
         }
         beat = false
-        run.sentAt = Date.now()
+        run.sentAt = performance.now()
         const last = batch.at(-1)?.seq ?? 0
         run.pending = run.pending.filter(e => e.seq > last)
         run.acked = Math.max(run.acked, last)
@@ -308,7 +328,7 @@ export function createRunner({
     if (!small) return log(`run ${run.id}: the server refuses event ${event.seq} (${event.type}) also in its smallest form. Trying on.`)
     try {
       const whole = holdsAnswer(event, place)
-      if (whole) home.unsent.write(run.id, answerText(event, { folder: fromHome(join(home.tasks, run.folder)) ?? `tasks/${run.folder}`, names: redactAll(run.names ?? [], secrets) }))
+      if (whole) keepAnswer(run, event)
       run.pending = [small, ...rest]
       compact(run)
       if (event.type === 'testPlan') notStored(run, event)
@@ -384,9 +404,21 @@ export function createRunner({
 
   function jobProblem(run) {
     if (run.job.action === 'deliver') return null
-    if (run.job.action === 'checks') return invalidJob(run.job)
+    if (run.job.action === 'checks' || run.job.action === 'compare') return invalidJob(run.job)
     if (!hasAgent(run.job)) return 'This computer’s Legan runner is too old for this work. It updates itself when it is idle, so try again later.'
     return invalidRun({ ...run, resumeSessionId: null }, secrets) ?? (run.job.action === 'test' ? invalidTest(run) : invalidJob(run.job))
+  }
+
+  async function failWithoutSandbox(run) {
+    const { agent } = run
+    const { version } = agents.find(a => a.id === agent)
+    const [{ name }, { name: other }] = [AGENTS[agent], AGENTS[agent === 'codex' ? 'claude' : 'codex']]
+    const outdated = runProblem({ agent, version })
+    const stopped = !outdated && agent === 'codex' && await sandbox.codexProblem()
+    if (run.state !== 'claimed' || lifetime.signal.aborted) return
+    const advice = stopped ? `${stopped} Until then, use ${other}.` : `Update ${name} there, or use ${other}.`
+    const error = outdated ?? `${name}'s safety sandbox can't start on this computer, so Legan won't run it here. ${advice}`
+    dispatch(run, { type: 'fail', error, ...(run.job && { reason: outdated ? 'agent_outdated' : 'sandbox_unavailable' }) })
   }
 
   function prepare(run) {
@@ -395,11 +427,11 @@ export function createRunner({
     if (wide) return dispatch(run, { type: 'fail', error: wide.error, ...(run.job && { reason: wide.problem === 'own_folder' ? 'account_folder' : 'computer_folder' }) })
     if (!needsAgentHere(run)) return dispatch(run, { type: 'prepare' })
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
-    if (agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || (run.source && a.noSandbox)))) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name}'s safety sandbox can't start on this computer, so Legan won't run it here. Update ${AGENTS[run.agent].name} there, or use ${AGENTS[run.agent === 'codex' ? 'claude' : 'codex'].name}.`, ...(run.job && { reason: 'sandbox_unavailable' }) })
+    if (agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || (run.source && a.noSandbox)))) return void failWithoutSandbox(run)
     if (!run.source && !run.hub && agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
     if (run.job && !run.source && !run.hub && agents.some(a => a.id === run.agent && a.ownProvider === null)) {
       void probeNow()
-      return dispatch(run, { type: 'fail', error: unasked(AGENTS[run.agent].name) })
+      return dispatch(run, { type: 'fail', ...unasked(AGENTS[run.agent].name) })
     }
     if (run.job && !run.source && !run.hub && agents.some(a => a.id === run.agent && a.ownProvider)) return dispatch(run, { type: 'fail', error: 'Codex on this computer uses a provider of its own, and Legan uses that for documents only. To build with Codex, sign in to it there.', reason: 'agent_signed_out' })
     dispatch(run, { type: 'prepare' })
@@ -410,10 +442,14 @@ export function createRunner({
     return new Promise(ok => child.once('exit', ok))
   }
 
+  function beat(run) {
+    if (!run.flushing && run.state !== 'settling') void flush(run, true)
+  }
+
   function watch(run) {
-    run.sentAt = Date.now()
+    run.sentAt = performance.now()
     run.beat = setInterval(() => {
-      if (!run.flushing && Date.now() - run.sentAt >= heartbeatMs && run.state !== 'settling') void flush(run, true)
+      if (performance.now() - run.sentAt >= heartbeatMs) beat(run)
     }, Math.max(50, heartbeatMs / 4))
     run.beat.unref()
   }
@@ -456,7 +492,7 @@ export function createRunner({
     if (!run.source && !run.hub) return null
     if (run.job?.proxy) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
     const loads = run.job || run.agent === 'codex' ? [] : [settingsOfPerson()]
-    if (run.hub) return run.near = await openHub(run, { home, network, limits: hubLimits, loads, log: line => log(`run ${run.id}: ${line}`) })
+    if (run.hub) return run.near = await openHub(run, { home, network, limits: hubLimits, loads, onLimit: () => visit?.askNow(), log: line => log(`run ${run.id}: ${line}`) })
     const known = home.readSources()
     if (!Object.hasOwn(known, run.source)) throw Object.assign(new Error('This AI address is no longer on this computer. Add it again there, or send the job to another account.'), { reason: 'source_missing' })
     if ((known[run.source].agent ?? 'claude') !== run.agent) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
@@ -499,6 +535,7 @@ export function createRunner({
 
   async function work(run) {
     if (run.job.action === 'deliver') return deliverJob(run)
+    if (run.job.action === 'compare') return compareJob(run)
     blocked = await sandbox.problem()
     if (run.job.action === 'checks') {
       dispatch(run, { type: 'spawned' })
@@ -516,6 +553,13 @@ export function createRunner({
       saved: event => delivered(run, event),
       onBuilt: built => { run.built = redactAll(built, secrets); save(run) },
     }).finally(() => source?.close())
+  }
+
+  async function compareJob(run) {
+    dispatch(run, { type: 'spawned' })
+    const context = buildContext(run)
+    await mayBuild(run.job, context)
+    return compareResults(run.job, context)
   }
 
   function buildContext(run) {
@@ -909,9 +953,9 @@ export function createRunner({
     log(`Ending agent process ${pid}, left from before the runner restarted.`)
     if (WINDOWS) await killTree(pid)
     else try { process.kill(pid, 'SIGTERM') } catch {}
-    for (const end = Date.now() + killGraceMs; Date.now() < end && alive(pid);) await sleep(50)
+    for (const end = performance.now() + killGraceMs; performance.now() < end && alive(pid);) await sleep(50)
     if (alive(pid)) try { process.kill(pid, 'SIGKILL') } catch {}
-    for (const end = Date.now() + 2000; Date.now() < end && alive(pid);) await sleep(50)
+    for (const end = performance.now() + 2000; performance.now() < end && alive(pid);) await sleep(50)
     return !alive(pid)
   }
 
@@ -950,6 +994,7 @@ export function createRunner({
       dispatch(run, { type: 'restarted' })
     }
     for (const [folder, { copy }] of Object.entries(state.folders)) if (copy && validFolder(folder)) removeCopy({ folder, cwd: join(home.tasks, folder) })
+    rmSync(home.ends, { recursive: true, force: true })
   }
 
   function revoke() {
@@ -1056,7 +1101,7 @@ export function createRunner({
     hideKeys()
     const sources = reportSources(home, { managed })
     const shown = agents?.map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, ...agent }) => agent)
-    return pollReport({ agents: shown, accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: hub.facts(), ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets, unnamed(log))
+    return pollReport({ agents: shown, accounts: accounts.report(), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: { ...hub.facts(), ...visit?.uses() }, ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets, unnamed(log))
   }
 
   const newest = () => JSON.stringify([facts(), accounts.left()])
@@ -1100,6 +1145,7 @@ export function createRunner({
       if (passed < wakeCheckMs + wokeAfterMs) return
       log('This computer was asleep. Polling again.')
       woke.abort()
+      for (const run of runs.values()) beat(run)
     }, wakeCheckMs).unref()
   }
 
@@ -1141,7 +1187,7 @@ export function createRunner({
         woke = new AbortController()
         attempt = 0
       }
-      const began = Date.now()
+      const began = performance.now()
       const cut = new AbortController()
       try {
         const working = [...runs.values()].filter(r => UNSETTLED.has(r.state))
@@ -1155,12 +1201,12 @@ export function createRunner({
         if (cut.signal.aborted || woke.signal.aborted) continue
         wellSince = null
         if (attempt === 0) log(`Couldn't poll ${api.origin}: ${error.message} Trying again.`)
-        await pause(Math.max(0, retryIn(error, attempt++) - (Date.now() - began)), woke.signal)
+        await pause(Math.max(0, retryIn(error, attempt++) - (performance.now() - began)), woke.signal)
         continue
       } finally {
         polling = null
       }
-      wellSince ??= clock()
+      wellSince ??= steady()
       if (attempt > 0) log(`Polling ${api.origin} again.`)
       attempt = 0
       for (const command of Array.isArray(answer?.commands) ? answer.commands : []) {
@@ -1207,6 +1253,7 @@ export function createRunner({
       await forgetSources(home.sources, endAgent, log).catch(error => log(`Couldn't look for folders of ended runs (${error.code ?? error.name}).`))
       watchForWake()
       void sendHubUsage({ home, api, log, signal: lifetime.signal })
+      visit = createVisit({ home, network, api, log, signal: lifetime.signal, lookMs: wakeCheckMs, onChange: () => refreshPoll() })
       loop().catch(failed)
       return done
     },
@@ -1221,6 +1268,6 @@ export function createRunner({
     runs,
     busy,
     secrets,
-    wellFor: () => wellSince === null ? 0 : clock() - wellSince,
+    wellFor: () => wellSince === null ? 0 : steady() - wellSince,
   }
 }

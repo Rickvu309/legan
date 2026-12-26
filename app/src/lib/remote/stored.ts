@@ -153,14 +153,15 @@ export type Unsaid = NonNullable<AskedChange['said']>
 
 export type KeptChange = { id: string; turn: number; at: number; op: 'put' | 'patch'; collection: string; record: string; data: Data; from: Data; own?: Data[]; ask?: AskKind; rev?: number; follow?: KeptChange[]; gone?: string[]; said?: Unsaid }
 
-const FIELDS: Record<keyof KeptChange, true> = { id: true, turn: true, at: true, op: true, collection: true, record: true, data: true, from: true, own: true, ask: true, rev: true, follow: true, gone: true, said: true }
-const ASKS: Record<AskKind, true> = { changed: true, taken: true, gone: true, refused: true, old: true }
-const SAID: { [F in keyof Unsaid]: Record<Unsaid[F], true> } = { what: { comment: true, edit: true }, why: { long: true, deleted: true, other: true } }
+export const FIELDS: Record<keyof KeptChange, true> = { id: true, turn: true, at: true, op: true, collection: true, record: true, data: true, from: true, own: true, ask: true, rev: true, follow: true, gone: true, said: true }
+export const OPS: Record<KeptChange['op'], true> = { put: true, patch: true }
+export const ASKS: Record<AskKind, true> = { changed: true, taken: true, gone: true, refused: true, old: true }
+export const SAID: { [F in keyof Unsaid]: Record<Unsaid[F], true> } = { what: { comment: true, edit: true }, why: { long: true, deleted: true, other: true } }
 
 const isSaid = (said: unknown): boolean => isData(said) && Object.keys(said).every(name => Object.hasOwn(SAID, name)) && Object.entries(SAID).every(([name, known]) => Object.hasOwn(known, String(said[name])))
 
 export function isKept(value: unknown): value is KeptChange {
-  return isData(value) && Object.keys(value).every(name => Object.hasOwn(FIELDS, name)) && (value['ask'] === undefined || Object.hasOwn(ASKS, String(value['ask']))) && (value['said'] === undefined || isSaid(value['said'])) && (value['follow'] === undefined || (Array.isArray(value['follow']) && value['follow'].every(isKept))) && typeof value['id'] === 'string' && typeof value['record'] === 'string' && typeof value['collection'] === 'string' && Number.isSafeInteger(value['turn']) && typeof value['at'] === 'number' && (value['op'] === 'put' || value['op'] === 'patch') && isData(value['data']) && isData(value['from'])
+  return isData(value) && Object.keys(value).every(name => Object.hasOwn(FIELDS, name)) && (value['ask'] === undefined || Object.hasOwn(ASKS, String(value['ask']))) && (value['said'] === undefined || isSaid(value['said'])) && (value['follow'] === undefined || (Array.isArray(value['follow']) && value['follow'].every(isKept))) && typeof value['id'] === 'string' && typeof value['record'] === 'string' && typeof value['collection'] === 'string' && Number.isSafeInteger(value['turn']) && typeof value['at'] === 'number' && Object.hasOwn(OPS, String(value['op'])) && isData(value['data']) && isData(value['from'])
 }
 
 export function same(a: unknown, b: unknown): boolean {

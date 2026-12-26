@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { FeedbackView } from '../../../../../shared/index.ts'
 import type { FilterPanelChecks } from '../../../design-system/index.ts'
+import { byText } from '../kit/byText.ts'
 import { filtered, matches, sorted } from './model.ts'
 
 type Facets<T> = Record<string, (row: T) => readonly string[]>
@@ -21,7 +22,7 @@ const inOrder = (ids: Iterable<string>, { order, label }: Grouping): string[] =>
     const at = order?.indexOf(id) ?? -1
     return at < 0 ? Infinity : at
   }
-  return [...new Set(ids)].toSorted((a, b) => (rank(a) - rank(b) || 0) || label(a).localeCompare(label(b)))
+  return [...new Set(ids)].toSorted((a, b) => (rank(a) - rank(b) || 0) || byText(label(a), label(b)))
 }
 
 export function groupsOf<T extends { key: string }>(rows: readonly T[], view: FeedbackView, facets: Facets<T>, names: Record<string, Grouping>, set: SetView) {

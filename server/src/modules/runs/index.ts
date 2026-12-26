@@ -37,11 +37,13 @@ import {
   type PromptRules,
   type PromptRulesRun,
   type RunEvent,
+  type RunExplain,
   type RunSettled,
   type RunState,
   type Resolve,
   type RunView,
   type StartInput,
+  type QuoteSource,
   type Handed,
   type NamedFiles,
   type Written,
@@ -54,6 +56,7 @@ import {
   WORK_TOPIC,
   neverOpen,
 } from './store.ts'
+import { sweepQuiet } from './sweepQuiet.ts'
 import { tokenWeek } from './tokens.ts'
 import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import { createWake } from './wake.ts'
@@ -66,7 +69,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => P
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
+export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: QuoteSource | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
 export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
 
 export type RunsHandle = {
@@ -105,11 +108,12 @@ export type RunsHandle = {
   namedFiles(names: NamedFiles): void
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
-  latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
-  latest(accountId: AccountId): Promise<SessionLatest[]>
+  latestForIssue(accountId: AccountId, issueId: string, options?: { tx?: Tx }): Promise<LatestRun | null>
+  latest(accountId: AccountId, options?: { tx?: Tx }): Promise<SessionLatest[]>
   newestOn(accountId: AccountId, issueId: string): Promise<RunView | null>
   keepResults(): void
   resultsKept(accountId: AccountId, runId: RunId): Promise<void>
+  explain: RunExplain
 }
 
 const SWEEP_EVERY_MS = 1000
@@ -200,6 +204,7 @@ const about = {
 }
 const resolveBody = z.object({ kind: z.enum(['chat', 'document', 'message', 'thread', 'factory_chat', 'build', 'test']), sessionId: recordId.nullish(), repository: z.string().max(300).nullish(), pick, ...about })
 
+const quote = z.object({ run: z.string().max(200).nullish(), document: recordId.nullish() }).nullish().catch(null).transform((from): QuoteSource => ({ run: from?.run ?? null, document: from?.document ?? null }))
 const startBody = z.object({
   requestId,
   insteadOf: z.array(requestId).max(100).optional(),
@@ -207,6 +212,7 @@ const startBody = z.object({
   ...about,
   title: z.string().max(200).nullish(),
   message: z.string().max(100_000).nullish(),
+  quote,
   pick,
   agent: agent.optional(),
   model: modelName.nullish(),
@@ -214,7 +220,7 @@ const startBody = z.object({
   factory: z.object({ record: recordId.nullable() }).nullish(),
   tool: z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), template: recordId.optional() }).nullish(),
 })
-const answerBody = z.object({ requestId, pick, text: z.string().trim().min(1).max(100_000) })
+const answerBody = z.object({ requestId, pick, quote, text: z.string().trim().min(1).max(100_000) })
 const rerunBody = z.object({ requestId, pick, agent: agent.optional(), model: modelName.nullish(), ifWaiting: z.boolean().optional() }).refine(body => body.pick || !body.ifWaiting, 'ifWaiting needs a pick.')
 const namesBody = z.object({ leaseToken: z.string().min(1).max(200) })
 const eventsBody = z.object({
@@ -282,6 +288,7 @@ export const runs: Module<RunsHandle> = {
       const reasons = fifth ? (await store.sweepSwitchedOff()) + (await store.sweepReasons()) : 0
       const saving = fifth ? await store.sweepSaving() : 0
       const compacted = fifth ? await store.sweepStreamed() : 0
+      if (fifth) await sweepQuiet(platform.db)
       return { lost, shown, reasons, saving, compacted }
     }
     let sweeping: Promise<unknown> = Promise.resolve()
@@ -332,6 +339,7 @@ export const runs: Module<RunsHandle> = {
         title: input.title ?? null,
         message,
         quoted: (input.quoted ?? []).map(shift),
+        quote: input.quote ?? null,
         ask: message.length > 0,
         kind: input.kind ?? (input.factory ? 'factory_chat' : input.documentId ? 'document' : 'chat'),
         pick: input.pick ?? null,
@@ -367,6 +375,7 @@ export const runs: Module<RunsHandle> = {
         title: null,
         message,
         quoted: (input.quoted ?? []).map(shift),
+        quote: input.quote ?? null,
         answer: input.answer ? shift(input.answer) : null,
         ask: true,
         kind: kindOf(run),
@@ -452,9 +461,9 @@ export const runs: Module<RunsHandle> = {
       await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:document:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { document, documents } }], { ...(options.tx && { tx: options.tx }) })
     }
 
-    const latestForIssue = async (accountId: AccountId, issueId: string): Promise<LatestRun | null> => {
-      const named = (await records.list(accountId, SESSIONS_COLLECTION)).filter(s => s.data && !s.deleted && s.data['issue'] === issueId)
-      const closed = await records.closedRefs(accountId, named.map(s => ({ id: issueId, at: new Date(text(s.data?.['createdAt']) ?? 0), session: s.id })))
+    const latestForIssue = async (accountId: AccountId, issueId: string, options?: { tx?: Tx }): Promise<LatestRun | null> => {
+      const named = (await records.list(accountId, SESSIONS_COLLECTION, options)).filter(s => s.data && !s.deleted && s.data['issue'] === issueId)
+      const closed = await records.closedRefs(accountId, named.map(s => ({ id: issueId, at: new Date(text(s.data?.['createdAt']) ?? 0), session: s.id })), options)
       const before = new Set(closed.flatMap(({ again, session: old }) => (again ? [old] : [])))
       const sessions = named.filter(s => !before.has(s.id))
       let best: (LatestRun & { at: string }) | null = null
@@ -514,12 +523,13 @@ export const runs: Module<RunsHandle> = {
       session,
       linkDocument,
       latestForIssue,
-      latest: accountId => latestRuns(platform.db, accountId),
+      latest: (accountId, { tx } = {}) => latestRuns(tx ?? platform.db, accountId),
       newestOn: store.newestOn,
       keepResults() {
         rules.keeper = true
       },
       resultsKept: (accountId, runId) => store.kept(accountId, runId),
+      explain: store.explain,
       promptRules(provider) {
         rules.providers.push(provider)
       },
@@ -574,6 +584,7 @@ export const runs: Module<RunsHandle> = {
             projectId: body.projectId ?? null,
             title: body.title ?? null,
             message: body.message ?? '',
+            quote: body.quote,
             pick: body.pick,
             ...(body.agent && { agent: body.agent }),
             model: body.model ?? null,

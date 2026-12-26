@@ -206,7 +206,7 @@ test('a document counts as someone else’s until every version of it is judged,
   const reader = createReader({
     records: { isOutside: (data: Record<string, unknown>) => data['outside'] === true, closedIssues: async () => new Set<string>(), closedDocuments: async () => new Map<string, string[]>(), list: async (_account: AccountId, collection: string) => (collection === 'documents' ? [{ id: 'd-1', data: { title: 'Memo', body: [], outside: marked } }] : []) } as unknown as ReaderDeps['records'],
     documents: {
-      markdown: async () => 'Terms',
+      markdown: async () => ['Terms'],
       async unjudged() {
         const answer = judged ? [] : ['d-1']
         judged = true
@@ -225,6 +225,25 @@ test('a document counts as someone else’s until every version of it is judged,
     ;[judged, marked, judging] = [true, false, true]
     assert.equal(await look(), true, 'it was marked just after the question')
     judging = false
+  }
+})
+
+test('a file that waits to be read says that it is tried again, any other file without text says that none could be read, and both are marked as someone else’s', async () => {
+  const account = 'acct_1' as AccountId
+  let status = ''
+  const project = { id: 'p-1', data: { name: 'Bakery', status: 'active', files: [{ fileId: 'file-1', name: 'lease.pdf' }] } }
+  const reader = createReader({
+    records: { isOutside: () => false, closedIssues: async () => new Set<string>(), closedDocuments: async () => new Map<string, string[]>(), list: async (_account: AccountId, collection: string) => (collection === 'projects' ? [project] : []) } as unknown as ReaderDeps['records'],
+    documents: { markdown: async () => '', unjudged: async () => [] },
+    files: { text: async () => ({ status, lines: [], truncated: false }) },
+  } as unknown as ReaderDeps)
+  const NONE = 'No text could be read from this file.'
+  const said = { waiting: 'Legan could not read this file right now. It will try again.', unread: NONE, failed: NONE, none: NONE }
+  for (const [name, sentence] of Object.entries(said)) {
+    status = name
+    const read = await reader.read(account, 'p-1', { file: 'file-1', from: 0 })
+    assert.equal(read?.text.replace(/mark:[0-9a-f]{16}/g, 'mark'), `<<<MATERIAL mark p-1 file-1>>>\n${sentence}\n<<<END mark>>>`, name)
+    assert.equal(read?.outside, true, name)
   }
 })
 

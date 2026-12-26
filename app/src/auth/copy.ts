@@ -4,15 +4,16 @@ export const UNREACHABLE = 'Legan can’t be reached right now. Check your conne
 
 export const COPY = {
   emailTitle: 'Log in to Legan',
+  signupTitle: 'Create your account',
   emailLead: (product: string) => `You’ll continue to ${product}.`,
   mayBeLeft: 'Some unsent work may still be in this browser.',
-  emailHint: 'New to Legan? This creates your account.',
-  codeHint: 'The code works for 10 minutes.',
+  codeHelp: 'Check your spam folder or resend the code. Only the latest email works, for 10 minutes.',
+  remembers: 'This browser remembers how you last signed in.',
   slugHint: '3 to 32 lowercase letters, numbers or hyphens.',
   emailMissing: 'Enter your email address.',
-  emailInvalid: 'Enter a valid email address, like name@example.com.',
+  emailInvalid: 'Enter a valid email address.',
   codeShort: 'Enter the 6-digit code from the email.',
-  resent: 'We sent a new code. Codes from earlier emails no longer work.',
+  resent: 'New code sent. Use the latest email.',
   nameMissing: 'Enter a name for your workspace.',
   nameLong: 'Use a name of 64 characters or fewer.',
   slugShape: 'Use 3 to 32 lowercase letters, numbers or hyphens, starting and ending with a letter or number.',
@@ -40,7 +41,7 @@ export function startMessage(result: Refusal): string {
 }
 
 export function verifyMessage(result: Refusal): string {
-  if (result.code === 'auth_code_invalid') return 'That code is wrong or has expired. Check the newest email, or resend the code.'
+  if (result.code === 'auth_code_invalid') return 'The code is wrong or has expired. Try again.'
   if (result.code === 'auth_too_many_tries') return 'Too many wrong codes. Open the link in the email, or resend the code.'
   if (result.code === 'invalid_request') return COPY.codeShort
   return UNREACHABLE
