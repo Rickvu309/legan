@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
+import { skipFixtureMaintenance } from '../git-fixture.mjs'
 import { run } from './pull.mjs'
 
 const scratch = mkdtempSync(join(tmpdir(), 'legan-pull-test-'))
@@ -58,6 +59,7 @@ function setup({ pulls = [], refuse, message = 'feat(ci): a change', file = 'ci/
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote])
   execFileSync('git', ['init', '-q', '-b', 'main', work])
   const git = (...args) => execFileSync('git', args, { cwd: work, stdio: ['ignore', 'pipe', 'pipe'] })
+  skipFixtureMaintenance(work, remote)
   git('config', 'user.email', 'pull@example.com')
   git('config', 'user.name', 'Pull Test')
   git('remote', 'add', 'origin', 'https://github.com/o/r.git')
