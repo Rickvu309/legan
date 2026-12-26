@@ -61,16 +61,17 @@ const UNKNOWN: Record<FitsUnknown, (machine: string) => string> = {
 const notYet = (id: string, why: string): Reason => ({ id, say: keys => `Not compared with ${keys} yet.${why && ` ${why}`}` })
 const cannot = (id: string, why: string): Reason => ({ id, say: keys => `Can’t compare with ${keys}. ${why}` })
 
+const MOST_COMPARED = 20
+
 const TOO_MANY = cannot('too_many', 'Legan compares only the 20 newest open results.')
 
 const WAIT: Partial<Record<FitsWait, (machine: string) => Reason>> = {
   runner_outdated: machine => notYet('runner_outdated', `Legan on ${machine} is too old. It updates itself when it is idle.`),
   machine_revoked: machine => cannot('machine_revoked', `${machine} was removed.`),
-  too_many: () => TOO_MANY,
   failed: () => cannot('failed', 'Comparing failed.'),
 }
 
-function reasonOf(own: Open, other: Open, pair: OtherFits | undefined, computer: Place): Reason {
+function reasonOf(own: Open, other: Open, pair: OtherFits | undefined, computer: Place, crowded: boolean): Reason {
   const { machine, machineName } = own.attempt.target
   const { target } = other.attempt
   if (own.moved) return cannot('own_moved', 'The pull request of this build has newer commits.')
@@ -78,7 +79,7 @@ function reasonOf(own: Open, other: Open, pair: OtherFits | undefined, computer:
   if (target.machine !== machine) return { id: `on:${target.machine}`, say: (keys, many) => `Can’t compare with ${keys}. ${many ? 'They were' : 'It was'} built on ${target.machineName}.` }
   if (pair?.answer === 'unknown') return { id: pair.why, say: keys => `Legan doesn’t know whether this conflicts with ${keys}. ${UNKNOWN[pair.why](machineName)}` }
   const waits = [ownFits(own)?.wait, ownFits(other)?.wait]
-  const wait = waits.includes('too_many') ? TOO_MANY : waits[0] && WAIT[waits[0]]?.(machineName)
+  const wait = crowded && waits.includes('too_many') ? TOO_MANY : waits[0] && WAIT[waits[0]]?.(machineName)
   if (wait) return wait
   if (computer?.pausedAt) return notYet('paused', `Legan compares when you resume ${machineName}.`)
   return computer?.status === 'offline' ? notYet('offline', `${machineName} is offline.`) : notYet('soon', '')
@@ -93,6 +94,7 @@ export function pairsNow(attempt: WorkAttempt, facts: PairFacts, computer: Place
   const own = open.get(attempt.order)
   if (!own || own.attempt.id !== attempt.id) return null
   const others = [...open.values()].filter(one => one !== own && one.attempt.repository === attempt.repository).toSorted((a, b) => byKey.compare(a.order.key, b.order.key))
+  const crowded = [own, ...others].filter(one => !one.moved && one.attempt.target.machine === attempt.target.machine).length > MOST_COMPARED
   const now: PairsNow = { fits: 0, conflicts: [], left: [] }
   const left = new Map<string, { say: Reason['say']; keys: string[] }>()
   for (const other of others) {
@@ -100,7 +102,7 @@ export function pairsNow(attempt: WorkAttempt, facts: PairFacts, computer: Place
     if (pair?.answer === 'yes') now.fits += 1
     else if (pair?.answer === 'no') now.conflicts.push({ order: other.order.id, key: other.order.key, files: pair.files, more: pair.more ?? 0 })
     else {
-      const { id, say } = reasonOf(own, other, pair, computer)
+      const { id, say } = reasonOf(own, other, pair, computer, crowded)
       const group = left.get(id) ?? { say, keys: [] }
       left.set(id, group)
       group.keys.push(other.order.key)

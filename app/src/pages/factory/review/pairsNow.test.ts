@@ -54,13 +54,19 @@ test('results that can’t be compared are grouped by the reason', () => {
   const wait = (why: FitsWait) => left(orderOf(7, [], {}, { wait: why }))
   assert.deepEqual(wait('runner_outdated'), ['Not compared with WO-8 and WO-9 yet. Legan on Studio is too old. It updates itself when it is idle.'])
   assert.deepEqual(wait('machine_revoked'), ['Can’t compare with WO-8 and WO-9. Studio was removed.'])
-  assert.deepEqual(wait('too_many'), ['Can’t compare with WO-8 and WO-9. Legan compares only the 20 newest open results.'])
   assert.deepEqual(wait('failed'), ['Can’t compare with WO-8 and WO-9. Comparing failed.'])
   assert.deepEqual(left(orderOf(7), {}, { status: 'offline' }), ['Not compared with WO-8 and WO-9 yet. Studio is offline.'])
   assert.deepEqual(left(orderOf(7), {}, { status: 'online', pausedAt: AT }), ['Not compared with WO-8 and WO-9 yet. Legan compares when you resume Studio.'])
   const unknown = (why: FitsUnknown) => left(orderOf(7, [pair(8, { answer: 'unknown', why }), pair(9)]))
   assert.deepEqual(unknown('gone'), ['Legan doesn’t know whether this conflicts with WO-8. A commit is no longer on Studio.'])
   assert.deepEqual(unknown('too_slow'), ['Legan doesn’t know whether this conflicts with WO-8. Comparing took too long.'])
+})
+
+test('only while more than 20 results are open on the computer, the review says that it compares the 20 newest', () => {
+  const left = (count: number, more: Parameters<typeof facts>[1] = {}) => shown(facts([orderOf(7, [], {}, { wait: 'too_many' }), ...Array.from({ length: count - 1 }, (_, i) => orderOf(i + 8))], more))?.left
+  assert.deepEqual(left(21), ['Can’t compare with WO-8, WO-9, WO-10, WO-11 and 16 more. Legan compares only the 20 newest open results.'])
+  assert.deepEqual(left(20), ['Not compared with WO-8, WO-9, WO-10, WO-11 and 15 more yet.'])
+  assert.ok(left(21, { attempts: { 8: { target: { machine: 'desk', machineName: 'Desk' } } } })?.includes('Not compared with WO-9, WO-10, WO-11, WO-12 and 15 more yet.'))
 })
 
 test('a result whose pull request got newer commits is not compared, on both pages and in the list', () => {
