@@ -7,6 +7,8 @@ dependencies:
   - app/src/design-system#runtime
   - app/src/lib
   - app/src/lib/accounts
+  - app/src/lib/firstPick
+  - app/src/lib/hubs
   - app/src/lib/docs
   - app/src/lib/remote
   - app/src/lib/why

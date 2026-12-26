@@ -46,6 +46,7 @@ const ON_ACCOUNT: Partial<Record<TargetReason, (agent: string, home: string) => 
   agent_missing: agent => [`${agent} isn’t installed`, 'Install'],
   agent_outdated: agent => [`${agent} is too old`, 'Update'],
   hub_off: () => ['Its hub doesn’t answer', 'How to fix'],
+  hub_limit: () => ['Your limit on this hub is reached', 'How to fix'],
   hub_left: () => ['The computer doesn’t use this hub', 'How to fix'],
   hub_no_account: () => ['The hub has no account for this', 'How to fix'],
   hub_unused: () => ['No computer can use this hub', 'How to fix'],
@@ -64,7 +65,7 @@ const fixOf = ({ reason, says, fix: { text, command, action } }: Blocked, verb: 
 }
 
 const REPOSITORY: ReadonlySet<TargetReason> = new Set(['repo_missing', 'repo_problem', 'repo_unclean', 'repo_unsupported'])
-const HUB: ReadonlySet<TargetReason> = new Set(['hub_left', 'hub_no_account', 'hub_unused'])
+const HUB: ReadonlySet<TargetReason> = new Set(['hub_limit', 'hub_left', 'hub_no_account', 'hub_unused'])
 const SANDBOX: ReadonlySet<TargetReason> = new Set(['sandbox_unavailable', 'account_sandbox'])
 
 function computerRow({ facts, choice, state: { computer } }: Asked): ReadyRow {

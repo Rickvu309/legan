@@ -4,7 +4,7 @@ import { FRESH_WITHIN_MS, addressesNow, doorsFrom, tagged } from './doors.ts'
 import type { Door } from './doors.ts'
 import { createLeave, endSession, namedDrafts, together } from './leave.ts'
 import type { Ended } from './leave.ts'
-import { leaveHere, namedOrKept } from './leaveHere.ts'
+import { leaveHere } from './leaveHere.ts'
 import { labelled, nextDoor, withNextDoors } from './nextDoor.ts'
 import { REST } from './owners.ts'
 import type { Data } from './records.ts'
@@ -32,7 +32,7 @@ export function leaveHub({ account, show, known, leave, again, behind, failed }:
   const tab = crypto.getRandomValues(new Uint32Array(3)).join('-')
   const send = (path: string, init: RequestInit) => fetch(path, { credentials: 'same-origin', cache: 'no-store', ...init, headers: { 'content-type': 'application/json', 'x-legan-account': account } })
   const session = (): Promise<'over' | 'alive' | 'unknown'> => send('/api/auth/session', { signal: AbortSignal.timeout(SESSION_WITHIN_MS) }).then(res => (res.status === 401 ? 'over' : res.status === 200 ? 'alive' : 'unknown'), () => 'unknown')
-  const doorTo = (there: Door) => nextDoor({ ...there, old: there.here !== undefined, account, tab, session, named: namedDrafts, read: namedOrKept, took: async () => false })
+  const doorTo = (there: Door) => nextDoor({ ...there, old: there.here !== undefined, account, tab, session, named: stored => namedDrafts(stored).map(item => ({ ...item, stuck: true })), took: async () => false })
   const doors = doorsFrom('', tagged()).map(doorTo)
   const own = { begin: async () => {}, left: () => [], alone: () => true, leads: () => true, close: async () => {}, open: nothing, stay: nothing, onChange: () => () => true }
   const sides = withNextDoors(own, location.origin, doors)

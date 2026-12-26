@@ -80,10 +80,10 @@
 .iss-body { position: relative; overflow: auto; }
 .iss-page .crumb-item:first-child, .iss-crumb-id { flex: none; }
 .iss-crumb-record { display: inline-flex; }
-.iss-crumb-title { overflow: hidden; text-overflow: ellipsis; }
+.iss-crumb-title { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .star.on .ico svg path { fill: var(--pending); stroke: var(--pending); }
 .iss-crumb-team { display: inline-flex; align-items: center; gap: 6px; }
-.iss-crumb-team-name { overflow: hidden; text-overflow: ellipsis; }
+.iss-crumb-team-name { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .iss-crumb-id { margin-right: 8px; }
 .iss-pager { display: flex; align-items: center; gap: var(--space-0-5); }
 .iss-pager-at { margin-inline-end: var(--space-1-5); font-size: var(--text-sm); color: var(--caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -161,7 +161,7 @@
 .ev-link { margin-left: 10px; color: var(--body); text-decoration: underline; text-underline-offset: 2px; }
 .ev-link:hover { color: var(--heading); }
 .ev-delivery.is-not_sent { color: var(--error); }
-.ev-delivery.is-unknown { color: var(--pending); }
+.ev-delivery.is-part, .ev-delivery.is-unknown { color: var(--pending); }
 .ev-files { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 10px; vertical-align: middle; }
 .iss-composer { margin-top: 8px; }
 .iss-composer.reply { margin-top: 0; }

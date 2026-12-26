@@ -1,7 +1,7 @@
 .as-model.btn { max-width: 100%; padding: 0 6px; justify-content: flex-start; }
 .as-model-slot { display: flex; min-width: 0; max-width: 100%; }
 .as-model-spin { display: inline-flex; flex: none; }
-.as-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--body); }
+.as-model-name { min-width: 0; margin-block: -3px; padding-block: 3px; overflow: hidden; text-overflow: ellipsis; color: var(--body); }
 .as-model-caret { margin-left: -1px; }
 .as-model:hover .as-model-name, .as-model[aria-expanded=true] .as-model-name { color: var(--heading); }
 .as-model[aria-expanded=true] { background: var(--hover-control); color: var(--heading); }

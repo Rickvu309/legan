@@ -554,6 +554,70 @@ test('a local edit still waiting to be sent survives a remote change to the same
   assert.deepEqual(server.records.get('projects/p').data, { id: 'p', name: 'Mine', lead: 'y' })
 })
 
+for (const collection of ['projects', 'issues'] as const) {
+  test(`removing a field from ${collection} during replay keeps the lead another person just set`, async () => {
+    const server = fakeServer()
+    server.mutate([{ mutationId: 'seed', op: 'put', collection, id: 'p', data: { id: 'p', name: 'A', lead: 'x', pinned: true } }])
+    const EventSource = heldReady(server)
+    EventSource.hold = true
+    const clock = fakeLater()
+    const { client, store } = open({ ...server, EventSource }, fakeStore(base()), { defaults: () => ({}), later: clock.later })
+    await client.start()
+    server.mutate([{ mutationId: 'edit', op: 'patch', collection, id: 'p', data: { lead: 'y' } }])
+    await tick()
+    const { pinned, ...unpinned } = store.getState()[collection][0]!
+    assert.equal(pinned, true)
+    store.update({ [collection]: [unpinned] })
+    EventSource.release()
+    await settled(client)
+    assert.deepEqual(server.calls.mutations.flat().map(m => [m.op, m.data.lead]), [['put', 'y']])
+    assert.deepEqual(server.records.get(`${collection}/p`).data, { id: 'p', name: 'A', lead: 'y' })
+    assert.deepEqual(store.getState()[collection], [{ id: 'p', name: 'A', lead: 'y' }])
+    client.stop()
+  })
+}
+
+test('issue replay keeps order and untouched rows, including multiple events in the same turn', async () => {
+  const server = fakeServer()
+  server.mutate([
+    { mutationId: 'a', op: 'put', collection: 'issues', id: 'a', data: { id: 'a', title: 'First' } },
+    { mutationId: 'b', op: 'put', collection: 'issues', id: 'b', data: { id: 'b', title: 'Second' } },
+    { mutationId: 'order', op: 'put', collection: 'storeOrder', id: 'issues', data: { ids: ['b', 'a'] } },
+  ])
+  const EventSource = heldReady(server)
+  EventSource.hold = true
+  const { client, store } = open({ ...server, EventSource }, fakeStore(base()), { defaults: () => ({}) })
+  await client.start()
+  const original = store.getState().issues
+  const patch = (id: string, title: string): Sent => ({ mutationId: title, op: 'patch', collection: 'issues', id, data: { title } })
+  server.mutate([patch('a', 'A')])
+  await tick()
+  const edited = store.getState().issues
+  assert.equal(original[1]?.title, 'First')
+  assert.equal(edited[0], original[0])
+  assert.equal(edited[1]?.title, 'A')
+  server.mutate([{ ...patch('a', 'A'), mutationId: 'same' }])
+  await tick()
+  assert.equal(store.getState().issues, edited)
+  server.mutate([patch('b', 'B'), patch('a', 'A2')])
+  await tick()
+  assert.deepEqual(store.getState().issues.map(issue => issue.title), ['B', 'A2'])
+  server.mutate([patch('a', 'A3'), { mutationId: 'again', op: 'put', collection: 'storeOrder', id: 'issues', data: { ids: ['a', 'b', 'a'] } }])
+  await tick()
+  server.mutate([patch('a', 'A4')])
+  await tick()
+  assert.deepEqual(store.getState().issues.map(issue => issue.title), ['A4', 'B', 'A4'])
+  server.mutate([{ mutationId: 'missing', op: 'put', collection: 'issues', id: 'b', data: { title: 'Without id' } }])
+  await tick()
+  assert.deepEqual(store.getState().issues[1], { id: 'b', title: 'Without id' })
+  server.mutate([{ mutationId: 'wrong', op: 'put', collection: 'issues', id: 'b', data: { id: 'other', title: 'Mismatched' } }])
+  await tick()
+  assert.equal(store.getState().issues[1]?.id, 'other')
+  assert.equal(client.cursor, 12)
+  assert.equal(server.calls.mutations.length, 0)
+  client.stop()
+})
+
 test('a dropped stream reconnects from its cursor with backoff, and a resync reloads the snapshot', async () => {
   const server = fakeServer()
   const { client, store, sleeps } = open(server)
@@ -855,7 +919,8 @@ const WAITS: Record<string, [(list: Row[]) => Row[], Record<string, unknown>[]]>
   'a reply to a saved comment': [onMine({ replies: [{ id: 'r', text: 'Yes' }] }), [{ collection: 'activity' }]],
   'an edit of a saved comment': [onMine({ text: 'Looks better' }), [{ collection: 'activity' }]],
   'a reaction on a saved comment': [onMine({ reactions: { '👍': ['mv'] } }), [{ collection: 'activity' }]],
-  'a saved comment deleted': [list => list.filter(row => row.id !== 'act-me1'), [{ collection: 'activity' }]],
+  'a saved comment deleted': [list => list.filter(row => row.id !== 'act-me1'), [{ collection: 'deletedComments' }]],
+  'a saved comment deleted and a new one': [list => [...list.filter(row => row.id !== 'act-me1'), lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }, { collection: 'deletedComments' }]],
   'a new comment': [list => [...list, lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }]],
   'a new comment and a reply to a saved one': [list => [...onMine({ replies: [{ id: 'r', text: 'Yes' }] })(list), lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }, { collection: 'activity' }]],
 }
@@ -5629,10 +5694,27 @@ type Undo = {
   leaving?: boolean
   other?: boolean
   reload?: boolean
+  splits?: 'always' | 'after the undo' | false
 }
 
-async function undone({ field = 'body', edits = [['x'], ['para', 'x']], at, fate = 'saved', leaving = false, other = false, reload = false }: Undo) {
+let splitWhileUndone = 0
+
+async function undone({ field = 'body', edits = [['x'], ['para', 'x']], at, fate = 'saved', leaving = false, other = false, reload = false, splits = false }: Undo) {
   const server = strictDocs()
+  let split = 0
+  let tab: Awaited<ReturnType<typeof savingTab>> | null = null
+  const oneByOne: Fetch = async (url, init = {}) => {
+    if (!splits || !tab || !url.endsWith('/sync/mutations') || (JSON.parse(init.body as string) as MutationsBody).mutations.length < 2) return server.fetch(url, init)
+    const open = !!tab.client.undone('documents', 'd')
+    if (splits === 'after the undo' && !open) {
+      await ticks(40)
+      return server.fetch(url, init)
+    }
+    split++
+    if (open && (init.body as string).includes('"id":"d"')) splitWhileUndone++
+    await ticks(splits === 'always' ? 6 : 40)
+    return { status: 413, ok: false, json: async () => ({ error: { code: 'request_too_large' } }) }
+  }
   const route = saveRoute(server)
   const arrive = deferred()
   const answer = deferred()
@@ -5648,14 +5730,20 @@ async function undone({ field = 'body', edits = [['x'], ['para', 'x']], at, fate
     return got
   } } }
   const storage = memoryStorage()
-  const tab = await savingTab(server, api, server.fetch, storage, [{ id: 'd', title: 'Plan', ...(field === 'slides' && { kind: 'deck' }), [field]: ['para', 'x'] }])
-  const saverOf = (page: typeof tab, saves: Route['api']) => {
+  const opened = await savingTab(server, api, oneByOne, storage, [{ id: 'd', title: 'Plan', ...(field === 'slides' && { kind: 'deck' }), [field]: ['para', 'x'] }, ...(splits ? ['e', 'f'].map(id => ({ id, title: 'Beside' })) : [])])
+  tab = opened
+  const saverOf = (page: typeof opened, saves: Route['api']) => {
     page.saver.stop()
     return createSaver({ client: page.client, api: saves, setTimer: (fn, ms) => (ms < 1000 ? setTimeout(fn, ms) : 0), clearTimer: timer => clearTimeout(timer as number), storage, account: 'acct_1', now: () => 1, retries: [1], settleWithin: 15 })
   }
-  let saver = saverOf(tab, api)
+  let saver = saverOf(opened, api)
   const speak = muteStream(server)
-  const edit = async (value: unknown[]) => { tab.edit('d', { [field]: value, updatedAt: String(value) }); await ticks(4) }
+  const edit = async (value: unknown[]) => {
+    if (splits) opened.store.update(s => ({ documents: s.documents.map(d => (d.id === 'd' ? { ...d, [field]: value, updatedAt: String(value) } : { ...d, title: `Beside ${value.length}` })) }))
+    else opened.edit('d', { [field]: value, updatedAt: String(value) })
+    await ticks(4)
+  }
+  split = 0
   await edit(edits[0]!)
   const saving = (leaving ? saver.hide() : saver.save('d')).catch((error: unknown) => error)
   await ticks(4)
@@ -5672,16 +5760,18 @@ async function undone({ field = 'body', edits = [['x'], ['para', 'x']], at, fate
   if (at === 'answered') await undo()
   if (other) theirs('theirs')
   if (reload) await Promise.race([saver.hide(), ticks(8)])
-  if (reload) { saver.stop(); tab.client.stop() }
+  if (reload) { saver.stop(); opened.client.stop() }
   await speak()
   await saving
-  const page = reload ? await savingTab(server, route.api, server.fetch, storage) : tab
+  const page = reload ? await savingTab(server, route.api, oneByOne, storage) : opened
   if (reload) saver = saverOf(page, route.api)
   if (reload) await saver.restore()
   for (let i = 0; i < 4; i++) { await settled(page.client); await saver.save('d').catch(() => null) }
   await settled(page.client)
   const now = server.records.get('documents/d').data[field] as unknown[]
   const shown = page.store.getState().documents.find(d => d.id === 'd')![field]
+  if (splits) assert.deepEqual([split > 0 || splits !== 'always', page.client.pendingCount()], [true, 0])
+  if (splits && !reload) assert.deepEqual(['e', 'f'].map(id => server.records.get(`documents/${id}`).data.title), [1, 2].map(() => `Beside ${edits.at(-1)!.length}`))
   page.client.stop()
   return { now, shown, kept: realConflicts(route).map(v => v.content as unknown[]), held: page.client.held('documents', 'd') }
 }
@@ -5689,29 +5779,40 @@ async function undone({ field = 'body', edits = [['x'], ['para', 'x']], at, fate
 const MOMENTS = ['out', 'landed', 'echoed', 'answered'] as const
 
 test('text put back with undo stays on screen and on the server, wherever the save that removed it has got to', async () => {
-  for (const field of ['body', 'slides'] as const) for (const at of MOMENTS) for (const fate of ['saved', 'lost answer', 'refused'] as const) for (const leaving of [false, true]) for (const reload of [false, true]) {
-    const { now, shown, held } = await undone({ field, at, fate, leaving, reload })
-    assert.deepEqual({ now, shown, held }, { now: ['para', 'x'], shown: ['para', 'x'], held: null }, JSON.stringify({ field, at, fate, leaving, reload }))
+  for (const field of ['body', 'slides'] as const) for (const at of MOMENTS) for (const fate of ['saved', 'lost answer', 'refused'] as const) for (const leaving of [false, true]) for (const reload of [false, true]) for (const splits of field === 'body' ? [false, 'always'] as const : [false] as const) {
+    const { now, shown, held } = await undone({ field, at, fate, leaving, reload, splits })
+    assert.deepEqual({ now, shown, held }, { now: ['para', 'x'], shown: ['para', 'x'], held: null }, JSON.stringify({ field, at, fate, leaving, reload, splits }))
   }
 })
 
 test('text taken away with undo does not come back, wherever the save that added it has got to', async () => {
-  for (const field of ['body', 'slides'] as const) for (const at of MOMENTS) for (const fate of ['saved', 'lost answer', 'refused'] as const) for (const leaving of [false, true]) {
-    const { now, shown, kept } = await undone({ field, edits: [['para', 'x', 'new'], ['para', 'x']], at, fate, leaving })
-    assert.deepEqual({ now, shown, kept }, { now: ['para', 'x'], shown: ['para', 'x'], kept: [] }, JSON.stringify({ field, at, fate, leaving }))
+  for (const field of ['body', 'slides'] as const) for (const at of MOMENTS) for (const fate of ['saved', 'lost answer', 'refused'] as const) for (const leaving of [false, true]) for (const splits of field === 'body' ? [false, 'always'] as const : [false] as const) {
+    const { now, shown, kept } = await undone({ field, edits: [['para', 'x', 'new'], ['para', 'x']], at, fate, leaving, splits })
+    assert.deepEqual({ now, shown, kept }, { now: ['para', 'x'], shown: ['para', 'x'], kept: [] }, JSON.stringify({ field, at, fate, leaving, splits }))
   }
 })
 
 test('text put back with undo is kept as a version when another writer changes the document after the save that removed it landed', async () => {
-  for (const at of ['landed', 'echoed', 'answered'] as const) for (const fate of ['saved', 'lost answer'] as const) for (const leaving of [false, true]) {
-    const { now, shown, kept } = await undone({ at, fate, leaving, other: true })
-    assert.deepEqual({ now, shown, kept: kept.some(text => text.includes('para')) }, { now: ['theirs'], shown: ['theirs'], kept: true }, JSON.stringify({ at, fate, leaving }))
+  for (const at of ['landed', 'echoed', 'answered'] as const) for (const fate of ['saved', 'lost answer'] as const) for (const leaving of [false, true]) for (const splits of [false, 'always'] as const) {
+    const { now, shown, kept } = await undone({ at, fate, leaving, other: true, splits })
+    assert.deepEqual({ now, shown, kept: kept.some(text => text.includes('para')) }, { now: ['theirs'], shown: ['theirs'], kept: true }, JSON.stringify({ at, fate, leaving, splits }))
   }
 })
 
 test('an undo of an edit that never reached the server gives way to another writer, and the text it brought back is kept as a version', async () => {
-  const { now, shown, kept, held } = await undone({ at: 'out', fate: 'conflict' })
-  assert.deepEqual({ now, shown, kept, held }, { now: ['theirs first'], shown: ['theirs first'], kept: [['x'], ['para', 'x']], held: null })
+  for (const splits of [false, 'always'] as const) {
+    const { now, shown, kept, held } = await undone({ at: 'out', fate: 'conflict', splits })
+    assert.deepEqual({ now, shown, kept, held }, { now: ['theirs first'], shown: ['theirs first'], kept: [['x'], ['para', 'x']], held: null }, String(splits))
+  }
+})
+
+test('text put back with undo is still kept as a version when the request sent after the undo is split', async () => {
+  splitWhileUndone = 0
+  for (const at of ['landed', 'echoed'] as const) for (const fate of ['saved', 'lost answer'] as const) for (const leaving of [false, true]) {
+    const { now, shown, kept } = await undone({ at, fate, leaving, other: true, splits: 'after the undo' })
+    assert.deepEqual({ now, shown, kept: kept.some(text => text.includes('para')) }, { now: ['theirs'], shown: ['theirs'], kept: true }, JSON.stringify({ at, fate, leaving }))
+  }
+  assert.ok(splitWhileUndone > 0, 'a request was split while the undo was open')
 })
 
 async function gatedPage(storage = memoryStorage(), docs: Row[] | null = [{ id: 'd', title: 'Plan', body: ['para', 'x'] }], server = strictDocs()) {
@@ -6912,4 +7013,80 @@ for (const ending of ['logout', 'close'] as const) test(ending === 'logout'
   await Promise.all(Array.from({ length: UNDO_SIDE_BY_SIDE }, next))
   if (ending === 'logout') assert.deepEqual(stored, [])
   else assert.ok(back > 0)
+})
+
+async function behindOneRequest(refuses: (mutations: SentMutation[], bytes: number) => number | null, issues = 100) {
+  const server = fakeServer()
+  for (let i = 0; i < issues; i++) server.mutate([{ mutationId: `seed-${i}`, op: 'put', collection: 'issues', id: `ENG-${i}`, data: { id: `ENG-${i}`, title: 'Old' } }])
+  let release = () => {}
+  const held = new Promise<void>(resolve => { release = resolve })
+  let first = true
+  const sizes: number[] = []
+  const counts: number[] = []
+  const { client, store } = open({ ...server, fetch: async (url: string, init: Init = {}) => {
+    if (!url.endsWith('/sync/mutations')) return server.fetch(url, init)
+    if (first) {
+      first = false
+      await held
+      return server.fetch(url, init)
+    }
+    const { mutations } = JSON.parse(init.body as string) as MutationsBody
+    const bytes = new TextEncoder().encode(init.body as string).length
+    sizes.push(bytes)
+    counts.push(mutations.length)
+    const status = refuses(mutations, bytes)
+    return status ? { status, ok: false, json: async () => ({ error: { code: 'x' } }) } : server.fetch(url, init)
+  } } as FakeServer, fakeStore({ ...base(), teams: [] } as never))
+  await client.start()
+  await tick()
+  const told: string[] = []
+  client.onRefused(m => told.push(m.id))
+  const change = (id: string, data: Data) => store.update(s => ({ issues: s.issues.map(issue => (issue.id === id ? { ...issue, ...data } : issue)) }))
+  if (first) { change('ENG-0', { status: 'todo' }); await tick() }
+  const saved = (field: string) => Array.from({ length: issues }, (_, i) => (server.records.get(`issues/ENG-${i}`) as unknown as { data: Data }).data[field] as string | undefined)
+  return { server, client, change, sizes, counts, told, saved, release: async () => { release(); await settled(client) } }
+}
+
+test('100 changes that together are larger than one request are all saved', async () => {
+  const LIMIT = 8_000_000
+  const page = await behindOneRequest((_, bytes) => (bytes > LIMIT ? 413 : null))
+  const texts = Array.from({ length: 100 }, (_, i) => `${i} ` + 'ă'.repeat(50_000))
+  for (const [i, description] of texts.entries()) page.change(`ENG-${i}`, { description })
+  await page.release()
+  assert.deepEqual([page.saved('description').every((text, i) => text === texts[i]), page.client.pendingCount(), page.told], [true, 0, []])
+  assert.ok(page.sizes.every(bytes => bytes <= LIMIT), 'the page itself keeps each request small enough')
+  assert.ok(page.sizes.length <= 5, 'and still sends many changes at once')
+  page.client.stop()
+})
+
+test('a request refused for its size goes again in smaller ones, in order, and only a change that is too large alone is refused', async () => {
+  const page = await behindOneRequest((_, bytes) => (bytes > 20_000 ? 413 : null), 40)
+  const order: string[] = []
+  for (let i = 0; i < 40; i++) page.change(`ENG-${i}`, { title: `${i} ` + 'x'.repeat(i === 17 ? 30_000 : 3_000) })
+  for (let i = 0; i < 40; i++) page.change(`ENG-${i}`, { title: `Newest ${i}` })
+  page.change('ENG-17', { status: 'done' })
+  await page.release()
+  for (const { id, data } of page.server.log) if ((data as Data)?.['title'] !== 'Old' && id === 'ENG-3') order.push(String((data as Data)['title']).slice(0, 8))
+  assert.deepEqual(page.saved('title'), Array.from({ length: 40 }, (_, i) => `Newest ${i}`))
+  assert.deepEqual([page.saved('status')[17], page.told, page.client.pendingCount(), order.at(-1)], ['done', ['ENG-17'], 0, 'Newest 3'])
+  assert.ok(page.sizes.length < 60, `it ends after ${page.sizes.length} requests`)
+  page.client.stop()
+})
+
+test('one change the server cannot read takes no other change of its request with it', async () => {
+  const page = await behindOneRequest(mutations => (mutations.some(m => m.id === 'ENG-61' && m.data?.['title'] === 'Bad') ? 400 : null))
+  for (let i = 0; i < 100; i++) page.change(`ENG-${i}`, { title: i === 61 ? 'Bad' : `New ${i}` })
+  await page.release()
+  assert.deepEqual(page.saved('title'), Array.from({ length: 100 }, (_, i) => (i === 61 ? 'Old' : `New ${i}`)))
+  assert.deepEqual([page.told, page.client.pendingCount()], [['ENG-61'], 0])
+  assert.ok(page.counts.length < 25, `it ends after ${page.counts.length} requests`)
+  page.client.stop()
+})
+
+test('a refusal that is not about one change ends the request as it is, without a request for each', async () => {
+  const page = await behindOneRequest(() => 404, 10)
+  for (let i = 0; i < 10; i++) page.change(`ENG-${i}`, { title: `New ${i}` })
+  await page.release()
+  assert.deepEqual([page.counts.length, page.client.pendingCount()], [1, 0])
+  page.client.stop()
 })

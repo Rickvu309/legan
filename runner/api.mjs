@@ -22,7 +22,7 @@ const OLD_REFUSALS = new Set([
   'pairing_code_invalid', 'too_many_tries',
   'invalid_artifact', 'file_too_large', 'unknown_file',
   'events_too_large', 'event_too_large', 'events_out_of_order', 'events_gap', 'events_after_end',
-  'proxy_off', 'grant_refused', 'account_expired', 'account_signed_out', 'account_changed', 'account_disconnected',
+  'proxy_off', 'grant_refused', 'account_expired', 'account_signed_out', 'account_changed', 'account_unasked', 'account_unnamed', 'account_disconnected',
   'machine_revoked', 'machine_offline', 'machine_paused', 'timed_out',
 ])
 
@@ -163,7 +163,7 @@ export function createApi({ server, token, log = () => {} }) {
     origin,
     pair: ({ code, name, os, previousToken }) => send('POST', '/api/runner/pair', answer => word(answer?.token) && word(answer.machineId), { json: { code, name, os, ...(previousToken && { previousToken }) } }),
     me: ({ timeout } = {}) => send('GET', '/api/runner/me', answer => word(answer?.machineId), { timeout }),
-    forget: () => send('DELETE', '/api/runner/me', nothing),
+    forget: options => send('DELETE', '/api/runner/me', nothing, options),
     poll,
     checked: json => send('POST', '/api/runner/checks', nothing, { json }),
     accounts: () => send('GET', '/api/runner/accounts', answer => Array.isArray(answer?.accounts)),
@@ -180,6 +180,7 @@ export function createApi({ server, token, log = () => {} }) {
       offer: json => send('POST', '/api/runner/hub/offer', answer => word(answer?.state), { json }),
       answer: json => send('POST', '/api/runner/hub/answer', answer => word(answer?.state), { json }),
       usage: json => send('POST', '/api/runner/hub/usage', fine, { json }),
+      used: json => send('POST', '/api/runner/hub/used', fine, { json }),
     },
     events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, noted, { json: { leaseToken, events }, timeout }),
     names: (runId, leaseToken, signal) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/names`, answer => Array.isArray(answer?.files), { json: { leaseToken }, signal }),

@@ -2,9 +2,9 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, matchesGlob, posix, resolve } from 'node:path'
+import { readSyntax } from './parse.mjs'
 
 const requireApp = createRequire(join(import.meta.dirname, '../app/package.json'))
-const { parseSync } = requireApp('oxc-parser')
 const YAML = requireApp('yaml')
 
 const REGISTRY = 'ci/nx/projects.json'
@@ -39,12 +39,11 @@ const readYaml = path => existsSync(path) ? YAML.parse(readFileSync(path, 'utf8'
 const literal = text => /^(['"`])([^'"`$]*)\1$/.exec(text.trim())?.[2]
 
 function specifiers(file, src) {
-  const { module } = parseSync(file, src)
-  return [
+  return readSyntax(file, src, ({ module }) => [
     ...module.staticImports.map(i => i.moduleRequest),
     ...module.staticExports.flatMap(e => e.entries.map(x => x.moduleRequest).filter(Boolean)),
     ...module.dynamicImports.map(d => ({ start: d.moduleRequest.start, value: literal(src.slice(d.moduleRequest.start, d.moduleRequest.end)) })),
-  ].filter(r => r.value)
+  ].filter(r => r.value).map(({ start, value }) => ({ start, value })))
 }
 
 function packsOf(root, files) {

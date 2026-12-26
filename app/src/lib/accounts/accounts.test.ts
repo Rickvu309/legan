@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, AiSource, Computer, WorkKind } from '../../../../shared/index.ts'
-import { accountsOf, choicesFor } from './accounts.ts'
+import { accountsOf, choicesFor, namesApart } from './accounts.ts'
 
 const LAPTOP: Computer = {
   id: 'laptop', name: 'Laptop', os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-24T10:00:00.000Z', runnerVersion: '0.2.58', updateAvailable: false,
@@ -48,6 +48,38 @@ test('two addresses with one name are told apart by their computer, and one on W
   assert.deepEqual(labels([LAPTOP, DESKTOP]), ['Claude Code, t•••@k•••.com', 'Claude Code, Team gateway on Laptop', 'Claude Code, Team gateway on Desktop'])
   assert.deepEqual(labels([LAPTOP]), ['Claude Code, t•••@k•••.com', 'Claude Code, Team gateway'])
   assert.deepEqual(labels([LAPTOP, { ...DESKTOP, os: 'Windows 11' }]), ['Claude Code, t•••@k•••.com', 'Claude Code, Team gateway'])
+})
+
+test('two addresses with one name on computers with one name are told apart by the system of their computer', () => {
+  const second = { ...gateway, id: 'asrc_two', machine: 'desktop', source: 'asrc_two/1' }
+  const labels = choicesFor('chat', listOf([gateway, second], [LAPTOP, { ...DESKTOP, name: 'Laptop', os: 'Ubuntu 24.04' }])).map(one => one.label)
+  assert.deepEqual(labels.slice(1), ['Claude Code, Team gateway on Laptop, macOS 16.2', 'Claude Code, Team gateway on Laptop, Ubuntu 24.04'])
+})
+
+test('computers with one name are told apart by what differs: the system, when Legan last heard from them, the programs, and last a number', () => {
+  const now = new Date('2026-12-24T10:05:00.000Z')
+  const says = (...computers: Partial<Computer>[]) => [...namesApart(computers.map((changes, i) => ({ ...LAPTOP, id: `c${i}`, ...changes })), { now }).values()]
+  const off = { status: 'offline' } as const
+  assert.deepEqual(says({}, { name: 'Desktop' }), ['Laptop', 'Desktop'])
+  assert.deepEqual(says({}, { os: 'Ubuntu 24.04' }, { name: 'Desktop' }), ['Laptop, macOS 16.2', 'Laptop, Ubuntu 24.04', 'Desktop'])
+  assert.deepEqual(says({}, { ...off, lastSeenAt: '2026-12-24T07:00:00.000Z' }, { os: 'Ubuntu 24.04' }), ['Laptop, macOS 16.2, online', 'Laptop, macOS 16.2, last seen 3 hours ago', 'Laptop, Ubuntu 24.04'])
+  assert.deepEqual(says({ ...off, lastSeenAt: null }, { ...off, lastSeenAt: '2026-12-20T12:00:00.000Z' }), ['Laptop, not connected yet', 'Laptop, last seen Dec 20'])
+  assert.deepEqual(says({}, { agents: [LAPTOP.agents[0]!] }), ['Laptop, Claude Code and Codex', 'Laptop, Claude Code'])
+  assert.deepEqual(says({}, { name: 'Desktop' }, { lastSeenAt: '2026-12-24T10:04:00.000Z' }), ['Laptop (1)', 'Desktop', 'Laptop (2)'])
+})
+
+test('the number of a computer is the same where its last contact is left out', () => {
+  const list = [{ ...LAPTOP, status: 'offline' as const }, LAPTOP, LAPTOP].map((one, i) => ({ ...one, id: `c${i}` }))
+  assert.deepEqual([...namesApart(list, { now: new Date('2026-12-24T13:00:00.000Z') }).values()], ['Laptop, last seen 3 hours ago', 'Laptop, online (2)', 'Laptop, online (3)'])
+  assert.deepEqual([...namesApart(list, { seen: false }).values()], ['Laptop (1)', 'Laptop (2)', 'Laptop (3)'])
+})
+
+test('the same accounts say how long ago a computer was last seen at the moment the choices are made', () => {
+  const list = [LAPTOP, { ...DESKTOP, name: 'Laptop', lastSeenAt: '2026-12-24T07:00:00.000Z' }].map(one => ({ ...one, status: 'offline' as const }))
+  const accounts = listOf([gateway, { ...gateway, id: 'asrc_two', machine: 'desktop', source: 'asrc_two/1' }], list)
+  const labels = (now: string) => choicesFor('chat', accounts, null, new Date(now)).slice(1).map(one => one.label)
+  assert.deepEqual(labels('2026-12-24T10:05:00.000Z'), ['Claude Code, Team gateway on Laptop, last seen 5 minutes ago', 'Claude Code, Team gateway on Laptop, last seen 3 hours ago'])
+  assert.deepEqual(labels('2026-12-24T12:00:00.000Z'), ['Claude Code, Team gateway on Laptop, last seen 2 hours ago', 'Claude Code, Team gateway on Laptop, last seen 5 hours ago'])
 })
 
 test('each kind of work lists only what it can use', () => {

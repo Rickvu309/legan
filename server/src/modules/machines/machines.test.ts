@@ -42,9 +42,9 @@ async function setup(options: TestPlatformOptions = {}) {
       ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
       ...(init.signal ? { signal: init.signal } : {}),
     })
-  const pair = async (accountId: AccountId, name = 'Quan laptop') => {
+  const pair = async (accountId: AccountId, name = 'Quan laptop', os = 'Ubuntu 24.04') => {
     const { code } = await machinesHandle.createPairingCode(accountId)
-    const res = await request('POST', '/api/runner/pair', { body: { code, name, os: 'Ubuntu 24.04' } })
+    const res = await request('POST', '/api/runner/pair', { body: { code, name, os } })
     assert.equal(res.status, 200)
     return { code, ...((await res.json()) as { token: string; machineId: ReturnType<typeof newId<'mach'>> }) }
   }
@@ -229,6 +229,19 @@ test('an agent older than Legan can use is kept as outdated, and a problem the r
   assert.equal(await problems('claude', '2.0.30'), 'outdated')
   assert.equal(await problems('claude', '2.1.318'), 'outdated')
   assert.equal(await problems('claude', '2.1.319'), undefined)
+})
+
+test('the oldest Codex that Legan uses depends on the system of the computer', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  for (const [os, oldest, before] of [['macOS 15.2', '0.156.0', '0.155.9'], ['Ubuntu 24.04', '0.139.0', '0.138.9']] as const) {
+    const { token, machineId } = await pair(account, os, os)
+    for (const [version, problem] of [[oldest, undefined], [before, 'outdated']] as const) {
+      await poll(token, { agents: [{ id: 'codex', name: 'Codex', version, model: null }], running: [] })
+      assert.equal((await handle.get(account, machineId))?.agents[0]?.problem, problem, `${os} ${version}`)
+    }
+  }
 })
 
 test('a poll keeps the agents the runner reports and refuses a malformed list', async () => {

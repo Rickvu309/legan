@@ -89,12 +89,12 @@ function Stale({ review: { stale, decideOne } }: { review: Review }) {
       <h2>Written for older text</h2>
       <p>The text changed after {stale.length === 1 ? 'this was' : 'these were'} suggested, so {stale.length === 1 ? 'it doesn’t' : 'they don’t'} fit any more. Copy what you need, then reject.</p>
       <ul>
-        {stale.map(({ change }) => {
+        {stale.map(({ change }, i) => {
           const removes = change.part !== 'title' && !change.after
           return (
             <li key={change.id}>
               <span className="doc-stale-text">{removes && 'Remove: '}{textOf(change) || 'An empty line'}</span>
-              <Button size="sm" kind="ghost" aria-label={`Reject: ${textOf(change).slice(0, 60)}`} data-act="stale" onClick={() => void decideOne('reject', change.id)}>Reject</Button>
+              <Button size="sm" kind="ghost" aria-label={`Reject${stale.length > 1 ? ` ${i + 1} of ${stale.length}` : ''}: ${textOf(change).slice(0, 60)}`} data-act="stale" onClick={() => void decideOne('reject', change.id)}>Reject</Button>
             </li>
           )
         })}

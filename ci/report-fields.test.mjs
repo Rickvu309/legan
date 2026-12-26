@@ -11,8 +11,9 @@ const { parseSync } = createRequire(join(import.meta.dirname, '../app/package.js
 
 const POLL = 'server/src/modules/machines/poll.ts'
 const HUBS = 'server/src/modules/machines/hubs.ts'
+const HUB_USES = 'server/src/modules/machines/hub-uses.ts'
 const READERS = [
-  POLL, HUBS,
+  POLL, HUBS, HUB_USES,
   'server/src/modules/machines/accounts.ts', 'server/src/modules/machines/left.ts', 'server/src/modules/machines/network.ts', 'server/src/modules/machines/own-sources.ts', 'server/src/modules/machines/sources.ts',
 ]
 const LEFT_OUT = []
@@ -79,7 +80,7 @@ function readerOf(read) {
 
 const readServer = () => {
   const reader = readerOf(path => readFileSync(resolve(import.meta.dirname, '..', path), 'utf8'))
-  const fields = [...reader.fields(POLL, 'pollBody'), ...reader.fields(HUBS, 'fieldSchema', 'hub.'), ...reader.fields(HUBS, 'reportSchema', 'hub.state.')]
+  const fields = [...reader.fields(POLL, 'pollBody'), ...reader.fields(HUBS, 'fieldSchema', 'hub.'), ...reader.fields(HUBS, 'reportSchema', 'hub.state.'), ...reader.fields(HUB_USES, 'fieldSchema', 'hub.')]
   return { used: [...reader.used], fields: [...new Set([...fields, ...hubFields()])].sort() }
 }
 const hubFields = () => [...readFileSync(resolve(import.meta.dirname, '..', HUBS), 'utf8').matchAll(/\bfield\.data(?:\.(\w+)|\['(\w+)'\])/g)].map(([, name, quoted]) => `hub.${name ?? quoted}`)

@@ -55,6 +55,9 @@ test('many rows that need the person leave room for what is working', () => {
 test('a title is one line of at most 120 characters with no address, and a file name stays', () => {
   assert.equal(safeTitle('Memo\r\n\u2028for  A'), 'Memo for A')
   assert.equal(safeTitle('x'.repeat(500)).length, 120)
+  assert.equal(safeTitle(`${'x'.repeat(100)} Sales plan for all teams`), `${'x'.repeat(100)} Sales plan for all…`)
+  assert.equal(safeTitle('Plan 👨‍👩‍👧‍👦 day, 👩🏽‍🚀 and ❤️‍🔥'), 'Plan 👨‍👩‍👧‍👦 day, 👩🏽‍🚀 and ❤️‍🔥')
+  assert.equal(safeTitle('Pl\u200dan\u200d 👩\u200dday'), 'Pl an 👩 day')
   for (const address of ['https://evil.example/a?b=c', 'evil.example', 'www.evil.example/a', 'an@evil.example', 'evil.example/memo.docx']) assert.equal(safeTitle(`See ${address} now`), 'See [link] now')
   assert.equal(safeTitle('Check memo.docx'), 'Check memo.docx')
   assert.equal(safeTitle('/stop, then “/pause week” and 1/2 or and/or'), '∕stop, then “∕pause week” and 1/2 or and/or')
@@ -106,7 +109,7 @@ const chatNeed = (id: string, title: string) => ({ id, reason: 'finished' as con
 
 test('work without an id says so, and its title stands in quotes', () => {
   const prompt = promptOf(context({ now: { at, needs: [chatNeed('a', 'Before'), chatNeed('b', ''), chatNeed('c', 'ABC-9 failed'), { ...chatNeed('d', 'Two new requirements suggested'), behind: { issues: [], documents: [] } }, { ...chatNeed('e', 'Client memo'), key: 'ABC-12' }] } }), mark)
-  assert.match(prompt, /\nDone lately\n- a chat, no id, “Before”: finished\n- a chat, no id, “Untitled”: finished\n- a chat, no id, “ABC-9 failed”: finished\n- no id, “Two new requirements suggested”: finished\n- ABC-12 Client memo: finished\n/)
+  assert.match(prompt, /\nTo check\n- a chat, no id, “Before”: finished, ready to check\n- a chat, no id, “Untitled”: finished, ready to check\n- a chat, no id, “ABC-9 failed”: finished, ready to check\n- no id, “Two new requirements suggested”: finished, ready to check\n- ABC-12 Client memo: finished, ready to check\n/)
 })
 
 for (const [notice, said] of Object.entries({ needs_you: 'waited for the person', finished: 'was finished', failed: 'failed and stopped', due: 'was due' })) {

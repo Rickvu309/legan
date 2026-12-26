@@ -1,4 +1,4 @@
-import { HttpError, type AccountId, type FileId, type Platform, type Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type FileId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import { modelName, type MachineChange, type MachineRef, type MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle, RunView, StartInput } from '../runs/index.ts'
@@ -34,6 +34,8 @@ const reasonFor = (error: unknown, attempt: number): string | undefined => {
 
 const STOPPED = 'stopped'
 
+export const ENDED_BY = (command: string): string => `coalesce(outcome, '{}') || jsonb_strip_nulls(jsonb_build_object('stopped', ${command}::text, 'waitedFor', waits_for))`
+
 export const ITEM = '{item}'
 
 const whyStopped = (messages: number): string => {
@@ -58,7 +60,7 @@ export type Started = { run: RunView | null; busy: boolean; blockedBy: string | 
 
 export const NOT_STARTED: Started = { run: null, busy: false, blockedBy: null }
 
-export type NextStep = { accountId: AccountId; workItemId: string }
+export type NextStep = { accountId: AccountId; workItemId: string; converts?: boolean }
 
 type Waiting = { id: string; wordless: boolean; step: string | null }
 
@@ -70,7 +72,7 @@ type Begun = Started & { refused?: string; causes?: string[] }
 
 type Refused = { accountId: AccountId; workItemId: string; inboundId: string }
 
-type Deps = { platform: Platform; records: WorkspaceHandle; stored: Pick<FilesHandle, 'meta'>; work: RunsHandle; kinds: Channels; computers: Pick<MachinesHandle, 'get' | 'onChange'>; onSettledLate: (accountId: AccountId, runId: string) => Promise<void>; onRefused: (tx: Tx, refused: Refused) => Promise<void> }
+type Deps = { platform: Platform; records: WorkspaceHandle; stored: Pick<FilesHandle, 'meta'>; work: RunsHandle; kinds: Channels; computers: Pick<MachinesHandle, 'get' | 'onChange'>; onSettledLate: (accountId: AccountId, run: RunView) => Promise<void>; onRefused: (tx: Tx, refused: Refused) => Promise<void> }
 
 export type Steps = ReturnType<typeof createSteps>
 
@@ -97,8 +99,8 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
     for (const { waits_for: workItemId } of rows) await outbox.add(tx, NEXT_TOPIC, `${machineId}:${workItemId}`, { accountId, workItemId } satisfies NextStep)
   })
 
-  async function wait(inboundId: string, workItemId: string, wordless: boolean): Promise<void> {
-    await db.query("update channels_inbound set waits_for = $2, wordless = $3, outcome = outcome - 'why' where id = $1 and run_id is null", [inboundId, workItemId, wordless])
+  async function wait(inboundId: string, workItemId: string, wordless: boolean, q: Queryable = db): Promise<void> {
+    await q.query("update channels_inbound set waits_for = $2, wordless = $3, outcome = outcome - 'why' where id = $1 and run_id is null and outcome->>'stopped' is null", [inboundId, workItemId, wordless])
   }
 
   async function waiting(accountId: AccountId, workItemId: string): Promise<{ messages: number; starting: number }> {
@@ -109,8 +111,8 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
     return rows[0] ?? { messages: 0, starting: 0 }
   }
 
-  async function isAskedAbout(accountId: AccountId, workItemId: string, inboundId: string): Promise<boolean> {
-    const { rows } = await db.query<Waiting>("select id, wordless, step from channels_inbound where account_id = $1 and waits_for = $2 and status <> 'failed' order by seq for share", [accountId, workItemId])
+  async function isAskedAbout(accountId: AccountId, workItemId: string, inboundId: string, q: Queryable = db): Promise<boolean> {
+    const { rows } = await q.query<Waiting>("select id, wordless, step from channels_inbound where account_id = $1 and waits_for = $2 and status <> 'failed' order by seq", [accountId, workItemId])
     const at = rows.findIndex(row => row.id === inboundId)
     if (at < 0 || rows[at]?.step) return true
     const answers = rows.flatMap((row, i) => (row.wordless ? [] : [{ taken: row.step !== null, later: i > at }]))
@@ -263,7 +265,9 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
       await records.linkActivity(accountId, ORIGIN, { mutationId: `channels:${id}:activity-run:${run.id}`, id: `act-${id}`, session: run.sessionId, run: run.id })
     }
     const { id: runId } = run
-    await db.tx(async tx => {
+    const isStopped = await db.tx(async tx => {
+      const { rows } = await tx.query<{ stopped: boolean }>("select outcome->>'stopped' is not null as stopped from channels_inbound where id = any($1) order by seq for update", [ids])
+      if (rows.some(row => row.stopped)) return true
       await tx.query(
         'insert into channels_runs (run_id, account_id, work_item_id, inbound_id, created_at) values ($1, $2, $3, $4, $5) on conflict do nothing',
         [runId, accountId, workItemId, last, clock.now()],
@@ -271,8 +275,13 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
       await tx.query('update channels_inbound set run_id = $2, waits_for = null, step = null where id = any($1)', [ids, runId])
       const { rowCount: unasked } = await tx.query("select 1 from channels_inbound where account_id = $1 and waits_for = $2 and wordless and outcome->>'quiet' = 'true' limit 1", [accountId, workItemId])
       if (unasked) await lookAtQuiet(platform, tx, accountId)
+      return false
     })
-    if (SETTLED.has(run.state)) await onSettledLate(accountId, run.id)
+    if (isStopped) {
+      await work.stop(accountId, runId)
+      return { ...NOT_STARTED, refused: STOPPED, causes: ids }
+    }
+    if (SETTLED.has(run.state)) await onSettledLate(accountId, run)
     return { run, busy: false, blockedBy: null }
   }
 
@@ -305,7 +314,7 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
     const known = rows[0]?.run_id
     if (known) {
       const run = await work.get(accountId, known as RunView['id'])
-      if (run && SETTLED.has(run.state)) await onSettledLate(accountId, run.id)
+      if (run && SETTLED.has(run.state)) await onSettledLate(accountId, run)
       return { run, busy: false, blockedBy: null }
     }
     if (!rows[0]?.waits) return NOT_STARTED
@@ -353,16 +362,12 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
     return hidden ? step.last : null
   }
 
-  async function letGo(accountId: AccountId, { items, channels }: { items: string[]; channels: string[] }): Promise<string[]> {
-    const { rows } = await db.query<{ work_item_id: string }>(
-      `with gone as (
-         update channels_inbound i set waits_for = null, step = null from channels_inbound was
-         where was.id = i.id and i.account_id = $1 and i.waits_for is not null and not i.wordless and (i.waits_for = any($2) or i.channel = any($3))
-         returning was.waits_for, was.seq)
-       select waits_for as work_item_id from gone group by waits_for order by max(seq) desc`,
-      [accountId, items, channels],
+  async function letGo(accountId: AccountId, { items, channels, before, command }: { items: string[]; channels: string[]; before: string; command: string }): Promise<void> {
+    await db.query(
+      `update channels_inbound set waits_for = null, step = null, outcome = ${ENDED_BY('$5')}
+       where account_id = $1 and waits_for is not null and not wordless and (waits_for = any($2) or channel = any($3)) and seq < $4`,
+      [accountId, items, channels, before, command],
     )
-    return rows.map(row => row.work_item_id)
   }
 
   return { isPrivate, wait, waiting, isAskedAbout, startWith, startNext, letGo }

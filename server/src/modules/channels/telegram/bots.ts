@@ -5,6 +5,8 @@ import { TelegramError, telegramApi, type TelegramApi } from './telegram-api.ts'
 export const TOKEN_SHAPE: RegExp = /^\d{3,20}:[A-Za-z0-9_-]{20,100}$/
 export const HOOK_PATTERN: RegExp = /^[A-Za-z0-9_-]{32}$/
 const CONNECT_TIMEOUT_MS = 10_000
+const LOOK_TIMEOUT_MS = 3000
+const LOOK_KEPT_MS = 60_000
 const UPDATES = 2
 const HOUR_MS = 60 * 60_000
 const DAY_MS = 24 * HOUR_MS
@@ -24,6 +26,8 @@ export type TelegramBot = {
 }
 
 export type TelegramState = { available: false } | { available: true; bot: TelegramBot | null }
+
+export type Points = 'here' | 'elsewhere' | 'unknown'
 
 export type Hook = { accountId: AccountId; botId: number; username: string; chatId: number | null; userId: number | null; startCode: string | null; secretHashes: string[]; connectedAt: Date }
 
@@ -49,6 +53,7 @@ type BotRow = {
 
 export type Bots = {
   state(accountId: AccountId): Promise<TelegramState>
+  points(accountId: AccountId): Promise<Points>
   connect(accountId: AccountId, token: string): Promise<TelegramBot>
   disconnect(accountId: AccountId): Promise<'told' | 'not_told' | null>
   byHook(hookId: string): Promise<Hook | null>
@@ -97,6 +102,8 @@ function view(k: Uint8Array, row: BotRow): TelegramBot {
 
 const hookPath = (hookId: string) => `/api/channels/telegram/hook/${hookId}`
 
+const pointsHere = async (bot: TelegramApi, hookId: string): Promise<boolean> => (await bot.webhookUrl()).endsWith(hookPath(hookId))
+
 const lockAccount = (accountId: AccountId) => `channels.telegram.account.${accountId}`
 
 const lockBot = (botId: number) => `channels.telegram.bot.${botId}`
@@ -107,6 +114,19 @@ export function createBots(platform: Platform): Bots {
   const key = () => c.tokenKey?.reveal() ?? null
   const api = (token: string, timeoutMs?: number) => telegramApi(c.telegramApiUrl, token, timeoutMs)
   const hookUrl = (hookId: string) => `${platform.config.siteOrigin}${hookPath(hookId)}`
+
+  const looks = new Map<string, { until: number; points: Promise<Points> }>()
+
+  async function look(k: Uint8Array, row: BotRow): Promise<Points> {
+    const token = tokenOf(k, row)
+    if (!token) return 'unknown'
+    try {
+      return (await pointsHere(api(token, LOOK_TIMEOUT_MS), row.hook_id)) ? 'here' : 'elsewhere'
+    } catch (error) {
+      log.warn('channels.telegram_look_failed', { accountId: row.account_id, botId: row.bot_id, status: error instanceof TelegramError ? error.status : null })
+      return 'unknown'
+    }
+  }
 
   async function retire(k: Uint8Array, row: BotRow, why: string): Promise<boolean> {
     const token = tokenOf(k, row)
@@ -163,7 +183,7 @@ export function createBots(platform: Platform): Bots {
     const bot = api(token, CONNECT_TIMEOUT_MS)
     const secret = hookSecret(k, hookId)
     try {
-      if (!(await bot.webhookUrl()).endsWith(hookPath(hookId))) {
+      if (!(await pointsHere(bot, hookId))) {
         log.warn('channels.telegram_renew_skipped', { accountId, botId, reason: 'points_elsewhere' })
         await lookAgain(DAY_MS)
         return null
@@ -188,6 +208,20 @@ export function createBots(platform: Platform): Bots {
       const { rows } = await db.query<BotRow>('select * from channels_telegram_bots where account_id = $1', [accountId])
       const row = rows[0]
       return { available: true, bot: row ? view(k, row) : null }
+    },
+
+    async points(accountId) {
+      const k = key()
+      if (!k) return 'unknown'
+      const row = (await db.query<BotRow>('select * from channels_telegram_bots where account_id = $1', [accountId])).rows[0]
+      if (!row) return 'unknown'
+      const now = clock.now().getTime()
+      for (const [hookId, { until }] of looks) if (until <= now) looks.delete(hookId)
+      const kept = looks.get(row.hook_id)
+      if (kept) return kept.points
+      const points = look(k, row)
+      looks.set(row.hook_id, { until: now + LOOK_KEPT_MS, points })
+      return points
     },
 
     async connect(accountId, given) {

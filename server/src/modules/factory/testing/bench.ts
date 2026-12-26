@@ -18,8 +18,10 @@ afterEach(() => Promise.all(closers.splice(0).map(close => close())))
 export const BODY = [{ id: 'b1', type: 'p', text: 'Nhắc khách hàng trước hạn nộp hồ sơ.' }]
 export const CRITERIA = [{ id: 'c1', text: 'A client gets one reminder three days before the deadline.' }]
 
+export const withFactory = (module: Module<object> = factory): Module[] => [identity, workspace, files, machines, runs, decks, documents, module]
+
 export async function setup(module: Module<object> = factory, options: TestPlatformOptions = {}) {
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, module], options)
+  const { app, platform } = await testApp(withFactory(module), options)
   closers.push(() => platform.close())
   let turns = 0
   const call = async <T>(who: TestSignIn, method: string, path: string, body?: unknown) => {

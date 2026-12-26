@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import JSZip from 'jszip'
-import type { Module, RunId } from '../../platform/index.ts'
+import type { FileId, Module, RunId } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
-import { files } from '../files/index.ts'
+import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
@@ -25,12 +25,12 @@ const toolsOf = (spec: RunSpec): Tools => {
 }
 
 async function setup(engine: { on?: boolean } = {}) {
-  let h: { records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle; documents: DocumentsHandle } | undefined
+  let h: { records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle; documents: DocumentsHandle; files: FilesHandle } | undefined
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
     start(_platform, use) {
-      h = { records: use(workspace), machines: use(machines), runs: use(runs), documents: use(documents) }
+      h = { records: use(workspace), machines: use(machines), runs: use(runs), documents: use(documents), files: use(files) }
       return {}
     },
   }
@@ -1034,8 +1034,19 @@ const held = async (kind: 'slides' | 'text', id: string) => {
     return []
   }
   const work = () => s.start('Change the slides', { sessionId: `ses-${id}`, issueId: `OPEN-${id}` })
+  const talk = () => s.start('Change it', { sessionId: `ses-${id}`, documentId: doc })
   const remove = () => writeAll({ op: 'delete', collection: 'documents', id: doc })
-  return { doc, data, change, work, remove }
+  return { doc, data, change, work, talk, remove }
+}
+
+type Line = { id: string; runId?: string; type: string; body?: string; about?: string; at: string; attach?: { fileId: string; name: string }[] }
+const linesOf = async (id: string, runId: string) =>
+  (((await s.records.get<string>(s.browser.accountId, 'agentSessions', `ses-${id}`))?.data?.['activities'] ?? []) as Line[]).filter(line => line.runId === runId && line.about === 'result')
+let deliveries = 0
+const settlesAgain = async (run: RunView, state: 'lost' | 'done', times = 1) => {
+  const payload = { runId: run.id, accountId: s.browser.accountId, sessionId: run.sessionId, state, issueId: run.issueId, documentId: run.documentId }
+  for (let i = 0; i < times; i++) await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'runs.settled.documents', `${run.id}:again-${++deliveries}`, payload))
+  await s.platform.outbox.drain()
 }
 
 const failures = () => s.platform.logs.filter(entry => entry['event'] === 'outbox.handler_failed').length
@@ -1125,6 +1136,35 @@ for (const [kind, named] of [['slides', 'a deck'], ['text', 'a text']] as const)
     const told = await commentsOf(run.id)
     assert.deepEqual(told.map(entry => entry['text']), [CUT_OFF[kind]])
     assert.deepEqual(attached(told[0]), draft.map(fileId => [fileId, 'report.md']))
+  })
+
+  for (const later of ['stay', 'are gone'] as const) test(`${named} deleted while Legan changes it without a work item is told in one line of the conversation, also when the computer is lost and comes back and the earlier files ${later}`, async () => {
+    const id = `${kind}-talk-${later === 'stay' ? 'stay' : 'gone'}`
+    const one = await held(kind, id)
+    const run = await one.talk()
+    const spec = await s.claim()
+    const draft = await one.change(spec, { draft: true })
+    await one.remove()
+    const [before, failed] = [await everyDocument(), failures()]
+    await loses()
+    assert.equal((await s.runs.get(s.browser.accountId, run.id as RunId))?.state, 'lost')
+    const [lost, ...beside] = await linesOf(id, run.id)
+    assert.deepEqual([lost?.body, attached(lost), beside], [CUT_OFF[kind], draft.map(fileId => [fileId, 'report.md']), []])
+    await settlesAgain(run, 'lost')
+    assert.deepEqual(await linesOf(id, run.id), [lost])
+
+    if (later === 'are gone') for (const fileId of draft) await s.files.remove(s.browser.accountId, fileId as FileId)
+    s.platform.clock.advance(1000)
+    const whole = kind === 'text' ? [await upload(spec, 'report.md', 'Nine, ten and eleven.\n', false)] : []
+    await s.report(spec, { type: 'done', text: 'Done.', files: whole })
+    assert.equal((await s.runs.get(s.browser.accountId, run.id as RunId))?.state, 'done')
+    const [told, ...more] = await linesOf(id, run.id)
+    const kept = later === 'stay' ? draft : []
+    assert.deepEqual([told?.body, attached(told), more], [kind === 'text' && later === 'stay' ? BOTH : DROPPED[kind], [...whole.map(fileId => [fileId, 'report.md']), ...kept.map(fileId => [fileId, 'draft of report.md'])], []])
+    assert.ok(told && lost && told.at > lost.at)
+    await settlesAgain(run, 'done', 2)
+    assert.deepEqual(await linesOf(id, run.id), [told])
+    assert.deepEqual([await everyDocument(), failures(), await commentsOf(run.id)], [before, failed, []])
   })
 }
 

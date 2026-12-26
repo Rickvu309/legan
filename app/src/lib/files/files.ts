@@ -1,3 +1,6 @@
+import type { MaxFileBytes } from '../../../../shared/index.ts'
+import { PDF_PAGES } from './pdfPages.ts'
+
 type FileKind = 'docx' | 'pdf' | 'xlsx' | 'pptx' | 'md' | 'txt' | 'img'
 
 type Tone = 'pending' | 'error'
@@ -5,8 +8,6 @@ type Tone = 'pending' | 'error'
 type FileNote = { tone: Tone; text: string }
 
 type NoteInput = { kind?: string | null | undefined; text?: string | undefined; lineCount?: number | null | undefined; truncated?: boolean | undefined; reading?: boolean | undefined }
-
-type PreviewInput = { kind?: string | null | undefined; status: string; lines?: string[] | undefined; truncated?: boolean | undefined }
 
 const KB = 1024
 const MB = 1024 * KB
@@ -34,12 +35,18 @@ export function formatSize(bytes: unknown): string | null {
   return (bytes / MB).toFixed(1).replace(/\.0$/, '') + ' MB'
 }
 
+const MAX_FILE_BYTES: MaxFileBytes = 52_428_800
+export const MAX_FILE = { bytes: MAX_FILE_BYTES, size: formatSize(MAX_FILE_BYTES) }
+
 const count = (n: number): string => n.toLocaleString('en-US')
 
 export function fileNote({ kind, text, lineCount, truncated, reading }: NoteInput = {}): FileNote | null {
   if (reading) return { tone: 'pending', text: 'Reading the text…' }
   if (text === 'failed') return { tone: 'error', text: 'Couldn’t read the text. Open it and save it again as DOCX or PDF' }
+  if (text === 'waiting') return { tone: 'pending', text: 'Legan can’t read this file right now and will try again' }
+  if (text === 'unread') return { tone: 'error', text: 'Legan couldn’t read this file. Upload it again later' }
   if (text === 'unsupported') return { tone: 'error', text: 'Legan can’t read this kind of file. Save it as DOCX, XLSX, PPTX or PDF' }
+  if (text === 'none' && truncated) return { tone: 'pending', text: `No text in the first ${PDF_PAGES} pages` }
   if (text === 'none' && kind !== 'img') return { tone: 'pending', text: 'No text found, so Legan sees only its name' }
   if (truncated) return { tone: 'pending', text: lineCount ? `Legan reads only the first ${count(lineCount)} lines` : 'Legan reads only the start of this file' }
   return null
@@ -48,19 +55,4 @@ export function fileNote({ kind, text, lineCount, truncated, reading }: NoteInpu
 export function fileSubtitle(file: NoteInput & { size?: unknown }, { used = false }: { used?: boolean } = {}): string {
   const note = fileNote(file)
   return [formatSize(file.size), note?.text ?? (used ? 'used by Legan' : null)].filter(Boolean).join(', ')
-}
-
-const PREVIEW_LINES = 200
-
-export function previewText({ kind, status, lines = [], truncated }: PreviewInput): { lines: string[]; note: string | null } {
-  if (status === 'loading') return { lines: [], note: 'Reading the text…' }
-  if (status === 'error') return { lines: [], note: 'Couldn’t load the text. Close this and open it again.' }
-  if (status === 'failed') return { lines: [], note: 'Legan couldn’t read the text in this file, so it sees only its name. Open it, save it again as DOCX or PDF, and upload it.' }
-  if (status === 'unsupported') return { lines: [], note: 'Legan can’t read this kind of file, so it sees only its name. Save it as DOCX, XLSX, PPTX or PDF and upload it.' }
-  if (!lines.length) return { lines: [], note: kind === 'img' ? 'Legan gets this picture as it is. A picture has no text to show here.' : 'No text found in this file, so Legan sees only its name.' }
-  const shown = lines.slice(0, PREVIEW_LINES)
-  const parts: string[] = []
-  if (truncated) parts.push(`Legan reads only the first ${count(lines.length)} lines of this file.`)
-  if (shown.length < lines.length) parts.push(`Showing the first ${count(shown.length)} of ${count(lines.length)} lines.`)
-  return { lines: shown, note: parts.join(' ') || null }
 }

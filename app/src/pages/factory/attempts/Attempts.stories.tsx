@@ -7,6 +7,7 @@ import { getState, patch, update } from '../../../lib/store.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
 import { nowMs } from '../kit/clock.ts'
+import { sampleOrder } from '../work-orders/samples.ts'
 import { SAFE_AFTER_MS } from './useBuild.tsx'
 import { ORDER, THERE, answersAtOnce, at, attempt, check, evidence, review, show, slowAnswers, type Scene } from './samples.ts'
 
@@ -68,6 +69,29 @@ export const BuildOffline: Story = {
     await waitFor(() => expect(attempts()).toHaveLength(1))
   },
 }
+
+const waitsFor = (stage: 'ready' | 'canceled', asks: RegExp): Story => ({
+  ...page('/work-order/WO-1', { setup: () => {
+    show({ stage: 'ready', order: { blockedBy: ['wor-2'] } })
+    update(s => ({ workOrders: [...s.workOrders!, sampleOrder(2, stage)] }))
+  } }),
+  play: async ({ canvasElement }) => {
+    const next = await side(canvasElement)
+    const build = await next.findByRole('button', { name: 'Build' })
+    await waitFor(() => expect(build).toBeEnabled())
+    await userEvent.click(build)
+    const dialog = within(await screen.findByRole('dialog', { name: 'Build WO-1 before what it waits for?' }))
+    await waitFor(() => expect(dialog.getByText(asks)).toBeVisible())
+    await expect(attempts()).toHaveLength(0)
+    await userEvent.click(dialog.getByRole('button', { name: 'Build anyway' }))
+    await waitFor(() => expect(attempts()).toHaveLength(1))
+    await expect(attempts()[0]!.startedBefore).toEqual(['wor-2'])
+  },
+})
+
+export const BuildAnyway: Story = { ...waitsFor('ready', /isn’t delivered yet/), name: 'Build anyway starts a work order before the one it waits for' }
+
+export const BuildAnywayAfterACancel: Story = { ...waitsFor('canceled', /WO-1 waits for WO-2/), name: 'A work order that waits for a canceled one asks before it starts' }
 
 export const Blocked: Story = {
   ...scene({ stage: 'ready', computers: { status: 'offline' } }),
@@ -316,6 +340,25 @@ export const FailedAndStillBlocked: Story = {
   },
 }
 export const FailedOnTheAccountOnAPhone: Story = phone('failed-on-the-account')
+
+export const FailedWithAnAccountNobodyCouldCheck: Story = {
+  ...failed('account_unasked', 'Legan couldn’t check which account Claude Code on Workstation uses.', { target: THERE }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('Legan couldn’t check which account Claude Code uses on Workstation')).toBeVisible()
+    await expect(one.getByText('Build again. If it happens again, check that Claude Code starts on Workstation.')).toBeVisible()
+    await waitFor(async () => expect((await side(canvasElement)).getByRole('button', { name: 'Build again' })).toBeEnabled())
+  },
+}
+export const FailedWithAnAccountWithoutAName: Story = {
+  ...failed('account_unnamed', 'Claude Code on Workstation didn’t say which account it uses.', { target: THERE }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('Claude Code on Workstation didn’t say which account it uses')).toBeVisible()
+    await expect(one.getByRole('button', { name: 'Copy ~/.legan/bin/legan account login claude' })).toBeVisible()
+    await waitFor(async () => expect((await side(canvasElement)).getByRole('button', { name: 'Build again' })).toBeEnabled())
+  },
+}
 
 export const FailedWithNoChanges: Story = {
   ...failed('no_changes', 'The agent finished without changing a file.'),

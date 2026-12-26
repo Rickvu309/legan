@@ -4,7 +4,8 @@ import type { BotHandle } from '../bot/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Channels, Outgoing, SendKit, SendResult, Thread } from './channel.ts'
 import type { Queue } from './queue.ts'
-import { stillThere, wasClosed } from './store.ts'
+import { partOf, stillThere, wasClosed } from './store.ts'
+import { namesOf } from './text.ts'
 
 export type Sender = {
   send(key: string, thread: Thread<unknown>, outgoing: Outgoing, origin: 'legan' | 'outside', about?: string): Promise<SendResult>
@@ -19,7 +20,7 @@ async function bytesOf(stream: Readable): Promise<Uint8Array> {
   return Buffer.concat(parts)
 }
 
-const tooLarge = (names: string[]) => (names.length ? `\n\nToo large to attach here: ${names.join(', ')}. Open the work item in Legan to download ${names.length === 1 ? 'it' : 'them'}.` : '')
+const tooLarge = (names: string[]) => (names.length ? `\n\nToo large to attach here: ${namesOf(names)}. Open the work item in Legan to download ${names.length === 1 ? 'it' : 'them'}.` : '')
 
 type Kept<P> = P & { refused?: true; unsure?: true }
 
@@ -36,8 +37,8 @@ export function createSendKit(platform: Platform, stored: FilesHandle, queue: Qu
       return db.tx(async tx => {
         if (!(await conversation.hold(tx, thread.accountId, said))) return { status: 'deleted' as const, payload }
         const inserted = await tx.query(
-          `insert into channels_sends (key, account_id, work_item_id, channel, status, payload, created_at, recorded) values ($1, $2, $3, $4, 'sending', $5, $6, true) on conflict do nothing`,
-          [part, thread.accountId, thread.workItemId, thread.channel, JSON.stringify(payload), clock.now()],
+          `insert into channels_sends (key, account_id, work_item_id, channel, status, payload, created_at, recorded, said) values ($1, $2, $3, $4, 'sending', $5, $6, true, $7) on conflict do nothing`,
+          [part, thread.accountId, thread.workItemId, thread.channel, JSON.stringify(payload), clock.now(), said],
         )
         if (inserted.rowCount) return { status: 'new' as const, payload }
         return sendOf<P>(tx, part)
@@ -62,7 +63,7 @@ export function createSendKit(platform: Platform, stored: FilesHandle, queue: Qu
     },
     wasClosed: key => wasClosed(db, key),
     async onlyArrived(accountId, key) {
-      const { rows } = await db.query<{ id: string }>("select payload->>'fileId' as id from channels_sends where account_id = $1 and starts_with(key, $2 || ':') and payload ? 'fileId'", [accountId, key])
+      const { rows } = await db.query<{ id: string }>(`select payload->>'fileId' as id from channels_sends where account_id = $1 and ${partOf('$2')} and payload ? 'fileId'`, [accountId, key])
       await conversation.withoutFiles(db, accountId, key, rows.map(row => row.id))
     },
     async sent(key) {
