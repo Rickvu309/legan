@@ -252,7 +252,9 @@ for (const system of ['linux', 'darwin']) {
     assert.equal(held.stdout, '')
     assert.deepEqual(['hub/accounts.json', 'hub/live.json', 'runner.json', 'runner/current/cli.mjs'].filter(file => !existsSync(join(here.home.home, file))), [])
     const signals = join(here.dir, 'signals')
-    const last = uninstall(here, { stop: `kill() { if [ "$1" = -0 ]; then builtin kill "$@"; else echo "$*" >> '${signals}'; builtin kill -9 ${hubs[0].pid} ${hubs[1].pid}; fi; }; legan_stop_hub` })
+    const [one, two] = hubs.map(({ pid }) => pid)
+    const bothGone = `local looks=0; while { legan_is_hub ${one} || legan_is_hub ${two}; } && [ "$looks" -lt 100 ]; do command sleep 0.05; looks=$((looks + 1)); done`
+    const last = uninstall(here, { stop: `kill() { if [ "$1" = -0 ]; then builtin kill "$@"; else echo "$*" >> '${signals}'; builtin kill -9 ${one} ${two}; ${bothGone}; fi; }; legan_stop_hub` })
     assert.equal(last.status, 0, last.stderr)
     assert.equal(readFileSync(signals, 'utf8'), `${hubs[0].pid}\n`)
     const again = uninstall(here, { stop: 'legan_uninstall' })

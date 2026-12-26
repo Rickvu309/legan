@@ -243,6 +243,34 @@ test('what the computer measured beside the checks is kept, and one fact Legan c
   assert.deepEqual(await send(3, { ...facts, without: { result: 'maybe', log: null }, touched: [] }), ['done', [], undefined, facts.checks[0]])
 })
 
+test('whether Git finds a conflict with the default branch is kept with the server’s own time, and an answer Legan can’t read never costs the build', async () => {
+  const s = await bench()
+  const commit = 'c'.repeat(40)
+  const at = '2001-01-01T00:00:00.000Z'
+  const send = async (attempt: number, fits: unknown) => {
+    const run = await s.start(work(s.laptop.machineId, attempt))
+    const { leaseToken } = only(await s.claim(s.laptop.token))
+    s.platform.clock.advance(1000)
+    await s.report(s.laptop.token, run.id, leaseToken, [{ seq: 1, type: 'done', text: 'x', evidence: { ...evidence({ branch: branchOf(attempt) }), fits } }])
+    const done = await s.runs.get(s.accountId, run.id)
+    assert.equal(done?.state, 'done')
+    const kept = done.evidence?.fits
+    return kept?.at === s.platform.clock.now().toISOString() ? { ...kept, at: 'now' } : kept
+  }
+  const files = ['src/a.ts', 'odd\nname', 'right\u202Eleft']
+  const kept: [unknown, unknown][] = [
+    [{ answer: 'yes', branch: 'main', commit, at }, { answer: 'yes', branch: 'main', commit, at: 'now' }],
+    [{ answer: 'no', branch: 'main', commit, files, more: 3, at }, { answer: 'no', branch: 'main', commit, files, more: 3, at: 'now' }],
+    [{ answer: 'unknown', branch: 'main', commit, why: 'history' }, { answer: 'unknown', branch: 'main', commit, why: 'history', at: 'now' }],
+    [{ answer: 'unknown', branch: 'main', why: 'not_fetched', at, text: '/home/person/app' }, { answer: 'unknown', branch: 'main', why: 'not_fetched' }],
+  ]
+  const refused = [
+    { answer: 'unknown', branch: 'main', why: 'fatal: /home/person/app is gone' }, { answer: 'maybe', branch: 'main', commit }, { answer: 'yes', branch: 'main' }, { answer: 'no', branch: 'main', commit, files: [] },
+    { answer: 'no', branch: 'main', commit, files: Array(51).fill('a') }, { answer: 'no', branch: 'main', commit, files: ['a'.repeat(601)] }, 'yes', null,
+  ].map((fits): [unknown, unknown] => [fits, undefined])
+  for (const [i, [sent, expected]] of [...kept, ...refused].entries()) assert.deepEqual(await send(i + 1, sent), expected, JSON.stringify(sent))
+})
+
 test('a stop that races a finish keeps what the computer reports: finished if it finished, stopped if it stopped', async () => {
   const s = await bench()
   for (const [attempt, end, state] of [[1, { type: 'done', text: 'Done', evidence: evidence() }, 'done'], [2, { type: 'stopped' }, 'stopped']] as const) {

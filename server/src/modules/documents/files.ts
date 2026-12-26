@@ -2,6 +2,14 @@ import type JSZip from 'jszip'
 import { nfc } from '../../platform/whole.ts'
 import { withoutControls } from './inline.ts'
 
+export const OVER_LIMIT = 'over_limit'
+export const TIMEOUT = 'timeout'
+export const BUSY = 'busy'
+export const LOST = 'lost'
+export const FAILED = 'failed'
+
+export type ConvertReason = typeof OVER_LIMIT | typeof TIMEOUT | typeof BUSY | typeof LOST | typeof FAILED
+
 export type ExportedFile = { fileName: string; contentType: string; bytes: Uint8Array }
 export type ExportOptions = { at?: Date }
 

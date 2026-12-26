@@ -27,7 +27,7 @@ function keepingLines(markdown: string): string {
   }).join('\n')
 }
 
-export function joinConversation({ platform, conversation, channels, sender, steps, work, records, docs, accounts, replies }: { platform: Platform; conversation: BotHandle; channels: Channels; sender: Sender; steps: Pick<Steps, 'letGo'>; work: RunsHandle; records: WorkspaceHandle; docs: Pick<DocumentsHandle, 'blocks'>; accounts: Pick<Accounts, 'state'>; replies: Pick<Replies, 'tells'> }): void {
+export function joinConversation({ platform, conversation, channels, sender, steps, work, records, docs, accounts, replies }: { platform: Platform; conversation: BotHandle; channels: Channels; sender: Sender; steps: Pick<Steps, 'letGo'>; work: RunsHandle; records: WorkspaceHandle; docs: Pick<DocumentsHandle, 'blocks' | 'messageDeadline'>; accounts: Pick<Accounts, 'state'>; replies: Pick<Replies, 'tells'> }): void {
   const { config, db, clock, log } = platform
   const chats = channels.all().flatMap(([id, { adapter }]) => (adapter.chats ? [id] : []))
 
@@ -124,7 +124,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
         await conversation.holdBack(db, accountId, key, 'lost_contact')
         return 'may_have_arrived'
       }
-      const read = answer && await docs.blocks(keepingLines(answer.markdown), [])
+      const read = answer && await docs.blocks(keepingLines(answer.markdown), [], docs.messageDeadline())
       const result = await sender.sendRecorded(key, { accountId, workItemId: itemId, channel, address }, { text: (open && !adapter.chats ? withLink(text, open) : text) + (again && !adapter.chats ? `\n\nTry it again: ${await again()}` : ''), files: [], ...(closed && { closed }), ...(isClosed && { isClosed }), ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) })
       log.info('channels.said', { key, result, accountId })
       if (result === 'cut') return 'cut'

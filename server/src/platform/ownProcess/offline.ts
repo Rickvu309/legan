@@ -3,7 +3,7 @@ import dns from 'node:dns'
 import net from 'node:net'
 
 const refuse = (): never => {
-  throw new Error('The file reader has no network.')
+  throw new Error('This process has no network.')
 }
 
 const refuseAll = (target: object) => {
