@@ -1,6 +1,6 @@
-import { closeSync, existsSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
 
 export const SECRET_PATHS = [
@@ -46,13 +46,21 @@ export const SHARED_ON_MAC = ['/private/tmp', '/private/var/tmp']
 export const HIDDEN_ON_MAC = ['/Users', '/Volumes', ...SHARED_ON_MAC, '/private/var/folders', '/private/var/root']
 
 export const real = path => { try { return process.platform === 'darwin' ? realpathSync.native(path) : realpathSync(path) } catch { return null } }
+const linkOf = path => { try { return readlinkSync(path) } catch { return null } }
+export function landing(path, links = 40) {
+  const at = real(path)
+  if (at || dirname(path) === path) return at ?? path
+  const above = landing(dirname(path), links)
+  const to = links > 0 && linkOf(path)
+  return to ? landing(resolve(above, to), links - 1) : join(above, basename(path))
+}
 const inOneCase = path => process.platform === 'darwin' ? path.toLowerCase() : path
 export const holds = (outer, inner) => outer === '/' || inOneCase(`${inner}/`).startsWith(inOneCase(`${outer}/`))
 
 export const everyBuildReads = path => process.platform === 'darwin' ? !HIDDEN_ON_MAC.some(folder => holds(folder, path)) : SYSTEM.map(real).some(folder => folder && holds(folder, path))
 
 const ownHome = () => resolve(process.env.LEGAN_HOME || join(homedir(), '.legan'))
-const both = paths => [...new Set(paths.flatMap(path => [path, real(path)]).filter(Boolean))]
+const both = paths => [...new Set(paths.flatMap(path => [path, landing(path)]))]
 export const sharedTemp = () => process.platform === 'darwin' ? SHARED_ON_MAC : []
 export function tempForRuns() {
   const usual = tmpdir()
