@@ -51,13 +51,15 @@ const says = (kind: WorkKind, bound: Bound, { source, waits }: Placed, known: Kn
 
 export type Look = Placed & { bound: Bound; ended?: { model: string | null; source_reason: 'default_agent' }; waiting: { cause: QueuedCause; text: string } | null }
 
+const CHOOSES_ANEW: ReadonlySet<WorkKind> = new Set(['thread'])
+
 const unpicked = ({ agent, prefer, repository, lent }: Bound): Bound => ({ agent, source: null, only: null, prefer, repository, lent })
 
 export function placeAgain(kind: WorkKind, before: Bound, starter: string, known: Known, { modes = false, label = null }: { modes?: boolean; label?: string | null } = {}): Look {
-  const ended = known.ended(before.source) && !NEVER_WAITS.has(kind)
+  const ended = known.ended(before.source) && CHOOSES_ANEW.has(kind)
   const bound = ended ? unpicked(before) : before
   const now = placeFor(bound, factsFor(kind, starter, known, modes))
-  const placed = isAddress(now.source) && now.label === null && now.waits && label !== null ? { ...now, label, waits: { ...now.waits, name: label } } : now
+  const placed = names(now.source) && now.label === null && now.waits && label !== null ? { ...now, label, waits: { ...now.waits, name: label } } : now
   return { ...placed, bound, ...(ended && { ended: { model: defaultAgent(known.settings, bound.agent).model, source_reason: 'default_agent' as const } }), waiting: says(kind, bound, placed, known) }
 }
 
@@ -101,7 +103,7 @@ function waitsAt({ source, waits, bound }: Chosen, { kind, starter, modes, repos
 }
 
 function decided(all: Asked, known: Known): Decision {
-  const ended = !all.machine && known.ended(all.earlier?.source ?? null)
+  const ended = NEVER_WAITS.has(all.kind) && !all.machine && known.ended(all.earlier?.source ?? null)
   const asked = ended ? { ...all, earlier: null } : all
   const setting = settingFor(asked.kind, known.settings, asked.outside, source => known.ended(source) || (ended && known.guests(source)))
   const look = (repository: string | null | undefined) => decide({ ...asked, ...(asked.byHand && { pick: keepsModel(asked, known) }), repository, setting }, factsFor(asked.kind, asked.starter, known, asked.modes))

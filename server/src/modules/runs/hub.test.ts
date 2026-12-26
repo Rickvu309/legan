@@ -1134,6 +1134,8 @@ test('each message to the Bot takes the account that is set then, whatever the o
 })
 
 const ENDINGS: [string, object | null][] = [['its owner ended the access', { state: 'refused' }], ['the computer left', null], ['a new code brought another mark', { mark: 'guest_bo', name: 'Bo' }]]
+const LEFT_MIRA = 'Your computer no longer uses Mira’s hub. Ask its owner for a new code, or choose where this work runs, then send it again.'
+const GONE_FOR: Record<string, string> = { 'its owner ended the access': LEFT_MIRA, 'the computer left': GONE, 'a new code brought another mark': GONE }
 
 for (const [why, over] of ENDINGS) {
   test(`a setting that names another person’s hub counts as not set after ${why}, and its model goes too`, async () => {
@@ -1151,7 +1153,7 @@ for (const [why, over] of ENDINGS) {
     for (const kind of ['chat', 'document', 'message', 'build'] as const) assert.deepEqual(await chosen(kind), [SHARED, 'opus'], kind)
   })
 
-  test(`a conversation that went through another person’s hub goes on as if nothing had been chosen after ${why}`, async () => {
+  test(`a conversation that went through another person’s hub stays with it and says why after ${why}`, async () => {
     const s = await guestBench(true, SIGNED_IN)
     await s.beat()
     const run = await s.start({ pick: { source: MIRAS, model: 'their-model' } })
@@ -1162,8 +1164,8 @@ for (const [why, over] of ENDINGS) {
     await s.set({ routes: { chat: { agent: 'claude', source: 'claude/hub/guest_bo', model: null } } })
     await s.beat(over)
     const next = await s.start({ sessionId: run.sessionId })
-    assert.deepEqual([next.choice?.source, next.requestedModel], [SHARED, null])
-    assert.deepEqual((await s.beat(over)).map(spec => [spec.id, spec.hub, spec.model]), [[next.id, undefined, null]])
+    assert.deepEqual([next.choice?.source, next.requestedModel, next.queuedCause, next.queuedReason], [MIRAS, 'their-model', 'source_gone', GONE_FOR[why]])
+    assert.deepEqual(await s.beat(over), [])
   })
 
   test(`the target of a work order that was built through another person’s hub is the person’s own again after ${why}`, async () => {
@@ -1181,15 +1183,16 @@ for (const [why, over] of ENDINGS) {
     assert.deepEqual([asked.chosen, asked.refused?.reason], [null, 'source_unknown'])
   })
 
-  test(`waiting work that was sent to another person’s hub goes to the person’s own account after ${why}`, async () => {
+  test(`waiting work that was sent to another person’s hub stays with it and says why after ${why}`, async () => {
     const s = await guestBench(true, SIGNED_IN)
     await s.beat()
     await s.beat({ state: 'silent' })
     const run = await s.start({ ...DOCUMENT, pick: { source: MIRAS, model: 'their-model', machine: s.laptop.machineId } })
     assert.deepEqual(await s.why(run.id), ['queued', 'hub_off', GUEST_OFF])
-    assert.deepEqual((await s.beat(over)).map(spec => [spec.id, spec.hub, spec.model, spec.signIn?.mark]), [[run.id, undefined, null, MARK]])
+    assert.deepEqual(await s.beat(over), [])
+    assert.deepEqual(await s.why(run.id), ['queued', 'source_gone', GONE_FOR[why]])
     const { choice, requestedModel } = await s.run(run.id)
-    assert.deepEqual([choice?.source, choice?.reason, requestedModel], [SHARED, 'default_agent', null])
+    assert.deepEqual([choice?.source, choice?.label, choice?.reason, requestedModel], [MIRAS, 'Mira’s hub', 'picked', 'their-model'])
   })
 }
 
@@ -1202,7 +1205,7 @@ test('a pick of another person’s hub counts again when the hub refused for a m
   assert.equal(await usual(), MIRAS)
   assert.deepEqual(await s.beat({ state: 'refused' }), [])
   const [state, cause] = await s.why(run.id)
-  assert.deepEqual([state, cause, await usual()], ['queued', 'agent_not_ready', null])
+  assert.deepEqual([state, cause, await usual()], ['queued', 'source_gone', null])
   assert.deepEqual((await s.beat()).map(spec => [spec.id, spec.hub?.join, spec.model]), [[run.id, 'guest_anna', 'their-model']])
   assert.equal(await usual(), MIRAS)
 })
