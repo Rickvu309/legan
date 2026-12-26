@@ -42,6 +42,7 @@ import { Markdown } from './kit/Markdown.tsx'
 import { QuietSteps, RecordLinks } from './kit/RecordText.tsx'
 import { hubEnding } from '../../lib/hubs/hubs.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
+import { reasonsIn, threadVoice, type Reason } from './threadVoice.ts'
 import { useReveal } from './useReveal.ts'
 import { toolSteps } from './toolSummary.ts'
 import { showsWriting, writingTail } from './writingTail.ts'
@@ -171,6 +172,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const checking = useCheckingOn(last)
   const said = useRunSaid({ session: session.id, run: last, waiting, computer, checking })
   const savingStatus = useSavingStatus(last, made)
+  const reasons = useMemo(() => reasonsIn(session.activities), [session.activities])
   const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
   const request = useRequest(session, showRequest)
   const known = useRef<{ activities: Set<string>; ended: Set<string>; results: Set<string> } | null>(null)
@@ -212,7 +214,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const shown: Seg[] = asked ? [...segments, { run: asked, activities: [] }] : segments
   return (
     <div className="ses-thread">
-      <ThreadStatus key={session.id} runId={last?.id} live={live} line={savingStatus || (live && last ? writtenLine(session.activities, last.id) : '')} end={last && !live ? endLine(last, session.activities.findLast(a => !a.about)) : ''} />
+      <ThreadStatus key={session.id} runId={last?.id} live={live} line={savingStatus || (live && last ? writtenLine(session.activities, last.id) : '')} end={last && !live ? endLine(last, session.activities.findLast(a => !a.about)) : ''} reasons={reasons} />
       {request && <Request {...request} />}
       {made.loose.length > 0 && (
         <div className="ses-seg">
@@ -276,35 +278,15 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   )
 }
 
-const END_HEARD_MS = 3000
 const announced = new Set<string>()
 
-function ThreadStatus({ runId = '', live, line, end }: { runId?: string | undefined; live: boolean; line: string; end: string }) {
+function ThreadStatus({ runId = '', live, line, end, reasons }: { runId?: string | undefined; live: boolean; line: string; end: string; reasons: readonly Reason[] }) {
   const [text, setText] = useState(line)
-  const now = useRef<{ watching: boolean; line: string; hold?: ReturnType<typeof setTimeout> | undefined }>({ watching: live, line })
-  useEffect(() => {
-    const at = now.current
-    at.line = line
-    const ended = at.watching && !live && !announced.has(runId)
-    at.watching = live
-    if (live) {
-      announced.delete(runId)
-      clearTimeout(at.hold)
-      at.hold = undefined
-    }
-    if (ended) {
-      announced.add(runId)
-      setText([end, line].filter(Boolean).join(' '))
-      at.hold = setTimeout(() => {
-        at.hold = undefined
-        if (at.line !== line) setText(at.line)
-      }, END_HEARD_MS)
-    } else if (at.hold === undefined) setText(line)
-  }, [runId, live, line]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const at = now.current
-    return () => clearTimeout(at.hold)
-  }, [])
+  const answered = useStore(s => !s.remote || s.remote.status === 'live')
+  const voice = useRef<ReturnType<typeof threadVoice> | null>(null)
+  voice.current ??= threadVoice({ live, line, reasons, answered }, setText, announced)
+  useEffect(() => voice.current!.next({ run: runId, live, line, end, reasons, answered }), [runId, live, line, reasons, answered]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => voice.current!.stop(), [])
   return <p className="sr-only" role="status">{text}</p>
 }
 
