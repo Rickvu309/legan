@@ -25,6 +25,7 @@ import { ReviewBar, ReviewOffer } from './changes/ReviewBar.tsx'
 import { ReviewText } from './changes/ReviewText.tsx'
 import { useReview } from './changes/useReview.ts'
 import type { DocKind } from '../kit/spec.ts'
+import { DocsAbove } from './DocsAbove.tsx'
 import { FormatBar, type Bar } from './FormatBar.tsx'
 import { LinkedBeside, Relations, type RelationGroup } from './Relations.tsx'
 import { rememberOpen } from './tree/lastOpen.ts'
@@ -132,7 +133,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
       <Crumbs
         items={[
           project ? { label: plural, ...(drawer && { to: listPath(kind, project.id) }) } : { label: 'Factory', to: FACTORY_START },
-          ...(above.length ? [{ label: '…', tooltip: above.map(one => one.title).join(' › ') }] : []),
+          ...(above.length && parent ? [{ label: <DocsAbove kind={kind} above={above} below={parent.title || parent.key} /> }] : []),
           ...(parent ? [{ label: parent.title, to: recordPath(kind, parent.key) }] : []),
           { label: <RecordCrumb record={record} /> },
         ]}
