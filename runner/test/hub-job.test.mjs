@@ -19,6 +19,18 @@ const HUB_KEY = `lgh_${'h'.repeat(43)}`
 const PROVIDER_KEY = 'made-up-provider-key'
 const KINDS = ['document', 'build']
 
+const opened = []
+const { listen: listens } = Server.prototype
+Server.prototype.listen = function (...given) {
+  this.once('listening', () => opened.push({ server: this, port: this.address().port }))
+  return listens.apply(this, given)
+}
+function listensOn(address) {
+  const doors = opened.filter(({ port }) => port === Number(new URL(address).port))
+  assert.ok(doors.length, 'this process opened the small door')
+  return doors.some(({ server }) => server.listening)
+}
+
 const PROGRAM = `${RECORDED}
 const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
@@ -51,7 +63,7 @@ async function standInHub(t, { answer, models = null, accounts } = {}) {
   const provider = await standInProvider(t, answer)
   const saw = []
   const door = createDoor({
-    admit: async req => { saw.push(req.headers); return req.headers['x-api-key'] === HUB_KEY ? { caller: { id: 'c1', name: 'Laptop' }, done() {} } : { status: 401, reason: 'wrong_key' } },
+    admit: async req => { const own = req.headers['x-api-key'] === HUB_KEY; saw.push({ method: req.method, path: req.url, own, work: req.headers['x-legan-work'] }); return own ? { caller: { id: 'c1', name: 'Laptop' }, done() {} } : { status: 401, reason: 'wrong_key' } },
     accounts: () => (accounts?.() ?? [{ models }]).map(more => ({ id: 'a', label: 'Work key', form: 'anthropic', address: provider.address, key: PROVIDER_KEY, on: true, models: null, ...more })),
   })
   const port = await listen(door.server)
@@ -82,11 +94,27 @@ async function computer(t, { port, signedIn = false, checks = [], ...options }) 
   }
   const calls = () => existsSync(`${ctx.commands.claude}.calls`) ? readFileSync(`${ctx.commands.claude}.calls`, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
   const shut = async () => {
-    for (const { settings } of calls()) if (settings.env?.ANTHROPIC_BASE_URL) await assert.rejects(fetch(settings.env.ANTHROPIC_BASE_URL), 'the small door is closed')
+    for (const { settings } of calls()) if (settings.env?.ANTHROPIC_BASE_URL) assert.equal(listensOn(settings.env.ANTHROPIC_BASE_URL), false, 'the small door is closed')
     assert.deepEqual(existsSync(ctx.home.sources) ? readdirSync(ctx.home.sources) : [], [])
   }
   return { ...ctx, ...started, use, send, calls, shut, endOf, ask: async (kind, spec) => endOf(send(kind, spec)) }
 }
+
+for (const kind of KINDS) test(`a ${kind} through the hub of another person uses that hub’s model and calls the hub by its owner`, UNIX, async t => {
+  const hub = await standInHub(t, { models: ['qwen3:30b'] })
+  const c = await computer(t, hub)
+  const through = { join: 'guest_1', name: 'Mira', kind: 'chat' }
+  c.use.save({ ...c.use.read(), join: 'guest_1', by: 'code', name: 'Mira' })
+  assert.equal((await c.ask(kind, { hub: through, model: null, prompt: 'const { status } = await ask(process.argv[process.argv.indexOf("--model") + 1]); status === 200 ? done() : fail("no")' })).type, 'done')
+  assert.deepEqual(hub.provider.requests.map(({ body }) => JSON.parse(body).model), ['qwen3:30b'])
+  const [{ env, settings }] = c.calls().filter(({ settings: { env } = {} }) => env?.ANTHROPIC_BASE_URL)
+  assert.deepEqual([env, settings.env].map(one => one.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC), ['1', '1'], 'Claude Code asks this hub and nothing else')
+  assert.equal((await c.ask(kind, { hub: through, prompt: 'await ask("qwen3:30b"); fail("API Error: Connection closed before the response finished")' })).error, 'The answer from Mira’s hub broke off. Try again to go on.')
+  c.use.clear()
+  const left = await c.ask(kind, { hub: through })
+  assert.deepEqual([left.reason, left.error], ['hub_left', 'This computer no longer uses Mira’s hub.'])
+  await c.shut()
+})
 
 for (const kind of KINDS) {
   test(`a ${kind} runs through the hub while this computer is signed out, and leaves no key and no door behind`, UNIX, async t => {
@@ -96,7 +124,7 @@ for (const kind of KINDS) {
     const end = await c.ask(kind, { prompt: `say("It is " + key + " and " + JSON.stringify("\\n" + key)); ${WORKS}` })
     assert.equal(end.type, 'done', JSON.stringify(end))
     assert.equal(hub.saw.length, 1)
-    assert.equal(hub.saw[0]['x-legan-work'], kind === 'build' ? 'build' : 'chat')
+    assert.equal(hub.saw[0].work, kind === 'build' ? 'build' : 'chat')
     const [{ args, settings, ...call }] = c.calls()
     held(call)
     const key = /^cat '(.+)'$/.exec(settings.apiKeyHelper)
@@ -114,7 +142,7 @@ for (const kind of KINDS) {
     const hub = await standInHub(t)
     const c = await computer(t, hub)
     for (const named of ['thread', 'two\nlines']) assert.equal((await c.ask(kind, { hub: { join: 'join-1', name: 'Desktop', kind: named } })).type, 'done')
-    assert.deepEqual(hub.saw.map(headers => headers['x-legan-work']), ['thread', undefined])
+    assert.deepEqual(hub.saw.map(({ work }) => work), ['thread', undefined])
   })
 
   test(`a hub that goes off stops a ${kind} at once, and its work is kept`, UNIX, async t => {
@@ -189,7 +217,7 @@ for (const kind of KINDS) {
     const gone = await c.ask(kind, { hub: { join: 'join-2', name: 'Studio' } })
     assert.deepEqual([gone.reason, gone.error], ['hub_left', 'This computer no longer uses the hub on Studio.'])
     assert.equal((await c.ask(kind, { agent: 'codex' })).reason, 'source_unsupported')
-    assert.deepEqual([c.calls().length, hub.saw.length], [0, 0])
+    assert.deepEqual([c.calls().length, hub.saw], [0, []])
     await c.shut()
   })
 
@@ -197,7 +225,7 @@ for (const kind of KINDS) {
     const hub = await standInHub(t)
     const c = await computer(t, { ...hub, network: tailnet({ ...DESKTOP, id: 'nOTHER' }) })
     const end = await c.ask(kind, { prompt: 'await ask(); await wait(60000)' })
-    assert.deepEqual([end.type, end.reason, hub.saw.length], ['failed', 'hub_off', 0])
+    assert.deepEqual([end.type, end.reason, hub.saw], ['failed', 'hub_off', []])
     await c.shut()
   })
 
@@ -315,7 +343,7 @@ for (const kind of KINDS) {
     const end = await c.ask(kind, { prompt: `/*own start*/ ${first}; await wait(60000)` })
     assert.deepEqual([end.type, end.reason], ['failed', 'account_changed'])
     assert.match(end.error, /^Claude Code didn’t start with the key of the hub on Desktop, so Legan stopped it\. Nothing else was tried\./)
-    assert.deepEqual([hub.saw.length, c.calls().length], [0, 1])
+    assert.deepEqual([hub.saw, c.calls().length], [[], 1])
     await c.shut()
   })
 
@@ -347,7 +375,7 @@ test('a document whose conversation is gone from this computer says so, and no o
   assert.equal((await says(failed, another)).reason, 'account_changed')
   assert.equal((await says({ subtype: 'success', is_error: false }, resumeSessionId)).reason, 'account_changed')
   const fresh = await c.ask('document', { prompt: '/*own start*/ init({ apiKeySource: "none" }); await wait(60000)' })
-  assert.deepEqual([fresh.reason, hub.saw.length], ['account_changed', 0])
+  assert.deepEqual([fresh.reason, hub.saw], ['account_changed', []])
 })
 
 test('a document that is stopped while the door opens starts no program', UNIX, async t => {
@@ -389,7 +417,7 @@ for (const kind of KINDS) test(`a ${kind} through a hub with Codex starts nothin
   const started = join(c.dir, 'codex-started')
   c.commands.codex = fakeAgent(c.dir, 'codex-of-this-computer', `if (process.argv.includes('--version')) console.log('codex-cli 0.150.0'); else if (process.argv.includes('exec')) require('node:fs').writeFileSync(${JSON.stringify(started)}, '')`)
   const end = await c.ask(kind, { agent: 'codex' })
-  assert.deepEqual([end.type, end.reason, hub.saw.length, existsSync(started)], ['failed', 'source_unsupported', 0, false], end.error)
+  assert.deepEqual([end.type, end.reason, hub.saw, existsSync(started)], ['failed', 'source_unsupported', [], false], end.error)
   await c.shut()
 })
 

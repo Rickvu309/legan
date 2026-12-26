@@ -546,8 +546,8 @@ legan_write_launcher() {
 legan_names() {
   local number='(\.[0-9]+\.tmp)?' day='[0-9]{4}-[0-9]{2}-[0-9]{2}' version='[0-9]+\.[0-9]+\.[0-9]+'
   case "$1" in
-    .) printf '%s' "^(command|runner\.lock(\.started)?|runner(-errors)?\.log|runner\.log\.1|downloads|disconnected|background\.pid|linger|proxy(-live)?\.json|proxy-check|hub\.log(\.1)?|((runner|runner-state|repos|hub-use)\.json|accounts\.(json|(shared-)?key|signed-in))$number)\$" ;;
-    ./hub) printf '%s' "^(hub\.log(\.1)?|hub-use\.json$number)\$" ;;
+    .) printf '%s' "^(command|runner\.lock(\.started)?|runner(-errors)?\.log|runner\.log\.1|downloads|disconnected|background\.pid|linger|proxy(-live)?\.json|proxy-check|hub\.log(\.lock|(\.1)?(\.next)?)|((runner|runner-state|repos|hub-use)\.json|accounts\.(json|(shared-)?key|signed-in))$number)\$" ;;
+    ./hub) printf '%s' "^(hub\.log(\.lock|(\.1)?(\.next)?)|hub-use\.json$number)\$" ;;
     bin) printf '%s' "^legan(-setup|$number)\$" ;;
     runtime) printf '%s' "^node-v$version-(linux|darwin)-(x64|arm64)\$" ;;
     runner) printf '%s' "^$version(\.part)?\$" ;;
@@ -558,7 +558,7 @@ legan_names() {
     sources/run) printf '%s' '^(key|settings\.json|agent)$' ;;
     proxy-sessions) printf '%s' "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.json$number\$" ;;
     hub-sessions) printf '%s' '^[0-9]+-[0-9a-f]{16}$' ;;
-    hub) printf '%s' "^(errors\.log|(hub|accounts|callers|joined|forgotten|live|background|seen|usage-sent)\.json$number)\$" ;;
+    hub) printf '%s' "^(errors\.log|guests\.ended\.json|(hub|accounts|callers|joined|forgotten|invites|guests|live|background|seen|usage-sent)\.json$number|lists\.(lock\.[0-9]+|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp))\$" ;;
     hub/usage) printf '%s' "^ledger\.json$number\$" ;;
     hub/usage/days) printf '%s' "^$day\.json$number\$" ;;
     hub/usage/records) printf '%s' "^$day\.jsonl\$" ;;

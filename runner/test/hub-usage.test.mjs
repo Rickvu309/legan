@@ -37,6 +37,10 @@ const openai = (type, usage = OPENAI_USAGE) => [
 ]
 const wrote = tokens => ({ ...OPENAI_USAGE, input_tokens_details: { cached_tokens: 900, cache_write_tokens: tokens } })
 const OPENAI_COUNT = { model: 'gpt-made-up-2', fresh: 100, cached: 900, written: 0, output: 50, counted: true }
+const CHAT_USAGE = { prompt_tokens: 1000, completion_tokens: 50, total_tokens: 1050, prompt_tokens_details: { cached_tokens: 900 } }
+const piece = (more = {}) => ({ id: 'c1', object: 'chat.completion.chunk', model: 'chat-made-up-3', choices: [{ index: 0, delta: { content: 'chào "usage":{"completion_tokens":1} [DONE]' }, finish_reason: null }], ...more })
+const chat = (pieces, end = 'data: [DONE]\n\n') => pieces.map(one => `data: ${JSON.stringify(one)}\n\n`).join('') + end
+const CHAT_COUNT = { model: 'chat-made-up-3', fresh: 100, cached: 900, written: 0, output: 50, counted: true }
 const NOTHING = { fresh: 0, cached: 0, written: 0, output: 0, counted: false }
 
 async function door(t, { answer, key = KEY, form = 'anthropic', usage } = {}) {
@@ -45,12 +49,12 @@ async function door(t, { answer, key = KEY, form = 'anthropic', usage } = {}) {
   const lines = []
   const made = createDoor({
     admit: async () => ({ caller: { id: 'c1', name: 'Laptop' }, done() {} }),
-    accounts: () => ['anthropic', 'responses'].map(one => ({ id: `account-${one}`, label: 'Work key', form: one, address: provider.address, key, models: null, on: true })),
+    accounts: () => ['anthropic', 'responses', 'chat'].map(one => ({ id: `account-${one}`, label: 'Work key', form: one, address: provider.address, key, models: null, on: true })),
     usage: usage ?? { add: record => records.push(record) }, log: line => lines.push(line),
   })
   const port = await listen(made.server)
   t.after(() => made.close({ waitMs: 0 }))
-  const path = form === 'anthropic' ? '/v1/messages' : '/v1/responses'
+  const path = { anthropic: '/v1/messages', responses: '/v1/responses', chat: '/v1/chat/completions' }[form]
   return { provider, records, lines, port, path, made }
 }
 
@@ -80,6 +84,11 @@ const SHAPES = {
   'Responses, whole, with cache writes': ['responses', JSON.stringify(openai('x', wrote(100))[2].response), { ...OPENAI_COUNT, fresh: 0, written: 100 }],
   'cached input and cache writes above the whole input': ['responses', JSON.stringify({ usage: wrote(101) }), { ...NOTHING, model: 'asked-for' }],
   'cache writes below zero': ['responses', JSON.stringify({ usage: wrote(-1) }), { ...NOTHING, model: 'asked-for' }],
+  'chat, streamed with its count asked for': ['chat', chat([piece({ usage: null }), piece({ usage: null }), piece({ choices: [], usage: CHAT_USAGE })]), CHAT_COUNT],
+  'chat, whole': ['chat', JSON.stringify(piece({ object: 'chat.completion', usage: CHAT_USAGE })), CHAT_COUNT],
+  'chat, without cached input': ['chat', chat([piece({ usage: { prompt_tokens: 3, completion_tokens: 4 } })]), { ...CHAT_COUNT, fresh: 3, cached: 0, output: 4 }],
+  'chat, streamed without a count': ['chat', chat([piece(), piece()]), { ...NOTHING, model: 'chat-made-up-3' }],
+  'chat, cut before its end': ['chat', chat([piece({ usage: CHAT_USAGE })], ''), { ...NOTHING, model: 'chat-made-up-3' }],
   'a provider that sends no count': ['anthropic', sse(CLAUDE.map(event => ({ ...event, usage: undefined }))), { ...NOTHING, model: 'claude-made-up-1' }],
   'cached input above the whole input': ['responses', JSON.stringify({ usage: { ...OPENAI_USAGE, input_tokens: 1 } }), { ...NOTHING, model: 'asked-for' }],
   'numbers that are no counts': ['anthropic', JSON.stringify({ usage: { input_tokens: -1, output_tokens: 1e300 } }), { ...NOTHING, model: 'asked-for' }],

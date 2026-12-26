@@ -140,7 +140,8 @@
       "address": "The hub's Tailscale address and port",
       "version": "its version of Legan",
       "accounts": "The name and the form of each account",
-      "callers": "For each computer that joined through Legan"
+      "callers": "For each computer that joined through Legan",
+      "guests": "For each teammate who joined with a code"
     }
   },
   "hubs.ts accountSchema": {
@@ -159,6 +160,15 @@
       "join": "For each computer that joined through Legan",
       "lastUsedAt": "when it last used the hub",
       "refused": "whether the hub let it in"
+    }
+  },
+  "hubs.ts guestSchema": {
+    "page": "your-computer/hub",
+    "says": {
+      "id": "a random mark that the hub made for them",
+      "name": "the name you wrote for them",
+      "computer": "their computer's name in Tailscale",
+      "lastUsedAt": "when they last used the hub"
     }
   },
   "grants.ts openBody": {
@@ -214,13 +224,50 @@
       "caller": "by computer, account, model and kind of work",
       "account": "by computer, account, model and kind of work",
       "model": "by computer, account, model and kind of work",
-      "kind": "by computer, account, model and kind of work",
+      "kind": "by computer, account, model and kind of work"
+    }
+  },
+  "hub-usage.ts counts": {
+    "page": "your-computer/hub",
+    "says": {
       "fresh": "the tokens and the number of requests",
       "cached": "the tokens and the number of requests",
       "written": "the tokens and the number of requests",
       "output": "the tokens and the number of requests",
       "requests": "the tokens and the number of requests",
       "notCounted": "the tokens and the number of requests"
+    }
+  },
+  "hub-uses.ts useSchema": {
+    "page": "your-computer/hub",
+    "says": {
+      "mark": "the mark that the hub gave it",
+      "name": "the name of the hub's owner",
+      "state": "whether the hub answers",
+      "forms": "the forms and kinds of accounts it offers you"
+    }
+  },
+  "hub-uses.ts formSchema": {
+    "page": "your-computer/hub",
+    "says": {
+      "form": "the forms and kinds of accounts it offers you",
+      "kind": "the forms and kinds of accounts it offers you"
+    }
+  },
+  "hub-uses.ts usedBody": {
+    "page": "your-computer/hub",
+    "says": {
+      "mark": "the mark that the hub gave it",
+      "name": "the name of the hub's owner",
+      "ledger": "your own token counts of each day",
+      "days": "your own token counts of each day"
+    }
+  },
+  "hub-uses.ts total": {
+    "page": "your-computer/hub",
+    "says": {
+      "model": "by model and kind of work",
+      "kind": "by model and kind of work"
     }
   },
   "../runs/work.ts evidence": {

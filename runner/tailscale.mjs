@@ -117,7 +117,8 @@ export async function whois(address, { command = installed() } = {}) {
   if (!node?.StableID || !node.User || !Array.isArray(node.Addresses)) throw new Error('Tailscale gave an answer that can’t be read.')
   const addresses = list(node.Addresses)
   const routes = [...new Set([...list(node.AllowedIPs), ...list(node.PrimaryRoutes)])].filter(route => !addresses.includes(route) && !EVERYWHERE.has(route))
-  return { id: String(node.StableID), user: String(node.User), tagged: list(node.Tags).length > 0, routes, addresses }
+  const name = String(node.ComputedName || node.Name || '').split('.')[0]
+  return { ...(name && { name }), id: String(node.StableID), user: String(node.User), tagged: list(node.Tags).length > 0, routes, addresses }
 }
 
 export async function devices({ command = installed() } = {}) {

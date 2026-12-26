@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, AiSource, Computer, Hub, HubAccount, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
+import { hubPlaces } from '../../../lib/hubs/hubs.ts'
 import { createCalls } from '../calls.ts'
-import { accountName, accountOptions, addressOptions, modelOptions, computerOptions, explainBlock, hubAccounts, lastTarget, picked, readTarget, usualChoice, usualTarget, type Choice, type Facts } from './target.ts'
+import { accountName, accountOptions, addressOptions, modelOptions, computerOptions, explainBlock, hubAccounts, lastTarget, picked, readTarget, usualChoice, usualTarget, endedPick, type Choice, type Facts } from './target.ts'
 
 const REPO = 'github.com/acme/app'
 const FINE = { block: null, warning: null }
@@ -223,7 +224,7 @@ const hub = (more: Partial<Hub> = {}): Hub => ({ id: 'desk', machine: 'desk', on
 const withHub = (at: ReturnType<typeof block> | typeof FINE | null, signIns: AgentAccount[] = [account('a-studio', 'studio')], signIn: ReturnType<typeof block> | typeof FINE = FINE, one = hub()) => facts({
   computers: [{ id: 'studio', ...FINE, accounts: { ...Object.fromEntries(signIns.map(one => [one.id, signIn])), ...(at && { [HUB]: at }) } }, { id: 'desk', ...block('repo_missing', 'computer'), accounts: {} }],
   accounts: { ...Object.fromEntries(signIns.map(one => [one.id, signIn])), ...(at && { [HUB]: at }) },
-}, { accounts: [...signIns, ...hubAccounts([one], [studio, desk])], hubs: [one] })
+}, { accounts: [...signIns, ...hubAccounts(hubPlaces([one], [], [studio, desk]), [studio, desk])], hubs: hubPlaces([one], [], [studio, desk]) })
 
 test('a hub is one more account in the list, by its own name, and builds with the program’s default model', () => {
   const options = accountOptions(withHub(FINE), 'studio')
@@ -298,11 +299,66 @@ test('a build through a hub says what it costs, and first why when Legan chose t
 test('a hub that the person chose says only its price, a local model says nothing, and the list has the price', () => {
   const read = (accounts: HubAccount[], at: Parameters<typeof withHub>[0] = FINE) => {
     const from = withHub(at, undefined, FINE, hub({ accounts }))
-    return [readTarget(from, REPO, choose('studio', HUB)).price, accountOptions(from, 'studio').find(one => one.account.id === HUB)!.through?.pays]
+    return [readTarget(from, REPO, choose('studio', HUB)).price, accountOptions(from, 'studio').find(one => one.account.id === HUB)!.through?.cost]
   }
   assert.deepEqual(read([KEY]), ['The hub on Workstation uses an API key, so your provider charges per use.', 'Charged per use'])
   assert.deepEqual(read([KEY, LOCAL]), ['When the hub on Workstation uses an API key, your provider charges per use.', 'May be charged per use'])
   assert.deepEqual(read([LOCAL]), [null, null])
   assert.equal(read([KEY], block('hub_off', 'account'))[0], null)
   assert.equal(readTarget(withHub(FINE, undefined, FINE, hub({ accounts: [KEY] })), REPO, choose('studio', 'a-studio')).price, null)
+})
+
+test('the hub of another person sends the reader to its owner, never to a command', () => {
+  const GUEST = 'claude/hub/guest_1'
+  const said = (at: ReturnType<typeof block> | null, state: 'answers' | 'silent') => {
+    const hubs = hubPlaces([], [{ id: 'studio', machine: 'studio', mark: 'guest_1', name: 'Mira', state, forms: [] }], [studio, desk])
+    const listed = at && { [GUEST]: at }
+    const { blocked } = accountOptions(facts({ computers: [{ id: 'studio', ...FINE, accounts: { ...listed } }], accounts: { ...listed } }, { accounts: hubAccounts(hubs, [studio, desk]), hubs }), 'studio')[0]!
+    return [blocked?.says, blocked?.fix.text, blocked?.fix.command]
+  }
+  assert.deepEqual(said(block('hub_off', 'account'), 'silent'), ['Mira’s hub doesn’t answer.', 'Ask its owner to check that its computer is awake and the hub is on.', undefined])
+  assert.deepEqual(said(null, 'answers'), ['Mira’s hub has no account for Claude Code.', 'Ask its owner to turn on or add one, or choose another account.', undefined])
+})
+
+const [ON_STUDIO, ON_DESK] = ['claude/hub/guest_1', 'claude/hub/guest_2']
+const twice = (deskName = 'Mira', studioState: 'answers' | 'silent' | 'refused' = 'answers') => {
+  const joins = (id: string, mark: string, name: string, state: typeof studioState = 'answers') => ({ id, machine: id, mark, name, state, forms: [{ form: 'anthropic' as const, kind: 'key' as const }] })
+  const hubs = hubPlaces([], [joins('studio', 'guest_1', 'Mira', studioState), joins('desk', 'guest_2', deskName)], [studio, desk])
+  return facts({ computers: [{ id: 'studio', ...FINE, accounts: { [ON_STUDIO]: FINE } }, { id: 'desk', ...FINE, accounts: { [ON_DESK]: FINE } }], accounts: { [ON_STUDIO]: FINE, [ON_DESK]: FINE } }, { accounts: hubAccounts(hubs, [studio, desk]), hubs })
+}
+const told = (options: ReturnType<typeof accountOptions>) => options.map(one => [one.account.id, accountName(one.account), one.blocked?.says ?? null])
+
+test('with a computer chosen, a teammate’s hub is offered only through that computer’s own access', () => {
+  assert.deepEqual(told(accountOptions(twice(), 'studio')), [[ON_STUDIO, 'Claude Code, through Mira’s hub', null]])
+  assert.deepEqual(told(accountOptions(twice(), 'desk')), [[ON_DESK, 'Claude Code, through Mira’s hub', null]])
+  assert.deepEqual(told(accountOptions({ ...twice(), answer: null }, 'studio')).map(([id]) => id), [ON_STUDIO])
+})
+
+test('another computer’s access that a work order already has stays, and says what is true about it', () => {
+  assert.deepEqual(told(accountOptions(twice(), 'studio', ON_DESK)), [
+    [ON_STUDIO, 'Claude Code, through Mira’s hub, used by Studio Mac', null],
+    [ON_DESK, 'Claude Code, through Mira’s hub, used by Workstation', 'This access to Mira’s hub is for Workstation, and Studio Mac has its own.'],
+  ])
+  const blocked = (from: Facts) => { const found = readTarget(from, REPO, choose('studio', ON_DESK)).blocked!; return [found.reason, found.fix.text, found.fix.action?.does] }
+  assert.deepEqual(blocked(twice()), ['hub_own', 'Choose the one for Studio Mac.', 'choose_account'])
+  assert.deepEqual(blocked(twice('Mira', 'silent'))[0], 'hub_own')
+  const code = ['hub_left', 'Ask its owner for a code for Studio Mac, or choose another account.', 'choose_account']
+  assert.deepEqual([blocked(twice('An')), blocked(twice('Mira', 'refused'))], [code, code])
+})
+
+test('with no computer chosen, two hubs with one name say which computer each is for', () => {
+  assert.deepEqual(told(accountOptions(twice(), null)), [[ON_STUDIO, 'Claude Code, through Mira’s hub, used by Studio Mac', null], [ON_DESK, 'Claude Code, through Mira’s hub, used by Workstation', null]])
+  assert.deepEqual(told(accountOptions(twice('An'), null)).map(([, name]) => name), ['Claude Code, through Mira’s hub', 'Claude Code, through An’s hub'])
+})
+
+test('a hub whose own computer is gone is not in the list', () => {
+  assert.deepEqual(hubAccounts(hubPlaces([hub()], [], [studio]), [studio]), [])
+})
+
+test('a hub of another person is never the usual account, and its pick counts only while it lets the computer in', () => {
+  const from = { ...twice(), answer: { ...twice().answer!, usual: null } }
+  for (const state of ['answers', 'silent', 'refused'] as const) assert.deepEqual(usualChoice({ ...from, ...twice('Mira', state), answer: from.answer }, REPO, choose('studio', ON_STUDIO)), choose('studio', null), state)
+  assert.deepEqual(usualChoice(from, REPO, choose('studio', 'claude/hub/guest_9')), choose('studio', null))
+  const ended = (state: 'answers' | 'silent' | 'refused', account: string | null) => endedPick(choose('studio', account), twice('Mira', state).hubs!)
+  assert.deepEqual([ended('answers', ON_STUDIO), ended('silent', ON_STUDIO), ended('refused', ON_STUDIO), ended('answers', 'claude/hub/guest_9'), ended('answers', HUB), ended('answers', 'a-studio'), ended('answers', null)], [false, false, true, true, false, false, false])
 })

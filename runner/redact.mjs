@@ -7,7 +7,7 @@ const MARK = '[redacted]'
 const SHAPES = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?:\r?\n|\\n)[ +-]?(?:[A-Za-z0-9+/=]{1,76}|(?:Proc-Type|DEK-Info): [\w,.-]{1,80})?(?=\r?\n|\\n|"|$))*(?:(?:\r?\n|\\n)[ +-]?-----END [A-Z ]*PRIVATE KEY-----)?/g,
   /\bsk-[A-Za-z0-9_-]{16,}/g,
-  /lg[ghj]_[A-Za-z0-9_-]{43}/g,
+  /lg[ghj]_[A-Za-z0-9_-]{43}|lgi_[A-Za-z0-9_-]{43,}/g,
   /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
@@ -56,9 +56,8 @@ function growing([token, ...rest]) {
   return token === '\\b' ? `${rest.length ? EDGE : token}${next}` : `${token}(?:$|${next})`
 }
 
-function shapeStep(shape, at) {
-  const whole = WHOLE[at + 1]
-  const tokens = shape.source.match(/\(\?:[^)]*\)|\[[^\]]*\](?:\{\d+,?\})?|\\.|./g)
+function partStep(source, whole) {
+  const tokens = source.match(/\(\?:[^)]*\)|\[[^\]]*\](?:\{\d+,?\})?|\\.|./g)
   const part = new RegExp(growing(tokens), 'g')
   const eat = tokens.at(-1).endsWith(',}') ? run(tokens.at(-1).replace(/\{\d+,\}$/, '')) : null
   return (text, at, last) => {
@@ -68,6 +67,12 @@ function shapeStep(shape, at) {
     if (!found) return null
     return last || found[1] !== undefined ? { from: found.index, to: pattern.lastIndex, shown: MARK, eat } : { hold: found.index }
   }
+}
+
+function shapeStep({ source }, index) {
+  const steps = source.split(/\|(?=lg)/).map(part => partStep(part, WHOLE[index + 1]))
+  const start = ({ hold, from }) => hold ?? from
+  return (...given) => steps.map(step => step(...given)).filter(Boolean).sort((a, b) => start(a) - start(b))[0] ?? null
 }
 
 const NAMED = String.raw`(?<=PRIVATE KEY)`

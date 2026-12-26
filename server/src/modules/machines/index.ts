@@ -12,6 +12,7 @@ import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
 import { createHubs } from './hubs.ts'
+import { createHubUses } from './hub-uses.ts'
 import { createHubUsage } from './hub-usage.ts'
 import { isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { createLeft } from './left.ts'
@@ -130,6 +131,7 @@ export const machines: Module<MachinesHandle> = {
     records.policy('agentAccounts', { owner: 'machines', serverOwned: true })
     records.policy('hubs', { owner: 'machines', serverOwned: true })
     records.policy('aiSources', { owner: 'machines', serverOwned: true })
+    records.policy('hubUses', { owner: 'machines', serverOwned: true })
     const mirror = createMirror(platform, records)
     const changeHandlers: ChangeHandler[] = []
     const replacedHandlers: NonNullable<Part['replaced']>[] = []
@@ -149,7 +151,7 @@ export const machines: Module<MachinesHandle> = {
     const hubs = createHubs(context)
     const hubPlaces = createHubPlaces(hubs.open)
     const addressing = createAddressing(context, ownSources.inUse)
-    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), signIns.part, ownSources.part, createLeft(context), permits.part, createNetworks(context, hubs.open, ownSources.inUse), addressing.part]
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), createHubUses(context, hubs), signIns.part, ownSources.part, createLeft(context), permits.part, createNetworks(context, hubs.open, ownSources.inUse), addressing.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await ownSources.sweep())
     const store = createStore(
       platform,

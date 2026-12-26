@@ -11,6 +11,7 @@ export const TESTS_FROM = '0.2.148'
 const DEFAULT_SITE = 'https://legan.app'
 export const MARKS_FROM = '0.2.41'
 export const HUB_JOBS_FROM = '0.2.82'
+export const HUB_GUESTS_FROM = '0.2.155'
 export const SAYS_UNSURE_FROM = '0.2.167'
 export const SOURCES_FROM = '0.2.59'
 

@@ -4,7 +4,7 @@ import { isHubKey } from '../machines/index.ts'
 import { UPDATE_COMMANDS } from './fold.ts'
 import { CLAUDE_ONLY, type Placed, type WaitsFor } from './rule.ts'
 
-type Asked = { kind: WorkKind; agent: AgentId; source: Placed['source']; computers: readonly Pick<SourceComputer, 'state'>[] }
+type Asked = { kind: WorkKind; agent: AgentId; source: Placed['source']; computers: readonly Pick<SourceComputer, 'state'>[]; left?: string | undefined }
 type Said = { cause: QueuedCause; text: string }
 
 export const AGENT_NAMES: Record<AgentId, string> = { claude: 'Claude Code', codex: 'Codex' }
@@ -41,26 +41,34 @@ const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' |
   not_shared: (agent, computer) => ({ cause: 'chosen_not_ready', text: `${computer} doesn’t share its ${AGENT_NAMES[agent]} account. Run ~/.legan/bin/legan proxy on there, and the work begins.` }),
 }
 
+const starting = (name: string): string => (name === 'another person' ? 'Another person' : name)
+
 export function saysLine({ ahead }: { ahead: number }, computer: string | null): Said {
   if (computer === null) return { cause: 'computer_full', text: 'Legan answers your earlier message first.' }
   return { cause: 'computer_full', text: `Waiting for “${computer}”. ${ahead === 0 ? 'This is next.' : ahead === 1 ? '1 job is ahead.' : `${ahead} jobs are ahead.`}` }
 }
 
-export function saysWaiting({ state, computer, version = null, hub, name, costs }: WaitsFor, { kind, agent, source, computers }: Asked): Said {
+export function saysWaiting({ state, computer, version = null, hub, guest, name, costs }: WaitsFor, { kind, agent, source, computers, left }: Asked): Said {
   const page = computersPage(kind)
   const builds = buildsAgain(kind)
   if (state === 'choose') return {
     cause: 'sign_in',
     text: `You have more than one ${AGENT_NAMES[agent]} account. ${builds ? 'Choose the one for this build on the work order, then build again.' : `Choose your default computer in ${page}, and the work begins.`}`,
   }
+  if (state === 'only_by_choice' && hub && guest) return {
+    cause: 'agent_not_ready',
+    text: `No ${AGENT_NAMES[agent]} account is ready on your computers. ${starting(hub)}’s hub is used only when you choose it. Sign in to ${AGENT_NAMES[agent]} and the work begins, or send this again with ${hub}’s hub.`,
+  }
   if (state === 'only_by_choice') return {
     cause: 'agent_not_ready',
     text: `No ${AGENT_NAMES[agent]} account is ready on your computers. “${name}” ${costs ? 'costs money per use, so Legan uses it only when you choose it' : 'is used only when you choose it'}. Sign in to ${AGENT_NAMES[agent]} and the work begins, or send this again with “${name}”.`,
   }
+  if (hub && guest) return { cause: 'hub_off', text: `${starting(hub)}’s hub doesn’t answer. Ask its owner to check that its computer is awake and the hub is on, and the work begins.` }
   if (hub) return NAMED.hub_off(agent, `“${hub}”`, page, version, '')
   if (state !== 'no_place' && state !== 'ready') return NAMED[state](agent, computer ? `“${computer}”` : 'your computer', page, version, name ? `“${name}”` : 'The AI chosen for this work')
   if (!computers.length) return { cause: 'no_computer', text: `No computer is connected yet. Connect one in ${page}, and the work begins.` }
   if (isHubKey(source) && agent === 'codex') return { cause: 'source_gone', text: 'Codex can’t use a hub yet. Choose another account for it, then send this again.' }
+  if (left) return { cause: 'source_gone', text: `Your computer no longer uses ${left}. Ask its owner for a new code, or choose where this work runs, then send it again.` }
   if (isHubKey(source)) return { cause: 'source_gone', text: `The hub this work was sent to can’t be used for ${AGENT_NAMES[agent]} now. Choose where it runs, then send it again.` }
   if (isAddress(source)) return { cause: 'source_gone', text: `${name ? `“${name}”` : 'The AI chosen for this work'} isn’t on a computer that can do this work now. ${builds ? 'Choose another AI, then build again.' : 'Add it there again, or send this to another account.'}` }
   if (source !== null) return { cause: 'source_gone', text: `The ${AGENT_NAMES[agent]} account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in ${page}, or ${builds ? 'choose another account, then build again' : 'send this to another account'}.` }

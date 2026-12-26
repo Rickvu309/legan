@@ -1,13 +1,14 @@
 import { redact } from './redact.mjs'
 
 const KINDS = new Set(['chat', 'document', 'message', 'thread', 'factory_chat', 'build', 'test', 'delivery', 'checks'])
-const COUNTED = new Set(['/v1/messages', '/v1/responses', '/v1/responses/compact'])
+const COUNTED = new Set(['/v1/messages', '/v1/responses', '/v1/responses/compact', '/v1/chat/completions'])
 const ENDS = new Set(['message_stop', 'response.completed', 'response.incomplete', 'response.failed'])
 const READ = new Set([...ENDS, 'message_delta', 'message_start', 'response.created'])
 
 const USAGE = { input_tokens: 'input', output_tokens: 'output', cache_read_input_tokens: 'cached', cache_creation_input_tokens: 'written', input_tokens_details: { cached_tokens: 'inside', cache_write_tokens: 'stored' } }
 const ANSWER = { model: 'model', usage: USAGE }
 const EVENT = { type: 'type', ...ANSWER, message: ANSWER, response: ANSWER, delta: { stop_reason: 'stop' } }
+const CHAT = { model: 'model', usage: { prompt_tokens: 'input', completion_tokens: 'output', prompt_tokens_details: { cached_tokens: 'inside' } } }
 const TEXTS = new Set(['type', 'model', 'stop'])
 
 const MAX_TOKEN = 1024
@@ -23,7 +24,7 @@ const [NEWLINE, RETURN, QUOTE, COMMA, COLON, BACKSLASH] = Buffer.from('\n\r",:\\
 const [OPEN, CLOSE, OPEN_LIST, CLOSE_LIST] = Buffer.from('{}[]')
 const DATA = Buffer.from('data:')
 
-function jsonReader({ shape, onType = () => true, onObject }) {
+function jsonReader({ shape, onType = () => true, onObject, onList = () => {} }) {
   const token = Buffer.allocUnsafe(MAX_TOKEN)
   const parents = []
   let found, node, target, skipped, inText, escaped, isName, atName, keeps, size
@@ -103,6 +104,7 @@ function jsonReader({ shape, onType = () => true, onObject }) {
         node = node === null ? shape : target
         atName = true
       } else if (byte === OPEN || byte === OPEN_LIST) {
+        if (node === null) onList()
         skipped = 1
       } else if (byte === COLON) {
         atName = false
@@ -131,7 +133,8 @@ function jsonReader({ shape, onType = () => true, onObject }) {
   return { read, open: () => node !== null || skipped > 0 || inText }
 }
 
-function answerReader() {
+function answerReader(form) {
+  const chat = form === 'chat'
   const seen = {}
   let total = false
   let ended = false
@@ -139,10 +142,11 @@ function answerReader() {
   let matched = 0
   let ignored = false
   const json = jsonReader({
-    shape: EVENT,
+    shape: chat ? CHAT : EVENT,
+    onList: () => { ended ||= chat },
     onType: type => whole || READ.has(type),
     onObject({ type, stop, ...found }) {
-      if (!whole && !READ.has(type)) return
+      if (!whole && !chat && !READ.has(type)) return
       Object.assign(seen, found)
       total ||= found.output !== undefined && type !== 'message_start' && type !== 'response.created'
       ended ||= whole || ENDS.has(type) || stop !== undefined
@@ -207,13 +211,13 @@ function nameOf(text, key) {
 }
 
 function numbers({ input, output, cached = 0, written = 0, inside = 0, stored = 0 }, form) {
-  const count = form === 'responses' ? { fresh: input - inside - stored, cached: inside, written: stored, output } : { fresh: input, cached, written, output }
+  const count = form !== 'anthropic' ? { fresh: input - inside - stored, cached: inside, written: stored, output } : { fresh: input, cached, written, output }
   return Object.values(count).every(number => Number.isInteger(number) && number >= 0 && number <= MAX_COUNT) ? count : null
 }
 
 export function createCount({ form, path }, { key, headers }) {
   if (!COUNTED.has(path)) return null
-  const reader = answerReader()
+  const reader = answerReader(form)
   let asked = null
   let began = false
   let broken = false

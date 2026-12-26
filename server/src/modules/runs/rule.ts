@@ -15,7 +15,7 @@ export type RuleAsk = {
   byHand?: boolean
 }
 
-export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared'; computer: string | null; version?: string | null; hub?: string; name?: string; costs?: boolean }
+export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared'; computer: string | null; version?: string | null; hub?: string; guest?: true; name?: string; costs?: boolean }
 
 export type Bound = { agent: AgentId; source: string | null; only: string | null; prefer: string | null; repository: string | null; lent: boolean; hubBecause?: HubBecause }
 
@@ -30,7 +30,7 @@ export type Decision = Chosen | { refused: Refusal; waits: WaitsFor | null; sour
 export const NO_AI: ReadonlySet<WorkKind> = new Set(['delivery', 'checks'])
 export const CLAUDE_ONLY: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat', 'test'])
 const OWN_ACCOUNT_ONLY: ReadonlySet<WorkKind> = new Set(['test'])
-const NEVER_WAITS: ReadonlySet<WorkKind> = new Set(['build', 'test'])
+export const NEVER_WAITS: ReadonlySet<WorkKind> = new Set(['build', 'test'])
 
 const holds = (place: SourcePlace, key: string): boolean => place.source === key || place.own === key
 
@@ -48,7 +48,7 @@ export function notYours({ source, only }: Pick<Bound, 'source' | 'only'>, { pla
 }
 
 function sourceFor({ agent, prefer, only, repository }: Bound, { places, home }: RuleFacts): { source: string | null; choose: boolean } {
-  const all = places.filter(place => place.agent === agent && !place.custom && (only === null || place.machine === only))
+  const all = places.filter(place => place.agent === agent && !place.custom && !place.guest && (only === null || place.machine === only))
   const signIns = all.filter(place => place.hub === undefined)
   const own = signIns.length === all.length || signIns.some(place => !place.off) ? signIns : all.filter(place => place.hub !== undefined)
   const held = own.find(place => place.machine === prefer)
@@ -64,7 +64,7 @@ function sourceFor({ agent, prefer, only, repository }: Bound, { places, home }:
   return { source: usual?.source ?? null, choose: several && !usual }
 }
 
-export const waitAt = ({ state, machineName, version, hub, custom, label }: SourcePlace): WaitsFor => ({ state, computer: machineName, ...(version && { version }), ...(custom && { name: label }), ...(state === 'hub_off' && hub && { hub }) })
+export const waitAt = ({ state, machineName, version, hub, guest, custom, label }: SourcePlace): WaitsFor => ({ state, computer: machineName, ...(version && { version }), ...(custom && { name: label }), ...(state === 'hub_off' && hub && { hub, ...(guest && { guest }) }) })
 
 const first = <T extends { machine: string }>(list: readonly T[], order: readonly (string | null)[]): T[] => {
   const rank = ({ machine }: T) => { const at = order.indexOf(machine); return at < 0 ? order.length : at }
@@ -84,6 +84,8 @@ function lentPlace(bound: Bound, facts: RuleFacts, source: string, all: readonly
   return { source, label: all[0]?.label ?? null, machine: bound.only, lender: waits ? null : lender?.machine ?? null, because: waits ? null : 'picked', waits }
 }
 
+const offered = (places: readonly SourcePlace[]): SourcePlace | undefined => places.find(place => place.custom) ?? places.find(place => place.guest)
+
 export const hubBecause = (named: string | null): HubBecause => (named === null ? 'no_sign_in' : 'no_sign_in_there')
 
 export function placeFor(asked: Bound, all: RuleFacts): Placed {
@@ -92,8 +94,8 @@ export function placeFor(asked: Bound, all: RuleFacts): Placed {
   const bound = removed ? { ...asked, only: null } : asked
   const found = bound.source === null ? sourceFor(bound, facts) : null
   if (found?.choose) return { source: null, label: null, machine: bound.only, lender: null, because: null, waits: { state: 'choose', computer: null } }
-  const byChoice = found?.source === null && facts.places.find(place => place.agent === bound.agent && place.custom && place.on && (bound.only === null || place.machine === bound.only))
-  if (byChoice) return { source: null, label: null, machine: bound.only, lender: null, because: null, waits: { state: 'only_by_choice', computer: byChoice.machineName, name: byChoice.label, costs: byChoice.custom?.kind === 'key' } }
+  const byChoice = found?.source === null && offered(facts.places.filter(place => place.agent === bound.agent && place.on && (bound.only === null || place.machine === bound.only)))
+  if (byChoice) return { source: null, label: null, machine: bound.only, lender: null, because: null, waits: { state: 'only_by_choice', computer: byChoice.machineName, name: byChoice.label, costs: byChoice.custom?.kind === 'key', ...(byChoice.hub && byChoice.guest && { hub: byChoice.hub, guest: true }) } }
   const known = found ? found.source : facts.places.find(place => holds(place, bound.source ?? ''))?.source ?? bound.source
   const held = facts.places.filter(place => place.source === known)
   if (bound.lent && known !== null) return lentPlace(bound, facts, known, held)
@@ -168,7 +170,7 @@ export function decide(ask: RuleAsk, all: RuleFacts): Decision {
   if (notYours(bound, all)) return { refused: 'not_your_source', waits: null }
   if (claudeOnly && bound.agent !== 'claude') return { refused: 'needs_claude', waits: null }
   const placed = placeFor(bound, facts)
-  if (OWN_ACCOUNT_ONLY.has(kind) && (bound.lent || [bound.source, placed.source].some(source => isHubKey(source) || facts.places.some(p => p.custom && holds(p, source ?? ''))))) return { refused: 'only_its_own_account', waits: null }
+  if (OWN_ACCOUNT_ONLY.has(kind) && (bound.lent || placed.waits?.state === 'only_by_choice' || [bound.source, placed.source].some(source => isHubKey(source) || facts.places.some(p => p.custom && holds(p, source ?? ''))))) return { refused: 'only_its_own_account', waits: null }
   if (placed.waits && NEVER_WAITS.has(kind) && !(reason === 'continues' && ask.machine)) return { refused: 'cannot_start', waits: placed.waits, source: placed.source }
   return { ...placed, agent: bound.agent, model, reason, bound: { ...bound, source: placed.source, ...(placed.hubBecause && { hubBecause: placed.hubBecause }) } }
 }

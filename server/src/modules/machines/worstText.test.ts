@@ -41,6 +41,8 @@ const REPO = { key: 'github.com/kestrel/catalogue', name: 'catalogue' }
 const WINDOW = { agent: 'claude', window: 'five_hour', used: 1, resetsAt: null, agoMs: 0 }
 const JOIN = `join_${'0'.repeat(26)}`
 
+const GUEST = `guest_${randomUUID()}`
+
 const REPORTS: Record<string, (v: string) => object> = {
   'agents.id': v => ({ agents: [{ ...FINE.agents[0], id: v }] }),
   'agents.name': v => ({ agents: [{ ...FINE.agents[0], name: v }] }),
@@ -87,6 +89,12 @@ const REPORTS: Record<string, (v: string) => object> = {
   'hub.version': v => ({ hub: { rev: null, state: { address: HUB_AT, version: v, accounts: [], callers: [] } } }),
   'hub.accounts': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [{ id: 'acc', label: v, kind: 'key', form: 'anthropic', on: true }], callers: [] } } }),
   'hub.accounts.id': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [{ id: v, label: 'Key', kind: 'key', form: 'anthropic', on: true }], callers: [] } } }),
+  'hub.guests': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [], guests: [{ id: GUEST, name: v, computer: v, lastUsedAt: v }] } } }),
+  'hub.guests.id': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [], guests: [{ id: v, name: 'An', computer: 'Laptop', lastUsedAt: null }] } } }),
+  'hub.uses.name': v => ({ hub: { rev: null, state: null, uses: { mark: GUEST, name: v, state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }] } } }),
+  'hub.uses.mark': v => ({ hub: { rev: null, state: null, uses: { mark: v, name: 'Mira', state: 'answers', forms: [] } } }),
+  'hub.uses.state': v => ({ hub: { rev: null, state: null, uses: { mark: GUEST, name: 'Mira', state: v, forms: [] } } }),
+  'hub.uses.forms': v => ({ hub: { rev: null, state: null, uses: { mark: GUEST, name: 'Mira', state: 'answers', forms: [{ form: v, kind: v }] } } }),
   'hub.callers': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [{ join: v, lastUsedAt: v, refused: null }] } } }),
 }
 
@@ -120,6 +128,7 @@ async function setup(t: TestContext) {
   const [desk, laptop] = [await pair('Desk'), await pair('Laptop')]
   const today = platform.clock.now().toISOString().slice(0, 10)
   const usage = (over: object, more: object = {}) => ({ ledger: 'ledger-one', days: [{ day: today, totals: [{ caller: 'hand', account: 'acc', model: 'm', kind: null, fresh: 1, cached: 1, written: 1, output: 1, requests: 1, notCounted: 0, ...over }] }], ...more })
+  const used = (over: object, more: object = {}) => ({ mark: GUEST, name: 'Mira', ledger: 'ledger-one', days: [{ day: today, totals: [{ model: 'm', kind: null, fresh: 1, cached: 1, written: 1, output: 1, requests: 1, notCounted: 0, ...over }] }], ...more })
   const path = encodeURIComponent
   const well = (v: string) => path(v.toWellFormed().slice(0, 2_000).toWellFormed())
   const redeem = (over: object) => send('POST', '/runner/grants/redeem', by(desk), { grant: `lgg_${'a'.repeat(43)}`, session: randomUUID(), address: '100.64.0.7', signedIn: [], ...over })
@@ -150,6 +159,15 @@ async function setup(t: TestContext) {
     'usage kind': v => send('POST', '/runner/hub/usage', by(desk), usage({ kind: v })),
     'usage names': v => send('POST', '/runner/hub/usage', by(desk), usage({}, { names: { hand: v } })),
     'usage name keys': v => send('POST', '/runner/hub/usage', by(desk), usage({}, { names: { [v]: 'Hand' } })),
+    'used mark': v => send('POST', '/runner/hub/used', by(laptop), used({}, { mark: v })),
+    'used name': v => send('POST', '/runner/hub/used', by(laptop), used({}, { name: v })),
+    'used ledger': v => send('POST', '/runner/hub/used', by(laptop), used({}, { ledger: v })),
+    'used model': v => send('POST', '/runner/hub/used', by(laptop), used({ model: v })),
+    'used kind': v => send('POST', '/runner/hub/used', by(laptop), used({ kind: v })),
+    'read used': v => send('GET', `/machines/${well(v)}/hub/used?from=${today}`, person.headers),
+    'read used from': v => send('GET', `/machines/${laptop.machineId}/hub/used?from=${well(v)}`, person.headers),
+    'remove guest': v => send('DELETE', `/machines/${desk.machineId}/hub/guests/${well(v)}`, person.headers),
+    'remove guest hub': v => send('DELETE', `/machines/${well(v)}/hub/guests/${GUEST}`, person.headers),
     'offer join': v => send('POST', '/runner/hub/offer', by(laptop), { join: v, hash: HEX, address: '100.64.0.7' }),
     'offer hash': v => send('POST', '/runner/hub/offer', by(laptop), { join: JOIN, hash: v, address: '100.64.0.7' }),
     'offer address': v => send('POST', '/runner/hub/offer', by(laptop), { join: JOIN, hash: HEX, address: v }),
@@ -209,7 +227,7 @@ test('no text breaks a write path, is stored in pieces, is refused without a rea
 })
 
 const ID_PATHS: Record<string, string> = {
-  'offer join': 'join', 'answer join': 'join', 'answer refused': 'join', 'choose hub': 'mach', 'choose caller': 'mach', 'stop caller': 'mach', 'read usage': 'mach', 'read others': 'mach',
+  'offer join': 'join', 'answer join': 'join', 'answer refused': 'join', 'choose hub': 'mach', 'choose caller': 'mach', 'stop caller': 'mach', 'read usage': 'mach', 'read used': 'mach', 'remove guest hub': 'mach', 'remove guest': 'guest', 'read others': 'mach',
   'read addresses': 'mach', 'turn source': 'asrc', 'turn source machine': 'mach', 'check source': 'asrc', disconnect: 'agac', remove: 'mach', pause: 'mach',
 }
 

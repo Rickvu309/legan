@@ -7,7 +7,7 @@ export const REPORT = {
   commands: true,
   left: [{ agent: 'codex', window: '300_minutes', used: 41, resetsAt: '2027-01-02T08:00:00.000Z', agoMs: 20 }],
   proxy: { address: '100.64.0.1:4100', name: 'desk' },
-  hub: { rev: 'r1', state: { address: '[fd7a:115c:a1e0::1]:4200', version: '0.2.60', accounts: [{ id: 'a1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'join_1', lastUsedAt: '2027-01-02T03:00:00.000Z', refused: 'tagged' }] } },
+  hub: { rev: 'r1', state: { address: '[fd7a:115c:a1e0::1]:4200', version: '0.2.60', accounts: [{ id: 'a1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'join_1', lastUsedAt: '2027-01-02T03:00:00.000Z', refused: 'tagged' }], guests: [{ id: 'guest_1', name: 'An', computer: 'an-laptop', lastUsedAt: '2027-01-02T03:00:00.000Z' }] }, uses: { mark: 'guest_2', name: 'Mira', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }] } },
   github: { host: 'github.com', state: 'signed_in' },
   closes: true,
   looked: { mark: 1.5, agoMs: 20 },

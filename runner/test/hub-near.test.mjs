@@ -21,12 +21,12 @@ const joined = (port, more = {}) => ({ join: 'join-1', name: 'Desktop', address:
 const DESKTOP = { id: 'nDESKTOP', user: '1', tagged: false, routes: [], addresses: ['127.0.0.1'] }
 const tailnet = more => ({ allowed: address => address === '127.0.0.1', address: async () => '127.0.0.2', whois: async () => DESKTOP, ...more })
 
-async function near(t, port, options = {}) {
+async function near(t, port, { joinedBy = {}, ...options } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-near-'))
   const home = legan(join(dir, 'home'))
   const use = hubUse(home)
-  use.save(joined(port))
-  const door = await openNear({ home, join: 'join-1', kind: 'document', network: tailnet(), ...options })
+  use.save(joined(port, joinedBy))
+  const door = await openNear({ home, join: joinedBy.join ?? 'join-1', kind: 'document', network: tailnet(), ...options })
   t.after(async () => {
     await door.close()
     rmSync(dir, { recursive: true, force: true })
@@ -693,6 +693,21 @@ test('another device at the hub’s address is no sign of life, and it is asked 
   const hub = await quietHub(t, { life: 200, serve: () => { id = 'nOTHER'; t.mock.timers.tick(30_000) }, network: tailnet({ whois: async () => ({ ...DESKTOP, id }) }) })
   await assert.rejects(start(hub))
   assert.deepEqual([hub.facts[0]?.reason, hub.asks.length], ['hub_off', 0])
+})
+
+test('the hub of another person is watched the same way, by the person and the tag its device had at the join', async t => {
+  const joinedBy = { join: 'guest_1', by: 'code', name: 'Mira', device: { id: 'nDESKTOP', user: '1', tag: true } }
+  const device = { ...DESKTOP, tagged: true }
+  const words = ['hub_off', 'Mira’s hub doesn’t answer.']
+  const silent = await quietHub(t, { joinedBy, network: tailnet({ whois: async () => device }) })
+  await assert.rejects(start(silent))
+  assert.deepEqual([silent.facts[0]?.reason, silent.facts[0]?.message], words)
+  assert.ok(silent.asks.length >= 2)
+
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const changed = await quietHub(t, { life: 200, joinedBy, serve: () => { device.tagged = false; t.mock.timers.tick(30_000) }, network: tailnet({ whois: async () => ({ ...device }) }) })
+  await assert.rejects(start(changed))
+  assert.deepEqual([changed.facts[0]?.reason, changed.facts[0]?.message, changed.asks.length], [...words, 0])
 })
 
 test('a session: a hub that falls silent is not asked and ends nothing', async t => {

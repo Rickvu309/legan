@@ -5,7 +5,10 @@ import { Refused, Revoked } from './api.mjs'
 import { alive, onlyMe, writePrivate } from './home.mjs'
 import { brokenRule, hashOf, newKey } from './hub-callers.mjs'
 import { isStill } from './hub-service.mjs'
-import { hubStore, removeFiles } from './hub-store.mjs'
+import { leaveHub } from './hub-guest.mjs'
+import { SOON, cancelUnused } from './hub-invite.mjs'
+import { byCommand, hubStore } from './hub-store.mjs'
+import { removeFiles } from './own-files.mjs'
 import { plain } from './proxy-wire.mjs'
 import { secretsOf } from './source.mjs'
 import { plainAddress, splitAddress, withPort } from './tailscale.mjs'
@@ -22,13 +25,18 @@ const nameOf = (name, home) => plain(name, 100, home.secrets()) || 'A computer w
 const isHash = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
 const isText = value => typeof value === 'string' && value !== ''
 
+function stepOf(at) {
+  const last = Date.parse(at)
+  return Number.isNaN(last) ? null : new Date(Math.floor(last / USED_STEP_MS) * USED_STEP_MS).toISOString()
+}
+
 function readWanted(answer) {
-  const { rev, callers, join: own } = answer ?? {}
-  const sound = isText(rev) && Array.isArray(callers)
+  const { rev, callers, join: own, removed = [] } = answer ?? {}
+  const sound = isText(rev) && Array.isArray(callers) && Array.isArray(removed) && removed.every(isText)
     && callers.every(one => isText(one?.join) && isText(one.name) && isHash(one.hash) && isText(one.address) && STATES.includes(one.state))
     && (own === null || (isText(own?.id) && STATES.includes(own.state) && (own.hash === null || isHash(own.hash)) && isText(own.hub?.name) && typeof own.hub.address === 'string'))
   if (!sound) throw new Error('Legan gave an answer about the hub that can’t be read.')
-  return { rev, callers, own }
+  return { rev, callers, own, removed }
 }
 
 export const useSecrets = home => secretsOf(hubUse(home).read() ?? {})
@@ -69,7 +77,7 @@ class Silent extends Error {}
 class Ended extends Error {}
 
 export function createHubJoin({ home, api, network, version = null, log, onChange = () => {}, onRevoked = () => {}, lookMs = 2000, retryMs = RETRY_MS, silentMs = SILENT_MS, platform = process.platform, protect, now = Date.now }) {
-  const store = hubStore(home)
+  const store = hubStore(home, log)
   const lists = store.lists(() => {})
   const file = hubUse(home, { platform, protect })
   const silent = new Map()
@@ -167,10 +175,23 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
     saveJoined(lists.joined().filter(one => one.id !== id))
   }
 
+  function endGuests(ids) {
+    if (!ids.length) return
+    const ending = store.guests().filter(one => !byCommand(one) && ids.includes(one.id))
+    if (!ending.length) return
+    going()
+    const invites = ending.map(({ invite }) => invite)
+    store.mark([...ending.map(({ id }) => id), ...invites], SOON)
+    log(`hub: ${ending.length === 1 ? 'a teammate' : `${ending.length} teammates`} can no longer use this hub. It was ended in Legan.`)
+    store.cancel(invites, SOON)
+  }
+
   async function useHub(own) {
     const saved = file.read()
     const mine = saved?.join === own?.id ? saved : null
-    if (!own || own.state === 'refused' || !mine) file.clear()
+    const other = saved?.by === 'code' ? saved : null
+    const drop = () => { if (!other) file.clear() }
+    if (!own || own.state === 'refused' || !mine) drop()
     if (!own || own.state === 'refused' || !own.hub.address) return
     const { id, state: heard, hub, hash } = own
     const at = splitAddress(hub.address)
@@ -181,10 +202,14 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
     going()
     if (checked.reason) {
       await told(() => api.hub.answer({ join: id, refused: checked.reason }))
-      return file.clear()
+      return drop()
     }
     const use = { join: id, name: nameOf(hub.name, home), address, device: checked.device, key: mine?.key ?? newKey().key }
     if (!isDeepStrictEqual(use, mine)) saveUse(use)
+    if (other) {
+      log(`hub: this computer uses the hub on ${use.name} now, and no longer a teammate’s.`)
+      void leaveHub(other, network).then(told => told || log(`hub: a teammate’s hub didn’t answer, so its owner may still see this computer in the list.`))
+    }
     if (offered) return
     if (!await told(() => api.hub.offer({ join: id, hash: hashOf(use.key), address: checked.own }))) file.clear()
   }
@@ -203,6 +228,7 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
         problems.push(error)
       }
     }
+    await step(() => endGuests(wanted.removed))
     await step(() => letNoneBut(wanted.callers))
     for (const caller of wanted.callers) await step(() => lists.forgotten().includes(caller.join) ? forget(caller.join) : letIn(caller))
     await step(() => useHub(wanted.own))
@@ -249,19 +275,16 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
     if (!live) return null
     const seen = store.seen()
     const forgotten = lists.forgotten()
+    const guests = lists.guests()
     return {
       address: live.address,
       version,
       accounts: lists.accounts().map(({ id, label, kind, form, on }) => ({ id, label, kind, form, on })),
       callers: lists.joined().filter(({ id }) => !forgotten.includes(id)).map(({ id }) => {
         const { at, refused } = seen[id] ?? {}
-        const last = Date.parse(at)
-        return {
-          join: id,
-          lastUsedAt: Number.isNaN(last) ? null : new Date(Math.floor(last / USED_STEP_MS) * USED_STEP_MS).toISOString(),
-          refused: refused && !(last >= Date.parse(refused.at)) ? REASONS[refused.reason] ?? null : null,
-        }
+        return { join: id, lastUsedAt: stepOf(at), refused: refused && !(Date.parse(at) >= Date.parse(refused.at)) ? REASONS[refused.reason] ?? null : null }
       }),
+      ...(guests && { guests: guests.filter(one => !byCommand(one)).map(({ id, name, computer }) => ({ id, name: plain(name, 80), computer, lastUsedAt: stepOf(seen[id]?.at) })) }),
     }
   }
 
@@ -307,6 +330,11 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
         if (lists.joined().length || joinedNow() === null) store.saveJoined([])
       } catch (error) {
         log(`hub: couldn’t end the joins of this computer: ${error.message}`)
+      }
+      try {
+        if (cancelUnused(store)) log('hub: the codes that nobody had used no longer work.')
+      } catch (error) {
+        log(`hub: couldn’t cancel the open codes: ${error.message}`)
       }
     },
     close,

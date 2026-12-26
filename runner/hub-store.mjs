@@ -1,33 +1,47 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { writePrivate } from './home.mjs'
+import { withLists } from './hub-lock.mjs'
+import { filesIn, removeEmpty, removeFiles } from './own-files.mjs'
 import { secretsOf } from './source.mjs'
 
-export const FORMS = ['anthropic', 'responses']
+export const FORMS = ['anthropic', 'responses', 'chat']
+const KEPT_ASIDE = { 'guests.json': 'guests.ended.json' }
 const SEEN_MS = 30_000
+const MOST_MARKS = 500
+const WITH_TEAMMATES = 'with_teammates'
+const REMOVED = 'It says who may no longer use this hub, so don’t move it away. Fix it.'
 
 const isText = value => typeof value === 'string' && value !== ''
-const isCaller = caller => isText(caller?.id) && isText(caller.name) && /^[0-9a-f]{64}$/.test(caller.hash) && isText(caller.device?.id) && isText(caller.device.user)
+export const formsOf = ({ form, also = [] }) => [...new Set([form, ...also])]
+const holds = caller => isText(caller?.id) && isText(caller.name) && /^[0-9a-f]{64}$/.test(caller.hash) && isText(caller.device?.id) && isText(caller.device.user)
+const isCaller = caller => holds(caller) && caller.device.tag === undefined
+export const byCommand = guest => guest.by === 'command'
+const isGuest = guest => holds(guest) && (byCommand(guest) ? guest.invite === undefined && guest.device.tag === undefined : isText(guest.invite) && [undefined, true].includes(guest.device.tag))
+const isInvitation = one => isText(one?.id) && isText(one.name) && /^[0-9a-f]{64}$/.test(one.hash) && isText(one.made) && isText(one.until)
+export const stillHere = (guests, gone) => guests.filter(({ id, invite, left }) => !left && !gone.includes(id) && !gone.includes(invite))
 const isAccount = account => isText(account?.id) && isText(account.label) && FORMS.includes(account.form) && URL.canParse(account.address) && (account.key === null || isText(account.key))
   && (account.models === null || (Array.isArray(account.models) && account.models.every(isText))) && typeof account.on === 'boolean'
+  && (account.also === undefined || (Array.isArray(account.also) && account.also.every(form => FORMS.includes(form))))
 
-function read(file, otherwise) {
+function read(file, otherwise, way = 'Fix it, or move it away.') {
   try {
     return JSON.parse(readFileSync(file, 'utf8'))
   } catch (error) {
     if (error.code === 'ENOENT') return otherwise
-    throw new Error(`${file} can’t be read. Fix it, or move it away.`)
+    throw new Error(`${file} can’t be read. ${way}`)
   }
 }
 
-function readList(file, key) {
-  const list = read(file, { [key]: [] })?.[key]
-  if (!Array.isArray(list)) throw new Error(`${file} holds no list of ${key}. Fix it, or move it away.`)
+function readList(file, key, way) {
+  const list = read(file, { [key]: [] }, way)?.[key]
+  if (!Array.isArray(list)) throw new Error(`${file} holds no list of ${key}. ${way ?? 'Fix it, or move it away.'}`)
   return list
 }
 
-function lastGood(file, key, known, log) {
+function lastGood(file, key, known, log, more = '') {
   let good = []
+  let sound = true
   let looked = null
   const mark = () => {
     try {
@@ -37,45 +51,37 @@ function lastGood(file, key, known, log) {
       return error.code
     }
   }
-  return () => {
+  const list = () => {
     const now = mark()
     if (now === looked) return good
     looked = now
     try {
       good = readList(file, key).filter(known)
+      sound = true
     } catch {
-      log(`hub: ${basename(file)} can’t be read, so the last good list stays in use.`)
+      sound = false
+      log(`hub: ${basename(file)} can’t be read, so the last good list stays in use${more}.`)
     }
     return good
   }
+  const isSound = () => {
+    list()
+    return sound
+  }
+  return Object.assign(list, { isSound })
 }
 
 const DAY = String.raw`\d{4}-\d{2}-\d{2}`
 const OWN_FILES = [
-  ['.', /^(?:errors\.log|(?:hub|accounts|callers|joined|forgotten|live|background|seen|usage-sent)\.json(?:\.\d+\.tmp)?)$/],
+  ['.', /^(?:errors\.log|guests\.ended\.json|(?:hub|accounts|callers|joined|forgotten|invites|guests|live|background|seen|usage-sent)\.json(?:\.\d+\.tmp)?|lists\.(?:lock\.\d+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp))$/],
   ['usage', /^ledger\.json(?:\.\d+\.tmp)?$/],
   ['usage/days', new RegExp(`^${DAY}\\.json(?:\\.\\d+\\.tmp)?$`)],
   ['usage/records', new RegExp(`^${DAY}\\.jsonl$`)],
 ]
-const NOT_THERE = ['ENOENT', 'ENOTDIR']
-
-function filesIn(folder, names) {
-  let entries = []
-  try { entries = readdirSync(folder, { withFileTypes: true }) } catch (error) { if (!NOT_THERE.includes(error.code)) throw error }
-  return entries.filter(entry => !entry.isDirectory() && names.test(entry.name)).map(({ name }) => join(folder, name))
-}
-
-export function removeFiles(folder, names) {
-  for (const file of filesIn(folder, names)) rmSync(file, { force: true })
-}
-
-function removeEmpty(folder) {
-  if (existsSync(folder) && lstatSync(folder).isDirectory() && !readdirSync(folder).length) rmdirSync(folder)
-}
 
 export const hubSecrets = home => hubStore(home).accounts().flatMap(account => secretsOf(account ?? {}))
 
-export function hubStore(home) {
+export function hubStore(home, log = () => {}) {
   const folder = join(home.home, 'hub')
   const path = name => join(folder, name)
   const write = (name, value) => {
@@ -100,30 +106,108 @@ export function hubStore(home) {
       return {}
     }
   }
+  const marks = () => readList(path('forgotten.json'), 'joins', REMOVED)
+  const forgotten = () => marks().filter(id => id !== WITH_TEAMMATES)
+  const isNew = () => {
+    try {
+      return !marks().includes(WITH_TEAMMATES)
+    } catch {
+      return false
+    }
+  }
+  const ofTeammates = (name, key) => (isNew() ? [] : readList(path(name), key))
+  const invitations = () => ofTeammates('invites.json', 'invitations').filter(isInvitation)
+  const locked = (act, options) => {
+    home.ensure()
+    return withLists(folder, () => {
+      if (isNew()) begin()
+      return act()
+    }, options)
+  }
+  function begin() {
+    const done = []
+    try {
+      for (const [name, aside] of Object.entries(KEPT_ASIDE)) if (existsSync(path(name))) {
+        moveAside(name, aside)
+        done.push(`${name} was moved to ${aside}`)
+      }
+      if (existsSync(path('invites.json'))) {
+        rmSync(path('invites.json'))
+        done.push('invites.json was deleted')
+      }
+      write('forgotten.json', { joins: [...forgotten().slice(-MOST_MARKS), WITH_TEAMMATES] })
+    } finally {
+      if (done.length) log(`hub: this hub starts without the teammates and codes of the hub that was here before: ${done.join(', ')}.`)
+    }
+  }
+  function moveAside(name, aside) {
+    try {
+      renameSync(path(name), path(aside))
+    } catch (error) {
+      throw new Error(`Nothing was saved, because ${path(name)} is from a hub that was here before and couldn’t be moved to ${aside} (${error.code}). Move it away, then try again.`)
+    }
+  }
+  const guests = () => ofTeammates('guests.json', 'guests').filter(isGuest)
+  const changeGuests = (next, options) => locked(() => write('guests.json', { guests: next(guests()) }), options)
+  const listed = () => {
+    try {
+      return new Set([['joined.json', 'callers'], ['guests.json', 'guests'], ['invites.json', 'invitations']].flatMap(([name, key]) => readList(path(name), key)).flatMap(one => [one?.id, one?.invite]))
+    } catch {
+      return null
+    }
+  }
+  function saveMarks(ids) {
+    const [marks, kept] = [[...new Set([...forgotten().filter(id => !ids.includes(id)), ...ids])], listed()]
+    const joins = kept ? [...marks.filter(id => !kept.has(id)).slice(-MOST_MARKS), ...marks.filter(id => kept.has(id))] : marks
+    write('forgotten.json', { joins: [...joins, WITH_TEAMMATES] })
+  }
+  const mark = (ids, options) => locked(() => saveMarks(ids), options)
   return {
     folder,
     settings() {
       const saved = read(path('hub.json'), null)
-      return { on: saved?.on === true, port: Number.isInteger(saved?.port) && saved.port > 0 && saved.port < 65536 ? saved.port : null }
+      return { on: saved?.on === true, port: Number.isInteger(saved?.port) && saved.port > 0 && saved.port < 65536 ? saved.port : null, owner: isText(saved?.owner) ? saved.owner : null }
     },
-    saveSettings: ({ on, port }) => write('hub.json', { on, port }),
+    saveSettings: ({ on, port, owner = null }) => write('hub.json', { on, port, ...(owner && { owner }) }),
     accounts: () => readList(path('accounts.json'), 'accounts'),
     saveAccounts: accounts => write('accounts.json', { accounts }),
     callers: () => readList(path('callers.json'), 'callers'),
     saveCallers: callers => write('callers.json', { callers }),
     joined: () => readList(path('joined.json'), 'callers'),
     saveJoined: callers => write('joined.json', { callers }),
-    forgotten: () => readList(path('forgotten.json'), 'joins'),
-    saveForgotten: joins => write('forgotten.json', { joins }),
+    guests,
+    changeGuests,
+    saveGuests: guests => changeGuests(() => guests),
+    invitations,
+    saveInvitations: invitations => locked(() => write('invites.json', { invitations })),
+    addInvitation: one => locked(() => write('invites.json', { invitations: [...invitations().filter(({ until }) => Date.parse(until) > Date.now()), one] })),
+    forgotten,
+    mark,
+    cancel(ids, options) {
+      if (!ids.length) return
+      locked(() => {
+        saveMarks(ids)
+        write('invites.json', { invitations: invitations().filter(({ id }) => !ids.includes(id)) })
+      }, options)
+    },
     lists(log) {
       const allowed = lastGood(path('callers.json'), 'callers', isCaller, log)
       const joined = lastGood(path('joined.json'), 'callers', isCaller, log)
-      const forgotten = lastGood(path('forgotten.json'), 'joins', isText, log)
+      const marks = lastGood(path('forgotten.json'), 'joins', isText, log, ', and no teammate can use the hub until it can')
+      const forgotten = () => marks().filter(id => id !== WITH_TEAMMATES)
+      const listed = lastGood(path('guests.json'), 'guests', isGuest, log)
+      const guests = () => (marks().includes(WITH_TEAMMATES) ? stillHere(listed(), forgotten()) : [])
       return {
         accounts: lastGood(path('accounts.json'), 'accounts', isAccount, log),
-        callers: () => [...allowed(), ...joined().filter(({ id }) => !forgotten().includes(id))],
+        callers: () => [
+          ...allowed(),
+          ...joined().filter(({ id }) => !forgotten().includes(id)),
+          ...(marks.isSound() ? guests() : []).map(guest => ({ ...guest, guest: true })),
+        ],
         joined,
         forgotten,
+        guests: () => listed.isSound() && marks.isSound() ? guests() : null,
+        unsure: () => !listed.isSound() || !marks.isSound(),
       }
     },
     live,

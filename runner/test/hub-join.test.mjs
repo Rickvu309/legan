@@ -424,7 +424,7 @@ test('an unchanged state sends no second request, and use within 15 minutes chan
   assert.equal(w.desk.changes, changes)
   const { state } = w.desk.joins.facts()
   assert.equal(Date.parse(state.callers[0].lastUsedAt) % (15 * 60_000), 0)
-  assert.deepEqual(state, { address: w.address, version: '0.2.40', accounts: [{ id: 'a1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: row.id, lastUsedAt: state.callers[0].lastUsedAt, refused: null }] })
+  assert.deepEqual(state, { address: w.address, version: '0.2.40', accounts: [{ id: 'a1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: row.id, lastUsedAt: state.callers[0].lastUsedAt, refused: null }], guests: [] })
 })
 
 test('forgetting a joined computer on the hub ends its key at once, and Legan hears it when it can', LINUX, async t => {
@@ -572,7 +572,7 @@ test('the runner sends the field with every poll, asks once for what is new, and
   old.start()
   const [before] = old.backend.machines.values()
   await eventually(() => before.polls >= 4, 'four polls', 10_000)
-  assert.deepEqual(before.hub, { rev: null, state: null })
+  assert.deepEqual(before.hub, { rev: null, state: null, uses: null })
   assert.equal(old.backend.log.filter(({ route }) => route.includes('/hub')).length, 0)
 })
 

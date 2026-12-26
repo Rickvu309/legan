@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import type { Hub, HubReport, HubWanted } from '../../../../shared/index.ts'
 import type { AccountId, MachineId, Module } from '../../platform/index.ts'
@@ -568,3 +568,114 @@ test('the switch decides for each workspace, also while computers are joined', a
 })
 
 const newAccount = () => `acct_${'0'.repeat(26)}`
+
+const ANNA = { id: 'guest_anna', name: 'Anna', computer: 'annas-macbook', lastUsedAt: '2026-12-24T10:00:00.000Z' }
+const BEN = { id: 'guest_ben', name: 'Ben', computer: null, lastUsedAt: null }
+
+test('the hub’s owner sees each teammate with a code, apart from the computers that joined with one press', async t => {
+  const ctx = await setup(t)
+  await ctx.awake()
+  assert.equal('guests' in (await ctx.only()), false)
+  const id = await ctx.joined()
+  await ctx.settled(ctx.desktop, report({ guests: [ANNA, BEN] }))
+  const { callers, guests } = await ctx.only()
+  assert.deepEqual(callers.map(({ join }) => join), [id])
+  assert.deepEqual(guests, [{ ...ANNA, removed: false }, { ...BEN, removed: false }])
+  assert.equal('removed' in (await ctx.wanted(ctx.desktop)), false)
+})
+
+test('a removal in the app waits for the hub until the hub no longer lists the teammate', async t => {
+  const ctx = await setup(t)
+  const { desktop, owner } = ctx
+  await ctx.awake()
+  await ctx.settled(desktop, report({ guests: [ANNA, BEN] }))
+  const remove = (guest: string, headers = owner.headers, hub = desktop) => ctx.send('DELETE', `/machines/${hub.machineId}/hub/guests/${guest}`, headers)
+  const { rev } = await ctx.wanted(desktop)
+
+  for (let i = 0; i < 2; i++) assert.equal((await remove(ANNA.id)).status, 204)
+  assert.equal((await remove('guest_nobody')).status, 204)
+  assert.deepEqual((await ctx.only()).guests?.map(({ id, removed }) => [id, removed]), [[ANNA.id, true], [BEN.id, false]])
+  const wanted = await ctx.wanted(desktop)
+  assert.deepEqual(wanted.removed, [ANNA.id])
+  assert.notEqual(wanted.rev, rev)
+
+  assert.equal((await ctx.poll(desktop, { rev, state: report({ guests: [ANNA, BEN] }) })).hub, wanted.rev)
+  await ctx.poll(desktop, { rev, state: null })
+  await ctx.poll(desktop, { rev, state: report({ guests: [ANNA, BEN] }) })
+  assert.deepEqual((await ctx.wanted(desktop)).removed, [ANNA.id])
+
+  await ctx.poll(desktop, { rev, state: report() })
+  assert.deepEqual((await ctx.wanted(desktop)).removed, [ANNA.id])
+  assert.equal((await ctx.only()).guests?.length, 2)
+
+  await ctx.poll(desktop, { rev: wanted.rev, state: report({ guests: [BEN] }) })
+  assert.equal((await ctx.wanted(desktop)).rev, rev)
+  assert.deepEqual((await ctx.only()).guests, [{ ...BEN, removed: false }])
+  await ctx.poll(desktop, { rev, state: report({ guests: [] }) })
+  assert.deepEqual((await ctx.only()).guests, [])
+})
+
+test('a hub that waits hears of a removal at once, and only its own account can remove', async t => {
+  const ctx = await setup(t)
+  const { desktop, app, platform, owner } = ctx
+  await ctx.awake()
+  await ctx.settled(desktop, report({ guests: [ANNA] }))
+  const other = await testSignIn(app, platform)
+  const path = `/machines/${desktop.machineId}/hub/guests/${ANNA.id}`
+  assert.equal((await ctx.send('DELETE', path, other.headers)).status, 404)
+  const { rev } = await ctx.wanted(desktop)
+  assert.equal((await ctx.wanted(desktop)).removed, undefined)
+  const held = await ctx.hold(desktop, rev, report({ guests: [ANNA] }))
+  assert.equal((await ctx.send('DELETE', path, owner.headers)).status, 204)
+  assert.equal((await held.told).hub, (await ctx.wanted(desktop)).rev)
+})
+
+test('a teammate is removed by the mark that the hub gave, and an id of another shape removes nobody', async t => {
+  const ctx = await setup(t)
+  const { desktop, owner } = ctx
+  await ctx.awake()
+  const real = { ...ANNA, id: `guest_${randomUUID()}` }
+  await ctx.settled(desktop, report({ guests: [real] }))
+  const remove = (hub: string, guest: string) => ctx.send('DELETE', `/machines/${hub}/hub/guests/${guest}`, owner.headers)
+  for (const hub of ['nonsense', 'mach_1']) assert.equal((await remove(hub, real.id)).code, 'computer_not_found', hub)
+  for (const guest of ['nonsense', 'guest_', `guest_${'a'.repeat(300)}`]) assert.equal((await remove(desktop.machineId, guest)).status, 204, guest)
+  assert.equal((await ctx.wanted(desktop)).removed, undefined)
+  assert.equal((await remove(desktop.machineId, real.id)).status, 204)
+  assert.deepEqual((await ctx.wanted(desktop)).removed, [real.id])
+})
+
+test('a removal that arrives while the hub reports is kept', async t => {
+  const ctx = await setup(t)
+  const { desktop, platform, owner } = ctx
+  await ctx.awake()
+  await ctx.settled(desktop, report({ guests: [ANNA] }))
+  await Promise.all([
+    ctx.send('DELETE', `/machines/${desktop.machineId}/hub/guests/${ANNA.id}`, owner.headers),
+    ...[1, 2, 3].map(n => ctx.poll(desktop, { rev: null, state: report({ version: `0.2.${n}`, guests: [ANNA, BEN] }) })),
+  ])
+  assert.deepEqual((await platform.db.query('select removed from machines_hubs where machine_id = $1', [desktop.machineId])).rows, [{ removed: [ANNA.id] }])
+})
+
+test('the names of teammates are cleaned and cut, and one that can’t be read leaves the teammate in the list', async t => {
+  const ctx = await setup(t)
+  await ctx.awake()
+  const odd = [
+    { ...ANNA, name: 'An\u202ena\n  B.', computer: 'https://evil.example/x' },
+    { ...BEN, name: 'x'.repeat(200), computer: 7 },
+    { id: 'guest_c', name: '\u0000', computer: '', lastUsedAt: 'soon' },
+    { id: 'not a guest', name: 'Dora' },
+  ]
+  await ctx.poll(ctx.desktop, { rev: null, state: { ...report(), guests: odd } })
+  assert.deepEqual((await ctx.only()).guests?.map(({ id, name, computer, lastUsedAt }) => [id, name, computer, lastUsedAt]), [
+    [ANNA.id, 'An na B.', 'https evil example x', ANNA.lastUsedAt],
+    [BEN.id, 'x'.repeat(80), null, null],
+    ['guest_c', null, null, null],
+  ])
+})
+
+test('a local model that only speaks chat is an account of the hub', async t => {
+  const ctx = await setup(t)
+  await ctx.awake()
+  await ctx.settled(ctx.desktop, report({ accounts: [{ id: 'acc-9', label: 'Llama', kind: 'local', form: 'chat', on: true }] }))
+  assert.deepEqual((await ctx.only()).accounts.map(({ form }) => form), ['chat'])
+})

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { agentChoice, demoComputer, modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
+import { hubPlaces } from '../../lib/hubs/hubs.ts'
 import { runModel } from './runModel.ts'
 import { factsOf, hubWhy, severalOf, toAnswer } from './workTarget.ts'
-import type { AgentAccount, AiSource, Computer, Hub, HubCaller, ThisComputer } from '../../../../shared/index.ts'
+import type { AgentAccount, AiSource, Computer, Hub, HubCaller, HubUse, ThisComputer } from '../../../../shared/index.ts'
 
 const settings = (c: Partial<ThisComputer>) => c as ThisComputer
 const claudeOnly = { id: 'mach_1', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.347', model: 'sonnet' }] } as Computer
@@ -89,7 +90,7 @@ test('work that goes to an address shows the address’s model and no other, als
 
 test('a hub that Legan chose for a chat says why and what it costs, and one with a local model only why', () => {
   const chosen = { agent: 'claude', source: 'claude/hub/desk', label: 'the hub on Desktop', model: null, machine: 'mach_1', account: null, reason: 'default_agent', because: 'your_default', hubBecause: 'no_sign_in_there' } as const
-  const why = (accounts: Hub['accounts'], more = {}) => hubWhy({ ...chosen, ...more }, [{ ...hub, accounts }], [claudeOnly])
+  const why = (accounts: Hub['accounts'], more = {}) => hubWhy({ ...chosen, ...more }, hubPlaces([{ ...hub, accounts }], [], [claudeOnly]), [claudeOnly])
   const [key] = hub.accounts as [Hub['accounts'][number]]
   const local = { ...key, id: 'local', kind: 'local' as const }
   const stands = 'Studio Mac has no connected Claude Code account, so this runs through the hub on Desktop.'
@@ -97,4 +98,13 @@ test('a hub that Legan chose for a chat says why and what it costs, and one with
   assert.equal(why([key, local]), `${stands} When it uses an API key, your provider charges per use.`)
   assert.deepEqual([why([local]), why([{ ...key, on: false }]), why([{ ...key, form: 'responses' }])], [stands, stands, stands])
   assert.equal(why([key], { hubBecause: undefined }), null)
+})
+
+const use: HubUse = { id: 'mach_1', machine: 'mach_1', mark: 'guest_1', name: 'Mira', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }] }
+
+test('the rule is asked again when the hub of another person changes, and it counts as one more account while it lets the computer in', () => {
+  const asks = (hubUses: HubUse[]) => factsOf({ computers: [claudeOnly], agentAccounts: [account], aiSources: [], hubs: [], hubUses, computer: settings({}), agentSessions: [], issues: [], documents: [] }, {})
+  for (const more of [{ state: 'silent' }, { mark: 'guest_2' }, { name: 'An' }, { forms: [] }] as Partial<HubUse>[]) assert.notEqual(asks([{ ...use, ...more }]), asks([use]), JSON.stringify(more))
+  const several = (...hubUses: HubUse[]) => severalOf({ agentAccounts: [account], hubUses }, 'claude')
+  assert.deepEqual([several(), several(use), several({ ...use, state: 'refused' })], [false, true, false])
 })

@@ -110,6 +110,18 @@ export const AccountHubStandsIn: Story = {
   },
 }
 
+const OF_MIRA: Resolve = async () => ({ chosen: { agent: 'claude', source: 'claude/hub/guest_1', label: 'Mira’s hub', model: null, machine: LAPTOP.id, account: null, reason: 'your_setting', because: 'same_source' }, waiting: null, refused: null })
+
+export const AccountSharedHub: Story = {
+  ...page('/workbench', { setup: () => setup([OWN], { computers: [STUDIO, LAPTOP], hubUses: [{ id: LAPTOP.id, machine: LAPTOP.id, mark: 'guest_1', name: 'Mira', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }] }] }) }),
+  decorators: ruled(OF_MIRA),
+  name: 'Account before sending, the hub of another person that was chosen for this work',
+  play: async ({ canvasElement }) => {
+    const c = await code(canvasElement)
+    await waitFor(() => expect(c.getByText('Uses Mira’s hub')).toBeVisible())
+  },
+}
+
 export const AccountHubStandsInOnAPhone: Story = {
   ...inFrame('pages--account-hub-stands-in', 320, 'Account before sending on a phone'),
   name: 'Account before sending on a phone, why a hub is used wraps under the box',

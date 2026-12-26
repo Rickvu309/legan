@@ -2,7 +2,9 @@ import type { AgentId } from './agents.ts'
 
 export type HubForm = 'anthropic' | 'responses'
 
-export type HubAccount = { id: string; label: string; kind: 'key' | 'local'; form: HubForm; on: boolean }
+export type HubServes = { form: HubForm | 'chat'; kind: 'key' | 'local' }
+
+export type HubAccount = HubServes & { id: string; label: string; on: boolean }
 
 export type HubRefusalReason = 'other_user' | 'tagged' | 'subnet_router' | 'not_found' | 'tailscale_off' | 'other_device' | 'removed_on_hub' | 'too_old' | 'windows_hub'
 
@@ -12,24 +14,28 @@ export type HubJoinState = 'asked' | 'offered' | 'joined' | 'refused'
 
 export type HubCaller = { join: string; machine: string; name: string; state: HubJoinState; refusal: HubRefusal | null; lastUsedAt: string | null }
 
-export type Hub = { id: string; machine: string; on: boolean; address: string; version: string | null; accounts: HubAccount[]; callers: HubCaller[] }
+export type HubGuest = { id: string; name: string | null; computer: string | null; lastUsedAt: string | null }
+
+export type HubUse = { id: string; machine: string; mark: string; name: string | null; state: 'answers' | 'refused' | 'silent'; forms: HubServes[] }
+
+export type Hub = { id: string; machine: string; on: boolean; address: string; version: string | null; accounts: HubAccount[]; callers: HubCaller[]; guests?: (HubGuest & { removed: boolean })[] }
 
 export type HubReport = {
   address: string
   version: string | null
   accounts: HubAccount[]
   callers: { join: string; lastUsedAt: string | null; refused: HubRefusalReason | null }[]
+  guests?: HubGuest[]
 }
 
 export type HubWanted = {
   rev: string
   callers: { join: string; name: string; hash: string; address: string; state: HubJoinState }[]
+  removed?: string[]
   join: { id: string; hub: { name: string; address: string }; state: HubJoinState; hash: string | null } | null
 }
 
-export type HubTotal = {
-  caller: string
-  account: string
+export type HubCount = {
   model: string
   kind: string | null
   fresh: number
@@ -40,6 +46,8 @@ export type HubTotal = {
   notCounted: number
 }
 
+export type HubTotal = HubCount & { caller: string; account: string }
+
 export type HubUsageWeek = {
   from: string
   first: string | null
@@ -49,3 +57,10 @@ export type HubUsageWeek = {
 }
 
 export type HubSource = `${AgentId}/hub/${string}`
+
+export type HubUsedWeek = {
+  from: string
+  first: string | null
+  hubs: { id: string; name: string | null }[]
+  rows: (HubCount & { day: string; hub: string })[]
+}

@@ -3,6 +3,7 @@ import { connect } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { MODEL } from './agents.mjs'
 import { createHubCheck } from './hub-callers.mjs'
+import { byCode, hubNamed, starting } from './hub-guest.mjs'
 import { hubUse } from './hub-join.mjs'
 import { OWN, askLife, askModel, formOf, forward, newServer, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
 import { LIMITS } from './hub.mjs'
@@ -110,16 +111,19 @@ export async function openNear({ home, join, kind, session = false, network, lim
   const { askMs, body: maxBody, connectMs, idleMs, lingerMs, lostMs, modelMs, signMs, silentMs } = { ...LIMITS, ...limits }
   const isHub = createHubCheck(network, { silentMs })
   const use = hubUse(home)
-  const hubName = use.read()?.name ?? 'your other computer'
+  const of = use.read()
+  const hubName = of?.name ?? 'your other computer'
+  const hub = hubNamed({ name: byCode(of) ? of.name : hubName }, byCode(of))
+  const left = { reason: 'hub_left', message: `This computer no longer uses ${hub}.` }
   const key = `lgj_${randomBytes(32).toString('base64url')}`
   const keyBytes = Buffer.from(key)
   const { promise: ended, resolve: tell } = Promise.withResolvers()
   const facts = {
-    off: { reason: 'hub_off', message: `The hub on ${hubName} doesn’t answer.` },
-    refused: { reason: 'hub_refused', message: `The hub on ${hubName} turned this computer away.` },
-    left: { reason: 'hub_left', message: `This computer no longer uses the hub on ${hubName}.` },
-    noAccount: { reason: 'hub_no_account', message: `No account on the hub on ${hubName} answers this kind of request or this model.` },
-    accountRefused: { reason: 'hub_account_refused', message: `The provider refused the account that the hub on ${hubName} used.` },
+    off: { reason: 'hub_off', message: `${starting(hub)} doesn’t answer.` },
+    refused: byCode(of) ? left : { reason: 'hub_refused', message: `The hub on ${hubName} turned this computer away.` },
+    left,
+    noAccount: { reason: 'hub_no_account', message: `No account on ${hub} answers this kind of request or this model.` },
+    accountRefused: { reason: 'hub_account_refused', message: `The provider refused the account that ${hub} used.` },
   }
   let over = null
   let noted = null
@@ -191,7 +195,8 @@ export async function openNear({ home, join, kind, session = false, network, lim
     .some(given => given.length === keyBytes.length && timingSafeEqual(given, keyBytes))
 
   async function serve(req, res) {
-    const route = routeOf(req)
+    const known = routeOf(req)
+    const route = known?.form === 'chat' ? null : known
     const no = ({ status, message, headers = {} }) => {
       for (const [name, value] of Object.entries(headers)) res.setHeader(name, value)
       return refuse(res, route?.form ?? formOf(req.headers), status, message, lingerMs)

@@ -1,3 +1,4 @@
+import { hubNamed } from './hub-guest.mjs'
 import { hubUse } from './hub-join.mjs'
 import { openNear } from './hub-near.mjs'
 import { openSource } from './source.mjs'
@@ -17,7 +18,8 @@ const endOf = ({ reason, message, until }) => ({
 
 export async function openHub(run, { home, network, limits, loads, log }) {
   const { join, name, kind } = run.hub
-  if (hubUse(home).read()?.join !== join) throw Object.assign(new Error(`This computer no longer uses the hub on ${name}.`), { reason: 'hub_left' })
+  const hub = hubNamed({ name }, join.startsWith('guest_'))
+  if (hubUse(home).read()?.join !== join) throw Object.assign(new Error(`This computer no longer uses ${hub}.`), { reason: 'hub_left' })
   const door = await openNear({ home, join, kind: KIND.test(kind ?? '') ? kind : null, network, limits, log })
   let source
   let model = null
@@ -46,7 +48,7 @@ export async function openHub(run, { home, network, limits, loads, log }) {
   return {
     ...source, model, close, gone: gone.signal,
     env: own => ({ ...source.env(own), CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK: '1' }),
-    end: error => end ?? (BROKE_OFF.test(error) ? { error: `The answer from the hub on ${name} broke off. Try again to go on.` } : null),
+    end: error => end ?? (BROKE_OFF.test(error) ? { error: `The answer from ${hub} broke off. Try again to go on.` } : null),
     during: runAgent => async options => {
       try {
         return await runAgent({ ...options, signal: AbortSignal.any([options.signal, gone.signal]) })

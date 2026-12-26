@@ -4,7 +4,8 @@ import type { HubAccount, HubReport, SourcePlace } from '../../../../shared/inde
 import { newId } from '../../platform/index.ts'
 import { hubTargetFor, workTargets } from './availability.ts'
 import { isHubKey, placesOf, type JoinedHub } from './hubPlaces.ts'
-import { HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
+import { HUB_GUESTS_FROM, HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
+import { oneBefore } from './testing/install.ts'
 import type { Computer } from './store.ts'
 
 const REPO = 'github.com/example/shop'
@@ -107,4 +108,29 @@ test('the build targets list a hub beside the accounts', () => {
   assert.deepEqual(computers.map(each => each.accounts[KEY]?.block?.reason ?? null), [null, 'hub_left'])
   assert.equal(accounts[KEY]?.block, null)
   assert.deepEqual(workTargets([computer()], [], REPO).accounts, {})
+})
+
+const use = (over: object = {}) => ({ machine_id: 'laptop', mark: 'guest_1', name: 'Mira', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }], ...over }) as never
+const byCode = (over: object = {}, joins: JoinedHub[] = [], runnerVersion: string | null = HUB_GUESTS_FROM, latest = HUB_GUESTS_FROM) => placesOf(joins, [computer({ runnerVersion }), desktop()], latest, [use(over)])
+
+test('a hub used by a code is a place under the same rule, named after its person', () => {
+  const place = { source: 'claude/hub/guest_1', own: 'claude/hub/guest_1', agent: 'claude', label: 'Mira’s hub', machine: 'laptop', machineName: 'Laptop', owner: 'acct_1', state: 'ready', on: true, shares: false, hub: 'Mira', guest: true }
+  assert.deepEqual(byCode(), [place])
+  assert.deepEqual(byCode({ state: 'silent' }), [{ ...place, state: 'hub_off' }])
+  assert.deepEqual(byCode({ name: null }).map(({ label, hub }) => [label, hub]), [['another person’s hub', 'another person']])
+  assert.deepEqual([byCode({ state: 'refused' }), byCode({ forms: [{ form: 'chat', kind: 'local' }] }), byCode({ forms: [] })], [[], [], []])
+  assert.deepEqual(byCode({}, [join()]).map(({ source }) => source), [KEY])
+})
+
+test('a teammate’s hub needs a runner that knows teammates, whatever the hub last said, and the person’s own hub does not', () => {
+  const older = oneBefore(HUB_GUESTS_FROM)
+  assert.equal(isBehind(LATEST_RUNNER_VERSION, HUB_GUESTS_FROM), false)
+  for (const runnerVersion of [older, HUB_JOBS_FROM, null]) {
+    for (const said of ['answers', 'silent']) assert.deepEqual(byCode({ state: said }, [], runnerVersion).map(place => place.state), ['runner_outdated'])
+    assert.deepEqual(byCode({}, [], runnerVersion, older), [])
+  }
+  assert.deepEqual(byCode({}, [], HUB_GUESTS_FROM, older).map(place => place.state), ['ready'])
+  assert.deepEqual(byCode({}, [join()], older).map(place => [place.source, place.state]), [[KEY, 'ready']])
+  const asked = hubTargetFor({ machine: 'laptop', account: 'claude/hub/guest_1', repository: REPO, model: null } as never, [computer({ runnerVersion: older })], byCode({}, [], older), null)
+  assert.deepEqual('block' in asked && [asked.block.reason, asked.block.text], ['runner_outdated', 'Legan on Laptop is too old to use a hub. It updates itself when it is idle.'])
 })

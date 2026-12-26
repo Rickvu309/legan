@@ -197,6 +197,56 @@ export const SendHubJobElsewhere: Story = {
   },
 }
 
+const shareHub = () => {
+  localStorage.removeItem('legan.hubs.agreed')
+  update({ hubUses: [{ id: OFFICE.id, machine: OFFICE.id, mark: 'guest_1', name: 'Mira', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }] }] })
+}
+const shared = () => {
+  const to = session('failed')
+  shareHub()
+  return to
+}
+
+export const SendToAnotherPersonsHub: Story = {
+  ...page('/workbench', { setup: shared, beforeEach: taking(never) }),
+  decorators: ruled(),
+  name: 'Send to another account, a job goes to another person’s hub only after a yes',
+  play: async ({ canvasElement }) => {
+    const t = await sendOn(canvasElement, /Mira’s hub/)
+    const dialog = within(await screen.findByRole('dialog', { name: 'Use Mira’s hub?' }))
+    await expect(sent).toEqual([])
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await expect(sent).toEqual([])
+    await expect(t.getByRole('button', { name: ACTION })).toBeVisible()
+    await sendOn(canvasElement, /Mira’s hub/)
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Use Mira’s hub?' })).getByRole('button', { name: 'Use this hub' }))
+    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/hub/guest_1' } }]))
+  },
+}
+
+const ONLY_BY_CHOICE = 'No Claude Code account is ready on your computers. Mira’s hub is used only when you choose it. Sign in to Claude Code and the work begins, or send this again with Mira’s hub.'
+
+export const WaitsBesideAnotherPersonsHub: Story = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = session('queued')
+      shareHub()
+      update(s => ({ agentAccounts: [], aiSources: [], agentRuns: s.agentRuns!.map(run => run.id === RUN ? { ...run, queuedCause: 'agent_not_ready', queuedReason: ONLY_BY_CHOICE } : run) }))
+      return to
+    },
+    beforeEach: taking(never),
+  }),
+  decorators: ruled(),
+  name: 'Send to another account, a job that waits keeps its reason and offers another person’s hub',
+  play: async ({ canvasElement }) => {
+    const t = await threadOf(canvasElement)
+    await expect(await t.findByText(ONLY_BY_CHOICE)).toBeVisible()
+    await userEvent.click(await t.findByRole('button', { name: ACTION }))
+    await expect(rows(await screen.findByRole('menu'))).toEqual([['Claude Code, through Mira’s hubIts owner pays', false]])
+  },
+}
+
 export const SendHubJobNowhere: Story = {
   ...page('/workbench', { setup: () => { const to = hubEnded(); update({ hubs: [hubOn(STUDIO.id)], aiSources: [], agentAccounts: ACCOUNTS.filter(one => one.state === 'disconnected') }); return to }, beforeEach: taking(never) }),
   decorators: ruled(),

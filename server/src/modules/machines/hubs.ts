@@ -3,8 +3,9 @@ import { isIPv4, isIPv6 } from 'node:net'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import type { Hub, HubJoinState, HubRefusal, HubReport, HubWanted } from '../../../../shared/index.ts'
+import type { Hub, HubGuest, HubJoinState, HubRefusal, HubReport, HubWanted } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
+import { cleanName, GUEST, holdsKey, strangerName } from './names.ts'
 import type { MachineRef, Part, PartContext } from './parts.ts'
 import { hostAndPort, text, type Report } from './poll.ts'
 import { REVOKED_CHANNEL } from './store.ts'
@@ -14,26 +15,33 @@ const NOTICE = 'hub:'
 const USED_STEP_MS = 15 * 60_000
 const MAX_ACCOUNTS = 50
 const MAX_CALLERS = 200
-
-const A_KEY = /(?<![A-Za-z0-9])(?:lg[a-z]_[\w-]{20}|sk-[\w-]{16})/
-const holdsKey = (value: unknown): boolean => A_KEY.test(JSON.stringify(value) ?? '')
+const MAX_GUESTS = 200
 
 type JoinId = Id<'join'>
 type Shown = Omit<Hub, 'id'>
 type JoinRow = { id: JoinId; account_id: AccountId; caller_id: MachineId; hub_id: MachineId; state: HubJoinState; hash: string | null; address: string | null; refused_by: HubRefusal['by'] | null; refusal: HubRefusal['reason'] | null }
 type Link = Pick<JoinRow, 'id' | 'caller_id' | 'hub_id' | 'state' | 'hash' | 'address'> & { caller: string; hub: string; hub_address: string | null }
-type Standing = { answering: boolean | null; report: HubReport | null; links: Link[] }
+type Standing = { answering: boolean | null; report: HubReport | null; links: Link[]; removed: string[] }
 
 const refusalReason = z.enum(['other_user', 'tagged', 'subnet_router', 'not_found', 'tailscale_off', 'other_device', 'removed_on_hub', 'too_old', 'windows_hub'])
 
 const accountSchema = z
-  .object({ id: z.string().regex(/^[\w-]{1,64}$/), label: text(80), kind: z.enum(['key', 'local']), form: z.enum(['anthropic', 'responses']), on: z.boolean() })
+  .object({ id: z.string().regex(/^[\w-]{1,64}$/), label: text(80), kind: z.enum(['key', 'local']), form: z.enum(['anthropic', 'responses', 'chat']), on: z.boolean() })
   .refine(account => !holdsKey(account))
+
+const usedAt = z.iso.datetime().transform(at => new Date(Math.floor(Date.parse(at) / USED_STEP_MS) * USED_STEP_MS).toISOString()).nullable().catch(null)
 
 const callerSchema = z.object({
   join: z.string().refine(id => parseId('join', id) !== null),
-  lastUsedAt: z.iso.datetime().transform(at => new Date(Math.floor(Date.parse(at) / USED_STEP_MS) * USED_STEP_MS).toISOString()).nullable().catch(null),
+  lastUsedAt: usedAt,
   refused: refusalReason.nullable().catch(null),
+})
+
+const guestSchema: z.ZodType<HubGuest> = z.object({
+  id: z.string().regex(GUEST),
+  name: cleanName(80),
+  computer: strangerName(100),
+  lastUsedAt: usedAt,
 })
 
 function readableList<T>(schema: z.ZodType<T>, value: unknown, max: number): T[] {
@@ -51,7 +59,9 @@ const reportSchema = (loopback: boolean): z.ZodType<HubReport | null> =>
       version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/).nullable().catch(null),
       accounts: z.unknown().transform(value => readableList(accountSchema, value, MAX_ACCOUNTS)),
       callers: z.unknown().transform(value => readableList(callerSchema, value, MAX_CALLERS)),
+      guests: z.unknown().optional().transform(value => (Array.isArray(value) ? readableList(guestSchema, value, MAX_GUESTS) : undefined)),
     })
+    .transform(({ guests, ...report }) => ({ ...report, ...(guests && { guests }) }))
     .nullable()
     .catch(null)
 
@@ -69,16 +79,17 @@ export const notFound = () => new HttpError(404, 'computer_not_found', 'This com
 const gone = () => new HttpError(404, 'hub_join_gone', 'This computer has no such request to use a hub. It may have been stopped in Legan.')
 const alreadyRefused = () => new HttpError(409, 'hub_join_refused', 'This request was refused. Choose the hub again in Legan to start a new one.')
 
-function wantedOf(machineId: MachineId, links: readonly Link[]): HubWanted {
+function wantedOf(machineId: MachineId, { links, removed }: Pick<Standing, 'links' | 'removed'>): HubWanted {
   const callers = links.flatMap(link => (link.hub_id === machineId && link.hash && link.address ? [{ join: link.id, name: link.caller, hash: link.hash, address: link.address, state: link.state }] : []))
   const own = links.find(link => link.caller_id === machineId)
   const join = own ? { id: own.id, hub: { name: own.hub, address: own.hub_address ?? '' }, state: own.state, hash: own.hash } : null
-  return { rev: createHash('sha256').update(JSON.stringify([callers, join])).digest('hex').slice(0, 32), callers, join }
+  const ends = removed.length ? { removed } : {}
+  return { rev: createHash('sha256').update(JSON.stringify([callers, join, ...removed])).digest('hex').slice(0, 32), callers, join, ...ends }
 }
 
 async function standings(db: Queryable, machineIds: readonly MachineId[]): Promise<Map<MachineId, Standing>> {
   const { rows } = await db.query<Standing & { machine_id: MachineId }>(
-    `select m.id as machine_id, h.answering, h.report, coalesce((
+    `select m.id as machine_id, h.answering, h.report, coalesce(h.removed, '{}') as removed, coalesce((
        select jsonb_agg(jsonb_build_object('id', j.id, 'caller_id', j.caller_id, 'hub_id', j.hub_id, 'state', j.state, 'hash', j.hash, 'address', j.address,
          'caller', caller.name, 'hub', holder.name, 'hub_address', at.report->>'address') order by j.id)
        from machines_hub_joins j
@@ -92,7 +103,9 @@ async function standings(db: Queryable, machineIds: readonly MachineId[]): Promi
   return new Map(rows.map(({ machine_id, ...each }) => [machine_id, each]))
 }
 
-const standing = async (db: Queryable, machineId: MachineId): Promise<Standing> => (await standings(db, [machineId])).get(machineId) ?? { answering: null, report: null, links: [] }
+const NOTHING: Standing = { answering: null, report: null, links: [], removed: [] }
+
+const standing = async (db: Queryable, machineId: MachineId): Promise<Standing> => (await standings(db, [machineId])).get(machineId) ?? NOTHING
 
 const lockHubs = (tx: Tx, machineIds: readonly MachineId[]) => tx.query('select 1 from machines_hubs where machine_id = any($1) order by machine_id for update', [machineIds])
 
@@ -114,7 +127,7 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
 
   const open = (accountId: AccountId): boolean => config.hub.mode === 'on' || (config.hub.mode === 'list' && config.hub.accounts.has(accountId))
 
-  const linksOf = async (accountId: AccountId, machineId: MachineId) => (open(accountId) ? (await standing(db, machineId)).links : [])
+  const wantedNow = (accountId: AccountId, machineId: MachineId, now: Standing | undefined) => wantedOf(machineId, now && open(accountId) ? now : NOTHING)
 
   function tell(machineId: MachineId, rev: string) {
     for (const waiting of holding.get(machineId) ?? []) {
@@ -127,7 +140,7 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     const waiting = [...holding].flatMap(([id, [first]]) => (first && (machineId === undefined || machineId === id) ? [{ id, accountId: first.accountId }] : []))
     if (!waiting.length) return
     const now = await standings(db, waiting.map(({ id }) => id))
-    for (const { id, accountId } of waiting) tell(id, wantedOf(id, open(accountId) ? now.get(id)?.links ?? [] : []).rev)
+    for (const { id, accountId } of waiting) tell(id, wantedNow(accountId, id, now.get(id)).rev)
   }
 
   function hold(machineId: MachineId, accountId: AccountId, report: Report): HubHold {
@@ -153,8 +166,8 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
   }
 
   async function reconcile(tx: Tx, machineId: MachineId) {
-    const { rows } = await tx.query<{ account_id: AccountId; answering: boolean; report: HubReport | null; shown: Shown | null }>(
-      'select account_id, answering, report, shown from machines_hubs where machine_id = $1 for update',
+    const { rows } = await tx.query<{ account_id: AccountId; answering: boolean; report: HubReport | null; shown: Shown | null; removed: string[] }>(
+      'select account_id, answering, report, shown, removed from machines_hubs where machine_id = $1 for update',
       [machineId],
     )
     const row = rows[0]
@@ -171,6 +184,7 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
         const refusal: HubRefusal | null = join.refused_by && join.refusal ? { by: join.refused_by, reason: join.refusal } : heard?.refused ? { by: 'hub', reason: heard.refused } : null
         return { join: join.id, machine: join.caller_id, name: join.name, state: join.state, refusal, lastUsedAt: heard?.lastUsedAt ?? null }
       }),
+      ...(report.guests && { guests: report.guests.map(guest => ({ ...guest, removed: row.removed.includes(guest.id) })) }),
     } : null
     const same = isDeepStrictEqual(row.shown, next)
     if (!same) await mirror(tx, row.account_id, machineId, next)
@@ -224,6 +238,23 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     })
   }
 
+  async function removeGuest(accountId: AccountId, asked: string, guest: string) {
+    const hubId = parseId('mach', asked)
+    if (!hubId) throw notFound()
+    await db.tx(async tx => {
+      const { rows: [hub] } = await tx.query<{ id: MachineId }>('select id from machines_computers where account_id = $1 and id = $2 and revoked_at is null for no key update', [accountId, hubId])
+      if (!hub) throw notFound()
+      if (!GUEST.test(guest)) return
+      const { rowCount } = await tx.query(
+        "update machines_hubs set removed = array_append(removed, $2) where machine_id = $1 and report->'guests' @> jsonb_build_array(jsonb_build_object('id', $2::text)) and not ($2 = any(removed))",
+        [hub.id, guest],
+      )
+      if (!rowCount) return
+      await reconcile(tx, hub.id)
+      await touch(tx, [hub.id])
+    })
+  }
+
   async function settle(asked: string, machineId: MachineId, decide: (join: JoinRow) => JoinRow) {
     const id = parseId('join', asked)
     if (!id) throw gone()
@@ -272,16 +303,19 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     async reported(tx, { accountId, machineId }: MachineRef, { hub }) {
       const field = fieldSchema.safeParse(hub)
       if (!field.success) return
-      if (!open(accountId)) return tell(machineId, wantedOf(machineId, []).rev)
+      if (!open(accountId)) return tell(machineId, wantedOf(machineId, NOTHING).rev)
       const now = await standing(tx, machineId)
-      tell(machineId, wantedOf(machineId, now.links).rev)
       const state = reported.parse(field.data['state'] ?? null)
-      const report = state ?? now.report
+      const guests = state?.guests ?? now.report?.guests
+      const report = state ? { ...state, ...(guests && { guests }) } : now.report
+      const left = now.removed.filter(id => !state?.guests || state.guests.some(guest => guest.id === id))
+      tell(machineId, wantedOf(machineId, { ...now, removed: left }).rev)
       if (now.answering === (state !== null) && isDeepStrictEqual(now.report, report)) return
       await tx.query(
         `insert into machines_hubs (machine_id, account_id, answering, report) values ($1, $2, $3, $4)
-         on conflict (machine_id) do update set answering = excluded.answering, report = excluded.report`,
-        [machineId, accountId, state !== null, report && JSON.stringify(report)],
+         on conflict (machine_id) do update set answering = excluded.answering, report = excluded.report,
+           removed = case when $5 then array(select id from unnest(machines_hubs.removed) id where excluded.report->'guests' @> jsonb_build_array(jsonb_build_object('id', id))) else machines_hubs.removed end`,
+        [machineId, accountId, state !== null, report && JSON.stringify(report), !!state?.guests],
       )
       await reconcile(tx, machineId)
       if (now.report?.address !== report?.address) await touch(tx, now.links.flatMap(link => (link.hub_id === machineId ? [link.caller_id] : [])))
@@ -304,9 +338,13 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
         await stop(await requireAccount(c), c.req.param('id'))
         return c.body(null, 204)
       })
+      app.delete('/machines/:id/hub/guests/:guest', async c => {
+        await removeGuest(await requireAccount(c), c.req.param('id'), c.req.param('guest'))
+        return c.body(null, 204)
+      })
       app.get('/runner/hub', async c => {
         const { machineId, accountId } = await requireMachine(c)
-        return c.json(wantedOf(machineId, await linksOf(accountId, machineId)))
+        return c.json(wantedNow(accountId, machineId, await standing(db, machineId)))
       })
       app.post('/runner/hub/offer', async c => {
         const { machineId, accountId, body } = await fromMachine(c, offered)
@@ -329,6 +367,7 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     async lock(tx: Tx, machineId: MachineId) {
       const { rows } = await tx.query<Pick<JoinRow, 'hub_id'>>('select hub_id from machines_hub_joins where caller_id = $1 or hub_id = $1 order by id for update', [machineId])
       await lockHubs(tx, [machineId, ...rows.map(row => row.hub_id)])
+      await tx.query('select 1 from machines_hub_uses where machine_id = $1 for update', [machineId])
     },
     heard(payload: string | null) {
       if (payload !== null && !payload.startsWith(NOTICE)) return
