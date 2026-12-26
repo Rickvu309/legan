@@ -6,6 +6,7 @@ public:
   testing: [testing/keptUploads.ts]
 dependencies:
   - app/src/lib
+  - app/src/lib/files
   - app/src/lib/remote
   - app/src/lib/remote#testing
 max_public_names: 6

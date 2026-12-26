@@ -8,13 +8,15 @@ import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { createAgentLane } from './agent.ts'
 import { createAgentTests } from './agentTests.ts'
-import { createAttemptReader, createAttempts } from './attempts.ts'
+import { createAttemptReader, createAttempts, createStarts } from './attempts.ts'
 import { createBlueprints } from './blueprints.ts'
 import type { Factory, Lane } from './context.ts'
 import { createCustomerFeedback } from './customerFeedback.ts'
 import { createDeliveries } from './deliveries.ts'
+import { lineOfText } from './line.ts'
 import { createNeeds, type Known } from './needs.ts'
 import { createPresses } from './press.ts'
+import { createOrderPresses, endPresses } from './presses.ts'
 import { createRequirements } from './requirements.ts'
 import { createReviews } from './reviews.ts'
 import { createRevisions } from './revisions.ts'
@@ -44,8 +46,8 @@ export const factory: Module<FactoryHandle> = {
       owner: 'factory',
       serverCreated: true,
       openWhile: factoryOn,
-      derived: stageOfText,
-      serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'tests'],
+      derived: data => ({ ...stageOfText(data), ...lineOfText(data) }),
+      serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'tests', 'line'],
     })
     for (const collection of KEYED) records.policy(collection, { owner: 'factory', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })
     for (const collection of EDITED) records.policy(collection, { owner: 'factory', openWhile: factoryOn })
@@ -55,7 +57,7 @@ export const factory: Module<FactoryHandle> = {
     const revisions = createRevisions(platform, store)
     const results = createResults({ platform, records, store })
     records.policy('testResults', { owner: 'factory', openWhile: factoryOn, takes: results.take })
-    const context: Factory = {
+    const parts: Omit<Factory, 'starts'> = {
       platform,
       requireAccount: use(identity).requireAccount,
       records,
@@ -70,16 +72,18 @@ export const factory: Module<FactoryHandle> = {
       attempts: createAttemptReader(platform.db, records),
       buildGate: createBuildGate(platform),
     }
+    const context: Factory = { ...parts, starts: createStarts(parts) }
     context.machines.workSwitch(createSwitch(records))
     context.machines.buildGate(context.buildGate)
     context.runs.workGrants(context.machines.grants)
     context.runs.buildGate(context.buildGate)
-    const lanes = [createSwitchState, createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createReviews, createDeliveries, createTries, createPresses, createAgentTests, createSuggestionLane, createAgentLane].map((create): Lane => create(context))
+    const lanes = [createSwitchState, createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createReviews, createDeliveries, createTries, createPresses, createOrderPresses, createAgentTests, createSuggestionLane, createAgentLane].map((create): Lane => create(context))
     context.runs.onWorkChange(async (accountId, run) => {
       for (const lane of lanes) await lane.changed?.(accountId, run)
     })
     return {
       needs: createNeeds(platform, records),
+      erase: { close: accountId => endPresses(platform, accountId) },
       routes(app) {
         for (const lane of lanes) lane.routes(app)
       },
