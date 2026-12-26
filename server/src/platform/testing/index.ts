@@ -380,3 +380,4 @@ export { cutOff, holdBack, isOutboxClaim, outboxMessages, outboxTries } from './
 export { outboxState } from './pipeline-state.ts'
 export { secondIn } from './secondIn.ts'
 export { ENDS_WITH_TEST } from './ends-with-test.ts'
+export { sideBySide } from './sideBySide.ts'
