@@ -230,12 +230,14 @@ test('a message stays with its server for as long as its handler runs, and the l
   assert.equal(await other.drain(), 0)
   assert.equal(long().length, 0)
   await pass(120)
-  assert.equal(await other.drain(), 0)
+  const taken = await other.drain()
+  held.resolve()
+  const sent = await running
+  assert.equal(taken, 0)
   const { rows: [named] } = await platform.db.query<{ id: string }>("select id from platform_outbox where key = 'a'")
   assert.deepEqual(long().map(({ topic, outboxId, outboxKey }) => ({ topic, outboxId, outboxKey })), [{ topic: 'note.saved', outboxId: named?.id, outboxKey: undefined }])
   assert.doesNotMatch(JSON.stringify(logs), /private words/)
-  held.resolve()
-  assert.equal(await running, 1)
+  assert.equal(sent, 1)
   assert.deepEqual(await row('a'), { attempts: 1, delivered: true })
 })
 
