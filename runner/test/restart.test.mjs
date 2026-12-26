@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
@@ -33,13 +34,27 @@ const repairIt = ctx => rmSync(ctx.home.repos)
 const failures = ctx => join(ctx.home.home, 'runner', 'failures')
 const failedBefore = (ctx, count) => { mkdirSync(join(ctx.home.home, 'runner'), { recursive: true }); writeFileSync(failures(ctx), String(count)) }
 
-async function installedWith(t, ctx, version) {
+const FAILS = text => text.replace('async run() {', "async run() {\n      throw new Error('made up for this test')")
+
+function made(dist, version, change) {
+  const { manifest } = buildInstall(dist, { version })
+  if (!change) return
+  const file = join(dist, 'runner', version, 'runner.mjs')
+  const text = change(readFileSync(file, 'utf8'))
+  assert.notEqual(text, readFileSync(file, 'utf8'))
+  writeFileSync(file, text)
+  const files = manifest.files.map(one => one.path === 'runner.mjs' ? { ...one, sha256: createHash('sha256').update(text).digest('hex') } : one)
+  writeFileSync(join(dist, 'runner', 'manifest.json'), JSON.stringify({ ...manifest, files }))
+}
+
+async function installedWith(t, ctx, version, { asked = [], change } = {}) {
   const root = join(ctx.home.home, 'runner')
   mkdirSync(join(root, '0.0.1'), { recursive: true })
   symlinkSync(join(root, '0.0.1'), join(root, 'current'), 'junction')
   const dist = join(ctx.dir, 'dist')
-  buildInstall(dist, { version })
+  made(dist, version, change)
   const site = createServer((req, res) => {
+    asked.push(req.url)
     try { res.end(readFileSync(join(dist, new URL(req.url, 'http://x').pathname))) } catch { res.writeHead(404).end() }
   })
   await new Promise(ok => site.listen(0, '127.0.0.1', ok))
@@ -208,6 +223,46 @@ describe('ends and starts that take their real time', { concurrency: 4 }, () => 
     assert.match(logOf(ctx), /waits 10 seconds[^]*Couldn't switch to the newer version: .*current/)
   })
 
+  test('a runner that finds another one at work downloads nothing and leaves the version alone', POSIX, async t => {
+    const ctx = await setup(t)
+    const asked = []
+    const current = await installedWith(t, ctx, '99.0.0', { asked })
+    ctx.start()
+    await polling(ctx)
+    failedBefore(ctx, 5)
+    const run = begin(t, ctx)
+    await eventually(() => logOf(ctx).includes('waits 300 seconds'), 'the wait')
+    await new Promise(ok => setTimeout(ok, 12_000))
+    assert.deepEqual([current(), asked], ['0.0.1', []])
+    await polling(ctx)
+    run.child.kill('SIGTERM')
+    assert.equal(await run.exited, 130)
+  })
+
+  test('a version that keeps stopping before it worked well gives way to the one before it, and is not taken again', POSIX, async t => {
+    const ctx = await setup(t)
+    const asked = []
+    const current = await installedWith(t, ctx, '99.0.0', { asked, change: FAILS })
+    const root = join(ctx.home.home, 'runner')
+    made(join(ctx.dir, 'first'), '98.0.0')
+    cpSync(join(ctx.dir, 'first/runner/98.0.0'), join(root, '98.0.0'), { recursive: true })
+    unlinkSync(join(root, 'current'))
+    symlinkSync(join(root, '98.0.0'), join(root, 'current'), 'junction')
+    const service = () => begin(t, ctx, 'service', {}, join(root, 'current/cli.mjs'))
+    const ends = []
+    for (let i = 0; i < 4; i++) ends.push([await service().exited, current()])
+    assert.deepEqual(ends, [[75, '99.0.0'], [1, '99.0.0'], [1, '99.0.0'], [75, '98.0.0']])
+    assert.equal(logOf(ctx).match(/goes back to 98\.0\.0 until a newer version is out/g).length, 1)
+    asked.length = 0
+    const run = service()
+    await polling(ctx)
+    await eventually(() => asked.length, 'the next check', WIDE)
+    await polling(ctx)
+    assert.deepEqual([asked, current()], [['/runner/manifest.json'], '98.0.0'])
+    run.child.kill('SIGTERM')
+    assert.equal(await run.exited, 130)
+  })
+
   test('after an update the old process ends, also when a child of an agent command stays behind', POSIX, async t => {
     const ctx = await setup(t)
     const current = await installedWith(t, ctx, '99.0.0')
@@ -283,6 +338,44 @@ test('the pause grows to five minutes, starts over after the runner worked well,
   rmSync(join(ctx.home.home, 'runner'), { recursive: true })
   writeFileSync(join(ctx.home.home, 'runner'), '')
   assert.deepEqual([seconds(), seconds()], [60, 60])
+})
+
+test('a version that keeps stopping stays when the one before it is no longer there, and says so once', POSIX, async t => {
+  const ctx = await setup(t)
+  const current = await installedWith(t, ctx, '99.0.0', { change: FAILS })
+  const root = join(ctx.home.home, 'runner')
+  cpSync(join(ctx.dir, 'dist/runner/99.0.0'), join(root, '99.0.0'), { recursive: true })
+  unlinkSync(join(root, 'current'))
+  symlinkSync(join(root, '99.0.0'), join(root, 'current'), 'junction')
+  const records = restarts(ctx.home, '99.0.0')
+  for (const tries of [2, 3]) {
+    writeFileSync(failures(ctx), JSON.stringify({ ...JSON.parse(existsSync(failures(ctx)) ? readFileSync(failures(ctx), 'utf8') : '{"to":"99.0.0","from":"98.0.0"}'), count: 0, tries }))
+    assert.equal(await begin(t, ctx, 'service', {}, join(root, 'current/cli.mjs')).exited, 1)
+    assert.equal(current(), '99.0.0')
+  }
+  assert.equal(logOf(ctx).match(/98\.0\.0 is no longer on this computer/g).length, 1)
+  assert.equal(records.failed().back, null)
+})
+
+test('only the stops of the version that was switched to count against it, until it worked well', async t => {
+  const ctx = await setup(t)
+  const at = version => restarts(ctx.home, version)
+  failedBefore(ctx, 4)
+  assert.equal(at('1.0.0').failed().count, 5)
+  at('1.0.0').switched('1.1.0')
+  assert.equal(at('1.0.0').failed().back, null)
+  for (let i = 0; i < 4; i++) assert.equal(at('1.1.0').failed({ own: false }).back, null)
+  assert.deepEqual([1, 2].map(() => at('1.1.0').failed().back), [null, null])
+  at('1.1.0').switched('1.2.0')
+  assert.deepEqual([1, 2, 3].map(() => at('1.2.0').failed().back), [null, null, '1.0.0'])
+  at('1.2.0').skip()
+  at('1.0.0').forgetOnce({ wellFor: () => 10 }, { wellMs: 10, everyMs: 5 })
+  await eventually(() => at('1.0.0').failed().count === 1, 'the count to be forgotten')
+  assert.equal(at('1.0.0').skipped(), '1.2.0')
+  at('1.0.0').switched('1.3.0')
+  at('1.3.0').forgetOnce({ wellFor: () => 10 }, { wellMs: 10, everyMs: 5 })
+  await eventually(() => !existsSync(failures(ctx)), 'the trial time to end')
+  assert.deepEqual([1, 2, 3, 4].map(() => at('1.3.0').failed().back), [null, null, null, null])
 })
 
 test('the runner counts how long its polls went well, from the first good one after a failure', async t => {

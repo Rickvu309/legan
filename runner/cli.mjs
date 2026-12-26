@@ -24,7 +24,7 @@ import { leganHere, linkCommand, usage } from './command.mjs'
 import { renewLauncher } from './launcher.mjs'
 import { createRunner } from './runner.mjs'
 import { sandboxLines } from './sandbox.mjs'
-import { UPDATE_EXIT, createUpdater, installed, linkKeeper } from './update.mjs'
+import { UPDATE_EXIT, createUpdater, goBack, installed, linkKeeper } from './update.mjs'
 import pkg from './package.json' with { type: 'json' }
 
 export const VERSION = pkg.version
@@ -235,7 +235,7 @@ async function serve(home, log, held) {
     if (UNIX) void renewLauncher(home, log)
   }
   const working = work(home, config, log, held)
-  if (held.runner) restarts(home).forgetOnce(held.runner)
+  if (held.runner) restarts(home, VERSION).forgetOnce(held.runner)
   const reason = await working
   await leave(held.runner)
   if (held.updater?.switched()) return UPDATE_EXIT
@@ -245,16 +245,34 @@ async function serve(home, log, held) {
   return 0
 }
 
+function takesLock(home) {
+  try {
+    return !home.lock()
+  } catch {
+    return false
+  }
+}
+
 async function comeBack(home, log, { runner, updater }) {
+  updater?.stop()
   await leave(runner)
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(130))
-  const { count, waitMs } = restarts(home).failed()
+  const alone = takesLock(home)
+  const { count, waitMs, back } = restarts(home, VERSION).failed({ own: alone })
+  if (back && installed(home) && goBack({ home, version: VERSION, to: back, log })) {
+    home.unlock()
+    return UPDATE_EXIT
+  }
   if (waitMs) log(`It stopped ${count} times without working well in between, so it waits ${waitMs / 1000} seconds before it starts again.`)
   const waited = sleep(waitMs)
-  if (count > 1 && updater) {
+  if (alone && count > 1 && updater) {
     const taking = updater.takeNow().catch(error => log(`Couldn't switch to the newer version: ${errorLine(error, { secrets: home.secrets(), home: home.home })}`))
-    if (await within(taking, Math.max(waitMs, TAKE_NEWER_MS))) return UPDATE_EXIT
+    if (await within(taking, Math.max(waitMs, TAKE_NEWER_MS))) {
+      home.unlock()
+      return UPDATE_EXIT
+    }
   }
+  if (alone) home.unlock()
   await waited
   return 1
 }

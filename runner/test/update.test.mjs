@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import fs, { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -165,7 +165,14 @@ async function hinted(t, { site = '9.0.0', newest, version = '0.0.1', ...options
   const { home, dir, config } = ctx
   mkdirSync(join(home.home, 'runner/0.0.1'), { recursive: true })
   symlinkSync(join(home.home, 'runner/0.0.1'), join(home.home, 'runner/current'), 'junction')
-  const publish = version => buildInstall(join(dir, 'dist'), { version })
+  const publish = (version, cli) => {
+    const dist = join(dir, 'dist')
+    const { manifest } = buildInstall(dist, { version })
+    if (cli === undefined) return
+    writeFileSync(join(dist, 'runner', version, 'cli.mjs'), cli)
+    const files = manifest.files.map(one => one.path === 'cli.mjs' ? { ...one, sha256: createHash('sha256').update(cli).digest('hex') } : one)
+    writeFileSync(join(dist, 'runner/manifest.json'), JSON.stringify({ ...manifest, files }))
+  }
   publish(site)
   const asked = []
   const origin = await serve(t, join(dir, 'dist'), false, asked)
@@ -173,13 +180,14 @@ async function hinted(t, { site = '9.0.0', newest, version = '0.0.1', ...options
   const time = { now: 1_000_000 }
   const delays = []
   const lines = []
-  const updater = createUpdater({
+  const again = () => createUpdater({
     home, config, version, log: line => lines.push(line), firstMs: DAY, everyMs: DAY, idleMs: 20, clock: () => time.now,
     later: (run, ms) => { delays.push(ms); setImmediate(run) }, ...options,
   })
+  const updater = again()
   const polls = () => ctx.backend.machines.get(config.machineId).polls
   return {
-    ...ctx, updater, publish, time, delays, lines, polls,
+    ...ctx, updater, again, asked, publish, time, delays, lines, polls,
     current: () => realpathSync(join(home.home, 'runner/current')).split(/[\\/]/).at(-1),
     checks: () => asked.filter(url => url === '/runner/manifest.json').length,
     morePolls: async count => { const from = polls(); await eventually(() => polls() >= from + count, 'more polls') },
@@ -241,6 +249,49 @@ test('after a rollback a runner stays on the version it has, whatever the server
   await morePolls(5)
   assert.equal(current(), '0.0.1')
   assert.equal(updater.switched(), false)
+})
+
+for (const [what, cli] of [['ends with an error', 'process.exit(3)'], ['names another version', "console.log('9.0.1')"], ['can’t be loaded', "import './not-there.mjs'"]]) {
+  test(`a downloaded version that ${what} is never switched to, and only a newer one is tried after it`, async t => {
+    const { updater, again, publish, current, lines, asked } = await hinted(t)
+    publish('9.0.0', cli)
+    assert.equal(await updater.takeNow(), false)
+    assert.equal(lines.length, 1)
+    assert.match(lines[0], /9\.0\.0 didn’t start.*waits for a newer version/)
+    asked.length = 0
+    assert.equal(await updater.takeNow(), false)
+    assert.equal(await again().takeNow(), false)
+    assert.deepEqual([asked, current(), lines.length], [['/runner/manifest.json', '/runner/manifest.json'], '0.0.1', 1])
+    publish('9.0.1')
+    assert.equal(await again().takeNow(), true)
+    assert.equal(current(), '9.0.1')
+  })
+}
+
+test('a downloaded version that gives no answer in time is tried once more, and then only a newer one', async t => {
+  const { again, publish, current, lines, asked } = await hinted(t, { tryMs: 500 })
+  publish('9.0.0', 'setInterval(() => {}, 1000)')
+  assert.equal(await again().takeNow(), false)
+  assert.match(lines.at(-1), /gave no answer.*tries it again at a later check/)
+  assert.equal(await again().takeNow(), false)
+  assert.match(lines.at(-1), /gave no answer.*waits for a newer version/)
+  asked.length = 0
+  assert.equal(await again().takeNow(), false)
+  assert.deepEqual([asked, current(), lines.length], [['/runner/manifest.json'], '0.0.1', 2])
+})
+
+test('a version is tried in an empty folder of its own, and learns nothing about the runner that tries it', async t => {
+  const { again, publish, current, dir } = await hinted(t)
+  const said = join(dir, 'said.json')
+  publish('9.0.0', `import { readdirSync, writeFileSync } from 'node:fs'
+writeFileSync(${JSON.stringify(said)}, JSON.stringify({ names: Object.keys(process.env), home: process.env.LEGAN_HOME, at: process.cwd(), held: readdirSync('.') }))
+console.log('9.0.0')`)
+  assert.equal(await again().takeNow(), true)
+  assert.equal(current(), '9.0.0')
+  const { names, home, at, held } = JSON.parse(readFileSync(said, 'utf8'))
+  assert.deepEqual(names.filter(name => !['LEGAN_HOME', 'HOME', 'USERPROFILE', 'SystemRoot', '__CF_USER_TEXT_ENCODING'].includes(name)), [])
+  assert.deepEqual([at.split(/[\\/]/).at(-1), held], [home.split(/[\\/]/).at(-1), []])
+  assert.equal(existsSync(home), false)
 })
 
 test('computers that hear of a version together check at different moments within two minutes, each once', async t => {
