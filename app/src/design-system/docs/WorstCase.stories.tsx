@@ -10,6 +10,7 @@ import { IssueRow } from '../layout/IssueRow/IssueRow.tsx'
 import { GroupHead } from '../layout/List/GroupHead.tsx'
 import { Crumbs } from '../layout/Panel/Panel.tsx'
 import { PropertyRow } from '../layout/PropertyList/PropertyList.tsx'
+import { RecordTable } from '../layout/RecordTable/RecordTable.tsx'
 import { Row } from '../layout/Row/Row.tsx'
 import { PaneSection, SidePane } from '../layout/SidePane/SidePane.tsx'
 import { ActionMenu } from '../overlays/ActionMenu/ActionMenu.tsx'
@@ -195,8 +196,7 @@ export const OpenMenuInAGroupHead: Story = {
   },
 }
 
-const PARTS = ['breadcrumb', 'group head', 'row', 'board column', 'board card', 'issue row', 'property', 'side pane', 'side pane section', 'table head', 'table cell']
-const SHORTENS = PARTS.filter(part => part !== 'table cell')
+const PARTS = ['breadcrumb', 'group head', 'row', 'board column', 'board card', 'issue row', 'property', 'side pane', 'side pane section', 'table head', 'table cell', 'record table head', 'record table cell']
 
 const EveryPart = ({ name }: { name: string }) => (
   <Phone>
@@ -212,6 +212,7 @@ const EveryPart = ({ name }: { name: string }) => (
       <SidePane id="worst-case" title={name} onClose={fn()}><PaneSection label={name} count={1}>One order</PaneSection></SidePane>
     </div>
     <DataTable label="Projects" columns={[{ key: 'name', label: name }]} rows={[{ id: '1', name }]} />
+    <RecordTable label="Work orders" columns={[{ key: 'id', label: 'Key' }, { key: 'about', label: name, width: 120 }]} rows={[{ id: 'WO-1', about: name }]} />
   </Phone>
 )
 
@@ -250,10 +251,10 @@ export const ShortenedAccents: Story = {
     await document.fonts.ready
     const c = within(canvasElement)
     for (const [text, cut] of [[LONG_ACCENTS, true], ['Ế', false]] as const) {
-      const names = c.getAllByText(text).filter(name => name.tagName !== 'TD')
-      await expect(names).toHaveLength(SHORTENS.length)
+      const names = c.getAllByText(text)
+      await expect(names).toHaveLength(PARTS.length)
       for (const [i, name] of names.entries()) {
-        const style = getComputedStyle(name), what = `${SHORTENS[i]}, ${cut ? 'long' : 'short'} name`
+        const style = getComputedStyle(name), what = `${PARTS[i]}, ${cut ? 'long' : 'short'} name`
         await expect(isCut(name), `${what}: is it cut`).toBe(cut)
         await expect([style.textOverflow, style.whiteSpace, style.overflowX].join(' '), what).toBe('ellipsis nowrap clip')
         const boxes = () => [...name.parentElement!.children, name.parentElement!, name.parentElement!.parentElement!].map(boxOf).join(', ')

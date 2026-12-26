@@ -1279,7 +1279,8 @@ export const IssueLongLinksAt320: Story = {
       const text = [...chip.children].find(el => !el.classList.contains('ico') && el.textContent === name)!
       expect(text, 'the name sits in its own box').toBeTruthy()
       const style = getComputedStyle(text)
-      expect([style.textOverflow, style.overflow]).toEqual(['ellipsis', 'hidden'])
+      expect(style.textOverflow).toBe('ellipsis')
+      expect(['clip', 'hidden']).toContain(style.overflowX)
       expect(text.scrollWidth, 'the long name is cut short').toBeGreaterThan(text.clientWidth)
     }
     const short = chips.find(el => el.textContent.includes('Tax alert brief'))!

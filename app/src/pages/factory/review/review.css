@@ -166,7 +166,7 @@
 .fac-rv-extra.is-card p { flex: 1; min-width: 0; display: grid; font-size: var(--text-sm); line-height: 20px; }
 .fac-rv-extra.is-card b, .fac-rv-decided-head b, .fac-rv-follow-head b, .fac-rv-next b { font-weight: var(--weight-medium); color: var(--heading); }
 .fac-rv-decided-head b { white-space: nowrap; }
-.fac-rv-extra.is-card span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.fac-rv-extra.is-card span { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .fac-rv-gaps { display: grid; gap: var(--space-1); outline: none; font-size: var(--text-sm); line-height: 20px; color: var(--body); }
 .fac-rv-root .fac-rv-gaps li { display: flex; gap: var(--space-1-5); }
 .fac-rv-gaps .ico { flex: none; margin-top: 2px; color: var(--warning-text); }
