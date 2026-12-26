@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { printOf } from './stored.ts'
 import { Browser } from './testing/browser.test.ts'
+import { NAMES } from './owners.ts'
 import type { Page } from './testing/browser.test.ts'
 
 const at = (name: string) => `https://${name}.legan.test`
@@ -42,7 +43,7 @@ for (const [name, list] of Object.entries({ 'as today': TODAY, 'office. is on': 
   browser.at(SITE).storage.set(CHOICE, 'x')
   const page = await hub(browser, list)
   const before = placesOf(list).map(origin => browser.texts(origin))
-  const app = (origin: string) => ({ [FACTORY]: 'the Factory', [ROUTER]: 'Router' }[origin] ?? 'Task')
+  const app = (origin: string) => ({ [FACTORY]: 'the Factory', [ROUTER]: 'Router' }[origin] ?? NAMES['task'])
   const all = placesOf(list).map(origin => `comment:${new URL(origin).host} in ${app(origin)}`).sort()
 
   void press(browser, page)
@@ -82,7 +83,7 @@ test('what an open tab is still holding is in the question of the choose page', 
   tab.type('message', 'just-typed')
   void press(browser, page)
   await browser.clock.run(3000)
-  assert.deepEqual(named(page), ['session:just-typed in Task'])
+  assert.deepEqual(named(page), [`session:just-typed in ${NAMES['task']}`])
   page.stay()
   await browser.clock.run(3000)
   assert.deepEqual([tab.closed, tab.leaving, tab.shows('just-typed')], [false, null, true])
@@ -113,7 +114,7 @@ for (const fail of ['refused', 'cut'] as const) test(`when logging out is ${fail
   assert.ok(!browser.at(TASK).storage.has('legan.left.acct_1'))
 })
 
-for (const [name, blocked, asks] of [['one app', FACTORY, ['work in Task']], ['every app', true, undefined]] as const) test(`${name} not answering never holds the logout on the choose page: what is known is asked about, and text there stays on the device`, async () => {
+for (const [name, blocked, asks] of [['one app', FACTORY, [`work in ${NAMES['task']}`]], ['every app', true, undefined]] as const) test(`${name} not answering never holds the logout on the choose page: what is known is asked about, and text there stays on the device`, async () => {
   const browser = new Browser()
   put(browser, TASK, { work: 'Unsent' })
   put(browser, FACTORY, { 'factory:p': 'Not reached' })
@@ -329,7 +330,7 @@ test('what cannot be read at an app stays also when a tab is open there, and wha
   tab.type('message', 'just-typed')
   void press(browser, page)
   await browser.clock.run(3000)
-  assert.deepEqual(named(page), ['session:just-typed in Task'])
+  assert.deepEqual(named(page), [`session:just-typed in ${NAMES['task']}`])
   page.lose()
   await browser.clock.run(9000)
   assert.deepEqual([page.path, page.behind, tab.path?.split('?')[0], Object.keys(storedAt(browser, TASK))], ['/login?here', true, '/login', [later]])

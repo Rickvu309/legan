@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readDrafts } from './drafts.ts'
+import { NAMES } from './owners.ts'
 import type { DraftStorage } from './drafts.ts'
 import { Browser, owning } from './testing/browser.test.ts'
 import type { Page } from './testing/browser.test.ts'
+import type { AppState } from '../store.ts'
 
 const at = (name: string) => `https://${name}.legan.test`
 const SITE = 'https://legan.test'
 const [TASK, FACTORY, ROUTER, BOT, OFFICE] = [at('task'), at('factory'), at('router'), at('bot'), at('office')]
 const KEY = 'legan.drafts.acct_1'
-const NAMED = { task: 'Task', factory: 'the Factory', router: 'Router', bot: 'Bot' } as const
 const FACTORY_WORDS: [string, string[]] = ['factory', ['factory', 'factory-chat', 'attempt']]
 
 type Apps = Record<string, string>
@@ -54,7 +55,7 @@ for (const [name, list] of Object.entries(LISTS)) for (const [app, here] of Obje
     for (const origin of others) put(browser, origin, { [keyAt(origin)]: 'Unsent' })
     const wanted = others.filter(origin => app === 'task' || Object.values(list.apps).includes(origin)).map(origin => {
       const owner = Object.entries(list.apps).find(([, one]) => one === origin)?.[0] ?? 'task'
-      return `${keyAt(origin)} ${owner === app ? 'here' : NAMED[owner as keyof typeof NAMED]}`
+      return `${keyAt(origin)} ${owner === app ? 'here' : NAMES[owner]}`
     }).sort()
     for (const answer of ['stay', 'lose'] as const) {
       const done = page.logOut()
@@ -299,4 +300,39 @@ test('an app asks the other apps for its text only once it can be used, so more 
   assert.ok(four.later > two.later, 'the other addresses are ready before anyone logs out')
   const [twoAtTask, fourAtTask] = [await start(TWO, TASK), await start(FOUR, TASK)]
   assert.deepEqual([fourAtTask.ms, fourAtTask.frames], [twoAtTask.ms, twoAtTask.frames])
+})
+
+const CUPS = { id: 'ENG-7', title: 'Buy new cups', description: '', status: 'todo', team: 'ENG', labels: [], links: [], blockedBy: [] }
+const POSTED = { id: 'act-1', kind: 'comment', text: 'How many cups' }
+const WAITS = ['activity ENG-7', 'issues ENG-7', 'unsent comment:ENG-7']
+
+for (const from of ['Task', 'the Factory', 'the choose page', 'the choose page, with Task closed']) test(`an issue made offline and its comments, logged out from ${from}: the question names them, stay sends the issue first, lose clears them`, async () => {
+  for (const answer of ['stay', 'lose'] as const) {
+    const list = { apps: TWO, old: [] }
+    const browser = new Browser()
+    const task = await open(browser, TASK, list)
+    let offline = true
+    browser.net = path => (offline && path === '/sync/mutations' ? { fail: 'cut' } : null)
+    task.change(({ issues, activity, composerDrafts }) => ({ issues: [CUPS, ...issues], activity: { ...activity, 'ENG-7': [POSTED] }, composerDrafts: { ...composerDrafts, 'comment:ENG-7': 'And which colour' } }) as unknown as Partial<AppState>)
+    await browser.clock.run(1500)
+    if (from.endsWith('closed')) task.close()
+    browser.tags = tagsAt(SITE, list)
+    const page = from === 'Task' ? task : from === 'the Factory' ? await open(browser, FACTORY, list) : await browser.openHub(SITE)
+    await browser.clock.run(3000)
+    void page.logOut()
+    await browser.clock.run(9000)
+    const left = page.leaving?.left.map(({ collection, id }) => `${collection} ${id}`) ?? []
+    assert.deepEqual([page.leaving?.state, left.filter(item => item.endsWith('ENG-7')).sort()], ['asking', WAITS], answer)
+    page[answer]()
+    await browser.clock.run(1000)
+    offline = false
+    if (answer === 'stay' && task.closed) await open(browser, TASK, list)
+    await browser.clock.run(20_000)
+    const sent = [CUPS.title, POSTED.text].map(text => browser.written.findIndex(data => data.includes(text)))
+    if (answer === 'lose') assert.deepEqual([page.closed, browser.sessionsEnded, sent, browser.left(TASK)], [true, 1, [-1, -1], []])
+    else {
+      assert.ok(sent[0]! >= 0 && sent[0]! < sent[1]!, String(sent))
+      assert.deepEqual([page.closed, page.leaving, browser.sessionsEnded, textsAt(browser, TASK)], [false, null, 0, { 'comment:ENG-7': 'And which colour' }])
+    }
+  }
 })

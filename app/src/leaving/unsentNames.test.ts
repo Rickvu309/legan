@@ -29,7 +29,7 @@ test('records, messages and tabs keep their names, and the rest has none', () =>
 })
 
 test('what lies in the other app says where, and a record nobody knows any more is left out', () => {
-  const where = (id: string, app: string, collection = 'unsent') => unsentName({ collection, id, stuck: true, app, where: { factory: 'the Factory', task: 'Task' }[app] ?? app }, state)
+  const where = (id: string, app: string, collection = 'unsent') => unsentName({ collection, id, stuck: true, app, where: { factory: 'the Factory', task: 'Office' }[app] ?? app }, state)
   assert.deepEqual([where('factory:comment:requirement:r-1', 'factory'), where('factory:edit:blueprints:b-9', 'factory'), where('work', 'task'), where('comment:ENG-1', 'task'), where('d', 'task', 'documents'), where('eng', 'task', 'started'), where('x', 'task', 'other-address')],
     ['A comment on REQ-1 in the Factory', 'An edit in the Factory', 'A message to Legan in Office', 'A comment on ENG-1 in Office', '“Lease” in Office', 'A new item in Office', null])
 })

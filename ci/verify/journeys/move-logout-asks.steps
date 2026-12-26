@@ -65,7 +65,7 @@ address site
 find heading Choose a product
 click button Log out
 find alertdialog 2 drafts aren’t sent yet
-see A comment on VER-1 in Task
+see A comment on VER-1 in Office
 see A comment on REQ-1 in the Factory
 shot the-question-names-both-products
 click button Stay logged in
@@ -84,7 +84,7 @@ unsent factory has no Ask the owner how many cups are enough
 unsent task has no Ask the roaster on Monday
 workspace-copy task has no Count the beans
 workspace-copy factory has no Show what to reorder
-note Task and the Factory both ask for a new sign-in
+note Office and the Factory both ask for a new sign-in
 address task
 go /issues
 url {site}/login?app=task

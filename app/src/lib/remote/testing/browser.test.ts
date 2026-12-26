@@ -160,6 +160,7 @@ export class Browser {
   sessionsEnded = 0
   documents = new Map<string, { data: Json; rev: number }>([['d', { data: { id: 'd', title: 'Plan', kind: 'doc', body: [] }, rev: 1 }], ['s', { data: { id: 's', title: 'Deck', kind: 'deck', slides: [] }, rev: 1 }]])
   written: string[] = []
+  others = new Map<string, Json>()
   streams = new Set<(change: Json) => void>()
   private changed: Json[] = []
   typed: Typed[] = []
@@ -248,7 +249,7 @@ export class Browser {
       this.sessionsEnded++
       return { status: 204 }
     }
-    if (path === '/sync/snapshot') return { status: 200, body: { seq: this.changed.length, records: [...this.documents].map(([id, { data, rev }]) => ({ collection: 'documents', id, data, rev, deleted: false })) } }
+    if (path === '/sync/snapshot') return { status: 200, body: { seq: this.changed.length, records: [...[...this.documents].map(([id, { data, rev }]) => ({ collection: 'documents', id, data, rev, deleted: false })), ...this.others.values()] } }
     if (path === '/sync/mutations') {
       return { status: 200, body: { results: (body['mutations'] as Json[]).map((m, i) => {
         this.written.push(JSON.stringify(m['data'] ?? ''))
@@ -258,7 +259,7 @@ export class Browser {
         if (known) {
           this.documents.set(String(m['id']), { data, rev })
           this.change(String(m['id']), m['mutationId'])
-        }
+        } else if (m['op'] !== 'delete') this.others.set(`${m['collection']}/${m['id']}`, { collection: m['collection'], id: m['id'], data: m['op'] === 'patch' ? { ...(this.others.get(`${m['collection']}/${m['id']}`)?.['data'] as Json), ...(m['data'] as Json) } : m['data'], rev: 1, deleted: false } as Json)
         return { mutationId: m['mutationId'], status: 'applied', seq: i + 1, record: { collection: m['collection'], id: m['id'], data: data ?? null, rev, deleted: m['op'] === 'delete' } }
       }) } }
     }
@@ -493,6 +494,7 @@ export class Page {
   }
   clear(key: string) { this.store.update(({ composerDrafts: { [key]: _sent, ...rest } = {} }) => ({ composerDrafts: rest })) }
   set(key: string, text: string) { if (text) this.store.update(({ composerDrafts }) => ({ composerDrafts: { ...composerDrafts, [key]: text } })); else this.clear(key) }
+  change(make: Parameters<typeof this.store.update>[0]) { this.store.update(make) }
   draft(key: string): string | undefined { return this.store.getState().composerDrafts?.[key] }
   shows(token: string): boolean { return !this.closed && JSON.stringify(this.store.getState().composerDrafts).includes(token) }
   get leaving() { return this.closed ? null : this.hub ? this.asks : this.store.getState().leaving ?? null }

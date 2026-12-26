@@ -464,6 +464,7 @@ export const LogInAfterSomethingStayed: Story = {
 }
 export const LogInAfterSomethingStayedDark = { ...LogInAfterSomethingStayed, ...dark, name: 'After a logout that may have left something, dark' }
 
+const officeLogin = () => ({ pathname: '/login', search: '?app=task', hash: '', origin: 'https://legan.app' })
 const tryAgainEnv = () => {
   let page: 'still-in' | null = 'still-in'
   let behind = true
@@ -477,6 +478,25 @@ const tryAgainEnv = () => {
     },
   }
   return { env, loadsLogin: () => { page = null } }
+}
+function LoadsTwice() {
+  const [{ env }] = useState(tryAgainEnv)
+  const [loads, setLoads] = useState(0)
+  const atOffice: SignInEnv = { ...env, shows: () => null, location: officeLogin }
+  return <><Login key={loads} env={atOffice} /><button type="button" onClick={() => setLoads(n => n + 1)}>Load again</button></>
+}
+export const LogInWarnsOnceThenNamesTheProduct: Story = {
+  name: 'After a logout that may have left something, then loaded again',
+  render: () => <LoadsTwice />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const product = 'You’ll continue to Office.'
+    await waitFor(() => expect(c.getByText(COPY.mayBeLeft)).toBeVisible())
+    await expect(c.queryByText(product), 'the warning stands alone').toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Load again' }))
+    await waitFor(() => expect(c.getByText(product)).toBeVisible())
+    await expect(c.queryByText(COPY.mayBeLeft)).toBeNull()
+  },
 }
 function LogsOutAgain() {
   const [{ env, loadsLogin }] = useState(tryAgainEnv)
