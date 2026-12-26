@@ -1288,6 +1288,7 @@ export const IssueLongLinksAt320: Story = {
     const cut = chips.find(el => el.textContent.includes(LONG_LINKS[0]!))!
     hoverChip(doc, cut)
     await waitFor(() => expect(tipOf(doc), 'the cut chip names itself on hover').toBe(LONG_LINKS[0]), { timeout: 3000 })
+    expect(doc.querySelectorAll('[role=tooltip]').length, 'the cut chip has one tooltip').toBe(1)
     leaveChip(doc, cut)
     await waitFor(() => expect(tipOf(doc), 'the hover tooltip closes').toBeNull())
     tabTo(doc, cut)
