@@ -29,6 +29,8 @@ test('the workflow offers exactly the tasks ci/remote.mjs knows, and keeps input
   assert.ok(runLines.length)
   assert.ok(runLines.every(line => !line.includes('${{')), runLines.join('\n'))
   assert.match(workflow, /^permissions:\n {2}contents: read$/m)
+  assert.equal(workflow.match(/persist-credentials: false/g).length, workflow.match(/uses: actions\/checkout@/g).length)
+  assert.doesNotMatch(workflow.split('\n  remote:\n')[0], /actions: read/)
   assert.match(workflow, /cancel-in-progress: true/)
   assert.match(workflow, /timeout-minutes: \d+/)
   assert.doesNotMatch(workflow, /pull_request_target|secrets\./)
