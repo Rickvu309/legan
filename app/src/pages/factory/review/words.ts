@@ -95,6 +95,15 @@ export const evidenceShort = (gaps: readonly ReviewGap[]): string => {
   ].join('. ')
 }
 
+const AT_THE_BAR: Record<ReviewGap['kind'], 'issues' | 'weak' | 'other' | null> = {
+  check: 'issues', check_doubt: 'issues', checks: 'issues', evidence: 'issues', weak_tests: 'weak', changes: 'other', unseen: 'other', unread_tests: 'other', redacted: 'other', criterion: null,
+}
+
+export function barShort(gaps: readonly ReviewGap[]): { issues: string; weak: string; other: string } {
+  const of = (at: 'issues' | 'weak' | 'other') => evidenceShort(gaps.filter(({ kind }) => AT_THE_BAR[kind] === at))
+  return { issues: of('issues'), weak: of('weak'), other: of('other') }
+}
+
 export const verdictShort = (criteria: readonly Criterion[], verdicts: Readonly<Record<string, Verdict>>): string => {
   const count = (verdict: Verdict | undefined) => criteria.filter(item => verdicts[item.id] === verdict).length
   const [unmet, unclear, left] = [count('unmet'), count('unclear'), count(undefined)]
