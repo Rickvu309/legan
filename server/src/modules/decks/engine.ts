@@ -52,6 +52,9 @@ const SLOT_WAIT_MS = 90_000
 const LONG_WAIT_MS = 2_000
 const MEMORY_CHECK_MS = 500
 const EXIT_WAIT_MS = 5_000
+const MEMORY = 'memory'
+const MEMORY_SHARED = 'memory_shared'
+const MEMORY_USED = 'memory_used'
 
 export type EngineCall = {
   account: string
@@ -79,11 +82,11 @@ export type Engine = {
 
 const ENGINE = fileURLToPath(new URL('./engine-worker.ts', import.meta.url))
 
-type Limits = { heapMb: number; memoryMb: number; painters: number; jobMs: number; idleMs: number }
+type Limits = { heapMb: number; memoryMb: number; painters: number; jobMs: number; idleMs: number; memoryOf: (jobs: { now: number; ever: number }) => string }
 type Lane = { rev: number | null; ask(job: EngineJob): Promise<EngineReply>; mb(): number; end(reason: string): Promise<void> }
 type Waiting = { resolve: (reply: EngineReply) => void; timer: NodeJS.Timeout }
 
-function createLane({ heapMb, memoryMb, painters: perJob, jobMs, idleMs }: Limits, on: { rest: () => void; measured: () => void; gone: (reason: string, peakMb: number) => void; exited: () => void }): Lane {
+function createLane({ heapMb, memoryMb, painters: perJob, jobMs, idleMs, memoryOf }: Limits, on: { rest: () => void; measured: () => void; gone: (reason: string, peakMb: number) => void; exited: () => void }): Lane {
   const waiting = new Map<number, Waiting>()
   const worker = startConfined(ENGINE, [], { heapMb, threads: true })
   const painters = createPainters(worker, perJob, reason => end(reason))
@@ -100,7 +103,7 @@ function createLane({ heapMb, memoryMb, painters: perJob, jobMs, idleMs }: Limit
     if (exit) return
     const mb = each.reduce((sum, one) => sum + one, 0)
     peakMb = Math.max(peakMb, mb)
-    if (mb > memoryMb) return void end('memory')
+    if (mb > memoryMb) return void end(MEMORY)
     if (restingAt !== count) return
     restingMb = each.every(Boolean) ? mb : null
     on.measured()
@@ -129,7 +132,8 @@ function createLane({ heapMb, memoryMb, painters: perJob, jobMs, idleMs }: Limit
     clearTimeout(idle)
     clearInterval(watch)
     on.gone(reason, peakMb)
-    for (const n of waiting.keys()) settle(n, { op: 'failed', reason })
+    const told = reason === MEMORY ? memoryOf({ now: waiting.size, ever: count }) : reason
+    for (const n of waiting.keys()) settle(n, { op: 'failed', reason: told })
     return exit
   }
 
@@ -164,6 +168,10 @@ function createLane({ heapMb, memoryMb, painters: perJob, jobMs, idleMs }: Limit
 }
 
 const SHARED = 'shared'
+
+const ofShared: Limits['memoryOf'] = ({ now, ever }) => (now > 1 ? MEMORY_SHARED : ever > 1 ? MEMORY_USED : MEMORY)
+
+const wasUsed = (reply: EngineReply) => reply.op === 'failed' && reply.reason === MEMORY_USED
 
 export type EngineLimits = { working: number; awake: number; memoryMb: number; togetherMb: number }
 
@@ -217,7 +225,7 @@ export function createEngine({ working, awake, memoryMb, togetherMb }: EngineLim
       lanes.set(key, held)
       return held
     }
-    const limits = key === SHARED ? { memoryMb, heapMb: SHARED_HEAP_MB, painters: 0, jobMs: SHARED_JOB_MS, idleMs: SHARED_IDLE_MS } : { memoryMb, heapMb: RUN_HEAP_MB, painters: PAINTERS_PER_CALL, jobMs: RUN_CALL_MS, idleMs: RUN_IDLE_MS }
+    const limits = key === SHARED ? { memoryMb, heapMb: SHARED_HEAP_MB, painters: 0, jobMs: SHARED_JOB_MS, idleMs: SHARED_IDLE_MS, memoryOf: ofShared } : { memoryMb, heapMb: RUN_HEAP_MB, painters: PAINTERS_PER_CALL, jobMs: RUN_CALL_MS, idleMs: RUN_IDLE_MS, memoryOf: () => MEMORY }
     const made: Lane = createLane(limits, {
       rest() {
         if (lanes.get(key) !== made) return
@@ -229,7 +237,7 @@ export function createEngine({ working, awake, memoryMb, togetherMb }: EngineLim
         turns.lookAgain()
       },
       gone(reason, peakMb) {
-        log[['memory', 'unread', 'painter_name', 'limit'].includes(reason) || reason.startsWith('exit') ? 'warn' : 'info']('decks.process_ended', { runId: key, reason, peakMb, processes: lanes.size - 1 })
+        log[[MEMORY, 'unread', 'painter_name', 'limit'].includes(reason) || reason.startsWith('exit') ? 'warn' : 'info']('decks.process_ended', { runId: key, reason, peakMb, processes: lanes.size - 1 })
         if (lanes.get(key) === made) lanes.delete(key)
         leaving.set(key, made)
       },
@@ -298,9 +306,14 @@ export function createEngine({ working, awake, memoryMb, togetherMb }: EngineLim
     }
   }
 
+  const askFile: typeof ask = async (call, job) => {
+    const reply = await ask(call, job)
+    return wasUsed(reply) ? ask(call, job) : reply
+  }
+
   const expect = async <O extends EngineReply['op']>(account: string, op: O, job: EngineJob, key = SHARED): Promise<Extract<EngineReply, { op: O }>> => {
-    const reply = await inSlot(account, key, call => ask(call, job))
-    if (reply.op === 'failed') throw new DeckEngineError(reply.reason)
+    const reply = await inSlot(account, key, call => (op === 'file' ? askFile : ask)(call, job))
+    if (reply.op === 'failed') throw new DeckEngineError(wasUsed(reply) ? MEMORY_SHARED : reply.reason)
     if (reply.op !== op) throw new DeckEngineError('unexpected_reply')
     return reply as Extract<EngineReply, { op: O }>
   }

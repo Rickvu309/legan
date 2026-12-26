@@ -214,6 +214,7 @@ for (const [status, code, looks, line] of [
 }
 
 const NOT_JUST_NOW = 'Done.\n\nThe Word or PowerPoint file could not be made just now. Open the work item in Legan for the document.\n\nAttached: deck.json.'
+const TOO_LARGE = NOT_JUST_NOW.replace('could not be made just now', 'is too large to send')
 const FILES = [{ path: 'deck.json', content: DECK }]
 
 async function withEngine(t: TestContext, failure: (tries: number) => Error | null) {
@@ -237,12 +238,12 @@ async function withEngine(t: TestContext, failure: (tries: number) => Error | nu
   return { ...c, tries: () => tries, told }
 }
 
-for (const [reason, tries, seconds] of [['no_slot', 20, 30], ['stopped', 20, 30], ['memory', 6, 600], ['timeout', 6, 600]] as const) {
+for (const [reason, tries, seconds, said] of [['no_slot', 20, 30, NOT_JUST_NOW], ['stopped', 20, 30, NOT_JUST_NOW], ['memory', 2, 600, TOO_LARGE], ['memory_shared', 6, 600, NOT_JUST_NOW], ['timeout', 6, 600, NOT_JUST_NOW]] as const) {
   test(`a reply with a deck whose engine answers ${reason} goes out once, after ${tries} tries, with the run’s own files and a line that says so`, async t => {
     const c = await withEngine(t, () => new DeckEngineError(reason))
     await c.computer.finish(c.spec, 'Done.', FILES)
     await c.passes(seconds, 25)
-    assert.deepEqual(c.mails(), [[NOT_JUST_NOW, ['deck.json']]])
+    assert.deepEqual(c.mails(), [[said, ['deck.json']]])
     assert.equal(c.tries(), tries)
     await c.s.platform.db.tx(tx => c.s.platform.outbox.add(tx, 'runs.settled.channels', `${c.spec.id}:again`, { runId: c.spec.id, accountId: c.accountId }))
     await c.passes(seconds, 25)
@@ -250,13 +251,15 @@ for (const [reason, tries, seconds] of [['no_slot', 20, 30], ['stopped', 20, 30]
   })
 }
 
-test('a reply with a deck that is made on a later try goes out once, with the deck', async t => {
-  const c = await withEngine(t, tries => (tries < 3 ? new DeckEngineError('memory') : null))
-  await c.computer.finish(c.spec, 'Done.', FILES)
-  await c.passes(600, 25)
-  assert.deepEqual(c.mails(), [['Done.\n\nAttached: Lease plan.pptx.', ['Lease plan.pptx']]])
-  assert.equal(c.tries(), 3)
-})
+for (const [reason, tries] of [['memory', 2], ['memory_shared', 3]] as const) {
+  test(`a reply with a deck that is made on try ${tries}, after ${reason}, goes out once, with the deck`, async t => {
+    const c = await withEngine(t, now => (now < tries ? new DeckEngineError(reason) : null))
+    await c.computer.finish(c.spec, 'Done.', FILES)
+    await c.passes(600, 25)
+    assert.deepEqual(c.mails(), [['Done.\n\nAttached: Lease plan.pptx.', ['Lease plan.pptx']]])
+    assert.equal(c.tries(), tries)
+  })
+}
 
 test('a download of a deck is refused with the codes of a Word file, the log says what the engine answered, and a deck that is gone is not found', async t => {
   let failure: Error | null = null
@@ -269,7 +272,7 @@ test('a download of a deck is refused with the codes of a Word file, the log say
   for (const [error, refusal, line] of [
     [new DeckEngineError('no_slot'), busy, ['busy', undefined]],
     [new DeckEngineError('stopped'), busy, ['busy', undefined]],
-    [new DeckEngineError('memory'), notMade, ['lost', 'deck engine: memory']],
+    [new DeckEngineError('memory_shared'), notMade, ['lost', 'deck engine: memory_shared']],
     [new DeckEngineError('timeout'), notMade, ['lost', 'deck engine: timeout']],
     [new DeckEngineError('This shape has no size'), notMade, ['lost', 'deck engine: This shape has no size']],
     [new TypeError('no such slide'), notMade, ['lost', 'deck engine: TypeError: no such slide']],
@@ -280,6 +283,15 @@ test('a download of a deck is refused with the codes of a Word file, the log say
       assert.deepEqual([res.status, await res.json()], [503, { error: refusal }])
       assert.deepEqual(c.told().at(-1), line)
     }
+  }
+  failure = new DeckEngineError('memory')
+  for (const [format, message] of [
+    ['', 'This deck is too large to download as PowerPoint. Download it as PDF, or split it into two decks.'],
+    ['?format=pdf', 'This deck is too large to download as PDF. Split it into two decks.'],
+  ] as const) {
+    const res = await c.s.app.request(path + format, { headers: c.headers })
+    assert.deepEqual([res.status, await res.json()], [422, { error: { code: 'deck_too_large', message } }])
+    assert.deepEqual(c.told().at(-1), ['deck_over_limit', undefined])
   }
   failure = null
   assert.equal((await c.s.app.request(path, { headers: c.headers })).status, 200)

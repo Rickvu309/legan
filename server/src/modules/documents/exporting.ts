@@ -3,7 +3,7 @@ import { DeckEngineError, type DecksHandle } from '../decks/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { ConvertError, exportFile, inTurn, type ConvertTurn } from './convert.ts'
 import { documentLanguage } from './documentLanguage.ts'
-import { BUSY, FAILED, LOST, NO_LETTERS, OVER_LIMIT, PDF_TYPE, TIMEOUT, fileNameFor, type ConvertReason, type ExportedFile } from './files.ts'
+import { BUSY, DECK_OVER_LIMIT, FAILED, LOST, NO_LETTERS, OVER_LIMIT, PDF_TYPE, TIMEOUT, fileNameFor, type ConvertReason, type ExportedFile } from './files.ts'
 import type { Block, DocumentBody } from './model.ts'
 import { DOCUMENTS_COLLECTION, type Store } from './store.ts'
 import { exportTemplate } from './templates.ts'
@@ -72,7 +72,7 @@ async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: 
 export type ExportFor = (accountId: AccountId, documentId: string, options?: { nameProject?: boolean; sharedOnly?: boolean; version?: number | null; format?: 'pdf' | undefined; turn?: ConvertTurn }) => Promise<(ExportedFile & { outside: boolean }) | null>
 
 const NOT_MADE = [503, 'file_not_made', 'The file could not be made. Try again.'] as const
-const REFUSED: Readonly<Record<Exclude<ConvertReason, typeof NO_LETTERS>, readonly [number, string, string]>> = {
+const REFUSED: Readonly<Record<Exclude<ConvertReason, typeof NO_LETTERS | typeof DECK_OVER_LIMIT>, readonly [number, string, string]>> = {
   [OVER_LIMIT]: [422, 'document_too_large', 'This document is too large to download. Split it into two documents.'],
   [TIMEOUT]: [422, 'document_too_slow', 'This document takes too long to make. Split it into two documents.'],
   [BUSY]: [503, 'files_busy', 'Many files are being made right now. Try again in a minute.'],
@@ -80,8 +80,16 @@ const REFUSED: Readonly<Record<Exclude<ConvertReason, typeof NO_LETTERS>, readon
   [FAILED]: NOT_MADE,
 }
 
-const refusalOf = ({ reason, detail }: ConvertError): HttpError =>
-  (reason === NO_LETTERS ? new HttpError(422, 'pdf_letters', `No PDF for ${detail}`) : new HttpError(...REFUSED[reason]))
+const DECK_TOO_LARGE = {
+  pptx: 'This deck is too large to download as PowerPoint. Download it as PDF, or split it into two decks.',
+  pdf: 'This deck is too large to download as PDF. Split it into two decks.',
+} as const
+
+const refusalOf = ({ reason, detail }: ConvertError, format: keyof typeof DECK_TOO_LARGE): HttpError => {
+  if (reason === NO_LETTERS) return new HttpError(422, 'pdf_letters', `No PDF for ${detail}`)
+  if (reason === DECK_OVER_LIMIT) return new HttpError(422, 'deck_too_large', DECK_TOO_LARGE[format])
+  return new HttpError(...REFUSED[reason])
+}
 
 function savedAt(value: unknown, now: Date): string {
   const at = new Date(typeof value === 'string' ? value : NaN)
@@ -92,7 +100,7 @@ const NO_PLACE = new Set(['no_slot', 'stopped'])
 
 function deckNotMade(error: unknown): ConvertError {
   const why = error instanceof DeckEngineError ? error.reason : String(error).slice(0, 300)
-  return new ConvertError(NO_PLACE.has(why) ? BUSY : LOST, `deck engine: ${why}`)
+  return new ConvertError(NO_PLACE.has(why) ? BUSY : why === 'memory' ? DECK_OVER_LIMIT : LOST, `deck engine: ${why}`)
 }
 
 export function createExporter(store: Store, records: WorkspaceHandle, decks: DecksHandle, clock: Clock, db: Queryable, log: Pick<Log, 'warn'>): ExportFor {
@@ -142,7 +150,7 @@ export function createExporter(store: Store, records: WorkspaceHandle, decks: De
     } catch (error) {
       if (!(error instanceof ConvertError)) throw error
       log.warn('documents.file_not_made', { accountId, documentId, reason: error.reason, ...(error.reason === LOST && { detail: error.detail }) })
-      throw refusalOf(error)
+      throw refusalOf(error, format ?? 'pptx')
     }
   }
 }
