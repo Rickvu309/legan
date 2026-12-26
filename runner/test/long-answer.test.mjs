@@ -227,6 +227,16 @@ test('a test to look at yourself stays in the list of changed files too', () => 
   assert.deepEqual([short.evidence.unread, short.evidence.files.some(({ path }) => path === own)], [{ files: [own] }, true])
 })
 
+test('a short list of one kind stays whole while the long list of another kind gets shorter', () => {
+  const listed = (how, n) => Array.from({ length: n }, (_, i) => ({ path: `test/${how}-${i}.js`, how }))
+  const [long, short] = [listed('deleted', 800), listed('added', 3)]
+  const event = { type: 'done', text: '', evidence: { files: [], touched: [...long, ...short], checks: [], patchTruncated: false } }
+  const { evidence } = shortened(event, where, bytes(event) - 10_000)
+  assert.deepEqual(evidence.touched.filter(({ how }) => how === 'added'), short)
+  assert.ok(evidence.touched.length > 500 && evidence.touched.length < 803)
+  assert.equal(evidence.touched.length + evidence.left.touched, 803)
+})
+
 test('a result that fits is not touched', () => {
   const evidence = { files: [changedFile('a.js')], touched: [{ path: 'a.test.js', how: 'added' }], packages: { changed: ['package.json'] }, patchTruncated: false }
   assert.equal(listsWithin(evidence), evidence)
