@@ -7,7 +7,7 @@ import { overtaken } from './access.ts'
 import { ALONGSIDE, ASKED, DERIVED, FOLDS, JOINED, MIRRORS, ORDER, STRICT, SYNCED } from './keys.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { waitingAs } from './stored.ts'
-import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
+import { assemble, backfill, changes, isSyncedKey, keyOf, project, rk, same } from './records.ts'
 import { refusedForNow } from './api.ts'
 import { fingerprint, isLong } from './fingerprint.ts'
 import { changedList, doesNothing, entriesOf, fieldsAfter, isList, listChange, saidIn, withoutGone } from './lists.ts'
@@ -1369,7 +1369,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       heard()
       const change = JSON.parse(event.data) as StreamChange
       if (streaming) return apply(change)
-      if (change.deleted || STRICT[change.collection] || pending.length || held.size) {
+      if (change.deleted || STRICT[change.collection] || pending.length || held.size || !isSyncedKey(change.collection) || SYNCED[change.collection] !== 'records') {
         if (replay.length) drainReplay()
         return apply(change)
       }

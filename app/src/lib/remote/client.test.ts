@@ -611,6 +611,19 @@ test('a delayed ready cannot hold changes beyond the first timer or a full batch
   client.stop()
 })
 
+test('a value added and removed before ready still leaves the cleared key in the store', async () => {
+  const { client, store, server, clock } = await catchingUp()
+  assert.equal(Object.hasOwn(store.getState(), 'favorites'), false)
+  server.mutate([{ mutationId: 'add', op: 'put', collection: 'storeValues', id: 'favorites', data: { value: ['p'] } }])
+  await tick()
+  assert.equal(clock.live(), 0)
+  server.mutate([{ mutationId: 'clear', op: 'delete', collection: 'storeValues', id: 'favorites' }])
+  await tick()
+  assert.equal(Object.hasOwn(store.getState(), 'favorites'), true)
+  assert.equal(client.cursor, 2)
+  client.stop()
+})
+
 test('document changes and removals still apply immediately, after any earlier replay entries', async () => {
   const { client, store, server, clock, add } = await catchingUp()
   add('p', 'First')
