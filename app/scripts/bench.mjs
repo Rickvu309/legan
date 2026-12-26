@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { launch, serve } from './bench-cdp.mjs'
-import { chromeForCheck } from './chrome.mjs'
+import { chromeForCheck, withDeadline } from './chrome.mjs'
 
 const HELP = `Measures the demo app with many records in headless Chrome, pinned to 4 cores with 4x CPU throttling.
 
@@ -136,7 +136,7 @@ async function measure(chrome, build, { issues, keys, scroll }) {
   const timed = async (ready, act) => {
     await evaluate(`__bench.arm('keydown', ${ready ?? 'null'})`)
     await act()
-    return Promise.race([evaluate('__bench.done'), sleep(20_000).then(() => { throw new Error('no paint 20 s after a key press') })])
+    return withDeadline(evaluate('__bench.done'), 20_000, 'no paint 20 s after a key press')
   }
   const counted = async act => {
     await evaluate('__bench.counting = true; __bench.commits = 0; __bench.renders = 0')
