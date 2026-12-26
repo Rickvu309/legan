@@ -538,3 +538,32 @@ for (const closing of ['private', 'deleted', null] as const) test(`work on a doc
   await s.send({ sessionId, documentId: 'doc-shut', message: 'Shorter, please' })
   assert.match((await s.claimed()).prompt, /Pay list/)
 })
+
+for (const [what, about, closes, outcome] of [
+  ['the work is on an issue that became private', { issueId: 'SHUT' }, async s => s.write('SHUT', { project: null }), 'refused'],
+  ['the issue of the work became private and was deleted', { issueId: 'SHUT' }, async s => {
+    await s.write('SHUT', { project: null })
+    await s.remove('SHUT')
+  }, 'refused'],
+  ['a document that the work was given has a private issue now', { issueId: 'OPEN', sources: ['doc-shut'] }, async s => s.write('SHUT', { project: null }), 'without it'],
+] as Array<[string, object, (s: Awaited<ReturnType<typeof bench>>) => Promise<void>, 'refused' | 'without it']>) test(`a file handed with an answer meets the same check as one handed with a start: ${what}`, async () => {
+  const outcomes = []
+  for (const way of ['answer', 'start'] as const) {
+    const s = await bench()
+    await s.write('SHUT', { project: 'p-1' })
+    await s.put('documents', 'doc-shut', { title: 'Pay list', issue: 'SHUT', body: [{ id: 'x', type: 'p', text: 'Secret words' }] })
+    const sessionId = `ses-${randomUUID()}`
+    await s.send({ sessionId, message: 'Compare them', ...about })
+    const first = await s.claimed()
+    await s.ends(first, { type: 'question', text: 'Which floor?' })
+    await closes(s)
+    const inputs = [{ fileId: (await s.files.put(s.accountId, { name: 'lease.txt', body: Buffer.from('Clause 4'), source: 'upload' })).id, path: 'inputs/lease.txt' }]
+    const said = { message: 'See the lease', inputs }
+    const tried = way === 'answer' ? s.runs.answer(s.accountId, first.id, { text: said.message, inputs }) : s.runs.start(s.accountId, { sessionId, ...about, ...said })
+    const refused = await tried.then(() => null, (error: { status: number; code: string; message: string }) => [error.status, { code: error.code, message: error.message }])
+    const [next] = await s.claim(s.computer.token)
+    outcomes.push({ refused, files: next?.inputs.map(input => input.path) ?? null, secret: next?.prompt.includes('Pay list') ?? null })
+  }
+  assert.deepEqual(outcomes[0], outcomes[1])
+  assert.deepEqual(outcomes[0], outcome === 'refused' ? { refused: what.includes('deleted') ? GONE : REFUSED, files: null, secret: null } : { refused: null, files: ['inputs/lease.txt'], secret: false })
+})
