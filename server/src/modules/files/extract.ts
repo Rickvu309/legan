@@ -4,6 +4,8 @@ import { READER_HEAP_MB, isExtracted, type Extracted, type FileKind } from './te
 
 export const EXTRACT_LIMITS = { ms: 15_000, memoryMb: 1_024, dataMb: 2_370, replyBytes: 24 * 1024 * 1024, concurrent: 2 }
 
+export const NOT_STARTED = 'not_started'
+
 const READABLE = new Set<FileKind>(['txt', 'md', 'csv', 'docx', 'pptx', 'xlsx', 'pdf'])
 const UNSUPPORTED = new Set<FileKind>(['doc', 'xls', 'ppt', 'other'])
 

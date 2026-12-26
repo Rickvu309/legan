@@ -3,7 +3,7 @@ import { AGENTS, isWindows } from '../agent/computer.ts'
 import { leganCommand } from '../agent/fixes.ts'
 import { FAULTS, STATES, agentFault, type Tone } from './states.ts'
 
-export type Help = 'sign_in' | 'fix_agent' | null
+type Help = 'sign_in' | 'fix_agent' | null
 
 type AccountView = {
   tone: Tone
