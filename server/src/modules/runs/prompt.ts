@@ -200,6 +200,18 @@ function messagePart({ message, quoted = [], answer, earlier }: PromptInput): st
   ].filter(Boolean).join('\n\n')
 }
 
+export const AGREED_UNKNOWN = 'If the person’s messages don’t say on their own what to do, change nothing and end by asking them to write the whole request in one sentence.'
+
+const said = (words: string): string => indent(withBlocks(words, [], MESSAGE_CHARS))
+
+export const agreedBefore = ({ words, asked }: { words: string; asked: { question: string; isOwn: boolean; answer: string } | null }, proposal: string): string => [
+  asked === null
+    ? 'The person agreed to the proposal below, and that work did not finish. Their message above is newer, and it decides: if it only asks to try again, do what they agreed to, with any change they name. If it asks for something else, do that and leave the proposal.'
+    : `The person agreed to the proposal below, and that work stopped at a question. Their message above answers it: go on with what they agreed to, with that answer. If it clearly asks for something else, do that and leave the proposal.\nYour question${asked.isOwn ? '' : ', which can repeat what other people wrote'}: ${asked.isOwn ? said(asked.question) : indent(withBlocks(asked.question, [[0, asked.question.length]], MESSAGE_CHARS))}\nTheir answer: ${said(asked.answer)}`,
+  words.trim() && `They agreed with these words, which count too:\nPerson: ${said(words)}`,
+  proposal,
+].filter(Boolean).join('\n')
+
 export const PROMPT_BREAK = '\n\n---\n\n'
 
 export function buildPrompt(input: PromptInput): string {
