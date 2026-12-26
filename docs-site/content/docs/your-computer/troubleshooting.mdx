@@ -47,6 +47,15 @@ If it stops at the same step again, send the message to Legan support.
 The computer's page in **Router** shows **Update available**. The runner updates by itself when it is not working. To update now, copy the command from **Add computer** and run it again on that computer.
 </Accordion>
 
+<Accordion title="The uninstall left something in place">
+On macOS and Linux, you may see one of these messages from `legan uninstall`:
+
+- **does not answer. Nothing was removed.**: the uninstall needs the runner and got no answer from it, so Legan is still installed. Copy a fresh command from **Add computer** and run it, then run the uninstall again. If you chose Legan's folder yourself, first run `export LEGAN_HOME="/path/to/that/folder"` with that folder in the same terminal. If that folder is your home folder or a system folder, don't do this: remove the computer in **Router** only.
+- **Couldn't tell Legan to forget this computer**: Legan is gone from the computer, but **Router** may still list it. Remove the computer there.
+- **The background service of a hub on this login may belong to another Legan**: that service stays. If no other Legan on this login uses it, delete the file that the message names. If it names no file, there is nothing to delete.
+- **The background service on this login belongs to Legan in another folder**: that service stays, because it isn't part of the Legan you removed. You have nothing to do.
+</Accordion>
+
 ## Work and results
 
 <Accordion title="Work does not start">
