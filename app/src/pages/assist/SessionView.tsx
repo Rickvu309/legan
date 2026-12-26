@@ -39,12 +39,12 @@ import { LateAnswer } from './LateAnswer.tsx'
 import { SentWith } from './SentWith.tsx'
 import { Markdown } from './kit/Markdown.tsx'
 import { QuietSteps, RecordLinks } from './kit/RecordText.tsx'
-import { hubEnding, isHubSource } from '../../lib/hubs/hubs.ts'
+import { hubEnding } from '../../lib/hubs/hubs.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { useReveal } from './useReveal.ts'
 import { toolSteps } from './toolSummary.ts'
 import { showsWriting, writingTail } from './writingTail.ts'
-import { useLiveSession } from '../../lib/remote/index.ts'
+import { api, useLiveSession } from '../../lib/remote/index.ts'
 import './icons.ts'
 import './session.css'
 import { documentMark } from '../../lib/documentMark.ts'
@@ -102,7 +102,7 @@ export function SessionBadge({ session: stored }: { session: Session }) {
 
 export function sessionMenuItems(session: Session, inWork = true) {
   const run = latestRun(session)
-  const answer = session.activities.findLast(a => a.type === 'response' && !a.signal)
+  const answer = session.activities.findLast(a => a.type === 'response' && !a.signal && !a.about)
   const model = modelName(run?.model)
   const agent = run && (model?.startsWith(AGENT_NAME[run.agent]) ? model : [AGENT_NAME[run.agent], model].filter(Boolean).join(', '))
   const items: (MenuItem | '' | false | null | undefined)[] = [
@@ -197,7 +197,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const shown: Seg[] = asked ? [...segments, { run: asked, activities: [] }] : segments
   return (
     <div className="ses-thread">
-      <ThreadStatus key={session.id} runId={last?.id} live={live} line={savingStatus || (live && last ? writtenLine(session.activities, last.id) : '')} end={last && !live ? endLine(last, session.activities.at(-1)) : ''} />
+      <ThreadStatus key={session.id} runId={last?.id} live={live} line={savingStatus || (live && last ? writtenLine(session.activities, last.id) : '')} end={last && !live ? endLine(last, session.activities.findLast(a => !a.about)) : ''} />
       {request && <Request {...request} />}
       {made.loose.length > 0 && (
         <div className="ses-seg">
@@ -212,7 +212,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
         const work = activities.filter(a => a.type === 'thought' || a.type === 'action')
         const kind = run && !folded && (!live || run !== last) ? endKind(run) : null
         const ending = run && seenLive.current.has(run.id)
-        const endNote = kind && activities.findLast(a => ENDED.has(a.type) && a.type !== 'elicitation')
+        const endNote = kind && activities.findLast(a => ENDED.has(a.type) && a.type !== 'elicitation' && !a.about)
         const ended = activities.filter(a => ENDED.has(a.type) && a !== endNote && !(folded && (a.type === 'error' || a.signal)))
         const running = run && (run === asked || (live && run === last))
         if (running) for (const id of [run.id, ...work.map(keyOf)]) seenLive.current.add(id)
@@ -394,9 +394,9 @@ function useHubEnd(run: Run, a: Shown | null | undefined, sendsOn: boolean) {
     const record = s.agentRuns?.find(r => r.id === run.id)
     const session = record && s.agentSessions.find(one => one.id === record.session)
     const about = (field: 'issue' | 'document') => session?.[field] ?? record?.[field]
-    return JSON.stringify({ issue: about('issue'), document: about('document'), kind: record?.choice?.kind, hub: isHubSource(record?.choice?.source) ? record?.choice?.label ?? null : null, computer: computersOf(s).list.find(c => c.id === record?.machine)?.name })
+    return JSON.stringify({ issue: about('issue'), document: about('document'), kind: record?.choice?.kind, source: record?.choice?.source, label: record?.choice?.label, computer: computersOf(s).list.find(c => c.id === record?.machine)?.name })
   })
-  const known = JSON.parse(facts) as Pick<Parameters<typeof hubEnding>[0], 'issue' | 'document' | 'kind' | 'hub' | 'computer'>
+  const known = JSON.parse(facts) as Pick<Parameters<typeof hubEnding>[0], 'issue' | 'document' | 'kind' | 'source' | 'label' | 'computer'>
   const said = hubEnding({ ...known, sendsOn, reason: a?.reason ?? run.reason, agent: run.agent, limit: run.limit })
   return said && { title: said.title, body: said.text, resets: (a?.reason ?? run.reason) === 'plan_limit' ? resetLine(run.limit) : null }
 }
@@ -632,7 +632,16 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
     case 'thought': return <div className={'ses-thought ' + className}><Typed text={a.body!} /></div>
     case 'response': return a.signal === 'stop'
       ? <p className={'ses-note ' + className}>{a.body}</p>
-      : <div className={'ses-response ' + className}><Typed text={a.body!} /></div>
+      : (
+        <div className={'ses-response ' + className}>
+          <Typed text={a.body!} />
+          {a.attach && (
+            <div className="ses-file-list">
+              {a.attach.map(file => <ResourceLink key={file.fileId} icon="file" title={file.name} href={api().files.downloadUrl(file.fileId)} />)}
+            </div>
+          )}
+        </div>
+      )
     case 'error': return (
       <Callout tone="error" title={a.title ?? (a.reason === 'sandbox' ? 'Codex can’t write files on this computer' : 'Legan couldn’t finish')} className={'ses-callout ' + className}>
         {a.resets && <p>{a.resets}</p>}

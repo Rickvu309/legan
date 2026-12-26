@@ -37,6 +37,7 @@ import {
   type PromptRules,
   type PromptRulesRun,
   type RunEvent,
+  type RunExplain,
   type RunSettled,
   type RunState,
   type Resolve,
@@ -112,6 +113,7 @@ export type RunsHandle = {
   newestOn(accountId: AccountId, issueId: string): Promise<RunView | null>
   keepResults(): void
   resultsKept(accountId: AccountId, runId: RunId): Promise<void>
+  explain: RunExplain
 }
 
 const SWEEP_EVERY_MS = 1000
@@ -527,6 +529,7 @@ export const runs: Module<RunsHandle> = {
         rules.keeper = true
       },
       resultsKept: (accountId, runId) => store.kept(accountId, runId),
+      explain: store.explain,
       promptRules(provider) {
         rules.providers.push(provider)
       },

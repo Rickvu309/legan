@@ -11,19 +11,21 @@ import { COMPUTERS_PAGE, type Links } from './links.ts'
 import type { Notice } from './process.ts'
 import type { Sender } from './send.ts'
 import { isEnded, isStep, ITEM, NEXT_TOPIC, type NextStep, type Steps } from './steps.ts'
-import { channelsAsking, readThread, wasClosed, wentInPart } from './store.ts'
+import { channelsAsking, howItWent, readThread, wasClosed } from './store.ts'
 import { namesOf, oneLine, TELEGRAM_TEXT_LIMIT } from './text.ts'
 
 export const DOCUMENT_WAIT_ATTEMPTS = 6
 
 const MOST_WAITS = 20
 const FILE_AGAIN_MS = 30_000
+const DOCUMENT_WAIT_MS = 5 * 60_000
+const DOCUMENT_LOOK_MS = { least: 2_000, most: 15_000 }
 
 type Tried = Pick<OutboxMessage, 'attempt' | 'waits'>
 
 const askAgain = (why: string, retryAfterMs: number): Error => Object.assign(new Error(why), { retryAfterMs })
 
-const lookAgainMs = (waits: number): number => Math.min(1000 * 2 ** (waits + 1), FILE_AGAIN_MS)
+const notYet = (why: string, notDueMs: number): Error => Object.assign(new Error(why), { notDueMs })
 
 type NotSent = { attempts: number; why: string } | { waits: number; why: string }
 
@@ -219,19 +221,25 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return { files, note: [...notes].join(''), renamed }
   }
 
+  async function outcomeOf(accountId: AccountId, run: RunView): Promise<AgentOutcome | null> {
+    const taken = await docs.agentOutcome(accountId, run.id)
+    if (taken) return taken
+    const taking = await docs.resultTries(accountId, run.id)
+    if (!taking) return docs.agentOutcome(accountId, run.id)
+    const endedMs = run.endedAt ? platform.clock.now().getTime() - Date.parse(run.endedAt) : Infinity
+    const leftMs = DOCUMENT_WAIT_MS - endedMs
+    if (leftMs <= 0 || taking.failures >= DOCUMENT_WAIT_ATTEMPTS) return null
+    throw notYet(`documents has not taken run ${run.id} yet`, Math.min(Math.max(endedMs, DOCUMENT_LOOK_MS.least), DOCUMENT_LOOK_MS.most, leftMs))
+  }
+
   async function resultFiles(accountId: AccountId, run: RunView, tried: Tried): Promise<Result | null> {
     if (!run.issueId) return null
     const until = docs.messageDeadline()
     const working = run.files.filter(f => WORKING_FILES.has(f.path))
     const others = run.files.filter(f => !WORKING_FILES.has(f.path)).map(fileOf)
     const plain: Result = { files: run.files.map(fileOf), note: '', renamed: [] }
-    const taken = await docs.agentOutcome(accountId, run.id)
+    const taken = await outcomeOf(accountId, run)
     if (!taken) {
-      const taking = await docs.resultTries(accountId, run.id)
-      const why = `documents has not taken run ${run.id} yet`
-      if (taking) {
-        if (taking.failures < DOCUMENT_WAIT_ATTEMPTS && tried.waits + 1 < MOST_WAITS) throw askAgain(why, lookAgainMs(tried.waits))
-      } else if (tried.attempt < DOCUMENT_WAIT_ATTEMPTS) throw new Error(why)
       log.warn('channels.document_not_ready', { runId: run.id, accountId, attempt: tried.attempt, waits: tried.waits })
       if (!working.length) return { ...plain, note: '\n\nThe PowerPoint file was not ready. Open the work item in Legan for the deck.' }
       return { ...plain, note: '\n\nThe Word or PowerPoint file was not ready, so Legan’s working file is attached instead. Open the work item in Legan for the document.' }
@@ -323,7 +331,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
       const key = replyKey(runId, index ? t.channel : null)
       const first = await sender.send(key, t, { ...words, isClosed: isHidden }, 'outside')
       const [outgoing, result] = first === 'cut' ? [fixed, await sender.send(key, t, fixed, 'outside')] : [words, first]
-      const went = result === 'sent' && (await wentInPart(db, accountId, key)) ? 'part' : result
+      const went = result === 'sent' && (await howItWent(db, accountId, key)).how === 'part' ? 'part' : result
       if (went !== 'deleted' && went !== 'cut') await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', went, went === 'sent' && !(await wasClosed(db, key)) ? outgoing.files : [], also)
       log.info('channels.replied', { runId, workItemId, state: run.state, result, accountId })
     }
