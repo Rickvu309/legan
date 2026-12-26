@@ -146,7 +146,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     await db.query('update channels_inbound set sender = $2, fingerprint = $3 where id = $1 and text_deleted_at is null', [claim.id, m.from, fingerprint])
     const { rows } = await db.query<{ work_item_id: string }>(
       `select work_item_id from channels_inbound
-       where account_id = $1 and channel = $2 and sender = $3 and fingerprint = $4 and status = 'processed' and id <> $5 and coalesce(outcome->>'repeat', 'false') <> 'true' and outcome->>'why' is null
+       where account_id = $1 and channel = $2 and sender = $3 and fingerprint = $4 and status = 'processed' and id <> $5 and coalesce(outcome->>'repeat', 'false') <> 'true' and outcome->>'why' is null and outcome->>'stopped' is null
          and received_at >= $6 and received_at <= $7
        order by received_at desc limit 1`,
       [claim.accountId, claim.channel, m.from, fingerprint, claim.id, new Date(claim.receivedAt.getTime() - REPEAT_WINDOW_MS), claim.receivedAt],
@@ -159,7 +159,8 @@ export function createProcessor({ platform, records, stored, work, queue, channe
 
   async function finish(claim: InboundClaim, notice: Notice, notes: string[]): Promise<void> {
     await db.tx(async tx => {
-      const { rows } = await tx.query<{ held: boolean | null; refused: boolean }>("select wordless and outcome->>'quiet' = 'true' as held, outcome->>'why' is not null as refused from channels_inbound where id = $1 for update", [claim.id])
+      const { rows } = await tx.query<{ held: boolean | null; refused: boolean; stopped: boolean }>("select wordless and outcome->>'quiet' = 'true' as held, outcome->>'why' is not null as refused, outcome->>'stopped' is not null as stopped from channels_inbound where id = $1 for update", [claim.id])
+      if (rows[0]?.stopped) return
       const said: Notice = rows[0]?.refused ? { ...notice, busy: false, refused: true } : rows[0]?.held && !notice.bare ? { ...notice, bare: true, quiet: true } : notice
       await tx.query("update channels_inbound set outcome = $2::jsonb || case when text_deleted_at is null then jsonb_strip_nulls(jsonb_build_object('notes', $3::jsonb, 'why', outcome->'why')) else '{}' end where id = $1", [claim.id, JSON.stringify(said), JSON.stringify(notes)])
       await platform.outbox.add(tx, NOTICE_TOPIC, claim.id, said)
