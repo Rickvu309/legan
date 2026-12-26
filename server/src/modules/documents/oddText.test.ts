@@ -71,3 +71,9 @@ test('a limit that is passed behind a long code block is found on the same line 
   assert.equal(inPieces(`${code}${stars}\n\n${rest}`), 103)
   assert.equal(inPieces(`${code}\n${code}${'*b\n'.repeat(501)}\n${rest}`), 706)
 })
+
+test('each item of a list has the limits of a paragraph for itself', () => {
+  const [items, long] = ['- A **word** in bold\n'.repeat(300), '*a '.repeat(501)]
+  for (const list of [items, items.replaceAll('- ', '* '), items.replaceAll('- ', '+ '), `Part\n${items}`, '- **a**\n  - **b**\n'.repeat(150), '- | *a* |\n'.repeat(300)]) assert.equal(says(list), null)
+  for (const [text, line] of [[`${items}- ${long}\n${items}`, 301], [`- a\n${'  *b\n'.repeat(501)}`, 502], [`${items}${'c **d** e\n'.repeat(126)}`, 425], [`a\n${'    - *b\n'.repeat(501)}`, 502]] as const) assert.equal(says(text), `report.md: line ${line} takes a paragraph past 500 unescaped * _ ~ characters`)
+})

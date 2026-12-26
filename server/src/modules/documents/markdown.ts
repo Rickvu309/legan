@@ -73,11 +73,13 @@ function linesApart(lines: readonly string[]): Map<number, Kind> {
   return apart
 }
 
+const ITEM = /^ {0,3}[-+*] {1,4}[^ \t]/
+
 function crowded(lines: readonly string[], apart: ReadonlyMap<number, Kind>): Refusal | null {
   let block = emptyCount()
   for (const [n, line] of lines.entries()) {
     if (!line.trim() || apart.get(n) === 'code') { block = emptyCount(); continue }
-    if (apart.get(n) === 'row') block = emptyCount()
+    if (apart.get(n) === 'row' || ITEM.test(line)) block = emptyCount()
     const count = apart.get(n) === 'row' ? emptyCount() : block
     const refusal = (says: string): Refusal => ({ line: n, says })
     for (const [end] of line.matchAll(HTML_ENDS)) {
