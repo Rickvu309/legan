@@ -1,12 +1,15 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import test from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { resolveCommand } from '../launch.mjs'
 import { fakeSourceClaude } from './fake-source.mjs'
+import { WIDE, alive, eventually } from './harness.mjs'
 import { SWITCH, withoutSwitch } from './real-processes.mjs'
 import { literal, lookFor } from './recorded.mjs'
 import { REMOVE } from './remove.mjs'
@@ -81,6 +84,42 @@ test('the installer is refused where the tests of CI are left out', () => {
   const { status, stderr } = started(`const { startMadeUp } = await import(${JSON.stringify(new URL('installer.mjs', import.meta.url).href)})\nstartMadeUp('/', [], { PATH: '' })`, { [SWITCH]: '' })
   assert.equal(status, 1)
   assert.match(stderr, new RegExp(`the installer runs in CI only, with ${SWITCH}=1`))
+})
+
+test('what a test started ends when the test is cut short, also a program that listens to no signal and one that is held up', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-cut-short-'))
+  t.after(() => rmSync(dir, REMOVE))
+  const [gate, programs] = ['gate', 'programs'].map(name => join(dir, name))
+  for (const folder of [gate, programs]) mkdirSync(folder)
+  const deaf = "for (const name of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(name, () => {}); setInterval(() => {}, 1000)"
+  const more = `const { pid } = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(deaf)}], { detached: true, stdio: 'ignore' }); console.log(pid); ${deaf}`
+  const cut = spawn(process.execPath, ['--input-type=module', '-e', `import ${JSON.stringify(pathToFileURL(ONE).href)}
+import { spawn } from 'node:child_process'
+import { join } from 'node:path'
+import { fakeClaude } from ${JSON.stringify(pathToFileURL(join(HERE, 'fake-agents.mjs')).href)}
+const held = fakeClaude(${JSON.stringify(programs)}).replace(/\\.cmd$/, '.js')
+for (const [args, env] of [[['-e', ${JSON.stringify(more)}]], [[held, '--version'], { LEGAN_FAKE_PROBE_GATE: ${JSON.stringify(gate)} }]]) {
+  const child = spawn(process.execPath, args, { detached: true, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ...env } })
+  child.stdout.pipe(process.stdout, { end: false })
+  console.log(child.pid)
+}`], { stdio: ['ignore', 'pipe', 'inherit'] })
+  let said = ''
+  cut.stdout.on('data', data => { said += data })
+  const pids = () => said.split('\n').slice(0, -1).filter(line => /^\d+$/.test(line)).map(Number).filter(pid => pid > 1)
+  let over = false
+  t.after(() => {
+    cut.kill('SIGKILL')
+    if (!over) for (const pid of pids()) if (alive(pid)) process.kill(pid, 'SIGKILL')
+  })
+  await eventually(() => pids().length === 3 && existsSync(join(gate, 'claude-version')), 'the three programs')
+  assert.deepEqual(pids().map(alive), [true, true, true])
+  const ended = once(cut, 'exit')
+  cut.kill('SIGKILL')
+  await ended
+  await eventually(() => !pids().some(alive), 'the end of what the test started')
+  over = true
+  const late = spawnSync(process.execPath, ['-e', deaf], { env: { ...process.env, LEGAN_TEST_PROCESS: String(cut.pid) }, timeout: WIDE, killSignal: 'SIGKILL' })
+  assert.deepEqual([late.status, late.signal], [1, null], 'a program that starts after the end of its test')
 })
 
 test('a stand-in agent sees nothing that was set outside', t => {
