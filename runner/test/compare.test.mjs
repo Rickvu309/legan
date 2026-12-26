@@ -1,0 +1,111 @@
+import './made-up-homes.mjs'
+import assert from 'node:assert/strict'
+import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { newestCommit } from '../newest.mjs'
+import { FIX, SLOW_BUILD, UNIX, builder, plainly } from './builder.mjs'
+import { commit, repository, run } from './git-fixture.mjs'
+import { eventually } from './harness.mjs'
+import { REMOVE } from './remove.mjs'
+
+const KEY = `ghp_${'a'.repeat(36)}`
+const files = { 'src/sum.js': 'export const sum = (a, b) => a - b\n', [`config/${KEY}.txt`]: 'start\n' }
+const change = (file, text) => `fs.writeFileSync(${JSON.stringify(file)}, ${JSON.stringify(text)}); done('Changed.')`
+
+async function comparing(t, options = {}) {
+  const ran = []
+  const contained = (...args) => { ran.push(args[0]); return plainly.contained(...args) }
+  const b = await builder(t, { files, sandbox: { ...plainly, contained }, ...options })
+  const built = async (n, prompt) => {
+    const { evidence } = await b.last(b.order(prompt, { order: `wo${n}`, key: `WO-${n}` }, { folder: `wo-${n}` }), SLOW_BUILD)
+    return { order: `wo${n}`, key: `WO-${n}`, attempt: 1, commit: evidence.head }
+  }
+  const push = changes => {
+    const pushed = commit(b.folder, changes, 'Merged')
+    run(b.folder, 'push', '-q', 'origin', 'main')
+    return pushed
+  }
+  const ask = (results, more = {}) => b.order(FIX, { action: 'compare', order: null, key: null, attempt: null, results, quiet: true, ...more }, { folder: 'fits-1' })
+  const compared = async results => (await b.last(ask(results))).compared?.results.map(one => one.fits)
+  return { ...b, ran, built, push, ask, compared }
+}
+
+test('the results that wait are compared with what reached the default branch since, and nothing of theirs runs', UNIX, async t => {
+  const b = await comparing(t, { checks: ['echo checked'] })
+  const results = [await b.built(1, change('src/sum.js', 'ours\n')), await b.built(2, change('src/other.js', 'x\n')), await b.built(3, change(`config/${KEY}.txt`, 'ours\n'))]
+  const pushed = b.push({ 'src/sum.js': 'theirs\n', [`config/${KEY}.txt`]: 'theirs\n' })
+  const known = () => [run(b.folder, 'for-each-ref'), run(b.folder, 'status', '--porcelain'), existsSync(join(b.folder, '.git/FETCH_HEAD'))]
+  const before = known()
+  b.ran.length = 0
+  const task = b.ask(results)
+  const end = await b.last(task)
+  assert.equal(end.type, 'done', end.error)
+  const at = { branch: 'main', commit: pushed }
+  assert.deepEqual(end.compared.results, [
+    { key: 'WO-1', attempt: 1, commit: results[0].commit, fits: { ...at, answer: 'no', files: ['src/sum.js'] } },
+    { key: 'WO-2', attempt: 1, commit: results[1].commit, fits: { ...at, answer: 'yes' } },
+    { key: 'WO-3', attempt: 1, commit: results[2].commit, fits: { ...at, answer: 'no', files: ['config/[redacted].txt'] } },
+  ])
+  assert.deepEqual([b.ran, known()], [[], before])
+  assert.deepEqual(b.backend.events(task.id).map(event => event.type), ['done'])
+})
+
+test('a commit that Legan did not build here is said to be gone, and the others still get their answer', UNIX, async t => {
+  const b = await comparing(t)
+  const mine = await b.built(1, change('src/other.js', 'x\n'))
+  const own = commit(b.folder, { 'notes.txt': 'of the person\n' }, 'Not pushed')
+  const fits = await b.compared([{ ...mine, key: 'WO-8', commit: own }, { ...mine, key: 'WO-9', commit: 'd'.repeat(40) }, mine])
+  assert.deepEqual(fits, [{ branch: 'main', answer: 'unknown', why: 'gone' }, { branch: 'main', answer: 'unknown', why: 'gone' }, { branch: 'main', commit: b.first, answer: 'yes' }])
+})
+
+test('while a comparison waits for a remote that doesn’t answer, a build of the same repository starts and ends', UNIX, async t => {
+  const b = await comparing(t, { compareFetchMs: 60_000 })
+  const mine = await b.built(1, change('src/other.js', 'x\n'))
+  const [waits, helper] = [join(b.dir, 'waits'), join(b.dir, 'upload-pack')]
+  writeFileSync(helper, `#!/bin/sh\nif mkdir ${JSON.stringify(waits)} 2>/dev/null; then exec sleep 60; fi\nexec git-upload-pack "$@"\n`)
+  chmodSync(helper, 0o755)
+  run(b.folder, 'config', 'remote.origin.uploadpack', helper)
+  const task = b.ask([mine])
+  await eventually(() => existsSync(waits), 'the comparison asks the remote', SLOW_BUILD)
+  assert.equal((await b.last(b.order(FIX, { order: 'wo2', key: 'WO-2' }, { folder: 'wo-2' }), SLOW_BUILD)).type, 'done')
+  assert.deepEqual(b.backend.events(task.id).filter(event => event.type === 'done'), [])
+})
+
+test('a default branch that can’t be read is said for each result', UNIX, async t => {
+  const b = await comparing(t, { compareFetchMs: 300 })
+  const mine = await b.built(1, change('src/other.js', 'x\n'))
+  run(b.folder, 'config', 'remote.origin.uploadpack', 'exec sleep 5; :')
+  assert.deepEqual(await b.compared([mine, { ...mine, key: 'WO-2' }]), [1, 2].map(() => ({ branch: 'main', answer: 'unknown', why: 'not_fetched' })))
+})
+
+test('a comparison that names something else than results is refused, and so is a repository Legan may not build in', UNIX, async t => {
+  const b = await comparing(t)
+  const sound = { order: 'wo1', key: 'WO-1', attempt: 1, commit: b.first }
+  const refused = [[], [{ ...sound, commit: 'main' }], [{ ...sound, commit: '--upload-pack=x' }], [{ ...sound, key: '../x' }], [{ ...sound, attempt: 0 }], [null], Array.from({ length: 21 }, () => sound), 'WO-1']
+  for (const results of refused) assert.equal((await b.last(b.ask(results))).type, 'failed', JSON.stringify(results))
+  assert.equal((await b.last(b.ask([sound], { repository: 'git.example.com/acme/other' }))).reason, 'repo_missing')
+})
+
+const LOCKED = [['a full clone', []], ['a shallow clone', ['--depth', '1']], ['a shallow clone of two commits', ['--depth', '2']]]
+for (const [what, depth] of LOCKED) {
+  test(`the newest commit arrives in ${what} while its locks are taken, and no branch there moves`, UNIX, async t => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'legan-compare-test-')))
+    t.after(() => rmSync(dir, REMOVE))
+    const { bare, folder } = repository(dir)
+    commit(folder, { 'a.txt': '1\n' })
+    run(folder, 'push', '-q', 'origin', 'main')
+    const clone = join(dir, 'clone')
+    run(dir, 'clone', '-q', ...depth, `file://${bare}`, clone)
+    const pushed = commit(folder, { 'a.txt': '2\n' })
+    run(folder, 'push', '-q', 'origin', 'main')
+    const before = run(clone, 'for-each-ref')
+    for (const lock of ['shallow.lock', 'refs/remotes/origin/main.lock']) writeFileSync(join(clone, '.git', lock), '')
+    const repo = { path: clone, remote: 'origin', defaultBranch: 'main' }
+    for (let i = 0; i < 2; i++) assert.equal(await newestCommit(repo, { signal: t.signal, ms: 30_000 }), pushed)
+    assert.equal(run(clone, 'cat-file', '-t', pushed), 'commit')
+    assert.equal(run(clone, 'for-each-ref'), before)
+    await assert.rejects(newestCommit({ ...repo, defaultBranch: 'mai' }, { signal: t.signal, ms: 30_000 }))
+  })
+}

@@ -24,6 +24,7 @@ export const KEY = /^[a-z][a-z0-9]{0,15}-\d{1,9}$/i
 const FETCH_MS = 5 * 60 * 1000
 const COMPARE_FETCH_MS = 30_000
 const COMPARE_MS = 30_000
+const MAX_COMPARED = 20
 const MAX_PATCH = 5 * 1024 * 1024
 const MAX_LISTED = 120 * 1024
 const MAX_COPIES = 50
@@ -57,6 +58,11 @@ export function invalidJob(job) {
     const forAttempt = KEY.test(job.key) && typeof job.order === 'string' && Number.isInteger(job.attempt) && job.attempt > 0 && HASH.test(job.commit) && typeof job.install === 'boolean' && isShown(job)
     const forTry = !job.order && !job.commit && job.install === true
     return typeof job.repository === 'string' && job.online === true && (forAttempt || forTry) ? null : 'This computer’s Legan runner doesn’t know this kind of check. It updates itself when it is idle, so try again later.'
+  }
+  if (job.action === 'compare') {
+    const isAsked = one => KEY.test(one?.key) && Number.isInteger(one.attempt) && one.attempt > 0 && HASH.test(one.commit)
+    const sound = typeof job.repository === 'string' && Array.isArray(job.results) && job.results.length > 0 && job.results.length <= MAX_COMPARED && job.results.every(isAsked)
+    return sound ? null : 'The comparison names something the runner cannot use.'
   }
   if (job.action !== 'build') return null
   const sound = KEY.test(job.key) && Number.isInteger(job.attempt) && job.attempt > 0 && typeof job.repository === 'string' && (job.from == null || HASH.test(job.from))
