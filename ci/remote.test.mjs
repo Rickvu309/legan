@@ -65,6 +65,9 @@ test('each machine runs a different shard of the full story suite', () => {
     for (const bad of [{}, { REMOTE_COPY: '4' }, { REMOTE_COPY: '0' }, { REMOTE_COPY: '1.5' }, { REMOTE_COPY: '1', REMOTE_COPIES: '[1,2]' }]) {
       assert.match(readTask({ ...env, ...bad }, JOURNEYS).problems[0], /match --machines/)
     }
+    const filtered = readTask({ ...env, REMOTE_COPY: '2', REMOTE_OPTIONS: '{"only":"^pages-","machines":3}' }, JOURNEYS)
+    assert.deepEqual(filtered.problems, [])
+    assert.deepEqual(laneArgs(filtered), ['ci/run.mjs', task, '--only', '^pages-', '--shard', '2/3'])
     const repeated = readTask({ ...env, REMOTE_COPY: '3', REMOTE_OPTIONS: '{}' }, JOURNEYS)
     assert.deepEqual(laneArgs(repeated), ['ci/run.mjs', task])
   }

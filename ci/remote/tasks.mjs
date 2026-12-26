@@ -79,7 +79,7 @@ export function checkTask({ task, options = {}, journeys = [] }) {
   }
   if (options.machines !== undefined) {
     if (!whole(options.machines, [2, LIMITS.shards])) problems.push(`--machines takes a whole number from 2 to ${LIMITS.shards}.`)
-    else if (options.only !== undefined || options.shard !== undefined) problems.push('--machines splits a full suite. Omit --only and --shard.')
+    else if (options.shard !== undefined) problems.push('--machines cannot be combined with --shard.')
     else clean.machines = options.machines
   }
   if (options.files !== undefined) {

@@ -33,8 +33,8 @@ export const USAGE = `Usage:
 Tasks, each run on a GitHub runner by .github/workflows/${WORKFLOW} with the setup the ci workflow uses:
   ${LANE_TASKS.filter(t => !STORY_TASKS.includes(t) && t !== 'server').join(' | ')}      one lane of node ci/run.mjs
   ui --only <test name pattern>           only the ci/verify/core/*.ui-test.mjs tests so named, such as the film tests
-  stories | a11y | parity [--only <story id pattern>] [--shard k/n]   builds Storybook, then checks the stories
-  stories | a11y | parity --machines <n>   split the full suite across 2 to ${LIMITS.shards} runners in one run, each building Storybook
+  stories | a11y | parity [--only <story id pattern>] [--shard k/n | --machines <n>]
+                                          Either check a single shard or split the selected stories across 2 to ${LIMITS.shards} runners in one run. Each builds Storybook.
   server [<server test file>...]          the server lane, or only these test files (src/.../x.test.ts)
   journey <name>                          node ci/verify.mjs journey on a fresh stack: ${journeyNames().join(', ')}
                                           or one group of them in sequence, as CI runs them: ${Object.keys(GROUPS).join(', ')}

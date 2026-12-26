@@ -28,7 +28,8 @@ export function readTask(env, journeys = journeyNames()) {
     if (total !== checked.options.machines || !Number.isInteger(copy) || copy < 1 || copy > total) {
       checked.problems.push('The job number and matrix must match --machines.')
     } else {
-      checked.options = { shard: `${copy}/${total}` }
+      delete checked.options.machines
+      checked.options.shard = `${copy}/${total}`
     }
   }
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim()

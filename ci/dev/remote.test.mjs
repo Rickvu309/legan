@@ -203,21 +203,21 @@ const FILM = 'a film draws a persistent entrance'
 
 test('--machines dispatches a single suite across one matrix and follows the workflow verdict', async () => {
   const s = setup([DISPATCH(77), RUN(77, 'completed', 'success'), { args: 'run download 77', mkdir: ['remote-stories-1', 'remote-stories-2'] }])
-  const r = await s.remote(['stories', '--machines', '2', '--json'])
+  const r = await s.remote(['stories', '--only', '^pages-', '--machines', '2', '--json'])
   assert.equal(r.code, 0, r.text)
   const posts = s.ghCalls().filter(c => c.includes('POST'))
   assert.equal(posts.length, 1)
   assert.ok(posts[0].includes('inputs[copies]=[1,2]'))
-  assert.ok(posts[0].includes('inputs[options]={"machines":2}'))
+  assert.ok(posts[0].includes('inputs[options]={"only":"^pages-","machines":2}'))
   const result = JSON.parse(r.text)
-  assert.equal(result.label, 'stories --machines 2')
+  assert.equal(result.label, 'stories --only ^pages- --machines 2')
   assert.equal(result.copies, undefined)
   assert.equal(result.tally, undefined)
 })
 
-test('--machines refuses partial suites, repeats and invalid counts before pushing', async () => {
+test('--machines refuses explicit shards, repeats and invalid counts before pushing', async () => {
   const s = setup([])
-  for (const args of [['0'], ['1'], ['1.5'], ['13'], ['many'], ['2', '--only', 'toast'], ['2', '--shard', '1/2'], ['2', '--repeat', '2']]) {
+  for (const args of [['0'], ['1'], ['1.5'], ['13'], ['many'], ['2', '--shard', '1/2'], ['2', '--repeat', '2']]) {
     const r = await s.remote(['parity', '--machines', ...args])
     assert.equal(r.code, 2, r.text)
     assert.match(r.text, /--machines/)
