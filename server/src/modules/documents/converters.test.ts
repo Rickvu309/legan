@@ -145,6 +145,9 @@ test('what goes in and what comes out are whole', async () => {
   const file = await exportFile({ op: 'docx', title: 'Tờ trình', body: read.value, template: null, at })
   assert.equal(file.fileName, 'Tờ trình.docx')
   assert.equal(Buffer.from(file.bytes.subarray(0, 2)).toString(), 'PK')
+  const pdf = await exportFile({ op: 'pdf', title: 'Tờ trình', body: [{ type: 'p', id: 'b1', text: 'Tăng đều 😀' }], template: null, at })
+  assert.equal(pdf.fileName, 'Tờ trình.pdf')
+  assert.equal(Buffer.from(pdf.bytes.subarray(0, 4)).toString(), '%PDF')
   const replies: ConvertReply[] = [{ op: 'writeReport', text }, { op: 'readReport', result: read }, { op: 'file', file }, { op: 'failed', reason: 'lost', detail: 'gone' }]
   for (const reply of replies) assert.deepEqual(readReply(writeReply(reply)), reply)
   for (const other of [null, {}, { 'watch:import': ['file:///convert-worker.ts'] }, { op: 'writeReport' }, { op: 'failed', reason: 'other', detail: '' }, { op: 'file', file: { fileName: 'a', contentType: 'b' } }]) assert.equal(isReply(other), false)

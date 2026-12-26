@@ -1,4 +1,4 @@
-import { BUSY, FAILED, LOST, OVER_LIMIT, TIMEOUT, type ConvertReason, type ExportedFile } from './files.ts'
+import { BUSY, FAILED, LOST, NO_LETTERS, OVER_LIMIT, TIMEOUT, type ConvertReason, type ExportedFile } from './files.ts'
 import type { DocxTemplate } from './docxLayout.ts'
 import type { DocumentBody, Result, Slide } from './model.ts'
 
@@ -6,6 +6,7 @@ export type ConvertJob =
   | { op: 'readReport'; text: string; previous: DocumentBody; by: string | null }
   | { op: 'writeReport'; body: DocumentBody }
   | { op: 'docx'; title: string; project?: string | null; body: DocumentBody; template: DocxTemplate | null; at: string }
+  | { op: 'pdf'; title: string; project?: string | null; body: DocumentBody; template: DocxTemplate | null; at: string }
   | { op: 'pptx'; title: string; slides: Slide[]; at: string }
 
 export type ConvertReply =
@@ -15,7 +16,7 @@ export type ConvertReply =
   | { op: 'failed'; reason: ConvertReason; detail: string }
 
 const SIZE_BYTES = 4
-const REASONS: ReadonlySet<unknown> = new Set<ConvertReason>([OVER_LIMIT, TIMEOUT, BUSY, LOST, FAILED])
+const REASONS: ReadonlySet<unknown> = new Set<ConvertReason>([OVER_LIMIT, TIMEOUT, BUSY, LOST, FAILED, NO_LETTERS])
 const PAST_MEMORY: ReadonlySet<unknown> = new Set(['ERR_MEMORY_ALLOCATION_FAILED', 'ERR_WORKER_OUT_OF_MEMORY', 'ERR_STRING_TOO_LONG', 'Z_MEM_ERROR'])
 const PAST_MEMORY_SAYS = /allocation failed|Invalid string length/i
 
