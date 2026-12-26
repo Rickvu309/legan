@@ -1,8 +1,7 @@
 import type { Hono } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
 import type { BotFound, BotHit } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type Env, type Queryable } from '../../platform/index.ts'
+import { HttpError, takesUpTo, type AccountId, type Env, type Queryable } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import { cursorOf, PAGE, placeOf, UNKNOWN_PLACE, type Place } from './entries.ts'
 import { SAID_NOW } from './facts.ts'
@@ -58,13 +57,13 @@ async function search(db: Queryable, accountId: AccountId, wanted: readonly stri
   }
 }
 
-const refused = (status: 400 | 413) => new HttpError(status, 'invalid_search', 'Search for at most 200 characters.')
+const TOO_LONG = 'Search for at most 200 characters.'
 
 export function searchRoute(app: Hono<Env>, db: Queryable, requireAccount: IdentityHandle['requireAccount']): void {
-  app.post('/bot/search', bodyLimit({ maxSize: 4096, onError: () => { throw refused(413) } }), async ctx => {
+  app.post('/bot/search', takesUpTo(4096, TOO_LONG, 'invalid_search'), async ctx => {
     const accountId = await requireAccount(ctx)
     const given = body.safeParse(await ctx.req.json().catch(() => null))
-    if (!given.success) throw refused(400)
+    if (!given.success) throw new HttpError(400, 'invalid_search', TOO_LONG)
     const wanted = wantedIn(given.data.words.replaceAll('\0', ' '))
     if (!wanted.length) throw new HttpError(400, 'no_words', 'Write what to search for.')
     const before = given.data.before === null ? null : placeOf(given.data.before)

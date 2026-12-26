@@ -21,6 +21,7 @@ import { pairing, unnamed } from './report.mjs'
 import { installLines, repo } from './repos.mjs'
 import { leave, restarts, within } from './restart.mjs'
 import { leganHere, linkCommand, usage } from './command.mjs'
+import { renewLauncher } from './launcher.mjs'
 import { createRunner } from './runner.mjs'
 import { sandboxLines } from './sandbox.mjs'
 import { UPDATE_EXIT, createUpdater, installed, linkKeeper } from './update.mjs'
@@ -64,6 +65,7 @@ export async function main(argv, home = legan()) {
   if (command === 'account') return account(home, rest, { commands: commands(), print })
   if (command === 'proxy') return proxyCommand(home, rest, print)
   if (command === 'link') { print(leganHere()); return 0 }
+  if (command === 'uninstaller') { process.stdout.write((await import('./uninstaller.mjs')).uninstaller); return 0 }
   if (command === 'version') { print(VERSION); return 0 }
   print(usage(USAGE))
   return 64
@@ -228,7 +230,10 @@ async function serve(home, log, held) {
   if (!config?.token || !config.server) throw new Error('runner.json has no key for this computer in it.')
   log(`Legan runner ${VERSION} starting.`)
   held.token = config.token
-  if (installed(home)) held.updater = createUpdater({ home, config, version: VERSION, log })
+  if (installed(home)) {
+    held.updater = createUpdater({ home, config, version: VERSION, log })
+    if (UNIX) void renewLauncher(home, log)
+  }
   const working = work(home, config, log, held)
   if (held.runner) restarts(home).forgetOnce(held.runner)
   const reason = await working

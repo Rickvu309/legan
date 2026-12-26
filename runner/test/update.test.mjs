@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import fs, { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { buildInstall } from '../install/build.mjs'
 import { legan } from '../home.mjs'
 import { createUpdater, installed, linkKeeper, newer, stageUpdate, switchTo } from '../update.mjs'
@@ -57,6 +59,19 @@ test('a newer runner is downloaded, checked against the manifest, and switched t
   switchTo(home, staged.dir)
   assert.equal(realpathSync(join(home.home, 'runner/current')), realpathSync(staged.dir))
   assert.equal(JSON.parse(readFileSync(join(home.home, 'runner/current/package.json'), 'utf8')).version, '9.0.0')
+})
+
+test('every file of the runner has a name that each earlier runner takes, and the uninstaller among them is the installer itself', async t => {
+  const { dir } = layout(t)
+  const { version, manifest } = buildInstall(join(dir, 'dist'))
+  const at = name => join(dir, 'dist/runner', version, name)
+  assert.deepEqual(manifest.files.filter(({ path }) => !/^[\w-]+\.(mjs|json)$/.test(path)), [])
+  assert.ok(manifest.files.some(({ path }) => path === 'uninstaller.mjs'))
+  for (const { path, sha256 } of manifest.files) assert.equal(createHash('sha256').update(readFileSync(at(path))).digest('hex'), sha256, path)
+  const functions = text => text.slice(text.indexOf('\nlegan_say()')).trimEnd()
+  const { uninstaller } = await import(pathToFileURL(at('uninstaller.mjs')).href)
+  assert.equal(functions(uninstaller), functions(readFileSync(join(dir, 'dist/install.sh'), 'utf8')))
+  assert.ok(Buffer.byteLength(uninstaller) < 100_000, 'bin/legan hands the uninstaller to bash as one argument, and Linux takes at most 128 KiB in one')
 })
 
 function onWindows(t, home, fails) {

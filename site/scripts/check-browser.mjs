@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { gzipSync, inflateRawSync } from 'node:zlib'
 import { Readable } from 'node:stream'
 import { CHROME_ARGS, chromeForCheck, chromeStopper } from '../../app/scripts/chrome.mjs'
-import { PRODUCTS } from '../products.js'
+import { PRODUCTS, STEPS } from '../products.js'
 import worker from '../worker/index.js'
 import { nodeHeaders } from './node-headers.mjs'
 import { serveSite } from './serve.mjs'
@@ -380,10 +380,31 @@ async function checkHome(width) {
   const listed = PRODUCTS.map(({ name, stage }, i) => `${i < 2 ? 'Legan ' : ''}${name} ${stage}`)
   if (seen.products.join() !== listed.join()) fail(where, `names ${seen.products.join(', ')}, and the product list says ${listed.join(', ')}`)
   if (seen.shown) fail(where, `${seen.shown} pictures of the product do not say Sample`)
+  await checkSteps(where, width)
   if (width === 1440) {
     await checkLinks(where, openOrigin)
     await checkHomeWeight()
   }
+}
+
+async function checkSteps(where, width) {
+  const { nodes } = await cdp.send('Accessibility.getFullAXTree')
+  const byId = new Map(nodes.map(node => [node.nodeId, node]))
+  const inside = node => (node.childIds ?? []).map(id => byId.get(id)).filter(Boolean).flatMap(child => (child.ignored ? inside(child) : [child]))
+  const read = node => (node.role?.value === 'StaticText' ? node.name.value : inside(node).map(read).join(' ')).replace(/\s+/g, ' ').trim()
+  const lists = nodes.filter(node => !node.ignored && node.role?.value === 'list' && node.name?.value === 'How a piece of work goes through Legan')
+  if (lists.length !== 1) return fail(where, `a screen reader finds ${lists.length} lists of the five steps`)
+  const { node } = await cdp.send('DOM.describeNode', { backendNodeId: lists[0].backendDOMNodeId })
+  if (node.nodeName !== 'OL') fail(where, `the five steps are a ${node.nodeName}, not an ordered list`)
+  const items = inside(lists[0])
+  const heard = items.map(item => `${item.role?.value} ${read(item)}`)
+  const listed = STEPS.map(({ who, text }, i) => `listitem ${i + 1} ${who} ${text} `)
+  if (heard.length !== listed.length || listed.some((start, i) => !heard[i].startsWith(start))) fail(where, `a screen reader reads the steps as ${heard.join(' | ')}, and the product list says ${listed.join('| ')}`)
+  const wrong = await cdp.evaluate(`(() => {
+    const steps = [...document.querySelectorAll('.flow li')].map(step => step.getBoundingClientRect())
+    return steps.slice(1).some((step, i) => ${width > 980} ? step.top !== steps[i].top || step.left < steps[i].right - 1 : step.left !== steps[i].left || step.top < steps[i].bottom - 1)
+  })()`)
+  if (wrong) fail(where, `the five steps are not ${width > 980 ? 'side by side' : 'one below the other'} in their order`)
 }
 
 async function checkHomeWeight() {

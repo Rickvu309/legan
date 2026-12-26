@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { setImmediate as pause } from 'node:timers/promises'
 import { z } from 'zod'
-import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
+import { HttpError, newId, takesUpTo, type AccountId, type Tx } from '../../platform/index.ts'
 import type { Block, Criterion, DecideAsk, DecideResult, FactoryKind, FactoryRecordKind, FactorySuggestion, FilesRead, KnownCases, SuggestedChange, SuggestedRecord, SuggestionState } from '../../../../shared/index.ts'
 import { createBlueprintIn } from './blueprints.ts'
 import { outdated, type Checked } from './caseLinks.ts'
@@ -21,6 +21,7 @@ export const COLLECTION = { requirement: 'requirements', blueprint: 'blueprints'
 export const KINDS = Object.entries(COLLECTION) as [FactoryRecordKind, (typeof COLLECTION)[FactoryRecordKind]][]
 export const NOUN: Readonly<Record<FactoryRecordKind, string>> = { requirement: 'requirement', blueprint: 'blueprint', workOrder: 'work order', testCase: 'test case', testRun: 'test run', feedback: 'feedback', theme: 'theme' }
 
+const MAX_DECIDE_REQUEST = 1_000_000
 const MAX_OPEN_CHANGES = 400
 const MAX_NEW = 60
 const MAX_LOOKED_UP = 1000
@@ -479,7 +480,7 @@ export function createSuggestionLane(factory: Factory): Lane {
 
   return {
     routes(app) {
-      app.post('/factory/suggestions/decide', async c => {
+      app.post('/factory/suggestions/decide', takesUpTo(MAX_DECIDE_REQUEST), async c => {
         const accountId = await requireAccount(c)
         const { requestId: request, decision, items } = decideBody.parse(await c.req.json())
         const asked = items.map((item): DecideAsk => ({ suggestion: item.suggestion, ...(item.changes && { changes: item.changes }), ...(item.seen && { seen: item.seen }) }))

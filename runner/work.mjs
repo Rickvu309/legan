@@ -424,7 +424,7 @@ export async function packagesFor(job, base, place, kept, context) {
   return kept
 }
 
-function openedTools({ key, tools = [] }, log) {
+export function openedTools({ key, tools = [] }, log) {
   for (const folder of tools) if (real(folder) && !mayOpen(folder)) log(`left ${folder} closed to ${key}: it holds, or is inside, Legan's own folder or your saved sign-ins. Add the repository again with another --tools folder.`)
   return toolFolders(tools)
 }

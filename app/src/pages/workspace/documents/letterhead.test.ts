@@ -18,3 +18,16 @@ test('a công văn on the page puts V/v before its subject once, and shows no la
   }
   assert.ok(texts({ subject: 'Gia hạn', cc: 'Lưu: VT.' }).includes('Nơi nhận:'))
 })
+
+test('a công văn on the page joins place and date with a comma only when it has both, and draws no line under a missing organisation', () => {
+  const head = (fields: Record<string, string>) => letterhead(setup, { template: { id: 'cong-van', layout: 'cong-van', format: TEMPLATE_FORMATS['cong-van'] }, title: 'Đề xuất', fields }).before[0]!.cells
+  const org = 'Công ty Kestrel'
+  for (const [place, date, printed] of [
+    ['Cần Thơ', '04/01/2027', 'Cần Thơ, ngày 04 tháng 01 năm 2027'], ['Cần Thơ', '', 'Cần Thơ'], ['', '04/01/2027', 'ngày 04 tháng 01 năm 2027'], ['', '', ''], [' ', ' ', ''],
+  ] as const) assert.equal(head({ org, place, date })[1]!.at(-1)!.text, printed)
+  for (const [fields, lines] of [[{ org }, 1], [{ parentOrg: org }, 1], [{}, 0], [{ org: ' ' }, 0]] as const) {
+    const left = head(fields)[0]!
+    assert.equal(left.length, 'parentOrg' in fields ? 5 : 4)
+    assert.equal(left.filter(line => line.rule).length, lines, JSON.stringify(fields))
+  }
+})

@@ -1,7 +1,12 @@
+import type { MiddlewareHandler } from 'hono'
 import { z } from 'zod'
 import type { Block, Criterion, PriorityId } from '../../../../shared/index.ts'
+import { takesUpTo, type Env } from '../../platform/index.ts'
 
 const MAX_BODY_BYTES = 400_000
+const MAX_RECORD_REQUEST = 2_000_000
+
+export const oneRecord: MiddlewareHandler<Env> = takesUpTo(MAX_RECORD_REQUEST, 'This is too large to save. Split it in two.')
 
 const SEEN = /[^\p{White_Space}\p{Cc}\p{Default_Ignorable_Code_Point}]/u
 const NO_TITLE = 'Give it a title.'

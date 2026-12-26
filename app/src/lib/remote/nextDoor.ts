@@ -3,6 +3,7 @@ import { ownerOf } from './drafts.ts'
 import { NAMES, REST } from './owners.ts'
 import type { Data } from './records.ts'
 import { isData } from './records.ts'
+import { joined, waitingAs } from './stored.ts'
 import { openKept } from './takeover.ts'
 import { createTabs } from './tabs.ts'
 import type { TabChannel, TabLocks, Tabs } from './tabs.ts'
@@ -41,7 +42,7 @@ export function labelled(item: Unsaved, app: string, here?: string): Unsaved {
 export function itemsOf(named: NextDoorOptions['named'], parts: readonly string[], value: unknown): Unsaved[] {
   const [store, a = '', b = ''] = parts
   if (store === 'documents') return [{ collection: 'documents', id: a.split('\n')[0]!, stuck: true }]
-  if (store === 'changes') return [isData(value) ? { collection: String(value['collection']), id: String(value['record']), stuck: true } : { collection: 'tabs', id: 'other', stuck: true }]
+  if (store === 'changes') return isData(value) ? waitingAs(String(value['collection']), String(value['record']), value['data']).map(item => ({ ...item, stuck: true })) : [{ collection: 'tabs', id: 'other', stuck: true }]
   if (a === 'issueDrafts' || b.startsWith('factory:new:')) return [{ collection: 'started', id: b, stuck: true }]
   const composerDrafts = { [b]: String(value) }
   return named({ composerDrafts })
@@ -115,7 +116,8 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
 
   function split(): { left: Unsaved[]; places: string[] } {
     const told = tabs.left()
-    const all = new Map(told.map(item => [keyOf(item), item]))
+    const all = new Map<string, Unsaved>()
+    for (const item of told) all.set(keyOf(item), joined(item, all.get(keyOf(item))))
     const places: string[] = []
     for (const { place, tab: owner, items } of stored) {
       const speaks = owner !== null && tabs.speaks(owner)
