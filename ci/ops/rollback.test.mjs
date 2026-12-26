@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { run as deployRun } from './deploy.mjs'
 import { collect, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
-import { run } from './rollback.mjs'
+import { ROUTING_SAYS, run } from './rollback.mjs'
 import { run as statusRun } from './status.mjs'
 
 const NOW = Date.UTC(2026, 11, 18, 12, 0, 0)
@@ -332,6 +332,15 @@ describe('ops rollback', { concurrency: 4 }, () => {
       assert.equal(stopped.code, 1, stopped.text)
       assert.match(stopped.text, /^Run the same command again to finish/m)
       assert.equal(deployed(broken.fakes), false)
+    })
+
+    test('says the sentences and lists the files the way a rollback reads them', () => {
+      const script = readFileSync(join(import.meta.dirname, '../../docs-site/scripts/ask-wrangler.mjs'), 'utf8')
+      const printed = script.split('\n').filter(line => line.includes('console.error('))
+      assert.equal(printed.filter(line => ROUTING_SAYS.wrong.test(line)).length, 1, printed.join('\n'))
+      assert.equal(printed.filter(line => ROUTING_SAYS.notRun.test(line)).length, 1, printed.join('\n'))
+      assert.ok(printed.some(line => ROUTING_SAYS.wrong.test(line) && line.includes("place(s):\\n  ${problems.join('\\n  ')}")), 'one file on each line, after two spaces')
+      assert.ok(readFileSync(join(import.meta.dirname, '../../site/scripts/check-routing.mjs'), 'utf8').includes("from '../../docs-site/scripts/ask-wrangler.mjs'"))
     })
 
     test('is not mentioned when the commit has no such check', async t => {

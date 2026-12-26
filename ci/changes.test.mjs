@@ -105,8 +105,8 @@ test('the docs picture the home page shows also runs the site lane, and no other
   assertSelects(['docs-site/public/shots/pages--issue-light.webp'], docsSite)
 })
 
-test('the routing check the site shares with the docs runs both lanes', () => {
-  for (const name of ['ask-wrangler', 'routing']) assertSelects([`docs-site/scripts/${name}.mjs`], { lanes: ['site', 'docs'], stories: null })
+test('the routing check the site shares with the docs runs both lanes, and the release tests that read its sentences', () => {
+  for (const name of ['ask-wrangler', 'routing']) assertSelects([`docs-site/scripts/${name}.mjs`], { lanes: ['static', 'site', 'docs'], stories: null })
   assertSelects(['docs-site/scripts/check-routing.mjs'], docsSite)
 })
 
