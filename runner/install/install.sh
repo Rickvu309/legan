@@ -145,23 +145,32 @@ legan_is_home() {
   case "$1/" in /*) [ "$(legan_resolve "$1/")" = "$(legan_resolve "$LEGAN_HOME")" ] ;; *) return 1 ;; esac
 }
 
-legan_is_hub() {
-  local cli=/runner/current/cli.mjs program='' command='' said=''
-  kill -0 "$1" 2>/dev/null || return 1
+legan_runs() {
+  local pid="$1" cli=/runner/current/cli.mjs program='' command='' said='' wanted
+  shift
+  kill -0 "$pid" 2>/dev/null || return 1
   if [ "$LEGAN_OS" = linux ]; then
     while IFS= read -r -d '' said; do
-      case "$program $command $said" in *"$cli hub service"|*"$cli hub background") legan_is_home "${program%"$cli"}" || return 2; return 0 ;; esac
-      program="$command"
-      command="$said"
-    done 2>/dev/null <"/proc/$1/cmdline"
+      if [ -n "$program" ]; then command="$command $said"
+      else case "$said" in *"$cli") program="${said%"$cli"}/" ;; esac
+      fi
+    done 2>/dev/null <"/proc/$pid/cmdline"
+    for wanted in "$@"; do
+      if [ "$command" = " $wanted" ]; then legan_is_home "$program" || return 2; return 0; fi
+    done
     return 1
   fi
-  said=$(ps -ww -o command= -p "$1" 2>/dev/null || true)
-  case "$said" in *"$cli hub service"|*"$cli hub background") said="${said%"$cli hub "*}" ;; *) return 1 ;; esac
-  until legan_is_home "$said"; do
-    case "$said" in *' '*) said="${said#* }" ;; *) return 2 ;; esac
+  said=$(ps -ww -o command= -p "$pid" 2>/dev/null || true)
+  for wanted in "$@"; do
+    case "$said" in *"$cli $wanted") program="${said%"$cli $wanted"}/" ;; esac
+  done
+  if [ -z "$program" ]; then return 1; fi
+  until legan_is_home "$program"; do
+    case "$program" in *' '*) program="${program#* }" ;; *) return 2 ;; esac
   done
 }
+
+legan_is_hub() { legan_runs "$1" 'hub service' 'hub background'; }
 
 legan_hub_pids() {
   local pid
@@ -170,14 +179,14 @@ legan_hub_pids() {
   done
 }
 
-legan_hub_folder() {
+legan_service_folder() {
   local text value again
   if [ "$LEGAN_OS" = darwin ]; then
     text=$(sed -n 's|^ *<string>\(.*/runner/current/cli\.mjs\)</string>$|\1|p' "$1" 2>/dev/null || true)
     value=$(printf '%s' "$text" | sed -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g')
     again=$(legan_xml "$value")
   else
-    text=$(sed -n 's/^ExecStart=".*" \("[^ ].*"\) "hub" "service"$/\1/p' "$1" 2>/dev/null || true)
+    text=$(sed -n -e 's/^ExecStart=".*" \("[^ ].*"\) "hub" "service"$/\1/p' -e 's/^ExecStart=".*" \("[^ ].*"\) service$/\1/p' "$1" 2>/dev/null || true)
     value=$(printf '%s' "$text" | sed -e 's/^"//' -e 's/"$//' -e 's/\\\(["\\]\)/\1/g' -e 's/%%/%/g' -e 's/\$\$/$/g')
     again=$(legan_unit_exec "$value")
   fi
@@ -189,7 +198,7 @@ legan_hub_owner() {
   local file="$1" names="$2" loaded="$3" pid="$4" folder='' says=''
   if [ -f "$file" ] && grep -q 'runner/current/cli\.mjs' "$file"; then
     if grep -qF -- "$names" "$file"; then printf this; return 0; fi
-    folder=$(legan_hub_folder "$file")
+    folder=$(legan_service_folder "$file")
   else
     case "$loaded" in
       *[[:space:]]"$LEGAN_HOME/runner/current/cli.mjs"[[:space:]]*) printf this; return 0 ;;
@@ -261,19 +270,37 @@ If this computer has no systemd any more, delete $LEGAN_HUB_UNIT_FILE and try ag
   done
 }
 
+legan_service_of_another() {
+  local file="$LEGAN_UNIT_FILE" pid folder='' line='The background service on this login belongs to Legan in another folder, so it stays as it is'
+  if [ "$LEGAN_OS" = darwin ]; then
+    file="$LEGAN_PLIST"
+    pid=$( (launchctl print "$LEGAN_DOMAIN/$LEGAN_LABEL" </dev/null 2>/dev/null || true) | sed -n 's/^[[:space:]]*pid = \([0-9][0-9]*\)$/\1/p' | sed -n 1p)
+  else
+    pid=$( (systemctl --user show "$LEGAN_UNIT" --property=MainPID </dev/null 2>/dev/null || true) | sed -n 's/^MainPID=\([0-9][0-9]*\)$/\1/p' | sed -n 1p)
+  fi
+  if [ -f "$file" ]; then folder=$(legan_service_folder "$file"); fi
+  if [ -z "$folder" ] || legan_is_home "$folder"; then
+    if [ "${pid:-0}" = 0 ] || legan_runs "$pid" service; then return 1; elif [ "$?" != 2 ]; then return 1; fi
+    legan_say "$line."
+  else
+    legan_say "$line: $file"
+  fi
+}
+
 legan_stop_service() {
-  if [ "$LEGAN_OS" = darwin ] && [ -f "$LEGAN_PLIST" ]; then
+  local theirs="${1:-}"
+  if [ -z "$theirs" ] && [ "$LEGAN_OS" = darwin ] && [ -f "$LEGAN_PLIST" ]; then
     launchctl bootout "$LEGAN_DOMAIN/$LEGAN_LABEL" </dev/null >/dev/null 2>&1 || true
     local i=0
     while launchctl print "$LEGAN_DOMAIN/$LEGAN_LABEL" </dev/null >/dev/null 2>&1 && [ "$i" -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
   fi
-  if [ "$LEGAN_OS" = linux ] && [ -f "$LEGAN_UNIT_FILE" ] && command -v systemctl >/dev/null 2>&1; then
+  if [ -z "$theirs" ] && [ "$LEGAN_OS" = linux ] && [ -f "$LEGAN_UNIT_FILE" ] && command -v systemctl >/dev/null 2>&1; then
     systemctl --user stop "$LEGAN_UNIT" </dev/null >/dev/null 2>&1 || true
   fi
   if [ -f "$LEGAN_HOME/background.pid" ]; then
     local pid
     pid=$(cat "$LEGAN_HOME/background.pid" 2>/dev/null || true)
-    case "$pid" in ''|*[!0-9]*) ;; *) kill "$pid" 2>/dev/null || true ;; esac
+    case "$pid" in ''|*[!0-9]*) ;; *) if legan_runs "$pid" background; then kill "$pid" 2>/dev/null || true; fi ;; esac
     rm -f "$LEGAN_HOME/background.pid"
   fi
   local lock
@@ -734,7 +761,7 @@ legan_forget() {
 
 legan_uninstall() {
   LEGAN_STEP='removing Legan'
-  local hub=no sources=no linger=no file
+  local hub=no sources=no linger=no theirs='' file
   if [ -d "$LEGAN_HOME/hub" ]; then
     for file in "$LEGAN_HOME"/hub/*.json; do if legan_named "${file##*/}" hub; then hub=yes; fi; done
   fi
@@ -743,11 +770,12 @@ legan_uninstall() {
     if [ -f "$LEGAN_HOME/linger" ]; then linger=ours; else linger=theirs; fi
   fi
   legan_stop_hub
-  legan_stop_service
+  if legan_service_of_another; then theirs=yes; fi
+  legan_stop_service "$theirs"
   legan_drop_own hub
   legan_drop_files "$LEGAN_HOME" ./hub
-  if [ -f "$LEGAN_PLIST" ]; then rm -f "$LEGAN_PLIST"; fi
-  if [ -f "$LEGAN_UNIT_FILE" ]; then
+  if [ -z "$theirs" ] && [ -f "$LEGAN_PLIST" ]; then rm -f "$LEGAN_PLIST"; fi
+  if [ -z "$theirs" ] && [ -f "$LEGAN_UNIT_FILE" ]; then
     systemctl --user disable "$LEGAN_UNIT" </dev/null >/dev/null 2>&1 || true
     rm -f "$LEGAN_UNIT_FILE"
     systemctl --user daemon-reload </dev/null >/dev/null 2>&1 || true
