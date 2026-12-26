@@ -1,15 +1,17 @@
 import { join } from 'node:path'
 import { confined, createPool } from '../../platform/ownProcess/pool.ts'
-import { isExtracted, type Extracted, type FileKind } from './text.ts'
+import { READER_HEAP_MB, isExtracted, type Extracted, type FileKind } from './text.ts'
 
 export const EXTRACT_LIMITS = { ms: 15_000, memoryMb: 1_024, dataMb: 2_370, replyBytes: 24 * 1024 * 1024, concurrent: 2 }
+
+export const NOT_STARTED = 'not_started'
 
 const READABLE = new Set<FileKind>(['txt', 'md', 'csv', 'docx', 'pptx', 'xlsx', 'pdf'])
 const UNSUPPORTED = new Set<FileKind>(['doc', 'xls', 'ppt', 'other'])
 
 const HERE = import.meta.dirname
 export const READER_HOME: { cwd: string; env: Record<string, string> } = { cwd: HERE, env: {} }
-export const READER_ARGS: readonly string[] = confined(join(HERE, 'extract-process.ts'), import.meta.resolve('unpdf'))
+export const READER_ARGS: readonly string[] = confined(join(HERE, 'extract-process.ts'), import.meta.resolve('unpdf'), [`--max-old-space-size=${READER_HEAP_MB}`])
 
 export function needsBytes(kind: FileKind): boolean {
   return READABLE.has(kind)
@@ -24,7 +26,7 @@ function replyIn(body: Buffer): Extracted | null {
   }
 }
 
-const read = createPool({ args: READER_ARGS, home: READER_HOME, limits: EXTRACT_LIMITS, read: replyIn })
+const read = createPool({ args: READER_ARGS, home: READER_HOME, limits: EXTRACT_LIMITS, read: replyIn, once: true })
 
 export async function extract(kind: FileKind, bytes: Uint8Array, ms: number = EXTRACT_LIMITS.ms): Promise<Extracted> {
   if (kind === 'img' || kind === 'video') return { status: 'none', lines: [], truncated: false }

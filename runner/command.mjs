@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
+import { firstPart } from './cut.mjs'
 import { WINDOWS } from './launch.mjs'
 import { redact } from './redact.mjs'
 
@@ -16,7 +17,7 @@ function spelledOut(launcher) {
 
 export function checkName(command, secrets) {
   const shown = redact(command, secrets)
-  return shown.length > 80 ? `${shown.slice(0, 79)}…` : shown
+  return shown.length > 80 ? `${firstPart(shown, 79)}…` : shown
 }
 
 export const anywhere = platform => platform === 'win32' ? '& "$env:USERPROFILE\\.legan\\bin\\legan.cmd"' : '~/.legan/bin/legan'

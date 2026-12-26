@@ -1,44 +1,53 @@
 import { Worker } from 'node:worker_threads'
 import { HttpError } from '../../../platform/index.ts'
 import { stripQuoted } from '../text.ts'
-import { mailFiles, parseEmail, type HeaderField, type MailFiles, type ParsedEmail } from './email.ts'
+import { mailFiles, MAX_EMAIL_BYTES, parseEmail, type HeaderField, type MailFiles, type ParsedEmail } from './email.ts'
 
-export const LARGE_MAIL = { bytes: 1024 * 1024, concurrent: 2, waitMs: 30_000, filesWaitMs: 10_000, ms: 45_000, heapMb: 256, replyChars: 4_000, replyWaitMs: 3_000, replyMs: 3_000 }
+export const LARGE_MAIL = { bytes: 256 * 1024, concurrent: 2, waitingBytes: 8 * MAX_EMAIL_BYTES, waitMs: 30_000, filesWaitMs: 10_000, ms: 45_000, heapMb: 256, replyChars: 4_000, replyWaitMs: 3_000, replyMs: 3_000 }
 
 export type Job = { op: 'mail'; raw: Uint8Array; fields: readonly HeaderField[] } | { op: 'files'; raw: Uint8Array } | { op: 'reply'; text: string }
 
-const waiting: (() => void)[] = []
+const waiting: { job: Job; start: () => void }[] = []
 let reading = 0
 
-async function turn(op: Job['op']): Promise<void> {
+const busy = () => new HttpError(503, 'busy', 'Legan is reading other large mails. Try again later.')
+
+const arrivingBytes = (job: Job) => (job.op === 'mail' ? job.raw.byteLength : 0)
+
+async function turn(job: Job): Promise<void> {
   if (reading < LARGE_MAIL.concurrent) {
     reading++
     return
   }
+  const isMail = job.op === 'mail'
+  if (isMail && [...waiting, { job }].reduce((sum, one) => sum + arrivingBytes(one.job), 0) > LARGE_MAIL.waitingBytes) throw busy()
   await new Promise<void>((resolve, reject) => {
-    const start = () => {
-      clearTimeout(timer)
-      resolve()
+    const own = {
+      job,
+      start: () => {
+        clearTimeout(timer)
+        resolve()
+      },
     }
     const timer = setTimeout(() => {
-      waiting.splice(waiting.indexOf(start), 1)
-      reject(new HttpError(503, 'busy', 'Legan is reading other large mails. Try again later.'))
-    }, { mail: LARGE_MAIL.waitMs, files: LARGE_MAIL.filesWaitMs, reply: LARGE_MAIL.replyWaitMs }[op])
-    if (op !== 'mail') waiting.unshift(start)
-    else waiting.push(start)
+      waiting.splice(waiting.indexOf(own), 1)
+      reject(busy())
+    }, { mail: LARGE_MAIL.waitMs, files: LARGE_MAIL.filesWaitMs, reply: LARGE_MAIL.replyWaitMs }[job.op])
+    if (isMail) waiting.push(own)
+    else waiting.unshift(own)
   })
 }
 
 function release(): void {
   const next = waiting.shift()
-  if (next) next()
+  if (next) next.start()
   else reading--
 }
 
 const isAnswer = (message: unknown): message is { read: unknown } => typeof message === 'object' && message !== null && 'read' in message
 
 async function inThread(job: Job): Promise<unknown> {
-  await turn(job.op)
+  await turn(job)
   let thread: Worker | undefined
   let timer: NodeJS.Timeout | undefined
   try {

@@ -84,6 +84,16 @@ for (const [how, line, outside] of [
   })
 }
 
+test('the reason keeps its own last sign', async t => {
+  const c = await desk(t)
+  await c.item('ISS-1', 'Client memo')
+  for (const [error, said] of Object.entries({ 'Is the disk full?': 'Is the disk full?', 'No room!': 'No room!', 'Still waiting…': 'Still waiting…', 'The disk is full..': 'The disk is full.', [`${'x'.repeat(130)}`]: `${'x'.repeat(119)}…` })) {
+    await c.ends('fails', { type: 'failed', error })
+    assert.equal(lineIn(await (await c.turn()).read()), `The newest work on it did not finish: ${said}`)
+    c.at(60 * 60_000)
+  }
+})
+
 test('only the newest work counts, in whichever chat it was, and nothing is said while it goes on', async t => {
   const c = await desk(t)
   await c.item('ISS-1', 'Client memo')

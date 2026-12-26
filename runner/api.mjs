@@ -22,7 +22,7 @@ const OLD_REFUSALS = new Set([
   'pairing_code_invalid', 'too_many_tries',
   'invalid_artifact', 'file_too_large', 'unknown_file',
   'events_too_large', 'event_too_large', 'events_out_of_order', 'events_gap', 'events_after_end',
-  'proxy_off', 'grant_refused', 'account_expired', 'account_signed_out', 'account_changed', 'account_disconnected',
+  'proxy_off', 'grant_refused', 'account_expired', 'account_signed_out', 'account_changed', 'account_unasked', 'account_unnamed', 'account_disconnected',
   'machine_revoked', 'machine_offline', 'machine_paused', 'timed_out',
 ])
 

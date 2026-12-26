@@ -1,12 +1,12 @@
 import { join } from 'node:path'
 import { confined, createPool, type Ran } from '../../platform/ownProcess/pool.ts'
+import { createTurns, type TurnOptions } from '../../platform/turns/turns.ts'
 import { readReply, type ConvertJob, type ConvertReply } from './convertFrame.ts'
-import { createTurns, type TurnOptions, type Turns } from './convertTurns.ts'
 import { BUSY, FAILED, LOST, OVER_LIMIT, TIMEOUT, type ConvertReason, type ExportedFile } from './files.ts'
 import { CONVERT_LIMITS, CONVERT_TURNS } from './limits.ts'
 import type { DocumentBody, Result } from './model.ts'
 
-type FileJob = Extract<ConvertJob, { op: 'docx' | 'pptx' }>
+type FileJob = Extract<ConvertJob, { op: 'docx' | 'pdf' | 'pptx' }>
 
 export class ConvertError extends Error {
   readonly reason: ConvertReason
@@ -21,7 +21,7 @@ export class ConvertError extends Error {
 
 const HERE = import.meta.dirname
 export const CONVERTER_HOME: { cwd: string; env: Record<string, string> } = { cwd: HERE, env: {} }
-export const CONVERTER_ARGS: readonly string[] = confined(join(HERE, 'convert-process.ts'), import.meta.resolve('jszip'))
+export const CONVERTER_ARGS: readonly string[] = confined(join(HERE, 'convert-process.ts'), import.meta.resolve('jszip'), ['--allow-worker'])
 
 const NOTHING = new Uint8Array()
 const ran = createPool({ args: CONVERTER_ARGS, home: CONVERTER_HOME, limits: CONVERT_LIMITS, read: readReply })
@@ -41,14 +41,24 @@ async function convert<O extends ConvertReply['op']>(op: O, job: ConvertJob): Pr
   return reply as Extract<ConvertReply, { op: O }>
 }
 
-export const inTurn: Turns = createTurns(() => ({ concurrent: CONVERT_LIMITS.concurrent, waiting: CONVERT_TURNS.waiting, waitingEach: CONVERT_TURNS.waitingEach, waitMs: CONVERT_TURNS.waitMs }), why => new ConvertError(BUSY, why))
+const { waiting, waitingEach, waitMs } = CONVERT_TURNS
+const LINES = {
+  results: { waiting, waitMs },
+  starts: { waiting, waitingEach, waitMs, othersFirst: 2 },
+  downloads: { waiting, waitingEach, waitMs, othersFirst: 4 },
+  background: { atOnce: 1 },
+}
+export type ConvertTurn = TurnOptions<keyof typeof LINES>
+export const inTurn = createTurns(() => ({ atOnce: CONVERT_LIMITS.concurrent, lines: LINES }), why => new ConvertError(BUSY, why))
 
 export const messageDeadline = (): number => performance.now() + CONVERT_TURNS.messageMs
 
-export const readReport = (text: string, previous: DocumentBody, by: string | null, options?: TurnOptions): Promise<Result<DocumentBody>> =>
-  inTurn(async () => (await convert('readReport', { op: 'readReport', text, previous, by })).result, options)
+export const readReport = (text: string, previous: DocumentBody, by: string | null, turn: ConvertTurn): Promise<Result<DocumentBody>> =>
+  inTurn(async () => (await convert('readReport', { op: 'readReport', text, previous, by })).result, turn)
 
-export const writeReport = (body: DocumentBody, options?: TurnOptions): Promise<string> =>
-  inTurn(async () => (await convert('writeReport', { op: 'writeReport', body })).text, options)
+export const writeReports = (bodies: readonly DocumentBody[], turn: ConvertTurn): Promise<string[]> =>
+  inTurn(async () => (await convert('writeReports', { op: 'writeReports', bodies })).texts, turn)
+
+export const writeReport = async (body: DocumentBody, turn: ConvertTurn): Promise<string> => (await writeReports([body], turn)).join('')
 
 export const exportFile = async (job: FileJob): Promise<ExportedFile> => (await convert('file', job)).file

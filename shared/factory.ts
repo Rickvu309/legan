@@ -243,6 +243,7 @@ export type WorkSpec =
     title: string
     body: string
     pullRequest: number | null
+    quiet?: true
   }
   | {
     action: 'checks'
@@ -283,6 +284,8 @@ export type WorkFailure =
   | 'source_managed'
   | 'account_signed_out'
   | 'account_changed'
+  | 'account_unasked'
+  | 'account_unnamed'
   | 'account_disconnected'
   | 'account_folder'
   | 'computer_folder'
@@ -435,6 +438,7 @@ export type WorkDelivery = {
   reason: WorkFailure | string | null
   startedAt: string
   endedAt: string | null
+  unseen?: { at: string; reason: WorkFailure | string; error: string }
 }
 
 export type CheckedCommit = { commit: string; install: WorkCheck | null; checks: WorkCheck[] }

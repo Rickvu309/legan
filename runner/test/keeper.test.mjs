@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import test, { describe } from 'node:test'
 import { capture } from '../checks.mjs'
@@ -55,7 +58,7 @@ for (const [name, end] of [['the runner is killed', runner => runner.kill('SIGKI
     const code = `${SAY_PID} process.on('SIGTERM', () => {}); sayPid(process.pid); sayPid(${AWAY}.pid); ${WAIT}`
     const runner = spawn(process.execPath, ['--input-type=module', '-e', `
       import { keep } from ${JSON.stringify(LAUNCH)}
-      const run = keep({ file: process.execPath, args: ['-e', ${JSON.stringify(code)}], cwd: process.cwd(), env: process.env, stopSignal: 'SIGTERM', graceMs: 1000 })
+      const run = keep({ file: process.execPath, args: ['-e', ${JSON.stringify(code)}], cwd: process.cwd(), env: process.env, stopSignal: 'SIGTERM', graceMs: 3000 })
       run.child.stdout.pipe(process.stdout)
       process.stdin.resume().once('end', () => { run.stop(); setTimeout(() => process.exit(), 100) })
     `], { stdio: ['pipe', 'pipe', 'inherit'] })
@@ -161,15 +164,34 @@ test('a stop ends a run whose keeper does not answer', UNIX, async t => {
   assert.deepEqual(run.pids().map(alive), [false, false])
 })
 
-function keptOnMac(t, mac, ...codes) {
+function keptWith(t, { hook }, ...codes) {
   const node = process.execPath
-  keepersLoad(t, mac.hook)
+  keepersLoad(t, hook)
   try {
     return codes.map(code => kept(t, code))
   } finally {
     process.execPath = node
   }
 }
+
+test('a run whose keeper has gone before it said anything is ended by the runner', UNIX, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-quiet-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const [hook, begun] = ['hook.mjs', 'begun'].map(name => join(dir, name))
+  writeFileSync(hook, `
+    import { existsSync } from 'node:fs'
+    import { Socket } from 'node:net'
+    const pause = new Int32Array(new SharedArrayBuffer(4))
+    Socket.prototype.write = () => {
+      for (let turn = 0; turn < 1000 && !existsSync(${JSON.stringify(begun)}); turn++) Atomics.wait(pause, 0, 0, 20)
+      process.kill(process.pid, 'SIGKILL')
+    }
+  `)
+  const [run] = keptWith(t, { hook }, `sayPid(process.pid); require('node:fs').writeFileSync(${JSON.stringify(begun)}, ''); ${WAIT}`)
+  assert.equal((await within(WIDE, drained(run), 'the end of the run')).signal, 'SIGKILL')
+  assert.equal(run.record(), null)
+  assert.deepEqual(run.pids().map(alive), [false])
+})
 
 const LEAVES = `sayPid(${AWAY}.pid); setTimeout(() => process.exit(), 1300)`
 
@@ -216,7 +238,7 @@ test('on a Mac a group that lost its first process counts only for processes wit
 describe('on a Mac, slow and missing lists of processes', { concurrency: 3 }, () => {
   test('on a Mac a slow list of processes delays the end of a run, and changes nothing about it', LINUX, async t => {
     const mac = likeMac(t, { slowMs: 2600 })
-    const [run] = keptOnMac(t, mac, LEAVES)
+    const [run] = keptWith(t, mac, LEAVES)
     const { code, left, signal } = await drained(run)
     assert.deepEqual([code, signal, left, run.pids().map(alive)], [0, null, 0, [false]])
     assert.ok(mac.looks() && mac.ends(), 'the keeper asked the stand-in')
@@ -224,7 +246,7 @@ describe('on a Mac, slow and missing lists of processes', { concurrency: 3 }, ()
 
   test('on a Mac a list of processes that never comes ends the run, and says that something may be left', LINUX, async t => {
     const mac = likeMac(t, { fails: true })
-    const [done, stopped] = keptOnMac(t, mac, `setTimeout(() => process.exit(), 1300)`, `sayPid(process.pid); ${WAIT}`)
+    const [done, stopped] = keptWith(t, mac, `setTimeout(() => process.exit(), 1300)`, `sayPid(process.pid); ${WAIT}`)
     await eventually(() => stopped.pids().length, 'the run to stop')
     stopped.stop()
     const [one, two] = await Promise.all([drained(done), drained(stopped)])

@@ -4,6 +4,7 @@ import type { TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import type { Project } from '../../../../shared/index.ts'
 import type { StreamSourceClass, SyncResponse } from './client.ts'
+import type { TabLocks } from './tabs.ts'
 
 interface FakeUpload {
   headers: Record<string, string>
@@ -381,6 +382,17 @@ test('drafts typed before a reload come back for the same account, and Log out r
   await new Promise(resolve => setTimeout(resolve, 350))
   assert.deepEqual(texts(), [])
   assert.deepEqual(left, [LOGOUT])
+})
+
+test('text put aside by a version that could not read what was typed over is back in its box, joined, when the page starts', async t => {
+  fresh()
+  const one = 'legan.drafts.one.acct_1.'
+  const storage = memoryStorage({ [`${one}composerDrafts.work`]: JSON.stringify({ composerDrafts: { work: 'Second' } }), [`${one}aside.1.2.3.composerDrafts.work`]: JSON.stringify({ composerDrafts: { work: 'First' } }) })
+  const server = backend()
+  const alone: TabLocks = { request: async (_name, _options, work) => work(), query: async () => ({ held: [] }) }
+  const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, storage, locks: alone })
+  t.after(() => clientOf(started).stop())
+  assert.deepEqual([getState().composerDrafts['work'], textKeys(storage)], ['First\n\nSecond', [`${one}composerDrafts.work`]])
 })
 
 test('on a full device a draft on a deleted record makes room first, and only then is it said that new text isn’t kept', async t => {

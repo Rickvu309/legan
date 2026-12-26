@@ -20,6 +20,11 @@ test('the document on screen is the work’s document, never also a source', () 
   assert.deepEqual(input.sources, ['doc-2'])
 })
 
+test('words quoted into a new chat name the document they stand in', () => {
+  assert.deepEqual(panelWork({ prompt: 'x', document: 'doc-1', quote: { documentId: 'doc-1' } }).quote, { document: 'doc-1' })
+  assert.equal('quote' in panelWork({ prompt: 'x' }), false)
+})
+
 test('only uploaded files travel with the work', () => {
   assert.deepEqual(panelWork({ prompt: 'x', files: [{ fileId: 'f1' }, { name: 'local.txt' }, null] }).files, [{ fileId: 'f1' }])
 })

@@ -1,0 +1,69 @@
+sign-in
+{local} feature factory on
+{local} go /issues
+{local} drawn
+{local} click button New issue
+{local} find dialog New issue
+{local} fill textbox Issue title = Order paper cups
+{local} click button Create issue
+{local} find-no dialog New issue
+{local} click button Order paper cups
+{local} url /issue/
+{local} drawn
+{local} copy-link
+note walk step 2: one sign-in at legan.app, then the page to choose, then the app for office work
+{live} note drive with --site for legan.app and --app for office, task and factory; the sign-in with a code from the mail was done when the walk account was made
+{live} open /
+{local} move on
+{local} move split
+{local} session-expires
+{local} open /login
+{local} mail-later
+{local} sign-in-here
+url {site}/
+find link ~Office
+find link ~Factory
+shot choose
+click link ~Office
+url {office}/
+drawn
+find button ~Workspace menu
+shot office-open
+note walk step 2: a link to the old address opens the same item at office, with no new sign-in
+address task
+go /issues
+url {office}/
+drawn
+{local} open {link}
+{local} url {office}{path}
+drawn
+{local} see Order paper cups
+note walk step 6: Factory opens from there with no sign-in between
+click button ~Workspace menu
+click menuitem ~Switch product
+url {site}/
+click link ~Factory
+url {factory}/
+url /factory
+drawn
+shot factory-open
+note walk step 10: one log out, pressed in the app for office work, ends the sign-in at every address
+address office
+go /issues
+drawn
+click button ~Workspace menu
+click menuitem ~Log out
+url {site}/login
+find textbox Email address
+signed-out office
+signed-out site
+asks-for-sign-in factory
+address factory
+go /factory
+url {site}/login?app=factory
+find textbox Email address
+address task
+go /issues
+url {site}/login
+find textbox Email address
+shot signed-out-everywhere

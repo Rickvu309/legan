@@ -3,12 +3,13 @@ import type { actions } from '../../shell/actions.ts'
 import type { AgentAccount, Computer, MachineRepository } from '../../../../shared/index.ts'
 import type { Account } from '../../lib/accounts/accounts.ts'
 import { AGENTS, AGENT_IDS, isWindows } from '../../lib/agent/computer.ts'
+import { agentIssue } from '../../lib/agent/fixes.ts'
 
 type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
 
 export const ComputersPlace = createContext<ComputersAt>({ list: '', one: () => '' })
 
-const AGENT_PROBLEM: Record<string, string> = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed', outdated: 'Needs an update', own_folder: 'Wrong folder', legan_folder: 'Wrong folder', system_folder: 'Wrong folder' }
+const AGENT_PROBLEM: Record<string, string> = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed', outdated: 'Needs an update', own_folder: 'Wrong folder', legan_folder: 'Wrong folder', system_folder: 'Wrong folder', codex_folder: 'Wrong folder' }
 
 export const problemWords = (problem: string): string => Object.hasOwn(AGENT_PROBLEM, problem) ? AGENT_PROBLEM[problem]! : 'Not ready'
 
@@ -36,6 +37,18 @@ export function computerMark(computer: Computer, list: readonly Account[]): Mark
     return holdsReady ? { tone: 'neutral', label: 'Online' } : { tone: 'pending', label: 'Not ready' }
   }
   return { tone: isWindows(computer) ? 'neutral' : 'review', label: 'Online' }
+}
+
+type FixStep = { title: string; text: string; command?: string }
+
+export function sandboxSteps(os: string | null | undefined): FixStep[] {
+  const [install, allow] = agentIssue({ agents: { claude: { version: null, state: 'sandbox' } } }, 'claude')!.steps
+  const title = 'Install bubblewrap and socat'
+  const text = 'The safety sandbox is made with these two small tools.'
+  const ubuntu = /^ubuntu\b/i.test(os ?? '')
+  if (!ubuntu && !/^debian\b/i.test(os ?? '')) return [{ title, text: `${text} Install them on that computer with your system’s package manager.` }]
+  const packages = { title, text: `${text} Run this on that computer.`, command: `${install!.command} socat` }
+  return ubuntu ? [packages, allow!] : [packages]
 }
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`

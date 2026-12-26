@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { devNull } from 'node:os'
+import { firstPart } from './cut.mjs'
 import { redact } from './redact.mjs'
 
 const SETTINGS = { 'core.hooksPath': devNull, 'core.fsmonitor': 'false', 'gc.auto': '0', 'maintenance.auto': 'false' }
@@ -48,7 +49,7 @@ export const gitSaid = stderr => lastLine(redact(stderr).split('\n').filter(line
 
 export function lastLine(text) {
   const line = redact(text).trim().split('\n').findLast(line => line.trim())?.trim() ?? ''
-  return line.length > 300 ? line.slice(0, 300).replace(/\S+$/, '').trim() || '[too long to show]' : line
+  return line.length > 300 ? firstPart(line, 300).replace(/\S+$/, '').trim() || '[too long to show]' : line
 }
 
 const BRANCH = /^legan\/[a-z0-9](?:[a-z0-9_-]|\.(?!\.|$|lock$))*$/i

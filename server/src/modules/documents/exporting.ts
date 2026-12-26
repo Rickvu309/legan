@@ -1,15 +1,14 @@
 import { HttpError, type AccountId, type Clock, type Log, type Queryable } from '../../platform/index.ts'
-import type { DecksHandle } from '../decks/index.ts'
+import { DeckEngineError, type DecksHandle } from '../decks/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { ConvertError, exportFile, inTurn } from './convert.ts'
-import type { TurnOptions } from './convertTurns.ts'
-import { BUSY, FAILED, LOST, OVER_LIMIT, TIMEOUT, fileNameFor, type ConvertReason, type ExportedFile } from './files.ts'
+import { ConvertError, exportFile, inTurn, type ConvertTurn } from './convert.ts'
+import { BUSY, FAILED, LOST, NO_LETTERS, OVER_LIMIT, PDF_TYPE, TIMEOUT, fileNameFor, type ConvertReason, type ExportedFile } from './files.ts'
 import type { Block, DocumentBody } from './model.ts'
 import { DOCUMENTS_COLLECTION, type Store } from './store.ts'
 import { exportTemplate } from './templates.ts'
 
 const ISSUES = 'issues'
-const DECK_TYPES = { pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', pdf: 'application/pdf' } as const
+const DECK_TYPES = { pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', pdf: PDF_TYPE } as const
 const PROJECTS = 'projects'
 const PRIVATE_ISSUE = 'A private issue in Legan'
 const PRIVATE_DOCUMENT = 'A private document in Legan'
@@ -57,15 +56,30 @@ async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: 
   return { body: titled, outside }
 }
 
-export type ExportFor = (accountId: AccountId, documentId: string, options?: { nameProject?: boolean; sharedOnly?: boolean; version?: number | null; format?: 'pdf' | undefined; turn?: TurnOptions }) => Promise<(ExportedFile & { outside: boolean }) | null>
+export type ExportFor = (accountId: AccountId, documentId: string, options?: { nameProject?: boolean; sharedOnly?: boolean; version?: number | null; format?: 'pdf' | undefined; turn?: ConvertTurn }) => Promise<(ExportedFile & { outside: boolean }) | null>
 
 const NOT_MADE = [503, 'file_not_made', 'The file could not be made. Try again.'] as const
-const REFUSED: Readonly<Record<ConvertReason, readonly [number, string, string]>> = {
+const REFUSED: Readonly<Record<Exclude<ConvertReason, typeof NO_LETTERS>, readonly [number, string, string]>> = {
   [OVER_LIMIT]: [422, 'document_too_large', 'This document is too large to download. Split it into two documents.'],
   [TIMEOUT]: [422, 'document_too_slow', 'This document takes too long to make. Split it into two documents.'],
   [BUSY]: [503, 'files_busy', 'Many files are being made right now. Try again in a minute.'],
   [LOST]: NOT_MADE,
   [FAILED]: NOT_MADE,
+}
+
+const refusalOf = ({ reason, detail }: ConvertError): HttpError =>
+  (reason === NO_LETTERS ? new HttpError(422, 'pdf_letters', `No PDF for ${detail}`) : new HttpError(...REFUSED[reason]))
+
+function savedAt(value: unknown, now: Date): string {
+  const at = new Date(typeof value === 'string' ? value : NaN)
+  return (Number.isNaN(at.getTime()) ? now : at).toISOString()
+}
+
+const NO_PLACE = new Set(['no_slot', 'stopped'])
+
+function deckNotMade(error: unknown): ConvertError {
+  const why = error instanceof DeckEngineError ? error.reason : String(error).slice(0, 300)
+  return new ConvertError(NO_PLACE.has(why) ? BUSY : LOST, `deck engine: ${why}`)
 }
 
 export function createExporter(store: Store, records: WorkspaceHandle, decks: DecksHandle, clock: Clock, db: Queryable, log: Pick<Log, 'warn'>): ExportFor {
@@ -75,43 +89,45 @@ export function createExporter(store: Store, records: WorkspaceHandle, decks: De
       if (!doc) return null
       const kept = version === null ? null : await store.versions.one(db, accountId, documentId, version)
       const outside = doc.outside || (version !== null && (await store.versions.origin(db, accountId, documentId, version))?.outside !== false)
-      return { doc, kept, outside, title: kept?.title ?? doc.title, design: kept ? kept.design : 'design' in doc.content ? doc.content.design : undefined }
+      const content = 'design' in doc.content ? null : kept?.body ? { body: kept.body } : kept?.slides ? { slides: kept.slides } : doc.content
+      return { doc, kept, content, outside, title: kept?.title ?? doc.title, design: kept ? kept.design : 'design' in doc.content ? doc.content.design : undefined }
     }
     type Opened = NonNullable<Awaited<ReturnType<typeof open>>>
 
     const deck = async ({ title, outside }: Opened, design: NonNullable<Opened['design']>) => {
       const kind = format ?? 'pptx'
-      return { fileName: fileNameFor(title, 'Untitled deck', kind), contentType: DECK_TYPES[kind], bytes: await decks.file(kind, design), outside }
+      const bytes = await decks.file(kind, design).catch((error: unknown) => { throw deckNotMade(error) })
+      return { fileName: fileNameFor(title, 'Untitled deck', kind), contentType: DECK_TYPES[kind], bytes, outside }
     }
 
-    const converted = async ({ doc, kept, outside, title }: Opened) => {
-      if ('design' in doc.content) return null
-      const content = kept?.body ? { body: kept.body } : kept?.slides ? { slides: kept.slides } : doc.content
+    const converted = async ({ doc, kept, content, outside, title }: Opened) => {
+      if (!content) return null
       const at = clock.now().toISOString()
-      if ('slides' in content) return { ...(await exportFile({ op: 'pptx', title, slides: content.slides, at })), outside }
+      if ('slides' in content) return format ? null : { ...(await exportFile({ op: 'pptx', title, slides: content.slides, at })), outside }
       const titled = await withTitles(accountId, records, content.body, sharedOnly)
-      const word = await exportFile({ op: 'docx', title, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body: titled.body, template: await exportTemplate(records, accountId, doc), at })
-      return { ...word, outside: outside || titled.outside }
+      const document = { title, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body: titled.body, template: await exportTemplate(records, accountId, doc) }
+      const file = await exportFile(format ? { op: 'pdf', ...document, at: savedAt(kept?.at ?? doc.data['updatedAt'], clock.now()) } : { op: 'docx', ...document, at })
+      return { ...file, outside: outside || titled.outside }
     }
 
     const needsTurn = async () => {
       const now = await open()
       if (!now) return null
       if (now.design) return deck(now, now.design)
-      return format || 'design' in now.doc.content ? null : 'turn'
+      return !now.content || (format && 'slides' in now.content) ? null : 'turn'
     }
 
-    const first = await needsTurn()
-    if (first !== 'turn') return first
     try {
+      const first = await needsTurn()
+      if (first !== 'turn') return first
       return await inTurn(async () => {
         const now = await open()
         return now && !now.design ? converted(now) : null
-      }, turn)
+      }, turn ?? { line: 'downloads', account: accountId })
     } catch (error) {
       if (!(error instanceof ConvertError)) throw error
       log.warn('documents.file_not_made', { accountId, documentId, reason: error.reason, ...(error.reason === LOST && { detail: error.detail }) })
-      throw new HttpError(...REFUSED[error.reason])
+      throw refusalOf(error)
     }
   }
 }

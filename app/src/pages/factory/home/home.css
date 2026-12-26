@@ -39,7 +39,7 @@
 .fac-track-cell .fac-track-text { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .fac-track-column { display: none; }
 .fac-track-none { display: block; width: 16px; height: 1.5px; border-radius: 1px; background: var(--caption); opacity: .6; }
-.fac-tracks-more { margin-top: var(--space-1); }
+.fac-tracks + .btn { margin-top: var(--space-1); }
 
 @container fac-home (max-width: 600px) {
   .fac-track.fac-track-head { display: none; }

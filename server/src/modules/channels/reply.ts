@@ -1,8 +1,8 @@
 import type { VersionChecks } from '../../../../shared/index.ts'
-import { HttpError, cut, type AccountId, type FileId, type Platform } from '../../platform/index.ts'
+import { HttpError, shortened, type AccountId, type FileId, type OutboxMessage, type Platform } from '../../platform/index.ts'
 import { READ_BACK_FILES, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
-import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
+import type { Agent, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
 import type { ActivityEntry, WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels, Descriptor, Outgoing, SendResult, Thread } from './channel.ts'
 import { checkList } from './checkList.ts'
@@ -11,19 +11,26 @@ import { COMPUTERS_PAGE, type Links } from './links.ts'
 import type { Notice } from './process.ts'
 import type { Sender } from './send.ts'
 import { isEnded, isStep, ITEM, NEXT_TOPIC, type NextStep, type Steps } from './steps.ts'
-import { channelsAsking, readThread, wasClosed } from './store.ts'
-import { TELEGRAM_TEXT_LIMIT } from './text.ts'
+import { channelsAsking, readThread, wasClosed, wentInPart } from './store.ts'
+import { namesOf, oneLine, TELEGRAM_TEXT_LIMIT } from './text.ts'
 
 export const DOCUMENT_WAIT_ATTEMPTS = 6
 
+const MOST_WAITS = 20
 const FILE_AGAIN_MS = 30_000
 
-type NotSent = { attempts: number; why: string; againMs?: number }
+type Tried = Pick<OutboxMessage, 'attempt' | 'waits'>
+
+const askAgain = (why: string, retryAfterMs: number): Error => Object.assign(new Error(why), { retryAfterMs })
+
+const lookAgainMs = (waits: number): number => Math.min(1000 * 2 ** (waits + 1), FILE_AGAIN_MS)
+
+type NotSent = { attempts: number; why: string } | { waits: number; why: string }
 
 const NOT_SENT: ReadonlyMap<string, NotSent> = new Map([
   ['document_too_large', { attempts: 1, why: 'is too large to send' }],
   ['document_too_slow', { attempts: 1, why: 'took too long to make' }],
-  ['files_busy', { attempts: 20, why: 'could not be made just now', againMs: FILE_AGAIN_MS }],
+  ['files_busy', { waits: MOST_WAITS, why: 'could not be made just now' }],
   ['file_not_made', { attempts: DOCUMENT_WAIT_ATTEMPTS, why: 'could not be made just now' }],
 ])
 
@@ -55,7 +62,10 @@ const WHAT: Record<string, Delivery['what']> = { done: 'result', waiting_input: 
 
 const NAMED: Record<Delivery['what'], string> = { result: 'the result', question: 'Legan’s question', stopped: 'the notice that the work was stopped', failed: 'the notice that the work could not finish' }
 
-export function deliveryOf(channel: string, what: Delivery['what'], result: Exclude<SendResult, 'deleted' | 'cut'>): Delivery {
+type Went = Exclude<SendResult, 'deleted' | 'cut'> | 'part'
+
+export function deliveryOf(channel: string, what: Delivery['what'], result: Went): Delivery {
+  if (result === 'part') return { channel, what, outcome: 'part', reason: 'held_back' }
   if (result === 'sent') return { channel, what, outcome: 'sent', reason: null }
   if (result === 'unknown') return { channel, what, outcome: 'unknown', reason: 'lost_contact' }
   return { channel, what, outcome: 'not_sent', reason: result === 'refused' ? 'refused' : 'not_connected' }
@@ -64,12 +74,11 @@ export function deliveryOf(channel: string, what: Delivery['what'], result: Excl
 export function deliveryText(d: Delivery, said: Descriptor): string {
   const named = NAMED[d.what]
   if (d.outcome === 'sent') return `Sent ${named} ${said.via}.`
+  if (d.outcome === 'part') return `Sent part of ${named} ${said.via}. Legan held back the rest because it can no longer be shared.`
   if (d.outcome === 'unknown') return `Legan lost contact with ${said.label} while sending ${named}, so it may not have arrived.`
   if (d.reason === 'refused') return `Could not send ${named} ${said.via} because ${said.label} refused it.`
   return `Could not send ${named} ${said.via} because ${said.label} is not connected to Legan.`
 }
-
-const short = (text: string, max: number) => (text.length > max ? cut(text, max - 1).trimEnd() + '…' : text)
 
 const fileOf = (f: RunView['files'][number]): ReplyFile => ({ fileId: f.fileId as FileId, name: f.path.split('/').at(-1) ?? f.path })
 
@@ -89,7 +98,7 @@ const NOTICE_ROOM = 300
 const notApplied = (attached: boolean) =>
   `\n\nThe document was edited while Legan worked, so Legan’s version was not applied. ${attached ? 'Its working file is attached, and the work item has both versions.' : 'The work item has both versions.'}`
 
-const attached = (files: readonly ReplyFile[]) => (files.length ? `\n\nAttached: ${files.map(f => f.name).join(', ')}.` : '')
+const attached = (files: readonly ReplyFile[]) => (files.length ? `\n\nAttached: ${namesOf(files.map(f => f.name))}.` : '')
 
 const LEAST_ABOVE = 200
 
@@ -126,7 +135,7 @@ function compose(run: RunView, item: string, waiting: number, result: Result | n
     return { text: `${ended}, but the file was already written. ${UNCHECKED}${result.note}${later}${attached(result.files)}${open}`, files: result.files }
   }
   if (run.state === 'stopped') return { text: `The work on ${item} was stopped. ${again} to start it again.${later}${open}`, files: [] }
-  const why = run.error?.trim() ? `: ${short(run.error.trim(), 300)}` : '.'
+  const why = run.error?.trim() ? `: ${shortened(run.error.trim(), 300)}` : '.'
   return { text: `Legan could not finish ${item}${atLimit(run)}${why}\n\n${again} to try again, or open ${item} in Legan.${later}${open}`, files: [] }
 }
 
@@ -166,7 +175,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return rowCount === 1
   }
 
-  async function exported(accountId: AccountId, run: RunView, { document, version }: { document: string; version: number | null }, attempt: number, until: number, also = ''): Promise<{ file: ReplyFile } | { note: string } | null> {
+  async function exported(accountId: AccountId, run: RunView, { document, version }: { document: string; version: number | null }, tried: Tried, until: number, also = ''): Promise<{ file: ReplyFile } | { note: string } | null> {
     try {
       const made = await docs.exportFor(accountId, document, version, until)
       if (!made) return null
@@ -175,13 +184,15 @@ export function createReplies({ platform, records, work, sender, steps, channels
     } catch (error) {
       const refused = error instanceof HttpError ? NOT_SENT.get(error.code) : undefined
       if (!refused) throw error
-      if (attempt < refused.attempts) throw refused.againMs ? Object.assign(new Error(`the file of run ${run.id} waits for its turn`), { retryAfterMs: refused.againMs }) : error
-      log.warn('channels.file_not_sent', { runId: run.id, accountId, attempt, why: refused.why })
+      if ('waits' in refused) {
+        if (tried.waits + 1 < refused.waits) throw askAgain(`the file of run ${run.id} waits for its turn`, FILE_AGAIN_MS)
+      } else if (tried.attempt < refused.attempts) throw error
+      log.warn('channels.file_not_sent', { runId: run.id, accountId, attempt: tried.attempt, waits: tried.waits, why: refused.why })
       return { note: `\n\nThe Word or PowerPoint file ${refused.why}. Open the work item in Legan for the document.` }
     }
   }
 
-  async function eachResult(accountId: AccountId, run: RunView, results: AgentOutcome['results'], attempt: number, until: number): Promise<Result> {
+  async function eachResult(accountId: AccountId, run: RunView, results: AgentOutcome['results'], tried: Tried, until: number): Promise<Result> {
     const files = run.files.filter(f => !WORKING_FILES.has(f.path)).map(fileOf)
     const renamed: Result['renamed'] = []
     const notes = new Set<string>()
@@ -196,7 +207,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
         notes.add(notApplied(working.length > 0))
         continue
       }
-      const made = await exported(accountId, run, { document: result.document, version: result.version }, attempt, until, i === 0 ? '' : `:${i + 1}`)
+      const made = await exported(accountId, run, { document: result.document, version: result.version }, tried, until, i === 0 ? '' : `:${i + 1}`)
       if (!made || 'note' in made) {
         files.push(...working)
         if (made) notes.add(made.note)
@@ -208,7 +219,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return { files, note: [...notes].join(''), renamed }
   }
 
-  async function resultFiles(accountId: AccountId, run: RunView, attempt: number): Promise<Result | null> {
+  async function resultFiles(accountId: AccountId, run: RunView, tried: Tried): Promise<Result | null> {
     if (!run.issueId) return null
     const until = docs.messageDeadline()
     const working = run.files.filter(f => WORKING_FILES.has(f.path))
@@ -216,21 +227,25 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const plain: Result = { files: run.files.map(fileOf), note: '', renamed: [] }
     const taken = await docs.agentOutcome(accountId, run.id)
     if (!taken) {
-      if (attempt < DOCUMENT_WAIT_ATTEMPTS) throw new Error(`documents has not taken run ${run.id} yet`)
-      log.warn('channels.document_not_ready', { runId: run.id, accountId })
+      const taking = await docs.resultTries(accountId, run.id)
+      const why = `documents has not taken run ${run.id} yet`
+      if (taking) {
+        if (taking.failures < DOCUMENT_WAIT_ATTEMPTS && tried.waits + 1 < MOST_WAITS) throw askAgain(why, lookAgainMs(tried.waits))
+      } else if (tried.attempt < DOCUMENT_WAIT_ATTEMPTS) throw new Error(why)
+      log.warn('channels.document_not_ready', { runId: run.id, accountId, attempt: tried.attempt, waits: tried.waits })
       if (!working.length) return { ...plain, note: '\n\nThe PowerPoint file was not ready. Open the work item in Legan for the deck.' }
       return { ...plain, note: '\n\nThe Word or PowerPoint file was not ready, so Legan’s working file is attached instead. Open the work item in Legan for the document.' }
     }
     const [first, ...rest] = taken.results
     if (!first) return null
-    if (rest.length) return { ...(await eachResult(accountId, run, taken.results, attempt, until)), checks: first.checks }
+    if (rest.length) return { ...(await eachResult(accountId, run, taken.results, tried, until)), checks: first.checks }
     const raw: Result = { ...plain, checks: first.checks }
     const documentId = taken.document
     if (documentId === null) return raw
     if (!taken.applied) {
       return { ...raw, note: notApplied(working.length > 0) }
     }
-    const made = await exported(accountId, run, { document: documentId, version: first.version }, attempt, until)
+    const made = await exported(accountId, run, { document: documentId, version: first.version }, tried, until)
     if (!made) return raw
     if ('note' in made) return { ...raw, note: made.note }
     return { files: [...others, made.file], note: '', renamed: replaced(taken.results, working).map(from => [from, made.file.name]), checks: first.checks }
@@ -251,8 +266,8 @@ export function createReplies({ platform, records, work, sender, steps, channels
   }
 
   async function label(accountId: AccountId, workItemId: string): Promise<string> {
-    const title = (await records.issue(accountId, workItemId))?.title ?? ''
-    return title ? `${workItemId} (${short(title, 60)})` : workItemId
+    const title = oneLine((await records.issue(accountId, workItemId))?.title ?? '')
+    return title ? `${workItemId} (${shortened(title, 60)})` : workItemId
   }
 
   async function opener({ accountId, repliesByMessage }: { accountId: AccountId; repliesByMessage: boolean }, workItemId: string): Promise<string> {
@@ -265,7 +280,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return url ? `\n\nOpen Legan: ${url}` : ''
   }
 
-  async function recordDelivery(accountId: AccountId, workItemId: string, runId: string, channel: string, what: Delivery['what'], result: Exclude<SendResult, 'deleted' | 'cut'>, files: ReplyFile[], also: string) {
+  async function recordDelivery(accountId: AccountId, workItemId: string, runId: string, channel: string, what: Delivery['what'], result: Went, files: ReplyFile[], also: string) {
     const delivery = deliveryOf(channel, what, result)
     await records.addActivity(accountId, 'server:channels', {
       mutationId: `channels:delivery:${runId}${also}`,
@@ -274,8 +289,8 @@ export function createReplies({ platform, records, work, sender, steps, channels
     })
   }
 
-  async function settled(accountId: AccountId, runId: string, attempt: number): Promise<void> {
-    const { rows } = await db.query<{ work_item_id: string }>('select work_item_id from channels_runs where run_id = $1 and account_id = $2', [runId, accountId])
+  async function settled({ accountId, runId, converts }: Pick<RunSettled, 'accountId' | 'runId' | 'converts'>, tried: Tried): Promise<void> {
+    const { rows } = await db.query<{ work_item_id: string; stopped_by: string | null }>('select work_item_id, stopped_by from channels_runs where run_id = $1 and account_id = $2', [runId, accountId])
     const run = await work.get(accountId, runId as RunView['id'])
     if (!run || !['done', 'failed', 'stopped', 'waiting_input'].includes(run.state)) return
     if (!rows[0] && isStep(run.requestId)) return
@@ -284,13 +299,17 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const { messages, starting } = await steps.waiting(accountId, workItemId)
     const starts = run.state !== 'waiting_input'
     const held = starts && isEnded((await records.issue(accountId, workItemId))?.status) ? 0 : starting
-    if (messages && starts) await db.tx(tx => platform.outbox.add(tx, NEXT_TOPIC, runId, { accountId, workItemId } satisfies NextStep))
+    if (messages && starts) {
+      const next: NextStep = { accountId, workItemId, converts: converts !== false || (await docs.handsText(accountId, workItemId, run.sessionId)) }
+      await db.tx(tx => platform.outbox.add(tx, NEXT_TOPIC, runId, next))
+    }
     const asking = rows[0] ? await channelsAsking(db, runId) : run.state === 'done' ? await following(accountId, workItemId) : []
-    const to = await threads(accountId, workItemId, asking)
+    const isListed = run.state === 'stopped' && !run.unchecked && !held && !!rows[0]?.stopped_by
+    const to = (await threads(accountId, workItemId, asking)).filter(t => !(isListed && t.chats))
     if (!to.length) return
     const isHidden = async () => (await isPrivate(accountId, workItemId)) || (await work.closedRuns(accountId, [runId])).size > 0
     const read = async () => ({
-      files: run.state === 'done' || run.unchecked ? await resultFiles(accountId, run, attempt) : null,
+      files: run.state === 'done' || run.unchecked ? await resultFiles(accountId, run, tried) : null,
       above: (run.state === 'waiting_input' && await work.textAbove(accountId, run.id)) || '',
     })
     let own: Awaited<ReturnType<typeof read>> | null = null
@@ -304,7 +323,8 @@ export function createReplies({ platform, records, work, sender, steps, channels
       const key = replyKey(runId, index ? t.channel : null)
       const first = await sender.send(key, t, { ...words, isClosed: isHidden }, 'outside')
       const [outgoing, result] = first === 'cut' ? [fixed, await sender.send(key, t, fixed, 'outside')] : [words, first]
-      if (result !== 'deleted' && result !== 'cut') await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', result, result === 'sent' && !(await wasClosed(db, key)) ? outgoing.files : [], also)
+      const went = result === 'sent' && (await wentInPart(db, accountId, key)) ? 'part' : result
+      if (went !== 'deleted' && went !== 'cut') await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', went, went === 'sent' && !(await wasClosed(db, key)) ? outgoing.files : [], also)
       log.info('channels.replied', { runId, workItemId, state: run.state, result, accountId })
     }
   }

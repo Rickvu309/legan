@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
 import { OWN_KEY, holdsAccountKey } from './account-keys.mjs'
 import { account } from './accounts.mjs'
-import { agentFolderProblem, computerName, personalGrants, probeAgents, systemName } from './agents.mjs'
+import { agentFolderProblem, computerName, personalGrants, probeAgents, runProblem, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
 import { isStill, removeHub } from './hub-service.mjs'
@@ -23,14 +23,15 @@ import { leave, restarts, within } from './restart.mjs'
 import { leganHere, linkCommand, usage } from './command.mjs'
 import { renewLauncher } from './launcher.mjs'
 import { createRunner } from './runner.mjs'
-import { sandboxLines } from './sandbox.mjs'
-import { UPDATE_EXIT, createUpdater, installed, linkKeeper } from './update.mjs'
+import { codexLines, sandboxLines } from './sandbox.mjs'
+import { UPDATE_EXIT, createUpdater, goBack, installed, linkKeeper } from './update.mjs'
 import pkg from './package.json' with { type: 'json' }
 
 export const VERSION = pkg.version
 const LOG_LIMIT = 5 * 1024 * 1024
 const RESTART_AFTER_MS = 5000
 const TAKE_NEWER_MS = 2 * 60 * 1000
+const REFUSED_MS = 60_000
 const FRESH_COMMAND = 'Copy a fresh command from Legan (Router) and run it again.'
 const DISCONNECTED = 'This computer was disconnected in Legan, so the runner has stopped and will not start again by itself. To connect it again, copy a fresh command from Legan (Router) and run it.'
 
@@ -235,7 +236,7 @@ async function serve(home, log, held) {
     if (UNIX) void renewLauncher(home, log)
   }
   const working = work(home, config, log, held)
-  if (held.runner) restarts(home).forgetOnce(held.runner)
+  if (held.runner) restarts(home, VERSION).forgetOnce(held.runner)
   const reason = await working
   await leave(held.runner)
   if (held.updater?.switched()) return UPDATE_EXIT
@@ -245,16 +246,38 @@ async function serve(home, log, held) {
   return 0
 }
 
+function takesLock(home) {
+  try {
+    return !home.lock()
+  } catch {
+    return false
+  }
+}
+
 async function comeBack(home, log, { runner, updater }) {
+  updater?.stop()
   await leave(runner)
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(130))
-  const { count, waitMs } = restarts(home).failed()
+  if (!takesLock(home)) {
+    log(`It waits ${REFUSED_MS / 1000} seconds before it starts again.`)
+    await sleep(REFUSED_MS)
+    return 1
+  }
+  const { count, waitMs, back } = restarts(home, VERSION).failed()
+  if (back && installed(home) && goBack({ home, version: VERSION, to: back, log })) {
+    home.unlock()
+    return UPDATE_EXIT
+  }
   if (waitMs) log(`It stopped ${count} times without working well in between, so it waits ${waitMs / 1000} seconds before it starts again.`)
   const waited = sleep(waitMs)
   if (count > 1 && updater) {
     const taking = updater.takeNow().catch(error => log(`Couldn't switch to the newer version: ${errorLine(error, { secrets: home.secrets(), home: home.home })}`))
-    if (await within(taking, Math.max(waitMs, TAKE_NEWER_MS))) return UPDATE_EXIT
+    if (await within(taking, Math.max(waitMs, TAKE_NEWER_MS))) {
+      home.unlock()
+      return UPDATE_EXIT
+    }
   }
+  home.unlock()
   await waited
   return 1
 }
@@ -297,6 +320,8 @@ const FIXES = {
   codex: { install: 'npm install -g @openai/codex', signIn: 'codex login' },
 }
 
+const outdatedCodex = ({ id, version }) => id === 'codex' ? runProblem({ agent: id, version }) : null
+
 export function agentLines(agents, programs = commands()) {
   const lines = ['claude', 'codex'].map(id => {
     const agent = agents.find(a => a.id === id)
@@ -304,6 +329,7 @@ export function agentLines(agents, programs = commands()) {
     if (!agent) return `${name}: not installed. To use it, install it with: ${FIXES[id].install}`
     if (agent.problem?.endsWith('_folder')) return `${name}: installed. ${agentFolderProblem(id, programs[id])?.error ?? ''}`.trim()
     if (agent.problem === 'signed_out') return `${name}: installed, but not signed in. To sign in, run: ${FIXES[id].signIn}`
+    if (agent.noSandbox && outdatedCodex(agent)) return `${name}: installed. ${outdatedCodex(agent)}`
     if (agent.problem === 'sandbox') return `${name}: installed, but its safety sandbox can't start on this computer, so Legan can't use it here.`
     if (agent.settings) return `${name}: ready to build (version ${agent.version}). Legan doesn't start chats or documents with it, because its own settings add the folder ${personalGrants().unheld}. Remove that from ~/.claude/settings.json, then run this again.`
     return `${name}: ready (version ${agent.version}).`
@@ -327,9 +353,11 @@ async function status(home) {
       code = error instanceof Revoked ? 2 : 1
     }
   }
-  for (const line of agentLines(await probeAgents(commands(), home.tasks))) print(line)
+  const agents = await probeAgents(commands(), home.tasks)
+  for (const line of agentLines(agents)) print(line)
   const repos = home.readRepos()
-  if (repos.length) for (const line of [...await sandboxLines(), ...installLines(repos)]) print(line)
+  const stopped = agents.some(agent => agent.noSandbox && !outdatedCodex(agent))
+  for (const line of repos.length ? [...await sandboxLines(), ...installLines(repos)] : stopped ? await codexLines() : []) print(line)
   return code
 }
 

@@ -11,11 +11,12 @@ import { backupProblem, schemaSince } from './release/schema.mjs'
 import { AGREE } from './release/settle.mjs'
 import { secretSeen, serverKnowsFamily, serverKnowsRule, siteKnowsFamily, siteSaysRule, splitSeen } from './release/sign-in.mjs'
 import { ciState, gitIn, repositoryRoot, resolveCommit } from './release/state.mjs'
+import { unsentLoss } from './release/unsent.mjs'
 import { DailyLimit, countRequests, leaveOut, limitReached, withinBudget } from './release/budget.mjs'
 import { backendAnswers, backendSaves, releaseSteps, smokeCommand, smokeLive } from './release/steps.mjs'
 
 export const summary = 'Put an earlier commit back live: the site, the backend or both, in the reverse of the deploy order, then run the smoke check. --dry-run prints the plan.'
-const USAGE = 'Usage: node ci/ops.mjs rollback --to <sha> | --previous [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--lose-new-address] [--sign-everyone-out] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>]\n' + STORE_HELP
+const USAGE = 'Usage: node ci/ops.mjs rollback --to <sha> | --previous [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--lose-new-address] [--sign-everyone-out] [--lose-unsent-text] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>]\n' + STORE_HELP
 const PARTS = ['site', 'backend']
 const ROLLBACK = 'mutation($id: String!) { deploymentRollback(id: $id) }'
 const DEPLOYMENT = 'query($id: String!) { deployment(id: $id) { id status canRollback projectId } }'
@@ -90,7 +91,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
     ({ values } = parseArgs({
       args: argv,
       options: {
-        to: { type: 'string' }, previous: { type: 'boolean' }, site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' }, 'lose-new-address': { type: 'boolean' }, 'sign-everyone-out': { type: 'boolean' },
+        to: { type: 'string' }, previous: { type: 'boolean' }, site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' }, 'lose-new-address': { type: 'boolean' }, 'sign-everyone-out': { type: 'boolean' }, 'lose-unsent-text': { type: 'boolean' },
         'site-url': { type: 'string', default: DEFAULT_SITE }, wait: { type: 'string', default: '600' }, poll: { type: 'string', default: '5' },
       },
     }))
@@ -299,6 +300,13 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
       else if (lose) io.out(`note    ${loss}`)
       else refusals.push(`${loss}. ${plans.backend?.target ? 'Choose a commit whose parts know the same addresses' : 'Roll the backend back to the same commit too'}, or pass --lose-new-address if you accept that`)
     }
+  }
+
+  if (plans.site?.target) {
+    const { loss, note } = unsentLoss({ root, target: plans.site.target, site: live.site, newest })
+    if (loss && values['lose-unsent-text']) io.out(`note    ${loss}`)
+    else if (loss) refusals.push(`${loss}. Pass --lose-unsent-text if you accept that`)
+    if (note) io.out(`note    ${note}`)
   }
 
   const targets = [...new Set(parts.map(name => plans[name].target))]

@@ -6,17 +6,17 @@ import { useBoxWidth } from '../../hooks/useBoxWidth.ts'
 import { useHotkey } from '../../hooks/useHotkey.ts'
 import type { DataTableKey, DataTableProps } from '../DataTable/DataTable.tsx'
 import { fitColumns, isPhone, placeColumns, tracksOf, type RecordTableColumn, type RecordTableLayout } from './record/columns.ts'
-import { PHONE_ROW_HEIGHT, RECORD_ROW_HEIGHT, TOUCH_ROW_HEIGHT, useLatest, usePlacedRows } from './record/rows.ts'
+import { NONE_TALLER, PHONE_ROW_HEIGHT, RECORD_ROW_HEIGHT, TOUCH_ROW_HEIGHT, useLatest, usePlacedRows, type Heights } from './record/rows.ts'
 import { useNeeds } from './record/needs.ts'
 import { useRowDrag, type RowDragSource } from './record/rowDrag.ts'
 import type { RecordTableMove } from './record/moves.ts'
 import { useTouch } from './record/touch.ts'
 import { RecordHead } from './record/RecordHead.tsx'
 import { RecordRows } from './record/RecordRows.tsx'
-import { CellText, type CellTextProps, type RowHandlers } from './record/RecordRow.tsx'
+import { CellText, useRowStop, type CellTextProps, type RowHandlers } from './record/RecordRow.tsx'
 import './RecordTable.css'
 
-export { CellText, RECORD_ROW_HEIGHT }
+export { CellText, useRowStop, RECORD_ROW_HEIGHT }
 export type { CellTextProps, RecordTableColumn, RecordTableLayout, RecordTableMove }
 export type { RecordTableMenu } from './record/columns.ts'
 
@@ -27,6 +27,7 @@ export interface RecordTableProps<T extends object> extends Omit<DataTableProps<
   onLayoutChange?: (layout: RecordTableLayout) => void
   ruled?: boolean
   fill?: boolean
+  growOnPhone?: boolean
   onSelect?: (ids: DataTableKey[]) => void
   openId?: DataTableKey | null
   depth?: (row: T) => number
@@ -49,7 +50,7 @@ const NO_LAYOUT: RecordTableLayout = {}
 
 export function RecordTable<T extends object>({
   label, columns, rows = NO_ROWS, groups, rowKey = 'id', sort, onSort, onSortClear, onRowClick, rowActions, selectedIds, empty = 'No results', className = '', minWidth, showActions = true,
-  layout = NO_LAYOUT, onLayoutChange, ruled = false, fill = false, onSelect, openId, depth, footer, onRowMove, canRowMove,
+  layout = NO_LAYOUT, onLayoutChange, ruled = false, fill = false, growOnPhone = false, onSelect, openId, depth, footer, onRowMove, canRowMove,
 }: RecordTableProps<T>) {
   const root = useRef<HTMLDivElement>(null)
   const scroller = useRef<HTMLDivElement>(null)
@@ -64,11 +65,13 @@ export function RecordTable<T extends object>({
   const from = useRef<DataTableKey | null>(null)
 
   const rowHeight = isPhone(tableWidth) ? PHONE_ROW_HEIGHT : touch ? TOUCH_ROW_HEIGHT : ruled ? 39 : RECORD_ROW_HEIGHT
-  const placedRows = usePlacedRows(rows, groups, rowKey, rowHeight, ruled)
+  const grows = growOnPhone && isPhone(tableWidth)
+  const [taller, setTaller] = useState<Heights>(NONE_TALLER)
+  const placedRows = usePlacedRows(rows, groups, rowKey, rowHeight, ruled, grows ? taller : NONE_TALLER)
   const sizes: RootStyle = { '--rt-head': placedRows.headHeight + 'px', '--rt-group': placedRows.groupHeight + 'px', '--rt-row': rowHeight + 'px' }
   const { sections, list, at } = placedRows
   const drawn = useMemo(() => list.map(item => item.row), [list])
-  const reveal = useRef<((top: number) => void) | null>(null)
+  const reveal = useRef<((top: number, height: number) => void) | null>(null)
   const selected = useMemo(() => new Set(selectedIds), [selectedIds])
   const interactive = !!(onRowClick || rowActions || onSelect)
   const actions = !!rowActions && showActions
@@ -84,7 +87,7 @@ export function RecordTable<T extends object>({
     if (spot == null) return
     wanted.current = { key, column }
     setActive(key)
-    reveal.current?.(list[spot]!.top)
+    reveal.current?.(list[spot]!.top, list[spot]!.height)
     if (key === active) settleFocus()
   }
   const settleFocus = () => {
@@ -96,6 +99,17 @@ export function RecordTable<T extends object>({
     const target = want.column == null ? null : node?.querySelector<HTMLElement>(`[data-column="${CSS.escape(want.column)}"]`)
     ;(target ?? node)?.focus({ preventScroll: true })
     if (!fill) node?.scrollIntoView({ block: 'nearest' })
+  }
+
+  const measure = () => {
+    if (!grows) return
+    const next = new Map(taller)
+    for (const node of table.current?.querySelectorAll<HTMLElement>('[data-row]') ?? []) {
+      const height = Math.ceil(node.getBoundingClientRect().height)
+      if (height > rowHeight) next.set(node.dataset['row']!, height)
+      else next.delete(node.dataset['row']!)
+    }
+    if (next.size !== taller.size || [...next].some(([key, height]) => taller.get(key) !== height)) setTaller(next)
   }
 
   const choose = (next: Set<DataTableKey>) => onSelect?.([...next])
@@ -181,7 +195,7 @@ export function RecordTable<T extends object>({
   const movable = !!onRowMove && (!sort || !!groups)
   const nameOf = (id: DataTableKey) => (list[at.get(id) ?? -1]?.row as { name?: string } | undefined)?.name ?? String(id)
   const source = useLatest<RowDragSource<T>>({
-    placed: placedRows, rowHeight, fill, sorted: !!sort, allows: canRowMove, refuse: setNews,
+    placed: placedRows, fill, sorted: !!sort, allows: canRowMove, refuse: setNews,
     drop: move => {
       const group = groups?.find(each => each.id === move.group)?.label
       setNews(nameOf(move.id) + (typeof group === 'string' ? ' moved to ' + group : ' moved'))
@@ -196,7 +210,7 @@ export function RecordTable<T extends object>({
   const gutter = placedRows.headed || !!onSelect
 
   return (
-    <div ref={root} className={['rtable', ruled && 'ruled', fill && 'fill', gutter && 'has-gutter', chosen > 0 && 'selecting', isPhone(tableWidth) && 'narrow', movable && 'can-move', lifted && 'moving', className].filter(Boolean).join(' ')} style={sizes}
+    <div ref={root} className={['rtable', ruled && 'ruled', fill && 'fill', gutter && 'has-gutter', chosen > 0 && 'selecting', isPhone(tableWidth) && 'narrow', grows && 'grows', movable && 'can-move', lifted && 'moving', className].filter(Boolean).join(' ')} style={sizes}
       onFocus={() => { held.current = true }}
       onBlur={event => { if (!event.relatedTarget && event.target.isConnected && document.hasFocus()) held.current = false; else if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && !event.relatedTarget.closest('.popover')) held.current = false }}>
       <div ref={scroller} className="rt-scroll" onScroll={onScroll}>
@@ -205,7 +219,7 @@ export function RecordTable<T extends object>({
             sort={sort} onSort={onSort} onSortClear={onSortClear} touch={touch} onNews={setNews} onLeaveDown={() => { if (stop != null) focusRow(stop) }}
             picked={onSelect && list.length ? { all: chosen === list.length, some: chosen > 0, onAll: () => choose(new Set(chosen === list.length ? [] : list.map(item => item.key))) } : null} />
           {sections.length === 0 && <div role="rowgroup"><div role="row" aria-rowindex={2} className="rt-empty"><div role="cell">{empty}</div></div></div>}
-          <RecordRows ruled={ruled} placed={placedRows} scroller={scroller} fill={fill} rowHeight={rowHeight} reveal={reveal} onDrawn={settleFocus} columns={placed} handlers={handlers}
+          <RecordRows ruled={ruled} placed={placedRows} scroller={scroller} fill={fill} reveal={reveal} onDrawn={() => { settleFocus(); measure() }} columns={placed} handlers={handlers}
             interactive={interactive} selectable={!!onSelect} actions={actions} stop={stop} lifted={lifted?.key ?? null} selected={selected} openId={openId} depth={depth} picking={picking} />
           <div ref={line} className="rt-line" aria-hidden="true" hidden />
         </div>
