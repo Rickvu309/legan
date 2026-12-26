@@ -53,9 +53,11 @@ function stripJsComments(src) {
 }
 const stripCssComments = src => src.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
 
+const stylesheets = new Map()
 function cssRules(src) {
+  if (stylesheets.has(src)) return stylesheets.get(src)
   const text = stripCssComments(src), rules = [], stack = []
-  let start = 0
+  let start = 0, counted = 0, line = 1
   for (let i = 0; i < text.length; i++) {
     const c = text[i]
     if (c === '{') {
@@ -64,10 +66,14 @@ function cssRules(src) {
       if (prelude.startsWith('@')) { stack.push(prelude); start = i + 1; continue }
       let depth = 1, j = i + 1
       for (; j < text.length && depth; j++) { if (text[j] === '{') depth++; else if (text[j] === '}') depth-- }
-      rules.push({ selector: prelude, body: text.slice(open + 1, j - 1), line: lineAt(text, start + (text.slice(start, i).length - text.slice(start, i).trimStart().length)), at: [...stack] })
+      const selectorAt = i - text.slice(start, i).trimStart().length
+      while (counted < selectorAt) if (text.charCodeAt(counted++) === 10) line++
+      const body = text.slice(open + 1, j - 1)
+      rules.push({ selector: prelude, body, declarations: declarations(body), line, at: [...stack] })
       i = j - 1; start = j
     } else if (c === '}') { stack.pop(); start = i + 1 } else if (c === ';' && !stack.length) start = i + 1
   }
+  stylesheets.set(src, rules)
   return rules
 }
 const declarations = body => body.split(';').map(d => d.trim()).filter(Boolean).map(d => { const k = d.indexOf(':'); return k < 0 ? null : { prop: d.slice(0, k).trim().toLowerCase(), value: d.slice(k + 1).trim() } }).filter(Boolean)
@@ -262,7 +268,7 @@ const scaleOf = (prefix, tokens) => new Map([...tokens.matchAll(new RegExp(`(--$
 rule('css/scale-token', 'error', 'A corner, font size or font weight that has a token uses the token, so the scale has one source.', report => {
   const tokens = read(join(DS, 'tokens', 'tokens.css'))
   const scales = [[/^border(?:-[a-z]+)*-radius$/, scaleOf('r', tokens)], [/^font-size$/, scaleOf('text', tokens)], [/^font-weight$/, scaleOf('weight', tokens)]]
-  for (const f of all.filter(f => f.endsWith('.css') && !under(f, join(DS, 'tokens')))) for (const r of cssRules(read(f))) for (const d of declarations(r.body)) {
+  for (const f of all.filter(f => f.endsWith('.css') && !under(f, join(DS, 'tokens')))) for (const r of cssRules(read(f))) for (const d of r.declarations) {
     const scale = scales.find(([prop]) => prop.test(d.prop))?.[1]
     for (const value of scale ? d.value.split(/\s+/) : []) if (scale.has(value)) report(f, r.line, `${r.selector.replace(/\s+/g, ' ')} { ${d.prop}: ${d.value} } writes ${value} by hand; use var(${scale.get(value)})`)
   }
@@ -273,7 +279,7 @@ const shadowOf = ({ prop, value }) => /^(?:box|text)-shadow$/.test(prop) ? value
 const LENGTH = String.raw`(?:-?[\d.]+[a-z]*|calc\([^()]*\))`
 const SHADOW_BLUR = new RegExp(String.raw`(?<![\w.%-])${LENGTH}\s+${LENGTH}\s+(${LENGTH})(?![\w.%-])`, 'gi')
 rule('css/shadow-token', 'error', 'A soft shadow is a --shadow-* token, and the color of a hard ring comes from a token or a color-mix of one, so both themes and the Factory look can change it in one place.', report => {
-  for (const f of all.filter(f => f.endsWith('.css') && !under(f, join(DS, 'tokens')))) for (const r of cssRules(read(f))) for (const d of declarations(r.body)) {
+  for (const f of all.filter(f => f.endsWith('.css') && !under(f, join(DS, 'tokens')))) for (const r of cssRules(read(f))) for (const d of r.declarations) {
     const shadow = shadowOf(d), at = `${r.selector.replace(/\s+/g, ' ')} { ${d.prop}: ${d.value} }`
     const raw = [...shadow.matchAll(/#[\da-f]+|(?<![\w.-])[a-z][\w-]*/gi)].map(m => m[0]).filter(word => !SHADOW_WORDS.has(word.toLowerCase()))
     for (const word of raw) report(f, r.line, `${at} writes a shadow color by hand; take ${word} from a color token or a --shadow-* token`)
@@ -284,7 +290,7 @@ rule('css/shadow-token', 'error', 'A soft shadow is a --shadow-* token, and the 
 rule('css/no-raw-hover-color', 'error', 'Hover and press colors come from tokens (--hover-row, --hover-control, --hover-raised, --press) so they read darker than any surface; an opaque control on a tinted row uses color-mix with a surface token.', report => {
   for (const f of [...dsCss, ...productCss]) for (const r of cssRules(read(f))) {
     if (!/:hover|:active/.test(r.selector) || r.at.some(a => a.startsWith('@keyframes'))) continue
-    for (const d of declarations(r.body)) {
+    for (const d of r.declarations) {
       if (!COLOR_PROPS.test(d.prop)) continue
       const value = d.value.replace(/color-mix\((?:[^()]|\([^()]*\))*var\(--[\w-]+\)(?:[^()]|\([^()]*\))*\)/g, 'TOKEN_MIX')
       if (d.prop === 'color' && /^(?:#fff|#ffffff)$/i.test(value)) continue
@@ -297,7 +303,7 @@ rule('css/no-bare-focus-outline', 'error', 'The focus ring shows only after keyb
   for (const f of [...dsCss, ...productCss]) for (const r of cssRules(read(f))) {
     for (const sel of splitTop(r.selector)) {
       if (!/:focus(?![-\w])/.test(sel) || sel.includes('[data-focus=key]')) continue
-      const outline = declarations(r.body).find(d => /^outline(?:-style|-width|-color)?$/.test(d.prop) && !/^(?:none|0|0px)(?:\s*!important)?$/.test(d.value))
+      const outline = r.declarations.find(d => /^outline(?:-style|-width|-color)?$/.test(d.prop) && !/^(?:none|0|0px)(?:\s*!important)?$/.test(d.value))
       if (outline) report(f, r.line, `${sel} sets outline: ${outline.value} on :focus; use [data-focus=key] … :focus-visible`)
     }
   }
@@ -310,7 +316,7 @@ const MOTION_SHOWCASE = [join(DS, 'docs'), join(DS, 'foundations', 'MotionLab.cs
 rule('css/motion-duration-cap', 'error', `Interactive motion stays snappy: no transition or one-shot animation longer than ${MOTION_CAP}ms. Ambient loops (infinite) are exempt.`, report => {
   for (const f of [...dsCss, ...productCss].filter(f => !MOTION_SHOWCASE.some(s => f === s || under(f, s)))) for (const r of cssRules(read(f))) {
     if (r.at.some(a => a.startsWith('@keyframes'))) continue
-    for (const d of declarations(r.body)) {
+    for (const d of r.declarations) {
       let durations = []
       if (d.prop === 'transition' || d.prop === 'animation') {
         for (const item of splitTop(d.value)) {
@@ -337,7 +343,7 @@ for (const f of allCss) for (const r of cssRules(read(f))) {
   const name = keyframesName(r)
   if (!name) continue
   if (!keyframeProps.has(name)) keyframeProps.set(name, new Set())
-  for (const d of declarations(r.body)) keyframeProps.get(name).add(d.prop)
+  for (const d of r.declarations) keyframeProps.get(name).add(d.prop)
 }
 const shown = selector => selector.replace(/\s+/g, ' ')
 const OVERLAYS = ['popover', 'hcard', 'dialog', 'ap', 'side-peek', 'cmdm', 'selbar']
@@ -360,7 +366,7 @@ const motionFindings = (() => {
         const hovered = splitTop(r.selector).some(s => hoverable.has(s) || /:(?:hover|active)/.test(s))
         const inKeyframes = Boolean(keyframesName(r))
         const inReduce = r.at.some(a => /prefers-reduced-motion\s*:\s*reduce/.test(a))
-        for (const d of declarations(r.body)) {
+        for (const d of r.declarations) {
           for (const p of declarationProblems({ prop: d.prop, value: d.value, body: r.body, inKeyframes, inReduce, hovered, easings, keyframeProps })) {
             const subject = inKeyframes ? `@keyframes ${keyframesName(r)} { ${d.prop} }` : `${d.prop}: ${d.value}`
             add(p.rule, f, r.line, subject, inKeyframes ? `@keyframes ${keyframesName(r)} ${p.message}` : `${shown(r.selector)} ${p.message}`)
@@ -373,7 +379,7 @@ const motionFindings = (() => {
             }
           }
         }
-        const body = declarations(r.body)
+        const body = r.declarations
         if (!under(f, join(DS, 'foundations')) && body.some(d => /^(?:-webkit-)?background-clip$/.test(d.prop) && /\btext\b/.test(d.value)) && body.some(d => /^animation(?:-name)?$/.test(d.prop) && !/^none\b/.test(d.value))) {
           add('css/shimmer-owner', f, r.line, 'background-clip: text with an animation', `${shown(r.selector)} draws its own text shimmer; use the shimmer class from design-system/foundations`)
         }
@@ -386,7 +392,7 @@ const motionFindings = (() => {
           if (/--speed-highlight-in/.test(r.body)) continue
           add('css/highlight-in-zero', f, r.line, ':hover without var(--speed-highlight-in)', `${s} lights up over the base transition; add transition-duration: var(--speed-highlight-in), or use the .hl utility`)
         }
-        const animated = declarations(r.body).some(d => /^animation(?:-name)?$/.test(d.prop) && !/^none\b/.test(d.value) && !/\binfinite\b/.test(d.value))
+        const animated = r.declarations.some(d => /^animation(?:-name)?$/.test(d.prop) && !/^none\b/.test(d.value) && !/\binfinite\b/.test(d.value))
         if (!animated) continue
         for (const o of OVERLAYS) {
           if (!splitTop(r.selector).some(s => new RegExp(`^\\.${o}(?:\\[[^\\]]*\\]|:{1,2}[\\w-]+)*$`).test(s))) continue
@@ -401,10 +407,10 @@ const motionFindings = (() => {
       if (!name) continue
       if (!defined.has(name)) defined.set(name, [])
       const entry = defined.get(name).find(e => e.file === f) ?? (defined.get(name).push({ file: f, line: r.line, parts: [] }), defined.get(name).at(-1))
-      entry.parts.push(`${r.selector.replace(/\s+/g, '')}{${declarations(r.body).map(d => `${d.prop}:${d.value.replace(/\s+/g, ' ')}`).sort().join(';')}}`)
+      entry.parts.push(`${r.selector.replace(/\s+/g, '')}{${r.declarations.map(d => `${d.prop}:${d.value.replace(/\s+/g, ' ')}`).sort().join(';')}}`)
     }
     const used = new Set()
-    for (const f of allCss) for (const r of cssRules(read(f))) for (const d of declarations(r.body)) {
+    for (const f of allCss) for (const r of cssRules(read(f))) for (const d of r.declarations) {
       if (!/^animation(?:-name)?$/.test(d.prop)) continue
       for (const item of splitTop(d.value)) for (const t of splitTop(item, ' ')) used.add(t)
     }
@@ -492,7 +498,7 @@ rule('css/edge-fade-owner', 'error', 'A fade of the surface color over content i
   for (const f of all.filter(f => f.endsWith('.css') && f !== FADE_OWNER && !under(f, join(DS, 'docs')))) {
     for (const r of cssRules(read(f))) {
       if (r.at.some(a => a.startsWith('@keyframes'))) continue
-      const body = declarations(r.body)
+      const body = r.declarations
       if (body.some(d => d.prop === 'z-index' && /^-\d/.test(d.value))) continue
       for (const d of body) {
         if (!/^background(?:-image)?$/.test(d.prop)) continue
