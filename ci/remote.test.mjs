@@ -77,7 +77,13 @@ test('each machine runs a different shard of the full story suite', () => {
     const filtered = readTask({ ...env, REMOTE_COPY: '2', REMOTE_OPTIONS: '{"only":"^pages-","machines":3}' }, JOURNEYS)
     assert.deepEqual(filtered.problems, [])
     assert.deepEqual(laneArgs(filtered), ['ci/run.mjs', task, '--only', '^pages-', '--shard', '2/3'])
-    const repeated = readTask({ ...env, REMOTE_COPY: '3', REMOTE_OPTIONS: '{}' }, JOURNEYS)
+    const shared = { ...env, REMOTE_COPY: '2', REMOTE_STORYBOOK: 'success' }
+    const built = readTask({ ...shared, REMOTE_OPTIONS: '{"only":"^pages-","machines":3}' }, JOURNEYS)
+    assert.deepEqual(laneArgs(built), ['ci/run.mjs', task, '--only', '^pages-', '--shard', '2/3', '--no-build'])
+    const single = readTask({ ...shared, REMOTE_OPTIONS: '{"shard":"2/3"}' }, JOURNEYS)
+    assert.deepEqual(laneArgs(single), ['ci/run.mjs', task, '--shard', '2/3'])
+    assert.ok(readTask({ ...shared, REMOTE_OPTIONS: '{"noBuild":true}' }, JOURNEYS).problems.length)
+    const repeated = readTask({ ...shared, REMOTE_COPY: '3', REMOTE_OPTIONS: '{}' }, JOURNEYS)
     assert.deepEqual(laneArgs(repeated), ['ci/run.mjs', task])
   }
 })
