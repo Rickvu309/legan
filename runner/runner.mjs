@@ -67,7 +67,7 @@ export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log: print = line => console.log(line),
   killGraceMs = 3000, codexEndsMs = 8000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now,
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
-  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, sandbox = { problem: sandboxProblem, contained }, network = tailnetOf(api.origin), managed = managedFor, hubLimits,
+  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, contained }, network = tailnetOf(api.origin), managed = managedFor, hubLimits,
 } = {}) {
   const log = line => print(redact(line, secrets))
   const state = home.readState()
@@ -521,7 +521,7 @@ export function createRunner({
   function buildContext(run) {
     const repos = home.readRepos()
     return {
-      id: run.id, home, version, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, contained: sandbox.contained,
+      id: run.id, home, version, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, compareFetchMs, contained: sandbox.contained,
       repos, repo: repos.find(repo => repo.key === run.job.repository), codex: commands.codex,
       onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
       emit: event => emit(run, event), log: line => log(`run ${run.id}: ${line}`),
