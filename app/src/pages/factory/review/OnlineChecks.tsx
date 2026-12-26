@@ -13,18 +13,20 @@ import { NOT_OPEN } from '../target/notOpen.ts'
 import { blockOf } from '../target/tries.ts'
 import { refusalOf } from '../kit/refusal.ts'
 import { VisibleText } from './changes/parts.tsx'
+import { NotListed } from './NotListed.tsx'
 import { onlineOf, pressSays } from './onlineChecks.ts'
 import { PathLink } from './Place.tsx'
 
 const FILES = 8
 
-function Deciding({ paths }: { paths: readonly string[] }) {
+function Deciding({ paths, left }: { paths: readonly string[]; left: number }) {
   const { shown, more } = useShortList(paths, { first: FILES })
   return (
     <div className="fac-rv-online-files">
-      <p>{paths.length === 1 ? 'This changed file decides' : `These ${paths.length} changed files decide`} what runs:</p>
+      <p>{paths.length + left === 1 ? 'This changed file decides' : `These ${paths.length + left} changed files decide`} what runs:</p>
       <ul>{shown.map(path => <li key={path}><PathLink path={path} /></li>)}</ul>
       {more}
+      <NotListed n={left} />
     </div>
   )
 }
@@ -70,7 +72,7 @@ export function OnlineChecks({ attempt }: { attempt: WorkAttempt }) {
       <p>{offers ? `${commands.length === 1 ? 'This command runs' : 'These commands run'} with the internet, on the files this build changed, on ${machine}:` : `Installing runs this command with the internet, on the files this build changed, on ${machine}:`}</p>
       <ul className="fac-rv-online-commands">{offers ? commands.map(code) : install && code(install, 0)}</ul>
       {offers && install && <p>Installing again also runs <code><VisibleText text={install} /></code> with the internet, and then every check.</p>}
-      {decides.length > 0 && <Deciding paths={decides} />}
+      {decides.length > 0 && <Deciding paths={decides} left={install ? evidence?.left?.packages ?? 0 : 0} />}
       <p>Legan can’t know every file that decides what runs. Read the changes before you start it.</p>
       {movable && waits && <p>If {commands.length === 1 ? 'it' : 'one of them'} installs packages, add it with <code>--install</code> instead. It then runs before the agent starts, and you don’t have to press for it.</p>}
       {block && <p className="fac-rv-online-block"><span>{block.says}</span>{block.fix && <Button size="sm" to={computersPath(project, id, block.fix.at)}>{block.fix.label}</Button>}</p>}

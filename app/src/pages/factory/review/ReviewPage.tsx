@@ -73,7 +73,7 @@ function Files({ attempt, seek, onShown }: { attempt: WorkAttempt; seek: Seek | 
   if (!evidence) return <EmptyState variant="compact" title="No files to show" text="Legan didn’t get the result of this build." />
   return <>{evidence.redacted && (
     <Callout tone="error" className="fac-rv-key" title="These changes contain what looks like a key"><p>Legan hides it here, but the pull request would publish it. Ask for it to be removed.</p></Callout>
-  )}<ChangesPane files={files} patch={patch} truncated={evidence.patchTruncated || (patch.state === 'ready' && patch.cut)} machine={attempt.target.machineName} branch={evidence.branch} onShown={onShown} unnamed={unnamed} seek={seek} /></>
+  )}<ChangesPane files={files} patch={patch} left={evidence.left?.files ?? 0} truncated={(evidence.patchTruncated && !evidence.patchWhole) || (patch.state === 'ready' && patch.cut)} machine={attempt.target.machineName} branch={evidence.branch} onShown={onShown} unnamed={unnamed} seek={seek} /></>
 }
 
 function AttemptMenu({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkAttempt; attempts: readonly WorkAttempt[] }) {

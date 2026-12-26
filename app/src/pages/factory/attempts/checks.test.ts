@@ -32,6 +32,7 @@ test('changed files are counted, with binary files as no lines', () => {
   assert.deepEqual(filesOf({ files: [file(3, 1), file(null, null)] }), { words: '2 files changed', added: 3, removed: 1 })
   assert.equal(filesOf({ files: [file(1, 0)] })?.words, '1 file changed')
   assert.equal(filesOf({ files: [] }), null)
+  assert.deepEqual(filesOf({ files: [file(1, 0)], left: { files: 4999 } }), { words: '5,000 files changed', added: 1, removed: 0, part: true })
 })
 
 test('changed lines are said in the singular and the plural', () => {

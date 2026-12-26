@@ -177,6 +177,13 @@ test('the reported files decide the list, and the diff can only add a warning', 
   assert.match(entries[2]!.notes[0]!, /didn’t list this file/)
 })
 
+test('files that were left out of the list come from the diff, without a warning', () => {
+  const patch = parsePatch(simple('a.txt') + simple('b.txt'))
+  const [listed, left] = buildEntries([changed('a.txt')], patch, 1)
+  assert.deepEqual([listed!.whole, left!.path, left!.whole, left!.notes], [true, 'b.txt', true, []])
+  assert.equal(buildEntries([changed('a.txt')], patch)[1]!.whole, false)
+})
+
 test('names from Object.prototype are ordinary paths', () => {
   const entries = buildEntries([changed('__proto__'), changed('constructor')], parsePatch(simple('__proto__') + simple('constructor')))
   assert.deepEqual(entries.map(entry => entry.shown), ['whole', 'whole'])

@@ -16,7 +16,7 @@ export function Evidence({ attempt, orderKey, accepted }: { attempt: WorkAttempt
       {files && (
         <a className="fac-ref fac-at-files" href={hrefTo(`${recordPath('workOrder', orderKey)}/review?attempt=${attempt.n}`)}>
           <span className="fac-mark"><Icon name="file" /></span><span className="fac-ref-title">{files.words}</span>
-          <span className="fac-at-diff"><span className="sr-only">{linesOf(files.added, files.removed)}</span><span aria-hidden="true">+{files.added.toLocaleString('en-US')} −{files.removed.toLocaleString('en-US')}</span></span>
+          {!files.part && <span className="fac-at-diff"><span className="sr-only">{linesOf(files.added, files.removed)}</span><span aria-hidden="true">+{files.added.toLocaleString('en-US')} −{files.removed.toLocaleString('en-US')}</span></span>}
         </a>
       )}
       <CheckList attempt={attempt} />
