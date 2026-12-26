@@ -557,14 +557,9 @@ function useIssueTool(issue: Issue, open: boolean, making: boolean, choice: Retu
 }
 
 function LinkChip({ doc }: { doc: Doc | undefined }) {
-  const [nameRef, cut] = useCut()
   const missing = useMissingDocument()
-  if (!doc) return <Chip><Icon name="docLink" /><span>{missing}</span></Chip>
-  return (
-    <Tooltip label={cut ? doc.title : ''}>
-      <Chip as="a" href={hrefTo('/document/' + doc.id)}><Icon name={documentMark(doc)} /><span ref={nameRef}>{doc.title}</span></Chip>
-    </Tooltip>
-  )
+  if (!doc) return <Chip icon="docLink">{missing}</Chip>
+  return <Chip as="a" icon={documentMark(doc)} href={hrefTo('/document/' + doc.id)}>{doc.title}</Chip>
 }
 
 function TeamCrumb({ icon, color, name, nameRef }: { icon: string; color: string | undefined; name: string; nameRef: (el: HTMLElement | null) => void }) {

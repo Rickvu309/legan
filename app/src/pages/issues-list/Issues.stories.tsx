@@ -160,6 +160,29 @@ export const BoardCardProperties: Story = {
     await waitFor(() => expect(cards().filter(card => /Created /.test(card.textContent!)).length).toBeGreaterThan(0))
   },
 }
+const LONG_CHIP = 'Kế hoạch mở rộng thị trường Đông Nam Á cho khách hàng doanh nghiệp'
+const longChips = () => update(s => ({
+  projects: s.projects.map(p => ({ ...p, name: LONG_CHIP + ', dự án' })),
+  labels: s.labels.map(l => ({ ...l, name: LONG_CHIP + ', nhãn' })),
+}))
+
+export const BoardCardLongChips: Story = {
+  ...page('/team/mkt/issues?view=board', { setup: longChips }),
+  name: 'Board cards, a long project and a long label show their names in one tooltip',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    for (const name of [LONG_CHIP + ', dự án', LONG_CHIP + ', nhãn']) {
+      const [chip] = await c.findAllByRole('button', { name })
+      const text = within(chip!).getByText(name)
+      await expect(text.scrollWidth, name + ' is cut short').toBeGreaterThan(text.clientWidth)
+      await expect(chip!.getBoundingClientRect().right, name + ' ends inside its card').toBeLessThanOrEqual(chip!.closest('article')!.getBoundingClientRect().right)
+      await userEvent.hover(chip!)
+      await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(name), { timeout: 3000 })
+      await userEvent.unhover(chip!)
+      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    }
+  },
+}
 export const NoOneTabBars: Story = {
   ...page('/workspace'),
   name: 'List pages, no one-tab tab bars',
