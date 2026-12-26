@@ -87,12 +87,30 @@ async function capture(page, target, { storybook, demo }, file) {
   return played
 }
 
-async function shootPages(targets, sides, out) {
+export function storiesIn(storybook) {
+  try {
+    const ids = Object.keys(JSON.parse(readFileSync(join(storybook, 'index.json'), 'utf8')).entries)
+    return ids.length ? new Set(ids) : null
+  } catch {
+    return null
+  }
+}
+
+const BUILT_ON = { before: 'main', after: 'this commit' }
+
+export function absentStory(target, side, known) {
+  if (!target.story || !known || known.has(target.story)) return null
+  return `story ${target.story}: the Storybook built on ${BUILT_ON[side]} has no story with this id`
+}
+
+export async function shootPages(targets, sides, out) {
   const servers = []
   const where = {}
+  const known = {}
   for (const [side, built] of Object.entries(sides)) {
     where[side] = { demo: built.demo }
     if (built.storybook) {
+      known[side] = storiesIn(built.storybook)
       const server = await serve(built.storybook)
       servers.push(server)
       where[side].storybook = server.origin
@@ -107,6 +125,12 @@ async function shootPages(targets, sides, out) {
       const found = {}
       for (const side of ['before', 'after']) {
         files[side] = join(out, `${side}-${slug}.png`)
+        const absent = absentStory(target, side, known[side])
+        if (absent) {
+          files[side] = null
+          files[`${side}Error`] = absent
+          continue
+        }
         try {
           const play = await capture(page, target, where[side], files[side])
           if (play) files[`${side}Play`] = play

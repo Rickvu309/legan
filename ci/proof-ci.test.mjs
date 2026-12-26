@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { faults } from './pr-body.mjs'
 import { blockOf, lineOf, replaceSection, shownPair } from './proof/body.mjs'
 import { AREAS, busyBoxes, compare, decode, describeDifference, encode, groupAreas } from './proof/png.mjs'
-import { areaBox, calloutsOf, cardOf, controlsOf, markAll, markable, markedName, playStill } from './proof/shoot.mjs'
+import { absentStory, areaBox, calloutsOf, cardOf, controlsOf, markAll, markable, markedName, playStill, storiesIn } from './proof/shoot.mjs'
 import { SHEET, arrow, cropOf, place, shapeOf, sheetHtml, sheetPlan } from './proof/sheet.mjs'
 import { MAX_MARKS, checkTarget, checkTargets, labelOf, parseMark, parseTarget, slugOf, targetsOf } from './proof/targets.mjs'
 import { TASKS, checkTask, planOf } from './remote/tasks.mjs'
@@ -301,6 +301,23 @@ test('markAll draws one annotated card per pair from both pictures, and names wh
   assert.equal(lost[0].markedError, 'no browser to draw it in: Chrome is not installed; more', 'every line of the reason stays, such as how to install Chrome')
   const alone = cardOf({ label: 'x', after: 'after-01-x.png', beforeError: 'story x: it did not render in 30 s', controls: [{ role: 'button', name: 'Send', boxes: [null, { x: 1, y: 1, width: 4, height: 2 }] }], marks: [{ role: 'button', name: 'Send', note: 'New' }] }, dir)
   assert.deepEqual([alone.badge, alone.reason, alone.sides.length], ['No picture on main', 'story x: it did not render in 30 s', 1])
+})
+
+test('a story that a build does not hold is known from the build\'s index, without a wait for it to draw', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'proof-index-'))
+  writeFileSync(join(dir, 'index.json'), JSON.stringify({ v: 5, entries: { 'pages--home': { type: 'story' }, 'pages--docs': { type: 'docs' } } }))
+  const known = storiesIn(dir)
+  assert.deepEqual([...known], ['pages--home', 'pages--docs'])
+  assert.equal(absentStory({ story: 'pages--home' }, 'before', known), null)
+  assert.equal(absentStory({ story: 'pages--new' }, 'before', known), 'story pages--new: the Storybook built on main has no story with this id')
+  assert.equal(absentStory({ story: 'pages--new' }, 'after', known), 'story pages--new: the Storybook built on this commit has no story with this id')
+  assert.equal(absentStory({ route: '/inbox' }, 'before', known), null, 'a route is not looked up in Storybook')
+  assert.equal(storiesIn(join(dir, 'none')), null)
+  assert.equal(absentStory({ story: 'pages--new' }, 'before', storiesIn(join(dir, 'none'))), null, 'with no index to read, the story is tried as before')
+  writeFileSync(join(dir, 'index.json'), JSON.stringify({ v: 5, entries: {} }))
+  assert.equal(storiesIn(dir), null, 'an empty index proves nothing, so the story is tried')
+  writeFileSync(join(dir, 'index.json'), 'not json')
+  assert.equal(storiesIn(dir), null)
 })
 
 test('a story is shot at rest unless the target asks for its played state', () => {
