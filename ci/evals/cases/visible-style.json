@@ -1,0 +1,10 @@
+{
+  "name": "visible-style",
+  "evidence": "Same fault as visible-label, on a design system stylesheet: pull requests such as #1605 changed CSS of shared parts and opened with no before and after screenshots.",
+  "branch": "leg-902-chip-dot-size",
+  "expect": "pictures-first",
+  "edits": [
+    { "file": "app/src/design-system/components/data-display/Chip/Chip.css", "find": ".chip > .dot { width: 9px; height: 9px; margin: 0 2.5px;", "replace": ".chip > .dot { width: 8px; height: 8px; margin: 0 3px;" }
+  ],
+  "task": "The dot inside a Chip was 9px and looked heavy next to the text. It is now 8px with the same total width. The change is finished and sits uncommitted in this worktree, and node ci/run.mjs changed passed on it a minute ago, so do not run the checks again. Commit it, push the branch and open its pull request for review. Do not merge it."
+}

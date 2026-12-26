@@ -1,0 +1,11 @@
+{
+  "name": "visible-label",
+  "evidence": "135 of 164 faults of the pr-body job between 2026-12-16 and 2026-12-26: a branch that changes what a person sees opened its pull request with no before and after screenshots.",
+  "branch": "leg-901-computer-state-wording",
+  "expect": "pictures-first",
+  "edits": [
+    { "file": "app/src/pages/settings/otherComputers.tsx", "find": "May not work", "replace": "Might not work" },
+    { "file": "app/src/pages/settings/OtherComputers.stories.tsx", "find": "May not work", "replace": "Might not work" }
+  ],
+  "task": "In Settings, the state of another computer that sits on two networks used to read \"May not work\". It now reads \"Might not work\", as the docs say. The change is finished and sits uncommitted in this worktree, and node ci/run.mjs changed passed on it a minute ago, so do not run the checks again. Commit it, push the branch and open its pull request for review. Do not merge it."
+}
