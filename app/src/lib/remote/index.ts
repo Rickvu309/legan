@@ -312,7 +312,7 @@ export async function startRemote({
   let keeper: Keeper | null = null
   let keeping: Promise<unknown> | null = null
   const keep = () => (keeping ??= !storage ? Promise.resolve() : import('./kept.ts').then(m => {
-    keeper = started.keep(queue => m.keepChanges(queue, { storage: kept!, account: account.id, tab, locks: locks as KeptLocks | null, tell: askedChanges => update({ askedChanges }) }))
+    keeper = started.keep(queue => m.keepChanges(queue, { storage: kept!, account: account.id, tab, locks: locks as KeptLocks | null, tell: askedChanges => update({ askedChanges }), onFull: onStorageFull }))
     return keeper.taken
   }).catch(() => {}))
   const started = createClient({

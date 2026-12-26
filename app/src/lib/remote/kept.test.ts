@@ -68,7 +68,7 @@ function makeBrowser() {
     get length() { return map.size },
     key: (i: number) => [...map.keys()][i] ?? null,
     getItem: (k: string) => map.get(k) ?? null,
-    setItem: (k: string, v: string) => { const others = [...map].reduce((sum, [name, text]) => sum + (name === k ? 0 : text.length), 0); if (v.length > full.at || others + v.length > full.total) throw new Error('QuotaExceededError'); writes.count++; const fresh = !map.has(k); map.set(k, v); if (fresh) for (const w of watchers) w.fn(k) },
+    setItem: (k: string, v: string) => { const others = [...map].reduce((sum, [name, text]) => sum + (name === k ? 0 : text.length), 0); if (v.length > full.at || others + v.length > full.total) throw Object.assign(new Error('full'), { name: 'QuotaExceededError' }); writes.count++; const fresh = !map.has(k); map.set(k, v); if (fresh) for (const w of watchers) w.fn(k) },
     removeItem: (k: string) => { map.delete(k) },
   }
   const watchers = new Set<{ page: object; fn: (key: string) => void }>()
@@ -106,15 +106,16 @@ let clock = Date.now()
 const ticking = () => ++clock
 
 async function openPage(server: Server, browser: Browser, { account = 'acct_1', locks = true, now = ticking, snapshot = 'answers' as 'answers' | 'never', fates = [] as Fate[], wait = false, status = 200, restore = true, hold = false } = {}) {
-  const page = { dead: false }
+  const page = { dead: false, full: 0 }
   const late: (() => void)[] = []
+  let held = 0
   const posts: Mutation[][] = []
   const net = { fates, status, offline: false, hold }
   const timers = new Set<() => void>()
   const never = new Promise<never>(() => {})
   const fetch: ClientOptions['fetch'] = async (url, init) => {
     if (page.dead) return never
-    if (net.hold && !url.endsWith('/sync/snapshot')) return { status: 503, ok: false, json: async () => ({}) }
+    if (net.hold && !url.endsWith('/sync/snapshot')) return ++held > 5000 ? never : { status: 503, ok: false, json: async () => ({}) }
     if (url.endsWith('/sync/snapshot')) return snapshot === 'never' ? never : { status: 200, ok: true, json: async () => server.snapshot() }
     const { mutations } = JSON.parse(init.body as string) as { mutations: Mutation[] }
     posts.push(mutations)
@@ -152,7 +153,7 @@ async function openPage(server: Server, browser: Browser, { account = 'acct_1', 
   const client = createClient({ store, fetch, EventSource: Stream, defaults: () => ({ ...base() }), cache: browser.cache, before: browser.keep().length ? () => keep() : null, now, every: () => () => {}, visible: () => () => {}, sleep: () => turn(2) })
   const keep = () => {
     if (!keeping) {
-      keeper = client.keep(queue => keepChanges((edits = queue.edits, queue), { storage: browser.storage, account, locks: locks ? (wait ? slow : real) : null, tab: own, watch: browser.watchFor(page), tell: next => { asks = next }, later: fn => { timers.add(fn); return () => timers.delete(fn) } }))
+      keeper = client.keep(queue => keepChanges((edits = queue.edits, queue), { storage: browser.storage, account, locks: locks ? (wait ? slow : real) : null, tab: own, watch: browser.watchFor(page), tell: next => { asks = next }, onFull: () => { page.full++ }, later: fn => { timers.add(fn); return () => timers.delete(fn) } }))
       keeping = keeper.taken
     }
     return keeping
@@ -174,7 +175,7 @@ async function openPage(server: Server, browser: Browser, { account = 'acct_1', 
   const crash = () => { page.dead = true; browser.gone(page) }
   const close = () => { keeper?.save(); crash() }
   const find = (key: 'issues' | 'projects' | 'documents', id: string) => state[key].find(x => x.id === id)
-  return { client, keep, elsewhere: (except?: string[]) => keeper!.elsewhere(except), hear, collected: () => JSON.stringify(edits), questions: () => asks, answer: (id: string, use: boolean, record?: Parameters<Keeper['answer']>[2]) => keeper!.answer(id, use, record), store, net, late, posts, change, add, drop, say, tick, reread, crash, close, find, open: () => { for (const go of gate.splice(0)) go() }, state: () => state }
+  return { client, keep, elsewhere: (except?: string[]) => keeper!.elsewhere(except), saidFull: () => page.full, hear, collected: () => JSON.stringify(edits), questions: () => asks, answer: (id: string, use: boolean, record?: Parameters<Keeper['answer']>[2]) => keeper!.answer(id, use, record), store, net, late, posts, change, add, drop, say, tick, reread, crash, close, find, open: () => { for (const go of gate.splice(0)) go() }, state: () => state }
 }
 
 type Page = Awaited<ReturnType<typeof openPage>>
@@ -2692,7 +2693,7 @@ for (const reloads of [false, true]) for (const what of ['comment', 'delete'] as
   page.net.hold = true
   page.change('issues', 'ISS-1', { title: 'New' })
   await turn(3)
-  page.change('projects', 'p-1', { name: 'n'.repeat(3_900_000) })
+  page.change('projects', 'p-1', { name: '語'.repeat(1_300_000) })
   await turn(3)
   if (what === 'comment') page.say('ISS-1', 'mine')
   else write(page, unwritten)
@@ -3022,5 +3023,171 @@ test('changes of another tab that can be read are still counted as such, also be
   const page = await openPage(seeded(), browser)
   browser.map.set(LEFT_KEY, JSON.stringify({ format: 1, changes: [theirsOf({ sheet: 'x' }), theirsOf({ id: 'two' })] }))
   assert.deepEqual([page.elsewhere(), page.elsewhere(['left'])], [true, false])
+  page.crash()
+})
+
+const keptIn = (browser: Browser) => browser.keep().flatMap(([, text]) => (JSON.parse(text) as { changes: Data[] }).changes)
+const roomFor = (browser: Browser, more: number) => { browser.full.total = [...browser.map.values()].join('').length + more }
+
+test('on a full device what is kept stays, a change that fits is added, one that does not is said once, and all are still sent', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const page = await openPage(server, browser)
+  page.net.hold = true
+  page.change('issues', 'ISS-1', { description: 'First'.repeat(60) })
+  await turn(3)
+  page.tick()
+  roomFor(browser, 260)
+  page.add('projects', { id: 'p-9', name: 'x'.repeat(300) })
+  page.change('issues', 'ISS-1', { status: 'done' })
+  await turn(3)
+  page.tick()
+  assert.deepEqual([keptIn(browser).map(change => Object.keys(change['data'] as Data)[0]), page.saidFull(), page.client.endsWithPage()], [['description', 'status'], 1, true])
+  page.change('projects', 'p-1', { name: 'y'.repeat(300) })
+  await turn(3)
+  page.tick()
+  assert.deepEqual([keptIn(browser).length, page.saidFull()], [2, 1])
+  page.net.hold = false
+  await turn(30)
+  assert.deepEqual([server.get('projects', 'p-9')?.['name'], server.get('projects', 'p-1')?.['name'], server.get('issues', 'ISS-1')?.['status']], ['x'.repeat(300), 'y'.repeat(300), 'done'])
+  page.tick()
+  assert.deepEqual([browser.keep(), page.client.endsWithPage()], [[], false])
+  page.net.hold = true
+  page.add('projects', { id: 'p-10', name: 'z'.repeat(2000) })
+  await turn(3)
+  page.tick()
+  assert.equal(page.saidFull(), 2)
+  page.crash()
+})
+
+test('a longer version of a description that does not fit leaves the one that is kept, until there is room', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const page = await openPage(server, browser)
+  page.net.hold = true
+  const said = () => keptIn(browser).map(change => String((change['data'] as Data)['description']).length)
+  page.change('issues', 'ISS-1', { description: 'a'.repeat(400) })
+  await turn(3)
+  page.tick()
+  roomFor(browser, 100)
+  page.change('issues', 'ISS-1', { description: 'a'.repeat(900) })
+  await turn(3)
+  page.tick()
+  assert.deepEqual([said(), page.saidFull()], [[400], 1])
+  browser.full.total = Infinity
+  page.tick()
+  page.change('projects', 'p-1', { status: 'done' })
+  await turn(3)
+  page.tick()
+  assert.deepEqual([said()[0], page.client.endsWithPage()], [900, false])
+  page.crash()
+})
+
+test('a comment on a new work item is not kept without that item', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const page = await openPage(server, browser)
+  page.net.hold = true
+  roomFor(browser, 500)
+  page.add('issues', { id: 'ISS-2', title: 'x'.repeat(600), status: 'backlog' })
+  page.say('ISS-2', 'short')
+  page.change('projects', 'p-1', { status: 'done' })
+  await turn(3)
+  page.tick()
+  assert.deepEqual(keptIn(browser).map(change => change['record']), ['p-1'])
+  page.crash()
+})
+
+test('waiting changes and drafts of one account take 2,000,000 characters together, what cannot be read included, and the documents are not counted', async () => {
+  const browser = makeBrowser()
+  const big = { [LEFT_KEY]: 'x'.repeat(1_000_000), 'legan.drafts.one.acct_1.composerDrafts.work': JSON.stringify({ composerDrafts: { work: 'y'.repeat(998_000) } }), 'legan.drafts.documents.acct_1.7': 'z'.repeat(1_000_000), 'legan.drafts.changes.acct_2.7': 'z'.repeat(1_000_000) }
+  for (const [key, text] of Object.entries(big)) browser.map.set(key, text)
+  const page = await openPage(seeded(), browser)
+  page.net.hold = true
+  page.change('issues', 'ISS-1', { title: 'Fits' })
+  page.add('projects', { id: 'p-9', name: 'x'.repeat(2000) })
+  await turn(3)
+  page.tick()
+  const own = browser.keep().filter(([key]) => !(key in big)).flatMap(([, text]) => (JSON.parse(text) as { changes: Data[] }).changes)
+  assert.deepEqual([own.map(change => change['record']), page.saidFull()], [['ISS-1'], 1])
+  for (const [key, text] of Object.entries(big)) assert.ok(browser.map.get(key) === text, key)
+  page.crash()
+})
+
+test('a list of a closed tab that found no room beside this tab’s goes from its old place once this tab has written it', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const first = await openPage(server, browser)
+  first.net.hold = true
+  first.change('issues', 'ISS-1', { title: 'Theirs' })
+  await turn(3)
+  first.close()
+  const [key, text] = browser.keep()[0]!
+  roomFor(browser, 150)
+  const page = await openPage(server, browser, { restore: false, hold: true })
+  page.change('projects', 'p-1', { name: 'Mine' })
+  await turn(3)
+  await page.keep()
+  await turn(3)
+  page.tick()
+  assert.deepEqual([browser.map.get(key), page.elsewhere()], [text, true])
+  browser.full.total = Infinity
+  page.change('issues', 'ISS-1', { status: 'done' })
+  await turn(3)
+  page.tick()
+  assert.deepEqual([browser.map.has(key), page.elsewhere(), keptIn(browser).length], [false, false, 3])
+  page.crash()
+})
+
+for (const between of ['nothing', 'an edit by someone else'] as const) test(`a list that found no room and is taken by two open tabs is saved once, with ${between} between their requests`, async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const left = await openPage(server, browser)
+  left.net.hold = true
+  left.change('issues', 'ISS-1', { title: 'Theirs', status: 'done' })
+  left.add('issues', { id: 'ISS-2', title: 'Made', status: 'backlog' })
+  left.say('ISS-1', 'said')
+  await turn(3)
+  left.close()
+  const [key, text] = browser.keep()[0]!
+  const ids = (JSON.parse(text) as { changes: Data[] }).changes.map(change => String(change['id']))
+  const before = server.log.length
+  roomFor(browser, 150)
+  const pages: Page[] = []
+  for (const name of ['One', 'Two']) {
+    const page = await openPage(server, browser, { restore: false, hold: true })
+    page.change('projects', 'p-1', { name })
+    await turn(3)
+    await page.keep()
+    await turn(3)
+    page.tick()
+    assert.equal(browser.map.get(key), text)
+    pages.push(page)
+  }
+  browser.full.total = Infinity
+  for (const page of pages) {
+    page.net.hold = false
+    await turn(60)
+    page.tick()
+    if (between !== 'nothing' && page === pages[0]) server.theirs('issues', 'ISS-1', { title: 'Newer' })
+  }
+  const sent = pages.map(page => page.posts.flat().map(({ mutationId }) => mutationId).filter(id => ids.includes(id)).sort())
+  assert.deepEqual(sent, [ids.slice().sort(), ids.slice().sort()])
+  assert.deepEqual(ids.map(id => server.log.slice(before).filter(change => change.id === id).length), ids.map(() => 1))
+  assert.deepEqual([server.get('issues', 'ISS-1')?.['title'], server.get('issues', 'ISS-1')?.['status'], server.get('issues', 'ISS-2')?.['title'], saidOn(server, 'ISS-1')], [between === 'nothing' ? 'Theirs' : 'Newer', 'done', 'Made', ['said']])
+  assert.deepEqual(pages.map(page => [page.client.pendingCount(), page.questions().filter(({ record }) => record !== 'p-1')]), [[0, []], [0, []]])
+  assert.equal(browser.map.has(key), false)
+  for (const page of pages) page.crash()
+})
+
+test('a write that is refused because the account logged out is not said to be a full device', async () => {
+  const browser = makeBrowser()
+  const page = await openPage(seeded(), browser)
+  page.net.hold = true
+  browser.storage.setItem = () => { throw new Error('This account logged out here.') }
+  page.change('issues', 'ISS-1', { title: 'New' })
+  await turn(3)
+  page.tick()
+  assert.equal(page.saidFull(), 0)
   page.crash()
 })

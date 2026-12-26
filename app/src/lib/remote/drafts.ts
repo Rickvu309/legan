@@ -2,7 +2,7 @@ import { ONE_WRITER, PREFIX, keysOf } from './device.ts'
 import { OWNERS, REST } from './owners.ts'
 import type { TabLocks } from './tabs.ts'
 import type { Data } from './records.ts'
-import { SLICES, VALID, asideOf, isData, isPastMost, isUnread, keyOf, olderOf, printOf, putText, rawOlder, read, readDraft, readDrafts, unreadOwn } from './stored.ts'
+import { SLICES, VALID, asideOf, isData, isFull, isPastMost, isUnread, keyOf, olderOf, printOf, putText, rawOlder, read, readDraft, readDrafts, unreadOwn } from './stored.ts'
 import type { DraftStorage, Slice } from './stored.ts'
 
 export { LEFT_MARK, PREFIX } from './device.ts'
@@ -49,8 +49,6 @@ const parsed = (text: string | null): unknown => {
 }
 
 export const hasAside = (storage: DraftStorage, account: string): boolean => keysOf(storage).some(key => key.startsWith(asideOf(account)))
-
-const isFull = (error: unknown): boolean => /quota/i.test(String((error as { name?: unknown } | null)?.name))
 
 function setBeside(storage: DraftStorage, account: string, slice: Slice, id: string, text: string, instead: string): string | null {
   const key = `${asideOf(account)}${printOf(text)}.${slice}.${id}`

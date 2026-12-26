@@ -7,7 +7,7 @@ import { changedList, doesNothing, entriesOf, listChange, saidIn, unsaid, withou
 import type { Entry, Said } from './lists.ts'
 import { belongsTo, groupOf, isKeptIssue, isNewIssue, namedIn, renumbered, staying, withoutIssue } from './newIssues.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
-import { FORMAT, KEPT_PREFIX, isData, isKept } from './stored.ts'
+import { FORMAT, KEPT_PREFIX, isData, isFull, isKept, putText } from './stored.ts'
 import type { AskKind, AskedChange, KeptChange, Unsaid } from './stored.ts'
 
 export { FORMAT, KEPT_PREFIX, isKept } from './stored.ts'
@@ -52,6 +52,7 @@ export type KeptOptions = {
   tell?: (asks: AskedChange[]) => void
   tab?: string
   watch?: (fn: (key: string) => void) => () => void
+  onFull?: () => void
   delay?: number
   later?: (fn: () => void, ms: number) => () => void
 }
@@ -147,7 +148,7 @@ function newKeys(fn: (key: string) => void) {
   return () => globalThis.removeEventListener?.('storage', hear)
 }
 
-export function keepChanges(queue: Queue, { storage, account, locks = null, tell = () => {}, tab = crypto.getRandomValues(new Uint32Array(3)).join('-'), watch = newKeys, delay = 300, later = laterTimer }: KeptOptions) {
+export function keepChanges(queue: Queue, { storage, account, locks = null, tell = () => {}, tab = crypto.getRandomValues(new Uint32Array(3)).join('-'), watch = newKeys, onFull = () => {}, delay = 300, later = laterTimer }: KeptOptions) {
   const { server, echoed, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, pendingView, goneAfter, enqueue, flush: send, landed, keyOf, rk, same } = queue
   const prefix = `${KEPT_PREFIX}${account}.`
   const mine = prefix + tab
@@ -159,6 +160,10 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
   let stopped = false
   let release: (() => void) | null = null
   const asks: KeptChange[] = []
+  const standsFor = new Map<string, string[]>()
+  const owed = new Set<string>()
+  let full = false
+  let saidFull = false
 
   function beforeOf(entry: PendingEntry): Data | null {
     let before = isNewIssue(entry) ? null : entry.made ? entry.made.over : server.get(entry.rk)?.deleted ? null : server.get(entry.rk)?.data ?? null
@@ -212,25 +217,30 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     const text = changes.length ? JSON.stringify({ format: FORMAT, changes }) : ''
     if (text === written) return true
     try {
-      if (text) storage.setItem(mine, text)
+      if (text) putText(storage, account, mine, text)
       else storage.removeItem(mine)
       written = text
       return true
-    } catch {
+    } catch (error) {
+      full = isFull(error)
       return false
     }
   }
 
   function waiting(): KeptChange[] {
     let list: KeptChange[] = []
+    standsFor.clear()
     const fresh = new Set(pending.filter(isNewIssue).map(e => e.rk))
     for (const e of pending) {
       if (e.m.op === 'delete' && fresh.has(e.rk)) list = withoutIssue(list, e.m.id)
       if (e.m.op === 'delete') list = list.filter(item => !((item.collection === e.m.collection && item.record === e.m.id) || (NOTES.includes(item.collection) && (item.record === e.m.id || item.data['issue'] === e.m.id))))
       else if (!over.has(e)) for (const item of [itemOf(e) ?? []].flat().map(one => leftOf(e, one)).filter(one => !saysNothing(one))) {
         const last = list.findLastIndex(one => one.collection === item.collection && one.record === item.record)
-        if (last >= 0 && replaces(item, list[last]!)) list.push(inPlaceOf(item, list.splice(last, 1)[0]!))
-        else list.push(item)
+        if (last >= 0 && replaces(item, list[last]!)) {
+          const [before] = list.splice(last, 1) as [KeptChange]
+          standsFor.set(item.id, [before.id, ...(standsFor.get(before.id) ?? [])])
+          list.push(inPlaceOf(item, before))
+        } else list.push(item)
       }
     }
     return list
@@ -241,14 +251,53 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     cancel = null
     if (stopped) return false
     const changes = [...asks, ...waiting()]
-    return write(changes) || write(changes.filter(item => asked(item))) || write(changes.filter(item => asked(item) && !hasLong(item.data)))
+    const all = write(changes)
+    if (all) for (const key of owed) shed(key)
+    const kept = all || addWhatFits(changes)
+    if (!kept && full && !saidFull) onFull()
+    saidFull = !kept && full
+    return kept
+  }
+
+  function addWhatFits(changes: KeptChange[]): boolean {
+    const at = new Map(changes.flatMap((item, i) => [item.id, ...(standsFor.get(item.id) ?? [])].map(id => [id, i] as const)))
+    const there = new Set([...owed].flatMap(read).map(({ id }) => id))
+    const lost = new Set<string>()
+    let list = read(mine).filter(({ id }) => at.has(id))
+    let least = Infinity
+    if (!write(list)) return false
+    for (const item of [...changes.filter(asked), ...changes.filter(item => !asked(item))]) {
+      const place = at.get(item.id)
+      const before = list.filter(({ id }) => at.get(id) === place)
+      const more = JSON.stringify(item).length - before.reduce((sum, one) => sum + JSON.stringify(one).length, 0)
+      if (there.has(item.id)) continue
+      const next = [...list.filter(one => !before.includes(one)), item].sort((a, b) => at.get(a.id)! - at.get(b.id)!)
+      if (![...lost].some(record => about(item, record)) && more < least && write(next)) {
+        list = next
+        continue
+      }
+      least = Math.min(least, Math.max(more, 1))
+      if (!before.length && isNew(item)) lost.add(item.record)
+    }
+    return changes.every((item, i) => there.has(item.id) || list.some(one => one.id === item.id && at.get(one.id) === i && same(one, item)))
+  }
+
+  function shed(key: string) {
+    const saved = savedAt(key)
+    if (!saved) return
+    const unread = saved.changes.filter(change => !isKept(change))
+    try {
+      if (unread.length) storage.setItem(key, JSON.stringify({ ...saved, changes: unread }))
+      else storage.removeItem(key)
+      owed.delete(key)
+    } catch {}
   }
 
   const keepsWhole = (entry: PendingEntry): boolean => over.has(entry) || (entry.list ? !entry.list.did.changed.length || doesNothing(withoutGone(entry.list.did, goneAfter(entry))) : !!itemOf(entry))
 
   function keepsAll(): boolean {
     const changes = pending.filter(e => (!e.quiet || e.again) && e.m.collection !== ORDER)
-    return changes.every(keepsWhole) && save() && read(mine).length === [...asks, ...waiting()].length
+    return changes.every(keepsWhole) && save()
   }
 
   function note() {
@@ -542,17 +591,19 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     const saved = savedAt(key)
     if (stopped || text === null || !saved) return
     const changes = saved.changes.filter(isKept)
-    const unread = saved.changes.filter(change => !isKept(change))
-    if (!changes.length && unread.length) return
+    if (!changes.length && saved.changes.length) return
     if (changes.length) adopt(changes)
+    const own = storage.getItem(mine)
+    shed(key)
+    if (write([...asks, ...waiting()])) return
     try {
-      if (unread.length) storage.setItem(key, JSON.stringify({ ...saved, changes: unread }))
-      else storage.removeItem(key)
-    } catch {}
-    if (save()) return
-    try {
+      if (own === null) storage.removeItem(mine)
+      else storage.setItem(mine, own)
       storage.setItem(key, text)
     } catch {}
+    written = own ?? ''
+    owed.add(key)
+    note()
   }
 
   for (const { k, data, at } of edits.splice(0)) made(k, data, at)

@@ -72,6 +72,8 @@ export function rawOlder(storage: DraftStorage, account: string): Data {
   return isData(saved) ? saved : {}
 }
 
+export const isFull = (error: unknown): boolean => /quota/i.test(String((error as { name?: unknown } | null)?.name))
+
 export const MOST_TEXT = 2_000_000
 
 class PastMost extends Error {
