@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { buffer } from 'node:stream/consumers'
 import { test } from 'node:test'
 import type { AccountId, FileId } from '../../platform/index.ts'
+import { testSignIn } from '../identity/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { claimedRun, setup } from './testing/setup.ts'
 
@@ -184,4 +185,32 @@ test('equal files sent at the same moment end as one copy, and all get the same 
   }
   assert.equal((await s.listed()).length, 10)
   assert.ok(s.removed.length > 0, 'no two of the equal files met')
+})
+
+test('an upload under the key of a result file stays a file of its own, and the job lists the words of the runner', async () => {
+  const s = await runner()
+  const { accountId, cookie } = await testSignIn(s.app, s.platform)
+  const { token } = await s.pair(accountId)
+  await s.start(accountId)
+  const [spec] = await s.claim(token)
+  assert.ok(spec)
+  const idempotencyKey = `runs:artifact:${spec.id}:${sha('report.md')}:${sha('The report')}`
+  const upload = async () => {
+    const form = new FormData()
+    form.set('file', new Blob(['Other words']), 'mine.md')
+    const res = await s.app.request('/api/files', { method: 'POST', headers: { origin: s.platform.config.siteOrigin, cookie, 'idempotency-key': idempotencyKey }, body: form })
+    assert.equal(res.status, 201)
+    return ((await res.json()) as { id: FileId }).id
+  }
+  const words = async (id: FileId) => (await buffer((await s.files.open(accountId, id))!.stream)).toString()
+  const mine = await upload()
+  assert.equal(await upload(), mine)
+  const sent = await s.send('The report', { by: { token, spec } })
+  assert.equal(sent.sha256, sha('The report'))
+  assert.notEqual(sent.fileId, mine)
+  assert.equal((await s.files.put(accountId, { name: 'report.md', body: Buffer.from('The report'), source: 'run', idempotencyKey })).id, sent.fileId, 'the upload named the key of the result file')
+  assert.equal((await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'Done.', files: [sent.fileId] }])).status, 200)
+  assert.deepEqual((await s.runs.get(accountId, spec.id))?.files, [{ fileId: sent.fileId, path: 'report.md' }])
+  assert.deepEqual([await words(sent.fileId as FileId), await words(mine)], ['The report', 'Other words'])
+  assert.deepEqual(readdirSync(join(s.platform.config.filesDir, accountId)).toSorted(), [mine, sent.fileId].toSorted())
 })
