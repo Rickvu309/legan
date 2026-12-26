@@ -573,8 +573,8 @@ export const LongNameAndLongText: Story = {
   play: async ({ canvasElement }) => {
     const menu = within(canvasElement).getByRole('menu', { name: 'Files' })
     const [long, old] = within(menu).getAllByRole('menuitem')
-    const label = long!.querySelector<HTMLElement>('.menu-item-label')!
-    const text = long!.querySelector<HTMLElement>('.menu-trail-text')!
+    const label = within(long!).getByText(LONG_TEXTS[0]!.label)
+    const text = within(long!).getByText(LONG_TEXTS[0]!.trail)
     const { paddingLeft, paddingRight } = getComputedStyle(long!)
     const row = long!.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)
     await expect(Math.abs(text.offsetWidth - row * 0.4), 'the text keeps 40% of the row').toBeLessThanOrEqual(1)
@@ -583,7 +583,7 @@ export const LongNameAndLongText: Story = {
       await userEvent.hover(part)
       await expect(part.title).toBe(part.textContent)
     }
-    await expect(whole(old!.querySelector('.menu-trail-text')!)).toBe(true)
+    await expect(whole(within(old!).getByText(LONG_TEXTS[1]!.trail))).toBe(true)
     await expect(old!.offsetHeight, 'a row with one line keeps its height').toBe(32)
   },
 }
