@@ -554,6 +554,70 @@ test('a local edit still waiting to be sent survives a remote change to the same
   assert.deepEqual(server.records.get('projects/p').data, { id: 'p', name: 'Mine', lead: 'y' })
 })
 
+for (const collection of ['projects', 'issues'] as const) {
+  test(`removing a field from ${collection} during replay keeps the lead another person just set`, async () => {
+    const server = fakeServer()
+    server.mutate([{ mutationId: 'seed', op: 'put', collection, id: 'p', data: { id: 'p', name: 'A', lead: 'x', pinned: true } }])
+    const EventSource = heldReady(server)
+    EventSource.hold = true
+    const clock = fakeLater()
+    const { client, store } = open({ ...server, EventSource }, fakeStore(base()), { defaults: () => ({}), later: clock.later })
+    await client.start()
+    server.mutate([{ mutationId: 'edit', op: 'patch', collection, id: 'p', data: { lead: 'y' } }])
+    await tick()
+    const { pinned, ...unpinned } = store.getState()[collection][0]!
+    assert.equal(pinned, true)
+    store.update({ [collection]: [unpinned] })
+    EventSource.release()
+    await settled(client)
+    assert.deepEqual(server.calls.mutations.flat().map(m => [m.op, m.data.lead]), [['put', 'y']])
+    assert.deepEqual(server.records.get(`${collection}/p`).data, { id: 'p', name: 'A', lead: 'y' })
+    assert.deepEqual(store.getState()[collection], [{ id: 'p', name: 'A', lead: 'y' }])
+    client.stop()
+  })
+}
+
+test('issue replay keeps order and untouched rows, including multiple events in the same turn', async () => {
+  const server = fakeServer()
+  server.mutate([
+    { mutationId: 'a', op: 'put', collection: 'issues', id: 'a', data: { id: 'a', title: 'First' } },
+    { mutationId: 'b', op: 'put', collection: 'issues', id: 'b', data: { id: 'b', title: 'Second' } },
+    { mutationId: 'order', op: 'put', collection: 'storeOrder', id: 'issues', data: { ids: ['b', 'a'] } },
+  ])
+  const EventSource = heldReady(server)
+  EventSource.hold = true
+  const { client, store } = open({ ...server, EventSource }, fakeStore(base()), { defaults: () => ({}) })
+  await client.start()
+  const original = store.getState().issues
+  const patch = (id: string, title: string): Sent => ({ mutationId: title, op: 'patch', collection: 'issues', id, data: { title } })
+  server.mutate([patch('a', 'A')])
+  await tick()
+  const edited = store.getState().issues
+  assert.equal(original[1]?.title, 'First')
+  assert.equal(edited[0], original[0])
+  assert.equal(edited[1]?.title, 'A')
+  server.mutate([{ ...patch('a', 'A'), mutationId: 'same' }])
+  await tick()
+  assert.equal(store.getState().issues, edited)
+  server.mutate([patch('b', 'B'), patch('a', 'A2')])
+  await tick()
+  assert.deepEqual(store.getState().issues.map(issue => issue.title), ['B', 'A2'])
+  server.mutate([patch('a', 'A3'), { mutationId: 'again', op: 'put', collection: 'storeOrder', id: 'issues', data: { ids: ['a', 'b', 'a'] } }])
+  await tick()
+  server.mutate([patch('a', 'A4')])
+  await tick()
+  assert.deepEqual(store.getState().issues.map(issue => issue.title), ['A4', 'B', 'A4'])
+  server.mutate([{ mutationId: 'missing', op: 'put', collection: 'issues', id: 'b', data: { title: 'Without id' } }])
+  await tick()
+  assert.deepEqual(store.getState().issues[1], { id: 'b', title: 'Without id' })
+  server.mutate([{ mutationId: 'wrong', op: 'put', collection: 'issues', id: 'b', data: { id: 'other', title: 'Mismatched' } }])
+  await tick()
+  assert.equal(store.getState().issues[1]?.id, 'other')
+  assert.equal(client.cursor, 12)
+  assert.equal(server.calls.mutations.length, 0)
+  client.stop()
+})
+
 test('a dropped stream reconnects from its cursor with backoff, and a resync reloads the snapshot', async () => {
   const server = fakeServer()
   const { client, store, sleeps } = open(server)
