@@ -795,7 +795,7 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
     }
     case 'done': {
       Object.assign(row, { result_text: str(event['text'], 200_000) ?? '', result_files: listed(event['files']), unchecked: event['unchecked'] === true, cost_usd: num(event['costUsd']), duration_ms: num(event['durationMs']) })
-      const result = row.work && workResult(row.work, event, id => files.has(id))
+      const result = row.work && workResult(row.work, event, id => files.has(id), now)
       if (result && !('tested' in result)) Object.assign(row, 'evidence' in result ? { evidence: result.evidence, said: row.work && saidBy(row.work, event) } : 'checked' in result ? { checked: result.checked } : { pull_request: result.pullRequest })
       return end('done')
     }
@@ -829,9 +829,9 @@ function withChoices(event: IncomingEvent): IncomingEvent {
   return { ...event, text, ...(listed.length > 1 && { choices: listed }) }
 }
 
-function readable(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>): IncomingEvent {
+function readable(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, now: Date): IncomingEvent {
   const isUploaded = (id: string) => files.has(id)
-  const unreadable = (row.work && event.type === 'done' && !workResult(row.work, event, isUploaded))
+  const unreadable = (row.work && event.type === 'done' && !workResult(row.work, event, isUploaded, now))
     || (event.type === 'testPlan' && !(row.work && plannedBy(row.work, row.tests, event)))
     || (event.type === 'testResult' && !ranBy(row.tests, event, isUploaded))
   const cost = num(event['costUsd']) !== null && { costUsd: event['costUsd'] }
@@ -2427,7 +2427,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       for (const given of heard) {
         if (closed) break
         if (ended) throw new HttpError(422, 'events_after_end', 'A batch may not carry events after the run ended.')
-        const event = readable(row, given, files)
+        const event = readable(row, given, files, now)
         fresh.push(event)
         const outcome = apply(row, event, files, now, aside)
         ended = outcome.ended

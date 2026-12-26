@@ -8,7 +8,7 @@ type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
 
 export const ComputersPlace = createContext<ComputersAt>({ list: '', one: () => '' })
 
-const AGENT_PROBLEM: Record<string, string> = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed', outdated: 'Needs an update', own_folder: 'Wrong folder', legan_folder: 'Wrong folder', system_folder: 'Wrong folder' }
+const AGENT_PROBLEM: Record<string, string> = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed', outdated: 'Needs an update', own_folder: 'Wrong folder', legan_folder: 'Wrong folder', system_folder: 'Wrong folder', codex_folder: 'Wrong folder' }
 
 export const problemWords = (problem: string): string => Object.hasOwn(AGENT_PROBLEM, problem) ? AGENT_PROBLEM[problem]! : 'Not ready'
 
