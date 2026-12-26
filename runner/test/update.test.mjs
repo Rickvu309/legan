@@ -280,16 +280,34 @@ test('a downloaded version that gives no answer in time is tried once more, and 
   assert.deepEqual([asked, current(), lines.length], [['/runner/manifest.json'], '0.0.1', 2])
 })
 
+const HANDED = ['LEGAN_HOME', 'HOME', 'USERPROFILE', 'SystemRoot', '__CF_USER_TEXT_ENCODING']
+const ADDED_BY_WINDOWS = ['HOMEDRIVE', 'HOMEPATH', 'LOGONSERVER', 'PATH', 'SYSTEMDRIVE', 'TEMP', 'USERDOMAIN', 'USERNAME', 'WINDIR']
+const PLANTED = ['LEGAN_SETUP', 'LEGAN_CODE', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CODEX_API_KEY', 'CLAUDE_CODE_SESSION_ID']
+
+function plant(t) {
+  const before = { ...process.env }
+  t.after(() => { for (const name of PLANTED) if (Object.hasOwn(before, name)) process.env[name] = before[name]; else delete process.env[name] })
+  const planted = Object.fromEntries(PLANTED.map(name => [name, `made-up value of ${name}`]))
+  Object.assign(process.env, planted)
+  return planted
+}
+
 test('a version is tried in an empty folder of its own, and learns nothing about the runner that tries it', async t => {
   const { again, publish, current, dir } = await hinted(t)
   const said = join(dir, 'said.json')
+  const planted = plant(t)
   publish('9.0.0', `import { readdirSync, writeFileSync } from 'node:fs'
-writeFileSync(${JSON.stringify(said)}, JSON.stringify({ names: Object.keys(process.env), home: process.env.LEGAN_HOME, at: process.cwd(), held: readdirSync('.') }))
+const all = Object.values(process.env)
+const values = Object.entries(${JSON.stringify(planted)}).filter(([, value]) => all.some(one => one.includes(value))).map(([name]) => name)
+writeFileSync(${JSON.stringify(said)}, JSON.stringify({ names: Object.keys(process.env), values, home: process.env.LEGAN_HOME, at: process.cwd(), held: readdirSync('.') }))
 console.log('9.0.0')`)
   assert.equal(await again().takeNow(), true)
   assert.equal(current(), '9.0.0')
-  const { names, home, at, held } = JSON.parse(readFileSync(said, 'utf8'))
-  assert.deepEqual(names.filter(name => !['LEGAN_HOME', 'HOME', 'USERPROFILE', 'SystemRoot', '__CF_USER_TEXT_ENCODING'].includes(name)), [])
+  const { names, values, home, at, held } = JSON.parse(readFileSync(said, 'utf8'))
+  assert.deepEqual(names.filter(name => PLANTED.includes(name.toUpperCase())), [])
+  assert.deepEqual(values, [])
+  const known = process.platform === 'win32' ? [...HANDED, ...ADDED_BY_WINDOWS] : HANDED
+  assert.deepEqual(names.filter(name => !known.includes(name)), [])
   assert.deepEqual([at.split(/[\\/]/).at(-1), held], [home.split(/[\\/]/).at(-1), []])
   assert.equal(existsSync(home), false)
 })
