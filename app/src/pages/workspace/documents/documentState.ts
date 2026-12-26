@@ -1,7 +1,8 @@
-import type { DeletedDocument, Doc, DocAccessRole, DocumentAccess, LibraryItem, LibraryKind, Project, Team } from '../../../../../shared/index.ts'
+import type { Block, DeletedDocument, Doc, DocAccessRole, DocumentAccess, LibraryItem, LibraryKind, Project, Team } from '../../../../../shared/index.ts'
 import type { AppState } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
 import { availableTeam } from '../../../lib/teamState.ts'
+import { recentlyEdited } from './documentDates.ts'
 
 type Placed = Pick<Doc, 'access' | 'visibility' | 'draft'> & { owner?: Doc['owner'] | undefined }
 
@@ -22,6 +23,17 @@ export function documentRole(doc: Placed, me: string | null | undefined): DocAcc
   if (doc.visibility === 'Only you' || doc.draft) return null
   if (!doc.access) return 'Can edit'
   return doc.visibility === 'Workspace' ? 'Can view' : null
+}
+
+type LinkBlock = Extract<Block, { type: 'issue' | 'doc' }>
+
+export function linkedName(s: Pick<AppState, 'documents' | 'issues' | 'session'>, { type, ref }: Pick<LinkBlock, 'type' | 'ref'>): string {
+  if (type === 'issue') {
+    const issue = s.issues.find(one => one.id === ref)
+    return issue ? `${issue.id} ${issue.title}` : 'An issue you can’t open'
+  }
+  const doc = s.documents.find(one => one.id === ref)
+  return doc && documentRole(doc, s.session.me) ? doc.title || 'Untitled' : 'A document you can’t open'
 }
 
 export function documentScope(query: { scope?: string; team?: string | null }, teams: readonly Pick<Team, 'id' | 'name' | 'joined' | 'archived'>[], access?: DocumentAccess): Scope {
@@ -51,6 +63,15 @@ export function canAssign(s: AssignState, teamId?: string | null): boolean {
 export function agentDocument(s: AssignState & Pick<AppState, 'projects'>, doc: Doc): boolean {
   const team = documentTeam(doc, s.projects)
   return !!documentRole(doc, s.session.me) && canAssign(s, team)
+}
+
+type Titled = Placed & Pick<Doc, 'id' | 'title'> & Parameters<typeof recentlyEdited>[0][number]
+
+export const linksTo = (doc: Pick<Doc, 'id' | 'title'>, link: string): boolean => link === doc.id || link === doc.title
+
+export const linkedDocument = <D extends Titled>(documents: readonly D[], link: string, me: string | null | undefined): D | undefined => {
+  const named = documents.find(doc => doc.id === link)
+  return recentlyEdited((named ? [named] : documents.filter(doc => doc.title === link)).filter(doc => documentRole(doc, me)))[0]
 }
 
 export const canLinkFromHome = (doc: Pick<Doc, 'draft' | 'visibility'>): boolean => !doc.draft && doc.visibility !== 'Only you'
@@ -87,8 +108,6 @@ export function documentsForTab({ documents, library, projects, me, place = () =
   if (tab === 'shared') return available.filter(doc => doc.owner !== me && doc.access?.some(entry => entry.person === me))
   return available.filter(doc => !doc.unlisted || doc.viewed || doc.pinned || doc.touched)
 }
-
-export const activityTime = (doc: Pick<Doc, 'viewed' | 'touched'>): number => Math.max(doc.viewed || 0, doc.touched || 0)
 
 const retention = 30 * 24 * 60 * 60 * 1000
 

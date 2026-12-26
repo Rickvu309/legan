@@ -39,12 +39,29 @@ export const isFile = path => {
   }
 }
 
-export function closure(root, start, seen = new Set()) {
-  if (seen.has(start) || !isFile(join(root, start))) return seen
+const once = make => {
+  const kept = new Map()
+  return key => {
+    if (!kept.has(key)) kept.set(key, make(key))
+    return kept.get(key)
+  }
+}
+
+function treeOf(root) {
+  const file = once(path => isFile(join(root, path)))
+  const folder = once(path => isFolder(join(root, path)))
+  const text = once(path => readFileSync(join(root, path), 'utf8'))
+  const imports = once(path => [...text(path).matchAll(IMPORT)].map(([, spec]) => normalize(join(dirname(path), spec))))
+  const folders = once(path => [...new Set([...text(path).matchAll(FOLDER)].flatMap(([, literal]) => [dirname(path), ''].map(base => normalize(join(base, literal)))))]
+    .filter(found => !found.startsWith('..') && found !== '.' && folder(found)))
+  return { file, text, imports, folders }
+}
+
+export function closure(root, start, seen = new Set(), tree = treeOf(root)) {
+  if (seen.has(start) || !tree.file(start)) return seen
   seen.add(start)
   if (!/\.(mjs|js)$/.test(start)) return seen
-  const text = readFileSync(join(root, start), 'utf8')
-  for (const [, spec] of text.matchAll(IMPORT)) closure(root, normalize(join(dirname(start), spec)), seen)
+  for (const path of tree.imports(start)) closure(root, path, seen, tree)
   return seen
 }
 
@@ -56,26 +73,21 @@ function subject(test, group) {
   return dir === 'ci' ? own : [...own, `${dir}/`]
 }
 
-export function coverage(root, test, group) {
-  const files = closure(root, test)
-  const text = readFileSync(join(root, test), 'utf8')
-  for (const [, literal] of text.matchAll(LITERAL)) {
+export function coverage(root, test, group, tree = treeOf(root)) {
+  const files = closure(root, test, new Set(), tree)
+  for (const [, literal] of tree.text(test).matchAll(LITERAL)) {
     for (const base of [dirname(test), '']) {
       const path = normalize(join(base, literal))
-      if (!path.startsWith('..') && isFile(join(root, path))) closure(root, path, files)
+      if (!path.startsWith('..') && tree.file(path)) closure(root, path, files, tree)
     }
   }
   const folders = new Set()
   const trees = new Set()
   for (const module of files) {
     if (!/\.(mjs|js)$/.test(module)) continue
-    for (const [, literal] of readFileSync(join(root, module), 'utf8').matchAll(FOLDER)) {
-      for (const base of [dirname(module), '']) {
-        const path = normalize(join(base, literal))
-        if (path.startsWith('..') || path === '.' || !isFolder(join(root, path))) continue
-        if (GROUPS.some(g => path.startsWith(g.folder))) folders.add(path + '/')
-        else trees.add(path + '/')
-      }
+    for (const path of tree.folders(module)) {
+      if (GROUPS.some(g => path.startsWith(g.folder))) folders.add(path + '/')
+      else trees.add(path + '/')
     }
   }
   return { covers: [...files, ...folders, ...subject(test, group)], trees: [...trees] }
@@ -84,13 +96,13 @@ export function coverage(root, test, group) {
 const covers = (entries, path) => entries.some(entry => entry.endsWith('/') ? path.startsWith(entry) : path === entry)
 
 export function testMap(root) {
-  return GROUPS.map(group => ({ ...group, tests: group.globs.flatMap(glob => expand(root, glob)).map(test => ({ test, ...coverage(root, test, group) })) }))
+  const tree = treeOf(root)
+  return GROUPS.map(group => ({ ...group, tests: group.globs.flatMap(glob => expand(root, glob)).map(test => ({ test, ...coverage(root, test, group, tree) })) }))
 }
 
-export function selectTests(root, paths, reshaped = []) {
+export function selectTests(root, paths, reshaped = [], map = testMap(root)) {
   const picked = new Set()
   const why = []
-  const map = testMap(root)
   for (const path of reshaped) {
     if (GROUPS.some(g => path.startsWith(g.folder))) continue
     const walkers = map.flatMap(group => group.tests).filter(t => t.trees.some(tree => path.startsWith(tree))).map(t => t.test)
@@ -112,6 +124,8 @@ export function selectTests(root, paths, reshaped = []) {
 }
 
 export const TEST_GLOBS = GROUPS.flatMap(group => group.globs)
+
+export const testFiles = root => [...new Set(TEST_GLOBS.flatMap(glob => expand(root, glob)))]
 
 if (import.meta.main) {
   const root = join(import.meta.dirname, '..')

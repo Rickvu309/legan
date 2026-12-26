@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ApiError, FILE_REFUSALS, createApi, fileNameOf, newRequestId } from './api.ts'
+import { ApiError, createApi, fileNameOf, newRequestId } from './api.ts'
 import type { WithRequestId } from './api.ts'
 import { followRun } from './follow.ts'
 import type { FollowApi, RunEvent } from './follow.ts'
@@ -217,7 +217,6 @@ test('every named file refusal arrives as its code, a dropped upload is a networ
   const api = createApi({ XMLHttpRequest: FakeXhr as unknown as typeof XMLHttpRequest, onSignedOut: () => { left++ } })
   let left = 0
   for (const [status, code] of [[413, 'file_too_large'], [400, 'file_empty'], [415, 'file_type_unsupported'], [400, 'too_many_files']] as const) {
-    assert.ok(FILE_REFUSALS.includes(code))
     FakeXhr.script = xhr => {
       xhr.status = status
       xhr.responseText = JSON.stringify({ error: { code, message: 'no' } })

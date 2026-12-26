@@ -5,13 +5,14 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
 import { type Module, type RunId } from '../../platform/index.ts'
-import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, outboxState, testApp } from '../../platform/testing/index.ts'
 import { files } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
-import { machines, type MachinesHandle } from '../machines/index.ts'
+import { machines, setPollHold, type MachinesHandle } from '../machines/index.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { decks } from '../decks/index.ts'
@@ -19,6 +20,7 @@ import { documents } from './index.ts'
 import type { VersionSummary } from './versions.ts'
 
 const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
+const POLL_HOLD_MS = 25_000
 
 function agentScript(calls: string): string {
   return `#!${process.execPath}
@@ -51,9 +53,9 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
 `
 }
 
-async function until(check: () => Promise<boolean> | boolean, label: string, ms = 20_000) {
+async function until(check: () => Promise<boolean> | boolean, label: string, ms = 20_000, seen: () => Promise<string> | string = () => '') {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 50))) if (await check()) return
-  throw new Error(`Timed out waiting for ${label}`)
+  throw new Error(`Timed out waiting for ${label}${await seen()}`)
 }
 
 test('the real runner edits report.md for a document and the result lands in the document with the old text kept', async t => {
@@ -72,6 +74,9 @@ test('the real runner edits report.md for a document and the result lands in the
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const dir = mkdtempSync(join(tmpdir(), 'legan-docs-real-'))
   const children: Array<ReturnType<typeof spawn>> = []
+  const loop = monitorEventLoopDelay()
+  loop.enable()
+  t.after(() => loop.disable())
   const calls = join(dir, 'claude.calls')
   t.after(async () => {
     for (const child of children) child.kill('SIGKILL')
@@ -91,7 +96,7 @@ test('the real runner edits report.md for a document and the result lands in the
   const claude = join(dir, 'claude')
   writeFileSync(claude, agentScript(calls))
   chmodSync(claude, 0o755)
-  const env = { PATH: process.env['PATH'] ?? '', LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
+  const env = { PATH: process.env['PATH'] ?? '', HOME: dir, LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
   const cli = (args: string[]) => {
     const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     children.push(child)
@@ -106,8 +111,11 @@ test('the real runner edits report.md for a document and the result lands in the
   const { code } = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: browser.headers })).json()) as { code: string }
   const pair = cli(['pair', code, '--server', url, '--name', 'CI computer'])
   assert.equal(await pair.exited, 0, pair.output())
+  setPollHold(platform, 1000)
   const runner = cli(['start'])
   await until(async () => (await handles.machines.list(accountId))?.[0]?.status === 'online', 'the runner to come online')
+  await until(async () => !!(await handles.machines.list(accountId))?.[0]?.lookedAt, 'the runner to finish its first look at the computer')
+  setPollHold(platform, POLL_HOLD_MS)
 
   const body = [{ type: 'h', level: 1, id: 'b1', text: 'Báo cáo thuê văn phòng' }, { type: 'p', id: 'b2', text: 'Văn phòng ở Hà Nội.' }]
   const put = await app.request('/api/sync/mutations', {
@@ -123,7 +131,7 @@ test('the real runner edits report.md for a document and the result lands in the
   const asked = await app.request('/api/documents/doc-1/ask', { method: 'POST', headers: browser.headers, body: JSON.stringify({ requestId: 'real-doc-1', sessionId: 'ses-doc', message: 'Thêm phần chi phí.', agent: 'claude' }) })
   assert.equal(asked.status, 200, await asked.clone().text())
   const { run } = (await asked.json()) as { run: RunView }
-  await until(async () => ['done', 'failed'].includes((await handles.runs.get(accountId, run.id as RunId))?.state ?? ''), 'the run to finish')
+  await until(async () => ['done', 'failed'].includes((await handles.runs.get(accountId, run.id as RunId))?.state ?? ''), 'the run to finish', 20_000, () => outboxState(platform, children, loop))
   const done = await handles.runs.get(accountId, run.id as RunId)
   assert.equal(done?.state, 'done', `${done?.error} ${runner.output()}`)
   assert.equal(done?.text, 'Đã thêm phần chi phí vào report.md.')
@@ -145,7 +153,7 @@ test('the real runner edits report.md for a document and the result lands in the
     const res = await app.request('/api/runs', { method: 'POST', headers: browser.headers, body: JSON.stringify({ agent: 'claude', issueId: null, documentId: null, ...input }) })
     assert.equal(res.status, 200, await res.clone().text())
     const started = ((await res.json()) as { run: RunView }).run
-    await until(async () => ['done', 'failed'].includes((await handles.runs.get(accountId, started.id as RunId))?.state ?? ''), 'the work run to finish')
+    await until(async () => ['done', 'failed'].includes((await handles.runs.get(accountId, started.id as RunId))?.state ?? ''), 'the work run to finish', 20_000, () => outboxState(platform, children, loop))
     await platform.outbox.drain()
     return (await handles.runs.get(accountId, started.id as RunId)) as RunView
   }

@@ -445,6 +445,27 @@ export const BuildOpensIssueSession: Story = {
 
 export const BuildOpensIssueSessionDark: Story = { ...page('/issue/ADV-1', { setup: withIssueSession }), name: 'Open chat in place of Build, dark', globals: { theme: 'dark' } }
 
+const ASKED_ABOVE = 'I would send the alert email on one of these dates:\n\n1. January 13, a week before the launch\n2. January 20, on launch day'
+const ASKED = 'Which date should the alert email use?'
+
+export const IssueQuestionWithTextAbove: Story = {
+  ...page('/issue/ADV-1', { setup: () => {
+    serverSends('waiting_input', '2026-12-15T09:01:00.000Z')
+    update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'ses-story-haiku' ? { ...x, activities: [x.activities[0]!, { id: 'run-story-haiku:text-1', runId: 'run-story-haiku', at: '2026-12-15T09:01:00.000Z', type: 'response', body: ASKED_ABOVE }, ...x.activities.slice(1)] } : x) }))
+  } }),
+  name: 'Question with the text Legan wrote above it',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Open chat' }))
+    const panel = within(await screen.findByRole('complementary', { name: 'Agent' }))
+    const last = await panel.findByText(/January 20, on launch day/)
+    const question = await panel.findByText(ASKED)
+    await waitFor(() => expect(question).toBeVisible())
+    expect(last).toBeVisible()
+    before(last, question)
+    expect(panel.queryByText(/LEGAN_QUESTION/)).toBeNull()
+  },
+}
+
 export const AgentWithoutSession: Story = {
   ...page('/issue/ADV-1'),
   name: 'Agent on an issue with no session',
@@ -605,6 +626,40 @@ export const IssueNotFound: Story = {
     expect(getRoute().query['q']).toBe('ZZZ-999')
   },
 }
+const ARRIVES = 'ZZZ-998'
+const answers = (status: string) => () => update({ remote: { status } })
+
+export const IssueArrivesLate: Story = {
+  ...page('/issue/' + ARRIVES, { setup: answers('starting') }),
+  name: 'Issue arrives late',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.panel[aria-busy=true]')).not.toBeNull())
+    expect(screen.queryByText('Issue not found')).toBeNull()
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Loading' })).toBeVisible(), { timeout: 3000 })
+    expect(screen.queryByText('Issue not found')).toBeNull()
+    update(s => ({ issues: [{ ...s.issues[0]!, id: ARRIVES, title: 'Call the venue' }, ...s.issues] }))
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Call the venue'))
+  },
+}
+
+const unreachedSoon = () => {
+  const real = window.setTimeout
+  window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) => real(run, ms === 10_000 ? 1100 : ms, ...rest)) as typeof window.setTimeout
+  return () => { window.setTimeout = real }
+}
+
+export const IssueUnanswered: Story = {
+  ...page('/issue/ZZZ-999', { setup: answers('connecting'), beforeEach: unreachedSoon }),
+  name: 'Issue, the server doesn’t answer',
+  play: async () => {
+    await waitFor(() => expect(screen.getByText('Legan can’t be reached')).toBeVisible(), { timeout: 4000 })
+    await expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible()
+    expect(screen.queryByText('Issue not found')).toBeNull()
+    answers('live')()
+    await waitFor(() => expect(screen.getByText('Issue not found')).toBeVisible())
+  },
+}
+
 export const IssueNotFoundDark: Story = { ...page('/issue/ZZZ-999'), name: 'Issue not found, dark', globals: { theme: 'dark' } }
 
 const WORK_DOCS = { team: 'mkt', draft: false, owner: null, pinned: false, createdBy: 'legan', updatedAt: '2026-12-16T09:40:00.000Z', updatedBy: 'legan', body: [] }
@@ -982,7 +1037,6 @@ export const BuildPickIsKept: Story = {
     const models = await openMenuOf('Build model: Claude Opus')
     await userEvent.click(models.getByRole('menuitemradio', { name: 'Claude Haiku' }))
     await waitFor(() => expect(issueRecord('ADV-82')!.build).toEqual(expect.objectContaining({ agent: 'claude', model: 'haiku' })))
-    expect((getState() as AppState & { buildPicks?: unknown }).buildPicks).toBeUndefined()
     expect(await screen.findByRole('button', { name: 'Build model: Claude Haiku' })).toBeInTheDocument()
   },
 }

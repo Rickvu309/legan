@@ -305,8 +305,8 @@ test('a push hook the change brought along does not run', only, async t => {
 })
 
 async function computer(t) {
-  const hub = fakeGitHub(t)
   const ctx = await setup(t)
+  const hub = fakeGitHub(t)
   Object.assign(ctx.commands, { claude: join(ctx.dir, 'nothing'), codex: join(ctx.dir, 'nothing'), gh: hub.gh })
   ctx.home.writeRepos([hub.repo])
   const order = (work = {}) => ctx.backend.queueRun({ folder: 'wo-1', prompt: '', work: { ...hub.work, ...work } })

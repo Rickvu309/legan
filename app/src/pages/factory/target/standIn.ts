@@ -1,4 +1,8 @@
-import type { AgentAccount, Computer, WorkAvailability, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
+import type { AgentAccount, AiSource, CheckTry, Computer, Hub, WorkAvailability, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
+import { hubSource } from '../../../lib/hubs/hubs.ts'
+import { getState, uid, update } from '../../../lib/store.ts'
+import { refusal } from '../demoStore.ts'
+import { nowISO } from '../kit/clock.ts'
 import { fleet } from '../kit/fleet.ts'
 
 const FINE: WorkAvailability = { block: null, warning: null }
@@ -20,8 +24,18 @@ function accountIs(account: AgentAccount, home: Computer): WorkAvailability {
   return there.block || !reason ? there : no(reason, 'account')
 }
 
+const addressesAt = (addresses: readonly AiSource[], machine: string | null) =>
+  Object.fromEntries(addresses.map(({ id, machine: home, state }) => [id, state === 'ready' && (machine === null || machine === home) ? FINE : no(state === 'key_refused' ? 'source_refused' : 'source_missing', 'account')]))
+
+const hubsFor = (hubs: readonly Hub[], user: (machine: string) => boolean) => Object.fromEntries(hubs.filter(hub => hub.callers.some(caller => caller.state === 'joined')).map(hub => {
+  const joined = hub.callers.some(caller => caller.state === 'joined' && user(caller.machine))
+  return [hubSource('claude', hub.machine), !joined ? no('hub_left', 'account') : hub.on ? FINE : no('hub_off', 'account')]
+}))
+
 async function answer(repository: string | null): Promise<WorkTargets> {
   const { computers, accounts: agentAccounts } = fleet()
+  const addresses = getState().aiSources ?? []
+  const hubs = getState().hubs ?? []
   const homes = agentAccounts.flatMap(account => {
     const home = computers.find(c => c.id === account.machine)
     return home ? [{ account, home }] : []
@@ -34,14 +48,36 @@ async function answer(repository: string | null): Promise<WorkTargets> {
       return {
         id: computer.id,
         ...(missing ? no('repo_missing', 'computer') : here),
-        accounts: Object.fromEntries(homes.map(({ account, home }) => {
+        accounts: { ...Object.fromEntries(homes.map(({ account, home }) => {
           const alone = accountIs(account, home)
           return [account.id, !alone.block && home.id !== computer.id && !home.proxy ? no('proxy_off', 'account') : alone]
-        })),
+        })), ...addressesAt(addresses, computer.id), ...hubsFor(hubs, machine => machine === computer.id) },
       }
     }),
-    accounts: Object.fromEntries(homes.map(({ account, home }) => [account.id, accountIs(account, home)])),
+    accounts: { ...Object.fromEntries(homes.map(({ account, home }) => [account.id, accountIs(account, home)])), ...addressesAt(addresses, null), ...hubsFor(hubs, machine => computers.some(c => c.id === machine)) },
   }
+}
+
+const TRY_TAKES_MS = 4000
+
+const keepTry = (tried: CheckTry) => update(s => ({ checkTries: [...(s.checkTries ?? []).filter(one => one.id !== tried.id), tried] }))
+
+export function tryChecks(machine: string, repository: string): CheckTry {
+  const checks = fleet().computers.find(one => one.id === machine)?.repos?.find(one => one.key === repository)?.checks
+  if (!checks?.length) throw refusal(409, 'no_checks', 'This repository has no checks on this computer.')
+  const tried: CheckTry = { id: `try-${machine}-${repository}`, machine, repository, run: uid('run'), state: 'running', reason: null, error: null, commit: null, at: nowISO(), install: null, checks: [] }
+  keepTry(tried)
+  setTimeout(() => {
+    if (!getState().checkTries?.some(one => one.run === tried.run && one.state === 'running')) return
+    keepTry({ ...tried, state: 'done', commit: '4f1c9d2aa01', at: nowISO(), checks: checks.map(({ name, command }, i) => ({ name, command, status: 'passed', exitCode: 0, durationMs: 6000 + i * 14_000, log: null })) })
+  }, TRY_TAKES_MS)
+  return tried
+}
+
+export function stopTry(run: string): boolean {
+  const tried = getState().checkTries?.find(one => one.run === run)
+  if (tried) keepTry({ ...tried, state: 'failed', reason: 'stopped', error: 'The checks were stopped.', at: nowISO() })
+  return !!tried
 }
 
 export const standIn = { answer }

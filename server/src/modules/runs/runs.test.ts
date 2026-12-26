@@ -42,6 +42,19 @@ test('a run that cannot start carries why as a cause the channels can read, and 
   assert.deepEqual([claimed?.state, claimed?.queuedReason, claimed?.queuedCause], ['running', null, null])
 })
 
+test('work for a computer with a wrong folder says so while it waits, and begins once the folder is right', async () => {
+  const s = await setup()
+  for (const problem of ['own_folder', 'legan_folder', 'system_folder']) {
+    const accountId = newAccount()
+    const laptop = await s.pair(accountId, 'Laptop')
+    await s.poll(laptop.token, [], [{ ...CLAUDE, problem }])
+    const run = await s.start(accountId, { requestId: `folder-${problem}`, machineId: laptop.machineId })
+    assert.equal(run.queuedCause, 'chosen_not_ready')
+    assert.match(run.queuedReason ?? '', /^Claude Code can’t run on “Laptop” yet\. .+ says what to fix there, and then the work begins\.$/)
+    assert.deepEqual((await s.claim(laptop.token)).map(spec => spec.id), [run.id], problem)
+  }
+})
+
 test('a run queued while a computer looked online says it started waiting once that computer is seen offline, and only once', async () => {
   const s = await setup()
   const accountId = newAccount()
@@ -197,7 +210,7 @@ test('held polls that look while the reasons sweep works on their account get ev
   const sweeping = s.runs.sweep()
   const deadline = Date.now() + 10_000
   for (;;) {
-    const { rows } = await s.platform.db.query<{ n: number }>(`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted`)
+    const { rows } = await s.platform.db.query<{ n: number }>(`select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())`)
     if ((rows[0]?.n ?? 0) > 0) break
     if (Date.now() > deadline) throw new Error('the sweep never reached the account lock')
     await new Promise(resolve => setTimeout(resolve, 20))
@@ -827,13 +840,16 @@ test('each run of a session stores its own cost, though Claude Code reports the 
   assert.equal(await cost(doneFor(0.1)), 0.1)
   assert.equal(await cost(doneFor(0.125)), 0.025)
   assert.equal(await cost([{ type: 'question', text: 'Which?' }]), null)
-  assert.equal(await cost(doneFor(0.2)), 0.075)
+  assert.equal(await cost(doneFor(0.2)), null)
   assert.equal(await cost(doneFor(0.05)), 0.05)
   assert.equal(await cost(doneFor()), null)
   assert.equal(await cost(doneFor(0.3), 'b5a0c2d4-0000-4000-8000-000000000099'), 0.3)
 })
 
-test('a question, a failure and a stop store what they spent, and only a run whose agent had finished counts toward the next one’s total', async () => {
+const used = (output: number) => ({ fresh: 0, cached: 0, written: 0, output })
+const tokens = (output: number, turn?: number) => ({ total: { haiku: used(output) }, ...(turn && { turn: used(turn) }) })
+
+test('a question, a failure and a stop store what they spent, and a run whose agent had not finished counts toward the next one’s total only as its tokens say', async () => {
   const s = await withNotes()
   const cost = async (end: Record<string, unknown>) => {
     const spec = await s.send({ message: 'Go on' })
@@ -841,13 +857,13 @@ test('a question, a failure and a stop store what they spent, and only a run who
     return (await s.runs.get(s.accountId, spec.id as RunId))?.costUsd
   }
   assert.equal(await cost({ type: 'done', text: 'ok', costUsd: 0.1 }), 0.1)
-  assert.equal(await cost({ type: 'question', text: 'Which?', costUsd: 0.15, finished: true }), 0.05)
-  assert.equal(await cost({ type: 'stopped', costUsd: 0.17 }), 0.02)
-  assert.equal(await cost({ type: 'failed', error: 'x', costUsd: 0.16 }), 0.01)
-  assert.equal(await cost({ type: 'done', text: 'ok', costUsd: 0.18 }), 0.03)
+  assert.equal(await cost({ type: 'question', text: 'Which?', costUsd: 0.15, finished: true, tokens: tokens(15) }), 0.05)
+  assert.equal(await cost({ type: 'stopped', costUsd: 0.17, tokens: tokens(17) }), 0.02)
+  assert.equal(await cost({ type: 'failed', error: 'x', costUsd: 0.16, tokens: tokens(16) }), 0.01)
+  assert.equal(await cost({ type: 'done', text: 'ok', costUsd: 0.18, tokens: tokens(18, 3) }), 0.03)
   assert.equal(await cost({ type: 'stopped', costUsd: 0.2, finished: true }), 0.02)
   assert.equal(await cost({ type: 'stopped' }), null)
-  assert.equal(await cost({ type: 'done', text: 'ok', costUsd: 0.25 }), 0.05)
+  assert.equal(await cost({ type: 'done', text: 'ok', costUsd: 0.25 }), null)
 })
 
 test('every file a prompt names reaches the run, also when no agent of the conversation had started before', async () => {
@@ -1314,7 +1330,7 @@ test('done settles once: the work item gets the result, the session is updated, 
     { seq: 3, type: 'stepDone', id: 't1', ok: true },
     { seq: 4, type: 'plan', items: [{ text: 'Đọc', state: 'completed' }] },
     { seq: 5, type: 'text', text: 'Xong rồi.' },
-    { seq: 6, type: 'done', text: 'Xong rồi.', files: [], costUsd: 0.01, durationMs: 900 },
+    { seq: 6, type: 'done', text: 'Xong rồi.', files: [], costUsd: 0.01, durationMs: 900, tokens: { total: { haiku: { fresh: 5, cached: 11, written: 13, output: 7 } } } },
   ]
   assert.deepEqual(await (await s.report(token, run.id, spec.leaseToken, finish)).json(), {})
   const changed = (await s.changes(accountId)).length
@@ -2666,4 +2682,44 @@ test('a paused computer finishes what it runs, takes nothing new even on a poll 
   await new Promise(resolve => setTimeout(resolve, 50))
   await s.machines.setPaused(accountId, machineId, false)
   assert.deepEqual((await next).map(r => r.id), [waiting.id, anywhere.id])
+})
+
+test('the next run gets the text above a question when it starts fresh, and only the answer when it continues', async () => {
+  const s = await withNotes()
+  const second = await s.pair(s.accountId, 'Desk')
+  const said = [{ type: 'text', text: 'I would cut the history.\n\nLEGAN_QUESTION: Is that fine?' }, { type: 'question', text: 'Is that fine?' }]
+  const asked = await s.send({ message: 'Shorten it' })
+  await s.end(asked, said)
+  assert.equal(await s.runs.textAbove(s.accountId, asked.id as RunId), 'I would cut the history.')
+  assert.equal(await s.runs.textAbove(newAccount(), asked.id as RunId), null)
+  await s.runs.answer(s.accountId, asked.id as RunId, { text: 'Yes', requestId: 'yes-1' })
+  const same = await s.taken()
+  assert.equal(same.resumeSessionId, AGENT_SESSION)
+  assert.doesNotMatch(same.prompt, /cut the history/)
+  await s.end(same, said)
+  await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Yes', machineId: second.machineId })
+  const [fresh] = await s.claim(second.token)
+  assert.equal(fresh?.resumeSessionId, undefined)
+  assert.match(fresh?.prompt ?? '', /Person: Shorten it\nYou: I would cut the history\.\nYou: Is that fine\?\nPerson: Yes\nYou: I would cut the history\.\nYou: Is that fine\?\n\nYes$/)
+  assert.doesNotMatch((fresh?.prompt ?? '').split('\n---\n').at(-1) ?? '', /LEGAN_QUESTION/)
+})
+
+test('a text streamed in pieces is still known above its question after its pieces are put together', async () => {
+  const s = await withNotes()
+  const asked = await s.send({ message: 'Shorten it' })
+  const pieces = ['I would cut ', 'the history.\n\nLEGAN_', 'QUESTION: Is that fine?']
+  await s.end(asked, [...pieces.map(text => ({ type: 'textDelta', id: 't1', text })), { type: 'text', id: 't1', text: pieces.join('') }, { type: 'question', text: 'Is that fine?' }])
+  await s.runs.sweep()
+  assert.equal(await s.runs.textAbove(s.accountId, asked.id as RunId), 'I would cut the history.')
+})
+
+test('a long text above a question reaches a fresh run shortened at its start, with the question whole', async () => {
+  const s = await withNotes()
+  const second = await s.pair(s.accountId, 'Desk')
+  const above = `The first words. ${'More about the parts. '.repeat(400)}The last words.`
+  await s.end(await s.send({ message: 'Shorten it' }), [{ type: 'text', text: `${above}\nLEGAN_QUESTION: Is that fine?` }, { type: 'question', text: 'Is that fine?' }])
+  await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Yes', machineId: second.machineId })
+  const [fresh] = await s.claim(second.token)
+  assert.match(fresh?.prompt ?? '', /You: \[…\] [^\n]{3800,4000}The last words\.\nYou: Is that fine\?\n\nYes$/)
+  assert.doesNotMatch(fresh?.prompt ?? '', /The first words/)
 })

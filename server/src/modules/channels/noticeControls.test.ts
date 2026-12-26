@@ -622,14 +622,14 @@ const shuts = async (work: Work, how: 'ask' | 'fail' | 'finish', words: string, 
   await work.drain()
 }
 
-const isSilent = (text: string) => assert.doesNotMatch(text, /SEC-|Salary|HR/)
+const isSilent = (text: string) => assert.doesNotMatch(text, /SEC-|Salary|\bHR\b/)
 
 test('an issue that is private when its work ends gives no title and no id: a run says so in fixed words, a due date only counts', async t => {
   const work = await atWork(t)
   const { s, at, notices, patch } = work
   await puts(work, 'SEC-2', { title: 'Salary review', importedPrivate: true, dueDate: '2026-12-17' })
   await shuts(work, 'ask', 'Which HR salary?')
-  assert.deepEqual(texts(s), ['Legan: Work on one of your issues needs you. Open Legan to see it.\n\nhttps://legan.test/khach-hang'])
+  assert.deepEqual(texts(s), ['Legan: Work on one of your issues needs you. Open Legan to see it.'])
   await shuts(work, 'fail', 'SEC-1 is broken')
   await shuts(work, 'finish', 'Ready.')
   assert.deepEqual((await notices()).map(one => [one.text, one.itemId, one.content.path]), [['needs you', null, ''], ['did not finish', null, ''], ['is finished', null, '']].map(([end, ...rest]) => [`Work on one of your issues ${end}. Open Legan to see it.`, ...rest]))
@@ -647,6 +647,100 @@ test('an issue that is private when its work ends gives no title and no id: a ru
   for (const text of [...texts(s), ...(await history(s, work.headers)).map(one => JSON.stringify([one.text, one.content, one.itemId]))]) isSilent(text)
 })
 
+for (const [what, about, gone] of [
+  ['on a document of a private issue', { documentId: 'doc-pay' }, false],
+  ['on a document of a private issue that was deleted', { documentId: 'doc-pay' }, true],
+  ['with a document of a private issue as its source', { sources: ['doc-pay'] }, false],
+] as const) test(`work a person asks for ${what} is told in fixed words only: no title, question, result or file`, async t => {
+  const work = await atWork(t, { thread: 'on' })
+  const { s, accountId, at, claimed, computer, drain, patch, write } = work
+  await puts(work, 'SEC-1', { title: 'Salary of HR', importedPrivate: true })
+  const [applied] = await s.records.mutate(accountId, 'browser', [{ mutationId: 'doc', collection: 'documents', id: 'doc-pay', op: 'put', data: { title: 'Salary memo', issue: 'SEC-1', body: [] } as never }])
+  assert.equal(applied?.status, 'applied')
+  if (gone) await s.records.mutate(accountId, 'browser', [{ mutationId: 'gone', collection: 'issues', id: 'SEC-1', op: 'delete' }])
+  const works = async (sessionId: string, how: 'ask' | 'finish') => {
+    s.platform.clock.advance(1000)
+    await s.runs.start(accountId, { sessionId, ...('sources' in about ? { sources: [...about.sources] } : about), agent: 'claude', title: 'Salary memo', message: 'Check the Salary memo' })
+    const spec = await claimed()
+    if (how === 'ask') await computer.ask(spec, 'Which HR salary?')
+    else await computer.finish(spec, 'Salary checked.', [{ path: 'Salary.txt', content: 'Salary' }])
+    await drain()
+  }
+  await works('ses-ask', 'ask')
+  await works('ses-end', 'finish')
+  assert.deepEqual(s.telegramCalls.map(call => call.method), ['sendMessage', 'sendMessage'])
+  assert.match(texts(s)[0] ?? '', /^Legan: Work on one of your issues needs you\. Open Legan to see it\./)
+  assert.match(texts(s)[1] ?? '', /^Legan: Work on one of your issues is finished\. Open Legan to see it\./)
+  await write('/now')
+  assert.equal(texts(s).at(-1), 'Done lately\n• Before: Check the result\n\n2 more in Legan')
+  await patch({ kinds: { finished: 'morning' } })
+  await works('ses-late', 'finish')
+  await at('2026-12-17T08:00:00Z')
+  assert.equal(texts(s).at(-1), 'Legan: your morning message.\n\n1 more in Legan\n\nOpen Legan: https://legan.test/khach-hang')
+  for (const text of [...texts(s), ...(await history(s, work.headers)).map(one => JSON.stringify([one.text, one.content, one.itemId]))]) isSilent(text)
+})
+
+for (const [what, about, change] of [
+  ['an issue that is gone', { issueId: 'SEC-1' }, { collection: 'issues', id: 'SEC-1', op: 'delete' }],
+  ['a document of a private issue', { documentId: 'doc-pay' }, null],
+  ['a document of an issue that is gone', { documentId: 'doc-pay' }, { collection: 'issues', id: 'SEC-1', op: 'delete' }],
+  ['a source of a private issue', { sources: ['doc-pay'] }, null],
+  ['a private issue that is a source', { sources: ['SEC-1'] }, null],
+  ['a source of an issue that is gone', { sources: ['doc-pay'] }, { collection: 'issues', id: 'SEC-1', op: 'delete' }],
+  ['a source of a private issue its chat no longer names', { sources: ['doc-pay'] }, { collection: 'agentSessions', op: 'patch', data: { sources: [] } }],
+  ['a private issue its chat no longer names', { issueId: 'SEC-1' }, { collection: 'agentSessions', op: 'patch', data: { issue: null } }],
+  ['a document of a private issue its chat no longer names', { documentId: 'doc-pay' }, { collection: 'agentSessions', op: 'patch', data: { document: null, documents: [] } }],
+] as const) test(`/now and a turn only count work on ${what}, while it waits and when it is done`, async t => {
+  const work = await atWork(t, { thread: 'on' })
+  const { s, accountId, claimed, computer, drain, write } = work
+  await puts(work, 'SEC-1', { title: 'Salary of HR', importedPrivate: true, project: 'p-1' })
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'doc', collection: 'documents', id: 'doc-pay', op: 'put', data: { title: 'Salary memo', issue: 'SEC-1', body: [] } as never }])
+  for (const [sessionId, ends] of [['ses-ask', 'ask'], ['ses-end', 'finish']] as const) {
+    s.platform.clock.advance(1000)
+    await s.runs.start(accountId, { sessionId, ...about, sources: 'sources' in about ? [...about.sources] : [], agent: 'claude', title: 'Salary chat', message: 'Check the Salary' })
+    await computer[ends](await claimed(), 'Which HR salary?')
+  }
+  await puts(work, 'SEC-1', { title: 'Salary of HR', importedPrivate: true })
+  for (const id of change ? ('id' in change ? [change.id] : ['ses-ask', 'ses-end']) : []) {
+    const [result] = await s.records.mutate(accountId, change?.collection === 'agentSessions' ? 'server:runs' : 'browser', [{ mutationId: `runs:change-${id}`, ...change, id } as never])
+    assert.equal(result?.status, 'applied')
+  }
+  await drain()
+  await write('/now')
+  assert.equal(texts(s).at(-1), 'Done lately\n• Before: Check the result\n\n2 more in Legan')
+  await write('What now?')
+  s.platform.clock.advance(1000)
+  await s.conversation.look()
+  const turn = await claimed()
+  assert.match(turn.prompt, /Done lately\n- a chat, no id, “Before”: finished\n2 more in Legan/)
+  for (const text of [turn.prompt, ...texts(s)]) isSilent(text)
+})
+
+test('a new chat about a document that Legan made while its issue was shared is told in fixed words once the issue is private', async t => {
+  const work = await atWork(t, { thread: 'on' })
+  const { s, accountId, claimed, computer, drain, write } = work
+  await puts(work, 'SEC-1', { title: 'Salary of HR', importedPrivate: true, project: 'p-1' })
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'doc', collection: 'documents', id: 'doc-pay', op: 'put', data: { title: 'Salary memo', issue: 'SEC-1', body: [] } as never }])
+  await s.runs.start(accountId, { sessionId: 'ses-new', agent: 'claude', title: 'Report', message: 'Make a report of it', sources: ['doc-pay'] })
+  const making = await claimed()
+  await computer.finish(making, 'Ready.', [{ path: 'report.md', content: '# Salary report\n\nNine.\n' }])
+  await drain()
+  const made = `doc-${making.id}`
+  assert.equal((await s.records.get(accountId, 'documents', made))?.data?.['title'], 'Salary report')
+  await puts(work, 'SEC-1', { title: 'Salary of HR', importedPrivate: true })
+  s.telegramCalls.length = 0
+  for (const [sessionId, ends] of [['ses-ask', 'ask'], ['ses-end', 'finish']] as const) {
+    s.platform.clock.advance(1000)
+    await s.runs.start(accountId, { sessionId, documentId: made, agent: 'claude', title: 'Salary report', message: 'Check the Salary report' })
+    await computer[ends](await claimed(), 'Which HR salary?')
+    await drain()
+  }
+  assert.match(texts(s)[0] ?? '', /^Legan: Work on one of your issues needs you\. Open Legan to see it\./)
+  assert.match(texts(s)[1] ?? '', /^Legan: Work on one of your issues is finished\. Open Legan to see it\./)
+  await write('/now')
+  for (const text of texts(s)) isSilent(text)
+})
+
 test('a private issue gets its notice in fixed words, and /now only counts it beside the open issue', async t => {
   const work = await atWork(t, { thread: 'on' })
   const { s, begins, claimed, computer, drain, write } = work
@@ -660,6 +754,32 @@ test('a private issue gets its notice in fixed words, and /now only counts it be
   await write('/now')
   assert.equal(texts(s).at(-1), 'Needs you\n• ABC-12 Client memo: Answer Legan\n\nDone lately\n• Before: Check the result\n\n1 more in Legan')
   for (const text of [...texts(s), ...(await history(s, work.headers)).map(one => JSON.stringify([one.text, one.content, one.itemId]))]) isSilent(text)
+})
+
+test('with reading off, an issue whose notice the person answered is named with its title and state, and no other', async t => {
+  const work = await atWork(t, { thread: 'on' })
+  const { s, claimed, computer, drain, finishes, patch, write } = work
+  await puts(work, 'ABC-20', { title: 'Fire the accountant' })
+  await patch({ mayRead: false })
+  s.telegramAnswer.next = call => (call.method === 'sendMessage' ? { status: 200, body: { ok: true, result: { message_id: 4242, chat: { id: call.body['chat_id'] } } } } : null)
+  await finishes()
+  await drain()
+  const asked = async (text: string) => {
+    await write(text)
+    s.platform.clock.advance(2000)
+    await s.conversation.look()
+    const run = await claimed()
+    await computer.finish(run, 'All right.')
+    await drain()
+    return run.prompt
+  }
+  assert.doesNotMatch(await asked('What is new?'), /Client memo|Fire the accountant/)
+  await write('Thanks', { reply_to_message: { message_id: 4242 } })
+  await computer.finish(await claimed(), 'Ready.')
+  await drain()
+  const prompt = await asked('And now?')
+  assert.match(prompt, /ABC-12 \| todo \| Client memo/)
+  assert.doesNotMatch(prompt, /ABC-20|Fire the accountant/)
 })
 
 test('work on an issue that is gone is told in fixed words, also in the morning message', async t => {

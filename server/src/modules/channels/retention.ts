@@ -2,10 +2,10 @@ import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Platform } from '../../platform/index.ts'
 import { STRANGER_TOPIC } from './email/stranger.ts'
-import { clearInbound } from './forget.ts'
+import { clearInbound, removeRawFile } from './forget.ts'
 import { HELD_DAYS, STORED_DAYS, STRANGER_ADDRESS_DAYS } from './limits.ts'
 import { NOTICE_TOPIC } from './process.ts'
-import { lockRawFile, RAW_MAIL_FOLDER, SETTLED_TOPIC, WAITING_TOPIC } from './store.ts'
+import { RAW_MAIL_FOLDER, SETTLED_TOPIC, WAITING_TOPIC } from './store.ts'
 
 const DAY_MS = 24 * 60 * 60_000
 const EVERY_MS = 60 * 60_000
@@ -17,23 +17,26 @@ const EXPIRED = "text_deleted_at is null and received_at < $1 and (received_at <
 export type Deleted = { inbound: number; sends: number; strangers: number; messages: number; files: number }
 
 export async function deleteOldText(platform: Platform): Promise<Deleted> {
-  const { db, clock, log, outbox, files, config, shutdown } = platform
+  const { db, clock, log, outbox, config, shutdown } = platform
   const now = clock.now()
   const heldBefore = new Date(now.getTime() - HELD_DAYS * DAY_MS)
   const storedBefore = new Date(now.getTime() - STORED_DAYS * DAY_MS)
   const strangerBefore = new Date(now.getTime() - STRANGER_ADDRESS_DAYS * DAY_MS)
   const deleted: Deleted = { inbound: 0, sends: 0, strangers: 0, messages: 0, files: 0 }
+  const leaving = new Set<string>()
 
   async function inboundRow(id: string): Promise<void> {
     const removed = await db.tx(async tx => {
       const { rows } = await tx.query<{ raw_file_key: string | null }>(`select raw_file_key from channels_inbound where id = $3 and ${EXPIRED} for update skip locked`, [heldBefore, storedBefore, id])
       const row = rows[0]
       if (!row) return null
-      return clearInbound(tx, files, { id, ...row }, now)
+      return clearInbound(tx, outbox, { id, ...row }, now, { mark: true })
     })
     if (!removed) return
     deleted.inbound++
-    if (removed.file) deleted.files++
+    if (!removed.file) return
+    leaving.add(removed.file)
+    deleted.files++
   }
 
   async function inbound(): Promise<void> {
@@ -72,13 +75,7 @@ export async function deleteOldText(platform: Platform): Promise<Deleted> {
       const found = await stat(join(folder, name)).catch(() => null)
       if (!found || found.mtimeMs >= heldBefore.getTime()) continue
       const key = `${RAW_MAIL_FOLDER}/${name}`
-      const removed = await db.tx(async tx => {
-        await lockRawFile(tx, key)
-        if ((await tx.query('select 1 from channels_inbound where raw_file_key = $1 limit 1', [key])).rowCount) return false
-        await files.remove(key)
-        return true
-      })
-      if (removed) deleted.files++
+      if (!leaving.has(key) && (await removeRawFile(platform, { key }))) deleted.files++
     }
   }
 

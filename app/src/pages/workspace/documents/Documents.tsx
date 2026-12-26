@@ -11,12 +11,12 @@ import { sortBy } from '../kit/lists.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import { actions } from '../../../shell/actions.ts'
 import { DocumentPinPicker, toggleDocumentPin } from './DocumentPins.tsx'
-import { activityTime, documentRole, documentTeam, documentsForTab, recentDeletions } from './documentState.ts'
+import { documentRole, documentTeam, documentsForTab, recentDeletions } from './documentState.ts'
 import { docUrl, useDocumentActions } from './DocumentActions.tsx'
 import { restoreDocument } from './Doc.tsx'
 import { useNewDocumentItems } from './NewDocumentMenu.tsx'
 import { DocumentFilters, PinnedCard, filterProps, ownerOf, flip, useDocumentFields, useDocumentView } from './HomeDocuments.tsx'
-import { ago, createStamp, createdOn, createdSort, dateGroup, dates, editStamp, lastEdit, todayShort, updatedDay } from './documentDates.ts'
+import { activityStamp, ago, createStamp, createdOn, createdSort, dateGroup, dates, deletedDay, editStamp, lastEdit, recentGroup, updatedDay, viewedLast } from './documentDates.ts'
 import { filterDocuments, withParents } from './documentFilters.ts'
 import './Documents.css'
 import { documentMark } from '../../../lib/documentMark.ts'
@@ -51,9 +51,7 @@ type DocsStyle = CSSProperties & { '--doc-cols': string; '--doc-cols-narrow': st
 
 const projectOrTeam = (d: Doc, projects: Projects, teams: Teams) =>
   (d.project && projects.find(p => p.id === d.project)?.name) || teams.find(t => t.id === d.team)?.name || ''
-const recentGroup = (d: Doc) => activityTime(d) ? 'Today' : dateGroup(d)
-const viewedLast = (d: Doc) => (d.viewed || 0) > (d.touched || 0)
-const lastActivity = (d: Doc) => (viewedLast(d) ? 'Viewed ' : 'Edited ') + ago(updatedDay(d), activityTime(d) || editStamp(d)).replace('Today', 'today')
+const lastActivity = (d: Doc) => (viewedLast(d) ? 'Viewed ' : 'Edited ') + ago(updatedDay(d), activityStamp(d)).replace('Today', 'today')
 const whereOf = (d: Doc, projects: Projects, teams: Teams) => projectOrTeam(d, projects, teams) || (d.visibility === 'Workspace' ? 'Workspace' : 'Private')
 const locationOf = (d: Doc, projects: Projects) => documentTeam(d, projects) || (d.visibility === 'Workspace' && !d.draft ? 'workspace' : 'private')
 const listTab = (tab: string | undefined): tab is 'recent' | 'mine' | 'shared' => tab === 'recent' || tab === 'mine' || tab === 'shared'
@@ -150,7 +148,7 @@ export function Documents({ query, path }: DocumentsProps) {
     name: (d: Listed) => d.title.toLowerCase(),
     where: (d: Listed) => (tab === 'library' ? d.visibility || '' : whereOf(d, projects, teams)).toLowerCase(),
     owner: (d: Listed) => (ownerOf(d, people)?.name || '').toLowerCase(),
-    activity: (d: Listed) => activityTime(d) || lastEdit(d),
+    activity: (d: Listed) => activityStamp(d) || lastEdit(d),
     updated: lastEdit,
     edited: lastEdit,
     created: createdSort,
@@ -473,7 +471,7 @@ export function DeletedDocuments() {
               <span className="ws-deleted-name" title={entry.doc.title}>{entry.doc.title}</span>
               {place && <span className="ws-deleted-place"><span aria-hidden="true">›</span><Icon name={place.icon} size={16} /><span>{place.label}</span></span>}
               <Button kind="ghost" size="sm" aria-label={'Restore ' + entry.doc.title} onClick={() => restore(entry, i)}>Restore</Button>
-              <span className="ws-deleted-date">{Date.now() - entry.time < 864e5 ? todayShort() : updatedDay(entry.doc)}</span>
+              <span className="ws-deleted-date">{deletedDay(entry.time)}</span>
             </li>
           )
         })}

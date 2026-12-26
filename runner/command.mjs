@@ -2,6 +2,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync, rmSync, statSync, sy
 import { homedir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { WINDOWS } from './launch.mjs'
+import { redact } from './redact.mjs'
 
 const real = path => { try { return realpathSync(path) } catch { return null } }
 const folder = () => join(homedir(), '.local', 'bin')
@@ -11,6 +12,11 @@ function spelledOut(launcher) {
   if (WINDOWS) return `& "${launcher.replace(homedir(), '$HOME')}"`
   const short = launcher.startsWith(`${homedir()}/`) ? `~${launcher.slice(homedir().length)}` : launcher
   return /^[\w./~-]+$/.test(short) ? short : `'${launcher.replaceAll("'", `'\\''`)}'`
+}
+
+export function checkName(command, secrets) {
+  const shown = redact(command, secrets)
+  return shown.length > 80 ? `${shown.slice(0, 79)}…` : shown
 }
 
 export const anywhere = platform => platform === 'win32' ? '& "$env:USERPROFILE\\.legan\\bin\\legan.cmd"' : '~/.legan/bin/legan'

@@ -140,8 +140,8 @@ export function parseLog(log) {
   })
 }
 
-export function branchCommits(root, base) {
-  return parseLog(execFileSync('git', ['log', '--format=%H%x00%B%x01', `${base}..HEAD`], { cwd: root, encoding: 'utf8' }))
+export function branchCommits(root, base, head = 'HEAD') {
+  return parseLog(execFileSync('git', ['log', '--format=%H%x00%B%x01', `${base}..${head}`], { cwd: root, encoding: 'utf8' }))
 }
 
 const localPath = /(^|[\s`'"(<[=:])((\/home\/|\/Users\/|\/tmp\/|file:\/\/)[^\s`'")\]>]*)/
@@ -213,7 +213,7 @@ async function main() {
     process.exit(2)
   }
   const run = (cmd, args) => execFileSync(cmd, args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-  const body = pr ? run('gh', ['pr', 'view', pr, '--json', 'body', '--jq', '.body']) : readFileSync(file, 'utf8')
+  const body = pr ? run('gh', ['api', `repos/{owner}/{repo}/pulls/${pr}`, '--jq', '.body // ""']) : readFileSync(file, 'utf8')
   const repository = repositoryOf(run('git', ['remote', 'get-url', 'origin']))
   const paths = changedSince(root, mergeBase(root)).map(change => change.path)
   const found = faults({ body, paths, repository })
@@ -227,7 +227,7 @@ async function main() {
   found.push(...await missing(proofLinks(body, repository)))
   if (found.length) {
     console.log(found.map(fault => `- ${fault}`).join('\n'))
-    const fix = pr ? ` Fix it with gh api -X PATCH "repos/{owner}/{repo}/pulls/${pr}" -F body=@<file>, then gh run rerun <run-id> --failed.` : ''
+    const fix = pr ? ` Fix it with node ci/dev.mjs pull edit ${pr} --body-file <file>, then gh run rerun <run-id> --failed.` : ''
     console.log(`${found.length} fault${found.length === 1 ? '' : 's'} in the pull request body. The template is .github/pull_request_template.md.${fix}`)
     process.exit(1)
   }

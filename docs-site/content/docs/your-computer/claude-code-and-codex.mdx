@@ -53,6 +53,7 @@ Open **Settings**, then **Router**, and select the computer. **What it can run**
 | **Not signed in** | On that computer, run the command shown, such as `claude` or `codex login`, and sign in. |
 | **Needs an update** | Update the agent on that computer. |
 | **Can't start** | The agent's safety sandbox does not work on that computer, so Legan will not run it there. Use the other agent, or see [Troubleshooting](/your-computer/troubleshooting). |
+| **Wrong folder** | The line names a folder setting: `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `LEGAN_HOME`. Set it to a folder of its own. The steps are under **An agent is not ready** in [Troubleshooting](/your-computer/troubleshooting). |
 
 <Screenshot story="pages--computer-paused" alt="A computer's page in Router: Take new work is turned off, and Claude Code and Codex are installed and ready for documents and chats" />
 
@@ -93,6 +94,22 @@ Once you pick an account, you can also set the model for that kind of work.
 </Steps>
 
 The change applies to new work. Work in line and open conversations keep their account. If the account can't work now, new work waits for it and the page says why. Legan never moves it to another account.
+
+## See the tokens your jobs used
+
+In **Router**, **Tokens** adds up a week by day, computer, kind of work, account or model. **What happened** shows the tokens of each job.
+
+The numbers come from Claude Code or Codex, which report them when a job ends. If the program gave no count that Legan could use, the job says **Tokens not counted** and the totals leave it out. Jobs from before the counting started have no numbers.
+
+| Column | What it counts |
+| --- | --- |
+| **Total** | The four numbers below, added up |
+| **New input** | Text the AI read for the first time |
+| **Cached input** | Text the AI had already read |
+| **Saved to cache** | Text it keeps to read again |
+| **Output** | What the AI wrote |
+
+A job that goes through [a hub](/your-computer/hub) counts here and on the hub's page, so don't add the two.
 
 ## What the agent may do
 

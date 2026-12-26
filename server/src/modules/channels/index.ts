@@ -1,6 +1,6 @@
 import type { Readable } from 'node:stream'
 import { z } from 'zod'
-import { HttpError, type AccountId, type InboundId, type Module, type Platform } from '../../platform/index.ts'
+import { HttpError, whole, type AccountId, type InboundId, type Module, type Platform } from '../../platform/index.ts'
 import { bot } from '../bot/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
@@ -25,9 +25,10 @@ import { CHANNELS } from './registry.ts'
 import { createReplies, type RunWaiting } from './reply.ts'
 import { startDeleting } from './retention.ts'
 import { createSendKit, createSender } from './send.ts'
-import { INBOUND_NOTIFY, SETTLED_TOPIC, WAITING_TOPIC } from './store.ts'
+import { removeRawFile } from './forget.ts'
+import { INBOUND_NOTIFY, RAW_FILE_TOPIC, SETTLED_TOPIC, WAITING_TOPIC, type RawFile } from './store.ts'
 import { createSteps, NEXT_TOPIC, type NextStep } from './steps.ts'
-import { createBots, type TelegramBot, type TelegramState } from './telegram/bots.ts'
+import { createBots, type Bots, type TelegramBot, type TelegramState } from './telegram/bots.ts'
 import { answerInChat } from './telegram/say.ts'
 import { tellPeople } from './tell.ts'
 
@@ -49,6 +50,7 @@ export type ChannelsHandle = {
 }
 
 const POLL_MS = 5000
+const RENEW_MS = 5000
 const COPY_MS = 60_000
 
 const senderBody = z.object({ address: z.string().max(320) })
@@ -73,7 +75,10 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     const kinds = startChannels(registry, { platform, lookup: signedIn, bots, conversation, stored, records, kit, newestInChat: newestInChat(platform, records, work) })
     const sender = createSender(platform, conversation, kinds)
     const settleLater = (accountId: AccountId, runId: string) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId }))
-    const steps = createSteps({ platform, records, work, kinds, computers: use(machines), onSettledLate: settleLater })
+    const steps = createSteps({
+      platform, records, stored, work, kinds, computers: use(machines), onSettledLate: settleLater,
+      onRefused: (tx, refused) => platform.outbox.add(tx, NOTICE_TOPIC, `${refused.inboundId}:refused`, { ...refused, refused: true, runId: null, busy: true, created: false } satisfies Notice),
+    })
     const replies = createReplies({ platform, records, work, sender, steps, channels: kinds, docs: use(documents), stored, links: createLinks(platform.config.taskOrigin, signedIn) })
     const processClaim = createProcessor({ platform, records, stored, work, queue, channels: kinds, steps })
     platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload.accountId, message.payload.runId, message.attempt))
@@ -81,6 +86,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
       const refused = await steps.startNext(payload)
       if (refused) await replies.notice({ ...payload, inboundId: refused, runId: null, busy: false, created: false, isPrivate: true })
     })
+    platform.outbox.on<RawFile>(RAW_FILE_TOPIC, async message => void (await removeRawFile(platform, message.payload)))
     platform.outbox.on<Notice>(NOTICE_TOPIC, message => replies.notice(message.payload))
     askAboutQuiet(platform, conversation)
     answerStrangers(platform)
@@ -105,6 +111,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     }
     if (c.worker) {
       startWorker(platform, processNext)
+      if (c.telegramButtons) startRenewing(platform, bots)
       startDeleting(platform, startCopy(platform, createCopy(platform, conversation, kinds)))
     }
 
@@ -124,7 +131,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
 
         app.post('/channels/app/messages', async ctx => {
           const accountId = await signedIn.requireAccount(ctx)
-          const { stored: isNew } = await receiveApp(platform, conversation, stored, accountId, messageBody.parse(await ctx.req.json()))
+          const { stored: isNew } = await receiveApp(platform, conversation, stored, accountId, messageBody.parse(whole(await ctx.req.json())))
           return ctx.json({ stored: isNew }, isNew ? 201 : 200)
         })
 
@@ -179,6 +186,19 @@ function startCopy(platform: Platform, copy: () => Promise<void>): Promise<void>
   }
   platform.every(COPY_MS, run)
   return new Promise(ended => setImmediate(() => void run().then(ended)))
+}
+
+function startRenewing(platform: Platform, bots: Pick<Bots, 'renewNext'>): void {
+  let running = false
+  platform.every(RENEW_MS, async () => {
+    if (running) return
+    running = true
+    try {
+      await bots.renewNext()
+    } finally {
+      running = false
+    }
+  })
 }
 
 function startWorker(platform: Platform, processNext: () => Promise<boolean>) {

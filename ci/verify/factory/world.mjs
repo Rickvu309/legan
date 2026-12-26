@@ -2,6 +2,7 @@ import { execFile, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { appendFileSync, closeSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { cleanEnv } from '../../acceptance/clean-env.mjs'
 import { readCalls } from '../core/call-log.mjs'
 import { processesUnder } from '../core/homes.mjs'
 import { repo } from '../core/runs.mjs'
@@ -24,6 +25,7 @@ export async function until(look, what, ms = 30_000) {
 
 export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS.failing], factory = true }) {
   const cli = join(state.source ?? repo, 'runner/cli.mjs')
+  const { version } = JSON.parse(readFileSync(join(state.source ?? repo, 'runner/package.json'), 'utf8'))
   const bench = makeBench(dir)
   const person = await signInLocal(state, { builder: true })
   const api = client(state.site, person.token)
@@ -53,7 +55,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
   const write = async mutations => must('POST', '/sync/mutations', { clientId: 'factory-world', mutations: mutations.map(mutation => ({ mutationId: requestId(), ...mutation })) })
 
   const envOf = name => {
-    const clean = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(NODE_TEST_CONTEXT|LEGAN_|ACCEPTANCE_|STAND_IN_|CLAUDECODE|CLAUDE_|GIT_|GH_|GITHUB_)/.test(key)))
+    const clean = Object.fromEntries(Object.entries(cleanEnv()).filter(([key]) => !/^(NODE_TEST_CONTEXT|STAND_IN_|GIT_|GH_|GITHUB_)/.test(key)))
     return { ...clean, HOME: bench.computers[name].home, ...bench.computers[name].env, CLAUDE_CONFIG_DIR: join(bench.computers[name].home, '.claude') }
   }
   const legan = (name, args) => new Promise((resolve, reject) => {
@@ -175,7 +177,7 @@ export async function createWorld({ state, dir, checks = [CHECKS.passing, CHECKS
   const claim = async (name, order, running = []) => {
     const { agents, repos } = await computer(name)
     return until(async () => {
-      const { data } = await asComputer(name, '/poll', { agents, repos, commands: true, running, version: '0.2.99' })
+      const { data } = await asComputer(name, '/poll', { agents, repos, commands: true, running, version })
       return data?.commands?.find(command => command.type === 'run' && command.run.work?.order === order)?.run
     }, `work for the ${name} computer`)
   }

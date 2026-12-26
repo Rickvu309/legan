@@ -34,7 +34,11 @@ export function ShortcutSheet({ open, onClose, title = 'Keyboard shortcuts', gro
   const [q, setQ] = useState('')
   const field = useRef<HTMLInputElement>(null)
   const panel = useRef<HTMLElement>(null)
-  useEffect(() => { if (open) setQ('') }, [open])
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) setQ('')
+  }
 
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase()

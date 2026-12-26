@@ -2,7 +2,7 @@ import type { AgentSession, ChatCite, Doc, Issue, Project } from '../../../../sh
 import type { AppState } from '../../lib/store.ts'
 import { canAssign, agentIssue, agentDocument } from './access.ts'
 import { projectsWithProgress } from '../workspace/projectProgress.ts'
-import { documentRole, documentTeam } from '../workspace/documents/documentState.ts'
+import { documentRole, documentTeam, linksTo } from '../workspace/documents/documentState.ts'
 import { statusLabel } from '../../design-system/index.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
 import { sessionDocumentIds } from './sessionDocuments.ts'
@@ -293,7 +293,7 @@ function related(state: ReturnType<typeof agentContext>, prompt: string, sources
   const available = state.documents
   const linked = available.filter(d => sources.includes(d.id))
   const suggested = available.filter(d => !linked.includes(d) && (state.settings.agent.sources !== 'Linked only'
-    || norm(prompt).includes(norm(d.title)) || issues.some(i => i.links?.includes(d.title))))
+    || norm(prompt).includes(norm(d.title)) || issues.some(i => i.links?.some(link => linksTo(d, link)))))
   const docs = [...linked, ...scored(suggested, toks, d => [d.title]).map(r => r.x)]
   return { toks, issues, projects, docs }
 }

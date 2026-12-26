@@ -12,16 +12,17 @@ Legan splits the work between three places. The agent runs on your computer. Leg
 | --- | --- | --- |
 | **The runner** | Your computer | Takes work from Legan, starts the agent, and sends the result back |
 | **Claude Code or Codex** | Your computer | Does the work in the task's folder, using its model |
-| **The model** | Anthropic or OpenAI, unless you set another address in Claude Code or Codex | Reads what the agent sends it and writes the answer |
+| **The model** | Anthropic or OpenAI, unless you set another address in Claude Code or Codex, or Legan sends the work through your own hub | Reads what the agent sends it and writes the answer |
 | **Legan's server** | Legan | Keeps your issues, documents and files, and hands work to your computer |
 
 ## What stays on your computer
 
 - **The rest of your files.** For documents and chats, the runner only sends files from the task's own folder in `.legan/tasks`. For a build, it sends the changes and the logs of your checks, not a copy of your repository.
-- **Your Claude Code or Codex sign-in.** The agent keeps its own sign-in. Legan never receives your password, tokens, keys or full email address. See [what the computer tells Legan about your accounts](#what-the-computer-tells-legan-about-your-accounts).
+- **Your Claude Code or Codex sign-in.** The agent keeps its own sign-in. What the runner tells Legan about your accounts never includes your password, tokens, keys or full email address. See [what the computer tells Legan about your accounts](#what-the-computer-tells-legan-about-your-accounts).
 - **The agent's session history.** Claude Code and Codex keep their own history on your computer, in their own folders.
 - **Hidden files and very large files in the task folder.** Files and folders whose names start with a dot, and files over 50 MB, are not uploaded. Nor is anything past the first 200 files or more than four folders deep.
-- **The keys and the requests of a hub.** The keys and every request through [a hub on your own network](/your-computer/hub) stay on your network and with the providers you added.
+- **The keys of a hub, and what you ask through it yourself.** Both stay on your network and with the providers you added through [a hub on your own network](/your-computer/hub). When Legan itself sends work through the hub, Legan keeps the request and the result, as for any other work.
+- **An answer that Legan couldn't store.** Its text, in `.legan/unsent`. On macOS and Linux, only you can read that folder.
 - **The logs**, `.legan/runner.log` and, on a hub, `.legan/hub.log`.
 
 ## What Legan's server receives
@@ -32,13 +33,15 @@ From the runner:
 | --- | --- |
 | You add the computer | The computer's name, its system (such as macOS 15.2), and the one-time code from the app. If it was connected before, also the key Legan gave it then |
 | While the runner is on | Which agents are installed, their versions and models, whether each is signed in and ready, and when the runner last checked them |
-| While the runner is on | The runner's version, which jobs are running, whether the computer can run commands in a sandbox, whether your Claude Code settings are too open for documents and chats, and whether the runner can do a job that may only read |
+| While the runner is on | The runner's version, which jobs are running, which of them it was told to stop, whether it is checking the computer again right now, whether the computer can run commands in a sandbox, whether your Claude Code settings are too open for documents and chats, and whether the runner can do a job that may only read |
 | While the runner is on | [The details of your accounts](#what-the-computer-tells-legan-about-your-accounts) |
+| While the runner is on | What the tool last said about the limits of your Claude or ChatGPT plan: [the name of each limit, how much of it is used, and when it resets](#what-the-computer-tells-legan-about-your-accounts) |
 | While the runner is on | Whether GitHub's command line tool is installed and signed in to `github.com` |
 | While the runner is on | Whether Tailscale works on the computer, when its Tailscale key expires, whether it blocks incoming connections, whether it shares its accounts, and a scrambled mark of your Tailscale network. Never the network's name, or another device |
 | You add a repository with `legan repo add` | Its address on the Git server, its name, its main branch, its install command, the name and command of each check and whether it uses the internet, the patterns for test files, the names of the variables you added with `--env`, never their values, and any problem the runner found with it |
 | You run `legan source add` | The computer asks Legan whether your workspace may use AI addresses of your own. If not, nothing is saved |
 | An AI address of your own is saved on the computer | Only that there is one, until your workspace may use them. Then also its name, its host and model, which agent it works with, whether it has a key or is a local model, when you last changed it, and whether company settings block it. Never the key or the rest of the address |
+| That address is on your own network | Once your workspace may use it: whether it is on that computer or on another of your devices, and whether Tailscale opens it to the internet. When you select **Check address** in Legan, also what the check found, and that it is still running |
 | You share this computer's accounts with your other computers | Its Tailscale address and port, and its name in Tailscale if the runner sends one |
 | A build uses an AI account on another of your computers | From the computer that builds, its own Tailscale address. From the computer with the account, how that account is signed in, its fingerprint and when the sign-in expires. Both also send back the one-time permission Legan gave for the build, and a random id for it |
 | While the agent works | What the agent writes in reply, its plan, a line for each step, and the text of files as it writes them |
@@ -48,8 +51,12 @@ From the runner:
 | Your hub is on | The hub's Tailscale address, the names of its accounts, and which computers joined it through Legan. [The full list](/your-computer/hub#what-legans-server-receives) |
 | A computer joins your hub through Legan | Its own Tailscale address, a fingerprint of its key for the hub, and whether it joined or why not |
 | Your hub has done requests | The token counts of each day, by computer, account, model and kind of work, with the names of those computers and accounts. [More about it](/your-computer/hub#what-legans-server-receives) |
-| The work ends | Every new or changed file in the task folder, the final answer, the question for you or what went wrong, and the cost, time or token count the agent reports |
-| A build ends | The repository's address, the branch and its commits, the list of changed files, the changes themselves, each check with its command, result and log, the tests the build touched, how your tests did without the change, and which lists of packages changed. Text that looks like a password, key or token is hidden first, and Legan is told if something was hidden or cut |
+| The work ends | Every new or changed file in the task folder, the final answer, the question for you or what went wrong, and the cost, time or token count the agent reports. Files are sent as they are |
+| A chat in the Factory reads your repository | The commit it could read and how many files were left out, or why it had no code. Not the files themselves, but the answer can quote them |
+| That chat ends and suggested a blueprint | The runner asks which files to look up, with the key of that job. Then it sends each file that a suggested blueprint names, and whether it is in that commit, new or not found |
+| A build ends | The repository's address, the branch and its commits, the list of changed files, the changes themselves, each check with its command, result and log, whether a check uses the internet or waits for your yes, the tests the build touched, how your tests did without the change, and which lists of packages changed. Keys and tokens of known shapes are hidden first. That doesn't catch every secret, such as an ordinary password. For the changes, Legan is told if something was hidden or cut |
+| A build ends | The agent's own list, if it wrote one: for each criterion, whether it thinks it's done and which files it names, what it chose, why and instead of what, what differs from the blueprint, what it couldn't run, what was missing on the computer, and what else it found. For each file it names, the runner adds whether that file is in the repository after the build or among the changed files. Keys and tokens of known shapes are hidden first. That doesn't catch every secret, such as an ordinary password |
+| You try the checks of a repository with no build, or run the online checks after one | The commit they ran on, and each check with its command, result and log. For the install command, its result and, if it failed, the end of what it printed. Keys and tokens of known shapes are hidden first. That doesn't catch every secret, such as an ordinary password |
 | You deliver a build, or Legan looks at its pull request again | The pull request's address, number, title, branch, newest commit and state, and when the runner looked |
 
 These make up what you see live on the issue in Legan, and the files you review and export.
@@ -62,9 +69,11 @@ For each Claude Code or Codex sign-in, the runner sends the tool's name, how you
 
 Legan also stores a scrambled mark of your AI account, to tell that two of your computers use the same one. The mark is made with a random key that Legan's server keeps for your workspace. Claude Code also names your organization, so the address can't be guessed back from the mark. Codex names none, so with that key Legan could confirm a guess.
 
+If you signed in with your Claude or ChatGPT account, the runner also sends what the tool last said about your plan's limits: the name of each limit, such as five-hour or weekly, how much of it is used, when it resets, and when the tool said so. It sends none of this for a key, a token, or an address you set with its own key.
+
 If Claude Code on the computer sends its requests to an address you set, the runner sends the name of that server, such as `ai.example.net`, and a mark of the address. It never sends the rest of the address, because that can hold a key.
 
-Your password, tokens, keys and full email address are never sent to Legan.
+What the runner sends about your accounts never includes your password, tokens, keys or full email address. A file the agent hands in as a result is sent as it is.
 
 The runner checks about every ten minutes, when you select **Check again** in the Factory, and right after you sign in with `~/.legan/bin/legan account login claude` or `~/.legan/bin/legan account login codex`.
 
@@ -72,7 +81,7 @@ The runner checks about every ten minutes, when you select **Check again** in th
 
 Claude Code and Codex talk to their own model. They send it your request, the files they read, and the web pages they open, as they always do when you use them yourself. This goes from your computer straight to Anthropic or OpenAI, under your own account and their terms.
 
-If you set another address in Claude Code or Codex, such as a gateway or [a hub on your own network](/your-computer/hub), the requests go to that address first. Whoever runs it can read them.
+If you set another address in Claude Code or Codex, such as a gateway or [a hub on your own network](/your-computer/hub), or Legan sends your work through your hub, the requests go to that address first. Whoever runs it can read them.
 
 Either way, they do not pass through Legan's server.
 
@@ -99,7 +108,7 @@ The runner runs as your own user, never as administrator, so it can only reach w
 When Legan has a new version, the runner gets it within minutes and installs it as soon as it is not working. The download is checked against what Legan expects before it runs.
 
 <Callout tone="neutral" title="Remove everything at any time">
-Remove a computer in **Settings**, **Router**, then run `legan uninstall` on it. Your task folders, and build folders in `~/.legan/work`, stay on your computer until you delete them. See [Install the runner](/your-computer/install#remove-a-computer).
+Remove a computer in **Settings**, **Router**, then run `legan uninstall` on it. If `LEGAN_HOME` on it is set to your home folder or a system folder, remove the computer in **Router** only, and don't run `legan uninstall`. Your task folders, answers that Legan couldn't store in `~/.legan/unsent`, and build folders in `~/.legan/work` stay on your computer until you delete them. See [Install the runner](/your-computer/install#remove-a-computer).
 </Callout>
 
 ## See also

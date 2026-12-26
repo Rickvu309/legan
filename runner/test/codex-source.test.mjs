@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { readAccount } from '../accounts.mjs'
 import { buildArgs, buildEnv, codexArgs, probeAgents } from '../agents.mjs'
+import { closeCodex, openCodex } from '../codex-app.mjs'
 import { installOf } from '../reach.mjs'
 import { repo } from '../repos.mjs'
 import { managedCodex, openSource } from '../source.mjs'
@@ -15,6 +16,7 @@ import { calls, fakeCodex } from './fake-agents.mjs'
 import { KEY, codexThatOutranksASource, modelServer } from './fake-source.mjs'
 import { repository } from './git-fixture.mjs'
 import { eventually, setup, withEnv } from './harness.mjs'
+import { literal, lookFor } from './recorded.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'a source with a key is for Linux and macOS' }
 const REAL = process.env.LEGAN_REAL_CODEX
@@ -30,14 +32,15 @@ function argsFor(kind, source, task, reads = []) {
   return kind === 'build' ? buildArgs({ agent: 'codex', model: null, commands: true, reads, source }) : codexArgs({ model: null, task, reads, closed: kind === 'chat', servers: [], source })
 }
 
-const CASES = { 'nothing of their own': () => ({}), 'a signed-out computer': () => ({ signedOut: true }), ...Object.fromEntries(Object.keys(codexThatOutranksASource('')).map(name => [name, theirs => codexThatOutranksASource(theirs)[name]])) }
+const CASES = { 'nothing of their own': () => ({}), 'a signed-out computer': () => ({ signedOut: true }), 'a source on ::1': () => ({ host: '::1' }), ...Object.fromEntries(Object.keys(codexThatOutranksASource('')).map(name => [name, theirs => codexThatOutranksASource(theirs)[name]])) }
 
 for (const kind of ['document', 'chat', 'build']) {
   test(`Codex asks only the source for a ${kind}, with the source’s own key`, { ...UNIX, concurrency: 6 }, async t => {
     await Promise.all(Object.entries(CASES).map(([name, own]) => t.test(name, async t => {
       const dir = place(t)
-      const [source, theirs, outside] = await Promise.all([modelServer(t), modelServer(t), modelServer(t)])
-      const { config = '', terminal = {}, signedOut } = own(theirs.address)
+      const [theirs, outside] = await Promise.all([modelServer(t), modelServer(t)])
+      const { config = '', terminal = {}, signedOut, host } = own(theirs.address)
+      const source = await modelServer(t, { host })
       const [work, codexHome] = ['work', 'codex-home'].map(name => join(dir, name))
       for (const folder of [work, codexHome]) mkdirSync(folder)
       writeFileSync(join(codexHome, 'config.toml'), config)
@@ -45,7 +48,7 @@ for (const kind of ['document', 'chat', 'build']) {
       const opened = openSource({ address: `${source.address}/v1`, key: KEY }, { agent: 'codex', sources: join(dir, "it's here"), managed: null })
       const command = REAL || fakeCodex(dir)
       const args = argsFor(kind, opened, work, installOf(command))
-      const env = { PATH: process.env.PATH, HOME: dir, CODEX_HOME: codexHome, HTTPS_PROXY: outside.address, HTTP_PROXY: outside.address, NO_PROXY: '127.0.0.1', ...terminal }
+      const env = { PATH: process.env.PATH, HOME: dir, CODEX_HOME: codexHome, HTTPS_PROXY: outside.address, HTTP_PROXY: outside.address, NODE_USE_ENV_PROXY: '1', ...terminal }
       const child = spawn(command, args, { cwd: work, env: buildEnv('codex', env, opened), stdio: ['pipe', 'pipe', 'pipe'] })
       let said = ''
       for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { said += chunk })
@@ -108,7 +111,7 @@ async function computer(t, { real = false } = {}) {
   if (real) {
     ctx.commands.codex = REAL
     const own = place(t)
-    withEnv(t, { CODEX_HOME: own, HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1' })
+    withEnv(t, { CODEX_HOME: own, HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9' })
   }
   const models = Object.fromEntries(await Promise.all([200, 401, 403, 500].map(async status => [status, await modelServer(t, { refuses: status === 200 ? 0 : status })])))
   ctx.home.writeSources({ ...Object.fromEntries(Object.entries(models).map(([status, { address }]) => [`source-${status}`, { agent: 'codex', address: `${address}/v1`, key: KEY }])), other: { agent: 'claude', address: models[200].address, key: KEY } })
@@ -127,15 +130,40 @@ async function computer(t, { real = false } = {}) {
 for (const kind of ['document', 'build']) {
   test(`a Codex ${kind} runs on a source while this computer is signed out, and its key is nowhere to see`, UNIX, async t => {
     const c = await computer(t)
+    const held = lookFor(c.commands.codex, [literal(KEY)])
     const events = await c.ask(kind)
     assert.equal(events.at(-1).type, 'done', JSON.stringify(events.at(-1)))
     assert.deepEqual(c.models[200].asked, [[null, KEY, null]])
-    const { args, env } = calls(c.dir, 'codex').at(-1)
-    for (const [what, text] of Object.entries({ arguments: args.join('\n'), environment: Object.values(env).join('\n'), events: JSON.stringify(events), log: c.lines.join('\n') })) assert.ok(!text.includes(KEY), what)
+    const { args, ...call } = calls(c.dir, 'codex').at(-1)
+    held(call)
+    for (const [what, text] of Object.entries({ arguments: args.join('\n'), events: JSON.stringify(events), log: c.lines.join('\n') })) assert.ok(!text.includes(KEY), what)
     assert.match(JSON.stringify(events), /It is \[redacted\]/)
     assert.deepEqual(c.left(), ['list.json'])
     assert.equal((await c.ask(kind, { source: 'other' })).at(-1).reason, 'source_unsupported')
     assert.equal((await c.ask(kind, { source: undefined })).at(-1).reason, 'agent_signed_out')
+  })
+
+  const throughProxy = async (t, at) => {
+    const c = await computer(t)
+    const [proxy, near] = await Promise.all([modelServer(t), modelServer(t, { host: '::1' })])
+    c.home.writeSources({ 'source-200': { agent: 'codex', address: at ?? `${near.address}/v1`, key: KEY } })
+    const person = join(c.dir, 'settings-of-the-person')
+    mkdirSync(person)
+    writeFileSync(join(person, 'settings.json'), JSON.stringify({ env: { NO_PROXY: 'claude.example' } }))
+    withEnv(t, { HTTP_PROXY: proxy.address, http_proxy: proxy.address, NO_PROXY: 'terminal.example', no_proxy: 'lower.example', NODE_USE_ENV_PROXY: '1', CLAUDE_CONFIG_DIR: person })
+    const { type } = (await c.ask(kind)).at(-1)
+    const { env } = calls(c.dir, 'codex').at(-1)
+    return { type, near: near.asked, proxied: proxy.asked, lists: [env.NO_PROXY, env.no_proxy] }
+  }
+
+  test(`a Codex ${kind} asks a source on this computer past the proxy that a person has set`, UNIX, async t => {
+    assert.deepEqual(await throughProxy(t), { type: 'done', near: [[null, KEY, null]], proxied: [], lists: ['terminal.example,[::1],::1', 'lower.example,[::1],::1'] })
+  })
+
+  test(`a Codex ${kind} asks a source at another address through the proxy that a person has set`, UNIX, async t => {
+    const { near, proxied, lists } = await throughProxy(t, 'http://models.local:8080/v1')
+    assert.deepEqual([near, lists], [[], ['terminal.example', 'lower.example']])
+    assert.ok(proxied.length)
   })
 
   test(`stopping a Codex ${kind} leaves no key folder`, UNIX, async t => {
@@ -214,4 +242,26 @@ test('Codex with only a provider of its own is ready for documents, and is told 
   writeFileSync(join(dir, 'codex.account.json'), JSON.stringify({ account: { type: 'chatgpt', email: 'person@example.com', planType: 'plus' }, requiresOpenaiAuth: true }))
   const changed = await end({ folder: 'changed', signIn })
   assert.deepEqual([changed.type, changed.reason], ['failed', 'account_changed'])
+})
+
+test('a build is refused while nobody could ask Codex whether it has a provider of its own, and that looks again', UNIX, async t => {
+  withEnv(t, { LEGAN_FAKE_SIGNED_OUT: '1' })
+  const { commands, home, dir, backend, config, start } = await setup(t, { sandbox: plainly })
+  writeFileSync(join(dir, 'codex.account.json'), JSON.stringify({ account: null, requiresOpenaiAuth: false }))
+  const code = repository(dir)
+  assert.equal(await repo(home, ['add', code.folder], () => {}), 0)
+  start()
+  await closeCodex(commands.codex, 1000)
+  await eventually(() => backend.machines.get(config.machineId).agents?.some(({ id, problem }) => id === 'codex' && !problem), 'the first look at the agents')
+  openCodex(commands.codex)
+  const build = async attempt => {
+    const run = backend.queueRun({ agent: 'codex', prompt: 'Fix it.', folder: `build-${attempt}`, work: { action: 'build', order: `wo${attempt}`, key: 'WO-1', attempt, title: 'Fix the sum', repository: code.key, from: null, account: 'acc_1', proxy: null } })
+    await backend.settled(run.id)
+    return backend.events(run.id).at(-1)
+  }
+  const refused = await build(1)
+  assert.deepEqual([refused.type, refused.reason], ['failed', undefined])
+  assert.match(refused.error, /couldn’t ask Codex/)
+  let attempt = 1
+  await eventually(async () => /documents only/.test((await build(++attempt)).error), 'the next look')
 })

@@ -1,17 +1,32 @@
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
 import test from 'node:test'
-import { buildArgs, buildEnv, buildProblem } from '../agents.mjs'
+import { buildArgs, buildEnv, buildProblem, localAgent } from '../agents.mjs'
 import { branchOf } from '../git.mjs'
 import { runCheck } from '../checks.mjs'
 import { repo } from '../repos.mjs'
 import { contained, linuxFix } from '../sandbox.mjs'
-import { build, parseChanges } from '../work.mjs'
-import { FIX, SLOW_BUILD, UNIX, builder, editOnly, plainly } from './builder.mjs'
-import { commit, put, run } from './git-fixture.mjs'
+import { claimFolder } from '../place.mjs'
+import { build, forgetOld, parseChanges } from '../work.mjs'
+import { TOKENS, FIX, SLOW_BUILD, UNIX, builder as anyBuilder, editOnly, plainly } from './builder.mjs'
+import { commit, put, repository, run } from './git-fixture.mjs'
 import { alive, WIDE, eventually, hasPid, keeperMisses, pidIn, setup, types, withEnv } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
+
+const ready = mkdtempSync(join(tmpdir(), 'legan-builds-source-'))
+process.on('exit', () => rmSync(ready, { recursive: true, force: true }))
+let made = null
+function copied(dir, name) {
+  made ??= repository(ready, name)
+  const [bare, folder] = [join(dir, `${name}.git`), join(dir, name)]
+  for (const [from, to] of [[made.bare, bare], [made.folder, folder]]) cpSync(from, to, { recursive: true })
+  const config = join(folder, '.git/config')
+  writeFileSync(config, readFileSync(config, 'utf8').replaceAll(made.bare, bare))
+  return { ...made, bare, folder }
+}
+const builder = (t, options) => anyBuilder(t, { sourceIn: copied, ...options })
 
 const stateOf = folder => ({ head: run(folder, 'rev-parse', 'HEAD'), branch: run(folder, 'branch', '--show-current'), status: run(folder, 'status', '--porcelain'), worktrees: run(folder, 'worktree', 'list'), config: readFileSync(join(folder, '.git/config'), 'utf8') })
 
@@ -141,7 +156,7 @@ test('an agent that changes nothing, or only commits nothing new, ends as no_cha
   assert.equal(failed.type, 'failed')
   assert.equal(failed.reason, 'no_changes')
   assert.match(failed.error, /finished without changing a file\. It said: It already works\./)
-  assert.equal(failed.costUsd, 0.002)
+  assert.deepEqual([failed.costUsd, failed.tokens], [0.002, TOKENS])
   assert.equal(run(b.folder, 'branch', '--list', 'legan/*'), '')
 })
 
@@ -329,7 +344,7 @@ test('no check runs beside something that could not be ended, and each one says 
   const built = async (id, agentLeft, checkLeft) => {
     const { evidence } = await build({ action: 'build', order: id, key: 'WO-1', attempt: 1, title: 'Fix the sum', repository: b.key, from: null }, {
       id, home: b.home, repo: b.home.readRepos()[0], blocked: null, signal: new AbortController().signal, checkMs: 20000, limitMs: 20000, contained: plainly.contained,
-      agent: 'claude', model: null, prompt: 'Fix it', agentEnded: () => null, emit: () => {}, onAgent: () => {}, onDone: () => {}, onBuilt: () => {}, log: line => lines.push(line), send: async () => ({ fileId: 'f' }),
+      agent: 'claude', model: null, prompt: 'Fix it', agentEnded: () => null, emit: () => {}, onAgent: () => {}, onSpent: () => {}, onDone: () => {}, onBuilt: () => {}, log: line => lines.push(line), send: async () => ({ fileId: 'f' }),
       runAgent: async ({ cwd, onLine }) => {
         writeFileSync(join(cwd, 'src/sum.js'), 'export const sum = (a, b) => a + b\n')
         onLine(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'Fixed.' }))
@@ -377,7 +392,7 @@ test('a log that can not be written still ends the check, and the build says so'
   const { type, evidence } = await b.last(b.order(FIX))
   assert.equal(type, 'done')
   assert.deepEqual(evidence.checks.map(({ status, exitCode, log, reason }) => [status, exitCode, !!log, reason]), [
-    ['failed', 3, false, "This check's log could not be saved on the computer (EISDIR)."], ['passed', 0, true, undefined],
+    ['failed', 3, false, "Its log could not be saved on the computer (EISDIR)."], ['passed', 0, true, undefined],
   ])
   const c = await builder(t, { install: 'mkdir ../out/install.log && exit 3' })
   const failed = await c.last(c.order(FIX))
@@ -437,7 +452,7 @@ test('a finished build keeps trying while its files do not get through, though L
 })
 
 test('a finished build that waits for the server ends when the person stops it or the lease is lost', UNIX, async t => {
-  const b = await builder(t, { backend: { cutUploads: Infinity } })
+  const b = await builder(t, { retryMs: [20], backend: { cutUploads: Infinity } })
   const waiting = async attempt => {
     const task = b.order(FIX, { attempt })
     const tries = () => b.backend.log.filter(({ route }) => route === 'POST /api/runner/runs/:/artifacts').length
@@ -455,12 +470,15 @@ test('a finished build that waits for the server ends when the person stops it o
   assert.ok(!types(b.backend.events(lost.id)).some(type => ['done', 'failed', 'stopped'].includes(type)))
 })
 
+const DAY_MS = 24 * 60 * 60 * 1000
+const buildId = number => `run_${String(number).padStart(26, '0')}`
+
 test('the folder of a build that still waits for the server is never tidied away', UNIX, async t => {
-  const b = await builder(t, { checks: ['true'], keepWorkMs: 0, probeEveryMs: 50, backend: { cutUploads: Infinity } })
-  const task = b.order(FIX)
+  const b = await builder(t, { checks: ['true'], keepWorkMs: 0, probeEveryMs: 500, backend: { cutUploads: Infinity } })
+  const task = b.order(FIX, {}, { id: buildId(1) })
   await eventually(() => b.runner.busy().some(run => run.includes(task.id) && run.includes('uploading')), 'the finished build')
-  put(join(b.home.work, 'an-old-build'), { 'x.txt': 'x' })
-  await eventually(() => !existsSync(join(b.home.work, 'an-old-build')), 'the tidying')
+  put(join(b.home.work, buildId(2)), { 'x.txt': 'x' })
+  await eventually(() => !existsSync(join(b.home.work, buildId(2))), 'the tidying')
   assert.ok(existsSync(join(b.home.work, task.id)))
   b.backend.behave({ cutUploads: 0 })
   assert.equal((await b.last(task)).type, 'done')
@@ -469,9 +487,11 @@ test('the folder of a build that still waits for the server is never tidied away
 
 const KEY = `ghp_${'a1B2'.repeat(9)}`
 
+const REPORT = [`Fixed sum with ${KEY}.`, '```legan', `{"criteria":[{"n":1,"claim":"done","places":["src/sum.js"]}],"alsoFound":["${KEY} is in the open"]}`, '```'].join('\\n')
+
 async function cutInTheChecks(t) {
   const b = await builder(t, { checks: ['test -e "$GO" || { touch ../checking; sleep 60; }'], sandbox: { ...plainly, contained: (command, place) => plainly.contained(command, { ...place, env: { ...place.env, GO: join(b.dir, 'go') } }) } })
-  const task = b.order(`fs.appendFileSync('../../../agent-runs', 'x'); ${FIX.replace('Fixed sum.', `Fixed sum with ${KEY}.`)}`)
+  const task = b.order(`fs.appendFileSync('../../../agent-runs', 'x'); ${FIX.replace('Fixed sum.', REPORT)}`)
   await eventually(() => existsSync(join(b.home.work, task.id, 'checking')), 'the check')
   await b.runner.close()
   writeFileSync(join(b.dir, 'go'), '')
@@ -480,6 +500,29 @@ async function cutInTheChecks(t) {
   return { ...b, task, journals, journal: join(journals, name) }
 }
 
+test('a build that is stopped while its checks run again after a restart still reports what the program counted', UNIX, async t => {
+  const b = await cutInTheChecks(t)
+  rmSync(join(b.dir, 'go'))
+  const checking = () => readdirSync(b.home.work).map(name => join(b.home.work, name, 'checking')).filter(existsSync)
+  for (const mark of checking()) rmSync(mark)
+  b.start()
+  await eventually(() => checking().length, 'the check to run again')
+  b.backend.askStop(b.task.id)
+  const { type, tokens } = await b.last(b.task)
+  assert.deepEqual([type, tokens], ['stopped', TOKENS])
+})
+
+test('a build that was stopped, or that asks a question, reports what the program counted', UNIX, async t => {
+  const b = await builder(t)
+  const stopped = b.order("process.on('SIGINT', () => { done('Fixed sum.'); setTimeout(() => process.exit(0), 100) }); say('Working.'); wait()")
+  await b.backend.until(() => b.backend.events(stopped.id).some(e => e.type === 'text'), 20_000, 'the first words')
+  b.backend.askStop(stopped.id)
+  const { type, tokens, costUsd } = await b.last(stopped)
+  assert.deepEqual([type, tokens, costUsd], ['stopped', TOKENS, 0.002])
+  const asked = await b.last(b.order("done('LEGAN_QUESTION: Which sum?')", { attempt: 2 }))
+  assert.deepEqual([asked.type, asked.tokens], ['question', TOKENS])
+})
+
 test('a restart during the checks runs them again and the build arrives as finished', UNIX, async t => {
   const b = await cutInTheChecks(t)
   const kept = readFileSync(b.journal, 'utf8')
@@ -487,6 +530,8 @@ test('a restart during the checks runs them again and the build arrives as finis
   b.start()
   const done = await b.last(b.task)
   assert.deepEqual([done.type, done.text, done.costUsd], ['done', 'Fixed sum with [redacted].', 0.002], JSON.stringify(done))
+  assert.deepEqual([done.tokens, 'tokens' in done.evidence], [TOKENS, false])
+  assert.deepEqual([done.said.criteria, done.said.alsoFound], [[{ n: 1, claim: 'done', places: [{ path: 'src/sum.js', found: true }] }], ['[redacted] is in the open']])
   assert.equal(done.evidence.head, run(b.folder, 'rev-parse', 'legan/wo-1-attempt-1'))
   assert.deepEqual([done.evidence.base, done.evidence.checks[0].status], [b.first, 'passed'])
   assert.deepEqual(done.evidence.files.map(file => file.path), ['src/sum.js'])
@@ -586,9 +631,9 @@ test('a build whose last line says it has no question is kept, and neither its a
 
 test('build folders older than the limit are removed, and newer ones stay', UNIX, async t => {
   const b = await builder(t)
-  const old = b.order(FIX)
+  const old = b.order(FIX, {}, { id: buildId(1) })
   await b.last(old)
-  const fresh = b.order(FIX, { attempt: 2 })
+  const fresh = b.order(FIX, { attempt: 2 }, { id: buildId(2) })
   await b.last(fresh)
   await eventually(() => b.runner.runs.size === 0, 'both runs to be over')
   await b.runner.close()
@@ -598,6 +643,38 @@ test('build folders older than the limit are removed, and newer ones stay', UNIX
   await eventually(() => !existsSync(join(b.home.work, old.id)), 'the old folder to go')
   assert.ok(existsSync(join(b.home.work, fresh.id)))
   assert.ok(run(b.folder, 'rev-parse', 'legan/wo-1-attempt-1'), 'its commit stays')
+})
+
+test('the runner clears only its own old entries from the work folder', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-tidy-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const work = join(dir, 'work')
+  const hash = 'a1b2c3d4e5'.repeat(4)
+  const running = buildId(9)
+  const own = [buildId(1), `${buildId(1)}-2`, `${buildId(1)}-before`, `${buildId(1)}-before-2`, `order-${hash.slice(0, 20)}`, `kept-${hash.slice(0, 20)}`]
+  const note = `tried-${hash.slice(0, 32)}.json`
+  const kept = [running, `${running}-2`]
+  const folders = ['letters', 'run', 'run_0001', `${buildId(1)}-notes`, `my-${buildId(1)}`, 'order-of-service', `order-${hash.slice(0, 21)}`, 'kept-letters', 'tried-recipes']
+  const files = ['list.txt', 'tried-it.json', `${note}.txt`, `my-${note}`]
+  for (const name of [...own, ...kept, ...folders]) put(join(work, name), { 'deep/file.txt': name })
+  put(work, Object.fromEntries([note, ...files].map(name => [name, name])))
+  put(join(dir, 'elsewhere'), { 'file.txt': 'x' })
+  symlinkSync(join(dir, 'elsewhere'), join(work, 'link'), 'junction')
+  symlinkSync(join(dir, 'gone'), join(work, 'loose-link'), 'junction')
+  const { dir: place, release } = await claimFolder({ repository: 'app', key: 'WO-1' }, { id: buildId(8), home: { work }, repo: { install: 'true' }, signal: new AbortController().signal, log: assert.fail })
+  const held = basename(place)
+  const said = []
+  const tidy = now => forgetOld(work, [running], { olderThanMs: 7 * DAY_MS, now, log: line => said.push(line) })
+  await tidy(Date.now() + 6 * DAY_MS)
+  assert.deepEqual([readdirSync(work).length, said], [own.length + kept.length + folders.length + files.length + 4, []])
+  await tidy(Date.now() + 8 * DAY_MS)
+  assert.deepEqual(readdirSync(work).sort(), [held, ...kept, ...folders, ...files, 'link', 'loose-link'].sort())
+  for (const name of [...kept, ...folders]) assert.equal(readFileSync(join(work, name, 'deep/file.txt'), 'utf8'), name)
+  assert.equal(readFileSync(join(work, 'link', 'file.txt'), 'utf8'), 'x')
+  assert.deepEqual(said.sort(), [...own, note].map(name => `Removed the old build folder ${name}.`).sort())
+  await release()
+  await tidy(Date.now() + 8 * DAY_MS)
+  assert.ok(!existsSync(place), 'it goes once no build holds it')
 })
 
 test('the arguments hold Claude Code to its folder and leave the person’s own settings out', UNIX, async () => {
@@ -628,6 +705,21 @@ test('the arguments hold Claude Code to its folder and leave the person’s own 
   assert.equal((await buildProblem({ agent: 'codex', version: '0.177.3', commands: false })).reason, 'sandbox_unavailable')
 })
 
+test('a Codex build doesn’t use the settings a repository brings', UNIX, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-codex-build-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const codex = join(dir, 'codex')
+  writeFileSync(codex, `#!${process.execPath}\nprocess.stdin.resume().on('end', () => console.log(JSON.stringify(process.argv.slice(2))))\n`, { mode: 0o755 })
+  mkdirSync(join(dir, 'code'))
+  symlinkSync(join(dir, 'code'), join(dir, 'link'))
+  const lines = []
+  const start = localAgent({ commands: { codex }, sandboxed: true, killGraceMs: 1000, onKept() {} })
+  const { code } = await start({ agent: 'codex', model: null, prompt: 'Go.', cwd: join(dir, 'link'), signal: AbortSignal.timeout(20_000), onLine: line => lines.push(line), onStderr() {} })
+  assert.equal(code, 0)
+  const args = JSON.parse(lines[0])
+  assert.deepEqual(args.filter(arg => arg.startsWith('projects=')), [`projects={${JSON.stringify(realpathSync(join(dir, 'code')))}={"trust_level"="untrusted"}}`])
+})
+
 test('commands and checks see the variables on Legan’s list and the ones the owner named, and no others', UNIX, async t => {
   const planted = { JAVA_HOME: '/opt/java', LC_ALL: 'C.UTF-8', SHOP_HOST: 'db.test', SHOP_REGION: 'eu', SHOP_TOKEN: 'planted', 'BASH_FUNC_x%%': '() { :; }' }
   const before = { ...process.env }
@@ -639,7 +731,7 @@ test('commands and checks see the variables on Legan’s list and the ones the o
   const places = []
   const b = await builder(t, { install: 'true', checks: ['true'], sandbox: { ...plainly, contained: (command, place) => { places.push(place); return plainly.contained(command, place) } } })
   b.home.writeRepos(b.home.readRepos().map(repo => ({ ...repo, env: ['SHOP_HOST'] })))
-  const task = b.order(`fs.writeFileSync(${JSON.stringify(join(b.dir, 'args.json'))}, JSON.stringify(process.argv)); fs.writeFileSync(${JSON.stringify(join(b.dir, 'env.json'))}, JSON.stringify(process.env)); ${FIX}`)
+  const task = b.order(`fs.writeFileSync(${JSON.stringify(join(b.dir, 'args.json'))}, JSON.stringify(process.argv)); fs.writeFileSync(${JSON.stringify(join(b.dir, 'env.json'))}, JSON.stringify(Object.keys(process.env))); ${FIX}`)
   const done = await b.last(task)
   assert.equal(done.type, 'done', done.error)
   assert.deepEqual(places.filter(({ online }) => online !== undefined).map(({ names, online }) => [names, online]), [[['SHOP_HOST'], true], [['SHOP_HOST'], false]])
@@ -651,8 +743,8 @@ test('commands and checks see the variables on Legan’s list and the ones the o
   const args = kept('args.json')
   const hidden = JSON.parse(args[args.indexOf('--settings') + 1]).sandbox.credentials.envVars.map(({ name }) => name)
   assert.deepEqual(['JAVA_HOME', 'LC_ALL', 'SHOP_HOST', 'SHOP_REGION', 'SHOP_TOKEN', 'PATH', 'HOME'].filter(name => hidden.includes(name)), ['SHOP_REGION', 'SHOP_TOKEN'])
-  assert.deepEqual(Object.keys(kept('env.json')).filter(name => name.startsWith('CLAUDE_') && !hidden.includes(name)), [], 'what Legan adds for the agent is not for its commands')
-  assert.ok(!hidden.some(name => name.includes('%')) && !('BASH_FUNC_x%%' in kept('env.json')))
+  assert.deepEqual(kept('env.json').filter(name => name.startsWith('CLAUDE_') && !hidden.includes(name)), [], 'what Legan adds for the agent is not for its commands')
+  assert.ok(!hidden.some(name => name.includes('%')) && !kept('env.json').includes('BASH_FUNC_x%%'))
 
   const codex = buildArgs({ agent: 'codex', model: null, commands: true, names: ['SHOP_HOST'] })
   const only = JSON.parse(codex.find(arg => arg.startsWith('shell_environment_policy.include_only=')).split('=')[1])
@@ -735,10 +827,9 @@ test('an update waits until the agent of a lost build has really ended', UNIX, a
 
 test('the agent of a build gets the same Claude Code settings in its environment as a document run', UNIX, async t => {
   const b = await builder(t)
-  const task = b.order(`fs.writeFileSync('../env.json', JSON.stringify(process.env)); ${FIX}`)
+  const task = b.order(`fs.writeFileSync('../env.json', JSON.stringify([process.env.CLAUDE_CODE_SAFE_MODE, process.env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING])); ${FIX}`)
   await b.last(task)
-  const env = JSON.parse(readFileSync(join(b.home.work, task.id, 'env.json'), 'utf8'))
-  assert.deepEqual([env.CLAUDE_CODE_SAFE_MODE, env.CLAUDE_CODE_ENABLE_FINE_GRAINED_TOOL_STREAMING], ['1', '1'])
+  assert.deepEqual(JSON.parse(readFileSync(join(b.home.work, task.id, 'env.json'), 'utf8')), ['1', '1'])
 })
 
 test('the first start after an update polls within seconds, though it does not know yet what a build can do here', async t => {

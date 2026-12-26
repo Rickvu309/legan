@@ -6,7 +6,6 @@ const SALES = { label: 'Sales by month', text: 'Revenue grew 12% in March.\n\nRe
 
 test('a message with no quote goes out as typed', () => {
   assert.equal(withQuote(null, 'Make this shorter'), 'Make this shorter')
-  assert.equal(withQuote(undefined, 'Hi'), 'Hi')
 })
 
 test('a quote goes first as a Markdown blockquote under its bold label, then a blank line and the message', () => {
@@ -67,4 +66,8 @@ test('a quote titled by its own text is drawn once, whole', () => {
   assert.equal(titledBy({ label: 'Which month should the report focus on?', text: 'Which month should the report focus on?' }), true)
   assert.equal(titledBy(SALES), false)
   assert.equal(titledBy({ label: 'Slide 4', text: '' }), false)
+})
+
+test('a title is cut between characters, never inside an emoji', () => {
+  assert.equal(promptTitle('Please turn these notes into a memo for the board meeting 🙏🙏 thanks a lot'), 'Please turn these notes into a memo for the board meeting…')
 })

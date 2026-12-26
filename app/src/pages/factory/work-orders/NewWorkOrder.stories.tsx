@@ -1,8 +1,10 @@
+import { useEffect, useState, type ComponentType } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { compose, type ComposeLinks } from '../kit/compose.ts'
+import { standIn } from '../target/standIn.ts'
 import { addRepositories } from './samples.ts'
 
 const meta = { title: 'Pages/New work order', id: 'pages-new-work-order', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -152,12 +154,38 @@ export const OneComputer: Story = {
   },
 }
 
-export const ComputerLeftOpen: Story = {
-  ...OneComputer,
-  name: 'A new work order leaves the computer to the server',
+const THROUGH = 'claude/hub/desk'
+const HUB_PRICE = 'None of your computers has a connected Claude Code account, so this runs through the hub on Workstation. It uses an API key, so your provider charges per use.'
+
+function ChoosesTheHub({ Story }: { Story: ComponentType }) {
+  const [before] = useState(() => {
+    const answer = standIn.answer
+    standIn.answer = async repository => ({ ...await answer(repository), usual: { machine: 'studio', account: THROUGH, model: null, hubBecause: 'no_sign_in' } })
+    return () => answer
+  })
+  useEffect(() => () => { standIn.answer = before() }, [before])
+  return <Story />
+}
+
+export const ComputerThroughAHub: Story = {
+  ...page(LIST, { setup: () => {
+    addRepositories()
+    update(s => {
+      const [studio] = (s.computers ?? []).map(one => ({ ...one, repos: one.repos?.slice(0, 1) ?? null }))
+      return {
+        computers: [studio!, { ...studio!, id: 'desk', name: 'Workstation', repos: [] }], agentAccounts: [],
+        hubs: [{ id: 'desk', machine: 'desk', on: true, address: '100.64.0.9:47820', version: null, accounts: [{ id: 'key', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'join-studio', machine: 'studio', name: 'Studio Mac', state: 'joined', refusal: null, lastUsedAt: null }] }],
+      }
+    })
+  } }),
+  decorators: Story => <ChoosesTheHub Story={Story} />,
+  name: 'A computer that would build through a hub says why and what it costs',
   play: async ({ canvasElement }) => {
     const dialog = await open(canvasElement)
-    await expect(await dialog.findByRole('button', { name: 'Computer' })).toBeVisible()
+    await userEvent.click(await dialog.findByRole('button', { name: 'Computer' }))
+    await waitFor(() => expect(screen.getByText(HUB_PRICE)).toBeVisible())
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Studio Mac' }))
+    await expect(await dialog.findByRole('button', { name: 'Builds on: Studio Mac' })).toHaveAccessibleDescription(HUB_PRICE)
   },
 }
 

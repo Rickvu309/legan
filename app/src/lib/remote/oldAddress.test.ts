@@ -13,7 +13,7 @@ const ALL = [SITE, TASK, OFFICE, FACTORY]
 const tagsWith = (home: string, here: string) => ({ 'legan-places': `factory=${FACTORY} task=${home}`, 'legan-other-address': [...new Set([SITE, TASK, home])].filter(at => at !== here).join(' ') })
 
 async function switched(there: string = OFFICE): Promise<{ browser: Browser; old: Page; page: Page }> {
-  const browser = new Browser()
+  const browser = new Browser(undefined, { readOnce: true })
   browser.tags = tagsWith(TASK, TASK)
   const old = await browser.open(TASK)
   await browser.clock.run(4000)
@@ -117,7 +117,7 @@ for (const here of [OFFICE, FACTORY]) for (const both of [false, true]) test(`te
 })
 
 async function marked(mark: string, open: boolean): Promise<{ shows: boolean; there: string[]; mark: string | undefined }> {
-  const browser = new Browser()
+  const browser = new Browser(undefined, { readOnce: true })
   browser.tags = tagsWith(TASK, TASK)
   if (open) await browser.open(TASK)
   await browser.clock.run(4000)
@@ -141,7 +141,7 @@ test('a mark of a logout holds its text back while a tab is open there, and dele
 })
 
 test('text of a tab from before the split comes over once: its copy stays when that tab closes late, and the next start takes it away, also after the text was sent', async () => {
-  const browser = new Browser()
+  const browser = new Browser(undefined, { readOnce: true })
   browser.tags = { 'legan-other-address': SITE }
   const old = await browser.open(TASK)
   await browser.clock.run(4000)

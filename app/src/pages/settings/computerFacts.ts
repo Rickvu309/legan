@@ -1,13 +1,14 @@
 import { createContext, type ComponentProps } from 'react'
 import type { actions } from '../../shell/actions.ts'
 import type { AgentAccount, Computer, MachineRepository } from '../../../../shared/index.ts'
+import type { Account } from '../../lib/accounts/accounts.ts'
 import { AGENTS, AGENT_IDS, isWindows } from '../../lib/agent/computer.ts'
 
 type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
 
 export const ComputersPlace = createContext<ComputersAt>({ list: '', one: () => '' })
 
-const AGENT_PROBLEM: Record<string, string> = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed', outdated: 'Needs an update' }
+const AGENT_PROBLEM: Record<string, string> = { signed_out: 'Not signed in', sandbox: 'Can’t start', missing: 'Not installed', outdated: 'Needs an update', own_folder: 'Wrong folder', legan_folder: 'Wrong folder', system_folder: 'Wrong folder' }
 
 export const problemWords = (problem: string): string => Object.hasOwn(AGENT_PROBLEM, problem) ? AGENT_PROBLEM[problem]! : 'Not ready'
 
@@ -23,12 +24,17 @@ export const problemOf = (computer: Partial<Pick<Computer, 'agents'>>, id: strin
 
 const readyIds = (computer: Computer) => AGENT_IDS.filter(id => !problemOf(computer, id))
 
+const NO_FAULT: ReadonlySet<string> = new Set(['signed_out', 'missing'])
+
 type Mark = { tone: 'review' | 'pending' | 'neutral'; label: string }
 
-export function computerMark(computer: Computer): Mark {
+export function computerMark(computer: Computer, list: readonly Account[]): Mark {
   if (computer.status !== 'online') return { tone: 'neutral', label: 'Offline' }
   if (computer.pausedAt) return { tone: 'neutral', label: 'Paused' }
-  if (!readyIds(computer).length) return { tone: 'pending', label: 'Not ready' }
+  if (!readyIds(computer).length && !list.some(({ own }) => own?.readyOn.includes(computer.id))) {
+    const holdsReady = AGENT_IDS.every(id => NO_FAULT.has(problemOf(computer, id)!)) && list.some(({ own }) => own?.heldBy === computer.id && own.readyOn.length)
+    return holdsReady ? { tone: 'neutral', label: 'Online' } : { tone: 'pending', label: 'Not ready' }
+  }
   return { tone: isWindows(computer) ? 'neutral' : 'review', label: 'Online' }
 }
 

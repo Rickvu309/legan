@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { dirname } from 'node:path'
 import { quiet } from './agents.mjs'
 import { ownEnv } from './git.mjs'
-import { openEnv, real, toolHomes } from './reach.mjs'
+import { HIDDEN_ON_MAC, SYSTEM, closedWithin, folderProblem, holds, openEnv, real, toolHomes } from './reach.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const RESTRICTED = '/proc/sys/kernel/apparmor_restrict_unprivileged_userns'
@@ -49,21 +49,21 @@ export async function sandboxLines() {
 }
 
 const quoted = path => JSON.stringify(path)
-const SYSTEM = ['/usr', '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/etc', '/opt', '/nix']
 const RESOLVER = '/run/systemd/resolve'
 
 const systemFolders = () => SYSTEM.filter(path => existsSync(path)).flatMap(path => lstatSync(path).isSymbolicLink() ? ['--symlink', readlinkSync(path), path] : ['--ro-bind', path, path])
 
-function linuxArgs({ folder, temp, ownHome, reads, writes, online }) {
+const cover = path => lstatSync(path).isDirectory() ? ['--tmpfs', path] : ['--ro-bind', '/dev/null', path]
+
+function linuxArgs({ folder, temp, ownHome, reads, writes, hidden, online }) {
   return [
     '--die-with-parent', '--new-session', '--unshare-user', '--unshare-pid', '--unshare-ipc', ...(online ? [] : ['--unshare-net']), '--cap-drop', 'ALL',
-    ...systemFolders(), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', ...(online && existsSync(RESOLVER) ? ['--ro-bind', RESOLVER, RESOLVER] : []),
+    ...systemFolders(), ...hidden.filter(path => existsSync(path)).flatMap(cover), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', ...(online && existsSync(RESOLVER) ? ['--ro-bind', RESOLVER, RESOLVER] : []),
     '--bind', temp, '/tmp', '--bind', temp, '/var/tmp', '--bind', ownHome, realpathSync(homedir()),
     ...reads.flatMap(path => ['--ro-bind', real(path), path]), ...writes.flatMap(path => ['--bind', path, path]), '--bind', folder, folder, '--chdir', folder,
   ]
 }
 
-const HIDDEN_ON_MAC = ['/Users', '/Volumes', '/private/tmp', '/private/var/tmp', '/private/var/folders', '/private/var/root']
 const SERVICES = [
   'com.apple.system.logger', 'com.apple.logd', 'com.apple.system.notification_center', 'com.apple.system.opendirectoryd.libinfo', 'com.apple.system.opendirectoryd.membership',
   'com.apple.bsd.dirhelper', 'com.apple.FontObjectsServer', 'com.apple.PowerManagement.control',
@@ -89,8 +89,12 @@ export function macProfile({ folder, temp, ownHome, reads, writes, hidden, onlin
 }
 
 export function contained(command, { folder, temp, ownHome, reads = [], writes = [], hidden = [], online = false, names = [], env: given = {} }) {
+  const refused = folderProblem()
+  if (refused) throw new Error(refused.error)
   const place = { folder: realpathSync(folder), temp: realpathSync(temp), ownHome: realpathSync(ownHome), reads: reads.filter(real), writes: writes.map(path => realpathSync(path)), hidden: hidden.map(real).filter(Boolean), online }
   const mac = process.platform === 'darwin'
+  const closed = closedWithin()
+  place.hidden = mac ? [...place.hidden, ...closed.filter(path => !place.hidden.some(known => holds(known, path)))] : closed
   const scratch = mac ? place.temp : '/tmp'
   const env = { ...openEnv(names), ...(mac && { ...toolHomes(), HOME: place.ownHome }), TMPDIR: scratch, XDG_CACHE_HOME: `${scratch}/cache`, npm_config_cache: `${scratch}/npm`, CI: 'true', ...given }
   return mac

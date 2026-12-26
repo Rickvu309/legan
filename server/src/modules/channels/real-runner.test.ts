@@ -5,11 +5,14 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
 import { fixture, sendEmail, setup, signIn } from './testing/support.ts'
+import { outboxState } from '../../platform/testing/index.ts'
 
 const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
+const LOOK_EVERY_MS = 50
 
 function agentScript(calls: string): string {
   return `#!${process.execPath}
@@ -30,9 +33,16 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
 `
 }
 
-async function until(check: () => Promise<boolean> | boolean, label: string, ms = 30_000) {
-  for (const end = Date.now() + ms; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 50))) if (await check()) return
-  throw new Error(`Timed out waiting for ${label}`)
+async function until(check: () => Promise<boolean> | boolean, label: string, ms = 30_000, seen: () => Promise<string> | string = () => '') {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise(resolve => setTimeout(resolve, LOOK_EVERY_MS))) if (await check()) return
+  throw new Error(`Timed out waiting for ${label}${await seen()}`)
+}
+
+async function inboundState(s: Awaited<ReturnType<typeof setup>>): Promise<string> {
+  const now = s.platform.clock.now().getTime()
+  const ago = (d: string | null) => (d === null ? 'n/a' : `${Math.round((now - new Date(d).getTime()) / 1000)}s`)
+  const inbound = (await s.platform.db.query<{ status: string; attempts: number; received_at: string; work_item_id: string | null; reason: string | null }>('select status, attempts, received_at, work_item_id, reason from channels_inbound order by seq')).rows
+  return `\n  inbound: ${inbound.length ? inbound.map(r => `${r.status} attempts=${r.attempts} age=${ago(r.received_at)} run=${r.work_item_id ? 'yes' : 'no'}${r.reason ? ` reason=${r.reason}` : ''}`).join('; ') : 'none'}`
 }
 
 test('a signed email through the real routes reaches the real runner and the threaded reply with its file lands in the outbox mail', async t => {
@@ -43,6 +53,9 @@ test('a signed email through the real routes reaches the real runner and the thr
   const dir = mkdtempSync(join(tmpdir(), 'legan-channels-real-'))
   const calls = join(dir, 'claude.calls')
   const children: Array<ReturnType<typeof spawn>> = []
+  const loop = monitorEventLoopDelay()
+  loop.enable()
+  t.after(() => loop.disable())
   t.after(async () => {
     for (const child of children) child.kill('SIGKILL')
     for (const line of existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : []) {
@@ -58,7 +71,7 @@ test('a signed email through the real routes reaches the real runner and the thr
   const claude = join(dir, 'claude')
   writeFileSync(claude, agentScript(calls))
   chmodSync(claude, 0o755)
-  const env = { PATH: process.env['PATH'] ?? '', LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
+  const env = { PATH: process.env['PATH'] ?? '', HOME: dir, LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
   const cli = (args: string[]) => {
     const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     children.push(child)
@@ -75,12 +88,14 @@ test('a signed email through the real routes reaches the real runner and the thr
   assert.equal(await pair.exited, 0, pair.output())
   const runner = cli(['start'])
   await until(async () => (await s.machines.list(accountId))[0]?.status === 'online', 'the runner to come online')
+  await until(async () => !!(await s.machines.list(accountId))[0]?.lookedAt, 'the runner to finish its first look at the computer')
 
   assert.equal((await sendEmail(s, fixture('1-new-request.eml'))).status, 202)
   await until(async () => {
+    s.platform.clock.advance(LOOK_EVERY_MS)
     await s.platform.outbox.drain()
     return s.platform.mail.sent.length > 0
-  }, 'the reply email')
+  }, 'the reply email', 30_000, async () => (await inboundState(s)) + (await outboxState(s.platform, children, loop)))
 
   const [reply] = s.platform.mail.sent
   assert.equal(s.platform.mail.sent.length, 1, runner.output())

@@ -23,7 +23,13 @@ function readKept(saved: string): Kept | null {
   }
 }
 
-const inOrder = (a: Unsent, b: Unsent): number => a.at.localeCompare(b.at)
+export const leftIn = (drafts: Partial<Record<string, string>> | undefined): (Kept & { id: string })[] => Object.entries(drafts ?? {}).flatMap(([key, saved]) => {
+  const id = KEY.exec(key)?.[1]
+  const message = id && saved ? readKept(saved) : null
+  return id && message ? [{ ...message, id }] : []
+}).sort(inOrder)
+
+const inOrder = (a: Kept, b: Kept): number => a.at.localeCompare(b.at)
 
 const refusal = (error: unknown): string | null => {
   const { status = 0, message = '' } = error as { status?: number; message?: string }
@@ -40,18 +46,16 @@ export function createOutbox({ send, newId, onRepeat, now = Date.now, wait = ms 
   let working = false
   let open = false
 
-  const kept = (): Unsent[] => Object.entries(getState().composerDrafts ?? {}).flatMap(([key, saved]) => {
-    const id = KEY.exec(key)?.[1]
-    const message = id ? readKept(saved) : null
-    return id && message ? [{ ...message, id, state: refused.has(id) ? 'unsent' as const : late.has(id) ? 'late' as const : 'sending' as const, why: refused.get(id) ?? null }] : []
-  })
+  const kept = (): Unsent[] => leftIn(getState().composerDrafts).map(message => (
+    { ...message, state: refused.has(message.id) ? 'unsent' : late.has(message.id) ? 'late' : 'sending', why: refused.get(message.id) ?? null }
+  ))
 
   function tell(): void {
     shown = [...arriving.values(), ...kept().filter(message => !arriving.has(message.id))].sort(inOrder)
     for (const watcher of watchers) watcher()
   }
 
-  const due = (): Unsent | undefined => kept().sort(inOrder).find(message => message.state !== 'unsent')
+  const due = (): Unsent | undefined => kept().find(message => message.state !== 'unsent')
 
   const tooOld = (message: Kept): boolean => now() - Date.parse(message.at) > KEEP_TRYING_MS
 

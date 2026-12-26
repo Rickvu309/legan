@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { VersionCheck } from '../../../../shared/index.ts'
+import { HttpError, type AccountId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
-import { checkList, POINTS } from './checkList.ts'
+import { checkList } from './checkList.ts'
 import { DOCUMENT_WAIT_ATTEMPTS } from './reply.ts'
 import { TELEGRAM_TEXT_LIMIT } from './text.ts'
 import { fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Runner, type Setup, type TelegramUser } from './testing/support.ts'
@@ -31,6 +32,12 @@ const sentFiles = (s: Setup) => s.telegramCalls.filter(c => c.method === 'sendDo
 async function work(s: Setup) {
   while (await s.handle.processNext()) {}
   await drain(s)
+}
+
+async function say(s: Setup, accountId: AccountId, channel: 'email' | 'telegram', text: string) {
+  if (channel === 'telegram') return postUpdate(s, privateMessage(an, { text }))
+  const to = await s.handle.replyAddress(accountId, 'ISS-1')
+  return sendEmail(s, `Authentication-Results: mx.cloudflare.net; dkim=pass header.d=khachhang.vn; dmarc=pass header.from=khachhang.vn\r\nFrom: An <an@khachhang.vn>\r\nTo: ${to}\r\nSubject: Re: Lease\r\nMessage-ID: <${text.replace(/\s/g, '-')}@khachhang.vn>\r\nContent-Type: text/plain\r\n\r\n${text}\r\n`, { to })
 }
 
 async function item(t: TestContext, channel: 'email' | 'telegram') {
@@ -229,6 +236,127 @@ test('the list leaves room for the answer in one Telegram message, and says how 
   opens(text)
 })
 
+for (const channel of ['email', 'telegram'] as const) test(`an answer by ${channel} to a tool whose template was deleted meanwhile gets one reply that says so, with the link`, async t => {
+  const { s, accountId, computer, start, clear } = await item(t, channel)
+  const asking = await start({ id: 'proposal', template: 'dt-offer' })
+  await computer.ask(asking, 'Which date?')
+  await work(s)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'gone', collection: 'documentTemplates', id: 'dt-offer', op: 'delete' }])
+  clear()
+  await say(s, accountId, channel, '6 March')
+  for (let look = 0; look < 8; look++) {
+    await work(s)
+    s.platform.clock.advance(61_000)
+  }
+  const said = channel === 'email' ? mails(s).map(m => m.text) : chat(s)
+  assert.deepEqual(said.map(text => text.replace(/https?:\S+/, 'URL')), ['The document template you chose was deleted. Choose another one. Your message is kept in the issue.\n\nOpen ISS-1 in Legan: URL'])
+  assert.deepEqual(await computer.claim(), [])
+  assert.ok(!s.platform.logs.some(line => line['event'] === 'channels.process_failed'), 'it was not tried again')
+})
+
+for (const [early, late] of [['telegram', 'telegram'], ['email', 'email'], ['telegram', 'email']] as const) test(`a message by ${early} that Legan promised to start is not lost when a later answer by ${late} can’t be acted on`, async t => {
+  const { s, accountId, computer, start, clear } = await item(t, 'telegram')
+  const asking = await start({ id: 'proposal', template: 'dt-offer' })
+  await say(s, accountId, early, 'Give them ten percent off')
+  await work(s)
+  const said = () => [...mails(s).map(m => m.text), ...chat(s)]
+  if (early === 'telegram') assert.match(chat(s).join(), /Legan starts on it when the current work finishes/)
+  await computer.ask(asking, 'Which date?')
+  await work(s)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'gone', collection: 'documentTemplates', id: 'dt-offer', op: 'delete' }])
+  clear()
+  await say(s, accountId, late, '6 March')
+  await work(s)
+  const told = late === 'email' ? mails(s).map(m => m.text) : chat(s)
+  assert.deepEqual(told.map(text => text.split('\n')[0]), ['The document template you chose was deleted. Choose another one. Your message is kept in the issue.'])
+  assert.equal(said().length, 1)
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'new', collection: 'documentTemplates', id: 'dt-new', op: 'put', data: TEMPLATE }])
+  await computer.finish(await start({ id: 'proposal', template: 'dt-new' }, 'Reader: The whole board'), 'Written.')
+  await work(s)
+  const [next] = await computer.claim()
+  assert.ok(next)
+  assert.match(next.prompt, /Give them ten percent off/)
+  assert.doesNotMatch(next.prompt, /6 March/)
+  assert.equal(said().filter(text => /was deleted/.test(text)).length, 1)
+})
+
+for (const channel of ['email', 'telegram'] as const) test(`a plain description by ${channel} after the template was deleted is refused in the same words, and choosing a tool in the app works`, async t => {
+  const { s, accountId, computer, start, clear } = await item(t, channel)
+  await computer.ask(await start({ id: 'proposal', template: 'dt-offer' }), 'Which date?')
+  await work(s)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'gone', collection: 'documentTemplates', id: 'dt-offer', op: 'delete' }])
+  clear()
+  for (const text of ['6 March', 'Write a plain letter instead']) {
+    await say(s, accountId, channel, text)
+    await work(s)
+    assert.deepEqual(await computer.claim(), [])
+  }
+  const said = channel === 'email' ? mails(s).map(m => m.text) : chat(s)
+  assert.deepEqual(said.map(text => text.split('\n')[0]), Array.from({ length: 2 }, () => 'The document template you chose was deleted. Choose another one. Your message is kept in the issue.'))
+  await start({ id: 'client-memo' }, 'Reader: The whole board')
+})
+
+test('a server that stops between letting an answer go and replying replies once', async t => {
+  const { s, accountId, computer, start, clear } = await item(t, 'telegram')
+  await computer.ask(await start({ id: 'proposal', template: 'dt-offer' }), 'Which date?')
+  await work(s)
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'gone', collection: 'documentTemplates', id: 'dt-offer', op: 'delete' }])
+  clear()
+  const { add } = s.platform.outbox
+  let stopped = 0
+  t.mock.method(s.platform.outbox, 'add', async (...args: Parameters<typeof add>) => {
+    if (args[1] === 'channels.notice' && !stopped++) throw new Error('the server stopped here')
+    return add(...args)
+  })
+  await postUpdate(s, privateMessage(an, { text: '6 March' }))
+  for (let look = 0; look < 6; look++) {
+    await work(s)
+    s.platform.clock.advance(6 * 60_000)
+  }
+  assert.ok(stopped > 1)
+  assert.deepEqual(chat(s).map(text => text.split('\n')[0]), ['The document template you chose was deleted. Choose another one. Your message is kept in the issue.'])
+})
+
+test('an answer to a tool that is no longer in Legan gets one reply that says so', async t => {
+  const { s, computer, start, clear } = await item(t, 'telegram')
+  await computer.ask(await start({ id: 'client-memo' }), 'Which date?')
+  await work(s)
+  clear()
+  t.mock.method(s.runs, 'answer', async () => { throw new HttpError(422, 'tool_unknown', 'internal words') })
+  await postUpdate(s, privateMessage(an, { text: '6 March' }))
+  await work(s)
+  assert.deepEqual(chat(s).map(text => text.replace(/https?:\S+/, 'URL')), ['This tool is no longer in Legan. Choose another one. Your message is kept in the issue.\n\nOpen ISS-1 in Legan: URL'])
+  assert.deepEqual(await computer.claim(), [])
+})
+
+for (const channel of ['email', 'telegram'] as const) test(`on a private issue an answer by ${channel} that can’t be acted on gets only the words for a private issue`, async t => {
+  const { s, accountId, computer, start, clear } = await item(t, channel)
+  await computer.ask(await start({ id: 'proposal', template: 'dt-offer' }), 'Which date?')
+  await work(s)
+  const share = (importedPrivate: boolean) => s.records.mutate(accountId, 'browser', [{ mutationId: `private-${importedPrivate}`, collection: 'issues', id: 'ISS-1', op: 'patch', data: { importedPrivate } }])
+  await share(true)
+  clear()
+  const words = 'The template “Client proposal” was deleted.'
+  const gone = t.mock.method(s.runs, 'answer', async () => { throw new HttpError(422, 'template_gone', words) })
+  await say(s, accountId, channel, '6 March')
+  await work(s)
+  assert.equal(gone.mock.callCount(), 1)
+  const said = channel === 'email' ? mails(s).map(m => m.text) : chat(s)
+  const asNew = channel === 'telegram' ? ' To make this a new task instead, send /new and your request.' : ''
+  assert.deepEqual(said, [`Your message is saved, and Legan has not started on it. Its issue is private. Share the issue with Legan first, then write again to go on.${asNew}\n\nOpen Legan: https://legan.test/an-legal`])
+  const { rows } = await s.platform.db.query("select 1 from channels_inbound where strpos(outcome::text, 'Client proposal') > 0 or outcome ? 'why'")
+  assert.deepEqual(rows, [])
+  assert.doesNotMatch(JSON.stringify(s.platform.logs), /Client proposal/)
+  assert.deepEqual(await computer.claim(), [])
+  gone.mock.restore()
+  await share(false)
+  await say(s, accountId, channel, 'Go on')
+  await work(s)
+  s.platform.clock.advance(2100)
+  await work(s)
+  assert.match((await computer.claim())[0]?.prompt ?? '', /6 March\n[^]*Go on/, 'the message that was saved goes along once the issue is shared')
+})
+
 const listOf = (...entries: VersionCheck[]) => checkList({ ran: true, entries }, { unchecked: false, room: TELEGRAM_TEXT_LIMIT })
 
 test('a list names its sources and quotes nothing from them', () => {
@@ -250,7 +378,6 @@ test('a list names its sources and quotes nothing from them', () => {
 test('a list shows a few points in their order, or one line when there is no room or nothing to flag', () => {
   const entries = ['One?', 'Two?', 'Three?', 'Four?', 'Five?'].map(says => check(says, { source: 'Lease.pdf' }))
   const list = (room: number) => checkList({ ran: true, entries }, { unchecked: false, room })
-  assert.equal(POINTS, 3)
   assert.equal(list(4000), '\n\nCheck before sending:\n- One?\n  Lease.pdf\n- Two?\n  Lease.pdf\n- Three?\n  Lease.pdf\n…and 2 more in Legan.')
   assert.equal(list(80), '\n\nCheck before sending:\n- One?\n  Lease.pdf\n…and 4 more in Legan.')
   assert.equal(list(-500), '\n\nCheck before sending: 5 points in Legan.')

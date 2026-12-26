@@ -38,3 +38,10 @@ test('every factory call goes to its route once, with its request id, and unwrap
   assert.ok(bodies.every(body => (body as { requestId: string }).requestId === 'r1'))
   await assert.rejects(calls.createRequirement({ requestId: '' }), TypeError)
 })
+
+test('what Legan would choose for a build keeps why it takes a hub', async () => {
+  const answer = (more: object) => createCalls(async <T>() => ({ chosen: { agent: 'claude', source: 'claude/hub/desk', label: 'the hub on Workstation', model: null, machine: 'studio', account: 'claude/hub/desk', reason: 'default_agent', because: 'has_repository', ...more }, waiting: null, refused: null }) as T).usualTarget('github.com/acme/app')
+  const choice = { machine: 'studio', account: 'claude/hub/desk', model: null }
+  assert.deepEqual(await answer({ hubBecause: 'no_sign_in' }), { ...choice, hubBecause: 'no_sign_in' })
+  assert.deepEqual(await answer({}), choice)
+})

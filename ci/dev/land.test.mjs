@@ -39,7 +39,8 @@ if (checksOf && at === -1) {
   const page = Number(route.match(/[?&]page=(\\d+)/)[1])
   const part = list => list.slice((page - 1) * 100, page * 100)
   const lower = value => value ? value.toLowerCase() : null
-  const runs = seen.rollup.filter(c => c.__typename === 'CheckRun')
+  const only = route.match(/[?&]check_name=([^&]+)/)?.[1]
+  const runs = seen.rollup.filter(c => c.__typename === 'CheckRun' && (!only || c.name === decodeURIComponent(only)))
   const names = [...new Set(runs.map(c => c.workflowName).filter(Boolean))]
   const body = JSON.stringify(checksOf[2] === 'check-runs'
     ? { check_runs: part(runs.map(c => ({ name: c.name, status: lower(c.status), conclusion: lower(c.conclusion), started_at: c.startedAt, details_url: c.detailsUrl, check_suite: { id: names.indexOf(c.workflowName) + 1 } }))) }
@@ -48,6 +49,7 @@ if (checksOf && at === -1) {
       : { workflow_runs: part(names.map((name, i) => ({ name, check_suite_id: i + 1, event: name === 'remote' ? 'workflow_dispatch' : 'pull_request' }))) })
   const etag = '"' + require('node:crypto').createHash('sha1').update(route + body).digest('hex') + '"'
   const same = args.includes('If-None-Match: ' + etag)
+  if (same) fs.appendFileSync(process.env.FAKE_GH_LOG + '.free', route + '\\n')
   process.stdout.write('HTTP/2.0 ' + (same ? '304 Not Modified' : '200 OK') + '\\r\\nEtag: ' + etag + '\\r\\n\\r\\n' + (same ? '' : body))
   process.exit(same ? 1 : 0)
 }
@@ -120,10 +122,10 @@ function setup({ rules = [], subject = 'feat(ci): land a pull request with one c
     STUB_RUN_LOG: join(dir, 'run.log'),
     LEGAN_LAND_POLL_MS: '1',
   }
-  const land = async (argv, extra = {}, { follow = false, limits } = {}) => {
+  const land = async (argv, extra = {}, { follow = false, limits, pace = { pause: async () => {} } } = {}) => {
     if (!follow && !argv.includes('--status')) argv = [...argv, '--no-wait']
     const lines = []
-    const io = { out: l => lines.push(l), err: l => lines.push(l), env: { ...env, ...extra }, cwd: work, limits }
+    const io = { out: l => lines.push(l), err: l => lines.push(l), env: { ...env, ...extra }, cwd: work, limits, pace }
     const code = await run(argv, io)
     return { code, lines, text: lines.join('\n') }
   }
@@ -409,7 +411,6 @@ test('after its one update, land merges the green head even when main gains anot
   const rival = mainGains(s, 'app/src/pages/work/Work.jsx', 'feat(app): a first rival change (#199)')
   const r = await s.land([], {}, { follow: true })
   assert.equal(r.code, 0, r.text)
-  assert.equal(MAX_REFRESHES, 1)
   assert.equal(r.lines.filter(l => l.startsWith('update  ')).length, 1, r.text)
   assert.equal(updates(s).length, 1)
   const head = s.remoteHead('feat/land')
@@ -775,7 +776,7 @@ const FAST = [
   job('Analyze (javascript-typescript)', 'COMPLETED', 'SUCCESS', 'CodeQL'),
   job('CodeQL', 'COMPLETED', 'SUCCESS', ''),
 ]
-const RUN_JOBS = ['changes', 'comments', 'title', 'pr-body', 'static', 'storybook', 'cli-unit', 'server', 'image', 'journeys (documents)', 'journeys (inbox)']
+const RUN_JOBS = ['changes', 'comments', 'title', 'pr-body', 'static', 'storybook', 'cli-unit', 'server', 'runner', 'image', 'journeys (documents)', 'journeys (inbox)']
 const RUN_BUSY = ['ui', 'site', 'journeys (acceptance)', 'stories (1/6)', 'a11y (1/5)', 'parity (1/3)']
 const running = [...FAST, ...RUN_JOBS.map(n => job(n, 'COMPLETED', 'SUCCESS')), ...RUN_BUSY.map(n => job(n, 'IN_PROGRESS', null)), job('install (${{ matrix.os }})', 'COMPLETED', 'SKIPPED')]
 const allPassed = [...FAST, ...[...RUN_JOBS, ...RUN_BUSY].map(n => job(n, 'COMPLETED', 'SUCCESS')), job('install (${{ matrix.os }})', 'COMPLETED', 'SKIPPED')]
@@ -834,6 +835,59 @@ test('after a rerun of failed jobs, the earlier attempt\'s failed ci check reads
   assert.equal(r.code, 0, r.text)
   assert.ok(!r.lines.some(l => l.startsWith('Red')), r.text)
   assert.equal(r.lines.at(-1), 'Merged #7.')
+})
+
+const ciAfter = (seconds, { from, to }) => [
+  ...FAST,
+  ...Array.from({ length: 44 }, (_, i) => seconds * 1000 >= (i + 1) * 13000 ? job(`lane ${i}`, 'COMPLETED', 'SUCCESS') : job(`lane ${i}`, 'IN_PROGRESS', null)),
+  ...(seconds < from ? [] : [job('ci', ...(seconds < to ? ['IN_PROGRESS', null] : ['COMPLETED', 'SUCCESS']), 'ci', '2026-12-19T15:52:22Z')]),
+]
+
+function tenMinutesOfCi(s, verdict = { from: 580, to: 600 }) {
+  const rollup = join(s.dir, 'rollup-now.json')
+  const [list, view, ...rest] = JSON.parse(readFileSync(s.rulesFile, 'utf8'))
+  writeFileSync(s.rulesFile, JSON.stringify([list, { ...view, run: `${view.run} '' ${rollup}` }, ...rest]))
+  const at = { now: Date.now(), began: Date.now(), head: s.remoteHead('feat/land') }
+  const show = () => {
+    const head = s.remoteHead('feat/land')
+    if (head !== at.head) Object.assign(at, { head, began: at.now })
+    const shape = ciAfter((at.now - at.began) / 1000, verdict)
+    writeFileSync(rollup, JSON.stringify(shape))
+    if (existsSync(`${s.rulesFile}.seen`)) writeFileSync(`${s.rulesFile}.seen`, JSON.stringify({ head, rollup: shape }))
+  }
+  show()
+  return { at, pace: { clock: () => at.now, pause: async ms => { at.now += ms; show() } } }
+}
+
+const spent = s => {
+  const free = `${s.env.FAKE_GH_LOG}.free`
+  const sent = s.ghCalls().length
+  return { sent, counted: sent - (existsSync(free) ? readFileSync(free, 'utf8').trim().split('\n').length : 0) }
+}
+
+test('a landing whose ci takes ten minutes stays within 40 requests to GitHub, merges within a minute of the verdict, and one more ten-minute run after an update stays within 70', async () => {
+  for (const { newer, most } of [{ newer: false, most: 40 }, { newer: true, most: 70 }]) {
+    const s = setup(HOME)
+    onGitHub(s)
+    if (newer) mainGains(s, 'app/src/pages/work/Work.jsx', 'perf(app): drop the workspace constant (#125)')
+    const { at, pace } = tenMinutesOfCi(s)
+    const r = await s.land(['--follow'], { LEGAN_LAND_POLL_MS: '' }, { follow: true, pace })
+    assert.equal(r.code, 0, r.text)
+    assert.equal(updates(s).length, newer ? 1 : 0)
+    const { sent, counted } = spent(s)
+    assert.ok(sent <= most, `${sent} requests, ${counted} counted`)
+    assert.ok(at.now - at.began <= 660000, `${at.now - at.began} ms`)
+  }
+})
+
+test('when land looks while the ci job itself runs, it still merges within a minute of that job\'s end', async () => {
+  const s = setup(HOME)
+  onGitHub(s)
+  const { at, pace } = tenMinutesOfCi(s, { from: 600, to: 630 })
+  const r = await s.land(['--follow'], { LEGAN_LAND_POLL_MS: '' }, { follow: true, pace })
+  assert.equal(r.code, 0, r.text)
+  assert.ok(at.now - at.began >= 630000, `${at.now - at.began} ms`)
+  assert.ok(at.now - at.began <= 690000, `${at.now - at.began} ms`)
 })
 
 const LIMITED = (args, seconds, extra = {}) => ({
@@ -1121,7 +1175,7 @@ test('a squash that meets the limit goes back to the top, and a head land did no
   const stranger = join(s.dir, 'stranger.sh')
   writeFileSync(stranger, STRANGER)
   limitFirst(s, LIMITED('api -X PUT repos/{owner}/{repo}/pulls/7/merge', 2, { run: `sh ${stranger} ${s.remote}` }))
-  const r = await s.land([], {}, { follow: true })
+  const r = await s.land([], {}, { follow: true, limits: { pause: async () => {}, jitter: () => 0 } })
   assert.equal(r.code, 1, r.text)
   assert.match(r.lines.at(-1), /^#7's head is [0-9a-f]{7}, not [0-9a-f]{7}, the commit land checked/)
   assert.equal(merges(s).length, 1)

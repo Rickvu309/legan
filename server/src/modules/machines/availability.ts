@@ -1,5 +1,6 @@
-import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
-import { isBehind } from './install.ts'
+import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import type { SignInNow } from './accounts.ts'
+import { CHECKS_BUILDS_FROM, isBehind, LENDS_CODEX_FROM, TRIES_CHECKS_FROM } from './install.ts'
 import { OWN_PROVIDER } from './sources.ts'
 import type { Computer } from './store.ts'
 
@@ -23,6 +24,7 @@ export function computerBlock(computer: Computer, about: WorkBlock['about']): Wo
   if (/^windows\b/i.test(computer.os)) return say('machine_unsupported', `${computer.name} runs Windows, and builds need macOS or Linux. Choose a Mac or a Linux computer.`)
   if (computer.pausedAt) return say('machine_paused', `${computer.name} is paused, so it takes no new work. Resume it in Settings, Computers.`)
   if (computer.status !== 'online') return say('machine_offline', `${computer.name} is offline. Turn it on and check that it’s connected to the internet.`)
+  if (computer.agents.some(({ problem }) => problem === 'legan_folder' || problem === 'system_folder')) return say('computer_folder', `A folder setting on ${computer.name} names a folder that also holds other files, so Legan starts nothing there. Settings, Computers says which folder to change.`)
   return null
 }
 
@@ -33,6 +35,31 @@ export function repositoryBlock(computer: Computer, repository: string | null): 
   if (!found) return onComputer('repo_missing', `${computer.name} doesn’t have ${repository} added. Run ${LEGAN} repo add . in its folder there.`)
   return found.problem ? onComputer('repo_missing', `${repository} on ${computer.name} can’t be used. ${found.problem}`, found.problem) : null
 }
+
+const holdsBuild = ({ repos, runnerVersion }: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, repository: string | null): boolean =>
+  !!repos?.find(repo => repo.key === repository)?.checks.some(check => check.online) && isBehind(runnerVersion ?? '0.0.0', CHECKS_BUILDS_FROM)
+
+export const holdsWork = (computer: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, work: WorkSpec): boolean => work.action === 'build'
+  ? holdsBuild(computer, work.repository)
+  : work.action === 'checks' && isBehind(computer.runnerVersion ?? '0.0.0', work.commit !== null ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM)
+
+export const tooOldToLend = (agent: AgentId, version: string | null): boolean => agent === 'codex' && isBehind(version, LENDS_CODEX_FROM)
+
+const holdsLoan = (agent: AgentId, { status, runnerVersion }: Pick<Computer, 'status' | 'runnerVersion'>): boolean => status === 'online' && tooOldToLend(agent, runnerVersion ?? null)
+
+export type Asker = Partial<Pick<Computer, 'repos' | 'runnerVersion'>> & Pick<Computer, 'id' | 'name'>
+
+export type TooOld = { name: string; lends: boolean }
+
+export function tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Computer[], signIns: readonly Pick<SignInNow, 'id' | 'agent' | 'machine'>[]): TooOld | null {
+  if (holdsWork(asker, work)) return { name: asker.name, lends: false }
+  const used = work.action === 'build' ? signIns.find(signIn => signIn.id === work.account) : undefined
+  const lender = used && used.machine !== asker.id ? computers.find(computer => computer.id === used.machine) : undefined
+  return used && lender && holdsLoan(used.agent, lender) ? { name: lender.name, lends: true } : null
+}
+
+export const buildBlock = (computer: Computer, repository: string | null): WorkBlock | null => repositoryBlock(computer, repository)
+  ?? (holdsBuild(computer, repository) ? onComputer('runner_outdated', `Legan on ${computer.name} is too old to build a repository with an online check. It updates itself when it is idle, or you can update it there.`) : null)
 
 function accountStateBlock({ agent, state, method }: AgentAccount, computer: Computer): WorkBlock | null {
   const label = AGENT_NAMES[agent]
@@ -53,9 +80,12 @@ export function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
   const tooOld = id === 'claude' && !agent.problem && isBehind(agent.version, OLDEST_BUILDER)
   if (agent.problem === 'outdated' || tooOld) return onAccount('agent_outdated', `${label} on ${computer.name} is too old to build. Update it there.`)
   if (agent.problem === 'signed_out') return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run ${LEGAN} account login ${id} there.`)
+  if (agent.problem === 'own_folder') return onAccount('account_folder', `${label} on ${computer.name} keeps its settings in a folder that also holds other files, so Legan doesn’t use it there. Settings, Computers says which folder to change.`)
   if (agent.problem || (id === 'codex' && computer.commands === false)) return onAccount('sandbox_unavailable', `${computer.name} can’t start its sandbox, so builds can’t use its ${label} account.`)
   return null
 }
+
+export const needingNoSignIn = (computer: Computer): Computer => ({ ...computer, agents: computer.agents.map(agent => (agent.problem === 'signed_out' ? { ...agent, problem: undefined } : agent)) })
 
 export function warningFor(computer: Computer, agentComputer: Computer): string | null {
   const elsewhere = agentComputer.id !== computer.id
@@ -69,14 +99,23 @@ export function warningFor(computer: Computer, agentComputer: Computer): string 
 
 export function workAvailability({ computer, repository, account, accountComputer }: WorkAsk): WorkAvailability {
   if (!computer) return blocked(REMOVED)
-  const here = computerBlock(computer, 'computer') ?? repositoryBlock(computer, repository)
+  const here = computerBlock(computer, 'computer') ?? buildBlock(computer, repository)
   if (here) return blocked(here)
   if (!account || !accountComputer) return blocked(NO_ACCOUNT)
   const elsewhere = accountComputer.id !== computer.id
   const there = (elsewhere ? computerBlock(accountComputer, 'account') : null) ?? accountStateBlock(account, accountComputer) ?? agentBlock(account.agent, accountComputer)
   if (there) return blocked(there)
+  if (elsewhere && holdsLoan(account.agent, accountComputer)) return blocked(onAccount('runner_outdated', `Legan on ${accountComputer.name} is too old to lend its Codex account to a build. It updates itself when it is idle, or you can update it there.`))
   if (elsewhere && !accountComputer.proxy) return blocked(onAccount('proxy_off', `The proxy on ${accountComputer.name} is off, so only builds on ${accountComputer.name} can use this account. Run ${LEGAN} proxy on there.`))
   return { block: null, warning: warningFor(computer, accountComputer) }
+}
+
+export function checksBlock(computer: Computer | null, repository: string, built = false): WorkBlock | null {
+  if (!computer) return REMOVED
+  const block = computerBlock(computer, 'computer') ?? repositoryBlock(computer, repository)
+  if (block) return block
+  if (built && computer.commands === false) return onComputer('sandbox_unavailable', `${computer.name} can’t run commands, so it can’t run your checks.`)
+  return isBehind(computer.runnerVersion ?? '0.0.0', built ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM) ? onComputer('runner_outdated', `Legan on ${computer.name} is too old to ${built ? 'run these' : 'try the'} checks. It updates itself when it is idle, so try again later.`) : null
 }
 
 export function targetFor(ask: TargetAsk, computers: readonly Computer[], account: AgentAccount | null): TargetAnswer {
@@ -105,15 +144,15 @@ type Joined = { name: string } | null
 function hubBlock(computer: Computer, place: SourcePlace | null, joined: Joined = null): WorkBlock | null {
   if (!place?.hub && joined) return onAccount('hub_no_account', `The hub on ${joined.name} has no account that this program can use. Add one there, or turn one on, then try again.`)
   if (!place?.hub) return onAccount('hub_left', `${computer.name} doesn’t use this hub now. Connect it to the hub in Settings, Computers, or choose another account.`)
-  const program = agentBlock(place.agent, computer)
-  if (program && program.reason !== 'account_signed_out') return program
+  const program = agentBlock(place.agent, needingNoSignIn(computer))
+  if (program) return program
   if (place.state === 'runner_outdated') return onComputer('runner_outdated', `Legan on ${computer.name} is too old to use a hub. It updates itself when it is idle.`)
   return place.state === 'hub_off' ? onAccount('hub_off', `The hub on ${place.hub} doesn’t answer. Check that its computer is awake and the hub is on, then try again.`) : null
 }
 
 function hubAvailability(computer: Computer | null, repository: string | null, place: SourcePlace | null, joined: Joined = null): WorkAvailability {
   if (!computer) return blocked(REMOVED)
-  const block = computerBlock(computer, 'computer') ?? repositoryBlock(computer, repository) ?? hubBlock(computer, place, joined)
+  const block = computerBlock(computer, 'computer') ?? buildBlock(computer, repository) ?? hubBlock(computer, place, joined)
   return block ? blocked(block) : { block: null, warning: warningFor(computer, computer) }
 }
 
@@ -152,7 +191,7 @@ export function workTargets(computers: readonly Computer[], accounts: readonly A
   return {
     repository,
     computers: computers.map((computer): TargetComputer => {
-      const block = computerBlock(computer, 'computer') ?? repositoryBlock(computer, repository)
+      const block = computerBlock(computer, 'computer') ?? buildBlock(computer, repository)
       return {
         id: computer.id,
         block,

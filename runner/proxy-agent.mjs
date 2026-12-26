@@ -1,30 +1,32 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { buildSignInProblem } from './accounts.mjs'
-import { AGENTS, MODEL, buildArgs, buildEnv, buildProblem, quiet } from './agents.mjs'
+import { closedToCodex } from './reach.mjs'
+import { AGENTS, MODEL, agentFolderProblem, buildArgs, buildEnv, buildProblem, codexBuild, quiet } from './agents.mjs'
 import { keep, resolveCommand } from './launch.mjs'
+import { CheckTookTooLong, keepsToTheRequest } from './lent-check.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
+import { MOST_BYTES, personalSkills, skillsInCopy, withoutSkills } from './skills.mjs'
 
-const PROFILE = [
-  '-c', 'default_permissions="legan_proxy"',
-  '-c', 'permissions.legan_proxy.filesystem={":minimal"="read","~"="deny",":workspace_roots"={"."="write"}}',
-  '-c', 'permissions.legan_proxy.network.enabled=false',
-]
+function lentProfile() {
+  const closed = closedToCodex([join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'packages')]).map(path => `${JSON.stringify(path)}="deny",`).join('')
+  return [
+    '-c', 'default_permissions="legan_proxy"',
+    '-c', `permissions.legan_proxy.filesystem={":minimal"="read","~"="deny",${closed}":workspace_roots"={"."="write"}}`,
+    '-c', 'permissions.legan_proxy.network.enabled=false',
+  ]
+}
 
 export const validModel = model => model === null || (typeof model === 'string' && MODEL.test(model))
 
-const ARGS = {
-  claude: model => buildArgs({ agent: 'claude', model, commands: false, alsoDeny: ['Read(~/**)', 'Edit(~/**)'] }),
-  codex: model => [
-    'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', ...PROFILE,
-    '-c', 'approval_policy="never"', '-c', 'shell_environment_policy.inherit="core"', '-c', 'model_reasoning_summary="detailed"', ...(model ? ['-m', model] : []), '-',
-  ],
-}
+export const lentArgs = ({ agent, model, folder, skills, more = [] }) => agent === 'codex'
+  ? codexBuild({ model, folder, profile: lentProfile(), own: ['shell_environment_policy.inherit="core"', 'agents.enabled=false', 'features.multi_agent=false', ...(skills ? [skills] : []), ...more] })
+  : buildArgs({ agent, model, commands: false, alsoDeny: ['Read(~/**)', 'Edit(~/**)'] })
 
-const unsafe = message => new ProxyFailure('sandbox_unavailable', message)
+const unsafe = (message, options) => new ProxyFailure('sandbox_unavailable', message, options)
 
 async function claudeHolds(command, { home, signIn }) {
   const version = (await quiet(command, ['--version'])).stdout.match(/\d+\.\d+\.\d+/)?.[0]
@@ -33,7 +35,10 @@ async function claudeHolds(command, { home, signIn }) {
   if (problem) throw new ProxyFailure(problem.reason, `On the computer with the account: ${problem.error}`)
 }
 
-async function codexHolds(command, { home, work }) {
+async function codexHolds(command, { home, work, model, signal, answerMs }) {
+  const inCopy = await skillsInCopy(work, { signal })
+  if (inCopy === 'many') throw unsafe('The skill folders of this repository (.agents/skills or .codex/skills) hold too many folders to look through, so nothing was run on the computer with the account. Build with an account on the computer that has the code.')
+  if (inCopy !== 'inside') throw unsafe('A link in the skill folders of this repository (.agents/skills or .codex/skills) leads out of the repository, so nothing was run on the computer with the account. Take the link out, or build with an account on the computer that has the code.')
   const own = ['AGENTS.md', 'AGENTS.override.md'].map(name => join(process.env.CODEX_HOME || join(homedir(), '.codex'), name)).find(existsSync)
   if (own) throw unsafe(`The computer with the account has personal Codex instructions in ${basename(own)}, which another computer could read back. Move that file away, or use a Claude Code account.`)
   const hidden = join(home.home, 'proxy-check')
@@ -41,21 +46,37 @@ async function codexHolds(command, { home, work }) {
   await mkdir(home.home, { recursive: true, mode: 0o700 })
   await writeFile(hidden, 'hidden\n', { mode: 0o600 })
   await writeFile(shown, 'shown\n')
-  const cat = file => quiet(command, ['sandbox', ...PROFILE, '-P', 'legan_proxy', '-C', work, '--', '/bin/cat', file], work)
-  const [inside, outside] = [await cat(shown), await cat(hidden)]
+  const cat = file => quiet(command, ['sandbox', ...lentProfile(), '-P', 'legan_proxy', '-C', work, '--', '/bin/cat', file], work)
+  const found = resolveCommand(command)
+  const [inside, outside, keeps] = await Promise.all([cat(shown), cat(hidden), found && keepsToTheRequest(command, args => lentArgs({ agent: 'codex', model, ...args }), { home, signal, answerMs }).catch(error => error)])
   await rm(shown, { force: true })
+  signal?.throwIfAborted()
   if (inside.failed || !inside.stdout.includes('shown') || !outside.failed || outside.stdout.includes('hidden')) throw unsafe('Codex can’t keep a run inside its own folder on the computer with the account, so nothing was run there. Use a Claude Code account, or fix the Codex sandbox on that computer.')
+  if (keeps instanceof CheckTookTooLong) throw unsafe('Codex on the computer with the account took too long to answer the check before a build, so nothing was run there. That computer may be busy. Build again.')
+  if (keeps !== true) throw unsafe('Codex on the computer with the account doesn’t keep to the limits of a lent build, so nothing was run there. Update Codex on that computer, or use a Claude Code account.')
+  let files
+  try {
+    files = await personalSkills(work)
+  } catch (error) {
+    throw unsafe('The folders with personal Codex skills on the computer with the account can’t be read in full, so nothing was run there. Make them readable, or use a Claude Code account.', { cause: error })
+  }
+  const skills = withoutSkills(files)
+  if (Buffer.byteLength(skills) > MOST_BYTES) throw unsafe('The computer with the account has too many personal Codex skills to switch them off for a build, so nothing was run there. Use a Claude Code account.')
+  return skills
 }
 
 const HOLDS = { claude: claudeHolds, codex: codexHolds }
 
-export async function startAgent({ agent, model, prompt, work, home, commands, signIn, signal, stallMs, graceMs, onKept }) {
-  await HOLDS[agent](commands[agent], { home, work, signIn })
+export async function startAgent({ agent, model, prompt, work, home, commands, signIn, signal, stallMs, graceMs, answerMs, onKept }) {
+  const wide = agentFolderProblem(agent, commands[agent])
+  if (wide) throw new ProxyFailure('account_folder', `On the computer with the account: ${wide.error}`)
+  const skills = await HOLDS[agent](commands[agent], { home, work, signIn, model, signal, answerMs })
+  const folder = await realpath(work)
   signal?.throwIfAborted()
   const missing = () => unsafe(`${AGENTS[agent].name} couldn’t be started on the computer with the account.`)
   const found = resolveCommand(commands[agent])
   if (!found) throw missing()
-  const kept = keep({ file: found.file, args: [...found.prefix, ...ARGS[agent](model)], cwd: work, env: buildEnv(agent), stdin: 'pipe', stopSignal: 'SIGTERM', graceMs, onKept })
+  const kept = keep({ file: found.file, args: [...found.prefix, ...lentArgs({ agent, model, folder, skills })], cwd: work, env: buildEnv(agent), stdin: 'pipe', stopSignal: 'SIGTERM', graceMs, onKept })
   const { child, stop } = kept
   child.stdin.end(prompt)
   const exited = kept.ended.then(({ code, signal, error }) => {

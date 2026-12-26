@@ -5,7 +5,7 @@ import { connect } from 'node:net'
 import { CHECKS, changeRemote, checkoutState, git, pullRequests } from './bench.mjs'
 import { setMode } from './state.mjs'
 import { requestId, sleep, until } from './world.mjs'
-import { FEEDBACK, fakeSecrets } from './work.mjs'
+import { FEEDBACK, LIST, fakeSecrets } from './work.mjs'
 
 const branches = w => git(w.bench.checkout, 'for-each-ref', '--format=%(refname:short) %(objectname)', 'refs/heads').split('\n')
 const statuses = attempt => attempt.evidence.checks.map(check => check.status)
@@ -373,14 +373,16 @@ export const SCENARIOS = {
     },
   },
   'evidence-matches-git': {
-    what: 'the evidence equals what Git says on the computer, and the owner\'s files are untouched',
+    what: 'the evidence equals what Git says on the computer, the agent\'s list stands beside it, and the owner\'s files are untouched',
     async run(w) {
       const target = await w.connect('build')
       const before = checkoutState(w.bench.checkout)
       const order = await w.order('good')
       await w.press(order, target)
-      const { state, evidence, review, error } = await w.ended(order)
+      const { state, evidence, review, error, said: list, summary, criteria } = await w.ended(order)
       assert.equal(state, 'done', error)
+      assert.deepEqual(list.criteria, [{ id: criteria[0].id, claim: 'done', places: [{ path: 'src/stock.mjs', found: true }, { path: 'test/stock.mjs', found: true, words: 'test/stock.mjs: lists what to reorder' }, { path: 'src/reorder.mjs', found: false }] }])
+      assert.deepEqual([list.decisions.length, list.alsoFound, summary.includes('```')], [1, LIST.alsoFound, false])
       assert.deepEqual(checkoutState(w.bench.checkout), before)
       assert.deepEqual(statuses({ evidence }), ['passed', 'passed'])
       assert.equal(evidence.base, git(w.bench.remote, 'rev-parse', 'main'))

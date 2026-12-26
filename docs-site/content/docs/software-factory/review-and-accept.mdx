@@ -10,15 +10,31 @@ A finished build isn't accepted work. You decide that, after you have seen the c
 
 On the work order, select **Review attempt 1**.
 
-<Screenshot story="pages-factory-review--ordinary" alt="A review with a failed check and the acceptance criteria on the left, and the changed files on the right" />
+<Screenshot story="pages-factory-proof--full" alt="A review with what the agent says about each criterion and your own marks on the left, and the changed files on the right" />
 
 | Part | What it tells you |
 | --- | --- |
-| **What the agent says it did** | The agent's own words. Nobody has checked them |
-| **Acceptance criteria** | The list you judge |
+| **Acceptance criteria** | The list you judge. Under each criterion stands what the agent says about it, and the files it names |
+| **Report** | The agent's own report: what it chose and why, what differs from the blueprint, what it couldn't run, what was missing on the computer, and what else it found |
 | **Tests and checks** | What Legan measured on your computer. Open a check to read its log |
 | **Built from** | The blueprint and requirement revisions, the repository and the branch |
 | The changed files | Every line that was added or removed |
+
+## Read what the agent says
+
+Everything under **Says the agent** is the agent's own words, and Legan hasn't checked them. They prove nothing by themselves, never count as passed, and never fill in your mark. The results that Legan measured stand under **Tests and checks**.
+
+| What it says | What it means |
+| --- | --- |
+| **Done**, **Not done** or **Not sure** | What the agent thinks of this criterion |
+| **not found** | The agent named a file that isn't in the repository |
+| **not changed** | The file exists, but this build didn't change it |
+| **Not explained**, above the changed files | The agent changed these files but named them nowhere. Look at them first |
+| **The agent gave no list** | It finished without one. Judge by the checks and the files |
+
+Under **What else it found**, select **New work order** to keep something for later. The work order opens with the agent's words, and you can change them before you create it. After that, the review shows its number instead of the button.
+
+Attempts from before Legan asked for this list show only a short text under **What it did**.
 
 ## Judge the criteria
 
@@ -28,7 +44,9 @@ A passed check doesn't judge a criterion for you, and neither does a [test case]
 
 ## See what the checks prove
 
-A green check can pass without testing the change, and a red one may have been red for weeks. So Legan runs the checks once more on the code from before the build, and shows what it found under **Tests and checks**.
+A green check can pass without testing the change, and a red one may have been red for weeks. So after a build Legan runs the checks once more on the code from before it, and shows what it found under **Tests and checks**.
+
+If the repository has an online check, Legan doesn't try the checks without the change, not even after you run the online ones.
 
 | What it says | What it means |
 | --- | --- |
@@ -43,6 +61,16 @@ The code from before is the commit of the default branch that the work stands on
 **Tests and checks in this change** lists the tests the agent added, changed, deleted or switched off, and the files that decide what a check does, such as a package script. Select one to see it in the changes. If your tests have unusual names, [tell Legan where they are](/software-factory/get-a-computer-ready#show-legan-your-tests).
 
 The extra runs together get as long as one check may take. If that isn't enough, the review says that it isn't known.
+
+## Run the online checks
+
+A check that you added with `--online-check` doesn't run by itself after a build, because the build changed the code. It shows as **Not run**, and each check after it waits too. The checks before it have already run.
+
+Under **Checks with the internet**, the review names the commands, and the changed files that it knows decide what runs, such as a script that a command names. Legan can't know every such file, so read the changes first. Then select **Run the online checks**. Legan runs them, and every check after them, on the computer that built the work and on the commit of this attempt. No agent starts. The results take the place of **Not run**, with the time you pressed.
+
+If the build changed a file that lists packages, such as `package.json`, you can also select **Install again and run the checks**. Legan then installs the packages of this commit and runs every check with them. It doesn't keep those packages for later attempts. The install command and your online checks can reach whatever this computer can reach.
+
+You can press until you decide. If you accept or ask for changes while the checks run, Legan stops them. If new results arrive while you decide, Legan asks you to read them first and keeps what you wrote.
 
 ## Ask for changes
 
@@ -68,7 +96,9 @@ You can review the newest attempt that finished. Earlier ones stay readable. If 
 
 ## If Legan finds something like a key
 
-Legan looks for text that has the shape of a password, key or token. If the changes hold some, the review says **These changes contain what looks like a key** and hides that text on the page. Ask the agent to remove it. The hidden text is still in the commit, so a pull request would publish it.
+Your computer hides keys and tokens of known shapes in the changes before it sends them to Legan. If it hid any, the review says **These changes contain what looks like a key**. Ask the agent to remove it. The hidden text is still in the commit, so a pull request would publish it.
+
+That doesn't catch every secret, such as an ordinary password. A review without this warning is no proof that the changes hold no secret, so read them before you accept.
 
 ## See also
 

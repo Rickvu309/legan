@@ -573,3 +573,20 @@ test('the runner sends the field with every poll, asks once for what is new, and
   assert.deepEqual(before.hub, { rev: null, state: null })
   assert.equal(old.backend.log.filter(({ route }) => route.includes('/hub')).length, 0)
 })
+
+test('the names two computers keep of each other are hidden', LINUX, async t => {
+  const w = await world(t)
+  const stored = 'QZ'.repeat(12)
+  for (const one of [w.laptop, w.desk]) one.home.writeSources({ own: { address: 'https://models.example', key: stored } })
+  await w.both()
+  for (let at = 0; at <= stored.length; at++) {
+    const name = `${at} ${'x'.repeat(99 - at - `${at} `.length)} ${stored} and more`
+    w.laptop.machine.name = w.desk.machine.name = name
+    await w.state(w.press(), 'joined')
+    const kept = [w.laptop.use().name, w.desk.store.joined()[0].name]
+    for (const one of kept) {
+      assert.ok(one.startsWith(`${at} xxx`), one)
+      assert.doesNotMatch(one, /[QZ]/)
+    }
+  }
+})

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { draftedOn, keepDrafts, moveOlder, readDrafts } from './drafts.ts'
+import { draftedOn, keepDrafts, moveOlder, readDrafts, storedDrafts } from './drafts.ts'
 import type { DraftStorage } from './drafts.ts'
 import { forgetDrafts } from './leave.ts'
 import type { Data } from './records.ts'
@@ -57,6 +57,23 @@ test('drafts saved for this account come back into the store, and broken entries
   keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT })
   assert.deepEqual(store.getState().issueDrafts, { eng: FORM })
   assert.deepEqual(store.getState().composerDrafts, { 'comment:ENG-1': 'Looks good' })
+})
+
+test('a test result that waits belongs to one account: a second one on the same browser never sees it, and it is there again for the first', () => {
+  const storage = memoryStorage()
+  const KEY = 'factory:result-unsent:run:case:tsr_1'
+  const open = (account: string) => {
+    const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
+    return { store, close: keepDrafts({ store, storage, account, timers: INSTANT }) }
+  }
+  const mine = open('acct_1')
+  mine.store.update(s => ({ composerDrafts: { ...s.composerDrafts, [KEY]: '{"result":{}}' } }))
+  mine.close()
+  const theirs = open('acct_2')
+  assert.deepEqual([theirs.store.getState().composerDrafts, storedDrafts(storage, 'acct_2')], [{}, {}])
+  theirs.store.update(s => ({ composerDrafts: { ...s.composerDrafts, 'factory:requirement:x': 'Theirs' } }))
+  theirs.close()
+  assert.deepEqual([storedDrafts(storage, 'acct_1'), open('acct_1').store.getState().composerDrafts], [{ [KEY]: '{"result":{}}' }, { [KEY]: '{"result":{}}' }])
 })
 
 test('unreadable storage starts with no drafts', () => {
@@ -198,8 +215,7 @@ test('text that another page deleted on purpose right after it was typed is not 
 
 test('with no storage, drafts stay in memory only', () => {
   const store = memoryStore({ issueDrafts: {}, composerDrafts: { work: 'Keep me' } })
-  const stop = keepDrafts({ store, storage: null, account: 'acct_1' })
-  assert.equal(typeof stop, 'function')
+  keepDrafts({ store, storage: null, account: 'acct_1' })
   assert.deepEqual(store.getState().composerDrafts, { work: 'Keep me' })
 })
 

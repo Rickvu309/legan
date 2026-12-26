@@ -25,6 +25,8 @@ Most problems show up in **Settings**, **Router** or on the issue itself, in Leg
 2. Check that the computer is online. In a hotel or an office, open a browser on it and sign in to the network if it asks. The runner then reconnects by itself and continues its work.
 3. If it still shows **Offline**, start the runner again on that computer with `~/.legan/bin/legan restart` on macOS and Linux, or `%USERPROFILE%\.legan\bin\legan.cmd restart` on Windows.
 4. If that does not help, copy a fresh command from **Settings**, **Router**, **Add computer** and run it again. This keeps your task folders.
+
+If a Linux computer goes offline each time you log out of it, run `sudo loginctl enable-linger "$USER"` on it. See [A rented machine](/your-computer/rented-machine#if-it-goes-offline-when-you-log-out).
 </Accordion>
 
 <Accordion title="The runner says this computer was disconnected">
@@ -35,7 +37,7 @@ Someone removed the computer in **Router**, so the runner stopped and does not s
 The terminal says which step stopped. Run the same command again first. Common messages:
 
 - **missing its connection code**: copy the whole command from the app, not part of it.
-- **without sudo** or **not opened as administrator**: open a normal terminal or PowerShell window and run it as yourself.
+- **without sudo** or **not opened as administrator**: open a normal terminal or PowerShell window and run it as yourself. If you only have root, [make a normal user first](/your-computer/rented-machine#set-it-up).
 - **This command has expired or was used already**: each command works once, for 10 minutes. Copy a fresh one from **Add computer**.
 
 If it stops at the same step again, send the message to Legan support.
@@ -63,6 +65,9 @@ Open the computer in **Router**. **What it can run** shows a line for Claude Cod
 - **is not installed.**: install it, using **How to install**.
 - **is not signed in.**: on that computer, run the command shown, such as `claude` or `codex login`, and sign in.
 - **can't start its safety sandbox on that computer.**: Legan will not run that agent there. Use the other agent on that computer, or update the agent and check again.
+- **CLAUDE_CONFIG_DIR on that computer is set to your home folder**, or the same with **CODEX_HOME**: where you set it, change it to a folder of its own. Then run `~/.legan/bin/legan restart` on that computer. If the line stays, restart the computer.
+- **LEGAN_HOME on that computer is set to your home folder**: here `legan restart` isn't enough. Where you set it, change it to a folder of its own, such as `.legan` in your home folder. Open a terminal on that computer and run `export LEGAN_HOME="$HOME/.legan"`, or the folder you chose. Then copy a fresh command from **Add computer** and run it in the same terminal. Legan lists it as a new computer that starts empty. Add your repositories again, and set up again what else you used there: connected AI accounts, AI addresses, sharing and a hub. Your task files stay in `tasks` in the old folder. Then remove the old computer in **Router** only. Don't run `legan uninstall` for the old folder.
+- **A folder setting on that computer (CLAUDE_CONFIG_DIR, CODEX_HOME or LEGAN_HOME) is set to a system folder**: find which of the three it is, and do the same.
 
 See [Claude Code and Codex](/your-computer/claude-code-and-codex).
 </Accordion>
@@ -75,7 +80,8 @@ Common causes:
 - **is not installed on this computer**: install the agent, or switch the **Default agent**.
 - **Another run is still working in this session's folder**: wait for it to finish, then run again.
 - **Couldn't get the input files** or **Couldn't send the result files**: the files kept failing on their way, although the computer could reach Legan. Check whether something on its network blocks files, then run again.
-- An error from Claude Code or Codex itself, such as a usage limit on your plan: fix it in the agent, then run again.
+- **Stopped at your plan's limit**: the work says when the limit resets. Select **Try again** after that, or select **Send to another account** and pick one of your other accounts. Legan never moves the work by itself.
+- Another error from Claude Code or Codex itself: fix it in the agent, then run again.
 </Accordion>
 
 <Accordion title="The result was not applied">

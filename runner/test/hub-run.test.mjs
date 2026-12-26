@@ -14,13 +14,14 @@ import { fakeAgent } from './fake-agents.mjs'
 import { settingsThatOutrankAKey } from './fake-source.mjs'
 import { WITH_ME, ask, standInProvider } from './hub-provider.mjs'
 import { eventually } from './harness.mjs'
+import { RECORDED, lookFor } from './recorded.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const POSIX = { skip: process.platform === 'win32' && 'a session through a hub runs on macOS and Linux' }
 const HUB_KEY = `lgh_${'h'.repeat(43)}`
 const GUIDE = /https:\/\/docs\.legan\.app\/your-computer\/hub/
 
-const PROGRAM = `
+const PROGRAM = `${RECORDED}
   const { appendFileSync, readFileSync } = require('node:fs')
   const { execFileSync } = require('node:child_process')
   const out = process.env.SAW
@@ -28,8 +29,8 @@ const PROGRAM = `
   const file = process.argv[process.argv.indexOf('--settings') + 1]
   const settings = JSON.parse(readFileSync(file, 'utf8'))
   const key = execFileSync('sh', ['-c', settings.apiKeyHelper], { encoding: 'utf8' })
-  say({ pid: process.pid, args: process.argv.slice(2), cwd: process.cwd(), env: process.env, tty: [process.stdin.isTTY, process.stdout.isTTY].map(Boolean), size: process.stdout.getWindowSize?.() ?? null, file, settings, key })
   for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => { say({ signal: name }); if (!process.env.STAYS) process.exit(name === 'SIGINT' ? 7 : 0) })
+  say({ pid: process.pid, args: process.argv.slice(2), cwd: process.cwd(), ...recorded(process.env, ['OWN', 'NO_PROXY', 'no_proxy', 'CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK']), tty: [process.stdin.isTTY, process.stdout.isTTY].map(Boolean), size: process.stdout.getWindowSize?.() ?? null, file, settings, key })
   const then = process.env.THEN
   if (then === 'wait') setInterval(() => {}, 1000)
   else if (then === 'signal') process.kill(process.pid, 'SIGKILL')
@@ -88,13 +89,16 @@ test('the program gets its own arguments, folder, input and output, and its exit
 test('the key is in no argument, no environment and no output, and names that outrank it are emptied', POSIX, async t => {
   const w = await laptop(t)
   const theirs = Object.assign({}, ...Object.values(settingsThatOutrankAKey('http://127.0.0.1:9')))
+  const held = lookFor(w.claude, ['lg[jh]_'])
   const { out, err } = await run(w, [], { ...theirs, OWN: 'stays' })
-  const [{ key, args, env, settings, file }] = w.seen()
+  const [{ key, args, env, names, holding, settings, file }] = w.seen()
+  held({ names, holding })
   assert.match(key, /^lgj_/)
-  for (const text of [JSON.stringify(args), JSON.stringify(env), JSON.stringify(settings), out, err]) assert.doesNotMatch(text, /lg[jh]_/)
+  for (const text of [JSON.stringify(args), JSON.stringify(settings), out, err]) assert.doesNotMatch(text, /lg[jh]_/)
   assert.equal(env.OWN, 'stays')
-  for (const name of OUTRANKS_A_KEY) assert.deepEqual([env[name], settings.env[name]], [undefined, ''], name)
-  assert.equal(env.ANTHROPIC_BASE_URL, undefined)
+  assert.deepEqual([env.CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK, settings.env.CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK], [undefined, undefined])
+  for (const name of OUTRANKS_A_KEY) assert.deepEqual([names.includes(name), settings.env[name]], [false, ''], name)
+  assert.ok(!names.includes('ANTHROPIC_BASE_URL'))
   assert.match(settings.env.ANTHROPIC_BASE_URL, /^http:\/\/127\.0\.0\.1:\d+$/)
   assert.deepEqual(Object.keys(settings).sort(), ['apiKeyHelper', 'customHeadersHelper', 'disableAgentView', 'env'])
   assert.equal(settings.disableAgentView, true)
@@ -110,29 +114,31 @@ test('a request to the door passes a proxy of the person by, and their own excep
   assert.deepEqual([second.env.NO_PROXY, second.env.no_proxy], ['127.0.0.1', '127.0.0.1'])
 })
 
-test('the exceptions in the person’s own settings are joined with this computer’s address, and * stays *', POSIX, async t => {
+test('each spelling keeps the exceptions of the person’s own settings, with this computer’s address added, and * stays *', POSIX, async t => {
   const w = await laptop(t)
   const [own, near] = [join(w.env.HOME, '.claude'), join(w.work, '.claude')].map(folder => (mkdirSync(folder, { recursive: true }), folder))
   const put = (file, env) => writeFileSync(file, JSON.stringify({ env }))
   const lists = async extra => {
     await run(w, [], extra)
     const { settings, env } = w.seen().at(-1)
-    assert.deepEqual([settings.env.NO_PROXY, settings.env.no_proxy, env.NO_PROXY], [settings.env.no_proxy, env.no_proxy, env.no_proxy])
-    return env.NO_PROXY
+    assert.deepEqual([settings.env.NO_PROXY, settings.env.no_proxy], [env.NO_PROXY, env.no_proxy])
+    return [env.NO_PROXY, env.no_proxy]
   }
   put(join(own, 'settings.json'), { HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: 'user.example' })
-  assert.equal(await lists({ NO_PROXY: 'terminal.example', no_proxy: 'lower.example' }), 'user.example,lower.example,127.0.0.1')
+  const both = list => [list, list]
+  assert.deepEqual(await lists({ NO_PROXY: 'terminal.example', no_proxy: 'lower.example' }), ['user.example,127.0.0.1', 'lower.example,127.0.0.1'])
   put(join(near, 'settings.json'), { NO_PROXY: 'repository.example' })
-  assert.equal(await lists(), 'user.example,127.0.0.1', 'Claude Code takes no proxy from a repository')
+  assert.deepEqual(await lists(), both('user.example,127.0.0.1'), 'Claude Code takes no proxy from a repository')
   put(join(near, 'settings.local.json'), { NO_PROXY: 'local.example' })
-  assert.equal(await lists(), 'local.example,127.0.0.1')
+  assert.deepEqual(await lists(), both('local.example,127.0.0.1'))
   writeFileSync(join(near, 'settings.local.json'), 'half {')
-  assert.equal(await lists(), 'user.example,127.0.0.1')
+  assert.deepEqual(await lists(), both('user.example,127.0.0.1'))
   const elsewhere = join(w.dir, 'elsewhere')
   mkdirSync(elsewhere)
   put(join(elsewhere, 'settings.json'), { no_proxy: ' * ' })
-  assert.equal(await lists({ CLAUDE_CONFIG_DIR: elsewhere }), '*')
-  assert.equal(await lists({ CLAUDE_CONFIG_DIR: w.dir, NO_PROXY: '*' }), '*')
+  assert.deepEqual(await lists({ CLAUDE_CONFIG_DIR: elsewhere }), both('*'))
+  assert.deepEqual(await lists({ CLAUDE_CONFIG_DIR: elsewhere, NO_PROXY: 'terminal.example' }), ['terminal.example,127.0.0.1', '*'])
+  assert.deepEqual(await lists({ CLAUDE_CONFIG_DIR: w.dir, NO_PROXY: '*' }), both('*'))
 })
 
 test('no settings file of the person is changed', POSIX, async t => {
@@ -203,18 +209,21 @@ test('files of a session that ended hard go at the next start, and those of a li
   await w.started(2)
   dead.child.kill('SIGKILL')
   await eventually(() => !alive(dead.child.pid), 'its end')
-  mkdirSync(join(w.home.sessions, `${process.pid}-another`))
-  assert.equal(w.sessions().length, 3)
+  mkdirSync(join(w.home.sessions, `${process.pid}-${'0'.repeat(16)}`))
+  const others = ['notes', '2024', `${dead.child.pid}-photos`, `${dead.child.pid}-${'0'.repeat(17)}`].sort()
+  for (const name of others) mkdirSync(join(w.home.sessions, name))
+  writeFileSync(join(w.home.sessions, 'list.txt'), 'x')
+  assert.equal(w.sessions().length, 8)
   await run(w)
-  assert.deepEqual(w.sessions(), [living])
+  assert.deepEqual(w.sessions().sort(), [living, 'list.txt', ...others].sort())
   lives.child.kill('SIGTERM')
   await lives.ended
-  assert.deepEqual(w.sessions(), [])
+  assert.deepEqual(w.sessions().sort(), ['list.txt', ...others].sort())
 })
 
 test('a start of the runner leaves the files of a session alone, and Legan’s jobs can’t read them', POSIX, async t => {
   const w = await laptop(t)
-  mkdirSync(join(w.home.sources, 'run-left'), { recursive: true })
+  mkdirSync(join(w.home.sources, 'run-left00'), { recursive: true })
   const own = claimSessions(w.home)
   await forgetSources(w.home.sources, () => assert.fail('no program is ended'))
   assert.deepEqual([existsSync(own), readdirSync(w.home.sources)], [true, []])
@@ -231,8 +240,9 @@ test('it says why it can’t start, with a next step, and starts nothing', POSIX
     return lines.join('\n')
   }
   assert.match(await said(none, ['claude']), /uses no hub yet.*Router/s)
-  assert.match(await said(w, ['codex']), /Legan can’t start Codex through a hub yet\. Use .*hub allow/)
-  assert.match(await said(w, ['codex']), GUIDE)
+  const codex = await said(w, ['codex'])
+  assert.match(codex, /Legan can’t start Codex through a hub yet\. Use .*hub allow/)
+  assert.match(codex, GUIDE)
   assert.match(await said(w, ['codex'], { platform: 'win32' }), /Codex/)
   assert.match(await said(w, ['claude'], { platform: 'win32' }), /Windows.*https:\/\/docs\.legan\.app/s)
   assert.match(await said(w, ['claude'], { program: join(w.dir, 'nothing-here') }), /Claude Code wasn’t found/)

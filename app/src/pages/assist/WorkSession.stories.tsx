@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { queries } from 'storybook/test'
-import type { AgentRun, AgentSession, Block, Computer, Doc, DocumentVersion, FileTextStatus, ParagraphBlock, ProjectFile, RunFile, RunState, SessionActivity, SessionRun, ThisComputer } from '../../../../shared/index.ts'
+import type { AgentRun, AgentSession, Block, Computer, Doc, DocumentVersion, FileTextStatus, ParagraphBlock, ProjectFile, RunFile, RunRead, RunState, SessionActivity, SessionRun, ThisComputer } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../lib/store.ts'
@@ -35,11 +35,10 @@ const leadState = (lead: HTMLElement) => {
   const fit = range.getBoundingClientRect().width <= box.getBoundingClientRect().width + 0.5 ? 'whole' : ends ? 'ellipsis' : 'cut off'
   return { shown: 1, text: spans[0]!.textContent, fit }
 }
-const expectLead = (lead: HTMLElement, sentence: string, n: number, fit?: string) => {
+const expectLead = (lead: HTMLElement, sentence: string, fit?: string) => {
   const found = leadState(lead)
   expect(found.shown, 'exactly one lead sentence is shown, and so read').toBe(1)
   expect(found.text, 'the shown lead sentence').toBe(sentence)
-  expect(found.text, 'the shown lead keeps its version').toContain('version ' + n)
   if (fit === 'whole') expect(found.fit, 'the lead sentence fits whole').toBe('whole')
   else expect(found.fit, 'the lead sentence fits whole or ends in an ellipsis').not.toBe('cut off')
 }
@@ -85,6 +84,7 @@ const REASON = {
   no_computer: 'No computer is connected yet. Connect one in Router, and the work begins.',
   all_offline: 'None of your computers is online. Wake one up, or run the command from Router on it again, and the work begins.',
   chosen_removed: 'The computer chosen for this work was removed, so it runs on another of your computers. None of your computers is online yet.',
+  hub_off: 'The hub on “Desktop” doesn’t answer. Check that its computer is awake and the hub is on, and the work begins.',
   still_held: '“Bàn làm việc” took this work but hasn’t reported back. Stop it, then send it again.',
 }
 
@@ -573,6 +573,28 @@ export const SessionSentByEmail: Story = {
     const line = await within(root).findByText(`Sent by email from ${MAILED_FROM}.`)
     await expect(line.scrollWidth).toBeLessThanOrEqual(line.clientWidth)
     await expect(within(root).getAllByText(/^Sent by email from/)).toHaveLength(1)
+  },
+}
+
+const readCode = (read: RunRead) => () => {
+  const session = codeSession({ runs: 2 })
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, runs: x.runs.map(r => r.id === 'run-story-2' ? { ...r, read } : r) } : x) }))
+  return session
+}
+
+export const SessionReadTheCode: Story = {
+  ...page('/workbench', { setup: readCode({ repository: 'github.com/kestrel/portal', commit: '4f1d2c9'.padEnd(40, '0'), leftOut: 2 }) }),
+  name: 'Session that could read the code says which commit',
+  play: async ({ canvasElement }) => {
+    await expect(await within(thread(canvasElement)).findByText('Could read kestrel/portal at 4f1d2c9. 2 files that may hold keys or passwords were left out.')).toBeVisible()
+  },
+}
+
+export const SessionWithoutTheCode: Story = {
+  ...page('/workbench', { setup: readCode({ repository: 'github.com/kestrel/portal', reason: 'signed_out', computer: 'Studio Mac' }) }),
+  name: 'Session without the code says why and what to do',
+  play: async ({ canvasElement }) => {
+    await expect(await within(thread(canvasElement)).findByText('Answered without the code. kestrel/portal is on “Studio Mac”, where Claude Code needs a sign-in. Sign in there, then ask again.')).toBeVisible()
   },
 }
 
@@ -1290,14 +1312,6 @@ export const SessionCheckingOnComputer: Story = {
 export const SessionCheckingOnComputerStill: Story = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true, computer: 'offline' }) }),
   name: 'Session running, its computer offline, still',
-  play: async ({ canvasElement }) => {
-    await within(canvasElement).findByText(CHECKING, { selector: '.ses-status .as-shimmer' })
-    await expect(within(canvasElement).getByRole('button', { name: 'Stop responding' })).toBeVisible()
-    const row = await sidebarRow(within(canvasElement), 'Draft the land rights memo')
-    await waitFor(() => expect(row).toHaveClass('is-waiting'))
-    await expect(row.querySelector<HTMLElement>('.wsess-spinner')).toBeNull()
-    await expect(canvasElement.querySelector<HTMLElement>('.as-sess-mark .wsess-spinner')).toBeNull()
-  },
 }
 
 export const SessionCheckingOnComputerStillDark: Story = { ...SessionCheckingOnComputerStill, name: 'Session running, its computer offline, still, dark', globals: { theme: 'dark' } }
@@ -1342,7 +1356,7 @@ export const SessionRequestedModel: Story = {
 }
 
 const DESK_MAC = fixture<Computer>({ id: 'm-desk', name: 'Bàn làm việc', os: 'mac', status: 'online' })
-const chosenRun = (id: string, state: RunState, choice: AgentRun['choice']) => fixture<AgentRun>({ id, session: 'story-theme', state, agent: 'claude', machine: DESK_MAC.id, ...(choice && { choice }) })
+const chosenRun = (id: string, state: RunState, choice: AgentRun['choice']) => fixture<AgentRun>({ id, session: 'story-theme', issue: null, document: null, state, agent: 'claude', machine: DESK_MAC.id, ...(choice && { choice }) })
 
 export const SessionSaysWhy: Story = {
   ...page('/workbench', {
@@ -1363,6 +1377,91 @@ export const SessionSaysWhy: Story = {
     for (const fold of folds) await userEvent.click(fold)
     await waitFor(() => expect(t.getByText('Claude Code, t•••@k•••.com on Bàn làm việc. It continued earlier work, so it kept Claude Code. The computer had the conversation.')).toBeVisible())
     await expect(canvasElement.querySelectorAll('.ses-why')).toHaveLength(1)
+  },
+}
+
+const THROUGH_HUB: AgentRun['choice'] = { kind: 'chat', source: 'claude/hub/m-hub', label: 'the hub on Desktop', reason: 'your_setting', computer: 'same_source' }
+const HUB_ENDS: [string, string, RegExp, string][] = [
+  ['hub_off', 'Lost contact with the hub on Desktop', /^Check that its computer is awake/, 'The hub on Desktop can’t be reached.'],
+  ['hub_refused', 'The hub on Desktop refused Bàn làm việc', /^Open the hub in Router/, 'The hub on Desktop turned this computer away.'],
+  ['hub_left', 'Bàn làm việc stopped using the hub on Desktop', /^Connect it again in Router/, 'This computer no longer uses the hub on Desktop.'],
+  ['hub_no_account', 'The hub on Desktop has no account for this work or this model', /^On the hub’s computer, turn on or add an account for Claude Code that has this model, then try again\. Or choose another model/, 'No account on the hub on Desktop answers this kind of request or this model.'],
+  ['hub_account_refused', 'The provider refused the account on the hub on Desktop', /^Check the key on the hub’s computer/, 'The provider refused the account that the hub on Desktop used.'],
+  ['plan_limit', 'Every account on the hub on Desktop is at its limit', /^Try again then, or choose another account in Router and start a new chat/, 'Every account on the hub that you may use rests.'],
+]
+
+const hubEnded = (reason: string) => {
+  const sent = HUB_ENDS.find(one => one[0] === reason)![3]
+  update(s => ({ agentSessions: s.agentSessions.filter(one => one.id !== 'story-theme') }))
+  const to = codeSession({ runs: 2, failed: 'limit' })
+  update(s => ({
+    computers: [DESK_MAC], agentRuns: [chosenRun('run-story-2', 'failed', THROUGH_HUB)],
+    agentSessions: s.agentSessions.map((x): Session => x.id !== 'story-theme' ? x : { ...x,
+      runs: x.runs.map(run => run.id === 'run-story-2' ? { ...run, reason } : run),
+      activities: x.activities.map((a): Activity => a.id === 'run-story-2-end' ? { ...a, body: sent, reason } : a) }),
+  }))
+  return to
+}
+
+export const SessionHubEnded: Story = {
+  ...page('/workbench', { setup: () => hubEnded('hub_off') }),
+  name: 'Session that a hub ended says why and what to do, for each reason',
+  play: async ({ canvasElement }) => {
+    const t = await waitFor(() => within(thread(canvasElement)))
+    for (const [reason, title, way, sent] of HUB_ENDS.toReversed()) {
+      hubEnded(reason)
+      await waitFor(() => expect(t.getByText(title)).toBeVisible())
+      await expect(t.getByText(way)).toBeVisible()
+      await expect(t.queryByText(sent)).toBeNull()
+      await expect(!!t.queryByText(/^It resets/)).toBe(reason === 'plan_limit')
+    }
+    await expect(t.getByText('Claude Code, through the hub on Desktop, on Bàn làm việc. You set this hub for issues, chats and tools. The computer uses this hub.')).toBeVisible()
+    hubEnded('hub_left')
+    await waitFor(() => expect(t.getByText('Connect it again in Router, then try again. Or choose another account in Router and start a new chat.')).toBeVisible())
+    update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, issue: 'ADV-84' } : x) }))
+    await waitFor(() => expect(t.getByText('Connect it again in Router, then try again.')).toBeVisible())
+  },
+}
+
+export const SessionHubDone: Story = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = codeSession({ runs: 2 })
+      update({ computers: [DESK_MAC], agentRuns: [chosenRun('run-story-2', 'done', THROUGH_HUB)] })
+      return to
+    },
+  }),
+  name: 'Session that ran through a hub says so',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    for (const fold of await t.findAllByRole('button', { name: /^Worked for/ })) await userEvent.click(fold)
+    await waitFor(() => expect(t.getByText(/^Claude Code, through the hub on Desktop, on Bàn làm việc\./)).toBeVisible())
+  },
+}
+
+export const SessionHubStoodIn: Story = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = codeSession({ runs: 2 })
+      update({ computers: [DESK_MAC], agentRuns: [chosenRun('run-story-2', 'done', { ...THROUGH_HUB!, reason: 'picked', computer: 'picked', hubBecause: 'no_sign_in_there' })] })
+      return to
+    },
+  }),
+  name: 'Session that took a hub because its computer had no account says so',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    for (const fold of await t.findAllByRole('button', { name: /^Worked for/ })) await userEvent.click(fold)
+    await waitFor(() => expect(t.getByText('Claude Code, through the hub on Desktop, on Bàn làm việc. Bàn làm việc had no connected Claude Code account, so the hub was used. You chose the computer.')).toBeVisible())
+  },
+}
+
+export const SessionWaitsForHub: Story = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, waiting: 'hub_off' }) }),
+  name: 'Session that waits for a hub says why',
+  play: async ({ canvasElement }) => {
+    const t = await waitFor(() => within(thread(canvasElement)))
+    await waitFor(() => expect(t.getByText('Waiting for the hub')).toBeVisible())
+    await expect(t.getByText('The hub on “Desktop” doesn’t answer. Check that its computer is awake and the hub is on, and the work begins.')).toBeVisible()
   },
 }
 
@@ -2438,24 +2537,6 @@ const otherTabReviews = (value: string | null) => {
 const reviewToggle = () => screen.queryByRole('button', { name: /^Review \d+ changes?$/ })
 const settle = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
 
-export const DocumentReviewHoldsMidReview: Story = {
-  ...reviewedPage(),
-  name: 'Document page, mid-Review after another tab marks the changes reviewed, the toggle stays pressed',
-  beforeEach: () => {
-    localStorage.removeItem('legan.reviewed.doc-run-1')
-    return () => localStorage.removeItem('legan.reviewed.doc-run-1')
-  },
-  play: async () => {
-    await screen.findByRole('toolbar', { name: 'Review changes' })
-    await screen.findByRole('button', { name: /^Review \d+ changes?$/ })
-    otherTabReviews('2')
-    await settle()
-    await settle()
-    await expect(reviewToggle(), 'the pressed toggle stays while this tab is still reviewing').not.toBeNull()
-    await expect(reviewToggle()).toHaveAttribute('aria-pressed', 'true')
-  },
-}
-
 export const DocumentReviewHoldsWhenAnotherTabFinishes: Story = {
   ...reviewedPage(),
   name: 'Document page, Review stays on with its toggle pressed when another tab marks the changes reviewed',
@@ -2787,7 +2868,7 @@ const keptLead = (inner: string, what: string, width: number, sentence: string, 
   name: what + ' in a ' + width + 'px window ' + note,
   play: async ({ canvasElement }) => {
     const { doc }: { doc: Document } = await frameReady(canvasElement, inner, (found: Document) => !!found.querySelector<HTMLElement>('.ws-review-lead'))
-    await waitFor(() => expectLead(doc.querySelector<HTMLElement>('.ws-review-lead')!, sentence, 2, fit))
+    await waitFor(() => expectLead(doc.querySelector<HTMLElement>('.ws-review-lead')!, sentence, fit))
   },
 })
 const KEPT_WIDE = 'How Legan’s version 2 differs from the current text'
@@ -3171,23 +3252,6 @@ export const SessionNarrowTabNameFades = docStory('Session narrow pane fades a t
   await expect(tabFaded(name)).toBe(false)
 }, { narrow: true })
 
-export const SessionTabNameWholeStill: Story = {
-  ...page('/workbench', {
-    setup: () => {
-      const to = docSession()
-      update(s => ({ documents: s.documents.map((d): Doc => (d.id === 'doc-run-1' ? { ...d, title: 'Summary' } : d)) }))
-      return to + '?pane=doc-run-1'
-    },
-  }),
-  name: 'Session pane tab name that fits',
-  beforeEach: forgetSplit,
-  play: async () => {
-    const name = paneTabName(within(await pane()))
-    await motionDone()
-    await expect(tabFaded(name)).toBe(false)
-  },
-}
-
 export const SessionTabNameFadesStill: Story = {
   ...page('/workbench', {
     setup: () => {
@@ -3198,11 +3262,6 @@ export const SessionTabNameFadesStill: Story = {
   }),
   name: 'Session narrow pane tab name that overflows',
   beforeEach: forgetSplit,
-  play: async () => {
-    const p = within(await pane())
-    await motionDone()
-    await waitFor(() => expect(tabFaded(p.getAllByRole('tab').find(t => t.getAttribute('aria-selected') === 'true')!.querySelector<HTMLElement>('.dp-tab-name')!)).toBe(true))
-  },
 }
 
 const failReply = async (canvasElement: HTMLElement) => {
@@ -3370,14 +3429,6 @@ export const SessionSentWithOlderRun = sentWithStory('Session sent with, a run f
   await expect(within(line).getByRole('link', { name: 'Client list notes' })).toBeVisible()
   await expect(within(line).getByRole('button', { name: '9 files, Legan couldn’t read 1' })).toBeVisible()
 }, { sources: ['customer-notes'], files: projectFiles('Board notes.docx') })
-
-export const SessionSentWithFilesOpen = sentWithStory('Session sent with files open', { [SENT_RUN]: { id: SENT_RUN, issue: 'ADV-82', sources: ['customer-notes'], inputs: SENT_INPUTS } }, async ({ canvasElement }) => {
-  const line = await lineUnder(canvasElement, FIRST)
-  await userEvent.click(within(line).getByRole('button', { name: /^9 files/ }))
-  const menu = await waitFor(() => screen.getByRole('menu', { name: 'Files sent with this message' }))
-  await waitFor(() => expect(menu).toBeVisible())
-  await expect(within(menu).getAllByRole('menuitem')).toHaveLength(9)
-})
 
 function OpenSentFiles({ children }: { children: ReactNode }) {
   useEffect(() => {

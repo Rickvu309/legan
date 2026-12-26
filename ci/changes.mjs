@@ -3,9 +3,10 @@ import { join } from 'node:path'
 
 const APP_BASE_LANES = ['static', 'ui', 'stories', 'parity', 'cli-unit']
 const BROWSER_LANES = [...APP_BASE_LANES, 'cli']
-export const LANES = [...BROWSER_LANES, 'server', 'site', 'docs', 'image', 'journeys', 'factory']
+export const LANES = [...BROWSER_LANES, 'server', 'runner', 'site', 'docs', 'image', 'journeys', 'factory']
 export const OPT_IN_LANES = ['install', 'windows']
 const ALL_LANES = [...LANES, ...OPT_IN_LANES]
+export const SERVER_PARTS = 6
 export const PAGES_STORIES = '^(pages|checks)-|--docs$'
 
 const appEverything = { lanes: [...BROWSER_LANES, 'site', 'journeys'], stories: 'all' }
@@ -16,6 +17,8 @@ const nothing = { lanes: [], stories: null }
 
 const REGISTRY = join(import.meta.dirname, 'nx/projects.json')
 const NEW_PACKAGE = /^(apps|packages|services)\/[^/]+$/
+const NX = join(import.meta.dirname, '../nx.json')
+export const appTestReads = existsSync(NX) ? JSON.parse(readFileSync(NX, 'utf8')).namedInputs.appTestReads.map(p => p.replace('{workspaceRoot}/', '')) : []
 export const staticRoots = projects => projects.filter(p => NEW_PACKAGE.test(p.root) && (p.tags ?? []).includes('lane:static')).map(p => p.root)
 const STATIC_ROOTS = staticRoots(existsSync(REGISTRY) ? JSON.parse(readFileSync(REGISTRY, 'utf8')).projects : [])
 
@@ -23,50 +26,64 @@ const ROWS = [
   {
     name: 'product list',
     match: p => p === 'server/src/platform/products.json',
-    selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'docs', 'image', 'journeys'], stories: 'affected' },
+    selects: { lanes: [...APP_BASE_LANES, 'server', 'runner', 'site', 'docs', 'image', 'journeys'], stories: 'affected' },
   },
   { name: 'product list copy', match: p => p === 'site/products.js', selects: { lanes: ['static', 'site', 'journeys'], stories: null } },
   { name: 'product list docs copy', match: p => p === 'docs-site/src/products.mjs', selects: { lanes: ['static', 'docs'], stories: null } },
   {
     name: 'workspace address',
     match: p => /^server\/src\/(platform\/days\.json|modules\/(identity\/(address\.json|(testing\/)?address\.ts|(handover|index|secrets|session)\.ts)|channels\/limits\.ts|machines\/days\.json))$/.test(p),
-    selects: { lanes: ['server', 'site', 'image', 'journeys'], stories: null },
+    selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys'], stories: null },
   },
   {
     name: 'rows Home and the server agree on',
     match: p => p === 'server/src/modules/factory/testing/homeCases.json',
-    selects: { lanes: ['static', 'server', 'image', 'journeys', 'factory'], stories: null },
+    selects: { lanes: ['static', 'server', 'runner', 'image', 'journeys', 'factory'], stories: null },
   },
   {
     name: 'document rules the export shares with the app',
     match: p => ['chartValues.json', 'docxText.ts'].some(f => p === 'server/src/modules/documents/' + f || p === 'app/src/pages/workspace/documents/' + f),
-    selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'image', 'journeys'], stories: 'affected' },
+    selects: { lanes: [...APP_BASE_LANES, 'server', 'runner', 'site', 'image', 'journeys'], stories: 'affected' },
   },
   {
     name: 'the counting rule the project history shares with the app',
     match: p => ['server/src/modules/workspace/countedAs.ts', 'app/src/pages/workspace/countedAs.ts'].includes(p),
-    selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'image', 'journeys'], stories: 'affected' },
+    selects: { lanes: [...APP_BASE_LANES, 'server', 'runner', 'site', 'image', 'journeys'], stories: 'affected' },
   },
   {
     name: 'office tools',
     match: p => p === 'server/src/modules/documents/tools.json',
-    selects: { lanes: [...APP_BASE_LANES, 'server', 'site', 'image', 'journeys'], stories: 'affected' },
+    selects: { lanes: [...APP_BASE_LANES, 'server', 'runner', 'site', 'image', 'journeys'], stories: 'affected' },
   },
   {
     name: 'prompt reads',
     match: p => p === 'server/src/modules/runs/promptReads.json' || p === 'server/src/modules/documents/promptReads.json',
-    selects: { lanes: ['static', 'server', 'image', 'journeys', 'factory'], stories: null },
+    selects: { lanes: ['static', 'server', 'runner', 'image', 'journeys', 'factory'], stories: null },
   },
-  { name: 'build code', match: p => /^server\/src\/modules\/factory\/(?!testing\/)(?!.*\.test\.ts$).*\.ts$/.test(p), selects: { lanes: ['server', 'image', 'journeys', 'factory', 'install'], stories: null } },
-  { name: 'build permissions', match: p => p === 'server/src/modules/machines/grants.ts', selects: { lanes: ['server', 'site', 'image', 'journeys', 'factory'], stories: null } },
-  { name: 'factory server', match: p => /^server\/src\/modules\/(factory|runs|machines)\//.test(p), selects: { lanes: ['server', 'image', 'journeys', 'factory'], stories: null } },
-  { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'image', 'journeys'], stories: null } },
-  { name: 'factory types', match: p => p === 'shared/factory.ts', selects: { lanes: ['static', 'cli-unit', 'server', 'image', 'factory', 'install'], stories: null } },
-  { name: 'shared types', match: p => p.startsWith('shared/'), selects: { lanes: ['static', 'cli-unit', 'server', 'image'], stories: null } },
-  { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null } },
+  { name: 'build code', match: p => /^server\/src\/modules\/factory\/(?!testing\/)(?!.*\.test\.ts$).*\.ts$/.test(p), selects: { lanes: ['server', 'runner', 'image', 'journeys', 'factory', 'install'], stories: null } },
+  { name: 'build permissions', match: p => p === 'server/src/modules/machines/grants.ts', selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null } },
+  {
+    name: 'the readers of a runner’s report',
+    match: p => /^server\/src\/modules\/machines\/(accounts|hubs|left|network|own-sources|poll|sources)\.ts$/.test(p),
+    selects: { lanes: ['static', 'server', 'runner', 'image', 'journeys', 'factory'], stories: null },
+  },
+  { name: 'factory server', match: p => /^server\/src\/modules\/(factory|runs|machines)\//.test(p), selects: { lanes: ['server', 'runner', 'image', 'journeys', 'factory'], stories: null } },
+  { name: 'the parts of the server tests', match: p => ['parts.mjs', 'seconds.json', 'test.mjs'].some(f => p === 'server/scripts/' + f), selects: { lanes: ['static', 'server', 'runner', 'image', 'journeys'], stories: null } },
+  { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'runner', 'image', 'journeys'], stories: null } },
+  { name: 'factory types', match: p => p === 'shared/factory.ts', selects: { lanes: ['static', 'cli-unit', 'server', 'runner', 'image', 'factory', 'install'], stories: null } },
+  { name: 'shared types', match: p => p.startsWith('shared/'), selects: { lanes: ['static', 'cli-unit', 'server', 'runner', 'image'], stories: null } },
+  {
+    name: 'the fields of a runner’s report',
+    match: p => p === 'runner/report.mjs' || p === 'runner/test/whole-report.mjs',
+    selects: { lanes: ['static', 'server', 'runner', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null },
+  },
+  { name: 'the test script of the runner', match: p => p === 'runner/package.json', selects: { lanes: ['static', 'server', 'runner', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null } },
+  { name: 'the parts of the install check', match: p => p === 'runner/install/check.mjs', selects: { lanes: ['static', 'server', 'runner', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null } },
+  { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server', 'runner', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null } },
   { name: 'ci workflow', match: p => p === '.github/workflows/ci.yml', selects: { lanes: ALL_LANES, stories: 'all' } },
   { name: 'remote workflow', match: p => p === '.github/workflows/remote.yml', selects: { lanes: ['static'], stories: null } },
   { name: 'railway', match: p => p.startsWith('.railway/'), selects: { lanes: ['image'], stories: null } },
+  { name: 'the check of the site', match: p => p === 'site/package.json' || p === 'site/scripts/check-browser.mjs', selects: { lanes: ['static', 'site', 'journeys'], stories: null } },
   { name: 'site', match: p => p.startsWith('site/'), selects: { lanes: ['site', 'journeys'], stories: null } },
   { name: 'the picture of the home page', match: p => p === 'docs-site/public/shots/pages-factory--blueprint-approved-light.webp', selects: { lanes: ['docs', 'site'], stories: null } },
   { name: 'docs site', match: p => p.startsWith('docs-site/'), selects: { lanes: ['docs'], stories: null } },
@@ -101,13 +118,14 @@ const ROWS = [
   {
     name: 'root pack config',
     match: p => p === 'packwerk.yml',
-    selects: { lanes: ['static', 'cli-unit', 'server'], stories: null },
+    selects: { lanes: ['static', 'cli-unit', 'server', 'runner'], stories: null },
   },
   { name: 'cli', match: p => p.startsWith('cli/'), selects: { lanes: ['cli-unit', 'cli'], stories: null } },
   { name: 'design system', match: p => p.startsWith('app/src/design-system/'), selects: withDocs(appAffected) },
   { name: 'seed data', match: p => p.startsWith('app/src/data/') || p === 'app/src/demoRows.ts', selects: appAffected },
   { name: 'Vite config', match: p => p === 'app/vite.config.js', selects: appEverything },
   { name: 'app shell', match: p => p.startsWith('app/src/shell/'), selects: appAffected },
+  { name: 'the review page that a runner test reads', match: p => p === 'app/src/pages/factory/review/OnlineChecks.tsx', selects: { lanes: [...APP_BASE_LANES, 'runner', 'site', 'journeys'], stories: 'affected' } },
   {
     name: 'app',
     match: p => /^app\/src\/(pages|lib)\//.test(p) || /^app\/src\/App\.[jt]sx$/.test(p),
@@ -140,6 +158,7 @@ export function changes(paths) {
     if (!row) reason ??= `${path} matches no row`
     else if (row.selects === everything) reason ??= `${path} matches the ${row.name} row`
     else picked.push(row.selects)
+    if (appTestReads.includes(path)) picked.push({ lanes: ['static'], stories: null })
   }
   if (reason) return { lanes: [...LANES, ...OPT_IN_LANES.filter(lane => picked.some(s => s.lanes.includes(lane)))], stories: 'all', reason }
   return {

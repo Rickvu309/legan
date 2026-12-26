@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { HubReport, RunChoice, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
-import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
-import { HUB_JOBS_FROM } from '../machines/testing/install.ts'
+import { CHECKS_BUILDS_FROM, HUB_JOBS_FROM } from '../machines/testing/install.ts'
 import type { StartInput } from './index.ts'
 import { account, AGENTS, bench, MARK, OTHER, REPO, SHARED, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
@@ -62,6 +61,47 @@ async function hubBench({ router = true, laptop: own = SIGNED_OUT, open = new Se
 
 const OFF = 'The hub on “Desktop” doesn’t answer. Check that its computer is awake and the hub is on, and the work begins.'
 const GONE = 'The hub this work was sent to can’t be used for Claude Code now. Choose where it runs, then send it again.'
+
+for (const router of [true, false]) for (const [what, stop] of [
+  ['sleeps', async () => {}],
+  ['sleeps, and has left the hub', s => s.leave()],
+] as Array<[string, (s: Awaited<ReturnType<typeof hubBench>>) => Promise<unknown>]>) test(`${router ? 'router on' : 'ROUTER=off'}: a build through a hub on a computer that ${what} doesn’t say that Legan is too old, but what any build there says`, async () => {
+  const s = await hubBench({ router, laptop: SIGNED_IN })
+  await s.join()
+  const plain = 'github.com/acme/plain'
+  const repos = [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github', checks: [{ name: 'Links', command: 'npm run links', online: true }] }, { key: plain, name: 'plain', defaultBranch: 'main', host: 'github' }]
+  const build = (repository: string) => s.start({
+    sessionId: repository, prompt: 'Build it.', machineId: s.laptop.machineId, ...(router && { pick: { source: s.HUB, machine: s.laptop.machineId } }),
+    work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository, branch: 'legan/wo-1', from: null, account: s.HUB, proxy: null } as WorkSpec,
+  })
+  const beat = (version: string) => s.poll(s.laptop, SIGNED_IN.accounts, [], SIGNED_IN.agents, { version, repos, hub: { rev: null, state: null } })
+  await beat(CHECKS_BUILDS_FROM)
+  const [held, other] = [await build(REPO), await build(plain)]
+  await beat(HUB_JOBS_FROM)
+  assert.match(String((await s.why(held.id))[2]), /^Legan on “Laptop” is too old to build\./)
+  await stop(s)
+  s.platform.clock.advance(10 * 60_000)
+  await s.beat(s.desktop)
+  const now = await s.why(held.id)
+  assert.equal(now[0], 'queued')
+  assert.ok(now[2])
+  assert.doesNotMatch(String(now[2]), /too old/)
+  assert.deepEqual(now, await s.why(other.id))
+})
+
+test('a hub makes up for a program that is signed out, and for nothing else that a build needs', async () => {
+  const s = await hubBench()
+  await s.join()
+  const repos = [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github', checks: [{ name: 'Links', command: 'npm run links', online: true }] }]
+  const blocked = async (version: string, repository = REPO) => {
+    await s.poll(s.laptop, SIGNED_OUT.accounts, [], SIGNED_OUT.agents, { version, repos, hub: { rev: null, state: null } })
+    const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository, model: null }))
+    return answer.target === null ? answer.block : null
+  }
+  assert.equal(await blocked(CHECKS_BUILDS_FROM), null)
+  assert.equal((await blocked(CHECKS_BUILDS_FROM, 'github.com/acme/other'))?.reason, 'repo_missing')
+  assert.match((await blocked(HUB_JOBS_FROM))?.text ?? '', /too old to build a repository with an online check/)
+})
 
 for (const router of [true, false]) {
   const name = router ? 'with the router on' : 'with ROUTER=off'
@@ -168,6 +208,32 @@ for (const router of [true, false]) {
   })
 }
 
+for (const router of [true, false]) test(`${router ? 'router on' : 'ROUTER=off'}: a build through a hub that needs a newer Legan for its online check says why it waits, and other work goes on`, async () => {
+  const s = await hubBench({ router, laptop: SIGNED_IN })
+  await s.join()
+  const repos = [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github', checks: [{ name: 'Links', command: 'npm run links', online: true }] }]
+  const beat = async (version: string) => (await s.poll(s.laptop, SIGNED_IN.accounts, [], SIGNED_IN.agents, { version, repos, hub: { rev: null, state: null } })).flatMap(command => (command.type === 'run' ? [command.run.id] : []))
+  await beat(CHECKS_BUILDS_FROM)
+  assert.equal((await s.request('PUT', `/api/machines/${s.laptop.machineId}/at-once`, { headers: s.person.headers, body: { atOnce: 1 } })).status, 200)
+  const build = await s.start({
+    sessionId: 'wo-1', prompt: 'Build it.', machineId: s.laptop.machineId, ...(router && { pick: { source: s.HUB, machine: s.laptop.machineId } }),
+    work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, branch: 'legan/wo-1', from: null, account: s.HUB, proxy: null } as WorkSpec,
+  })
+  const other = await s.start({ sessionId: 'other', machineId: s.laptop.machineId })
+  assert.deepEqual(await beat(HUB_JOBS_FROM), [other.id])
+  assert.deepEqual(await s.why(build.id), ['queued', 'chosen_not_ready', 'Legan on “Laptop” is too old to build. It updates itself when it is idle, or you can update it there, and the work begins.'])
+  const [mine] = await s.poll(s.laptop, SIGNED_IN.accounts, [other.id], SIGNED_IN.agents, { version: HUB_JOBS_FROM, repos, hub: { rev: null, state: null } })
+  assert.equal(mine, undefined)
+  await s.runs.stop(s.person.accountId, other.id)
+  s.platform.clock.advance(10 * 60_000)
+  await s.runs.sweep()
+  await s.beat(s.desktop)
+  assert.deepEqual(await beat(CHECKS_BUILDS_FROM), [build.id])
+  s.platform.clock.advance(5_000)
+  assert.deepEqual(await beat(HUB_JOBS_FROM), [], 'nor when the first hand-out got no answer')
+  assert.equal((await s.run(build.id)).state, 'queued')
+})
+
 for (const router of [true, false]) {
   const name = router ? 'router on' : 'ROUTER=off'
 
@@ -248,23 +314,6 @@ for (const router of [true, false]) {
     const second = await s.start({ documentId: 'doc-2' })
     assert.deepEqual(await s.beat(studio, { running: [first.id] }), [])
     assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[second.id, 'Desktop']])
-  })
-
-  test(`${name}: while no runner that is out can use a hub, joining one changes no text`, async () => {
-    const old = { version: LATEST_RUNNER_VERSION }
-    const texts = async (joined: boolean) => {
-      const s = await hubBench({ router })
-      if (joined) await s.join()
-      for (const on of [s.desktop, s.laptop]) await s.beat(on, old)
-      const said = []
-      for (const input of [DOCUMENT, named(s)]) {
-        const run = await s.start(input).catch((error: Error) => error.message)
-        assert.deepEqual(await s.beat(s.laptop, old), [])
-        said.push(typeof run === 'string' ? run : [run.queuedCause, run.queuedReason, ...await s.why(run.id)])
-      }
-      return said
-    }
-    assert.deepEqual(await texts(true), await texts(false))
   })
 
   test(`${name}: when hubs are closed for the workspace, a job that never arrived goes back in line and starts once they are open`, async () => {
@@ -451,6 +500,27 @@ test('ROUTER=off: work that names a joined computer without a sign-in of its own
   assert.deepEqual((await s.beat(studio)).map(spec => [spec.id, spec.hub]), [[free.id, undefined]])
 })
 
+test('a waiting job and one at a plan’s limit can be sent to the hub by hand, and from the hub to an account', async () => {
+  const s = await hubBench({ laptop: SIGNED_IN })
+  await s.join()
+  const send = async (id: string, source: string) => {
+    const { status, body } = await s.post(`/api/runs/${id}/rerun`, { pick: { source } })
+    assert.deepEqual([status, body.run.choice?.source, body.run.choice?.reason], [200, source, 'sent_by_hand'])
+    return body.run.id as string
+  }
+  const waiting = await s.start({ pick: { source: SHARED } })
+  assert.equal(await send(waiting.id, s.HUB), waiting.id)
+  const [through] = await s.beat(s.laptop)
+  assert.deepEqual([through?.id, through?.hub?.name], [waiting.id, 'Desktop'])
+  await s.finish(s.laptop, through!.id, through!.leaseToken, { type: 'failed', error: 'Every account rests.', reason: 'plan_limit' })
+  const back = await send(waiting.id, SHARED)
+  const [own] = await s.beat(s.laptop)
+  assert.deepEqual([own?.id, own?.hub], [back, undefined])
+  await s.finish(s.laptop, own!.id, own!.leaseToken, { type: 'failed', error: 'No more today.', reason: 'plan_limit' })
+  const again = await send(back, s.HUB)
+  assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[again, 'Desktop']])
+})
+
 test('work sent to a hub waits when the join is stopped or hubs are closed for the workspace, and never moves to the computer’s own sign-in', async () => {
   const s = await hubBench({ laptop: SIGNED_IN })
   await s.join()
@@ -467,6 +537,37 @@ test('work sent to a hub waits when the join is stopped or hubs are closed for t
   assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[run.id, 'Desktop']])
 })
 
+for (const how of ['a pick', 'an earlier run that was sent to it', 'a saved setting'] as const) test(`with ROUTER=off, work that ${how} sends to a hub goes through it or waits for it, never to the computer’s own sign-in`, async () => {
+  const s = await hubBench({ laptop: SIGNED_IN })
+  await s.join()
+  const send = (more: Partial<StartInput> = {}) => s.start({ sessionId: 'ses-hub', agent: 'claude', machineId: s.laptop.machineId, ...more })
+  if (how === 'an earlier run that was sent to it') {
+    await send({ pick: { source: s.HUB } })
+    const [given] = await s.beat(s.laptop)
+    await s.finish(s.laptop, given!.id, given!.leaseToken)
+  }
+  if (how === 'a saved setting') await s.set({ routes: { chat: { agent: 'claude', source: s.HUB, model: null } } })
+  s.platform.config.router = false
+  await s.turn(false)
+  const run = await send(how === 'a pick' ? { pick: { source: s.HUB } } : {})
+  assert.deepEqual([run.choice?.source, run.queuedCause, run.queuedReason], [s.HUB, 'hub_off', OFF])
+  assert.deepEqual(await s.beat(s.laptop), [])
+  await s.turn(true)
+  assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[run.id, 'Desktop']])
+})
+
+test('with ROUTER=off a conversation that took a hub by itself goes back to the sign-in once there is one', async () => {
+  const s = await hubBench({ router: false })
+  await s.join()
+  const run = await s.start({ sessionId: 'ses-hub' })
+  const [given] = await s.beat(s.laptop)
+  assert.deepEqual([given?.id, given?.hub?.name], [run.id, 'Desktop'])
+  await s.finish(s.laptop, given!.id, given!.leaseToken)
+  await s.side(s.laptop, SIGNED_IN)
+  const next = await s.start({ sessionId: 'ses-hub', agent: 'claude' })
+  assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub]), [[next.id, undefined]])
+})
+
 test('a job through the hub goes on when the computer’s own account signs out or changes', async () => {
   const s = await hubBench({ laptop: SIGNED_IN })
   await s.join()
@@ -475,6 +576,15 @@ test('a job through the hub goes on when the computer’s own account signs out 
   await s.side(s.laptop, { accounts: [account('claude', OTHER, { fingerprint: 'b'.repeat(64) })], agents: AGENTS })
   await s.platform.outbox.drain()
   assert.deepEqual([(await s.run(own.id)).state, (await s.run(through.id)).state], ['failed', 'running'])
+})
+
+test('a signed-out computer whose Claude Code is too old for a build still gets a chat through the hub', async () => {
+  const s = await hubBench({ laptop: { ...SIGNED_OUT, agents: SIGNED_OUT.agents.map(agent => ({ ...agent, version: '2.1.340' })) } })
+  await s.join()
+  const answer = await s.platform.db.tx(tx => s.machines.target(tx, s.person.accountId, { machine: s.laptop.machineId, account: s.HUB, repository: REPO, model: null }))
+  assert.equal('block' in answer && answer.block.reason, 'agent_outdated')
+  const chat = await s.start({ pick: { source: s.HUB } })
+  assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[chat.id, 'Desktop']])
 })
 
 test('a job sent to a hub goes to any computer that joined it', async () => {
@@ -626,4 +736,20 @@ test('a job through a hub never names the computer’s own sign-in to it, also w
     assert.deepEqual(given.map(spec => [spec.hub?.name, spec.hub?.kind, 'signIn' in spec]).toSorted(), [['Desktop', 'build', false], ['Desktop', 'chat', false]])
     s.platform.clock.advance(60_000)
   }
+})
+
+test('a job can be sent to a hub by hand without the model of its account, and back with the person’s own model', async () => {
+  const s = await hubBench({ laptop: SIGNED_IN })
+  await s.join()
+  await s.set({ models: { claude: 'opus' } })
+  const run = await s.start(DOCUMENT)
+  assert.deepEqual([run.requestedModel, run.choice?.source], ['opus', SHARED])
+  const moved = await s.post(`/api/runs/${run.id}/rerun`, { pick: { source: s.HUB } })
+  assert.deepEqual([moved.body.run.id, moved.body.run.requestedModel, moved.body.run.choice?.source, moved.body.run.choice?.reason], [run.id, null, s.HUB, 'sent_by_hand'])
+  const [spec] = await s.beat(s.laptop)
+  assert.deepEqual([spec?.id, spec?.hub?.name], [run.id, 'Desktop'])
+  await s.finish(s.laptop, run.id, spec!.leaseToken, { type: 'failed', error: 'No.' })
+  const back = await s.post(`/api/runs/${run.id}/rerun`, { pick: { source: SHARED } })
+  assert.deepEqual([back.body.run.requestedModel, back.body.run.choice?.source, back.body.run.choice?.reason], ['opus', SHARED, 'sent_by_hand'])
+  assert.equal((await s.beat(s.laptop))[0]?.hub, undefined)
 })

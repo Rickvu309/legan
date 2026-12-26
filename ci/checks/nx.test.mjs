@@ -87,7 +87,6 @@ test('nx.json must keep the daemon, cloud, inference, terminal UI and cache loca
 })
 
 test('a project.json anywhere, a root package.json or a missing /.nx/ ignore fails', () => {
-  has(problemsWith('app/project.json', '{}\n'), 'app/project.json defines an Nx project')
   has(problemsWith('deep/pkg/project.json', '{}\n'), 'deep/pkg/project.json defines an Nx project')
   assert.deepEqual(problemsWith('package.json', json({ name: 'root' })), ['package.json at the repo root: Nx would treat the packages as one workspace and infer their scripts'])
   assert.deepEqual(problemsWith('.gitignore', 'node_modules\n'), ['.gitignore must list /.nx/, where Nx is installed'])

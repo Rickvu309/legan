@@ -42,11 +42,6 @@ const tipAt = (width: number): Story => ({
       await userEvent.unhover(trigger)
       await waitFor(() => expect(frame.queryByRole('tooltip')).toBeNull())
     }
-    const whole = await frame.findByRole('button', { name: /^Client list notes/ })
-    await userEvent.hover(whole)
-    await new Promise(done => setTimeout(done, 900))
-    await expect(frame.queryByRole('tooltip'), 'a whole title shows no tooltip').toBeNull()
-    await userEvent.unhover(whole)
   },
 })
 

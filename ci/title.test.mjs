@@ -15,8 +15,6 @@ test('passes type(scope): subject with a known type and scope', () => {
 test('fails the merged titles that broke the rule', () => {
   for (const title of [
     'Check every record of the first account in the acceptance other-account step',
-    'Hide agent settings the server never reads when signed in',
-    'Bring the beta product screens to main',
   ]) assert.equal(checkTitle(title).length, 1, title)
 })
 

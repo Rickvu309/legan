@@ -6,6 +6,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { createApi, followRun, newRequestId } from '../app/src/lib/remote/index.ts'
+import { cleanEnv } from './acceptance/clean-env.mjs'
 import { agentCalls, agentCommand, freePort, mailbox, SECRETS, serverProcess, startPostgres, startTelegram } from './acceptance/local.mjs'
 import { createRecord } from './acceptance/record.mjs'
 import { docxFrom, FACTS, NOTES_MD, SALES_CSV, TARGETS } from './acceptance/samples.mjs'
@@ -99,7 +100,6 @@ async function until(check, label, ms = 30_000, every = 250) {
 }
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 const TERMINAL = ['done', 'failed', 'stopped', 'waiting_input', 'lost']
-export const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_PID|CLAUDE_AGENT_SDK_|CLAUDE_EFFORT|LEGAN_)/.test(k)))
 
 export function refuseOnlineComputers(computers) {
   const online = computers.filter(computer => computer.status === 'online').length
@@ -296,7 +296,7 @@ async function main() {
   const runnerHome = join(work, 'runner-home')
   const runnerCli = (args, show = false) => {
     const child = spawn(process.execPath, [join(import.meta.dirname, '../runner/cli.mjs'), ...args], {
-      env: { ...cleanEnv(), LEGAN_HOME: runnerHome, LEGAN_CLAUDE: agent.path, LEGAN_CODEX: join(work, 'no-codex'), ACCEPTANCE_AGENT_CALLS: agent.calls, ACCEPTANCE_REAL_CLAUDE: realClaude, ACCEPTANCE_SLOW_MS: '9000' },
+      env: { ...cleanEnv(process.env, { real }), LEGAN_HOME: runnerHome, LEGAN_CLAUDE: agent.path, LEGAN_CODEX: join(work, 'no-codex'), ACCEPTANCE_AGENT_CALLS: agent.calls, ACCEPTANCE_REAL_CLAUDE: realClaude, ACCEPTANCE_SLOW_MS: '9000' },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     runners.push(child)

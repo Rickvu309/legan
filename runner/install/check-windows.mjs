@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fakeBackend } from '../test/fake-backend.mjs'
 import { fakeClaude } from '../test/fake-agents.mjs'
+import { REMOVE } from '../test/remove.mjs'
 import { buildInstall } from './build.mjs'
 import { eventually, run, runnerPid, serveFiles } from './check.mjs'
 
@@ -60,7 +61,7 @@ export async function asUser(work, { command, env = {}, timeoutMs = 300000 }) {
     show(output)
     return { status: Number(readFileSync(done, 'utf8').trim()), output }
   } finally {
-    rmSync(wrapper, { force: true })
+    rmSync(wrapper, REMOVE)
   }
 }
 
@@ -242,13 +243,17 @@ async function main() {
     await step('uninstall removes the task and the runner, leaves no process behind, and keeps the task folders', async () => {
       mkdirSync(join(legan, 'hub'), { recursive: true })
       for (const name of ['hub-use.json', join('hub', 'accounts.json'), 'hub.log']) writeFileSync(join(legan, name), '{}')
+      for (const name of ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.12.tmp', 'hub-use.json.12.tmp']) writeFileSync(join(legan, name), 'made-up')
+      mkdirSync(join(legan, 'unsent'))
+      writeFileSync(join(legan, 'unsent', 'run_1.txt'), 'made-up')
       const result = await asUser(work, { command: `call "${launcher}" uninstall` })
       assert.equal(result.status, 0, result.output)
       assert.match(result.output, /Legan is removed from this computer/)
+      assert.match(result.output, /t store are still in .*unsent\./)
       assert.match(result.output, /Your task folders are still in .*tasks/)
       assert.doesNotMatch(result.output, /cannot find the batch file|batch file cannot be found|cannot find the path/i)
       for (const name of ['hub-use.json', 'hub', 'hub.log']) assert.equal(existsSync(join(legan, name)), false, `${name} is gone`)
-      await eventually(() => readdirSync(legan).join() === 'tasks', 'only the task folders to be left', 15000)
+      await eventually(() => readdirSync(legan).sort().join() === 'tasks,unsent', 'only the task folders and the answers to be left', 15000)
       assert.equal(taskState(), 'absent')
       const left = processes().filter(p => (p.CommandLine ?? '').toLowerCase().includes(legan.toLowerCase()))
       assert.deepEqual(left.map(p => `${p.Name} ${p.ProcessId}`), [], 'no Legan process is left')
@@ -263,10 +268,10 @@ async function main() {
     throw error
   } finally {
     if (existsSync(launcher)) await asUser(work, { command: `call "${launcher}" uninstall` }).catch(() => {})
-    for (const name of ['claude.cmd', 'claude.js']) rmSync(join(bin, name), { force: true })
+    for (const name of ['claude.cmd', 'claude.js']) rmSync(join(bin, name), REMOVE)
     await backend.close()
     await files.close()
-    if (!values.keep) try { rmSync(work, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) } catch (error) { console.log(`Couldn't remove ${work}: ${error.message}`) }
+    if (!values.keep) try { rmSync(work, REMOVE) } catch (error) { console.log(`Couldn't remove ${work}: ${error.message}`) }
   }
 }
 

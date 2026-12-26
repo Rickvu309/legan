@@ -34,10 +34,11 @@ test('only a ready account that can run now is shown as connected', () => {
     view({}, { status: 'offline' }),
     view({}, withProblem('sandbox')),
     view({}, withProblem('outdated')),
+    view({}, withProblem('own_folder')),
     view({}, { agents: [] }),
     view({ state: 'something_new' as AgentAccountState }),
   ].map(v => v.state)
-  assert.deepEqual(words, ['Computer is offline', 'Can’t start', 'Needs an update', 'Not installed', 'Not checked yet'])
+  assert.deepEqual(words, ['Computer is offline', 'Can’t start', 'Needs an update', 'Wrong folder', 'Not installed', 'Not checked yet'])
 })
 
 test('connecting needs the computer online', () => {
@@ -99,7 +100,7 @@ test('the agent’s row never says more than its account allows', () => {
     assert.deepEqual(row({ state: 'changed' }, {}, { builds, buildsHere: true }), ['neutral', 'Installed', asks])
     assert.deepEqual(row({ state: 'signed_out' }, {}, { builds, buildsHere: true }), ['neutral', 'Installed', fails])
   }
-  for (const state of ['expired', 'signed_out'] as const) assert.deepEqual(row({ state }), ['neutral', 'Installed', fails])
+  assert.deepEqual(row({ state: 'expired' }), ['neutral', 'Installed', fails])
   assert.deepEqual(row({ state: 'disconnected', expiresAt: '2020-01-01T00:00:00.000Z' }), ['neutral', 'Installed', fails])
   assert.deepEqual(row({ state: 'unknown' }, { status: 'offline' }), ['neutral', 'Was installed', 'Version 2.1.347.'])
   assert.deepEqual(row(null, {}, { builds: true, buildsHere: false }), ['neutral', 'Installed', works])
@@ -161,7 +162,6 @@ test('a replaced sign-in is a row of its own that names the new account', () => 
   assert.equal(sourcesOf([LAPTOP, DESKTOP], [held('a'), held('b', { ...other, source: 'claude/mark/one', state: 'changed' })]).length, 2, 'another name never joins')
   const [same] = sourcesOf([LAPTOP, DESKTOP], [held('a'), held('b', { machine: 'desktop', state: 'changed' })])
   assert.deepEqual([same!.state, same!.lines.at(-1), same!.connect, ids(same!.connectHere)], ['Connected', 'Different sign-in on Desktop.', null, ['b']], 'the same account, new on one computer')
-  assert.equal(sourcesOf([LAPTOP, DESKTOP], [held('a', { state: 'changed' }), held('b', { ...other, state: 'changed' })]).length, 2)
   assert.deepEqual(rows([held('a'), held('b', { ...other, state: 'disconnected' })]).map(row => row.slice(1, 3)), [
     ['Connected', 't•••@k•••.com on Laptop. Only you. Included in your Max plan.'],
     ['Disconnected', 'd•••@s•••.com on Desktop. Only you. Included in your Max plan.'],

@@ -8,6 +8,7 @@ import { legan } from '../home.mjs'
 import { redact, redactAll } from '../redact.mjs'
 import { installOf, mayOpen, nameProblem, toolFolders } from '../reach.mjs'
 import { allowOnline, installLines, repo, reportRepos, repositoryKey } from '../repos.mjs'
+import { FIX, builder } from './builder.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
 import { setup, withEnv } from './harness.mjs'
 
@@ -60,7 +61,7 @@ test('adding a repository again keeps every option that was left out, and says w
   const { code, text } = await repo('add', folder)
   assert.equal(code, 0, text)
   assert.deepEqual(home.readRepos(), before)
-  assert.match(text, /these checks, as before:\n {2}npm ci {2}\(with the internet\)\n {2}npm test/)
+  assert.match(text, /these checks, as before:\n {2}npm ci {2}\(with the internet, waits until you select "Run the online checks"\)\n {2}npm test {2}\(waits for the check before it\)/)
   await repo('add', folder, '--name', 'Store')
   assert.deepEqual(home.readRepos(), [{ ...before[0], name: 'Store' }])
   await repo('remove', 'Store')
@@ -89,7 +90,7 @@ test('the owner allows the internet per check and names extra tool folders, and 
   assert.equal((await repo('add', folder, '--name', 'Shop', '--online-check', 'npm ci', '--check', 'npm test', '--tools', tools)).code, 0)
   const [saved] = home.readRepos()
   assert.deepEqual(saved.checks.map(({ command, online }) => [command, online]), [['npm ci', true], ['npm test', false]])
-  assert.match((await repo('list')).text, /npm ci {2}\(with the internet\)\n {2}npm test\n {2}Builds can also read .*sdk/)
+  assert.match((await repo('list')).text, /npm ci {2}\(with the internet, waits until you select "Run the online checks"\)\n {2}npm test {2}\(waits for the check before it\)\n {2}Builds can also read .*sdk/)
   const [reported] = await reportRepos(home)
   assert.deepEqual(reported.checks.map(({ online }) => online), [true, false])
   assert.ok(!JSON.stringify(reported).includes(dir), 'no folder of the owner is reported')
@@ -299,4 +300,29 @@ test('token shapes and named secrets are taken out of text, and ordinary text st
   assert.deepEqual(redactAll({ a: ['mine', 1, null] }, ['mine']), { a: ['[redacted]', 1, null] })
   const plain = 'const task-skeleton = sk-small; commit 45603dbb41a6691af1ad8ca9afbcafdf684ff48a at https://host:80/x'
   assert.equal(redact(plain), plain)
+})
+
+test('the help and the list say of each kind of check what a build does with it', UNIX, async t => {
+  const b = await builder(t)
+  const asked = async (...args) => {
+    const lines = []
+    const code = await repo(b.home, args, line => lines.push(line))
+    return { code, text: lines.join('\n') }
+  }
+  const { code, text } = await asked('add')
+  assert.equal(code, 64)
+  const of = option => new RegExp(`^ +--${option} .*(?:\\n {30,}.*)*`, 'm').exec(text)[0]
+  const waits = words => /\bwaits\b/.test(words)
+  const [press] = /"Run [^"]+"/.exec(of('online-check')) ?? []
+  assert.ok(press && readFileSync(new URL('../../app/src/pages/factory/review/OnlineChecks.tsx', import.meta.url), 'utf8').includes(press.replaceAll('"', "'")), 'the help names the button of the review')
+
+  await asked('add', b.folder, '--check', 'echo first', '--online-check', 'echo sent', '--check', 'echo last')
+  const { evidence } = await b.last(b.order(FIX))
+  const [first, sent, last] = evidence.checks.map(check => !!check.waits)
+  const [alone, behind] = of('check').split(/(?<=\.) /)
+  assert.deepEqual([waits(alone), waits(of('online-check')), waits(behind)], [first, sent, last], 'the help')
+  for (const printed of [(await asked('list')).text, (await asked('add', b.folder)).text]) {
+    assert.deepEqual(['first', 'sent', 'last'].map(name => waits(printed.split('\n').find(line => line.includes(`echo ${name}`)))), [first, sent, last], printed)
+  }
+  assert.deepEqual([first, sent, last], [false, true, true])
 })

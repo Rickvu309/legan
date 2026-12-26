@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { HttpError, type AccountId, type Queryable, type Tx } from '../../platform/index.ts'
-import { clockText, DAY_MINUTES, inQuiet, isZone, localAt, minuteOf, restWaitsFor, type Local } from './day.ts'
+import { HttpError, type AccountId, type Clock, type Queryable, type Tx } from '../../platform/index.ts'
+import { clockText, DAY_MINUTES, inQuiet, isZone, localAt, minuteOf, noteDay, restWaitsFor, takesOver, type Local } from './day.ts'
 import { APP } from './entries.ts'
 
 export const KINDS = ['needs_you', 'finished', 'failed', 'due'] as const
@@ -24,9 +24,12 @@ export type Person = Record<Kind, Mode> & {
   sent_on: string | null
   sent: number
   morning_on: string | null
+  note_at: number | null
+  note_on: string | null
+  note_told: Date | null
 }
 
-const COLUMNS = 'needs_you, finished, failed, due, quiet_from, quiet_to, daily_limit, paused_at, paused_until, destination, chosen_at, zone, zone_asked_at, sent_on, sent, morning_on'
+const COLUMNS = 'needs_you, finished, failed, due, quiet_from, quiet_to, daily_limit, paused_at, paused_until, destination, chosen_at, zone, zone_asked_at, sent_on, sent, morning_on, note_at, note_on, note_told'
 const WEEK_MS = 7 * 24 * 60 * 60_000
 const FALLBACK_ZONE = 'UTC'
 
@@ -43,6 +46,8 @@ export async function lockPerson(tx: Tx, accountId: AccountId, now: Date): Promi
 }
 
 export const quietOf = (person: Person) => ({ from: person.quiet_from, to: person.quiet_to })
+
+export const noteTakesOver = (person: Person): boolean => person.note_at !== null && takesOver(quietOf(person), person.note_at)
 
 export const zoneFor = (person: Pick<Person, 'zone'>, workspace: string | null): string => person.zone ?? workspace ?? FALLBACK_ZONE
 
@@ -103,8 +108,17 @@ export const changeBody = z.strictObject({
   dailyLimit: z.int().min(1).max(100).optional(),
   pause: z.enum(['off', 'tomorrow', 'week', 'until_on']).optional(),
   destination: z.string().max(31).optional(),
+  note: time.nullable().optional(),
   zone: z.string().max(64).refine(isZone, 'Not a time zone.').nullable().optional(),
+  mayRead: z.boolean().optional(),
 })
+
+function noteAfter(person: Person, note: string | null | undefined, now: Date, zone: string): Pick<Person, 'note_at' | 'note_on'> {
+  const at = note ? minuteOf(note) : null
+  if (note === undefined || at === person.note_at) return person
+  const toldToday = person.note_told && localAt(person.note_told, zone).day === localAt(now, zone).day
+  return { note_at: at, note_on: toldToday ? person.note_on : at === null ? null : noteDay(now, zone, at) }
+}
 
 export async function change(tx: Tx, accountId: AccountId, wanted: z.infer<typeof changeBody>, reached: Reached, workspace: string | null, now: Date): Promise<void> {
   const person = await lockPerson(tx, accountId, now)
@@ -123,10 +137,11 @@ export async function change(tx: Tx, accountId: AccountId, wanted: z.infer<typeo
     ...(destination && { destination, chosen_at: now }),
     ...(zone !== undefined && { zone }),
   }
+  const { note_at, note_on } = noteAfter(person, wanted.note, now, zoneFor(next, workspace))
   await tx.query(
-    `update bot_notice_people set needs_you = $2, finished = $3, failed = $4, due = $5, quiet_from = $6, quiet_to = $7, daily_limit = $8, destination = $9, chosen_at = $10, zone = $11, look_at = $12
+    `update bot_notice_people set needs_you = $2, finished = $3, failed = $4, due = $5, quiet_from = $6, quiet_to = $7, daily_limit = $8, destination = $9, chosen_at = $10, zone = $11, look_at = $12, note_at = $13, note_on = $14
      where account_id = $1`,
-    [accountId, next.needs_you, next.finished, next.failed, next.due, next.quiet_from, next.quiet_to, next.daily_limit, next.destination, next.chosen_at, next.zone, now],
+    [accountId, next.needs_you, next.finished, next.failed, next.due, next.quiet_from, next.quiet_to, next.daily_limit, next.destination, next.chosen_at, next.zone, now, note_at, note_on],
   )
   if (wanted.pause) await pause(tx, accountId, wanted.pause, now, zoneFor(next, workspace))
 }
@@ -138,11 +153,33 @@ export async function readsOf(db: Queryable, accountId: AccountId): Promise<Read
   return { on: rows[0]?.may_read ?? true, lastAt: rows[0]?.last_read_at?.toISOString() ?? null }
 }
 
+export async function lockReading(tx: Tx, accountId: AccountId): Promise<void> {
+  await tx.query('insert into bot_people (account_id) values ($1) on conflict do nothing', [accountId])
+  await tx.query('select 1 from bot_people where account_id = $1 for update', [accountId])
+}
+
+export async function allowReading(tx: Tx, accountId: AccountId, on: boolean, clock: Pick<Clock, 'now'>): Promise<void> {
+  await lockReading(tx, accountId)
+  await tx.query("update bot_people set may_read = $2, read_off_at = case when $2 then null when may_read then greatest($3, (select max(at) from bot_entries where account_id = $1 and origin = 'legan')) else read_off_at end where account_id = $1", [accountId, on, clock.now()])
+}
+
+export async function readingOf(tx: Tx, accountId: AccountId): Promise<boolean> {
+  await lockReading(tx, accountId)
+  return (await readsOf(tx, accountId)).on
+}
+
+export const stillRecalled = (entry: string): string => `(${entry}.origin <> 'legan' or not exists (
+  select 1 from bot_people p where p.account_id = ${entry}.account_id and not p.may_read and case
+    when starts_with(${entry}.key, 'turn:') then not exists (select 1 from bot_turns t where t.id = split_part(${entry}.key, ':', 2) and t.account_id = p.account_id and t.has_read is false)
+    else ${entry}.at <= p.read_off_at end))`
+
 export function shown(person: Person, reached: Reached, workspace: string | null, reads: Reads, now: Date) {
   return {
     kinds: { needs_you: person.needs_you, finished: person.finished, failed: person.failed, due: person.due },
     quiet: { from: clockText(person.quiet_from), to: clockText(person.quiet_to) },
     dailyLimit: person.daily_limit,
+    note: person.note_at === null ? null : clockText(person.note_at),
+    noteTakesOver: noteTakesOver(person),
     pause: isPaused(person, now) ? { since: person.paused_at?.toISOString(), until: person.paused_until?.toISOString() ?? null } : null,
     destination: destinationOf(person, reached),
     connected: Object.fromEntries(Object.entries(reached).map(([id, { connected }]) => [id, connected])),
@@ -154,7 +191,7 @@ export function shown(person: Person, reached: Reached, workspace: string | null
 
 export const KIND_WORDS: Record<Kind, string> = { needs_you: '“Needs you” notices', finished: '“Finished” notices', failed: '“Failed” notices', due: '“Due” notices' }
 
-export const lessText = (kind: Kind, now: Mode): string => (now === 'off' ? `${KIND_WORDS[kind]} are off now. You can turn them on again in the Bot settings.` : `${KIND_WORDS[kind]} now come only in the morning message.`)
+export const lessText = (kind: Kind, now: Mode, inNote: boolean): string => (now === 'off' ? `${KIND_WORDS[kind]} are off now. You can turn them on again in the Bot settings.` : `${KIND_WORDS[kind]} now come only in the ${inNote ? 'daily note' : 'morning message'}.`)
 
 export const keyOf = (accountId: AccountId, fact: string): string => `notice:${accountId}:${fact}`
 
@@ -166,17 +203,18 @@ export const takeOver = (tx: Tx, accountId: AccountId, { fact, entryIds }: { fac
     [accountId, keyOf(accountId, ''), fact === undefined ? null : keyOf(accountId, fact), entryIds ?? null],
   )
 
-export async function less(tx: Tx, accountId: AccountId, entryId: string, now: Date): Promise<{ kind: Kind; now: Mode; first: boolean; shown: boolean } | null> {
+export async function less(tx: Tx, accountId: AccountId, entryId: string, now: Date): Promise<{ kind: Kind; now: Mode; inNote: boolean; first: boolean; shown: boolean } | null> {
   const person = await lockPerson(tx, accountId, now)
   await takeOver(tx, accountId, { entryIds: [entryId] })
   const { rows } = await tx.query<{ kind: Kind; less: Mode | null }>('select kind, less from bot_notice_told where entry_id = $2 and account_id = $1', [accountId, entryId])
   const [told] = rows
   if (!told) return null
   const { kind } = told
-  if (told.less) return { kind, now: told.less, first: false, shown: false }
+  const inNote = noteTakesOver(person)
+  if (told.less) return { kind, now: told.less, inNote, first: false, shown: false }
   const next: Mode = person[kind] === 'at_once' ? 'morning' : 'off'
   await tx.query(`update bot_notice_people set ${kind} = $2 where account_id = $1`, [accountId, next])
   await tx.query('update bot_notice_told set less = $3 where entry_id = $2 and account_id = $1', [accountId, entryId, next])
   const { rowCount } = await tx.query(`update bot_entries set content = content || jsonb_build_object('less', $3::text), changed_at = $4 where id = $2 and account_id = $1`, [accountId, entryId, next, now])
-  return { kind, now: next, first: true, shown: rowCount > 0 }
+  return { kind, now: next, inNote, first: true, shown: rowCount > 0 }
 }

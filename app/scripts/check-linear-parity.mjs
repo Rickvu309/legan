@@ -3,16 +3,16 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
-import { CHROME_ARGS, chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
+import { CHROME_ARGS, chromeForCheck, chromeStopper } from './chrome.mjs'
 import { waitForPreview } from './story-probe.mjs'
 import { narrow, readSelection, report } from './story-selection.mjs'
 import { readFactorySpec, readTable, resolveLooks } from './linear-roles.mjs'
 import { settleVisuals } from './settle.mjs'
 import { noteShaky, onceMore } from './retry-once.mjs'
-import { checkInTabs } from './story-tabs.mjs'
+import { checkInTabs, keepBuilt, storyTabs } from './story-tabs.mjs'
 
 const { values: { shard: shardArg, concurrency: concurrencyArg }, positionals } = parseArgs({
-  options: { shard: { type: 'string' }, concurrency: { type: 'string', default: defaultTabs } },
+  options: { shard: { type: 'string' }, concurrency: { type: 'string', default: storyTabs } },
   allowPositionals: true,
 })
 const shard = shardArg?.match(/^(\d+)\/(\d+)$/)?.slice(1).map(Number)
@@ -31,7 +31,7 @@ const server = createServer(async (req, res) => {
   const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
   const file = resolve(join(root, path === '/' ? 'index.html' : path))
   if (!file.startsWith(root + sep) && file !== root) { res.writeHead(403); return res.end() }
-  try { const body = await readFile(file); res.writeHead(200, { 'content-type': types[extname(file)] || 'application/octet-stream' }); res.end(body) }
+  try { const body = await readFile(file); res.writeHead(200, { 'content-type': types[extname(file)] || 'application/octet-stream', ...keepBuilt(path) }); res.end(body) }
   catch { res.writeHead(404); res.end() }
 })
 await new Promise(ok => server.listen(0, '127.0.0.1', ok))

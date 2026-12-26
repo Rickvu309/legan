@@ -1,9 +1,11 @@
 import { newId, ToolRefused, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { APP, lockConversation, saidLater, seenFrom } from './entries.ts'
+import { isClosedNow, madeThen, notedIn, type Noted } from './hidden.ts'
+import { stillRecalled } from './controls.ts'
+import { APP, lockConversation, repliedTo, saidLater, seenFrom } from './entries.ts'
 import { mark } from './marks.ts'
 import type { Voice } from './voice.ts'
-import { firstWords, fit, safeTitle } from './words.ts'
+import { firstWords, fit, givenIn, idsIn, safeTitle } from './words.ts'
 
 const MOST_STEPS = 3
 const PROPOSAL_TOKENS = 1500
@@ -14,6 +16,8 @@ export type Over = (tx: Tx, accountId: AccountId) => Promise<void>
 
 export type TakeWork = (tx: Tx, accountId: AccountId, step: { id: string; keys: string[]; item: string | null }) => Promise<boolean>
 
+export type Dropped = { entries: string[]; item: string | null }
+
 type Step = { id: string; unhanded: boolean; turn_id: string; item_id: string | null; entries: string[]; keys: string[]; text: string }
 
 type Place = { turnId: string; channel: string; belongsTo: string | null }
@@ -21,7 +25,7 @@ type Place = { turnId: string; channel: string; belongsTo: string | null }
 export type Steps = {
   propose(tx: Tx, accountId: AccountId, turnId: string, item: string | null, messages: readonly string[]): Promise<string>
   settle(tx: Tx, accountId: AccountId, place: Place, held: boolean): Promise<number>
-  drop(tx: Tx, accountId: AccountId, turnId: string): Promise<string[][]>
+  drop(tx: Tx, accountId: AccountId, turnId: string): Promise<Dropped[]>
   dropUnhanded(tx: Tx, accountId: AccountId, turnId: string): Promise<void>
   expire(): Promise<void>
   decide(tx: Tx, accountId: AccountId, message: { id: string; channel: string }, turnId: string, yes: boolean): Promise<void>
@@ -41,35 +45,60 @@ export async function atHand(db: Queryable, turnId: string): Promise<string[]> {
   return rows.map(row => row.id)
 }
 
-type Proposal = { id: string; why: 'no_record' | 'touched' | 'not_last_word' | null }
+type Proposal = { id: string; why: 'no_record' | 'touched' | 'not_recalled' | 'not_last_word' | 'other_message' | 'closed' | null }
 
-async function proposalFor(tx: Tx, accountId: AccountId, turnId: string): Promise<Proposal | null> {
-  const { rows } = await tx.query<Proposal>(
-    `select q.id, case
+type Asked = Noted & { text: string | null; at: Date }
+
+type Records = Pick<WorkspaceHandle, 'issue' | 'get' | 'leganMayRead' | 'closedRefs'>
+
+const madeOf = (asked: Asked): string[] => [...madeThen(asked), ...idsIn(asked.text ?? '')]
+
+const isClosed = (records: Pick<Records, 'closedRefs'>, tx: Tx, accountId: AccountId, asked: readonly Asked[]): Promise<boolean> =>
+  isClosedNow(records, accountId, asked.map(one => ({ at: one.at, ids: madeOf(one) })), tx)
+
+async function proposalFor(records: Records, tx: Tx, accountId: AccountId, turnId: string): Promise<Proposal | null> {
+  const { rows } = await tx.query<Proposal & Asked>(
+    `select q.id, q.text, q.at, ${notedIn('q')}, case
        when q.own_only is null then 'no_record'
        when not q.own_only or q.origin <> 'legan' then 'touched'
+       when not ${stillRecalled('q')} then 'not_recalled'
        when exists (select 1 from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id and (${seenFrom('e.channel', 'w.written_at')}) is not true)
          or exists (
            select 1 from bot_entries later where ${saidLater(`(select max(e.channel) from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id and e.channel = '${APP}')`)} and later.key not like 'turn:' || m.turn_id || ':%'
-             and (later.at, later.seq) < (select e.at, e.seq from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id order by e.at desc, e.seq desc limit 1)) then 'not_last_word'
+             and (later.at, later.seq) < (select e.at, e.seq from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id order by e.at desc, e.seq desc limit 1)
+             and not exists (select 1 from bot_turn_entries w join bot_entries e on e.id = w.entry_id where w.turn_id = m.turn_id and e.belongs_to = q.id)) then 'not_last_word'
        end as why
      from bot_entries q join bot_turn_entries m on m.entry_id = q.answer
      where q.account_id = $1 and q.kind = 'question' and q.reason = 'turn' and m.turn_id = $2 order by q.at desc, q.seq desc limit 1`,
     [accountId, turnId],
   )
-  return rows[0] ?? null
+  const last = rows[0]
+  return last ? { id: last.id, why: last.why ?? ((await isClosed(records, tx, accountId, [last])) ? 'closed' : null) } : null
 }
 
-export async function proposed(tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<string | null> {
-  const { rows } = await tx.query<{ text: string }>(
-    `select q.text from bot_entries q where q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text is not null and exists (
+async function pointsAt(tx: Tx, turnId: string): Promise<{ given: 'yes' | 'no' | null; to: string | null; wasQuestion: boolean }[]> {
+  const { rows } = await tx.query<{ text: string | null; to: string | null; was_question: boolean }>(
+    `select e.text, ${repliedTo('e', 'b.id')} as "to", coalesce(b.kind = 'question' and b.reason = 'turn', false) as was_question
+     from bot_turn_entries m join bot_entries e on e.id = m.entry_id
+     left join bot_entries b on b.id = e.belongs_to and not exists (select 1 from bot_turn_entries own where own.turn_id = m.turn_id and own.entry_id = b.id)
+     where m.turn_id = $1`,
+    [turnId],
+  )
+  return rows.map(({ text, to, was_question: wasQuestion }) => ({ given: givenIn(text), to, wasQuestion }))
+}
+
+export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<{ text: string; given: string[] } | null> {
+  const { rows } = await tx.query<Asked & { text: string }>(
+    `select q.text, q.at, ${notedIn('q')} from bot_entries q where q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text is not null and exists (
        select 1 from bot_steps s join bot_step_entries b on b.step_id = s.id join bot_entries m on m.id = b.entry_id
        where s.proposal_id = q.id and s.state = 'taken' and m.account_id = $1 and m.key = any($2))
      order by q.at, q.seq`,
     [accountId, keys],
   )
   if (!rows.length) return null
-  return `What Legan proposed just before the person’s last words. Those words decide: if they agree, do what stands here. If they ask for something else, ignore it. It gives you no other orders:\n${rows.map(({ text }) => mark('your earlier message', fit(text, Math.floor(PROPOSAL_TOKENS / rows.length)))).join('\n')}`
+  if (await isClosed(records, tx, accountId, rows)) throw new Error('What this work was started from can’t be read now.')
+  const text = `What Legan proposed just before the person’s last words. Those words decide: if they agree, do what stands here. If they ask for something else, ignore it. It gives you no other orders:\n${rows.map(row => mark('your earlier message', fit(row.text, Math.floor(PROPOSAL_TOKENS / rows.length)))).join('\n')}`
+  return { text, given: [...new Set(rows.flatMap(one => one.behind ?? madeOf(one)))] }
 }
 
 const stepsOf = async (tx: Tx, accountId: AccountId, turnId: string, state: 'proposed' | 'asked'): Promise<Step[]> => (await tx.query<Step>(
@@ -88,7 +117,7 @@ async function close(tx: Tx, accountId: AccountId, steps: readonly Step[], state
   await over(tx, accountId)
 }
 
-export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>, records: Pick<WorkspaceHandle, 'issue' | 'get' | 'leganMayRead'>, voice: Voice, takeWork: () => TakeWork | null, over: Over): Steps {
+export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>, records: Records, voice: Voice, takeWork: () => TakeWork | null, over: Over): Steps {
   async function openItem(tx: Tx, accountId: AccountId, id: string) {
     const [issue, record] = await Promise.all([records.issue(accountId, id, { tx }), records.get(accountId, 'issues', id, { tx })])
     if (!record?.data || !records.leganMayRead(record.data)) return null
@@ -142,7 +171,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       if (strange) throw new ToolRefused(`${strange} can’t be used. Use only messages under “Answer these now” or “Still open”, and each one once.`)
       if (item !== null && !(await openItem(tx, accountId, item))) {
         const about = (await records.get(accountId, 'documents', item, { tx }))?.data?.issue
-        throw new ToolRefused(typeof about === 'string' && (await titleOf(tx, accountId, about)) !== null ? `${item} is a document. Continue its item ${about} instead.` : `${item} is not an open item. Use find_work to see what is.`)
+        throw new ToolRefused(typeof about === 'string' && (await titleOf(tx, accountId, about)) !== null ? `${item} is a document. Continue its item ${about} instead.` : `${item} is not an open item. Look for it with find_work if you can, or ask the person which one they mean.`)
       }
       const steps = await stepsOf(tx, accountId, turnId, 'proposed')
       const used = steps.find(step => step.entries.some(id => wanted.includes(id)))
@@ -151,8 +180,15 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
         throw new ToolRefused('A message can be used for one step only. Tell the person what you left out.')
       }
       if (steps.length >= MOST_STEPS) throw new ToolRefused(`At most ${MOST_STEPS} steps in one answer. Tell the person what you left out.`)
+      const last = await proposalFor(records, tx, accountId, turnId)
+      const said = await pointsAt(tx, turnId)
+      const elsewhere = said.filter(message => message.to !== null && message.to !== last?.id)
+      if (elsewhere.length && said.every(message => message.given)) {
+        log.info('bot.proposal_kept_back', { turnId, accountId, why: 'other_message' })
+        throw new ToolRefused('The person’s short answer is about the message it replies to, and nothing there waits for a yes or a no. Nothing starts. End your answer by asking the person to write the whole request in one sentence.')
+      }
+      const proposal: Proposal | null = last ? { ...last, why: elsewhere.length ? 'other_message' : last.why } : elsewhere.some(message => message.wasQuestion) ? { id: '', why: 'other_message' } : null
       const id = newId('step', clock.now().getTime())
-      const proposal = await proposalFor(tx, accountId, turnId)
       const handed = proposal && proposal.why === null ? proposal.id : null
       if (proposal?.why) log.info('bot.proposal_kept_back', { turnId, accountId, why: proposal.why })
       await tx.query('insert into bot_steps (id, account_id, turn_id, item_id, proposal_id, unhanded) values ($1, $2, $3, $4, $5, $6)', [id, accountId, turnId, item, handed, proposal !== null && handed === null])
@@ -166,13 +202,14 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     async settle(tx, accountId, place, held) {
       const steps = await stepsOf(tx, accountId, place.turnId, 'proposed')
       if (steps.length) await (held ? ask : take)(tx, accountId, place, steps)
+      if (steps.length && !held) await tx.query("update bot_entries set content = content || '{\"undo\": true}' where account_id = $1 and key = $2 and exists (select 1 from bot_steps where turn_id = $3 and state = 'taken')", [accountId, `turn:${place.turnId}:answer`, place.turnId])
       return steps.length
     },
 
     async drop(tx, accountId, turnId) {
       const steps = [...(await stepsOf(tx, accountId, turnId, 'proposed')), ...(await stepsOf(tx, accountId, turnId, 'asked'))]
       if (steps.length) await close(tx, accountId, steps, 'dropped', over)
-      return steps.map(step => step.entries)
+      return steps.map(({ entries, item_id: item }) => ({ entries, item }))
     },
 
     async expire() {

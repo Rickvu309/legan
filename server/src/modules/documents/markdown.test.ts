@@ -315,9 +315,10 @@ test('large but ordinary Markdown parses and serialises in work that grows in st
   const document = (n: number) => Array.from({ length: n }, (_, i) => (i % 10 === 0 ? `## Mục ${i}` : para)).join('\n\n')
   const parsed = new Map<number, DocumentBody>()
   assertLinearWork('parse', n => { const text = document(n); return () => parsed.set(n, blocks(text)) }, 250)
-  assertLinearWork('serialise', n => { const body = parsed.get(n) ?? blocks(document(n)); return () => blocksToMarkdown(body) }, 250)
+  const written = new Map<number, string>()
+  assertLinearWork('serialise', n => { const body = parsed.get(n) ?? blocks(document(n)); return () => written.set(n, blocksToMarkdown(body)) }, 250)
   const body = parsed.get(2000) ?? assert.fail('the parse growth check reads 2000 paragraphs')
-  assert.deepEqual(strip(blocks(blocksToMarkdown(body))), strip(body))
+  assert.deepEqual(strip(blocks(written.get(2000) ?? assert.fail('the serialise growth check writes 2000 paragraphs'))), strip(body))
   const code = '```\n' + '[_*~'.repeat(20_000) + '\n```'
   assert.deepEqual(strip(blocks(code)), [{ type: 'code', text: '[_*~'.repeat(20_000) }])
   const table = '| a | b |\n|---|---|\n' + Array.from({ length: 3000 }, () => '| [x] _y_ | *z* |').join('\n')

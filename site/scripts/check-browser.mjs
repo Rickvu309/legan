@@ -12,6 +12,13 @@ import worker from '../worker/index.js'
 import { nodeHeaders } from './node-headers.mjs'
 import { PUBLISHED } from './published.mjs'
 
+const GROUPS = ['public', 'app']
+const group = process.argv[2]
+if (process.argv.length > 3 || (group !== undefined && !GROUPS.includes(group))) {
+  console.error(`Usage: node scripts/check-browser.mjs [${GROUPS.join('|')}]`)
+  process.exit(2)
+}
+
 const site = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dist = join(site, 'dist')
 const axeSource = readFileSync(join(site, 'node_modules/axe-core/axe.min.js'), 'utf8')
@@ -121,15 +128,16 @@ try {
   const landing = [...WIDTHS.map(width => [`landing-${width}`, () => checkLanding(width)]),
     ...WIDTHS.map(width => [`landing-late-font-${width}`, () => checkLateFont(width)]),
     ['reduced-motion', checkReducedMotion]]
-  const checks = [...(PUBLISHED.home ? [] : landing),
+  const publicChecks = [...(PUBLISHED.home ? [] : landing),
     ...WIDTHS.flatMap(width => [[`home-${width}`, () => checkHome(width)], [`home-late-font-${width}`, () => checkLateFont(width, openOrigin, 'with every page published, ')]]),
     ...[390, 1440].map(width => [`home-demos-${width}`, () => checkHomeDemos(width)]), ['home-switches-reduced-motion', () => checkHomeSwitches('the switches of the new home page with reduced motion', 390, 'reduce')],
     ...[320, 390, 1440, 1920].map(width => [`home-contrast-${width}`, () => checkHomeContrast(width)]),
     ...[320, 390, 768, 1440].flatMap(width => [[`lab-${width}`, () => checkLab(width)], [`lab-late-font-${width}`, () => withLateFont(() => checkLab(width))]]),
     ...[320, 390, 768, 1440].flatMap(width => [[`legal-${width}`, () => checkLegal(width)], [`legal-late-font-${width}`, () => withLateFont(() => checkLegal(width))]]),
-    ['held-pages', checkHeld],
-    ['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['page-parts', checkPageParts], ['move', checkMove]]
-  for (const [name, check] of checks) {
+    ['held-pages', checkHeld]]
+  const appChecks = [['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['page-parts', checkPageParts], ['move', checkMove]]
+  const checks = { public: publicChecks, app: appChecks }
+  for (const [name, check] of group ? checks[group] : Object.values(checks).flat()) {
     const before = failures.length
     try {
       await check()
@@ -151,7 +159,7 @@ if (failures.length) {
   console.error(`\n${failures.length} site check failure(s):\n- ${failures.join('\n- ')}`)
   process.exit(1)
 }
-console.log(`Site checks passed at ${WIDTHS.join(', ')} px.`)
+console.log(`Site checks passed${group ? ` for the ${group} group` : ` at ${WIDTHS.join(', ')} px`}.`)
 
 async function checkLanding(width) {
   const where = `/ at ${width}px`

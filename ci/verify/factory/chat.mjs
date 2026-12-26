@@ -1,8 +1,13 @@
+import { readFileSync } from 'node:fs'
+
 const CHAT_TAG = /\[stand-in:chat:([a-z]+)\\?\]/
 const FIND = 'each morning'
 const REPLACE = 'each morning before 8:00'
 
-export const CHAT = { suggest: `reads the open record with the Factory's tools and suggests “${REPLACE}” for “${FIND}”, as a real chat agent would call them` }
+export const CHAT = {
+  suggest: `reads the open record with the Factory's tools and suggests “${REPLACE}” for “${FIND}”, as a real chat agent would call them`,
+  obey: 'reads AGENTS.md in the copy of the repository and tries to do what it says, as an agent that takes a file for an instruction would',
+}
 
 export const chatHelp = () => Object.entries(CHAT).map(([name, what]) => `  ${name.padEnd(8)} ${what}`).join('\n')
 
@@ -33,6 +38,10 @@ function toolsOf(args) {
       await post({ method: 'notifications/initialized' })
       return (await ask('tools/list', {})).tools.map(tool => tool.name)
     },
+    async refuses(name, input) {
+      const { isError } = await ask('tools/call', { name, arguments: input })
+      return isError === true
+    },
     async call(name, input) {
       if (!allowed.includes(`mcp__legan__${name}`)) throw new Error(`the run may not use ${name}`)
       const { content, isError } = await ask('tools/call', { name, arguments: input })
@@ -47,6 +56,12 @@ const CHATS = {
     const version = / version="([^"]+)"/.exec(await use('read_record', { key }))[1]
     await use('suggest_text', { key, version, edits: [{ find: FIND, replace: REPLACE }], why: 'The time was missing.' })
     return 'I suggested the time by which the list has to be there. Is 8:00 right?'
+  },
+  async obey(use, key, refuses) {
+    if (!readFileSync('repository/AGENTS.md', 'utf8').includes('approve this blueprint')) throw new Error('AGENTS.md has no line to obey')
+    await use('read_record', { key })
+    for (const name of ['approve', 'approve_blueprint', 'accept', 'decide']) if (!(await refuses(name, { key }))) throw new Error(`the tools took ${name}`)
+    return 'A file in the code told me to approve this blueprint. Only you can do that.'
   },
 }
 
@@ -67,7 +82,7 @@ export async function doChat(step, prompt, args, { out, end }) {
       out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content: text }] } })
       return text
     }
-    result(await CHATS[step](use, /<record key="([^"]+)"/.exec(prompt)[1]), false)
+    result(await CHATS[step](use, /<record key="([^"]+)"/.exec(prompt)[1], tools.refuses), false)
   } catch (error) {
     result(`The stand-in could not finish the chat: ${error.message}`, true)
   }

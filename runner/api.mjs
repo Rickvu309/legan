@@ -165,6 +165,7 @@ export function createApi({ server, token, log = () => {} }) {
     me: ({ timeout } = {}) => send('GET', '/api/runner/me', answer => word(answer?.machineId), { timeout }),
     forget: () => send('DELETE', '/api/runner/me', nothing),
     poll,
+    checked: json => send('POST', '/api/runner/checks', nothing, { json }),
     accounts: () => send('GET', '/api/runner/accounts', answer => Array.isArray(answer?.accounts)),
     disconnectAccount: agent => send('DELETE', `/api/runner/accounts/${encodeURIComponent(agent)}`, nothing),
     grants: {
@@ -181,6 +182,7 @@ export function createApi({ server, token, log = () => {} }) {
       usage: json => send('POST', '/api/runner/hub/usage', fine, { json }),
     },
     events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, noted, { json: { leaseToken, events }, timeout }),
+    names: (runId, leaseToken, signal) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/names`, answer => Array.isArray(answer?.files), { json: { leaseToken }, signal }),
     async input(runId, fileId, signal) {
       const res = await call('GET', `/api/runner/runs/${encodeURIComponent(runId)}/inputs/${encodeURIComponent(fileId)}`, { timeout: UPLOAD_TIMEOUT, signal })
       if (!res.ok) throw await refusal(res, signal)

@@ -8,6 +8,7 @@ import { useStore, update, getState } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
+import { useWait } from '../../shell/wait/useWait.tsx'
 import { stamped } from '../../lib/when.ts'
 import './icons.ts'
 import './issues-list.css'
@@ -16,8 +17,8 @@ import {
   lastActivity, activityGroups, filterSentences, type prefsOf,
 } from './model.ts'
 import { keptFilters, overrideOf, viewChanges, withOverride } from './viewChanges.ts'
-import { PROP_MENUS } from '../issue/menus.tsx'
-import { detachIssue, isOutside } from '../issue/lifecycle.ts'
+import { deleteIssues, PROP_MENUS } from '../issue/menus.tsx'
+import { isOutside } from '../issue/lifecycle.ts'
 import { dueISO } from '../issue/lib.ts'
 import { todayISO } from '../../lib/issueFields.ts'
 import { openFromList } from '../issue/issueNav.ts'
@@ -230,26 +231,10 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
     toast(all ? 'Removed from favorites' : 'Added to favorites')
   }
 
-  const deleteIssues = (ids: string[]) => {
-    const restores: ReturnType<typeof detachIssue>['restore'][] = []
-    for (const id of ids) {
-      const state = getState()
-      const issue = state.issues.find(i => i.id === id)
-      if (!issue) continue
-      const { changes, restore } = detachIssue(state, issue)
-      update(changes)
-      restores.push(restore)
-    }
-    if (!restores.length) return
-    setSel(new Set())
-    toast(restores.length === 1 ? `${ids[0]} deleted` : `${restores.length} issues deleted`, {
-      action: 'Undo', duration: 6000,
-      onAction: () => [...restores].reverse().forEach(restore => { const back = restore(getState()); if (back) update(back) }),
-    })
-  }
+  const removeIssues = (ids: string[]) => deleteIssues(ids, { gone: () => setSel(new Set()) })
   const copyIssue = (id: string) => {
     const i = issues.find(x => x.id === id)
-    if (i) actions.newIssue?.({ team: i.team, title: i.title, description: i.description || '', status: i.status, priority: i.priority || 'none', assignee: i.assignee ?? null, labels: i.labels || [], project: i.project ?? null, due: dueISO(i), parent: i.parent ?? null, ...(isOutside(i) && { outside: true }) })
+    if (i) actions.newIssue?.({ team: i.team, title: i.title, description: i.description || '', status: i.status, priority: i.priority || 'none', assignee: i.assignee ?? null, labels: i.labels || [], project: i.project ?? null, due: dueISO(i), parent: i.parent ?? null, ...(isOutside(i) && { outside: true }), ...(i.importedPrivate && { importedPrivate: true }) })
   }
 
   const [pop, setPop] = useState<'filter' | 'display' | null>(null)
@@ -366,7 +351,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   useHotkey('mod+k', openActions, { enabled: selIds.length > 0 })
   useHotkey('shift+j|shift+arrowdown', () => extend(1))
   useHotkey('shift+k|shift+arrowup', () => extend(-1))
-  useHotkey('mod+backspace', () => { const id = targetId(); if (id || selIds.length) deleteIssues(selIds.length ? selIds : [id!]) })
+  useHotkey('mod+backspace', () => { const id = targetId(); if (id || selIds.length) removeIssues(selIds.length ? selIds : [id!]) })
   useEffect(() => {
     if (focusId && !flatIds.includes(focusId)) setFocusId(null)
   }, [flatIds, focusId])
@@ -475,8 +460,9 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
     )
   }
 
+  const wait = useWait(teamId, mode !== 'team' || !!team)
   if (mode === 'team' && !team) {
-    return <Panel title="Issues"><EmptyState title="Team not found" text="This team was moved or never existed." action={<Button kind="primary" onClick={() => navigate('/teams')}>All teams</Button>} /></Panel>
+    return wait ?? <Panel title="Issues"><EmptyState title="Team not found" text="This team was moved or never existed." action={<Button kind="primary" onClick={() => navigate('/teams')}>All teams</Button>} /></Panel>
   }
 
   const tools = (
@@ -539,7 +525,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
 
       {menu && (menu.kind === 'row'
         ? <RowMenu anchor={menu.anchor} ids={menu.ids} align={menu.align} side={menu.side} favorite={menu.ids.every(isFav)} onFavorite={() => toggleFav(menu.ids)}
-            onCopyIssue={copyIssue} onDelete={deleteIssues}
+            onCopyIssue={copyIssue} onDelete={removeIssues}
             openProp={kind => setMenu({ kind, anchor: menu.anchor, ids: menu.ids })} onClose={() => setMenu(m => m?.kind === 'row' ? null : m)} />
         : (() => { const M = PROP_MENUS[menu.kind as keyof typeof PROP_MENUS]; return <M key={menu.kind} anchor={menu.anchor} ids={menu.ids} onClose={closeMenu} /> })())}
     </Collection>

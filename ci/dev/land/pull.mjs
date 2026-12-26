@@ -14,6 +14,7 @@ const pullOf = p => ({
   headRefOid: p.head.sha,
   mergeStateStatus: (p.mergeable_state ?? 'unknown').toUpperCase(),
   autoMergeRequest: p.auto_merge ?? null,
+  draft: p.draft === true,
 })
 
 const CONCLUSIONS = { success: 'pass', neutral: 'pass', skipped: 'skip' }
@@ -56,8 +57,15 @@ export function pullReader(gh, fail) {
     const r = await gh('api', `${REPO}/pulls/${number}`)
     return notFound(r) ? null : pullOf(parsed(r, `#${number}`))
   }
+  const written = (method, route, fields) => gh.single('api', ...method, route, ...fields)
   return {
     pull,
+    create: async ({ branch, title, bodyFile, draft }) => {
+      const r = await written([], `${REPO}/pulls`, ['-f', `title=${title}`, '-f', `head=${branch}`, '-f', 'base=main', '-F', `body=@${bodyFile}`, ...(draft ? ['-F', 'draft=true'] : []), '--jq', '{number: .number, url: .html_url}'])
+      return r.ok && !r.limited ? { ...r, pull: JSON.parse(r.stdout) } : r
+    },
+    change: (number, { title, bodyFile }) =>
+      written(['-X', 'PATCH'], `${REPO}/pulls/${number}`, [...(title ? ['-f', `title=${title}`] : []), ...(bodyFile ? ['-F', `body=@${bodyFile}`] : []), '--silent']),
     open: async branch => (await list(branch, 'open'))[0] ?? null,
     find: async target => {
       const known = numberIn(target)
@@ -66,6 +74,8 @@ export function pullReader(gh, fail) {
       const found = pulls.find(p => p.state === 'OPEN') ?? pulls[0]
       return found ? pull(found.number) : null
     },
+    finished: async (sha, name) =>
+      (await pages(`${REPO}/commits/${sha}/check-runs?check_name=${encodeURIComponent(name)}&`, 'check_runs', `the ${name} check of ${sha.slice(0, 7)}`)).filter(c => c.name === name && c.status === 'completed').map(c => c.details_url),
     checks: async sha => {
       const what = `the checks of ${sha.slice(0, 7)}`
       const runs = await pages(`${REPO}/commits/${sha}/check-runs?`, 'check_runs', what)

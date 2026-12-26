@@ -2,8 +2,8 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-const ENV = { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' }
-export const run = (cwd, ...args) => execFileSync('git', args, { cwd, env: ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+const envNow = () => ({ ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' })
+export const run = (cwd, ...args) => execFileSync('git', args, { cwd, env: envNow(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 
 export function put(folder, files) {
   for (const [name, content] of Object.entries(files)) {

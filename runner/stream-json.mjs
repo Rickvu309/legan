@@ -1,5 +1,7 @@
 import { basename, isAbsolute, relative, sep } from 'node:path'
 import { claudeLimits } from './limits.mjs'
+import { hiding, redact } from './redact.mjs'
+import { claudeTokens } from './tokens.mjs'
 
 const WRITING = { Write: 'Writing', Edit: 'Editing', MultiEdit: 'Editing', NotebookEdit: 'Editing' }
 const WRITTEN = { Write: 'content', Edit: 'new_string', NotebookEdit: 'new_source' }
@@ -8,40 +10,47 @@ const DELTA = { text: 'textDelta', write: 'writeDelta' }
 const SUGGESTS = /^mcp__legan__suggest_/
 const FLUSH_MS = 250
 const FLUSH_CHARS = 4096
+const hiddenPieces = new WeakSet()
 
-export function createStreamParser({ cwd, now = Date.now, streams = [] }) {
-  const { clean, file, folder } = taskPaths(cwd)
+export const isHiddenPiece = event => hiddenPieces.has(event)
+
+export function createStreamParser({ cwd, now = Date.now, streams = [], secrets = [] }) {
+  const { clean, file, folder, short } = taskPaths(cwd, secrets)
   const open = new Map()
   const replies = new Map()
   const shown = new Map()
   let texts = 0
   const flush = (block, force = false) => {
-    if (!streams.includes(DELTA[block.kind]) || !block.buf || (block.kind === 'write' && !block.announced)) return []
+    if (!streams.includes(DELTA[block.kind]) || (block.kind === 'write' && !block.announced)) return []
     if (!force && now() - block.last < FLUSH_MS && block.buf.length < FLUSH_CHARS) return []
     const keep = force ? 0 : held(block.buf, block.kind === 'text' ? folder : '')
     const text = block.buf.slice(0, block.buf.length - keep)
-    if (block.kind === 'text' && !block.sent && !text.trim()) return []
-    if (!text) return []
+    const hider = hiding(block, secrets)
     block.buf = block.buf.slice(text.length)
-    block.last = now()
-    block.sent = true
-    return [{ type: DELTA[block.kind], id: block.id, text: block.kind === 'text' ? clean(text) : text }]
+    block.out += hider.push(block.kind === 'text' ? clean(text) : text) + (force ? hider.end() : '')
+    const { out } = block
+    if (!out || (block.kind === 'text' && !block.sent && !out.trim())) return []
+    Object.assign(block, { out: '', last: now(), sent: true })
+    const piece = { type: DELTA[block.kind], id: block.id, text: out }
+    hiddenPieces.add(piece)
+    return [piece]
   }
   const settle = id => {
     for (const [key, block] of open) if (block.id === id) return open.delete(key), flush(block, true)
     return []
   }
+  const rest = (parent = '') => [...open].filter(([key]) => key.startsWith(parent)).flatMap(([key, block]) => (open.delete(key), flush(block, true)))
   const early = (event, parent) => {
     const key = `${parent}:${event?.index}`
-    if (event?.type === 'message_start') for (const k of open.keys()) if (k.startsWith(`${parent}:`)) open.delete(k)
+    if (event?.type === 'message_start') return rest(`${parent}:`)
     if (event?.type === 'content_block_start') {
       const block = event.content_block ?? {}
       if (block.type === 'text') {
         const id = `text-${++texts}`
-        open.set(key, { kind: 'text', id, buf: '', last: -Infinity })
+        open.set(key, { kind: 'text', id, buf: '', out: '', last: -Infinity })
         replies.set(parent, [...replies.get(parent) ?? [], id])
       } else if (block.type === 'tool_use' && Object.hasOwn(WRITING, block.name ?? '')) {
-        open.set(key, { kind: 'write', id: block.id, name: block.name, scan: jsonFields(), target: '', buf: '', last: -Infinity })
+        open.set(key, { kind: 'write', id: block.id, name: block.name, scan: jsonFields(), target: '', buf: '', out: '', last: -Infinity })
       } else if (block.type === 'tool_use' && SUGGESTS.test(block.name ?? '')) {
         shown.set(block.id, null)
         return [{ type: 'step', id: block.id, tool: block.name, label: 'Writing a suggestion', detail: '' }]
@@ -88,7 +97,9 @@ export function createStreamParser({ cwd, now = Date.now, streams = [] }) {
     }
   }
 
-  return function parse(line) {
+  return Object.assign(parse, { rest })
+
+  function parse(line) {
     let message
     try {
       message = JSON.parse(line)
@@ -127,14 +138,13 @@ export function createStreamParser({ cwd, now = Date.now, streams = [] }) {
       })
     }
     if (message.type === 'result') {
-      const stranded = [...shown.keys()].map(id => ({ type: 'stepDone', id, ok: false }))
+      const stranded = [...rest(), ...[...shown.keys()].map(id => ({ type: 'stepDone', id, ok: false }))]
       shown.clear()
-      open.clear()
       if (message.subtype === 'success' && !message.is_error) {
-        return [...stranded, { type: 'done', text: clean(message.result ?? ''), costUsd: message.total_cost_usd, durationMs: message.duration_ms }]
+        return [...stranded, { type: 'done', text: clean(message.result ?? ''), costUsd: message.total_cost_usd, durationMs: message.duration_ms, ...claudeTokens(message) }]
       }
       const error = (typeof message.result === 'string' && message.result) || message.errors?.join('\n') || `Claude Code ended with ${message.subtype}.`
-      return [...stranded, { type: 'failed', error: clean(error), ...(message.total_cost_usd > 0 && { costUsd: message.total_cost_usd }) }]
+      return [...stranded, { type: 'failed', error: clean(error), ...(message.total_cost_usd > 0 && { costUsd: message.total_cost_usd }), ...claudeTokens(message) }]
     }
     return []
   }
@@ -143,11 +153,15 @@ export function createStreamParser({ cwd, now = Date.now, streams = [] }) {
 export const conversationGone = (sessionId, text) => !!sessionId
   && [`No conversation found with session ID: ${sessionId}`, `no rollout found for thread id ${sessionId}`].some(words => text.includes(words))
 
-export function taskPaths(cwd) {
+export function taskPaths(cwd, secrets) {
   const folder = cwd.endsWith(sep) ? cwd.slice(0, -1) : cwd
   return {
     folder,
     clean: text => text.split(folder + sep).join('').split(folder + '/').join('').split(folder).join('the task folder'),
+    short: text => {
+      const hidden = text ? redact(text, secrets) : ''
+      return hidden.length > 60 ? hidden.slice(0, 59).trimEnd() + '…' : hidden
+    },
     file: path => {
       if (!path) return 'a file'
       const rel = isAbsolute(path) ? relative(folder, path) : path
@@ -156,8 +170,6 @@ export function taskPaths(cwd) {
     },
   }
 }
-
-export const short = text => !text ? '' : text.length > 60 ? text.slice(0, 59).trimEnd() + '…' : text
 
 const PLAN_STATE = { pending: 'pending', in_progress: 'inProgress', completed: 'completed' }
 const planItems = (todos = []) => todos.map(t => ({ text: t.content, state: PLAN_STATE[t.status] ?? 'pending' }))

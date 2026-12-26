@@ -17,10 +17,14 @@ export const MODULES: readonly Module[] = [identity, workspace, files, machines,
 
 export const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.341', model: 'sonnet' }
 
+const HELD_SAID_MS = 50
+
 const MARKS: Record<string, string> = { claude: 'c'.repeat(64), codex: 'e'.repeat(64) }
 
 export const sharedAccounts = (agents: readonly unknown[]): object[] =>
   (agents as { id: string }[]).flatMap(({ id }) => (MARKS[id] ? [{ agent: id, method: id === 'claude' ? 'claude.ai' : 'chatgpt', plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: MARKS[id], address: null, expiresAt: null }] : []))
+
+const commandsOf = async (res: Response) => ((await res.json()) as { commands: RunnerCommand[] }).commands
 
 export async function setup(options: TestPlatformOptions = {}) {
   await Promise.all(closers.splice(0).map(close => close()))
@@ -64,10 +68,17 @@ export async function setup(options: TestPlatformOptions = {}) {
     paired.push(computer)
     return computer
   }
-  const poll = async (token: string, running: string[] = [], agents: unknown[] = [CLAUDE], more: object = {}): Promise<RunnerCommand[]> => {
+  const answered = async (token: string, running: string[] = [], agents: unknown[] = [CLAUDE], more: object = {}): Promise<Response> => {
     const res = await request('POST', '/api/runner/poll', { token, body: { agents, running, version: LATEST_RUNNER_VERSION, accounts: sharedAccounts(agents), ...more } })
     assert.equal(res.status, 200)
-    return ((await res.json()) as { commands: RunnerCommand[] }).commands
+    return res
+  }
+  const poll = async (...args: Parameters<typeof answered>): Promise<RunnerCommand[]> => commandsOf(await answered(...args))
+  const heldPoll = async (holdMs: number, ...args: Parameters<typeof answered>): Promise<{ commands: Promise<RunnerCommand[]> }> => {
+    setPollHold(platform, holdMs, HELD_SAID_MS)
+    const res = await answered(...args)
+    assert.equal(res.headers.get('x-accel-buffering'), 'no', 'the server holds this poll open')
+    return { commands: commandsOf(res) }
   }
   const claim = async (token: string, running: string[] = []): Promise<RunSpec[]> =>
     (await poll(token, running)).flatMap(c => (c.type === 'run' ? [c.run] : []))
@@ -99,7 +110,7 @@ export async function setup(options: TestPlatformOptions = {}) {
   }
   const start = async (accountId: AccountId, extra: Partial<Parameters<RunsHandle['start']>[1]> = {}, within: Parameters<RunsHandle['start']>[2] = {}) =>
     h.runs.start(accountId, { sessionId: `ses-${randomUUID()}`, agent: 'claude', message: 'Tóm tắt hợp đồng', ...extra, ...await pickOf(accountId, extra) }, within)
-  return { app, platform, ...h, request, pair, poll, claim, report, record, changes, outbox, start, waiting }
+  return { app, platform, ...h, request, pair, poll, heldPoll, claim, report, record, changes, outbox, start, waiting }
 }
 
 export type Setup = Awaited<ReturnType<typeof setup>>

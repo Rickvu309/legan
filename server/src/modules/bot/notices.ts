@@ -1,15 +1,18 @@
 import type { Hono } from 'hono'
 import type { Need, NeedReason } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Env, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import type { Buttons, ShowChoice, Step } from './buttons.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { NeedsHandle } from '../needs/index.ts'
 import type { RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { change, changeBody, enrol, keyOf, less, lessText, lockPerson, pause, quietOf, readsOf, sentToday, shown, takeOver, verdictOn, zoneFor, type Kind, type Pause, type Person, type Reached, type Verdict, type Way } from './controls.ts'
-import { EVENING, inQuiet, isMorning, localAt, nextLook, restWaitsFor, type Local } from './day.ts'
+import { allowReading, change, changeBody, enrol, keyOf, less, lessText, lockPerson, noteTakesOver, pause, quietOf, readsOf, sentToday, shown, takeOver, verdictOn, zoneFor, type Kind, type Pause, type Person, type Reached, type Verdict } from './controls.ts'
+import { createDailyNote } from './dailyNote.ts'
+import { EVENING, inQuiet, isMorning, localAt, nextLook, NOTE_MINUTES, noteDay, restWaitsFor, type Local } from './day.ts'
 import { APP, holdBack, keepInApp, record } from './entries.ts'
-import { dueText, hiddenText, itemsIn, MESSAGE_SUBJECT, messageText, noticeText, replyHint, ZONE_TEXT, type Told } from './noticeWords.ts'
-import { privateIssues } from './needs.ts'
+import { dueText, hiddenText, itemsIn, MESSAGE_SUBJECT, messageText, noticeText, replyHint, stoppedByPerson, ZONE_TEXT, type Told } from './noticeWords.ts'
+import { behindNeeds, closedAmong, type Behind, type FullReader, type Records } from './needs.ts'
+import { pressPage } from './pages.ts'
 import type { Stops } from './stops.ts'
 import type { MayGo, Speak, Voice, Waiting } from './voice.ts'
 import { short, SUBJECT_CHARS } from './words.ts'
@@ -17,6 +20,7 @@ import { short, SUBJECT_CHARS } from './words.ts'
 const ZONE_KEY = 'zone:'
 const CHANGED_TOPIC = 'runs.changed.bot'
 const SEND_TOPIC = 'bot.notice'
+const PRESSED_TOPIC = 'bot.notice.pressed'
 const SECOND = 1000
 const HOUR = 60 * 60 * SECOND
 const SETTLE_MS = 30 * SECOND
@@ -25,47 +29,64 @@ const LOOK_AGAIN_MS = 5 * 60 * SECOND
 const DUE_WITHIN_MS = 48 * HOUR
 const LOST_AGAIN_MS = HOUR
 const PAGE = 500
+const NOTHING: Behind = { issues: [], documents: [] }
 const AT_ONCE = 20
+const AGAIN_PATH = '/bot/again'
+const AGAIN_FOR_MS = 7 * 24 * HOUR
 
 export type Tells = (accountId: AccountId, run: RunView) => Promise<boolean>
 
 export type Reach = (accountId: AccountId) => Promise<Reached>
 
-type Send = { accountId: AccountId; key: string; needId: string; runId: RunId; state: RunView['state'] }
+export type Begun = (accountId: AccountId, key: string) => Promise<boolean>
+
+type Send = { accountId: AccountId; key: string; needId: string; runId: RunId; state: RunView['state']; about?: Behind }
 
 type Deps = {
   platform: Platform
   identity: Pick<IdentityHandle, 'account' | 'accountIds' | 'requireAccount'>
-  work: Pick<RunsHandle, 'get'>
-  records: Pick<WorkspaceHandle, 'get' | 'list' | 'leganMayRead'>
+  work: Pick<RunsHandle, 'get' | 'latest' | 'closedRuns' | 'rerun'>
+  records: Pick<WorkspaceHandle, 'get' | 'issue'> & Records
   voice: Voice
   stops: Stops
+  buttons: Pick<Buttons, 'add' | 'link' | 'linked'>
+  showChoice(): ShowChoice | null
   needs: Pick<NeedsHandle, 'list' | 'zone'>
+  readable: FullReader
   tells(): Tells | null
   reach(): Reach | null
+  begun(): Begun | null
   speak(): Speak | null
 }
 
 export type Notices = {
   mayGo: MayGo
   look(): Promise<void>
+  act(accountId: AccountId, entryId: string, step: Exclude<Step, 'undo'>): Promise<string>
   pause(tx: Tx, accountId: AccountId, wanted: Pause): Promise<void>
   routes(app: Hono<Env>): void
 }
 
 const KINDS: Partial<Record<NeedReason, Kind>> = { waiting: 'needs_you', finished: 'finished', failed: 'failed' }
 
-const stoppedByPerson = (run: RunView): boolean => (run.state === 'stopped' && !run.interrupted && !run.reason) || run.lostWhile === 'stopping'
-
 const isWorking = (run: RunView): boolean => run.state === 'running' || run.state === 'stopping' || (run.state === 'queued' && !run.queuedCause)
 
 const BY_PERSON: ReadonlySet<string | undefined> = new Set(['accepted', 'changes_requested', 'canceled'])
+
+const TOO_OLD = 'This notice is too old to try again from. Open the work in Legan.'
+const NEWER = 'There is newer work on this already, so nothing has changed.'
+
+const BUSY = 'That didn’t work, so nothing has changed. Press again.'
+
+const MOVED_ON = 'This work has moved on since, so nothing has changed.'
+
+const ENDED = new Set(['canceled', 'duplicate'])
 
 const lossesOf = (need: Need): string => `${need.id}:lost:`
 
 const factOf = (need: Need, run: RunView): string => (run.state === 'lost' ? `${lossesOf(need)}${run.lostAt}` : `${need.id}:${run.state}:${run.endedAt ?? ''}`)
 
-const wait = (tx: Tx, accountId: AccountId, entryId: string | null, needId: string, until: 'morning' | 'evening') =>
+const wait = (tx: Tx, accountId: AccountId, entryId: string, needId: string, until: 'morning' | 'evening') =>
   tx.query('insert into bot_notice_waits (entry_id, account_id, need_id, until) select id, $2, $3, $4 from bot_entries where id = $1 on conflict do nothing', [entryId, accountId, needId, until])
 
 async function isKnown(tx: Tx, accountId: AccountId, fact: string): Promise<boolean> {
@@ -76,7 +97,7 @@ async function isKnown(tx: Tx, accountId: AccountId, fact: string): Promise<bool
 const toldLost = async (tx: Tx, accountId: AccountId, need: Need, since: Date): Promise<Date | null> =>
   (await tx.query<{ at: Date }>('select at from bot_notice_told where account_id = $1 and at > $3 and starts_with(fact, $2) order by at desc limit 1', [accountId, lossesOf(need), since])).rows[0]?.at ?? null
 
-export function createNotices({ platform, identity, work, records, voice, stops, needs, tells, reach, speak }: Deps): Notices {
+export function createNotices({ platform, identity, work, records, voice, stops, buttons, showChoice, needs, readable, tells, reach, begun, speak }: Deps): Notices {
   const { db, clock, outbox, log, config } = platform
 
   const isSilent = () => !config.bot.notices
@@ -99,17 +120,23 @@ export function createNotices({ platform, identity, work, records, voice, stops,
   const tellOnce = (tx: Tx, accountId: AccountId, fact: string, entryId: string | null, kind: Kind) =>
     tx.query('insert into bot_notice_told (account_id, fact, entry_id, kind, at) values ($1, $2, $3, $4, $5)', [accountId, fact, entryId, kind, clock.now()])
 
-  async function write(tx: Tx, accountId: AccountId, { kind, need, hidden }: Told, fact: string, text: string, { channel, heldBack, until }: Verdict): Promise<string> {
-    const id = await record(tx, accountId, { key: keyOf(accountId, fact), kind: 'notice', subkind: kind, author: 'legan', origin: 'outside', channel, itemId: hidden ? null : need.issue, text, reason: need.reason, heldBack, content: { path: hidden ? '' : need.path, product: need.product }, at: clock.now() })
+  async function write(tx: Tx, accountId: AccountId, { kind, need, hidden }: Told, fact: string, text: string, { channel, heldBack, until }: Verdict, { retry = null, about }: { retry?: RunId | null; about?: Behind } = {}): Promise<string> {
+    const id = await record(tx, accountId, { key: keyOf(accountId, fact), kind: 'notice', subkind: kind, author: 'legan', origin: 'outside', channel, itemId: hidden ? null : need.issue, text, reason: need.reason, heldBack, content: { path: hidden ? '' : need.path, product: need.product, ...(retry && !hidden && { retry }), ...(about && { about }) }, at: clock.now() })
     await tellOnce(tx, accountId, fact, id, kind)
     if (until) await wait(tx, accountId, id, need.id, until)
     return id
   }
 
-  async function askZone(tx: Tx, accountId: AccountId, person: Person, workspace: string | null, way: Way | undefined, channel: string): Promise<void> {
+  async function countedDue(tx: Tx, accountId: AccountId, needId: string, channel: string, heldBack: string | null): Promise<string> {
+    const id = await record(tx, accountId, { key: keyOf(accountId, needId), kind: 'notice', subkind: 'due', author: 'legan', origin: 'outside', channel, text: hiddenText('due'), reason: 'due', heldBack, content: { path: '', product: 'office' }, at: clock.now() })
+    await tx.query('update bot_notice_told set entry_id = $3 where account_id = $1 and fact = $2 and entry_id is null', [accountId, needId, id])
+    return id
+  }
+
+  async function askZone(tx: Tx, accountId: AccountId, person: Person, workspace: string | null, reachable: Reached, channel: string): Promise<void> {
     if (isSilent() || person.zone || workspace || person.zone_asked_at) return
     await tx.query('update bot_notice_people set zone_asked_at = $2 where account_id = $1', [accountId, clock.now()])
-    await voice.say(tx, accountId, { key: `${ZONE_KEY}${accountId}:${clock.now().getTime()}`, channel: way?.chats ? channel : APP, text: ZONE_TEXT, ownOnly: true, unasked: true })
+    await voice.say(tx, accountId, { key: `${ZONE_KEY}${accountId}:${clock.now().getTime()}`, channel: reachable[channel]?.chats ? channel : APP, text: ZONE_TEXT, ownOnly: true, unasked: true })
   }
 
   async function sawQuestion(accountId: AccountId, run: RunView, need: Need): Promise<boolean> {
@@ -126,14 +153,24 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     return origin && slug ? `${origin}/${slug}${path}` : null
   }
 
+  function openLine(shownNeeds: ReadonlyArray<Pick<Need, 'product'>>, slug: string | null): string {
+    const address = shownNeeds.every(need => need.product === 'factory') ? linkTo('factory', slug, '/factory') : linkTo('office', slug, '')
+    return address ? `\n\nOpen Legan: ${address}` : ''
+  }
+
+  const dueNow = async (accountId: AccountId): Promise<string[]> => (await needs.list(accountId)).flatMap(need => (need.reason === 'due' ? [need.id] : []))
+
+  const dailyNote = createDailyNote({ platform, isSilent, records, work, needs: readable, dueNow, stops, reached, begun, speak, openLine, askZone })
+
   async function tell(accountId: AccountId, runId: RunId): Promise<void> {
     const run = await work.get(accountId, runId)
     if (!run || isWorking(run) || stoppedByPerson(run) || (await tells()?.(accountId, run))) return
     const need = (await needs.list(accountId)).find(one => one.run === runId && KINDS[one.reason])
     const kind = need && KINDS[need.reason]
     if (!need || !kind || (await isDecided(accountId, run)) || new Date(need.since) <= (await startedAt()) || (await sawQuestion(accountId, run, need)) || !(await here(accountId))) return
-    const [reachable, zone, secret] = await Promise.all([reached(accountId), needs.zone(accountId), privateIssues(records, accountId, [{ issue: run.issueId }])])
-    const hidden = run.issueId !== null && secret.has(run.issueId)
+    const about = (await behindNeeds(records, work, accountId, [need]))(need.id)
+    const [reachable, zone, isClosed] = await Promise.all([reached(accountId), needs.zone(accountId), closedAmong(records, work, accountId, [about])])
+    const hidden = (run.issueId !== null && need.issue === null) || isClosed(about)
     const fact = factOf(need, run)
     const key = keyOf(accountId, fact)
     await db.tx(async tx => {
@@ -147,13 +184,13 @@ export function createNotices({ platform, identity, work, records, voice, stops,
       }
       const local = localAt(now, zoneFor(person, zone))
       const verdict = verdictOn(kind, person, reachable, local, now, { silent: isSilent() })
-      await write(tx, accountId, { kind, need, hidden }, fact, hidden ? hiddenText(kind) : noticeText(kind, need, run), verdict)
+      await write(tx, accountId, { kind, need, hidden }, fact, hidden ? hiddenText(kind) : noticeText(kind, need, run), verdict, { retry: kind === 'failed' && !run.work && !run.factory ? runId : null, about: hidden ? NOTHING : about })
       if (verdict.heldBack === null) {
         if (verdict.channel !== APP) {
           await tx.query('update bot_notice_people set sent_on = $2, sent = $3 where account_id = $1', [accountId, local.day, sentToday(person, local.day) + 1])
-          await outbox.add(tx, SEND_TOPIC, key, { accountId, key, needId: need.id, runId, state: run.state } satisfies Send)
+          await outbox.add(tx, SEND_TOPIC, key, { accountId, key, needId: need.id, runId, state: run.state, about: hidden ? NOTHING : about } satisfies Send)
         }
-        await askZone(tx, accountId, person, zone, reachable[verdict.channel], verdict.channel)
+        await askZone(tx, accountId, person, zone, reachable, verdict.channel)
       }
       log.info('bot.noticed', { accountId, runId, kind, channel: verdict.channel, heldBack: verdict.heldBack })
     })
@@ -164,9 +201,9 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     await db.query('insert into bot_notice_signals (run_id, account_id, look_at) values ($1, $2, $3) on conflict (run_id) do update set look_at = excluded.look_at', [runId, accountId, after(SETTLE_MS)])
   })
 
-  outbox.on<Send>(SEND_TOPIC, async ({ payload: { accountId, key, needId, runId, state } }) => {
-    const { rows } = await db.query<{ id: string; kind: Kind; channel: string; text: string; item_id: string | null; path: string; product: Need['product'] }>(
-      "select id, subkind as kind, channel, text, item_id, content->>'path' as path, content->>'product' as product from bot_entries where account_id = $1 and key = $2 and held_back is null and refs = '{}' and channel <> $3",
+  outbox.on<Send>(SEND_TOPIC, async ({ payload: { accountId, key, needId, runId, state, about } }) => {
+    const { rows } = await db.query<{ id: string; kind: Kind; channel: string; text: string; item_id: string | null; path: string; product: Need['product']; retry: boolean }>(
+      "select id, subkind as kind, channel, text, item_id, content ? 'retry' as retry, content->>'path' as path, content->>'product' as product from bot_entries where account_id = $1 and key = $2 and held_back is null and refs = '{}' and channel <> $3",
       [accountId, key, APP],
     )
     const [entry] = rows
@@ -175,36 +212,104 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     if (isSilent()) return keepInApp(db, accountId, key, clock.now())
     const run = await work.get(accountId, runId)
     if (!run || run.state !== state || isWorking(run) || (await isDecided(accountId, run))) return holdBack(db, accountId, key, 'no_longer_true')
-    if (!(await mayGo(accountId, key, entry.channel, [{ kind: entry.kind, needId, entryId: entry.id }], entry.kind))) return
-    const address = linkTo(entry.product, account.slug, entry.path)
-    const link = address ? `\n\n${entry.path ? 'Open it: ' : ''}${address}` : ''
-    await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}${link}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id, notice: { subject: short(entry.text, SUBJECT_CHARS), stop: () => stops.add(accountId, entry.kind, entry.channel) } })
+    if (!(await mayGo(accountId, key, entry.channel, [{ kind: entry.kind, needId, entryId: entry.id, ...(about && { about }) }], { alone: entry.kind }))) return
+    await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id, open: linkTo(entry.product, account.slug, entry.path), buttons: () => buttons.add(accountId, key), ...(entry.retry && { again: async () => `${config.taskOrigin}/api${AGAIN_PATH}?t=${await buttons.link(accountId, entry.id)}` }), notice: { subject: short(entry.text, SUBJECT_CHARS), stop: () => stops.add(accountId, entry.kind, entry.channel) } })
   })
 
-  async function mayGo(accountId: AccountId, key: string, from: string, told: readonly Waiting[], alone?: Kind): Promise<boolean> {
+  async function mayGo(accountId: AccountId, key: string, from: string, told: readonly Waiting[], { alone, items, tried = false }: Parameters<MayGo>[4] = {}): Promise<boolean> {
     if (!(await here(accountId))) return false
-    const [reachable, zone] = await Promise.all([reached(accountId), needs.zone(accountId)])
+    const about = [{ issues: items ?? [], documents: [] }, ...told.flatMap(one => one.about ?? [])]
+    const [reachable, zone, isClosed] = await Promise.all([reached(accountId), needs.zone(accountId), closedAmong(records, work, accountId, about)])
+    const closed = told.some(one => !one.about) || about.some(isClosed)
+    if (tried && !closed) return true
+    const mayHaveArrived = closed && (tried || ((await begun()?.(accountId, key)) ?? false))
     return db.tx(async tx => {
       const now = clock.now()
       const person = await lockPerson(tx, accountId, now)
       const local = localAt(now, zoneFor(person, zone))
       const { channel, until, ...verdict } = verdictOn(alone ?? 'needs_you', alone ? person : { ...person, needs_you: 'at_once' }, reachable, local, now, { counted: true })
       const still = told.filter(one => person[one.kind] !== 'off')
-      const heldBack = verdict.heldBack ?? (still.length < told.length ? 'kind_off' : channel === from || channel === APP ? null : 'moved')
+      const heldBack = (closed && channel !== APP ? 'not_readable' : null) ?? verdict.heldBack ?? (still.length < told.length ? 'kind_off' : channel === from || channel === APP ? null : 'moved')
       if (!heldBack && channel === from) return true
       if (heldBack && key.startsWith(ZONE_KEY)) await tx.query('update bot_notice_people set zone_asked_at = null where account_id = $1', [accountId])
       if (heldBack) await holdBack(tx, accountId, key, heldBack)
       else await keepInApp(tx, accountId, key, now)
-      if (channel !== APP) for (const { entryId, needId } of still) await wait(tx, accountId, entryId, needId, until ?? restWaitsFor(quietOf(person), local.minute))
+      if (channel !== APP && !mayHaveArrived) for (const { entryId, needId } of still) await wait(tx, accountId, entryId ?? (await countedDue(tx, accountId, needId, from, heldBack)), needId, until ?? restWaitsFor(quietOf(person), local.minute))
       return false
     })
+  }
+
+  const pressed = (tx: Tx, accountId: AccountId, entryId: string, step: Exclude<Step, 'undo'>) => outbox.add(tx, PRESSED_TOPIC, `${entryId}:${step}`, { accountId, entryId })
+
+  outbox.on<{ accountId: AccountId; entryId: string }>(PRESSED_TOPIC, async ({ payload: { accountId, entryId } }) => {
+    if (isSilent()) return
+    const { rows } = await db.query<{ key: string; channel: string; refs: string[]; text: string; path: string; product: Need['product']; about: Behind | null }>(
+      "select e.key, e.channel, e.refs, e.text, e.content->'about' as about, e.content->>'path' as path, e.content->>'product' as product from bot_buttons b join bot_entries e on e.id = b.entry_id where b.entry_id = $2 and b.account_id = $1 and e.kind = 'notice' and e.refs <> '{}'",
+      [accountId, entryId],
+    )
+    const [entry] = rows
+    const account = entry && await here(accountId)
+    if (!account) return
+    const isOpen = entry.about && !(await closedAmong(records, work, accountId, [entry.about]))(entry.about)
+    await showChoice()?.({ accountId, channel: entry.channel, refs: entry.refs, text: entry.text, choice: null, ...(isOpen && { buttons: () => buttons.add(accountId, entry.key), open: linkTo(entry.product, account.slug, entry.path) }) })
+  })
+
+  const lessOf = (accountId: AccountId, entryId: string) => db.tx(async tx => {
+    const done = await less(tx, accountId, entryId, clock.now())
+    if (!done) return null
+    const said = lessText(done.kind, done.now, done.inNote)
+    if (done.first) {
+      await voice.say(tx, accountId, { key: `less:${entryId}`, channel: APP, text: said, belongsTo: done.shown ? entryId : null, ownOnly: true })
+      await pressed(tx, accountId, entryId, 'less')
+    }
+    return { kind: done.kind, now: done.now, said }
+  })
+
+  async function startAgain(accountId: AccountId, entryId: string, runId: RunId, startedFrom: string | null): Promise<{ said: string; stays?: true }> {
+    const run = await work.get(accountId, runId)
+    const issue = run?.issueId ? await records.issue(accountId, run.issueId) : null
+    if (!run || (run.issueId && (!issue || ENDED.has(String(issue.status))))) return { said: 'This work is closed or deleted, so nothing has changed.' }
+    try {
+      await work.rerun(accountId, runId, { requestId: `tap:${entryId}`, startedFrom, unlessMoved: true })
+      return { said: 'All right, I’ll try again.' }
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.status >= 500) throw error
+      log.info('bot.not_tried_again', { accountId, runId, code: error.code })
+      if (error.code === 'work_moved_on') return { said: MOVED_ON }
+      if (error.code === 'run_superseded') return { said: NEWER }
+      if (error.code === 'issue_private') return { said: error.message, stays: true }
+      return { said: error.code === 'session_busy' ? BUSY : 'I can’t try this again from here. Open it in Legan.', stays: true }
+    }
+  }
+
+  async function again(accountId: AccountId, entryId: string, startedFrom: string | null = null): Promise<string> {
+    const { rows } = await db.query<{ retry: RunId | null; old: boolean }>("select content->>'retry' as retry, at <= $3 as old from bot_entries where id = $2 and account_id = $1 and kind = 'notice'", [accountId, entryId, after(-AGAIN_FOR_MS)])
+    const retry = rows[0]?.retry
+    if (!retry) return NEWER
+    if (rows[0]?.old) return TOO_OLD
+    const { said, stays } = await startAgain(accountId, entryId, retry, startedFrom)
+    if (stays) return said
+    const first = await db.tx(async tx => {
+      const { rowCount } = await tx.query("update bot_entries set content = content - 'retry', changed_at = $3 where id = $2 and account_id = $1 and content ? 'retry'", [accountId, entryId, clock.now()])
+      if (rowCount) await pressed(tx, accountId, entryId, 'again')
+      return rowCount > 0
+    })
+    return first ? said : NEWER
+  }
+
+  async function againByMail(token: string): Promise<{ title: string; text: string }> {
+    const found = await buttons.linked(token, after(-AGAIN_FOR_MS))
+    const owner = found && await identity.account(found.accountId)
+    if (!owner) return { title: 'This link no longer works.', text: 'Open the work in Legan instead.' }
+    return { title: await again(found.accountId, found.entryId, owner.email), text: 'You can close this page.' }
   }
 
   async function together(at: 'morning' | 'evening', accountId: AccountId, local: Local, zone: string | null, slug: string | null): Promise<void> {
     const silent = isSilent()
     const [list, reachable, since] = await Promise.all([needs.list(accountId), reached(accountId), startedAt()])
-    const secret = await privateIssues(records, accountId, list)
-    const isHidden = (need: Need) => need.issue !== null && secret.has(need.issue)
+    const behind = await behindNeeds(records, work, accountId, list)
+    const isClosed = await closedAmong(records, work, accountId, list.map(need => behind(need.id)))
+    const isHidden = (need: Need) => isClosed(behind(need.id))
     await db.tx(async tx => {
       const now = clock.now()
       const person = await lockPerson(tx, accountId, now)
@@ -237,12 +342,10 @@ export function createNotices({ platform, identity, work, records, voice, stops,
       if (at === 'morning') await tx.query('update bot_notice_people set morning_on = $2 where account_id = $1', [accountId, local.day])
       if (!told.length) return
       if (open.channel !== APP) {
-        const address = told.every(one => one.need.product === 'factory') ? linkTo('factory', slug, '/factory') : linkTo('office', slug, '')
-        const link = address ? `\n\nOpen Legan: ${address}` : ''
         const items = itemsIn(told, now, used)
-        await voice.say(tx, accountId, { key: `notices:${accountId}:${local.day}:${at}`, channel: open.channel, text: messageText(at, told, now, used) + link, origin: 'outside', unasked: true, told: told.map(({ kind, need, entryId }) => ({ kind, needId: need.id, entryId })), ...(items?.length && { items }), notice: { subject: MESSAGE_SUBJECT[at], kind: null } })
+        await voice.say(tx, accountId, { key: `notices:${accountId}:${local.day}:${at}`, channel: open.channel, text: messageText(at, told, now, used) + openLine(told.map(({ need }) => need), slug), origin: 'outside', unasked: true, told: told.map(({ kind, need, hidden, entryId }) => ({ kind, needId: need.id, entryId, about: hidden ? NOTHING : behind(need.id) })), ...(items?.length && { items }), notice: { subject: MESSAGE_SUBJECT[at], kind: null } })
       }
-      await askZone(tx, accountId, person, zone, reachable[open.channel], open.channel)
+      await askZone(tx, accountId, person, zone, reachable, open.channel)
       log.info('bot.noticed_together', { accountId, at, count: told.length, channel: open.channel })
     })
   }
@@ -258,9 +361,14 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     const now = clock.now()
     const local = localAt(now, zoneFor(person, zone))
     const quiet = quietOf(person)
-    if (isMorning(quiet, local.minute) && (person.morning_on ?? '') < local.day) await together('morning', accountId, local, zone, account.slug)
-    else if (waits && local.minute >= EVENING && !inQuiet(quiet, local.minute)) await together('evening', accountId, local, zone, account.slug)
-    await db.query('update bot_notice_people set look_at = $2 where account_id = $1 and look_at = $3', [accountId, nextLook(now, quiet, local.minute), claimed])
+    const { note_at: note } = person
+    const day = note === null ? null : noteDay(now, zoneFor(person, zone), note)
+    if (day) await dailyNote.write(accountId, day, zone, account.slug)
+    const noteMayCome = note !== null && noteTakesOver(person) && local.minute < note + NOTE_MINUTES
+    const next = isMorning(quiet, local.minute) && !noteMayCome && (person.morning_on ?? '') < local.day ? 'morning' : waits && local.minute >= EVENING && !inQuiet(quiet, local.minute) ? 'evening' : null
+    const waitsForNote = next !== null && (await dailyNote.isOnItsWay(accountId))
+    if (next && !waitsForNote) await together(next, accountId, local, zone, account.slug)
+    await db.query('update bot_notice_people set look_at = $2 where account_id = $1 and look_at = $3', [accountId, waitsForNote ? after(LOOK_AGAIN_MS) : nextLook(now, quiet, local.minute, note), claimed])
   }
 
   let enrolAt = 0
@@ -329,30 +437,27 @@ export function createNotices({ platform, identity, work, records, voice, stops,
   return {
     look,
     mayGo,
+    act: async (accountId, entryId, step) => (step === 'again' ? again(accountId, entryId) : ((await lessOf(accountId, entryId))?.said ?? NEWER)),
     async pause(tx, accountId, wanted) {
       await pause(tx, accountId, wanted, clock.now(), zoneFor(await lockPerson(tx, accountId, clock.now()), await needs.zone(accountId, { tx })))
     },
     routes(app) {
+      pressPage(app, AGAIN_PATH, () => ({ ask: 'Try this work again?', effect: 'Legan starts it once more on your computer.', press: 'Try again' }), againByMail)
+
       app.get('/bot/notices', async ctx => ctx.json(await view(await identity.requireAccount(ctx))))
 
       app.patch('/bot/notices', async ctx => {
         const accountId = await identity.requireAccount(ctx)
-        const wanted = changeBody.parse(await ctx.req.json())
+        const { mayRead, ...wanted } = changeBody.parse(await ctx.req.json())
         const [reachable, zone] = await Promise.all([reached(accountId), needs.zone(accountId)])
-        await db.tx(tx => change(tx, accountId, wanted, reachable, zone, clock.now()))
+        if (mayRead !== undefined) await db.tx(tx => allowReading(tx, accountId, mayRead, clock))
+        if (mayRead === undefined || Object.keys(wanted).length) await db.tx(tx => change(tx, accountId, wanted, reachable, zone, clock.now()))
         return ctx.json(await view(accountId))
       })
 
       app.post('/bot/notices/:entryId/less', async ctx => {
         const accountId = await identity.requireAccount(ctx)
-        const entryId = ctx.req.param('entryId')
-        const answer = await db.tx(async tx => {
-          const done = await less(tx, accountId, entryId, clock.now())
-          if (!done) return null
-          const said = lessText(done.kind, done.now)
-          if (done.first) await voice.say(tx, accountId, { key: `less:${entryId}`, channel: APP, text: said, belongsTo: done.shown ? entryId : null, ownOnly: true })
-          return { kind: done.kind, now: done.now, said }
-        })
+        const answer = await lessOf(accountId, ctx.req.param('entryId'))
         if (!answer) throw new HttpError(404, 'not_found', 'Nothing is here.')
         return ctx.json(answer)
       })

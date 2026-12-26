@@ -45,6 +45,14 @@ test('told.json names every body a computer sends to this module', () => {
   assert.deepEqual(sent.filter(schema => !Object.hasOwn(told, schema)), [])
 })
 
+test('told.json names every object a computer reports with a result, also one inside another', () => {
+  const source = readFileSync(join(import.meta.dirname, '../runs/work.ts'), 'utf8')
+  const objects = source.split(/\n(?=(?:export )?(?:const|type|function|async)\b)/).filter(statement => statement.includes('z.object('))
+  assert.ok(objects.length >= 9, String(objects.length))
+  assert.deepEqual(objects.filter(statement => statement.split('z.object(').length !== 2), [], 'Give each object its own name, so that its fields can be named here')
+  assert.deepEqual(objects.map(statement => /const (\w+) =/.exec(statement)?.[1]).filter(name => !Object.hasOwn(told, `../runs/work.ts ${name}`)), [])
+})
+
 for (const [schema, { page, says }] of Object.entries(told)) {
   test(`the docs have words for every field of ${schema}`, () => {
     const [file = '', name = ''] = schema.split(' ')

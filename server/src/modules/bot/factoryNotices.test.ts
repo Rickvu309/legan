@@ -23,7 +23,7 @@ const POLL = {
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet' }], running: [], version: '0.2.18', commands: true, accounts: [SIGN_IN],
   repos: [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [] }],
 }
-const LINK = `\n\nOpen it: ${TEST_FACTORY_ORIGIN}/kestrel/work-order/WO-1`
+const LINK = `\n\nOpens ${TEST_FACTORY_ORIGIN}/kestrel/work-order/WO-1`
 
 const done = (n: number) => ({
   type: 'done', text: 'Built.', files: [],
@@ -69,8 +69,8 @@ async function atFactory(t: TestContext, { factoryOrigin = TEST_FACTORY_ORIGIN }
   const { code } = await computers.createPairingCode(accountId)
   const { token, machineId } = (await send('/runner/pair', { code, name: 'Desk', os: 'Ubuntu 24.04' })) as { token: string; machineId: MachineId }
   const asRunner = { authorization: `Bearer ${token}` }
-  const claim = async (): Promise<RunSpec> => {
-    const { commands } = (await send('/runner/poll', POLL, 'POST', asRunner)) as { commands: Array<{ type: string; run?: RunSpec }> }
+  const claim = async (more: Partial<typeof POLL> = {}): Promise<RunSpec> => {
+    const { commands } = (await send('/runner/poll', { ...POLL, ...more }, 'POST', asRunner)) as { commands: Array<{ type: string; run?: RunSpec }> }
     const [run] = commands.flatMap(one => (one.type === 'run' && one.run ? [one.run] : []))
     assert.ok(run)
     return run
@@ -83,7 +83,7 @@ async function atFactory(t: TestContext, { factoryOrigin = TEST_FACTORY_ORIGIN }
   const said: string[] = []
   conversation.connect({
     reach: async () => ({ telegram: { name: 'Telegram', chats: true, connected: true, linkedAt: new Date('2026-12-16T09:00:00.000Z'), carriesNotices: true } }),
-    speak: async ({ text }) => void said.push(text),
+    speak: async ({ text, open }) => void said.push(text + (open ? `\n\nOpens ${open}` : '')),
   })
   const settle = async () => {
     await platform.outbox.drain()
@@ -122,7 +122,7 @@ async function atFactory(t: TestContext, { factoryOrigin = TEST_FACTORY_ORIGIN }
     const res = await app.request('/api/bot/history', { headers })
     return ((await res.json()) as { entries: Entry[] }).entries.filter(one => one.kind === 'notice').toReversed()
   }
-  return { app, headers, platform, conversation, runner, accountId, machineId, send, write, claim, starts, builds, computers, report, stage, settle, notices, said }
+  return { app, headers, platform, conversation, records, asRunner, runner, accountId, machineId, send, write, claim, starts, builds, computers, report, stage, settle, notices, said }
 }
 
 test('a build that asks, fails and waits for its review tells the person once each, with the Factory’s own address', async t => {
@@ -268,10 +268,10 @@ for (const [what, path] of [['it', (id: string) => `/api/bot/entries/${id}`], ['
   assert.equal(s.said.length, 1)
 })
 
-test('a notice that BOT_NOTICES holds back at the last moment makes no unsubscribe link', async t => {
+test('a notice that BOT_NOTICES holds back at the last moment makes no unsubscribe link and no button', async t => {
   const s = await atFactory(t)
-  const made = async () => (await s.platform.db.query('select 1 from bot_notice_stops')).rowCount
-  s.conversation.connect({ speak: async ({ notice }) => void await notice?.stop() })
+  const made = async () => Promise.all(['bot_notice_stops', 'bot_buttons'].map(async table => (await s.platform.db.query(`select 1 from ${table}`)).rowCount))
+  s.conversation.connect({ speak: async ({ notice, buttons }) => void await Promise.all([notice?.stop(), buttons?.()]) })
   for (const [notices, links] of [[true, 1], [false, 1]] as const) {
     const { spec } = await s.builds()
     await s.report(spec, { type: 'failed', error: 'The disk is full.' })
@@ -280,7 +280,36 @@ test('a notice that BOT_NOTICES holds back at the last moment makes no unsubscri
     await s.conversation.lookAtNotices()
     s.platform.config.bot.notices = notices
     await s.platform.outbox.drain()
-    assert.equal(await made(), links, `BOT_NOTICES ${notices}`)
+    assert.deepEqual(await made(), [links, links], `BOT_NOTICES ${notices}`)
   }
   assert.deepEqual((await s.notices()).map(one => one.channel), ['telegram', 'app'])
+})
+
+test('trying the checks tells nothing, whether they ran or could not, and a build that fails after it is told', async t => {
+  const s = await atFactory(t)
+  const [repo] = POLL.repos
+  assert.ok(repo)
+  const withChecks = { version: '9.0.0', repos: [{ ...repo, checks: [{ name: 'Tests', command: 'npm test' }] }] } as unknown as Partial<typeof POLL>
+  const { rows: [before] } = await s.platform.db.query<{ n: number }>('select count(*)::int as n from bot_entries where account_id = $1', [s.accountId])
+  const tried = { name: 'Tests', command: 'npm test', status: 'failed', exitCode: 1, durationMs: 9, log: null }
+  for (const [n, event, state] of [[1, { type: 'failed', error: 'The disk is full.' }, 'failed'], [2, { type: 'done', text: '', checked: { commit: HEAD, install: null, checks: [tried] } }, 'done']] as const) {
+    await s.send('/runner/poll', { ...POLL, ...withChecks }, 'POST', s.asRunner)
+    await s.send('/factory/checks', { requestId: `try-${n}`, machine: s.machineId, repository: REPO })
+    const spec = await s.claim(withChecks)
+    assert.equal(spec.work?.action, 'checks')
+    await s.report(spec, event)
+    await s.settle()
+    const { records: kept } = await s.records.snapshot(s.accountId)
+    assert.deepEqual(kept.filter(one => one.collection === 'checkTries').map(one => one.data?.['state']), [state])
+  }
+  await s.settle()
+  const { rows: [after] } = await s.platform.db.query<{ n: number }>('select count(*)::int as n from bot_entries where account_id = $1', [s.accountId])
+  assert.deepEqual([after, s.said, await s.notices()], [before, [], []])
+
+  await s.send('/runner/poll', POLL, 'POST', s.asRunner)
+  const failing = await s.builds()
+  await s.report(failing.spec, { type: 'failed', error: 'The disk is full.' })
+  await s.settle()
+  assert.deepEqual(s.said, [`Legan: WO-1 Add the reminder job did not finish: The disk is full.${LINK}`])
+  assert.deepEqual((await s.notices()).map(one => one.subkind), ['failed'])
 })

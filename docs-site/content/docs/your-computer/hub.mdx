@@ -20,7 +20,7 @@ With one computer, or with Claude Code and Codex signed in on each, you don't ne
 
 ## What you need
 
-- A computer with macOS or Linux that stays on, with [the runner](/your-computer/install) on it. A Windows computer can use a hub, but it can't be one.
+- A computer with macOS or Linux that stays on, with [the runner](/your-computer/install) on it. [A rented machine](/your-computer/rented-machine) works too. A Windows computer can't be one, and can use one only [by hand](#allow-a-computer-by-hand).
 - [Tailscale](https://tailscale.com) on that computer and on each computer that will use the hub, signed in as you.
 
 Tailscale's free plan is for non-commercial use, so a team that uses it for work needs a paid one.
@@ -44,7 +44,7 @@ The keys stay on this computer.
 Legan prints the hub's address. The hub listens only on this computer's Tailscale address, so it can't be reached from the internet or from your local network.
 </Step>
 <Step title="Add an account">
-Use `add key` for an API key, or `add local` for a model on your own network.
+Use `add key` for an API key, or `add local` for a model on your own network. A local model always needs its name.
 
 ```bash
 ~/.legan/bin/legan hub add key
@@ -71,6 +71,8 @@ An address must start with `https://`. An address that starts with `http://` wor
 
 The hub uses the first account that is on, has the right form and has the model. To keep an account for some models only, type their names when Legan asks.
 
+Work that Legan starts without a model of its own uses the first model you named for the hub's first account that is on and has Anthropic's form. If that account serves every model, the work uses Claude Sonnet.
+
 ## Let another computer use it
 
 Both computers must use the same Tailscale account, and Legan must run on both. The hub must be on.
@@ -80,7 +82,7 @@ Both computers must use the same Tailscale account, and Legan must run on both. 
 Go to **Router** and choose your hub under **Hub**.
 </Step>
 <Step title="Choose the computer">
-Under **Computers**, find the computer and press **Use the hub on** with the hub's name. If the name is long, the button says **Use this hub**.
+Under **Computers**, find the Mac or the Linux computer and press **Use the hub on** with the hub's name. If the name is long, the button says **Use this hub**.
 </Step>
 <Step title="Wait for Uses this hub">
 Both computers check each other with Tailscale. If one is asleep, the computer joins when both are awake.
@@ -92,6 +94,8 @@ There is no key to copy. The computer makes its own and keeps it in a file, and 
 Joining trusts Legan to name the right computer. To end it, press **Stop using** on the same page.
 
 A computer uses one hub at a time. If it already uses another, this one replaces it.
+
+To see later whether a computer can still reach its hub, open that computer in **Settings**, **Computers**. **The hub it uses** says so, or names the one thing that is in the way and on which computer. Legan takes this from what both computers last reported, so it can't see a firewall or a rule in Tailscale.
 
 ### Allow a computer by hand
 
@@ -148,7 +152,9 @@ The last two lines matter. The first of them keeps your ChatGPT sign-in away fro
 </Tab>
 </Tabs>
 
-This counts for that one start only. Don't write it into the program's own settings file: it would then also change the work Legan does on that computer. Work that Legan starts does not use the hub yet.
+This counts for that one start only. Don't write it into the program's own settings file: it would then also change the work Legan does on that computer.
+
+For work that Legan starts, choose the hub under **What goes where** in Router instead. Legan sends only Claude Code work through a hub, from a Mac or a Linux computer. It can't yet send Codex work, or work on a Windows computer. If you have no Claude Code account connected, or you choose a computer without one, Legan uses the hub by itself and says so.
 
 ## Look after the hub
 
@@ -163,7 +169,7 @@ Run these on the hub. Each starts with `~/.legan/bin/legan`.
 | `hub forget <computer>` | Ends that computer's key. An answer that is running is finished |
 | `hub off` | Turns off the hub. Open answers get up to 30 seconds to finish |
 
-A new version of Legan doesn't cut an answer. The hub waits until none is open, then starts the new version, which can take a few seconds.
+A new version of Legan doesn't cut an answer. The hub waits up to six hours until none is open, then starts the new version, which can take a few seconds.
 
 ## Plan sign-ins
 
@@ -171,7 +177,7 @@ You can't add a Claude, ChatGPT or Google plan to a hub. Providers write that a 
 
 ## What Legan's server receives
 
-Legan's server never receives a key, a prompt or an answer from the hub.
+Legan's server never receives a key, a prompt or an answer from the hub. When Legan itself sends work through the hub, it keeps the request and the result, as for any other work.
 
 When you run `legan hub on`, the computer asks Legan whether your workspace may have a hub. While the hub is on, Legan receives what your other computers need to find it and what its page shows:
 
@@ -183,9 +189,9 @@ When you run `legan hub on`, the computer asks Legan whether your workspace may 
 
 For a computer that you allow with `hub allow`, Legan receives only its name and its token counts, once it has used the hub.
 
-The keys are in files on the hub that only your user account can read. The hub's log, `.legan/hub.log`, names the computer, the account and the result of each request, never the prompt or a key. It has no limit in days. Its oldest lines go when it grows too large, and all of it goes when you remove Legan from this computer or another Legan account connects it.
+The keys are in files on the hub that only your user account can read. The hub's log, `.legan/hub.log`, names the computer, the account and the result of each request to a model, never the prompt or a key. It has no limit in days. Its oldest lines go when it grows too large, and all of it goes when you remove Legan from this computer or another Legan account connects it.
 
-The hub also counts the tokens of each request, in `.legan/hub/usage`: when it was, which computer and account, the model, the tokens and the result. It keeps single requests for 7 days and the totals of each day until you remove Legan from this computer or another Legan account connects it. If an answer is cut before its count arrives, the hub marks it as not counted.
+The hub also counts the tokens of each request that got an answer, in `.legan/hub/usage`: when it was, which computer and account, the model, the tokens and the result. It keeps single requests for 7 days and the totals of each day until you remove Legan from this computer or another Legan account connects it. If an answer breaks off or doesn't come, Claude Code may send the same request again by itself, up to 10 times. Your provider may charge for each one. The hub marks a request as not counted if its answer broke off before its count arrived. A request that ended before any answer began isn't in the count.
 
 ## See also
 

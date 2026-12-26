@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { checkServer } from './api.mjs'
 import { errorLine } from './redact.mjs'
 
@@ -61,13 +61,52 @@ export async function stageUpdate({ home, origin, version, nodeVersion = process
   return { state: 'staged', version: manifest.version, dir: target }
 }
 
+function linkedTo(link) {
+  try {
+    return resolve(link, '..', readlinkSync(link))
+  } catch {
+    return null
+  }
+}
+
 export function switchTo(home, dir) {
   const current = join(home.home, 'runner', 'current')
   const next = `${current}.${process.pid}.tmp`
   rmSync(next, { force: true })
   symlinkSync(dir, next, 'junction')
-  if (process.platform === 'win32') rmdirSync(current)
-  renameSync(next, current)
+  const old = process.platform === 'win32' ? linkedTo(current) : null
+  if (old) rmdirSync(current)
+  try {
+    renameSync(next, current)
+  } catch (error) {
+    if (old) putBack(old, current, error)
+    throw error
+  }
+}
+
+function putBack(old, current, error) {
+  try {
+    symlinkSync(old, current, 'junction')
+  } catch (again) {
+    if (linkedTo(current) === old) return
+    throw new Error(`${error.message}. The link to the version in use could not be put back either: ${again.message}. If Legan does not start again on this computer, run the command from Legan (Router) again.`, { cause: error })
+  }
+}
+
+export function linkKeeper(home, log) {
+  const current = join(home.home, 'runner', 'current')
+  let last = null
+  return () => {
+    const now = linkedTo(current)
+    if (now) last = now
+    if (now || !last || !existsSync(join(last, 'cli.mjs'))) return
+    try {
+      symlinkSync(last, current, 'junction')
+      log('The link to the version in use was missing, so Legan put it back.')
+    } catch (error) {
+      log(`Couldn't put back the link to the version in use: ${errorLine(error, { secrets: home.secrets(), home: home.home })}`)
+    }
+  }
 }
 
 export function createUpdater({
@@ -141,7 +180,7 @@ export function createUpdater({
       try {
         takeOver()
       } catch (error) {
-        log(`Couldn't switch to Legan runner ${staged.version}. This version goes on working and tries again at its next check: ${errorLine(error, { home: home.home })}`)
+        log(`Couldn't switch to Legan runner ${staged.version}. This version goes on working and tries again at its next check: ${errorLine(error, { secrets: home.secrets(), home: home.home })}`)
         known = staged.version
         staged = null
         return

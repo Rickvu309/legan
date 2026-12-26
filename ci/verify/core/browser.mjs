@@ -3,11 +3,17 @@ import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CHROME_ARGS, chromeStopper, findChrome } from '../../../app/scripts/chrome.mjs'
+import { countRequests } from '../../ops/release/budget.mjs'
 import { heavySlot } from '../../../app/scripts/heavy-slot.mjs'
+import { addressesOf, nameOf, readList } from '../../products.mjs'
 import { cookiesOf, FAMILY_COOKIE, SESSION_COOKIE } from './session.mjs'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
-const familyDomain = origin => new URL(origin).hostname.replace(/^(task|factory)\./, '')
+const APP_NAMES = new Set(readList(join(import.meta.dirname, '../../..')).products.flatMap(addressesOf).map(nameOf))
+const familyDomain = origin => {
+  const { hostname } = new URL(origin)
+  return APP_NAMES.has(nameOf(origin)) ? hostname.slice(hostname.indexOf('.') + 1) : hostname
+}
 const SIGNED_OUT_COOKIE = '__Host-legan_signed_out'
 
 const KEYS = {
@@ -103,6 +109,7 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
     const requests = new Map()
     const inflight = new Map()
     cdp.on('Network.requestWillBeSent', ({ requestId, request, type }) => {
+      if (/^https?:/.test(request.url)) countRequests(request.url)
       if (type !== 'EventSource' && !/[?&]wait=1(?:&|$)/.test(request.url)) inflight.set(requestId, Date.now())
       if (/\/api\//.test(request.url) && request.method !== 'GET') requests.set(requestId, `${request.method} ${shortPath(request.url)}`)
     })

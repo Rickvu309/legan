@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentAccount, Computer, MachineRepository, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
+import type { AgentAccount, Computer, Hub, MachineRepository, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
 import { readinessOf } from './readiness.ts'
 import { readTarget, type Choice, type Facts } from './target.ts'
 
@@ -22,8 +22,8 @@ function read({ computer = {}, block = null, about = 'computer', choice = CHOSEN
   return { ...found, blocked: state.blocked, fixes: found.rows.filter(one => one.state === 'fix').map(one => one.id), states: Object.fromEntries(found.rows.map(one => [one.id, one.state])), value: (id: string) => found.rows.find(one => one.id === id)?.value }
 }
 
-const COMPUTER = ['machine_unsupported', 'machine_offline', 'machine_paused', 'runner_outdated', 'repo_missing'] as const
-const ACCOUNT = ['account_expired', 'account_signed_out', 'account_changed', 'account_disconnected', 'machine_offline', 'machine_paused', 'machine_unsupported', 'machine_revoked', 'agent_missing', 'agent_outdated', 'sandbox_unavailable', 'proxy_off'] as const
+const COMPUTER = ['machine_unsupported', 'machine_offline', 'machine_paused', 'runner_outdated', 'repo_missing', 'computer_folder'] as const
+const ACCOUNT = ['account_expired', 'account_signed_out', 'account_changed', 'account_disconnected', 'machine_offline', 'machine_paused', 'machine_unsupported', 'machine_revoked', 'agent_missing', 'agent_outdated', 'sandbox_unavailable', 'proxy_off', 'account_folder', 'computer_folder'] as const
 
 test('a row says to fix something exactly when the server refuses the build', () => {
   const cases: Case[] = [
@@ -43,6 +43,8 @@ test('what the server refuses is on the row that names it', () => {
   assert.deepEqual(read({ block: 'repo_missing', computer: { repos: [] } }).fixes, ['repository'])
   assert.deepEqual(read({ block: 'account_signed_out', about: 'account' }).fixes, ['account'])
   assert.deepEqual(read({ block: 'sandbox_unavailable', about: 'account' }).fixes, ['sandbox'])
+  assert.deepEqual(read({ block: 'computer_folder' }).fixes, ['computer'])
+  assert.deepEqual([read({ block: 'account_folder', about: 'account' }).fixes, read({ block: 'account_folder', about: 'account' }).value('account')], [['account'], 'Claude Code uses a wrong folder'])
   const paused = (state: AgentAccount['state']) => {
     const both = { block: { reason: 'machine_paused' as const, text: 'No.' }, warning: null }
     const mine = { block: { ...both.block, about: 'account' as const }, warning: null }
@@ -142,4 +144,29 @@ test('nothing is called ready or broken before the server has answered, or when 
 test('a person who may not build reads that first, then what is left to set up', () => {
   for (const one of [{}, { computer: { repos: [held({ checks: [] })] } }]) assert.equal(read({ ...one, mayBuild: false }).says, 'Building isn’t open for your account yet. Everything it needs is set up.')
   assert.equal(read({ block: 'machine_paused', mayBuild: false }).says, 'Building isn’t open for your account yet. One thing to fix before then.')
+})
+
+test('the setup names a hub, and says when it doesn’t answer or can’t be used', () => {
+  const HUB = 'claude/hub/m9'
+  const through = account({ id: HUB, source: HUB, method: 'hub', label: 'the hub on Desktop' })
+  const row = (reason: string | null) => {
+    const one = { block: reason ? { reason: reason as WorkBlock['reason'], about: 'account' as const, text: 'No.' } : null, warning: null }
+    const answer: WorkTargets = { repository: REPO, computers: [{ id: 'm1', block: null, warning: null, accounts: { [HUB]: one } }], accounts: { [HUB]: one } }
+    return read({ choice: { ...CHOSEN, account: HUB }, facts: { accounts: [through], answer } }).rows.find(found => found.id === 'account')!
+  }
+  assert.deepEqual([row(null).state, row(null).value], ['good', 'Claude Code, through the hub on Desktop'])
+  assert.deepEqual([row('hub_off').state, row('hub_off').value, row('hub_off').fix?.command], ['fix', 'Its hub doesn’t answer', '~/.legan/bin/legan hub on'])
+  assert.match(row('hub_left').fix?.text ?? '', /^Studio Mac doesn’t use the hub on Desktop now\. Connect Studio Mac to the hub in Router/)
+  assert.match(row('hub_no_account').fix?.text ?? '', /^The hub on Desktop has no account for Claude Code\. Turn on or add one/)
+})
+
+test('the setup says what a hub costs, before what Legan can’t see', () => {
+  const HUB = 'claude/hub/m9'
+  const through = account({ id: HUB, source: HUB, method: 'hub', label: 'the hub on Desktop' })
+  const hub: Hub = { id: 'm9', machine: 'm9', on: true, address: '100.64.0.9:47820', version: null, accounts: [{ id: 'k', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'j1', machine: 'm1', name: 'Studio Mac', state: 'joined', refusal: null, lastUsedAt: null }] }
+  const free = { block: null, warning: null }
+  const answer: WorkTargets = { repository: REPO, computers: [{ id: 'm1', ...free, accounts: { [HUB]: free } }], accounts: { [HUB]: free } }
+  const note = (hubBecause?: 'no_sign_in') => read({ choice: { ...CHOSEN, account: HUB, ...(hubBecause && { hubBecause }) }, facts: { computers: [studio(), studio({ id: 'm9', name: 'Desktop' })], accounts: [through], hubs: [hub], answer } }).note
+  assert.match(note()!, /^The hub on Desktop uses an API key, so your provider charges per use\. /)
+  assert.match(note('no_sign_in')!, /^None of your computers has a connected Claude Code account, so this runs through the hub on Desktop\. It uses an API key, so your provider charges per use\. /)
 })

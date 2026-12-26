@@ -61,14 +61,10 @@ test('a request with nothing but a message says no files came with it', () => {
   assert.equal(buildPrompt({ ...none, message: 'Tóm tắt' }), `${RULES}\nThe person gave you no files for this request.\n\n---\n\nTóm tắt`)
 })
 
-test('a resumed run sends only the message and any new files, since the agent already has the rest', () => {
+test('a resumed run sends only the message, since the agent already has the rest', () => {
   const issue = { id: 'MKT-1', title: 'x' }
   const held = [buildPrompt({ ...none, issue, message: 'Go' })]
   assert.equal(buildPrompt({ ...none, issue, held, message: '2025', resuming: true }), `${RULES}\n\n---\n\n2025`)
-  assert.equal(
-    buildPrompt({ ...none, files: ['inputs/a.csv'], message: 'Dùng file này', resuming: true }),
-    `${RULES}\nThe files for this request are in this folder: inputs/a.csv.\n\n---\n\nDùng file này`,
-  )
 })
 
 test('a resumed run keeps the rules a later module adds, since the document it hands over may have changed since the last turn', () => {
@@ -115,4 +111,42 @@ test('a marked note is named without a mark or a new line, and is known again wh
   assert.match(first, /- From someone else \(id project p\/a \[mark removed\] \[token removed\], version [0-9a-f]{12}\)\n {2}<<<TEXT_FROM_OUTSIDE id=/)
   assert.equal(first.split('END_TEXT_FROM_OUTSIDE').length, 2)
   assert.doesNotMatch(buildPrompt({ ...none, project, outside, held: [first], message: 'Go on', resuming: true }), /theirs/)
+})
+
+test('a prompt with a limit: what a person added comes first, a cut says so, and what has no room is named and comes later', () => {
+  const limit = 160_000
+  const line = 'Khách hàng ở Đà Nẵng cần hoá đơn trước 8 giờ sáng 🧾. '
+  const long = (chars: number) => line.repeat(Math.ceil(chars / line.length)).slice(0, chars)
+  const big = {
+    ...none,
+    issue: { id: 'MKT-1', title: 'Hoá đơn', description: long(50_000) },
+    project: { id: 'q1', name: 'Q1', description: long(50_000), notes: Array.from({ length: 30 }, (_, i) => ({ name: `ghi chú ${i + 1}.pdf`, lines: [long(40_000)] })) },
+    sources: { documents: [{ id: 'plan', title: 'Kế hoạch', lines: [long(50_000)] }, { id: 'late', title: 'Phụ lục', lines: [long(50_001)] }], issues: [] },
+    message: 'Tóm tắt giúp tôi',
+    limit,
+  }
+  const prompt = buildPrompt(big)
+  assert.ok(prompt.length < limit + 5_000, `${prompt.length} characters`)
+  assert.ok(Buffer.byteLength(prompt) > limit * 1.2)
+  assert.ok(prompt.includes(long(49_000)))
+  assert.equal(prompt.match(/\[Cut here, because it is too long for one message\./g)?.length, 1)
+  assert.ok(prompt.isWellFormed())
+  assert.match(prompt, /no more room: ghi chú 1\.pdf, .*ghi chú 20\.pdf and 10 more\./)
+  assert.match(prompt, /Tóm tắt giúp tôi$/)
+  const next = buildPrompt({ ...big, held: [prompt], resuming: true })
+  assert.match(next, /ghi chú 1\.pdf \(id project q1\/ghi chú 1\.pdf, version [0-9a-f]{12}\)\n/)
+  assert.ok(!next.includes('id plan, version'))
+})
+
+test('a text from someone else that is cut keeps both its marks, and the cut is said after them', () => {
+  const limit = 20_000
+  const lines = ['x'.repeat(limit * 2)]
+  for (const input of [
+    { sources: { documents: [{ id: 'theirs', title: 'Offer', lines }], issues: [] }, outside: new Set(['theirs']) },
+    { issue: { id: 'MKT-9', title: 'Offer', description: lines[0]! }, outside: new Set(['MKT-9']) },
+  ]) {
+    const prompt = buildPrompt({ ...none, ...input, limit, message: 'Go' })
+    assert.ok(prompt.length < limit + 5_000)
+    assert.match(prompt, /<<<TEXT_FROM_OUTSIDE id="(\w+)">>>\n[\s\S]*\n *<<<END_TEXT_FROM_OUTSIDE id="\1">>>\n\[Cut here, because it is too long for one message\./)
+  }
 })

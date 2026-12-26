@@ -1,3 +1,4 @@
+import '../../runner/test/made-up-homes.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
@@ -55,11 +56,12 @@ test('the repository starts with one passing and one failing check, and a clone 
 })
 
 const outcomes = { good: [0, 0], bad: [0, 1], break: [1, 0], tamper: [0, 0], nothing: [0, 1], ask: [0, 1], commit: [0, 0], slow: [0, 0], leak: [0, 0] }
-for (const [step, [tests, lowStock]] of Object.entries(outcomes)) {
-  test(`${step}: the agent reports success and the checks exit ${tests} and ${lowStock}`, t => {
-    const b = bench(t)
+const shared = bench(test)
+for (const [i, [step, [tests, lowStock]]] of Object.entries(outcomes).entries()) {
+  test(`${step}: the agent reports success and the checks exit ${tests} and ${lowStock}`, () => {
+    const b = shared
     const before = checkoutState(b.checkout)
-    const { path } = worktree(b)
+    const { path } = worktree(b, i + 1)
     const done = agent(b, path, work(step))
     assert.equal(done.status, 0, done.stderr)
     assert.equal(last(done).type, 'done')

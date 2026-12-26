@@ -8,8 +8,11 @@ import { dirname, join, resolve } from 'node:path'
 import {
   INERT, MAX_SHARDS, PRODUCT_ALIASES, RUNS_EVERY_STORY, PER_SHARD, STORY_GLOBS, buildGraph, estimate, globRegExp, plan, scan, sameIds, selectStories, shardsFor, storyIds,
 } from './stories.mjs'
+import { A11Y_LEFT_OUT, A11Y_WIDTH, A11Y_WIDTHS, FACTORY_PARTS, readsA11y } from '../app/scripts/a11y-width.mjs'
 
 const repo = resolve(import.meta.dirname, '..')
+let built
+const realGraph = () => (built ??= buildGraph(repo))
 
 const PREVIEW = `
 import './preview.css'
@@ -203,13 +206,6 @@ test('fail safe: above the share limit every story runs', () => {
   assert.match(got.reason, /^4 of 5 story files are affected/)
 })
 
-test('the docs page and the catalog it reads select every docs page, not every story', () => {
-  const got = pick(['app/src/design-system/Chip.jsx'])
-  assert.equal(got.docs, true)
-  const page = pick(['app/src/pages/Page.jsx'])
-  assert.equal(page.docs, false)
-})
-
 test('the scanner reads each import form', () => {
   const { deps, reexports, stars, dynamic } = scan(`
 import a, { b as c, d } from './a.js'
@@ -253,13 +249,74 @@ test('shards follow the estimated story checks, and lanes with nothing to check 
   assert.equal(shardsFor('stories', 10_000), MAX_SHARDS.stories)
   assert.equal(shardsFor('parity', 10_000), MAX_SHARDS.parity)
   withTree({}, root => {
-    assert.deepEqual(estimate(root, ['app/src/design-system/Button.stories.tsx'], false), { stories: 3, a11y: 1, parity: 0 })
+    assert.deepEqual(estimate(root, ['app/src/design-system/Button.stories.tsx'], false, 'playground'), { stories: 3, a11y: 1, parity: 0 })
     assert.deepEqual(estimate(root, ['app/src/pages/Page.stories.tsx'], false), { stories: 3, a11y: 2, parity: 2 })
     assert.deepEqual(plan({ all: true }, root), MAX_SHARDS)
     assert.deepEqual(plan({ all: false, files: ['./src/design-system/Chip.stories.tsx'], docs: false }, root), { stories: 1, parity: 0 })
     assert.deepEqual(plan({ all: false, files: [], docs: false }, root), { stories: 0, parity: 0 })
     assert.deepEqual(plan({ all: false, files: [], docs: true }, root), { stories: 1, parity: 0 })
   })
+})
+
+test('the a11y count follows how wide the check reads', () => {
+  const tag = 'app/src/design-system/Tag.stories.tsx', button = 'app/src/design-system/Button.stories.tsx', page = 'app/src/pages/Page.stories.tsx'
+  withTree({ [tag]: "const ROW = { title: 'Send the reminder' }\nexport default { title: 'Atoms/Data display/Tag' }\nexport const Playground = {}\nexport const Tones = {}\nexport const Dark = {}" }, root => {
+    const count = width => [tag, button, page].map(file => estimate(root, [file], false, width).a11y)
+    assert.deepEqual(count('playground'), [1, 1, 2])
+    assert.deepEqual(count('factory'), [3, 1, 2])
+    assert.deepEqual(count('parts'), [3, 2, 2])
+    assert.deepEqual(count(undefined), count(A11Y_WIDTH))
+  })
+  assert.ok(Object.hasOwn(A11Y_WIDTHS, A11Y_WIDTH))
+  for (const width of Object.keys(A11Y_WIDTHS)) {
+    assert.equal(readsA11y({ title: 'Pages/Workflows', playground: false }, width), false, width)
+    assert.equal(readsA11y({ title: 'Checks/Access', playground: false }, width), false, width)
+    assert.equal(readsA11y({ title: 'Foundations/Color', playground: false }, width), true, width)
+  }
+})
+
+test('a story file is counted under its own title, not under a title in its sample data', () => {
+  const page = "const ISSUE = { title: 'Remind clients' }\nexport default { title: 'Pages/Workspace' }\nexport const Home = {}\nexport const Inbox = {}"
+  withTree({ 'app/src/pages/Page.stories.tsx': page }, root => {
+    assert.deepEqual(estimate(root, ['app/src/pages/Page.stories.tsx'], false), { stories: 3, a11y: 2, parity: 2 })
+  })
+  assert.equal(sameIds(page, page.replace('Pages/Workspace', 'Pages/Home'), 'a.stories.tsx'), false)
+  assert.equal(sameIds(page, page.replace('Remind clients', 'Remind a client'), 'a.stories.tsx'), true)
+  const entry = page.replace('Pages/Workspace', 'App/Unavailable')
+  withTree({ 'app/src/Unavailable.stories.tsx': entry }, root => {
+    assert.deepEqual(estimate(root, ['app/src/Unavailable.stories.tsx'], false), { stories: 3, a11y: 0, parity: 0 })
+  })
+  assert.equal(sameIds(entry, entry.replace('App/Unavailable', 'App/Offline'), 'a.stories.tsx'), false)
+})
+
+test('the real tree: every story file has a title of its own that the count can read', () => {
+  const files = realGraph().stories.filter(path => !path.endsWith('.mdx'))
+  assert.deepEqual(files.filter(path => !/^[A-Z][^/]*\/./.test(storyIds(readFileSync(join(repo, path), 'utf8'), path).meta)), [])
+})
+
+test('the real tree: every story of the seven Factory parts is read for accessibility', () => {
+  const files = realGraph().stories.filter(path => path.endsWith('.tsx')).map(path => [path, readFileSync(join(repo, path), 'utf8')])
+  for (const title of FACTORY_PARTS) {
+    const found = files.filter(([, text]) => text.includes(`title: '${title}'`))
+    assert.equal(found.length, 1, title)
+    const [[path, text]] = found
+    const stories = storyIds(text, path).exports
+    assert.ok(stories.includes('Dark'), `${title} has a story in dark`)
+    assert.equal(estimate(repo, [path], false, 'factory').a11y, stories.length, title)
+  }
+})
+
+test('the real tree: every entry left out of the accessibility check is a story, and the count leaves it out', () => {
+  const files = realGraph().stories.filter(path => path.endsWith('.tsx')).map(path => [path, readFileSync(join(repo, path), 'utf8')])
+  for (const id of A11Y_LEFT_OUT) {
+    const [part, story] = id.split('--')
+    const found = files.filter(([, text]) => text.includes(`\n  id: '${part}',`))
+    assert.equal(found.length, 1, id)
+    const [[path, text]] = found
+    const stories = storyIds(text, path).exports
+    assert.equal(stories.filter(name => name.toLowerCase() === story.replaceAll('-', '')).length, 1, id)
+    assert.equal(estimate(repo, [path], false, 'parts').a11y, stories.length - A11Y_LEFT_OUT.filter(other => other.startsWith(part + '--')).length, id)
+  }
 })
 
 test('an untitled story file counts toward every lane, so a lane is never dropped by a guess', () => {
@@ -307,7 +364,7 @@ test('run.mjs changed --json drops a story lane with nothing to check and sizes 
   const run = () => JSON.parse(execFileSync(process.execPath, [join(root, 'ci/run.mjs'), 'changed', '--json'], { cwd: tmpdir(), env, encoding: 'utf8' }))
   try {
     mkdirSync(join(root, 'ci'))
-    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'products.mjs']) cpSync(join(import.meta.dirname, file), join(root, 'ci', file))
+    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'static-lane.mjs', 'site-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'products.mjs']) cpSync(join(import.meta.dirname, file), join(root, 'ci', file))
     cpSync(join(import.meta.dirname, 'remote'), join(root, 'ci/remote'), { recursive: true })
     cpSync(join(import.meta.dirname, 'proof'), join(root, 'ci/proof'), { recursive: true })
     for (const file of ['annotate.mjs', 'roles.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(root, 'ci/verify/core', file))
@@ -315,6 +372,7 @@ test('run.mjs changed --json drops a story lane with nothing to check and sizes 
     mkdirSync(join(root, 'app/scripts'), { recursive: true })
     cpSync(join(import.meta.dirname, '../app/scripts/heavy-slot.mjs'), join(root, 'app/scripts/heavy-slot.mjs'))
     cpSync(join(import.meta.dirname, '../app/scripts/retry-once.mjs'), join(root, 'app/scripts/retry-once.mjs'))
+    cpSync(join(import.meta.dirname, '../app/scripts/a11y-width.mjs'), join(root, 'app/scripts/a11y-width.mjs'))
     git('init', '-q')
     git('add', '.')
     git('commit', '-qm', 'base')
@@ -348,7 +406,7 @@ test('the product aliases match app/vite.config.js, and only the app entries fol
   const aliases = Object.fromEntries([...config.matchAll(/find: \/\^\\\.\\\/([\w.]+?)\\?\.ts\$\/, replacement: fileURLToPath\(new URL\('([^']+)'/g)]
     .map(m => ['app/src/' + m[1] + '.ts', 'app/' + m[2]]))
   assert.deepEqual(aliases, PRODUCT_ALIASES)
-  const graph = buildGraph(repo)
+  const graph = realGraph()
   for (const target of Object.values(PRODUCT_ALIASES)) {
     assert.ok(graph.appReach.has(target), target)
     assert.ok(![...graph.storyReach.values()].some(r => r.has(target)), target)

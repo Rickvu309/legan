@@ -12,10 +12,10 @@ import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, Select, Settings
 import { Page, confirmDialog } from './kit.tsx'
 import { useDates } from './dates.ts'
 import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
-import { installedView } from './accountStates.ts'
+import { installedView } from '../../lib/accounts/accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
 import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
-import { OtherComputers } from './otherComputers.tsx'
+import { HubReach, OtherComputers } from './otherComputers.tsx'
 import { Readable } from './readable.tsx'
 import { failureOf } from './remoteChannels.ts'
 
@@ -119,7 +119,7 @@ function AgentRow({ computer, id, builds }: { computer: Computer; id: AgentId; b
   const windows = isWindows(computer)
   const installed = installedView(computer, id, account ?? null, { builds: builds || windows, buildsHere: !windows, ready: windows ? () => '' : says?.ready })
   return (
-    <SettingsRow className="pc-detail" icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
+    <SettingsRow className="pc-detail" data-part={problem?.endsWith('_folder') ? `folder:${id}` : undefined} icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
       description={problem ? readiness(computer, id).text : installed.note}>
       {problem
         ? <State tone={online ? 'pending' : 'neutral'}>{problemWords(problem)}</State>
@@ -265,7 +265,7 @@ function Sharing({ computer }: DetailProps) {
   )
 }
 
-const SECTIONS: readonly ComponentType<DetailProps>[] = [ComputerAccounts]
+const SECTIONS: readonly ComponentType<DetailProps>[] = [ComputerAccounts, HubReach]
 const BUILD_SECTIONS: readonly ComponentType<DetailProps>[] = [Repositories, ComputerAccounts, Sharing, OtherComputers]
 
 function NothingYet() {

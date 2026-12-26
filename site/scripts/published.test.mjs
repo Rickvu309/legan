@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
+import { buildPage } from './pages.mjs'
 import { EVERYTHING, markGaps, pagesFor, PUBLISHED, withLegalTag } from './published.mjs'
+import { readTimes } from './times.mjs'
 
 const pages = [
   { file: 'index.html', path: '/', unless: 'home', html: () => 'the present page' },
@@ -38,6 +40,26 @@ test('a part of a page waits for its own line, and nothing of it is left before'
   assert.throws(() => pagesFor([{ file: 'a.html', html: () => '<div data-when="hub">Two.</div>' }], { hub: false }), /Only a section, a paragraph or a span can wait/)
 })
 
+const times = Object.fromEntries(Object.entries(await readTimes()).map(([key, time]) => [`time:${key}`, time]))
+const dayExists = text => {
+  const day = new Date(`${text} UTC`)
+  return !Number.isNaN(day.getTime()) && day.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) === text
+}
+
+for (const file of ['privacy.html', 'terms.html']) test(`${file} as it is published shows the date of its text once, and that day exists`, () => {
+  const values = { home: '/', login: '/login', nav: '', legal: '', ...times }
+  const [{ html }] = pagesFor([{ file, html: () => buildPage(file, { css: '', font: { url: '' }, values }) }], { ...PUBLISHED, legal: true }, { draft: true })
+  const shown = html.split('<!--').map((part, i) => i ? part.split('-->').slice(1).join('-->') : part).join('')
+  const dates = [...shown.matchAll(/<p>Date of this text: ([^<]*)\.<\/p>/g)].map(([, date]) => date)
+  assert.equal(dates.length, 1, `${file} shows ${dates.length} lines "Date of this text: <day> <month> <year>."`)
+  assert.ok(dayExists(dates[0]), `${file} is dated ${JSON.stringify(dates[0])}, which is no day of the calendar written like 5 May 2026`)
+})
+
+test('a day counts as a date only when the calendar has it and it is written in full', () => {
+  for (const day of ['25 December 2026', '1 May 2026', '29 February 2028']) assert.ok(dayExists(day), day)
+  for (const day of ['31 April 2026', '29 February 2026', '32 May 2026', '25 Decembre 2026', '25 December', '2026-12-25', '[OWNER: date]', '']) assert.ok(!dayExists(day), day)
+})
+
 test('Privacy and Terms can open before the hub, and then say nothing about it', () => {
   for (const file of ['privacy.html', 'terms.html']) {
     const source = readFileSync(join(import.meta.dirname, '../src', file), 'utf8')
@@ -62,9 +84,43 @@ test('Privacy says that the number of a chat goes after the days the server keep
   assert.doesNotMatch(section, /until the account|without a time limit/)
 })
 
-test('Privacy says what the log of a hub names and when it goes', () => {
+test('Privacy says which calls a hub records, what its log names, and when all of it goes', () => {
   const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
-  for (const fact of [/ log on that computer[^.]*computer[^.]*account[^.]*result/, /no limit in days/, /goes when you remove Legan/]) assert.match(source, fact)
+  for (const fact of [
+    /a record for \{\{time:hubRecord\}\} of each call that a model began to answer\./,
+    /turn the hub off, the last records stay until it is on again/,
+    / log on that computer[^.]*computer[^.]*account[^.]*time[^.]*result of each request to a model that the hub took/,
+    /notes requests the hub turned away, and why/,
+    /no limit in days/,
+    /records, the totals and the log all go when you remove Legan[^.]*another Legan account connects it/,
+  ]) assert.match(source, fact)
+})
+
+test('Privacy says what is stored when a job stops because of a hub', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  assert.match(source, /<span data-when="hub"> If a job stops because of a hub, we store why, and when/)
+})
+
+test('Privacy says which test cases a chat in Factory has read', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const block = source.split('\n').find(line => line.includes('<strong>What the agent did.</strong>')) ?? ''
+  assert.match(block, /For each chat in Factory we also store which test cases the agent has read, also when it read their steps in a work order\./)
+})
+
+test('Privacy says what is stored about “Read your workspace” once the conversation opens', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const [held, open] = [false, true].map(conversation => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, conversation }, { draft: true })[0].html)
+  assert.doesNotMatch(held, /Read your workspace|read your workspace/)
+  for (const fact of [
+    /turn “Read your workspace” off, we store when, until you turn it on again\./,
+    /For each answer we store whether Legan could read your workspace for it\. That stays until your account is deleted, also if you delete the answer\./,
+  ]) assert.match(open, fact)
+})
+
+test('Privacy says which finished steps stay after an account is deleted, for the days the server keeps them', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const stays = source.slice(source.indexOf('<p>Some things stay after that:</p>')).split('</ul>')[0]
+  assert.match(stays, /deleted the original of a mail, for up to \{\{time:finishedStep\}\}\. Each has the id of the mail and a scrambled mark of its original, but no address and no text\./)
 })
 
 test('Privacy says how to delete a message once notices open, and the rest once the conversation opens', () => {
@@ -84,9 +140,31 @@ test('Privacy names notices by mail only once they open, and its sentence on mai
   const [held, open] = [false, true].map(shownWith)
   assert.ok(held.includes('which is sign-in codes, replies with their files, and answers to senders we did not accept. It keeps'))
   assert.ok(open.includes('which is sign-in codes, replies with their files, and answers to senders we did not accept, and also notices, if you choose to get them by mail. It keeps'))
-  for (const fact of [/mark of its unsubscribe link/, /copies of mailed replies and notices/]) {
+  for (const fact of [/mark of its unsubscribe link, what the link turns off, and the time\. We keep that until your account is deleted/, /copies of mailed replies and notices/]) {
     assert.doesNotMatch(held, fact)
     assert.match(open, fact)
+  }
+})
+
+test('Privacy says nothing about an AI address you add until that is open to everyone', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const says = sources => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, sources }, { draft: true })[0].html.split('an AI address').length - 1
+  assert.deepEqual([says(false), says(true)], [0, 2])
+})
+
+test('Privacy names what the daily note stores only once it opens', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const [held, open] = [false, true].map(dailyNote => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, dailyNote }, { draft: true })[0].html)
+  assert.doesNotMatch(held, /daily note/)
+  assert.match(open, /If you turn on the daily note, we store the time you chose, the day it was last due, and when we last wrote you one\./)
+})
+
+test('Privacy names the buttons in Telegram only once they open', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const shownWith = telegramButtons => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, telegramButtons }, { draft: true })[0].html
+  for (const fact of [/has buttons, we store scrambled marks of them, and what your press changed/, /what your press changed can stay until your account is deleted/, /Telegram also sees which button you press/]) {
+    assert.doesNotMatch(shownWith(false), fact)
+    assert.match(shownWith(true), fact)
   }
 })
 
@@ -95,6 +173,15 @@ test('only the sign-in page is told that Privacy and Terms are open, and only wh
   assert.equal(withLegalTag('login.html', html, { legal: true }), '<head>\n  <title>Legan</title>\n  <meta name="legan-legal" content="on">\n</head>')
   assert.equal(withLegalTag('login.html', html, { legal: false }), html)
   for (const page of ['index.html', 'choose.html']) assert.equal(withLegalTag(page, html, { legal: true }), html)
+})
+
+test('Privacy names the link that tries failed work again, and what it stores, only once it opens', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const shownWith = mailTryAgain => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, mailTryAgain }, { draft: true })[0].html
+  for (const fact of [/scrambled mark of that link\. We delete the mark when you delete the notice/, /started it again with the link in a mail, we store the email address of your account\./]) {
+    assert.doesNotMatch(shownWith(false), fact)
+    assert.match(shownWith(true), fact)
+  }
 })
 
 test('the check build opens everything, and no Worker ships it', () => {

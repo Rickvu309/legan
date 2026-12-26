@@ -1,13 +1,13 @@
 import type { AgentChat, AgentProfile, AgentRun, AgentSession, Automation, AutomationRun, Channels, ChannelMessage, Computer, ComputerSettings, ThisComputer } from './agents.ts'
 import type { DeckTemplate, DeletedDocument, Doc, DocumentGuideline, DocumentTemplate, DocumentVersion, DocumentViewChoice, HomeDocumentView, LibraryItem } from './documents.ts'
 import type {
-  AgentAccount, Blueprint, FactoryComment, FactoryPhase, FactorySuggestion, FactoryViews, Feedback, FeedbackTheme, GuidanceNote, Requirement, SpecProposal, SpecRevision, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkReview,
+  AgentAccount, Blueprint, CheckTry, FactoryComment, FactoryPhase, FactorySuggestion, FactoryViews, Feedback, FeedbackTheme, GuidanceNote, Requirement, SpecProposal, SpecRevision, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkReview,
 } from './factory.ts'
 import type { Hub } from './hub.ts'
 import type { AccessRequest, Favorite, Initiative, Invite, Label, LabelGroup, LabelMeta, OrgPerson, OrgView, Person, Project, Sidebar, Team, Workspace } from './org.ts'
 import type { AiSource } from './router.ts'
 import type { AuditEntry, Connection, DeviceSession, ImportJob, Invoice, Settings } from './settings.ts'
-import type { ActivityItem, InboxItem, InboxView, Issue, IssueFilePreview, IssuesList, IssueTemplate, ListView, ProjectsView, Review, SavedView, SearchView, TeamActivityEntry, Update, UpdateDraft, ViewsView, WorkView } from './work.ts'
+import type { ActivityItem, InboxItem, InboxView, Issue, IssuesList, IssueTemplate, ListView, ProjectsView, Review, SavedView, SearchView, TeamActivityEntry, Update, UpdateDraft, ViewsView, WorkView } from './work.ts'
 
 export type SyncedRecords = {
   people: Person
@@ -50,6 +50,7 @@ export type SyncedRecords = {
   specProposals: SpecProposal
   guidanceNotes: GuidanceNote
   workDeliveries: WorkDelivery
+  checkTries: CheckTry
   agentAccounts: AgentAccount
   hubs: Hub
   aiSources: AiSource
@@ -91,7 +92,6 @@ export type SyncedValues = {
 export type SyncedMaps = {
   activity: ActivityItem[]
   homeDocumentViews: HomeDocumentView
-  issueFiles: IssueFilePreview
   orgPeople: OrgPerson
   accessRequests: AccessRequest
   automationRuns: AutomationRun[]
@@ -109,7 +109,7 @@ export type SyncedKinds = { [K in keyof SyncedRecords]: 'records' } & { [K in ke
 export type SyncedState = { [K in keyof SyncedRecords]: SyncedRecords[K][] } & { [K in keyof SyncedValues]: SyncedValues[K] } & { [K in keyof SyncedMaps]: Record<string, SyncedMaps[K]> }
 
 export type FactoryKey =
-  | 'requirements' | 'blueprints' | 'factoryRevisions' | 'workOrders' | 'workAttempts' | 'workReviews' | 'specProposals' | 'guidanceNotes' | 'workDeliveries' | 'agentAccounts'
+  | 'requirements' | 'blueprints' | 'factoryRevisions' | 'workOrders' | 'workAttempts' | 'workReviews' | 'specProposals' | 'guidanceNotes' | 'workDeliveries' | 'checkTries' | 'agentAccounts'
   | 'factoryPhases' | 'factoryComments' | 'factorySuggestions' | 'testCases' | 'testRuns' | 'testResults' | 'feedback' | 'feedbackThemes' | 'factoryViews'
 
 export type UnseededKey = 'agentModel' | 'documentView' | 'projectsView' | 'initiativesView' | 'viewsView' | 'agentRuns' | 'computers' | 'hubs' | 'aiSources' | 'documentVersions' | FactoryKey

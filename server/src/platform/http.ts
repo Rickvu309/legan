@@ -23,7 +23,7 @@ export class HttpError extends Error {
   }
 }
 
-const UNSUBSCRIBE_PATH = '/api/bot/unsubscribe'
+const MAIL_PAGES = new Set(['/api/bot/unsubscribe', '/api/bot/again'])
 
 const RUNNER_PATHS = '/api/runner/'
 const MUTATING = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
@@ -39,7 +39,7 @@ function browserMutationGuard({ ownOrigins, taskOrigin, edgeSecret }: Config): M
     c.set('pageOrigin', spokenFor ?? listed ?? taskOrigin)
     if (!MUTATING.has(c.req.method) || /^Bearer\s+\S/i.test(c.req.header('authorization') ?? '')) return next()
     if (origin === undefined && c.req.header('cookie') === undefined) return next()
-    if (c.req.method === 'POST' && c.req.path === UNSUBSCRIBE_PATH) return next()
+    if (c.req.method === 'POST' && MAIL_PAGES.has(c.req.path)) return next()
     if (!listed || (spokenFor && listed !== spokenFor)) throw new HttpError(403, 'origin_refused', 'This request must come from the Legan site.')
     const type = (c.req.header('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
     if (!BODY_TYPES.has(type)) throw new HttpError(415, 'unsupported_content_type', 'Send the request as JSON, or as multipart for an upload.')
@@ -152,6 +152,7 @@ export function createApp(modules: readonly Module[], platform: Platform): Hono<
   app.use(edgeGuard(platform.config.edgeSecret))
   app.use(browserMutationGuard(platform.config))
   app.use(responseCompression())
+  app.use((c, next) => /^[^?]*%00/.test(c.req.url) ? Promise.resolve(fail(c, 404, 'not_found', 'Nothing is here.')) : next())
 
   const api = new Hono<Env>()
   api.get('/health', async c => {

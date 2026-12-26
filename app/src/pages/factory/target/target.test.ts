@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentAccount, Computer, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
-import { accountName, accountOptions, computerOptions, explainBlock, lastTarget, readTarget, usualChoice, usualTarget, type Choice, type Facts } from './target.ts'
+import type { AgentAccount, AiSource, Computer, Hub, HubAccount, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
+import { createCalls } from '../calls.ts'
+import { accountName, accountOptions, addressOptions, modelOptions, computerOptions, explainBlock, hubAccounts, lastTarget, picked, readTarget, usualChoice, usualTarget, type Choice, type Facts } from './target.ts'
 
 const REPO = 'github.com/acme/app'
 const FINE = { block: null, warning: null }
@@ -32,6 +33,10 @@ test('what the server refuses is refused here, in the person’s words, with the
   assert.equal(says(block('machine_offline', 'account'))[0], 'account_unknown')
   assert.equal(says(block('machine_paused', 'account'))[0], 'account_paused')
   assert.equal(says(block('sandbox_unavailable', 'account'))[0], 'account_sandbox')
+  assert.equal(says(block('runner_outdated', 'account'))[0], 'account_runner')
+  assert.equal(says(block('runner_outdated', 'computer'))[0], 'runner_outdated')
+  assert.deepEqual(says(block('account_folder', 'account')), ['account_folder', 'Claude Code on Workstation keeps its settings in a folder that also holds other files, so Legan doesn’t use it there.'])
+  for (const [about, name] of [['computer', 'Studio Mac'], ['account', 'Workstation']] as const) assert.equal(says(block('computer_folder', about))[1], `A folder setting on ${name} names a folder that also holds other files, so Legan starts nothing there.`)
   assert.deepEqual(says(block('repo_missing', 'computer', 'The folder is gone from this computer.')), ['repo_problem', 'acme/app on Studio Mac can’t be used. The folder is gone from this computer.'])
   assert.equal(says(block('timed_out', 'computer'))[1], 'The server’s words.')
 })
@@ -44,6 +49,19 @@ test('every command can be pasted as it is, and a sandbox that can’t start lea
   assert.equal(fix('account_signed_out', 'account').command, '~/.legan/bin/legan account login claude')
   assert.equal(fix('account_signed_out', 'account', 'Windows 11').command, '& "$env:USERPROFILE\\.legan\\bin\\legan.cmd" account login claude')
   for (const about of ['computer', 'account'] as const) assert.deepEqual(fix('sandbox_unavailable', about, 'Ubuntu 24.04').action, { does: 'open_computers', label: 'How to fix', at: 'commands' })
+  for (const [reason, at] of [['account_folder', 'folder:codex'], ['computer_folder', 'folder']] as const) assert.deepEqual(explainBlock(block(reason, 'account').block, { ...names, agent: 'codex' }).fix, { text: 'Settings shows which folder to change.', action: { does: 'open_computers', label: 'How to fix', at } }, 'the row of the agent that names the folder')
+})
+
+test('on a computer with both programs, a block on an account leads to the row of its own program', () => {
+  const both = { computers: [studio], accounts: [account('a-claude', 'studio'), { ...account('a-codex', 'studio'), agent: 'codex' as const }] }
+  for (const [reason, part] of [['account_folder', 'folder'], ['account_signed_out', 'account'], ['account_expired', 'account'], ['account_changed', 'account'], ['account_disconnected', 'account']] as const) {
+    const stopped = block(reason, 'account')
+    const from = facts({ computers: [{ id: 'studio', ...FINE, accounts: { 'a-claude': stopped, 'a-codex': stopped } }], accounts: { 'a-claude': stopped, 'a-codex': stopped } }, both)
+    for (const [agent, label] of [['claude', 'Claude Code'], ['codex', 'Codex']] as const) {
+      const { blocked } = readTarget(from, REPO, choose('studio', `a-${agent}`))
+      assert.deepEqual([blocked?.reason, blocked?.fix.action?.at, blocked?.says.includes(label)], [reason, `${part}:${agent}`, true], `${reason}, ${agent}`)
+    }
+  }
 })
 
 test('nothing counts as ready before the server answered, or after it could not be asked', () => {
@@ -145,4 +163,145 @@ test('when the server’s rule asks which account to use, the page asks too and 
   const asks = (over: Partial<Facts['answer'] & object>) => ({ ...ONE, answer: { ...ONE.answer!, ...over, usual: choose(null, null) } })
   const choice = usualChoice(asks({}), REPO, choose('studio', 'a-studio'))
   assert.deepEqual([choice, reason(asks({}), choice)], [choose('studio', null), 'account_not_chosen'])
+})
+
+const GATEWAY: AiSource = { id: 'asrc_one', machine: 'studio', agent: 'claude', name: 'Team gateway', kind: 'key', host: 'ai.example.net', model: 'big-model', source: 'asrc_one/1', state: 'ready' }
+const refusal = (text: string) => ({ block: { reason: 'source_missing' as const, about: 'account' as const, text }, warning: null })
+const withAddress = (here: WorkTargets['accounts'][string] | null, usual: Choice | null = null, changes: Partial<Facts> = {}) => {
+  const more = here && { asrc_one: here }
+  return facts({ computers: [{ id: 'studio', ...FINE, accounts: { ...more } }], accounts: { ...more }, usual } as Partial<WorkTargets>, { computers: [studio], accounts: [], addresses: [GATEWAY], ...changes })
+}
+
+test('an address chosen for builds, or saved on the work order, is found by its name, says who pays, and builds without a sign-in', () => {
+  const signedOut = computer('studio', 'Studio Mac', { agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null, problem: 'signed_out' }] })
+  const from = withAddress(FINE, { machine: 'studio', account: 'asrc_one', model: 'big-model' }, { computers: [signedOut] })
+  const choice = usualChoice(from, REPO, null)
+  assert.deepEqual(choice, choose('studio', 'asrc_one'))
+  const { account, blocked } = readTarget(from, REPO, choice)
+  assert.deepEqual([blocked, account?.address], [null, { name: 'Claude Code, Team gateway', pays: 'Charged per use', model: 'big-model' }])
+  assert.deepEqual(modelOptions(account), [{ value: null, name: 'big-model' }])
+  assert.deepEqual(usualTarget(from, REPO, null), choose('studio', 'asrc_one'))
+})
+
+test('the server’s answer decides whether an address can build, and the way on never asks for a sign-in', () => {
+  const { reason, says, fix } = readTarget(withAddress(refusal('“Team gateway” is off. Turn it on in Settings, Computers, Studio Mac.')), REPO, choose('studio', 'asrc_one')).blocked!
+  assert.deepEqual([reason, says], ['address_blocked', '“Team gateway” is off. Turn it on in Settings, Computers, Studio Mac.'])
+  assert.deepEqual([fix.command, fix.action?.does, fix.action?.at, fix.also?.does], [undefined, 'open_computers', 'source', 'choose_account'])
+})
+
+test('an address that was removed says so as an address', () => {
+  for (const from of [withAddress(null), withAddress(null, null, { addresses: [] })]) {
+    const { says, fix } = readTarget(from, REPO, choose('studio', 'asrc_one')).blocked!
+    assert.deepEqual([says, fix.action?.does], ['The AI address you chose is no longer on your computers.', 'choose_account'])
+  }
+})
+
+test('an address is never filled in by itself, and the accounts keep their order', () => {
+  assert.deepEqual(usualChoice(withAddress(FINE), REPO, null), choose('studio', null))
+  assert.deepEqual(usualChoice(withAddress(FINE), REPO, choose('studio', 'asrc_one')), choose('studio', null))
+  const both = { ...facts({ accounts: { 'a-desk': FINE, 'a-studio': FINE, asrc_one: FINE } }), addresses: [GATEWAY] }
+  assert.deepEqual(accountOptions(both, 'studio'), accountOptions(facts({}), 'studio'))
+  assert.deepEqual(addressOptions(both, null).map(one => one.account.id), ['asrc_one'])
+})
+
+test('a model never goes along to an address or away from one, and stays between two accounts of one program', () => {
+  const other = { ...GATEWAY, id: 'asrc_two', source: 'asrc_two/1' }
+  const from = { ...facts({}), addresses: [GATEWAY, other] }
+  const model = (before: string, after: string) => picked(from, REPO, { machine: 'studio', account: before, model: 'opus' }, { account: after }).model
+  assert.deepEqual([model('a-studio', 'asrc_one'), model('asrc_one', 'a-studio'), model('asrc_one', 'asrc_two')], [null, null, null])
+  assert.equal(model('a-studio', 'a-desk'), 'opus')
+  assert.equal(picked(from, REPO, choose('studio', 'a-studio'), { model: 'sonnet' }).model, 'sonnet')
+})
+
+test('an address the server doesn’t know is not listed', () => {
+  assert.deepEqual(addressOptions(withAddress(null), 'studio'), [])
+})
+
+const HUB = 'claude/hub/desk'
+const hub = (more: Partial<Hub> = {}): Hub => ({ id: 'desk', machine: 'desk', on: true, address: '100.64.0.9:47820', version: null, accounts: [], callers: [{ join: 'j1', machine: 'studio', name: 'Studio Mac', state: 'joined', refusal: null, lastUsedAt: null }], ...more })
+const withHub = (at: ReturnType<typeof block> | typeof FINE | null, signIns: AgentAccount[] = [account('a-studio', 'studio')], signIn: ReturnType<typeof block> | typeof FINE = FINE, one = hub()) => facts({
+  computers: [{ id: 'studio', ...FINE, accounts: { ...Object.fromEntries(signIns.map(one => [one.id, signIn])), ...(at && { [HUB]: at }) } }, { id: 'desk', ...block('repo_missing', 'computer'), accounts: {} }],
+  accounts: { ...Object.fromEntries(signIns.map(one => [one.id, signIn])), ...(at && { [HUB]: at }) },
+}, { accounts: [...signIns, ...hubAccounts([one], [studio, desk])], hubs: [one] })
+
+test('a hub is one more account in the list, by its own name, and builds with the program’s default model', () => {
+  const options = accountOptions(withHub(FINE), 'studio')
+  assert.deepEqual(options.map(one => [one.account.id, accountName(one.account), one.computer?.id]), [['a-studio', 'Claude Code Max', 'studio'], [HUB, 'Claude Code, through the hub on Workstation', 'studio']])
+  assert.deepEqual(modelOptions(options[1]!), [{ value: null, name: 'Claude Code default' }])
+  const state = readTarget(withHub(FINE), REPO, choose('studio', HUB))
+  assert.deepEqual([state.blocked, state.sends, state.account?.account.id], [null, null, HUB])
+})
+
+test('a hub that can’t be used blocks the build with the reason and the way out', () => {
+  const blocked = (at: Parameters<typeof withHub>[0], choice = choose('studio', HUB)) => readTarget(withHub(at), REPO, choice).blocked!
+  const off = blocked(block('hub_off', 'account'))
+  assert.deepEqual([off.reason, off.says, off.fix.command], ['hub_off', 'The hub on Workstation doesn’t answer.', '~/.legan/bin/legan hub on'])
+  const left = blocked(block('hub_left', 'account'))
+  assert.deepEqual([left.reason, left.says, left.fix.action?.does], ['hub_left', 'Studio Mac doesn’t use the hub on Workstation now.', 'choose_account'])
+  const empty = blocked(null)
+  assert.deepEqual([empty.reason, empty.says, empty.fix.action?.does], ['hub_no_account', 'The hub on Workstation has no account for Claude Code.', 'choose_account'])
+  assert.deepEqual(blocked(block('hub_no_account', 'account')), empty)
+  assert.equal(blocked(block('agent_missing', 'account')).says, 'Claude Code isn’t installed on Studio Mac.')
+  assert.equal(accountOptions(withHub(null), null).find(one => one.account.id === HUB)?.blocked?.reason, 'hub_no_account')
+})
+
+test('a hub the server doesn’t list has no account, isn’t used by the chosen computer, or isn’t used at all', () => {
+  const said = (one: Hub, machine: string | null) => {
+    const { blocked } = accountOptions(withHub(null, undefined, FINE, one), machine).find(option => option.account.id === HUB)!
+    return [blocked?.reason, blocked?.says, blocked?.fix.text]
+  }
+  const nobody = hub({ callers: hub().callers.map(caller => ({ ...caller, state: 'refused' as const })) })
+  const empty = ['hub_no_account', 'The hub on Workstation has no account for Claude Code.', 'Turn on or add one on the hub’s computer, or choose another account.']
+  assert.deepEqual([said(hub(), 'studio'), said(hub(), null)], [empty, empty])
+  assert.deepEqual(said(nobody, 'studio'), ['hub_left', 'Studio Mac doesn’t use the hub on Workstation now.', 'Connect Studio Mac to the hub in Router, or choose another account.'])
+  assert.deepEqual(said(nobody, null), ['hub_unused', 'No Mac or Linux computer uses the hub on Workstation now.', 'Connect one to the hub in Router, or choose another account.'])
+})
+
+test('a hub that exists moves nobody’s builds, and one that the rule or the person chose stays', () => {
+  const expired = block('account_expired', 'account')
+  assert.deepEqual(usualChoice(withHub(FINE), REPO, null), choose('studio', 'a-studio'))
+  assert.deepEqual(usualChoice(withHub(FINE, undefined, expired), REPO, null), choose('studio', 'a-studio'))
+  assert.equal(usualChoice(withHub(FINE, []), REPO, null).account, null)
+  const ruled = withHub(FINE)
+  ruled.answer!.usual = choose('studio', HUB)
+  assert.deepEqual(usualTarget(ruled, REPO, null), choose('studio', HUB))
+  assert.deepEqual(usualChoice(withHub(FINE), REPO, choose('studio', HUB)), choose('studio', HUB))
+})
+
+test('a model never goes along to a hub or away from one, and a hub builds with the program’s default', () => {
+  const model = (before: string, after: string) => picked(withHub(FINE), REPO, { machine: 'studio', account: before, model: 'opus' }, { account: after }).model
+  assert.deepEqual([model('a-studio', HUB), model(HUB, 'a-studio')], [null, null])
+})
+
+test('a hub that was removed is an account that is gone', () => {
+  assert.equal(reason(facts({}), choose('studio', HUB)), 'account_removed')
+})
+
+const KEY: HubAccount = { id: 'key', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }
+const LOCAL: HubAccount = { ...KEY, id: 'local', kind: 'local' }
+const PAYS = 'It uses an API key, so your provider charges per use.'
+
+test('a build through a hub says what it costs, and first why when Legan chose the hub', async () => {
+  const said = async (accounts: HubAccount[], hubBecause?: 'no_sign_in' | 'no_sign_in_there') => {
+    const from = withHub(FINE, [], FINE, hub({ accounts }))
+    const answer = { chosen: { agent: 'claude', source: HUB, label: 'the hub on Workstation', model: null, machine: 'studio', account: HUB, reason: 'default_agent', because: 'has_repository', ...(hubBecause && { hubBecause }) }, waiting: null, refused: null }
+    from.answer!.usual = await createCalls(async <T>() => answer as T).usualTarget(REPO)
+    return readTarget(from, REPO, usualChoice(from, REPO, null)).price
+  }
+  assert.equal(await said([KEY], 'no_sign_in'), `None of your computers has a connected Claude Code account, so this runs through the hub on Workstation. ${PAYS}`)
+  assert.equal(await said([KEY], 'no_sign_in_there'), `Studio Mac has no connected Claude Code account, so this runs through the hub on Workstation. ${PAYS}`)
+  assert.equal(await said([LOCAL], 'no_sign_in'), 'None of your computers has a connected Claude Code account, so this runs through the hub on Workstation.')
+  assert.equal(await said([KEY]), 'The hub on Workstation uses an API key, so your provider charges per use.')
+})
+
+test('a hub that the person chose says only its price, a local model says nothing, and the list has the price', () => {
+  const read = (accounts: HubAccount[], at: Parameters<typeof withHub>[0] = FINE) => {
+    const from = withHub(at, undefined, FINE, hub({ accounts }))
+    return [readTarget(from, REPO, choose('studio', HUB)).price, accountOptions(from, 'studio').find(one => one.account.id === HUB)!.through?.pays]
+  }
+  assert.deepEqual(read([KEY]), ['The hub on Workstation uses an API key, so your provider charges per use.', 'Charged per use'])
+  assert.deepEqual(read([KEY, LOCAL]), ['When the hub on Workstation uses an API key, your provider charges per use.', 'May be charged per use'])
+  assert.deepEqual(read([LOCAL]), [null, null])
+  assert.equal(read([KEY], block('hub_off', 'account'))[0], null)
+  assert.equal(readTarget(withHub(FINE, undefined, FINE, hub({ accounts: [KEY] })), REPO, choose('studio', 'a-studio')).price, null)
 })

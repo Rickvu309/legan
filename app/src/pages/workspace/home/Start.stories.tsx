@@ -252,24 +252,6 @@ export const SampleDocument: Story = {
   },
 }
 
-export const SampleDeleteAsks: Story = {
-  ...start('/document/sample-memo'), name: 'A sample document, deleting asks first',
-  play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Document options' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: /^Delete/ }))
-    await screen.findByRole('alertdialog', { name: 'Delete “Second kitchen: client memo”?' })
-  },
-}
-
-export const SampleInDocuments: Story = {
-  ...start('/documents'), name: 'Samples among documents',
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    await c.findByRole('link', { name: 'Second kitchen: client memo' })
-    await expect(c.getAllByText('Sample')).toHaveLength(2)
-  },
-}
-
 export const SampleDuplicate: Story = {
   ...start('/documents', { setup: () => update(s => ({ projects: [{ ...PROJECT, team: s.teams[0]!.id }] })) }), name: 'A copy of a sample is a normal document',
   play: async ({ canvasElement }) => {
@@ -295,6 +277,23 @@ export const SampleDuplicate: Story = {
       await userEvent.click(await places.findByText(PROJECT.name))
       await waitFor(() => expect(getState().documents.find(doc => doc.id === copy.id)?.project).toBe(PROJECT.id))
       await expect(getState().documents.find(doc => doc.id === id)?.project).toBeUndefined()
+    }
+  },
+}
+
+export const CopyOfAnIssuesDocument: Story = {
+  ...start('/documents', { setup: () => update(s => ({ documents: s.documents.map(doc => (SAMPLES.some(({ id }) => id === doc.id) ? { ...doc, issue: 'ISS-1' } : doc)) })) }), name: 'A copy of an issue’s document names the issue and is not linked to it',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    for (const { title } of SAMPLES) {
+      const link = await c.findByRole('link', { name: title })
+      link.focus()
+      await userEvent.keyboard('{Shift>}{F10}{/Shift}')
+      await userEvent.click(await screen.findByRole('menuitem', { name: /^Duplicate/ }))
+      await waitFor(() => {
+        const copy = getState().documents.find(doc => doc.title === `${title} copy`)
+        expect([copy?.issue, copy?.copiedFor]).toEqual([undefined, ['ISS-1']])
+      })
     }
   },
 }

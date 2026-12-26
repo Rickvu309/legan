@@ -1,39 +1,50 @@
+import './made-up-homes.mjs'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { watchAccounts } from '../accounts.mjs'
 import { createApi } from '../api.mjs'
+import { closeCodex, openCodex } from '../codex-app.mjs'
 import { alive as listed, legan } from '../home.mjs'
 import { createRunner } from '../runner.mjs'
+import { tailnetOf } from '../tailscale.mjs'
 import { fakeBackend } from './fake-backend.mjs'
 import { fakeClaude, fakeCodex } from './fake-agents.mjs'
 import { bootedAt, macStart } from './mac-starts.mjs'
+import { REMOVE } from './remove.mjs'
 
-const REMOVE = { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }
 const folder = mkdtempSync(join(tmpdir(), 'legan-runner-test-'))
 process.on('exit', () => rmSync(folder, REMOVE))
+
+export const NO_TAILSCALE = join(folder, 'no-tailscale')
 
 export async function setup(t, { backend: options = {}, ...runnerOptions } = {}) {
   const dir = mkdtempSync(join(folder, 't-'))
   const backend = await fakeBackend({ holdMs: 200, ...options })
-  const commands = { claude: fakeClaude(dir), codex: fakeCodex(dir), gh: join(dir, 'no-gh') }
+  const programs = join(dir, 'programs')
+  mkdirSync(programs)
+  const commands = { claude: fakeClaude(dir), codex: fakeCodex(dir, programs), gh: join(dir, 'no-gh') }
   const home = legan(join(dir, 'home'))
   const runners = []
   withEnv(t, { CLAUDE_CONFIG_DIR: join(dir, 'own-settings') })
   t.after(async () => {
     await Promise.all(runners.map(r => r.close()))
-    await backend.close()
-    rmSync(dir, REMOVE)
+    try { await backend.close() } finally {
+      await codexEnded(commands.codex)
+      giveBack(t)
+      await rm(dir, REMOVE)
+    }
   })
   const config = await pair(backend, home)
   return {
-    dir, backend, commands, home, config,
+    dir, programs, backend, commands, home, config,
     start(options = {}) {
       const lines = []
       const runner = createRunner({
         home, api: createApi({ ...config, log: line => lines.push(line) }), commands, log: line => lines.push(line),
-        killGraceMs: 500, heartbeatMs: 300, retryMs: [50, 100, 200], pollRetryMs: [50, 100, 200], ...runnerOptions, ...options,
+        killGraceMs: 500, codexEndsMs: 500, heartbeatMs: 300, retryMs: [50, 100, 200], pollRetryMs: [50, 100, 200], network: tailnetOf('https://legan.example', NO_TAILSCALE), ...runnerOptions, ...options,
       })
       runners.push(runner)
       const ended = runner.run()
@@ -50,9 +61,23 @@ export async function pair(backend, home) {
   return config
 }
 
+export async function codexEnded(command) {
+  await closeCodex(command, 5000)
+  openCodex(command)
+}
+
+const lent = new WeakMap()
+function giveBack(t) {
+  for (const [key, value] of lent.get(t)?.entries() ?? []) if (value === undefined) delete process.env[key]; else process.env[key] = value
+  lent.delete(t)
+}
+
 export function withEnv(t, env) {
+  const before = lent.get(t) ?? new Map()
+  for (const key of Object.keys(env)) if (!before.has(key)) before.set(key, process.env[key])
   Object.assign(process.env, env)
-  t.after(() => { for (const key of Object.keys(env)) delete process.env[key] })
+  lent.set(t, before)
+  t.after(() => giveBack(t))
 }
 
 export function gated(t, dir) {
@@ -93,6 +118,10 @@ export function pidIn(file) {
   const pids = pidsIn(readFileSync(file, 'utf8'))
   if (pids.length !== 1) throw new Error(`${file} names ${pids.length} processes, not one`)
   return pids[0]
+}
+export function grantees(file) {
+  const { stdout } = spawnSync('icacls', [file], { encoding: 'utf8' })
+  return [...stdout.replace(file, '').matchAll(/^\s*(?:[^\s\\]+\\)?([^:\r\n]+):\(/gm)].map(m => m[1].trim().toLowerCase())
 }
 export const types = events => events.map(e => e.type)
 

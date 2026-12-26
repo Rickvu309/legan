@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { inQuiet, isMorning, isZone, localAt, minuteOf, morningOf, nextLook, restWaitsFor } from './day.ts'
+import { inQuiet, isMorning, isZone, localAt, minuteOf, morningOf, nextLook, noteDay, restWaitsFor, takesOver } from './day.ts'
 
 const quiet = (from: string, to: string) => ({ from: minuteOf(from), to: minuteOf(to) })
 
@@ -34,4 +34,35 @@ test('on the two days the clock changes the looks still reach 8:00 local time', 
     assert.equal(seen[0], eight)
   }
   assert.deepEqual([isZone('Europe/Paris'), isZone('Nowhere/Town')], [true, false])
+})
+
+const taken = (from: string, to: string, times: string[]) => times.filter(time => takesOver(quiet(from, to), minuteOf(time)))
+
+test('a note takes the place of the morning message until two hours after quiet hours end', () => {
+  assert.deepEqual(taken('21:00', '07:00', ['00:30', '07:00', '08:00', '09:00', '09:01', '17:00', '23:00']), ['00:30', '07:00', '08:00', '09:00'])
+  assert.deepEqual(taken('21:00', '05:00', ['08:00', '08:01']), ['08:00'], 'never two messages at 8:00')
+  assert.deepEqual(taken('21:00', '10:00', ['10:00', '12:00', '12:01']), ['10:00', '12:00'])
+  assert.deepEqual(taken('12:00', '14:00', ['08:00', '15:00']), ['08:00'])
+})
+
+test('every minute of a day the clock changes, a note is due from its time until one hour later at most', t => {
+  const { DateTimeFormat } = Intl
+  const made = new Map<string, Intl.DateTimeFormat>()
+  t.mock.method(Intl, 'DateTimeFormat', function (...asked: ConstructorParameters<typeof DateTimeFormat>) {
+    const key = JSON.stringify(asked)
+    const format = made.get(key) ?? new DateTimeFormat(...asked)
+    made.set(key, format)
+    return format
+  })
+  for (const [from, day] of [['2026-03-28T12:00:00Z', '2026-03-29'], ['2026-10-24T12:00:00Z', '2026-10-25'], ['2026-06-09T12:00:00Z', '2026-06-10']] as const) {
+    for (const at of ['00:00', '01:30', '02:00', '02:30', '03:00', '08:00', '23:30']) {
+      const due = Array.from({ length: 40 * 60 }, (_, i) => new Date(Date.parse(from) + i * 60_000)).filter(now => noteDay(now, 'Europe/Paris', minuteOf(at)) === day)
+      const first = due[0]
+      assert.ok(first && due.length >= 60, `${day} ${at}: ${due.length} minutes`)
+      for (const now of due) {
+        const past = (localAt(now, 'Europe/Paris').minute - minuteOf(at) + 1440) % 1440
+        assert.ok(past < 60 || now.getTime() - first.getTime() < 60 * 60_000, `${day} ${at}: ${now.toISOString()}`)
+      }
+    }
+  }
 })

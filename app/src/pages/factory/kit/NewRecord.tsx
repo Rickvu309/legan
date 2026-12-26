@@ -44,15 +44,17 @@ export type NewRecordOptions<E extends Fields> = {
   extra: E
   chosen?: Partial<E>
   carried?: string
+  carriedText?: string
+  keptAt?: DraftKey
   send: (input: Input, extra: E) => Promise<Made>
   close: () => void
 }
 
-export function useNewRecord<E extends Fields>({ kind, project, extra, chosen, carried = '', send, close }: NewRecordOptions<E>) {
-  const [key] = useState(() => draftKey(kind, project))
+export function useNewRecord<E extends Fields>({ kind, project, extra, chosen, carried = '', carriedText = '', keptAt, send, close }: NewRecordOptions<E>) {
+  const [key] = useState(() => keptAt ?? draftKey(kind, project))
   const [draft, setDraft] = useState<Draft<E>>(() => {
     const kept = draftAt<E>(key)
-    return kept ? { ...kept, title: kept.title || carried, extra: { ...extra, ...kept.extra, ...chosen } } : { title: carried, text: '', project, requestId: newRequestId(kind.toLowerCase()), extra: { ...extra, ...chosen } }
+    return kept ? { ...kept, title: kept.title || carried, extra: { ...extra, ...kept.extra, ...chosen } } : { title: carried, text: carriedText, project, requestId: newRequestId(kind.toLowerCase()), extra: { ...extra, ...chosen } }
   })
   const [given, setGiven] = useState<Fields>(() => ({ ...extra, ...chosen }))
   const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle')
@@ -71,9 +73,9 @@ export function useNewRecord<E extends Fields>({ kind, project, extra, chosen, c
   const made = useRef(false)
   useEffect(() => {
     if (made.current) return
-    const empty = (!draft.title.trim() || draft.title === carried) && !draft.text.trim() && isBlank(draft.extra, given)
+    const empty = (!draft.title.trim() || draft.title === carried) && (!draft.text.trim() || draft.text === carriedText) && isBlank(draft.extra, given)
     saveDraft(key, empty ? '' : JSON.stringify(draft))
-  }, [key, draft, given, carried])
+  }, [key, draft, given, carried, carriedText])
 
   const set = (fields: Partial<Omit<Draft<E>, 'requestId' | 'extra'>>) => {
     setDraft(d => ({ ...d, ...fields, ...(fields.project !== undefined && fields.project !== d.project && { requestId: newRequestId(kind.toLowerCase()) }) }))

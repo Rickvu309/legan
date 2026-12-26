@@ -67,7 +67,9 @@ test('a long text is cut to the part around the hit', async t => {
 
 test('what an answer was given to read is in no search and in no export', async t => {
   const c = await searching(t)
-  await c.handle.record(c.db, c.accountId, { ...legan, key: 'said', kind: 'message', text: 'All is well.', content: { files: [], given: ['SEC-9'] } })
+  await c.handle.record(c.db, c.accountId, { ...legan, key: 'said', kind: 'message', text: 'All is well.', content: { files: [], behind: ['SEC-9'] } })
+  await c.db.query(`update bot_entries set content = content || '{"given": ["SEC-9"]}'`)
+  assert.doesNotMatch(JSON.stringify(await c.history()), /SEC-9/)
   const saved = await (await c.app.request('/api/bot/export', { headers: c.headers })).text()
   assert.deepEqual([await c.texts('SEC-9'), await c.texts('well'), saved.includes('SEC-9')], [[], ['All is well.'], false])
 })
@@ -122,6 +124,8 @@ test('only the signed-in person searches their conversation, and a wrong request
   assert.equal((await c.page(`around=${id}`, other.headers)).status, 404)
   assert.equal((await c.find('private', null, {})).status, 401)
   for (const [words, code] of [[' ', 'no_words'], ['\0', 'no_words'], ['a'.repeat(201), 'invalid_search'], [7, 'invalid_search']] as const) assert.deepEqual([(await c.find(words)).status, (await c.find(words)).code], [400, code])
+  const long = await c.find('a'.repeat(5000))
+  assert.deepEqual([long.status, long.code], [413, 'invalid_search'])
   assert.equal((await c.find('private', 'nowhere')).code, 'invalid_cursor')
   for (const query of ['after=nowhere', `around=${id}&before=1-1`]) assert.equal((await c.page(query)).status, 400, query)
 })
@@ -159,6 +163,6 @@ test('among 7,000 messages the answer still comes, also when half of them are fr
     await c.find(words)
     const took = performance.now() - from
     t.diagnostic(`${words}: ${Math.round(took)} ms`)
-    assert.ok(took < 5000, `${words}: ${took} ms`)
+    assert.ok(took < 1000, `${words}: ${took} ms`)
   }
 })

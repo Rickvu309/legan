@@ -31,7 +31,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version-file: .node-version
+          node-version: '24'
       - id: map
         env:
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
@@ -49,17 +49,23 @@ jobs:
           echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
 
   static:
+    name: static (${{ matrix.part }})
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'static')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.changes.outputs.lanes).static }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-app
-      - run: node ci/run.mjs static
+      - run: exec node ci/run.mjs static --only "$PART"
         env:
+          PART: ${{ matrix.part }}
           NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
-          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN || '' }}
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ vars.NX_CACHE != 'off' && (github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN) || '' }}
           LEGAN_CI_TESTS: ${{ toJSON(fromJSON(needs.changes.outputs.lanes).tests) }}
 
   ui:
@@ -75,7 +81,7 @@ jobs:
         with:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
-      - run: node ci/run.mjs ui
+      - run: exec node ci/run.mjs ui
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -105,7 +111,7 @@ jobs:
           key: ${{ runner.os }}-storybook-${{ hashFiles('app/bun.lock', 'app/.storybook/**') }}
           restore-keys: |
             ${{ runner.os }}-storybook-
-      - run: node ci/run.mjs storybook
+      - run: exec node ci/run.mjs storybook
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.storybook-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
@@ -142,7 +148,7 @@ jobs:
         with:
           name: storybook
           path: app/storybook-static
-      - run: node ci/run.mjs stories --shard "${{ matrix.shard }}/${{ strategy.job-total }}" --no-build
+      - run: exec node ci/run.mjs stories --shard "${{ matrix.shard }}/${{ strategy.job-total }}" --no-build
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -180,7 +186,7 @@ jobs:
         with:
           name: storybook
           path: app/storybook-static
-      - run: node ci/run.mjs parity --shard "${{ matrix.shard }}/${{ strategy.job-total }}" --no-build
+      - run: exec node ci/run.mjs parity --shard "${{ matrix.shard }}/${{ strategy.job-total }}" --no-build
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -203,10 +209,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-app
-      - run: node ci/run.mjs cli-unit
+      - run: exec node ci/run.mjs cli-unit
         env:
           NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
-          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN || '' }}
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ vars.NX_CACHE != 'off' && (github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN) || '' }}
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -225,7 +231,7 @@ jobs:
         with:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
-      - run: node ci/run.mjs cli:stories
+      - run: exec node ci/run.mjs cli:stories
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -234,10 +240,15 @@ jobs:
           retention-days: 1
 
   server:
+    name: server (${{ matrix.part }})
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'server')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.changes.outputs.lanes).server }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -251,21 +262,22 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-server-${{ hashFiles('server/bun.lock', 'runner/bun.lock') }}
+          key: ${{ runner.os }}-bun-server-${{ hashFiles('server/bun.lock') }}
           restore-keys: |
             ${{ runner.os }}-bun-server-
       - run: bun install --frozen-lockfile --cwd server
-      - if: hashFiles('runner/bun.lock') != ''
-        run: bun install --frozen-lockfile --cwd runner
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'
+      - if: matrix.part == 'static' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/.bun/install/cache
           key: ${{ steps.bun-cache.outputs.cache-primary-key }}
-      - run: node ci/run.mjs server
+      - if: matrix.part != 'static'
+        run: exec node ci/run.mjs server --shard "${{ matrix.part }}"
+      - run: exec node ci/run.mjs server:static
+        if: matrix.part == 'static'
         env:
           NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
-          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN || '' }}
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ vars.NX_CACHE != 'off' && (github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN) || '' }}
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -273,11 +285,58 @@ jobs:
           path: ci-shaky
           retention-days: 1
 
+  runner:
+    name: runner (${{ matrix.part }})
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'runner')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - id: content
+        run: |
+          trees=$(git rev-parse HEAD:runner HEAD:shared/router.ts HEAD:app/src/pages/factory/review/OnlineChecks.tsx HEAD:server/src/modules/runs/index.ts HEAD:.node-version HEAD:.bun-version HEAD:ci/runner-tests.mjs)
+          echo "hash=$(sha256sum <<< "$trees" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - id: passed
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: runner-passed
+          key: runner-passed-${{ runner.os }}-${{ runner.arch }}-${{ matrix.part }}-of-${{ strategy.job-total }}-${{ steps.content.outputs.hash }}
+      - if: steps.passed.outputs.cache-hit != 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - if: steps.passed.outputs.cache-hit != 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+          no-cache: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+      - if: steps.passed.outputs.cache-hit != 'true' && hashFiles('runner/bun.lock') != ''
+        run: bun install --frozen-lockfile --cwd runner
+      - if: steps.passed.outputs.cache-hit != 'true'
+        run: exec node ci/run.mjs runner --shard ${{ matrix.part }}/${{ strategy.job-total }}
+      - if: steps.passed.outputs.cache-hit != 'true'
+        run: echo "run $GITHUB_RUN_ID passed this part" > runner-passed
+      - if: steps.passed.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: runner-passed
+          key: ${{ steps.passed.outputs.cache-primary-key }}
+
   site:
+    name: site (${{ matrix.part }})
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'site')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.changes.outputs.lanes).site }}
     env:
       CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
     steps:
@@ -292,7 +351,9 @@ jobs:
       - if: hashFiles('site/bun.lock') != ''
         run: bun install --frozen-lockfile --cwd site
       - run: bun install --frozen-lockfile --cwd server
-      - run: node ci/run.mjs site
+      - run: exec node ci/run.mjs site --only "$PART"
+        env:
+          PART: ${{ matrix.part }}
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -302,7 +363,7 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: site-failures
+          name: site-${{ matrix.part }}-failures
           path: ci-artifacts
           if-no-files-found: ignore
           retention-days: 7
@@ -322,7 +383,7 @@ jobs:
           playwright-version: ${{ env.PLAYWRIGHT }}
       - if: hashFiles('docs-site/bun.lock') != ''
         run: bun install --frozen-lockfile --cwd docs-site
-      - run: node ci/run.mjs docs
+      - run: exec node ci/run.mjs docs
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -357,7 +418,7 @@ jobs:
           playwright-version: ${{ env.PLAYWRIGHT }}
           cache-scope: app-server
       - run: bun install --frozen-lockfile --cwd server
-      - run: node ci/run.mjs journeys --only "$GROUP"
+      - run: exec node ci/run.mjs journeys --only "$GROUP"
         env:
           GROUP: ${{ matrix.group }}
       - if: failure()
@@ -386,7 +447,7 @@ jobs:
         with:
           cache-scope: app-server
       - run: bun install --frozen-lockfile --cwd server
-      - run: node ci/run.mjs factory --only "$GROUP"
+      - run: exec node ci/run.mjs factory --only "$GROUP"
         env:
           GROUP: ${{ matrix.group }}
 
@@ -417,13 +478,13 @@ jobs:
         with:
           path: ~/.bun/install/cache
           key: ${{ steps.bun-cache.outputs.cache-primary-key }}
-      - run: node ci/run.mjs image
+      - run: exec node ci/run.mjs image
         env:
           NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
-          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN || '' }}
+          NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ vars.NX_CACHE != 'off' && (github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN) || '' }}
 
   install:
-    name: install (${{ matrix.os }})
+    name: install (${{ matrix.os }}, ${{ matrix.part }})
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'install')
     runs-on: ${{ matrix.os }}
@@ -431,7 +492,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04, macos-latest]
+        os: [ubuntu-latest, ubuntu-24.04]
+        part: [service, programs]
+        include:
+          - os: macos-latest
+            part: build
+          - os: macos-latest
+            part: rest
+          - os: macos-latest
+            part: tests-builds
+          - os: macos-latest
+            part: tests-rest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -448,20 +519,34 @@ jobs:
       - run: echo "LEGAN_CHECK_HOME=$HOME" >> "$GITHUB_ENV"
       - if: runner.os == 'Linux'
         run: |
-          sudo loginctl enable-linger "$USER"
+          sudo loginctl disable-linger "$USER"
+          sudo systemd-run --unit=legan-check-login --uid="$USER" --property=PAMName=login sleep infinity
           uid=$(id -u)
           for _ in $(seq 1 40); do [ -S "/run/user/$uid/bus" ] && break; sleep 0.5; done
+          if [ ! -S "/run/user/$uid/bus" ]; then
+            echo "::error::The login session gave no session bus at /run/user/$uid/bus within 20 seconds, so the install check can't start."
+            sudo systemctl status --no-pager --full legan-check-login.service "user@$uid.service" || true
+            sudo journalctl --no-pager -n 40 -u legan-check-login.service -u "user@$uid.service" -u systemd-logind.service || true
+            loginctl list-sessions --no-pager || true
+            exit 1
+          fi
           echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
           echo "LEGAN_CHECK_SYSTEMD=1" >> "$GITHUB_ENV"
-      - run: node ci/run.mjs install
+          echo "LEGAN_CHECK_LOGIN=legan-check-login" >> "$GITHUB_ENV"
+      - run: exec node ci/run.mjs install --only ${{ matrix.part }}
         env:
           LEGAN_CHECK_SUDO: '1'
 
   windows:
+    name: windows (${{ matrix.part }})
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'windows')
     runs-on: windows-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -471,7 +556,7 @@ jobs:
         with:
           bun-version-file: .bun-version
           no-cache: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
-      - run: node ci/run.mjs windows
+      - run: node ci/run.mjs windows --shard ${{ matrix.part }}/${{ strategy.job-total }}
 
   comments:
     runs-on: ubuntu-24.04
@@ -495,7 +580,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version-file: .node-version
+          node-version: '24'
       - env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -514,7 +599,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version-file: .node-version
+          node-version: '24'
       - run: node ci/pr-body.mjs --pr "$PR"
         env:
           GH_TOKEN: ${{ github.token }}
@@ -522,7 +607,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [changes, comments, title, pr-body, static, ui, storybook, stories, parity, cli-unit, cli, server, site, docs, image, journeys, factory, install, windows]
+    needs: [changes, comments, title, pr-body, static, ui, storybook, stories, parity, cli-unit, cli, server, runner, site, docs, image, journeys, factory, install, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -534,7 +619,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version-file: .node-version
+          node-version: '24'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: shaky-*
@@ -558,6 +643,7 @@ jobs:
           RESULT_CLI_UNIT: ${{ needs.cli-unit.result }}
           RESULT_CLI: ${{ needs.cli.result }}
           RESULT_SERVER: ${{ needs.server.result }}
+          RESULT_RUNNER: ${{ needs.runner.result }}
           RESULT_SITE: ${{ needs.site.result }}
           RESULT_DOCS: ${{ needs.docs.result }}
           RESULT_IMAGE: ${{ needs.image.result }}

@@ -8,7 +8,8 @@ import { main, readTask } from './remote.mjs'
 import { parseStep } from './verify/core/steps.mjs'
 import { machinesFor, publicSite, siteStepProblems, splitSteps } from './remote/site.mjs'
 import { REPEAT_CAP, copiesInput } from './remote/repeat.mjs'
-import { TASKS, checkTask, describeTask, laneArgs, planOf, scratchRef, serverTestPath, shardOf, storyPattern } from './remote/tasks.mjs'
+import { MOST_PARTS, TASKS, checkTask, describeTask, laneArgs, planOf, scratchRef, serverTestPath, shardOf, storyPattern } from './remote/tasks.mjs'
+import { MAX_SHARDS } from './stories.mjs'
 
 const JOURNEYS = ['sign-in', 'pages-draw']
 const scratch = mkdtempSync(join(tmpdir(), 'legan-remote-test-'))
@@ -70,11 +71,12 @@ test('a pattern that is not a regular expression or holds a newline is refused',
   assert.equal(storyPattern('^pages-(issues|inbox)--'), '^pages-(issues|inbox)--')
 })
 
-test('a shard is k/n with 1 <= k <= n <= 12', () => {
+test('a shard is k/n with 1 <= k <= n, up to the most parts a lane has in CI', () => {
   assert.equal(shardOf('1/3'), '1/3')
   assert.equal(shardOf('0/3'), null)
   assert.equal(shardOf('4/3'), null)
-  assert.equal(shardOf('1/13'), null)
+  for (const n of Object.values(MAX_SHARDS)) assert.equal(shardOf(`${n}/${n}`), `${n}/${n}`)
+  assert.equal(shardOf(`1/${MOST_PARTS + 1}`), null)
   assert.equal(shardOf('1/3; rm -rf /'), null)
 })
 
@@ -116,7 +118,8 @@ test('bench takes whole rounds and issues inside the limits, with defaults', () 
 })
 
 test('the plan names the browser and the packages each task needs, like the ci jobs', () => {
-  assert.deepEqual(planOf(checkTask({ task: 'server', options: {} })), { browser: false, install: ['server', 'runner'], label: 'server' })
+  assert.deepEqual(planOf(checkTask({ task: 'server', options: {} })), { browser: false, install: ['server'], label: 'server' })
+  assert.deepEqual(planOf(checkTask({ task: 'runner', options: {} })), { browser: false, install: ['runner'], label: 'runner' })
   assert.deepEqual(planOf(checkTask({ task: 'site', options: {} })).install, ['site', 'server'])
   assert.deepEqual(planOf(checkTask({ task: 'docs', options: {} })), { browser: true, install: ['docs-site'], label: 'docs' })
   assert.deepEqual(laneArgs(checkTask({ task: 'docs', options: {} })), ['ci/run.mjs', 'docs'])
@@ -160,7 +163,7 @@ test('plan writes the outputs the workflow reads, and a refusal writes the summa
   const summary = join(scratch, 'summary.md')
   const env = { REMOTE_OUT: join(scratch, 'out'), GITHUB_OUTPUT: outputs, GITHUB_STEP_SUMMARY: summary }
   assert.equal(await main('plan', { ...env, REMOTE_TASK: 'server', REMOTE_OPTIONS: '{"files":["src/a.test.ts"]}' }), 0)
-  assert.equal(readFileSync(outputs, 'utf8'), 'browser=false\ninstall=server runner\n')
+  assert.equal(readFileSync(outputs, 'utf8'), 'browser=false\ninstall=server\n')
   assert.equal(await main('plan', { ...env, REMOTE_TASK: 'stories', REMOTE_OPTIONS: '{"only":"("}' }), 2)
   assert.match(readFileSync(summary, 'utf8'), /### remote stories: refused\n\nCommit `unknown`\.\n- only must be a regular expression/)
   assert.equal(JSON.parse(readFileSync(join(scratch, 'out/summary.json'), 'utf8')).code, 2)

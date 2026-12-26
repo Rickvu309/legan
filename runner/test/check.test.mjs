@@ -135,6 +135,17 @@ test('a check that takes too long, or an agent that dies during it, still delive
   }
 })
 
+test('a check that takes too long says what the agent spent, and that it finished only when the agent printed its result', { skip: process.platform === 'win32' }, async t => {
+  const { backend, start } = await setup(t)
+  start({ checkMs: 900 })
+  for (const [prompt, spent] of [['[check] [cut]', [0.02, undefined, { haiku: { fresh: 5, cached: 11, written: 13, output: 7 } }]], ['[check] [cut-done]', [0.001, true, undefined]]]) {
+    const run = backend.queueRun({ prompt, folder: `cut-${spent[0]}` })
+    await backend.settled(run.id)
+    const end = backend.events(run.id).at(-1)
+    assert.deepEqual([end.type, end.unchecked, end.costUsd, end.finished, end.tokens?.total], ['done', true, ...spent], prompt)
+  }
+})
+
 test('a deck’s check shows as its own step, and a stop sends only the note, even beside an older report', async t => {
   const { backend, start } = await setup(t)
   start()
@@ -238,4 +249,16 @@ test('the slides’ check waits for a change to the slides that is still being s
   assert.ok(saved >= 0 && saved < seen.findIndex(e => e.label === 'Checking the slides against your files'))
   backend.askStop(run.id)
   await backend.settled(run.id)
+})
+
+test('the first line of a check that does not finish holds no part of a stored value', async t => {
+  const { backend, config, home, start } = await setup(t)
+  start({ checkMs: 1500 })
+  const run = backend.queueRun({ prompt: '[check]', folder: 'check-stored' })
+  await said(backend, run.id, 'Correcting.')
+  writeFileSync(join(home.tasks, 'check-stored', '.legan-check.md'), `${'.'.repeat(1000 - config.token.length / 2)}${config.token}${'.'.repeat(100)}`)
+  await backend.settled(run.id)
+  const { text, unchecked } = backend.events(run.id).at(-1)
+  assert.equal(unchecked, true)
+  assert.ok(!text.includes(config.token.slice(0, 8)))
 })

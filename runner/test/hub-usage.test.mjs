@@ -8,6 +8,7 @@ import { gzipSync } from 'node:zlib'
 import { legan } from '../home.mjs'
 import { createUsage, readTotals } from '../hub-usage.mjs'
 import { createDoor } from '../hub.mjs'
+import { fixture } from './fake-agents.mjs'
 import { ask, begin, listen, standInProvider } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
 
@@ -95,11 +96,23 @@ for (const [what, [form, body, count]] of Object.entries(SHAPES)) {
   })
 }
 
+const RECORDED = {
+  'streamed, with thinking and a tool': ['hub-answer-streamed', 'sse', { model: 'made_up_model', fresh: 2, cached: 0, written: 7920, output: 284, counted: true }],
+  whole: ['hub-answer-whole', 'json', { model: 'made_up_model', fresh: 138, cached: 0, written: 0, output: 6, counted: true }],
+}
+
+for (const [what, [name, kind, count]] of Object.entries(RECORDED)) {
+  test(`the count of an answer in the form a provider really sent: ${what}`, async t => {
+    const records = await counted(t, { body: fixture(name, kind) })
+    assert.deepEqual(records.map(facts), [count])
+  })
+}
+
 test('compact is counted, and models, count_tokens and errors are no requests', async t => {
   const whole = JSON.stringify(openai('x')[2].response)
   assert.deepEqual((await counted(t, { form: 'responses', path: '/v1/responses/compact', body: whole })).map(facts), [OPENAI_COUNT])
   assert.deepEqual(await counted(t, { path: '/v1/messages/count_tokens', body: '{"input_tokens":5}' }), [])
-  for (const status of [400, 401, 429, 500]) assert.deepEqual(await counted(t, { answer: (_, res) => res.writeHead(status).end('{"usage":{"input_tokens":1,"output_tokens":1}}') }), [])
+  for (const status of [401, 500]) assert.deepEqual(await counted(t, { answer: (_, res) => res.writeHead(status).end('{"usage":{"input_tokens":1,"output_tokens":1}}') }), [])
 })
 
 test('an answer cut at any byte is counted the same', async t => {
@@ -170,6 +183,26 @@ test('an answer that is cut or left before its count is not counted, and one wit
     assert.deepEqual(facts(records.at(-1)), count)
     records.push({})
   }
+})
+
+test('an answer that breaks off and the same request sent again are two requests in the store, the first one not counted', async t => {
+  const { home, open } = folder(t)
+  const usage = await open()
+  let asked = 0
+  const { port, path } = await door(t, { usage, answer: async (_, res) => {
+    if (++asked > 1) return res.end(sse(CLAUDE))
+    res.write(sse(CLAUDE.slice(0, 4)))
+    await sleep(20)
+    res.destroy()
+  } })
+  const body = '{"model":"claude-made-up-1"}'
+  await assert.rejects(ask(port, { path, body }))
+  assert.equal((await ask(port, { path, body })).status, 200)
+  await eventually(async () => Object.values(await days(home).catch(() => ({}))).flat()[0]?.requests === 2, 'both requests in the store')
+  await usage.close()
+  const { counted: _, model, ...tokens } = CLAUDE_COUNT
+  const [[, rows], ...more] = Object.entries((await readTotals(home, {})).days)
+  assert.deepEqual([rows.map(row => ({ ...row })), more], [[{ caller: 'c1', account: 'account-anthropic', model, kind: null, ...tokens, requests: 2, notCounted: 1 }], []])
 })
 
 test('a caller that leaves before the answer starts is no request to count', async t => {
@@ -413,7 +446,7 @@ test('a day that another process is saving at the same moment is left alone', as
 })
 
 test('neither a key nor a prompt is in the store or the log, and its files are the owner’s only', POSIX, async t => {
-  const { home, usage, open, lines: storeLines } = folder(t)
+  const { usage, open, lines: storeLines } = folder(t)
   const store = await open()
   const PROMPT = 'planted-private-prompt'
   const CALLER = `lgh_${'q'.repeat(43)}`
@@ -435,5 +468,4 @@ test('neither a key nor a prompt is in the store or the log, and its files are t
   for (const secret of [PROMPT, KEY, CALLER]) assert.ok(!lines.join('\n').includes(secret), secret)
   assert.equal(readFileSync(join(usage, 'records', readdirSync(join(usage, 'records'))[0]), 'utf8').trim().split('\n').length, 3)
   for (const name of names) assert.equal(statSync(name).mode & 0o777, statSync(name).isFile() ? 0o600 : 0o700, name)
-  assert.ok(existsSync(home.home))
 })

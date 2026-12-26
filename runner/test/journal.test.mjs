@@ -9,14 +9,14 @@ import { createApi, Unreachable } from '../api.mjs'
 import { probeAgents } from '../agents.mjs'
 import { alive } from '../home.mjs'
 import { calls, fakeAgent } from './fake-agents.mjs'
-import { CACHED, eventually, gated, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
+import { CACHED, eventually, gated, NO_TAILSCALE, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const seqs = events => events.map(e => e.seq)
 const range = n => Array.from({ length: n }, (_, i) => i + 1)
 
 function cli(ctx) {
-  const env = { ...process.env, LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex }
+  const env = { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex }
   const child = spawn(process.execPath, [CLI, 'start'], { env, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   child.stdout.on('data', d => { output += d })
@@ -171,7 +171,7 @@ test('while the server is unreachable, each streamed event is written to disk ab
   let back = false
   api.events = (...args) => {
     back ||= runner.runs.get(args[0])?.pending.length >= 300
-    return back ? events(...args) : Promise.reject(new Unreachable('outage'))
+    return back || !args[2].length ? events(...args) : Promise.reject(new Unreachable('outage'))
   }
   const { runner } = start({ home: counted, api, heartbeatMs: 60000 })
   const run = backend.queueRun({ prompt: '[drip]', folder: 'outage-1' })

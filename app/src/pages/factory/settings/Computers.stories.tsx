@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, Computer, MachineRepository, WorkBlock } from '../../../../../shared/index.ts'
+import type { AgentAccount, Computer, MachineRepository, TargetComputer, WorkBlock } from '../../../../../shared/index.ts'
 import { api } from '../../../lib/remote/index.ts'
 import { getRoute, navigate } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
@@ -49,7 +49,9 @@ export const SharedPartsStayInTheFactory: Story = {
     await expect(await main().findByText(/^These computers are yours\. You can use them in every project\./)).toBeVisible()
     const may = within(main().getByRole('region', { name: 'What Legan may do' }))
     await expect(may.getByText('Change files, run commands or search the web in a Factory chat')).toBeVisible()
+    await expect(may.getByText('A chat reads the project’s records and a copy of any repository you chose for it, then suggests changes. You decide.')).toBeVisible()
     await expect(may.queryByText(/issue|\.legan\/tasks/)).toBeNull()
+    await expect(may.getByText('Only your install command can. Checks you allowed to use it wait for your yes after the build.')).toBeVisible()
     const leaves = () => main().queryAllByRole('link').map(one => one.getAttribute('href') ?? '').filter(href => /\/settings\/(agents|computer)\b/.test(href) && !href.includes('/factory/'))
     await expect(leaves(), 'a row').toEqual([])
     await userEvent.click(main().getByRole('link', { name: /^Studio Mac/ }))
@@ -91,7 +93,8 @@ const answering = (block: WorkBlock | null) => () => {
   const before = standIn.answer
   if (block) standIn.answer = async repository => {
     const found = await before(repository)
-    return { ...found, computers: found.computers.map(one => one.id === 'mach_studio' ? { ...one, block } : one) }
+    const placed = (one: TargetComputer) => block.about === 'computer' ? { ...one, block } : { ...one, accounts: Object.fromEntries(Object.keys(one.accounts).map(id => [id, { block, warning: null }])) }
+    return { ...found, computers: found.computers.map(one => one.id === 'mach_studio' ? placed(one) : one) }
   }
   return () => { standIn.answer = before }
 }
@@ -123,6 +126,9 @@ const STUDIO_PAGE = `${LIST}/mach_studio`
 const block = (reason: WorkBlock['reason']): WorkBlock => ({ reason, about: 'computer', text: '' })
 
 export const FixSandbox: Story = fixed({ name: 'Fix: no safety sandbox lands on Run commands', setup: blockedOrder([studio({ commands: false })], [account('mach_studio')]), block: block('sandbox_unavailable'), button: /^How to fix$/, lands: STUDIO_PAGE, on: /^Run commands/ })
+const withFolder = (claude: string | undefined, codex: string | undefined) => studio({ agents: studio().agents.map(agent => ({ ...agent, problem: agent.id === 'claude' ? claude : codex })) })
+export const FixComputerFolder: Story = fixed({ name: 'Fix: a wrong folder setting of Legan lands on the agent that names it', setup: blockedOrder([withFolder(undefined, 'legan_folder')], [account('mach_studio')]), block: block('computer_folder'), button: /^How to fix$/, lands: STUDIO_PAGE, on: /^Codex.*LEGAN_HOME/ })
+export const FixAccountFolder: Story = fixed({ name: 'Fix: a wrong settings folder lands on the agent it belongs to', setup: blockedOrder([withFolder('own_folder', 'own_folder')], [account('mach_studio', { agent: 'codex' })]), block: { ...block('account_folder'), about: 'account' }, button: /^How to fix$/, lands: STUDIO_PAGE, on: /^Codex.*CODEX_HOME/ })
 export const FixPaused: Story = fixed({ name: 'Fix: a paused computer lands on Take new work', setup: blockedOrder([studio({ pausedAt: ago(5) })], [account('mach_studio')]), button: /^Open computer$/, lands: STUDIO_PAGE, on: /^Take new work/ })
 export const FixSignedOut: Story = fixed({ name: 'Fix: a signed-out account lands on that account', setup: blockedOrder([studio()], [account('mach_studio', { state: 'signed_out' })]), button: /^Open account$/, lands: STUDIO_PAGE, on: /^Claude Code/ })
 export const FixChanged: Story = fixed({ name: 'Fix: another person’s sign-in lands on that account', setup: blockedOrder([studio()], [account('mach_studio', { state: 'changed' })]), button: /^Connect again$/, lands: STUDIO_PAGE, on: /^Claude Code/ })

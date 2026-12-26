@@ -10,6 +10,8 @@ import { PriorityIcon, priorityLabel } from '../../components/data-display/Prior
 import { Tag, type Tone } from '../../components/data-display/Tag/Tag.tsx'
 import type { MenuItem } from '../../overlays/Menu/Menu.tsx'
 
+const dark = { globals: { theme: 'dark' } }
+
 type State = 'backlog' | 'ready' | 'building' | 'review' | 'blocked' | 'done'
 type Level = 'urgent' | 'high' | 'medium' | 'low'
 
@@ -197,6 +199,8 @@ const withPointer = (kind: 'mouse' | 'touch') => () => {
 }
 
 export const Playground: Story = { args: { more: true, rowActions: actionsOf } }
+
+export const Dark: Story = { ...dark, args: { more: true, rowActions: actionsOf, openId: 'WO-7', selectedIds: ['WO-13'] } }
 
 export const GroupedByPhase: Story = {
   play: async ({ canvasElement, args }) => {
@@ -491,7 +495,6 @@ export const ColumnsFromTheHead: Story = {
   },
 }
 
-const FIVE_HUNDRED = many(500)
 const FIVE_THOUSAND = many(5000)
 
 const reachesTheEnd = (count: number): NonNullable<Story['play']> => async ({ canvasElement }) => {
@@ -512,7 +515,6 @@ const reachesTheEnd = (count: number): NonNullable<Story['play']> => async ({ ca
   await waitFor(() => expect(c.getByRole('row', { name: /WO-1 / })).toHaveFocus())
 }
 
-export const FiveHundredRows: Story = { args: { orders: FIVE_HUNDRED, onRowMove: fn() }, play: reachesTheEnd(500) }
 export const FiveThousandRows: Story = { args: { orders: FIVE_THOUSAND, rowActions: actionsOf, more: true }, play: reachesTheEnd(5000) }
 
 export const SidewaysScroll: Story = {

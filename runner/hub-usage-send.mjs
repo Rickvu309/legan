@@ -7,6 +7,7 @@ import { hubStore } from './hub-store.mjs'
 import { readTotals } from './hub-usage.mjs'
 import { plain } from './proxy-wire.mjs'
 import { redact } from './redact.mjs'
+import { hubCount, unnamed } from './report.mjs'
 
 const EVERY_MS = 5 * 60_000
 const AGAIN_MS = 60 * 60_000
@@ -16,16 +17,17 @@ const RECENT_DAYS = 8
 const MAX_DAYS = 31
 const MAX_TOTALS = 2000
 const MAX_NAME = 100
+const COUNTS = ['fresh', 'cached', 'written', 'output', 'requests', 'notCounted']
 const NO_DAY = '9999-12-31'
 const A_KEY = /lg[a-z]_[\w-]{20}|sk-[\w-]{16}/
 
 const markOf = totals => createHash('sha256').update(JSON.stringify(totals)).digest('hex').slice(0, 16)
 const daysAgo = days => new Date(Date.now() - days * DAY_MS).toISOString().slice(0, 10)
 
-function nameOf(text) {
+function nameOf(text, secrets) {
   const whole = plain(text)
   const name = whole.slice(0, MAX_NAME).trim()
-  return name.isWellFormed() && !A_KEY.test(whole) && redact(whole) === whole ? name : ''
+  return name.isWellFormed() && !A_KEY.test(whole) && redact(String(text ?? ''), secrets) === String(text ?? '') ? name : ''
 }
 
 function inCalls(days) {
@@ -40,6 +42,17 @@ function inCalls(days) {
     size += day.totals.length
   }
   return calls
+}
+
+function summed(totals) {
+  const all = new Map()
+  for (const total of totals) {
+    const key = JSON.stringify([total.caller, total.account, total.model, total.kind])
+    const same = all.get(key)
+    if (same) for (const count of COUNTS) same[count] += total[count]
+    else all.set(key, total)
+  }
+  return [...all.values()]
 }
 
 export function sendHubUsage({ home, api, log, signal, everyMs = EVERY_MS, againMs = AGAIN_MS, read = readTotals }) {
@@ -60,14 +73,16 @@ export function sendHubUsage({ home, api, log, signal, everyMs = EVERY_MS, again
   }
 
   function namesOf(days) {
+    const secrets = home.secrets()
     const used = new Set(days.flatMap(({ totals }) => totals.flatMap(({ caller, account }) => [caller, account])))
     const known = [...callers().map(({ id, name }) => [id, name]), ...accounts().map(({ id, label }) => [id, label])]
-    return Object.fromEntries(known.filter(([id]) => used.has(id)).map(([id, name]) => [id, nameOf(name)]).filter(([, name]) => name))
+    return Object.fromEntries(known.filter(([id]) => used.has(id)).map(([id, name]) => [id, nameOf(name, secrets)]).filter(([, name]) => name))
   }
 
   async function send(ledger, days, done) {
     try {
-      await api.hub.usage({ ledger, names: namesOf(days), days })
+      const count = hubCount({ ledger, names: namesOf(days), days }, home.secrets(), unnamed(log))
+      await api.hub.usage({ ...count, days: count.days.map(({ day, totals }) => ({ day, totals: summed(totals) })) })
     } catch (error) {
       if (!(error instanceof Refused) || error.status !== 400) throw error
       if (days.length > 1) {
