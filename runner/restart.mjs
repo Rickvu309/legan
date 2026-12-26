@@ -32,9 +32,9 @@ export function restarts(home, version) {
     }
   }
   return {
-    failed({ own = true } = {}) {
+    failed() {
       const saved = read()
-      const mine = own && isVersion(version) && saved.to === version
+      const mine = isVersion(version) && saved.to === version
       const count = saved.count + 1
       const tries = saved.tries + (mine ? 1 : 0)
       const known = write({ ...saved, count, tries }) ? count : Math.max(count, UNKNOWN)

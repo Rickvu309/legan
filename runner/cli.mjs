@@ -31,6 +31,7 @@ export const VERSION = pkg.version
 const LOG_LIMIT = 5 * 1024 * 1024
 const RESTART_AFTER_MS = 5000
 const TAKE_NEWER_MS = 2 * 60 * 1000
+const REFUSED_MS = 60_000
 const FRESH_COMMAND = 'Copy a fresh command from Legan (Router) and run it again.'
 const DISCONNECTED = 'This computer was disconnected in Legan, so the runner has stopped and will not start again by itself. To connect it again, copy a fresh command from Legan (Router) and run it.'
 
@@ -257,22 +258,26 @@ async function comeBack(home, log, { runner, updater }) {
   updater?.stop()
   await leave(runner)
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(130))
-  const alone = takesLock(home)
-  const { count, waitMs, back } = restarts(home, VERSION).failed({ own: alone })
+  if (!takesLock(home)) {
+    log(`It waits ${REFUSED_MS / 1000} seconds before it starts again.`)
+    await sleep(REFUSED_MS)
+    return 1
+  }
+  const { count, waitMs, back } = restarts(home, VERSION).failed()
   if (back && installed(home) && goBack({ home, version: VERSION, to: back, log })) {
     home.unlock()
     return UPDATE_EXIT
   }
   if (waitMs) log(`It stopped ${count} times without working well in between, so it waits ${waitMs / 1000} seconds before it starts again.`)
   const waited = sleep(waitMs)
-  if (alone && count > 1 && updater) {
+  if (count > 1 && updater) {
     const taking = updater.takeNow().catch(error => log(`Couldn't switch to the newer version: ${errorLine(error, { secrets: home.secrets(), home: home.home })}`))
     if (await within(taking, Math.max(waitMs, TAKE_NEWER_MS))) {
       home.unlock()
       return UPDATE_EXIT
     }
   }
-  if (alone) home.unlock()
+  home.unlock()
   await waited
   return 1
 }

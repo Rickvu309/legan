@@ -63,6 +63,15 @@ async function installedWith(t, ctx, version, { asked = [], change } = {}) {
   return () => realpathSync(join(root, 'current')).split(/[\\/]/).at(-1)
 }
 
+function startsOn(t, ctx, version) {
+  const root = join(ctx.home.home, 'runner')
+  made(join(ctx.dir, 'first'), version)
+  cpSync(join(ctx.dir, 'first/runner', version), join(root, version), { recursive: true })
+  unlinkSync(join(root, 'current'))
+  symlinkSync(join(root, version), join(root, 'current'), 'junction')
+  return () => begin(t, ctx, 'service', {}, join(root, 'current/cli.mjs'))
+}
+
 test('an error nobody caught ends the service with a failed exit and one line that names it, without a token, an address or a personal path', POSIX, async t => {
   const ctx = await setup(t)
   const run = begin(t, ctx)
@@ -223,32 +232,46 @@ describe('ends and starts that take their real time', { concurrency: 4 }, () => 
     assert.match(logOf(ctx), /waits 10 seconds[^]*Couldn't switch to the newer version: .*current/)
   })
 
-  test('a runner that finds another one at work downloads nothing and leaves the version alone', POSIX, async t => {
+  test('a runner that finds another one at work leaves the version and the record of stops alone, and waits a minute each time', POSIX, async t => {
     const ctx = await setup(t)
     const asked = []
     const current = await installedWith(t, ctx, '99.0.0', { asked })
     ctx.start()
     await polling(ctx)
-    failedBefore(ctx, 5)
-    const run = begin(t, ctx)
-    await eventually(() => logOf(ctx).includes('waits 300 seconds'), 'the wait')
-    await new Promise(ok => setTimeout(ok, 12_000))
-    assert.deepEqual([current(), asked], ['0.0.1', []])
+    const record = ' {"count": 5, "to": "0.0.2", "from": "0.0.1", "tries": 2, "skip": "0.0.3"}\n'
+    failedBefore(ctx, record)
+    for (const time of [1, 2, 3, 4]) {
+      const run = begin(t, ctx)
+      await eventually(() => logOf(ctx).split('waits 60 seconds').length > time, 'the wait')
+      if (time === 4) await new Promise(ok => setTimeout(ok, 12_000))
+      assert.deepEqual([current(), asked, readFileSync(failures(ctx), 'utf8')], ['0.0.1', [], record])
+      assert.equal(run.child.exitCode, null)
+      run.child.kill('SIGTERM')
+      assert.equal(await run.exited, 130)
+    }
+    assert.equal(logOf(ctx).match(/ waits /g).length, 4)
     await polling(ctx)
-    run.child.kill('SIGTERM')
-    assert.equal(await run.exited, 130)
+  })
+
+  test('a version that keeps stopping gives way to the last one that worked well, not to the one between them, and a newer one is still taken', POSIX, async t => {
+    const ctx = await setup(t)
+    const current = await installedWith(t, ctx, '98.0.0')
+    const service = startsOn(t, ctx, '97.0.0')
+    const next = async () => [await service().exited, current()]
+    const publish = (version, change) => made(join(ctx.dir, 'dist'), version, change)
+    const ends = [await next()]
+    publish('99.0.0', FAILS)
+    for (let i = 0; i < 4; i++) ends.push(await next())
+    publish('99.0.1')
+    ends.push(await next())
+    assert.deepEqual(ends, [[75, '98.0.0'], [75, '99.0.0'], [1, '99.0.0'], [1, '99.0.0'], [75, '97.0.0'], [75, '99.0.1']])
   })
 
   test('a version that keeps stopping before it worked well gives way to the one before it, and is not taken again', POSIX, async t => {
     const ctx = await setup(t)
     const asked = []
     const current = await installedWith(t, ctx, '99.0.0', { asked, change: FAILS })
-    const root = join(ctx.home.home, 'runner')
-    made(join(ctx.dir, 'first'), '98.0.0')
-    cpSync(join(ctx.dir, 'first/runner/98.0.0'), join(root, '98.0.0'), { recursive: true })
-    unlinkSync(join(root, 'current'))
-    symlinkSync(join(root, '98.0.0'), join(root, 'current'), 'junction')
-    const service = () => begin(t, ctx, 'service', {}, join(root, 'current/cli.mjs'))
+    const service = startsOn(t, ctx, '98.0.0')
     const ends = []
     for (let i = 0; i < 4; i++) ends.push([await service().exited, current()])
     assert.deepEqual(ends, [[75, '99.0.0'], [1, '99.0.0'], [1, '99.0.0'], [75, '98.0.0']])
@@ -364,7 +387,6 @@ test('only the stops of the version that was switched to count against it, until
   assert.equal(at('1.0.0').failed().count, 5)
   at('1.0.0').switched('1.1.0')
   assert.equal(at('1.0.0').failed().back, null)
-  for (let i = 0; i < 4; i++) assert.equal(at('1.1.0').failed({ own: false }).back, null)
   assert.deepEqual([1, 2].map(() => at('1.1.0').failed().back), [null, null])
   at('1.1.0').switched('1.2.0')
   assert.deepEqual([1, 2, 3].map(() => at('1.2.0').failed().back), [null, null, '1.0.0'])
