@@ -237,6 +237,18 @@ export type WorkSpec =
     online: boolean
     shown?: ShownChecks
   }
+  | {
+    action: 'test'
+    order: string
+    key: string
+    attempt: number
+    testRun: string
+    repository: string
+    commit: string
+    cases: string[]
+    account: string
+    proxy: WorkProxy | null
+  }
 
 export type WorkProxy = { machine: string; address: string | null; grant: string }
 
@@ -560,10 +572,29 @@ export type TestResult = {
   by?: string
 }
 
+export type TestPlanItem = { case: string; command: string; expected: string; why?: string }
+
+export type RanCase = { case: string; command: string; exitCode: number | null; durationMs: number | null; log: string | null; blocked: string | null }
+
+export type RanTests = { plan: TestPlanItem[]; ran: RanCase[] }
+
+export type TestAgentRun = {
+  run: string
+  state: 'queued' | 'planning' | 'running' | 'stopping' | 'ended' | 'stopped' | 'failed'
+  machineName: string
+  cases: string[]
+  plan: TestPlanItem[] | null
+  reason: string | null
+  note?: string | undefined
+  startedAt: string
+  endedAt: string | null
+}
+
 export type TestRun = FactoryRecord & {
   cases: string[]
   attempt: string | null
   workOrder?: string | null
+  agentRun?: TestAgentRun | null
   completedAt: string | null
   completedBy?: string | null
 }

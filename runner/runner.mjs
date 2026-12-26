@@ -31,7 +31,8 @@ import { contained, sandboxProblem } from './sandbox.mjs'
 import { answerText, holdsAnswer, smaller } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt } from './tokens.mjs'
-import { build, canCheckAgain, checkAgain, checkAttempt, forgetOld, invalidJob, tryChecks } from './work.mjs'
+import { invalidTest, testAttempt } from './tests.mjs'
+import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, invalidJob, tryChecks } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
@@ -226,6 +227,17 @@ export function createRunner({
     void flush(run)
   }
 
+  function delivered(run, event) {
+    const { promise, resolve, reject } = Promise.withResolvers()
+    const { signal } = run.work
+    const stop = () => reject(signal.reason)
+    if (signal.aborted) stop()
+    else signal.addEventListener('abort', stop, { once: true })
+    emit(run, event)
+    run.waits = [...run.waits ?? [], { seq: run.seq, resolve, reject }]
+    return promise.finally(() => signal.removeEventListener('abort', stop))
+  }
+
   async function flush(run, beat = false) {
     if (run.flushing || lifetime.signal.aborted) return
     run.flushing = true
@@ -256,6 +268,8 @@ export function createRunner({
         run.pending = run.pending.filter(e => e.seq > last)
         run.acked = Math.max(run.acked, last)
         if (answer?.stop) heardStop(run)
+        for (const wait of run.waits ?? []) if (wait.seq <= run.acked) wait.resolve()
+        if (run.waits) run.waits = run.waits.filter(wait => wait.seq > run.acked)
         run.confirmed = true
         run.heard?.resolve()
         tries.well = true
@@ -281,6 +295,11 @@ export function createRunner({
 
   const computerName = () => { try { return home.readConfig()?.name } catch {} }
 
+  function notStored(run, { seq }) {
+    for (const wait of run.waits ?? []) if (wait.seq === seq) wait.reject(new WorkError('report_unreadable', 'Legan couldn’t store what the agent planned to run, so nothing ran.'))
+    run.waits = run.waits?.filter(wait => wait.seq !== seq)
+  }
+
   function shrink(run) {
     const [event, ...rest] = run.pending
     if (!event) return
@@ -292,6 +311,7 @@ export function createRunner({
       if (whole) home.unsent.write(run.id, answerText(event, { folder: fromHome(join(home.tasks, run.folder)) ?? `tasks/${run.folder}`, names: redactAll(run.names ?? [], secrets) }))
       run.pending = [small, ...rest]
       compact(run)
+      if (event.type === 'testPlan') notStored(run, event)
       log(`run ${run.id}: the server refused event ${event.seq} (${event.type}) again and again, so it goes out as “${small.type}” in its smallest form.${whole ? ` The whole text is in ${place}.` : ''}`)
     } catch (error) {
       run.pending = [event, ...rest]
@@ -360,13 +380,13 @@ export function createRunner({
     else prepare(run)
   }
 
-  const needsAgentHere = ({ job }) => !job || (job.action === 'build' && !job.proxy?.address)
+  const needsAgentHere = ({ job }) => !job || (hasAgent(job) && !job.proxy?.address)
 
   function jobProblem(run) {
     if (run.job.action === 'deliver') return null
     if (run.job.action === 'checks') return invalidJob(run.job)
-    if (run.job.action !== 'build') return 'This computer’s Legan runner is too old for this work. It updates itself when it is idle, so try again later.'
-    return invalidRun({ ...run, resumeSessionId: null }, secrets) ?? invalidJob(run.job)
+    if (!hasAgent(run.job)) return 'This computer’s Legan runner is too old for this work. It updates itself when it is idle, so try again later.'
+    return invalidRun({ ...run, resumeSessionId: null }, secrets) ?? (run.job.action === 'test' ? invalidTest(run) : invalidJob(run.job))
   }
 
   function prepare(run) {
@@ -459,7 +479,7 @@ export function createRunner({
 
   function agentFor(run, source) {
     const { agent, job } = run
-    const start = options => localAgent({ commands, sandboxed: !blocked, killGraceMs, source, refusalIn: keyCheck(run), onKept: keptBy(run) })(options)
+    const start = options => localAgent({ commands, sandboxed: !blocked && job.action === 'build', killGraceMs, source, refusalIn: keyCheck(run), onKept: keptBy(run) })(options)
     const runLocal = async options => {
       const problem = await signInProblem(run)
       if (problem) throw Object.assign(new Error(problem.error), { reason: problem.reason })
@@ -488,10 +508,12 @@ export function createRunner({
     const refusal = needsAgentHere(run) && (buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked }) ?? await signInProblem(run))
     if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
     const source = await sourceOf(run)
-    return build(job, {
+    const does = job.action === 'test' ? testAttempt : build
+    return does(job, {
       ...buildContext(run), agent, model: modelOf(run), prompt, limitMs: buildMs, ...agentFor(run, source),
       onAgent: () => dispatch(run, { type: 'spawned' }), onDone: () => dispatch(run, { type: 'finished' }),
       onSpent: event => { run.spent = spentAt(event) },
+      saved: event => delivered(run, event),
       onBuilt: built => { run.built = redactAll(built, secrets); save(run) },
     }).finally(() => source?.close())
   }
