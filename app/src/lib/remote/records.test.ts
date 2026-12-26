@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { SyncedKey } from '../../../../shared/index.ts'
+import { SYNCED, VALUES } from './keys.ts'
 import { changes } from './records.ts'
 
 test('editing one issue copies the patch and uses a full put when a field is removed', () => {
@@ -15,6 +17,25 @@ test('editing one issue copies the patch and uses a full put when a field is rem
     { op: 'put', collection: 'issues', id: 'b', data: { id: 'b', title: 'Second', labels: ['one'] } },
   ])
   assert.deepEqual(changes('issues', prev, [a, { ...b, labels: ['one'], project: undefined }, c]), [])
+})
+
+test('edits in every record list match a full projection while array values stay whole', () => {
+  const a = { id: 'a', title: 'First' }
+  const b = { id: 'b', title: 'Second' }
+  const c = { id: 'c', title: 'Third' }
+  const edited = { ...b, title: 'New' }
+  for (const key of Object.keys(SYNCED) as SyncedKey[]) {
+    if (SYNCED[key] !== 'records') continue
+    for (const tail of [c, b, { id: 1 }, null]) {
+      const prev = [a, b, tail]
+      for (const next of [[a, edited, tail], [a, { id: 'b' }, tail], [b, a, tail], [a, edited, c]]) {
+        assert.deepEqual(changes(key, prev, next), changes(key, prev, [...next, null]), key)
+      }
+    }
+  }
+  assert.deepEqual(changes('favorites', [a, b], [a, edited]), [
+    { op: 'put', collection: VALUES, id: 'favorites', data: { value: [a, edited] } },
+  ])
 })
 
 test('only the first occurrence of a duplicate id defines the record', () => {
