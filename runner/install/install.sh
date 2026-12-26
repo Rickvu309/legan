@@ -236,7 +236,6 @@ legan_stop_hub() {
     if [ "$owner" = this ]; then
       launchctl bootout "$LEGAN_DOMAIN/app.legan.hub" </dev/null >/dev/null 2>&1 || true
       while launchctl print "$LEGAN_DOMAIN/app.legan.hub" </dev/null >/dev/null 2>&1 && [ "$i" -lt 100 ]; do sleep 0.5; i=$((i + 1)); done
-      rm -f "$LEGAN_HUB_PLIST"
     fi
   else
     loaded=$(systemctl --user show legan-hub.service --property=ExecStart </dev/null 2>/dev/null || true)
@@ -249,9 +248,6 @@ legan_stop_hub() {
 If this computer has no systemd any more, delete $LEGAN_HUB_UNIT_FILE and try again."
       fi
       systemctl --user stop legan-hub.service </dev/null >/dev/null 2>&1 || true
-      systemctl --user disable legan-hub.service </dev/null >/dev/null 2>&1 || true
-      rm -f "$LEGAN_HUB_UNIT_FILE" "$(dirname "$LEGAN_HUB_UNIT_FILE")/default.target.wants/legan-hub.service"
-      systemctl --user daemon-reload </dev/null >/dev/null 2>&1 || true
     fi
   fi
   for name in background live; do
@@ -268,6 +264,14 @@ If this computer has no systemd any more, delete $LEGAN_HUB_UNIT_FILE and try ag
       fi
     done
   done
+  if [ "$owner" != this ]; then return 0; fi
+  if [ "$LEGAN_OS" = darwin ]; then
+    rm -f "$LEGAN_HUB_PLIST"
+  else
+    systemctl --user disable legan-hub.service </dev/null >/dev/null 2>&1 || true
+    rm -f "$LEGAN_HUB_UNIT_FILE" "$(dirname "$LEGAN_HUB_UNIT_FILE")/default.target.wants/legan-hub.service"
+    systemctl --user daemon-reload </dev/null >/dev/null 2>&1 || true
+  fi
 }
 
 legan_service_of_another() {
@@ -542,8 +546,8 @@ legan_write_launcher() {
 legan_names() {
   local number='(\.[0-9]+\.tmp)?' day='[0-9]{4}-[0-9]{2}-[0-9]{2}' version='[0-9]+\.[0-9]+\.[0-9]+'
   case "$1" in
-    .) printf '%s' "^(command|runner\.lock(\.started)?|runner(-errors)?\.log|runner\.log\.1|downloads|disconnected|background\.pid|linger|proxy(-live)?\.json|proxy-check|hub\.log(\.1)?|((runner|runner-state|repos|hub-use)\.json|accounts\.(json|(shared-)?key|signed-in))$number)\$" ;;
-    ./hub) printf '%s' "^(hub\.log(\.1)?|hub-use\.json$number)\$" ;;
+    .) printf '%s' "^(command|runner\.lock(\.started)?|runner(-errors)?\.log|runner\.log\.1|downloads|disconnected|background\.pid|linger|proxy(-live)?\.json|proxy-check|hub\.log(\.lock|(\.1)?(\.next)?)|((runner|runner-state|repos|hub-use)\.json|accounts\.(json|(shared-)?key|signed-in))$number)\$" ;;
+    ./hub) printf '%s' "^(hub\.log(\.lock|(\.1)?(\.next)?)|hub-use\.json$number)\$" ;;
     bin) printf '%s' "^legan(-setup|$number)\$" ;;
     runtime) printf '%s' "^node-v$version-(linux|darwin)-(x64|arm64)\$" ;;
     runner) printf '%s' "^$version(\.part)?\$" ;;
@@ -554,8 +558,8 @@ legan_names() {
     sources/run) printf '%s' '^(key|settings\.json|agent)$' ;;
     proxy-sessions) printf '%s' "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.json$number\$" ;;
     hub-sessions) printf '%s' '^[0-9]+-[0-9a-f]{16}$' ;;
-    hub) printf '%s' "^(errors\.log|(hub|accounts|callers|joined|forgotten|live|background|seen|usage-sent)\.json$number)\$" ;;
-    hub/usage) printf '%s' "^ledger\.json$number\$" ;;
+    hub) printf '%s' "^(errors\.log|(guests|limits)\.ended\.json|(hub|accounts|callers|joined|forgotten|invites|guests|limits|live|background|seen|usage-sent)\.json$number|lists\.(lock\.[0-9]+|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.tmp))\$" ;;
+    hub/usage) printf '%s' "^(ledger\.json$number|stopped)\$" ;;
     hub/usage/days) printf '%s' "^$day\.json$number\$" ;;
     hub/usage/records) printf '%s' "^$day\.jsonl\$" ;;
     node/link) printf '%s' "/runtime/node-v$version-(linux|darwin)-(x64|arm64)\$" ;;

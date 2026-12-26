@@ -31,6 +31,8 @@
 .cmt-stand .cmt-card[data-active] { max-height: min(56vh, 520px); overflow-y: auto; overscroll-behavior: contain; }
 [data-focus=key] .cmt-card:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
 .cmt-card:focus { outline: none; }
+.cmt-stand.is-drop:has(> .cmt-card + .cmt-card) { max-height: min(56vh, 520px); padding: var(--space-2); border-radius: var(--r-card); background: var(--raised); box-shadow: 0 0 0 1px var(--field), var(--shadow-float); overflow-y: auto; overscroll-behavior: contain; }
+.cmt-stand.is-drop:has(> .cmt-card + .cmt-card) > .cmt-card[data-active] { max-height: none; overflow: visible; }
 .cmt-note { margin: var(--space-1) 0; font: var(--type-caption); color: var(--caption); }
 .cmt-card .fac-thread { gap: var(--space-2); }
 .cmt-card .fac-message-text { font-size: var(--text-md); line-height: 20px; }
@@ -47,6 +49,7 @@
 .cmt-list { flex: 1 0 auto; display: flex; flex-direction: column; min-width: 0; }
 .cmt-list-head { position: sticky; top: 0; z-index: 2; padding: var(--space-2) var(--space-3); background: var(--panel); }
 .cmt-list-threads { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); flex: 1; align-content: start; padding: var(--space-1) var(--space-3) var(--space-4); }
+.cmt-list-threads > .btn { justify-self: start; }
 .cmt-list .cmt-card { scroll-margin-block: var(--space-12) 72px; }
 .cmt-list > .empty { flex: 1; }
 .cmt-list-foot { position: sticky; bottom: -1px; z-index: 2; margin-top: auto; padding: var(--space-2) var(--space-3) var(--space-3); background: var(--panel); }

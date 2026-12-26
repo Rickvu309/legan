@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
+import { firstPart } from './cut.mjs'
 import { builtHere, isBuildBranch } from './git.mjs'
 import { WINDOWS, killTree, resolveCommand } from './launch.mjs'
 import { hiding, redact } from './redact.mjs'
@@ -42,7 +43,7 @@ export function detailOf(stderr, secrets) {
   const lines = redact(stderr, secrets).split('\n').map(l => l.trim()).filter(Boolean)
   const remote = lines.filter(l => l.startsWith('remote:')).map(l => l.slice(7).trim()).filter(Boolean)
   const said = remote.length ? remote.slice(0, 2).join(' ') : lines.filter(l => !/^(?:hint:|To |Done$|error: failed to push)/.test(l)).at(-1) ?? ''
-  return said.slice(0, 300)
+  return firstPart(said, 300)
 }
 
 const withDetail = (message, stderr, secrets) => [message, detailOf(stderr, secrets)].filter(Boolean).join(' ')

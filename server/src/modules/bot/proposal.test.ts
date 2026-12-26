@@ -39,7 +39,10 @@ async function proposing(t: TestContext) {
   }
   const item = (id: string, outside: boolean, more: object = {}) => c.records.createIssue(c.accountId, 'server:channels', { mutationId: `channels:${id}`, id, issue: { team: null, title: 'Client letter', description: '', status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], project: null, due: null, dueFull: null, dueSort: null, dueDate: null, parent: null, subscribed: true, createdAt: AT.toISOString(), source: { kind: 'telegram', from: '@an_vn', name: null, message: id, at: AT.toISOString() }, outside, ...more } })
   const doc = (id: string, more: object = {}) => c.records.mutate<string>(c.accountId, 'browser', [{ mutationId: id, op: 'put', collection: 'documents', id, data: { title: 'Memo', body: [{ id: 'b1', type: 'p', text: 'Terms are 30 days.' }], ...more } }])
-  const handed = async (keys: string[]) => (await c.db.tx(tx => c.handle.proposed(tx, c.accountId, keys)))?.text ?? null
+  const handed = async (keys: string[]) => {
+    const found = await c.db.tx(tx => c.handle.proposed(tx, c.accountId, keys))
+    return typeof found === 'string' || !found ? found : found.text
+  }
   const said = (key: string, more: object) => c.handle.record(c.db, c.accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text: 'About a client letter', content: { files: [], behind: [] }, at: c.platform.clock.now(), ...more })
   const notice = (key: string) => c.db.query("insert into bot_entries (id, account_id, key, channel, kind, subkind, author, origin, text, content, at, changed_at, own_only, reason) values ($1, $2, $1, 'email', 'notice', 'due', 'legan', 'legan', 'Your report is ready.', '{}', $3, $3, true, 'due')", [key, c.accountId, c.platform.clock.now()])
   const kept = () => c.platform.logs.filter(line => line['event'] === 'bot.proposal_kept_back').map(line => line['why'])
@@ -157,7 +160,7 @@ for (const [what, before] of Object.entries(TOUCHED)) test(`a proposal stays beh
   assert.match(await whole.start(), /^Noted, but/)
   await whole.reply('All right.')
   assert.equal(c.taken.length, 1, 'words that say it all still start')
-  assert.equal(await c.handed(c.taken.flat()), null)
+  assert.equal(await c.handed(c.taken.flat()), 'alone')
 })
 
 test('a proposal whose own record is gone stays behind', async t => {
@@ -168,10 +171,11 @@ test('a proposal whose own record is gone stays behind', async t => {
   assert.deepEqual(c.kept(), ['no_record'])
 })
 
-for (const [what, statement] of [
-  ['the proposal', "delete from bot_entries where kind = 'question'"],
-  ['the answer to it', "delete from bot_entries where text = 'Yes, do that'"],
-  ['the conversation', 'delete from bot_entries'],
+for (const [what, statement, left] of [
+  ['the proposal', "delete from bot_entries where kind = 'question'", 'gone'],
+  ['the text of the proposal', "update bot_entries set text = null where kind = 'question'", 'gone'],
+  ['the answer to it', "delete from bot_entries where text = 'Yes, do that'", null],
+  ['the conversation', 'delete from bot_entries', null],
 ] as const) test(`nothing is handed over once ${what} is deleted, and nobody else can ask for it`, async t => {
   const c = await proposing(t)
   await c.propose()
@@ -182,7 +186,23 @@ for (const [what, statement] of [
   assert.ok(await c.handed(keys))
   assert.equal(await c.db.tx(tx => c.handle.proposed(tx, 'acc_other' as typeof c.accountId, keys)), null)
   await c.db.query(statement)
-  assert.equal(await c.handed(keys), null)
+  assert.equal(await c.handed(keys), left)
+  if (what !== 'the proposal') return
+  const { rows } = await c.db.query('select to_jsonb(s) as step from bot_steps s')
+  assert.doesNotMatch(JSON.stringify(rows), /I would cut/)
+  assert.equal(rows.length, 1)
+  assert.equal((rows[0] as { step: { proposal_id: string | null } }).step.proposal_id, null, 'only that there was one is kept')
+})
+
+for (const [what, change] of [['is Legan’s own', "origin = 'outside'"], ['came only from the person’s own words', 'own_only = null']] as const) test(`a proposal is handed over only while its record says that it ${what}`, async t => {
+  const c = await proposing(t)
+  await c.propose()
+  const yes = await c.turn('Yes, do that')
+  await yes.start()
+  await yes.reply('All right.')
+  assert.match((await c.handed(c.taken.flat())) ?? '', /I would cut/)
+  await c.db.query(`update bot_entries set ${change} where kind = 'question'`)
+  assert.equal(await c.handed(c.taken.flat()), 'gone')
 })
 
 for (const [how, replies] of [['said right after it', false], ['that replies to it after a notice', true]] as const) test(`a “yes” ${how} takes a proposal along only while what it was made from can be read`, async t => {
@@ -204,7 +224,8 @@ for (const [how, replies] of [['said right after it', false], ['that replies to 
   await open.reply('All right.')
   const keys = c.taken.flat()
   assert.match((await c.handed(keys)) ?? '', /I would cut/)
-  assert.deepEqual((await c.db.tx(tx => c.handle.proposed(tx, c.accountId, keys)))?.given, ['ISS-1'])
+  const found = await c.db.tx(tx => c.handle.proposed(tx, c.accountId, keys))
+  assert.deepEqual(typeof found === 'object' && found?.given, ['ISS-1'])
   await change({ importedPrivate: true })
   await assert.rejects(c.handed(keys), /can’t be read now/)
 
@@ -239,7 +260,9 @@ test('a proposal from before the lists goes along with a “yes”, also when th
   assert.match(await yes.start(), /goes with it\./)
   await yes.reply('All right.')
   assert.match((await c.handed(c.taken.flat())) ?? '', /I would cut/)
-  assert.deepEqual((await c.db.tx(tx => c.handle.proposed(tx, c.accountId, c.taken.flat())))?.given.includes('ISS-1'), true)
+  const read = await c.db.tx(tx => c.handle.proposed(tx, c.accountId, c.taken.flat()))
+  assert.ok(read !== null && typeof read !== 'string')
+  assert.ok(read.given.includes('ISS-1'))
 })
 
 test('a proposal stays behind when words of someone else joined the message it answers, also when that names own work', async t => {
@@ -484,7 +507,7 @@ test('a whole request that is a reply to an older message starts without the ope
   assert.match(await turn.start(), /^Noted, but/)
   await turn.reply('All right.')
   assert.equal(c.taken.length, 1)
-  assert.equal(await c.handed(c.taken.flat()), null)
+  assert.equal(await c.handed(c.taken.flat()), 'alone')
 })
 
 for (const words of ['yes', 'no'] as const) test(`“${words}” as a reply answers Legan’s question before it starts only when it is a reply to that question`, async t => {
@@ -596,7 +619,7 @@ test('what Legan proposed before reading was turned off goes with no work that i
   assert.match(await yes.start(), /what you proposed can’t go with it/)
   await yes.reply('All right.')
   assert.deepEqual(later.kept(), ['not_recalled'])
-  assert.equal(await later.handed(later.taken[0] ?? []), null)
+  assert.equal(await later.handed(later.taken[0] ?? []), 'alone')
 
   const before = await proposing(t)
   await before.propose()

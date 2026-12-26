@@ -17,6 +17,8 @@ export type OrderRow = {
   short: string
   group: StageGroup
   tone: Tone
+  why: string | null
+  conflict: string | null
   priority: PriorityId
   assignee: string | null
   phase: string | null

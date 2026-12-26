@@ -20,7 +20,7 @@ const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value
 function open(limits: Partial<EngineLimits> = {}) {
   const logs: Record<string, unknown>[] = []
   const write = (event: string, fields?: object) => void logs.push({ event, ...fields })
-  const engine = createEngine({ working: 4, awake: 2, memoryMb: 700, ...limits }, { info: write, warn: write })
+  const engine = createEngine({ working: 4, awake: 2, memoryMb: 700, togetherMb: 2_800, ...limits }, { info: write, warn: write })
   return { engine, logs }
 }
 
@@ -36,7 +36,7 @@ const send = async (engine: Engine, runId: string, name: string, args: Record<st
       body: encode({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
     },
     rev: 0,
-    deck: () => engine.start('Deck'),
+    deck: start => start('Deck'),
     open: still,
     signal,
   })

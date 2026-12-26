@@ -1,12 +1,13 @@
 import { join } from 'node:path'
+import { createLog } from '../../platform/index.ts'
 import { confined, createPool, type Ran } from '../../platform/ownProcess/pool.ts'
+import { createTurns, type TurnOptions } from '../../platform/turns/turns.ts'
 import { readReply, type ConvertJob, type ConvertReply } from './convertFrame.ts'
-import { createTurns, type TurnOptions, type Turns } from './convertTurns.ts'
 import { BUSY, FAILED, LOST, OVER_LIMIT, TIMEOUT, type ConvertReason, type ExportedFile } from './files.ts'
 import { CONVERT_LIMITS, CONVERT_TURNS } from './limits.ts'
 import type { DocumentBody, Result } from './model.ts'
 
-type FileJob = Extract<ConvertJob, { op: 'docx' | 'pptx' }>
+type FileJob = Extract<ConvertJob, { op: 'docx' | 'pdf' | 'pptx' }>
 
 export class ConvertError extends Error {
   readonly reason: ConvertReason
@@ -24,7 +25,8 @@ export const CONVERTER_HOME: { cwd: string; env: Record<string, string> } = { cw
 export const CONVERTER_ARGS: readonly string[] = confined(join(HERE, 'convert-process.ts'), import.meta.resolve('jszip'), ['--allow-worker'])
 
 const NOTHING = new Uint8Array()
-const ran = createPool({ args: CONVERTER_ARGS, home: CONVERTER_HOME, limits: CONVERT_LIMITS, read: readReply })
+const log = createLog()
+const ran = createPool({ args: CONVERTER_ARGS, home: CONVERTER_HOME, limits: CONVERT_LIMITS, read: readReply, stays: () => log.warn('documents.converter_stays') })
 
 function reasonOf({ ended, lastMb }: Exclude<Ran<ConvertReply>, { answer: ConvertReply }>): ConvertReason {
   if (ended === 'timeout') return TIMEOUT
@@ -32,8 +34,20 @@ function reasonOf({ ended, lastMb }: Exclude<Ran<ConvertReply>, { answer: Conver
   return ended === 'exit_SIGABRT' && lastMb > CONVERT_LIMITS.memoryMb / 2 ? OVER_LIMIT : LOST
 }
 
-async function convert<O extends ConvertReply['op']>(op: O, job: ConvertJob): Promise<Extract<ConvertReply, { op: O }>> {
+const { waiting, waitingEach, waitMs } = CONVERT_TURNS
+const LINES = {
+  results: { waiting, waitMs },
+  starts: { waiting, waitingEach, waitMs, othersFirst: 2 },
+  downloads: { waiting, waitingEach, waitMs, othersFirst: 4 },
+  background: { atOnce: 1 },
+}
+export type ConvertTurn = TurnOptions<keyof typeof LINES>
+export const inTurn = createTurns(() => ({ atOnce: CONVERT_LIMITS.concurrent, lines: LINES }), why => new ConvertError(BUSY, why))
+type KeepPlace = Parameters<Parameters<typeof inTurn>[0]>[0]
+
+async function convert<O extends ConvertReply['op']>(op: O, job: ConvertJob, keepPlace: KeepPlace): Promise<Extract<ConvertReply, { op: O }>> {
   const done = await ran(JSON.stringify(job), NOTHING)
+  if (done.exited) keepPlace(done.exited)
   if (!('answer' in done)) throw new ConvertError(reasonOf(done), done.ended)
   const reply = done.answer
   if (reply.op === 'failed') throw new ConvertError(reply.reason, reply.detail)
@@ -41,14 +55,14 @@ async function convert<O extends ConvertReply['op']>(op: O, job: ConvertJob): Pr
   return reply as Extract<ConvertReply, { op: O }>
 }
 
-export const inTurn: Turns = createTurns(() => ({ concurrent: CONVERT_LIMITS.concurrent, waiting: CONVERT_TURNS.waiting, waitingEach: CONVERT_TURNS.waitingEach, waitMs: CONVERT_TURNS.waitMs }), why => new ConvertError(BUSY, why))
-
 export const messageDeadline = (): number => performance.now() + CONVERT_TURNS.messageMs
 
-export const readReport = (text: string, previous: DocumentBody, by: string | null, options?: TurnOptions): Promise<Result<DocumentBody>> =>
-  inTurn(async () => (await convert('readReport', { op: 'readReport', text, previous, by })).result, options)
+export const readReport = (text: string, previous: DocumentBody, by: string | null, turn: ConvertTurn): Promise<Result<DocumentBody>> =>
+  inTurn(async keepPlace => (await convert('readReport', { op: 'readReport', text, previous, by }, keepPlace)).result, turn)
 
-export const writeReport = (body: DocumentBody, options?: TurnOptions): Promise<string> =>
-  inTurn(async () => (await convert('writeReport', { op: 'writeReport', body })).text, options)
+export const writeReports = (bodies: readonly DocumentBody[], turn: ConvertTurn): Promise<string[]> =>
+  inTurn(async keepPlace => (await convert('writeReports', { op: 'writeReports', bodies }, keepPlace)).texts, turn)
 
-export const exportFile = async (job: FileJob): Promise<ExportedFile> => (await convert('file', job)).file
+export const writeReport = async (body: DocumentBody, turn: ConvertTurn): Promise<string> => (await writeReports([body], turn)).join('')
+
+export const exportFile = async (job: FileJob, keepPlace: KeepPlace = () => undefined): Promise<ExportedFile> => (await convert('file', job, keepPlace)).file

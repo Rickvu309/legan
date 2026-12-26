@@ -37,6 +37,7 @@ import {
   type PromptRules,
   type PromptRulesRun,
   type RunEvent,
+  type RunExplain,
   type RunSettled,
   type RunState,
   type Resolve,
@@ -55,6 +56,7 @@ import {
   WORK_TOPIC,
   neverOpen,
 } from './store.ts'
+import { sweepQuiet } from './sweepQuiet.ts'
 import { tokenWeek } from './tokens.ts'
 import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import { createWake } from './wake.ts'
@@ -110,7 +112,8 @@ export type RunsHandle = {
   latest(accountId: AccountId, options?: { tx?: Tx }): Promise<SessionLatest[]>
   newestOn(accountId: AccountId, issueId: string): Promise<RunView | null>
   keepResults(): void
-  resultsKept(accountId: AccountId, runId: RunId): Promise<void>
+  resultsKept(accountId: AccountId, runId: RunId, result?: { noDocument: boolean }): Promise<void>
+  explain: RunExplain
 }
 
 const SWEEP_EVERY_MS = 1000
@@ -285,6 +288,7 @@ export const runs: Module<RunsHandle> = {
       const reasons = fifth ? (await store.sweepSwitchedOff()) + (await store.sweepReasons()) : 0
       const saving = fifth ? await store.sweepSaving() : 0
       const compacted = fifth ? await store.sweepStreamed() : 0
+      if (fifth) await sweepQuiet(platform.db)
       return { lost, shown, reasons, saving, compacted }
     }
     let sweeping: Promise<unknown> = Promise.resolve()
@@ -524,7 +528,8 @@ export const runs: Module<RunsHandle> = {
       keepResults() {
         rules.keeper = true
       },
-      resultsKept: (accountId, runId) => store.kept(accountId, runId),
+      resultsKept: (accountId, runId, result) => store.kept(accountId, runId, result),
+      explain: store.explain,
       promptRules(provider) {
         rules.providers.push(provider)
       },

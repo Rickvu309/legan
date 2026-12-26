@@ -47,6 +47,40 @@ test('an attempt records what it was given, tells the agent all of it, and later
   assert.match(spec.prompt, RULES_FIRST)
 })
 
+test('the texts of a build are written before anything is locked, and a change meanwhile is in the build', async () => {
+  const s = await setupBuilds()
+  const { markdown } = s.documents
+  let written = 0
+  const edit = async () => {
+    const changed = await s.sync(s.person, { mutationId: `edit-${++written}`, collection: 'workOrders', id: s.id, op: 'patch', data: { body: [{ id: 'b1', type: 'p', text: `Newer words ${written}.` }] } })
+    assert.equal(changed?.status, 'applied')
+  }
+  s.documents.markdown = async (accountId, bodies) => {
+    const texts = await markdown(accountId, bodies)
+    if (written < 1) await edit()
+    return texts
+  }
+  assert.equal((await s.press('go')).status, 200)
+  const { prompt } = only(await s.desk.claim())
+  assert.ok(prompt.includes('Newer words 1.'))
+  assert.ok(!prompt.includes('Nhắc khách hàng trước hạn nộp hồ sơ.\n</work-order>'))
+})
+
+test('a build of a work order that keeps changing is refused, and starts once it stays the same', async () => {
+  const s = await setupBuilds()
+  const { markdown } = s.documents
+  let edits = 0
+  s.documents.markdown = async (accountId, bodies) => {
+    const texts = await markdown(accountId, bodies)
+    await s.sync(s.person, { mutationId: `edit-${++edits}`, collection: 'workOrders', id: s.id, op: 'patch', data: { body: [{ id: 'b1', type: 'p', text: `Words ${edits}.` }] } })
+    return texts
+  }
+  const refused = await s.press('go')
+  assert.deepEqual([refused.status, refused.body.error?.code, edits], [409, 'work_order_changed', 2])
+  s.documents.markdown = markdown
+  assert.equal((await s.press('go')).status, 200)
+})
+
 test('the branch the server names is the same every time, differs per work order, and says nothing about the workspace', () => {
   assert.equal(branchFor('WO-1', 2, 'wor_01MAG7SHFYB379VBMBQ4PSRD41'), 'legan/wo-1-attempt-2-1f523d')
   assert.notEqual(branchFor('WO-1', 1, 'wor_a'), branchFor('WO-1', 1, 'wor_b'))
