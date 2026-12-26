@@ -243,6 +243,12 @@ test('a signature with an address behind a link is part of the answer', async ()
   assert.equal(await repliedWith('(yes) <maybe> Hanoi', '<div>Drop the annex.</div><div>(yes) &lt;maybe&gt; Hanoi</div>'), 'Drop the annex.\n(yes) <maybe> Hanoi')
 })
 
+test('a table at the left or in the middle shows its words', () => {
+  const cell = '<tr><td align=right>a</td></tr>'
+  for (const given of ['', 'align=left', 'align="LEFT"', 'align=center width=1500']) assert.equal(mayHide(`<table ${given}>${cell}</table>`), false, given)
+  for (const html of ['<p align=right>a</p>', '<div align=right>a</div>', '<img align=right width=90 height=20 src=a>a']) assert.equal(mayHide(html), false, html)
+})
+
 test('an ordinary reply from each mail program is an answer', async () => {
   for (const { program, form, text, html, own } of REPLIES) {
     const said = await answerOf({ text, html })
