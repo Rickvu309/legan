@@ -56,6 +56,15 @@ test('the word PDF asks for a PDF; a file name, an address or a longer word does
   for (const words of ['', 'Read report.pdf', 'Read the Final PDF.docx', 'lease_pdf', 'pdfs', 'https://example.com/pdf', 'see example.com/pdf/lease', 'www.example.com/a-pdf', 'pdf@example.com', 'https://example.com/?as=pdf']) assert.equal(asksForPdf(words), false, words)
 })
 
+test('a very long word does not ask for a PDF, and the word PDF after it still does', () => {
+  for (const shape of ['a', 'a.', '+/']) {
+    const long = shape.repeat(200_000 / shape.length)
+    const from = performance.now()
+    assert.deepEqual([asksForPdf(long), asksForPdf(`${long} PDF`), asksForPdf(`${long}pdf`)], [false, true, false], shape)
+    assert.ok(performance.now() - from < 2000, shape)
+  }
+})
+
 test('a request by mail that says PDF gets the Word file and then the PDF, once, and nothing else about the run changes', async t => {
   const plain = await byMail(t, 'Review the lease and send me the report.')
   const asked = await byMail(t, 'Review the lease and send me the report as a PDF.\r\nAn Nguyen')
@@ -584,6 +593,27 @@ for (const [what, happens, files] of [
     await finished(asked)
     assert.deepEqual(mailed(s).map(m => m.files), [files])
     assert.doesNotMatch(mailed(s)[0]?.text ?? '', /PDF|\.pdf/)
+  })
+}
+
+const GONE = 'You deleted the issue Legan was working on, so nothing from it is sent.'
+
+for (const [when, isDrawing, drawn] of [['before its files are made', false, 0], ['while its PDF is being made', true, 1]] as const) {
+  test(`when the issue is deleted ${when}, the reply carries no Word file and no PDF, only the fixed line`, async t => {
+    const gone: unknown[] = []
+    const remove = async ({ s, accountId }: Asked) => {
+      gone.push(...(await s.records.mutate(accountId, 'browser', [{ mutationId: 'gone', op: 'delete', collection: 'issues', id: 'ISS-1' }])).map(({ status }) => status))
+    }
+    const made = drawing(t, async format => {
+      if (isDrawing && format === 'pdf') await remove(asked)
+      return null
+    })
+    const asked = await byMail(t, 'Send me the report as a PDF.')
+    if (!isDrawing) await remove(asked)
+    await finished(asked)
+    assert.deepEqual(gone, ['applied'])
+    assert.equal(made.pdfs(), drawn)
+    assert.deepEqual(mailed(asked.s), [{ text: GONE, files: [] }])
   })
 }
 
