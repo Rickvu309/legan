@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { runModel, touched, pickFor } from './runModel.ts'
+import { modelRan, runModel, touched, pickFor } from './runModel.ts'
 import { AGENTS, modelsOf } from '../../lib/agent/computer.ts'
 import type { AgentId, SessionRun } from '../../../../shared/index.ts'
 
@@ -45,6 +45,31 @@ test('a conversation keeps its own model, then its run, then what was asked', ()
   assert.equal(runModel({ target, agentIds: both, session: session({}, { model: 'claude-opus-4-1' }) }).model, 'opus')
   assert.equal(runModel({ target, agentIds: both, session: session(), record: { requestedModel: 'haiku' } }).model, 'haiku')
   assert.deepEqual(runModel({ target, agentIds: both, session: session() }), { agent: 'claude', model: 'sonnet', from: 'session' })
+})
+
+const THROUGH_HUB = { kind: 'chat', source: 'claude/hub/desk', label: 'the hub on Desktop', reason: 'your_setting', computer: 'same_source' } as const
+
+test('a conversation through a hub names a model only when a person chose one', () => {
+  const ran = session({}, { model: 'claude-sonnet-5-6' })
+  const goesOn: Input['target'] = { ...target, models: {}, agents: { ...target!.agents, claude: { version: '2.1.347', state: 'ready', model: null } } }
+  const model = (requestedModel: string | null, one = ran) => runModel({ target: goesOn, agentIds: both, session: one, record: { requestedModel, choice: THROUGH_HUB } }).model
+  assert.deepEqual([model(null), model('sonnet'), model(null, { ...ran, model: 'opus' })], [null, 'sonnet', 'opus'])
+  assert.equal(runModel({ target: goesOn, agentIds: both, issue: { id: 'LEG-1' }, issueSession: ran, record: { requestedModel: null, choice: THROUGH_HUB } }).model, null)
+  assert.equal(runModel({ target, agentIds: both, session: ran, record: { requestedModel: null, choice: { ...THROUGH_HUB, source: 'claude/mark/one' } } }).model, 'sonnet')
+})
+
+test('a conversation that ran through a hub and goes on with the own account names the model set on the computer, not the one the hub used', () => {
+  const ran = session({}, { model: 'claude-opus-5-6' })
+  assert.equal(runModel({ target, agentIds: both, session: ran, record: { requestedModel: null, choice: THROUGH_HUB } }).model, 'sonnet')
+})
+
+test('a job names the model that answered, also a hub’s own, and none when the hub had no account for it', () => {
+  const through = { requestedModel: null, choice: THROUGH_HUB }
+  assert.equal(modelRan({ model: 'claude-sonnet-5-6' }, through), 'Claude Sonnet')
+  assert.equal(modelRan({ model: 'qwen3:30b' }, through), 'qwen3:30b')
+  assert.equal(modelRan({ model: 'claude-sonnet-5-6', reason: 'hub_no_account' }, through), null)
+  assert.equal(modelRan({ model: 'claude-sonnet-5-6', reason: 'hub_no_account' }, { ...through, requestedModel: 'sonnet' }), 'Claude Sonnet')
+  assert.deepEqual([modelRan({ model: 'qwen3:30b' }, null), modelRan({}, through), modelRan(null, null)], [null, null, null])
 })
 
 test('an agent that is not ready falls back to the ready one', () => {

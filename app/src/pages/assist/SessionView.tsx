@@ -10,7 +10,8 @@ import { feedTime } from '../../lib/feed.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { agentDocument, agentIssue } from './access.ts'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
-import { computersOf, modelName } from '../../lib/agent/computer.ts'
+import { computersOf } from '../../lib/agent/computer.ts'
+import { modelRan } from './runModel.ts'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.ts'
 import { runFacts, useWaiting, type Waiting as WaitsFor } from '../../lib/waiting/waiting.ts'
 import { checkingOn, computerList, runLine, waitingForComputer, withConfirmation } from './waiting.ts'
@@ -97,7 +98,7 @@ export function SessionBadge({ session: stored }: { session: Session }) {
 export function sessionMenuItems(session: Session, inWork = true) {
   const run = latestRun(session)
   const answer = session.activities.findLast(a => a.type === 'response' && !a.signal && !a.about)
-  const model = modelName(run?.model)
+  const model = modelRan(run, getState().agentRuns?.find(r => r.id === run?.id))
   const agent = run && (model?.startsWith(AGENT_NAME[run.agent]) ? model : [AGENT_NAME[run.agent], model].filter(Boolean).join(', '))
   const items: (MenuItem | '' | false | null | undefined)[] = [
     agent && { header: agent },

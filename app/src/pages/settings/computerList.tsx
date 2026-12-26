@@ -3,6 +3,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import { Badge, Button, Collapse, Icon, SettingsCard, SettingsRow, SettingsSection, Spinner, copyText, toast } from '../../design-system/index.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
 import type { AgentId, Computer } from '../../../../shared/index.ts'
+import { readyWithoutSignIn, useAccounts, type Account } from '../../lib/accounts/accounts.ts'
 import { useDates } from './dates.ts'
 import { NOT_WINDOWS, ON_WINDOWS, isWindows, problemWords } from './computerFacts.ts'
 import './computer.css'
@@ -69,10 +70,11 @@ const THEN: Record<string, string> = {
   codex_folder: `Use Claude Code, or give Legan a folder outside the system folders: set LEGAN_HOME ${NEW_FOLDER}`,
 }
 
-export function readiness(computer: Partial<Pick<Computer, 'agents'>>, id: AgentId): Readiness {
+export function readiness(computer: Partial<Pick<Computer, 'agents'>>, id: AgentId, through?: Account): Readiness {
   const { label, signIn, installUrl, install } = AGENTS[id]
   const agent = computer.agents?.find(a => a.id === id)
   if (!agent) return { ok: false, missing: true, text: <><span>{label} is not installed.</span> <a className="pc-link" href={installUrl} target="_blank" rel="noreferrer">How to install<span className="sr-only"> {label}</span></a></> }
+  if (agent.problem && through?.own) return { ok: true, text: `${label} can use ${through.own.name}, and needs no sign-in for it.` }
   if (agent.problem === 'signed_out') return { ok: false, text: <>{label} is not signed in. On that computer, run: <CopyChip text={signIn} /></> }
   if (agent.problem === 'outdated') return { ok: false, text: <>{label} needs an update. On that computer, run: <span className="pc-run"><CopyChip text={install + '@latest'} /></span></> }
   if (agent.problem === 'sandbox') return { ok: false, text: `${label} can’t start its safety sandbox on that computer.` }
@@ -94,12 +96,13 @@ export function DetailSection({ computer, ...props }: DetailProps & Omit<Compone
 }
 
 function Agents({ computer }: { computer: Listed }) {
+  const accounts = useAccounts()
   if (!computer.lastSeenAt) return (
     <div className="pc-agents">
       <div className="pc-agent"><span className="pc-mark"><Spinner size="sm" label="Checking" /></span><span>Checking {AGENT_IDS.map(id => AGENTS[id].label).join(' and ')} on that computer…</span></div>
     </div>
   )
-  const lines = AGENT_IDS.map((id): [AgentId, Readiness] => [id, readiness(computer, id)])
+  const lines = AGENT_IDS.map((id): [AgentId, Readiness] => [id, readiness(computer, id, readyWithoutSignIn(accounts, { machine: computer.id, agent: id })[0])])
   return (
     <ul className="pc-agents">
       {lines.map(([id, line]) => <li key={id} className="pc-agent"><span className="pc-mark"><Badge dot tone={line.ok ? 'review' : 'pending'} /></span><span>{line.text}</span></li>)}
@@ -142,11 +145,11 @@ export function ComputerList({ computers = [], joining = false, joined = null, s
   )
 }
 
-function agentLine(computers: Listed[], id: AgentId): { tone: Tone; state: string; note: ReactNode } {
+function agentLine(computers: Listed[], id: AgentId, accounts: readonly Account[]): { tone: Tone; state: string; note: ReactNode } {
   if (!computers.length) return { tone: 'neutral', state: 'No computer', note: 'Add a computer that has it.' }
   const reported = computers.filter(c => c.lastSeenAt)
   if (!reported.length) return { tone: 'neutral', state: 'Not checked yet', note: 'Legan checks when a computer comes online.' }
-  const ready = reported.filter(c => readiness(c, id).ok)
+  const ready = reported.filter(c => readiness(c, id, readyWithoutSignIn(accounts, { machine: c.id, agent: id })[0]).ok)
   if (ready.length) return { tone: 'review', state: 'Ready', note: `On ${ready.map(c => c.name).join(', ')}` }
   const first = reported[0]!
   const problem = first.agents?.find(a => a.id === id)?.problem ?? 'missing'
@@ -154,10 +157,11 @@ function agentLine(computers: Listed[], id: AgentId): { tone: Tone; state: strin
 }
 
 export function AgentList({ computers = [] }: { computers?: Listed[] }) {
+  const accounts = useAccounts()
   return (
     <SettingsCard flush className="pc-list">
       {AGENT_IDS.map(id => {
-        const line = agentLine(computers, id)
+        const line = agentLine(computers, id, accounts)
         return (
           <SettingsRow key={id} className="pc-device" icon={<Icon name="bot" size={16} />} label={AGENTS[id].label} description={line.note}>
             <State tone={line.tone}>{line.state}</State>

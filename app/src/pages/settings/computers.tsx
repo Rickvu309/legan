@@ -44,13 +44,14 @@ function SeenRow({ computer, to }: { computer: ComputerRecord; to: string }) {
 function ComputerRow({ computer, chosen, many, builds }: { computer: ComputerRecord; chosen: boolean; many: boolean; builds: boolean }) {
   const d = useDates()
   const accounts = useStore(s => s.agentAccounts)
+  const list = useAccounts()
   const at = use(ComputersPlace)
-  const mark = computerMark(computer, useAccounts())
+  const mark = computerMark(computer, list)
   const seen = recentText(computer.lastSeenAt) ?? d.when(computer.lastSeenAt)
   return (
     <SettingsRow className="pc-row" data-part={`computer:${computer.id}`} to={at.one(computer.id)} icon={<Icon name="computer" size={16} />}
       label={chosen && many ? <span className="pc-name"><span>{computer.name}</span><Badge size="sm">Default</Badge></span> : computer.name}
-      description={computerLine(computer, { seen, builds, accounts })}>
+      description={computerLine(computer, { seen, builds, accounts, list })}>
       <State tone={mark.tone}>{mark.label}</State><Go />
     </SettingsRow>
   )

@@ -114,3 +114,15 @@ test('the rule is asked again when the hub of another person changes, and it cou
   const several = (...hubUses: HubUse[]) => severalOf({ agentAccounts: [account], hubUses }, 'claude')
   assert.deepEqual([several(), several(use), several({ ...use, state: 'refused' })], [false, true, false])
 })
+
+test('work that goes through a hub names no model unless one was chosen, whatever the computer has set', () => {
+  const setting = settings({ agent: 'claude', enabled: { claude: true, codex: true }, models: { claude: 'opus' } })
+  const model = (chosen: Parameters<typeof toAnswer>[0]) => {
+    const { target, agentIds } = workTarget(setting, [claudeOnly], toAnswer({ agent: 'claude', machine: 'mach_1', ...chosen }))
+    return [runModel({ target, agentIds }).model, modelOf(target, 'claude').label]
+  }
+  assert.deepEqual(model({ source: 'claude/hub/desk', model: null }), [null, 'Claude Code default'])
+  assert.deepEqual(model({ source: 'claude/hub/guest_1', model: null }), [null, 'Claude Code default'])
+  assert.deepEqual(model({ source: 'claude/hub/desk', model: 'haiku' }), ['haiku', 'Claude Haiku'])
+  assert.deepEqual(model({ source: 'claude/mark/one', model: null }), ['sonnet', 'Claude Sonnet'])
+})

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { AgentAccount, Computer, PlansLeft } from '../../../../shared/index.ts'
-import { namesApart, useAccounts } from '../../lib/accounts/accounts.ts'
+import { namesApart, readyWithoutSignIn, useAccounts } from '../../lib/accounts/accounts.ts'
 import { useStore } from '../../lib/store.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
@@ -79,7 +79,7 @@ export function MySources() {
   const seen = computers.filter(computer => computer.lastSeenAt && !(installedOn(computer).length && installedOn(computer).every(id => keyExpired(accounts, computer, id))))
   const online = seen.filter(computer => computer.status === 'online')
   const list = useAccounts()
-  const ownReady = list.some(({ own }) => own?.readyOn.length)
+  const ownReady = readyWithoutSignIn(list).length > 0
   const lost = ownReady ? null : list.find(one => one.lost)?.lost
   const unfolded = signedOut && online.length > 0 && !ownReady && !lost
   const signsIn = unfolded ? online : asked ? seen : []
