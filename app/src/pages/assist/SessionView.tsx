@@ -12,7 +12,8 @@ import { agentDocument, agentIssue } from './access.ts'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
 import { computersOf, modelName } from '../../lib/agent/computer.ts'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.ts'
-import { checkingOn, computerList, runFacts, runLine, waitingForComputer, waitingOf, withConfirmation } from './waiting.ts'
+import { runFacts, useWaiting, type Waiting as WaitsFor } from '../../lib/waiting/waiting.ts'
+import { checkingOn, computerList, runLine, waitingForComputer, withConfirmation } from './waiting.ts'
 import type { Line } from './waiting.ts'
 import { limitTitle, resetLine } from './planLimit.ts'
 import { readLine } from './readWords.ts'
@@ -62,8 +63,6 @@ type LooseShown = Omit<Shown, 'id' | 'at'> & Partial<Pick<Shown, 'id' | 'at'>>
 
 type Seg = { key?: string | undefined; run: Run | null; activities: Shown[] }
 
-type Waiting = NonNullable<ReturnType<typeof waitingOf>>
-
 type EndKind = NonNullable<ReturnType<typeof endKind>>
 
 type RunDoc = ReturnType<typeof runDocuments> extends Map<string, (infer D)[]> ? D : never
@@ -84,11 +83,6 @@ export function useSessionOrPending(id: string | null | undefined): Session | nu
   const session = useStore(s => (id ? s.agentSessions.find(x => x.id === id) : null))
   const pending = useStore(s => (id ? pendingOf(s, id) : null))
   return session && caughtUp(session, pending) ? session : pending ? pendingSession(id!, pending) as Session : null
-}
-
-export function useWaiting(session: Pick<Session, 'runs'>) {
-  const agentRuns = useStore(runFacts)
-  return waitingOf(latestRun(session), agentRuns)
 }
 
 export function SessionBadge({ session: stored }: { session: Session }) {
@@ -220,7 +214,8 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           ...(run && made.byRun.get(run.id) || []).map((item, n) => <ResultCard key={'doc:' + item.id} item={item} open={run!.id === openRun && item.id === openDocument} onOpen={onOpenDocument}
             again={n === 0 && run === last && run.state === 'done' && !asked ? () => runAgain(session.id) : null} refused={n === 0 && run === last && run.state === 'done' ? refused : null} className={draft?.run === run!.id ? '' : landed(run!.id + ':' + item.id)} />),
           ...(isSaving(run, made) ? [<SavingTurn key="doc:saving" run={run} draft={draft?.run === run!.id ? draft : null} documents={sessionDocumentIds(session)} />] : []),
-          ...(isNotKept(run, made) ? [<NotKeptTurn key="doc:saving" />] : []),
+          ...(isNotKept(run, made) ? [<NotKeptTurn key="doc:saving" line={NOT_SAVED} />] : []),
+          ...(isWithoutDocument(run, made) ? [<NotKeptTurn key="doc:saving" line={NO_DOCUMENT} />] : []),
           ...ended.map(a => <Activity key={keyOf(a)} a={a} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={onReply} onChoose={onChoose} />),
           ...kind && !hideEnding ? [<RunEnd key="end" session={session.id} kind={kind} run={run!} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
             onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} elsewhere={run === last && elsewhere} refused={run === last ? refused : null} />] : [],
@@ -316,7 +311,7 @@ function Request({ text, via, icon, files }: NonNullable<ReturnType<typeof useRe
   )
 }
 
-function Waiting({ waiting, stated, elsewhere, refused }: { waiting: Waiting; stated: boolean; elsewhere: ReactNode; refused: string | null }) {
+function Waiting({ waiting, stated, elsewhere, refused }: { waiting: WaitsFor; stated: boolean; elsewhere: ReactNode; refused: string | null }) {
   return (
     <Callout tone="pending" icon="server" title={stated ? null : waiting.label} className="ses-callout ses-waiting" role="status">
       {waiting.reason && <p>{waiting.reason}</p>}
@@ -466,7 +461,7 @@ export function useCheckingOn(run: Run | null | undefined) {
   return checkingOn(run, agentRuns, computers)
 }
 
-type RunSaid = { session: string; run: Run | undefined; waiting: Waiting | null; computer: string | null; checking: string | null }
+type RunSaid = { session: string; run: Run | undefined; waiting: WaitsFor | null; computer: string | null; checking: string | null }
 
 const CONFIRM_WITHIN_MS = 1000
 
@@ -525,7 +520,7 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
   live?: boolean
   stated?: boolean
   fresh?: (key: string) => string
-  waiting?: Waiting | null
+  waiting?: WaitsFor | null
   computer?: string | null
   checking?: string | null
   reply?: string | null | undefined
@@ -729,8 +724,10 @@ const madeKeys = (made: Made) => new Set([...made.loose.map(item => 'loose:' + i
 
 const isSaving = (run: Run | null | undefined, made: Made) => !!run?.saving && run.state === 'done' && !made.byRun.get(run.id)?.length
 const isNotKept = (run: Run | null | undefined, made: Made) => !!run?.notKept && !run.saving && run.state === 'done' && !made.byRun.get(run.id)?.length
+const isWithoutDocument = (run: Run | null | undefined, made: Made) => !!run?.noDocument && !run.saving && !run.notKept && run.state === 'done' && !made.byRun.get(run.id)?.length
 const savingLine = (computer: string | null) => computer ? waitingForComputer(computer) : 'Saving the result…'
 const NOT_SAVED = 'The result wasn’t saved as a document.'
+const NO_DOCUMENT = 'Legan didn’t change or add a document.'
 const savedList = new Intl.ListFormat('en', { type: 'conjunction' })
 
 function useSavingOn(run: Run | null | undefined) {
@@ -741,10 +738,10 @@ function SavingTurn({ run, draft, documents }: { run: Run | null; draft: ResultD
   return <DraftCard draft={draft} documents={documents} saving={savingLine(useSavingOn(run))} />
 }
 
-function NotKeptTurn() {
+function NotKeptTurn({ line }: { line: string }) {
   return (
     <div className="ses-doc is-not-kept">
-      <span className="ses-doc-main"><span className="ses-doc-title">{NOT_SAVED}</span></span>
+      <span className="ses-doc-main"><span className="ses-doc-title">{line}</span></span>
     </div>
   )
 }
@@ -757,6 +754,7 @@ function useSavingStatus(last: Run | undefined, made: Made) {
   useEffect(() => { if (saving || notKept) watched.current = last!.id })
   if (saving) return savingLine(computer)
   if (notKept) return NOT_SAVED
+  if (isWithoutDocument(last, made)) return NO_DOCUMENT
   const landed = last && watched.current === last.id ? made.byRun.get(last.id) ?? [] : []
   return landed.length ? `${savedList.format(landed.map(item => item.title || 'Untitled'))} saved` : ''
 }
