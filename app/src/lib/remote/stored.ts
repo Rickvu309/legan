@@ -131,6 +131,8 @@ export function documentPlaces(storage: DraftStorage | null, account: string | n
   return storage ? keysOf(storage).filter(key => key === shared || key.startsWith(`${shared}.`)) : []
 }
 
+export const isPlace = (text: string | null): boolean => isData(parsed(text))
+
 export function readPlace(storage: DraftStorage | null, key: string): Place {
   try {
     const saved: unknown = JSON.parse(storage?.getItem(key) ?? 'null')
