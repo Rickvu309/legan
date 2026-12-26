@@ -1,43 +1,23 @@
 import './offline.ts'
 import { createWriteStream } from 'node:fs'
-import { Worker } from 'node:worker_threads'
 import { REPLY_FD, REPLY_HEAD_BYTES, REQUEST_HEAD_BYTES } from './frame.ts'
+import { loadOnly } from './limits.ts'
 
-type Served<T> = { thread: URL; heapMb: number; isAnswer: (message: unknown) => message is T; failed: (reason: string, code: string | null) => T; write: (answer: T) => Buffer }
+type Served<T> = { modules?: readonly string[]; answer: (kind: string, bytes: Uint8Array) => Promise<T>; write: (answer: T) => Buffer }
 
-export function serve<T>({ thread, heapMb, isAnswer, failed, write }: Served<T>): void {
+export function serve<T>({ modules, answer, write }: Served<T>): void {
   const reply = createWriteStream('', { fd: REPLY_FD })
-  let worker: Worker | null = null
-  let job: number | null = null
   let chunks: Buffer[] = []
   let held = 0
+  if (modules) loadOnly(modules)
 
-  function send(answer: T) {
-    if (job === null) return
-    const body = write(answer)
+  async function reach(job: number, kind: string, bytes: Uint8Array) {
+    const body = write(await answer(kind, bytes))
     const head = Buffer.alloc(REPLY_HEAD_BYTES)
     head.writeUInt32LE(job, 0)
     head.writeUInt32LE(body.length, 4)
-    job = null
     reply.write(head)
     reply.write(body)
-  }
-
-  function started(): Worker {
-    if (worker) return worker
-    const made = new Worker(thread, { resourceLimits: { maxOldGenerationSizeMb: heapMb } })
-    const end = (reason: string, code: string | null = null) => {
-      if (worker !== made) return
-      worker = null
-      send(failed(reason.slice(0, 200), code))
-    }
-    made.on('message', (message: unknown) => {
-      if (isAnswer(message)) send(message)
-    })
-    made.on('error', error => end(error.message, 'code' in error && typeof error.code === 'string' ? error.code : null))
-    made.on('exit', code => end(`exit_${code}`))
-    worker = made
-    return made
   }
 
   process.stdin.on('data', (chunk: Buffer) => {
@@ -52,10 +32,7 @@ export function serve<T>({ thread, heapMb, isAnswer, failed, write }: Served<T>)
     const all = Buffer.concat(chunks)
     chunks = []
     held = 0
-    job = all.readUInt32LE(0)
-    const bytes = new Uint8Array(all.subarray(from))
-    // oxlint-disable-next-line unicorn/require-post-message-target-origin
-    started().postMessage({ kind: all.toString('utf8', REQUEST_HEAD_BYTES, from), bytes }, [bytes.buffer])
+    void reach(all.readUInt32LE(0), all.toString('utf8', REQUEST_HEAD_BYTES, from), new Uint8Array(all.subarray(from)))
   })
   process.stdin.on('close', () => process.kill(process.pid, 'SIGKILL'))
 }
