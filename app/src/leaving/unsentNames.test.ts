@@ -51,6 +51,6 @@ test('another product is named as the list names it, and text of a kind nobody k
 
 test('where nothing is known about the workspace, a document and a project still have a line of their own', () => {
   const nothing = { documents: [], issues: [], projects: [] }
-  const there = (id: string, collection: string) => unsentName({ collection, id, stuck: true, app: 'task', where: 'Task' }, nothing)
-  assert.deepEqual([there('d', 'documents'), there('p', 'projects'), there('ENG-1', 'issues')], ['A document in Task', 'A project in Task', 'ENG-1 in Task'])
+  const there = (id: string, collection: string) => unsentName({ collection, id, stuck: true, app: 'task', where: 'Office' }, nothing)
+  assert.deepEqual([there('d', 'documents'), there('p', 'projects'), there('ENG-1', 'issues')], ['A document in Office', 'A project in Office', 'ENG-1 in Office'])
 })

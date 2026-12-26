@@ -386,7 +386,7 @@ const asks = (state: 'asking' | 'offline') => {
     press: async () => {
       await steps.press()
       show({ state, reachable: state !== 'offline', left: [
-        { collection: 'unsent', id: 'comment:KES-4', stuck: true, app: 'task', where: 'Task' },
+        { collection: 'unsent', id: 'comment:KES-4', stuck: true, app: 'task', where: 'Office' },
         { collection: 'unsent', id: 'factory:comment:requirement:r-1', stuck: true, app: 'factory', where: 'the Factory' },
       ] })
       return id === account.id
@@ -408,7 +408,7 @@ export const LogOutAsks: Story = {
     const page = within(canvasElement.ownerDocument.body)
     await userEvent.click(c.getByRole('button', { name: 'Log out' }))
     const dialog = await page.findByRole('alertdialog', { name: '2 drafts aren’t sent yet' })
-    await waitFor(() => expect(within(dialog).getByText('A comment on KES-4 in Task')).toBeVisible())
+    await waitFor(() => expect(within(dialog).getByText('A comment on KES-4 in Office')).toBeVisible())
     await expect(within(dialog).getByText('A comment in the Factory')).toBeVisible()
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Stay logged in' })).toHaveFocus())
     await userEvent.keyboard('{Escape}')
@@ -486,7 +486,7 @@ export const LogOutNamesTheRecords: Story = {
   args: { env: env({ leaving: async ({ show, known }) => leaver({ press: async () => {
     known({ documents: [{ id: 'd-1', title: 'Lease' }], requirements: [{ id: 'r-1', key: 'REQ-1' }] })
     show({ state: 'asking', reachable: true, left: [
-      { collection: 'documents', id: 'd-1', stuck: true, app: 'task', where: 'Task' },
+      { collection: 'documents', id: 'd-1', stuck: true, app: 'task', where: 'Office' },
       { collection: 'unsent', id: 'factory:comment:requirement:r-1', stuck: true, app: 'factory', where: 'the Factory' },
     ] })
     return false
@@ -495,7 +495,7 @@ export const LogOutNamesTheRecords: Story = {
     const { c } = await ready(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'Log out' }))
     const dialog = await within(canvasElement.ownerDocument.body).findByRole('alertdialog')
-    await waitFor(() => expect(within(dialog).getByText('“Lease” in Task')).toBeVisible())
+    await waitFor(() => expect(within(dialog).getByText('“Lease” in Office')).toBeVisible())
     await expect(within(dialog).getByText('A comment on REQ-1 in the Factory')).toBeVisible()
   },
 }

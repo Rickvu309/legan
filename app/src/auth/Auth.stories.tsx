@@ -6,6 +6,7 @@ import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { AuthFlow } from './AuthFlow.tsx'
 import { Auth, resetAuth } from './Auth.tsx'
 import { Login } from './Login.tsx'
+import { Button } from '../design-system/index.ts'
 import { COPY, UNREACHABLE, startMessage, verifyMessage } from './copy.ts'
 import { reset, update } from '../lib/store.ts'
 import { navigate } from '../lib/router.ts'
@@ -483,7 +484,7 @@ function LoadsTwice() {
   const [{ env }] = useState(tryAgainEnv)
   const [loads, setLoads] = useState(0)
   const atOffice: SignInEnv = { ...env, shows: () => null, location: officeLogin }
-  return <><Login key={loads} env={atOffice} /><button type="button" onClick={() => setLoads(n => n + 1)}>Load again</button></>
+  return <><Login key={loads} env={atOffice} /><Button onClick={() => setLoads(n => n + 1)}>Load again</Button></>
 }
 export const LogInWarnsOnceThenNamesTheProduct: Story = {
   name: 'After a logout that may have left something, then loaded again',
