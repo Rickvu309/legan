@@ -212,6 +212,46 @@ test('a half-written issue at an address that closed again comes along at the ne
   assert.deepEqual([issues(), marks()], [{ eng: half }, []])
 })
 
+const ENDS = ['while the question is on screen', 'after the yes, before the server answers', 'after the yes, and Router is loaded once more'] as const
+for (const since of [READY, ROUTER_OPEN]) for (const ends of ENDS) test(`Router’s tab closes ${ends}: the session goes on, so the text typed there stays, with a tab of Office from ${since === READY ? 'before Router opened' : 'after that'}`, async () => {
+  const browser = new Browser()
+  const office = await open(browser, OFFICE, since)
+  const router = await open(browser, ROUTER, ROUTER_OPEN)
+  router.set('comment:ENG-1', 'Typed there')
+  await browser.clock.run(1000)
+  browser.net = path => (path === '/auth/sign-out' ? { before: 60_000 } : null)
+  void router.logOut()
+  await browser.clock.run(1500)
+  assert.deepEqual([router.leaving?.state, router.leaving?.left.map(({ id }) => id)], ['asking', ['comment:ENG-1']])
+  if (ends !== ENDS[0]) router.lose()
+  await browser.clock.run(1500)
+  assert.equal(browser.at(ROUTER).storage.has('legan.left.acct_1'), ends !== ENDS[0])
+  router.close(false)
+  if (ends === ENDS[2]) (await open(browser, ROUTER, ROUTER_OPEN)).close()
+  await browser.clock.run(15_000)
+  void office.logOut()
+  await browser.clock.run(1500)
+  assert.deepEqual([office.leaving?.state, office.leaving?.left.map(({ id }) => id)], ['asking', ['comment:ENG-1']])
+  assert.deepEqual([OFFICE, ROUTER].flatMap(origin => textsAt(browser, origin)?.['comment:ENG-1'] ?? []), ['Typed there'])
+})
+
+for (const isOpen of [false, true]) test(`the mark of a logout at a ready address and at an old one, ${isOpen ? 'each with a tab open' : 'no tab open'}: ${isOpen ? 'both hold their text back' : 'the ready one gives its text to Office, the old one deletes it'}`, async () => {
+  const browser = new Browser()
+  if (isOpen) {
+    await open(browser, TASK, { apps: TWO, old: [] })
+    await open(browser, ROUTER, ROUTER_OPEN)
+  }
+  for (const origin of [ROUTER, TASK]) {
+    put(browser, origin, { [keyAt(origin)]: 'Typed there' })
+    browser.at(origin).storage.set('legan.left.acct_1', String(1_800_000_000_000))
+  }
+  await open(browser, OFFICE, READY)
+  await browser.clock.run(4000)
+  const now = [ROUTER, TASK].map(origin => [Object.keys(textsAt(browser, origin) ?? {}), browser.at(origin).storage.has('legan.left.acct_1')])
+  assert.deepEqual(now, isOpen ? [[['session:router'], true], [['session:task'], true]] : [[[], false], [[], false]])
+  assert.deepEqual(textsAt(browser, OFFICE) ?? {}, isOpen ? {} : { 'session:router': 'Typed there' })
+})
+
 test('a ready address that does not answer yet holds neither the start of Office nor its logout', async () => {
   const startsAfter = async (blocked: string | false) => {
     const browser = new Browser()

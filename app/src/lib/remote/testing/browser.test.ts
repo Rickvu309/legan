@@ -459,7 +459,7 @@ export class Page {
     if (this.browser.blocked === true || this.browser.blocked === origin) return
     const kept = new Page(this.browser, 'kept', origin)
     const { code, tags } = this.browser.keptFor(String(frame['src']))
-    kept.tags = { 'legan-places': tags['legan-places'] ?? '', 'legan-other-address': this.origin }
+    kept.tags = { 'legan-places': tags['legan-places'] ?? '', 'legan-other-address': this.origin, 'legan-ready': tags['legan-late-address']?.split(' ').includes(origin) ? 'yes' : '' }
     this.frames.push(kept)
     const parent = { postMessage: (data: unknown) => { const copy = structuredClone(data); this.soon(() => this.fire('message', { source: frame['contentWindow'], origin, data: copy })) } }
     frame['remove'] = () => kept.close()

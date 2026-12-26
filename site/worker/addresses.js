@@ -56,7 +56,7 @@ export function addressOf(url, env) {
   const at = { other: isMain ? site : main.origin, others, lateAt: null }
   if (env.TASK_MOVE === 'split') {
     const split = { ...at, linked: true, textAt: null, end: site, hub: site, app: null, home: '', places: Object.fromEntries(apps.map(one => [one.key, one.origin])) }
-    if (left) return { ...split, serves: 'waiting', other: left.origin }
+    if (left) return { ...split, serves: 'waiting', other: left.origin, ...(ready.includes(own) && { isReady: true }) }
     if (!app) return { ...split, serves: 'hub' }
     return { ...split, serves: 'app', app: app.key, home: app.home, textAt: [site, ...(isMain ? [] : [main.origin, ...main.old]), ...app.old].join(' '), lateAt: ready.join(' ') || null }
   }

@@ -275,7 +275,7 @@ async function keptFile(env, url) {
 
 function keptAnswer(file, at, isNamed) {
   const others = at.others.join(' ')
-  const tags = `<meta name="legan-other-address" content="${others}">\n${at.places ? placesTag(at.places) + '\n' : ''}`
+  const tags = `<meta name="legan-other-address" content="${others}">\n${at.places ? placesTag(at.places) + '\n' : ''}${at.isReady ? '<meta name="legan-ready" content="yes">\n' : ''}`
   const headers = new Headers(file.headers)
   for (const name of ['content-length', 'etag', 'last-modified']) headers.delete(name)
   for (const [name, value] of Object.entries(keptHeaders(others, isNamed))) headers.set(name, value)

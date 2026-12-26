@@ -578,7 +578,9 @@ test('text at a ready address: Office asks it only after the start, every addres
       const kept = await ask(origin + '/kept', { env })
       const allowed = /frame-ancestors (.*)$/.exec(kept.headers.get('content-security-policy'))[1].split(' ')
       assert.deepEqual(allowed.toSorted(), others.filter(one => one !== origin).toSorted(), origin)
-      assert.ok((await kept.text()).includes(`<meta name="legan-other-address" content="${allowed.join(' ')}">`))
+      const text = await kept.text()
+      assert.ok(text.includes(`<meta name="legan-other-address" content="${allowed.join(' ')}">`))
+      assert.equal(text.includes('<meta name="legan-ready" content="yes">'), CLOSED.includes(origin), origin)
     }
     for (const origin of CLOSED) {
       const link = signInFrom(await (await ask(origin + UNSENT_PAGE, { env })).text())

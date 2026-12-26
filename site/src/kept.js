@@ -12,6 +12,7 @@
   const APPS = said('legan-places')
   const APP_LIVES_HERE = APPS?.some(place => place.endsWith(`=${HERE}`)) ?? false
   const NOBODY_LOGS_OUT_HERE = !!APPS && !APP_LIVES_HERE
+  const MAY_HAVE_OPENED = !!said('legan-ready')
   const memories = new Map()
   const MOST_LOOKS = 8
   let looks = 0
@@ -355,7 +356,7 @@
       const left = localStorage.getItem(LEFT + account)
       const givenUp = NOBODY_LOGS_OUT_HERE && left !== null && left !== '1'
       if ((APP_LIVES_HERE && left !== null) || (givenUp && (await locksOf(account))?.length !== 0)) return { drafts: [], held: [] }
-      if (givenUp) wipe(account)
+      if (givenUp && !MAY_HAVE_OPENED) wipe(account)
       if (!APP_LIVES_HERE) localStorage.removeItem(LEFT + account)
       if (!NOBODY_LOGS_OUT_HERE) await sweep(account)
       const open = await locksOf(account)
