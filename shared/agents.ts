@@ -255,7 +255,6 @@ export type ThisComputer = {
   agents: Partial<Record<AgentId, LocalAgentCheck>>
   enabled: Partial<Record<AgentId, boolean>>
   models: Partial<Record<AgentId, string>>
-  local?: boolean
   machine?: string
   routes?: SourceRoutes
 }

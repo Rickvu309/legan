@@ -23,7 +23,6 @@ import { AGENTS, modelName, modelOf, modelShortName, modelsOf } from '../../../l
 import { AccountLine } from '../AccountLine.tsx'
 import { useWorkTarget } from '../workTarget.ts'
 import { startPick, type Touched } from '../pick.ts'
-import { useLocalComputer } from '../../../lib/agent/computerLive.ts'
 import { computerSaid } from '../computerWords.ts'
 import { HomeHeading, HomeShelf } from './HomeShelf.tsx'
 import { DockChip, ModelChip } from './ModelChip.tsx'
@@ -157,7 +156,6 @@ function ComputerChip({ chosen, computers, synced, checking, onPick, onAdd, chip
 }
 
 export function NewSession({ issue: linked = null }: { issue?: string | null }) {
-  useLocalComputer()
   const settings = useStore(s => s.settings)
   const people = useStore(s => s.people)
   const session = useStore(s => s.session)

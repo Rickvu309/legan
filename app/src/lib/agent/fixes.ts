@@ -34,7 +34,7 @@ export function agentIssue(c: Partial<Pick<ThisComputer, 'agents' | 'os'>>, id: 
   const check: AgentStep = { title: 'Check again', text: `Legan tests ${a.label} again. Legan can use it once it works.` }
   if (st.state === 'missing') return {
     title: `${a.label} not found`,
-    text: `The Legan worker is running, but it can’t find ${a.label} on this computer.`,
+    text: `The Legan runner works, but it can’t find ${a.label} on this computer.`,
     steps: [
       { title: `Install ${a.label}`, text: 'Run this in Terminal.', command: a.install },
       { title: 'Sign in once', text: `Run ${a.command} and follow the steps. Legan uses your own plan.` },

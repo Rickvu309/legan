@@ -437,10 +437,11 @@ export const IssueMention: Story = {
   },
 }
 
-export const IssueNoComputer: Story = {
+export const IssueNoAgent: Story = {
   ...page('/issue/CL-1', {
     fresh: true,
     setup: () => {
+      update(s => ({ computer: { ...s.computer, enabled: { claude: false, codex: false } } }))
       const team = getState().teams[0]!
       const id = team.key + '-1'
       insert('issues', { id, team: team.id, title: 'Viết tóm tắt 5 dòng về Nghị định 13/2023, lưu vào tom-tat.md', description: '', status: 'todo', priority: 'none', assignee: null, creator: 'mv', labels: [], project: null, subscribed: true })
@@ -448,12 +449,12 @@ export const IssueNoComputer: Story = {
       return '/issue/' + id
     },
   }),
-  name: 'Issue delegated without a computer',
+  name: 'Issue delegated with every agent off',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
     await expect(await card.findByText('needs your input')).toBeVisible()
-    await userEvent.click(card.getByRole('button', { name: 'Connect this computer' }))
+    await userEvent.click(card.getByRole('button', { name: 'Open Router' }))
     await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/router'))
   },
 }
