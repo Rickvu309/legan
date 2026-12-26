@@ -6,10 +6,13 @@ export type Failure = { network?: boolean; code?: string; message?: string } | n
 
 type Refusal = { message: string | undefined; action?: string; onAction?: () => unknown }
 
-export function downloadRefusal(error: Failure, noun: 'deck' | 'document', again: () => unknown, word?: () => unknown): Refusal {
-  const instead = word ? { action: 'Download Word', onAction: word } : { action: 'How to split it', onAction: () => openDocs('splitDocument') }
+export function downloadRefusal(error: Failure, noun: 'deck' | 'document', again: () => unknown, other?: () => unknown): Refusal {
+  const split = { action: 'How to split it', onAction: () => openDocs('splitDocument') }
+  const word = noun === 'document' ? other : undefined
+  const instead = word ? { action: 'Download Word', onAction: word } : split
   if (error?.network) return { message: error.message }
   if (error?.code === 'document_too_large') return { message: word ? 'Too large for a PDF' : 'Too large to download', ...instead }
+  if (error?.code === 'deck_too_large') return other ? { message: 'Too large for PowerPoint', action: 'Download PDF', onAction: other } : { message: 'Too large to download', ...split }
   if (error?.code === 'document_too_slow') return { message: 'Took too long to make', ...instead }
   if (error?.code === 'pdf_letters') return { message: error.message, ...instead }
   if (error?.code === 'files_busy') return { message: 'Busy. Try again in a minute.' }

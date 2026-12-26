@@ -148,6 +148,8 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
 
       about: payload => titleFrom(null, wordsOf(payload) || (payload.message?.kind === 'document' ? (payload.message.file.name ?? '') : ''), '') || null,
 
+      ownWords: payload => payload.own ?? wordsOf(payload),
+
       told: (payload, text) => ({ kind: 'message', text, content: { files: [] }, refs: [], repliesTo: telegramHeard(payload)?.refs ?? [] }),
 
       async tell({ accountId, payload, key }, text) {
@@ -179,7 +181,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
         const { fit, left } = await kit.fitFiles(thread.accountId, outgoing.files, TELEGRAM_UPLOAD_LIMIT, true)
         const pages = outgoing.drawn && !left.length ? pagesOf(outgoing.drawn, outgoing.text) : null
         const parts: TelegramPart[] = [
-          ...(pages?.map(page => ({ kind: 'blocks' as const, ...page })) ?? chunks((outgoing.open && !canOpen(outgoing.open) ? withLink(outgoing.text, outgoing.open) : outgoing.text) + kit.tooLarge(left)).map(text => ({ kind: 'text' as const, text, ...(outgoing.closed && { closed: outgoing.closed }) }))),
+          ...(pages?.map(page => ({ kind: 'blocks' as const, ...page })) ?? chunks((outgoing.open && !canOpen(outgoing.open) ? withLink(kit.textWith(outgoing, fit), outgoing.open) : kit.textWith(outgoing, fit)) + kit.tooLarge(left)).map(text => ({ kind: 'text' as const, text, ...(outgoing.closed && { closed: outgoing.closed }) }))),
           ...fit.map(file => ({ kind: 'file' as const, fileId: file.fileId, name: file.name, caption: cut(file.name, TELEGRAM_CAPTION_LIMIT) })),
         ]
 

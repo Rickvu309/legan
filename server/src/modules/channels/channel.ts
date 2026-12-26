@@ -67,7 +67,7 @@ export type Thread<A> = { accountId: AccountId; workItemId: string | null; chann
 
 export type Drawn = { quoted: string[]; blocks: Block[] }
 
-export type Outgoing = { text: string; files: Array<{ fileId: FileId; name: string }>; drawn?: Drawn; asks?: true; notice?: { subject: string; stop: { url: string; label: string } }; buttons?: () => Promise<Array<{ label: string; data: string }>>; open?: string; closed?: true; isClosed?: () => Promise<boolean> }
+export type Outgoing = { text: string; files: Array<{ fileId: FileId; name: string }>; onlyWith?: { fileId: FileId; text: string }; drawn?: Drawn; asks?: true; notice?: { subject: string; stop: { url: string; label: string } }; buttons?: () => Promise<Array<{ label: string; data: string }>>; open?: string; closed?: true; isClosed?: () => Promise<boolean> }
 
 export type SendResult = 'sent' | 'skipped' | 'refused' | 'unknown' | 'deleted' | 'cut'
 
@@ -79,6 +79,7 @@ export type SendKit = {
   onlyArrived(accountId: AccountId, key: string): Promise<void>
   sent(key: string): Promise<void>
   fitFiles(accountId: AccountId, files: Outgoing['files'], budget: number, single: boolean): Promise<{ fit: Outgoing['files']; left: string[] }>
+  textWith(outgoing: Outgoing, fit: Outgoing['files']): string
   tooLarge(names: string[]): string
   bytesOf(stream: Readable): Promise<Uint8Array>
   recordSent(accountId: AccountId, sent: { key?: string; channel: string; workItemId: string | null } & OutboundColumns): Promise<void>
@@ -115,6 +116,7 @@ export type Adapter<P, A> = {
   address(columns: ThreadColumns): A
   send(key: string, thread: Thread<A>, outgoing: Outgoing): Promise<SendResult>
   about(payload: P): string | null
+  ownWords(payload: P): string
   tell(to: { accountId: AccountId; payload: P; key: string }, text: string): Promise<string | null>
   told(payload: P, text: string): Heard
   followsItem(columns: ThreadColumns): boolean

@@ -22,6 +22,8 @@ async function bytesOf(stream: Readable): Promise<Uint8Array> {
 
 const tooLarge = (names: string[]) => (names.length ? `\n\nToo large to attach here: ${namesOf(names)}. Open the work item in Legan to download ${names.length === 1 ? 'it' : 'them'}.` : '')
 
+const textWith = ({ text, onlyWith }: Outgoing, fit: Outgoing['files']) => (onlyWith && !fit.some(file => file.fileId === onlyWith.fileId) ? text.replace(onlyWith.text, () => '') : text)
+
 type Kept<P> = P & { refused?: true; unsure?: true }
 
 async function sendOf<P>(tx: Tx, key: string): Promise<{ status: 'sending' | 'sent' | 'deleted'; payload: P }> {
@@ -85,6 +87,7 @@ export function createSendKit(platform: Platform, stored: FilesHandle, queue: Qu
       }
       return { fit, left }
     },
+    textWith,
     tooLarge,
     bytesOf,
     recordSent: (accountId, sent) => queue.recordSent(accountId, sent),

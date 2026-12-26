@@ -6,13 +6,14 @@ import type { DocumentLanguage } from './documentLanguage.ts'
 export const LANGUAGE_MARK: Readonly<Record<DocumentLanguage, string>> = { vi: 'vi-VN', en: 'en-US' }
 
 export const OVER_LIMIT = 'over_limit'
+export const DECK_OVER_LIMIT = 'deck_over_limit'
 export const TIMEOUT = 'timeout'
 export const BUSY = 'busy'
 export const LOST = 'lost'
 export const FAILED = 'failed'
 export const NO_LETTERS = 'no_letters'
 
-export type ConvertReason = typeof OVER_LIMIT | typeof TIMEOUT | typeof BUSY | typeof LOST | typeof FAILED | typeof NO_LETTERS
+export type ConvertReason = typeof OVER_LIMIT | typeof DECK_OVER_LIMIT | typeof TIMEOUT | typeof BUSY | typeof LOST | typeof FAILED | typeof NO_LETTERS
 
 export type ExportedFile = { fileName: string; contentType: string; bytes: Uint8Array }
 export type ExportOptions = { at?: Date }

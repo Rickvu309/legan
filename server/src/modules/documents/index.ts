@@ -127,7 +127,7 @@ export const documents: Module<DocumentsHandle> = {
     const work = createAgentWork(platform, store, records, stored, agentRuns, engine, behind, known)
     const proposals = createProposals(platform, store, records, agentRuns, wroteOutside, behind)
     const editSlides = createSlideEdits(platform.db, store, engine)
-    const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[1] } }) => ({ rev: doc.rev, ...(await engine.paint(`doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
+    const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[2] } }) => ({ rev: doc.rev, ...(await engine.paint(accountId, `doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
     const exportFor = createExporter(store, records, engine, platform.clock, platform.db, platform.log)
     platform.outbox.atMost('converter', CONVERT_LIMITS.concurrent)
     platform.outbox.on(SETTLED_TOPIC, work.onSettled, needsConverter)
@@ -184,7 +184,7 @@ export const documents: Module<DocumentsHandle> = {
           const version = await store.versions.one(platform.db, accountId, id, versionParam(c))
           if (!version?.design) throw notFound()
           c.header('cache-control', 'no-store')
-          const painted = await engine.paint(`version:${accountId}:${id}:${version.n}:${version.at}`, version.design)
+          const painted = await engine.paint(accountId, `version:${accountId}:${id}:${version.n}:${version.at}`, version.design)
           return c.json({ rev: version.n, ...painted, slides: painted.slides.map(({ texts: _texts, charts: _charts, ...slide }) => slide) })
         })
         app.post('/documents/:id/versions/:n/restore', async c => {

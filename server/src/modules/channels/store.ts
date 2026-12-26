@@ -173,6 +173,29 @@ export async function channelsAsking(db: Queryable, runId: string): Promise<stri
   return rows.map(r => r.channel)
 }
 
+export const ASK_LIMITS = { searched: 40, messages: 20, characters: 400_000 }
+
+export type Asked = { channel: string; payload: unknown; runs: string[] }
+
+export async function askedFor(db: Queryable, accountId: AccountId, run: { id: string; issueId: string | null }): Promise<Asked[]> {
+  const { rows } = await db.query<Asked>(
+    `with asking as materialized (select $2::text as run union select run_id from channels_runs where account_id = $1 and work_item_id = $3),
+       heard as materialized (select id, run_id as run from channels_inbound where account_id = $1 and run_id in (select run from asking)),
+       every as materialized (
+         select id, array_agg(run) as runs from (select id, run from heard union select i.id, h.run from heard h join channels_inbound i on i.joined_to = h.id and i.account_id = $1) each group by id),
+       newest as materialized (
+         select i.id, e.runs, i.seq, $2 = any(e.runs) as own from every e join channels_inbound i on i.id = e.id
+         where i.text_deleted_at is null order by own desc, i.seq desc limit $6),
+       sized as materialized (
+         select n.id, n.runs, n.seq, n.own, length(i.payload::text) as size
+         from newest n join channels_inbound i on i.id = n.id where i.payload::text ilike '%pdf%'),
+       placed as (select id, runs, row_number() over ranked as place, sum(size) over ranked as total from sized window ranked as (order by own desc, seq desc rows unbounded preceding))
+     select i.channel, i.payload, p.runs from placed p join channels_inbound i on i.id = p.id where p.place <= $4 and p.total <= $5 order by p.place`,
+    [accountId, run.id, run.issueId, ASK_LIMITS.messages, ASK_LIMITS.characters, ASK_LIMITS.searched],
+  )
+  return rows
+}
+
 export async function recentThreadsInChat(db: Queryable, accountId: AccountId, channel: string, chatId: number): Promise<string[]> {
   const { rows } = await db.query<{ work_item_id: string }>(
     'select work_item_id from channels_threads where account_id = $1 and channel = $2 and chat_id = $3 order by updated_at desc limit 10',
