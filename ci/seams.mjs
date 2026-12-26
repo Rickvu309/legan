@@ -33,6 +33,7 @@ const SUFFIXES = ['', '.js', '.jsx', '.mjs', '.ts', '.tsx', '/index.js', '/index
 const CALLERS = ['app/src/lib/remote/', 'app/src/lib/agent/agentTransport.ts']
 const SERVER_CALL = /['"`]\/api(?=[/'"`?])|\bfetch\(/g
 const MODE_CALL = /\bremoteMode\(/g
+const TEST_FILE = /\.test\.(?:mjs|ts)$/
 const TEST_SIDE = /\.(test|spec|stories)\.[cm]?[jt]sx?$|(^|\/)testing\//
 
 const readYaml = path => existsSync(path) ? YAML.parse(readFileSync(path, 'utf8')) ?? {} : {}
@@ -78,6 +79,10 @@ export function findSeams({ root, files, projects = readProjects(root) ?? OWN_PR
     for (const { value, start } of specifiers(file, src)) {
       const to = target(file, value)
       if (!to) continue
+      if (TEST_FILE.test(to) && !TEST_SIDE.test(file)) {
+        found.push({ rule: 'test-import', file, line: lineAt(start), message: `${to} runs in a narrower set of lanes than production code. Move the shared code out of the test file` })
+        continue
+      }
       const into = partOf(to)
       const allowed = reaches[from] ?? []
       if (into !== from && !allowed.includes(into)) {

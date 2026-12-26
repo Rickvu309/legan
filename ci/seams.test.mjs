@@ -140,3 +140,15 @@ test('imports keep their original names and lines across Unicode and consecutive
     'runner/second.mjs': "const greeting = 'Xin chào 🌍'\n\nawait import('../server/src/modules/m/index.ts')\n",
   }), ['runner/first.mjs:2 part', 'runner/second.mjs:3 part'])
 })
+
+test('production imports cannot turn a test-only change into an untested product change', () => {
+  assert.deepEqual(scan({
+    'app/src/a.test.ts': 'export const value = 1',
+    'app/src/client.ts': "export { value } from './a.test'",
+    'app/src/b.test.ts': "import './a.test.ts'",
+    'ci/task.mjs': "await import('./task.test.mjs')",
+    'ci/task.test.mjs': '',
+    'server/src/index.ts': "import './server.test.ts'",
+    'server/src/server.test.ts': '',
+  }), ['app/src/client.ts:1 test-import', 'ci/task.mjs:1 test-import', 'server/src/index.ts:1 test-import'])
+})
