@@ -6,15 +6,19 @@ import { TelegramError } from './telegram-api.ts'
 
 type Once = { accountId: AccountId; key: string; botId: number; chatId: number }
 
-export type OnceKit = { platform: Pick<Platform, 'db' | 'log'>; kit: Pick<SendKit, 'intent' | 'refused' | 'sent'>; conversation: Pick<BotHandle, 'holdBack' | 'sent'> }
+export type OnceKit = { platform: Pick<Platform, 'db' | 'log' | 'clock'>; kit: Pick<SendKit, 'intent' | 'refused'>; conversation: Pick<BotHandle, 'holdBack' | 'sent'> }
 
 const takeRefused = async (db: Queryable, key: string): Promise<boolean> =>
   (await db.query("update channels_sends set payload = payload - 'refused' where key = $1 and status = 'sending' and text_deleted_at is null and payload ? 'refused'", [key])).rowCount === 1
 
-export async function sendOnce({ platform: { db, log }, kit, conversation }: OnceKit, { accountId, key, botId, chatId }: Once, send: () => Promise<number>): Promise<void> {
+export async function sendOnce({ platform: { db, log, clock }, kit, conversation }: OnceKit, { accountId, key, botId, chatId }: Once, send: () => Promise<number>): Promise<void> {
   const lost = async (error?: TelegramError) => {
     log.warn('channels.telegram_send_unknown', { part: key, ...(error && { error: error.message }) })
-    await conversation.holdBack(db, accountId, key, 'lost_contact')
+    await db.tx(async tx => {
+      await conversation.holdBack(tx, accountId, key, 'lost_contact')
+      const arrived = await tx.query("select 1 from channels_sends where key = $1 and status = 'sent'", [key])
+      if (arrived.rowCount) await conversation.holdBack(tx, accountId, key, null)
+    })
   }
   const { status } = await kit.intent(key, key, { accountId, workItemId: null, channel: 'telegram', address: { chatId } }, {})
   if (status === 'sent' || status === 'deleted') return
@@ -28,6 +32,9 @@ export async function sendOnce({ platform: { db, log }, kit, conversation }: Onc
     await kit.refused(key)
     throw error
   }
-  await conversation.sent(db, accountId, key, telegramRef(botId, chatId, messageId))
-  await kit.sent(key)
+  await db.tx(async tx => {
+    await conversation.sent(tx, accountId, key, telegramRef(botId, chatId, messageId))
+    await conversation.holdBack(tx, accountId, key, null)
+    await tx.query("update channels_sends set status = 'sent', sent_at = $2 where key = $1", [key, clock.now()])
+  })
 }
