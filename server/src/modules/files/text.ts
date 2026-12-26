@@ -10,10 +10,12 @@ export const READER_HEAP_MB = 512
 export const TEXT_LIMITS = { chars: 2_000_000, lines: 100_000 }
 export const HELD_CHARS: number = 2 * TEXT_LIMITS.chars
 export type Cut = { cut: string | null }
-export type ReadLine = TextLine | Cut
+export type Damage = { damaged: true }
+export type ReadLine = TextLine | Cut | Damage
 export const CUT: Cut = { cut: 'too_long' }
 export const LATE: Cut = { cut: 'timeout' }
 export const LAST_PAGE: Cut = { cut: null }
+export const DAMAGED: Damage = { damaged: true }
 
 const LINE_FEED = 10
 const RETURN = 13
@@ -147,13 +149,18 @@ export function* linesOf(text: string, returns = true): Generator<string> {
 export async function finish(parts: Iterable<Iterable<ReadLine>> | AsyncIterable<Iterable<ReadLine>>): Promise<Extracted> {
   const lines: TextLine[] = []
   let chars = 0
+  let damaged = false
   const cutShort = (reason: string | null): Extracted => {
     if (lines.length) return { status: 'ok', lines, truncated: true }
-    return reason ? { status: 'failed', lines, truncated: false, reason } : { status: 'none', lines, truncated: false }
+    return reason ? { status: 'failed', lines, truncated: false, reason } : { status: 'none', lines, truncated: true }
   }
   for await (const part of parts) {
     for (const line of part) {
       if ('cut' in line) return cutShort(line.cut)
+      if ('damaged' in line) {
+        damaged = true
+        continue
+      }
       if (!/\S/.test(line.text)) continue
       const tooLong = line.text.length > HELD_CHARS
       const text = cleanText(tooLong ? line.text.slice(0, HELD_CHARS) : line.text)
@@ -164,5 +171,6 @@ export async function finish(parts: Iterable<Iterable<ReadLine>> | AsyncIterable
       chars += text.length
     }
   }
+  if (damaged && !lines.length) return { status: 'failed', lines, truncated: false, reason: 'damaged' }
   return { status: lines.length ? 'ok' : 'none', lines, truncated: false }
 }

@@ -88,8 +88,9 @@ function closedStart(text, room) {
   return shorter + fences(shorter).end
 }
 
-export function shortened(event, { computer, place, limit = EVENT_BYTES }) {
+export function shortened(event, where, limit = EVENT_BYTES) {
   if (event.type !== 'done' || !event.text || bytesOf(event) <= limit) return null
+  const { computer, place } = where()
   const says = `${SHORTENED} The whole text is still on ${named(computer)}, in ${place}.`
   const room = limit - bytesOf({ ...event, text: `\n\n${says}` })
   return room < 0 ? null : { ...event, text: [closedStart(event.text, room), says].filter(Boolean).join('\n\n') }

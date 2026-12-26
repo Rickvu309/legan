@@ -21,8 +21,14 @@ export function checkout(t) {
   return { root, app, pages: join(app, 'src/pages') }
 }
 
+function options(cwd) {
+  const env = { ...process.env }
+  if (env.NO_COLOR) delete env.FORCE_COLOR
+  return { cwd, encoding: 'utf8', env }
+}
+
 export function run(cwd, ...args) {
-  const result = spawnSync(process.execPath, [cli, ...args], { cwd, encoding: 'utf8' })
+  const result = spawnSync(process.execPath, [cli, ...args], options(cwd))
   if (result.error) throw result.error
   return result
 }
@@ -42,7 +48,7 @@ export function fails(cwd, pattern, ...args) {
 
 export function runAsync(cwd, ...args) {
   return new Promise((resolve, reject) => {
-    const child = execFile(process.execPath, [cli, ...args], { cwd, encoding: 'utf8', maxBuffer: 2 ** 26 }, (error, stdout, stderr) => {
+    const child = execFile(process.execPath, [cli, ...args], { ...options(cwd), maxBuffer: 2 ** 26 }, (error, stdout, stderr) => {
       if (error && typeof error.code !== 'number') reject(error)
       else resolve({ status: child.exitCode, stdout, stderr })
     })

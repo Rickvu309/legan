@@ -19,9 +19,44 @@ export const withoutReplyPrefix = (subject: string): string => withoutPrefix(sub
 
 export const hasReplyPrefix = (subject: string): boolean => REPLY_PREFIX.test(subject.normalize('NFC').trim())
 
+const HEADER_LIMIT = 400
+const DATED = String.raw`vào (?:(?:thứ \p{L}{2,4}|th [2-7]|t[2-7]|chủ nhật|cn),? )?\d{1,2} (?:thg|tháng) \d{1,2},? (?:năm )?\d{4},? (?:vào )?lúc \d{1,2}:\d{2}(?: (?:sa|ch))?,?`
+const SENDER = String.raw`(?: [^<>:]{1,80})? ?<[^<>\s@]+@[^<>\s@]+>`
+const VIETNAMESE_HEADER = new RegExp(`^${DATED}${SENDER} đã viết:$`, 'iu')
+const WRAPPED = /^(?:<|đã viết:$|viết:$)/iu
+
+const plain = (line: string | undefined): string => (line === undefined || line.length > HEADER_LIMIT ? '' : oneLine(line.normalize('NFC')))
+
+function headersOfQuotes(lines: readonly string[]): ReadonlySet<string> {
+  const found = new Set<string>()
+  for (const [i, line] of lines.entries()) {
+    const first = plain(line)
+    if (!/^vào /iu.test(first)) continue
+    const second = plain(lines[i + 1])
+    const isWrapped = !VIETNAMESE_HEADER.test(first) && WRAPPED.test(second)
+    const header = isWrapped ? `${first} ${second}` : first
+    const below = i + (isWrapped ? 2 : 1)
+    if (VIETNAMESE_HEADER.test(header) && lines.slice(below, below + 3).find(next => next.trim())?.trimStart().startsWith('>')) found.add(header)
+  }
+  return found
+}
+
+function withoutHeaders(lines: readonly string[], headers: ReadonlySet<string>): string[] {
+  const kept: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const line = plain(lines[i])
+    if (headers.has(line)) continue
+    if (headers.has(`${line} ${plain(lines[i + 1])}`)) i++
+    else kept.push(lines[i] ?? '')
+  }
+  return kept
+}
+
 export function stripQuoted(text: string): string {
-  const reply = new EmailReplyParser().parseReply(text.replace(/\r\n?/g, '\n'))
-  const lines = reply.split('\n')
+  const written = text.replace(/\r\n?/g, '\n')
+  const headers = headersOfQuotes(written.split('\n'))
+  const lines = new EmailReplyParser().parseReply(written).split('\n')
+  if (headers.size) return withoutHeaders(lines, headers).join('\n').trim() || text.trim()
   while (lines.length && (!lines.at(-1)?.trim() || QUOTE_HEADER.test(lines.at(-1)?.trim() ?? ''))) lines.pop()
   const kept = lines.join('\n').trim()
   return kept || text.trim()

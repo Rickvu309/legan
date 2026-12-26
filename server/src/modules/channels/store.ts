@@ -48,6 +48,9 @@ export const stillThere = async (tx: Tx, inboundId: string): Promise<boolean> =>
 export const wasClosed = async (q: Queryable, key: string): Promise<boolean> =>
   (await q.query("select 1 from channels_sends where key in ($1, $1 || ':0') and payload ? 'closed'", [key])).rowCount > 0
 
+export const partOf = (message: string): string =>
+  `starts_with(key, ${message} || ':') and (said = ${message} or (said is null and substr(key, length(${message}) + 2) ~ '^[0-9]+(:[0-9]+)*$'))`
+
 export type Went = { how: 'nothing' | 'part' | 'whole'; isUnsure: boolean }
 
 const comesNext = (at: readonly number[], before: readonly number[]): boolean => {
@@ -58,7 +61,7 @@ const comesNext = (at: readonly number[], before: readonly number[]): boolean =>
 export async function howItWent(q: Queryable, accountId: string, key: string): Promise<Went> {
   const { rows } = await q.query<{ at: number[]; more: boolean; isUnsure: boolean }>(
     `select string_to_array(substr(key, length($2) + 2), ':')::int[] as at, payload ? 'more' as more, status = 'sending' as "isUnsure"
-     from channels_sends where account_id = $1 and starts_with(key, $2 || ':') and regexp_replace(key, '(:[0-9]+)+$', '') = $2 and text_deleted_at is null order by at`,
+     from channels_sends where account_id = $1 and ${partOf('$2')} and text_deleted_at is null order by at`,
     [accountId, key],
   )
   const end = rows.findIndex(row => !row.more)

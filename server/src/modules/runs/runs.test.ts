@@ -263,6 +263,23 @@ test('the run record’s event counter moves at most once a second, and the swee
   assert.equal((await s.record(accountId, 'agentRuns', spec.id))?.['events'], 3)
 })
 
+test('a sweep that finds nothing due opens no transaction, and the next one still puts back a run whose lease ran out', async () => {
+  const s = await setup()
+  const { accountId, spec } = await claimedRun(s)
+  await s.runs.sweep()
+  const { db } = s.platform
+  const { tx } = db
+  let opened = 0
+  db.tx = (fn => (opened++, tx(fn))) as typeof tx
+  await s.runs.sweep()
+  assert.equal(opened, 0)
+  s.platform.clock.advance(120_000)
+  await s.runs.sweep()
+  db.tx = tx
+  assert.equal(opened, 2)
+  assert.equal((await s.runs.get(accountId, spec.id))?.state, 'queued')
+})
+
 test('a lease expires to lost, comes back on a report from the same lease, and an old lease gets lease_lost', async () => {
   const s = await setup()
   const { accountId, token, spec } = await claimedRun(s)
