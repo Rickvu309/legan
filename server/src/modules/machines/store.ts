@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto'
 import type { Computer as SharedComputer } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type MachineId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import days from './days.json' with { type: 'json' }
-import { installCommands, type InstallCommands } from './install.ts'
+import { installCommands, isBehind, type InstallCommands } from './install.ts'
 import { COMPUTER_COLUMNS, shownComputer, type ComputerRow, type Mirror, type Shown } from './mirror.ts'
 import type { ChangeHandler, MachineRef, Part } from './parts.ts'
 import type { Report } from './poll.ts'
@@ -39,6 +39,8 @@ function newCode(): string {
   for (let i = 0; i < CODE_LENGTH; i++) code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]
   return code
 }
+
+const newerNotTaken = ({ version, notTaken }: Report): string | null => version && notTaken && isBehind(version, notTaken.version) ? JSON.stringify(notTaken) : null
 
 const newToken = (): string => TOKEN_PREFIX + randomBytes(32).toString('base64url')
 
@@ -160,9 +162,9 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
     async heartbeat(machineId: MachineId, report: Report): Promise<boolean> {
       return db.tx(async tx => {
         const { rows } = await tx.query<{ account_id: AccountId; name: string }>(
-          `update machines_computers set last_seen_at = $2, agents = $3, runner_version = $4, repos = $5, proxy = $6, commands = $7, github = $8, looked_at = case when looked_mark = $10 then looked_at else $9 end, looked_mark = $10
+          `update machines_computers set last_seen_at = $2, agents = $3, runner_version = $4, repos = $5, proxy = $6, commands = $7, github = $8, looked_at = case when looked_mark = $10 then looked_at else $9 end, looked_mark = $10, not_taken = $11
            where id = $1 and revoked_at is null returning account_id, name`,
-          [machineId, clock.now(), JSON.stringify(report.agents), report.version ?? null, report.repos && JSON.stringify(report.repos), report.proxy && JSON.stringify(report.proxy), report.commands, report.github && JSON.stringify(report.github), report.looked && new Date(clock.now().getTime() - report.looked.agoMs), report.looked?.mark ?? null],
+          [machineId, clock.now(), JSON.stringify(report.agents), report.version ?? null, report.repos && JSON.stringify(report.repos), report.proxy && JSON.stringify(report.proxy), report.commands, report.github && JSON.stringify(report.github), report.looked && new Date(clock.now().getTime() - report.looked.agoMs), report.looked?.mark ?? null, newerNotTaken(report)],
         )
         const row = rows[0]
         if (!row) return false

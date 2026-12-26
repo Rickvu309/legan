@@ -115,6 +115,7 @@ type LaterState = {
   projectHistory?: ProjectHistory | 'failed'
   historyAsk?: Record<string, number>
   pendingReplies?: Record<string, PendingReply>
+  olderReplies?: Record<string, PendingReply>
   pendingWork?: Record<string, PendingStart>
   stoppedWork?: Record<string, PendingStart>
   refusedRuns?: Record<string, string>

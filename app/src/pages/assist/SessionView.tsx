@@ -28,7 +28,7 @@ import { useSources } from './Sources.tsx'
 import { QuoteChip } from './kit/QuotedText.tsx'
 import { WorkFiles } from './workFiles.tsx'
 import { failedFiles } from './work/sendReason.ts'
-import { REPLY_REASON, discardReply, editReply, focusReply, holdReplyBox, keyOf, meetsNewQuestion, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, whyRefused, withReply } from './replies.ts'
+import { REPLY_REASON, discardReply, editReply, focusReply, holdReplyBox, keyOf, meetsNewQuestion, replyDraftKey, replyInFlight, retryReply, unsentReply, usePendingReplies, useReplySending, whyRefused, withReply } from './replies.ts'
 import { runDocuments, sessionDocumentIds, unversionedDocuments, useSessionDocuments } from './sessionDocuments.ts'
 import { ResultCard } from './ResultCard.tsx'
 import { DraftCard } from './DraftCard.tsx'
@@ -156,9 +156,11 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const followed = useLiveSession(stored)
   const facts = useStore(runFacts)
   const session = useMemo(() => withConfirmation(followed, facts), [followed, facts])
-  const reply = usePendingReply(session)
-  const whyNot = whyRefused(session, reply)
-  const segments: Seg[] = withReply(thread(session), whyNot && reply ? { ...reply, note: whyNot } : reply)
+  const replies = usePendingReplies(session)
+  const segments = replies.reduce<Seg[]>((list, reply) => {
+    const note = whyRefused(session, reply)
+    return withReply(list, note ? { ...reply, note } : reply)
+  }, thread(session))
   const made = useRunDocuments(session)
   const last = latestRun(session)
   const live = isLive(last)
@@ -178,20 +180,29 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const landed = (key: string) => known.current!.results.has(key) ? '' : 'fade-in'
   const late = (key: string) => fresh(key) && !seenLive.current.has(key) ? 'arrived ses-late' : fresh(key)
   const openRun = openDocument && segments.findLast(({ run }) => run && made.byRun.get(run.id)?.some(item => item.id === openDocument))?.run?.id
-  const mustEdit = meetsNewQuestion(session, reply)
-  const retry = useCallback(() => {
-    if (mustEdit) {
-      editReply(stored.id)
+  const labelOf = (requestId: string) => {
+    const reply = replies.find(r => r.requestId === requestId)
+    if (!reply) return undefined
+    return meetsNewQuestion(session, reply) ? 'Edit reply' : reply.reason === 'refused' ? 'Send as new message' : 'Try again'
+  }
+  const current = useRef(session)
+  current.current = session
+  const retry = useCallback((requestId: string) => {
+    const reply = unsentReply(stored.id, requestId)
+    if (!reply) return
+    if (meetsNewQuestion(current.current, reply)) {
+      editReply(stored.id, requestId)
       if (replyBox) replyBox.current?.focus()
       else focusReply(stored.id)
       return
     }
-    if (retryReply(stored.id)) return
-    const saved = unsentReply(stored.id)
-    const how = saved?.reason === 'refused' ? { documentId: saved.with?.documentId, past: saved.with?.answers } : { requestId: saved?.requestId, ...saved?.with }
-    if (saved && !followUp(stored.id, saved.text, { quote: saved.quote, ...how }) && live) toast('Legan is still working. Send this once it’s done.')
-  }, [stored.id, live, mustEdit, replyBox])
-  const discard = useCallback(() => discardReply(stored.id), [stored.id])
+    const busy = isLive(latestRun(current.current)) || replyInFlight(current.current, getState().pendingReplies?.[stored.id])
+    if (busy) return void toast('Legan is still working. Send this once it’s done.')
+    if (retryReply(stored.id, requestId)) return
+    const how = reply.reason === 'refused' ? { documentId: reply.with?.documentId, past: reply.with?.answers, instead: requestId } : { requestId, ...reply.with }
+    followUp(stored.id, reply.text, { quote: reply.quote, ...how })
+  }, [stored.id, replyBox])
+  const discard = useCallback((requestId: string) => discardReply(stored.id, requestId), [stored.id])
   const refused = useStore(s => s.refusedRuns?.[session.id] ?? null)
   const machineOf = useRunMachines()
   const back = useComputerBack(last)
@@ -240,7 +251,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           <div key={again ? 'again:' + shown[i - 1]!.run?.id : key ?? keyOf(run!)} className="ses-seg">
             {again && <p className="ses-rerun">{tried}Ran again at {timeOf(again)}{machineOf(run!) ? ` on ${machineOf(run!)}` : ''}{tried && '.'}</p>}
             {run && !prompts.length && !again && <SentWith session={session} run={run} />}
-            {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} retryLabel={mustEdit ? 'Edit reply' : whyNot ? 'Send as new message' : 'Try again'} onDiscard={discard} sentSession={stored} sentRun={run && n === prompts.length - 1 ? run : null} />)}
+            {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} retryLabel={a.reply && labelOf(a.id)} onDiscard={discard} sentSession={stored} sentRun={run && n === prompts.length - 1 ? run : null} />)}
             {run?.startedFrom && <p className="ses-rerun">Sent by email from {run.startedFrom}.</p>}
             {run?.continued && <p className="ses-rerun">Continued from the saved text.</p>}
             {whyOpen && <RunWhy run={run} />}
@@ -609,9 +620,9 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
   a: LooseShown
   answered?: boolean
   className?: string
-  onRetry?: () => void
-  retryLabel?: string
-  onDiscard?: () => void
+  onRetry?: (requestId: string) => void
+  retryLabel?: string | undefined
+  onDiscard?: (requestId: string) => void
   sentSession?: Session
   sentRun?: Run | null
   onReply?: ((a: LooseShown) => void) | null | undefined
@@ -627,8 +638,8 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
             {a.reply === 'failed' && (
               <>
                 <span>{a.reason === 'unsure' ? REPLY_REASON.unsure : a.note || a.reason ? `Not sent. ${a.note ?? REPLY_REASON[a.reason as keyof typeof REPLY_REASON]}` : 'Not sent.'}</span>
-                <Button size="sm" variant="ghost" onClick={onRetry}>{retryLabel}</Button>
-                <Button size="sm" variant="ghost" onClick={onDiscard}>Discard</Button>
+                <Button size="sm" variant="ghost" onClick={() => onRetry?.(a.id!)}>{retryLabel}</Button>
+                <Button size="sm" variant="ghost" onClick={() => onDiscard?.(a.id!)}>Discard</Button>
               </>
             )}
           </div>

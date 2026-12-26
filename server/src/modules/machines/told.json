@@ -17,6 +17,7 @@
       "stopping": "which of them it was told to stop",
       "looking": "whether it is checking the computer again right now",
       "version": "The runner's version",
+      "notTaken": "a newer version that did not start or did not keep running there",
       "repos": "You add a repository with `legan repo add`",
       "commands": "whether the computer can run commands in a sandbox",
       "closes": "whether the runner can do a job that may only read",

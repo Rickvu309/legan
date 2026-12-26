@@ -610,3 +610,14 @@ test('an agent works in a build and in a test, and in no delivery and no try of 
   assert.deepEqual([build(), deliver, { action: 'checks', order: null, key: null, attempt: null, repository: 'github.com/a/b', commit: null, install: true, online: true } as const, null].map(hasAgent), [true, false, false, false])
   assert.equal(hasAgent({ action: 'test', order: 'o', key: 'WO-1', attempt: 1, testRun: 't', repository: 'github.com/a/b', commit: 'a'.repeat(40), cases: ['c'], account: 'x', proxy: null }), true)
 })
+
+test('a build takes no files with an answer, and the question stays open for text', async () => {
+  const s = await bench()
+  const run = await s.start(work(s.laptop.machineId))
+  const spec = only(await s.claim(s.laptop.token))
+  await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: 'Which zone?' }])
+  const file = await s.files.put(s.accountId, { name: 'zones.txt', body: new TextEncoder().encode('UTC'), source: 'upload' })
+  await assert.rejects(s.runs.answer(s.accountId, run.id, { text: 'In the file.', inputs: [{ fileId: file.id, path: 'inputs/zones.txt' }] }), { code: 'build_takes_no_files' })
+  assert.equal(await s.state(run), 'waiting_input')
+  assert.equal((await answer(s, s.accountId, run)).message, 'In UTC.')
+})

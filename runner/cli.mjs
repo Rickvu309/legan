@@ -222,7 +222,7 @@ async function start(home, log) {
 
 async function work(home, config, log, held = {}) {
   const { updater } = held
-  const runner = held.runner = createRunner({ home, api: createApi({ ...config, log }), commands: commands(), version: VERSION, log, onNewest: updater?.hear })
+  const runner = held.runner = createRunner({ home, api: createApi({ ...config, log }), commands: commands(), version: VERSION, notTaken: restarts(home, VERSION).notTaken, log, onNewest: updater?.hear })
   updater?.watch(runner)
   let quitting = null
   const quit = () => {

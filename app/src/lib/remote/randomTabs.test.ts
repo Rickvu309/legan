@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { env } from 'node:process'
 import { test } from 'node:test'
-import { Browser } from './testing/browser.test.ts'
+import { Browser, KEPT_WITH_ONE_MEMORY } from './testing/browser.test.ts'
 import type { Kind, Page } from './testing/browser.test.ts'
 
 const FROM = Number(env['TABS_FROM'] ?? 1)
@@ -148,6 +149,8 @@ const SITE = 'https://legan.test'
 const TWO = { task: at('task'), factory: at('factory') }
 const LISTS = [{ apps: TWO, old: [] }, { apps: { ...TWO, router: at('router'), bot: at('bot') }, old: [] }, { apps: { ...TWO, task: at('office'), router: at('router'), bot: at('bot') }, old: [at('task')] }]
 const OLD_BUILD = env['TABS_OLD_BUILD']
+const OLD_KEPT = env['TABS_OLD_KEPT'] ? readFileSync(env['TABS_OLD_KEPT'], 'utf8') : KEPT_WITH_ONE_MEMORY
+const NEW_KEPT = new Browser().keptCode
 const NEW_BUILD = new URL('./', import.meta.url).href
 
 async function openAnApp(browser: Browser, roll: Dice): Promise<Page> {
@@ -156,6 +159,7 @@ async function openAnApp(browser: Browser, roll: Dice): Promise<Page> {
   const here = roll.pick(Object.values(apps))
   browser.tags = { 'legan-places': Object.entries(apps).map(([key, origin]) => `${key}=${origin}`).join(' '), 'legan-other-address': [SITE, apps.task, ...old].filter(origin => origin !== here).join(' ') }
   browser.code = OLD_BUILD && !now && roll.chance(0.7) ? OLD_BUILD : NEW_BUILD
+  browser.keptCode = browser.pages.length % 3 === 2 ? OLD_KEPT : NEW_KEPT
   return browser.open(here)
 }
 
