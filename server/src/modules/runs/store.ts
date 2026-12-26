@@ -1860,6 +1860,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         earlier: session ? [] : said.earlier,
         files: (session && !input.retry ? explicit : inputs).map(f => f.path),
         earlierFiles: session ? [] : (await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: null, inputs, without })).map(f => f.path),
+        notReadNow: inputs.filter(f => f.text === 'waiting' || f.text === 'unread').map(f => f.path),
         message: input.message,
         ...(outsideRules.on && { quoted: said.quoted ?? [], answer: said.answer ?? null }),
         ...(held.mode === 'outside' && { outside: outsideIds }),

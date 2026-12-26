@@ -955,6 +955,54 @@ export const IssueOneFile: Story = {
   },
 }
 
+const WAITING_FILES = [
+  { fileId: 'file_story_waits', name: 'lease.pdf', size: 524288, text: 'waiting', lineCount: 0, truncated: false },
+  { fileId: 'file_story_gave_up', name: 'market-plan.docx', size: 18432, text: 'waiting', lineCount: 0, truncated: false },
+  { fileId: 'file_story_read_since', name: 'opening-hours.txt', size: 2048, text: 'waiting', lineCount: 0, truncated: false },
+  { fileId: 'file_story_unread', name: 'orders.csv', size: 40960, text: 'unread', lineCount: 0, truncated: false },
+]
+const WAITS = 'Legan can’t read this file right now and will try again'
+const GAVE_UP = 'Legan couldn’t read this file. Upload it again later'
+const readNow = { status: 'ok', lines: [{ text: 'Open from 9 to 5' }], truncated: false }
+const nowSaid = new Map<string, Record<string, unknown>>()
+const askedFor = new Set<string>()
+
+const answerForFiles = () => {
+  const stored = api().files
+  const { text } = stored
+  nowSaid.clear()
+  askedFor.clear()
+  nowSaid.set('file_story_waits', { status: 'waiting', lines: [], truncated: false })
+  nowSaid.set('file_story_gave_up', { status: 'unread', lines: [], truncated: false })
+  nowSaid.set('file_story_read_since', readNow)
+  stored.text = async fileId => {
+    askedFor.add(fileId)
+    return nowSaid.get(fileId) ?? { status: 'failed', lines: [], truncated: false }
+  }
+  return () => { stored.text = text }
+}
+
+export const IssueFilesWaiting: Story = {
+  ...page('/issue/ADV-1', { setup: withIssueFiles(WAITING_FILES), beforeEach: answerForFiles }),
+  name: 'Files Legan could not read right now, on a work item',
+  play: async () => {
+    const says = (name: string, words: string) => waitFor(async () => expect(await fileRow(name)).toHaveAccessibleName(expect.stringContaining(words)))
+    const saysNothing = (name: string) => waitFor(async () => expect(await fileRow(name)).not.toHaveAccessibleName(/Legan|read/))
+    await says('lease.pdf', WAITS)
+    await says('market-plan.docx', GAVE_UP)
+    await saysNothing('opening-hours.txt')
+    await says('orders.csv', GAVE_UP)
+    await expect([...askedFor].toSorted()).toEqual(['file_story_gave_up', 'file_story_read_since', 'file_story_waits'])
+    nowSaid.set('file_story_waits', readNow)
+    await says('lease.pdf', WAITS)
+    navigate('/issues')
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^lease\.pdf/ })).toBeNull())
+    navigate('/issue/ADV-1')
+    await saysNothing('lease.pdf')
+    await says('orders.csv', GAVE_UP)
+  },
+}
+
 const SIZELESS = [
   { fileId: 'file_story_live', name: 'live-desc.csv', text: 'ok', lineCount: 12, truncated: false },
   { fileId: 'file_story_zero', name: 'renewals.csv', size: 0, text: 'ok', lineCount: 8, truncated: false },
