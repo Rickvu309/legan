@@ -1,6 +1,6 @@
 import type { WorkAttempt, WorkCheck, WorkEvidence } from '../../../../../shared/index.ts'
 import { checksOf } from '../gaps.ts'
-import { CHECK } from '../review/words.ts'
+import { CHECK, plural } from '../review/words.ts'
 import { span } from './times.ts'
 
 export type CheckRow = WorkCheck & { words: string }
@@ -20,6 +20,8 @@ export function filesOf({ files }: Pick<WorkEvidence, 'files'>): Files | null {
   const sum = (side: 'added' | 'removed') => files.reduce((all, file) => all + (file[side] ?? 0), 0)
   return { words: `${files.length.toLocaleString('en-US')} ${files.length === 1 ? 'file' : 'files'} changed`, added: sum('added'), removed: sum('removed') }
 }
+
+export const linesOf = (added: number, removed: number): string => `${plural(added, 'line', 'lines')} added, ${removed.toLocaleString('en-US')} removed`
 
 export function untested(attempt: Checked): string | null {
   if (!attempt.evidence) return 'Legan didn’t get the result of this build.'

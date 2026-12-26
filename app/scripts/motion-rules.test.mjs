@@ -24,7 +24,7 @@ const harness = (root, ...flags) => {
 
 const CEILING = {
   'css/enter-needs-exit': 3,
-  'css/entrance-on-arrival': 5,
+  'css/entrance-on-arrival': 0,
   'css/highlight-in-zero': 61,
   'css/motion-explicit-easing': 55,
   'css/motion-token-only': 75,

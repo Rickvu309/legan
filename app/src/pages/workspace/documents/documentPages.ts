@@ -1,9 +1,10 @@
 import type { CSSProperties } from 'react'
 import type { Block, Doc } from '../../../../../shared/index.ts'
+import { documentLanguage } from './documentLanguage.ts'
 import { columnWidths, endsInTotal, keepsTogether, leadsInto, namesProject, numericColumns, openingOf, typeset, withoutTitle } from './docxText.ts'
 import { GRID_INSET, letterhead } from './letterhead.ts'
 import type { Grid } from './letterhead.ts'
-import { pageLook, pageSetup, px } from './pageLook.ts'
+import { layoutOf, pageLook, pageSetup, px } from './pageLook.ts'
 import type { LookTemplate, PageSetup, TextStyle, TextType } from './pageLook.ts'
 import { blockRuns, hasMarks, sliceRuns, textOf, toHtml } from './richText.ts'
 import { cellsOf } from './tableCells.ts'
@@ -100,7 +101,7 @@ export function filePages(doc: Printed, state: Names, template: LookTemplate | n
     }
   })
   if (template) {
-    const letter = letterhead(setup, { template, title: doc.title, fields: doc.fields, guidelines: doc.guidelines })
+    const letter = letterhead(setup, { template, title: doc.title, language: documentLanguage({ ...doc, layout: layoutOf(template) }), fields: doc.fields, guidelines: doc.guidelines })
     const grid = (at: string) => (block: Grid, i: number): GridBlock => ({ ...block, id: block.cells.flat().find(line => line.id)?.id ?? at + i, type: 'grid' })
     return { setup, blocks: [...letter.before.map(grid('before')), ...blocks, ...letter.after.map(grid('after'))] }
   }

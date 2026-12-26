@@ -14,6 +14,7 @@ import { sparkOf, type DayCounts } from './projectHistory.ts'
 import { dv } from './kit/dates.ts'
 import { slug, sortBy } from './kit/lists.ts'
 import { keptView } from './kit/listView.ts'
+import { personNamesById } from './personNames.ts'
 import { PickButton } from './kit/pick.tsx'
 import { deleteProject, projectRowMenu, setProject, teamIcon, toggleFavorite } from './projectActions.tsx'
 import { LIST_GIVES_WAY, TABLE_GIVES_WAY, fitColumns } from './projectColumns.ts'
@@ -281,6 +282,7 @@ export function Projects({ team }: ProjectsProps) {
     const values: Record<string, string[]> = { status: [p.status], priority: [p.priority || 'none'], labels: p.labels || [], team: [p.team], lead: [p.lead || 'none'], members: p.members || [], health: [p.health], initiative: [p.initiative || 'none'] }
     return values[field] || []
   }
+  const leadNames = useMemo(() => view.ordering === 'lead' ? personNamesById(people) : null, [view.ordering, people])
   const list = useMemo(() => {
     let r = projects
     if (view.closed === 'none') r = r.filter(p => !CLOSED.includes(p.status))
@@ -288,9 +290,9 @@ export function Projects({ team }: ProjectsProps) {
     if (view.ordering === 'manual') return r
     return sortBy(r, { key: view.ordering, dir: view.dir }, {
       name: p => p.name.toLowerCase(), status: p => STATUS_RANK[p.status] ?? 9, health: p => healthRank(p.health), priority: p => PRIORITY_RANK[p.priority] ?? 9,
-      lead: p => people.find(x => x.id === p.lead)?.name || '~', start: p => dv(p.start) || 9999, target: p => dv(p.target) || 9999, issues: p => p.issues ?? 0,
+      lead: p => leadNames?.get(p.lead) || '~', start: p => dv(p.start) || 9999, target: p => dv(p.target) || 9999, issues: p => p.issues ?? 0,
     })
-  }, [projects, filters, view.ordering, view.dir, view.closed, people]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [projects, filters, view.ordering, view.dir, view.closed, leadNames])
 
   const groupDefs: Record<string, () => Group[]> = {
     status: () => PROJECT_STATUS.map(st => ({ id: st.id, label: st.label, glyph: <ProjectStatusIcon status={st.id} />, test: p => p.status === st.id })),
