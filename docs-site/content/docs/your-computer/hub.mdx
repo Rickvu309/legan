@@ -221,7 +221,7 @@ Or run a command on the hub. It works at once:
 - An answer that comes without a token count is estimated from its length.
 - If the hub can't count tokens, it takes no new requests from a person who has a token limit. On the hub's computer, make sure that the disk has room, then run `hub off` and `hub on`.
 
-When somebody reaches their token limit, Legan on their side says so and when it starts again. Work they send through the hub waits until then, and new requests from their own tools are refused. A new build through the hub can't start until then. Requests over the number at once are refused until one is finished.
+When somebody reaches their token limit, Legan on their side says so and when it starts again. Work that hasn't started waits until then. Work that is running stops at its next request, and they can try it again then. New requests from their own tools are refused. A new build through the hub can't start until then. Requests over the number at once are refused until one is finished.
 
 To see a limit and what is used of it, run `hub limit "Their name"` without an option. To end it, add `--none`.
 
@@ -247,7 +247,7 @@ Legan asks whether you want to join, then for the code. It doesn't show the code
 
 The hub then shows in **Router**, under **Hub**, with its owner's name. Its page says whether it answers, what it offers and how many tokens you used. You see no account names and no other person.
 
-Legan never sends work through a teammate's hub by itself, also when your own sign-in has ended or its computer is off. It does so only for the work you choose that hub for. If the hub doesn't answer, or your limit there is reached, that work waits. If you leave the hub or its owner removes you, later work goes as if you had never chosen it.
+Legan never sends work through a teammate's hub by itself, also when your own sign-in has ended or its computer is off. It does so only for the work you choose that hub for. If the hub doesn't answer, or your limit there is reached, work that hasn't started waits. Work that is running stops when it next needs the hub, and you can try it again. If you leave the hub or its owner removes you, later work goes as if you had never chosen it.
 
 To choose it:
 
