@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
+import { Readable } from 'node:stream'
 import { test } from 'node:test'
 import { newId, type AccountId, type FileId, type Module, type RunId } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
@@ -1624,7 +1625,13 @@ test('each input records whether Legan could read its text when the run was sent
 const waitingFile = async (s: Setup, accountId: AccountId) => {
   const node = process.execPath
   process.execPath = '/nowhere/node'
-  return s.files.put(accountId, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' }).finally(() => { process.execPath = node })
+  try {
+    const file = await s.files.put(accountId, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
+    assert.equal((await s.files.text(accountId, file.id))?.status, 'waiting')
+    return file
+  } finally {
+    process.execPath = node
+  }
 }
 const NOT_READ = /could not read the text of these files right now, so they have no text copy: inputs\/report\.docx\./
 
@@ -1640,12 +1647,34 @@ test('a run that starts while a file still waits to be read gets the file, and t
   assert.deepEqual(spec?.inputs.map(i => Object.keys(i).toSorted()), [['fileId', 'path', 'sha256', 'size']])
 })
 
-test('a file that is read while a run starts goes along with its text copy or is named as not read, and never both', async () => {
+test('a run waits for the text of a file that is stored and still in line, and gets it', async t => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const { promise: free, resolve: release } = Promise.withResolvers<void>()
+  t.after(() => release())
+  const { open } = s.platform.files
+  t.mock.method(s.platform.files, 'open', (key: string) => Readable.from((async function* () {
+    await free
+    yield* open.call(s.platform.files, key)
+  })(), { objectMode: false }))
+  const docx = await s.files.put(accountId, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
+  assert.equal(docx.text.status, 'waiting')
+  let isStarted = false
+  const start = s.start(accountId, { sessionId: 'ses-in-line', inputs: [{ fileId: docx.id, path: 'inputs/report.docx' }] }).finally(() => { isStarted = true })
+  await new Promise(resolve => setTimeout(resolve, 300))
+  assert.equal(isStarted, false)
+  release()
+  assert.deepEqual((await start).inputs.map(i => [i.path, i.text]), [['inputs/report.docx', 'ok'], ['inputs/report.docx.txt', undefined]])
+  const [spec] = await s.claim(token)
+  assert.doesNotMatch(spec?.prompt ?? '', NOT_READ)
+})
+
+test('a file that is read while a run starts goes along with its text copy and is not named as not read', async () => {
   const s = await setup()
   const { meta } = s.files
-  const alone = [['inputs/report.docx'], true]
   const withCopy = [['inputs/report.docx', 'inputs/report.docx.txt'], false]
-  for (const [readAfter, expected] of [[1, withCopy], [2, alone]] as const) {
+  for (const readAfter of [1, 2]) {
     const accountId = newAccount()
     const { token } = await s.pair(accountId)
     const docx = await waitingFile(s, accountId)
@@ -1662,7 +1691,7 @@ test('a file that is read while a run starts goes along with its text copy or is
     await s.start(accountId, { sessionId: `ses-${readAfter}`, inputs: [{ fileId: docx.id, path: 'inputs/report.docx' }] }).finally(() => { s.files.meta = meta })
     assert.ok(looks >= readAfter)
     const [spec] = await s.claim(token)
-    assert.deepEqual([spec?.inputs.map(i => i.path), NOT_READ.test(spec?.prompt ?? '')], expected, `read after look ${readAfter}`)
+    assert.deepEqual([spec?.inputs.map(i => i.path), NOT_READ.test(spec?.prompt ?? '')], withCopy, `read after look ${readAfter}`)
   }
 })
 

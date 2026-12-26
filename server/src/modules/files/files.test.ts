@@ -10,7 +10,8 @@ import { detect } from './text.ts'
 import { HttpError, newId, type AccountId, type FileId } from '../../platform/index.ts'
 import { eraseAccount, testApp } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
-import { files, type FilesHandle, type TextLine } from './index.ts'
+import { files, type FilesHandle, type PutInput, type TextLine } from './index.ts'
+import { toRef } from './store.ts'
 
 const { platform } = await testApp([identity, files])
 after(() => platform.close())
@@ -31,9 +32,17 @@ const HOUR = 60 * MINUTE
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url))
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 
+async function putRead(store: FilesHandle, account: AccountId, input: PutInput) {
+  const { id } = await store.put(account, input)
+  await store.text(account, id)
+  const meta = await store.meta(account, id)
+  assert.ok(meta)
+  return toRef(meta)
+}
+
 async function putAndRead(name: string, body: Uint8Array = fixture(name), source: 'upload' | 'run' = 'upload') {
   const account = newId('acct')
-  const ref = await handle.put(account, { name, body, source })
+  const ref = await putRead(handle, account, { name, body, source })
   const text = await handle.text(account, ref.id)
   assert.ok(text)
   return { account, ref, text }
@@ -411,7 +420,8 @@ describe('put', () => {
     const account = newId('acct')
     const first = await handle.put(account, { name: 'a.txt', body: Buffer.from('một'), source: 'run', idempotencyKey: 'run_1/out.txt' })
     const again = await handle.put(account, { name: 'b.txt', body: Buffer.from('hai'), source: 'run', idempotencyKey: 'run_1/out.txt' })
-    assert.deepEqual(again, first)
+    assert.equal(again.id, first.id)
+    assert.equal(again.name, 'a.txt')
     const other = await handle.put(newId('acct'), { name: 'a.txt', body: Buffer.from('một'), source: 'run', idempotencyKey: 'run_1/out.txt' })
     assert.notEqual(other.id, first.id)
     const opened = await handle.open(account, first.id)
@@ -486,7 +496,7 @@ describe('put', () => {
 
   test('an empty upload is refused with file_empty, and an empty run file is kept', async () => {
     await assert.rejects(handle.put(newId('acct'), { name: 'empty.txt', body: Buffer.alloc(0), source: 'upload' }), (e: unknown) => e instanceof HttpError && e.code === 'file_empty' && e.status === 400)
-    const kept = await handle.put(newId('acct'), { name: 'empty.txt', body: Buffer.alloc(0), source: 'run' })
+    const kept = await putRead(handle, newId('acct'), { name: 'empty.txt', body: Buffer.alloc(0), source: 'run' })
     assert.deepEqual(kept.text, { status: 'none', lineCount: 0, truncated: false })
   })
 
@@ -562,7 +572,7 @@ describe('reading files', () => {
   test('a file whose reader could not be started waits, and is read at its next time', async () => {
     const { store, look } = withClock()
     const account = newId('acct')
-    const ref = await withoutReaders(() => store.put(account, LEASE))
+    const ref = await withoutReaders(() => putRead(store, account, LEASE))
     assert.equal(ref.text.status, 'waiting')
     await look()
     assert.deepEqual(await store.text(account, ref.id), { status: 'waiting', lines: [], truncated: false })
@@ -578,7 +588,7 @@ describe('reading files', () => {
     const { store, look } = withClock()
     const account = newId('acct')
     await withoutReaders(async () => {
-      const ref = await store.put(account, LEASE)
+      const ref = await putRead(store, account, LEASE)
       for (const [n, pause] of [1, 5, 30, 120].entries()) {
         await look(pause - 0.5)
         assert.deepEqual([(await store.meta(account, ref.id))?.text.status, triesOf(ref.id).length], ['waiting', n + 1])
@@ -594,7 +604,7 @@ describe('reading files', () => {
   test('opening a waiting file many times starts no reader before its time, and one reader after it', async () => {
     const { store, opened, pass } = withClock()
     const account = newId('acct')
-    const ref = await withoutReaders(() => store.put(account, LEASE))
+    const ref = await withoutReaders(() => putRead(store, account, LEASE))
     const press = () => Promise.all(Array.from({ length: 20 }, () => store.text(account, ref.id)))
     assert.deepEqual(new Set((await press()).map(text => text?.status)), new Set(['waiting']))
     assert.deepEqual([opened.length, triesOf(ref.id)], [1, [1]])
@@ -609,7 +619,7 @@ describe('reading files', () => {
   test('a waiting file that is deleted is gone, and no look asks for it again', async () => {
     const { store, look, opened } = withClock()
     const account = newId('acct')
-    const ref = await withoutReaders(() => store.put(account, LEASE))
+    const ref = await withoutReaders(() => putRead(store, account, LEASE))
     await store.remove(account, ref.id)
     const before = opened.length
     for (const minutes of [1, 5, 30, 120]) await look(minutes)
@@ -622,7 +632,7 @@ describe('reading files', () => {
     let error: Error | null = Object.assign(new Error('S3 GET answered 503 SlowDown'), { code: 'SlowDown' })
     const { store, look } = withClock(() => error)
     const account = newId('acct')
-    const ref = await withoutReaders(() => store.put(account, LEASE))
+    const ref = await withoutReaders(() => putRead(store, account, LEASE))
     await look(1)
     assert.deepEqual([(await store.meta(account, ref.id))?.text.status, triesOf(ref.id)], ['waiting', [1, 2]])
     error = null
@@ -636,7 +646,7 @@ describe('reading files', () => {
       let error: Error | null = null
       const { store, look } = withClock(() => error)
       const account = newId('acct')
-      const ref = await withoutReaders(() => store.put(account, LEASE))
+      const ref = await withoutReaders(() => putRead(store, account, LEASE))
       error = later
       if (!later) await platform.files.remove(`${account}/${ref.id}`)
       await look(1)
@@ -653,7 +663,7 @@ describe('reading files', () => {
     const ids = await withoutReaders(async () => {
       const made: FileId[] = []
       for (let i = 0; i < 3; i++) {
-        made.push((await store.put(account, LEASE)).id)
+        made.push((await putRead(store, account, LEASE)).id)
         pass(0.01)
       }
       return made
@@ -688,7 +698,7 @@ describe('reading files', () => {
         removed++
         await remove(account, ref.id)
       })
-      const ref = await withoutReaders(() => store.put(account, LEASE))
+      const ref = await withoutReaders(() => putRead(store, account, LEASE))
       const stored = join(platform.config.filesDir, account, ref.id)
       assert.ok(existsSync(stored))
       await look(1)
@@ -704,7 +714,7 @@ describe('reading files', () => {
   test('two servers that look at the same time read each waiting file once', async () => {
     const [one, other] = [withClock(), withClock()]
     const account = newId('acct')
-    const refs = await withoutReaders(() => Promise.all(Array.from({ length: 6 }, () => one.store.put(account, LEASE))))
+    const refs = await withoutReaders(() => Promise.all(Array.from({ length: 6 }, () => putRead(one.store, account, LEASE))))
     one.opened.length = 0
     await Promise.all([one.look(1), other.look(1)])
     assert.deepEqual([...one.opened, ...other.opened].toSorted(), refs.map(ref => `${account}/${ref.id}`).toSorted())
@@ -718,7 +728,7 @@ describe('reading files', () => {
     const quick = withClock()
     const account = newId('acct')
     await withoutReaders(async () => {
-      const ref = await quick.store.put(account, LEASE)
+      const ref = await putRead(quick.store, account, LEASE)
       const looking = slow.look(1)
       await seen.promise
       await quick.look(1)
@@ -747,7 +757,7 @@ describe('reading files', () => {
     await platform.db.query('delete from files_files where account_id = $1', [many])
   })
 
-  test('put reads a file with text from the store once, and a picture not at all', async () => {
+  test('a file with text is read from the store once, and a picture not at all', async () => {
     let opens = 0
     const spyPlatform = {
       ...platform,
@@ -769,12 +779,13 @@ describe('reading files', () => {
       return identityHandle
     }) as Parameters<typeof files.start>[1])
     const account = newId('acct')
-    const bufRes = await spyFiles.put(account, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
+    const bufRes = await putRead(spyFiles, account, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
     assert.equal(bufRes.text.status, 'ok')
-    const streamRes = await spyFiles.put(account, { name: 'notes.txt', body: Readable.from([fixture('notes.txt')]), source: 'upload' })
+    const streamRes = await putRead(spyFiles, account, { name: 'notes.txt', body: Readable.from([fixture('notes.txt')]), source: 'upload' })
     assert.equal(streamRes.text.status, 'ok')
-    const imgRes = await spyFiles.put(account, { name: 'photo.png', body: Readable.from([fixture('photo.png')]), source: 'upload' })
+    const imgRes = await putRead(spyFiles, account, { name: 'photo.png', body: Readable.from([fixture('photo.png')]), source: 'upload' })
     assert.equal(imgRes.text.status, 'none')
+    assert.equal((await spyFiles.meta(account, bufRes.id))?.text.lineCount, 6)
     assert.equal(opens, 2)
   })
 })

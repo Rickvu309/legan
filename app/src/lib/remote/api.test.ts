@@ -31,6 +31,19 @@ function recorder(answer: (url: string, init: RequestInit) => Response | Promise
   return { calls, fetch }
 }
 
+test('a text that is still being read is asked for again until it is there, in one request for everybody who asks', async () => {
+  const answers = [{ status: 'waiting', lines: [], reading: true }, { status: 'waiting', lines: [], reading: true }, { status: 'ok', lines: [{ text: 'hi' }] }]
+  const { fetch, calls } = recorder(() => json(200, answers[calls.length - 1]))
+  const { files } = createApi({ fetch })
+  const left = new AbortController()
+  const asks = [files.text('file_1'), files.text('file_1'), files.text('file_1', { signal: left.signal })]
+  left.abort()
+  const [first, second, third] = await Promise.allSettled(asks)
+  assert.deepEqual([first, second].map(ask => ask?.status === 'fulfilled' && ask.value['status']), ['ok', 'ok'])
+  assert.equal(third?.status === 'rejected' && third.reason.name, 'AbortError')
+  assert.equal(calls.length, 3)
+})
+
 test('every route goes to its path with its method and body, and unwraps its answer', async () => {
   const run = { id: 'run_1', state: 'queued' }
   const { calls, fetch } = recorder((url, init) => {

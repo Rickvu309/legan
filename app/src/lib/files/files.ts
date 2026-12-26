@@ -49,8 +49,3 @@ export function fileNote({ kind, text, lineCount, truncated, reading }: NoteInpu
   if (truncated) return { tone: 'pending', text: lineCount ? `Legan reads only the first ${count(lineCount)} lines` : 'Legan reads only the start of this file' }
   return null
 }
-
-export function fileSubtitle(file: NoteInput & { size?: unknown }, { used = false }: { used?: boolean } = {}): string {
-  const note = fileNote(file)
-  return [formatSize(file.size), note?.text ?? (used ? 'used by Legan' : null)].filter(Boolean).join(', ')
-}

@@ -6,7 +6,8 @@ import type { AppState } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { api, newRequestId } from '../../lib/remote/index.ts'
 import { extractText } from './extract.ts'
-import { KINDS, MAX_FILE, fileNote, kindOf } from '../../lib/files/files.ts'
+import { KINDS, MAX_FILE, kindOf } from '../../lib/files/files.ts'
+import { followText } from '../../lib/files/followText.ts'
 
 type ProjectUpload = AppState['projectUploads'][number]
 
@@ -118,8 +119,8 @@ function send({ id, project, name, kind, source }: UploadItem): void {
         projectUploads: s.projectUploads.filter(u => u.id !== id),
         projects: s.projects.map(p => p.id !== project ? p : { ...p, files: [file, ...filesOf(p).filter(f => f.id !== file.id)] }),
       }))
-      const note = fileNote(file)
-      toast(note ? `Added ${file.name}. ${note.text}` : `Added ${file.name}`, { replaceKey: 'project-file-upload' })
+      if (file.text === 'waiting') void followText(ref.id)
+      toast(`Added ${file.name}`, { replaceKey: 'project-file-upload' })
     },
     (failure: unknown) => {
       const error = failure as Refusal

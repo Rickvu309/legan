@@ -244,6 +244,25 @@ export function createApi({
     })
   }
 
+  const asking = new Map<string, Promise<Fields>>()
+
+  function askText(fileId: string): Promise<Fields> {
+    const joined = asking.get(fileId)
+    if (joined) return joined
+    const asked = request<Fields>('GET', `/files/${segment(fileId)}/text`).finally(() => asking.delete(fileId))
+    asking.set(fileId, asked)
+    return asked
+  }
+
+  async function text(fileId: string, { signal }: ReadOptions = {}): Promise<Fields> {
+    for (;;) {
+      signal?.throwIfAborted()
+      const answer = await askText(fileId)
+      signal?.throwIfAborted()
+      if (answer['reading'] !== true) return answer
+    }
+  }
+
   return {
     request,
     stream,
@@ -251,7 +270,7 @@ export function createApi({
       upload,
       downloadUrl: (fileId: string) => `${base}/files/${segment(fileId)}`,
       read: async (fileId: string, options?: ReadOptions) => (await download(`/files/${segment(fileId)}`, options)).blob,
-      text: (fileId: string, options?: ReadOptions) => request<Fields>('GET', `/files/${segment(fileId)}/text`, options),
+      text,
     },
     machines: {
       pairingCode: () => request<Fields>('POST', '/machines/pairing'),

@@ -12,7 +12,7 @@ const STALE_CLAIM_MS = MINUTE
 const PAUSES_MS = [MINUTE, 5 * MINUTE, 30 * MINUTE, 120 * MINUTE]
 const AT_ONCE = 100
 export const WAITING_EVERY_MS: number = MINUTE
-export const STORE_LIMITS = { ms: 20_000 }
+export const STORE_LIMITS = { ms: 20_000, answerMs: 25_000 }
 
 export type FileSource = 'upload' | 'run' | 'channel' | 'export'
 
@@ -189,6 +189,13 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     return read
   }
 
+  async function begun(row: FileRow): Promise<FileRow | null> {
+    const read = settled(row)
+    if (!needsBytes(row.kind)) return read
+    read.catch((error: unknown) => log.warn('files.read_failed', { accountId: row.account_id, fileId: row.id, error }))
+    return row
+  }
+
   let isLooking = false
 
   async function readWaiting(): Promise<void> {
@@ -198,10 +205,15 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
       const end = Date.now() + WAITING_EVERY_MS
       const { rows } = await db.query<Pick<FileRow, 'account_id' | 'id'>>(
         `select account_id, id from (
-           select account_id, id, text_next_at, row_number() over (partition by account_id order by text_next_at, id) as place
-           from files_files where text_status = 'pending' and text_next_at <= $1
-         ) due order by place, text_next_at, id limit ${AT_ONCE}`,
-        [clock.now()],
+           select account_id, id, due_at, row_number() over (partition by account_id order by due_at, id) as place
+           from (
+             select account_id, id, text_next_at as due_at from files_files where text_status = 'pending' and text_next_at <= $1
+             union all
+             select account_id, id, created_at from files_files
+             where text_status = 'pending' and text_next_at is null and created_at < $2 and (text_claimed_at is null or text_claimed_at < $2)
+           ) waiting where id <> all($3)
+         ) due order by place, due_at, id limit ${AT_ONCE}`,
+        [clock.now(), staleBefore(), [...reading.keys()]],
       )
       const readInOrder = async (own: typeof rows) => {
         for (const row of own) {
@@ -225,8 +237,8 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
        where account_id = $1 and idempotency_key = $2 returning ${COLUMNS}`,
       [accountId, key, mark],
     )
-    const read = row && (await settled(row))
-    return read && toMeta(read)
+    const known = row && (await begun(row))
+    return known && toMeta(known)
   }
 
   async function put(accountId: AccountId, input: PutInput): Promise<FileMeta> {
@@ -284,14 +296,13 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
       if (!first) throw new Error('A file with this idempotency key vanished')
       return first
     }
-    return toMeta((await settled(row)) ?? { ...row, text_status: 'failed' })
+    return toMeta((await begun(row)) ?? row)
   }
 
   async function meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null> {
     const id = parseId('file', fileId)
     const row = id ? await find(accountId, id) : null
-    const read = row && (await settled(row))
-    return read && toMeta(read)
+    return row && toMeta(row)
   }
 
   async function origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]> {
@@ -305,10 +316,13 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
   }
 
   async function text(accountId: AccountId, fileId: FileId): Promise<FileText | null> {
-    const found = await meta(accountId, fileId)
-    if (!found) return null
-    const row = await db.query<{ text_lines: TextLine[] }>(`select text_lines from files_files where account_id = $1 and id = $2`, [accountId, found.id])
-    return { status: found.text.status, lines: row.rows[0]?.text_lines ?? [], truncated: found.text.truncated }
+    const id = parseId('file', fileId)
+    const row = id ? await find(accountId, id) : null
+    const read = row && (await settled(row))
+    if (!read) return null
+    const { status, truncated } = toMeta(read).text
+    const { rows } = await db.query<{ text_lines: TextLine[] }>(`select text_lines from files_files where account_id = $1 and id = $2`, [accountId, read.id])
+    return { status, lines: rows[0]?.text_lines ?? [], truncated }
   }
 
   async function remove(accountId: AccountId, fileId: FileId): Promise<void> {

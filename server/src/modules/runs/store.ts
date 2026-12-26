@@ -1586,12 +1586,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const meta = await stored.meta(accountId, input.fileId)
       const { text: _was, sha256: _sha, size: _size, ...file } = input
       const bytes = meta ? { sha256: meta.sha256, size: meta.size } : {}
-      sent.push(meta && !copy ? { ...file, ...bytes, text: meta.text.status } : { ...file, ...bytes })
       const path = `${input.path}.txt`
-      if (copy || taken.has(path)) continue
-      if (!meta || !READ_AS_TEXT.has(meta.kind) || meta.text.status !== 'ok') continue
-      const text = await stored.text(accountId, input.fileId)
-      if (!text || text.status !== 'ok') continue
+      const isCopied = !!meta && !copy && !taken.has(path) && READ_AS_TEXT.has(meta.kind)
+      const text = meta && !copy && (meta.text.status === 'waiting' || (isCopied && meta.text.status === 'ok')) ? await stored.text(accountId, input.fileId) : null
+      sent.push(meta && !copy ? { ...file, ...bytes, text: text?.status ?? meta.text.status } : { ...file, ...bytes })
+      if (!isCopied || text?.status !== 'ok') continue
       const body = new TextEncoder().encode(text.lines.map(textLine).join('\n') + '\n')
       const ref = await stored.put(accountId, { name: `${meta.name}.txt`, body, source: 'export', outside: meta.source === 'upload' ? null : meta.outside, idempotencyKey: `runs:text:${input.fileId}` })
       taken.add(path)

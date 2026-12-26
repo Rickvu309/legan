@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
 import { after, afterEach, test } from 'node:test'
+import { buffer } from 'node:stream/consumers'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { newId, type AccountId, type FileId } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
@@ -28,6 +30,13 @@ async function until(isTrue: () => boolean | Promise<boolean>, what: string) {
   }
 }
 
+async function putRead(on: FilesHandle, account: AccountId, name: string, text: string) {
+  const { id } = await on.put(account, { name, body: Buffer.from(text), source: 'upload' })
+  const read = await on.text(account, id)
+  assert.ok(read)
+  return { id, status: read.status }
+}
+
 const releases: Array<() => void> = []
 afterEach(() => releases.splice(0).forEach(release => release()))
 
@@ -45,7 +54,11 @@ async function busyReaders() {
       })(), { objectMode: false })
     },
   })
-  const held = Array.from({ length: EXTRACT_LIMITS.concurrent }, () => slow.put(newId('acct'), { name: 'slow.txt', body: Buffer.from('slow'), source: 'upload' }))
+  const held = Array.from({ length: EXTRACT_LIMITS.concurrent }, async () => {
+    const account = newId('acct')
+    const { id } = await slow.put(account, { name: 'slow.txt', body: Buffer.from('slow'), source: 'upload' })
+    return slow.text(account, id)
+  })
   await until(() => begun === EXTRACT_LIMITS.concurrent, 'the readers are not free')
   return async () => {
     release()
@@ -56,11 +69,14 @@ async function busyReaders() {
 const rowOf = async (name: string) => (await platform.db.query<{ id: FileId; text_status: string; text_claimed_at: Date | null }>('select id, text_status, text_claimed_at from files_files where name = $1', [name])).rows[0]
 
 async function waiting(on: FilesHandle, account: AccountId, name: string, text = name) {
-  const put = on.put(account, { name, body: Buffer.from(text), source: 'upload' })
-  await until(async () => (await rowOf(name)) !== undefined, 'the file was not stored')
-  const id = (await rowOf(name))?.id
-  assert.ok(id)
-  return { put, id }
+  const { id } = await on.put(account, { name, body: Buffer.from(text), source: 'upload' })
+  return { id, read: on.text(account, id) }
+}
+
+async function atOnce<T>(work: Promise<T>): Promise<T> {
+  const late = new AbortController()
+  const over = sleep(5_000, undefined, { signal: late.signal }).then(() => assert.fail('it waited for the readers'), () => assert.fail('over'))
+  return Promise.race([work, over]).finally(() => late.abort())
 }
 
 function counted() {
@@ -69,19 +85,53 @@ function counted() {
   return { on, reads: (id: string) => opened.filter(one => one === id).length }
 }
 
+test('an upload is answered when the file is stored, also when it is sent again, and its text follows', async () => {
+  const release = await busyReaders()
+  const { on, reads } = counted()
+  const account = newId('acct')
+  const lease = { name: 'stored.txt', body: Buffer.from('stored'), source: 'upload', idempotencyKey: 'stored' } as const
+  const first = await atOnce(on.put(account, lease))
+  assert.deepEqual([first.name, first.size, first.text], ['stored.txt', 6, { status: 'waiting', lineCount: 0, truncated: false }])
+  assert.deepEqual(await atOnce(on.put(account, lease)), first)
+  assert.equal((await atOnce(on.meta(account, first.id)))?.text.status, 'waiting')
+  const opened = await atOnce(on.open(account, first.id))
+  assert.ok(opened)
+  assert.equal((await buffer(opened.stream)).toString(), 'stored')
+  const text = on.text(account, first.id)
+  await release()
+  assert.deepEqual(await text, { status: 'ok', lines: [{ text: 'stored' }], truncated: false })
+  assert.equal((await on.meta(account, first.id))?.text.status, 'ok')
+  assert.equal(reads(first.id), 2)
+})
+
+test('a file that nobody asked for since its server stopped is read by the look of each minute, once it is a minute old', async () => {
+  const jobs = new Map<number, () => unknown>()
+  const on = server({}, (ms, job) => void jobs.set(ms, job))
+  const look = () => jobs.get(WAITING_EVERY_MS)?.()
+  const account = newId('acct')
+  const { id } = await putRead(on, account, 'never-tried.txt', 'never tried')
+  const leave = (claimedAt: Date | null) => platform.db.query(`update files_files set text_status = 'pending', text_lines = '[]', text_line_count = 0, created_at = $2, text_claimed_at = $3 where id = $1`, [id, platform.clock.now(), claimedAt])
+  for (const claimedAt of [null, platform.clock.now()]) {
+    await leave(claimedAt)
+    platform.clock.advance(59_000)
+    await look()
+    assert.equal((await rowOf('never-tried.txt'))?.text_status, 'pending')
+    platform.clock.advance(2000)
+    await look()
+    assert.equal((await rowOf('never-tried.txt'))?.text_status, 'ok')
+  }
+})
+
 test('a file that waits longer than a claim lasts is read once, whoever asks for it meanwhile', async () => {
   const release = await busyReaders()
   const { on, reads } = counted()
   const account = newId('acct')
-  const { put, id } = await waiting(on, account, 'long-wait.txt')
-  const asks = [on.meta(account, id), on.text(account, id)] as const
+  const { read, id } = await waiting(on, account, 'long-wait.txt')
+  const ask = on.text(account, id)
   platform.clock.advance(10 * 60_000)
-  const late = on.meta(account, id)
+  const late = on.text(account, id)
   await release()
-  assert.equal((await put).text.status, 'ok')
-  assert.equal((await asks[0])?.text.status, 'ok')
-  assert.deepEqual((await asks[1])?.lines, [{ text: 'long-wait.txt' }])
-  assert.equal((await late)?.text.status, 'ok')
+  for (const text of await Promise.all([read, ask, late])) assert.deepEqual(text?.lines, [{ text: 'long-wait.txt' }])
   assert.equal(reads(id), 1)
 })
 
@@ -91,13 +141,12 @@ test('a file deleted while it waits is not read, whoever asks for it hears that 
   const account = newId('acct')
   const asked = await waiting(on, account, 'asked-and-gone.txt')
   const alone = await waiting(on, account, 'gone.txt')
-  const asks = [on.meta(account, asked.id), on.text(account, asked.id), on.open(account, asked.id)]
+  const asks = [asked.read, on.text(account, asked.id), alone.read]
   await on.remove(account, asked.id)
   await on.remove(account, alone.id)
   const from = platform.logs.length
   await release()
   assert.deepEqual(await Promise.all(asks), [null, null, null])
-  assert.deepEqual([(await asked.put).text.status, (await alone.put).text.status], ['failed', 'failed'])
   assert.deepEqual([reads(asked.id), reads(alone.id)], [0, 0])
   assert.equal(await rowOf('gone.txt'), undefined)
   assert.deepEqual(platform.logs.slice(from).filter(line => String(line['event']).startsWith('files.')), [])
@@ -112,29 +161,29 @@ test('a file that waited when its server stopped is read at once for the first w
   const ask = next.text(account, left.id)
   await release()
   assert.deepEqual((await ask)?.lines, [{ text: 'left-waiting.txt' }])
-  await left.put
+  await left.read
 })
 
-test('while another server reads a waiting file, this one does not read it and answers its upload with that text', async () => {
+test('while another server reads a waiting file, this one does not read it and answers with that text', async () => {
   const release = await busyReaders()
   const { on, reads } = counted()
   const account = newId('acct')
-  const { put, id } = await waiting(on, account, 'read-elsewhere.txt')
+  const { read, id } = await waiting(on, account, 'read-elsewhere.txt')
   await platform.db.query('update files_files set text_claimed_at = $2 where id = $1', [id, platform.clock.now()])
   await release()
   let answered = false
-  void put.then(() => (answered = true))
+  void read.then(() => (answered = true))
   await new Promise(resolve => setTimeout(resolve, 300))
   assert.equal(answered, false)
   await platform.db.query(`update files_files set text_status = 'ok', text_lines = '[{"text":"one"},{"text":"two"},{"text":"three"}]', text_line_count = 3 where id = $1`, [id])
-  assert.deepEqual((await put).text, { status: 'ok', lineCount: 3, truncated: false })
+  assert.deepEqual(await read, { status: 'ok', lines: [{ text: 'one' }, { text: 'two' }, { text: 'three' }], truncated: false })
   assert.equal(reads(id), 0)
 })
 
 test('a file that an earlier server claimed at its upload is left to it until the claim runs out, and is then read', async () => {
   const { on, reads } = counted()
   const account = newId('acct')
-  const { id } = await on.put(account, { name: 'earlier.txt', body: Buffer.from('earlier'), source: 'upload' })
+  const { id } = await putRead(on, account, 'earlier.txt', 'earlier')
   const before = reads(id)
   await platform.db.query(`update files_files set text_status = 'pending', text_lines = '[]', text_line_count = 0, created_at = $2, text_claimed_at = $2 where id = $1`, [id, platform.clock.now()])
   const ask = on.text(account, id)
@@ -160,8 +209,8 @@ test('when the store fails, the file waits, the log names it by its id, and it i
   })
   const account = newId('acct')
   const from = platform.logs.length
-  const ref = await on.put(account, { name: 'secret plan.txt', body: Buffer.from('secret'), source: 'upload' })
-  assert.equal(ref.text.status, 'waiting')
+  const ref = await putRead(on, account, 'secret plan.txt', 'secret')
+  assert.equal(ref.status, 'waiting')
   assert.deepEqual([(await rowOf('secret plan.txt'))?.text_status, (await rowOf('secret plan.txt'))?.text_claimed_at], ['pending', null])
   const warned = platform.logs.slice(from).filter(line => line['event'] === 'files.read_later')
   assert.deepEqual(warned.map(line => [line['fileId'], line['reason']]), [[ref.id, 'no answer']])
@@ -183,7 +232,7 @@ test('files that are just uploaded are read before a file that is tried again, w
     },
   }, (ms, job) => void jobs.set(ms, job))
   const account = newId('acct')
-  const { id } = await on.put(account, { name: 'again.txt', body: Buffer.from('again'), source: 'upload' })
+  const { id } = await putRead(on, account, 'again.txt', 'again')
   isAway = false
   platform.clock.advance(60_000)
   const release = await busyReaders()
@@ -191,7 +240,7 @@ test('files that are just uploaded are read before a file that is tried again, w
   await new Promise(resolve => setTimeout(resolve, 300))
   const uploads = await Promise.all(Array.from({ length: 8 }, (_, n) => waiting(on, newId('acct'), `just-now-${n}.txt`)))
   await release()
-  await Promise.all([round, ...uploads.map(({ put }) => put)])
+  await Promise.all([round, ...uploads.map(({ read }) => read)])
   assert.equal((await on.meta(account, id))?.text.status, 'ok')
   const at = opened.indexOf(id)
   assert.ok(at >= EXTRACT_LIMITS.concurrent && at < 7, `read as number ${at + 1} of ${opened.length}`)
@@ -209,7 +258,7 @@ test('a file whose turn comes after the minute of its round is left to the next 
     },
   }, (ms, job) => void jobs.set(ms, job))
   const account = newId('acct')
-  const { id } = await on.put(account, { name: 'next-round.txt', body: Buffer.from('next round'), source: 'upload' })
+  const { id } = await putRead(on, account, 'next-round.txt', 'next round')
   isAway = false
   platform.clock.advance(60_000)
   const release = await busyReaders()
@@ -235,8 +284,8 @@ test('a store that sends nothing gives its reader free, and the file can be read
   const { ms } = STORE_LIMITS
   STORE_LIMITS.ms = 300
   const account = newId('acct')
-  const stuck = await Promise.all(['stuck-1.txt', 'stuck-2.txt'].map(name => on.put(account, { name, body: Buffer.from(name), source: 'upload' }))).finally(() => (STORE_LIMITS.ms = ms))
-  assert.deepEqual([stuck.map(({ text }) => text.status), closed], [['waiting', 'waiting'], 2])
+  const stuck = await Promise.all(['stuck-1.txt', 'stuck-2.txt'].map(name => putRead(on, account, name, name))).finally(() => (STORE_LIMITS.ms = ms))
+  assert.deepEqual([stuck.map(({ status }) => status), closed], [['waiting', 'waiting'], 2])
   isStuck = false
   assert.equal((await rowOf('stuck-1.txt'))?.text_claimed_at, null)
   platform.clock.advance(60_000)

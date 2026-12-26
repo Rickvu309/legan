@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
 import { Readable } from 'node:stream'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context, Hono } from 'hono'
 import { HttpError, parseId, takesUpTo, type AccountId, type Env } from '../../platform/index.ts'
-import { MAX_FILE_BYTES, toRef, type FileFunctions, type FileMeta, type FileRef } from './store.ts'
+import { MAX_FILE_BYTES, STORE_LIMITS, toRef, type FileFunctions, type FileMeta, type FileRef, type FileText } from './store.ts'
 import { asciiName } from './text.ts'
 
 const MULTIPART_OVERHEAD = 64 * 1024
@@ -14,6 +15,14 @@ const tooLarge = () => new HttpError(413, 'file_too_large', TOO_LARGE)
 const invalid = () => new HttpError(400, 'multipart_invalid', 'The upload is not valid multipart/form-data.')
 const keyInvalid = () => new HttpError(400, 'idempotency_key_invalid', 'The idempotency key must be 1 to 200 characters.')
 const notFound = () => new HttpError(404, 'file_not_found', 'This file does not exist.')
+
+const READING: FileText & { reading: true } = { status: 'waiting', lines: [], truncated: false, reading: true }
+
+async function inTime(text: Promise<FileText | null>): Promise<FileText | null> {
+  const answered = new AbortController()
+  const late = sleep(STORE_LIMITS.answerMs, READING, { signal: answered.signal }).catch(() => READING)
+  return Promise.race([text, late]).finally(() => answered.abort())
+}
 
 function disposition(name: string): string {
   const encoded = encodeURIComponent(name).replace(/['()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
@@ -109,7 +118,7 @@ export function fileRoutes(
   app.get('/files/:id/text', async c => {
     const accountId = await requireAccount(c)
     const id = parseId('file', c.req.param('id'))
-    const text = id ? await store.text(accountId, id) : null
+    const text = id ? await inTime(store.text(accountId, id)) : null
     if (!text) throw notFound()
     return c.json(text)
   })

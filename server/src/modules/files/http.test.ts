@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
 import { after, test } from 'node:test'
 import { TEST_SITE_ORIGIN, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { files } from './index.ts'
-import { fileStore } from './store.ts'
+import { STORE_LIMITS, fileStore } from './store.ts'
 
 const { app, platform } = await testApp([identity, files])
 after(() => platform.close())
@@ -42,9 +43,9 @@ test('upload a DOCX, download the same bytes, and read its text', async () => {
   const bytes = fixture('report.docx')
   const res = await upload(headers, form([{ name: NAME.normalize('NFD'), bytes }]))
   assert.equal(res.status, 201)
-  const ref = (await res.json()) as { id: string; name: string; kind: string; size: number; text: { status: string; lineCount: number } }
+  const ref = (await res.json()) as { id: string; name: string; kind: string; size: number }
   assert.equal(ref.name, NAME)
-  assert.deepEqual([ref.kind, ref.size, ref.text.status, ref.text.lineCount], ['docx', bytes.length, 'ok', 6])
+  assert.deepEqual([ref.kind, ref.size], ['docx', bytes.length])
 
   const download = await app.request(`/api/files/${ref.id}`, { headers })
   assert.equal(download.status, 200)
@@ -57,7 +58,31 @@ test('upload a DOCX, download the same bytes, and read its text', async () => {
   assert.equal(text.status, 200)
   const body = (await text.json()) as { status: string; lines: Array<{ text: string }>; truncated: boolean }
   assert.equal(body.status, 'ok')
+  assert.equal(body.lines.length, 6)
   assert.equal(body.lines[1]?.text, 'Hợp đồng thuê văn phòng tại Đà Nẵng')
+})
+
+test('asking for a text is answered in time while the file is still in line, and with the text once it is read', { timeout: 10_000 }, async t => {
+  const { headers } = await signIn()
+  const { promise: free, resolve: release } = Promise.withResolvers<void>()
+  const { open } = platform.files
+  t.after(() => release())
+  t.after(() => Object.assign(STORE_LIMITS, { answerMs: 25_000 }))
+  t.mock.method(platform.files, 'open', (key: string) => Readable.from((async function* () {
+    await free
+    yield* open.call(platform.files, key)
+  })(), { objectMode: false }))
+  const sent = await upload(headers, form([{ name: 'slow.txt', bytes: Buffer.from('slow') }]))
+  assert.equal(sent.status, 201)
+  const { id, text } = (await sent.json()) as { id: string; text: unknown }
+  assert.deepEqual(text, { status: 'waiting', lineCount: 0, truncated: false })
+  const ask = async () => (await app.request(`/api/files/${id}/text`, { headers })).json()
+  Object.assign(STORE_LIMITS, { answerMs: 100 })
+  assert.deepEqual(await ask(), { status: 'waiting', lines: [], truncated: false, reading: true })
+  Object.assign(STORE_LIMITS, { answerMs: 25_000 })
+  const waits = ask()
+  release()
+  assert.deepEqual(await waits, { status: 'ok', lines: [{ text: 'slow' }], truncated: false })
 })
 
 test('an HTML upload is served as a plain text attachment, never inline HTML', async () => {

@@ -10,7 +10,7 @@ import { frameReady, inFrame, page, pageParameters, pressing } from '../StoryPag
 import { actions } from '../../shell/actions.ts'
 import { api } from '../../lib/remote/index.ts'
 import { icons, toast } from '../../design-system/index.ts'
-import { fileNote, fileSubtitle } from '../../lib/files/files.ts'
+import { fileNote, formatSize } from '../../lib/files/files.ts'
 import type { ActivityFile, ActivityItem, AgentRun, AgentSession, Computer, Delivery, IssueFile, Person, Project, RunState, SessionActivity, SessionRun, Synced, SyncedKey } from '../../../../shared/index.ts'
 
 const drawing = (el: Element) => el.getElementsByTagName('svg')[0]!.innerHTML
@@ -951,7 +951,7 @@ export const IssueOneFile: Story = {
   play: async () => {
     const row = await fileRow('broken.docx')
     expect(row.hasAttribute('aria-label')).toBe(false)
-    await expect(row).toHaveAccessibleName(`broken.docx ${fileSubtitle(ISSUE_FILES[1]!)}`)
+    await expect(row).toHaveAccessibleName(`broken.docx ${formatSize(ISSUE_FILES[1]!.size)}, ${fileNote(ISSUE_FILES[1])!.text}`)
   },
 }
 
@@ -1000,6 +1000,42 @@ export const IssueFilesWaiting: Story = {
     navigate('/issue/ADV-1')
     await saysNothing('lease.pdf')
     await says('orders.csv', GAVE_UP)
+  },
+}
+
+const READING_FILES = [
+  { fileId: 'file_story_reading', name: 'lease-agreement.pdf', size: 524288, text: 'waiting', lineCount: 0, truncated: false },
+  { fileId: 'file_story_read', name: 'opening-hours.txt', size: 2048, text: 'ok', lineCount: 1, truncated: false },
+]
+const heldText: { answer: (text: Record<string, unknown>) => void } = { answer: () => {} }
+const holdText = () => {
+  const stored = api().files
+  const { text } = stored
+  const { promise, resolve } = Promise.withResolvers<Record<string, unknown>>()
+  heldText.answer = resolve
+  stored.text = () => promise
+  return () => { stored.text = text }
+}
+const READING = 'Reading the text…'
+
+export const IssueFilesReading: Story = {
+  ...page('/issue/ADV-1', { setup: withIssueFiles(READING_FILES), beforeEach: holdText }),
+  name: 'A file Legan is still reading, on a work item',
+  play: async () => {
+    await waitFor(async () => expect(await fileRow('lease-agreement.pdf')).toHaveAccessibleName(expect.stringContaining(READING)))
+    await expect(await fileRow('opening-hours.txt')).not.toHaveAccessibleName(expect.stringContaining(READING))
+  },
+}
+
+export const IssueFilesReadingDark: Story = { ...IssueFilesReading, name: 'A file Legan is still reading, on a work item, dark', globals: { theme: 'dark' } }
+
+export const IssueFilesReadingEnds: Story = {
+  ...page('/issue/ADV-1', { setup: withIssueFiles(READING_FILES), beforeEach: holdText }),
+  name: 'A file on a work item once Legan has read it',
+  play: async () => {
+    await waitFor(async () => expect(await fileRow('lease-agreement.pdf')).toHaveAccessibleName(expect.stringContaining(READING)))
+    heldText.answer(readNow)
+    await waitFor(async () => expect(await fileRow('lease-agreement.pdf')).not.toHaveAccessibleName(/Legan|read/i))
   },
 }
 
