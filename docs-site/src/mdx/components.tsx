@@ -208,13 +208,14 @@ interface PreProps {
   'data-language'?: string
   'data-label'?: string
   'data-filename'?: string
+  'data-wrap'?: string
 }
 
-function Pre({ children, 'data-language': language, 'data-label': label, 'data-filename': filename }: PreProps) {
+function Pre({ children, 'data-language': language, 'data-label': label, 'data-filename': filename, 'data-wrap': wrap }: PreProps) {
   const lines = isValidElement(children) ? (children.props as { children?: ReactNode }).children : children
   const head = filename || label
   return (
-    <figure className={`cblock mdx-code${head ? ' has-head' : ''}`} data-language={language}>
+    <figure className={`cblock mdx-code${head ? ' has-head' : ''}`} data-language={language} data-wrap={wrap}>
       {head && (
         <figcaption className="cblock-head">
           {filename && <span className="cblock-file">{filename}</span>}
