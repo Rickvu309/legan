@@ -1,7 +1,7 @@
 import { isValidElement, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentProps, ReactElement, ReactNode } from 'react'
 import {
-  ActivityItem, Avatar, Badge, Button, Callout, Composer, DURATION, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, exitGhost, openDialog, toast, usePopover,
+  ActivityItem, Avatar, Badge, Button, Callout, Composer, DURATION, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, exitGhost, openDialog, toast, useArrived, usePopover,
 } from '../../design-system/index.ts'
 import { hrefTo, navigate } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
@@ -664,7 +664,7 @@ const sizes = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
 const fileSize = (bytes: unknown) => typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0 ? undefined : bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${sizes.format(bytes / 1024)} KB` : `${sizes.format(bytes / 1048576)} MB`
 
 export function useSessionFiles(session: Session) {
-  const [files, setFiles] = useState<FolderFile[]>([])
+  const [files, setFiles] = useState<FolderFile[] | null>(null)
   const run = latestRun(session)
   const key = `${session.runs.length}:${run?.state}:${session.activities.length}`
   useEffect(() => {
@@ -754,9 +754,10 @@ function useSavingStatus(last: Run | undefined, made: Made) {
 
 export function SessionFiles({ session }: { session: Session }) {
   const files = useSessionFiles(session)
-  if (!files.length) return null
+  const arrived = useArrived(files && (files.length ? ['files'] : []))
+  if (!files?.length) return null
   return (
-    <section className="ses-files" aria-label="Files">
+    <section className={'ses-files' + (arrived('files') ? ' arrived' : '')} aria-label="Files">
       <div className="ses-label">Files <span>{files.length}</span></div>
       <div className="ses-file-list">
         {files.map(f => <ResourceLink key={f.name} block icon="file" title={f.name} subtitle={fileSize(f.size)} onClick={() => openSessionFile(session, f.name)} />)}
@@ -857,7 +858,7 @@ export function SessionState({ session: stored }: { session: Session }) {
 
 export function SessionBody({ session, skipFirstPrompt = false, hideEnding = false, onReply = () => focusReply(session.id) }: { session: Session; skipFirstPrompt?: boolean; hideEnding?: boolean; onReply?: () => void }) {
   return (
-    <div className="ses-body" data-session={session.id}>
+    <div key={session.id} className="ses-body" data-session={session.id}>
       <SessionPlan plan={session.plan} />
       <SessionActivities session={session} stated skipFirstPrompt={skipFirstPrompt} hideEnding={hideEnding} onReply={onReply} />
       <SessionFiles session={session} />

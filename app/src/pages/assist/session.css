@@ -83,7 +83,7 @@
 .as-ses-col .ses-thread { padding: 12px 0 20px; }
 .as-ses-col :is(.ses-response, .ses-thought) .as-md { font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); letter-spacing: var(--tracking-prose); }
 .as-ses-col .ses-seg .as-shimmer { font-size: var(--text-lg); line-height: 24px; }
-.as-ses-col > .ses-files { padding-bottom: var(--space-6); animation: enter var(--duration-slow) var(--ease-quart-out); }
+.as-ses-col > .ses-files { padding-bottom: var(--space-6); }
 .as-ses-side { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-4); }
 :is(.ses-card, .ses-threaded) .ses-body { padding-top: var(--space-1); }
 :is(.ses-card, .ses-threaded) :is(.ses-response, .ses-thought) .as-md, :is(.ses-card, .ses-threaded) .ses-note { font: var(--type-reading); }

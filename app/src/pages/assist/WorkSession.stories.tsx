@@ -20,7 +20,7 @@ import { saveDraft } from './drafts.ts'
 import { SessionActivities, SessionBody } from './SessionView.tsx'
 import { openAgentPanel } from './AgentPanel.tsx'
 import { applyEvent } from '../../lib/agent/agentSession.ts'
-import { expectMotion, expectNoReplay } from '../../design-system/testing/motion.ts'
+import { expectMotion, expectNoEntranceOnLoad, expectNoReplay, watchEntrances } from '../../design-system/testing/motion.ts'
 
 const leadLine = (text: string | RegExp) => (_: string, el: Element | null) => !!el?.classList?.contains('ws-review-lead-wide') && (typeof text === 'string' ? el!.textContent === text : text.test(el!.textContent))
 const leadState = (lead: HTMLElement) => {
@@ -217,6 +217,16 @@ const holdStop = (behave: typeof transport.stop) => () => {
   transport.stop = behave
   return () => { transport.stop = real }
 }
+let folder: Awaited<ReturnType<typeof transport.files>> = []
+let folderReads = 0
+const holdFolder = (...names: string[]) => () => {
+  const real = transport.files
+  folder = names.map(folderFile)
+  folderReads = 0
+  transport.files = async () => { folderReads++; return folder }
+  return () => { transport.files = real }
+}
+const folderFile = (name: string) => ({ name, size: 2048, modified: STORY_NOW })
 const cssName = (a: Animation) => (a as CSSAnimation).animationName
 const thread = (canvasElement: HTMLElement) => canvasElement.querySelector<HTMLElement>('.as-sess-scroll')!
 const runStatus = (scope: Canvas) => {
@@ -258,6 +268,48 @@ export const SessionRunning: Story = {
     await expect(shimmer).toHaveTextContent(said)
     await userEvent.click(stop)
     await expect(getState().agentSessions.find(s => s.id === 'story-theme')!.runs.at(-1)!.state).toBe('running')
+  },
+}
+
+export const SessionOpenedWithFiles: Story = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }),
+  name: 'Session opened with files moves nothing',
+  beforeEach: holdFolder('Land rights memo.md'),
+  play: async ({ canvasElement }) => {
+    const files = await waitFor(() => {
+      const found = canvasElement.querySelector('.as-ses-col > .ses-files')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    await expectNoEntranceOnLoad(files)
+  },
+}
+
+export const SessionFirstFileArrives: Story = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }),
+  name: 'Session’s first file slides in once',
+  beforeEach: holdFolder(),
+  play: async ({ canvasElement }) => {
+    const column = await waitFor(() => {
+      const found = canvasElement.querySelector('.as-ses-col')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    await waitFor(() => expect(folderReads).toBeGreaterThan(0))
+    await new Promise(ok => setTimeout(ok, 100))
+    expect(column.querySelector('.ses-files')).toBeNull()
+    const watch = watchEntrances(column)
+    const sections = () => watch.entered.filter(el => el.matches('.ses-files'))
+    folder = [folderFile('Land rights memo.md')]
+    pushStep(3, 'Read Open documents.md', '42 lines')
+    await waitFor(() => expect(sections()).toHaveLength(1))
+    const files = column.querySelector('.ses-files')!
+    folder = [...folder, folderFile('Open documents.md')]
+    pushStep(4, 'Searched files for “land rent”', 'data-room/**/*.pdf')
+    await waitFor(() => expect(files).toHaveTextContent('Open documents.md'))
+    await new Promise(ok => setTimeout(ok, 250))
+    watch.stop()
+    expect(sections()).toEqual([files])
   },
 }
 
