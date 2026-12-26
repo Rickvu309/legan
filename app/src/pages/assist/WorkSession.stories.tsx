@@ -2137,6 +2137,40 @@ export const SessionResultNotSaved = notKeptStory('Session result not saved', as
   await expect(Math.abs((line.top - box.top) - (box.bottom - line.bottom))).toBeLessThanOrEqual(1)
 })
 
+const WHY_FILE = 'BienBanNghiemThuThangMayToaNhaPhiaBacHarborPointBanCuoiCungDaKyVaDongDauGuiKhachHang20261224v12.json'
+const WHY_TITLE = 'Công văn đề nghị Sở Kế hoạch và Đầu tư gia hạn giấy chứng nhận đăng ký doanh nghiệp'
+
+export const SessionResultNotApplied: Story = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = codeSession({ runs: 2 })
+      update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, activities: [...x.activities, {
+        id: 'run-story-2-document', runId: 'run-story-2', at: ago(26), type: 'response', about: 'result', attach: [{ fileId: 'file_why', name: WHY_FILE }],
+        body: `Legan’s changes to “${WHY_TITLE}” were not applied, because deck.json has a problem:\n- slide 3: columns must hold exactly two columns, not 0\nAsk Legan to fix deck.json, or make the change yourself. The file is attached.`,
+      }] } : x) }))
+      return to
+    },
+  }),
+  name: 'Session says why a result was not applied, with its file',
+}
+
+export const SessionResultNotAppliedAt390: Story = {
+  ...inFrame('pages--session-result-not-applied', 390, 'Session says why a result was not applied at 390px'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--session-result-not-applied', (found: Document) => !!found.querySelector('.ses-response .ses-file-list a'))
+    const chips = doc.querySelectorAll<HTMLAnchorElement>('.ses-response .ses-file-list a')
+    await expect(chips).toHaveLength(1)
+    const chip = chips[0]!
+    await expect(chip).toHaveTextContent(WHY_FILE)
+    await expect(chip.getAttribute('href')).toMatch(/\/files\/file_why$/)
+    const why = chip.closest<HTMLElement>('.ses-response')!
+    await expect(why).toHaveTextContent(WHY_TITLE)
+    await expect(why.previousElementSibling).toHaveTextContent('The memo has a Risks section now')
+    await expect(chip.getBoundingClientRect().right).toBeLessThanOrEqual(why.getBoundingClientRect().right + 1)
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+}
+
 export const SessionResultSavedLate = notKeptStory('Session result saved late takes the not-saved line’s place', async ({ canvasElement }) => {
   const slot = await notKeptSlot(canvasElement)
   const seg = slot.closest<HTMLElement>('.ses-seg')!

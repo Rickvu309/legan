@@ -5,11 +5,11 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { legan } from '../home.mjs'
-import { recordOf } from '../hub-service.mjs'
+import { isStill, recordOf } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
-import { alive, eventually, grantees, NO_TAILSCALE, pidIn, setup, WIDE } from './harness.mjs'
+import { alive, eventually, grantees, NO_TAILSCALE, pidIn, setup, sleep, WIDE } from './harness.mjs'
 import { ciOnly } from './real-processes.mjs'
 import { agentLines } from '../cli.mjs'
 
@@ -114,20 +114,78 @@ test('without a clear yes the computer is cleared: a server that says nothing, a
   }
 })
 
-test('when the hub can’t be stopped, the computer keeps everything, is not connected to the new account and says what to do', { skip: process.platform !== 'linux' && 'the case is systemd without a session' }, async t => {
+const NO_SESSION = { skip: process.platform !== 'linux' && 'the case is systemd without a session' }
+
+async function hubOutOfReach(t) {
   const ctx = await setup(t)
   ctx.home.writeRepos(REPOS)
   asHub(ctx.home)
   const settings = join(ctx.dir, 'settings')
   mkdirSync(join(settings, 'systemd/user'), { recursive: true })
   writeFileSync(join(settings, 'systemd/user/legan-hub.service'), `ExecStart="node" "${ctx.home.home}/runner/current/cli.mjs"\n`)
+  const hub = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+  t.after(() => hub.kill('SIGKILL'))
+  hubStore(ctx.home).setLive({ ...await recordOf(hub.pid), address: null })
   ctx.backend.behave({ sameAccount: false })
-  const run = cli({ ...envOf(ctx), PATH: '/nowhere', XDG_CONFIG_HOME: settings, LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url, '--name', 'Again'])
+  return {
+    ctx,
+    pairing: () => cli({ ...envOf(ctx), PATH: '/nowhere', XDG_CONFIG_HOME: settings, LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url, '--name', 'Again']),
+    async nothingChanged() {
+      assert.deepEqual([ctx.home.readConfig(), ctx.home.readRepos(), hubFiles(ctx.home).length], [ctx.config, REPOS, 5])
+      assert.equal(await isStill(hubStore(ctx.home).live()), true)
+      assert.deepEqual([...ctx.backend.machines.values()].map(({ revoked }) => revoked), [true, true])
+    },
+  }
+}
+
+test('when the hub can’t be stopped, the computer keeps everything, is not connected to the new account and says what to do', NO_SESSION, async t => {
+  const { pairing, nothingChanged } = await hubOutOfReach(t)
+  const run = pairing()
   assert.equal(await run.exited, 1, run.output())
   assert.match(run.output(), /not connected to the new account.*terminal can’t reach it.*fresh command from Legan \(Router\)/s)
-  assert.doesNotMatch(run.output(), /internet connection|Connected this computer/)
-  assert.deepEqual([ctx.home.readConfig(), ctx.home.readRepos(), hubFiles(ctx.home).length], [ctx.config, REPOS, 5])
-  assert.ok([...ctx.backend.machines.values()].every(({ revoked }) => revoked))
+  assert.match(run.output(), /Everything is still on this computer, but the Legan account it was connected to before no longer lists it\. The hub runs as a service/)
+  assert.doesNotMatch(run.output(), /internet connection|Connected this computer|nothing was changed|is stopping/)
+  await nothingChanged()
+})
+
+test('when the hub can’t be stopped and the person ends the command, the computer leaves the new account all the same', NO_SESSION, async t => {
+  const { ctx, pairing, nothingChanged } = await hubOutOfReach(t)
+  const answer = ctx.backend.holdForget()
+  t.after(answer)
+  const run = pairing()
+  t.after(() => run.child.kill('SIGKILL'))
+  await eventually(() => ctx.backend.log.some(({ route }) => route === 'DELETE /api/runner/me'), 'the new connection to be taken back', undefined, { during: run.exited })
+  for (let presses = 0; presses < 2; presses++) {
+    run.child.kill('SIGINT')
+    await sleep(50)
+  }
+  answer()
+  assert.equal(await run.exited, 1, run.output())
+  assert.match(run.output(), /not connected to the new account/)
+  assert.doesNotMatch(run.output(), /may already list/)
+  await nothingChanged()
+})
+
+test('with a damaged runner.json the person hears what pairing again deletes, before anything is deleted', async t => {
+  const ctx = await setup(t)
+  asHub(ctx.home)
+  const file = join(ctx.home.home, 'runner.json')
+  writeFileSync(file, '{"token":')
+  const machines = ctx.backend.machines.size
+  const pairing = async server => {
+    const run = cli({ ...envOf(ctx), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', server])
+    assert.equal(await run.exited, 1, run.output())
+    return run.output()
+  }
+  const said = await pairing(ctx.backend.url)
+  assert.match(said, /runner\.json is not readable JSON\. Move it away and pair again\. This computer then starts empty: pairing deletes its hub with every key in it, the key it uses another hub with, its AI addresses and its list of repositories, and turns off the sharing of its AI accounts\./)
+  assert.doesNotMatch(said, /internet connection/)
+  assert.deepEqual([readFileSync(file, 'utf8'), hubFiles(ctx.home).length, ctx.backend.machines.size], ['{"token":', 5, machines])
+  rmSync(file)
+  assert.match(await pairing('http://127.0.0.1:1'), /Check the internet connection, then run the command again/)
+  const state = join(ctx.home.home, 'runner-state.json')
+  writeFileSync(state, '{')
+  assert.throws(() => ctx.home.readState(), /runner-state\.json is not readable JSON\. Move it away and start Legan again\./)
 })
 
 const HURRIED = `--import=data:text/javascript,${encodeURIComponent('const now = performance.now.bind(performance); performance.now = () => now() * 100')}`
@@ -365,6 +423,6 @@ test('status says that Codex can’t start when Ubuntu stops it, what the comman
 
 test('status says that Codex is too old before it says anything about its sandbox', () => {
   const [, codex] = agentLines([{ id: 'codex', version: '0.138.0', noSandbox: true }])
-  assert.equal(codex, 'Codex: installed. Codex 0.138.0 is too old to be kept inside the folder of its work. Update it to 0.139.0 or newer on this computer.')
+  assert.equal(codex, `Codex: installed. Codex 0.138.0 is too old to be kept inside the folder of its work. Update it to ${process.platform === 'darwin' ? '0.156.0' : '0.139.0'} or newer on this computer.`)
   assert.match(agentLines([{ id: 'codex', version: '0.177.3', problem: 'sandbox', noSandbox: true }])[1], /its safety sandbox can't start on this computer/)
 })

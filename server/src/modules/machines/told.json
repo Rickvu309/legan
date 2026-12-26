@@ -310,6 +310,46 @@
       "why": "whether the build conflicts with the default branch"
     }
   },
+  "../runs/work.ts pairFitting": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "answer": "whether it conflicts with another open build on the same computer",
+      "key": "the key of that one's work order"
+    }
+  },
+  "../runs/work.ts pairConflicting": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "answer": "whether it conflicts with another open build on the same computer",
+      "key": "the key of that one's work order",
+      "files": "up to five names of the files",
+      "more": "how many more there are"
+    }
+  },
+  "../runs/work.ts pairNotCompared": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "answer": "whether it conflicts with another open build on the same computer",
+      "key": "the key of that one's work order",
+      "why": "why Git couldn't tell"
+    }
+  },
+  "../runs/work.ts comparedResult": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "key": "the key of its work order",
+      "attempt": "its attempt and its commit",
+      "commit": "its attempt and its commit",
+      "fits": "whether it conflicts with the default branch",
+      "others": "whether it conflicts with another open build on the same computer"
+    }
+  },
+  "../runs/work.ts compared": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "results": "For each build the key of its work order"
+    }
+  },
   "../runs/work.ts changedLists": {
     "page": "your-computer/what-runs-where",
     "says": {
