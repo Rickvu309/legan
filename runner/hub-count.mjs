@@ -243,6 +243,7 @@ function numbers({ input, output, cached = 0, written = 0, inside = 0, stored = 
 }
 
 const FILES = new Set(['data', 'file_data'])
+const BASE64 = /^(?:data:[^,]*;base64,)?(?:[\w+/=-]|\\(?:[nr/]|u00(?:2[bBfF]|3[dD])))*(?:\\(?:u(?:0(?:0[23]?)?)?)?)?$/
 const LINKS = new Set(['url', 'image_url'])
 const STORED = new Set(['background', 'previous_response_id', 'conversation'])
 
@@ -285,7 +286,7 @@ export function createQuestion() {
     escaped = end < 0 && odd
     if (end < 0) return bytes.length
     inText = false
-    last = FILES.has(name) || (LINKS.has(name) && start.startsWith('data:')) ? 0 : length
+    last = (FILES.has(name) && BASE64.test(start.slice(0, NAME_BYTES))) || (LINKS.has(name) && start.startsWith('data:')) ? 0 : length
     size += last
     before = length <= NAME_BYTES ? start : null
     name = null

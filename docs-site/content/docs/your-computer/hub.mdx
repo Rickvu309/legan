@@ -218,7 +218,7 @@ Or run a command on the hub. It works at once:
 - With a token limit and no limit of requests, at most 8 of their requests run at once.
 - With a token limit, the hub refuses requests from their own tools that use `background`, `previous_response_id` or `conversation`, and requests that are compressed (with a `Content-Encoding` header). They can send the request without it.
 - A day starts at midnight and a week starts on Monday, by the clock of the hub's computer.
-- An answer that comes without a token count is estimated from its length.
+- An answer that comes without a token count is estimated from the length of the texts, so the real number can be higher.
 - If the hub can't count tokens, it takes no new requests from a person who has a token limit. On the hub's computer, make sure that the disk has room, then run `hub off` and `hub on`.
 
 When somebody reaches their token limit, Legan on their side says so and when it starts again. Work that hasn't started waits until then. Work that is running stops at its next request, and they can try it again then. New requests from their own tools are refused. A new build through the hub can't start until then. Requests over the number at once are refused until one is finished.
