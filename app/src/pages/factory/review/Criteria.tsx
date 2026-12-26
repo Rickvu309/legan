@@ -14,7 +14,7 @@ function Says({ said, cut }: { said: SaidCriterion | undefined; cut: boolean }) 
   return (
     <div className="fac-rv-says">
       <p><span className="fac-rv-who">Says the agent</span> {said ? CLAIM[said.claim] : 'Nothing about this'}</p>
-      {said && (said.places.length > 0 ? <Places places={said.places} /> : <p className="fac-rv-instead">{cut ? 'No files are listed here, because the list was too long.' : 'It names no file.'}</p>)}
+      {said && (said.places.length > 0 ? <Places places={said.places} /> : <p className="fac-rv-instead">{cut ? 'No files are listed here. The list was too long for Legan, so some may be left out.' : 'It names no file.'}</p>)}
     </div>
   )
 }
