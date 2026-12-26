@@ -939,9 +939,9 @@ export function createRunner({
     log(`Ending agent process ${pid}, left from before the runner restarted.`)
     if (WINDOWS) await killTree(pid)
     else try { process.kill(pid, 'SIGTERM') } catch {}
-    for (const end = Date.now() + killGraceMs; Date.now() < end && alive(pid);) await sleep(50)
+    for (const end = performance.now() + killGraceMs; performance.now() < end && alive(pid);) await sleep(50)
     if (alive(pid)) try { process.kill(pid, 'SIGKILL') } catch {}
-    for (const end = Date.now() + 2000; Date.now() < end && alive(pid);) await sleep(50)
+    for (const end = performance.now() + 2000; performance.now() < end && alive(pid);) await sleep(50)
     return !alive(pid)
   }
 
