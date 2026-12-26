@@ -252,6 +252,47 @@ for (const isOpen of [false, true]) test(`the mark of a logout at a ready addres
   assert.deepEqual(textsAt(browser, OFFICE) ?? {}, isOpen ? {} : { 'session:router': 'Typed there' })
 })
 
+for (const isGivenUp of [true, false]) test(`another account in Office gets no text from a ready address and deletes none, ${isGivenUp ? 'also when it was given up in a logout that did not finish' : 'when no logout was begun'}; its owner gets it at the next sign-in`, async () => {
+  const browser = new Browser()
+  const router = browser.at(ROUTER).storage
+  const theirs = { composerDrafts: { 'comment:ENG-1': 'Typed there' }, issueDrafts: { eng: { team: 'eng', title: 'Started there', description: '', links: [], subs: [] } } }
+  router.set(KEY, JSON.stringify(theirs))
+  if (isGivenUp) router.set('legan.left.acct_1', String(1_800_000_000_000))
+  const before = [...router]
+  const isTheirs = (text: string) => /Typed there|Started there/.test(text)
+  const seen = () => [SITE, OFFICE, TASK, FACTORY, BOT].flatMap(origin => [...browser.at(origin).storage.values()].filter(isTheirs))
+  browser.signInAgain('acct_2')
+  for (const ends of ['close', 'log out'] as const) {
+    const other = await open(browser, OFFICE, READY)
+    await browser.clock.run(12_000)
+    let shown = 'nothing read'
+    other.change(({ composerDrafts, issueDrafts }) => (shown = JSON.stringify([composerDrafts, issueDrafts]), {}))
+    assert.deepEqual([shown === 'nothing read', isTheirs(shown)], [false, false])
+    assert.deepEqual([[...router], seen()], [before, []], ends)
+    if (ends === 'close') {
+      other.close()
+      continue
+    }
+    other.set('comment:ENG-2', 'Of the other account')
+    await browser.clock.run(1000)
+    void other.logOut()
+    await browser.clock.run(2500)
+    assert.deepEqual(named(other), ['comment:ENG-2 here'])
+    other.lose()
+    await browser.clock.run(4000)
+    assert.equal(other.path, '/logout')
+  }
+  assert.deepEqual([[...router], seen()], [before, []])
+  browser.signInAgain()
+  for (let start = 0; start < 2; start++) {
+    const own = await open(browser, OFFICE, READY)
+    await browser.clock.run(12_000)
+    own.close()
+  }
+  const { composerDrafts, issueDrafts } = readDrafts(deviceOf(browser.at(OFFICE).storage), 'acct_1')
+  assert.deepEqual({ composerDrafts, issueDrafts }, theirs)
+})
+
 test('a ready address that does not answer yet holds neither the start of Office nor its logout', async () => {
   const startsAfter = async (blocked: string | false) => {
     const browser = new Browser()
