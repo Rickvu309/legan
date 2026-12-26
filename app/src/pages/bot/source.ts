@@ -1,4 +1,4 @@
-import type { BotDay, BotFact, BotFound, BotNews, BotNotices, BotPage, BotState, Need } from '../../../../shared/index.ts'
+import type { BotDay, BotClosedFact, BotFact, BotFacts, BotFound, BotNews, BotNotices, BotPage, BotState, Need } from '../../../../shared/index.ts'
 import { api, followRun } from '../../lib/remote/index.ts'
 import type { Source } from './conversation.ts'
 import { written } from './words.ts'
@@ -27,6 +27,10 @@ export const server: Source = {
   notices: () => get<BotNotices>('/bot/notices'),
   changeNotices: wanted => api().request<BotNotices>('PATCH', '/bot/notices', { json: wanted }),
   less: entry => api().request('POST', `/bot/notices/${encodeURIComponent(entry)}/less`),
-  facts: async () => (await get<{ facts: BotFact[] }>('/bot/facts')).facts,
+  again: entry => api().request<{ said: string }>('POST', `/bot/notices/${encodeURIComponent(entry)}/again`),
+  undo: entry => api().request<{ said: string }>('POST', `/bot/entries/${encodeURIComponent(entry)}/undo`),
+  facts: () => get<BotFacts>('/bot/facts'),
+  correctFact: (id, wanted) => api().request<{ fact: BotFact; closed: BotClosedFact }>('POST', `/bot/facts/${encodeURIComponent(id)}/correct`, { json: wanted }),
+  pauseFacts: on => api().request<Pick<BotFacts, 'pausedSince'>>('PUT', '/bot/facts/pause', { json: { on } }),
   forgetFact: id => api().request('DELETE', `/bot/facts/${encodeURIComponent(id)}`),
 }

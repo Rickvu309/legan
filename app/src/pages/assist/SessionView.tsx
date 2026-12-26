@@ -241,6 +241,8 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             {again && <p className="ses-rerun">{tried}Ran again at {timeOf(again)}{machineOf(run!) ? ` on ${machineOf(run!)}` : ''}{tried && '.'}</p>}
             {run && !prompts.length && !again && <SentWith session={session} run={run} />}
             {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} retryLabel={mustEdit ? 'Edit reply' : whyNot ? 'Send as new message' : 'Try again'} onDiscard={discard} sentSession={stored} sentRun={run && n === prompts.length - 1 ? run : null} />)}
+            {run?.startedIn === 'telegram' && <p className="ses-rerun">Started from Telegram.</p>}
+            {run?.startedAgain && <p className="ses-rerun">Started again from the link in an email.</p>}
             {run?.startedFrom && <p className="ses-rerun">Sent by email from {run.startedFrom}.</p>}
             {run?.continued && <p className="ses-rerun">Continued from the saved text.</p>}
             {whyOpen && <RunWhy run={run} />}

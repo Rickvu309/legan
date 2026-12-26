@@ -20,10 +20,12 @@ import { Write } from './Write.tsx'
 
 const PAUSE_MS = 60 * 60_000
 const NEAR_END = 400
+const AGAIN_FOR_MS = 7 * 24 * 60 * 60_000
 
 type Mail = { subject?: string | null; from?: { address: string; name: string | null }; to?: string | null; files?: string[] }
 type Choice = { id: string; label: string }
 type Give = (entry: BotEntry, choice: Choice) => void
+type Press = () => Promise<string | null>
 
 const canPress = ({ kind, reason, expiresAt, answer }: BotEntry): boolean =>
   kind === 'question' && (reason === 'step' || reason === 'still_wanted') && answer === null && expiresAt !== null && Date.parse(expiresAt) > Date.now()
@@ -57,7 +59,37 @@ function Answers({ entry, give }: { entry: BotEntry; give: Give | null }) {
   return <Inline wrap gap={2}>{choices.map((choice, i) => <Button key={choice.id} size="sm" {...(i === 0 && { variant: 'primary' as const })} onClick={() => give(entry, choice)}>{choice.label}</Button>)}</Inline>
 }
 
-function Body({ entry, work, give }: { entry: BotEntry; work: Work | null; give: Give | null }) {
+const actOf = ({ kind, author, content, at }: BotEntry): { act: 'again' | 'undo'; label: string } | null => {
+  if (kind === 'notice' && content['retry'] && Date.now() - Date.parse(at) < AGAIN_FOR_MS) return { act: 'again', label: 'Try again' }
+  return kind === 'message' && author === 'legan' && content['undo'] ? { act: 'undo', label: 'Not this' } : null
+}
+
+function Act({ label, press }: { label: string | null; press: Press }) {
+  const [busy, setBusy] = useState(false)
+  const [said, setSaid] = useState('')
+  const line = useRef<HTMLParagraphElement>(null)
+  useLayoutEffect(() => {
+    const at = document.activeElement
+    if (said && (at === document.body || line.current?.parentElement?.contains(at))) line.current?.focus({ preventScroll: true })
+  }, [said])
+  if (!label && !said) return null
+  const start = async () => {
+    if (busy) return
+    setBusy(true)
+    setSaid('')
+    const answer = await press()
+    setBusy(false)
+    if (answer !== null) setSaid(answer)
+  }
+  return (
+    <Inline wrap gap={2} className="bot-act">
+      {label && <Button size="sm" aria-disabled={busy || undefined} onClick={() => void start()}>{label}</Button>}
+      <p ref={line} role="status" tabIndex={-1} className="bot-said">{said}</p>
+    </Inline>
+  )
+}
+
+function Body({ entry, work, give, press }: { entry: BotEntry; work: Work | null; give: Give | null; press: Press }) {
   const names = filesOf(entry)
   if (entry.subkind === 'deleted') return <SettingsCard flush className="bot-card">{work && <WorkHead work={work} />}<div className="bot-content"><Text tone="muted">Deleted message</Text></div></SettingsCard>
   if (entry.kind === 'card') return entry.subkind === 'mail' ? <MailCard entry={entry} work={work} /> : work && <SettingsCard flush className="bot-card"><WorkHead work={work} /></SettingsCard>
@@ -67,11 +99,11 @@ function Body({ entry, work, give }: { entry: BotEntry; work: Work | null; give:
       {work && <SettingsCard flush className="bot-card"><WorkHead work={work} /></SettingsCard>}
     </>
   )
-  const said = <><Said text={entry.text ?? ''} /><Files names={names} /><Answers entry={entry} give={give} /></>
+  const said = <><Said text={entry.text ?? ''} /><Files names={names} /><Answers entry={entry} give={give} /><Act label={actOf(entry)?.label ?? null} press={press} /></>
   return work ? <SettingsCard flush className="bot-card"><WorkHead work={work} /><Stack className="bot-content" gap={3}>{said}</Stack></SettingsCard> : said
 }
 
-function Message({ entry, work, give, latest, found, shown, show, remove, less, settings }: { entry: BotEntry; work: Work | null; give: Give | null; latest: boolean; found: boolean; shown: boolean; show: () => void; remove: () => void; less: () => void; settings: () => void }) {
+function Message({ entry, work, give, press, latest, found, shown, show, remove, less, settings }: { entry: BotEntry; work: Work | null; give: Give | null; press: Press; latest: boolean; found: boolean; shown: boolean; show: () => void; remove: () => void; less: () => void; settings: () => void }) {
   const tapped = useRef(false)
   const mine = entry.author === 'person' && entry.kind === 'message'
   const why = [heldWhy(entry), entry.kind === 'notice' && noticeWhy(entry)].filter(Boolean).join(' ')
@@ -81,7 +113,7 @@ function Message({ entry, work, give, latest, found, shown, show, remove, less, 
     <article className={`as-msg ${mine ? 'user' : 'agent'}`} aria-label={entry.author === 'person' ? 'You' : 'Legan'} data-entry={entry.id} data-found={found || undefined} tabIndex={found ? -1 : undefined} data-shown={latest || found || shown || undefined}
       onPointerDown={event => { tapped.current = event.pointerType === 'touch' }}
       onClick={event => { if (tapped.current && !(event.target as Element).closest('button, a')) show() }}>
-      <Body entry={entry} work={work} give={give} />
+      <Body entry={entry} work={work} give={give} press={press} />
       {why && <div className="bot-notice"><Icon name="bell" size={12} /><Text tone="muted" size="xs">{why}</Text></div>}
       <div className="bot-meta">
         <Text size="xs" tone="muted" tabular>{from ? `${from}, ${time}` : time}</Text>
@@ -212,6 +244,20 @@ export function Conversation({ loaded: { entries, more, older, after, newer, fou
     send(choice.label, [], seen.current, { to: entry.id, is: choice.id })
     pane.current?.focus({ preventScroll: true })
   }
+  const press = async (entry: BotEntry): Promise<string | null> => {
+    const found = actOf(entry)
+    if (!found) return null
+    try {
+      const { said } = await source[found.act](entry.id)
+      void store.refresh()
+      return said
+    } catch (error) {
+      const deleted = (error as { code?: string } | null)?.code === 'message_deleted'
+      if (deleted) void store.refresh()
+      toast(deleted ? 'This message is deleted' : found.act === 'again' ? 'Couldn’t start it again' : 'Couldn’t stop the work', { tone: 'error' })
+      return null
+    }
+  }
   const edit = ({ id, text, files }: Unsent) => {
     const typed = getState().composerDrafts['bot']
     saveDraft('bot', [text, typed].filter(Boolean).join('\n\n'))
@@ -239,7 +285,7 @@ export function Conversation({ loaded: { entries, more, older, after, newer, fou
             <Fragment key={entry.id}>
               {(i > 0 || !more) && <Break entry={entry} before={entries[i - 1]} needs={needs} now={now} remove={() => void removeDay(entry.at, source, store, now)} />}
               <Message entry={entry} work={entry.itemId && places.get(entry.itemId) === entry.id ? itemWork(entry.itemId, issues, sessions) : null}
-                give={on && !waiting.some(message => message.answer?.to === entry.id) ? give : null}
+                give={on && !waiting.some(message => message.answer?.to === entry.id) ? give : null} press={() => press(entry)}
                 latest={isLive && i === entries.length - 1 && !waiting.length && !answering} found={found?.id === entry.id} shown={shown === entry.id} show={() => setShown(shown === entry.id ? null : entry.id)} remove={() => void remove(entry)} settings={settings}
                 less={() => { source.less(entry.id).then(store.refresh, () => toast('Couldn’t change these notices', { tone: 'error' })) }} />
             </Fragment>
