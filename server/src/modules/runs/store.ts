@@ -2520,6 +2520,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (listed.length < ids.length) next.end.missing = true
     }
     const spent = { ...row, agent_session_id: next.session ?? row.agent_session_id, cost_usd: num(end['costUsd']) }
+    if (row.resume_session_id !== null && !(await jobsBefore(tx, spent)).length) spent.cost_usd = null
     await takeSpent(tx, spent, end['tokens'])
     Object.assign(row, { cost_usd: spent.cost_usd, tokens: spent.tokens, ended_at: now })
     await show(tx, row, false)

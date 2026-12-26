@@ -317,6 +317,40 @@ test('the conversation on another computer is not gone on with either after the 
   assert.equal((await s.take()).resumeSessionId, undefined)
 })
 
+test('an answer that arrives after the question is kept, and the work that follows still starts a new conversation', async () => {
+  const s = await followed()
+  await s.start(1)
+  const first = await s.take()
+  assert.equal((await s.report(s.token, first.id, first.leaseToken, [{ seq: 1, type: 'started', sessionId: SESSION }])).status, 200)
+  s.platform.clock.advance(120_000)
+  await s.runs.sweep()
+  s.gone.add('channels:inb_1')
+  const { id } = await s.start(2, 'try again')
+  await s.asks(id)
+  assert.equal((await s.report(s.token, first.id, first.leaseToken, [{ seq: 2, type: 'started', sessionId: SESSION }, { seq: 3, type: 'done', text: 'It is done.' }])).status, 200)
+  const kept = (await s.records.get(s.accountId, 'agentRuns', first.id))?.data as { late?: { text: string } } | undefined
+  assert.equal(kept?.late?.text, 'It is done.')
+  await s.runs.answer(s.accountId, id, { text: 'Cut the memo to half a page', requestId: 'channels:inb_3' })
+  assert.equal((await s.take()).resumeSessionId, undefined)
+})
+
+for (const [what, gone, cost] of [['is its own part of the conversation', false, 0.7], ['is not known once the conversation is not', true, null]] as const) test(`the cost of an answer that arrives late ${what}`, async () => {
+  const s = await followed()
+  await s.start(1)
+  await s.end({ ...FAILED, finished: true, costUsd: 0.2 }, { sessionId: SESSION, read: true })
+  await s.start(2, 'try again')
+  const second = await s.take()
+  assert.equal(second.resumeSessionId, SESSION)
+  assert.equal((await s.report(s.token, second.id, second.leaseToken, [{ seq: 1, type: 'started', sessionId: SESSION }])).status, 200)
+  s.platform.clock.advance(120_000)
+  await s.runs.sweep()
+  if (gone) s.gone.add('channels:inb_1')
+  const { id } = await s.start(3, 'and once more')
+  if (gone) await s.asks(id)
+  assert.equal((await s.report(s.token, second.id, second.leaseToken, [{ seq: 2, type: 'done', text: 'It is done.', costUsd: 0.9 }])).status, 200)
+  assert.equal((await s.runs.get(s.accountId, second.id))?.costUsd, cost)
+})
+
 test('a question of the agent itself is answered in the same conversation', async () => {
   const s = await followed()
   await s.start(1)
