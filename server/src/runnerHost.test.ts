@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import { request as raw } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -33,6 +33,9 @@ const SERVED = [
   ['POST', '/api/runner/hub/answer', 400],
   ['POST', '/api/runner/hub/usage', 400],
   ['POST', '/api/runner/hub/used', 200],
+  ['POST', '/api/runner/connections/start', 403],
+  ['POST', '/api/runner/connections/redeem', 403],
+  ['POST', '/api/runner/connections/answer', 204],
   ['POST', '/api/runner/grants/open', 400],
   ['POST', '/api/runner/grants/redeem', 400],
   ['POST', '/api/runner/grants/beat', 400],
@@ -90,6 +93,10 @@ const shape = (text: string) => text.replaceAll(/"(machineId|accountsKey|rev)":"
 
 const bodyOf = (path: string, now: Date) => {
   if (path.endsWith('/poll')) return { agents: [], running: [] }
+  const check = `con_${randomUUID()}`
+  if (path.endsWith('/connections/start')) return { check }
+  if (path.endsWith('/connections/redeem')) return { ticket: `lgc_${HELD}`, mark: 'a'.repeat(64) }
+  if (path.endsWith('/connections/answer')) return { check, result: 'unsure' }
   if (!path.endsWith('/hub/used')) return {}
   const totals = [{ model: 'claude-opus-5-6', kind: null, fresh: 10, cached: 20, written: 30, output: 40, requests: 1, notCounted: 0 }]
   return { mark: 'guest_anna', name: 'Mira', ledger: 'ledger-one', days: [{ day: now.toISOString().slice(0, 10), totals }] }
