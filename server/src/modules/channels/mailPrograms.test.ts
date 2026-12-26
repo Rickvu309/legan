@@ -159,6 +159,33 @@ const appleIphone = ({ to, subject, words, answers }: Written) => [
   ...(answers ? ['', '> On 15 Dec 2026, at 9:30 AM, Legan <task@in.legan.app> wrote:', '> ', `> ${quoted}`] : []),
 ]
 
+const mailService = ({ to, subject, words, answers }: Written) => [
+  'Received: from a8-31.smtp-out.example.com (192.0.2.31)',
+  '        by mx.example.net with ESMTPS id 5d1c90e47a; Tue, 15 Dec 2026 02:12:04 +0000',
+  'ARC-Seal: i=1; a=rsa-sha256; s=arc1; d=example.net; cv=none; b=aW52ZW50ZWQtc2VhbA==',
+  ...signed('ARC-Message-Signature', 'from:to:subject:message-id:date:mime-version:content-type').map((line, i) => (i ? line : line.replace('v=1', 'i=1'))),
+  'ARC-Authentication-Results: i=1; mx.example.net; dkim=pass header.d=studio.example header.s=s1; spf=pass smtp.mailfrom=bounce@send.studio.example; dmarc=pass header.from=studio.example',
+  'Received-SPF: pass (mx.example.net: domain of bounce@send.studio.example designates 192.0.2.31 as permitted sender)',
+  'Authentication-Results: mx.cloudflare.net; dkim=pass header.d=studio.example header.s=s1; dkim=pass header.d=example.com header.s=s2; spf=pass smtp.mailfrom=bounce@send.studio.example; dmarc=pass header.from=studio.example',
+  'X-CF-SpamH-Score: 0',
+  ...signed('DKIM-Signature', 'From:To:Subject:Message-ID:Content-Transfer-Encoding:Date:MIME-Version:Content-Type'),
+  ...signed('DKIM-Signature', 'From:To:Subject:Message-ID:Content-Transfer-Encoding:Date:MIME-Version:Content-Type:Feedback-ID').map(line => line.replace('d=studio.example; s=s1', 'd=example.com; s=s2')),
+  `From: ${NAME} <${ME}>`,
+  `To: ${to}`,
+  `Subject: ${subject}`,
+  `Message-ID: <0100${answers ? 'reply' : 'first'}-4444-4a9b-8c1f-000000000004-000000@mail.example.com>`,
+  ...(answers ? [`In-Reply-To: ${answers.id}`, `References: ${[...answers.earlier, answers.id].join(' ')}`] : []),
+  'Content-Transfer-Encoding: 7bit',
+  'Date: Tue, 15 Dec 2026 02:12:03 +0000',
+  'MIME-Version: 1.0',
+  'Content-Type: text/plain; charset=utf-8',
+  'Feedback-ID: 1.example.invented:MailService',
+  'X-SES-Outgoing: 2026.12.15-192.0.2.31',
+  '',
+  words,
+  ...(answers ? ['', wrote, '', `> ${quoted}`] : []),
+]
+
 const PROGRAMS: Program[] = [
   { name: 'Gmail in the browser', write: gmail('0000000000008b3c4d0605f4b2e7', 'ltr') },
   { name: 'Gmail on a phone', write: gmail('000000000000c7d2a10605f4a1b9', 'auto') },
@@ -166,6 +193,7 @@ const PROGRAMS: Program[] = [
   { name: 'Outlook on the web', write: outlookWeb },
   { name: 'Apple Mail on a Mac', write: appleMac },
   { name: 'Apple Mail on an iPhone', write: appleIphone },
+  { name: 'a program that sends through a mail service', write: mailService },
 ]
 
 const issues = async (s: Setup, accountId: AccountId) => (await s.records.list(accountId, 'issues')).filter(r => !r.deleted).map(r => r.data as { title: string; description: string })
