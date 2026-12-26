@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { newTests, rulesOf, touchedBy } from '../facts.mjs'
+import { fileReader } from '../git.mjs'
 import { FIX, SLOW_BUILD, UNIX, builder, plainly } from './builder.mjs'
-import { commit, run } from './git-fixture.mjs'
+import { commit, repository, run } from './git-fixture.mjs'
 import { eventually } from './harness.mjs'
+import { REMOVE } from './remove.mjs'
 
 const files = { 'src/sum.js': 'export const sum = (a, b) => a - b\n', 'test/old.sh': 'grep -q sum src/sum.js\n', 'package.json': '{"scripts":{"test":"sh test/old.sh"}}\n' }
 const ALL = 'for f in test/*.sh; do sh $f || exit 1; done'
@@ -185,4 +189,72 @@ test('the result of an ordinary build is the same, letter for letter', UNIX, asy
     },
     said: { criteria: [{ n: 1, claim: 'done', places: [{ path: 'src/sum.js', found: true }, { path: 'test/old.sh', found: true }, { path: 'src/none.js', found: false }] }], decisions: [], differs: [], notRun: [], missing: [], alsoFound: [] },
   }))
+})
+
+function reading(t, texts, options = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-reading-'))
+  t.after(() => rmSync(dir, REMOVE))
+  const { folder, first } = repository(dir, 'app', texts)
+  const ids = new Map(run(folder, 'ls-tree', '-r', '-z', first).split('\0').filter(Boolean).map(line => line.split(/\t([^]*)/, 2)).map(([facts, path]) => [path, facts.split(' ')[2]]))
+  const trace = join(dir, 'trace')
+  const said = []
+  const read = fileReader({ cwd: folder, env: { GIT_TRACE: trace }, log: line => said.push(line), ...options })
+  return {
+    said, read: path => read(ids.get(path) ?? null), texts: paths => Promise.all(paths.map(path => read(ids.get(path) ?? null))),
+    starts: () => existsSync(trace) ? readFileSync(trace, 'utf8').split('\n').filter(line => line.includes('trace: built-in: git')).length : 0,
+    tear(path) {
+      const id = ids.get(path)
+      const object = join(folder, '.git/objects', id.slice(0, 2), id.slice(2))
+      chmodSync(object, 0o600)
+      truncateSync(object, 2000)
+    },
+  }
+}
+const longTexts = count => Object.fromEntries(Array.from({ length: count }, (_, n) => [`${n}.test.js`, randomBytes(9000).toString('hex')]))
+
+test('changed files are read together, whatever their texts are', UNIX, async t => {
+  const texts = { 'a.js': 'one\n', 'empty.js': '', 'blank.js': '\n \n', 'tên tệp ế.js': 'Một câu dài 👩‍🚀\n\nb blob 5\nxxxxx', 'with\nline.js': 'odd', 'last.js': '\n'.repeat(100) }
+  const r = reading(t, texts)
+  assert.deepEqual(await r.texts([...Object.keys(texts), 'none.js']), [...Object.values(texts).map(text => text.trim()), null])
+  assert.equal(r.starts(), 2, 'the sizes and the texts')
+})
+
+test('files are read together only up to a size, and a larger one alone', UNIX, async t => {
+  const texts = { 'a.js': 'a'.repeat(60), 'b.js': 'b'.repeat(60), 'large.js': 'c'.repeat(101), 'd.js': 'd'.repeat(40) }
+  const r = reading(t, texts, { together: 100 })
+  assert.deepEqual(await r.texts(Object.keys(texts)), Object.values(texts))
+  assert.equal(r.starts(), 4, 'the sizes, one file, the large one, and two that fit together')
+})
+
+test('a file that Git cannot read takes no other with it, and reading ends after a number of them', UNIX, async t => {
+  const few = longTexts(12)
+  const one = reading(t, few)
+  one.tear('3.test.js')
+  assert.deepEqual(await one.texts(Object.keys(few)), Object.values(few).map((text, n) => n === 3 ? null : text))
+  assert.deepEqual([one.starts(), one.said], [3, ['couldn\'t read a changed file']])
+  const many = longTexts(40)
+  const most = reading(t, many)
+  for (const path of Object.keys(many).slice(5)) most.tear(path)
+  assert.deepEqual(await most.texts(Object.keys(many)), Object.values(many).map((text, n) => n < 5 ? text : null))
+  assert.deepEqual([most.starts(), most.said.length, most.said.at(-1)], [21, 20, 'couldn\'t read a changed file, and reads no more of them'])
+})
+
+test('Stop ends the reading, and Git is not started again', UNIX, async t => {
+  const stop = new AbortController()
+  const texts = longTexts(5)
+  const r = reading(t, texts, { signal: stop.signal })
+  await r.texts(Object.keys(texts))
+  const before = r.starts()
+  stop.abort()
+  const files = Array.from({ length: 1000 }, (_, n) => ({ path: `${n % 5}.test.js`, change: 'modified' }))
+  await assert.rejects(touchedBy(files, rulesOf([]), { before: r.read, after: r.read }), { name: 'AbortError' })
+  assert.equal(r.starts(), before)
+})
+
+test('a test that could not be read, before or after, is one to look at', async () => {
+  const files = [{ path: 'package.json', change: 'modified' }, { path: 'a.test.js', change: 'modified' }, { path: 'b.test.js', change: 'added' }, { path: 'c.test.js', change: 'deleted' }]
+  const looked = (before, after) => touchedBy(files, rulesOf([]), { before: async () => before, after: async () => after })
+  const unread = [{ path: 'package.json', how: 'decides' }, { path: 'a.test.js', how: 'decides' }, { path: 'b.test.js', how: 'decides' }, { path: 'c.test.js', how: 'deleted' }]
+  assert.deepEqual([await looked(null, null), await looked('', null)], [unread, unread])
+  assert.deepEqual((await looked(null, '')).map(({ how }) => how), ['decides', 'decides', 'deleted', 'added'])
 })
