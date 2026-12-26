@@ -43,6 +43,7 @@ function nameOf({ collection, id }: Unsaved, state: Known): string | null {
   }
   if (collection === 'comments') return `A comment on ${id}`
   if (collection === 'deletedComments') return `A deleted comment on ${id}`
+  if (collection === 'reactions') return `A reaction on ${id}`
   if (collection === 'messages') return 'A message to Legan'
   if (collection === 'unsent') return draftName(id, state)
   if (collection === 'stops') return 'A stop for a run'
