@@ -918,6 +918,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const outcome = result.status === 'duplicate' ? result.first : result
     if (outcome.status === 'refused') keeper?.withoutIt(entry)
     if (entry.list && (outcome.status === 'conflict' || (outcome.status === 'refused' && GONE.includes(outcome.reason ?? '')))) return joinAgain(entry, entry.list, outcome)
+    if (entry.list && outcome.status === 'applied') heard(made => made.missed(entry, outcome.record))
     if (entry.again) return keeper!.settle(entry, outcome, result.status === 'duplicate' && checked)
     if (entry.back && outcome.status === 'conflict' && !outcome.record?.deleted) {
       if (outcome.record) setServer(outcome.record)
@@ -943,7 +944,6 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       entry.sent = false
       return
     }
-    if (entry.list && outcome.status === 'applied') heard(made => made.missed(entry, outcome.record))
     dropPending(entry, outcome.status === 'applied' || (entry.m.op === 'delete' && outcome.status === 'refused' && GONE.includes(outcome.reason ?? '')))
     if (outcome.status === 'applied') {
       if (entry.m.op === 'delete') deletedHere.add(entry.rk)
@@ -1015,6 +1015,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         cannotRebuild(e)
         continue
       }
+      if (e.list) keeper?.catchUp(e)
       if (e.list && nothingLeft(e, e.list)) {
         waiting.delete(e.rk)
         heard(made => made.missed(e, null))
@@ -1123,6 +1124,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       const part = e.sent ? undefined : e.list?.part
       const before = part ? pendingView(e.rk, e) : e.list && !e.sent ? lists.get(e.rk) : undefined
       if (!e.sent && (waiting.has(e.rk) || e.rebuild || (e.again && !e.list) || early(e) || (before ? waitsStill(e) : lists.has(e.rk) || notYet(e)))) {
+        waiting.add(e.rk)
+        continue
+      }
+      if (!e.sent && keeper?.overtaken(e).length) {
         waiting.add(e.rk)
         continue
       }
@@ -1505,7 +1510,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     waiting: () => pending.filter(e => !e.quiet || e.again).flatMap(e => {
       const did = e.list && stillDone(e, e.list)
       const id = e.list?.part?.issue ?? e.m.id
-      return did ? waitingAs(e.m.collection, id, { value: did.added }, { value: did.changed }, did.gone) : waitingAs(e.m.collection, id, e.m.data, server.get(e.rk)?.data ?? null)
+      return did ? waitingAs(e.m.collection, id, { value: did.added }, null, did.gone, did.changed) : waitingAs(e.m.collection, id, e.m.data, server.get(e.rk)?.data ?? null)
     }),
     endsWithPage: (): boolean => pending.some(e => (!e.quiet || e.again) && e.m.collection !== ORDER) && !keeper?.keepsAll(),
     get unreachable() {
