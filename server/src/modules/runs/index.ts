@@ -5,7 +5,7 @@ import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, whole, type Tx } from '../../platform/index.ts'
+import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, whole, type Tx } from '../../platform/index.ts'
 import type { SourcePick, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -42,6 +42,7 @@ import {
   type Resolve,
   type RunView,
   type StartInput,
+  type QuoteSource,
   type Handed,
   type NamedFiles,
   type Written,
@@ -66,7 +67,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => P
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
+export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: QuoteSource | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
 export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
 
 export type RunsHandle = {
@@ -85,7 +86,7 @@ export type RunsHandle = {
   buildGate(gate: BuildGate): void
   onWorkChange(handler: (accountId: AccountId, run: RunView) => Promise<void>): void
   questionPrefix: string
-  get(accountId: AccountId, runId: RunId): Promise<RunView | null>
+  get(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<RunView | null>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   givenTo(accountId: AccountId, runIds: RunId | readonly string[], options?: { tx?: Tx }): Promise<string[]>
   issueOf(accountId: AccountId, run: { issueId: string | null; createdAt: string | Date }, options?: { tx?: Tx }): Promise<string | null>
@@ -105,8 +106,8 @@ export type RunsHandle = {
   namedFiles(names: NamedFiles): void
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
-  latestForIssue(accountId: AccountId, issueId: string): Promise<LatestRun | null>
-  latest(accountId: AccountId): Promise<SessionLatest[]>
+  latestForIssue(accountId: AccountId, issueId: string, options?: { tx?: Tx }): Promise<LatestRun | null>
+  latest(accountId: AccountId, options?: { tx?: Tx }): Promise<SessionLatest[]>
   newestOn(accountId: AccountId, issueId: string): Promise<RunView | null>
   keepResults(): void
   resultsKept(accountId: AccountId, runId: RunId): Promise<void>
@@ -115,12 +116,14 @@ export type RunsHandle = {
 const SWEEP_EVERY_MS = 1000
 const EVENTS_HOLD_MS = 25_000
 const REASONS_EVERY = 5
-const EVENT_TYPES = ['started', 'step', 'stepDone', 'text', 'textDelta', 'writeDelta', 'plan', 'done', 'failed', 'stopped', 'question'] as const
+const EVENT_TYPES = ['started', 'step', 'stepDone', 'text', 'textDelta', 'writeDelta', 'plan', 'testPlan', 'testResult', 'done', 'failed', 'stopped', 'question'] as const
+const MAX_MESSAGE_BODY = 1_000_000
 const MAX_EVENT_BYTES = 256 * 1024
 const MAX_EVENTS_BODY = 4 * 1024 * 1024
 const MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
 
-const tooLarge = () => new HttpError(413, 'file_too_large', 'A result file may be at most 50 MB.')
+const TOO_LARGE = 'A result file may be at most 50 MB.'
+const tooLarge = () => new HttpError(413, 'file_too_large', TOO_LARGE)
 const invalidArtifact = () => new HttpError(400, 'invalid_artifact', 'Send leaseToken, a path inside the task folder, and the file.')
 
 const cutOff = () => new HttpError(503, 'upload_cut_off', 'The file was cut off on its way here. Send it again.')
@@ -198,6 +201,7 @@ const about = {
 }
 const resolveBody = z.object({ kind: z.enum(['chat', 'document', 'message', 'thread', 'factory_chat', 'build', 'test']), sessionId: recordId.nullish(), repository: z.string().max(300).nullish(), pick, ...about })
 
+const quote = z.object({ run: z.string().max(200).nullish(), document: recordId.nullish() }).nullish().catch(null).transform((from): QuoteSource => ({ run: from?.run ?? null, document: from?.document ?? null }))
 const startBody = z.object({
   requestId,
   insteadOf: z.array(requestId).max(100).optional(),
@@ -205,6 +209,7 @@ const startBody = z.object({
   ...about,
   title: z.string().max(200).nullish(),
   message: z.string().max(100_000).nullish(),
+  quote,
   pick,
   agent: agent.optional(),
   model: modelName.nullish(),
@@ -212,7 +217,7 @@ const startBody = z.object({
   factory: z.object({ record: recordId.nullable() }).nullish(),
   tool: z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), template: recordId.optional() }).nullish(),
 })
-const answerBody = z.object({ requestId, pick, text: z.string().trim().min(1).max(100_000) })
+const answerBody = z.object({ requestId, pick, quote, text: z.string().trim().min(1).max(100_000) })
 const rerunBody = z.object({ requestId, pick, agent: agent.optional(), model: modelName.nullish(), ifWaiting: z.boolean().optional() }).refine(body => body.pick || !body.ifWaiting, 'ifWaiting needs a pick.')
 const namesBody = z.object({ leaseToken: z.string().min(1).max(200) })
 const eventsBody = z.object({
@@ -330,6 +335,7 @@ export const runs: Module<RunsHandle> = {
         title: input.title ?? null,
         message,
         quoted: (input.quoted ?? []).map(shift),
+        quote: input.quote ?? null,
         ask: message.length > 0,
         kind: input.kind ?? (input.factory ? 'factory_chat' : input.documentId ? 'document' : 'chat'),
         pick: input.pick ?? null,
@@ -365,6 +371,7 @@ export const runs: Module<RunsHandle> = {
         title: null,
         message,
         quoted: (input.quoted ?? []).map(shift),
+        quote: input.quote ?? null,
         answer: input.answer ? shift(input.answer) : null,
         ask: true,
         kind: kindOf(run),
@@ -450,9 +457,9 @@ export const runs: Module<RunsHandle> = {
       await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:document:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { document, documents } }], { ...(options.tx && { tx: options.tx }) })
     }
 
-    const latestForIssue = async (accountId: AccountId, issueId: string): Promise<LatestRun | null> => {
-      const named = (await records.list(accountId, SESSIONS_COLLECTION)).filter(s => s.data && !s.deleted && s.data['issue'] === issueId)
-      const closed = await records.closedRefs(accountId, named.map(s => ({ id: issueId, at: new Date(text(s.data?.['createdAt']) ?? 0), session: s.id })))
+    const latestForIssue = async (accountId: AccountId, issueId: string, options?: { tx?: Tx }): Promise<LatestRun | null> => {
+      const named = (await records.list(accountId, SESSIONS_COLLECTION, options)).filter(s => s.data && !s.deleted && s.data['issue'] === issueId)
+      const closed = await records.closedRefs(accountId, named.map(s => ({ id: issueId, at: new Date(text(s.data?.['createdAt']) ?? 0), session: s.id })), options)
       const before = new Set(closed.flatMap(({ again, session: old }) => (again ? [old] : [])))
       const sessions = named.filter(s => !before.has(s.id))
       let best: (LatestRun & { at: string }) | null = null
@@ -474,7 +481,7 @@ export const runs: Module<RunsHandle> = {
       stop: (accountId, runId) => store.stop(accountId, runId),
       stopTogether: store.stopTogether,
       going: store.going,
-      get: (accountId, runId) => store.find(accountId, runId),
+      get: (accountId, runId, options = {}) => store.find(accountId, runId, options.tx),
       erase: {
         async stop(accountId, waitMs) {
           for (const runId of await store.unfinished(accountId)) await store.stop(accountId, runId)
@@ -512,7 +519,7 @@ export const runs: Module<RunsHandle> = {
       session,
       linkDocument,
       latestForIssue,
-      latest: accountId => latestRuns(platform.db, accountId),
+      latest: (accountId, { tx } = {}) => latestRuns(tx ?? platform.db, accountId),
       newestOn: store.newestOn,
       keepResults() {
         rules.keeper = true
@@ -548,7 +555,7 @@ export const runs: Module<RunsHandle> = {
       chatTurns(keeper) {
         if (rules.turns) throw new Error('runs already has a keeper of chat turns')
         rules.turns = keeper
-        return { questionPrefix: TURN_QUESTION, waits: store.turnWaits, queue: store.queueTurn, stop: store.stopTurn, run: store.turnRun }
+        return { questionPrefix: TURN_QUESTION, waits: store.turnWaits, queue: store.queueTurn, stop: store.stopTurn, working: store.workingTurns, run: store.turnRun }
       },
       namedFiles(names) {
         rules.namedFiles = names
@@ -558,7 +565,7 @@ export const runs: Module<RunsHandle> = {
     return {
       ...handle,
       routes(app) {
-        app.post('/runs', async c => {
+        app.post('/runs', takesUpTo(MAX_MESSAGE_BODY), async c => {
           const accountId = await accounts.requireAccount(c)
           const body = startBody.parse(whole(await c.req.json()))
           const { inputs, missing } = await attached(accountId, body.files)
@@ -572,6 +579,7 @@ export const runs: Module<RunsHandle> = {
             projectId: body.projectId ?? null,
             title: body.title ?? null,
             message: body.message ?? '',
+            quote: body.quote,
             pick: body.pick,
             ...(body.agent && { agent: body.agent }),
             model: body.model ?? null,
@@ -613,7 +621,7 @@ export const runs: Module<RunsHandle> = {
           if (!run) throw notFound()
           return c.json({ run })
         })
-        app.post('/runs/:id/answer', async c => {
+        app.post('/runs/:id/answer', takesUpTo(MAX_MESSAGE_BODY), async c => {
           const accountId = await accounts.requireAccount(c)
           const body = answerBody.parse(whole(await c.req.json()))
           return c.json({ run: await answer(accountId, runParam(c), body) })
@@ -632,11 +640,9 @@ export const runs: Module<RunsHandle> = {
             headers: { 'content-type': 'application/octet-stream', 'content-length': String(meta.size), 'cache-control': 'no-store' },
           })
         })
-        app.post('/runner/runs/:id/artifacts', async c => {
+        app.post('/runner/runs/:id/artifacts', takesUpTo(MAX_ARTIFACT_BYTES + 64 * 1024, TOO_LARGE, 'file_too_large'), async c => {
           const machine = await computers.requireMachine(c)
           const runId = runParam(c)
-          const length = Number(c.req.header('content-length') ?? 0)
-          if (length > MAX_ARTIFACT_BYTES + 64 * 1024) throw tooLarge()
           return c.json(await receiveArtifact(c, (fields, body) => {
             const target = path.safeParse(fields.get('path'))
             const leaseToken = fields.get('leaseToken')
@@ -649,11 +655,9 @@ export const runs: Module<RunsHandle> = {
           const { leaseToken } = namesBody.parse(whole(await c.req.json()))
           return c.json({ files: await store.namesFor(machine, runParam(c), leaseToken) })
         })
-        app.post('/runner/runs/:id/events', async c => {
+        app.post('/runner/runs/:id/events', takesUpTo(MAX_EVENTS_BODY, 'Send fewer events at once.', 'events_too_large'), async c => {
           const machine = await computers.requireMachine(c)
           const runId = runParam(c)
-          const length = Number(c.req.header('content-length') ?? 0)
-          if (length > MAX_EVENTS_BODY) throw new HttpError(413, 'events_too_large', 'Send fewer events at once.')
           const body = eventsBody.parse(whole(await c.req.json()))
           for (const event of body.events) {
             if (Buffer.byteLength(JSON.stringify(event)) > MAX_EVENT_BYTES) throw new HttpError(413, 'event_too_large', 'One event is too large.')

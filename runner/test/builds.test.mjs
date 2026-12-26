@@ -7,7 +7,7 @@ import { buildArgs, buildEnv, buildProblem, localAgent } from '../agents.mjs'
 import { branchOf } from '../git.mjs'
 import { runCheck } from '../checks.mjs'
 import { repo } from '../repos.mjs'
-import { contained, linuxFix } from '../sandbox.mjs'
+import { codexFix, contained, linuxFix } from '../sandbox.mjs'
 import { claimFolder } from '../place.mjs'
 import { build, forgetOld, parseChanges } from '../work.mjs'
 import { TOKENS, FIX, SLOW_BUILD, UNIX, builder as anyBuilder, editOnly, plainly } from './builder.mjs'
@@ -57,7 +57,7 @@ test('a build starts from the remote, commits on its own branch, and returns the
   assert.deepEqual(evidence.checks.map(check => check.reason), ['The agent changed src/sum.js, which this check runs.', undefined])
   assert.deepEqual(done.files, [])
   const labels = b.backend.events(task.id).filter(e => e.type === 'step').map(e => e.label)
-  assert.deepEqual(labels, [`Getting ${b.key} ready`, 'Saving the changes', 'Running grep "a + b" src/sum.js', 'Running echo gone wrong; exit 3', 'Running grep "a + b" src/sum.js on the code from before', 'Running echo gone wrong; exit 3 on the code from before'])
+  assert.deepEqual(labels, [`Getting ${b.key} ready`, 'Saving the changes', 'Running grep "a + b" src/sum.js', 'Running echo gone wrong; exit 3', 'Running grep "a + b" src/sum.js on the code from before', 'Running echo gone wrong; exit 3 on the code from before', 'Comparing with the default branch'])
   assert.ok(!types(b.backend.events(task.id)).includes('textDelta'))
 })
 
@@ -687,8 +687,8 @@ test('the arguments hold Claude Code to its folder and leave the person’s own 
   assert.deepEqual(settings(edit).permissions.blockWritesOutsideWorkingDirectories, true)
   assert.deepEqual(settings(edit).permissions.deny, ['WebFetch(domain:*)'])
   assert.equal(settings(edit).sandbox, undefined)
-  const { sandbox } = settings(buildArgs({ agent: 'claude', model: 'haiku', commands: true, reads: ['/opt/tool'] }))
-  assert.deepEqual(sandbox.filesystem.allowRead, ['/opt/tool'])
+  const { sandbox } = settings(buildArgs({ agent: 'claude', model: 'haiku', commands: true, reads: ['/opt/tool'], folder: '/work/code' }))
+  assert.deepEqual(sandbox.filesystem.allowRead, ['/opt/tool', '/work/code'])
   assert.deepEqual([sandbox.enabled, sandbox.failIfUnavailable, sandbox.allowUnsandboxedCommands, sandbox.network.strictAllowlist], [true, true, false, true])
   assert.equal(buildEnv('claude', { CLAUDE_CODE_SAFE_MODE: '0', GIT_DIR: '/x' }).CLAUDE_CODE_SAFE_MODE, '1')
   assert.equal(buildEnv('claude', { GIT_DIR: '/x' }).GIT_DIR, undefined)
@@ -781,6 +781,38 @@ test('each computer without a sandbox is told the steps for its own case', () =>
   assert.deepEqual(steps({ strict: true }).slice(0, 2), ['sudo ln -sf /etc/apparmor.d/bwrap-userns-restrict /etc/apparmor.d/disable/', 'sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict'])
   assert.deepEqual(steps({ missing: true, restricted: false }), ['sudo apt-get install -y bubblewrap socat'])
   assert.match(steps({ missing: true, restricted: false, apt: false })[0], /package manager/)
+})
+
+const STRICT = '/etc/apparmor.d/bwrap-userns-restrict'
+const STOPPED = { restricted: true, starts: false, bwrap: '/usr/bin/bwrap', installed: true, strict: false, shipped: false, apt: true }
+const codexSteps = state => codexFix({ ...STOPPED, ...state })
+
+test('when only Codex is stopped, the steps load Ubuntu’s own rule and install only what is missing', () => {
+  const copy = `sudo install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict ${STRICT}`
+  const load = `sudo apparmor_parser -r ${STRICT}`
+  assert.deepEqual(codexSteps({}).fix, ['sudo apt-get install -y apparmor-profiles', copy, load])
+  assert.deepEqual(codexSteps({ bwrap: null, installed: false }).fix, ['sudo apt-get install -y bubblewrap apparmor-profiles', copy, load])
+  assert.deepEqual(codexSteps({ shipped: true }).fix, [copy, load])
+  assert.deepEqual(codexSteps({ bwrap: null, installed: false, strict: true }).fix, ['sudo apt-get install -y bubblewrap', load])
+  assert.match(codexSteps({ bwrap: null, installed: false }).change, /^The commands below change this computer: they install bubblewrap and apparmor-profiles from Ubuntu, and load Ubuntu’s own rule/)
+  for (const state of [{}, { strict: true }, { shipped: true }, { bwrap: null, installed: false }]) assert.doesNotMatch(codexSteps(state).fix.join(), /unconfined|socat/)
+  assert.deepEqual(codexSteps({ apt: false }).fix, ['https://learn.chatgpt.com/docs/sandboxing'])
+})
+
+test('no steps for Codex are shown where Ubuntu doesn’t stop it, or where they couldn’t help', () => {
+  assert.equal(codexSteps({ starts: true }), null)
+  assert.equal(codexSteps({ restricted: false }), null)
+  assert.equal(codexSteps({ restricted: false, bwrap: null, installed: false }), null)
+  const { problem, fix } = codexSteps({ bwrap: '/opt/tools/bin/bwrap', installed: false })
+  assert.deepEqual(fix, [])
+  assert.match(problem, /here that is \/opt\/tools\/bin\/bwrap\. .* put \/usr\/bin before \/opt\/tools\/bin in the PATH\.$/)
+})
+
+test('a repository that is added later replaces the rule that Codex alone needed', () => {
+  const loaded = codexSteps({}).fix.at(-1).split(' ').at(-1)
+  const [disable, unload, profile] = linuxFix({ missing: false, restricted: true, strict: true, apt: true })
+  assert.deepEqual([disable, unload], [`sudo ln -sf ${loaded} /etc/apparmor.d/disable/`, `sudo apparmor_parser -R ${loaded}`])
+  assert.match(profile, /profile bwrap \/usr\/bin\/bwrap flags=\(unconfined\)/)
 })
 
 test('every first poll carries the repositories and what a build can do here, also when a restart finds the checks slow', UNIX, async t => {

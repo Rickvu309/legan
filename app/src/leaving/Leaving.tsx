@@ -1,0 +1,64 @@
+import { useEffect, useRef } from 'react'
+import { Button, Dialog, Spinner } from '../design-system/dialog.ts'
+import type { AppState } from '../lib/store.ts'
+import { toTell, unsentName } from './unsentNames.ts'
+import type { Known } from './unsentNames.ts'
+import './Leaving.css'
+
+type Leaving = NonNullable<AppState['leaving']>
+type Unsaved = Leaving['left'][number]
+
+const NOTHING: Known = { documents: [], issues: [], projects: [] }
+
+function linesOf(left: Unsaved[], known: Known): { key: string; name: string }[] {
+  const named = left.flatMap(item => {
+    const name = unsentName(item, known)
+    return name ? [{ key: `${item.collection} ${item.id} ${item.app ?? ''}`, name }] : []
+  })
+  const others = left.length - named.length
+  if (!others) return named
+  const other = named.length ? `${others} other ${others === 1 ? 'change' : 'changes'}` : others === 1 ? 'Another change' : 'Other changes'
+  return [...named, { key: 'others', name: other }]
+}
+
+function titleOf(leaving: Leaving): string {
+  const { state } = leaving
+  const left = toTell(leaving.left)
+  if (state === 'offline') return 'You can’t log out while offline'
+  if (state === 'saving') return left.length ? 'Saving your changes…' : 'Logging out…'
+  const count = left.length
+  if (left.every(item => item.collection === 'unsent')) return count === 1 ? '1 draft isn’t sent yet' : `${count} drafts aren’t sent yet`
+  return count === 1 ? '1 change isn’t saved yet' : `${count} changes aren’t saved yet`
+}
+
+function askLine(leaving: Leaving, started: boolean): string {
+  const { left, reachable } = leaving
+  if (!reachable && !left.every(item => item.stuck)) return 'Your changes can’t be saved right now.'
+  if (!left.every(item => item.stuck)) return started ? 'You’re logged out once saved, and the new item you started is removed.' : 'You’re logged out as soon as everything is saved.'
+  if (started) return 'Logging out also removes the new item you started.'
+  return `Stay logged in to finish ${toTell(leaving.left).length === 1 ? 'it' : 'them'}.`
+}
+
+export function LeavingDialog({ leaving, known = NOTHING, started = false, onStay, onLose }: { leaving: Leaving; known?: Known; started?: boolean; onStay: () => void; onLose: () => void }) {
+  const stay = useRef<HTMLButtonElement>(null)
+  const { state } = leaving
+  useEffect(() => { if (state === 'asking' || state === 'offline') stay.current?.focus() }, [state])
+  const ending = state === 'saving' && !leaving.left.length
+  const back = () => { if (!ending) onStay() }
+  return (
+    <Dialog onClose={back} width={440} title={titleOf(leaving)} className="log-out" role={state === 'asking' ? 'alertdialog' : 'dialog'} initialFocus={stay}
+      footer={!ending && <>
+        {state === 'asking' && <Button kind="danger" onClick={onLose}>{toTell(leaving.left).length === 1 ? 'Log out and lose it' : 'Log out and lose them'}</Button>}
+        <Button ref={stay} kind={state === 'saving' ? 'ghost' : 'primary'} onClick={back}>{state === 'asking' ? 'Stay logged in' : state === 'offline' ? 'OK' : 'Cancel'}</Button>
+      </>}>
+      <div className="dialog-body" aria-live="polite">
+        {state === 'saving' && <Spinner />}
+        {state === 'offline' && <p>{leaving.endsWithPage ? 'Keep this tab open until you’re online again. Some of your changes aren’t kept on this device.' : 'Your changes are kept on this device.'}</p>}
+        {state === 'asking' && <>
+          <ul className="log-out-names" tabIndex={0} aria-label="What you’d lose">{linesOf(toTell(leaving.left), known).map(({ key, name }) => <li key={key}>{name}</li>)}</ul>
+          <p>{askLine(leaving, started)}</p>
+        </>}
+      </div>
+    </Dialog>
+  )
+}

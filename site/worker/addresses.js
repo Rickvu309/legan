@@ -28,10 +28,13 @@ function addressesFrom(env) {
     const { origin, old, ahead } = inUse(product, env.NEXT_ADDRESS)
     return { key: product.key, home: product.home, origin: here(origin), old: old.map(here), ahead: ahead.map(here), pages: product.pages }
   })
-  return { site, apps, main: apps.find(isRest) }
+  const closed = PRODUCTS.filter(product => !product.open).map(product => here(product.address))
+  return { site, apps, closed, main: apps.find(isRest) }
 }
 
 export const mainOrigin = env => addressesFrom(env)?.main.origin ?? null
+
+export const notOpenYet = env => addressesFrom(env)?.closed ?? []
 
 export function addressOf(url, env) {
   const known = addressesFrom(env)

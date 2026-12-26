@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { gzipSync, inflateRawSync } from 'node:zlib'
 import { Readable } from 'node:stream'
 import { CHROME_ARGS, chromeForCheck, chromeStopper } from '../../app/scripts/chrome.mjs'
-import { PRODUCTS } from '../products.js'
+import { PRODUCTS, STEPS } from '../products.js'
 import worker from '../worker/index.js'
 import { nodeHeaders } from './node-headers.mjs'
 import { serveSite } from './serve.mjs'
@@ -189,8 +189,8 @@ async function checkLanding(width) {
   })()`)
   if (result.scroll > result.view) fail(where, `scrolls horizontally (${result.scroll} > ${result.view})`)
   if (!result.font || !result.bodyFont.startsWith('"Inter Variable"')) fail(where, 'Inter Variable did not load')
-  if (!result.primary.length || result.primary.some(p => p !== '/login')) fail(where, `primary action leads to ${result.primary.join(', ') || 'nothing'}`)
-  for (const [label, path] of result.actions) if (path !== '/login') fail(where, `${label} leads to ${path}`)
+  if (!result.primary.length || result.primary.some(p => p !== '/signup')) fail(where, `primary action leads to ${result.primary.join(', ') || 'nothing'}`)
+  for (const [label, path] of result.actions) if (path !== (label === 'Log in' ? '/login' : '/signup')) fail(where, `${label} leads to ${path}`)
   if (result.h1 !== 1) fail(where, `expected one h1, found ${result.h1}`)
   if (width === 390 || width === 1440) {
     await axe(where)
@@ -205,9 +205,9 @@ async function checkLanding(width) {
 
 async function checkLinks(where, from) {
   const paths = await cdp.evaluate("[...new Set([...document.querySelectorAll('a[href^=\"/\"]')].map(a => a.getAttribute('href')))]")
-  for (const path of ['/login', LICENCES]) if (!paths.includes(path)) fail(where, `has no link to ${path}`)
+  for (const path of ['/login', '/signup', LICENCES]) if (!paths.includes(path)) fail(where, `has no link to ${path}`)
   for (const path of paths) {
-    const res = await fetch((path === '/login' || path === LICENCES ? origin : from) + path, { redirect: 'manual' })
+    const res = await fetch((path === '/login' || path === '/signup' || path === LICENCES ? origin : from) + path, { redirect: 'manual' })
     if (res.status !== 200) fail(where, `links to ${path}, which answers ${res.status}`)
     else if (path === LICENCES && !/^docx \S+: MIT$/m.test(await res.text())) fail(where, `links to ${path}, which does not name docx, the package of the Word export`)
   }
@@ -380,10 +380,31 @@ async function checkHome(width) {
   const listed = PRODUCTS.map(({ name, stage }, i) => `${i < 2 ? 'Legan ' : ''}${name} ${stage}`)
   if (seen.products.join() !== listed.join()) fail(where, `names ${seen.products.join(', ')}, and the product list says ${listed.join(', ')}`)
   if (seen.shown) fail(where, `${seen.shown} pictures of the product do not say Sample`)
+  await checkSteps(where, width)
   if (width === 1440) {
     await checkLinks(where, openOrigin)
     await checkHomeWeight()
   }
+}
+
+async function checkSteps(where, width) {
+  const { nodes } = await cdp.send('Accessibility.getFullAXTree')
+  const byId = new Map(nodes.map(node => [node.nodeId, node]))
+  const inside = node => (node.childIds ?? []).map(id => byId.get(id)).filter(Boolean).flatMap(child => (child.ignored ? inside(child) : [child]))
+  const read = node => (node.role?.value === 'StaticText' ? node.name.value : inside(node).map(read).join(' ')).replace(/\s+/g, ' ').trim()
+  const lists = nodes.filter(node => !node.ignored && node.role?.value === 'list' && node.name?.value === 'How a piece of work goes through Legan')
+  if (lists.length !== 1) return fail(where, `a screen reader finds ${lists.length} lists of the five steps`)
+  const { node } = await cdp.send('DOM.describeNode', { backendNodeId: lists[0].backendDOMNodeId })
+  if (node.nodeName !== 'OL') fail(where, `the five steps are a ${node.nodeName}, not an ordered list`)
+  const items = inside(lists[0])
+  const heard = items.map(item => `${item.role?.value} ${read(item)}`)
+  const listed = STEPS.map(({ who, text }, i) => `listitem ${i + 1} ${who} ${text} `)
+  if (heard.length !== listed.length || listed.some((start, i) => !heard[i].startsWith(start))) fail(where, `a screen reader reads the steps as ${heard.join(' | ')}, and the product list says ${listed.join('| ')}`)
+  const wrong = await cdp.evaluate(`(() => {
+    const steps = [...document.querySelectorAll('.flow li')].map(step => step.getBoundingClientRect())
+    return steps.slice(1).some((step, i) => ${width > 980} ? step.top !== steps[i].top || step.left < steps[i].right - 1 : step.left !== steps[i].left || step.top < steps[i].bottom - 1)
+  })()`)
+  if (wrong) fail(where, `the five steps are not ${width > 980 ? 'side by side' : 'one below the other'} in their order`)
 }
 
 async function checkHomeWeight() {
@@ -819,6 +840,7 @@ async function checkSignIn() {
 
     for (const [path, expected] of [
       ['/login', `/${slug}/`],
+      ['/signup', `/${slug}/`],
       ['/', `/${slug}/`],
       ['/app/#/projects', `/${slug}/projects`],
       ['/app/projects/launch-plan', `/${slug}/projects/launch-plan`],
@@ -854,6 +876,10 @@ async function checkSignIn() {
     if (flashed) fail(`signed-out /${slug} at ${width}px`, `the app drew itself at ${flashed} before going to /login`)
     if (await cdp.evaluate('location.search') !== '?next=' + encodeURIComponent(`/${slug}/projects?tab=all`)) fail(`signed-out /${slug} at ${width}px`, `the sign-in page does not remember the address: ${await here()}`)
     await until(where, `document.activeElement?.id === 'email'`)
+    await until(where, `document.querySelector('.auth-last')?.textContent === 'Last used'`)
+    await cdp.evaluate(`document.querySelector('.auth-switch a').click()`)
+    await until(where, `location.pathname === '/signup' && document.activeElement?.id === 'email'`)
+    if (await cdp.evaluate(`!!document.querySelector('.auth-last')`)) fail(where, 'sign-up names the last login method')
     await signInWithCode(where + ' returning', email)
     await until(where + ' returning', appAt(slug), 20000)
     if (await here() !== `/${slug}/projects?tab=all`) fail(where + ' returning', `a returning account landed on ${await here()} instead of where it was`)
@@ -925,7 +951,7 @@ async function checkKeyboard() {
   await cdp.open(origin + '/login?next=%2Fkbstudio%2Fprojects', { width: 390, height: 900 })
   await expectFocus(where, 'email')
   await cdp.key('Tab')
-  await expectFocus(where, 'Continue with email')
+  await expectFocus(where, 'continue-email')
   await cdp.key('Tab', { shift: true })
   await cdp.key('Tab', { shift: true })
   await expectFocus(where, 'Legan home')
@@ -935,9 +961,7 @@ async function checkKeyboard() {
   await cdp.key('Enter')
   await until(where, visible('code'))
   await expectFocus(where, 'code')
-  await cdp.key('Tab')
-  await expectFocus(where, 'Continue')
-  await cdp.key('Tab')
+  await cdp.key('Tab', { shift: true })
   await expectFocus(where, 'change-email')
   await cdp.key('Enter')
   await until(where, visible('email'))

@@ -27,11 +27,12 @@ import { reportRepos, savedRepos } from './repos.mjs'
 import { folderProblem } from './reach.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { conversationGone, isHiddenPiece } from './stream-json.mjs'
-import { contained, sandboxProblem } from './sandbox.mjs'
-import { answerText, holdsAnswer, smaller } from './smallest.mjs'
+import { codexProblem, contained, sandboxProblem } from './sandbox.mjs'
+import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt } from './tokens.mjs'
-import { build, canCheckAgain, checkAgain, checkAttempt, forgetOld, invalidJob, tryChecks } from './work.mjs'
+import { invalidTest, testAttempt } from './tests.mjs'
+import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, invalidJob, tryChecks } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
@@ -66,7 +67,7 @@ export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log: print = line => console.log(line),
   killGraceMs = 3000, codexEndsMs = 8000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now,
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
-  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, sandbox = { problem: sandboxProblem, contained }, network = tailnetOf(api.origin), managed = managedFor, hubLimits,
+  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained }, network = tailnetOf(api.origin), managed = managedFor, hubLimits,
 } = {}) {
   const log = line => print(redact(line, secrets))
   const state = home.readState()
@@ -81,8 +82,8 @@ export function createRunner({
   const gathering = { open: false, turn: 0 }
   const copies = new Map()
   const fetched = new Map()
-  const signedIn = async () => {
-    const found = await Promise.all(Object.keys(AGENTS).map(async agent => ({ agent, now: await signedInNow(agent, { command: commands[agent], home }) })))
+  const signedIn = async signal => {
+    const found = await Promise.all(Object.keys(AGENTS).map(async agent => ({ agent, now: await signedInNow(agent, { command: commands[agent], home, signal }) })))
     return found.flatMap(({ agent, now }) => now ? [{ agent, ...now }] : [])
   }
   const host = createProxyHost({ home, api, signedIn, commands, log, killGraceMs, onChange: () => refreshPoll(), onEnded: (agent, error) => void accounts.ended(agent, error), hears: accounts.hears, ...network })
@@ -210,7 +211,25 @@ export function createRunner({
   function queue(run, event) {
     run.seq += 1
     const { tokens, ...sent } = { ...event, ...(ENDS.has(event.type) && run.spent) }
-    run.pending.push(withMarksThatFit({ seq: run.seq, ...redactAll(sent, secrets), ...(isHiddenPiece(event) && { text: event.text }), ...(tokens && { tokens: hiddenNames(tokens, secrets) }) }))
+    run.pending.push(fitting(run, withMarksThatFit({ seq: run.seq, ...redactAll(sent, secrets), ...(isHiddenPiece(event) && { text: event.text }), ...(tokens && { tokens: hiddenNames(tokens, secrets) }) })))
+  }
+
+  function fitting(run, event) {
+    const place = home.unsent.place(run.id)
+    const short = shortened(event, { computer: computerName(), place })
+    if (!short) return event
+    try {
+      keepAnswer(run, event)
+      log(`run ${run.id}: the answer was too long for Legan, so it goes out shortened. The whole text is in ${place}.`)
+      return short
+    } catch (error) {
+      log(`run ${run.id}: couldn’t keep the whole answer, so it isn’t shortened: ${error.message}`)
+      return event
+    }
+  }
+
+  function keepAnswer(run, event) {
+    home.unsent.write(run.id, answerText(event, { folder: fromHome(join(home.tasks, run.folder)) ?? `tasks/${run.folder}`, names: redactAll(run.names ?? [], secrets) }))
   }
 
   function emit(run, event) {
@@ -224,6 +243,17 @@ export function createRunner({
 
   function send(run) {
     void flush(run)
+  }
+
+  function delivered(run, event) {
+    const { promise, resolve, reject } = Promise.withResolvers()
+    const { signal } = run.work
+    const stop = () => reject(signal.reason)
+    if (signal.aborted) stop()
+    else signal.addEventListener('abort', stop, { once: true })
+    emit(run, event)
+    run.waits = [...run.waits ?? [], { seq: run.seq, resolve, reject }]
+    return promise.finally(() => signal.removeEventListener('abort', stop))
   }
 
   async function flush(run, beat = false) {
@@ -256,6 +286,8 @@ export function createRunner({
         run.pending = run.pending.filter(e => e.seq > last)
         run.acked = Math.max(run.acked, last)
         if (answer?.stop) heardStop(run)
+        for (const wait of run.waits ?? []) if (wait.seq <= run.acked) wait.resolve()
+        if (run.waits) run.waits = run.waits.filter(wait => wait.seq > run.acked)
         run.confirmed = true
         run.heard?.resolve()
         tries.well = true
@@ -281,6 +313,11 @@ export function createRunner({
 
   const computerName = () => { try { return home.readConfig()?.name } catch {} }
 
+  function notStored(run, { seq }) {
+    for (const wait of run.waits ?? []) if (wait.seq === seq) wait.reject(new WorkError('report_unreadable', 'Legan couldn’t store what the agent planned to run, so nothing ran.'))
+    run.waits = run.waits?.filter(wait => wait.seq !== seq)
+  }
+
   function shrink(run) {
     const [event, ...rest] = run.pending
     if (!event) return
@@ -289,9 +326,10 @@ export function createRunner({
     if (!small) return log(`run ${run.id}: the server refuses event ${event.seq} (${event.type}) also in its smallest form. Trying on.`)
     try {
       const whole = holdsAnswer(event, place)
-      if (whole) home.unsent.write(run.id, answerText(event, { folder: fromHome(join(home.tasks, run.folder)) ?? `tasks/${run.folder}`, names: redactAll(run.names ?? [], secrets) }))
+      if (whole) keepAnswer(run, event)
       run.pending = [small, ...rest]
       compact(run)
+      if (event.type === 'testPlan') notStored(run, event)
       log(`run ${run.id}: the server refused event ${event.seq} (${event.type}) again and again, so it goes out as “${small.type}” in its smallest form.${whole ? ` The whole text is in ${place}.` : ''}`)
     } catch (error) {
       run.pending = [event, ...rest]
@@ -360,13 +398,25 @@ export function createRunner({
     else prepare(run)
   }
 
-  const needsAgentHere = ({ job }) => !job || (job.action === 'build' && !job.proxy?.address)
+  const needsAgentHere = ({ job }) => !job || (hasAgent(job) && !job.proxy?.address)
 
   function jobProblem(run) {
     if (run.job.action === 'deliver') return null
     if (run.job.action === 'checks') return invalidJob(run.job)
-    if (run.job.action !== 'build') return 'This computer’s Legan runner is too old for this work. It updates itself when it is idle, so try again later.'
-    return invalidRun({ ...run, resumeSessionId: null }, secrets) ?? invalidJob(run.job)
+    if (!hasAgent(run.job)) return 'This computer’s Legan runner is too old for this work. It updates itself when it is idle, so try again later.'
+    return invalidRun({ ...run, resumeSessionId: null }, secrets) ?? (run.job.action === 'test' ? invalidTest(run) : invalidJob(run.job))
+  }
+
+  async function failWithoutSandbox(run) {
+    const { agent } = run
+    const { version } = agents.find(a => a.id === agent)
+    const [{ name }, { name: other }] = [AGENTS[agent], AGENTS[agent === 'codex' ? 'claude' : 'codex']]
+    const outdated = runProblem({ agent, version })
+    const stopped = !outdated && agent === 'codex' && await sandbox.codexProblem()
+    if (run.state !== 'claimed' || lifetime.signal.aborted) return
+    const advice = stopped ? `${stopped} Until then, use ${other}.` : `Update ${name} there, or use ${other}.`
+    const error = outdated ?? `${name}'s safety sandbox can't start on this computer, so Legan won't run it here. ${advice}`
+    dispatch(run, { type: 'fail', error, ...(run.job && { reason: outdated ? 'agent_outdated' : 'sandbox_unavailable' }) })
   }
 
   function prepare(run) {
@@ -375,11 +425,11 @@ export function createRunner({
     if (wide) return dispatch(run, { type: 'fail', error: wide.error, ...(run.job && { reason: wide.problem === 'own_folder' ? 'account_folder' : 'computer_folder' }) })
     if (!needsAgentHere(run)) return dispatch(run, { type: 'prepare' })
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
-    if (agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || (run.source && a.noSandbox)))) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name}'s safety sandbox can't start on this computer, so Legan won't run it here. Update ${AGENTS[run.agent].name} there, or use ${AGENTS[run.agent === 'codex' ? 'claude' : 'codex'].name}.`, ...(run.job && { reason: 'sandbox_unavailable' }) })
+    if (agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || (run.source && a.noSandbox)))) return void failWithoutSandbox(run)
     if (!run.source && !run.hub && agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
     if (run.job && !run.source && !run.hub && agents.some(a => a.id === run.agent && a.ownProvider === null)) {
       void probeNow()
-      return dispatch(run, { type: 'fail', error: unasked(AGENTS[run.agent].name) })
+      return dispatch(run, { type: 'fail', ...unasked(AGENTS[run.agent].name) })
     }
     if (run.job && !run.source && !run.hub && agents.some(a => a.id === run.agent && a.ownProvider)) return dispatch(run, { type: 'fail', error: 'Codex on this computer uses a provider of its own, and Legan uses that for documents only. To build with Codex, sign in to it there.', reason: 'agent_signed_out' })
     dispatch(run, { type: 'prepare' })
@@ -459,7 +509,7 @@ export function createRunner({
 
   function agentFor(run, source) {
     const { agent, job } = run
-    const start = options => localAgent({ commands, sandboxed: !blocked, killGraceMs, source, refusalIn: keyCheck(run), onKept: keptBy(run) })(options)
+    const start = options => localAgent({ commands, sandboxed: !blocked && job.action === 'build', killGraceMs, source, refusalIn: keyCheck(run), onKept: keptBy(run) })(options)
     const runLocal = async options => {
       const problem = await signInProblem(run)
       if (problem) throw Object.assign(new Error(problem.error), { reason: problem.reason })
@@ -488,10 +538,12 @@ export function createRunner({
     const refusal = needsAgentHere(run) && (buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked }) ?? await signInProblem(run))
     if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
     const source = await sourceOf(run)
-    return build(job, {
+    const does = job.action === 'test' ? testAttempt : build
+    return does(job, {
       ...buildContext(run), agent, model: modelOf(run), prompt, limitMs: buildMs, ...agentFor(run, source),
       onAgent: () => dispatch(run, { type: 'spawned' }), onDone: () => dispatch(run, { type: 'finished' }),
       onSpent: event => { run.spent = spentAt(event) },
+      saved: event => delivered(run, event),
       onBuilt: built => { run.built = redactAll(built, secrets); save(run) },
     }).finally(() => source?.close())
   }
@@ -499,7 +551,7 @@ export function createRunner({
   function buildContext(run) {
     const repos = home.readRepos()
     return {
-      id: run.id, home, version, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, contained: sandbox.contained,
+      id: run.id, home, version, blocked, secrets, signal: run.work.signal, checkMs: buildCheckMs, compareFetchMs, contained: sandbox.contained,
       repos, repo: repos.find(repo => repo.key === run.job.repository), codex: commands.codex,
       onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
       emit: event => emit(run, event), log: line => log(`run ${run.id}: ${line}`),

@@ -1,6 +1,6 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { AgentAccount, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
@@ -90,6 +90,7 @@ export type MachinesHandle = {
   sweep(): Promise<number>
 }
 
+const MAX_POLL_BODY = 8_000_000
 const POLL_HOLD_MS = 25_000
 const POLL_BEAT_MS = 3_000
 const SWEEP_EVERY_MS = 5_000
@@ -412,7 +413,7 @@ export const machines: Module<MachinesHandle> = {
           await store.revoke(accountId, machineId, () => endHeld(machineId))
           return c.body(null, 204)
         })
-        app.post('/runner/poll', c => poll(c))
+        app.post('/runner/poll', takesUpTo(MAX_POLL_BODY), c => poll(c))
         for (const part of parts) part.routes?.(app)
       },
     }

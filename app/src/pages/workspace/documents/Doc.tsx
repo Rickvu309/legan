@@ -13,6 +13,7 @@ import { newBlock } from './Editor.tsx'
 import { addDocumentPage, cloneBlocks, docUrl, documentPlace, moveItems, touch, useDocumentActions } from './DocumentActions.tsx'
 import { SharePopover } from './DocShare.tsx'
 import { deleteSnapshot, documentLocationChange, documentRole, documentScope, documentTeam, expiredDeletions, restoreSnapshot } from './documentState.ts'
+import type { LocationChange } from './documentState.ts'
 import { isDeck } from './deckModel.ts'
 import { onDocumentSave } from '../../../lib/remote/index.ts'
 import { refusalText } from './versionHistory.ts'
@@ -209,7 +210,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
     flush()
     deleteDocument(id!, () => navigate(documentsPath))
   }
-  function ensureAndPatch(changes: Partial<Doc>) {
+  function ensureAndPatch(changes: LocationChange) {
     const nid = ensure()
     patch('documents', nid, current => documentLocationChange(current, changes, projects))
   }

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { STORE_HELP, carry, lastKept, storeOf } from '../../site/scripts/carry.mjs'
+import { FILES, handSet, switches } from '../checks/config.mjs'
 import { backendDeployments, isAncestor, pastOf, served, servedCommits, withDeployed } from './release/history.mjs'
 import { NEXT, addressesAt, asSwitched, backendLists, backendReads, hostOf, isNeeded, isSettled, isSplit, isUsed, knowsCommit, moveLine, newestCommit, nextLine, nextOnce, pageProblem, pairOf, placesOf, readApps, readNext, sendsTo, settle, siteCanSplit, siteCanSwitch, unknownLine } from './release/address.mjs'
 import { DEFAULT_SITE, MINUTE, RAILWAY, RAILWAY_TARGET, ask, logFolder, readLive, runProgram, signedIn, siteConfig } from './release/platform.mjs'
@@ -10,16 +11,22 @@ import { backupProblem, schemaSince } from './release/schema.mjs'
 import { AGREE } from './release/settle.mjs'
 import { secretSeen, serverKnowsFamily, serverKnowsRule, siteKnowsFamily, siteSaysRule, splitSeen } from './release/sign-in.mjs'
 import { ciState, gitIn, repositoryRoot, resolveCommit } from './release/state.mjs'
+import { unsentLoss } from './release/unsent.mjs'
 import { DailyLimit, countRequests, leaveOut, limitReached, withinBudget } from './release/budget.mjs'
 import { backendAnswers, backendSaves, releaseSteps, smokeCommand, smokeLive } from './release/steps.mjs'
 
 export const summary = 'Put an earlier commit back live: the site, the backend or both, in the reverse of the deploy order, then run the smoke check. --dry-run prints the plan.'
-const USAGE = 'Usage: node ci/ops.mjs rollback --to <sha> | --previous [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--lose-new-address] [--sign-everyone-out] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>]\n' + STORE_HELP
+const USAGE = 'Usage: node ci/ops.mjs rollback --to <sha> | --previous [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--lose-new-address] [--sign-everyone-out] [--lose-unsent-text] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>]\n' + STORE_HELP
 const PARTS = ['site', 'backend']
 const ROLLBACK = 'mutation($id: String!) { deploymentRollback(id: $id) }'
 const DEPLOYMENT = 'query($id: String!) { deployment(id: $id) { id status canRollback projectId } }'
 const LONG_LOOK = { samples: 13, gapMs: 5000 }
 const short = sha => sha.slice(0, 7)
+const ROUTING = 'scripts/check-routing.mjs'
+export const ROUTING_SAYS = {
+  wrong: /Which files start the Worker is wrong/,
+  notRun: /The routing check could not run\. This is not a routing fault/,
+}
 
 async function railwayApi(root, env, document, id) {
   const r = await runProgram('railway', ['api', document, '--var', `id=${id}`], { cwd: root, env, timeout: 2 * MINUTE })
@@ -66,6 +73,16 @@ function planPart({ name, root, git, live, railway, to, previous, asked }) {
   return { ...base, target: to, why: '--to', note: isAncestor(root, to, now.commit) ? null : `${short(now.commit)} is not on origin/main` }
 }
 
+const SET_HERE = 'LEGAN_VERSION'
+const variablesAt = (git, commit) => {
+  try {
+    const src = git('show', `${commit}:${FILES.railway}`)
+    return { names: handSet(src).filter(name => name !== SET_HERE), applied: switches(src) }
+  } catch {
+    return { names: [], applied: [] }
+  }
+}
+
 export const run = withinBudget(rollBack)
 
 async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settleGapMs = AGREE.gapSeconds * 1000 } = {}) {
@@ -74,7 +91,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
     ({ values } = parseArgs({
       args: argv,
       options: {
-        to: { type: 'string' }, previous: { type: 'boolean' }, site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' }, 'lose-new-address': { type: 'boolean' }, 'sign-everyone-out': { type: 'boolean' },
+        to: { type: 'string' }, previous: { type: 'boolean' }, site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' }, 'lose-new-address': { type: 'boolean' }, 'sign-everyone-out': { type: 'boolean' }, 'lose-unsent-text': { type: 'boolean' },
         'site-url': { type: 'string', default: DEFAULT_SITE }, wait: { type: 'string', default: '600' }, poll: { type: 'string', default: '5' },
       },
     }))
@@ -183,6 +200,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
     const longer = await readNext(listed, longLook)
     return { stored, leads: longer.leads, isBack: next.state === 'back' && longer.state === 'back', detail: longer.detail }
   }
+  const opened = `${NEXT} says back. If that is from move next ready alone, nobody was led there. After a switch that went back, people lose the sign-ins and unsent text they have there`
   const nextLost = async loss => {
     if (next.state === 'none') {
       refusals.push(`${loss}, and the live list names it as the address of ${apps[0].name}. Go back first to a commit whose list has both addresses, run node ci/ops.mjs move next back, then this again`)
@@ -191,8 +209,8 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
     const { leads, stored, isBack, detail } = await (looked ??= lookAgain())
     if (leads) refusals.push(`${loss}, and ${next.state === 'on' ? nextLine(next) : `an answer of ${hostOf(next.from)} leads people there`}. ${goBack}`)
     else if (stored === false) io.out(`note    ${loss}. ${NEXT} was never set, so nobody was ever sent there`)
-    else if (isBack && lose) io.out(`note    ${loss}`)
-    else if (isBack) refusals.push(`${loss}, with the sign-ins and unsent text people have there. ${accept}`)
+    else if (isBack && lose) io.out(`note    ${loss}. ${opened}`)
+    else if (isBack) refusals.push(`${loss}. ${opened}. ${accept}`)
     else {
       const why = `${stored ? `${NEXT} is stored, and the answers do not confirm that it says back` : `whether ${NEXT} is stored is unknown, and so is whether people are sent there`} (${detail})`
       const siteForgets = plans.site?.target && !siteCanSwitch(root, plans.site.target)
@@ -255,9 +273,40 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
   }
   const opens = plans.site?.target && !plans.backend?.target && siteCanSwitch(root, plans.site.target) && addressesAt(root, plans.site.target)[0]?.next
   const server = live.backend.commit ?? live.deployed
-  if (opens && knowsCommit(root, server) && !backendLists(root, server, opens)) {
+  const isServerKnown = knowsCommit(root, server)
+  const mayLead = opens && !(isServerKnown && backendLists(root, server, opens)) && (await isStored()) !== false
+  if (mayLead) {
     const stored = await isStored()
-    if (stored !== false) refusals.push(`the site at ${short(plans.site.target)} follows ${NEXT}, ${stored ? 'which is stored' : 'and Cloudflare did not say whether it is stored'}, so it may send people to ${hostOf(opens)}, and the live backend ${short(server)} does not know that address: nobody could sign in there. Deploy the backend first: node ci/ops.mjs deploy --backend --commit ${plans.site.target}`)
+    const follows = `the site at ${short(plans.site.target)} follows ${NEXT}, ${stored ? 'which is stored' : 'and Cloudflare did not say whether it is stored'}, so it may send people to ${hostOf(opens)}`
+    if (isServerKnown) refusals.push(`${follows}, and the live backend ${short(server)} does not know that address: nobody could sign in there. Deploy the backend first: node ci/ops.mjs deploy --backend --commit ${plans.site.target}`)
+    else io.out(`note    not checked: whether the live backend knows ${hostOf(opens)}, because its commit ${server ? `${server.slice(0, 12)} is unknown to this checkout` : 'cannot be read'}. T${follows.slice(1)}: if that backend does not know the address, nobody could sign in there`)
+  }
+
+  const reader = plans.backend?.target ?? server
+  const newPlaces = plans.site?.target ? placesAfter.filter(place => !places.some(one => one.address === place.address)) : []
+  const sentTo = newPlaces.filter(({ app, isNext }) => !isNext && (app.main ? used : split))
+  if (plans.site?.target && !plans.backend?.target && !live.backend.commit && isServerKnown) {
+    const checked = [...new Set([...(opens && (await isStored()) !== false ? [opens] : []), ...sentTo.map(({ address }) => address)])]
+    if (checked.length) io.out(`note    the live backend did not say its commit, so whether it knows ${checked.map(hostOf).join(' and ')} was checked with ${short(server)}, which Railway deployed last`)
+  }
+  if (!knowsCommit(root, reader)) {
+    const unread = sentTo
+    if (unread.length) io.out(`note    not checked: whether the live backend knows ${unread.map(({ address }) => hostOf(address)).join(' and ')}, because its commit ${reader ? `${reader.slice(0, 12)} is unknown to this checkout` : 'cannot be read'}. The site at ${short(plans.site.target)} sends people there: if that backend does not know the address, nobody could sign in or save there`)
+  } else {
+    for (const { address, app, isNext } of newPlaces.filter(place => !backendReads(root, reader, place).knows)) {
+      const loss = `the site at ${short(plans.site.target)} opens ${hostOf(address)}, which the backend at ${short(reader)} does not know, so nobody could save there`
+      if (isNext && mayLead) continue
+      if (isNext || !(app.main ? used : split)) io.out(`note    ${loss}. Nobody is sent there`)
+      else if (lose) io.out(`note    ${loss}`)
+      else refusals.push(`${loss}. ${plans.backend?.target ? 'Choose a commit whose parts know the same addresses' : 'Roll the backend back to the same commit too'}, or pass --lose-new-address if you accept that`)
+    }
+  }
+
+  if (plans.site?.target) {
+    const { loss, note } = unsentLoss({ root, target: plans.site.target, site: live.site, newest })
+    if (loss && values['lose-unsent-text']) io.out(`note    ${loss}`)
+    else if (loss) refusals.push(`${loss}. Pass --lose-unsent-text if you accept that`)
+    if (note) io.out(`note    ${note}`)
   }
 
   const targets = [...new Set(parts.map(name => plans[name].target))]
@@ -299,14 +348,16 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
   const runnerChanged = parts.some(name => range(name).some(file => file.startsWith('runner/')))
   const order = parts.length === 2 ? (runnerChanged && !siteFirst ? ['backend', 'site'] : ['site', 'backend']) : parts
 
-  const siteUsesBun = sha => {
+  const hasFile = (sha, path) => {
     try {
-      git('cat-file', '-e', `${sha}:app/bun.lock`)
+      git('cat-file', '-e', `${sha}:${path}`)
       return true
     } catch {
       return false
     }
   }
+  const siteUsesBun = sha => hasFile(sha, 'app/bun.lock')
+  const checksRouting = sha => hasFile(sha, `site/${ROUTING}`)
   for (const [tool, wanted] of [['railway', parts.includes('backend')], ['wrangler', parts.includes('site')], ['bun', parts.includes('site') && siteUsesBun(plans.site.target)]]) {
     if (!wanted) continue
     const problem = await signedIn(tool, { root, env, wrangler: config.wrangler })
@@ -323,6 +374,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
         ? 'bun install --frozen-lockfile --cwd app, bun install --frozen-lockfile --cwd site, bun run --cwd site build, in the worktree'
         : 'npm ci --prefix app, npm ci --prefix site, npm --prefix site run build, in the worktree',
       `carry the live release's files and history into the build with site/scripts/carry.mjs from this checkout`,
+      ...(checksRouting(sha) ? [`node ${ROUTING}, in the worktree: names carried files that would start or skip the Worker wrongly, and never stops the rollback. Only the build stops on such files`] : []),
       'npx --yes <wrangler pinned in that commit> deploy, in the worktree',
       `wait until ${siteUrl}/version.json answers commit ${short(sha)} and ${siteUrl}/ loads${awaited.map(place => `, and ${hostOf(place.address)} too`).join('')}`,
       ...(runnerChanged ? [`wait until ${siteUrl}/runner/manifest.json answers the version in runner/package.json at ${short(sha)}`] : []),
@@ -340,11 +392,16 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
   }
   const reason = parts.length === 2
     ? siteFirst
-      ? ` (the site goes first${runnerChanged ? ', although the runner changed' : ''}: ${next.next === guarded?.next ? `${NEXT} may still send people to ${hostOf(next.next)}, and only a site from before it stops that` : 'the backend waits for clean answers, and the live site may not give them'}. The backend waits until ${AGREE.answers} answers in a row, ${settleGapMs / 1000}s apart, lead nobody there)`
+      ? ` (the site goes first${runnerChanged ? ', although the runner changed' : ''}: ${next.next === guarded?.next ? `${NEXT} may still send people to ${hostOf(next.next)}, and only a site from before it stops that` : 'the backend waits for clean answers, and the live site may not give them'}. The backend waits until ${AGREE.answers} answers in a row, ${settleGapMs / 1000}s apart, lead nobody there${runnerChanged ? '. Until it has gone back too, for two minutes or more, computers look for the newer runner and do not find it' : ''})`
       : runnerChanged
       ? ' (the runner changed, so the backend goes first: it stops offering the newer runner before the site stops serving it)'
       : ' (the runner did not change, so the site goes first: the older app only calls endpoints the newer backend still has)'
     : ''
+  if (mechanism?.kind === 'railway') {
+    const { names, applied } = variablesAt(git, newest)
+    io.out('note    Railway puts back the variables this deployment ran with, so a change since then to any variable set by hand is undone. Look at each of them afterwards')
+    io.out(names.length ? `note    set by hand on api: ${names.join(', ')}, and the ones that railway config apply sets${applied.length ? `, such as ${applied.join(' and ')}` : ''}, if they changed since` : `note    their names cannot be read from ${FILES.railway} at ${short(newest)}: look at every variable of api`)
+  }
   io.out(`Plan: ${order.join(', then ')}${reason}.`)
   for (const name of order) for (const line of steps[name](plans[name].target)) io.out(`  ${name.padEnd(7)}  ${line}`)
   if (plans.backend?.target) io.out(`  saves    check that the backend accepts changes from ${[siteUrl, ...placesAfter.map(place => place.address)].map(hostOf).join(' and ')}`)
@@ -371,6 +428,29 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
     return dir
   }
   const sent = new Set()
+  let isRoutingWrong = false
+  const saidIn = name => {
+    const log = join(logs, `${name}.log`)
+    return { log, said: existsSync(log) ? readFileSync(log, 'utf8') : '' }
+  }
+  const NOT_CHECKED = 'note    the routing check could not run, which is not a routing fault: the rollback goes on without it'
+  const buildSite = async (dir, command, args) => {
+    if (await step('site-build', command, args, { cwd: dir, timeout: 30 * MINUTE })) return true
+    const { log, said } = saidIn('site-build')
+    isRoutingWrong = ROUTING_SAYS.wrong.test(said)
+    if (isRoutingWrong) io.out(`failed  the build would start or skip the Worker for the wrong files, so the site was not deployed. ${log} names them`)
+    if (isRoutingWrong || !ROUTING_SAYS.notRun.test(said)) return false
+    io.out(NOT_CHECKED)
+    return true
+  }
+  const lookAtCarried = async dir => {
+    if (await step('site-routing', 'node', [ROUTING], { cwd: join(dir, 'site'), timeout: 15 * MINUTE })) return
+    const { log, said } = saidIn('site-routing')
+    if (!ROUTING_SAYS.wrong.test(said)) return io.out(ROUTING_SAYS.notRun.test(said) ? NOT_CHECKED : `note    the routing check after the carry broke: the rollback goes on without it. ${log} says why`)
+    const paths = [...new Set([...said.matchAll(/^ {2}(\/\S*)/gm)].map(([, path]) => path))]
+    const more = paths.length > 5 ? ` and ${paths.length - 5} more` : ''
+    io.out(`note    with the live release's files carried in, these would start or skip the Worker wrongly: ${paths.slice(0, 5).join(', ')}${more}. The rollback goes on. ${log} says more`)
+  }
   const roll = {
     site: async sha => {
       const dir = await checkout(sha)
@@ -380,11 +460,11 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
       if (siteUsesBun(sha)) {
         if (!(await step('app-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'app'], { cwd: dir, timeout: 15 * MINUTE }))) return false
         if (!(await step('site-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'site'], { cwd: dir, timeout: 15 * MINUTE }))) return false
-        if (!(await step('site-build', 'bun', ['run', '--cwd', 'site', 'build'], { cwd: dir, timeout: 30 * MINUTE }))) return false
+        if (!(await buildSite(dir, 'bun', ['run', '--cwd', 'site', 'build']))) return false
       } else {
         if (!(await step('app-install', 'npm', ['ci', '--prefix', 'app'], { cwd: dir, timeout: 15 * MINUTE }))) return false
         if (!(await step('site-install', 'npm', ['ci', '--prefix', 'site'], { cwd: dir, timeout: 15 * MINUTE }))) return false
-        if (!(await step('site-build', 'npm', ['--prefix', 'site', 'run', 'build'], { cwd: dir, timeout: 30 * MINUTE }))) return false
+        if (!(await buildSite(dir, 'npm', ['--prefix', 'site', 'run', 'build']))) return false
       }
       const store = storeOf(env)
       const bring = async kept => {
@@ -400,6 +480,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
         }
       }
       await bring(null)
+      if (checksRouting(sha)) await lookAtCarried(dir)
       let wrangler
       try {
         wrangler = siteConfig(dir).wrangler
@@ -490,7 +571,9 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
       const last = guarded && !done.includes('backend') ? await nextOnce(guarded) : null
       if (stopped === 'backend' && last?.isReached && !last.isHome && !last.leads) io.out(`note    ${hostOf(guarded.address)} answers with an error, so it cannot say that nobody is led away. If that stays so, take the site back first: node ci/ops.mjs rollback --to ${after.site.commit === plans.backend.target ? '<an older commit whose pages work>' : plans.backend.target} --site, then this again`)
       if (last && !last.isReached) io.out(`note    ${hostOf(guarded.address)} does not answer this computer at all, so it cannot see whether people are still led to ${hostOf(guarded.next)}. Try from another network`)
-      io.out(`Run the same command again to finish: parts already rolled back are skipped.`)
+      io.out(isRoutingWrong
+        ? `The same command would stop here again. Roll back to another commit with --to <commit>, or repair main and run node ci/ops.mjs deploy.`
+        : `Run the same command again to finish: parts already rolled back are skipped.`)
       return 1
     }
     if (done.includes('backend')) await backendSaves({ io, root, siteUrl })

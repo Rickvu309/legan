@@ -1,6 +1,5 @@
 import type { Readable } from 'node:stream'
-import { HttpError, MailError, MAX_MAIL_ATTACHMENT_BYTES, whole, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
-import { readCapped } from '../body.ts'
+import { HttpError, MailError, MAX_MAIL_ATTACHMENT_BYTES, whole, takesUpTo, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Heard, type Outgoing } from '../channel.ts'
 import { sha256 } from '../crypto.ts'
 import { replySubject, titleFrom } from '../text.ts'
@@ -200,6 +199,10 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           const opened = await stored.open(thread.accountId, file.fileId)
           if (opened) attachments.push({ filename: file.name, content: await kit.bytesOf(opened.stream), contentType: opened.meta.contentType })
         }
+        if (!payload.closed && (await outgoing.isClosed?.())) {
+          await kit.refused(key)
+          return 'cut'
+        }
         await platform.mail.send({
           to: payload.to,
           from: c.taskEmailFrom,
@@ -230,11 +233,10 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
       },
 
       routes(app) {
-        app.post(`/channels/${id}/inbound`, async ctx => {
+        app.post(`/channels/${id}/inbound`, takesUpTo(MAX_SIGNED_BYTES, 'The message is larger than Legan accepts.'), async ctx => {
           const secret = c.emailSecret
           if (!secret) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          const body = await readCapped(ctx.req.raw, MAX_SIGNED_BYTES)
-          if (!body) throw new HttpError(413, 'too_large', 'The message is larger than Legan accepts.')
+          const body = new Uint8Array(await ctx.req.arrayBuffer())
           const check = checkSignature(secret.reveal(), name => ctx.req.header(name), body, platform.clock.now().getTime())
           if (!check.ok) {
             ctx.get('log').warn('channels.email_refused', { reason: check.reason })

@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import test, { describe } from 'node:test'
 import { capture } from '../checks.mjs'
 import { bootOf, endLeft, markOf, startOf } from '../family.mjs'
 import { drained, keep } from '../launch.mjs'
-import { SAY_PID, alive, eventually, keepersLoad, likeMac, pidsIn } from './harness.mjs'
+import { within } from './clock.mjs'
+import { SAY_PID, WIDE, alive, eventually, keepersLoad, likeMac, pidsIn } from './harness.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Windows ends the whole tree by itself' }
 const LAUNCH = new URL('../launch.mjs', import.meta.url).href
@@ -41,11 +45,11 @@ test('a stop gives the command its own signal first, and ends the rest when it d
   const polite = kept(t, `process.on('SIGINT', () => process.exit(7)); sayPid(${AWAY}.pid); ${WAIT}`, { stopSignal: 'SIGINT', graceMs: 5000 })
   await eventually(() => polite.pids().length, 'the first command')
   polite.stop()
-  assert.deepEqual([(await polite.ended).code, polite.pids().map(alive)], [7, [false]])
+  assert.deepEqual([(await within(WIDE, polite.ended, 'the end of the first command')).code, polite.pids().map(alive)], [7, [false]])
   const deaf = kept(t, `process.on('SIGINT', () => {}); sayPid(process.pid); sayPid(${AWAY}.pid); ${WAIT}`, { stopSignal: 'SIGINT', graceMs: 200 })
   await eventually(() => deaf.pids().length === 2, 'the second command')
   deaf.stop()
-  const { code, signal } = await deaf.ended
+  const { code, signal } = await within(WIDE, deaf.ended, 'the end of the second command')
   assert.deepEqual([code, signal, deaf.pids().map(alive)], [null, 'SIGKILL', [false, false]])
 })
 
@@ -54,18 +58,19 @@ for (const [name, end] of [['the runner is killed', runner => runner.kill('SIGKI
     const code = `${SAY_PID} process.on('SIGTERM', () => {}); sayPid(process.pid); sayPid(${AWAY}.pid); ${WAIT}`
     const runner = spawn(process.execPath, ['--input-type=module', '-e', `
       import { keep } from ${JSON.stringify(LAUNCH)}
-      const run = keep({ file: process.execPath, args: ['-e', ${JSON.stringify(code)}], cwd: process.cwd(), env: process.env, stopSignal: 'SIGTERM', graceMs: 1000 })
+      const run = keep({ file: process.execPath, args: ['-e', ${JSON.stringify(code)}], cwd: process.cwd(), env: process.env, stopSignal: 'SIGTERM', graceMs: 3000 })
       run.child.stdout.pipe(process.stdout)
       process.stdin.resume().once('end', () => { run.stop(); setTimeout(() => process.exit(), 100) })
     `], { stdio: ['pipe', 'pipe', 'inherit'] })
+    t.after(() => runner.kill('SIGKILL'))
     const ended = new Promise(ok => { runner.once('exit', ok) })
     let said = ''
     runner.stdout.on('data', data => { said += data })
-    await eventually(() => said.split('\n').length === 3, 'the run')
+    await eventually(() => said.split('\n').length === 3, 'the run', undefined, { during: ended })
     const pids = pidsIn(said)
     t.after(() => { for (const pid of pids) if (alive(pid)) process.kill(pid, 'SIGKILL') })
     end(runner)
-    await ended
+    await within(WIDE, ended, 'the end of the runner')
     assert.deepEqual(pids.map(alive), [true, true], 'the runner did not wait')
     await eventually(() => !pids.some(alive), 'both to end')
   })
@@ -75,7 +80,7 @@ test('a run whose keeper was killed is ended by the runner', UNIX, async t => {
   const run = kept(t, `sayPid(process.pid); sayPid(${AWAY}.pid); ${WAIT}`)
   await eventually(() => run.record() && run.pids().length === 2, 'the run')
   process.kill(run.record().pid, 'SIGKILL')
-  assert.equal((await run.ended).signal, 'SIGKILL')
+  assert.equal((await within(WIDE, run.ended, 'the end of the run')).signal, 'SIGKILL')
   assert.deepEqual(run.pids().map(alive), [false, false])
 })
 
@@ -106,13 +111,15 @@ async function leaderless(t, mark) {
   const code = `${SAY_PID} const more = env => { const one = require('node:child_process').spawn(process.execPath, ['-e', '${WAIT}'], { stdio: 'ignore', env: { ...process.env, ...env } }); one.unref(); sayPid(one.pid) }; more({}); more(${JSON.stringify(markOf(mark))}); process.stdin.once('data', () => process.exit())`
   const leader = spawn(process.execPath, ['-e', code], { detached: true, stdio: ['pipe', 'pipe', 'inherit'] })
   let said = ''
+  t.after(() => leader.kill('SIGKILL'))
+  const ended = new Promise(ok => { leader.once('exit', ok) })
   leader.stdout.on('data', data => { said += data })
-  await eventually(() => said.split('\n').length === 3, 'both')
+  await eventually(() => said.split('\n').length === 3, 'both', undefined, { during: ended })
   const [stranger, ours] = pidsIn(said)
   t.after(() => { for (const pid of [stranger, ours]) if (alive(pid)) process.kill(pid, 'SIGKILL') })
   const child = { pid: leader.pid, started: startOf(leader.pid) }
   leader.stdin.end('x')
-  await new Promise(ok => { leader.once('exit', ok) })
+  await within(WIDE, ended, 'the end of the first process of the group')
   return { child, stranger, ours }
 }
 
@@ -157,15 +164,34 @@ test('a stop ends a run whose keeper does not answer', UNIX, async t => {
   assert.deepEqual(run.pids().map(alive), [false, false])
 })
 
-function keptOnMac(t, mac, ...codes) {
+function keptWith(t, { hook }, ...codes) {
   const node = process.execPath
-  keepersLoad(t, mac.hook)
+  keepersLoad(t, hook)
   try {
     return codes.map(code => kept(t, code))
   } finally {
     process.execPath = node
   }
 }
+
+test('a run whose keeper has gone before it said anything is ended by the runner', UNIX, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-quiet-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const [hook, begun] = ['hook.mjs', 'begun'].map(name => join(dir, name))
+  writeFileSync(hook, `
+    import { existsSync } from 'node:fs'
+    import { Socket } from 'node:net'
+    const pause = new Int32Array(new SharedArrayBuffer(4))
+    Socket.prototype.write = () => {
+      for (let turn = 0; turn < 1000 && !existsSync(${JSON.stringify(begun)}); turn++) Atomics.wait(pause, 0, 0, 20)
+      process.kill(process.pid, 'SIGKILL')
+    }
+  `)
+  const [run] = keptWith(t, { hook }, `sayPid(process.pid); require('node:fs').writeFileSync(${JSON.stringify(begun)}, ''); ${WAIT}`)
+  assert.equal((await within(WIDE, drained(run), 'the end of the run')).signal, 'SIGKILL')
+  assert.equal(run.record(), null)
+  assert.deepEqual(run.pids().map(alive), [false])
+})
 
 const LEAVES = `sayPid(${AWAY}.pid); setTimeout(() => process.exit(), 1300)`
 
@@ -212,7 +238,7 @@ test('on a Mac a group that lost its first process counts only for processes wit
 describe('on a Mac, slow and missing lists of processes', { concurrency: 3 }, () => {
   test('on a Mac a slow list of processes delays the end of a run, and changes nothing about it', LINUX, async t => {
     const mac = likeMac(t, { slowMs: 2600 })
-    const [run] = keptOnMac(t, mac, LEAVES)
+    const [run] = keptWith(t, mac, LEAVES)
     const { code, left, signal } = await drained(run)
     assert.deepEqual([code, signal, left, run.pids().map(alive)], [0, null, 0, [false]])
     assert.ok(mac.looks() && mac.ends(), 'the keeper asked the stand-in')
@@ -220,7 +246,7 @@ describe('on a Mac, slow and missing lists of processes', { concurrency: 3 }, ()
 
   test('on a Mac a list of processes that never comes ends the run, and says that something may be left', LINUX, async t => {
     const mac = likeMac(t, { fails: true })
-    const [done, stopped] = keptOnMac(t, mac, `setTimeout(() => process.exit(), 1300)`, `sayPid(process.pid); ${WAIT}`)
+    const [done, stopped] = keptWith(t, mac, `setTimeout(() => process.exit(), 1300)`, `sayPid(process.pid); ${WAIT}`)
     await eventually(() => stopped.pids().length, 'the run to stop')
     stopped.stop()
     const [one, two] = await Promise.all([drained(done), drained(stopped)])

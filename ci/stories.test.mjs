@@ -177,7 +177,7 @@ test('fail safe: a changed app file in no graph and not on the inert list runs e
   const got = pick(['app/src/lib/Orphan.jsx'], { 'app/src/lib/Orphan.jsx': 'export const x = 1' })
   assert.equal(got.all, true)
   assert.match(got.reason, /app\/src\/lib\/Orphan\.jsx is in no story's import graph/)
-  for (const path of ['app/src/x.test.mjs', 'app/src/x.test.js', 'app/src/GLOSSARY.md', 'app/src/pages/pack.yml', 'app/src/pages/pack_todo.yml']) {
+  for (const path of ['app/src/x.test.mjs', 'app/src/x.test.js', 'app/src/GLOSSARY.md', 'app/src/pages/pack.yml', 'app/src/pages/pack_todo.yml', 'app/src/pages/bot/testing/unsent.ts']) {
     assert.ok(INERT.some(r => r.test(path)), path)
     assert.equal(pick([path], { [path]: '' }).all, false, path)
   }

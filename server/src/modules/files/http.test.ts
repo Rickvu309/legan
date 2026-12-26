@@ -128,6 +128,21 @@ test('a Content-Length over 50 MB is refused before the body is read', async () 
   assert.ok(pulled <= 2 * 1024 * 1024, `pulled ${pulled} bytes`)
 })
 
+test('a file of exactly 50 MB is stored, and one that is one byte larger is refused', async () => {
+  const { headers } = await signIn()
+  const type = { 'content-type': 'multipart/form-data; boundary=legan-boundary' }
+  const head = Buffer.from('--legan-boundary\r\ncontent-disposition: form-data; name="file"; filename="largest.txt"\r\ncontent-type: text/plain\r\n\r\n')
+  const whole = (bytes: number) => Buffer.concat([head, Buffer.alloc(bytes, 0x61), Buffer.from('\r\n--legan-boundary--\r\n')])
+  for (const [bytes, status] of [[50 * 1024 * 1024, 201], [50 * 1024 * 1024 + 1, 413]] as const) {
+    const body = whole(bytes)
+    for (const said of [{ 'content-length': String(body.length) }, {}] as Array<Record<string, string>>) {
+      const res = await upload(headers, new Blob([body]).stream(), { ...type, ...said })
+      assert.equal(res.status, status)
+      if (status === 413) assert.equal(await errorCode(res), 'file_too_large')
+    }
+  }
+})
+
 test('a body that lies about its length is stopped once it passes 50 MB', async () => {
   const { headers } = await signIn()
   let pulled = 0
@@ -146,6 +161,21 @@ test('an Idempotency-Key header makes a resent upload return the first file', as
   const first = (await (await send()).json()) as { id: string }
   const again = (await (await send()).json()) as { id: string }
   assert.equal(again.id, first.id)
+})
+
+test('an upload takes a key of 1 to 200 characters, and stores nothing under a shorter or longer one', async () => {
+  const { accountId, headers } = await signIn()
+  const send = (key: string) => upload(headers, form([{ name: 'plan.md', bytes: fixture('plan.md') }]), { 'idempotency-key': key })
+  const stored = () => readdirSync(join(platform.config.filesDir, accountId)).length
+  const ids = new Set<string>()
+  for (const key of ['k', 'k'.repeat(199), 'k'.repeat(200), 'k'.repeat(200)]) {
+    const res = await send(key)
+    assert.equal(res.status, 201, `${key.length} characters`)
+    ids.add(((await res.json()) as { id: string }).id)
+  }
+  assert.deepEqual([ids.size, stored()], [3, 3])
+  for (const key of ['', 'k'.repeat(201)]) await refused(await send(key), 400, 'idempotency_key_invalid')
+  assert.equal(stored(), 3)
 })
 
 const CUT_BOUNDARY = 'legan-boundary'
@@ -224,7 +254,10 @@ test('nothing the browser sends changes where a stored file came from', async ()
     const key = `kept-${source}-${outside}`
     const { id } = await store.put(accountId, { name: 'note.txt', body: Buffer.from('words'), source, outside, idempotencyKey: key })
     const again = await upload(headers, form([{ name: 'note.txt', bytes: Buffer.from('words') }]), { 'idempotency-key': key })
-    assert.deepEqual([again.status, ((await again.json()) as { id: string }).id], [201, id])
+    assert.equal(again.status, 201)
+    const uploaded = (await again.json()) as { id: string }
+    assert.notEqual(uploaded.id, id, 'the key of an upload is never the key of another file')
+    assert.deepEqual(await originOf(uploaded.id), { source: 'upload', outside: false }, key)
     for (const method of ['PUT', 'PATCH', 'POST', 'DELETE']) {
       const res = await app.request(`/api/files/${id}`, { method, headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ source: 'upload', outside: false }) })
       assert.ok(res.status === 404 || res.status === 405, `${method} answered ${res.status}`)

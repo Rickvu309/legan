@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
-import { HttpError, parseId, type AccountId, type Env, type Module, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, parseId, takesUpTo, type AccountId, type Env, type Module, type RunId, type Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
 import { createEngine, DeckEngineError, missedPicture, type EngineRequest, type DeckFile, type DeckOutline, type PaintedDeck, type SlideEdit, type EditOutcome } from './engine.ts'
@@ -11,7 +11,7 @@ export { asksForDeck, DECK_FONT }
 export type { DeckFile }
 
 type DeckDraft = { deck: DeckFile; rev: number; complete: boolean; beganEmpty: boolean }
-type DeckTarget = { deck: DeckFile | null; title: string }
+type DeckTarget = { deck: DeckFile | null; title: string; opened?: (tx: Tx) => Promise<void> }
 type TargetRun = { runId: string } & Pick<RunView, 'sessionId' | 'issueId' | 'documentId' | 'message' | 'tool'>
 
 export type DecksHandle = {
@@ -23,7 +23,7 @@ export type DecksHandle = {
   file(kind: 'pptx' | 'pdf', deck: DeckFile): Promise<Uint8Array>
   draft(accountId: AccountId, runId: string): Promise<DeckDraft | null>
   kept(tx: Tx, accountId: AccountId, runId: string): Promise<void>
-  targets(provider: (accountId: AccountId, run: TargetRun) => Promise<DeckTarget | null>): void
+  targets(provider: (accountId: AccountId, run: TargetRun, options: { tx: Tx }) => Promise<DeckTarget | null>): void
 }
 
 const DECK_TOOLS = ['airdesign_execute', 'airdesign_read_skill', 'airdesign_get_app_state', 'airdesign_stop_run', 'airdesign_undo_run'].map(name => `mcp__legan__${name}`)
@@ -50,6 +50,7 @@ function atLeast(version: string | null, least: readonly number[]): boolean {
 const FAILED: Readonly<Record<string, string>> = {
   no_slot: 'Legan is building too many decks just now, so that change was not made. Send it again.',
   timeout: 'That change took too long, so it was not made. The deck is as it was before it. Make the change in smaller steps.',
+  limit: 'That change asked for something the slide tools may not do, so it was not made. The deck is as it was before it. Make the change in another way.',
   stopped: 'Legan is restarting, so that change was not made. The deck is as it was before it. Send it again.',
 }
 
@@ -60,21 +61,6 @@ type Asked = { id: unknown; method: string; tool: string | undefined }
 function notMade(asked: Asked | null, status: 409 | 413 | 503, text: string): Response {
   if (asked?.method !== 'tools/call') throw new HttpError(status, 'deck_call_failed', text)
   return Response.json({ jsonrpc: '2.0', id: asked.id, result: { resultType: 'complete', content: [{ type: 'text', text }], isError: true } })
-}
-
-const tooLarge = () => new HttpError(413, 'too_large', 'This change to the deck is too large. Make it in smaller steps.')
-
-async function readBody(request: Request): Promise<Uint8Array> {
-  if (Number(request.headers.get('content-length') ?? 0) > MAX_REQUEST_BYTES) throw tooLarge()
-  if (!request.body) return new Uint8Array()
-  const chunks: Uint8Array[] = []
-  let size = 0
-  for await (const chunk of request.body as unknown as AsyncIterable<Uint8Array>) {
-    size += chunk.byteLength
-    if (size > MAX_REQUEST_BYTES) throw tooLarge()
-    chunks.push(chunk)
-  }
-  return new Uint8Array(Buffer.concat(chunks))
 }
 
 function methodOf(body: Uint8Array): Asked | null {
@@ -103,7 +89,7 @@ export const decks: Module<DecksHandle> = {
     const agentRuns = use(runs)
     const engine = createEngine(platform.config.decks, log)
     platform.shutdown.addEventListener('abort', () => engine.end(), { once: true })
-    let target: ((accountId: AccountId, run: TargetRun) => Promise<DeckTarget | null>) | null = null
+    let target: ((accountId: AccountId, run: TargetRun, options: { tx: Tx }) => Promise<DeckTarget | null>) | null = null
     const painted = new Map<string, Promise<PaintedDeck>>()
 
     let outlined: { key: string; made: Promise<DeckOutline> } | null = null
@@ -127,15 +113,17 @@ export const decks: Module<DecksHandle> = {
 
     agentRuns.tools(async (tx, run) => {
       if (!platform.config.decks.on || run.factory || run.mode === 'chat' || run.agent !== 'claude' || !atLeast(run.runnerVersion, DECK_RUNNER) || !atLeast(run.agentVersion, DECK_CLAUDE)) return null
-      const wanted = await target?.(run.accountId, run)
+      const wanted = await target?.(run.accountId, run, { tx })
       if (!wanted) return null
       const token = `deck_${randomBytes(32).toString('base64url')}`
       const now = clock.now()
-      await tx.query(
+      const { rows: drafts } = await tx.query<{ first: boolean }>(
         `insert into decks_drafts (run_id, account_id, session_id, document_id, title, token_hash, deck, began_empty, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
-         on conflict (run_id) do update set token_hash = excluded.token_hash, complete_rev = null, updated_at = excluded.updated_at`,
+         on conflict (run_id) do update set token_hash = excluded.token_hash, complete_rev = null, updated_at = excluded.updated_at
+         returning xmax = 0 as first`,
         [run.runId, run.accountId, run.sessionId, run.documentId, wanted.title, sha256(token), wanted.deck && JSON.stringify(wanted.deck), wanted.deck === null, now],
       )
+      if (drafts[0]?.first) await wanted.opened?.(tx)
       engine.close(run.runId)
       engine.warm(run.runId)
       return { path: TOOLS_PATH, token, allow: DECK_TOOLS }
@@ -224,7 +212,7 @@ export const decks: Module<DecksHandle> = {
       const tokenHash = tokenOf(c)
       const row = await draftOf(tokenHash)
       if (!row) throw closed()
-      const body = await readBody(c.req.raw)
+      const body = new Uint8Array(await c.req.arrayBuffer())
       const asked = methodOf(body)
       if (!platform.config.decks.on) return notMade(asked, 503, SWITCHED_OFF)
       if (asked?.method === 'subscriptions/listen') return c.json({ jsonrpc: '2.0', id: asked.id, error: { code: -32601, message: 'These tools do not send updates.' } })
@@ -256,7 +244,7 @@ export const decks: Module<DecksHandle> = {
         target = provider
       },
       routes(app) {
-        app.all('/decks/tools', c => tools(c))
+        app.all('/decks/tools', takesUpTo(MAX_REQUEST_BYTES, 'This change to the deck is too large. Make it in smaller steps.'), c => tools(c))
         app.get('/decks/runs/:id', async c => {
           const accountId = await accounts.requireAccount(c)
           const runId = parseId('run', c.req.param('id'))

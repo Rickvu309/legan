@@ -110,6 +110,14 @@ export type OrderSource = { attempt: string; finding: number }
 
 export type KnownCases = { cases: string[]; how: 'included' | 'read' }
 
+export type LineReason =
+  | { kind: 'merge'; orders: string[] }
+  | { kind: 'not_merged'; order: string }
+  | { kind: 'reviews'; count: number }
+  | { kind: 'refused'; reason: string; text: string }
+
+export type WorkLine = { press: string; at: string; why: LineReason }
+
 export type WorkOrder = FactoryRecord & Planning & {
   outOfScope: string
   criteria: Criterion[]
@@ -125,6 +133,7 @@ export type WorkOrder = FactoryRecord & Planning & {
   latestDelivery: string | null
   from?: OrderSource | null
   tests?: KnownCases
+  line?: WorkLine | null
 }
 
 export type CheckStatus = 'passed' | 'failed' | 'timed_out' | 'not_run'
@@ -157,6 +166,14 @@ export type WorkSaid = { criteria: SaidCriterion[]; decisions: SaidDecision[]; d
 
 export type SaidByNumber = Omit<WorkSaid, 'criteria'> & { criteria: (Omit<SaidCriterion, 'id'> & { n: number })[] }
 
+export type FitsUnknown = 'not_fetched' | 'git_old' | 'too_slow' | 'history' | 'failed'
+
+export type WorkFits = { branch: string } & (
+  | { answer: 'yes'; commit: string; at: string }
+  | { answer: 'no'; commit: string; at: string; files: string[]; more?: number }
+  | { answer: 'unknown'; why: FitsUnknown; commit?: string; at?: string }
+)
+
 export type ChangedFile = {
   path: string
   from?: string
@@ -178,6 +195,7 @@ export type WorkEvidence = {
   checks: WorkCheck[]
   touched?: TouchedFile[]
   without?: WithoutChange
+  fits?: WorkFits
   packages?: { changed: string[] }
   again?: { at: string; install: WorkCheck | null }
 }
@@ -237,6 +255,18 @@ export type WorkSpec =
     online: boolean
     shown?: ShownChecks
   }
+  | {
+    action: 'test'
+    order: string
+    key: string
+    attempt: number
+    testRun: string
+    repository: string
+    commit: string
+    cases: string[]
+    account: string
+    proxy: WorkProxy | null
+  }
 
 export type WorkProxy = { machine: string; address: string | null; grant: string }
 
@@ -253,6 +283,8 @@ export type WorkFailure =
   | 'source_managed'
   | 'account_signed_out'
   | 'account_changed'
+  | 'account_unasked'
+  | 'account_unnamed'
   | 'account_disconnected'
   | 'account_folder'
   | 'computer_folder'
@@ -313,6 +345,7 @@ export type WorkAttempt = {
   checks: { name: string; command: string }[]
   feedback: WorkFeedback[]
   answers?: WorkAnswer[]
+  startedBefore?: string[]
   builtOn: WorkBuiltOn | null
   evidence: WorkEvidence | null
   said?: WorkSaid
@@ -560,10 +593,29 @@ export type TestResult = {
   by?: string
 }
 
+export type TestPlanItem = { case: string; command: string; expected: string; why?: string }
+
+export type RanCase = { case: string; command: string; exitCode: number | null; durationMs: number | null; log: string | null; blocked: string | null }
+
+export type RanTests = { plan: TestPlanItem[]; ran: RanCase[] }
+
+export type TestAgentRun = {
+  run: string
+  state: 'queued' | 'planning' | 'running' | 'stopping' | 'ended' | 'stopped' | 'failed'
+  machineName: string
+  cases: string[]
+  plan: TestPlanItem[] | null
+  reason: string | null
+  note?: string | undefined
+  startedAt: string
+  endedAt: string | null
+}
+
 export type TestRun = FactoryRecord & {
   cases: string[]
   attempt: string | null
   workOrder?: string | null
+  agentRun?: TestAgentRun | null
   completedAt: string | null
   completedBy?: string | null
 }

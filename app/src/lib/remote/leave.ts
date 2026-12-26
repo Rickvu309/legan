@@ -1,9 +1,12 @@
 import type { AppState } from '../store.ts'
 import type { Client } from './client.ts'
 import type { Saver } from './documents.ts'
-import { NEW_TAB, ONE_WRITER, PLACE, markLeft, wipeText } from './device.ts'
+import { markLeft, whenAlone, wipeText } from './device.ts'
 import type { DeviceStorage } from './device.ts'
 import { PREFIX, endDrafts, moveOlder } from './drafts.ts'
+import { dropKept, keptOn, tabOf } from './onDevice.ts'
+import type { Kept } from './onDevice.ts'
+import { joined, waitingAs } from './stored.ts'
 import type { TabLocks } from './tabs.ts'
 
 export { clearOthers, sweepLeft as sweepDrafts } from './device.ts'
@@ -87,11 +90,11 @@ export function unsavedIn(state: Known, client: Pick<Client, 'waiting'>, saver: 
   const all = new Map<string, Unsaved>()
   const add = (item: Unsaved) => {
     const key = keyOf(item)
-    all.set(key, { ...item, stuck: item.stuck || !!all.get(key)?.stuck })
+    all.set(key, joined(item, all.get(key)))
   }
   for (const change of client.waiting()) add({ ...change, stuck: false })
   for (const id of saver?.unsavedIds() ?? []) add({ collection: 'documents', id, stuck: saver!.state(id).state === 'refused' })
-  for (const ask of state.askedChanges ?? []) add({ collection: ask.collection, id: ask.record, stuck: true })
+  for (const ask of state.askedChanges ?? []) for (const item of waitingAs(ask.collection, ask.record, ask.mine)) add({ ...item, stuck: true })
   for (const message of [...messages(state), ...drafts(state)]) add(message)
   for (const item of sent) add(item)
   if (elsewhere) add({ collection: 'tabs', id: 'other', stuck: true })
@@ -99,10 +102,11 @@ export function unsavedIn(state: Known, client: Pick<Client, 'waiting'>, saver: 
 }
 
 const keyOf = ({ collection, id, app }: Unsaved) => `${collection}\n${id}\n${app ?? ''}`
+const historyOf = (item: Unsaved) => `${keyOf(item)}\nhistory`
 
 export function together(own: readonly Unsaved[], onDevice: readonly Unsaved[], elsewhere: readonly Unsaved[]): Unsaved[] {
   const all = new Map(own.map(item => [keyOf(item), item]))
-  const add = (item: Unsaved) => all.set(keyOf(item), { ...item, stuck: item.stuck || !!all.get(keyOf(item))?.stuck })
+  const add = (item: Unsaved) => all.set(keyOf(item), joined(item, all.get(keyOf(item))))
   for (const item of elsewhere) {
     if (item.collection === 'messages' || item.collection === 'stops') all.set(keyOf(item), { ...item, stuck: item.stuck && (all.get(keyOf(item))?.stuck ?? true) })
     else add(item)
@@ -154,7 +158,7 @@ export function createLeave({ flush, unsaved, online, watch, show, end, close: c
     show(next)
   }
 
-  const rest = (): Unsaved[] => unsaved().filter(item => !run?.yes.has(keyOf(item)))
+  const rest = (): Unsaved[] => unsaved().filter(item => !run?.yes.has(keyOf(item)) && !(item.history && run?.yes.has(historyOf(item))))
 
   function askLater() {
     const now = run!
@@ -221,7 +225,7 @@ export function createLeave({ flush, unsaved, online, watch, show, end, close: c
       const done = run?.done ?? Promise.resolve(false)
       if (!run || run.ending) return done
       const now = run
-      for (const item of named ?? unsaved()) now.yes.add(keyOf(item))
+      for (const item of named ?? unsaved()) now.yes.add(item.history ? historyOf(item) : keyOf(item))
       if (!closeUp || now.halted) void finish()
       else {
         say({ state: 'saving', reachable: true, left: [] })
@@ -259,12 +263,17 @@ export async function endSession({ ask, hold, onSignedOut, out, failed, alone = 
   return false
 }
 
-export function forgetDrafts(storage: DeviceStorage | null | undefined, account: string) {
+export const unreadHere = (storage: DeviceStorage | null, account: string, tabs: readonly string[]): Kept[] => (storage ? keptOn(storage, account, namedDrafts).filter(({ parts, unread }) => unread && !tabs.includes(tabOf(account, parts) ?? '')) : [])
+
+export function forgetDrafts(storage: DeviceStorage | null | undefined, account: string, counted: readonly Kept[] = []) {
   endDrafts()
   if (!storage) return
   markLeft(storage, account, true)
   try {
     for (const list of ['back', 'sent']) storage.removeItem(PREFIX + list)
+    dropKept(storage, account, namedDrafts, counted)
+  } catch {}
+  try {
     wipeText(storage, account)
   } catch {}
 }
@@ -276,17 +285,6 @@ export function forgetHere(storage: DeviceStorage | null | undefined, account: s
   } catch {}
 }
 
-const SEEN_BY_ALL_MS = 50
-
 export async function tidyDrafts(storage: DeviceStorage | null | undefined, account: string, tab: string, locks: TabLocks | null): Promise<void> {
-  if (!storage || !locks) return
-  const pause = () => new Promise(resolve => { setTimeout(resolve, SEEN_BY_ALL_MS) })
-  const open = [`${PREFIX}changes.${account}.`, `${PLACE}${account}.`, `${NEW_TAB}split.${account}.`, `${NEW_TAB}one.${account}.`]
-  await locks.request(ONE_WRITER, {}, async () => {
-    await pause()
-    const { held = [] } = await locks.query()
-    if (held.some(({ name = '' }) => open.some(prefix => name.startsWith(prefix) && name !== prefix + tab))) return
-    moveOlder(storage, account)
-    await pause()
-  })
+  if (storage) await whenAlone(account, tab, locks, () => moveOlder(storage, account))
 }

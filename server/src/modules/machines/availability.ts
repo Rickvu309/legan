@@ -1,6 +1,6 @@
 import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import type { SignInNow } from './accounts.ts'
-import { CHECKS_BUILDS_FROM, isBehind, LENDS_CODEX_FROM, TRIES_CHECKS_FROM } from './install.ts'
+import { CHECKS_BUILDS_FROM, isBehind, LENDS_CODEX_FROM, TESTS_FROM, TRIES_CHECKS_FROM } from './install.ts'
 import { OWN_PROVIDER } from './sources.ts'
 import type { Computer } from './store.ts'
 
@@ -41,7 +41,7 @@ const holdsBuild = ({ repos, runnerVersion }: Partial<Pick<Computer, 'repos' | '
 
 export const holdsWork = (computer: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, work: WorkSpec): boolean => work.action === 'build'
   ? holdsBuild(computer, work.repository)
-  : work.action === 'checks' && isBehind(computer.runnerVersion ?? '0.0.0', work.commit !== null ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM)
+  : work.action !== 'deliver' && isBehind(computer.runnerVersion ?? '0.0.0', work.action === 'test' ? TESTS_FROM : work.commit !== null ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM)
 
 export const tooOldToLend = (agent: AgentId, version: string | null): boolean => agent === 'codex' && isBehind(version, LENDS_CODEX_FROM)
 
@@ -81,6 +81,7 @@ export function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
   if (agent.problem === 'outdated' || tooOld) return onAccount('agent_outdated', `${label} on ${computer.name} is too old to build. Update it there.`)
   if (agent.problem === 'signed_out') return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run ${LEGAN} account login ${id} there.`)
   if (agent.problem === 'own_folder') return onAccount('account_folder', `${label} on ${computer.name} keeps its settings in a folder that also holds other files, so Legan doesn’t use it there. Settings, Computers says which folder to change.`)
+  if (agent.problem === 'codex_folder') return onAccount('computer_folder', `Legan’s own folder on ${computer.name} is in a system folder that Codex can always read, so Legan starts no work with Codex there. Use Claude Code, or give Legan another folder. Settings, Computers says how.`)
   if (agent.problem || (id === 'codex' && computer.commands === false)) return onAccount('sandbox_unavailable', `${computer.name} can’t start its sandbox, so builds can’t use its ${label} account.`)
   return null
 }

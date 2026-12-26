@@ -4,6 +4,7 @@ interface AuthRequest {
   credentials: RequestCredentials
   cache: RequestCache
   body?: string
+  signal?: AbortSignal
 }
 
 interface AuthResponse {
@@ -24,9 +25,30 @@ interface RefusalBody {
   error?: { code?: string; message?: string; suggestion?: string | null }
 }
 
+const BEHIND = 'legan.may-be-left'
+const SIGN_OUT_WITHIN_MS = 10_000
+
+function behind() {
+  try {
+    sessionStorage.setItem(BEHIND, 'yes')
+  } catch {}
+}
+
+function wasBehind(): boolean {
+  try {
+    const said = sessionStorage.getItem(BEHIND) !== null
+    sessionStorage.removeItem(BEHIND)
+    return said
+  } catch {
+    return false
+  }
+}
+
 interface AuthApiOptions {
   fetch?: AuthFetch
   base?: string
+  silentMs?: number
+  pauseMs?: number
 }
 
 async function finishLogout(): Promise<void> {
@@ -37,9 +59,13 @@ async function finishLogout(): Promise<void> {
   } catch {}
 }
 
-export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fetch(url, init), base = '/api' }: AuthApiOptions = {}) {
-  async function call(method: string, path: string, body?: unknown): Promise<AuthAnswer> {
-    const init: AuthRequest = { method, headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' }
+const pageSecret = (): string => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+
+const isLost = (answer: AuthAnswer): boolean => answer.status === 0 || answer.status >= 500
+
+export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fetch(url, init), base = '/api', silentMs = 10_000, pauseMs = 1000 }: AuthApiOptions = {}) {
+  async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, signal?: AbortSignal): Promise<AuthAnswer> {
+    const init: AuthRequest = { method, headers: { accept: 'application/json', ...headers }, credentials: 'same-origin', cache: 'no-store', ...(signal && { signal }) }
     if (body !== undefined) {
       init.headers['content-type'] = 'application/json'
       init.body = JSON.stringify(body)
@@ -64,8 +90,25 @@ export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fet
     },
     start: (email: string, goal: { app?: string; next?: string } = {}) => call('POST', '/auth/start', { email, ...goal }),
     openLink: (token: string) => call('POST', '/auth/link', { token }),
-    verify: (proof: { token: string } | { email: string; code: string }) => call('POST', '/auth/verify', proof),
+    async verify(proof: { token: string } | { email: string; code: string }) {
+      const body = { ...proof, pageSecret: pageSecret() }
+      const send = async (signal?: AbortSignal): Promise<AuthAnswer> => {
+        const answer = await call('POST', '/auth/verify', body, {}, signal)
+        return answer.ok && !answer.data ? { ok: false, status: 0, code: 'network' } : answer
+      }
+      const silence = new AbortController()
+      const timer = setTimeout(() => silence.abort(), silentMs)
+      const first = await send(silence.signal)
+      clearTimeout(timer)
+      if (!isLost(first)) return first
+      await new Promise(resolve => setTimeout(resolve, pauseMs))
+      return send()
+    },
     workspace: (details: { name: string; slug?: string }) => call('POST', '/auth/workspace', details),
     factory: () => call('GET', '/factory'),
+    signOut: (account: string) => call('POST', '/auth/sign-out', {}, { 'x-legan-account': account }, AbortSignal.timeout(SIGN_OUT_WITHIN_MS)),
+    behind,
+    wasBehind,
+    leaving: async (options: Parameters<typeof import('./leaveHub.ts').leaveHub>[0]) => (await import('./leaveHub.ts')).leaveHub(options),
   }
 }

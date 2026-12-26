@@ -45,6 +45,7 @@ const REFUSED: Record<string, (t: Bench) => { path?: string; body: Record<string
   'POST /factory/test-results': () => ({ body: { id: 'tsr_late', run: 'run', case: 'case', status: 'passed', tested: { title: 'A paid invoice', preconditions: '', steps: [] }, recordedAt: '2027-01-10T08:00:00.000Z' } }),
   'POST /factory/test-results/:id/fix': () => ({ path: '/factory/test-results/tsr_1/fix', body: request }),
   'POST /factory/test-runs': () => ({ body: { ...request, project: 'portal', title: 'Release 1', cases: [] } }),
+  'POST /factory/test-runs/:id/agent': () => ({ path: '/factory/test-runs/trn_1/agent', body: { ...request, act: 'start' } }),
   'POST /factory/feedback': () => ({ body: { ...request, project: 'portal', title: 'Too late' } }),
   'POST /factory/feedback/many': () => ({ body: { ...request, project: 'portal', items: [{ title: 'Too late' }] } }),
   'POST /factory/feedback/work': () => ({ body: { ...request, project: 'portal', from: { kind: 'theme', id: 'thm' }, make: 'requirement', title: 'Reminders' } }),
@@ -56,6 +57,7 @@ const REFUSED: Record<string, (t: Bench) => { path?: string; body: Record<string
   'POST /factory/work-orders/:id/cancel': t => ({ path: `/factory/work-orders/${t.id}/cancel`, body: request }),
   'POST /factory/work-orders/:id/reopen': t => ({ path: `/factory/work-orders/${t.id}/reopen`, body: request }),
   'POST /factory/work-orders/:id/attempts': t => ({ path: `/factory/work-orders/${t.id}/attempts`, body: { ...request, machine: t.desk.machineId, account: t.desk.account } }),
+  'POST /factory/presses': t => ({ body: { ...request, project: 'portal', orders: [t.id] } }),
   'POST /factory/attempts/:id/review': t => ({ path: `/factory/attempts/${t.attemptId}/review`, body: { ...request, after: 'review-1', decision: 'accepted', changesShown: true } }),
   'POST /factory/attempts/:id/deliver': t => ({ path: `/factory/attempts/${t.attemptId}/deliver`, body: request }),
   'POST /factory/attempts/:id/checks': t => ({ path: `/factory/attempts/${t.attemptId}/checks`, body: request }),
@@ -79,6 +81,7 @@ const IN_A_CHAT = / in a (new )?Factory chat/
 const ALLOWED = [
   'DELETE /machines/:id', 'DELETE /machines/:id/accounts/:accountId', 'POST /machines/:id/accounts', 'POST /machines/:id/look', 'POST /machines/:id/sources/:sourceId/check', 'POST /machines/pairing', 'PUT /machines/:id/at-once', 'PUT /machines/:id/paused', 'PUT /machines/:id/sources/:sourceId', 'DELETE /machines/:id/hub', 'PUT /machines/:id/hub',
   'POST /runs', 'POST /runs/:id/rerun', 'POST /runs/:id/stop', 'POST /runs/resolve',
+  'POST /factory/projects/:id/stop-all', 'POST /factory/work-orders/:id/leave-line',
 ]
 
 const send = async (t: Bench, route: string) => {
@@ -101,11 +104,11 @@ test('a page can ask whether the factory is on and may build for the person who 
   await t.turn(binh, true)
   const chi = await t.person('chi@example.com')
   await t.turn(chi, false)
-  assert.deepEqual([await asked(binh), await asked(chi)], [{ enabled: true, mayEnable: true, mayBuild: true }, { enabled: false, mayEnable: true, mayBuild: true }])
+  assert.deepEqual([await asked(binh), await asked(chi)], [{ enabled: true, mayEnable: true, mayBuild: true, mayTest: true }, { enabled: false, mayEnable: true, mayBuild: true, mayTest: true }])
   t.mayBuild(binh, false)
-  assert.deepEqual([await asked(binh), await asked(chi)], [{ enabled: true, mayEnable: true, mayBuild: false }, { enabled: false, mayEnable: true, mayBuild: true }])
+  assert.deepEqual([await asked(binh), await asked(chi)], [{ enabled: true, mayEnable: true, mayBuild: false, mayTest: false }, { enabled: false, mayEnable: true, mayBuild: true, mayTest: true }])
   await t.turn(binh, false)
-  assert.deepEqual(await asked(binh), { enabled: false, mayEnable: true, mayBuild: false })
+  assert.deepEqual(await asked(binh), { enabled: false, mayEnable: true, mayBuild: false, mayTest: false })
   assert.equal((await t.request('/api/factory', {})).status, 401)
 })
 

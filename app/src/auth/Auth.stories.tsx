@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import type { MouseEvent } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { AuthResult, SignInEnv, Step, StepProps } from './live.ts'
 import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
 import { AuthFlow } from './AuthFlow.tsx'
 import { Auth, resetAuth } from './Auth.tsx'
 import { Login } from './Login.tsx'
+import { Button } from '../design-system/index.ts'
 import { COPY, UNREACHABLE, startMessage, verifyMessage } from './copy.ts'
 import { reset, update } from '../lib/store.ts'
 import { navigate } from '../lib/router.ts'
@@ -28,10 +30,11 @@ export const LogInEmail: Story = {
   ...screen('email', {}, 'Email'),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect(canvas.getByText('Leave the legwork')).toBeVisible()
+    await expect(canvas.getByRole('heading', { name: COPY.emailTitle })).toBeVisible()
+    await expect(canvas.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/signup')
     const mark = within(canvas.getByRole('link', { name: 'Legan home' })).getByRole('img', { name: 'Legan' })
     const token = document.createElement('i')
-    token.style.color = 'var(--mark)'
+    token.style.color = 'light-dark(var(--on-bright), var(--on-fill))'
     canvasElement.append(token)
     const brand = getComputedStyle(token).color
     token.remove()
@@ -171,7 +174,7 @@ const cameFrom = (product: string, at: { search: string; origin: string }): Stor
   render: () => <Login env={{ ...pressedEnv, location: () => ({ pathname: '/login', hash: '', ...at }) }} />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await waitFor(() => expect(c.getByRole('heading', { name: 'Log in to Legan' })).toBeVisible())
+    await waitFor(() => expect(c.getByRole('heading', { name: COPY.emailTitle })).toBeVisible())
     await expect(c.getByText(`You’ll continue to ${product}.`)).toBeVisible()
   },
 })
@@ -184,7 +187,7 @@ const toNoProduct = (name: string, search: string): Story => ({
   render: () => <Login env={{ ...pressedEnv, location: () => ({ pathname: '/login', search, hash: '', origin: 'https://legan.app' }) }} />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await waitFor(() => expect(c.getByRole('heading', { name: 'Log in to Legan' })).toBeVisible())
+    await waitFor(() => expect(c.getByRole('heading', { name: COPY.emailTitle })).toBeVisible())
     await expect(c.queryByText(/You’ll continue to/)).toBeNull()
   },
 })
@@ -413,6 +416,22 @@ export const LogInOtherTabLater: Story = {
   },
 }
 const plainEnv: SignInEnv = { ...pressedEnv, auth: { ...pressedEnv.auth, session: async () => unreached }, location: () => ({ pathname: '/login', search: '', hash: '', origin: location.origin }) }
+export const SignUpToOffice: Story = {
+  name: 'Sign up on the way to Office',
+  render: () => <Login env={{ ...plainEnv, location: () => ({ ...plainEnv.location(), pathname: '/signup', search: '?app=task&next=%2Fapp%2Finbox' }) }} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getByRole('heading', { name: COPY.signupTitle })).toBeVisible()
+    await expect(c.getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login?app=task&next=%2Fapp%2Finbox')
+    await expect(c.getByRole('button', { name: 'Sign up with email' })).toBeVisible()
+    await expect(c.queryByText('Last used')).toBeNull()
+  },
+}
+export const SignUpToOfficeDark = { ...SignUpToOffice, ...dark, name: 'Sign up on the way to Office, dark' }
+
+export const LogInLastUsed = screen('email', { lastMethod: 'email' }, 'Last used, email')
+export const LogInLastUsedDark = { ...LogInLastUsed, ...dark, name: 'Last used, email, dark' }
+
 const tagged = () => {
   const tag = document.createElement('meta')
   tag.name = 'legan-legal'
@@ -420,7 +439,7 @@ const tagged = () => {
   document.head.append(tag)
   return () => tag.remove()
 }
-const formEnd = (canvasElement: HTMLElement) => canvasElement.querySelector('.auth-col')!.lastElementChild!
+const footer = (canvasElement: HTMLElement) => within(canvasElement).getByRole('contentinfo')
 export const LogInLegalLinks: Story = {
   name: 'Privacy and Terms are open',
   beforeEach: tagged,
@@ -435,9 +454,9 @@ export const LogInLegalLinks: Story = {
       await expect(link).toHaveAttribute('href', href)
       await expect(link).toHaveAttribute('target', '_blank')
       await expect(link).toHaveAttribute('rel', 'noreferrer')
-      await expect(formEnd(canvasElement)).toContainElement(link)
+      await expect(footer(canvasElement)).toContainElement(link)
     }
-    await expect(formEnd(canvasElement)).not.toContainElement(email)
+    await expect(footer(canvasElement)).not.toContainElement(email)
   },
 }
 export const LogInLegalLinksDark = { ...LogInLegalLinks, ...dark, name: 'Privacy and Terms are open, dark' }
@@ -448,6 +467,74 @@ export const LogInLegalLinksHeld: Story = {
     const c = within(canvasElement)
     const email = await c.findByRole('textbox', { name: 'Email address' })
     await expect(c.queryByRole('link', { name: /Privacy|Terms/ })).toBeNull()
-    await expect(formEnd(canvasElement)).toContainElement(email)
+    await expect(footer(canvasElement)).not.toContainElement(email)
+  },
+}
+const behindEnv: SignInEnv = { ...plainEnv, location: () => ({ pathname: '/login', search: '?here', hash: '', origin: location.origin }), wasBehind: () => true }
+export const LogInAfterSomethingStayed: Story = {
+  name: 'After a logout that may have left something',
+  render: () => <Login env={behindEnv} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByText(COPY.mayBeLeft)).toBeVisible())
+    await expect(c.getByRole('textbox', { name: 'Email address' })).toHaveFocus()
+  },
+}
+export const LogInAfterSomethingStayedDark = { ...LogInAfterSomethingStayed, ...dark, name: 'After a logout that may have left something, dark' }
+
+const officeLogin = () => ({ pathname: '/login', search: '?app=task', hash: '', origin: 'https://legan.app' })
+const tryAgainEnv = () => {
+  let page: 'still-in' | null = 'still-in'
+  let behind = true
+  const env: SignInEnv = {
+    ...behindEnv,
+    shows: () => page,
+    wasBehind: () => {
+      const said = behind
+      behind = false
+      return said
+    },
+  }
+  return { env, loadsLogin: () => { page = null } }
+}
+function LoadsTwice() {
+  const [{ env }] = useState(tryAgainEnv)
+  const [loads, setLoads] = useState(0)
+  const atOffice: SignInEnv = { ...env, shows: () => null, location: officeLogin }
+  return <><Login key={loads} env={atOffice} /><Button onClick={() => setLoads(n => n + 1)}>Load again</Button></>
+}
+export const LogInWarnsOnceThenNamesTheProduct: Story = {
+  name: 'After a logout that may have left something, then loaded again',
+  render: () => <LoadsTwice />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const product = 'You’ll continue to Office.'
+    await waitFor(() => expect(c.getByText(COPY.mayBeLeft)).toBeVisible())
+    await expect(c.queryByText(product), 'the warning stands alone').toBeNull()
+    await userEvent.click(c.getByRole('button', { name: 'Load again' }))
+    await waitFor(() => expect(c.getByText(product)).toBeVisible())
+    await expect(c.queryByText(COPY.mayBeLeft)).toBeNull()
+  },
+}
+function LogsOutAgain() {
+  const [{ env, loadsLogin }] = useState(tryAgainEnv)
+  const [loads, setLoads] = useState(0)
+  const follow = (event: MouseEvent) => {
+    if (!(event.target as Element).closest('a[href="/logout"]')) return
+    event.preventDefault()
+    loadsLogin()
+    setLoads(n => n + 1)
+  }
+  return <div onClickCapture={follow}><Login key={loads} env={env} /></div>
+}
+export const LogInAfterASecondLogout: Story = {
+  name: 'After a second logout, when the first did not reach the server',
+  render: () => <LogsOutAgain />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const again = await c.findByRole('link', { name: 'Try again' })
+    await expect(c.queryByText(COPY.mayBeLeft)).toBeNull()
+    await userEvent.click(again)
+    await waitFor(() => expect(c.getByText(COPY.mayBeLeft)).toBeVisible())
   },
 }

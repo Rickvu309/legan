@@ -1,20 +1,25 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent } from 'react'
 import { Badge, Button, DesignSystemProvider, Icon, Inline, Kbd, LeganLogo, SettingsCard, SettingsRow, Spinner, Stack, Text, useHotkey } from '../design-system/signin.ts'
 import { docsUrl } from '../lib/docs/docs.ts'
 import { readPlaces } from '../lib/places/places.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
 import { APPS, factorySettings, type AppLink } from './apps.ts'
-import { forgetLastApp, keepLastApp, readLastApp } from './lastApp.ts'
+import { keepLastApp, readLastApp } from './lastApp.ts'
 import { straightTo } from './straightTo.ts'
 import './choose.css'
 
+type Leave = ReturnType<typeof createAuthApi>['leaving']
+type Leaver = Awaited<ReturnType<Leave>>
+type Leaving = Parameters<Parameters<Leave>[0]['show']>[0]
+type Known = ComponentProps<typeof LeavingDialog>['known']
+type SignOut = Pick<ReturnType<typeof createAuthApi>, 'signOut' | 'behind'>
 type Answer = Awaited<ReturnType<ReturnType<typeof createAuthApi>['session']>>
 type Workspace = { slug: string; name: string }
 type Session = { account: { id: string }; workspace: Workspace | null }
 type Ready = { account: string; workspace: Workspace; last: string | null }
 type Access = { enabled: boolean; mayEnable: boolean; mayBuild: boolean }
 
-export type ChooseEnv = {
+export type ChooseEnv = SignOut & {
   session: () => Promise<Answer>
   factory: () => Promise<Answer>
   slug: () => string
@@ -22,6 +27,8 @@ export type ChooseEnv = {
   show: (path: string) => void
   leave: (path: string) => void
   back: () => void
+  again: () => void
+  leaving: Leave
 }
 
 const api = createAuthApi()
@@ -33,10 +40,19 @@ const browser: ChooseEnv = {
   show: path => history.replaceState(null, '', path),
   leave: path => location.replace(path),
   back: () => history.back(),
+  again: () => location.reload(),
+  signOut: api.signOut,
+  behind: api.behind,
+  leaving: api.leaving,
 }
 
 const OPEN: Access = { enabled: true, mayEnable: true, mayBuild: true }
 const FACTORY_WAIT_MS = 1500
+const WARM_AFTER_MS = 1000
+const LOADS_WITHIN_MS = 3000
+const ANOTHER_ACCOUNT = 409
+const question = () => import('../leaving/Leaving.tsx').then(m => ({ default: m.LeavingDialog }))
+const LeavingDialog = lazy(question)
 const STEPS: Partial<Record<string, number>> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }
 
 function useChoose(env: ChooseEnv, apps: readonly AppLink[]) {
@@ -86,13 +102,50 @@ function useChoose(env: ChooseEnv, apps: readonly AppLink[]) {
   return { ready, factory, failed, tries, retry: () => setTries(n => n + 1) }
 }
 
+function useLogOut(env: ChooseEnv, known: string | undefined) {
+  const [leaving, setLeaving] = useState<Leaving>(null)
+  const [names, setNames] = useState<Known>(undefined)
+  const [stuck, setStuck] = useState(false)
+  const leaver = useRef<Promise<Leaver> | null>(null)
+  const open = (account: string) => (leaver.current ??= Promise.all([env.leaving({ account, show: setLeaving, known: records => setNames({ documents: [], issues: [], projects: [], ...records } as Known), leave: env.leave, again: env.again, behind: env.behind, failed: () => setStuck(true) }), question()]).then(([there]) => there))
+  const warm = useRef(open)
+  warm.current = open
+  useEffect(() => {
+    if (!known) return
+    const timer = setTimeout(() => void warm.current(known).then(there => there.warm()).catch(() => { leaver.current = null }), WARM_AFTER_MS)
+    return () => clearTimeout(timer)
+  }, [known])
+
+  async function load(): Promise<Leaver | null> {
+    const answer = known ? null : await env.session()
+    const account = known ?? (answer?.ok ? (answer.data as Session | null)?.account.id : null)
+    return account ? open(account) : null
+  }
+  async function outUnasked() {
+    const answer = known ? await env.signOut(known) : null
+    if (answer?.status === ANOTHER_ACCOUNT) return env.again()
+    if (answer && !answer.ok) return setStuck(true)
+    env.behind()
+    env.leave(answer ? '/login?here' : '/logout')
+  }
+  const press = async () => {
+    setStuck(false)
+    const there = await Promise.race([load().catch(() => null), new Promise<null>(resolve => setTimeout(resolve, LOADS_WITHIN_MS, null))])
+    if (there) await there.press().catch(() => setStuck(true))
+    else await outUnasked()
+  }
+  const answer = (step: 'stay' | 'lose') => void leaver.current?.then(there => there[step]())
+  return { leaving, names, stuck, press, answer }
+}
+
 const focusIfFree = (element: HTMLElement | null | undefined) => {
   if (document.activeElement === document.body) element?.focus()
 }
 
 export function Choose({ env = browser, apps = APPS }: { env?: ChooseEnv; apps?: readonly AppLink[] }) {
   const { ready, factory, failed, tries, retry } = useChoose(env, apps)
-  useHotkey('escape', env.back, { enabled: env.fromMenu() })
+  const { leaving, names, stuck, press, answer } = useLogOut(env, ready?.account)
+  useHotkey('escape', env.back, { enabled: env.fromMenu() && !leaving })
   return (
     <DesignSystemProvider>
       <main className="choose" data-chosen-from={ready?.workspace.slug}>
@@ -110,11 +163,13 @@ export function Choose({ env = browser, apps = APPS }: { env?: ChooseEnv; apps?:
               </Inline>
             )}
           </div>
+          {stuck && <Text as="p" role="alert" size="md" weight="regular">Logging out didn’t work. Try again.</Text>}
           <Inline as="footer" gap={1}>
             <Button kind="ghost" size="lg" href={docsUrl('home')}>Help</Button>
-            <Button kind="ghost" size="lg" href="/logout" onClick={() => { if (ready) forgetLastApp(ready.account) }}>Log out</Button>
+            <Button kind="ghost" size="lg" onClick={() => void press()}>Log out</Button>
           </Inline>
         </div>
+        {leaving && <Suspense><LeavingDialog leaving={leaving} {...(names && { known: names })} onStay={() => answer('stay')} onLose={() => answer('lose')} /></Suspense>}
       </main>
     </DesignSystemProvider>
   )

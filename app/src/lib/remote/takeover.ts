@@ -1,9 +1,10 @@
 import { LEFT_PREFIX, ASIDE, MOST_ASIDE, documentPlaces, readPlace } from './documents.ts'
-import { LEFT_MARK, TAKEN_PREFIX, VALID, readDraft, writeDraft } from './drafts.ts'
+import { LEFT_MARK, ONE_WRITER, keysOf, whenAlone } from './device.ts'
+import { TAKEN_PREFIX, VALID, readDraft, writeDraft } from './drafts.ts'
 import type { DraftStorage, DraftStore, Slice } from './drafts.ts'
-import { ONE_WRITER, keysOf } from './device.ts'
-import { FORMAT, KEPT_PREFIX, isKept } from './kept.ts'
+import { FORMAT, KEPT_PREFIX, SLICES, asideOf, isKept, isOwn, isUnread, putText } from './stored.ts'
 import type { Data } from './records.ts'
+import type { TabLocks } from './tabs.ts'
 import { isData, same } from './records.ts'
 
 type Question = { type: 'list' | 'confirm' | 'forget'; account: string; app?: string; places?: string[] }
@@ -58,8 +59,6 @@ const partsOf = (place: unknown): string[] | null => {
   const parts = typeof place === 'string' ? parsed(place) : null
   return Array.isArray(parts) && parts.every(part => typeof part === 'string') ? parts : null
 }
-
-const wholeChange = (value: unknown): boolean => isKept(value) && (value.follow === undefined || (Array.isArray(value.follow) && value.follow.every(wholeChange)))
 
 function takenNotes(storage: DraftStorage, account: string, at: string) {
   const before = TAKEN_PREFIX + account + (at && `@${at}`)
@@ -180,10 +179,11 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
   }
 
   function change(tab: string, value: unknown): boolean {
-    if (running() || !wholeChange(value)) return false
+    if (running() || !isKept(value)) return false
     const key = `${KEPT_PREFIX}${account}.${tab}`
     const saved = parsed(storage.getItem(key))
-    const changes: unknown[] = isData(saved) && Array.isArray(saved['changes']) ? saved['changes'] : []
+    if (storage.getItem(key) !== null && !(isData(saved) && saved['format'] === FORMAT && Array.isArray(saved['changes']))) return false
+    const changes: unknown[] = isData(saved) ? (saved['changes'] as unknown[]) : []
     if (changes.some(one => isData(one) && one['id'] === (value as Data)['id'])) return true
     return keep(key, { format: FORMAT, changes: [...changes, value] })
   }
@@ -248,15 +248,38 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
   return inTurn(work)
 }
 
+const PRINT = /^(?:\d+\.){3}/
+
+export function putBack(storage: DraftStorage, account: string): void {
+  const beside = asideOf(account)
+  for (const key of keysOf(storage)) {
+    const place = key.startsWith(beside) ? key.slice(beside.length).replace(PRINT, '') : ''
+    const slice = SLICES.find(slice => place.startsWith(`${slice}.`))
+    const saved = parsed(storage.getItem(key))
+    if (!slice || !isOwn(saved, slice)) continue
+    const id = place.slice(slice.length + 1)
+    const value = saved[slice]?.[id]
+    if (isUnread(slice, value)) continue
+    const here = readDraft(storage, account, slice, id)
+    const all = !VALID[slice](value) || same(here, value) ? here : here === undefined ? value : slice === 'composerDrafts' && PLAIN.test(id) && !isData(parsed(String(value))) && !isData(parsed(String(here))) ? joined(String(value), String(here)) : null
+    if (all === null || (all !== here && writeDraft(storage, account, slice, id, all, undefined, key) !== true)) continue
+    storage.removeItem(key)
+  }
+}
+
+const BACK_WITHIN_MS = 1000
+
+export const putBackAlone = (storage: DraftStorage, account: string, tab: string, locks: TabLocks | null) => whenAlone(account, tab, locks, () => putBack(storage, account), AbortSignal.timeout(BACK_WITHIN_MS))
+
 export type Handover = {
   left(except?: readonly string[]): { collection: string; id: string; stuck: boolean }[]
   took(at: string, place: string, text: string): Promise<boolean>
-  bring(options: Pick<TakeoverOptions, 'account' | 'storage' | 'running' | 'pause' | 'locks'>): Promise<{ settled: Promise<unknown> }>
+  bring(options: Pick<TakeoverOptions, 'account' | 'storage' | 'running' | 'pause' | 'locks'> & { only?: 'late' }): Promise<{ settled: Promise<unknown> }>
   freed(state: { composerDrafts?: Data; issueDrafts?: Data }): boolean
   forget(account: string, storage: DraftStorage | null): Promise<void>
 }
 
-export type Place = { at: string; ask: Ask }
+export type Place = { at: string; ask: Ask; late?: boolean }
 
 export function handover(others: readonly Place[], app = ''): Handover {
   const left = new Map<string, string[]>()
@@ -272,7 +295,8 @@ export function handover(others: readonly Place[], app = ''): Handover {
       takenAt = at => takenNotes(options.storage, options.account, at)
       const failed = () => console.warn('takeover.failed')
       const settling: Promise<void>[] = []
-      for (const { at, ask } of others) {
+      for (const { at, ask, late = false } of others) {
+        if (late ? !options.running?.() : options.only === 'late') continue
         await takeOver({ ...options, app, at, ask }).then(taken => {
           left.set(at, taken.left)
           for (const place of taken.busy) busy.add(place)

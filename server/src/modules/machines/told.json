@@ -174,7 +174,8 @@
       "grant": "the one-time permission Legan gave for the build",
       "session": "a random id for the build",
       "address": "From the computer that builds, its own Tailscale address",
-      "signedIn": "how Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires"
+      "signedIn": "how Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires",
+      "unasked": "that the runner couldn't check one of them"
     }
   },
   "grants.ts sessionBody": {
@@ -237,6 +238,7 @@
       "checks": "each check with its command, result and log",
       "touched": "the tests the build touched",
       "without": "how your tests did without the change",
+      "fits": "whether the build conflicts with the default branch",
       "packages": "which lists of packages changed"
     }
   },
@@ -279,6 +281,33 @@
       "result": "how your tests did without the change",
       "log": "how your tests did without the change",
       "note": "how your tests did without the change"
+    }
+  },
+  "../runs/work.ts fitting": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "answer": "whether the build conflicts with the default branch",
+      "branch": "that branch's name",
+      "commit": "its commit"
+    }
+  },
+  "../runs/work.ts conflicting": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "answer": "whether the build conflicts with the default branch",
+      "branch": "that branch's name",
+      "commit": "its commit",
+      "files": "the names of the files",
+      "more": "the names of the files"
+    }
+  },
+  "../runs/work.ts notCompared": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "answer": "whether the build conflicts with the default branch",
+      "branch": "that branch's name",
+      "commit": "its commit",
+      "why": "whether the build conflicts with the default branch"
     }
   },
   "../runs/work.ts changedLists": {
@@ -344,6 +373,26 @@
       "lost": "newest commit and state"
     }
   },
+  "../runs/work.ts planItem": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "case": "one for each test case",
+      "command": "The commands it chose",
+      "expected": "what it expects",
+      "why": "why it chose none"
+    }
+  },
+  "../runs/work.ts ranCase": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "case": "for each command",
+      "command": "for each command",
+      "exitCode": "its exit code",
+      "durationMs": "how long it took",
+      "log": "what it printed",
+      "blocked": "why it couldn't run"
+    }
+  },
   "../runs/index.ts EVENT_TYPES": {
     "page": "your-computer/what-runs-where",
     "says": {
@@ -354,6 +403,8 @@
       "textDelta": "What the agent writes in reply",
       "writeDelta": "the text of files as it writes them",
       "plan": "its plan",
+      "testPlan": "saves them before the first one runs",
+      "testResult": "Then for each command its exit code",
       "done": "the final answer",
       "failed": "what went wrong",
       "stopped": "The work ends",

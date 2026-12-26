@@ -308,7 +308,7 @@ export async function removeHub(home, options) {
   return had
 }
 
-export async function hubLoop({ home, store, log, againMs = AGAIN_MS, endMs, killMs }) {
+export async function hubLoop({ home, store, log, againMs = AGAIN_MS, endMs, killMs, endEarlier = endLeft }) {
   const ending = new AbortController()
   let child = null
   const end = () => {
@@ -330,7 +330,7 @@ export async function hubLoop({ home, store, log, againMs = AGAIN_MS, endMs, kil
     }
   }
   try {
-    for (let stuck; !ending.signal.aborted && (stuck = await endLeft([store.loop()].filter(Boolean), endMs, killMs));) {
+    for (let stuck; !ending.signal.aborted && (stuck = await endEarlier([store.loop()].filter(Boolean), endMs, killMs));) {
       log(`An earlier hub can’t be ended (process ${stuck.pid}). Legan tries again in ${againMs / 1000} seconds.`)
       await sleep(againMs, null, { signal: ending.signal }).catch(() => {})
     }

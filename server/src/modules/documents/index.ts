@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import type { Block } from '../../../../shared/index.ts'
-import { HttpError, parseId, whole, type AccountId, type Env, type MachineId, type Module, type Queryable } from '../../platform/index.ts'
+import { parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Outbox, type Queryable, type RunId } from '../../platform/index.ts'
 import { decks } from '../decks/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -12,7 +12,8 @@ import { SETTLED_TOPIC, createAgentWork, toldOutside, type AgentOutcome } from '
 import { CHECKS_FILE } from './checks.ts'
 import { contentDisposition, createExporter } from './exporting.ts'
 import type { ExportedFile } from './files.ts'
-import { ConvertError, readReport, writeReport } from './convert.ts'
+import { ConvertError, messageDeadline, readReport, writeReport } from './convert.ts'
+import { BUSY, LOST } from './files.ts'
 import type { DocumentBody } from './model.ts'
 import { createSamples } from './samples.ts'
 import { checkTool, toolsFor } from './tools.ts'
@@ -27,17 +28,20 @@ export { READ_BACK_FILES, type AgentOutcome } from './agent.ts'
 export type { ExportedFile }
 
 export type DocumentsHandle = {
-  exportFor(accountId: AccountId, documentId: string, version?: number | null): Promise<(ExportedFile & { outside: boolean }) | null>
+  exportFor(accountId: AccountId, documentId: string, version?: number | null, until?: number, format?: 'pdf'): Promise<(ExportedFile & { outside: boolean }) | null>
+  messageDeadline(): number
   agentOutcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
+  resultTries(accountId: AccountId, runId: string): ReturnType<Outbox['tries']>
   toldOutside(text: string): string
   toolsFor(came: ReadonlyArray<'thread' | 'file'>): string[]
   markdown(body: Block[]): Promise<string>
   dayFrom(read: (accountId: AccountId) => Promise<string>): void
   unjudged(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<string[]>
-  blocks(markdown: string, previous: Block[]): Promise<{ ok: true; body: Block[] } | { ok: false; problems: string[] }>
+  blocks(markdown: string, previous: Block[], until?: number): Promise<{ ok: true; body: Block[] } | { ok: false; problems: string[] }>
 }
 
 const MAX_SAVE_BODY = 2_000_000
+const MAX_ASK_BODY = 1_000_000
 
 const recordId = z.string().regex(/^(?!\s)\P{Cc}{1,128}$/u)
 const requestId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,100}$/)
@@ -73,13 +77,14 @@ function versionParam(c: Context<Env>): number {
   return n
 }
 
-const blocks: DocumentsHandle['blocks'] = async (markdown, previous) => {
+const blocks: DocumentsHandle['blocks'] = async (markdown, previous, until) => {
   try {
-    const read = await readReport(markdown, previous as DocumentBody, null)
+    const read = await readReport(markdown, previous as DocumentBody, null, until === undefined ? { line: 'starts' } : { line: 'results', until })
     if (!read.ok) return { ok: false, problems: read.problems.map(item => item.message) }
     const known = new Map(previous.map(block => [block.id, block]))
     return { ok: true, body: read.value.map(block => known.get(block.id) ?? (block as Block)) }
   } catch (error) {
+    if (error instanceof ConvertError && (error.reason === BUSY || error.reason === LOST)) return { ok: false, problems: ['Legan could not read the text just now. Try again.'] }
     if (error instanceof ConvertError) return { ok: false, problems: ['The text is too long or too complex to read. Make it shorter or simpler.'] }
     throw error
   }
@@ -100,7 +105,7 @@ export const documents: Module<DocumentsHandle> = {
     const wroteOutside = judgeOf(platform, records, stored, agentRuns)
     const store = createStore(platform, records, wroteOutside, behind)
     accounts.onWorkspaceCreated(createSamples(records, store, platform.clock))
-    const { judgeAll } = createJudging(platform, records, wroteOutside)
+    const { judgeAll } = createJudging(platform, records, judgeOf(platform, records, stored, agentRuns, { line: 'background' }))
     const judge = () => judgeAll().catch((error: unknown) => platform.log.warn('documents.judging_failed', { error }))
     void judge()
     platform.every(JUDGE_EVERY_MS, judge)
@@ -112,7 +117,7 @@ export const documents: Module<DocumentsHandle> = {
     const work = createAgentWork(platform, store, records, stored, agentRuns, engine, behind, known)
     const editSlides = createSlideEdits(platform.db, store, engine)
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[1] } }) => ({ rev: doc.rev, ...(await engine.paint(`doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
-    const exportFor = createExporter(store, records, engine, platform.clock, platform.db)
+    const exportFor = createExporter(store, records, engine, platform.clock, platform.db, platform.log)
     platform.outbox.on(SETTLED_TOPIC, work.onSettled)
     agentRuns.promptRules(work.promptRules)
     agentRuns.handed(async (accountId, runIds, tx) => (await tx.query<{ run: string; id: string }>('select run_id as run, document_id as id from documents_runs where account_id = $1 and run_id = any($2)', [accountId, runIds])).rows)
@@ -124,15 +129,14 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults()
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null) => exportFor(accountId, documentId, { version, sharedOnly: true }), agentOutcome: (accountId, runId) => work.outcome(accountId, runId), toldOutside, toolsFor, markdown: body => writeReport(body as DocumentBody), unjudged: store.versions.unjudged, blocks, dayFrom: read => { dayOf = read } }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline(), format) => exportFor(accountId, documentId, { version, format, sharedOnly: true, turn: { line: 'results', until } }), messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), resultTries: async (accountId, runId) => ((await agentRuns.get(accountId, runId as RunId)) ? platform.outbox.tries(SETTLED_TOPIC, runId) : null), toldOutside, toolsFor, markdown: body => writeReport(body as DocumentBody, { line: 'starts' }), unjudged: store.versions.unjudged, blocks, dayFrom: read => { dayOf = read } }
 
     return {
       ...handle,
       routes(app) {
-        app.post('/documents/:id/save', async c => {
+        app.post('/documents/:id/save', takesUpTo(MAX_SAVE_BODY, 'This document is too large to save. Split it into two documents.'), async c => {
           const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
-          if (Number(c.req.header('content-length') ?? 0) > MAX_SAVE_BODY) throw new HttpError(413, 'too_large', 'This document is too large to save. Split it into two documents.')
           const body = saveBody.parse(await c.req.json())
           return c.json(await store.save(accountId, id, accountId, body))
         })
@@ -156,10 +160,9 @@ export const documents: Module<DocumentsHandle> = {
           c.header('cache-control', 'no-store')
           return c.json(await slidesOf(accountId, { ...doc, content: doc.content }))
         })
-        app.post('/documents/:id/slides/edit', async c => {
+        app.post('/documents/:id/slides/edit', takesUpTo(MAX_SAVE_BODY, 'This change is too large for a slide.'), async c => {
           const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
-          if (Number(c.req.header('content-length') ?? 0) > MAX_SAVE_BODY) throw new HttpError(413, 'too_large', 'This change is too large for a slide.')
           const { status, doc } = await editSlides(accountId, id, slideEditBody.parse(await c.req.json()))
           return c.json({ status, deck: await slidesOf(accountId, doc) })
         })
@@ -179,7 +182,7 @@ export const documents: Module<DocumentsHandle> = {
           const body = restoreBody.parse(await c.req.json())
           return c.json(await store.restore(accountId, id, n, accountId, body.requestId))
         })
-        app.post('/documents/:id/ask', async c => {
+        app.post('/documents/:id/ask', takesUpTo(MAX_ASK_BODY), async c => {
           const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
           const body = askBody.parse(whole(await c.req.json()))
@@ -188,7 +191,7 @@ export const documents: Module<DocumentsHandle> = {
         })
         app.get('/documents/:id/export', async c => {
           const accountId = await accounts.requireAccount(c)
-          const file = await exportFor(accountId, documentParam(c), { nameProject: true, format: c.req.query('format') === 'pdf' ? 'pdf' : undefined })
+          const file = await exportFor(accountId, documentParam(c), { nameProject: true, format: c.req.query('format') === 'pdf' ? 'pdf' : undefined, turn: { account: accountId, signal: c.req.raw.signal } })
           if (!file) throw notFound()
           return new Response(new Blob([file.bytes as Uint8Array<ArrayBuffer>]), {
             headers: {
@@ -196,6 +199,7 @@ export const documents: Module<DocumentsHandle> = {
               'content-length': String(file.bytes.byteLength),
               'content-disposition': contentDisposition(file.fileName),
               'cache-control': 'no-store',
+              'x-content-type-options': 'nosniff',
             },
           })
         })

@@ -33,6 +33,13 @@ test('a computer or account reason names it and carries its own way out', () => 
   assert.equal(failureOf(attempt('failed', 'tree_too_large'))?.title, 'client-portal is too large to send to Workstation')
 })
 
+test('an account nobody could check or name is not called signed out or somebody else’s, and says what to do when it happens again', () => {
+  const codex = (reason: string) => ({ ...attempt('failed', reason, 'The computer’s own sentence.'), target: { ...target, agent: 'codex' as const } })
+  assert.deepEqual(failureOf(codex('account_unasked')), { title: 'Legan couldn’t check which account Codex uses on Workstation', text: 'Build again. If it happens again, check that Codex starts on Workstation.', about: 'm2', blocks: 'account_unasked' })
+  assert.deepEqual(failureOf(codex('account_unnamed')), { title: 'Codex on Workstation didn’t say which account it uses', text: 'Legan builds only with the account you chose. Build again. If it happens again, sign in on Workstation with this command.', command: '~/.legan/bin/legan account login codex', about: 'm2', blocks: 'account_unnamed' })
+  assert.equal(failureOf(codex('account_changed'))?.title, 'A different person signed in to Codex on Workstation')
+})
+
 test('a build stopped at a plan’s limit says which limit and keeps the program’s own text', () => {
   const past = { window: 'five_hour', resetsAt: '2020-01-05T10:00:00.000Z' }
   const failure = failureOf({ ...attempt('failed', 'plan_limit', 'Claude usage limit reached.'), limit: past })

@@ -22,12 +22,23 @@ import { tailnetOf } from '../tailscale.mjs'
 import { HOURS, clockIn, ownClock, within } from './clock.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { fakeBackend } from './fake-backend.mjs'
-import { eventually, pair, sleep } from './harness.mjs'
+import { WIDE, eventually, pair, sleep } from './harness.mjs'
 import { WITH_ME, ask, begin, bytesOf, standInProvider } from './hub-provider.mjs'
+import { ciOnly } from './real-processes.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
+const CI_ONLY = ciOnly(POSIX)
 const alive = pid => !!startOfLiving(pid)
+
+async function earlier(t, onTerm = '{}') {
+  const child = spawn(process.execPath, ['-e', `process.on("SIGTERM", () => ${onTerm}); console.log("up"); setInterval(() => {}, 1000)`], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+  t.after(() => child.kill('SIGKILL'))
+  let up = false
+  child.stdout.once('data', () => { up = true })
+  await eventually(() => up, 'the program in the place of an earlier hub', undefined, { during: once(child, 'exit') })
+  return child
+}
 const OTHERS = process.platform === 'linux' && existsSync('/proc/2') && process.getuid() !== 0
 const KEY = 'sk-planted-provider-key-0123456789abcdef'
 
@@ -79,7 +90,10 @@ async function desk(t, { hub = true, tailscale = status() } = {}) {
     child.stderr.on('data', chunk => { said += chunk })
     child.stdin.on('error', () => {})
     child.stdin.end(input)
-    const [code] = await once(child, 'close')
+    const [code] = await within(3 * WIDE, once(child, 'close'), `legan hub ${args.join(' ')}`).catch(error => {
+      child.kill('SIGKILL')
+      throw new Error(`${error.message}. It said: ${said}`)
+    })
     return { code, said }
   }
   t.after(async () => {
@@ -358,13 +372,14 @@ test('pairing with another account stops a running hub first, lets an open answe
   const child = spawn(process.execPath, [CLI, 'pair', here.backend.pairingCode(), '--server', here.backend.url, '--name', 'Again'], { env: { ...process.env, ...here.env } })
   let said = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { said += chunk })
+  t.after(() => child.kill('SIGKILL'))
   const closed = once(child, 'close')
   await eventually(() => /up to 30 seconds/.test(said), 'the words about open answers')
   await eventually(() => /takes no new requests/.test(here.log()), 'the hub to stop')
   assert.equal(here.home.readConfig().token, here.token)
   held.resolve()
   assert.deepEqual(JSON.parse((await open).body), { done: true })
-  assert.equal((await closed)[0], 0, said)
+  assert.equal((await within(3 * WIDE, closed, 'the pairing'))[0], 0, said)
   assert.equal(alive(pid), false)
   assert.notEqual(here.home.readConfig().token, here.token)
   assert.match(said, /deleted the hub on this computer/)
@@ -372,7 +387,7 @@ test('pairing with another account stops a running hub first, lets an open answe
   await assert.rejects(ask(port, message(key)))
 })
 
-test('a number and a port that others have now are not a hub', POSIX, async t => {
+test('a number and a port that others have now are not a hub', CI_ONLY, async t => {
   const here = await desk(t)
   const other = createServer().listen(0, '127.0.0.1')
   t.after(() => other.close())
@@ -420,9 +435,7 @@ test('a hub that waits for Tailscale is one hub that on, status and off know', P
 test('a hub that is stopped while it still waits for the one before it leaves cleanly and never opens its door', POSIX, async t => {
   const here = await desk(t)
   here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
-  const slow = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => setTimeout(() => process.exit(), 1500)); console.log("up"); setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
-  t.after(() => slow.kill('SIGKILL'))
-  await once(slow.stdout, 'data')
+  const slow = await earlier(t, 'setTimeout(() => process.exit(), 1500)')
   here.store.setLive({ pid: slow.pid, started: await bornAt(slow.pid), address: null })
   const hub = here.cli(['service'])
   await eventually(() => here.store.live().pid !== slow.pid, 'the new hub to write itself down')
@@ -435,9 +448,7 @@ test('a hub that is stopped while it still waits for the one before it leaves cl
 test('a hub opens only when all the ones before it are gone', POSIX, async t => {
   const here = await desk(t)
   here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
-  const slow = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); console.log("up"); setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
-  t.after(() => slow.kill('SIGKILL'))
-  await once(slow.stdout, 'data')
+  const slow = await earlier(t)
   here.store.setLive({ ...await recordOf(slow.pid), address: null })
   for (let last = slow.pid, round = 0; round < 2; round++) {
     const hub = here.cli(['service'])
@@ -460,9 +471,7 @@ test('a hub opens only when all the ones before it are gone', POSIX, async t => 
 test('two hubs that wait for the same one before them start one after the other', POSIX, async t => {
   const here = await desk(t)
   here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
-  const slow = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); console.log("up"); setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
-  t.after(() => slow.kill('SIGKILL'))
-  await once(slow.stdout, 'data')
+  const slow = await earlier(t)
   here.store.setLive({ ...await recordOf(slow.pid), address: null })
   const hubs = [here.cli(['service']), here.cli(['service'])]
   await sleep(2000)
@@ -527,7 +536,7 @@ describe('one hub at a time, side by side', { concurrency: 2 }, () => {
 })
 
 for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
-  test(`off waits as long as it says, whatever the clock does (${name})`, POSIX, async t => {
+  test(`off waits as long as it says, whatever the clock does (${name})`, CI_ONLY, async t => {
     const here = await desk(t)
     const setClock = ownClock(t)
     const provider = await standInProvider(t, async (_, res) => { await sleep(1500); res.end('{"done":true}') })
@@ -574,7 +583,7 @@ for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
   })
 }
 
-test('a hub that can’t be ended keeps the next one from starting, and status says so', { skip: !OTHERS && 'needs a process of another user' }, async t => {
+test('a hub that can’t be ended keeps the next one from starting, and status says so', ciOnly({ skip: !OTHERS && 'needs a process of another user' }), async t => {
   const here = await desk(t)
   here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
   const theirs = await recordOf(2)
@@ -607,9 +616,7 @@ test('a hub says what it waits for, and opens only while it is wanted and is the
     const here = await desk(t)
     here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
     const begin = async () => {
-      const child = spawn(process.execPath, ['-e', 'process.on("SIGTERM", () => {}); console.log("up"); setInterval(() => {}, 1000)'], { env: { ...process.env, NODE_OPTIONS: WITH_ME } })
-      t.after(() => child.kill('SIGKILL'))
-      await once(child.stdout, 'data')
+      const child = await earlier(t)
       return { child, record: await recordOf(child.pid) }
     }
     const [slow, other] = [await begin(), await begin()]

@@ -45,7 +45,15 @@ test('only an address the person wrote, as a whole, or one of Legan stays', () =
 test('a title loses an address whole, also one across the place where the title is cut', () => {
   const start = 'a'.repeat(105)
   assert.equal(safeTitle(`${start} https://evil.example/one/two?three=four, now`), `${start} [link], now`)
-  assert.equal(safeTitle(`${start} https://evil.example/one/two?three=four, and then more`), `${start} [link], and t…`)
+  assert.equal(safeTitle(`${start} https://evil.example/one/two?three=four, and then more`), `${start} [link], and…`)
+})
+
+test('a title is read from its start, up to a whole word', () => {
+  assert.equal(safeTitle('kế hoạch '.repeat(1_000)), `${'kế hoạch '.repeat(13)}kế…`)
+  assert.equal(safeTitle(`  Plan${' '.repeat(5_000)}`), 'Plan')
+  assert.equal(safeTitle('👋'.repeat(3_000)), `${'👋'.repeat(59)}…`)
+  assert.equal(safeTitle(`Fix https://evil.example/${'a'.repeat(900)} please`), 'Fix [link] please')
+  assert.equal(safeTitle(`${HIDDEN.repeat(990)} evil.example is next`), '…')
 })
 
 test('file names, numbers and joined sentences are not addresses', () => {

@@ -4,10 +4,11 @@ layer: design
 public:
   runtime: [index.ts]
   signin: [signin.ts]
+  dialog: [dialog.ts]
   commands: [commandMenu.ts]
   outline: [components/navigation/PageOutline/outline/watchSections.ts]
   boot: [frameSizes.ts]
   docs: [docs/Composition.tsx, docs/Guide.tsx, docs/Specimens.tsx]
   tooling: [foundations/brand.ts, foundations/motion.ts, icons/icons.ts, tokens/contrast.ts, tokens/palette.ts]
-  testing: [testing/clock.ts, testing/motion.ts, testing/toolbar.ts]
+  testing: [testing/backToTop.ts, testing/clock.ts, testing/motion.ts, testing/toolbar.ts, testing/unsent.ts]
 dependencies: []

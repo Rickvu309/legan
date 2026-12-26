@@ -6,6 +6,7 @@ import { createFilm } from './film.mjs'
 import { createLook } from './look.mjs'
 import { BOX, drawScript, layout, measureScript, notesOf, REMOVE, SCENE, svgOf, widthOfFrom, widthsFor } from './annotate.mjs'
 import { downloadsIn, freshDownload } from './downloads.mjs'
+import { readForward } from './forward.mjs'
 import { client } from './session.mjs'
 import { serverSnapshot } from './snapshot.mjs'
 import { accountRunner, runnerBack, runnerLose, runnerRoot, runnerUp } from './runners.mjs'
@@ -40,6 +41,7 @@ const shiftedClock = ms => `(() => {
 export const APP_READY = '!!document.querySelector("#root .rail-ws, [data-look=factory] #root main, #root [data-chosen-from]")'
 const TEXT_LEFT = `location.pathname === '/app/unsent' && document.querySelector('main')?.dataset.state === 'signed-in'`
 const UNSENT_TEXT = `location.pathname === '/version.json' ? JSON.stringify(Object.entries(localStorage).filter(([key]) => key.startsWith('legan.drafts.'))) : ''`
+const SESSION_STATUS = `location.pathname === '/version.json' ? fetch('/api/auth/session').then(answer => answer.status) : ''`
 const WORKSPACE_COPY = `(async () => {
   if (location.pathname !== '/version.json') return ''
   const done = request => new Promise((ok, fail) => {
@@ -79,7 +81,7 @@ export function agentCallsSince(scratch, since, runner = null) {
   })).filter(call => call?.filesAtStart && call.at >= since).sort((a, b) => a.at.localeCompare(b.at))
 }
 
-export function createDriver({ page, site: home, apps = null, dir, downloads, account, control, live, saveAccount, scratch = null, agent = null, cookieFile = null, note = () => {}, timeout = 8000, downloadWait = 30_000 }) {
+export function createDriver({ page, site: home, apps = null, dir, downloads, account, control, live, saveAccount, scratch = null, agent = null, model = null, cookieFile = null, note = () => {}, timeout = 8000, downloadWait = 30_000 }) {
   const began = new Date().toISOString()
   const addresses = { site: home, ...apps }
   let site = home
@@ -102,7 +104,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
     return liveRunner
   }
   const address = which => {
-    if (!apps) throw new Error('this stack has one address; start it with node ci/verify.mjs stack up --two-addresses')
+    if (!apps) throw new Error(live ? 'this drive knows one address; name the others with --app <name>=<origin>' : 'this stack has one address; start it with node ci/verify.mjs stack up --two-addresses')
     if (!addresses[which]) throw new Error(`${which} has no address of its own on this stack: it is not open in the product list`)
     return addresses[which]
   }
@@ -130,12 +132,13 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
     if (answer.error) throw new Error(answer.error)
     return answer
   }
-  const waitFor = async (check, label, ms = timeout) => {
+  const slowRun = live || agent === 'real'
+  const waitFor = async (check, label, ms = timeout, every = 150) => {
     const end = Date.now() + ms
     for (;;) {
       if (await check()) return
       if (Date.now() > end) throw new Error(`timed out after ${ms} ms waiting for ${label}`)
-      await page.sleep(150)
+      await page.sleep(every)
     }
   }
   const namesOnScreen = async () => {
@@ -305,8 +308,9 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
     await waitFor(async () => !(answer = await look()).waiting, `a new ${what}`, Math.max(timeout, 30_000))
     const { subject, links } = answer
     return { answer, take: at => {
-      const strays = links.filter(found => new URL(found).origin !== address(at))
-      if (!links.length || strays.length) throw new Error(`"${subject}" ${links.length ? `links to ${[...new Set(strays.map(found => new URL(found).origin))].join(', ')}` : 'has no link to Legan'}, not to ${address(at)}`)
+      const wanted = at === 'site' ? home : address(at)
+      const strays = links.filter(found => new URL(found).origin !== wanted)
+      if (!links.length || strays.length) throw new Error(`"${subject}" ${links.length ? `links to ${[...new Set(strays.map(found => new URL(found).origin))].join(', ')}` : 'has no link to Legan'}, not to ${wanted}`)
       link = links[0]
       return { picked: `"${subject}" links to ${new URL(link).origin}${new URL(link).pathname}` }
     } }
@@ -346,7 +350,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
   const run = async step => {
     picked = ''
     const out = await act(step)
-    if (apps && !['signed-out', 'mail-later'].includes(step.verb)) for (const origin of Object.values(addresses)) {
+    if (apps && !['signed-out', 'asks-for-sign-in', 'mail-later'].includes(step.verb)) for (const origin of Object.values(addresses)) {
       const token = await page.session(origin)
       if (token) sessions.set(origin, token)
     }
@@ -359,10 +363,22 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
   }
 
   const codeInDialog = async () => {
-    const command = await page.js('[...document.querySelectorAll("[role=dialog] pre, [role=dialog] code, [role=dialog] input, [role=dialog] textarea")].map(e => e.value || e.innerText || "").find(t => t.includes("LEGAN_CODE=")) || ""')
-    const code = /LEGAN_CODE=([A-Z0-9]+)/.exec(command)?.[1]
-    if (!code) throw new Error('no LEGAN_CODE in the open dialog; open Add computer first')
+    let code = null
+    await waitFor(async () => {
+      const command = await page.js('[...document.querySelectorAll("[role=dialog] pre, [role=dialog] code, [role=dialog] input, [role=dialog] textarea")].map(e => e.value || e.innerText || "").find(t => t.includes("LEGAN_CODE=")) || ""')
+      code = /LEGAN_CODE=([A-Z0-9]+)/.exec(command)?.[1]
+      return !!code
+    }, 'the code').catch(() => { throw new Error('no LEGAN_CODE in the open dialog; open Add computer first') })
     return code
+  }
+
+  const heldAt = at => {
+    if (!sessions.has(at)) throw new Error(`the drive never saw the browser signed in at ${at}, so this proves nothing`)
+    return sessions.get(at)
+  }
+  const refusedAt = async (at, held) => {
+    const { status } = await client(at, held).json('GET', '/auth/session')
+    if (status !== 401) throw new Error(`the server still answers ${status} to the session the browser held at ${at}`)
   }
 
   const act = async step => {
@@ -393,12 +409,19 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       case 'mail-later': return ask('/mail/later', { to: step.email ?? mine('mail-later') })
       case 'signed-out': {
         const at = address(step.at)
-        if (!sessions.has(at)) throw new Error(`the drive never saw the browser signed in at ${at}, so this proves nothing`)
+        const held = heldAt(at)
         await waitFor(async () => !(await page.session(at)), `the browser to hold no session for ${at}`)
         if (!(await page.signedOutAt(at))) throw new Error(`the browser holds no time of the logout for ${at}`)
-        const { status } = await client(at, sessions.get(at)).json('GET', '/auth/session')
-        if (status !== 401) throw new Error(`the server still answers ${status} to the session the browser held at ${at}`)
-        return
+        return refusedAt(at, held)
+      }
+      case 'asks-for-sign-in': {
+        const at = address(step.at)
+        const held = heldAt(at)
+        let status = ''
+        await page.peek(at, SESSION_STATUS, read => waitFor(async () => (status = await read().catch(() => '')) === 401, `the server to answer 401 when the browser asks at ${at}`)).catch(error => {
+          throw new Error(`${error.message}; the last answer was ${status || 'none'}`)
+        })
+        return refusedAt(at, held)
       }
       case 'unsent':
       case 'workspace-copy': {
@@ -483,10 +506,30 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       }
       case 'upload': await page.setFiles(step.files.map(f => resolve(f)), step.label ? `input[type=file][aria-label=${JSON.stringify(step.label)}]` : undefined); await page.quiet(); return
       case 'see': await waitFor(async () => (await page.text()).includes(step.text), `"${step.text}" on the page`); return
+      case 'see-later': {
+        const shows = async () => (await page.text()).includes(step.text)
+        for (let looks = 1; looks < 7; looks++) {
+          if (await waitFor(shows, step.text, 10_000).then(() => true, () => false)) return { picked: `after ${looks - 1} reloads` }
+          await page.cdp.send('Page.reload')
+          await page.quiet(15_000)
+        }
+        await waitFor(shows, `"${step.text}" on the page, with a reload every ten seconds`, 10_000)
+        return
+      }
       case 'see-once': {
         let times = 0
         await waitFor(async () => (times = (await page.text()).split(step.text).length - 1) === 1, `"${step.text}" once on the page`).catch(error => { throw new Error(`${error.message}; it is there ${times} times`) })
         return
+      }
+      case 'see-after': {
+        let after = null
+        await waitFor(async () => {
+          const text = await page.text()
+          const at = text.lastIndexOf(step.earlier)
+          after = at < 0 ? null : text.slice(at + step.earlier.length)
+          return after?.toLowerCase().includes(step.text.toLowerCase())
+        }, `"${step.text}" after "${step.earlier}"`).catch(error => { throw new Error(`${error.message}; ${after === null ? 'the earlier text is not there' : `after it stands "${after.trim().slice(0, 300)}"`}`) })
+        return { picked: after.trim().replace(/\s+/g, ' ').slice(0, 300) }
       }
       case 'see-no': await waitFor(async () => !(await page.text()).includes(step.text), `"${step.text}" to leave the page`); return
       case 'value': {
@@ -518,7 +561,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
             if (!Array.isArray(answer)) throw new Error(`the server copy answered ${answer.status}; is the page signed in?`)
             rows = answer.filter(r => r.collection === step.collection && (!step.fresh || changed(baseline, r)))
             return step.absent ? !rows.some(holds) : step.once ? rows.filter(holds).length === 1 : rows.some(holds)
-          }, `the server's ${step.fresh ? 'new ' : ''}${step.collection} to ${step.absent ? 'lose' : step.once ? 'hold exactly once' : 'hold'} "${words}"`, Math.max(timeout, reconnecting))
+          }, `the server's ${step.fresh ? 'new ' : ''}${step.collection} to ${step.absent ? 'lose' : step.once ? 'hold exactly once' : 'hold'} "${words}"`, Math.max(timeout, reconnecting), live ? 2000 : 150)
         } catch (error) {
           const names = rows.map(r => String(r.data?.title ?? r.data?.name ?? r.data?.state ?? '').slice(0, 60)).filter(Boolean)
           throw new Error(`${error.message}; ${rows.length} live ${step.fresh ? 'new ' : ''}${step.collection}${names.length ? `: ${names.slice(0, 8).join(' | ')}` : ''}`)
@@ -530,7 +573,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       case 'wait-run': {
         if (!runsSeen) throw new Error('wait run settled needs a page of the site opened earlier in this drive, to know which runs were there before')
         const since = runsSeen === baseline ? 'since the drive began' : 'since the last wait run settled'
-        const end = Date.now() + timeout
+        const end = Date.now() + (slowRun ? Math.max(timeout, 60_000) : timeout)
         let run = null
         let answer = null
         await waitFor(async () => {
@@ -539,10 +582,10 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
           run = answer.filter(r => r.collection === 'agentRuns' && runMoved(r)).sort((a, b) => String(a.data?.createdAt ?? '').localeCompare(String(b.data?.createdAt ?? ''))).at(-1) ?? null
           if (!run && Date.now() > end) throw new Error(`no new run was started ${since}; ${answer.filter(r => r.collection === 'agentRuns').length} older runs left alone`)
           return SETTLED_RUN.includes(run?.data?.state)
-        }, `run ${run?.id ?? '(none yet)'} to settle (last state ${run?.data?.state ?? 'none'})`, Math.max(timeout, 300_000))
+        }, `run ${run?.id ?? '(none yet)'} to settle (last state ${run?.data?.state ?? 'none'})`, Math.max(timeout, slowRun ? 900_000 : 300_000), slowRun ? 3000 : 150)
         runsSeen = revs(answer)
         for (const row of answer) if (row.collection === 'agentRuns') runStates.set(row.id, row.data?.state)
-        if (step.state && run.data.state !== step.state) throw new Error(`run ${run.id} settled ${run.data.state}, not ${step.state}${run.data.error ? `: ${String(run.data.error).slice(0, 200)}` : ''}`)
+        if (step.state && run.data.state !== step.state) throw new Error(`run ${run.id} settled ${run.data.state}, not ${step.state}${run.data.error || run.data.question ? `: ${String(run.data.error || run.data.question).slice(0, 400)}` : ''}`)
         return { state: run.data.state, run: run.id, picked: `run ${run.id} ${run.data.state}` }
       }
       case 'drawn': {
@@ -597,19 +640,33 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
           return paired
         }
         if (liveRunner) await runnerLose(liveRunner.id)
-        const up = await runnerUp({ target: { site, token: account.session, run: null, live: true }, code, computerName: step.name, standIn: agent === 'real' ? 'real' : null, alongside: true, cookieFile })
+        const up = await runnerUp({ target: { site, token: account.session, run: null, live: true }, code, computerName: step.name, standIn: agent === 'real' ? 'real' : null, model: agent === 'real' ? model : null, alongside: true, cookieFile })
         liveRunner = up
         note(`connect-computer paired throwaway runner ${up.id} as ${up.name}${up.model ? `, real Claude Code capped at --model ${up.model}` : ', stand-in agent'}; remove it with node ci/verify.mjs runner down ${up.id} --cookie-file <path>`)
         return { runner: up.id, picked: `throwaway runner ${up.id}, agents: ${up.agents.join(', ') || 'none'}` }
       }
       case 'connect-second-computer': return ask('/second', { action: 'connect', name: step.name, code: await codeInDialog() })
       case 'second-computer': return ask('/second', { action: step.action })
+      case 'hub-asked': await waitFor(async () => { const { asked, saved } = await ask('/hub'); return asked >= step.n && saved >= step.n }, `the provider behind the hub to answer ${step.n} requests, and the hub to save their count`); return
+      case 'hub-key-hidden': {
+        const { key, withKey, logs, error } = await ask('/hub-key')
+        if (error) throw new Error(error)
+        if (!withKey) throw new Error('the stand-in provider was not asked with its key yet, so nothing shows that the key is in use')
+        if (logs.length) throw new Error(`the provider's key is in ${logs.join(', ')}`)
+        if ((await page.text()).includes(key)) throw new Error("the provider's key is on the page")
+        return { picked: `${withKey} requests had the key; no log and not this page` }
+      }
+      case 'jobs-started':
       case 'agents-ran': {
-        ranBefore ??= { here: 0, there: 0 }
+        const jobs = step.verb === 'jobs-started'
+        const none = { here: 0, there: 0 }
+        ranBefore ??= { ...none, jobs: none }
+        const before = jobs ? ranBefore.jobs : ranBefore
         let ran = null
         await waitFor(async () => {
-          const now = await ask('/agents-ran')
-          ran = { here: now.here - ranBefore.here, there: now.there - ranBefore.there }
+          const answer = await ask('/agents-ran')
+          const now = jobs ? answer.jobs : answer
+          ran = { here: now.here - before.here, there: now.there - before.there }
           return ran.here === step.here && ran.there === step.there
         }, 'the agents').catch(() => { throw new Error(`since this drive began the agent ran ${ran.here} times here and ${ran.there} times there, not ${step.here} and ${step.there}`) })
         return
@@ -666,6 +723,38 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         return { status: answer.status }
       }
       case 'telegram': { const answer = await ask('/telegram/say', { text: step.text }); return { status: answer.status, result: answer.body?.status ?? null } }
+      case 'agree': {
+        if (!runsSeen) throw new Error('agree needs a page of the site opened earlier in this drive, to know which runs were there before')
+        const onPage = step.where === 'on page'
+        const asked = onPage
+          ? async () => { said = await page.js("document.querySelector('main')?.innerText.slice(-400) ?? ''"); return page.js("[...document.querySelectorAll('main button')].some(button => button.innerText.trim() === 'Do it' && !button.disabled)") }
+          : async () => { said = (await ask('/telegram')).sent.at(-1)?.text ?? ''; return said.includes('Answer yes or no.') }
+        let said = ''
+        let started = false
+        await waitFor(async () => {
+          const rows = await snapshot()
+          started = Array.isArray(rows) && rows.some(r => r.collection === 'agentRuns' && runMoved(r))
+          return started || asked()
+        }, 'the request to start work or to be asked for a yes or no', Math.max(timeout, 90_000), slowRun ? 3000 : 500).catch(error => {
+          throw new Error(`${error.message}; the last words are "${said.slice(0, 400) || 'nothing yet'}"`)
+        })
+        if (started) return { picked: 'the work started without a question' }
+        if (onPage) {
+          await page.pointer(await onScreen('button', 'Do it', timeout))
+          await page.quiet()
+        } else await ask('/telegram/say', { text: 'yes' })
+        return { picked: 'Legan asked first and got a yes' }
+      }
+      case 'telegram-reply': {
+        let answer = null
+        await waitFor(async () => !(answer = await ask('/telegram/say', { text: step.text, replyTo: step.words })).waiting, `a bot message holding "${step.words}"`, Math.max(timeout, 30_000))
+        return { status: answer.status, result: answer.body?.status ?? null }
+      }
+      case 'email-forward': {
+        if (!account.email) throw new Error('sign in first; the forward comes from the signed-in address')
+        const answer = await ask('/email', { from: account.email, ...readForward(resolve(step.file)) })
+        return { status: answer.status, result: answer.body?.status ?? null }
+      }
       case 'email': {
         if (!account.email) throw new Error('sign in first; the task email comes from the signed-in address')
         const answer = await ask('/email', { from: account.email, subject: step.subject, text: step.text })
@@ -685,7 +774,14 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       }
       case 'telegram-sent': {
         let hit = null
-        await waitFor(async () => (hit = (await ask('/telegram')).sent.find(m => m.text.includes(step.words))), `a bot message holding "${step.words}"`, Math.max(timeout, 30_000))
+        let last = null
+        await waitFor(async () => {
+          const { sent } = await ask('/telegram')
+          last = sent.at(-1)
+          return (hit = sent.find(m => m.text.includes(step.words)))
+        }, `a bot message holding "${step.words}"`, Math.max(timeout, 60_000)).catch(error => {
+          throw new Error(`${error.message}; the last one says "${last?.text.slice(0, 400) ?? 'nothing yet'}"`)
+        })
         return { picked: `${hit.method} ${hit.text.slice(0, 60)}` }
       }
       case 'note': note(step.line); return

@@ -57,6 +57,14 @@ async function takeAlbum(tx: Tx, row: ClaimRow): Promise<{ payloads: unknown[]; 
   return { payloads: rows.filter(r => r.joined_to === row.id).map(r => r.payload), continuesItemId: rows.find(r => r.item)?.item ?? null }
 }
 
+export async function stillOurs(tx: Tx, claim: InboundClaim, besideItem: string | null = null): Promise<boolean> {
+  const { rows } = await tx.query<{ id: string; ours: boolean }>(
+    'select id, (claim_token = $3 or text_deleted_at is not null) is true as ours from channels_inbound where id = $1 or (account_id = $2 and waits_for = $4) order by seq for update',
+    [claim.id, claim.accountId, claim.claimToken, besideItem],
+  )
+  return rows.some(row => row.id === claim.id && row.ours)
+}
+
 export function createQueue(platform: Platform, conversation: BotHandle): Queue {
   const { db, clock } = platform
   const domain = platform.config.channels.taskEmailDomain
@@ -114,12 +122,12 @@ export function createQueue(platform: Platform, conversation: BotHandle): Queue 
 
     async finishInbound(claim: InboundClaim, workItemId: string | null): Promise<boolean> {
       const finished = await db.tx(async tx => {
+        if (!(await stillOurs(tx, claim))) return false
         const { rowCount } = await tx.query(
           `update channels_inbound set status = 'processed', work_item_id = $3, processed_at = $4, claim_token = null, claimed_until = null
            where id = $1 and status = 'accepted' and claim_token = $2`,
           [claim.id, claim.claimToken, workItemId, clock.now()],
         )
-        if (!rowCount && !(await tx.query('select 1 from channels_inbound where id = $1 and text_deleted_at is not null', [claim.id])).rowCount) return false
         const joined = await tx.query<{ id: string }>(
           `update channels_inbound set status = case when status = 'accepted' then 'processed' else status end, work_item_id = case when status = 'accepted' then $2 else work_item_id end,
              processed_at = case when status = 'accepted' then $3 else processed_at end

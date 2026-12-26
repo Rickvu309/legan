@@ -1,4 +1,4 @@
-import { cut, HttpError, type AccountId, type FileId } from '../../../platform/index.ts'
+import { cut, HttpError, takesUpTo, type AccountId, type FileId, type Queryable } from '../../../platform/index.ts'
 import { readCapped } from '../body.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, placeByNewest, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Outgoing, type SendResult } from '../channel.ts'
 import { matchesHash } from '../crypto.ts'
@@ -12,6 +12,8 @@ import type { OwnBot } from './bots.ts'
 import { TELEGRAM_UPLOAD_LIMIT, TelegramError, type MessageButton } from './telegram-api.ts'
 import { MAX_UPDATE_BYTES, parseUpdate } from './telegram.ts'
 import { sentTogether } from './together.ts'
+
+const MAX_HOOK_BODY = 1_000_000
 
 export const TELEGRAM: Descriptor = { label: 'Telegram', noun: 'a Telegram message', via: 'on Telegram' }
 
@@ -28,15 +30,18 @@ const buttonsOf = async (bot: OwnBot, { open, buttons }: Pick<Outgoing, 'open' |
   ...((bot.takesPresses && (await buttons?.())) || []),
 ]
 
-type TelegramPart = { kind: 'text'; text: string; closed?: true } | ({ kind: 'blocks' } & Page) | { kind: 'file'; fileId: FileId; name: string; caption: string }
+type TelegramPart = ({ kind: 'text'; text: string; closed?: true } | ({ kind: 'blocks' } & Page) | { kind: 'file'; fileId: FileId; name: string; caption: string }) & { more?: true }
+
+const inOrder = (key: string, parts: readonly TelegramPart[], more?: true): Array<[string, TelegramPart]> =>
+  parts.map((part, n) => [`${key}:${n}`, { ...part, ...((more || n < parts.length - 1) && { more: true }) }])
 
 export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
   descriptor: TELEGRAM,
   adapter({ id, platform, bots, kit, stored, newestInChat, conversation }: ChannelDeps) {
     const { db, log } = platform
 
-    async function workOfOwn({ accountId, payload }: Claim<TelegramPayload>, messageIds: readonly number[]): Promise<string | null> {
-      const { rows } = await db.query<{ item: string | null }>(
+    async function workOfOwn({ accountId, payload }: Claim<TelegramPayload>, messageIds: readonly number[], q: Queryable = db): Promise<string | null> {
+      const { rows } = await q.query<{ item: string | null }>(
         `select coalesce(work_item_id, waits_for) as item from channels_inbound
          where account_id = $1 and channel = $2 and payload->>'botId' = $3 and payload->>'chatId' = $4 and payload->>'messageId' = any($5) order by seq desc limit 1`,
         [accountId, id, String(payload.botId), String(payload.chatId), messageIds.map(String)],
@@ -128,12 +133,12 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
         }
       },
 
-      async continues(claim, message) {
-        const together = await sentTogether(db, conversation, claim, Boolean(message.bare))
+      async continues(claim, message, tx) {
+        const together = await sentTogether(tx ?? db, conversation, claim, Boolean(message.bare))
         if (together || claim.kind === 'new' || claim.kind === 'step') return together ?? NEW_REQUEST
-        const newest = await newestInChat(claim.accountId, id, message.thread.chatId)
+        const newest = await newestInChat(claim.accountId, id, message.thread.chatId, tx)
         const repliedTo = [claim.payload, ...claim.album].flatMap(repliedIn)
-        if (repliedTo.length) return { continues: await workOfOwn(claim, repliedTo), instead: newest?.id ?? null }
+        if (repliedTo.length) return { continues: await workOfOwn(claim, repliedTo, tx), instead: newest?.id ?? null }
         return placeByNewest(newest, Boolean(message.text && !message.bare && !claim.payload.viaBot))
       },
 
@@ -181,11 +186,17 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
         let over = !outgoing.closed && (await kit.wasClosed(key))
         const isOver = async (): Promise<boolean> => (over ||= !outgoing.closed && !!(await outgoing.isClosed?.()))
 
-        const deliver = async (partKey: string, part: TelegramPart, last: boolean): Promise<SendResult> => {
+        const deliver = async (partKey: string, part: TelegramPart): Promise<SendResult> => {
           const told = { workItemId: thread.workItemId, part: partKey }
-          const under = last && part.kind !== 'file' ? await buttonsOf(bot, outgoing) : []
-          if (await isOver()) return 'cut'
+          const under = !part.more && part.kind !== 'file' ? await buttonsOf(bot, outgoing) : []
+          const { rows } = await db.query<{ key: string }>('select key from channels_sends where key in ($1, $2)', [partKey, `${partKey}:0`])
+          if (rows.length && !rows.some(row => row.key === partKey)) return 'refused'
+          if (over || (!rows.length && (await isOver()))) return 'cut'
           const { status } = await kit.intent(key, partKey, thread, part)
+          if (status === 'new' && rows.length && (await isOver())) {
+            await db.query('delete from channels_sends where key = $1', [partKey])
+            return 'cut'
+          }
           if (status === 'sent' || status === 'deleted') return status
           if (status === 'sending') {
             log.warn('channels.telegram_send_unknown', told)
@@ -208,12 +219,11 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
           }
         }
 
-        const deliverAll = async (all: ReadonlyArray<[string, TelegramPart]>, ends = true): Promise<SendResult> => {
+        const deliverAll = async (all: ReadonlyArray<[string, TelegramPart]>): Promise<SendResult> => {
           let result: SendResult = 'sent'
-          for (const [index, [partKey, part]] of all.entries()) {
-            const last = ends && index === all.length - 1
-            let sent = await deliver(partKey, part, last)
-            if (sent === 'refused' && part.kind === 'blocks') sent = await deliverAll(chunks(part.text).map((text, n) => [`${partKey}:${n}`, { kind: 'text', text }]), last)
+          for (const [partKey, part] of all) {
+            let sent = await deliver(partKey, part)
+            if (sent === 'refused' && part.kind === 'blocks') sent = await deliverAll(inOrder(partKey, chunks(part.text).map(text => ({ kind: 'text', text })), part.more))
             if (sent === 'cut' && result === 'unknown') return result
             if (sent === 'refused' || sent === 'deleted' || sent === 'cut') return sent
             if (sent === 'unknown') result = 'unknown'
@@ -221,7 +231,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
           return result
         }
 
-        const result = await deliverAll(parts.map((part, index) => [`${key}:${index}`, part]))
+        const result = await deliverAll(inOrder(key, parts))
         if (outgoing.closed || over) await kit.onlyArrived(thread.accountId, key)
         if (result === 'refused' || result === 'deleted' || result === 'cut') return result
         log.info('channels.telegram_sent', { workItemId: thread.workItemId, parts: parts.length })
@@ -229,7 +239,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
       },
 
       routes(app) {
-        app.post(`/channels/${id}/hook/:hookId`, async ctx => {
+        app.post(`/channels/${id}/hook/:hookId`, takesUpTo(MAX_HOOK_BODY), async ctx => {
           const hook = await bots.byHook(ctx.req.param('hookId'))
           if (!hook) throw new HttpError(404, 'not_found', 'Nothing is here.')
           if (!hook.secretHashes.some(hash => matchesHash(ctx.req.header('x-telegram-bot-api-secret-token'), hash))) {
