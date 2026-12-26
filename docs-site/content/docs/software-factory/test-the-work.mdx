@@ -6,7 +6,7 @@ icon: checkCircle
 
 A test case says what to do and what should happen, so anyone can check it the same way. A test run is one session of testing, such as before a release.
 
-People do these tests. Legan doesn't run them, and only you record a result. The commands Legan runs after a build are **checks**, which belong to the repository. See [Get a computer ready](/software-factory/get-a-computer-ready#add-a-repository).
+You do these tests, or let an agent run the ones that a command can prove. A pass by the agent counts only after you confirm it. The commands Legan runs after a build are **checks**, which belong to the repository. See [Get a computer ready](/software-factory/get-a-computer-ready#add-a-repository).
 
 ## Write a test case
 
@@ -65,6 +65,34 @@ Without a connection you can still record results. The run says how many aren't 
 A result keeps the text that was tested. If the test case was edited since, the result says so and lets you read both.
 
 A pass counts only for the text it was tested with. When the steps or the criterion change, or the test case is linked to a criterion with other words, it reads **Text changed** and counts as untested until somebody tests it again. Other results stay as they are. An archived run keeps its results, but they no longer count for the test case or its criterion.
+
+## Let an agent run the tests
+
+<Callout tone="pending" title="Not open to every account yet">
+You see **Run with agent** when it's open for your account.
+</Callout>
+
+An agent can run the test cases whose **Proof** is a command. It needs the commit of an attempt to test, so a run without an attempt can't be run by the agent. Choose the **Attempt** when you create the run. If the list isn't there, no attempt in this project has ended with a commit yet.
+
+<Steps>
+<Step title="Select Run with agent">
+The button says how many test cases it takes, such as **3 of 5**. The others need a picture or a person, already have a result that you recorded, or are more than the 20 it takes at a time.
+</Step>
+<Step title="Read the commands">
+The agent chooses one command for each test case and says what it expects. Legan saves that list before the first command runs. Select **Show commands** to read it.
+</Step>
+<Step title="Confirm the passes">
+Open a test case marked **To confirm**, read what the command printed and select **Confirm pass**. Until then it counts as untested.
+</Step>
+</Steps>
+
+A failed command is recorded as **Failed**. A command that couldn't start or took too long is **Blocked**, with the reason. The commands run without the internet. When Legan can tell that a test failed because of that, it is **Blocked** too. Otherwise it is **Failed**, so read what it printed.
+
+The agent takes at most 20 test cases at a time. The others are **Blocked**. When you run it again, it first takes test cases that are Blocked or have no result, in the order of the list.
+
+The agent works on the computer that built the attempt, with a Claude Code account on that computer. It takes the place of one build there. When it can't work, the button says why. You can't start it while the same work order is being built.
+
+**Stop** ends it and keeps the results it has. You can select **Run with agent** again when it has ended. That adds results and changes none, and leaves out every test case that a person has recorded.
 
 ## From a failure to a fix
 

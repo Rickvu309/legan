@@ -8,7 +8,7 @@ import { freeze, missing, nextKey, refusal } from './demoStore.ts'
 import type { DraftCollection } from './kit/kinds.ts'
 import { markOf } from './kit/spec.ts'
 import { linkProblem } from './work-orders/relations.ts'
-import { fixTestResult, recordTestResult } from './tests/standIn.ts'
+import { agentRun, fixTestResult, recordTestResult } from './tests/standIn.ts'
 import { addFeedback, addTheme, linkWork, workTextOf } from './feedback/standIn.ts'
 import { checkAttempt, decideGuidance, decideProposal, reviewAttempt } from './review/standIn.ts'
 import { tryChecks } from './target/standIn.ts'
@@ -153,6 +153,7 @@ const standIns = {
   createTestRun: ({ requestId, cases, ...input }) => once(requestId, () => made('testRuns', 'trn', 'TR', {
     attempt: null, completedAt: null, ...input, cases: [...new Set(cases as string[])],
   }) as TestRun),
+  agentRun: (id, { requestId, act }) => once(requestId, () => agentRun(id, act)),
   recordTestResult: result => once(`test-result:${result.id}`, () => recordTestResult(result)),
   fixTestResult: (id, input) => once(input.requestId, () => fixTestResult(id, input, (words, blueprint) => made('workOrders', 'wor', 'WO', { ...words, pins: blueprint ? approvedPins(blueprint) : null }) as WorkOrder)),
   createFeedback: ({ requestId, ...input }) => once(requestId, () => addFeedback(input)),

@@ -18,6 +18,7 @@ const OTHER_SITES = ['docs-site/wrangler.jsonc', 'app/wrangler.jsonc', 'site/lab
 
 const installsIn = text => [...text.matchAll(/[^\s"'`(|<>]*\/install\.(?:sh|ps1)\b/g)].map(match => match[0])
 const wrongInstalls = text => installsIn(text).filter(address => !INSTALL.includes(address))
+const oldNames = text => text.split('\n').filter(line => /\btask app\b|\bTask settings\b|\*\*Task\*\*/i.test(line))
 
 function wrongAddresses({ path, text }, products = PRODUCTS) {
   const open = products.filter(product => product.open).map(product => hostOf(product.address))
@@ -88,4 +89,13 @@ test('the page about addresses names only addresses that are open or were', () =
 test('every page names the right addresses', () => {
   assert.ok(pages.some(page => page.path === ADDRESSES))
   assert.deepEqual(pages.flatMap(page => wrongAddresses(page).map(address => `${page.path}: ${address}`)), [])
+})
+
+test('no page calls Office by its old name, but the page about the move and the old changelog entry', () => {
+  assert.equal(oldNames('Select **Task app**\nin the task app\n**Task settings** leaves the Factory\nOpen **Task**').length, 4)
+  assert.deepEqual(oldNames('task@in.legan.app\nTask pages use steps\nthe task folder\nIn Office, open **Settings**'), [])
+  for (const { path, text } of pages) {
+    if ([ADDRESSES, HISTORY].includes(path)) continue
+    assert.deepEqual(oldNames(text), [], path)
+  }
 })

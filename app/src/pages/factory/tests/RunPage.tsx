@@ -4,6 +4,8 @@ import { ActionMenu, Button, Callout, CellText, EmptyState, NothingFound, Icon, 
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { getState, useStore } from '../../../lib/store.ts'
+import { newRequestId } from '../../../lib/remote/index.ts'
+import { factoryApi } from '../api.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
 import { recordMenu, useCopyKeys } from '../kit/recordMenu.ts'
@@ -14,7 +16,10 @@ import { editRecord, useEdits } from '../kit/useEdits.ts'
 import { Pager } from './Pager.tsx'
 import { CASES, TestTools } from './TestTools.tsx'
 import { CountsBar, RESULT, Standing, RunTag, TO_CONFIRM, confirmText, countsText, doneText, shownLabel, type Shown } from './marks.tsx'
+import { useMayTest } from '../target/mayBuild.ts'
+import { askOf, isActive } from './agentRun.ts'
 import { attemptName } from './attempts.ts'
+import { AgentState, RunWithAgent } from './RunWithAgent.tsx'
 import { asRecorded, STATUSES, casesIn, countsOf, csvOf, nextToTest, passesToConfirm, readyAgain, resultIn, runState, toConfirmIn, totalOf, waitingFor, whenOf } from './model.ts'
 import { openAddCases, openNewTestRun } from './NewTestRun.tsx'
 import { record, startDraft } from './recording.ts'
@@ -123,13 +128,18 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
     const left = counts.untested
     const sure = await confirmDialog({
       title: `End ${run.title}?`, confirm: 'End run',
-      body: <><p>{countsText(counts)}.</p><p>{left ? `${left === 1 ? '1 test case has' : `${left} test cases have`} no result and will stay untested. ` : ''}{unconfirmed ? `${unconfirmed === 1 ? '1 pass by the agent isn’t' : `${unconfirmed} passes by the agent aren’t`} confirmed and won’t count. ` : ''}Results can’t change after a run ends. You can reopen it from its menu.</p></>,
+      body: <><p>{countsText(counts)}.</p><p>{left ? `${left === 1 ? '1 test case has' : `${left} test cases have`} no result and will stay untested. ` : ''}{unconfirmed ? `${unconfirmed === 1 ? '1 pass by the agent isn’t' : `${unconfirmed} passes by the agent aren’t`} confirmed and won’t count. ` : ''}{run.agentRun && isActive(run.agentRun) ? 'The agent stops testing. ' : ''}Results can’t change after a run ends. You can reopen it from its menu.</p></>,
     })
-    if (sure) editRecord('testRuns', run.id, { completedAt: nowISO(), completedBy: getState().session.me })
+    if (!sure) return
+    editRecord('testRuns', run.id, { completedAt: nowISO(), completedBy: getState().session.me })
+    const { agentRun } = getState().testRuns?.find(one => one.id === run.id) ?? run
+    if (agentRun && isActive(agentRun)) factoryApi().agentRun(run.id, { requestId: newRequestId('agent'), act: 'stop' }).catch(() => {})
   }
   const again = () => openNewTestRun({ project: run.project, attempt: run.attempt, cases: rows.filter(row => row.result?.status !== 'passed').map(row => row.id) })
   const attempt = useStore(s => run.attempt ? s.workAttempts?.find(one => one.id === run.attempt) : undefined)
   const built = attempt && orders.get(attempt.order)
+  const mayTest = useMayTest()
+  const ask = mayTest && attempt?.evidence?.head && built ? askOf(run, cases, results) : null
   const nameOf = (id: string) => people.find(one => one.id === id)?.name ?? ''
   const back = () => navigate(runPath(run))
 
@@ -143,6 +153,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
           <div className="tst-run-title"><Title className="tst-title" label="Test run title" value={run.title} onChange={title => edits.edit({ title })} /></div>
           <div className="tst-run-acts">
             {next && <Button kind="primary" kbd="T" onClick={goNext}>{counts.untested === total ? 'Start testing' : counts.untested ? 'Continue testing' : 'Test again'}</Button>}
+            {ask && attempt && built && <RunWithAgent run={run} attempt={attempt} order={built} ask={ask} />}
             {running && !next && total > 0 && <Button kind="primary" onClick={() => void end()}>End run</Button>}
             {!running && counts.passed < total && <Button onClick={again}>Test the rest again</Button>}
             <ActionMenu label={`More for ${run.key}`} width={240} items={recordMenu({ kind: 'testRun', record: run, open: true, archive: run.archivedAt ? null : () => archiveRecord('testRun', run), own: [
@@ -166,6 +177,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
           {refused.length > 0 && <a className="tst-unrecorded" href={hrefTo(runPath(run, cases.get(refused[0]!.result.case)))}>{refused.length === 1 ? '1 result wasn’t recorded' : `${refused.length} results weren’t recorded`}</a>}
           <SaveNote edits={edits} />
         </div>
+        {run.agentRun && <AgentState run={run} agentRun={run.agentRun} cases={cases} results={results} />}
         <SaveProblem edits={edits} recordKey={run.key} />
         {run.archivedAt && <Callout size="sm" title={`${run.key} is archived`}><p>It’s hidden from the list. Its results are kept.</p><Button size="sm" onClick={() => editRecord('testRuns', run.id, { archivedAt: null })}>Restore</Button></Callout>}
       </header>

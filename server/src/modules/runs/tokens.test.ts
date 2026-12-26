@@ -323,6 +323,18 @@ test('a build with an account of another computer counts for that account, on th
   assert.deepEqual(body.rows.map(({ machine, kind, source: used, fresh }) => [machine, kind, used, fresh]), [[s.on.machineId, 'build', source, 3]])
 })
 
+test('a test by an agent counts in the week like a build, and a delivery does not', async () => {
+  const s = await desk()
+  const { id: signIn, source } = await s.keyOf(s.on, 'claude')
+  const start = { prompt: 'Choose.', machineId: s.on.machineId, pick: { source, machine: s.on.machineId } }
+  const commit = 'b'.repeat(40)
+  const { id } = await s.job('test', { type: 'failed', error: 'No.', tokens: total({ haiku: [3, 0, 0, 1] }) }, { ...start, work: { action: 'test', order: 'wor_1', key: 'WO-1', attempt: 1, testRun: 'run_1', repository: REPO, commit, cases: ['case_1'], account: signIn, proxy: null } })
+  const week = async () => (await s.week(`from=${s.platform.clock.now().toISOString().slice(0, 10)}&zone=UTC`)).body.rows.map(({ kind, fresh }) => [kind, fresh])
+  assert.deepEqual(await week(), [['test', 3]])
+  await s.platform.db.query(`update runs_runs set work = '{"action":"deliver"}' where id = $1`, [id])
+  assert.deepEqual(await week(), [])
+})
+
 test('a day is the person’s own day, also when the clock changes in it', async () => {
   const s = await desk({ start: new Date('2026-10-24T21:59:00Z') })
   const tokens = total({ haiku: [1, 0, 0, 1] })
