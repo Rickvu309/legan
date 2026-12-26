@@ -209,7 +209,7 @@ test('the account computer learns what is left of its plan from a build that bor
 
 const CODEX = `const fs = require('node:fs')
 const args = process.argv.slice(2)
-${lentCheck()}if (args[0] === 'app-server') {
+${lentCheck()}if (args.includes('app-server')) {
   const at = Math.floor(Date.UTC(2030, 0, 1) / 1000)
   return require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
     const { id, method } = JSON.parse(line)

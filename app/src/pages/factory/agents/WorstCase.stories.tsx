@@ -1,0 +1,100 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
+import type { AgentSession } from '../../../../../shared/index.ts'
+import { getState, update } from '../../../lib/store.ts'
+import { page, pageParameters } from '../../StoryPage.tsx'
+import { backToTop } from '../../../design-system/testing/backToTop.ts'
+import { data } from '../demo.ts'
+import { smallProject } from '../home/storyRecords.ts'
+
+const meta = { title: 'Pages/Factory agents, worst case', id: 'pages-factory-agents-worst-case', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
+
+export default meta
+
+type Story = StoryObj<typeof meta>
+
+const PATH = '/factory/invoices/agents'
+const MANY = 200
+const CHANGED = 60
+
+const chat = (n: number): AgentSession => {
+  const id = `chat-${n}`, at = new Date(Date.UTC(2027, 0, 12, 3) - n * 3_600_000).toISOString()
+  return {
+    id, issue: null, document: null, project: 'invoices', title: `Question ${n} about late invoices`, agent: 'claude', creator: getState().session.me, createdAt: at, plan: null, sessionId: null,
+    runs: [{ id: `${id}-run`, state: 'done', startedAt: at, agent: 'claude' }],
+    activities: [{ id: `${id}-end`, runId: `${id}-run`, at, type: 'response', body: 'Three clients pay late.' }],
+  }
+}
+
+const manyPulls = () => {
+  smallProject()
+  const { workOrders, workDeliveries } = data()
+  const order = workOrders.find(one => one.key === 'WO-8')!
+  const delivery = workDeliveries.find(one => one.order === order.id)!
+  const numbers = Array.from({ length: MANY }, (_, i) => i + 1)
+  update({
+    workOrders: numbers.map(n => ({ ...order, id: `many-${n}`, key: `WO-${1000 + n}`, title: `${order.title}, part ${n}`, attempts: 0, latestAttempt: null, acceptedAttempt: null, latestDelivery: `many-${n}-delivery` })),
+    workDeliveries: numbers.map(n => ({ ...delivery, id: `many-${n}-delivery`, order: `many-${n}`, pullRequest: { ...delivery.pullRequest!, number: 1000 + n } })),
+  })
+}
+
+const manyFiles = () => {
+  smallProject()
+  const { workOrders, workAttempts, agentRuns } = data()
+  const order = workOrders.find(one => one.key === 'WO-10')!
+  const files = Array.from({ length: CHANGED }, (_, i) => ({ path: `server/invoices/part-${i + 1}.ts`, change: 'modified' as const, added: 1, removed: 1 }))
+  update({
+    workOrders: [order], agentRuns: agentRuns.filter(one => one.work!.order === order.id),
+    workAttempts: workAttempts.flatMap(one => one.order === order.id ? [{ ...one, evidence: one.evidence && { ...one.evidence, files } }] : []),
+  })
+}
+
+const workspace = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('region', { name: 'Workspace' }))
+
+export const TwoHundredChats: Story = {
+  ...page(PATH, { setup: () => { smallProject(); update({ agentSessions: Array.from({ length: MANY }, (_, i) => chat(i)) }) } }),
+  name: 'Every one of 200 chats can be reached from the list',
+  play: async ({ canvasElement }) => {
+    const recent = within(await within(canvasElement).findByRole('region', { name: 'Recent' }))
+    if (recent.getAllByRole('link').length < MANY) await userEvent.click(recent.getByRole('button', { name: `Show all ${MANY}` }))
+    await waitFor(() => expect(recent.getAllByRole('link')).toHaveLength(MANY))
+    await backToTop(recent.getAllByRole('link')[0]!)
+  },
+}
+
+export const TwoHundredPullRequests: Story = {
+  ...page(`${PATH}?show=pulls`, { setup: manyPulls }),
+  name: '200 pull requests start as a short list, like the other lists beside them',
+  play: async ({ canvasElement }) => {
+    const work = await workspace(canvasElement)
+    await expect((await work.findAllByRole('link')).length).toBeLessThan(MANY)
+    await userEvent.click(work.getByRole('button', { name: `Show all ${MANY}` }))
+    await waitFor(() => expect(work.getAllByRole('link')).toHaveLength(MANY))
+    await backToTop(work.getAllByRole('link')[0]!)
+  },
+}
+
+export const TheOpenChatIsInTheList: Story = {
+  ...page(`${PATH}/chat-150`, { setup: () => { smallProject(); update({ agentSessions: Array.from({ length: MANY }, (_, i) => chat(i)) }) } }),
+  name: 'The chat that is open is in the short list, however old it is',
+  play: async ({ canvasElement }) => {
+    const recent = within(await within(canvasElement).findByRole('region', { name: 'Recent' }))
+    await expect(recent.getByRole('link', { name: /^Question 150 / })).toHaveAttribute('aria-current', 'page')
+    await expect(recent.getAllByRole('link').length).toBeLessThan(MANY)
+  },
+}
+
+export const ManyChangedFiles: Story = {
+  ...page(`${PATH}?show=files`, { setup: manyFiles }),
+  name: 'Sixty changed files start as a short list, and the button that shows all keeps the focus',
+  play: async ({ canvasElement }) => {
+    const files = within(await (await workspace(canvasElement)).findByRole('region', { name: 'Changed files' }))
+    await expect(files.getAllByRole('link').length).toBeLessThan(CHANGED)
+    const more = files.getByRole('button', { name: `Show all ${CHANGED}` })
+    more.focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(files.getAllByRole('link')).toHaveLength(CHANGED))
+    await expect(files.getByRole('button', { name: 'Show fewer' })).toHaveFocus()
+    await backToTop(files.getAllByRole('link')[0]!)
+  },
+}

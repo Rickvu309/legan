@@ -7,7 +7,7 @@ import { createEngine, DeckEngineError, missedPicture, type EngineRequest, type 
 import { DECK_FONT } from './look.ts'
 import { asksForDeck } from './wants.ts'
 
-export { asksForDeck, DECK_FONT }
+export { asksForDeck, DECK_FONT, DeckEngineError }
 export type { DeckFile }
 
 type DeckDraft = { deck: DeckFile; rev: number; complete: boolean; beganEmpty: boolean }

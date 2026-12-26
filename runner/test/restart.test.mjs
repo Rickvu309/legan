@@ -295,7 +295,7 @@ describe('ends and starts that take their real time', { concurrency: 4 }, () => 
     const current = await installedWith(t, ctx, '99.0.0')
     const left = join(ctx.dir, 'left.pid')
     const codex = join(ctx.dir, 'codex-that-leaves')
-    writeFileSync(codex, `#!/bin/sh\ncase "$1" in --version) echo codex 0.150.0;; login) echo Logged in using ChatGPT;; app-server) (trap "" TERM HUP; echo $$ > ${left}; exec sleep 600) & wait;; *) exit 1;; esac\n`, { mode: 0o755 })
+    writeFileSync(codex, `#!/bin/sh\ncase "$*" in --version) echo codex 0.150.0;; login*) echo Logged in using ChatGPT;; *app-server) (trap "" TERM HUP; echo $$ > ${left}; exec sleep 600) & wait;; *) exit 1;; esac\n`, { mode: 0o755 })
     const run = begin(t, ctx, 'service', { LEGAN_CODEX: codex })
     assert.equal(await run.exited, 75)
     assert.equal(current(), '99.0.0')

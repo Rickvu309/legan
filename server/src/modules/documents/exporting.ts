@@ -1,5 +1,5 @@
 import { HttpError, type AccountId, type Clock, type Log, type Queryable } from '../../platform/index.ts'
-import type { DecksHandle } from '../decks/index.ts'
+import { DeckEngineError, type DecksHandle } from '../decks/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { ConvertError, exportFile, inTurn } from './convert.ts'
 import type { TurnOptions } from './convertTurns.ts'
@@ -76,6 +76,13 @@ function savedAt(value: unknown, now: Date): string {
   return (Number.isNaN(at.getTime()) ? now : at).toISOString()
 }
 
+const NO_PLACE = new Set(['no_slot', 'stopped'])
+
+function deckNotMade(error: unknown): ConvertError {
+  const why = error instanceof DeckEngineError ? error.reason : String(error).slice(0, 300)
+  return new ConvertError(NO_PLACE.has(why) ? BUSY : LOST, `deck engine: ${why}`)
+}
+
 export function createExporter(store: Store, records: WorkspaceHandle, decks: DecksHandle, clock: Clock, db: Queryable, log: Pick<Log, 'warn'>): ExportFor {
   return async (accountId, documentId, { nameProject = false, sharedOnly = false, version = null, format, turn } = {}) => {
     const open = async () => {
@@ -90,7 +97,8 @@ export function createExporter(store: Store, records: WorkspaceHandle, decks: De
 
     const deck = async ({ title, outside }: Opened, design: NonNullable<Opened['design']>) => {
       const kind = format ?? 'pptx'
-      return { fileName: fileNameFor(title, 'Untitled deck', kind), contentType: DECK_TYPES[kind], bytes: await decks.file(kind, design), outside }
+      const bytes = await decks.file(kind, design).catch((error: unknown) => { throw deckNotMade(error) })
+      return { fileName: fileNameFor(title, 'Untitled deck', kind), contentType: DECK_TYPES[kind], bytes, outside }
     }
 
     const converted = async ({ doc, kept, content, outside, title }: Opened) => {
@@ -110,9 +118,9 @@ export function createExporter(store: Store, records: WorkspaceHandle, decks: De
       return !now.content || (format && 'slides' in now.content) ? null : 'turn'
     }
 
-    const first = await needsTurn()
-    if (first !== 'turn') return first
     try {
+      const first = await needsTurn()
+      if (first !== 'turn') return first
       return await inTurn(async () => {
         const now = await open()
         return now && !now.design ? converted(now) : null
