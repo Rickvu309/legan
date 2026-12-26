@@ -88,6 +88,21 @@ export const BackByKey: Story = {
   },
 }
 
+export const BackPastAHint: Story = {
+  ...page('/factory/invoices/settings', { setup: smallProject }),
+  name: 'One Escape closes a hint in a module’s menu and goes back to the main menu',
+  play: async ({ canvasElement }) => {
+    const side = await sidebar(canvasElement)
+    const back = await side.findByRole('button', { name: 'Settings, back to the main menu' });
+    (await side.findByRole('link', { name: 'General' })).focus()
+    while (document.activeElement !== back) await userEvent.tab({ shift: true })
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent('Main menu')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(side.getByRole('link', { name: 'Settings' })).toHaveFocus())
+    await expect(screen.queryByRole('tooltip')).toBeNull()
+  },
+}
+
 export const EscapeClosesWhatIsOpenFirst: Story = {
   ...page('/requirement/REQ-1', { setup: smallProject }),
   name: 'Escape closes an open menu, the filter or the agent before it goes back, and Left folds a section first',
