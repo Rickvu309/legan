@@ -9,7 +9,7 @@
 .fac-ask-starts { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-1-5); margin-top: var(--space-3); }
 
 .fac-ask-idea { min-width: 0; max-width: min(100%, 300px); }
-.fac-ask-idea > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fac-ask-idea > span { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 
 .fac-home-part { margin-top: var(--space-8); }
 .fac-home :is(h1, h2):focus { outline: none; }
@@ -19,7 +19,7 @@
 .fac-home-row:hover { background: var(--hover-row); }
 .fac-home-row .ico { flex: none; color: var(--muted); }
 .fac-home-name { display: flex; align-items: baseline; gap: var(--space-2); flex: 0 1 auto; min-width: 0; }
-.fac-home-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--heading); }
+.fac-home-title { flex: 0 1 auto; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--heading); }
 .fac-home-key { flex: none; color: var(--caption); }
 .fac-home-step { flex: none; margin-inline-start: auto; padding-inline-start: var(--space-3); font-size: var(--text-sm); color: var(--muted); }
 .fac-home-step.strong { font-weight: var(--weight-medium); color: var(--heading); }
@@ -34,9 +34,9 @@
 .fac-track-cell { min-width: 0; }
 .fac-track-cell a { display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 100%; min-height: 32px; padding-inline: var(--space-2); margin-inline-start: calc(-1 * var(--space-2)); border-radius: var(--r-item); font-size: var(--text-sm); color: var(--muted); }
 .fac-track-cell.first a { margin-inline-start: 0; font-size: var(--text-md); font-weight: var(--weight-medium); color: var(--heading); }
-.fac-track-cell.first .fac-track-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 20px; }
+.fac-track-cell.first .fac-track-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; line-height: 20px; }
 .fac-track-cell a:hover { background: var(--hover-row); color: var(--heading); }
-.fac-track-cell .fac-track-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fac-track-cell .fac-track-text { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .fac-track-column { display: none; }
 .fac-track-none { display: block; width: 16px; height: 1.5px; border-radius: 1px; background: var(--caption); opacity: .6; }
 .fac-tracks-more { margin-top: var(--space-1); }
