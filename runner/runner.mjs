@@ -28,7 +28,7 @@ import { folderProblem } from './reach.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { conversationGone, isHiddenPiece } from './stream-json.mjs'
 import { contained, sandboxProblem } from './sandbox.mjs'
-import { answerText, holdsAnswer, smaller } from './smallest.mjs'
+import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt } from './tokens.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
@@ -211,7 +211,25 @@ export function createRunner({
   function queue(run, event) {
     run.seq += 1
     const { tokens, ...sent } = { ...event, ...(ENDS.has(event.type) && run.spent) }
-    run.pending.push(withMarksThatFit({ seq: run.seq, ...redactAll(sent, secrets), ...(isHiddenPiece(event) && { text: event.text }), ...(tokens && { tokens: hiddenNames(tokens, secrets) }) }))
+    run.pending.push(fitting(run, withMarksThatFit({ seq: run.seq, ...redactAll(sent, secrets), ...(isHiddenPiece(event) && { text: event.text }), ...(tokens && { tokens: hiddenNames(tokens, secrets) }) })))
+  }
+
+  function fitting(run, event) {
+    const place = home.unsent.place(run.id)
+    const short = shortened(event, { computer: computerName(), place })
+    if (!short) return event
+    try {
+      keepAnswer(run, event)
+      log(`run ${run.id}: the answer was too long for Legan, so it goes out shortened. The whole text is in ${place}.`)
+      return short
+    } catch (error) {
+      log(`run ${run.id}: couldn’t keep the whole answer, so it isn’t shortened: ${error.message}`)
+      return event
+    }
+  }
+
+  function keepAnswer(run, event) {
+    home.unsent.write(run.id, answerText(event, { folder: fromHome(join(home.tasks, run.folder)) ?? `tasks/${run.folder}`, names: redactAll(run.names ?? [], secrets) }))
   }
 
   function emit(run, event) {
@@ -308,7 +326,7 @@ export function createRunner({
     if (!small) return log(`run ${run.id}: the server refuses event ${event.seq} (${event.type}) also in its smallest form. Trying on.`)
     try {
       const whole = holdsAnswer(event, place)
-      if (whole) home.unsent.write(run.id, answerText(event, { folder: fromHome(join(home.tasks, run.folder)) ?? `tasks/${run.folder}`, names: redactAll(run.names ?? [], secrets) }))
+      if (whole) keepAnswer(run, event)
       run.pending = [small, ...rest]
       compact(run)
       if (event.type === 'testPlan') notStored(run, event)
