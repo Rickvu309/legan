@@ -106,9 +106,9 @@ type WorkStart = {
 
 type Quote = NonNullable<AppState['pendingReplies']>[string]['quote']
 
-type FollowUpOptions = { tool?: WorkTool | null | undefined; touched?: Touched | null | undefined; documentId?: string | null | undefined; quote?: Quote; sources?: string[] | undefined; files?: unknown[] | undefined; requestId?: string | undefined; factory?: FactoryPlace | null | undefined }
+type FollowUpOptions = { tool?: WorkTool | null | undefined; touched?: Touched | null | undefined; documentId?: string | null | undefined; quote?: Quote; sources?: string[] | undefined; files?: unknown[] | undefined; requestId?: string | undefined; factory?: FactoryPlace | null | undefined; past?: string | undefined }
 
-type Added = { tool?: WorkTool | null | undefined; factory?: FactoryPlace | null | undefined; requestId?: string | undefined; sources?: string[] | undefined; files?: unknown[] | undefined; touched?: Touched | null | undefined }
+type Added = { past?: string | undefined; tool?: WorkTool | null | undefined; factory?: FactoryPlace | null | undefined; requestId?: string | undefined; sources?: string[] | undefined; files?: unknown[] | undefined; touched?: Touched | null | undefined }
 
 const read = (): Sessions => getState().agentSessions
 const write = (fn: (list: Sessions) => Sessions): void => update(s => ({ agentSessions: fn(s.agentSessions) }))
@@ -684,9 +684,9 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
   const run = latestRun(session)
   if (isLive(run) || replyInFlight(session, getState().pendingReplies?.[session.id])) return false
   const runs = hostedRuns()!
-  if (run?.state === 'waiting_input' && text && !added.tool) {
+  if (run?.state === 'waiting_input' && run.id !== added.past && text && !added.tool) {
     const requestId = added.requestId ?? newRequestId()
-    sendReply(session.id, { requestId, text, quote, with: { documentId } }, trip => afterSave({ documentId }, session, () => runs.answer(run.id, { requestId, text: withQuote(quote, text), ...quotedFrom(quote) }).then(answer => { answered(session.id); return answer }), trip)())
+    sendReply(session.id, { requestId, text, quote, with: { documentId, answers: run.id } }, trip => afterSave({ documentId }, session, () => runs.answer(run.id, { requestId, text: withQuote(quote, text), ...quotedFrom(quote) }).then(answer => { answered(session.id); return answer }), trip)())
     return true
   }
   const s = getState()
@@ -699,7 +699,7 @@ function followUpRemote(session: AgentSession, text: string, documentId: string 
   const model = modelStill({ agents: recordAgents(computer) }, run?.agent, session.model)
   const input = followUpInput({ session: { ...session, model }, run, pick: followUpPick(ran, model, added.touched), requestId: added.requestId ?? newRequestId(), documentId, message: text ? withQuote(quote, text) : null, quote, machineId: computer.id, sources: added.sources, files: added.files as Parameters<typeof followUpInput>[0]['files'], factory: added.factory, tool: added.tool })
   const files = (added.files ?? []) as SentFile[]
-  const carried = { documentId, ...(added.tool && { tool: added.tool }), ...(added.touched && { touched: added.touched }), sources: added.sources, files: files.map(({ fileId, name }) => ({ fileId, ...(name && { name }) })) }
+  const carried = { documentId, ...(added.past && { past: added.past }), ...(added.tool && { tool: added.tool }), ...(added.touched && { touched: added.touched }), sources: added.sources, files: files.map(({ fileId, name }) => ({ fileId, ...(name && { name }) })) }
   if (text) sendReply(session.id, { requestId: input.requestId, text, quote, with: carried }, trip => afterSave(input, session, () => runs.start(input), trip)().then(sent => { toolTaken(input); return sent }).catch(async (error: Failure) => { throw await namingFiles(error, files, sendAgain) }))
   else queue(session.id, input)
   return true
@@ -739,7 +739,7 @@ function clearDraftIf(id: string, text: string): void {
   if ((getState().composerDrafts?.[key] ?? '').trim() === text) saveDraft(key, '')
 }
 
-export function followUp(id: string, text: string, { documentId, quote = null, sources = [], files = [], requestId, factory = null, tool = null, touched = null }: FollowUpOptions = {}): boolean {
+export function followUp(id: string, text: string, { documentId, quote = null, sources = [], files = [], requestId, factory = null, tool = null, touched = null, past }: FollowUpOptions = {}): boolean {
   const session = sessionById(getState(), id)
   const ask = text.trim()
   if (!session && hostedRuns() && unsentStart(id) && ask) {
@@ -755,7 +755,7 @@ export function followUp(id: string, text: string, { documentId, quote = null, s
     return true
   }
   if (!session || !ask) return false
-  if (hostedRuns()) return followUpRemote(session, ask, documentId === undefined ? session.document ?? null : documentId, quote, { sources, files, requestId, factory, tool, touched })
+  if (hostedRuns()) return followUpRemote(session, ask, documentId === undefined ? session.document ?? null : documentId, quote, { sources, files, requestId, factory, tool, touched, past })
   if (isLive(latestRun(session))) return false
   Promise.resolve(begin(id, { ask: withQuote(quote, ask) })).then(() => clearDraftIf(id, ask), () => {})
   return true
