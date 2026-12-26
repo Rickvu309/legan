@@ -1,4 +1,5 @@
 import type { AccountId, Tx } from '../../platform/index.ts'
+import { nfc } from '../../platform/whole.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { ConvertError, writeReport, type ConvertTurn } from './convert.ts'
 import { pageFormat, type DocxTemplate } from './docxLayout.ts'
@@ -119,7 +120,7 @@ export async function toolTemplateRules(records: WorkspaceHandle, accountId: Acc
   ].filter(Boolean).join('\n')
 }
 
-const folded = (text: string) => oneLine(text.normalize('NFC'), VALUE_CHARS).toLowerCase()
+const folded = (text: string) => oneLine(nfc(text), VALUE_CHARS).toLowerCase()
 
 const written = (blocks: DocumentBody) => blocks.filter(block => block.type !== 'p' || str(block.text))
 const levelsOf = (blocks: DocumentBody) => blocks.flatMap(block => (block.type === 'h' ? [block.level ?? 2] : []))

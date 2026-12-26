@@ -99,6 +99,19 @@ export const DragUndo: Story = {
     await userEvent.click(toasts.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(names()).toEqual(before))
     await expect(getState().documents.find(one => one.id === 'review-notes')?.parent).toBeUndefined()
+
+    const renamed = async (typed: string) => {
+      const doc = side.getByRole('treeitem', { name: getState().documents.find(one => one.id === 'review-notes')!.title })
+      doc.focus()
+      await userEvent.keyboard('{F2}')
+      await userEvent.paste(typed)
+      await userEvent.keyboard('{Enter}')
+      return getState().documents.find(one => one.id === 'review-notes')?.title
+    }
+    await expect(await renamed('a'.repeat(500)), 'a title at the limit stays whole').toBe('a'.repeat(500))
+    await expect(toasts.queryByText('Title shortened to 500 characters')).toBeNull()
+    await expect(await renamed('b'.repeat(501))).toBe('b'.repeat(499) + '…')
+    await waitFor(() => expect(toasts.getByText('Title shortened to 500 characters')).toBeVisible())
   },
 }
 

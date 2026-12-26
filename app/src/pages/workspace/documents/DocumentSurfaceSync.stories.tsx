@@ -195,5 +195,15 @@ export const RefusedTitle: Story = {
 
     await userEvent.type(box, ' and May')
     await expect(await c.findByRole('alert')).toBeVisible()
+
+    sync!.refuseTitles(null)
+    await userEvent.click(c.getByRole('button', { name: 'Discard' }))
+    await userEvent.click(box)
+    await userEvent.paste(' and June'.repeat(60))
+    const tooLong = await c.findByRole('alert')
+    await expect(tooLong).toHaveTextContent('This title is too long to save. The most is 500 characters.')
+    await expect(within(tooLong).queryByRole('button', { name: 'Try again' })).toBeNull()
+    await expect(box, 'the typed title stays').toHaveValue('Kiosk plan for March' + ' and June'.repeat(60))
+    await expect(saved()).toBe('Kiosk plan for March')
   },
 }

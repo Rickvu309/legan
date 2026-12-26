@@ -4,9 +4,11 @@ import type { Criterion, WorkOrder } from '../../../../shared/index.ts'
 import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
 import { contentMark } from './mark.ts'
 import { CLOSES, setupAgent } from './testing/agent.ts'
+import { CRITERIA } from './testing/bench.ts'
 import { REPO } from './testing/builds.ts'
 
 const text = (body: unknown[]) => body.map(block => (block as { text?: string }).text)
+const idOf = ({ text: said }: { text: string }) => /sug_\w+/.exec(said)?.[0] ?? ''
 const stateIn = (shown: string) => /<record key="BP-1"[^>]* state="([^"]*)"/.exec(shown)?.[1]
 
 test('the agent gets the open record and the project in its prompt, and its suggestion changes nothing until the person accepts', async () => {
@@ -275,6 +277,51 @@ test('bad input comes back to the agent as words it can act on', async () => {
   assert.match((await t.suggest(spec, { approve: true, text: 'x' })).text, /approve/)
   assert.match((await t.suggest(spec, { edits: [{ find: 'Nhắc', replace: 'Nhắc' }] })).text, /nothing is suggested/)
   assert.deepEqual(await t.suggestions(), [])
+})
+
+test('the agent is told to send a suggestion that didn’t go through once more, and one that failed is there once after that', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  assert.match(spec.prompt, /^- If suggest_text or suggest_record fails and the answer doesn’t say what to change in the suggestion, send the same suggestion once more\. If that fails too, stop trying, even if the answer says to try again, and say in your last message which suggestion isn’t there\. If the answer says what to change, change the suggestion that way\.$/m)
+  const version = await t.versionOf(spec, 'REQ-1')
+  const asks = [
+    ['suggest_record', { kind: 'requirement', title: 'Quiet hours', text: 'No reminder at night.', why: 'Missing.' }],
+    ['suggest_text', { key: 'REQ-1', version, title: 'Remind every client', why: 'Clearer.' }],
+  ] as const
+  for (const [i, [name, args]] of asks.entries()) {
+    const failed = await t.crashAt('insert into', () => t.rpc(spec.tools?.token ?? '', { method: 'tools/call', params: { name, arguments: args } }))
+    assert.equal(failed.status, 500)
+    assert.equal((await t.suggestions()).length, i)
+    assert.equal((await t.use(spec, name, args)).refused, false)
+    assert.equal((await t.suggestions()).length, i + 1)
+  }
+})
+
+test('the same new record sent twice in one run is one suggestion, also at the limit, and any change to it makes another', async () => {
+  const t = await setupAgent()
+  const spec = await t.start()
+  const record = (args: object) => t.use(spec, 'suggest_record', args)
+  const before = idOf(await record({ kind: 'work_order', title: 'Read the calendar', text: 'Read it.', blueprint: 'BP-1', why: 'First.' }))
+  const order = { kind: 'work_order', title: 'Skip the night', text: 'Skip runs at night.\n\nLog each one.', criteria: ['No run at night.', 'Each one is logged.'], blueprint: 'BP-1', blocked_by: [before], out_of_scope: 'Weekends.', why: 'One step.' }
+  const first = await record(order)
+  const kept = await t.suggestions()
+  t.platform.clock.advance(1000)
+  assert.deepEqual(await record({ ...order, why: 'Said in other words.' }), first)
+  assert.deepEqual(await t.suggestions(), kept)
+  const changed = [{ title: 'Skip nights' }, { text: 'Skip runs at night.' }, { criteria: ['No run at night.'] }, { blocked_by: [] }, { out_of_scope: 'Nothing.' }]
+  for (const [i, change] of changed.entries()) {
+    assert.notEqual(idOf(await record({ ...order, ...change })), idOf(first))
+    assert.equal((await t.suggestions()).length, 3 + i)
+  }
+  const check = { kind: 'test_case', title: 'One reminder', text: 'Run the job.', checks: [{ requirement: 'REQ-1', criterion: CRITERIA[0]!.text }], proof: 'command', steps: [{ action: 'Run it.', expected: 'One mail.' }], why: 'It has none.' }
+  assert.deepEqual(await record(check), await record(check))
+  assert.notEqual(idOf(await record({ ...check, steps: [{ action: 'Run it.', expected: 'Two mails.' }] })), idOf(await record(check)))
+  const numbered = (n: number) => record({ kind: 'requirement', title: `Number ${n}`, text: 'x', why: 'x' })
+  for (let n = (await t.suggestions()).length + 1; n < 60; n++) await numbered(n)
+  const last = await numbered(60)
+  assert.match((await numbered(61)).text, /already 60 new records/)
+  assert.deepEqual(await numbered(60), last)
+  assert.equal((await t.suggestions()).length, 60)
 })
 
 test('the agent can read feedback and tests, but can’t suggest changes to them', async () => {

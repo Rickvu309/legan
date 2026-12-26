@@ -158,7 +158,7 @@ test('a repository with too many files is refused before a file is judged', () =
 })
 
 test('a file is judged by its own name', () => {
-  for (const folder of ['', 'docs/', 'tài liệu/', 'проект/']) {
+  for (const folder of ['', 'docs/', 'tài liệu/', 'проект/', 'İstanbul/', 'İzmir/İİ/']) {
     for (const name of ['.env.production', 'secrets.yml', 'id_rsa', 'server.key', '.ssh/x']) assert.equal(secretInRepository(folder + name), true, folder + name)
     for (const name of ['readme.md', 'id_rsa.pub']) assert.equal(secretInRepository(folder + name), false, folder + name)
   }

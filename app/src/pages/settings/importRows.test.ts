@@ -49,3 +49,10 @@ test('an ambiguous or invalid CSV field never silently assigns the wrong person 
   assert.equal(result.ready.length, 0)
   assert.deepEqual(result.skipped.map(s => s.error), ['Missing title', 'Unknown owner', 'Unknown team', 'Unknown priority'])
 })
+
+test('a row with a title over the limit is imported with its title cut and its other fields whole', () => {
+  const { ready } = mapRows([['a'.repeat(600), 'All of it', 'ADV']], ['Title', 'Description', 'Team'], { ...state, defaultTeam: teams[0] })
+  const [made] = importedIssues(state, ready, 'me')
+  assert.equal(made?.title, `${'a'.repeat(499)}…`)
+  assert.equal(made?.description, 'All of it')
+})

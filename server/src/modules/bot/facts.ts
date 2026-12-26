@@ -1,6 +1,7 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { HttpError, newId, ToolRefused, whole, type AccountId, type Env, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import { nfc } from '../../platform/whole.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import { lockReading } from './controls.ts'
 import { APP, couldBeSeen, lockConversation, record, type EntryFile, type Origin } from './entries.ts'
@@ -41,7 +42,7 @@ export type Facts = {
 }
 
 function plainIn(text: string | null): { is: 'fact' | 'unclear'; rest: string } | null {
-  const [, word, rest] = /^\s*(remember|ghi\s+nhớ|nhớ|ghi\s+nho|nho)\s*[:：]([\s\S]*)$/iu.exec((text ?? '').normalize('NFC')) ?? []
+  const [, word, rest] = /^\s*(remember|ghi\s+nhớ|nhớ|ghi\s+nho|nho)\s*[:：]([\s\S]*)$/iu.exec(nfc(text ?? '')) ?? []
   return word && rest !== undefined ? { is: word.toLowerCase() === 'nho' ? 'unclear' : 'fact', rest: rest.trim() } : null
 }
 
@@ -50,7 +51,7 @@ export const noteIn = (text: string): string => {
   return plain?.is === 'fact' && plain.rest ? plain.rest : text
 }
 
-const isUndo = (text: string): boolean => /^\s*\/?(?:undo|hoàn\s+tác)[\s.!]*$/iu.test(text.normalize('NFC'))
+const isUndo = (text: string): boolean => /^\s*\/?(?:undo|hoàn\s+tác)[\s.!]*$/iu.test(nfc(text))
 
 export const SAID_NOW = `coalesce(replace(e.text, substr(e.text, e.corrected_from, e.corrected_chars), '…'), e.text)`
 

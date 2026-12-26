@@ -244,8 +244,8 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const taken = await outcomeOf(accountId, run)
     if (!taken) {
       log.warn('channels.document_not_ready', { runId: run.id, accountId, attempt: tried.attempt, waits: tried.waits })
-      if (!working.length) return { ...plain, note: '\n\nThe PowerPoint file was not ready. Open the work item in Legan for the deck.' }
-      return { ...plain, note: '\n\nThe Word or PowerPoint file was not ready, so Legan’s working file is attached instead. Open the work item in Legan for the document.' }
+      if (!working.length) return { ...plain, note: '\n\nLegan could not make the PowerPoint file yet.' }
+      return { ...plain, note: '\n\nLegan could not make the Word or PowerPoint file yet, so its working file is attached instead.' }
     }
     const [first, ...rest] = taken.results
     if (!first) return taken.noDocument ? { ...plain, note: `\n\n${NO_DOCUMENT}` } : null

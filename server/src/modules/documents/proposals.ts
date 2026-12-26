@@ -94,7 +94,7 @@ export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, s
       if (!origin?.run) throw notFound()
       const run = await runs.get(accountId, origin.run as RunId)
       const made = answer === 'accept' ? await behindRun(accountId, origin.run) : []
-      const outside = origin.outside ?? (await wroteOutside(accountId, origin.run))
+      const outside = answer === 'accept' && (origin.outside ?? (await wroteOutside(accountId, origin.run)))
       return store.locked(accountId, documentId, async tx => {
         const doc = await store.read(accountId, documentId, { tx })
         const kept = doc && (await store.versions.proposals(tx, accountId, documentId, n))

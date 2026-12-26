@@ -75,6 +75,21 @@ export const ConflictsAt390: Story = {
   },
 }
 
+export const BlockedOnlyWhileOpen: Story = {
+  ...showing({}, () => {
+    for (const id of ['wor-4', 'wor-6', 'wor-9']) patch('workOrders', id, { blockedBy: ['wor-10'] })
+  }),
+  name: 'A delivered or canceled work order is not blocked, an open one is',
+  play: async ({ canvasElement }) => {
+    const rowOf = async (key: string) => (await within(canvasElement).findByText(key, { selector: '.ot-key' })).closest('[role="row"]')
+    await expect(await rowOf('WO-9')).toHaveTextContent('Blocked by Sign a client in with a link that lasts one day WO-10')
+    await expect(await rowOf('WO-4')).toHaveTextContent('Delivered')
+    await expect(await rowOf('WO-4')).not.toHaveTextContent('Blocked by')
+    await expect(await rowOf('WO-6')).toHaveTextContent('Canceled')
+    await expect(await rowOf('WO-6')).not.toHaveTextContent('Blocked by')
+  },
+}
+
 export const TableDark: Story = { ...showing({}), name: 'Table, dark', globals: { theme: 'dark' } }
 
 export const EditInTheRow: Story = {
@@ -240,6 +255,26 @@ export const RoadmapWithoutPhases: Story = {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Add the first phase' }))
     await expect(await c.findByRole('button', { name: /^Phase 1.*No work orders/ })).toBeVisible()
+  },
+}
+
+export const CutStage: Story = {
+  ...inFrame('pages-work-order-views--table', 760, 'Work orders at 760 px'),
+  name: 'A stage that is cut in a narrow table can be read whole',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-work-order-views--table', (found: Document) => found.querySelector('.ot .tag-label'))
+    const cut = await waitFor(() => {
+      const found = [...doc.querySelectorAll<HTMLElement>('.ot .tag-label')].filter(one => one.scrollWidth > one.clientWidth)
+      if (!found.length) throw new Error('No stage is cut at this width')
+      return [...new Map(found.map(one => [one.textContent, one])).values()]
+    })
+    for (const label of cut) {
+      const whole = label.querySelector('.sr-only')?.textContent ?? label.textContent
+      await userEvent.hover(label)
+      await waitFor(() => expect([...doc.querySelectorAll('[role=tooltip]')].map(one => one.textContent)).toEqual([whole]), { timeout: 2000 })
+      await userEvent.unhover(label)
+      await waitFor(() => expect(doc.querySelector('[role=tooltip]')).toBeNull())
+    }
   },
 }
 
