@@ -168,7 +168,7 @@ test('what a file does to the tests is read from the change', async () => {
   assert.deepEqual(await how([['src/c.js', 'renamed', 'test/c.js'], ['.github/workflows/ci.yml'], ['AGENTS.md', 'deleted'], ['eslint.config.js', 'added'], ['tsconfig.build.json']]), { 'test/c.js': 'deleted', '.github/workflows/ci.yml': 'decides', 'AGENTS.md': 'decides', 'eslint.config.js': 'decides', 'tsconfig.build.json': 'decides' })
   const many = Array.from({ length: 5000 }, (_, n) => ({ path: `test/a-long-name-of-a-test-file-${n}.js`, change: 'added' }))
   const listed = await touchedBy([...many, { path: 'test/gone.js', change: 'deleted' }], rules, { before: async () => '', after: async () => '' })
-  assert.ok(JSON.stringify(listed).length < 45000 && listed[0].how === 'deleted')
+  assert.deepEqual([listed.length, listed[0].how], [5001, 'deleted'])
 })
 
 const listOf = places => ['Done.', '```legan', JSON.stringify({ criteria: [{ n: 1, claim: 'done', places }] }), '```'].join('\n')
@@ -254,7 +254,7 @@ test('Stop ends the reading, and Git is not started again', UNIX, async t => {
 test('a test that could not be read, before or after, is one to look at', async () => {
   const files = [{ path: 'package.json', change: 'modified' }, { path: 'a.test.js', change: 'modified' }, { path: 'b.test.js', change: 'added' }, { path: 'c.test.js', change: 'deleted' }]
   const looked = (before, after) => touchedBy(files, rulesOf([]), { before: async () => before, after: async () => after })
-  const unread = [{ path: 'package.json', how: 'decides' }, { path: 'a.test.js', how: 'decides' }, { path: 'b.test.js', how: 'decides' }, { path: 'c.test.js', how: 'deleted' }]
+  const unread = [{ path: 'package.json', how: 'decides' }, { path: 'a.test.js', how: 'decides', unread: true }, { path: 'b.test.js', how: 'decides', unread: true }, { path: 'c.test.js', how: 'deleted' }]
   assert.deepEqual([await looked(null, null), await looked('', null)], [unread, unread])
   assert.deepEqual((await looked(null, '')).map(({ how }) => how), ['decides', 'decides', 'deleted', 'added'])
 })

@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { EVENT_BYTES } from '../copy.mjs'
-import { holdsAnswer, shortened, smaller } from '../smallest.mjs'
+import { holdsAnswer, listsWithin, shortened, smaller } from '../smallest.mjs'
 import { SLOW_BUILD, UNIX, builder } from './builder.mjs'
 import { fakeAgent, saying } from './fake-agents.mjs'
 import { eventually, setup, types } from './harness.mjs'
@@ -144,11 +144,93 @@ test('wherever the cut falls among fences, the shortened answer fits', () => {
   }
 })
 
-test('evidence that is over the limit by itself is never cut: the result goes on as it was', () => {
-  const event = { seq: 3, type: 'done', text: LONG, evidence: { files: [{ path: 'x'.repeat(EVENT_BYTES) }] }, files: [] }
+test('a result with one fact over the limit is not cut there: it goes on as it was', () => {
+  const event = { seq: 3, type: 'done', text: LONG, evidence: { branch: 'x'.repeat(EVENT_BYTES), files: [] }, files: [] }
   assert.equal(shortened(event, where), null)
   assert.match(smaller(event, where()).error, /^Legan couldn’t store the result of this work, so it doesn’t count as done\./)
   assert.equal(shortened({ ...event, text: undefined }, where), null)
+})
+
+const ABOUT = `The result of this work was too long for Legan, so parts of it are left out here. The whole result is still on “Desk”, in ${PLACE}.`
+const LONG_NAME = 'a-long-folder/'.repeat(12)
+const changedFile = (path, more) => ({ path, change: 'modified', added: 1, removed: 0, ...more })
+function veryLarge({ files = 5000, letter = 'n', text = LONG } = {}) {
+  const word = letter.repeat(2000)
+  const paths = Array.from({ length: files }, (_, i) => `${LONG_NAME}${i}.js`)
+  const list = listsWithin({
+    repository: 'git.example.com/acme/app', base: 'a'.repeat(40), head: 'b'.repeat(40), branch: 'legan/wo-1-attempt-1',
+    files: [...paths.map(path => changedFile(path)), changedFile('check.sh'), changedFile('web/.npmrc'), changedFile('package.json'), changedFile('logo.png', { added: null, removed: null })],
+    patch: 'fil_1', patchTruncated: false, redacted: false,
+    checks: Array.from({ length: 10 }, (_, i) => ({ name: letter.repeat(200), command: letter.repeat(500), status: 'failed', exitCode: 1, durationMs: 9, log: `fil_${i}`, reason: word, before: 'failed', beforeNote: word })),
+    touched: [{ path: 'check.sh', how: 'decides' }, ...paths.slice(0, 1500).map(path => ({ path, how: 'added' }))],
+    fits: { branch: 'main', commit: 'c'.repeat(40), answer: 'no', files: paths.slice(0, 50), more: 9 },
+    packages: { changed: ['package.json', ...paths.slice(0, 80).map(path => `${path}/package.json`)] },
+    without: { result: 'not_run', log: null, note: word },
+  })
+  const places = paths.slice(0, 20).map(path => ({ path, found: true }))
+  const said = { criteria: Array.from({ length: 15 }, (_, i) => ({ n: i + 1, claim: 'done', places })), decisions: [], differs: [], notRun: [], missing: [], alsoFound: Array.from({ length: 4 }, () => letter.repeat(600)) }
+  return { seq: 3, type: 'done', text, files: [], evidence: list, said, ...COST }
+}
+
+test('a very large result fits, whatever it is made of, and keeps every check, its log and what decides', () => {
+  for (const [what, event] of Object.entries({ usual: veryLarge(), vietnamese: veryLarge({ letter: 'ế' }), noText: veryLarge({ letter: 'ế', text: '' }), shortText: veryLarge({ letter: 'ế', text: 'Done.' }) })) {
+    assert.ok(bytes({ ...event, text: '' }) > EVENT_BYTES - 40_000, what)
+    const short = shortened(event, where)
+    const { evidence, text } = short
+    assert.ok(bytes(short) <= EVENT_BYTES, what)
+    const plain = ({ reason: _reason, beforeNote: _note, ...check }) => check
+    assert.deepEqual(evidence.checks.map(plain), event.evidence.checks.map(plain), what)
+    for (const path of ['check.sh', 'web/.npmrc', 'package.json', 'logo.png']) assert.ok(evidence.files.some(file => file.path === path), `${what}: ${path}`)
+    assert.equal(evidence.files.length + evidence.left.files, 5004, what)
+    assert.equal(evidence.touched.length + evidence.left.touched, 1501, what)
+    assert.equal(evidence.packages.changed.length + evidence.left.packages, 81, what)
+    assert.equal(evidence.fits.files.length + evidence.fits.more, 59, what)
+    assert.deepEqual([evidence.patchTruncated, evidence.patchWhole, evidence.left.unseen, evidence.packages.changed[0], evidence.touched[0].path], [true, true, undefined, 'package.json', 'check.sh'], what)
+    if (event.text === LONG) assert.ok(text.endsWith(SAYS) && Buffer.byteLength(text) > 16_000, what)
+    else assert.equal(text, [event.text, ABOUT].filter(Boolean).join('\n\n'), what)
+    assert.equal(holdsAnswer(event, PLACE), true)
+    assert.equal(holdsAnswer(short, PLACE), false, 'the whole result stays on the computer')
+  }
+})
+
+test('the lists are shortened one after another, and only as far as needed', () => {
+  const event = veryLarge({ letter: 'ế', text: '' })
+  const lengths = ({ evidence: { files, touched, fits, packages, checks }, said }) => [files.length, touched.length, fits.files.length, packages.changed.length, bytes(said), bytes(checks)]
+  let before = lengths(event)
+  let steps = 0
+  for (let limit = bytes(event) - 1; limit > 60_000; limit -= 4_000) {
+    const short = shortened(event, where, limit)
+    if (!short) break
+    assert.ok(bytes(short) <= limit)
+    const now = lengths(short)
+    now.forEach((length, i) => assert.ok(length <= before[i], `${i} at ${limit}`))
+    if (short.evidence.touched.length < event.evidence.touched.length) assert.deepEqual(short.evidence.files.map(({ path }) => path), ['check.sh', 'web/.npmrc', 'package.json', 'logo.png'])
+    if (short.said.short) assert.equal(short.evidence.packages.changed.length, 1)
+    assert.ok(short.evidence.packages.changed.length >= 1 && short.evidence.fits.files.length >= 1)
+    before = now
+    steps++
+  }
+  assert.ok(steps > 20)
+})
+
+test('files that nobody can see here are counted once they fall out of the list too', () => {
+  const pictures = Array.from({ length: 5000 }, (_, i) => changedFile(`${LONG_NAME}${i}.png`, { added: null, removed: null }))
+  const { files, left } = listsWithin({ files: [...pictures, changedFile('a.js')], touched: [], patchTruncated: false })
+  assert.ok(files.length > 100 && files.every(({ added }) => added === null))
+  assert.deepEqual(left, { files: 5001 - files.length, unseen: 5000 - files.length })
+})
+
+test('a test to look at yourself stays in the list of changed files too', () => {
+  const event = veryLarge()
+  const own = `${LONG_NAME}4999.js`
+  const short = shortened({ ...event, evidence: { ...event.evidence, files: [...event.evidence.files, changedFile(own)], unread: { files: [own] } } }, where, 100_000)
+  assert.deepEqual([short.evidence.unread, short.evidence.files.some(({ path }) => path === own)], [{ files: [own] }, true])
+})
+
+test('a result that fits is not touched', () => {
+  const evidence = { files: [changedFile('a.js')], touched: [{ path: 'a.test.js', how: 'added' }], packages: { changed: ['package.json'] }, patchTruncated: false }
+  assert.equal(listsWithin(evidence), evidence)
+  assert.equal(shortened({ type: 'done', text: 'Done.', evidence }, where), null)
 })
 
 test('a stored value is hidden before the answer is cut', async t => {

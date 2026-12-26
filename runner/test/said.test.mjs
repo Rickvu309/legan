@@ -52,7 +52,14 @@ test('a line Legan can’t use is dropped alone, and the first line for a criter
   assert.deepEqual(said.criteria, [{ n: 1, claim: 'done', places: [] }, { n: 3, claim: 'not_done', places: ['a.js'] }])
   assert.deepEqual(said.decisions.map(({ chose }) => chose), ['Choice 0', 'Choice 1', 'Choice 2', 'Choice 3', 'Choice 4', 'Choice 5'])
   assert.deepEqual([said.differs, said.notRun], [[], ['The browser tests on Safari']])
-  for (const bad of ['{"criteria":[', '[]', 'null', '{}', '"done"', JSON.stringify({ alsoFound: Array.from({ length: 20 }, () => 'ế'.repeat(600)), notRun: Array.from({ length: 20 }, () => 'ế'.repeat(600)) })]) assert.throws(() => readSaid(bad), bad)
+  for (const bad of ['{"criteria":[', '[]', 'null', '{}', '"done"']) assert.throws(() => readSaid(bad), bad)
+})
+
+test('a list that is too long is shortened and says how much, and no line is lost', () => {
+  const lines = () => Array.from({ length: 20 }, () => 'ế'.repeat(600))
+  const said = readSaid(JSON.stringify({ criteria: [{ n: 1, claim: 'done', places: Array.from({ length: 20 }, (_, i) => `src/${i}.js`) }], alsoFound: lines(), notRun: lines() }))
+  assert.ok(Buffer.byteLength(JSON.stringify(said)) <= 64 * 1024)
+  assert.deepEqual([said.alsoFound.length, said.notRun.length, said.alsoFound[0].length, said.criteria[0].places.length, said.short], [20, 20, 400, 10, { texts: 40, places: 10 }])
 })
 
 test('a line that is too long is cut between whole characters', () => {
@@ -99,13 +106,14 @@ test('names Git would read as a pattern, and folders, are looked up as they stan
   assert.deepEqual(said?.criteria[0].places, places.map(path => ({ path, found: path === 'README.md' })))
 })
 
-test('a list that grows too long with what the runner adds is left out, and the build is done', UNIX, async t => {
+test('a list that grows too long with what the runner adds is shortened, and the build is done', UNIX, async t => {
   const b = await builder(t)
   const criteria = Array.from({ length: 22 }, (_, i) => ({ n: i + 1, claim: 'done', places: Array.from({ length: 20 }, (__, j) => `src/sum.js: what test ${i}-${j} says about ${'x'.repeat(90)}`) }))
   assert.ok(readSaid(JSON.stringify({ criteria })))
   const done = await b.last(b.order(ends(`Fixed sum.\n${fenced({ criteria })}`)))
-  assert.deepEqual([done.type, done.text, done.said], ['done', 'Fixed sum.', undefined])
-  await assert.rejects(withPlaces({ ...EMPTY, criteria }, [{ path: 'src/sum.js' }], async () => []), /too long/)
+  assert.deepEqual([done.type, done.text, done.said.criteria.length], ['done', 'Fixed sum.', 22])
+  const shown = done.said.criteria.reduce((sum, { places }) => sum + places.length, 0)
+  assert.deepEqual([shown < 440, shown + done.said.short.places], [true, 440])
 })
 
 test('a build sends the agent’s list beside the evidence, with each file looked up in the commit', UNIX, async t => {
