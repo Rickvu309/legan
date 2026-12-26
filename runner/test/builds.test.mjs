@@ -6,6 +6,7 @@ import test from 'node:test'
 import { buildArgs, buildEnv, buildProblem, localAgent } from '../agents.mjs'
 import { branchOf } from '../git.mjs'
 import { runCheck } from '../checks.mjs'
+import { anywhere } from '../command.mjs'
 import { repo } from '../repos.mjs'
 import { codexFix, contained, linuxFix, switchedOff, told } from '../sandbox.mjs'
 import { claimFolder } from '../place.mjs'
@@ -816,7 +817,7 @@ test('no steps for Codex are shown where Ubuntu doesn’t stop it, or where they
 
 test('the error of a failed run says to run status, and status says which bwrap comes first', () => {
   const state = codexSteps({ bwrap: '/opt/tools/bin/bwrap', installed: false })
-  assert.equal(told(state), 'Ubuntu stops Codex’s safety sandbox from starting. Run ~/.legan/bin/legan status on it to see how to fix that.')
+  assert.equal(told(state), `Ubuntu stops Codex’s safety sandbox from starting. Run ${anywhere(process.platform)} status on it to see how to fix that.`)
   assert.match(state.change, /\/opt\/tools\/bin\/bwrap/)
   assert.doesNotMatch(told(codexSteps({})), /\/etc|\/usr/)
 })
