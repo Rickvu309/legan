@@ -341,6 +341,11 @@ export const AgentPanelDraftOptions: Story = {
     await userEvent.click(menu.getByRole('menuitem', { name: 'Rename…' }))
     const field = await screen.findByRole('textbox', { name: 'Chat name' })
     await userEvent.clear(field)
+    await userEvent.paste('Kiosk '.repeat(100))
+    await expect(await screen.findByRole('alert')).toHaveTextContent('This name is too long to save. The most is 500 characters.')
+    await userEvent.keyboard('{Enter}')
+    await expect(field, 'the dialog stays open with the typed name').toHaveValue('Kiosk '.repeat(100))
+    await userEvent.clear(field)
     await userEvent.type(field, 'Kiosk numbers{Enter}')
     await waitFor(() => expect(root.querySelector('.ap-head .ap-title')).toHaveTextContent('Kiosk numbers'))
   },

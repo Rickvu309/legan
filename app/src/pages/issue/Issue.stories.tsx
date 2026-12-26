@@ -1846,3 +1846,44 @@ export const IssueOpensResult: Story = {
     await waitFor(() => expect(getState().agentSessions.find(x => x.id === BUILT.sessionId)!.seenAt).toBe(at(9, 2)))
   },
 }
+
+export const IssueTitleTooLong: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'Issue title over the limit',
+  play: async ({ canvasElement }) => {
+    const field = await within(canvasElement).findByRole('textbox', { name: 'Title' })
+    const stored = () => getState().issues.find(issue => issue.id === 'ADV-1')!.title
+    const before = stored()
+    await userEvent.click(field)
+    await userEvent.clear(field)
+    await userEvent.paste('Plan '.repeat(120))
+    await userEvent.tab()
+    await expect(await within(canvasElement).findByRole('alert')).toHaveTextContent('This title is too long to save. The most is 500 characters.')
+    await expect(field, 'the typed title stays').toHaveValue('Plan '.repeat(120))
+    await expect(stored()).toBe(before)
+    await userEvent.click(field)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(within(canvasElement).queryByRole('alert')).toBeNull())
+    await expect(field).toHaveValue(before)
+  },
+}
+
+export const IssueNewProjectNameTooLong: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'New project from the issue, name over the limit',
+  play: async ({ canvasElement }) => {
+    const toasts = within(document.querySelector<HTMLElement>('.toasts')!)
+    const made = async (typed: string) => {
+      await userEvent.click(canvasElement.querySelector<HTMLElement>('.iss-proj')!.closest('button')!)
+      await userEvent.click(await screen.findByRole('textbox', { name: 'Move to project…' }))
+      await userEvent.paste(typed)
+      await userEvent.click(await screen.findByRole('menuitem', { name: /^Create new project/ }))
+      const id = getState().issues.find(issue => issue.id === 'ADV-1')!.project
+      return getState().projects.find(p => p.id === id)?.name
+    }
+    await expect(await made('a'.repeat(500)), 'a name at the limit stays whole').toBe('a'.repeat(500))
+    await expect(toasts.queryByText('Name shortened to 500 characters')).toBeNull()
+    await expect(await made('b'.repeat(501))).toBe('b'.repeat(499) + '…')
+    await waitFor(() => expect(toasts.getByText('Name shortened to 500 characters')).toBeVisible())
+  },
+}
