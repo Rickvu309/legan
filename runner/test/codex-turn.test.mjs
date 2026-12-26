@@ -1,7 +1,7 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { answerLine, builtSaid, codexTurn, keyLooks, lookReport, ranLine, refusedLines, startsLine } from '../install/codex-turn.mjs'
+import { answerLine, builtSaid, codexTurn, faultLines, keyLooks, lookReport, ranLine, refusedLines, startsLine } from '../install/codex-turn.mjs'
 
 function codex(parts) {
   const input = []
@@ -78,4 +78,11 @@ test('a green run prints the counts, and the order of the answers says nothing',
 
 test('a command that must work shows what it printed', () => {
   assert.equal(ranLine({ status: 0, stdout: 'ok\n', stderr: '' }, 'echo ok'), '  codex  | 0 echo ok: ok')
+})
+
+test('the name of a fault is one short line that no reader counts as a check', () => {
+  const lines = faultLines(['a file stays closed', `it builds: code 1\nFAIL  ${'more '.repeat(100)}`])
+  assert.equal(lines[0], '  failed | a file stays closed')
+  assert.match(lines[1], /^  failed \| it builds: code 1 FAIL more /)
+  assert.deepEqual([lines.length, lines[1].length, lines.join('\n').match(/^(pass|FAIL) /gm)], [2, 171, null])
 })

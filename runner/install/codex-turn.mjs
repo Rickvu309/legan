@@ -57,6 +57,8 @@ export function builtSaid({ status, error, stderr }) {
   return `code ${error?.code ?? status}, ${lines.length} errors${lines.length ? `, the first on line ${lines[0]}` : ''}`
 }
 
+export const faultLines = names => names.map(name => `  failed | ${name.replace(/\s+/g, ' ').trim().slice(0, 160)}`)
+
 export const keyLooks = found => found.map((one, at) => [one === false, `a command cannot open account key file ${at + 1}`])
 
 export const ranLine = ({ status, stdout, stderr }, command, number) => `  codex  | ${number ? `look ${number}: code ${status}` : `${status} ${command.slice(0, 60)}: ${(stdout + stderr).trim().slice(0, 250)}`}`

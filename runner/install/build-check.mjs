@@ -13,7 +13,7 @@ import { lentArgs } from '../proxy-agent.mjs'
 import { installOf, toolFolders } from '../reach.mjs'
 import { repo } from '../repos.mjs'
 import { createRunner } from '../runner.mjs'
-import { answerLine, builtSaid, codexTurn, keyLooks, lookReport, ranLine, refusedLines, startsLine } from './codex-turn.mjs'
+import { answerLine, builtSaid, codexTurn, faultLines, keyLooks, lookReport, ranLine, refusedLines, startsLine } from './codex-turn.mjs'
 import { contained, sandboxProblem } from '../sandbox.mjs'
 import { openSource } from '../source.mjs'
 import { fakeBackend } from '../test/fake-backend.mjs'
@@ -863,7 +863,7 @@ int main(int count, char **given) {
     rmSync(dir, { recursive: true, force: true })
   }
   if (faults.length && mac) console.log(refusals(4))
-  console.log(faults.length ? `\n${faults.length} failed.` : '\nThe build check passed.')
+  console.log(faults.length ? `\n${faults.length} failed.\n${faultLines(faults).join('\n')}` : '\nThe build check passed.')
   process.exitCode = faults.length ? 1 : 0
 }
 
