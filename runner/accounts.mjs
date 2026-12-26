@@ -291,6 +291,7 @@ export function keyCheck({ agent, signIn, source, hub, resumeSessionId }) {
   if (!source && !hub) return line => keyDiffers(agent, signIn?.method, line)
   if (agent !== 'claude') return () => null
   const wrong = { reason: 'account_changed', error: `Claude Code didn’t start with the key of ${hub ? `the hub on ${hub.name}` : 'the AI address this work was sent to'}, so Legan stopped it. Nothing else was tried. Look for another key or sign-in in the Claude Code settings of this computer and remove it, then try again.` }
+  const unnamed = { error: 'Claude Code reported an error before it named the key it uses, so Legan stopped it. Nothing else was tried. Try again. If it happens again, run “claude” in a terminal on this computer to see what is wrong.' }
   let named = false
   return line => {
     if (named && !line.includes('"init"')) return null
@@ -300,7 +301,8 @@ export function keyCheck({ agent, signIn, source, hub, resumeSessionId }) {
       return named ? null : wrong
     }
     if (named || !ANSWERS.has(said?.type)) return null
-    return said.type === 'result' && said.is_error === true && conversationGone(resumeSessionId, line) ? null : wrong
+    if (said.type !== 'result' || said.is_error !== true) return wrong
+    return conversationGone(resumeSessionId, line) ? null : unnamed
   }
 }
 

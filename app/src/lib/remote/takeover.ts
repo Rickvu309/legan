@@ -7,7 +7,7 @@ import type { Data } from './records.ts'
 import type { TabLocks } from './tabs.ts'
 import { isData, same } from './records.ts'
 
-type Question = { type: 'list' | 'confirm' | 'forget'; account: string; app?: string; places?: string[] }
+type Question = { type: 'list' | 'confirm' | 'forget'; account: string; app?: string; places?: string[]; look?: unknown }
 
 export type Ask = (question: Question) => Promise<unknown>
 
@@ -86,21 +86,74 @@ function takenNotes(storage: DraftStorage, account: string, at: string) {
   }
 }
 
-export function openKept(origin: string, { document = globalThis.document, window = globalThis.window, limit = ANSWER_MS, say = () => {} }: { document?: Document; window?: Window; limit?: number; say?: (said: Data) => void } = {}): { ask: (question: object) => Promise<unknown>; close: () => void } {
+type Said = (said: Data) => void
+type Frame = { opened: Promise<{ apart: boolean }>; isReady(): boolean; post(question: object): void; hears: Set<Said>; free(hear: Said): void }
+
+const shared = new WeakMap<Document, Map<string, Frame>>()
+
+function loadKept(origin: string, document: Document, window: Window, gone: () => void): Frame {
   const frame = document.createElement('iframe')
   frame.hidden = true
   frame.src = `${origin}/kept`
-  const asked = new Map<string, (answer: unknown) => void>()
-  let ready = () => {}
-  const opened = new Promise<void>(resolve => { ready = resolve })
+  const hears = new Set<Said>()
+  let isReady = false
+  let ready = (_said: { apart: boolean }) => {}
+  const opened = new Promise<{ apart: boolean }>(resolve => { ready = resolve })
   const hear = (event: MessageEvent) => {
     if (event.source !== frame.contentWindow || event.origin !== origin || !isData(event.data)) return
-    if (event.data['type'] === 'ready') return ready()
-    if (event.data['type'] === 'answer' && typeof event.data['id'] === 'string') return asked.get(event.data['id'])?.(event.data['answer'])
-    say(event.data)
+    if (event.data['type'] !== 'ready') return hears.forEach(fn => fn(event.data))
+    isReady = true
+    ready({ apart: event.data['apart'] === true })
   }
   window.addEventListener('message', hear)
   document.documentElement.append(frame)
+  return {
+    opened, hears,
+    isReady: () => isReady,
+    post: question => frame.contentWindow?.postMessage(question, origin),
+    free(fn) {
+      hears.delete(fn)
+      if (hears.size) return
+      window.removeEventListener('message', hear)
+      frame.remove()
+      gone()
+    },
+  }
+}
+
+export type Kept = { ask: (question: object) => Promise<unknown>; mustAnswer: () => void; close: () => void }
+
+export function openKept(origin: string, { asker, document = globalThis.document, window = globalThis.window, limit = ANSWER_MS, say = () => {} }: { asker: 'taking' | 'leaving'; document?: Document; window?: Window; limit?: number; say?: Said }): Kept {
+  const asked = new Map<string, (answer: unknown) => void>()
+  const hear: Said = said => {
+    if (said['type'] !== 'answer') return say(said)
+    if (typeof said['id'] === 'string') asked.get(said['id'])?.(said['answer'])
+  }
+  const frames = shared.get(document) ?? new Map<string, Frame>()
+  shared.set(document, frames)
+  const mine = new Set<Frame>()
+  const join = (frame: Frame) => {
+    mine.add(frame)
+    frame.hears.add(hear)
+    return frame.opened.then(({ apart }) => ({ frame, apart }))
+  }
+  const load = () => {
+    const frame = loadKept(origin, document, window, () => { if (frames.get(origin) === frame) frames.delete(origin) })
+    if (!frames.has(origin)) frames.set(origin, frame)
+    return join(frame)
+  }
+  const leave = (frame: Frame) => {
+    mine.delete(frame)
+    frame.free(hear)
+  }
+  const known = frames.get(origin)
+  let chosen = known ? join(known).then(one => {
+    if (one.apart || !mine.has(known)) return one
+    const own = load()
+    leave(known)
+    return own
+  }) : load()
+  let isAgain = false
   return {
     ask: question => new Promise((resolve, reject) => {
       const id = crypto.randomUUID()
@@ -113,12 +166,17 @@ export function openKept(origin: string, { document = globalThis.document, windo
         asked.delete(id)
         resolve(answer)
       })
-      void opened.then(() => frame.contentWindow?.postMessage({ ...question, id }, origin))
+      void chosen.then(({ frame }) => { if (asked.has(id) && mine.has(frame)) frame.post({ ...question, asker, id }) })
     }),
-    close() {
-      window.removeEventListener('message', hear)
-      frame.remove()
+    mustAnswer() {
+      if (isAgain || [...mine].some(frame => frame.isReady())) return
+      isAgain = true
+      chosen = Promise.race([chosen, load()]).then(first => {
+        for (const frame of mine) if (frame !== first.frame) leave(frame)
+        return first
+      })
     },
+    close: () => { for (const frame of mine) leave(frame) },
   }
 }
 
@@ -127,6 +185,7 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
   const full = new Set<string>()
   const nothing = (came = 0): Taken => ({ came, left: [], busy: [], settle: async () => {} })
   const known: string[] = []
+  let look: unknown
   const writing = <T>(work: () => T | Promise<T>): Promise<T> | T => (locks ? locks.request(ONE_WRITER, async () => {
     await pause(0)
     const done = await work()
@@ -191,7 +250,7 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
   const loggedOut = () => storage.getItem(LEFT_MARK + account) !== null
 
   async function confirm(): Promise<void> {
-    const reply = await ask({ type: 'confirm', account, app, places: known })
+    const reply = await ask({ type: 'confirm', account, app, places: known, ...(look !== undefined && { look }) })
     if (loggedOut() || !isData(reply) || !Array.isArray(reply['gone'])) return
     for (const place of reply['gone']) if (typeof place === 'string') taken.drop(place)
   }
@@ -200,6 +259,7 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
     if (loggedOut()) return nothing()
     const answer = await ask({ type: 'list', account, app })
     if (!isData(answer) || !Array.isArray(answer['drafts'])) return nothing()
+    look = answer['look']
     const listed = new Set<string>()
     const again: { place: string; print: string; store: () => boolean }[] = []
     let came = 0

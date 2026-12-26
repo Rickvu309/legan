@@ -246,27 +246,39 @@ export function createAgentLane(factory: Factory): Lane {
     return make(tx)
   })
 
-  const deskOf = (place: Place): ToolDesk => ({
+  const projectRows = (place: Place) => {
+    const reads = new WeakMap<Tx, Promise<Row[]>>()
+    return (tx: Tx) => {
+      const prior = reads.get(tx)
+      if (prior) return prior
+      const rows = rowsOf(tx, place.accountId, place.project)
+      reads.set(tx, rows)
+      return rows
+    }
+  }
+
+  const deskOf = (place: Place, rowsIn = projectRows(place)): ToolDesk => ({
     change: make => change(place, tx => make(tx, place)),
     suggestions,
     documents: { markdown: async body => (await documents.markdown(place.accountId, [body])).join(''), blocks: (text, previous) => documents.blocks(place.accountId, text, previous) },
     find: async (tx, words, kind) => {
       const wanted = words.toLocaleLowerCase().split(/\s+/).filter(Boolean)
-      const rows = (await rowsOf(tx, place.accountId, place.project)).filter(row => (!kind || row.kind === kind) && wanted.every(word => row.words.includes(word)))
+      const rows = (await rowsIn(tx)).filter(row => (!kind || row.kind === kind) && wanted.every(word => row.words.includes(word)))
       const lines = rows.slice(0, FOUND_ROWS).map(rowText)
       return rows.length ? section('project-records', {}, [...lines, rows.length > FOUND_ROWS && `[${rows.length - FOUND_ROWS} more. Use more words.]`].filter(Boolean).join('\n')) : 'Nothing matches.'
     },
     byKey: async (tx, key) => {
-      const row = (await rowsOf(tx, place.accountId, place.project)).find(item => item.key === key.trim().toUpperCase())
+      const wanted = key.trim().toUpperCase()
+      const row = (await rowsIn(tx)).find(item => item.key === wanted)
       return row ? suggestions.record(tx, place, row.id) : null
     },
     show: async (tx, record) => {
       await keepRead(tx, place.accountId, place.session, shownCases(record.kind, record.id, record.data))
       const mine = await suggestions.mine(tx, place)
-      const rows = await rowsOf(tx, place.accountId, place.project)
+      const rows = await rowsIn(tx)
       return () => shown(place.accountId, record, mine, rows, READ_CHARS)
     },
-    uncovered: async (tx, { id, key, criteria }) => leftText(key, coverOf(id, criteria, await rowsOf(tx, place.accountId, place.project), await suggestions.mine(tx, place))),
+    uncovered: async (tx, { id, key, criteria }) => leftText(key, coverOf(id, criteria, await rowsIn(tx), await suggestions.mine(tx, place))),
     tests: async (tx, texts) => {
       const mine = await suggestions.mine(tx, place)
       const inProject = async (collection: 'testCases' | 'requirements' | 'blueprints') =>

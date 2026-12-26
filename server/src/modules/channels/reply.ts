@@ -95,6 +95,8 @@ const renamedIn = (text: string, renamed: Result['renamed']) => renamed.reduce((
 
 const UNCHECKED = 'Legan did not finish checking the report against your files, so look it over before you use it.'
 
+const NO_DOCUMENT = 'Legan didn’t change or add a document.'
+
 const NOTICE_ROOM = 300
 
 const notApplied = (attached: boolean) =>
@@ -145,6 +147,7 @@ const LIMITS: Partial<Record<string, string>> = { five_hour: 'five-hour ', seven
 
 const atLimit = ({ reason, limit }: RunView) => (reason === 'plan_limit' ? `. It stopped at your plan’s ${LIMITS[limit?.window ?? ''] ?? ''}limit` : '')
 
+const DELETED = 'You deleted the issue Legan was working on, so nothing from it is sent.'
 const ENDED_AS: Record<string, string> = { done: 'is done', stopped: 'was stopped', failed: 'could not finish' }
 
 const askWhatToDo = (item: string, created: boolean): string =>
@@ -245,7 +248,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
       return { ...plain, note: '\n\nThe Word or PowerPoint file was not ready, so Legan’s working file is attached instead. Open the work item in Legan for the document.' }
     }
     const [first, ...rest] = taken.results
-    if (!first) return null
+    if (!first) return taken.noDocument ? { ...plain, note: `\n\n${NO_DOCUMENT}` } : null
     if (rest.length) return { ...(await eachResult(accountId, run, taken.results, tried, until)), checks: first.checks }
     const raw: Result = { ...plain, checks: first.checks }
     const documentId = taken.document
@@ -312,10 +315,11 @@ export function createReplies({ platform, records, work, sender, steps, channels
       await db.tx(tx => platform.outbox.add(tx, NEXT_TOPIC, runId, next))
     }
     const asking = rows[0] ? await channelsAsking(db, runId) : run.state === 'done' ? await following(accountId, workItemId) : []
-    const isListed = run.state === 'stopped' && !run.unchecked && !held && !!rows[0]?.stopped_by
+    const isDeleted = async () => !(await records.issue(accountId, workItemId))
+    const isListed = run.state === 'stopped' && !!rows[0]?.stopped_by && ((!run.unchecked && !held) || (await isDeleted()))
     const to = (await threads(accountId, workItemId, asking)).filter(t => !(isListed && t.chats))
     if (!to.length) return
-    const isHidden = async () => (await isPrivate(accountId, workItemId)) || (await work.closedRuns(accountId, [runId])).size > 0
+    const isHidden = async () => (await isDeleted()) || (await isPrivate(accountId, workItemId)) || (await work.closedRuns(accountId, [runId])).size > 0
     const read = async () => ({
       files: run.state === 'done' || run.unchecked ? await resultFiles(accountId, run, tried) : null,
       above: (run.state === 'waiting_input' && await work.textAbove(accountId, run.id)) || '',
@@ -323,14 +327,15 @@ export function createReplies({ platform, records, work, sender, steps, channels
     let own: Awaited<ReturnType<typeof read>> | null = null
     const item = await label(accountId, workItemId)
     for (const [index, t] of to.entries()) {
-      const fixed: Outgoing = { text: `Work on one of your issues ${ENDED_AS[run.state] ?? 'needs you'}. Open Legan to see it.${await home(t)}`, files: [], closed: true }
+      const fixed = async (): Promise<Outgoing> => ({ text: (await isDeleted()) ? DELETED : `Work on one of your issues ${ENDED_AS[run.state] ?? 'needs you'}. Open Legan to see it.${await home(t)}`, files: [], closed: true })
       const open = await opener(t, workItemId)
       if (!own && !(await isHidden())) own = await read()
-      const words = !own || (await isHidden()) ? fixed : compose({ ...run, text: docs.toldOutside(run.text ?? '') }, item, held, own.files, open, t.repliesByMessage ? 'Reply to this message' : 'Send a message here', own.above, t.chats ? TELEGRAM_TEXT_LIMIT : Infinity)
+      const words = !own || (await isHidden()) ? await fixed() : compose({ ...run, text: docs.toldOutside(run.text ?? '') }, item, held, own.files, open, t.repliesByMessage ? 'Reply to this message' : 'Send a message here', own.above, t.chats ? TELEGRAM_TEXT_LIMIT : Infinity)
       const also = index ? `:${t.channel}` : ''
       const key = replyKey(runId, index ? t.channel : null)
       const first = await sender.send(key, t, { ...words, isClosed: isHidden }, 'outside')
-      const [outgoing, result] = first === 'cut' ? [fixed, await sender.send(key, t, fixed, 'outside')] : [words, first]
+      const outgoing = first === 'cut' ? await fixed() : words
+      const result = first === 'cut' ? await sender.send(key, t, outgoing, 'outside') : first
       const went = result === 'sent' && (await howItWent(db, accountId, key)).how === 'part' ? 'part' : result
       if (went !== 'deleted' && went !== 'cut') await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', went, went === 'sent' && !(await wasClosed(db, key)) ? outgoing.files : [], also)
       log.info('channels.replied', { runId, workItemId, state: run.state, result, accountId })

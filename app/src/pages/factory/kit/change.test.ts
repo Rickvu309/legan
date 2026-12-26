@@ -25,3 +25,27 @@ test('after a rebuild the delivery the work order names counts, not the older me
   const deliveries = [delivery('old', 3, pull(57, 'merged')), delivery('new', 1, pull(61, 'open'))]
   assert.deepEqual([changeOf(order('delivered', 'new'), deliveries).state, changeOf(order('delivered', 'new'), deliveries).pull?.number], ['open', 61])
 })
+
+test('the first matching delivery counts even without a pull request, until the list changes', () => {
+  const closed = order('closed', 'd1')
+  const merged = pull(61, 'merged')
+  const deliveries = [delivery('d1', 1, null), delivery('d1', 2, merged)]
+  assert.equal(changeOf(closed, deliveries).state, 'none')
+  assert.equal(changeOf(closed, deliveries.toReversed()).pull, merged)
+  assert.equal(changeOf(closed, deliveries).pull, null)
+})
+
+test('one lookup stops at its match and checking many orders avoids repeated scans', () => {
+  let reads = 0
+  const deliveries = Array.from({ length: 20 }, (_, i) => ({
+    ...delivery(String(i), 1, pull(i + 1, 'merged')),
+    get id() {
+      reads++
+      return String(i)
+    },
+  }))
+  assert.equal(changeOf(order('delivered', '0'), deliveries).pull?.number, 1)
+  assert.equal(reads, 1)
+  for (let i = 1; i < deliveries.length; i++) assert.equal(changeOf(order('delivered', String(i)), deliveries).pull?.number, i + 1)
+  assert.ok(reads <= 3 * deliveries.length)
+})

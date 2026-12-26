@@ -67,6 +67,8 @@ const proxySchema = (loopback: boolean): z.ZodType<MachineProxy | null> =>
     .nullable()
     .catch(null)
 
+const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/
+
 const gitHubSchema: z.ZodType<MachineGitHub | null> = z.object({ host: z.literal('github.com'), state: z.enum(['signed_in', 'signed_out', 'no_cli']) }).nullable().catch(null)
 
 export const pollBody = (loopback: boolean) => z.object({
@@ -75,7 +77,8 @@ export const pollBody = (loopback: boolean) => z.object({
   running: z.array(z.string().max(64)).max(200),
   stopping: z.array(z.string().max(64)).max(200).optional().catch(undefined),
   looking: z.boolean().optional().catch(undefined),
-  version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/).optional(),
+  version: z.string().regex(VERSION).optional(),
+  notTaken: z.object({ version: z.string().regex(VERSION), why: z.enum(['went_back', 'not_started']) }).optional().catch(undefined),
   repos: z.unknown().optional().transform(readableRepos),
   commands: z.boolean().nullable().optional().catch(null).transform(value => value ?? null),
   closes: z.boolean().optional().catch(false).transform(value => value === true),

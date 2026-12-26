@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { COPIES, LIST, PARTS, addressesOf, problemsIn, readList } from '../products.mjs'
+import { COPIES, LIST, PARTS, STAGES, addressesOf, problemsIn, readList } from '../products.mjs'
 
-export const summary = `${LIST} is whole, its copies match it, no code writes a product address by hand and no page leads to one that is not open`
+export const summary = `${LIST} is whole, its copies match it, no code writes a product address by hand, the choose page types no stage or text of a product, and no page leads to one that is not open`
 export const fix = `change ${LIST}, never a copy, then run node ci/products.mjs and commit what it wrote. Code reads an address from the list, and a page links with linkOf, which gives nothing until the address is open.`
 
 const READS_THE_LIST = ['app/src', 'server/src', 'site/worker']
@@ -44,5 +44,10 @@ export function check({ root }) {
   }
   search(READS_THE_LIST, every, host => `writes ${host} by hand.`)
   search(PUBLIC_PAGES, closed, host => `names ${host}, which is not open.`)
+  const words = [...STAGES, ...list.products.flatMap(({ line, chooseLine, fullChooseLine }) => [line, chooseLine, fullChooseLine]).filter(Boolean)]
+  for (const file of filesIn(root, ['app/src/choose'])) {
+    const text = read(file)
+    for (const word of words) if (["'", '"', '`', '>'].some(before => text.includes(before + word))) found.push(`${file} writes “${word}” by hand.`)
+  }
   return found
 }

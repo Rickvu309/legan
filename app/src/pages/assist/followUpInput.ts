@@ -26,14 +26,19 @@ export const sentFileIds = (files: readonly (SentFile | null | undefined)[] | nu
 export const quotedFrom = (quote: QuotedFrom | null | undefined): { quote?: QuoteSource } =>
   (quote?.runId ? { quote: { run: quote.runId } } : quote?.documentId ? { quote: { document: quote.documentId } } : {})
 
-export function followUpInput({ session, run, requestId, documentId, message, quote, machineId, sources = [], files = [], factory = null, pick = null, tool = null }: FollowUp) {
+const carriedInput = (sources: FollowUp['sources'], files: FollowUp['files'], documentId: string | null = null): { sources?: string[]; files?: { fileId: string }[] } => {
   const ids = [...new Set((sources ?? []).filter((id): id is string => !!id && id !== documentId))]
   const sent = sentFileIds(files)
+  return { ...(ids.length > 0 && { sources: ids }), ...(sent.length > 0 && { files: sent }) }
+}
+
+export const answerInput = ({ requestId, text, quote, sources, files }: Pick<FollowUp, 'requestId' | 'quote' | 'sources' | 'files'> & { text: string }) => ({ requestId, text, ...quotedFrom(quote), ...carriedInput(sources, files) })
+
+export function followUpInput({ session, run, requestId, documentId, message, quote, machineId, sources = [], files = [], factory = null, pick = null, tool = null }: FollowUp) {
   return {
     requestId, sessionId: session.id, issueId: session.issue ?? null, documentId,
     projectId: session.project ?? null, message, agent: pick?.agent ?? run?.agent ?? session.agent ?? 'claude', model: pick ? pick.model ?? null : session.model ?? run?.model ?? null, machineId,
-    ...(ids.length > 0 && { sources: ids }),
-    ...(sent.length > 0 && { files: sent }),
+    ...carriedInput(sources, files, documentId),
     ...quotedFrom(quote),
     ...(factory && { factory }),
     ...(tool && { tool }),

@@ -3,7 +3,7 @@ import { getRoute } from '../../../lib/router.ts'
 import { getState } from '../../../lib/store.ts'
 import { KINDS, type RecordKind } from './kinds.ts'
 
-export type ComposeLinks = { project?: string | null; requirements?: string[]; blueprint?: string; found?: { words: string; from: OrderSource } } & Partial<Pick<WorkOrder, 'phase' | 'assignee' | 'parent' | 'priority' | 'labels' | 'type'>>
+export type ComposeLinks = { project?: string | null; requirements?: string[]; blueprint?: string; criteria?: string[]; found?: { words: string; from: OrderSource } } & Partial<Pick<WorkOrder, 'phase' | 'assignee' | 'parent' | 'priority' | 'labels' | 'type'>>
 
 export const compose: Partial<Record<RecordKind, ((links?: ComposeLinks) => void) | null>> = {}
 

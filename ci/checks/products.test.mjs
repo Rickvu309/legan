@@ -139,7 +139,36 @@ test('a new open product is on the choose page with its own words, from the list
   assert.deepEqual(problemsIn(now), [])
   const choose = COPIES['app/src/choose/products.ts'](now)
   assert.ok(choose.includes('{"key":"crm","name":"CRM","icon":"project","line":"Keep customers.","home":"/customers","stage":"Beta","minor":false}'))
-  assert.ok(!choose.includes('"bot"'))
+  assert.ok(!choose.split('SHORTCUTS')[0].includes('"bot"'))
+})
+
+test('the choose page takes a stage and a text from the list, and one typed there by hand is a problem', t => {
+  const { write, problems } = setup(t)
+  const shortcuts = now => COPIES['app/src/choose/products.ts'](now).split('SHORTCUTS')[1]
+  const now = list()
+  Object.assign(product(now, 'bot'), { stage: 'Available', chooseLine: 'Talk with Legan.' })
+  delete product(now, 'router').chooseLine
+  assert.ok(shortcuts(now).includes('{"key":"bot","name":"Bot","line":"Talk with Legan.","home":"/bot","stage":"Available","minor":true}'))
+  assert.ok(!shortcuts(now).includes('"router"'))
+  const { chooseLine, fullChooseLine } = product(list(), 'bot')
+  for (const text of [chooseLine, fullChooseLine]) {
+    write('app/src/choose/apps.ts', `export const bot = { stage: 'Beta', text: '${text}' }\n`)
+    assert.deepEqual(problems(), ['Beta', text].map(word => `app/src/choose/apps.ts writes “${word}” by hand.`))
+  }
+})
+
+test('the choose page gives the full text only when its setting is on for everyone', () => {
+  const now = list()
+  const { chooseLine, fullChooseLine } = product(now, 'bot')
+  const copied = () => [chooseLine, fullChooseLine].map(text => COPIES['app/src/choose/products.ts'](now).includes(JSON.stringify(text)))
+  now.onForEveryone.BOT_THREAD = false
+  assert.deepEqual(copied(), [true, false])
+  now.onForEveryone.BOT_THREAD = true
+  assert.deepEqual(copied(), [false, true])
+  const wrong = (key, change) => problemsIn({ ...now, products: now.products.map(one => (one.key === key ? { ...one, ...change } : one)) }).join('; ')
+  for (const text of ['', ' ', 1]) for (const field of ['chooseLine', 'fullChooseLine']) assert.match(wrong('bot', { [field]: text }), new RegExp(`bot: ${field} is a text`))
+  assert.match(wrong('bot', { chooseLine: undefined }), /bot: fullChooseLine needs a chooseLine and a setting/)
+  assert.match(wrong('task', { fullChooseLine }), /task: fullChooseLine needs a chooseLine and a setting/)
 })
 
 test('a step names a product once its address is open, and Legan until then; an unknown key is a problem', () => {

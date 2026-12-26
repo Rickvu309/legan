@@ -47,6 +47,7 @@ import {
   type Handed,
   type NamedFiles,
   type Written,
+  type HasMoreResults,
   type SlidesReady,
   type ToolCheck,
   type ToolsProvider,
@@ -69,7 +70,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => P
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: QuoteSource | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld'] }
+export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: QuoteSource | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[] }
 export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
 
 export type RunsHandle = {
@@ -111,8 +112,8 @@ export type RunsHandle = {
   latestForIssue(accountId: AccountId, issueId: string, options?: { tx?: Tx }): Promise<LatestRun | null>
   latest(accountId: AccountId, options?: { tx?: Tx }): Promise<SessionLatest[]>
   newestOn(accountId: AccountId, issueId: string): Promise<RunView | null>
-  keepResults(): void
-  resultsKept(accountId: AccountId, runId: RunId): Promise<void>
+  keepResults(hasMore?: HasMoreResults): void
+  resultsKept(accountId: AccountId, runId: RunId, result?: { noDocument: boolean }): Promise<void>
   explain: RunExplain
 }
 
@@ -195,12 +196,15 @@ const path = z
   }, 'A path must stay inside the task folder, and no part of it may start with a dot.')
 
 const pick = z.unknown().optional().transform(readPick)
+const carried = {
+  sources: z.array(recordId).max(50).optional(),
+  files: z.array(z.object({ fileId })).max(50).optional(),
+}
 const about = {
   issueId: recordId.nullish(),
   documentId: recordId.nullish(),
   projectId: recordId.nullish(),
-  sources: z.array(recordId).max(50).optional(),
-  files: z.array(z.object({ fileId })).max(50).optional(),
+  ...carried,
 }
 const resolveBody = z.object({ kind: z.enum(['chat', 'document', 'message', 'thread', 'factory_chat', 'build', 'test']), sessionId: recordId.nullish(), repository: z.string().max(300).nullish(), pick, ...about })
 
@@ -220,7 +224,7 @@ const startBody = z.object({
   factory: z.object({ record: recordId.nullable() }).nullish(),
   tool: z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), template: recordId.optional() }).nullish(),
 })
-const answerBody = z.object({ requestId, pick, quote, text: z.string().trim().min(1).max(100_000) })
+const answerBody = z.object({ requestId, pick, quote, text: z.string().trim().min(1).max(100_000), ...carried })
 const rerunBody = z.object({ requestId, pick, agent: agent.optional(), model: modelName.nullish(), ifWaiting: z.boolean().optional() }).refine(body => body.pick || !body.ifWaiting, 'ifWaiting needs a pick.')
 const namesBody = z.object({ leaseToken: z.string().min(1).max(200) })
 const eventsBody = z.object({
@@ -267,7 +271,7 @@ export const runs: Module<RunsHandle> = {
       undeleted: async (tx, accountId, sessionId, last) => ({ ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -312,6 +316,14 @@ export const runs: Module<RunsHandle> = {
       return { inputs: listed.map(({ fileId: id }): RunFile => ({ fileId: id, path: inputPath(names.get(id) ?? 'file', taken) })), missing: listed.some(file => !names.has(file.fileId)) }
     }
 
+    const ownInputs = async (accountId: AccountId, listed: readonly RunFile[] = []): Promise<RunFile[]> => {
+      const inputs = validInputs(listed)
+      for (const { fileId: id } of inputs) {
+        if (!(await stored.meta(accountId, id))) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
+      }
+      return inputs
+    }
+
     const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx } = {}): Promise<RunView> => {
       const { message, shift } = withoutEdges(input.message ?? '')
       if (input.work) {
@@ -325,10 +337,7 @@ export const runs: Module<RunsHandle> = {
       }
       if (options.tx) throw new Error('Only a work run can start inside a transaction.')
       if (!message && !input.issueId && !input.documentId) throw new HttpError(400, 'message_required', 'Say what Legan should do.')
-      const inputs = validInputs(input.inputs ?? [])
-      for (const { fileId: id } of inputs) {
-        if (!(await stored.meta(accountId, id))) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
-      }
+      const inputs = await ownInputs(accountId, input.inputs)
       return store.queue(accountId, {
         sessionId: input.sessionId,
         requestId: input.requestId ?? null,
@@ -363,9 +372,12 @@ export const runs: Module<RunsHandle> = {
       const run = await store.find(accountId, runId)
       if (!run) throw notFound()
       if (run.work && input.quoted?.length) throw new HttpError(422, 'build_takes_no_quotes', 'A build can’t read text from someone else with an answer. Write the answer in your own words.')
+      if (run.work && input.inputs?.length) throw new HttpError(422, 'build_takes_no_files', 'A build can’t read files with an answer. Write the answer as text.')
+      if (run.work && input.sources?.length) throw new HttpError(422, 'build_takes_no_sources', 'A build can’t read documents or issues with an answer. Write the answer as text.')
       if (run.work) return store.answerWork(accountId, runId, { text: input.text.trim(), requestId: input.requestId ?? null })
       if (run.state !== 'waiting_input') throw new HttpError(409, 'not_waiting', 'This run is not waiting for an answer.')
       const { message, shift } = withoutEdges(input.text)
+      const inputs = await ownInputs(accountId, input.inputs)
       return store.queue(accountId, {
         sessionId: run.sessionId,
         requestId: input.requestId ?? null,
@@ -384,8 +396,8 @@ export const runs: Module<RunsHandle> = {
         model: run.model,
         whenHeld: input.whenHeld ?? null,
         machineId: run.requestedMachineId,
-        sources: [],
-        inputs: [],
+        sources: input.sources ?? [],
+        inputs,
         retry: false,
         previous: run.id,
         factory: run.factory,
@@ -525,10 +537,10 @@ export const runs: Module<RunsHandle> = {
       latestForIssue,
       latest: (accountId, { tx } = {}) => latestRuns(tx ?? platform.db, accountId),
       newestOn: store.newestOn,
-      keepResults() {
-        rules.keeper = true
+      keepResults(hasMore = async () => false) {
+        rules.hasMoreResults = hasMore
       },
-      resultsKept: (accountId, runId) => store.kept(accountId, runId),
+      resultsKept: (accountId, runId, result) => store.kept(accountId, runId, result),
       explain: store.explain,
       promptRules(provider) {
         rules.providers.push(provider)
@@ -628,8 +640,9 @@ export const runs: Module<RunsHandle> = {
         })
         app.post('/runs/:id/answer', takesUpTo(MAX_MESSAGE_BODY), async c => {
           const accountId = await accounts.requireAccount(c)
-          const body = answerBody.parse(whole(await c.req.json()))
-          return c.json({ run: await answer(accountId, runParam(c), body) })
+          const { files: listed, ...body } = answerBody.parse(whole(await c.req.json()))
+          const { inputs } = await attached(accountId, listed)
+          return c.json({ run: await answer(accountId, runParam(c), { ...body, inputs }) })
         })
         app.post('/runs/:id/rerun', async c => {
           const accountId = await accounts.requireAccount(c)
