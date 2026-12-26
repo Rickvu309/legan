@@ -1,4 +1,6 @@
-import { AGENT_IDS, modelOf, modelShortName, modelsOf } from '../../lib/agent/computer.ts'
+import { AGENT_IDS, modelName, modelOf, modelShortName, modelsOf } from '../../lib/agent/computer.ts'
+import { isAddress } from '../../lib/accounts/accounts.ts'
+import { isHubSource } from '../../lib/hubs/hubs.ts'
 import { latestRun } from '../../lib/agent/agentSession.ts'
 import { startPick, type Touched } from './pick.ts'
 import type { AgentId, AgentRun, AgentSession, Issue, SessionRun, SourcePick, ThisComputer } from '../../../../shared/index.ts'
@@ -7,11 +9,13 @@ type ModelPick = { agent?: string | undefined; model?: string | null | undefined
 
 type ModelSession = Pick<AgentSession, 'agent'> & { model?: string | undefined; runs: readonly Pick<SessionRun, 'agent' | 'model' | 'startedAt'>[] }
 
+type RunRecord = Partial<Pick<AgentRun, 'requestedModel' | 'choice'>> | null | undefined
+
 type RunModelInput = {
   target?: Partial<Pick<ThisComputer, 'agents' | 'models'>> & { agent?: AgentId | undefined }
   agentIds?: readonly AgentId[]
   session?: ModelSession | null | undefined
-  record?: Partial<Pick<AgentRun, 'requestedModel'>> | null | undefined
+  record?: RunRecord
   issue?: Pick<Issue, 'id' | 'build'> | null | undefined
   issueSession?: ModelSession | null | undefined
   pick?: ModelPick | null | undefined
@@ -28,6 +32,14 @@ export function pickFor({ issue = null, issueSession = null, pick = null }: Pick
   return build && build.agent !== (last.agent ?? issueSession!.agent) ? startPick(build) : null
 }
 
+const hubPicked = (record: RunRecord): boolean => !record?.requestedModel && isHubSource(record?.choice?.source)
+
+export function modelRan(run: Partial<Pick<SessionRun, 'model' | 'reason'>> | null | undefined, record: RunRecord): string | null {
+  if (!run?.model || (hubPicked(record) && run.reason === 'hub_no_account')) return null
+  const source = record?.choice?.source
+  return modelName(run.model) ?? (isHubSource(source) || isAddress(source) ? run.model : null)
+}
+
 export function runModel({ target = {}, agentIds = [], session = null, record = null, issue = null, issueSession = null, pick = null }: RunModelInput): RunModelChoice {
   const listed = (id: string | undefined): id is AgentId => agentIds.some(a => a === id)
   const fallback = [target.agent].find(listed) ?? agentIds[0] ?? target.agent ?? AGENT_IDS[0]!
@@ -38,12 +50,12 @@ export function runModel({ target = {}, agentIds = [], session = null, record = 
     return (models.find(m => m.value === value) ?? models.find(m => m.short === short))?.value ?? null
   }
   const usual = (agent: AgentId): string | null => known(agent, modelOf(target, agent).value)
-  const modelRan = (agent: AgentId, ran: ModelSession): string | null =>
-    known(agent, ran.model) ?? known(agent, latestRun(ran)?.model) ?? known(agent, record?.requestedModel)
+  const kept = (agent: AgentId, ran: ModelSession): string | null =>
+    known(agent, ran.model) ?? (hubPicked(record) ? null : known(agent, latestRun(ran)?.model) ?? known(agent, record?.requestedModel)) ?? usual(agent)
   if (session) {
     const run = latestRun(session)
     const agent = run?.agent ?? session.agent ?? fallback
-    return { agent, model: modelRan(agent, session) ?? usual(agent), from: 'session' }
+    return { agent, model: kept(agent, session), from: 'session' }
   }
   const last = issueSession ? latestRun(issueSession) : null
   const picked = newerBuild(issue, last)
@@ -51,8 +63,8 @@ export function runModel({ target = {}, agentIds = [], session = null, record = 
   const wanted = used ?? pick
   const agent = listed(wanted?.agent) ? wanted.agent : fallback
   const from = wanted?.agent !== agent ? 'computer' : picked ? 'build' : used ? 'issue' : 'work'
-  const model = from === 'issue' ? modelRan(agent, issueSession!) : wanted?.agent === agent ? known(agent, wanted.model) : null
-  return { agent, model: model ?? usual(agent), from }
+  const model = from === 'issue' ? kept(agent, issueSession!) : (wanted?.agent === agent ? known(agent, wanted.model) : null) ?? usual(agent)
+  return { agent, model, from }
 }
 
 export const touched = ({ agent, model, from }: RunModelChoice, picked: ModelPick | null = null): Touched | null => {

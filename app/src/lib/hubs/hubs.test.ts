@@ -120,21 +120,20 @@ test('what is kept is said only where something may have been written, and never
 
 const CHAT = 'choose another account in Router and start a new chat.'
 const ORDER = 'choose another account on the work order.'
-const MODEL = 'choose another model and send a new message.'
 const LATER = { resetsAt: new Date(Date.now() + 3_600_000).toISOString() }
 const PAST = { resetsAt: '2020-01-05T10:00:00.000Z' }
 
-const PLACES: [string, Partial<Parameters<typeof hubEnding>[0]>, string | null, string | null][] = [
-  ['chat', { kind: 'chat', issue: null, document: null }, CHAT, MODEL],
-  ['chat or Build on an issue', { kind: 'chat', issue: 'LEG-1', document: null }, null, null],
-  ['mail or Telegram on an issue', { kind: 'message', issue: 'LEG-1', document: null }, null, null],
-  ['mail or Telegram without an issue', { kind: 'message', issue: null, document: null }, null, null],
-  ['the conversation with Legan', { kind: 'thread', issue: null, document: null }, null, null],
-  ['chat about a document', { kind: 'chat', issue: null, document: 'doc-1' }, null, MODEL],
-  ['document work', { kind: 'document', issue: null, document: 'doc-1' }, null, MODEL],
-  ['a chat whose issue and document are not known', { kind: 'chat' }, null, null],
-  ['Factory chat', { kind: 'factory_chat', issue: null, document: null }, CHAT, CHAT],
-  ['build', { kind: 'build' }, ORDER, ORDER],
+const PLACES: [string, Partial<Parameters<typeof hubEnding>[0]>, string | null][] = [
+  ['chat', { kind: 'chat', issue: null, document: null }, CHAT],
+  ['chat or Build on an issue', { kind: 'chat', issue: 'LEG-1', document: null }, null],
+  ['mail or Telegram on an issue', { kind: 'message', issue: 'LEG-1', document: null }, null],
+  ['mail or Telegram without an issue', { kind: 'message', issue: null, document: null }, null],
+  ['the conversation with Legan', { kind: 'thread', issue: null, document: null }, null],
+  ['chat about a document', { kind: 'chat', issue: null, document: 'doc-1' }, null],
+  ['document work', { kind: 'document', issue: null, document: 'doc-1' }, null],
+  ['a chat whose issue and document are not known', { kind: 'chat' }, null],
+  ['Factory chat', { kind: 'factory_chat', issue: null, document: null }, CHAT],
+  ['build', { kind: 'build' }, ORDER],
 ]
 
 const SEND = 'send this to another account.'
@@ -147,12 +146,11 @@ test('where a job can be sent to another account, its end names that and never a
     assert.equal(says('plan_limit', facts), `Wait until one resets, or ${SEND}`, place)
     for (const reason of ['hub_off', 'hub_refused', 'hub_left', 'hub_no_account', 'hub_account_refused', 'account_changed', 'plan_limit']) assert.doesNotMatch(says(reason, facts), /new chat/, `${place} ${reason}`)
   }
-  assert.ok(says('hub_no_account', { kind: 'chat', issue: 'LEG-1', document: null }).endsWith(`Or ${SEND}`))
-  assert.ok(says('hub_no_account', { kind: 'chat', issue: null, document: null }).endsWith(`Or ${MODEL}`))
+  for (const issue of ['LEG-1', null]) assert.ok(says('hub_no_account', { kind: 'chat', issue, document: null }).endsWith(`Or ${SEND}`))
   assert.ok(says('hub_left', { kind: 'build' }).endsWith(`Or ${ORDER}`))
 })
 
-for (const [place, facts, other, model] of PLACES) {
+for (const [place, facts, other] of PLACES) {
   test(`each next step leads on: ${place}`, () => {
     const says = (reason: string, limit?: { resetsAt: string }) => ended(reason, { ...facts, limit, computer: null })!.text
     const again = facts.kind === 'build' ? 'build again' : 'try again'
@@ -162,7 +160,7 @@ for (const [place, facts, other, model] of PLACES) {
     assert.equal(says('plan_limit', LATER), `${capital(again)} then${rest}`)
     assert.equal(says('plan_limit', PAST), `You can ${again} now${rest}`)
     assert.equal(says('plan_limit'), other ? `Wait until one resets, or ${other}` : `Wait until one resets, then ${again}.`)
-    assert.equal(says('hub_no_account'), `On the hub’s computer, turn on or add an account for Claude Code that has this model, then ${again}.${or(model)}`)
+    assert.equal(says('hub_no_account'), `On the hub’s computer, turn on or add an account for Claude Code that has this model, then ${again}.${or(other)}`)
     for (const reason of ['hub_off', 'hub_refused', 'hub_account_refused', 'account_changed']) {
       assert.ok(says(reason).endsWith(`then ${again}.`) && !/another account/.test(says(reason)), reason)
     }
