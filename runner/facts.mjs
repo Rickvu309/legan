@@ -12,7 +12,7 @@ const DECIDES = new RegExp([
 const SWITCHES_OFF = new RegExp([
   String.raw`\b(?:it|test|describe|context|suite|bench)(?:\.\w+)?\.(?:skip|skipIf|todo|fixme|only)\b`, String.raw`\b[xf](?:it|describe|test|context)\s*\(`, String.raw`\bskip:\s*(?:true|['"\x60])`, String.raw`\btodo:\s*true`,
   String.raw`@(?:pytest\.mark|unittest)\.(?:skip\w*|xfail)`, String.raw`\bpytest\.(?:skip|xfail)\s*\(`, String.raw`\bself\.skipTest\s*\(`, String.raw`\b[tb]\.Skip(?:f|Now)?\s*\(`, String.raw`#\[ignore\b`,
-  String.raw`@(?:Disabled|Ignore|Ignored)\b`, String.raw`\[(?:Ignore|Skip)\b`, String.raw`\bSkip\s*=\s*"`, String.raw`\bXCTSkip`, String.raw`\bmarkTest(?:Skipped|Incomplete)\s*\(`, String.raw`^\s*(?:pending|skip)\b(?:\s*$|\s*[('"])`,
+  String.raw`@(?:Disabled|Ignore|Ignored)\b`, String.raw`\[(?:Ignore|Skip)\b`, String.raw`\bSkip\s*=\s*"`, String.raw`\bXCTSkip`, String.raw`\bmarkTest(?:Skipped|Incomplete)\s*\(`, String.raw`^[^\S\n\r\u2028\u2029]*(?:pending|skip)\b(?:\s*$|\s*[('"])`,
 ].join('|'), 'gm')
 const WEIGHT = ['decides', 'switched_off', 'deleted', 'changed', 'added']
 const MAX_BYTES = 40 * 1024
@@ -70,7 +70,10 @@ export async function touchedIn(files, rules, { base, head }, { mine, own, env }
     if (change !== 'deleted') names.push(`${head}:${path}`)
   }
   const texts = await testBlobs(names, { cwd: own, env, ...options })
-  const textAt = commit => path => texts.get(`${commit}:${path}`) ?? mine(['cat-file', 'blob', `${commit}:${path}`]).catch(() => '')
+  const textAt = commit => path => texts.get(`${commit}:${path}`) ?? mine(['cat-file', 'blob', `${commit}:${path}`]).catch(() => {
+    options.signal?.throwIfAborted()
+    return ''
+  })
   return touchedBy(files, rules, { before: textAt(base), after: textAt(head) })
 }
 
