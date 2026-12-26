@@ -81,6 +81,21 @@ function holdMail(platform: TestPlatform & { mail: { send(message: MailMessage):
 
 const wrongCode = (code: string) => String((Number(code) + 1) % 1_000_000).padStart(6, '0')
 
+test('the mail calls the code a sign-in code and the link a log-in, with the code alone on the line under its name', async t => {
+  const { app, platform } = await setup(t)
+  assert.equal((await start(app, 'ada@example.com')).status, 204)
+  const { message, code, token } = lastMail(platform, 'ada@example.com')
+  assert.equal(message.subject, 'Sign in to Legan')
+  assert.deepEqual(message.text.split('\n'), [
+    'Sign in to Legan', '', 'Your sign-in code:', code, '', 'Or log in with this link:', `${TEST_SITE_ORIGIN}/login?mail#token=${token}`, '',
+    'The code and link work once and expire in 10 minutes.', 'Don’t share them. If you didn’t request this email, ignore it.',
+  ])
+  const [body = ''] = message.html?.match(/<body[\s\S]*<\/body>/) ?? []
+  assert.deepEqual(body.replace(/<[^>]+>/g, '\n').split('\n').map(line => line.trim()).filter(Boolean), [
+    'Legan', 'Your sign-in code', code, 'Log in', 'The code and link work once and expire in 10 minutes.', 'Don’t share them. If you didn’t request this email, ignore it.',
+  ])
+})
+
 test('a code signs in, creates the account once, and sets a host-only session cookie', async t => {
   const { app, platform } = await setup(t)
   const res = await start(app, '  Ada@Example.COM ')

@@ -117,15 +117,15 @@ function signInMail(to: string, code: string, link: string) {
   const subject = 'Sign in to Legan'
   const expiry = 'The code and link work once and expire in 10 minutes.'
   const safety = 'Don’t share them. If you didn’t request this email, ignore it.'
-  const text = [subject, '', code, '', 'Or verify your email here:', link, '', expiry, safety].join('\n')
+  const text = [subject, '', 'Your sign-in code:', code, '', 'Or log in with this link:', link, '', expiry, safety].join('\n')
   const html = `<!doctype html>
 <html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="margin:0;padding:40px 16px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#1b1b1b">
 <div style="max-width:400px;margin:0 auto;text-align:center">
 <p style="margin:0 0 32px;font-size:24px;font-weight:600;letter-spacing:-1px;color:#000000">Legan</p>
-<h1 style="margin:0;font-size:15px;line-height:22px;font-weight:400;color:#5c5c5e">Your verification code</h1>
+<h1 style="margin:0;font-size:15px;line-height:22px;font-weight:400;color:#5c5c5e">Your sign-in code</h1>
 <p style="margin:10px 0 26px;font-size:34px;letter-spacing:5px;font-weight:600;font-variant-numeric:tabular-nums">${escapeHtml(code)}</p>
-<a href="${escapeHtml(link)}" style="display:inline-block;background:#0e4a2e;color:#ffffff;text-decoration:none;padding:14px 32px;border-radius:32px;font-size:15px;font-weight:500">Verify email</a>
+<a href="${escapeHtml(link)}" style="display:inline-block;background:#0e4a2e;color:#ffffff;text-decoration:none;padding:14px 32px;border-radius:32px;font-size:15px;font-weight:500">Log in</a>
 <p style="margin:28px 0 0;border-top:1px solid #e6e6e6;padding:20px 0 0;color:#5c5c5e;font-size:13px;line-height:20px">${expiry}<br>${safety}</p>
 </div>
 </body></html>`
