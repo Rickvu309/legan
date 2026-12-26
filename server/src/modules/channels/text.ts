@@ -114,13 +114,17 @@ const ASKS_FOR_A_TASK = [
 const CLOSED_BY: Record<string, RegExp> = { '"': /["”]/gu, '“': /["”]/gu, '”': /”/gu, '„': /[“”]/gu, '«': /»/gu, '»': /«/gu, "'": /['’](?!\p{L})/gu, '‘': /['’](?!\p{L})/gu }
 const GOES_ON = /^(?:for|off|out|on|upon|by|in|at|after|as|from|to|what|whatever|something|anything|the same|gì|nào|như|do|bởi|trong|theo(?! dõi))(?![\p{L}\p{N}])/iu
 const PLACE = /^,? (?:in|on|at|to|into|under|trong|trên|ở|vào)(?!\p{L})/iu
+const NAME_IS_OVER = /^(?:$|[.,;:!?…–—]| ?[–—-] | (?:please|thanks|thank you|for me|(?:giúp|cho|hộ) (?:mình|tôi|em|anh|chị)|nhé|nha|ạ)(?![\p{L}\p{N}]))/iu
+const SHORT_WORD = /^\p{L}{1,4}\.$/u
 const POINTS_BACK = /^(?:it|this|that|nó|này|cái này|việc này)$/iu
 
 const isWritten = (words: string): boolean => /^\p{Lu}\p{Ll}/u.test(words)
 
-function quotedName(rest: string, isClosed: RegExp): string | null {
+function quotedName(rest: string, isClosed: RegExp, isNamed: boolean): string | null {
   const [end, another] = rest.slice(1).matchAll(isClosed)
-  if (!end || another || PLACE.test(rest.slice(end.index + 2))) return null
+  if (!end || another) return null
+  const after = rest.slice(end.index + 2)
+  if (PLACE.test(after) || !(isNamed || NAME_IS_OVER.test(after))) return null
   return rest.slice(1, end.index + 1)
 }
 
@@ -134,8 +138,8 @@ function nameAsked(text: string): string | null {
   const rest = after.trimStart()
   const isClosed = CLOSED_BY[rest[0] ?? '']
   if (!isClosed && (after === rest || !(named || colon))) return null
-  let name = isClosed ? quotedName(rest, isClosed) : SENTENCE.exec(rest)?.[1] ?? rest
-  if (name === null) return null
+  let name = isClosed ? quotedName(rest, isClosed, named !== undefined) : SENTENCE.exec(rest)?.[1] ?? rest
+  if (name === null || (!isClosed && name !== rest && SHORT_WORD.test(name))) return null
   if (!isClosed && asks && !colon) name = name.replace(/(?: (?:được )?không)? ?\?$/iu, '')
   name = withoutDot(name.trim())
   if (!/\p{L}/u.test(name) || POINTS_BACK.test(name)) return null
