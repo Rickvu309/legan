@@ -84,6 +84,29 @@ test('a reply grows as it is typed and the file being written shows its text and
   assert.deepEqual(session.activities.map(a => [a.id, a.type, a.body, a.action?.label]), [['r1:text-1', 'thought', 'Tôi sẽ soạn memo.md.', undefined], ['r1:w1', 'action', undefined, 'Wrote memo.md'], ['r1:text-2', 'response', 'Xong.', undefined]])
 })
 
+test('live line counts ignore trailing whitespace until more text arrives, even after restoring a snapshot', () => {
+  const start = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [
+    { type: 'started', sessionId: 's-1' },
+    { type: 'step', id: 'w1', tool: 'Write', label: 'Writing memo.md' },
+  ])
+  const write = (session: AgentSession, text: string) => applyEvent(session, 'r1', { type: 'writeDelta', id: 'w1', text }, NOW)
+  let session = start
+  let body = ''
+  for (const piece of ['', ' ', '\r', '\n', 'Một', '\n\n', '  ', '\u00a0', 'Hai\r\n', 'Ba\n\nBốn', '\n']) {
+    const restored = structuredClone(session)
+    session = write(session, piece)
+    assert.deepEqual(session, write(restored, piece))
+    body += piece
+    const count = body.trimEnd() ? body.trimEnd().split('\n').length : 0
+    assert.equal(session.activities[0]!.body, body)
+    assert.equal(session.activities[0]!.action?.detail, count === 1 ? '1 line' : `${count} lines`)
+  }
+  const one = write(start, 'one')
+  assert.equal(write(one, '\n\ntwo').activities[0]!.action?.detail, '3 lines')
+  assert.equal(write(one, ' again').activities[0]!.action?.detail, '1 line')
+  assert.equal(one.activities[0]!.body, 'one')
+})
+
 test('a write cut off by a stop drops its streamed text with the open step', () => {
   const session = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [
     { type: 'started', sessionId: 's-1' },
