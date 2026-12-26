@@ -208,6 +208,26 @@ export const RoadmapWithoutPhases: Story = {
   },
 }
 
+export const CutStage: Story = {
+  ...inFrame('pages-work-order-views--table', 760, 'Work orders at 760 px'),
+  name: 'A stage that is cut in a narrow table can be read whole',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-work-order-views--table', (found: Document) => found.querySelector('.ot .tag-label'))
+    const cut = await waitFor(() => {
+      const found = [...doc.querySelectorAll<HTMLElement>('.ot .tag-label')].filter(one => one.scrollWidth > one.clientWidth)
+      if (!found.length) throw new Error('No stage is cut at this width')
+      return [...new Map(found.map(one => [one.textContent, one])).values()]
+    })
+    for (const label of cut) {
+      const whole = label.querySelector('.sr-only')?.textContent ?? label.textContent
+      await userEvent.hover(label)
+      await waitFor(() => expect([...doc.querySelectorAll('[role=tooltip]')].map(one => one.textContent)).toEqual([whole]), { timeout: 2000 })
+      await userEvent.unhover(label)
+      await waitFor(() => expect(doc.querySelector('[role=tooltip]')).toBeNull())
+    }
+  },
+}
+
 export const TableOnAPhone: Story = { ...phone('table'), name: 'Table on a phone', play: ({ canvasElement }) => fits(canvasElement, 'table', '[data-row]') }
 
 export const BoardOnAPhone: Story = { ...phone('board'), name: 'Board on a phone', play: ({ canvasElement }) => fits(canvasElement, 'board', '[data-card]') }
