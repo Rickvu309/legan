@@ -133,6 +133,16 @@ const remember = (tx: Tx, { id, caller_id, hub_id }: Pick<JoinRow, 'id' | 'calle
     [hub_id, id, caller_id, MAX_ENDED],
   )
 
+async function ended(tx: Tx, machineId: MachineId, ids: readonly string[]) {
+  if (!ids.length) return
+  await tx.query(
+    `update machines_hubs set removed = array(select id from unnest(removed) with ordinality each(id, n) where id <> all($2) order by n),
+       report = jsonb_set(report, '{guests}', (select coalesce(jsonb_agg(guest order by n), '[]') from jsonb_array_elements(report->'guests') with ordinality each(guest, n) where guest->>'id' <> all($2)))
+     where machine_id = $1`,
+    [machineId, ids],
+  )
+}
+
 const touch = (tx: Tx, machineIds: readonly MachineId[]) =>
   tx.query('select pg_notify($1, $2 || id) from unnest($3::text[]) id', [REVOKED_CHANNEL, NOTICE, [...new Set(machineIds)]])
 
@@ -151,7 +161,9 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
 
   const open = (accountId: AccountId): boolean => config.hub.mode === 'on' || (config.hub.mode === 'list' && config.hub.accounts.has(accountId))
 
-  const wantedNow = (accountId: AccountId, machineId: MachineId, now: Standing | undefined) => wantedOf(machineId, now && open(accountId) ? now : NOTHING)
+  const allowed = (accountId: AccountId, now: Standing): Standing => (open(accountId) ? now : { ...NOTHING, removed: now.removed })
+
+  const wantedNow = (accountId: AccountId, machineId: MachineId, now: Standing | undefined) => wantedOf(machineId, allowed(accountId, now ?? NOTHING))
 
   function tell(machineId: MachineId, rev: string) {
     for (const waiting of holding.get(machineId) ?? []) {
@@ -349,14 +361,14 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     async reported(tx, { accountId, machineId }: MachineRef, { hub }) {
       const field = fieldSchema.safeParse(hub)
       if (!field.success) return
-      if (!open(accountId)) return tell(machineId, wantedOf(machineId, NOTHING).rev)
       const now = await standing(tx, machineId)
       const state = reported.parse(field.data['state'] ?? null)
       const guests = state?.guests ?? now.report?.guests
       const report = state ? { ...state, ...(guests && { guests }) } : now.report
       const left = now.removed.filter(id => !state?.guests || state.guests.some(guest => guest.id === id))
       const waits = now.limits.filter(one => !state?.guests || state.guests.some(guest => guest.id === one.guest && guest.change !== one.change))
-      tell(machineId, wantedOf(machineId, { ...now, removed: left, limits: waits }).rev)
+      tell(machineId, wantedNow(accountId, machineId, { ...now, removed: left, limits: waits }).rev)
+      if (!open(accountId)) return ended(tx, machineId, now.removed.filter(id => !left.includes(id)))
       if (now.answering === (state !== null) && isDeepStrictEqual(now.report, report)) return
       await tx.query(
         `insert into machines_hubs (machine_id, account_id, answering, report) values ($1, $2, $3, $4)
