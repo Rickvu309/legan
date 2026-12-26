@@ -149,13 +149,15 @@ for (const [args, env] of [[['-e', ${JSON.stringify(more)}]], [[held, '--version
   assert.deepEqual([late.status, late.signal], [1, null], 'a program that starts after the end of its test')
 })
 
+const PLANTED = 'planted-outside-by-this-test-'
+
 test('a stand-in agent sees nothing that was set outside', t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-outside-'))
   t.after(() => rmSync(dir, REMOVE))
-  const planted = Object.fromEntries(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDECODE', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CONFIG_DIR', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME', 'LEGAN_HOME', 'LEGAN_TOKEN', 'LEGAN_DEPLOY_KEY', 'HOME', 'GH_TOKEN', 'DEPLOY_KEY', 'DEPLOY-KEY(2)', '2_DEPLOY_KEY', `DEPLOY_KEY_${'A'.repeat(100)}`].map(name => [name, `made-up-${name}`]))
+  const planted = Object.fromEntries(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDECODE', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CONFIG_DIR', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME', 'LEGAN_HOME', 'LEGAN_TOKEN', 'LEGAN_DEPLOY_KEY', 'HOME', 'GH_TOKEN', 'DEPLOY_KEY', 'DEPLOY-KEY(2)', '2_DEPLOY_KEY', `DEPLOY_KEY_${'A'.repeat(100)}`].map(name => [name, `${PLANTED}${name}`]))
   planted['ProgramFiles(x86)'] = 'a folder'
   const { file, prefix, identity } = resolveCommand(fakeSourceClaude(dir))
-  const held = lookFor(identity, ['made-up-'])
+  const held = lookFor(identity, [PLANTED])
   const record = (more = '') => {
     const { status, stderr } = started(`
 import { spawnSync } from 'node:child_process'
@@ -164,14 +166,14 @@ ${more}
 spawnSync(${JSON.stringify(file)}, ${JSON.stringify([...prefix, '--settings', '{}'])}, { input: '' })`, planted)
     assert.equal(status, 0, stderr)
     const text = readFileSync(`${identity}.calls`, 'utf8').trim().split('\n').at(-1)
-    assert.ok(!text.includes('made-up-key'))
+    assert.ok(!text.includes(`${PLANTED}key`))
     return JSON.parse(text)
   }
   const plain = record()
   held(plain)
   assert.ok(plain.names.includes('ProgramFiles(x86)'))
-  const odd = record("process.env.ODD_PLACE = 'x made-up-key x'")
-  assert.deepEqual([odd.holding, odd.names.includes('ODD_PLACE')], [{ 'made-up-': ['ODD_PLACE'] }, true])
+  const odd = record(`process.env.ODD_PLACE = 'x ${PLANTED}key x'`)
+  assert.deepEqual([odd.holding, odd.names.includes('ODD_PLACE')], [{ [PLANTED]: ['ODD_PLACE'] }, true])
   assert.throws(() => held(odd), assert.AssertionError)
   rmSync(`${identity}.looks-for`)
   assert.throws(() => held(record()), assert.AssertionError)
