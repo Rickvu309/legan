@@ -5,7 +5,7 @@ import type { AccountId } from '../../platform/index.ts'
 import { holdBack } from '../../platform/testing/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { DOCUMENT_WAIT_ATTEMPTS } from './reply.ts'
-import { fixture, runner, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
+import { fixture, neverSaves, runner, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
 const REPORT = '# Báo cáo rà soát hợp đồng\n\nHợp đồng có ba điểm cần sửa.\n'
@@ -103,9 +103,26 @@ test('when documents never takes the run, the reply goes after the bound with th
 
   assert.equal(s.platform.mail.sent.length, 1)
   assert.deepEqual(names(s), ['report.md'])
-  assert.match(s.platform.mail.sent[0]?.text ?? '', /The Word or PowerPoint file was not ready, so Legan’s working file is attached instead/)
+  assert.equal(s.platform.mail.sent[0]?.text, 'Đã rà soát.\n\nLegan could not make the Word or PowerPoint file yet, so its working file is attached instead.\n\nAttached: report.md.')
   assert.ok(s.platform.logs.some(l => l['event'] === 'channels.document_not_ready'))
 })
+
+for (const { path, content } of [{ path: 'report.md', content: REPORT }, { path: 'deck.json', content: DECK }]) {
+  test(`when ${path} can never be saved as a document, the one reply has the working file and sends nobody to a document that is not there`, async t => {
+    const s = await setup(t)
+    const { accountId, computer, spec } = await started(s)
+    neverSaves(s, 'documents')
+    await computer.finish(spec, 'Đã rà soát.', [{ path, content }])
+    await drainUntilSent(s)
+    for (let i = 0; i < 10; i++) {
+      s.platform.clock.advance(10 * 60_000)
+      await s.platform.outbox.drain()
+    }
+
+    assert.deepEqual(await s.records.list(accountId, 'documents'), [])
+    assert.deepEqual(s.platform.mail.sent.map(m => [m.text, m.attachments?.map(a => a.filename)]), [[`Đã rà soát.\n\nLegan could not make the Word or PowerPoint file yet, so its working file is attached instead.\n\nAttached: ${path}.`, [path]]])
+  })
+}
 
 test('when the linked document was edited while the agent worked, the reply keeps the working file and says why', async t => {
   const s = await setup(t)
