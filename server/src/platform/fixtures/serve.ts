@@ -6,8 +6,19 @@ import { runServer } from '../server.ts'
 const slow: Module = {
   name: 'slow',
   migrations: new URL('./no-migrations/', import.meta.url),
-  start: platform => ({
-    routes(app) {
+  start: platform => {
+    platform.outbox.on('slow.message', async ({ key }) => {
+      platform.log.info('message.started', { key })
+      await sleep(400)
+      platform.log.info('message.sent', { key })
+    })
+    return { routes(app) {
+      app.post('/messages', async c => {
+        await platform.db.tx(async tx => {
+          for (const key of ['a', 'b']) await platform.outbox.add(tx, 'slow.message', key, {})
+        })
+        return c.json({})
+      })
       app.get('/slow', async c => {
         platform.log.info('slow.started')
         await sleep(800)
@@ -19,8 +30,8 @@ const slow: Module = {
           if (!platform.shutdown.aborted) await new Promise(resolve => platform.shutdown.addEventListener('abort', resolve))
         }),
       )
-    },
-  }),
+    } }
+  },
 }
 
 const ticker: Module = {

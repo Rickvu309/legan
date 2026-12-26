@@ -558,7 +558,6 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const kept = useKeptExtras(replyDraftKey(sessionId ?? ''))
   const [pageQuote, setPageQuote] = useState<Quote | null>(null)
   const quote = st.quote ?? pageQuote ?? (sessionId ? kept.quote : null)
-  const asked = quote && { label: quote.label, text: quote.text }
   const setQuote = (next: Quote | null) => {
     if (onOpen) setPageQuote(next)
     else update(s => ({ agentPanel: s.agentPanel && { ...s.agentPanel, quote: next } }))
@@ -654,14 +653,14 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const startSession = (q: string): void | ReturnType<typeof toast> => {
     if (session) {
       const sent = attach.sent()
-      if (followUp(session.id, q, { quote: asked, ...sent, ...(about && { factory: about, sources: [...'sources' in sent ? sent.sources ?? [] : [], ...mentioned(q)] }) })) { attach.clear(); if (asked) setQuote(null) }
+      if (followUp(session.id, q, { quote, ...sent, ...(about && { factory: about, sources: [...'sources' in sent ? sent.sources ?? [] : [], ...mentioned(q)] }) })) { attach.clear(); if (quote) setQuote(null) }
       return
     }
     if (!canStartWork()) return
-    const id = startWork(panelWork({ prompt: withQuote(asked, q), agent: about ? 'claude' : runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, touched: runChoice.touched, issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, factory: about, sources: about ? [...sources, ...mentioned(q)] : sources, files: context.files as Parameters<typeof panelWork>[0]['files'] }))
+    const id = startWork(panelWork({ prompt: withQuote(quote, q), quote, agent: about ? 'claude' : runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, touched: runChoice.touched, issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, factory: about, sources: about ? [...sources, ...mentioned(q)] : sources, files: context.files as Parameters<typeof panelWork>[0]['files'] }))
     if (!id) return toast('Legan doesn’t have access here')
     setText('')
-    if (asked) setQuote(null)
+    if (quote) setQuote(null)
     if (onOpen) onOpen(id)
     else setSessionId(id)
   }
@@ -680,8 +679,8 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
     if (remote || session || place) return startSession(q)
     if (conv.busy) return
     setText('')
-    if (asked) setQuote(null)
-    conv.send(withQuote(asked, q), context)
+    if (quote) setQuote(null)
+    conv.send(withQuote(quote, q), context)
   }
 
   const fresh = !!onOpen && !started
@@ -698,7 +697,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       {session && (
         <RecordLinks value={place && factory ? factory.link : null}>
         <div className="ap-session">
-          <SessionActivities session={session} onChoose={choice => { followUp(session.id, choice, { factory: about }) }} onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body! }); input.current?.focus({ preventScroll: true }) }} />
+          <SessionActivities session={session} onChoose={choice => { followUp(session.id, choice, { factory: about }) }} onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); input.current?.focus({ preventScroll: true }) }} />
           <SessionFiles session={session} />
         </div>
         </RecordLinks>

@@ -101,6 +101,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     undoWork: createUndo({ clock, outbox: platform.outbox, conversation, channels, records, work }),
     over: (tx, accountId) => lookAtQuiet(platform, tx, accountId),
     sent: {
+      lock: sent.lock,
       about: sent.about,
       async forget(tx, accountId, keys) {
         await sent.forget(tx, accountId, keys)

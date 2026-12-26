@@ -7,6 +7,7 @@ import type { Thinking, Turns } from './turns.ts'
 import { firstWords, safeTitle } from './words.ts'
 
 export type Sent = {
+  lock(tx: Tx, accountId: AccountId): Promise<void>
   about(tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<string[]>
   forget(tx: Tx, accountId: AccountId, keys: readonly string[] | 'all'): Promise<void>
 }
@@ -193,6 +194,7 @@ export function createRemoving({ db, log, clock }: Pick<Platform, 'db' | 'log' |
     async all(accountId) {
       const { ended, messages } = await db.tx(async tx => {
         const closed = await turns.close(tx, accountId)
+        await sent()?.lock(tx, accountId)
         await takeOver(tx, accountId)
         const { rowCount } = await tx.query('delete from bot_entries where account_id = $1', [accountId])
         await sent()?.forget(tx, accountId, 'all')
