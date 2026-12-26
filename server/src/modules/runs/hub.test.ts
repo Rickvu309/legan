@@ -391,19 +391,21 @@ for (const router of [true, false]) {
     assert.deepEqual(await s.why(run.id), before)
   })
 
-  test(`${name}: when both joined, each one’s work goes through the hub on their own computer, and waits for it while it is off`, async () => {
+  test(`${name}: a person’s work goes through the hub on their own computer, and waits for it while it is off`, async () => {
     const s = await withColleague()
-    const [own, other] = [await s.join(), await s.join(s.theirs)]
+    const own = await s.join()
+    await s.join(s.theirs)
     const run = await s.start(DOCUMENT)
     assert.deepEqual(await s.beat(s.theirs), [])
     assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.join]), [[run.id, own]])
     const colleagues = await s.start({ documentId: 'doc-2', startedBy: s.colleague })
     assert.deepEqual(await s.beat(s.laptop, { running: [run.id] }), [])
-    assert.deepEqual((await s.beat(s.theirs)).map(spec => [spec.id, spec.hub?.join]), [[colleagues.id, other]])
+    assert.deepEqual(await s.beat(s.theirs), [])
+    assert.equal((await s.why(colleagues.id))[0], 'queued')
     s.platform.clock.advance(10 * 60_000)
     await s.beat(s.desktop)
     const waits = await s.start({ documentId: 'doc-3' })
-    assert.deepEqual(await s.beat(s.theirs, { running: [colleagues.id] }), [])
+    assert.deepEqual(await s.beat(s.theirs), [])
     const [state, , text] = await s.why(waits.id)
     assert.equal(state, 'queued')
     assert.doesNotMatch(String(text), /Theirs/)

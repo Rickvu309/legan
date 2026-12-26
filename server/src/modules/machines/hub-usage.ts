@@ -5,6 +5,7 @@ import { closed, MAX_GUESTS, notFound, type Hubs } from './hubs.ts'
 import { GUEST } from './names.ts'
 import type { Part, PartContext } from './parts.ts'
 import { text } from './poll.ts'
+import { ownComputer } from './store.ts'
 
 const DAY_MS = 24 * 60 * 60_000
 export const WEEK_DAYS = 7
@@ -105,8 +106,8 @@ export function createHubUsage({ platform, requireAccount }: PartContext, { open
     })
   }
 
-  async function week(accountId: AccountId, hub: string, from: string): Promise<HubUsageWeek> {
-    const hubId = parseId('mach', hub)
+  async function week(accountId: AccountId, person: AccountId, hub: string, from: string): Promise<HubUsageWeek> {
+    const hubId = await ownComputer(db, accountId, person, hub)
     if (!hubId) throw notFound()
     const { rows: [found] } = await db.query<WeekRow>(
       `with week as (
@@ -136,26 +137,25 @@ export function createHubUsage({ platform, requireAccount }: PartContext, { open
   }
 
   async function formers(accountId: AccountId, person: AccountId, hub: string): Promise<Former[]> {
-    const hubId = parseId('mach', hub)
+    const hubId = await ownComputer(db, accountId, person, hub)
     if (!hubId) throw notFound()
     const { rows: [found] } = await db.query<{ guests: Former[] | null }>(
       `with listed as (${LISTED}), named as (
          select u.caller as id, (array_agg(u.caller_name order by u.day desc))[1] as name from machines_hub_usage u, listed l
          where u.hub_id = $1 and u.caller like 'guest\\_%' and u.caller_name is not null and not ${STAYS('u.caller')} group by u.caller
        )
-       select (select jsonb_agg(named order by name, id) from named) as guests from machines_computers where id = $1 and account_id = $2 and coalesce(owner_id, account_id) = $3 and revoked_at is null`,
-      [hubId, accountId, person],
+       select (select jsonb_agg(named order by name, id) from named) as guests from machines_computers where id = $1 and account_id = $2 and revoked_at is null`,
+      [hubId, accountId],
     )
     if (!found) throw notFound()
     return found.guests ?? []
   }
 
   async function unname(accountId: AccountId, person: AccountId, hub: string, guest: string) {
-    const hubId = parseId('mach', hub)
-    if (!hubId) throw notFound()
     await db.tx(async tx => {
-      const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and account_id = $2 and coalesce(owner_id, account_id) = $3 and revoked_at is null for no key update', [hubId, accountId, person])
-      if (!rowCount) throw notFound()
+      const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and account_id = $2 and revoked_at is null for no key update', [parseId('mach', hub), accountId])
+      const hubId = rowCount ? await ownComputer(tx, accountId, person, hub) : null
+      if (!hubId) throw notFound()
       if (!GUEST.test(guest)) return
       const { rows: [now] } = await tx.query<{ stays: boolean }>(`select ${STAYS('$2::text')} as stays from (${LISTED} order by h.machine_id for update) l`, [hubId, guest])
       if (!now || now.stays) throw guestStays()
@@ -187,7 +187,7 @@ export function createHubUsage({ platform, requireAccount }: PartContext, { open
       app.get('/machines/:id/hub/usage', async c => {
         const accountId = await requireAccount(c)
         if (!open(accountId)) throw closed()
-        return c.json(await week(accountId, c.req.param('id'), weekQuery.parse(c.req.query()).from))
+        return c.json(await week(accountId, accountId, c.req.param('id'), weekQuery.parse(c.req.query()).from))
       })
       app.get('/machines/:id/hub/former', async c => {
         const accountId = await requireAccount(c)
