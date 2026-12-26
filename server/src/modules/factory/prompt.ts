@@ -5,7 +5,7 @@ import { NOT_CLEAR, type CheckResult } from './feedback.ts'
 import { firstPart } from './firstPart.ts'
 import type { AttemptInputs } from './workOrders.ts'
 
-const MAX_PROMPT_CHARS = 600_000
+export const MAX_PROMPT_CHARS = 600_000
 
 export type Earlier = { attempt: number; accepted: boolean; summary: string | null; criteria: readonly Criterion[]; verdicts: readonly CriterionVerdict[]; unpassed: readonly CheckResult[]; head: string | null }
 
@@ -22,7 +22,7 @@ export type BuildPrompt = {
 
 type Markdown = (body: Block[]) => Promise<string>
 
-const TAG = /<(?=\s*(?:\/\s*)?(?:work-order|not-included|acceptance-criteria|checks|check-result|language-sample|blueprint|requirement|feedback|notes|earlier-attempt|earlier-question|earlier-answer|project-records|record)\b)/gi
+const TAG = /<(?=\s*(?:\/\s*)?(?:work-order|test-case|not-included|acceptance-criteria|checks|check-result|language-sample|blueprint|requirement|feedback|notes|earlier-attempt|earlier-question|earlier-answer|project-records|record)\b)/gi
 
 const attribute = (value: string) => value.replace(/[&"<>\n]/g, ' ')
 

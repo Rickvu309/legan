@@ -34,6 +34,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   const out = m => console.log(JSON.stringify(m))
   out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'haiku' })
   if (prompt.includes('[wait]')) return setInterval(() => {}, 1000)
+  if (prompt.startsWith('[plan]')) return out({ type: 'result', subtype: 'success', is_error: false, result: '\`\`\`legan\\n' + prompt.slice(6) + '\\n\`\`\`', total_cost_usd: 0.001 })
   fs.writeFileSync('src/sum.js', 'export const sum = (a, b) => a + b\\n')
   out({ type: 'assistant', message: { model: 'haiku', content: [{ type: 'text', text: 'Fixing the sum.' }] } })
   out({ type: 'result', subtype: 'success', is_error: false, result: 'Fixed the sum.', total_cost_usd: 0.001 })
@@ -86,7 +87,9 @@ function repository(dir: string, home: string) {
   return folder
 }
 
-async function setup(t: TestContext) {
+type Sent = { type: string; plan?: unknown[]; result?: { command: string } }
+
+async function setup(t: TestContext, onTheWay: { change?: (event: Sent) => Sent } = {}) {
   let handles: { computers: MachinesHandle; runner: RunsHandle; records: WorkspaceHandle } | undefined
   const probe: Module = {
     name: 'probe',
@@ -99,7 +102,12 @@ async function setup(t: TestContext) {
   }
   const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, factory, probe], { loopbackProxies: true, start: new Date() })
   const ticking = setInterval(() => platform.clock.advance(100), 100)
-  const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' })
+  const fetch = async (request: Request) => {
+    if (!onTheWay.change || !request.url.endsWith('/events')) return app.fetch(request)
+    const { events = [], ...rest } = (await request.json()) as { events?: Sent[] }
+    return app.fetch(new Request(request.url, { method: 'POST', headers: { authorization: request.headers.get('authorization') ?? '', 'content-type': 'application/json' }, body: JSON.stringify({ ...rest, events: events.map(onTheWay.change) }) }))
+  }
+  const server = serve({ fetch, port: 0, hostname: '127.0.0.1' })
   await once(server, 'listening')
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const dir = mkdtempSync(join(tmpdir(), 'legan-two-computers-'))
@@ -268,4 +276,38 @@ test('a computer without Claude Code tries the checks of its repository on the n
   assert.deepEqual([kept.state, kept.error, kept.install], ['done', null, null], s.output())
   assert.equal(kept.commit, execFileSync('git', ['rev-parse', 'main'], { cwd: s.folder, encoding: 'utf8' }).trim())
   assert.deepEqual(kept.checks.map(({ command, status, exitCode }) => [command, status, exitCode]), [['grep "a + b" src/sum.js', 'failed', 1]])
+})
+
+test('a plan or a result that Legan can not take ends the test at once with a reason, runs nothing more, and the next test works', POSIX, async t => {
+  const onTheWay: { change?: (event: Sent) => Sent } = {}
+  const s = await setup(t, onTheWay)
+  const env = { HOME: s.laptop.root }
+  writeFileSync(join(s.mac.root, '.gitconfig'), readFileSync(join(s.laptop.root, '.gitconfig')))
+  await s.mac.cli('repo', 'add', s.folder)
+  await until(async () => (await s.get('mac'))?.repos?.length, 'the mac to report its repository', s.output)
+  const commit = git(s.folder, env, 'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'The attempt')
+  git(s.folder, env, 'branch', 'legan/wo-1-attempt-1', commit)
+  const [account] = await s.computers.signIns(s.platform.db, s.owner.accountId, s.id('mac'))
+  assert.ok(account)
+  let n = 0
+  const tested = async (change?: (event: Sent) => Sent) => {
+    n++
+    const [first, second] = ['first', 'second'].map(name => join(s.mac.root, `${name}-${n}`))
+    if (change) onTheWay.change = change
+    else delete onTheWay.change
+    const commands = [`touch ${first}`, `sleep 2; touch ${second}`].map((command, i) => ({ n: i + 1, command, expected: 'It holds.' }))
+    const asked = Date.now()
+    const run = await s.runner.start(s.owner.accountId, {
+      sessionId: 'test-trn_1', requestId: `test-${n}`, message: 'Test attempt 1', prompt: `[plan]${JSON.stringify({ commands })}`, pick: { source: `${account.id}/${account.version}`, model: 'haiku', machine: s.id('mac') }, machineId: s.id('mac'),
+      work: { action: 'test', order: 'wor_1', key: 'WO-1', attempt: 1, testRun: 'trn_1', repository: KEY, commit, cases: ['c1', 'c2'], account: s.account, proxy: null },
+    })
+    const end = await s.ended(run)
+    const took = Date.now() - asked
+    await new Promise(resolve => setTimeout(resolve, 3500))
+    return { state: end.state, reason: end.reason, says: end.error, plan: end.tests?.plan.length ?? null, ran: end.tests?.ran.length ?? null, files: [first, second].map(file => existsSync(String(file))), quick: took < 30_000 }
+  }
+  const says = 'The computer finished, but Legan couldn’t read what it reported, so this doesn’t count as done. Update Legan on that computer, then try again.'
+  assert.deepEqual(await tested(event => (event.plan ? { ...event, plan: event.plan.slice(1) } : event)), { state: 'failed', reason: 'report_unreadable', says, plan: null, ran: null, files: [false, false], quick: true }, s.output())
+  assert.deepEqual(await tested(event => (event.result ? { ...event, result: { ...event.result, command: 'true' } } : event)), { state: 'failed', reason: 'report_unreadable', says, plan: 2, ran: 0, files: [true, false], quick: true }, s.output())
+  assert.deepEqual(await tested(), { state: 'done', reason: null, says: null, plan: 2, ran: 2, files: [true, true], quick: true }, s.output())
 })
