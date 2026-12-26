@@ -62,6 +62,7 @@ const REFUSED: Record<string, (t: Bench) => { path?: string; body: Record<string
   'POST /factory/attempts/:id/deliver': t => ({ path: `/factory/attempts/${t.attemptId}/deliver`, body: request }),
   'POST /factory/attempts/:id/checks': t => ({ path: `/factory/attempts/${t.attemptId}/checks`, body: request }),
   'POST /factory/checks': t => ({ body: { ...request, machine: t.desk.machineId, repository: REPO } }),
+  'POST /factory/holds/:id/go-on': () => ({ path: '/factory/holds/hld_1/go-on', body: request }),
   'POST /factory/deliveries/:id/refresh': () => ({ path: '/factory/deliveries/dlv_1/refresh', body: request }),
   'POST /factory/proposals/:id/accept': () => ({ path: '/factory/proposals/prp_1/accept', body: { ...request, mark: 'm' } }),
   'POST /factory/proposals/:id/dismiss': () => ({ path: '/factory/proposals/prp_1/dismiss', body: request }),

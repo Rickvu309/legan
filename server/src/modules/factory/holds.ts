@@ -5,6 +5,7 @@ import type { RunsHandle, RunView } from '../runs/index.ts'
 import { attemptId } from './attempts.ts'
 import type { Factory, Lane } from './context.ts'
 import { idIn, notFound } from './store.ts'
+import { createSwitch, requireOn } from './switch.ts'
 
 const AFTER_RESET_MS = 2 * 60_000
 const FAR_MS = 6 * 60 * 60_000
@@ -178,6 +179,7 @@ export function createHolds({ platform, requireAccount, records, runs, store, or
           const id = idIn(c)
           const ended = await db.tx(async tx => {
             await store.lock(tx, accountId)
+            await requireOn(createSwitch(records), tx, accountId)
             const { rows } = await tx.query<Held & { ended_at: Date | null }>(`select ${HELD}, ended_at from factory_holds where account_id = $1 and id = $2`, [accountId, id])
             const [hold] = rows
             if (!hold) throw notFound()
