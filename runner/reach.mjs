@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, realpathSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
@@ -67,9 +67,13 @@ export function toolFolders(added = []) {
   return [...new Set(places.filter(mayOpen))]
 }
 
-export function installOf(command) {
+function programFile(command) {
   const places = isAbsolute(command) ? [command] : [...(process.env.PATH ?? '').split(delimiter).filter(Boolean), join(homedir(), '.local/bin')].map(folder => join(folder, command))
-  const file = places.map(real).find(Boolean)
+  return places.map(real).find(Boolean)
+}
+
+export function installOf(command) {
+  const file = programFile(command)
   if (!file) return []
   const [, scope] = /^(.*\/node_modules\/@[^/]+)\//.exec(file) ?? []
   const packages = real(join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'packages'))
@@ -158,12 +162,45 @@ export function secretFiles() {
   return [...SECRET_PATHS.map(path => `~/${path}`), ...moved.flatMap(path => closing(path, workOf(), homedir())), ...leganHomes().flatMap(filesOf)]
 }
 
-const within = (places, opened) => {
-  const found = [...new Set(places.map(place => real(place) ?? place).filter(place => everyBuildReads(place) || opened.some(open => holds(open, place))))]
+const within = (places, opened, inReach = () => true) => {
+  const found = [...new Set(places.map(place => real(place) ?? place).filter(place => everyBuildReads(place) || opened.some(open => holds(open, place))).filter(inReach))]
   return found.filter(place => !found.some(other => other !== place && holds(other, place)))
 }
 export const closedWithin = (opened = []) => within(closedPlaces(), opened)
 const alwaysAround = path => CODEX_ALWAYS.find(place => holds(real(place) ?? place, path))
+
+const ELF = Buffer.from([0x7f, 0x45, 0x4c, 0x46])
+function isProgram(path) {
+  let at
+  try {
+    if (!statSync(path).isFile()) return false
+    at = openSync(path, 'r')
+    const head = Buffer.alloc(ELF.length)
+    return readSync(at, head, 0, head.length, 0) === head.length && head.equals(ELF)
+  } catch {
+    return false
+  } finally {
+    if (at !== undefined) closeSync(at)
+  }
+}
+
+export function lentPlace(command) {
+  const asBefore = { reads: [], closesHome: true, usual: true }
+  const file = process.platform === 'linux' && command ? programFile(command) : null
+  if (!file) return asBefore
+  const home = real(homedir()) ?? homedir()
+  const inHome = holds(home, file)
+  if (alwaysAround(file)) return { ...asBefore, usual: !inHome }
+  const codexHome = resolve(process.env.CODEX_HOME || join(homedir(), '.codex'))
+  const packages = real(join(codexHome, 'packages'))
+  const release = packages && dirname(file) !== packages && holds(packages, file) ? dirname(file) : null
+  const npm = /^(.*\/node_modules\/@openai)\//.exec(file)?.[1]
+  const program = release ?? npm ?? file
+  const around = release ? both([codexHome]) : []
+  const mixed = holds(program, home) || closedPlaces().some(place => holds(program, place) || (holds(place, program) && !around.includes(place)))
+  if (mixed || (inHome && alwaysAround(home)) || (program === file && !isProgram(file))) return { ...asBefore, usual: false }
+  return { reads: [program], closesHome: !inHome, usual: !!(release ?? npm) }
+}
 export const leganInCodexPlace = () => process.platform === 'linux' ? leganHomes().map(alwaysAround).find(Boolean) ?? null : null
 
 function besideLegan(folder, top = folder) {
@@ -181,8 +218,9 @@ export const openedToCodex = () => CODEX_SYSTEM.filter(path => existsSync(path))
   return process.platform === 'linux' && !alwaysAround(at) && leganHomes().some(home => holds(at, home)) ? besideLegan(at) : [place]
 })
 
-export function closedToCodex(reads, { opensPlaces = true } = {}) {
-  const opened = reads.map(real).filter(Boolean)
-  const own = within(leganHomes(), opened).filter(home => !opensPlaces || process.platform !== 'linux' || alwaysAround(home) || opened.some(open => holds(open, home)))
-  return [...new Set([...within(signIns(), opened).flatMap(place => closing(place, [...opened, ...leganHomes()])), ...own])]
+export function closedToCodex(kept, { opens = null } = {}) {
+  const opened = kept.map(real).filter(Boolean)
+  const inReachOf = folders => place => process.platform !== 'linux' || Boolean(alwaysAround(place)) || folders.some(open => holds(open, place))
+  const own = within(leganHomes(), opened, inReachOf(opens ?? opened))
+  return [...new Set([...within(signIns(), opened, opens ? inReachOf(opens) : undefined).flatMap(place => closing(place, [...opened, ...leganHomes()])), ...own])]
 }

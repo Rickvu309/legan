@@ -4,26 +4,28 @@ import { mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { buildSignInProblem } from './accounts.mjs'
-import { MAC_PERL, closedToCodex, leganHomes } from './reach.mjs'
+import { MAC_PERL, closedToCodex, leganHomes, lentPlace } from './reach.mjs'
 import { AGENTS, MODEL, agentFolderProblem, buildArgs, buildEnv, buildProblem, codexBuild, quiet } from './agents.mjs'
 import { keep, resolveCommand } from './launch.mjs'
 import { CheckTookTooLong, keepsToTheRequest } from './lent-check.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
 import { LookTookTooLong, MOST_BYTES, personalSkills, skillsInCopy, withoutSkills } from './skills.mjs'
 
-function lentProfile() {
-  const closed = closedToCodex([join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'packages')], { opensPlaces: false }).map(path => `${JSON.stringify(path)}="deny",`).join('')
+function lentProfile(command) {
+  const { reads, closesHome } = lentPlace(command)
+  const program = reads.map(path => `${JSON.stringify(path)}="read",`).join('')
+  const closed = closedToCodex([join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'packages'), ...reads], { opens: reads }).map(path => `${JSON.stringify(path)}="deny",`).join('')
   return [
     '-c', 'default_permissions="legan_proxy"',
-    '-c', `permissions.legan_proxy.filesystem={":minimal"="read",${existsSync(MAC_PERL) ? `"${MAC_PERL}"="read",` : ''}"~"="deny",${closed}":workspace_roots"={"."="write"}}`,
+    '-c', `permissions.legan_proxy.filesystem={":minimal"="read",${existsSync(MAC_PERL) ? `"${MAC_PERL}"="read",` : ''}${program}${closesHome ? '"~"="deny",' : ''}${closed}":workspace_roots"={"."="write"}}`,
     '-c', 'permissions.legan_proxy.network.enabled=false',
   ]
 }
 
 export const validModel = model => model === null || (typeof model === 'string' && MODEL.test(model))
 
-export const lentArgs = ({ agent, model, folder, skills, more = [] }) => agent === 'codex'
-  ? codexBuild({ model, folder, profile: lentProfile(), own: ['shell_environment_policy.inherit="core"', 'agents.enabled=false', 'features.multi_agent=false', ...(skills ? [skills] : []), ...more] })
+export const lentArgs = ({ agent, model, folder, skills, command, more = [] }) => agent === 'codex'
+  ? codexBuild({ model, folder, profile: lentProfile(command), own: ['shell_environment_policy.inherit="core"', 'agents.enabled=false', 'features.multi_agent=false', ...(skills ? [skills] : []), ...more] })
   : buildArgs({ agent, model, commands: false, alsoDeny: ['Read(~/**)', 'Edit(~/**)', ...(process.platform === 'win32' ? [] : leganHomes().flatMap(home => [`Read(/${home}/**)`, `Edit(/${home}/**)`]))] })
 
 const unsafe = (message, options) => new ProxyFailure('sandbox_unavailable', message, options)
@@ -46,11 +48,12 @@ async function codexHolds(command, { home, work, model, signal, answerMs, lookMs
   await mkdir(home.home, { recursive: true, mode: 0o700 })
   await writeFile(hidden, 'hidden\n', { mode: 0o600 })
   await writeFile(shown, 'shown\n')
-  const cat = file => quiet(command, ['sandbox', ...lentProfile(), '-P', 'legan_proxy', '-C', work, '--', '/bin/cat', file], work)
+  const cat = file => quiet(command, ['sandbox', ...lentProfile(command), '-P', 'legan_proxy', '-C', work, '--', '/bin/cat', file], work)
   const found = resolveCommand(command)
-  const [inside, outside, keeps] = await Promise.all([cat(shown), cat(hidden), found && keepsToTheRequest(command, args => lentArgs({ agent: 'codex', model, ...args }), { home, signal, answerMs }).catch(error => error)])
+  const [inside, outside, keeps] = await Promise.all([cat(shown), cat(hidden), found && keepsToTheRequest(command, args => lentArgs({ agent: 'codex', model, command, ...args }), { home, signal, answerMs }).catch(error => error)])
   await rm(shown, { force: true })
   signal?.throwIfAborted()
+  if (inside.failed && !lentPlace(command).usual) throw unsafe('Codex on the computer with the account can’t start for another computer from where it is installed, so nothing was run there. Install it there with “npm install -g @openai/codex”, restart Legan on that computer and build again, or use a Claude Code account.')
   if (inside.failed || !inside.stdout.includes('shown') || !outside.failed || outside.stdout.includes('hidden')) throw unsafe('Codex can’t keep a run inside its own folder on the computer with the account, so nothing was run there. Use a Claude Code account, or fix the Codex sandbox on that computer.')
   if (keeps instanceof CheckTookTooLong) throw unsafe('Codex on the computer with the account took too long to answer the check before a build, so nothing was run there. That computer may be busy. Build again.')
   if (keeps !== true) throw unsafe('Codex on the computer with the account doesn’t keep to the limits of a lent build, so nothing was run there. Update Codex on that computer, or use a Claude Code account.')
@@ -78,7 +81,7 @@ export async function startAgent({ agent, model, prompt, work, home, commands, s
   const missing = () => unsafe(`${AGENTS[agent].name} couldn’t be started on the computer with the account.`)
   const found = resolveCommand(commands[agent])
   if (!found) throw missing()
-  const kept = keep({ file: found.file, args: [...found.prefix, ...lentArgs({ agent, model, folder, skills })], cwd: work, env: buildEnv(agent), stdin: 'pipe', stopSignal: 'SIGTERM', graceMs, onKept })
+  const kept = keep({ file: found.file, args: [...found.prefix, ...lentArgs({ agent, model, folder, skills, command: commands[agent] })], cwd: work, env: buildEnv(agent), stdin: 'pipe', stopSignal: 'SIGTERM', graceMs, onKept })
   const { child, stop } = kept
   child.stdin.end(prompt)
   const exited = kept.ended.then(({ code, signal, error }) => {
