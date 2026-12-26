@@ -2851,6 +2851,20 @@ test('how often a result was tried is told only to the account of its run, until
   assert.equal(await s.documents.resultTries(s.browser.accountId, s.runId), null)
 })
 
+test('a result that waited for its turn before still gets all its tries when the converter ends', { skip: !isLinux }, async () => {
+  const s = await finishedRun()
+  await withMessageMs(50, () => whileTaken(async () => {
+    await s.end()
+    await s.settle(6, 5_000)
+  }))
+  await whileLimited(NOT_STARTING, async () => {
+    await s.settle(3, 60_000)
+    assert.deepEqual(await s.said(), [])
+  })
+  await s.settle(1, 60_000)
+  assert.match(await s.body(), /Bản mới/)
+})
+
 test('work on a document that cannot be handed over does not start, and says why', async () => {
   const s = await oneDocument()
   await s.pair(s.browser.accountId)
