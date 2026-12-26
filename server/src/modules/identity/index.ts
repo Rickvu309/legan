@@ -7,7 +7,7 @@ import { createHandover, onward } from './handover.ts'
 import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
 import { browserName } from './browser.ts'
 import { asToken, newToken, PAGE_FORGET_EVERY_MS, PAGE_REPEATS_MS, sessionKey, sha256 } from './secrets.ts'
-import { clearSession, endExpiredFamilies, endLinkedSessions, endMarkedFamilies, endUncounted, extendFamily, openSession, readSessionToken, setSessionCookie } from './session.ts'
+import { clearSession, dropSessionCookie, endExpiredFamilies, endLinkedSessions, endMarkedFamilies, endUncounted, extendFamily, isFamilyOfAnother, openSession, readSessionToken, setSessionCookie } from './session.ts'
 import { endEntry, endOtherSessions, signInEntries } from './sessionList.ts'
 import { signInMail } from './signInMail.ts'
 import { createSignInRule, MADE, madeOf, type Connection, type MadeRow, type SignInMade } from './signInRule.ts'
@@ -473,10 +473,10 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
 
   async function signOut(c: Context<Env>) {
     const token = readSessionToken(c)
+    const named = c.req.header(PAGE_ACCOUNT_HEADER)
+    const rule = await rules.of(c)
     if (token) {
       const hash = sha256(token)
-      const named = c.req.header(PAGE_ACCOUNT_HEADER)
-      const rule = await rules.of(c)
       const ended = await db.tx(async tx => {
         const held = (await tx.query<MadeRow & { account_id: AccountId }>(`select s.account_id, ${MADE} from identity_sessions s where s.token_hash = $1`, [hash])).rows[0]
         const linked = await endLinkedSessions(tx, hash, named ?? null)
@@ -488,7 +488,11 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       }
       forget([hash, ...ended])
     }
-    if (typeof (await rules.of(c)) === 'object') setNobody(c, platform.config.siteOrigin)
+    if (named !== undefined && typeof rule === 'object' && rule.family && (await isFamilyOfAnother(db, rule.family, named, clock.now()))) {
+      dropSessionCookie(c)
+      return c.body(null, 204)
+    }
+    if (typeof rule === 'object') setNobody(c, platform.config.siteOrigin)
     clearSession(c, clock.now())
     return c.body(null, 204)
   }

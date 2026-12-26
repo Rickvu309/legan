@@ -173,6 +173,32 @@ test('a follow-up is the person\'s prompt for a new run, and the thread keeps ac
   assert.deepEqual(thread(quiet).map(s => [s.run!.id, s.activities.length]), [['r1', 0]])
 })
 
+test('the thread groups only adjacent activities and keeps unmatched ones together', () => {
+  const run = addRun(memo(), 'r1', { now: NOW }).runs[0]!
+  const ask: SessionActivity = { id: 'ask', runId: 'r1', at: NOW, type: 'prompt' }
+  const step: SessionActivity = { id: 'step', runId: 'r1', at: NOW, type: 'thought' }
+  const loose: SessionActivity = { id: 'loose', at: NOW, type: 'elicitation' }
+  const unknown = { ...loose, id: 'unknown', runId: 'missing' }
+  const reply: SessionActivity = { id: 'reply', runId: 'r1', at: NOW, type: 'response' }
+  assert.deepEqual(thread({ runs: [run], activities: [ask, step, loose, unknown, reply] }), [
+    { run, activities: [ask, step] },
+    { run: null, activities: [loose, unknown] },
+    { run, activities: [reply] },
+  ])
+})
+
+test('the thread uses the first run with a matching id and appends each quiet run once in order', () => {
+  const session = addRun(memo(), 'r1', { ask: 'Start', now: NOW })
+  const first = session.runs[0]!
+  const quiet = { ...first, id: 'r2' }
+  const duplicate = { ...first }
+  const segments = thread({ runs: [quiet, first, duplicate, quiet, first], activities: session.activities })
+  assert.deepEqual(segments.map(s => s.activities), [session.activities, [], []])
+  assert.equal(segments[0]!.run, first)
+  assert.equal(segments[1]!.run, quiet)
+  assert.equal(segments[2]!.run, duplicate)
+})
+
 test('resume sends only the new message; without a session Legan gets the request again', () => {
   const started = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [{ type: 'started', sessionId: 's-1' }, { type: 'done', text: 'Xong.' }])
   assert.equal(nextPrompt(memo(), undefined, 'claude', REQUEST), REQUEST)

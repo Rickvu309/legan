@@ -50,3 +50,13 @@ test('quotes and brackets keep a sentence whole until they are closed', () => {
     ['Go! (Now) it starts there. Thanks', ['Go!', '(Now) it starts there.', 'Thanks']],
   ] as const) assert.deepEqual(cut(text), parts, text)
 })
+
+test('a very long text is cut in step with its length', () => {
+  const size = 100_000
+  for (const part of ['. A', 'Send it there. ', 'Yes! “', "Send 'it there. ", '。“', 'a', '"', "'", ' ']) {
+    const text = `${part.repeat(size / part.length)} there. Thanks`
+    const from = performance.now()
+    sentencesOf(text)
+    assert.ok(performance.now() - from < 5000, JSON.stringify(part))
+  }
+})

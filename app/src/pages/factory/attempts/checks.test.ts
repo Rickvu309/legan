@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkAttempt, WorkCheck, WorkEvidence } from '../../../../../shared/index.ts'
-import { checkRows, filesOf, originLines, untested } from './checks.ts'
+import { checkRows, filesOf, linesOf, originLines, untested } from './checks.ts'
 
 const check = (status: WorkCheck['status'], more: Partial<WorkCheck> = {}): WorkCheck => ({ name: 'Lint', command: 'npm run lint', status, exitCode: status === 'passed' ? 0 : null, durationMs: 4000, log: null, ...more })
 const checks: WorkAttempt['checks'] = []
@@ -32,6 +32,12 @@ test('changed files are counted, with binary files as no lines', () => {
   assert.deepEqual(filesOf({ files: [file(3, 1), file(null, null)] }), { words: '2 files changed', added: 3, removed: 1 })
   assert.equal(filesOf({ files: [file(1, 0)] })?.words, '1 file changed')
   assert.equal(filesOf({ files: [] }), null)
+})
+
+test('changed lines are said in the singular and the plural', () => {
+  assert.equal(linesOf(1, 0), '1 line added, 0 removed')
+  assert.equal(linesOf(0, 1), '0 lines added, 1 removed')
+  assert.equal(linesOf(12_345, 2000), '12,345 lines added, 2,000 removed')
 })
 
 test('no checks and no result are both said out loud', () => {
