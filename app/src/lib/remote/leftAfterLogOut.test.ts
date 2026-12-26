@@ -19,7 +19,7 @@ const NOW = '2026-12-26T00:00:00.000Z'
 const load = async <T>(page: Page, path: string): Promise<T> => await import(`${new URL(path, import.meta.url).href}?page=${page.id}`) as T
 
 async function openAt(browser: Browser, app: App): Promise<Page> {
-  browser.tags = { 'legan-places': `factory=${AT.factory} task=${AT.task}`, 'legan-other-address': `${SITE} ${AT[OTHER[app]]}` }
+  browser.tags = { 'legan-places': `factory=${AT.factory} task=${AT.task}`, 'legan-other-address': app === 'factory' ? `${SITE} ${AT.task}` : SITE }
   const page = await browser.open(AT[app])
   await browser.clock.run(3000)
   assert.ok(page.started, `${app} started`)
