@@ -284,7 +284,7 @@ const EDIT_WHILE_WORKING = {
 }
 const EDIT_WHILE_WAITING = {
   title: 'Edit while Legan is waiting?',
-  body: 'Your edits save as usual, and Legan starts from them. If you still edit after it starts, its result is kept as a separate version in Version history and does not replace your text.',
+  body: 'Your edits save as usual, but Legan works from the text as it was when you asked. Its result is kept as a separate version in Version history and does not replace your text.',
 }
 
 function useRunLock(id: string | null | undefined, { stop, painted, liveDeck }: { stop: boolean; painted: boolean; liveDeck: LiveDeck | null }) {

@@ -92,11 +92,11 @@ export const DocumentWaitsOnAPhone: Story = {
 
 export const EditWhileWaiting: Story = {
   ...page('/documents', { setup: waits('/document/' + DOCUMENT) }),
-  name: 'Editing while the work waits says that Legan starts from your text',
+  name: 'Editing while the work waits says that Legan works from the text as it was',
   play: async ({ canvasElement }) => {
     await userEvent.click(within(await bar(canvasElement)).getByRole('button', { name: 'Edit anyway' }))
     const dialog = await screen.findByRole('dialog', { name: 'Edit while Legan is waiting?' })
-    await expect(dialog).toHaveTextContent('Your edits save as usual, and Legan starts from them. If you still edit after it starts, its result is kept as a separate version in Version history and does not replace your text.')
+    await expect(dialog).toHaveTextContent('Your edits save as usual, but Legan works from the text as it was when you asked. Its result is kept as a separate version in Version history and does not replace your text.')
   },
 }
 
