@@ -1,14 +1,14 @@
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
-import { devNull, homedir, hostname, tmpdir, version as osVersion } from 'node:os'
+import { devNull, homedir, hostname, version as osVersion } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { firstPart } from './cut.mjs'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
-import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, secretFiles, toolFolders } from './reach.mjs'
+import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, secretFiles, tempForRuns, toolFolders } from './reach.mjs'
 import { NAMES_OF_A_SOURCE } from './source.mjs'
 import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
@@ -56,15 +56,17 @@ const CODEX_NO_WEB = ['web_search="disabled"', 'features.browser_use=false', 'fe
 
 const settings = list => list.flatMap(setting => ['-c', setting])
 
+export const shellTemp = temp => temp && process.platform === 'darwin' ? [`shell_environment_policy.set.TMPPREFIX=${JSON.stringify(join(temp, 'zsh'))}`] : []
+
 const distrust = folder => `projects=${toml({ [folder]: { trust_level: 'untrusted' } })}`
 
-export function codexArgs({ model, sessionId, windowsSandbox, closed = false, web = true, task, reads = [], servers = null, source }) {
+export function codexArgs({ model, sessionId, windowsSandbox, closed = false, web = true, task, reads = [], servers = null, source, temp = null }) {
   const off = servers?.length ? [`mcp_servers={${servers.map(name => `${JSON.stringify(name)}={enabled=false}`).join(',')}}`] : []
   return [
     'exec', ...(sessionId ? ['resume'] : []), '--json', '--skip-git-repo-check', '--ignore-rules', ...(servers ? [] : ['--ignore-user-config']),
     ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"', ...(windowsSandbox ? [`windows.sandbox=${windowsSandbox}`] : [])]),
     ...codexProfile(CODEX_PROFILE, reads, closed ? { [task]: 'read' } : { ':tmpdir': 'write', [task]: 'write' }),
-    ...settings([distrust(task), ...CODEX_ALONE, ...(closed || !web ? CODEX_NO_WEB : []), ...off, ...(source?.codex() ?? [])]), ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
+    ...settings([distrust(task), ...CODEX_ALONE, ...(closed || !web ? CODEX_NO_WEB : []), ...off, ...(closed ? [] : shellTemp(temp)), ...(source?.codex() ?? [])]), ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
   ]
 }
 
@@ -80,7 +82,7 @@ function serverNames(listed) {
 async function codexReach({ command, cwd, signal }) {
   const task = await realpath(cwd)
   const { failed, stdout } = await quiet(command, [...settings([distrust(task), 'features.plugins=false']), 'mcp', 'list', '--json'], cwd, 30000, signal)
-  return { task, reads: installOf(command), servers: failed ? null : serverNames(stdout), temp: await realpath(await mkdtemp(join(tmpdir(), 'legan-run-'))) }
+  return { task, reads: installOf(command), servers: failed ? null : serverNames(stdout), temp: await realpath(await mkdtemp(join(tempForRuns(), 'legan-run-'))) }
 }
 
 const claudeEnv = () => ({
@@ -104,6 +106,8 @@ export function toolsOf(run, server) {
 
 const EDIT_TOOLS = ['Read', 'Write', 'Edit', 'Glob', 'Grep', 'TodoWrite']
 const OLDEST_IN_FOLDER = { claude: '2.1.319', codex: '0.139.0' }
+const OLDEST_CODEX_ON_MAC = '0.156.0'
+const oldestOf = agent => agent === 'codex' && process.platform === 'darwin' ? OLDEST_CODEX_ON_MAC : OLDEST_IN_FOLDER[agent]
 const OLDEST_BUILDER = '2.1.341'
 const REPOSITORY_RULES = 'You are working in a Git repository for Legan. Read its AGENTS.md or CLAUDE.md first if it has one, and follow it. Leave your changes as files: Legan commits them after you finish, so do not commit, push or make branches. '
 const WITH_COMMANDS = 'Your commands run in a sandbox. They can write only in this folder and have no network. Legan runs the checks of this repository after you finish.'
@@ -143,12 +147,12 @@ function inFolder(granted, alsoDeny = []) {
   return { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true, denyInsteadOfPrompting: true, ...(deny.length && { deny }) }
 }
 
-const tooOld = (agent, version) => !version || newer(OLDEST_IN_FOLDER[agent], version)
+const tooOld = (agent, version) => !version || newer(oldestOf(agent), version)
 
 export function runProblem({ agent, version, cwd, grants, chat = false }) {
   const { name } = AGENTS[agent]
   if (chat && agent !== 'claude') return `${name} can't answer a chat without reading files on this computer. Choose Claude Code, then send it again.`
-  if (tooOld(agent, version)) return `${name} ${version ?? ''} is too old to be kept inside the folder of its work. Update it to ${OLDEST_IN_FOLDER[agent]} or newer on this computer.`.replace('  ', ' ')
+  if (tooOld(agent, version)) return `${name} ${version ?? ''} is too old to be kept inside the folder of its work. Update it to ${oldestOf(agent)} or newer on this computer.`.replace('  ', ' ')
   if (agent !== 'claude') return null
   const { unheld, added } = grants ?? personalGrants()
   const folder = unheld ?? added.find(path => cwd === path || cwd?.startsWith(`${path}/`))
@@ -161,8 +165,9 @@ export function buildProblem({ agent, version, commands }) {
   const refused = (error, reason = 'sandbox_unavailable') => ({ error, reason })
   const { name } = AGENTS[agent]
   if (process.platform === 'win32') return refused('Legan builds in repositories on Linux and macOS.')
-  if (agent === 'codex') return commands ? null : refused(`${name} works only through commands, and the safety sandbox for them can't start on this computer. Use Claude Code here, or fix the sandbox.`)
-  if (!version || newer(OLDEST_BUILDER, version)) return refused(`${name} ${version ?? ''} is too old to be kept inside the build folder. Update it to ${OLDEST_BUILDER} or newer on this computer.`.replace('  ', ' '), 'agent_outdated')
+  if (agent === 'codex' && !commands) return refused(`${name} works only through commands, and the safety sandbox for them can't start on this computer. Use Claude Code here, or fix the sandbox.`)
+  const oldest = agent === 'codex' ? oldestOf(agent) : OLDEST_BUILDER
+  if (!version || newer(oldest, version)) return refused(`${name} ${version ?? ''} is too old to be kept inside the build folder. Update it to ${oldest} or newer on this computer.`.replace('  ', ' '), 'agent_outdated')
   return null
 }
 
@@ -210,14 +215,14 @@ export const codexBuild = ({ model, folder, profile, own }) => [
   ...profile, ...settings([distrust(folder), ...CODEX_CLOSED, ...CODEX_NO_SKILLS, ...CODEX_NO_WEB, WITHOUT_OWN_GIT, ...own]), ...(model ? ['-m', model] : []), '-',
 ]
 
-export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [], names = [], packages = null, source, folder }) {
-  const open = [...names, ...Object.keys(packageEnv(packages))]
+export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [], names = [], packages = null, source, folder, temp = null }) {
+  const open = [...names, ...Object.keys(packageEnv(packages)), ...(shellTemp(temp).length ? ['TMPPREFIX'] : [])]
   if (agent === 'codex') {
     if (!commands) throw Object.assign(new Error('Codex works only through commands, and they have no sandbox here.'), { reason: 'sandbox_unavailable' })
     return codexBuild({
       model, folder, profile: codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }),
       own: [
-        'shell_environment_policy.inherit="all"', `shell_environment_policy.include_only=${JSON.stringify([...new Set([...openNames(), ...open, 'GIT_CONFIG_GLOBAL'])])}`, ...(source?.codex() ?? []),
+        'shell_environment_policy.inherit="all"', `shell_environment_policy.include_only=${JSON.stringify([...new Set([...openNames(), ...open, 'GIT_CONFIG_GLOBAL'])])}`, ...(source?.codex() ?? []), ...shellTemp(temp),
         ...Object.entries(packageEnv(packages)).map(([name, home]) => `shell_environment_policy.set.${name}=${JSON.stringify(home)}`), ...(packages ? [`developer_instructions=${JSON.stringify(withPackages(packages).trim())}`] : []),
       ],
     })
@@ -239,7 +244,7 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, r
     signal.throwIfAborted()
     const found = resolveCommand(commands[agent])
     if (!found) throw new Error(`Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.`)
-    const args = buildArgs({ agent, model, commands: sandboxed, names, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads, source, folder })
+    const args = buildArgs({ agent, model, commands: sandboxed, names, packages, reads: agent === 'codex' ? [...reads, ...installOf(commands[agent])] : reads, source, folder, temp })
     const kept = keep({ file: found.file, args: [...found.prefix, ...args], cwd, env: { ...buildEnv(agent, process.env, source), ...packageEnv(packages), ...(agent === 'codex' && temp && { TMPDIR: temp }) }, stdin: 'pipe', stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); onKept(record) } })
     let stderr = ''
     signal.addEventListener('abort', kept.stop, { once: true })

@@ -1,5 +1,5 @@
-import { closeSync, existsSync, openSync, readSync, readdirSync, realpathSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { closeSync, existsSync, mkdirSync, openSync, readSync, readdirSync, realpathSync, statSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
 
@@ -42,7 +42,8 @@ export const MAC_PERL = '/System/Library/Perl'
 export const CODEX_SYSTEM = ['/usr', '/opt', '/nix', MAC_PERL]
 export const CODEX_ALWAYS = ['/usr', '/etc', '/bin', '/sbin', '/lib', '/lib64', '/nix/store', '/run/current-system/sw']
 export const SYSTEM = [...CODEX_SYSTEM, '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/etc']
-export const HIDDEN_ON_MAC = ['/Users', '/Volumes', '/private/tmp', '/private/var/tmp', '/private/var/folders', '/private/var/root']
+export const SHARED_ON_MAC = ['/private/tmp', '/private/var/tmp']
+export const HIDDEN_ON_MAC = ['/Users', '/Volumes', ...SHARED_ON_MAC, '/private/var/folders', '/private/var/root']
 
 export const real = path => { try { return process.platform === 'darwin' ? realpathSync.native(path) : realpathSync(path) } catch { return null } }
 const inOneCase = path => process.platform === 'darwin' ? path.toLowerCase() : path
@@ -52,6 +53,14 @@ export const everyBuildReads = path => process.platform === 'darwin' ? !HIDDEN_O
 
 const ownHome = () => resolve(process.env.LEGAN_HOME || join(homedir(), '.legan'))
 const both = paths => [...new Set(paths.flatMap(path => [path, real(path)]).filter(Boolean))]
+export const sharedTemp = () => process.platform === 'darwin' ? SHARED_ON_MAC : []
+export function tempForRuns() {
+  const usual = tmpdir()
+  if (!sharedTemp().some(folder => holds(folder, real(usual) ?? resolve(usual)))) return usual
+  const own = join(ownHome(), 'tmp')
+  mkdirSync(own, { recursive: true, mode: 0o700 })
+  return own
+}
 export const leganHomes = () => both([ownHome(), join(homedir(), '.legan')])
 const signIns = () => both([...SECRET_PATHS.map(name => join(homedir(), name)), ...[process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME].filter(Boolean).map(path => resolve(path))])
 export const closedPlaces = () => [...signIns(), ...leganHomes()]
@@ -222,5 +231,5 @@ export function closedToCodex(kept, { opens = null } = {}) {
   const opened = kept.map(real).filter(Boolean)
   const inReachOf = folders => place => process.platform !== 'linux' || Boolean(alwaysAround(place)) || folders.some(open => holds(open, place))
   const own = within(leganHomes(), opened, inReachOf(opens ?? opened))
-  return [...new Set([...within(signIns(), opened, opens ? inReachOf(opens) : undefined).flatMap(place => closing(place, [...opened, ...leganHomes()])), ...own])]
+  return [...new Set([...within(signIns(), opened, opens ? inReachOf(opens) : undefined).flatMap(place => closing(place, [...opened, ...leganHomes()])), ...own, ...sharedTemp()])]
 }
