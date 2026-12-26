@@ -40,7 +40,7 @@ export const WAITING_TOPIC = 'runs.waiting.channels'
 export const RAW_MAIL_FOLDER = 'channels/email'
 export const RAW_FILE_TOPIC = 'channels.raw_file'
 
-export type RawFile = { key: string }
+export type RawFile = { key: string; inboundId: string }
 
 export const stillThere = async (tx: Tx, inboundId: string): Promise<boolean> =>
   (await tx.query('select 1 from channels_inbound where id = $1 and text_deleted_at is null for share', [inboundId])).rowCount === 1
@@ -60,8 +60,10 @@ export type Kept = { id: InboundId; accountId: AccountId | null; channel: string
 const SAID = new Set(['accepted', 'processed', 'failed'])
 const SAID_TO_LEGAN = new Set(['armed', 'unsupported', 'answers_notice'])
 
+export const isHeard = ({ status, reason }: Pick<Kept, 'status' | 'reason'>): boolean => SAID.has(status) || (reason !== null && SAID_TO_LEGAN.has(reason))
+
 export async function keep(tx: Queryable, conversation: BotHandle, row: Kept, heard: Heard & { origin: Origin }): Promise<void> {
-  if (!row.accountId || !(SAID.has(row.status) || (row.reason && SAID_TO_LEGAN.has(row.reason)))) return
+  if (!row.accountId || !isHeard(row)) return
   if (row.album && heard.kind === 'message') {
     const { rows } = await tx.query<{ id: InboundId }>('select id from channels_inbound where account_id = $1 and album = $2 and text_deleted_at is null order by seq limit 1', [row.accountId, row.album])
     const first = rows[0]?.id

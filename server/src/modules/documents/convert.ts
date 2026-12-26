@@ -6,7 +6,7 @@ import { BUSY, FAILED, LOST, OVER_LIMIT, TIMEOUT, type ConvertReason, type Expor
 import { CONVERT_LIMITS, CONVERT_TURNS } from './limits.ts'
 import type { DocumentBody, Result } from './model.ts'
 
-type FileJob = Extract<ConvertJob, { op: 'docx' | 'pptx' }>
+type FileJob = Extract<ConvertJob, { op: 'docx' | 'pdf' | 'pptx' }>
 
 export class ConvertError extends Error {
   readonly reason: ConvertReason
@@ -21,7 +21,7 @@ export class ConvertError extends Error {
 
 const HERE = import.meta.dirname
 export const CONVERTER_HOME: { cwd: string; env: Record<string, string> } = { cwd: HERE, env: {} }
-export const CONVERTER_ARGS: readonly string[] = confined(join(HERE, 'convert-process.ts'), import.meta.resolve('jszip'))
+export const CONVERTER_ARGS: readonly string[] = confined(join(HERE, 'convert-process.ts'), import.meta.resolve('jszip'), ['--allow-worker'])
 
 const NOTHING = new Uint8Array()
 const ran = createPool({ args: CONVERTER_ARGS, home: CONVERTER_HOME, limits: CONVERT_LIMITS, read: readReply })

@@ -221,7 +221,8 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
     }
   }
 
-  platform.outbox.on<LookAsked>(LOOK_TOPIC, ({ payload }) => look(payload.accountId))
+  platform.outbox.atMost('line', 1)
+  platform.outbox.on<LookAsked>(LOOK_TOPIC, ({ payload }) => look(payload.accountId), () => ['converter', 'line'])
 
   let looking = false
   platform.every(LOOK_EVERY_MS, async () => {

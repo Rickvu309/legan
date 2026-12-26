@@ -341,6 +341,25 @@ export const FailedAndStillBlocked: Story = {
 }
 export const FailedOnTheAccountOnAPhone: Story = phone('failed-on-the-account')
 
+export const FailedWithAnAccountNobodyCouldCheck: Story = {
+  ...failed('account_unasked', 'Legan couldn’t check which account Claude Code on Workstation uses.', { target: THERE }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('Legan couldn’t check which account Claude Code uses on Workstation')).toBeVisible()
+    await expect(one.getByText('Build again. If it happens again, check that Claude Code starts on Workstation.')).toBeVisible()
+    await waitFor(async () => expect((await side(canvasElement)).getByRole('button', { name: 'Build again' })).toBeEnabled())
+  },
+}
+export const FailedWithAnAccountWithoutAName: Story = {
+  ...failed('account_unnamed', 'Claude Code on Workstation didn’t say which account it uses.', { target: THERE }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('Claude Code on Workstation didn’t say which account it uses')).toBeVisible()
+    await expect(one.getByRole('button', { name: 'Copy ~/.legan/bin/legan account login claude' })).toBeVisible()
+    await waitFor(async () => expect((await side(canvasElement)).getByRole('button', { name: 'Build again' })).toBeEnabled())
+  },
+}
+
 export const FailedWithNoChanges: Story = {
   ...failed('no_changes', 'The agent finished without changing a file.'),
   play: async ({ canvasElement }) => {

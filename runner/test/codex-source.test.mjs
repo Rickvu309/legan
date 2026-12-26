@@ -12,7 +12,7 @@ import { installOf } from '../reach.mjs'
 import { repo } from '../repos.mjs'
 import { managedCodex, openSource } from '../source.mjs'
 import { plainly } from './builder.mjs'
-import { calls, fakeCodex } from './fake-agents.mjs'
+import { calls, fakeAgent, fakeCodex } from './fake-agents.mjs'
 import { KEY, codexThatOutranksASource, modelServer } from './fake-source.mjs'
 import { repository } from './git-fixture.mjs'
 import { eventually, setup, withEnv } from './harness.mjs'
@@ -122,9 +122,10 @@ test('only a refusal of the key counts as one, not a word of the work', UNIX, t 
   assert.equal(opened.refused(), true)
 })
 
-async function computer(t, { real = false } = {}) {
+async function computer(t, { real = false, version } = {}) {
   withEnv(t, { LEGAN_FAKE_SIGNED_OUT: '1' })
   const ctx = await setup(t, { sandbox: plainly })
+  if (version) ctx.commands.codex = fakeAgent(ctx.dir, 'old-codex', `if (process.argv.includes('--version')) console.log('codex-cli ${version}'); else process.exitCode = 1`)
   if (real) {
     ctx.commands.codex = REAL
     const own = place(t)
@@ -227,6 +228,16 @@ test('a signed-out Codex whose sandbox can’t start gets no work, also with a s
   assert.deepEqual(c.models[200].asked, [])
 })
 
+test('a Codex that is too old says so when its work goes to a source, and not that its sandbox can’t start', UNIX, async t => {
+  const c = await computer(t, { version: '0.138.0' })
+  const error = 'Codex 0.138.0 is too old to be kept inside the folder of its work. Update it to 0.139.0 or newer on this computer.'
+  for (const [kind, reason] of [['document', undefined], ['build', 'agent_outdated']]) {
+    const last = (await c.ask(kind)).at(-1)
+    assert.deepEqual([last.type, last.error, last.reason], ['failed', error, reason], kind)
+  }
+  assert.deepEqual(c.models[200].asked, [])
+})
+
 test('Codex with only a provider of its own is ready for documents, and is told apart from a sign-in', UNIX, async t => {
   withEnv(t, { LEGAN_FAKE_SIGNED_OUT: '1' })
   const { commands, home, dir, backend, start } = await setup(t, { sandbox: plainly })
@@ -277,7 +288,7 @@ test('a build is refused while nobody could ask Codex whether it has a provider 
     return backend.events(run.id).at(-1)
   }
   const refused = await build(1)
-  assert.deepEqual([refused.type, refused.reason], ['failed', undefined])
+  assert.deepEqual([refused.type, refused.reason], ['failed', 'account_unasked'])
   assert.match(refused.error, /couldn’t ask Codex/)
   let attempt = 1
   await eventually(async () => /documents only/.test((await build(++attempt)).error), 'the next look')

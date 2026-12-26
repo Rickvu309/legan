@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
-import type { ChildProcess } from 'node:child_process'
+import { execFile, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { subscribe } from 'node:diagnostics_channel'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { setImmediate, setTimeout as sleep } from 'node:timers/promises'
+import { promisify } from 'node:util'
 import { CONVERTER_ARGS, ConvertError, exportFile, inTurn, readReport, writeReport } from './convert.ts'
 import { isReply, readReply, writeReply, type ConvertReply } from './convertFrame.ts'
 import { createTurns, type TurnLine, type TurnOptions } from './convertTurns.ts'
@@ -112,6 +113,22 @@ test('a converter that is lost or does not start costs its own work only', async
   assert.equal(await write('b'), 'b')
 })
 
+test('a converter that cannot be given its memory limit does not start', { skip: process.platform !== 'linux' || process.getuid?.() === 0 }, async () => {
+  const code = `import { writeReport } from ${JSON.stringify(new URL('./convert.ts', import.meta.url).href)}
+console.log(JSON.stringify(await writeReport([{ type: 'p', id: 'b1', text: 'a' }]).then(() => 'made', error => [error.reason, error.detail])))
+process.exit(0)`
+  const { stdout } = await promisify(execFile)('/bin/sh', ['-c', 'ulimit -d 2000000 && exec "$0" "$@"', process.execPath, '--input-type=module', '--eval', code], { timeout: 30_000 })
+  assert.deepEqual(JSON.parse(stdout), ['lost', 'not_started'])
+})
+
+test('a document is converted on a machine that allows no core file', { skip: process.platform !== 'linux' }, async () => {
+  const code = `import { writeReport } from ${JSON.stringify(new URL('./convert.ts', import.meta.url).href)}
+console.log(await writeReport([{ type: 'p', id: 'b1', text: 'a' }]).catch(error => error.detail))
+process.exit(0)`
+  const { stdout } = await promisify(execFile)('/bin/sh', ['-c', 'ulimit -c 0 && exec "$0" "$@"', process.execPath, '--input-type=module', '--eval', code], { timeout: 30_000 })
+  assert.equal(stdout.trim(), 'a')
+})
+
 test('a converter ends when the server is gone', async () => {
   await write('a')
   for (const each of converters) each.stdin?.destroy()
@@ -128,6 +145,9 @@ test('what goes in and what comes out are whole', async () => {
   const file = await exportFile({ op: 'docx', title: 'Tờ trình', body: read.value, template: null, at })
   assert.equal(file.fileName, 'Tờ trình.docx')
   assert.equal(Buffer.from(file.bytes.subarray(0, 2)).toString(), 'PK')
+  const pdf = await exportFile({ op: 'pdf', title: 'Tờ trình', body: [{ type: 'p', id: 'b1', text: 'Tăng đều 😀' }], template: null, at })
+  assert.equal(pdf.fileName, 'Tờ trình.pdf')
+  assert.equal(Buffer.from(pdf.bytes.subarray(0, 4)).toString(), '%PDF')
   const replies: ConvertReply[] = [{ op: 'writeReport', text }, { op: 'readReport', result: read }, { op: 'file', file }, { op: 'failed', reason: 'lost', detail: 'gone' }]
   for (const reply of replies) assert.deepEqual(readReply(writeReply(reply)), reply)
   for (const other of [null, {}, { 'watch:import': ['file:///convert-worker.ts'] }, { op: 'writeReport' }, { op: 'failed', reason: 'other', detail: '' }, { op: 'file', file: { fileName: 'a', contentType: 'b' } }]) assert.equal(isReply(other), false)

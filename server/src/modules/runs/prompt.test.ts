@@ -57,6 +57,24 @@ Viết bản nháp đầu tiên.`,
   )
 })
 
+test('a file Legan could not read right now is named as that, and not as a damaged file', () => {
+  const files = ['inputs/plan.docx', 'inputs/plan.docx.txt', 'inputs/lease.pdf', 'inputs/orders.csv']
+  const line = (notReadNow: string[]) => buildPrompt({ ...none, files, notReadNow, message: 'Go' }).split('\n').filter(text => /right now/.test(text))
+  assert.deepEqual(line(['inputs/lease.pdf', 'inputs/orders.csv', 'inputs/other.pdf']), ['Legan could not read the text of these files right now, so they have no text copy: inputs/lease.pdf. Nothing is known to be wrong with them. Open them yourself.'])
+  assert.deepEqual(line([]), [])
+})
+
+test('only a file that this run gets without its text copy is named as not read, and every other prompt stays the same', () => {
+  const given = { ...none, files: ['inputs/plan.docx', 'inputs/plan.docx.txt'], earlierFiles: ['inputs/lease.pdf'], message: 'Go' }
+  const others = ['inputs/plan.docx', 'inputs/lease.pdf', 'inputs/left-out.pdf']
+  for (const more of [{}, { retry: true }, { resuming: true }, { resuming: true, retry: true }]) {
+    const plain = buildPrompt({ ...given, ...more })
+    assert.doesNotMatch(plain, /right now/)
+    assert.equal(buildPrompt({ ...given, ...more, notReadNow: [] }), plain)
+    assert.equal(buildPrompt({ ...given, ...more, notReadNow: others }), plain)
+  }
+})
+
 test('a request with nothing but a message says no files came with it', () => {
   assert.equal(buildPrompt({ ...none, message: 'Tóm tắt' }), `${RULES}\nThe person gave you no files for this request.\n\n---\n\nTóm tắt`)
 })

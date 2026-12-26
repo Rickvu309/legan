@@ -1,4 +1,4 @@
-import { newId, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import { newId, shortened, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
@@ -14,7 +14,7 @@ import type { Need, NeedsReader } from './needs.ts'
 import type { Reader } from './reading.ts'
 import { type Dropped, atHand, type Over, type Steps } from './steps.ts'
 import type { Voice } from './voice.ts'
-import { clockTime, givenIn, QUESTION_CLOSED, QUESTION_EXPIRED, short } from './words.ts'
+import { clockTime, givenIn, QUESTION_CLOSED, QUESTION_EXPIRED } from './words.ts'
 
 const SECOND = 1000
 const HOUR = 60 * 60 * SECOND
@@ -424,7 +424,7 @@ export function createTurns({ platform, records, work, documents, names, steps, 
       if (outcome.state === 'lost') await passOn(tx, accountId, turnId, turn.channel)
       else if (outcome.state === 'stopped') await sayOf(tx, said, 'stopped', 'This answer was stopped.')
       else if (outcome.state === 'failed' || (!text && !proposed)) {
-        const why = 'error' in outcome ? short((await clean(tx, accountId, outcome.error, turn.marks)).trim(), 300) : 'Claude Code ended without an answer.'
+        const why = 'error' in outcome ? shortened((await clean(tx, accountId, outcome.error, turn.marks)).trim(), 300) : 'Claude Code ended without an answer.'
         await sayOf(tx, said, 'failed', `I could not answer this. ${why}`, { origin, ownOnly: !('error' in outcome), ...madeFrom(turn, await names.named(tx, accountId, why)) })
       } else {
         const answers = (await messagesOf(tx, turnId)).map(message => message.id)

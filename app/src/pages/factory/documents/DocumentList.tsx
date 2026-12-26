@@ -9,6 +9,7 @@ import { AgentButton } from '../../../shell/AgentButton.tsx'
 import { personOf } from '../../workspace/documents/index.ts'
 import { useNewDocumentItems } from '../../workspace/documents/pages.ts'
 import { dayText } from '../kit/kinds.ts'
+import { useShortList } from '../kit/ShortList.tsx'
 import { documentRows, documentsPath, editorOf, type DocumentOrder, type DocumentRow } from './model.ts'
 import { editedText, storeOrder, storedOrder, useDocumentTree } from './useDocuments.ts'
 import { DropPlace, UploadLine, useUploads } from './Uploads.tsx'
@@ -17,6 +18,7 @@ import './documents.css'
 const VIRTUAL_OVER = 60
 const DEEPEST = 5
 const FEW = 6
+const FIRST_FILES = 20
 const ORDERS = [{ id: 'newest', label: 'Newest' }, { id: 'name', label: 'A to Z' }]
 
 export function DocumentList({ project }: { project: Project }) {
@@ -88,11 +90,12 @@ function DocumentLine({ row, focused }: { row: DocumentRow; focused: boolean }) 
 
 function Files({ files, uploads }: { files: readonly ProjectFile[]; uploads: ReturnType<typeof useUploads>['uploads'] }) {
   const [open, setOpen] = useState(true)
+  const { shown, more } = useShortList(files, { first: FIRST_FILES })
   return (
     <div role="group" aria-label="Files" className="fac-doc-files">
       <GroupHead label="Files" count={files.length} open={open} onToggle={() => setOpen(on => !on)} />
       {uploads.map(one => <UploadLine key={one.id} upload={one} />)}
-      {open && files.map(file => <FileLine key={file.id} file={file} />)}
+      {open && <>{shown.map(file => <FileLine key={file.id} file={file} />)}{more}</>}
     </div>
   )
 }

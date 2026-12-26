@@ -7,8 +7,8 @@ import { buffer } from 'node:stream/consumers'
 import { after, describe, test } from 'node:test'
 import { deflateRawSync } from 'node:zlib'
 import { detect } from './text.ts'
-import { HttpError, newId, type FileId } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { HttpError, newId, type AccountId, type FileId } from '../../platform/index.ts'
+import { eraseAccount, testApp } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
 import { files, type FilesHandle, type TextLine } from './index.ts'
 
@@ -25,6 +25,9 @@ const startFiles = (): FilesHandle => {
 }
 const handle = startFiles()
 
+const MINUTE = 60 * 1000
+const HOUR = 60 * MINUTE
+
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url))
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 
@@ -35,6 +38,56 @@ async function putAndRead(name: string, body: Uint8Array = fixture(name), source
   assert.ok(text)
   return { account, ref, text }
 }
+
+function withClock(broken: () => Error | null = () => null, afterLook: () => Promise<unknown> = async () => null, beforeWrite: (id: unknown, isText: boolean) => Promise<unknown> = async () => null) {
+  let now = platform.clock.now().getTime()
+  const jobs = new Map<number, () => unknown>()
+  const opened: string[] = []
+  const own = {
+    ...platform,
+    clock: { ...platform.clock, now: () => new Date(now) },
+    db: { ...platform.db, async query(sql: string, params?: unknown[]) {
+      if (sql.includes('set text_status')) await beforeWrite(params?.[1], sql.includes('text_lines'))
+      const answer = await platform.db.query(sql, params)
+      if (sql.includes('row_number()')) await afterLook()
+      return answer
+    } } as typeof platform.db,
+    every: (ms: number, job: () => unknown) => void jobs.set(ms, job),
+    files: { ...platform.files, open(key: string) {
+      opened.push(key)
+      const error = broken()
+      return error ? new Readable({ read() { this.destroy(error) } }) : platform.files.open(key)
+    } },
+  }
+  const identityHandle = identity.start(platform, () => {
+    throw new Error('identity uses no module')
+  })
+  const store = files.start(own, (module => {
+    if (module !== identity) throw new Error(`files does not use ${module.name}`)
+    return identityHandle
+  }) as Parameters<typeof files.start>[1])
+  const pass = (minutes: number) => {
+    now += minutes * MINUTE
+  }
+  return { store, opened, pass, look: async (minutes = 0) => {
+    pass(minutes)
+    await jobs.get(MINUTE)?.()
+  } }
+}
+
+const LEASE = { name: 'notes.txt', body: new TextEncoder().encode('Rent goes up in May'), source: 'upload' as const }
+
+async function withoutReaders<T>(work: () => Promise<T>): Promise<T> {
+  const node = process.execPath
+  process.execPath = '/nowhere/node'
+  try {
+    return await work()
+  } finally {
+    process.execPath = node
+  }
+}
+
+const triesOf = (id: FileId) => platform.logs.filter(line => line['event'] === 'files.read_later' && line['fileId'] === id).map(line => line['tries'])
 
 function zip(entries: Array<{ name: string; data: Buffer; declaredSize?: number }>): Buffer {
   const locals: Buffer[] = []
@@ -506,6 +559,179 @@ describe('reading files', () => {
     assert.deepEqual(rows, [{ text_status: 'pending', text_claimed_at: null }])
   })
 
+  test('a file whose reader could not be started waits, and is read at its next time', async () => {
+    const { store, look } = withClock()
+    const account = newId('acct')
+    const ref = await withoutReaders(() => store.put(account, LEASE))
+    assert.equal(ref.text.status, 'waiting')
+    await look()
+    assert.deepEqual(await store.text(account, ref.id), { status: 'waiting', lines: [], truncated: false })
+    const opened = await store.open(account, ref.id)
+    assert.ok(opened)
+    assert.equal((await buffer(opened.stream)).toString(), 'Rent goes up in May')
+    await look(1)
+    assert.deepEqual(await store.text(account, ref.id), { status: 'ok', lines: [{ text: 'Rent goes up in May' }], truncated: false })
+    assert.deepEqual(triesOf(ref.id), [1])
+  })
+
+  test('a file whose reader never starts is tried five times with growing pauses, then is unread and not failed', async () => {
+    const { store, look } = withClock()
+    const account = newId('acct')
+    await withoutReaders(async () => {
+      const ref = await store.put(account, LEASE)
+      for (const [n, pause] of [1, 5, 30, 120].entries()) {
+        await look(pause - 0.5)
+        assert.deepEqual([(await store.meta(account, ref.id))?.text.status, triesOf(ref.id).length], ['waiting', n + 1])
+        await look(0.5)
+        assert.equal(triesOf(ref.id).length, n + 2)
+      }
+      assert.equal((await store.meta(account, ref.id))?.text.status, 'unread')
+      await look(10_000)
+      assert.deepEqual(triesOf(ref.id), [1, 2, 3, 4, 5])
+    })
+  })
+
+  test('opening a waiting file many times starts no reader before its time, and one reader after it', async () => {
+    const { store, opened, pass } = withClock()
+    const account = newId('acct')
+    const ref = await withoutReaders(() => store.put(account, LEASE))
+    const press = () => Promise.all(Array.from({ length: 20 }, () => store.text(account, ref.id)))
+    assert.deepEqual(new Set((await press()).map(text => text?.status)), new Set(['waiting']))
+    assert.deepEqual([opened, triesOf(ref.id)], [[], [1]])
+    const late = withClock()
+    await withoutReaders(() => late.look(1))
+    assert.deepEqual([late.opened.length, triesOf(ref.id)], [1, [1, 2]])
+    pass(6)
+    assert.deepEqual(new Set((await press()).map(text => text?.status)), new Set(['ok']))
+    assert.equal(opened.length, 1)
+  })
+
+  test('a file that storage does not give out right now waits like one whose reader could not be started', async () => {
+    let error: Error | null = Object.assign(new Error('S3 GET answered 503 SlowDown'), { code: 'SlowDown' })
+    const { store, look } = withClock(() => error)
+    const account = newId('acct')
+    const ref = await withoutReaders(() => store.put(account, LEASE))
+    await look(1)
+    assert.deepEqual([(await store.meta(account, ref.id))?.text.status, triesOf(ref.id)], ['waiting', [1, 2]])
+    error = null
+    await look(5)
+    assert.equal((await store.meta(account, ref.id))?.text.status, 'ok')
+  })
+
+  test('a file that storage no longer has is failed at once', async () => {
+    const missing = Object.assign(new Error('S3 GET answered 404 NoSuchKey'), { code: 'NoSuchKey' })
+    for (const error of [missing, null]) {
+      const { store, look } = withClock(() => error)
+      const account = newId('acct')
+      const ref = await withoutReaders(() => store.put(account, LEASE))
+      if (!error) await platform.files.remove(`${account}/${ref.id}`)
+      await look(1)
+      assert.deepEqual([(await store.meta(account, ref.id))?.text.status, triesOf(ref.id)], ['failed', [1]])
+    }
+  })
+
+  test('a file whose text cannot be saved counts each try, and it never keeps the other files of a look waiting', async () => {
+    const refused = new Map<unknown, 'text' | 'all'>()
+    const { store, pass, look } = withClock(undefined, undefined, async (id, isText) => {
+      if (refused.get(id) === 'all' || (isText && refused.has(id))) throw new Error('The database refuses this row')
+    })
+    const account = newId('acct')
+    const ids = await withoutReaders(async () => {
+      const made: FileId[] = []
+      for (let i = 0; i < 3; i++) {
+        made.push((await store.put(account, LEASE)).id)
+        pass(0.01)
+      }
+      return made
+    })
+    const [stuck, unsaved, good] = ids
+    assert.ok(stuck && unsaved && good)
+    refused.set(stuck, 'all').set(unsaved, 'text')
+    await look(1)
+    assert.equal((await store.meta(account, good))?.text.status, 'ok')
+    for (const [n, pause] of [5, 30, 120].entries()) {
+      assert.deepEqual([(await store.meta(account, unsaved))?.text.status, triesOf(unsaved).length], ['waiting', n + 2])
+      await look(pause)
+    }
+    assert.equal((await store.meta(account, unsaved))?.text.status, 'unread')
+    await look(10_000)
+    assert.deepEqual(triesOf(unsaved), [1, 2, 3, 4, 5])
+  })
+
+  test('a file that is deleted, or whose account is erased, while it is read again leaves nothing behind', async () => {
+    const identityHandle = identity.start(platform, () => {
+      throw new Error('identity uses no module')
+    })
+    const ways = [
+      (account: AccountId, id: FileId) => handle.remove(account, id),
+      (account: AccountId) => eraseAccount(platform, [identityHandle], account, { settleMs: 0, stopMs: 0 }),
+    ]
+    for (const remove of ways) {
+      const account = newId('acct')
+      let removed = 0
+      const { store, look } = withClock(undefined, undefined, async (id, isText) => {
+        if (!isText || id !== ref.id) return
+        removed++
+        await remove(account, ref.id)
+      })
+      const ref = await withoutReaders(() => store.put(account, LEASE))
+      const stored = join(platform.config.filesDir, account, ref.id)
+      assert.ok(existsSync(stored))
+      await look(1)
+      assert.equal(removed, 1)
+      assert.equal(await store.text(account, ref.id), null)
+      assert.equal((await platform.db.query('select 1 from files_files where account_id = $1', [account])).rowCount, 0)
+      assert.equal(existsSync(stored), false)
+      await look(10)
+      assert.equal(removed, 1)
+    }
+  })
+
+  test('two servers that look at the same time read each waiting file once', async () => {
+    const [one, other] = [withClock(), withClock()]
+    const account = newId('acct')
+    const refs = await withoutReaders(() => Promise.all(Array.from({ length: 6 }, () => one.store.put(account, LEASE))))
+    await Promise.all([one.look(1), other.look(1)])
+    assert.deepEqual([...one.opened, ...other.opened].toSorted(), refs.map(ref => `${account}/${ref.id}`).toSorted())
+    for (const ref of refs) assert.equal((await one.store.meta(account, ref.id))?.text.status, 'ok')
+  })
+
+  test('a server that saw a file waiting before another tried it leaves it for its next time', async () => {
+    const seen = Promise.withResolvers<void>()
+    const tried = Promise.withResolvers<void>()
+    const slow = withClock(undefined, () => (seen.resolve(), tried.promise))
+    const quick = withClock()
+    const account = newId('acct')
+    await withoutReaders(async () => {
+      const ref = await quick.store.put(account, LEASE)
+      const looking = slow.look(1)
+      await seen.promise
+      await quick.look(1)
+      tried.resolve()
+      await looking
+      assert.deepEqual([slow.opened, triesOf(ref.id)], [[], [1, 2]])
+    })
+  })
+
+  test('one look takes a hundred files at most, and one workspace cannot keep the others waiting', async () => {
+    const { look } = withClock()
+    const [many, few] = [newId('acct'), newId('acct')]
+    const due = platform.clock.now().getTime()
+    const add = (account: string, count: number, at: number) => platform.db.query(
+      `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, text_tries, text_next_at, created_at)
+       select $1 || '-' || n, $1, 'old.doc', 'doc', 'application/msword', 1, 'x', 'upload', 1, $3, $3 from generate_series(1, $2::int) n`,
+      [account, count, new Date(at)],
+    )
+    await add(many, 1_000, due - HOUR)
+    await add(few, 2, due)
+    const left = async (account: string) => (await platform.db.query(`select 1 from files_files where account_id = $1 and text_status = 'pending'`, [account])).rowCount
+    await look()
+    assert.deepEqual([await left(many), await left(few)], [902, 0])
+    await look()
+    assert.equal(await left(many), 802)
+    await platform.db.query('delete from files_files where account_id = $1', [many])
+  })
+
   test('put extracts text without re-opening the file from object storage', async () => {
     let opens = 0
     const spyPlatform = {
@@ -538,7 +764,6 @@ describe('reading files', () => {
   })
 })
 
-const HOUR = 60 * 60 * 1000
 
 function leftover(folder: string, name: string, idleMs: number) {
   const dir = join(platform.config.filesDir, folder)
