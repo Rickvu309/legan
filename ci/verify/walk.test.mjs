@@ -14,7 +14,7 @@ const files = readdirSync(folder).filter(name => name.endsWith('.steps'))
 const linesOf = name => readSteps(join(folder, name))
 
 test('every file of the walk parses for the stand-in and for a real agent, on a local stack and on the live site', () => {
-  assert.equal(files.length, 12)
+  assert.equal(files.length, 13)
   for (const name of files) for (const real of [false, true]) for (const live of [false, true]) assert.ok(parseSteps(forAgent(linesOf(name), real, live)).length > 3, name)
 })
 

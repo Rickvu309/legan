@@ -90,6 +90,7 @@ const EXAMPLES = {
   'telegram-start <name>': ['telegram-start Start in Telegram', { verb: 'telegram-start', name: 'Start in Telegram' }],
   'telegram <text>': ['telegram hello', { verb: 'telegram', text: 'hello' }],
   'email <subject> = <text>': ['email Weekly note = Please write it', { verb: 'email', subject: 'Weekly note', text: 'Please write it' }],
+  'email-automatic <file>': ['email-automatic ci/verify/fixtures/walk/automatic-mail.txt', { verb: 'email-automatic', file: 'ci/verify/fixtures/walk/automatic-mail.txt' }],
   'email-forward <file>': ['email-forward ci/verify/fixtures/walk/client-mail.txt', { verb: 'email-forward', file: 'ci/verify/fixtures/walk/client-mail.txt' }],
   'agree in telegram': ['agree in telegram', { verb: 'agree', where: 'in telegram' }],
   'agree on page': ['agree on page', { verb: 'agree', where: 'on page' }],
@@ -97,6 +98,7 @@ const EXAMPLES = {
   'email-reply <text>': ['email-reply Focus on March', { verb: 'email-reply', text: 'Focus on March' }],
   'mail-sent <words>': ['mail-sent Re: Q1 cold brew note', { verb: 'mail-sent', words: 'Re: Q1 cold brew note' }],
   'telegram-sent [no|once] <words>': ['telegram-sent once Stopped:', { verb: 'telegram-sent', words: 'Stopped:', times: 1 }],
+  'account-ready': ['account-ready', { verb: 'account-ready' }],
   'note <line>': ['note the base had no Billing link', { verb: 'note', line: 'the base had no Billing link' }],
 }
 

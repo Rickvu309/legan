@@ -8,7 +8,8 @@ note setup: a computer that can do the job
 {local} connect-computer
 {local} see Claude Code is ready
 {local} click button Done
-{live} note the computer is the one that router.steps added, and the mail in ci/verify/fixtures/walk/job-mail.txt was sent from the walk account's own address before this file
+{live} note the computer is the one that router.steps added, and two mails were sent from the walk account's own address before this file: ci/verify/fixtures/walk/automatic-mail.txt with the header Auto-Submitted: auto-replied, and after it ci/verify/fixtures/walk/job-mail.txt
+{local} email-automatic ci/verify/fixtures/walk/automatic-mail.txt
 note walk step 5: a mail with a request in it starts its own job, and the answer goes back as a mail
 {local} email Spare paper lids = {stand-in:report} Write a short note, three sentences long, on why we keep 200 spare paper lids.
 {local} wait run settled done
@@ -19,10 +20,14 @@ server issues has once Spare paper lids
 see-later Re: Spare paper lids
 {local} mail-sent Re: Spare paper lids
 shot answer-to-the-mail
+note an automatic reply starts nothing: it came before the mail that is answered now, and it has no item, no line in the conversation and no job
+server issues has no Out of the office
+see-no Out of the office
 note walk step 5: Router lists the job that the mail started, with the computer and the reason
 go /router
 drawn
 find region What happened
 in region What happened: find link ~Spare paper lids
 in region What happened: find link ~set for mail and Telegram
+see-no Out of the office
 shot mail-job-in-router of region What happened

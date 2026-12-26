@@ -7,6 +7,7 @@ import { createLook } from './look.mjs'
 import { BOX, drawScript, layout, measureScript, notesOf, REMOVE, SCENE, svgOf, widthOfFrom, widthsFor } from './annotate.mjs'
 import { downloadsIn, freshDownload } from './downloads.mjs'
 import { readForward } from './forward.mjs'
+import { notReady } from './ready.mjs'
 import { client } from './session.mjs'
 import { serverSnapshot } from './snapshot.mjs'
 import { accountRunner, runnerBack, runnerLose, runnerRoot, runnerUp } from './runners.mjs'
@@ -588,6 +589,12 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         if (step.state && run.data.state !== step.state) throw new Error(`run ${run.id} settled ${run.data.state}, not ${step.state}${run.data.error || run.data.question ? `: ${String(run.data.error || run.data.question).slice(0, 400)}` : ''}`)
         return { state: run.data.state, run: run.id, picked: `run ${run.id} ${run.data.state}` }
       }
+      case 'account-ready': {
+        const { json } = client(site, await page.session(site))
+        const missing = await notReady(path => json('GET', path))
+        if (missing.length) throw new Error(`this account is not ready for the walk: ${missing.join('; ')}`)
+        return { picked: 'the Factory, builds, Bot and hubs are on for it' }
+      }
       case 'drawn': {
         const DRAWN = `(() => { const main = document.querySelector('main, [role=main]'); if (!main) return { main: false, root: (document.getElementById('root')?.childElementCount ?? 0) > 0 }; const r = main.getBoundingClientRect(); const missing = [...main.querySelectorAll('h1, h2, h3, [role=heading]')].map(h => h.innerText.trim()).find(t => /\\bnot found$/i.test(t)) ?? null; return { main: true, text: main.innerText.trim().length, parts: main.querySelectorAll('img, svg, input, textarea, canvas, [role=img]').length, area: r.width * r.height, missing, at: location.pathname } })()`
         let seen = null
@@ -754,6 +761,12 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         if (!account.email) throw new Error('sign in first; the forward comes from the signed-in address')
         const answer = await ask('/email', { from: account.email, ...readForward(resolve(step.file)) })
         return { status: answer.status, result: answer.body?.status ?? null }
+      }
+      case 'email-automatic': {
+        if (!account.email) throw new Error('sign in first; the mail comes from the signed-in address')
+        const { status, body } = await ask('/email', { from: account.email, ...readForward(resolve(step.file)), automatic: true })
+        if (body?.status !== 'ignored' || body.reason !== 'automatic') throw new Error(`the server answered ${status} ${JSON.stringify(body)} to an automatic mail, not that it ignores it`)
+        return { status, result: body.status }
       }
       case 'email': {
         if (!account.email) throw new Error('sign in first; the task email comes from the signed-in address')
