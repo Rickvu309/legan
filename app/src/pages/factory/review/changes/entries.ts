@@ -164,3 +164,7 @@ export function buildEntries(files: readonly ChangedFile[], patch: Patch | null,
   const extra = [...sections].filter(([path, [section]]) => !listed.has(path) && !(section!.cut && !section!.hunks.length))
   return [...all, ...extra.map(([, [section]]) => entry(reported(section!), 0))]
 }
+
+export const totalOf = (entries: readonly ChangeEntry[], files: readonly ChangedFile[], left = 0): number => Math.max(entries.length, new Set(files.map(file => file.path)).size + left)
+
+export const allShown = (patch: Patch | null, entries: readonly ChangeEntry[], total: number): boolean => !!patch && !patch.cut && entries.length === total && entries.every(entry => entry.whole)

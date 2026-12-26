@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ChangedFile } from '../../../../../../shared/index.ts'
-import { buildEntries, type ChangeEntry } from './entries.ts'
+import { allShown, buildEntries, totalOf, type ChangeEntry } from './entries.ts'
 import { parsePatch, type Patch } from './parse.ts'
 
 export type PatchSource =
@@ -53,7 +53,7 @@ function usePatch(source: PatchSource, truncated: boolean): Patch | null {
 export function useChanges({ files, patch: source, truncated, left = 0 }: ChangesInput): ChangesState {
   const patch = usePatch(source, truncated)
   const entries = useMemo(() => buildEntries(files, patch, left), [files, patch, left])
-  const total = useMemo(() => Math.max(entries.length, new Set(files.map(file => file.path)).size + left), [entries, files, left])
+  const total = useMemo(() => totalOf(entries, files, left), [entries, files, left])
   const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(() => new Map())
   const [active, setActive] = useState<string | null>(null)
   const [request, setRequest] = useState<ChangesRequest | null>(null)
@@ -79,7 +79,7 @@ export function useChanges({ files, patch: source, truncated, left = 0 }: Change
     patch: source.state === 'ready' && !patch ? 'loading' : source.state,
     retry: source.state === 'failed' ? source.retry : null,
     cut: patch?.cut ?? false,
-    whole: !!patch && !patch.cut && entries.length === total && entries.every(entry => entry.whole),
+    whole: allShown(patch, entries, total),
     active, request, isOpen, toggle, setAll, go, setActive,
   }
 }
