@@ -10,6 +10,8 @@ export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'c
 
 export type FileTextStatus = 'ok' | 'none' | 'unsupported' | 'failed' | 'waiting' | 'unread'
 
+export type PdfPagesRead = 500
+
 export type RunFile = {
   fileId: string
   path: string
