@@ -1,16 +1,25 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { ReactNode } from 'react'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
+import { isCut } from '../hooks/useCut.ts'
 import { Text } from '../components/primitives/Text/Text.tsx'
 import { Chip, LabelChip } from '../components/data-display/Chip/Chip.tsx'
 import { Board, BoardCard, BoardColumn, BoardHiddenRail } from '../layout/Board/Board.tsx'
+import { DataTable } from '../layout/DataTable/DataTable.tsx'
+import { IssueRow } from '../layout/IssueRow/IssueRow.tsx'
 import { GroupHead } from '../layout/List/GroupHead.tsx'
+import { Crumbs } from '../layout/Panel/Panel.tsx'
+import { PropertyRow } from '../layout/PropertyList/PropertyList.tsx'
+import { Row } from '../layout/Row/Row.tsx'
+import { PaneSection, SidePane } from '../layout/SidePane/SidePane.tsx'
 import { ActionMenu } from '../overlays/ActionMenu/ActionMenu.tsx'
 import { Dialog } from '../overlays/Dialog/Dialog.tsx'
 
 const LONG_LABEL = 'Khách hàng doanh nghiệp miền Trung và Tây Nguyên cần trả lời trong ngày'
 const LONG_GROUP = 'Engagement letters for the Đà Nẵng and Cần Thơ offices, second half of 2026'
 const LONG_ADDRESS = 'bartholomew.fitzgerald@northwind-industries-holdings.example.com'
+const ACCENTS = 'KẾ HOẠCH THUẾ'
+const LONG_ACCENTS = 'KẾ HOẠCH THUẾ CHO DOANH NGHIỆP VỪA VÀ NHỎ Ở ĐÀ NẴNG VÀ CẦN THƠ'
 
 const meta = {
   title: 'Foundations/Worst case',
@@ -25,7 +34,7 @@ type Story = StoryObj<typeof meta>
 const Phone = ({ children }: { children: ReactNode }) => <div data-testid="phone" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 'var(--space-3)', width: 320, maxWidth: '100%' }}>{children}</div>
 
 const fitsAcross = (el: HTMLElement, what: string) => expect(el.scrollWidth, what).toBeLessThanOrEqual(el.clientWidth)
-const isShortened = (el: HTMLElement) => expect(el.scrollWidth, 'the name has too little room').toBeGreaterThan(el.clientWidth)
+const isShortened = (el: HTMLElement) => expect(isCut(el), 'the name has too little room').toBe(true)
 const tipSays = (text: string) => waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(text), { timeout: 1500 })
 const tipStaysAway = async (why: string) => {
   await new Promise(done => setTimeout(done, 900))
@@ -183,6 +192,78 @@ export const OpenMenuInAGroupHead: Story = {
     await userEvent.unhover(button)
     await userEvent.hover(button)
     await tipStaysAway('the menu is open')
+  },
+}
+
+const PARTS = ['breadcrumb', 'group head', 'row', 'board column', 'board card', 'issue row', 'property', 'side pane', 'side pane section', 'table head', 'table cell']
+const SHORTENS = PARTS.filter(part => part !== 'table cell')
+
+const EveryPart = ({ name }: { name: string }) => (
+  <Phone>
+    <Crumbs items={[{ label: name }]} />
+    <GroupHead label={name} count={1} />
+    <Row title={name} />
+    <Board style={{ height: 160 }}>
+      <BoardColumn title={name} count={1}><BoardCard title={name} /></BoardColumn>
+    </Board>
+    <IssueRow id="ADV-97" title={name} parentTitle="2026" />
+    <PropertyRow icon="project" label="Project">{name}</PropertyRow>
+    <div style={{ height: 160 }}>
+      <SidePane id="worst-case" title={name} onClose={fn()}><PaneSection label={name} count={1}>One order</PaneSection></SidePane>
+    </div>
+    <DataTable label="Projects" columns={[{ key: 'name', label: name }]} rows={[{ id: '1', name }]} />
+  </Phone>
+)
+
+function lostAbove(el: HTMLElement) {
+  const style = getComputedStyle(el), size = parseFloat(style.fontSize)
+  const pen = document.createElement('canvas').getContext('2d')!
+  const measure = (px: number) => { pen.font = `${style.fontWeight} ${px}px ${style.fontFamily}`; return pen.measureText(ACCENTS) }
+  const { fontBoundingBoxAscent: ascent, fontBoundingBoxDescent: descent } = measure(size)
+  const ink = measure(size * 10).actualBoundingBoxAscent / 10
+  const line = style.lineHeight === 'normal' ? ascent + descent : parseFloat(style.lineHeight)
+  const text = document.createRange()
+  text.selectNodeContents(el)
+  const { top, height } = text.getBoundingClientRect()
+  const above = top - (line - height) / 2 - el.getBoundingClientRect().top
+  return style.overflowY === 'visible' ? 0 : ink - ascent - (line - ascent - descent) / 2 - above
+}
+
+export const StackedAccents: Story = {
+  name: 'Vietnamese capitals keep their top accent',
+  render: () => <EveryPart name={ACCENTS} />,
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    const names = within(canvasElement).getAllByText(ACCENTS)
+    await expect(names).toHaveLength(PARTS.length)
+    const lost = names.flatMap((name, i) => lostAbove(name) > .5 ? [`${PARTS[i]} ${lostAbove(name).toFixed(1)}px`] : [])
+    await expect(lost.join(', '), 'parts that cut the accent').toBe('')
+  },
+}
+
+const boxOf = (el: Element) => { const { x, y, width, height } = el.getBoundingClientRect(); return [x, y, width, height].map(n => Math.round(n * 100) / 100).join(' ') }
+
+export const ShortenedAccents: Story = {
+  name: 'A shortened name keeps its accents, its ellipsis and its place',
+  render: () => <><EveryPart name={LONG_ACCENTS} /><EveryPart name="Ế" /></>,
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    const c = within(canvasElement)
+    for (const [text, cut] of [[LONG_ACCENTS, true], ['Ế', false]] as const) {
+      const names = c.getAllByText(text).filter(name => name.tagName !== 'TD')
+      await expect(names).toHaveLength(SHORTENS.length)
+      for (const [i, name] of names.entries()) {
+        const style = getComputedStyle(name), what = `${SHORTENS[i]}, ${cut ? 'long' : 'short'} name`
+        await expect(isCut(name), `${what}: is it cut`).toBe(cut)
+        await expect([style.textOverflow, style.whiteSpace, style.overflowX].join(' '), what).toBe('ellipsis nowrap clip')
+        const boxes = () => [...name.parentElement!.children, name.parentElement!, name.parentElement!.parentElement!].map(boxOf).join(', ')
+        const now = boxes()
+        name.style.overflow = 'hidden'
+        const before = boxes()
+        name.style.overflow = ''
+        await expect(now, `${what}: nothing moves or changes its size`).toBe(before)
+      }
+    }
   },
 }
 
