@@ -24,7 +24,7 @@ import { useOrdersView } from '../work-orders/view.ts'
 import { inReview, reviewLimitOf, waitOf } from './line.ts'
 import { sameFiles } from './sameFiles.ts'
 import { useKept, useSending } from './useSending.ts'
-import { lineWords, pressedWords, sentence, whoCanStart } from './words.ts'
+import { lineWords, pressedWords, sentence, startWords, whoCanStart } from './words.ts'
 import './press.css'
 
 type Choice = NonNullable<WorkOrder['target']>
@@ -91,7 +91,7 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
   const known = useMemo(() => byId(every), [every])
   const waits = split.can.flatMap(({ key, order }) => {
     const why = waitOf(order, known, deliveries)
-    return why ? [{ key, words: sentence(lineWords(why, known)) }] : []
+    return why ? [{ key, why, words: sentence(lineWords(why, known)) }] : []
   })
   const count = inReview(every, project)
   const coming = every.filter(one => one.project === project && stageIs(one.stage, 'beingBuilt')).length
@@ -196,7 +196,7 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
       }}>{label}</ReasonButton>
     </>}>
       <div className="dialog-body">
-        {now ? <Lines title="Why it waits" lines={reasons} /> : waits.length > 0 && <p>{start ? `${start} ${start === 1 ? 'starts' : 'start'} now. ` : ''}{waits.length} {waits.length === 1 ? 'waits' : 'wait'} in line and {waits.length === 1 ? 'starts' : 'start'} without another press.</p>}
+        {now ? <Lines title="Why it waits" lines={reasons} /> : waits.length > 0 && <p>{startWords(start, waits.map(one => one.why))}</p>}
         {now && waits.length > 0 && <p className="press-note">The agent works from the repository as it is now, without that work.</p>}
         {!now && <Lines title="In line" lines={shortened(waits.map(one => `${one.key}: ${one.words}`))} />}
         <Lines title={`${rows.length - n} can’t start`} lines={split.why} />

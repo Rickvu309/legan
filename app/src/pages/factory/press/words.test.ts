@@ -4,11 +4,19 @@ import type { LineReason, WorkOrder } from '../../../../../shared/index.ts'
 import { ApiError, createApi } from '../../../lib/remote/index.ts'
 import { createCalls } from '../calls.ts'
 import type { OrderRow } from '../work-orders/row.ts'
-import { lineWords, listed, notLeftWords, pressedWords, stopWords, whoCanStart } from './words.ts'
+import { lineWords, listed, notLeftWords, pressedWords, startWords, stopWords, whoCanStart } from './words.ts'
 
 const other = (id: string, more: Partial<WorkOrder> = {}) => [id, { key: `WO-${id}`, ...more } as WorkOrder] as const
 const orders = new Map([other('12'), other('13'), other('14', { canceledAt: 'x' }), other('15', { archivedAt: 'x' })])
 const says = (why: LineReason) => lineWords(why, orders)
+
+test('the dialog says what waits in line, and what to do after a merge', () => {
+  const merge: LineReason = { kind: 'merge', orders: ['12'] }
+  const after = 'After a merge on GitHub, choose Check GitHub on the merged work order.'
+  assert.equal(startWords(1, [merge]), `1 starts now. 1 waits in line. ${after}`)
+  assert.equal(startWords(0, [merge, merge]), `2 wait in line. ${after}`)
+  assert.equal(startWords(2, [{ kind: 'not_merged', order: '12' }]), '2 start now. 1 waits in line.')
+})
 
 test('a waiting row says why in one sentence', () => {
   assert.equal(says({ kind: 'merge', orders: ['12'] }), 'Waiting for WO-12 to be merged')
