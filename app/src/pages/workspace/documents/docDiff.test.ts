@@ -37,6 +37,21 @@ test('blocks match by content, so new block ids are not changes', () => {
   assert.equal(changeCount(entries), 3)
 })
 
+test('a comparison keeps the right blocks around insertions and edits between unchanged sections', () => {
+  const before = [h('a1', 'Orders'), p('a2', 'Ship today.'), p('a3', 'Call Pat.'), h('a4', 'Invoices')]
+  const after = [h('b1', 'Orders'), p('b2', 'Check stock.'), p('b3', 'Ship today.'), p('b4', 'Call Kim.'), h('b5', 'Invoices')]
+  const entries = diffBlocks(before, after)
+  assert.deepEqual(entries.map(e => e.kind), ['same', 'added', 'same', 'changed', 'same'])
+  entries.forEach((entry, i) => assert.equal(entry.block, after[i]))
+  assert.deepEqual(restoreEffect(after, before), { takesOut: 1, bringsBack: 0, rewrites: 1 })
+})
+
+test('a repeated ending can match earlier in the new text', () => {
+  const before = [h('a1', 'Orders'), p('a2', 'Confirm delivery.')]
+  const after = [h('b1', 'Orders'), p('b2', 'Check stock.'), p('b3', 'Confirm delivery.'), p('b4', 'Check dates.'), p('b5', 'Confirm delivery.')]
+  assert.deepEqual(diffBlocks(before, after).map(e => e.kind), ['same', 'added', 'same', 'added', 'added'])
+})
+
 test('a block that grew right after a removed one is a rewrite, not a removal and a new block', () => {
   const callout = (id: string, text: string): Block => ({ id, type: 'callout', text })
   const before = [p('a1', 'Nên lùi kênh siêu thị sang quý ba.'), callout('a2', 'Số liệu lấy từ khảo sát người tiêu dùng.')]

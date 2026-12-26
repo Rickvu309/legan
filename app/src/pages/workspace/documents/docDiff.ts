@@ -90,9 +90,25 @@ function rewrites(removed: readonly Block[], added: readonly Block[]): [number, 
   })
 }
 
+function unambiguousSuffix(a: readonly string[], b: readonly string[], start: number) {
+  let end = 0
+  while (end < a.length - start && end < b.length - start && a.at(-1 - end) === b.at(-1 - end)) end++
+  if (!end) return 0
+  const middle = new Set([...a.slice(start, a.length - end), ...b.slice(start, b.length - end)])
+  for (let k = a.length - end; k < a.length; k++) if (middle.has(a[k]!)) return 0
+  return end
+}
+
 export function diffBlocks(before: readonly Block[] = [], after: readonly Block[] = []): BlockEntry[] {
   const out: BlockEntry[] = []
-  let i = 0, j = 0
+  const a = before.map(signature), b = after.map(signature)
+  let start = 0
+  while (start < a.length && start < b.length && a[start] === b[start]) {
+    out.push({ kind: 'same', block: after[start]! })
+    start++
+  }
+  const end = unambiguousSuffix(a, b, start)
+  let i = start, j = start
   const pair = (removed: readonly Block[], added: readonly Block[]) => {
     for (let k = 0; k < Math.max(removed.length, added.length); k++) {
       const old = removed[k], next = added[k]
@@ -105,6 +121,7 @@ export function diffBlocks(before: readonly Block[] = [], after: readonly Block[
     }
   }
   const gap = (x: number, y: number) => {
+    if (i === x && j === y) return
     const removed = before.slice(i, x), added = after.slice(j, y)
     let from = 0, to = 0
     for (const [r, a] of rewrites(removed, added)) {
@@ -114,12 +131,19 @@ export function diffBlocks(before: readonly Block[] = [], after: readonly Block[
     }
     pair(removed.slice(from), added.slice(to))
   }
-  for (const [x, y] of common(before.map(signature), after.map(signature), (p, q) => p === q)) {
-    gap(x, y)
-    out.push({ kind: 'same', block: after[y]! })
-    i = x + 1; j = y + 1
+  const ids = new Map<string, number>()
+  const signatureId = (text: string) => {
+    if (!ids.has(text)) ids.set(text, ids.size)
+    return ids.get(text)!
   }
-  gap(before.length, after.length)
+  const left = a.slice(start, a.length - end).map(signatureId), right = b.slice(start, b.length - end).map(signatureId)
+  for (const [x, y] of common(left, right, (p, q) => p === q)) {
+    gap(start + x, start + y)
+    out.push({ kind: 'same', block: after[start + y]! })
+    i = start + x + 1; j = start + y + 1
+  }
+  gap(a.length - end, b.length - end)
+  for (let k = b.length - end; k < b.length; k++) out.push({ kind: 'same', block: after[k]! })
   return out
 }
 
