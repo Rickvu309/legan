@@ -1085,11 +1085,10 @@ async function saidBefore(tx: Tx, accountId: AccountId, input: QueueInput, witho
     if (!a.body?.trim() || a.signal) return []
     if (a.type === 'prompt') return [{ from: 'person', text: a.body, ...(a.quoted && { quoted: a.quoted }) }]
     if (a.runId && without.includes(a.runId)) return []
-    if (a.type === 'response' && a.runId && questions.has(a.runId)) {
-      const text = lastPart(a.body, MESSAGE_CHARS)
-      return [{ from: 'legan', text, ...(clean && !clean.has(a.runId) && { quoted: [[0, text.length]] }) }]
-    }
-    return a.type === 'response' || a.type === 'elicitation' ? [{ from: 'legan', text: a.body }] : []
+    const asks = a.type === 'elicitation'
+    if (!asks && a.type !== 'response') return []
+    const text = !asks && a.runId && questions.has(a.runId) ? lastPart(a.body, MESSAGE_CHARS) : a.body
+    return [{ from: 'legan', text, asks, ...(clean && !(a.runId && clean.has(a.runId)) && { quoted: [[0, text.length]] }) }]
   })
   const { quoted, answer } = input.quoted ? { quoted: input.quoted, answer: input.answer ?? undefined } : (activities[asked] ?? {})
   return { earlier, ...(quoted && { quoted }), ...(answer && { answer }) }
@@ -1794,7 +1793,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         files: (session && !input.retry ? explicit : inputs).map(f => f.path),
         earlierFiles: session ? [] : (await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: null, inputs, without })).map(f => f.path),
         message: input.message,
-        ...(held.mode === 'outside' && { quoted: said.quoted ?? [], answer: said.answer ?? null, outside: outsideIds }),
+        ...(outsideRules.on && { quoted: said.quoted ?? [], answer: said.answer ?? null }),
+        ...(held.mode === 'outside' && { outside: outsideIds }),
         resuming: session !== null,
         retry: input.retry,
         instructions,
