@@ -47,8 +47,11 @@ const openAdd = async (canvasElement: HTMLElement) => {
   return screen.findByRole('dialog', { name: 'Add computer' })
 }
 const canBeRead = async (label: HTMLElement) => {
+  if (label.scrollWidth <= label.clientWidth && label.scrollHeight <= label.clientHeight) return true
   await userEvent.hover(label)
-  return (label.scrollWidth <= label.clientWidth && label.scrollHeight <= label.clientHeight) || label.title === label.textContent
+  await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(label.textContent), { timeout: 3000 })
+  await userEvent.unhover(label)
+  return true
 }
 
 export const AccountKeepsItsName: Story = {

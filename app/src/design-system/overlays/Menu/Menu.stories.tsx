@@ -581,7 +581,8 @@ export const LongNameAndLongText: Story = {
     await expect(label.offsetWidth, 'the name is wider than the text').toBeGreaterThan(text.offsetWidth)
     for (const part of [label, text]) {
       await userEvent.hover(part)
-      await expect(part.title).toBe(part.textContent)
+      await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(part.textContent))
+      await userEvent.unhover(part)
     }
     await expect(whole(within(old!).getByText(LONG_TEXTS[1]!.trail))).toBe(true)
     await expect(old!.offsetHeight, 'a row with one line keeps its height').toBe(32)
