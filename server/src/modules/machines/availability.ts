@@ -1,6 +1,6 @@
 import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import type { SignInNow } from './accounts.ts'
-import { CHECKS_BUILDS_FROM, COMPARES_FROM, isBehind, LENDS_CODEX_FROM, PAIRS_FROM, TESTS_FROM, TRIES_CHECKS_FROM } from './install.ts'
+import { CHECKS_BUILDS_FROM, COMPARES_FROM, isBehind, LENDS_CODEX_FROM, TESTS_FROM, TRIES_CHECKS_FROM } from './install.ts'
 import { OWN_PROVIDER } from './sources.ts'
 import type { Computer } from './store.ts'
 
@@ -41,7 +41,7 @@ const holdsBuild = ({ repos, runnerVersion }: Partial<Pick<Computer, 'repos' | '
 
 export const holdsWork = (computer: Partial<Pick<Computer, 'repos' | 'runnerVersion'>>, work: WorkSpec): boolean => work.action === 'build'
   ? holdsBuild(computer, work.repository)
-  : work.action !== 'deliver' && isBehind(computer.runnerVersion ?? '0.0.0', work.action === 'test' ? TESTS_FROM : work.action === 'compare' ? work.results.some(one => one.with) ? PAIRS_FROM : COMPARES_FROM : work.commit !== null ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM)
+  : work.action !== 'deliver' && isBehind(computer.runnerVersion ?? '0.0.0', work.action === 'test' ? TESTS_FROM : work.action === 'compare' ? COMPARES_FROM : work.commit !== null ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM)
 
 export const tooOldToLend = (agent: AgentId, version: string | null): boolean => agent === 'codex' && isBehind(version, LENDS_CODEX_FROM)
 

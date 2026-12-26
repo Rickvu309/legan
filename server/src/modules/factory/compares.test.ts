@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { FitsUnknown, WorkDelivery, WorkSpec } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
-import { COMPARES_FROM, oneBefore, PAIRS_FROM } from '../machines/testing/install.ts'
+import { COMPARES_FROM, oneBefore } from '../machines/testing/install.ts'
 import { HEAD, REPO } from './testing/builds.ts'
 import { pullRequest } from './testing/deliveries.ts'
 import { setupPresses } from './testing/presses.ts'
@@ -397,23 +397,4 @@ test('a pair is answered also while main can’t be read, and an old answer abou
   const fits = await s.allOf()
   assert.deepEqual([fits?.others?.map(one => one.answer), fits?.old?.why, await s.minutesLeft()], [['no'], 'not_fetched', 5])
   assert.deepEqual(askedPairs((await s.later(5))!.work), [])
-})
-
-test('a computer that can only compare with main is asked for that alone, and for the pairs once it is newer', async () => {
-  const s = await bench(2, { paired: false })
-  const older = oneBefore(PAIRS_FROM)
-  assert.equal(await s.round(older), null)
-  assert.deepEqual([(await s.allOf())?.wait, s.runsMade()], ['runner_outdated', 0])
-  await s.merge()
-  const out = await s.round(older)
-  assert.ok(out)
-  assert.deepEqual(askedPairs(out.work), [])
-  await s.answer(out)
-  assert.equal((await s.fitsOf())?.main?.answer, 'yes')
-  const pairs = await s.later(5)
-  assert.ok(pairs)
-  assert.deepEqual(askedPairs(pairs.work), ['WO-2 WO-3'])
-  await s.answer(pairs)
-  const { others, wait } = (await s.allOf()) ?? {}
-  assert.deepEqual([others?.length, wait, await s.minutesLeft()], [1, undefined, null])
 })

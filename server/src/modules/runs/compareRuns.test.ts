@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AskedResult, WorkSpec } from '../../../../shared/index.ts'
-import { COMPARES_FROM, oneBefore, PAIRS_FROM } from '../machines/testing/install.ts'
+import { COMPARES_FROM, oneBefore } from '../machines/testing/install.ts'
 import { bench as routerBench, REPO, type Paired } from './testing/router.ts'
 
 const HEAD = 'b'.repeat(40)
@@ -120,7 +120,7 @@ test('an answer about pairs names each pair that was asked for once, with at mos
   const asked = compare([{ ...result(1), with: ['WO-2', 'WO-3'] }, result(2), result(3)])
   const answer = async (others: unknown, second: object = {}) => {
     const run = await s.ask(asked)
-    const [spec] = await s.poll(PAIRS_FROM)
+    const [spec] = await s.poll()
     assert.equal(spec?.id, run.id)
     await s.report(s.desk.token, run.id, spec.leaseToken, [{ seq: 1, type: 'done', text: '', compared: { results: [said(1, { others }), said(2, second), said(3)] } }])
     return s.run(run.id)
@@ -144,11 +144,4 @@ test('an answer about pairs names each pair that was asked for once, with at mos
   const { state, compared } = await answer([no, yes])
   const at = s.platform.clock.now().toISOString()
   assert.deepEqual([state, compared?.[0]?.others, compared?.[1]?.others], ['done', [{ ...no, at }, { ...yes, at }], undefined])
-})
-
-test('a computer that can’t compare pairs is never handed one', async () => {
-  const s = await bench()
-  const run = await s.ask(compare([{ ...result(1), with: ['WO-2'] }, result(2)]))
-  assert.deepEqual(await s.poll(oneBefore(PAIRS_FROM)), [])
-  assert.deepEqual((await s.poll(PAIRS_FROM)).map(one => one.id), [run.id])
 })

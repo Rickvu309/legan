@@ -22,12 +22,11 @@ const NOT_ITS_FAULT: ReadonlySet<string> = new Set(['machine_paused', 'machine_r
 
 const idOf = ({ machine, repository }: Place): string => `fits-${createHash('sha256').update(JSON.stringify([machine, repository])).digest('hex').slice(0, 24)}`
 
-function workOf(repository: string, results: readonly OpenResult[], pairs: boolean): WorkSpec {
-  const lacking = (one: OpenResult, i: number) => pairs ? results.slice(i + 1).filter(other => lacksPair(one, other)).map(other => other.key) : []
+function workOf(repository: string, results: readonly OpenResult[]): WorkSpec {
   return {
     action: 'compare', order: null, key: null, attempt: null, repository, quiet: true,
     results: results.map((one, i) => {
-      const others = lacking(one, i)
+      const others = results.slice(i + 1).filter(other => lacksPair(one, other)).map(other => other.key)
       return { order: one.order, key: one.key, attempt: one.n, commit: one.head, ...(others.length && { with: others }) }
     }),
   }
@@ -81,22 +80,19 @@ export function createCompares(factory: Factory): Lane {
     await sayWait({ store }, tx, accountId, open.filter(one => one.moved), 'branch_moved')
     await sayWait({ store }, tx, accountId, known.slice(MOST_RESULTS), 'too_many')
     const asked = known.slice(0, MOST_RESULTS)
-    const hasOld = asked.some(one => ownFits(one).old)
-    const whole = workOf(row.repository, asked, true)
-    if (!hasOld && !asksPairs(whole)) {
+    const work = workOf(row.repository, asked)
+    if (!asksPairs(work) && !asked.some(one => ownFits(one).old)) {
       await keep(tx, row, { due_at: null })
       return
     }
-    const tooOld = (work: WorkSpec) => !!machines.tooOldFor(computer, work, [], [])
-    const work = hasOld && tooOld(whole) ? workOf(row.repository, asked, false) : whole
-    if (tooOld(work)) {
+    if (machines.tooOldFor(computer, work, [], [])) {
       await sayWait({ store }, tx, accountId, asked, 'runner_outdated')
       await keep(tx, row, { due_at: later(AGAIN_MS) })
       return
     }
     const id = idOf(row)
     const run = await runs.start(accountId, { sessionId: id, requestId: newId('req', clock.now().getTime()), message: 'Compare the open results', machineId: row.machine as MachineId, work }, { tx })
-    await keep(tx, row, { run: run.id, asked: row.merges, due_at: work === whole ? null : later(AGAIN_MS) })
+    await keep(tx, row, { run: run.id, asked: row.merges, due_at: null })
   })
 
   const missed = async (tx: Tx, row: Row, why: FitsWait): Promise<void> => {
