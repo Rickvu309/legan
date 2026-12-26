@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import type { AgainProps, CodeProps, EmailProps, LinkProps, Step, StillInProps, WorkspaceProps } from './live.ts'
 import { Button, Field, Inline, Input, LeganLogo, PrefixInput, Spinner, Stack, Text } from '../design-system/signin.ts'
@@ -9,7 +9,7 @@ import './auth.css'
 
 function useFocus(focus: number | undefined, select?: boolean) {
   const ref = useRef<HTMLInputElement>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = ref.current
     if (!node) return
     node.focus()
@@ -78,7 +78,7 @@ function Head({ title, lead, focus }: { title: ReactNode; lead?: ReactNode; focu
   const ref = useFocus(focus)
   return (
     <Stack gap={2} className="auth-head">
-      <Text as="h1" size="2xl" weight="semibold" tone="heading" tabIndex={-1} ref={focus === undefined ? undefined : ref}>{title}</Text>
+      <Text as="h1" variant="title" tone="heading" tabIndex={-1} ref={focus === undefined ? undefined : ref}>{title}</Text>
       {lead && <Text as="p" size="md" tone="muted" className="auth-lead">{lead}</Text>}
     </Stack>
   )

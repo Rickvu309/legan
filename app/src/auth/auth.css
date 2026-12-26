@@ -16,7 +16,7 @@
 .auth-home { display: flex; border-radius: var(--r-pill); }
 .auth-content { display: flex; flex-direction: column; align-items: center; width: 100%; min-height: 296px; color: var(--heading); text-align: center; }
 .auth-head { margin-bottom: var(--space-8); }
-.auth-head h1 { outline: none; overflow-wrap: anywhere; font-size: 28px; line-height: var(--leading-tight); letter-spacing: -.043em; text-wrap: balance; }
+.auth-head h1 { outline: none; overflow-wrap: anywhere; text-wrap: balance; }
 .auth-refused, .auth-lead { text-wrap: pretty; }
 .auth-content .btn.lg, .auth-content .input.lg, .auth-content .pinput.lg { height: var(--auth-height); border-radius: var(--r-pill); font-size: var(--text-lg); }
 .auth-content .btn.lg { position: relative; letter-spacing: -.013em; font-weight: 540; box-shadow: none; }
@@ -74,7 +74,6 @@
 .auth-inbox-code.is-used { color: var(--muted); text-decoration: line-through; }
 @media (max-width: 600px) {
   .auth-col { width: 344px; }
-  .auth-head h1 { font-size: 26px; }
   .auth-links { padding-bottom: max(calc(var(--tide-height) * .82), env(safe-area-inset-bottom)); flex-basis: var(--tide-height); }
   .auth-sea { --tide-height: 130px; }
   .auth-gulls { bottom: 63%; right: 35%; }
