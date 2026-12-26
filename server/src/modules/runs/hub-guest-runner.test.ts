@@ -1,0 +1,210 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { serve } from '@hono/node-server'
+import type { Hub, HubLimit, HubUse } from '../../../../shared/index.ts'
+import type { Module } from '../../platform/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { files } from '../files/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { machines } from '../machines/index.ts'
+import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import { runs, type RunsHandle, type RunView } from './index.ts'
+
+const RUNNER = new URL('../../../../runner/cli.mjs', import.meta.url)
+const CLI = RUNNER.pathname
+const PROVIDER_KEY = 'made-up-provider-key'
+const TOKENS = 12
+const LOOK_EVERY_MS = 50
+const PEOPLE = { '127.0.0.1': 8, '127.0.0.2': 7 }
+
+const CLAUDE = `const fs = require('node:fs')
+if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
+if (process.argv.includes('auth')) { console.log('{"loggedIn":false}'); process.exit(1) }
+const given = process.argv[process.argv.indexOf('--settings') + 1]
+const own = JSON.parse(given.startsWith('{') ? given : fs.readFileSync(given, 'utf8'))
+const key = own.apiKeyHelper && require('node:child_process').execSync(own.apiKeyHelper, { encoding: 'utf8' }).trim()
+const out = message => console.log(JSON.stringify(message))
+process.stdin.resume().on('end', async () => {
+  out({ type: 'system', subtype: 'init', session_id: 'b5a0c2d4-0000-4000-8000-000000000001', model: 'made-up', apiKeySource: key ? 'apiKeyHelper' : 'none' })
+  const answer = await fetch(own.env.ANTHROPIC_BASE_URL + '/v1/messages', { method: 'POST', headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body: '{"model":"made-up"}' })
+  const text = await answer.text()
+  out({ type: 'result', subtype: 'success', is_error: !answer.ok, result: answer.ok ? 'Done.' : 'API Error: ' + answer.status + ' ' + text })
+  process.exitCode = answer.ok ? 0 : 1
+})`
+
+const at = (one: { address(): AddressInfo | string | null }) => `http://127.0.0.1:${(one.address() as AddressInfo).port}`
+
+const JOIN = `import { PassThrough, Readable } from 'node:stream'
+import { legan } from ${JSON.stringify(new URL('home.mjs', RUNNER).href)}
+import { hubCommand } from ${JSON.stringify(new URL('hub-command.mjs', RUNNER).href)}
+const people = ${JSON.stringify(PEOPLE)}
+const network = {
+  allowed: address => address.startsWith('127.'), held: address => address === '127.0.0.1', address: async () => '127.0.0.1',
+  whois: async address => ({ id: 'device-' + address, user: String(people[address]), tagged: false, routes: [], addresses: [address] }),
+}
+const input = Readable.from(['yes\\n', process.env.CODE + '\\n'])
+process.exitCode = await hubCommand(legan(), ['join'], line => console.log(line), { network, input, output: new PassThrough().resume() })`
+
+async function joinWith(home: string, code: string) {
+  const child = spawn(process.execPath, ['--input-type=module', '-e', JOIN], { env: { PATH: process.env['PATH'] ?? '', HOME: home, LEGAN_HOME: home, CODE: code }, stdio: ['ignore', 'pipe', 'pipe'] })
+  let said = ''
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { said += String(chunk) })
+  assert.equal((await once(child, 'close'))[0], 0, said)
+}
+
+test('a teammate joins a hub with a code, works through it until the owner’s limit, waits, and goes on when the limit ends', { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address' }, async t => {
+  let opened: { runs: RunsHandle; records: WorkspaceHandle } | undefined
+  const probe: Module = {
+    name: 'probe',
+    migrations: NO_MIGRATIONS,
+    start(_platform, use) {
+      opened = { runs: use(runs), records: use(workspace) }
+      return {}
+    },
+  }
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, probe], { loopbackProxies: true, hub: { mode: 'on' }, start: new Date() })
+  const heard: string[] = []
+  const server = serve({
+    fetch: async (request: Request) => {
+      heard.push(JSON.stringify([...request.headers]), await request.clone().text())
+      return app.fetch(request)
+    },
+    port: 0, hostname: '127.0.0.1',
+  })
+  const provider = createServer((req, res) => {
+    asked.push(req.headers)
+    req.resume().on('end', () => res.end(JSON.stringify({ type: 'message', model: 'made-up', stop_reason: 'end_turn', usage: { input_tokens: 5, output_tokens: TOKENS - 5 } })))
+  }).listen(0, '127.0.0.1')
+  const asked: object[] = []
+  await Promise.all([once(server, 'listening'), once(provider, 'listening')])
+  const dir = mkdtempSync(join(tmpdir(), 'legan-guest-'))
+  const children = new Set<ReturnType<typeof spawn>>()
+  const stop = async (child: ReturnType<typeof spawn>) => {
+    if (!children.has(child)) return
+    const closed = once(child, 'close')
+    child.kill('SIGTERM')
+    await closed
+  }
+  t.after(async () => {
+    await Promise.all([...children].map(stop))
+    if ('closeAllConnections' in server) server.closeAllConnections()
+    provider.closeAllConnections()
+    await Promise.all([server, provider].map(one => new Promise(resolve => one.close(resolve))))
+    await platform.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  if (!opened) throw new Error('runs did not start')
+  const { runs: handle, records } = opened
+
+  let output = ''
+  async function until<T>(read: () => Promise<T | null | undefined | false>, label: string): Promise<T> {
+    for (const end = performance.now() + 60_000; performance.now() < end; await new Promise(ok => setTimeout(ok, LOOK_EVERY_MS))) {
+      platform.clock.advance(LOOK_EVERY_MS)
+      const found = await read()
+      if (found) return found
+    }
+    throw new Error(`Timed out waiting for ${label}. The runners said:\n${output}`)
+  }
+
+  async function computer(name: string, address: keyof typeof PEOPLE) {
+    const browser = await testSignIn(app, platform)
+    const own = join(dir, name)
+    mkdirSync(own)
+    const program = (file: string, script: string) => {
+      writeFileSync(join(own, file), `#!${process.execPath}\n${script}`)
+      chmodSync(join(own, file), 0o755)
+      return join(own, file)
+    }
+    const status = { BackendState: 'Running', Self: { HostName: name, TailscaleIPs: [address] }, CurrentTailnet: { StableID: `network-${PEOPLE[address]}` }, Peer: {} }
+    const tailscale = program('tailscale', `const [action, , ip] = process.argv.slice(2)
+const people = ${JSON.stringify(PEOPLE)}
+if (action === 'whois') console.log(JSON.stringify({ Node: { StableID: 'device-' + ip, ComputedName: 'computer-' + people[ip], User: people[ip], Addresses: [ip + '/32'], AllowedIPs: [ip + '/32'] } }))
+else console.log(action === 'get' ? 'false' : ${JSON.stringify(JSON.stringify(status))})`)
+    const env = { PATH: process.env['PATH'] ?? '', HOME: own, LEGAN_HOME: join(own, 'home'), LEGAN_CLAUDE: program('claude', CLAUDE), LEGAN_CODEX: join(own, 'none'), LEGAN_TAILSCALE: tailscale }
+    const legan = (args: string[]) => {
+      const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+      let said = ''
+      for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { said += String(chunk); output += String(chunk) })
+      children.add(child)
+      child.on('close', () => children.delete(child))
+      return { child, said: async () => { assert.equal((await once(child, 'close'))[0], 0, output); return said } }
+    }
+    const { code } = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: browser.headers })).json()) as { code: string }
+    await legan(['pair', code, '--server', at(server), '--name', name]).said()
+    const home = join(own, 'home')
+    const { machineId } = JSON.parse(readFileSync(join(home, 'runner.json'), 'utf8')) as { machineId: string }
+    let running = legan(['start']).child
+    const shown = async <Shown extends object>(collection: string) => (await records.list(browser.accountId, collection)).flatMap(({ data }) => (data ? [data as Shown] : []))
+    return { browser, home, machineId, legan, shown, again: async () => { await stop(running); running = legan(['start']).child } }
+  }
+  const [desktop, laptop] = [await computer('Desktop', '127.0.0.2'), await computer('Laptop', '127.0.0.1')]
+
+  const folder = join(desktop.home, 'hub')
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, 'hub.json'), JSON.stringify({ on: true, port: 24_000 + Math.floor(Math.random() * 8000), owner: 'Tuấn' }))
+  writeFileSync(join(folder, 'accounts.json'), JSON.stringify({ accounts: [{ id: 'one', kind: 'key', label: 'Work key', form: 'anthropic', address: at(provider), key: PROVIDER_KEY, models: null, on: true, addedAt: '2026-12-24T00:00:00.000Z' }] }))
+  desktop.legan(['hub', 'service'])
+  const hub = async () => (await desktop.shown<Hub>('hubs'))[0]
+  const guest = async () => (await hub())?.guests?.[0]
+  const use = async () => (await laptop.shown<HubUse>('hubUses'))[0]
+  await until(async () => (await hub())?.on, 'the hub')
+
+  const [code] = /lgi_[\w-]+/.exec(await desktop.legan(['hub', 'invite', 'Lan']).said()) ?? []
+  assert.ok(code, output)
+  await joinWith(laptop.home, code)
+  const { key, join: mark } = JSON.parse(readFileSync(join(laptop.home, 'hub-use.json'), 'utf8')) as { key: string; join: string }
+  assert.deepEqual(await until(async () => (await use())?.state === 'answers' && use(), 'the teammate’s own account to know the hub'), { machine: laptop.machineId, mark, name: 'Tuấn', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }], limited: null })
+  const { lastUsedAt: _, ...first } = await until(guest, 'the owner to see the teammate')
+  assert.deepEqual(first, { id: mark, by: 'code', name: 'Lan', computer: 'computer-8', limit: null, used: null, reached: false, removed: false })
+
+  let sent = 0
+  const start = async (pick: object = { pick: { source: `claude/hub/${mark}` } }) => {
+    const res = await app.request('/api/runs', { method: 'POST', headers: laptop.browser.headers, body: JSON.stringify({ requestId: `job-${++sent}`, sessionId: `ses-${sent}`, agent: 'claude', message: 'Write a note.', ...pick }) })
+    assert.equal(res.status, 200, await res.clone().text())
+    return ((await res.json()) as { run: RunView }).run.id
+  }
+  const now = (id: RunView['id']) => handle.get(laptop.browser.accountId, id)
+  const ended = (id: RunView['id']) => until(async () => { const run = await now(id); return run && ['done', 'failed'].includes(run.state) && run }, `the end of ${id}`)
+  const limit = async (to: HubLimit | null) => {
+    const res = await app.request(`/api/machines/${desktop.machineId}/hub/guests/${mark}/limit`, { method: 'PUT', headers: desktop.browser.headers, body: JSON.stringify({ limit: to }) })
+    assert.equal(res.status, 204, await res.text())
+    await until(async () => { const one = await guest(); return one && !one.wanted && JSON.stringify(one.limit) === JSON.stringify(to) }, 'the hub to have the limit')
+  }
+
+  const unchosen = await start({})
+  const offered = await until(async () => { const run = await now(unchosen); return run?.queuedReason ? run : null }, 'the work without a choice to wait')
+  assert.match(offered.queuedReason ?? '', /Tuấn’s hub is used only when you choose it/)
+  assert.equal((await ended(await start())).state, 'done', output)
+  assert.deepEqual([(await now(unchosen))?.state, asked.length], ['queued', 1])
+  await limit({ tokens: { max: 2 * TOKENS, per: 'week' }, requests: null })
+  assert.equal((await ended(await start())).state, 'done', output)
+  const reached = await until(async () => { const one = await guest(); return one?.reached && one }, 'the owner to see that the limit is reached')
+  assert.equal(reached.used?.tokens, 2 * TOKENS)
+
+  const over = await ended(await start())
+  assert.deepEqual([over.state, over.reason], ['failed', 'plan_limit'], over.error ?? '')
+  assert.match(over.error ?? '', /^You have used the tokens that the owner of Tuấn’s hub allows you, until .+\. If you need more, ask them\.$/)
+  assert.equal(asked.length, 2)
+  assert.deepEqual((await use())?.limited, { until: reached.used?.until })
+  const waiting = await start()
+  const held = await until(async () => { const run = await now(waiting); return run?.queuedCause && run }, 'the reason to wait')
+  assert.deepEqual([held.state, held.queuedCause, held.queuedReason], ['queued', 'hub_limit', 'Your limit on Tuấn’s hub is reached. Wait until it starts again, or ask its owner for a higher one, and the work begins.'])
+
+  await limit(null)
+  await laptop.again()
+  assert.equal((await ended(waiting)).state, 'done', output)
+  assert.equal(asked.length, 3)
+
+  const { rows: tables } = await platform.db.query<{ name: string }>("select tablename as name from pg_tables where schemaname = 'public'")
+  const stored = await Promise.all(tables.map(async ({ name }) => JSON.stringify((await platform.db.query(`select to_jsonb(r) as row from ${name} r`)).rows)))
+  assert.ok(stored.some(text => text.includes(mark)))
+  for (const secret of [key, PROVIDER_KEY, code]) for (const text of [...stored, ...heard]) assert.ok(!text.includes(secret), 'Legan’s server never receives a key')
+  assert.ok(!output.includes(key) && !output.includes(PROVIDER_KEY))
+})

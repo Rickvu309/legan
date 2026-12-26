@@ -7,10 +7,12 @@ dependencies:
   - app/src/design-system#runtime
   - app/src/lib
   - app/src/lib/accounts
+  - app/src/lib/firstPick
   - app/src/lib/files
   - app/src/lib/hubs
   - app/src/lib/places
   - app/src/lib/remote
+  - app/src/lib/timePassed
   - app/src/lib/uploads
   - app/src/shell
   - app/src/pages/assist

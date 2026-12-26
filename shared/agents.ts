@@ -1,14 +1,16 @@
 import type { MachineGitHub, MachineProxy, MachineRepository, WorkFailure, WorkSpec, WorkTarget } from './factory.ts'
 import type { RunChoice, SourceRoutes, WorkKind } from './router.ts'
-import type { ActivityLink } from './work.ts'
+import type { ActivityFile, ActivityLink } from './work.ts'
 
 export type AgentId = 'claude' | 'codex'
 
 export type RunState = 'queued' | 'running' | 'stopping' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'lost'
 
-export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready' | 'still_held' | 'all_paused' | 'chosen_paused' | 'sign_in' | 'source_gone' | 'hub_off' | 'computer_full'
+export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready' | 'still_held' | 'all_paused' | 'chosen_paused' | 'sign_in' | 'source_gone' | 'hub_off' | 'hub_limit' | 'computer_full'
 
 export type FileTextStatus = 'ok' | 'none' | 'unsupported' | 'failed' | 'waiting' | 'unread'
+
+export type PdfPagesRead = 500
 
 export type RunFile = {
   fileId: string
@@ -106,6 +108,8 @@ export type SessionActivity = {
   computer?: string
   reason?: string
   files?: string[]
+  about?: 'result'
+  attach?: ActivityFile[]
   connection?: string
   link?: ActivityLink
   choices?: string[]
