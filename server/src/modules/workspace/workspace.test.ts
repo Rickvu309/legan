@@ -1046,22 +1046,28 @@ test('a value stayed true from the last change that made it something else, and 
   assert.equal((await since(8))?.from, 100)
 })
 
+test('whether a value stayed true through one revision needs only the current record', async () => {
+  const a = account()
+  const asked: string[] = []
+  const tx = { query: (sql: string, params?: unknown[]) => {
+    asked.push(sql)
+    return platform.db.query(sql, params)
+  } } as unknown as Tx
+  const since = (rev: number) => ws.trueSince(a, 'choices', 's-1', ['value', 'on'], rev, { tx })
+  await ws.mutate(a, 'browser', [choice(true), choice(true)])
+  assert.deepEqual(await since(1), { rev: 2, now: true, from: 1 })
+  assert.equal(asked.length, 1)
+  assert.match(asked[0]!, /workspace_records/)
+  await ws.mutate(a, 'browser', [choice(false), choice(true)])
+  assert.deepEqual(await since(2), { rev: 4, now: true, from: 3 })
+  assert.ok(asked.some(sql => sql.includes('workspace_changes')))
+  await platform.db.query(`delete from workspace_changes where account_id = $1 and rev = 3`, [a])
+  assert.deepEqual(await since(2), { rev: 4, now: true, from: 3 })
+})
+
 type PlanNode = { 'Relation Name'?: string; 'Actual Rows'?: number; 'Actual Loops'?: number; 'Rows Removed by Filter'?: number; Plans?: PlanNode[] }
 
 const rowsReadOf = (node: PlanNode): number => (node['Relation Name'] === 'workspace_changes' ? ((node['Actual Rows'] ?? 0) + (node['Rows Removed by Filter'] ?? 0)) * (node['Actual Loops'] ?? 1) : 0) + (node.Plans ?? []).reduce((sum, one) => sum + rowsReadOf(one), 0)
-
-async function changesRead(a: AccountId, collection: string, id: string, rev: number, since: number): Promise<number> {
-  const asked: { sql: string; params: unknown[] | undefined }[] = []
-  const tx = { query: (sql: string, params?: unknown[]) => {
-    asked.push({ sql, params })
-    return platform.db.query(sql, params)
-  } } as unknown as Tx
-  assert.deepEqual(await ws.trueSince(a, collection, id, ['value', 'on'], since, { tx }), { rev, now: true, from: since })
-  const history = asked.find(({ sql }) => sql.includes('workspace_changes'))
-  assert.ok(history)
-  const { rows } = await platform.db.query<{ 'QUERY PLAN': [{ Plan: PlanNode }] }>(`explain (analyze, format json) ${history.sql}`, history.params)
-  return rowsReadOf(rows[0]!['QUERY PLAN'][0].Plan)
-}
 
 test('whether a value stayed true is read from the latest changes, not from the whole history', async () => {
   const a = account()
@@ -1070,15 +1076,20 @@ test('whether a value stayed true is read from the latest changes, not from the 
      select $1, $2, $3, 'put', '{"value": {"on": true}}', n, 'browser', $1 || $2 || n, now() from generate_series($4::int, $5::int) n`,
     [a, collection, id, from, to],
   )
-  const settings = () => put('storeValues', 'settings', { value: { on: true } })
-  await ws.mutate(a, 'browser', [settings(), settings()])
   await older('choices', 's-1', 1, 6000)
   await platform.db.query(`insert into workspace_records (account_id, collection, id, data, rev) values ($1, 'choices', 's-1', '{"value": {"on": true}}', 6000)`, [a])
   await older('notes', 'n-1', 1, 300)
   await ws.mutate(a, 'browser', [put('choices', 's-1', { value: { on: true } }), put('notes', 'n-2', {})])
   await platform.db.query('analyze workspace_changes')
-  const read = await changesRead(a, 'choices', 's-1', 6001, 5999)
+  const asked: { sql: string; params: unknown[] | undefined }[] = []
+  const tx = { query: (sql: string, params?: unknown[]) => {
+    asked.push({ sql, params })
+    return platform.db.query(sql, params)
+  } } as unknown as Tx
+  assert.deepEqual(await ws.trueSince(a, 'choices', 's-1', ['value', 'on'], 5999, { tx }), { rev: 6001, now: true, from: 5999 })
+  const history = asked.find(({ sql }) => sql.includes('workspace_changes'))
+  assert.ok(history)
+  const { rows } = await platform.db.query<{ 'QUERY PLAN': [{ Plan: PlanNode }] }>(`explain (analyze, format json) ${history.sql}`, history.params)
+  const read = rowsReadOf(rows[0]!['QUERY PLAN'][0].Plan)
   assert.ok(read > 300 && read < 1000, `${read} changes were read`)
-  const settingsRead = await changesRead(a, 'storeValues', 'settings', 2, 1)
-  assert.ok(settingsRead > 0 && settingsRead < 10, `${settingsRead} changes were read for the settings`)
 })
