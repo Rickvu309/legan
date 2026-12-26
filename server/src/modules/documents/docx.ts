@@ -1,33 +1,27 @@
 import {
   AlignmentType, BorderStyle, Document, ExternalHyperlink, Footer, Header, HeadingLevel, LevelFormat, LineRuleType, Packer, PageNumber,
-  Paragraph, ShadingType, Table, TableCell, TableLayoutType, TableRow, TextRun, WidthType, type ISectionOptions,
+  Paragraph, ShadingType, TextRun, type ISectionOptions, type Table,
 } from 'docx'
 import JSZip from 'jszip'
-import { nfc } from '../../platform/whole.ts'
-import { blockRuns, isWebHref, tableRuns, withoutControls, type Run } from './inline.ts'
-import { HOUSE_LOOK, half, layoutFor, mmToTwips, textWidth, type DocxTemplate, type Layout } from './docxLayout.ts'
-import { columnWidths, endsInTotal, keepsTogether, leadsInto, namesProject, numericColumns, openingOf, typeset, withoutTitle, type FormattedTable } from './docxText.ts'
+import { blockRuns, isWebHref, type Run } from './inline.ts'
+import { clean, HOUSE_LOOK, half, layoutFor, mmToTwips, textWidth, type DocxTemplate, type Layout } from './docxLayout.ts'
+import { createTables, MONO, type TableColors, type Tables } from './docxTable.ts'
+import { leadsInto, namesProject, openingOf, typeset, withoutTitle } from './docxText.ts'
 import type { DocumentBody } from './model.ts'
 import { fileNameFor, setDates, type ExportedFile, type ExportOptions } from './files.ts'
 
 export type ExportableDocument = { title: string; project?: string | null; body: DocumentBody; template?: DocxTemplate | null }
 
 const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-const MONO = 'Courier New'
 const LANG = 'vi-VN'
-const NONE = { style: BorderStyle.NONE, size: 0, color: 'auto' }
 const INDENT = 360
 const LIST_TYPES = new Set(['li', 'ol', 'check'])
 
-const clean = (s: string) => withoutControls(nfc(s).replace(/\r\n?/g, '\n'))
-
 type Child = TextRun | ExternalHyperlink
-type Colors = {
+type Colors = TableColors & {
   body: string
   title: string
   caption: string
-  rule: string
-  hair: string
   tableHead: { fill: string | null; text: string }
   link: string
   accent: string
@@ -60,46 +54,9 @@ function childrenOf(runs: Run[]): Child[] {
 
 const inline = (b: { text: string; html?: string | undefined }) => childrenOf(blockRuns(b))
 
-function table(source: FormattedTable, column: number, colors: Colors): Table {
-  const { rows } = source
-  const rule = { style: BorderStyle.SINGLE, size: 8, color: colors.rule }
-  const hair = { style: BorderStyle.SINGLE, size: 4, color: colors.hair }
-  const widths = columnWidths(rows, column)
-  const right = numericColumns(rows)
-  const last = rows.length - 1
-  const total = endsInTotal(rows)
-  const together = keepsTogether(rows)
-  return new Table({
-    width: { size: widths.reduce((a, b) => a + b, 0), type: WidthType.DXA },
-    layout: TableLayoutType.FIXED,
-    columnWidths: widths,
-    borders: { top: rule, bottom: rule, left: NONE, right: NONE, insideHorizontal: hair, insideVertical: NONE },
-    rows: tableRuns(source).map((row, r) => {
-      const head = r === 0
-      const strong = head || (total && r === last)
-      return new TableRow({
-        tableHeader: head,
-        cantSplit: true,
-        children: row.map((cell, c) => new TableCell({
-          width: { size: widths[c] ?? 0, type: WidthType.DXA },
-          margins: { top: 60, bottom: 60, left: 100, right: 100 },
-          borders: head ? { bottom: rule } : total && r === last ? { top: rule } : {},
-          ...(head && colors.tableHead.fill ? { shading: { type: ShadingType.CLEAR, color: 'auto', fill: colors.tableHead.fill } } : {}),
-          children: [new Paragraph({
-            style: head ? 'TableHead' : 'TableText',
-            ...(head || (r < last && (together || r === 1 || r === last - 1)) ? { keepNext: true } : {}),
-            ...(right[c] ? { alignment: AlignmentType.RIGHT } : {}),
-            children: childrenOf(strong ? cell.map(run => ({ ...run, b: 1 })) : cell),
-          })],
-        })),
-      })
-    }),
-  })
-}
-
 type BodyOptions = { column: number; firstLine: number; colors: Colors }
 
-function body(blocks: DocumentBody, options: BodyOptions): (Paragraph | Table)[] {
+function body(blocks: DocumentBody, options: BodyOptions, tables: Tables): (Paragraph | Table)[] {
   let list = 0
   return blocks.flatMap((b, i) => {
     const spacing = LIST_TYPES.has(blocks[i + 1]?.type ?? '') ? { after: 60 } : {}
@@ -115,7 +72,7 @@ function body(blocks: DocumentBody, options: BodyOptions): (Paragraph | Table)[]
       case 'quote': return [new Paragraph({ style: 'Quote', children: inline(b) })]
       case 'callout': return [new Paragraph({ style: 'Callout', children: inline(b) })]
       case 'code': return [new Paragraph({ style: 'Code', children: textRuns(b.text, { code: 1 }) })]
-      case 'table': return [table(b, options.column, options.colors), new Paragraph({})]
+      case 'table': return [tables.table(b, options.column, options.colors), new Paragraph({})]
       case 'issue': return [new Paragraph({ children: textRuns(`Issue ${b.ref}`) })]
       case 'doc': return [new Paragraph({ children: textRuns(`Document ${b.ref}`) })]
       case 'p': return [new Paragraph({ ...(leadsInto(b, blocks[i + 1]) ? { keepNext: true } : {}), ...(options.firstLine ? { indent: { firstLine: options.firstLine } } : {}), children: inline(b) })]
@@ -197,7 +154,7 @@ function openingOfPage(look: Look, title: string, facts: DocumentBody, project: 
   ]
 }
 
-function sections(document: ExportableDocument, look: Look, layout: Layout | null): ISectionOptions[] {
+function sections(document: ExportableDocument, look: Look, layout: Layout | null, tables: Tables): ISectionOptions[] {
   const title = clean(document.title)
   const blocks = withoutTitle(document.body, title)
   const page = { size: { width: look.page.width, height: look.page.height }, margin: look.page.margin }
@@ -208,21 +165,21 @@ function sections(document: ExportableDocument, look: Look, layout: Layout | nul
       ...(layout.numbering.place === 'header'
         ? { headers: { default: new Header({ children: [pageNumber(look)] }), first: new Header({ children: [] }) } }
         : { footers: { default: footer() } }),
-      children: [...layout.before, ...body(blocks, look.body), ...layout.after],
+      children: [...layout.before, ...body(blocks, look.body, tables), ...layout.after],
     }]
   }
-  if (!title) return [{ properties: { page }, footers: { default: footer() }, children: body(blocks, look.body) }]
+  if (!title) return [{ properties: { page }, footers: { default: footer() }, children: body(blocks, look.body, tables) }]
   const { opening, rest } = openingOf(blocks)
   const project = clean(document.project ?? '').trim()
   return [{
     properties: { page, titlePage: true },
     headers: { default: new Header({ children: [runningHeader(look, title)] }), first: new Header({ children: [] }) },
     footers: { default: footer(), first: footer() },
-    children: [...openingOfPage(look, title, opening, namesProject(title, opening, project) ? '' : project), ...body(rest, look.body)],
+    children: [...openingOfPage(look, title, opening, namesProject(title, opening, project) ? '' : project), ...body(rest, look.body, tables)],
   }]
 }
 
-function build(document: ExportableDocument): Document {
+function build(document: ExportableDocument, tables: Tables): Document {
   const title = clean(document.title)
   const template = document.template ?? null
   const layout = template ? layoutFor(title, template) : null
@@ -283,16 +240,15 @@ function build(document: ExportableDocument): Document {
         },
       ],
     },
-    sections: sections(document, look, layout),
+    sections: sections(document, look, layout, tables),
   })
 }
 
 export async function exportDocx(document: ExportableDocument, options: ExportOptions = {}): Promise<ExportedFile> {
-  let bytes: Uint8Array = new Uint8Array(await Packer.toBuffer(build(document)))
-  if (options.at) {
-    const zip = await JSZip.loadAsync(bytes)
-    await setDates(zip, options.at)
-    bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: DOCX_TYPE })
-  }
+  const tables = createTables()
+  const zip = await JSZip.loadAsync(await Packer.toBuffer(build(document, tables)))
+  await tables.putInto(zip)
+  if (options.at) await setDates(zip, options.at)
+  const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', mimeType: DOCX_TYPE })
   return { fileName: fileNameFor(document.title, 'Untitled', 'docx'), contentType: DOCX_TYPE, bytes }
 }
