@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AddressState, AgentAccount, AiSource, Computer } from '../../../../shared/index.ts'
+import type { AddressState, AgentAccount, AiSource, Computer, Hub } from '../../../../shared/index.ts'
 import { OverlayHost } from '../../design-system/index.ts'
 import { ApiError, api } from '../../lib/remote/index.ts'
 import { getState, reset, update } from '../../lib/store.ts'
@@ -38,12 +38,12 @@ const CODEX: AgentAccount = { ...CLAUDE, id: 'acct_codex', agent: 'codex', metho
 const FOUND: AgentAccount = { ...CODEX, state: 'disconnected' }
 const LONG = 'Máy tính của Nguyễn Thị Phương Thảo ở văn phòng Quận Bình Thạnh, tầng mười hai'
 
-const shown = (accounts: AgentAccount[], computer: Partial<Computer> = {}, machines: Partial<Machines> = {}, aiSources: AiSource[] = []) => {
+const shown = (accounts: AgentAccount[], computer: Partial<Computer> = {}, machines: Partial<Machines> = {}, aiSources: AiSource[] = [], hubs: Hub[] = []) => {
   const shownOn = { ...STUDIO, ...computer }
   return {
     beforeEach: [atClock(STORY_NOW), () => {
       reset()
-      update({ computers: [shownOn], agentAccounts: accounts, aiSources })
+      update({ computers: [shownOn, ...hubs.map(({ machine }) => ({ ...STUDIO, id: machine, name: 'Desktop' }))], agentAccounts: accounts, aiSources, hubs })
       const live = api().machines
       const before = { ...live }
       Object.assign(live, machines)
@@ -177,6 +177,28 @@ export const NoAccounts: Story = {
     await expect(row.getByRole('button', { name: 'Copy ~/.legan/bin/legan account login claude' })).toBeVisible()
     await expect(row.queryByRole('button', { name: 'Copy ~/.legan/bin/legan account login codex' })).toBeNull()
     await expect(row.getByRole('link', { name: 'How to install Codex' })).toBeVisible()
+  },
+}
+
+const HUB: Hub = { id: 'desk', machine: 'mach_desk', on: true, address: '100.64.0.9:47820', version: null, accounts: [{ id: 'key', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'j1', machine: STUDIO.id, name: 'Studio Mac', state: 'joined', refusal: null, lastUsedAt: null }] }
+const OUT: Partial<Computer> = { agents: STUDIO.agents.map(agent => ({ ...agent, problem: 'signed_out' })) }
+
+export const NoSignInNeeded: Story = {
+  ...shown([], OUT, {}, [], [HUB]),
+  name: 'No account here, but a hub works, so no sign-in is asked for',
+  play: async ({ canvasElement }) => {
+    const row = rowOf(canvasElement, /^No sign-in needed$/)
+    await expect(row.getByText('Claude Code can use the hub on Desktop. An account you sign in to on Studio Mac shows here too.')).toBeVisible()
+    await expect(within(canvasElement).queryByText('No account found')).toBeNull()
+    await expect(row.queryByRole('button', { name: /account login/ })).toBeNull()
+  },
+}
+
+export const SignedOutWithHub: Story = {
+  ...shown([{ ...CLAUDE, state: 'signed_out' }], OUT, {}, [], [HUB]),
+  name: 'An account is signed out, and a hub works meanwhile',
+  play: async ({ canvasElement }) => {
+    await expect(rowOf(canvasElement, /^Claude Code/).getByText('Claude Code can use the hub on Desktop, and needs no sign-in for it. To use this account again, sign in on Studio Mac.')).toBeVisible()
   },
 }
 
