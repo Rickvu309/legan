@@ -55,7 +55,7 @@ click button Count the beans
 url /issue/
 drawn
 fill textbox Leave a comment… = Ask the roaster on Monday
-unsent task has Ask the roaster on Monday
+unsent office has Ask the roaster on Monday
 note With no app open, logging out where the products are chosen names both, and staying keeps both
 click button ~Workspace menu
 click menuitem ~Switch product
@@ -71,7 +71,7 @@ shot the-question-names-both-products
 click button Stay logged in
 find-no alertdialog 2 drafts aren’t sent yet
 unsent factory has Ask the owner how many cups are enough
-unsent task has Ask the roaster on Monday
+unsent office has Ask the roaster on Monday
 note Losing them ends every sign-in and leaves nothing at either address
 click button Log out
 find alertdialog 2 drafts aren’t sent yet
@@ -81,13 +81,13 @@ find textbox Email address
 see-no may still be in this browser
 signed-out site
 unsent factory has no Ask the owner how many cups are enough
-unsent task has no Ask the roaster on Monday
-workspace-copy task has no Count the beans
+unsent office has no Ask the roaster on Monday
+workspace-copy office has no Count the beans
 workspace-copy factory has no Show what to reorder
 note Office and the Factory both ask for a new sign-in
-address task
+address office
 go /issues
-url {site}/login?app=task
+url {site}/login?app=office
 address factory
 go /requirement/REQ-1
 url {site}/login?app=factory
@@ -99,7 +99,7 @@ drawn
 click button Comments
 fill textbox Comment on the document = Ask the owner how many cups are enough
 unsent factory has Ask the owner how many cups are enough
-address task
+address office
 go /issues
 drawn
 note Losing it ends both apps and leaves nothing at either address
@@ -113,3 +113,52 @@ signed-out office
 signed-out site
 unsent factory has no Ask the owner how many cups are enough
 workspace-copy factory has no Show what to reorder
+note Before the switch to office. a comment is typed at task. and not sent
+move next off
+address task
+go /issues
+mail-later
+sign-in-here ann@verify-legan.test
+url {task}/
+drawn
+click button Count the beans
+url /issue/
+drawn
+fill textbox Leave a comment… = Ask the roaster on Tuesday
+unsent task has Ask the roaster on Tuesday
+workspace-copy task has Count the beans
+note After the switch, with Office never opened, logging out of the Factory names it, and staying keeps it
+move next on
+address factory
+go /requirement/REQ-1
+url {factory}/
+drawn
+click button ~Account:
+click menuitem ~Log out
+find alertdialog 1 draft isn’t sent yet
+see A comment on VER-1 in Office
+shot the-factory-names-text-at-the-old-address
+click button Stay logged in
+find-no alertdialog 1 draft isn’t sent yet
+unsent task has Ask the roaster on Tuesday
+note Losing it leaves neither the text nor the copy at the old address, and Office doesn't bring it back
+click button ~Account:
+click menuitem ~Log out
+find alertdialog 1 draft isn’t sent yet
+click button Log out and lose it
+url {site}/login
+find textbox Email address
+see-no may still be in this browser
+signed-out factory
+unsent task has no Ask the roaster on Tuesday
+workspace-copy task has no Count the beans
+address office
+go /issues
+mail-later
+sign-in-here ann@verify-legan.test
+url {office}/
+drawn
+click button Count the beans
+url /issue/
+drawn
+unsent office has no Ask the roaster on Tuesday
