@@ -3,8 +3,10 @@ import { existsSync } from 'node:fs'
 import { appendFile, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { alive } from './home.mjs'
 import { idsOf, windowOf } from './hub-limits.mjs'
 import { isStill, recordOf } from './hub-service.mjs'
+import { hubStore } from './hub-store.mjs'
 
 const KEEP_DAYS = 7
 const MAX_TOTALS = 500
@@ -115,6 +117,8 @@ function createLines(running = new Map()) {
   }
 }
 
+const runs = async by => by?.start || Number.isFinite(by?.started) ? isStill(by) : Number.isInteger(by?.pid) && by.pid > 1 && by.pid !== process.pid && alive(by.pid)
+
 function spend(sums, record) {
   sums.set(record.caller, (sums.get(record.caller) ?? 0) + sizeOf(record))
 }
@@ -125,6 +129,8 @@ function sumOf(days, callers, { from, to }) {
   return sum
 }
 
+const guessed = (rows, callers) => rows.reduce((sum, { caller, guess }) => sum + (isCount(guess) && callers.includes(caller) ? guess : 0), 0)
+
 function createTally(folder) {
   const days = new Map()
   let working = Promise.resolve()
@@ -134,7 +140,11 @@ function createTally(folder) {
     try {
       const { ino, size } = await file.stat()
       const before = days.get(day)
-      const known = before?.ino === ino && before.at <= size ? before : { ino, at: 0, sums: new Map(), take: createLines() }
+      const fresh = () => {
+        const running = new Map()
+        return { ino, at: 0, sums: new Map(), running, take: createLines(running) }
+      }
+      const known = before?.ino === ino && before.at <= size ? before : fresh()
       days.set(day, known)
       if (known.at === size) return
       let held = Buffer.alloc(0)
@@ -153,15 +163,16 @@ function createTally(folder) {
     }
   }
 
-  async function read(callers, { from, to }) {
+  async function read(callers, { from, to }, hub) {
     const here = (await daysIn(folder, '.jsonl')).filter(day => day >= from && day <= to)
     for (const day of days.keys()) if (!here.includes(day)) days.delete(day)
     for (const day of here) await readOn(day)
-    return sumOf([...days].map(([day, { sums }]) => [day, sums]), callers, { from, to })
+    const open = [...days.values()].flatMap(({ running }) => [...running.values()]).filter(({ by }) => by?.pid !== hub)
+    return sumOf([...days].map(([day, { sums }]) => [day, sums]), callers, { from, to }) + guessed(open, callers)
   }
 
-  return (callers, span) => {
-    const asked = working.then(() => read(callers, span))
+  return (callers, span, hub) => {
+    const asked = working.then(() => read(callers, span, hub))
     working = asked.catch(() => days.clear())
     return asked
   }
@@ -178,14 +189,14 @@ export async function usedOf(home, entry, { now = new Date() } = {}) {
   const key = `${records} ${tokens.per}`
   if (!tallies.has(key)) tallies.set(key, createTally(records))
   try {
-    const used = await tallies.get(key)(idsOf(entry), { from, to })
+    const used = await tallies.get(key)(idsOf(entry), { from, to }, hubStore(home).live()?.pid)
     return { tokens: used, until: until.toISOString(), reached: used >= tokens.max }
   } catch {
     return null
   }
 }
 
-export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_MS, againMs = OTHERS_MS, move = rename, still = isStill }) {
+export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_MS, againMs = OTHERS_MS, move = rename, still = runs, myRecord = () => recordOf(process.pid) }) {
   const paths = pathsOf(home)
   const totals = new Map()
   const appended = new Set()
@@ -280,9 +291,9 @@ export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_M
     const lost = []
     for (const row of begun.get(day)) if (!await lives(row)) lost.push(row)
     if (!lost.length) return true
-    begun.set(day, begun.get(day).filter(row => !lost.includes(row)))
     const rows = lost.map(({ begun: id, at, caller, account, model, kind, guess }) => ({ id, at, day, caller, account, model, kind, ...NOTHING, counted: false, guess, result: 'lost' }))
     await append(day, rows)
+    begun.set(day, begun.get(day).filter(row => !lost.includes(row)))
     for (const row of rows) spend(spent.get(day), row)
     return true
   }
@@ -366,7 +377,7 @@ export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_M
       tidying = setInterval(() => next(tidy), TIDY_MS)
       tidying.unref()
       ready = next(async () => {
-        me = await recordOf(process.pid)
+        me = await myRecord().catch(() => ({ pid: process.pid }))
         ledger = await findLedger()
         await tidy()
         for (const day of await daysIn(paths.records, '.jsonl')) {
@@ -382,7 +393,9 @@ export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_M
     },
     async spent(callers, span) {
       await ready
-      return stopped ? null : sumOf(spent, callers, span)
+      if (stopped) return null
+      const open = [...begun].filter(([day]) => day >= span.from && day <= span.to).flatMap(([, rows]) => rows)
+      return sumOf(spent, callers, span) + guessed(open, callers)
     },
     begin({ start, caller, account, model, kind, guess }) {
       if (stopped) return null

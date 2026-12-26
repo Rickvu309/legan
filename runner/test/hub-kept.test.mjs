@@ -9,6 +9,8 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { legan } from '../home.mjs'
+import { recordOf } from '../hub-service.mjs'
+import { hubStore } from '../hub-store.mjs'
 import { createUsage, readTotals, usedOf } from '../hub-usage.mjs'
 import { eventually, sleep } from './harness.mjs'
 import { ask, begin, bytesOf, standInProvider } from './hub-provider.mjs'
@@ -172,6 +174,94 @@ test('an answer of the hub before is counted as lost while the next one runs, on
   await sleep(300)
   assert.equal((await ask(after.port, { headers: { 'anthropic-version': '2023-06-01' }, body: PROMPT })).status, 429)
   assert.deepEqual(await w.totals(), { [DAY]: [NOT_COUNTED] })
+})
+
+test('a hub that can’t learn when it started counts on, and the next one still knows whether it runs', async t => {
+  const w = await world(t, { usage: { saveMs: 20, againMs: 50 } })
+  const before = await w.start({ unmarked: true })
+  const whole = await before.answering()
+  await written(w)
+  w.end()
+  assert.equal(await whole.end, 'whole')
+  await eventually(async () => (await w.totals())[DAY])
+  assert.deepEqual(await w.totals(), { [DAY]: [COUNTED] })
+  const lost = await before.answering()
+  await eventually(() => begun(w.rows()).length === 2)
+  assert.deepEqual(Object.keys(begun(w.rows())[1].by), ['pid'])
+  const after = await w.start({ unmarked: true })
+  await sleep(300)
+  assert.deepEqual(await w.totals(), { [DAY]: [COUNTED] })
+  await before.kill()
+  await lost.end
+  await eventually(async () => (await w.totals())[DAY].length === 2)
+  await after.kill()
+  await (await w.start()).kill()
+  assert.deepEqual(await w.totals(), { [DAY]: [COUNTED, NOT_COUNTED] })
+  assert.deepEqual(w.lines.filter(line => line.includes('tokens are not counted')), [])
+})
+
+test('an answer that the hub before finishes during a hand-over counts once towards the limit: first its estimate, then its count', async t => {
+  const limit = { tokens: { max: 1e9, per: 'day' }, requests: null }
+  const w = await world(t, { limit })
+  const before = await w.start()
+  const answer = await before.answering()
+  await written(w)
+  assert.equal((await w.used(limit)).tokens, 0)
+  hubStore(w.home).setLive({ ...await recordOf(process.pid), address: null })
+  const next = createUsage({ home: w.home, log: line => w.lines.push(line), now: () => new Date(NOON), saveMs: 20, againMs: 50 })
+  await next.start()
+  const inHub = () => next.spent(['c1'], { from: DAY, to: DAY })
+  const shown = async () => (await w.used(limit)).tokens
+  const [{ guess }] = begun(w.rows())
+  assert.ok(guess > 15)
+  assert.deepEqual([await inHub(), await shown()], [guess, guess])
+  const seen = new Set()
+  const look = async () => {
+    for (const sum of [await inHub(), await shown()]) seen.add(sum)
+    return seen.has(15)
+  }
+  w.end()
+  assert.equal(await answer.end, 'whole')
+  await eventually(look)
+  next.add({ start: new Date(NOON), caller: 'c2', account: 'a1', model: 'm', kind: null, fresh: 1, cached: 0, written: 0, output: 0, counted: true, result: 'done' })
+  await eventually(async () => await look() && await inHub() === 15)
+  await before.close()
+  for (let times = 0; times < 10; times++) {
+    await look()
+    await sleep(20)
+  }
+  assert.deepEqual([...seen].sort((a, b) => a - b), [15, guess])
+  assert.deepEqual([await inHub(), await shown()], [15, 15])
+  await next.close()
+  assert.deepEqual((await w.totals())[DAY].filter(({ caller }) => caller === 'c1'), [COUNTED])
+})
+
+test('while nobody can tell whether the hub of an open answer runs, its estimate counts towards the limit, until its record comes or the day is deleted', async t => {
+  const limit = { tokens: { max: 100, per: 'day' }, requests: null }
+  const w = await world(t, { limit })
+  const line = more => `${JSON.stringify({ at: new Date(NOON).toISOString(), day: DAY, ...names, model: 'm-asked', ...more })}\n`
+  mkdirSync(w.folder, { recursive: true })
+  appendFileSync(join(w.folder, '..', 'ledger.json'), '{"ledger":"made-up-ledger"}')
+  appendFileSync(w.file(), line({ begun: 'one', by: { pid: process.pid }, guess: 150 }))
+  const asked = hub => ask(hub.port, { headers: { 'anthropic-version': '2023-06-01' }, body: PROMPT })
+  for (let times = 0; times < 2; times++) {
+    const hub = await w.start()
+    assert.equal((await asked(hub)).status, 429)
+    const { tokens, reached } = await w.used(limit)
+    assert.deepEqual([tokens, reached], [150, true])
+    assert.deepEqual(await w.totals(), {})
+    await hub.kill()
+  }
+  appendFileSync(w.file(), line({ id: 'one', fresh: 12, cached: 0, written: 0, output: 3, counted: true, result: 'done' }))
+  assert.equal((await w.used(limit)).tokens, 15)
+  w.provider.answer = (_, res) => res.end(FIRST + LAST)
+  const hub = await w.start()
+  assert.equal((await asked(hub)).status, 200)
+  await hub.kill()
+  appendFileSync(w.file(), line({ begun: 'two', by: { pid: process.pid }, guess: 150 }))
+  await (await w.start({ at: '2026-12-31T12:00:00' })).kill()
+  assert.equal(existsSync(w.file()), false)
+  assert.equal((await w.used(limit)).tokens, 0)
 })
 
 test('an answer over midnight belongs to the day it began', async t => {
