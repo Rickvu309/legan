@@ -190,10 +190,17 @@ test('a file outside app/ that an app test reads starts the static lane, and Nx 
   assertSelects(['server/src/modules/factory/changes.ts'], { lanes: ['static', ...buildCode.lanes], stories: null })
 })
 
-test('main runs every lane, and the costly ones when what they check changed since its last green run', () => {
-  assert.deepEqual(landedLanes(['server/src/modules/factory/prompt.ts', 'docs/a.md']), [...everything.lanes, 'install'])
-  assert.deepEqual(landedLanes(['runner/cli.mjs']), [...everything.lanes, 'install', 'windows'])
-  assert.deepEqual(landedLanes(['docs/a.md', 'app/src/App.jsx']), everything.lanes)
+test('main runs the lanes that the merges since its last green run select, and every lane when it cannot tell', () => {
+  assert.deepEqual(landedLanes(['server/src/modules/factory/prompt.ts', 'docs/a.md']), buildCode.lanes)
+  assert.deepEqual(landedLanes(['runner/cli.mjs']), runner.lanes)
+  assert.deepEqual(landedLanes(['docs/a.md', 'app/src/App.jsx']), app.lanes)
+  assert.deepEqual(landedLanes(['server/src/main.ts', 'app/src/App.jsx', 'docs-site/content/docs/index.mdx']), ['static', 'ui', 'stories', 'parity', 'cli-unit', 'server', 'runner', 'site', 'docs', 'image', 'journeys'])
+  assert.deepEqual(landedLanes(['docs/a.md']), [])
+  assert.deepEqual(landedLanes([]), [])
+  assert.deepEqual(landedLanes(['ci/run.mjs']), everything.lanes)
+  assert.deepEqual(landedLanes(['ci/run.mjs', 'runner/cli.mjs']), [...everything.lanes, 'install', 'windows'])
+  assert.deepEqual(landedLanes(['a-new-folder/file.txt']), everything.lanes)
+  assert.deepEqual(landedLanes(['.github/workflows/ci.yml']), [...everything.lanes, 'install', 'windows'])
   assert.deepEqual(landedLanes(null), [...everything.lanes, 'install', 'windows'])
 })
 
@@ -334,7 +341,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
       env: { ...envWithoutGitHookVars, GITHUB_STEP_SUMMARY: summaryFile },
       encoding: 'utf8',
     }).trim()
-    assert.equal(out.split('\n').at(-2), 'Skipped for this change: static, ui, stories:all, parity, cli-unit, cli, server, runner, site, docs, image, journeys, factory. Main runs every lane after merge, but install and windows only when what they check changed.')
+    assert.equal(out.split('\n').at(-2), 'Skipped for this change: static, ui, stories:all, parity, cli-unit, cli, server, runner, site, docs, image, journeys, factory. After a merge, main runs the lanes that the merges since its last green run select.')
     assert.match(out.split('\n').at(-1), /^Passed as run [0-9a-f]{12}\. Land it without checking again: node ci\/dev\.mjs land --checked [0-9a-f]{12}$/)
     const summary = readFileSync(summaryFile, 'utf8')
     assert.match(summary, /\| Step \| Status \| Duration \|/)
@@ -409,7 +416,7 @@ test('run.mjs parses its arguments before it runs anything', () => {
     [['site', '--json'], '{"lanes":["site"],"stories":null}'],
     [['image', '--json'], '{"lanes":["image"],"stories":null}'],
     [['static', '--fresh', '--json'], '{"lanes":["static"],"stories":null}'],
-    [['all', '--json'], `{"lanes":["static","ui","stories","parity","cli-unit","cli","server","runner","site","docs","image","journeys","factory"],"stories":"all","shards":{"stories":[1,2,3,4,5,6,7,8,9,10,11,12,13,14],"parity":[1,2,3,4,5,6,7,8,9,10,11,12]},"static":["checks","tests","dev-tests","move-tests"],"journeys":${J},"server":${SERVER},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"},"tests":{"tests":"all","why":[]}}`],
+    [['all', '--json'], `{"lanes":["static","ui","stories","parity","cli-unit","cli","server","runner","site","docs","image","journeys","factory"],"stories":"all","shards":{"stories":[1,2,3,4,5,6,7,8,9,10,11,12,13,14],"parity":[1,2,3,4,5,6,7,8,9,10,11,12]},"static":["checks","tests","dev-tests","move-tests"],"journeys":${J},"server":${SERVER},"selection":{"all":true,"reason":"node ci/run.mjs all runs every story, and so does a push to main that selects the story lanes"},"tests":{"tests":"all","why":[]}}`],
   ]) {
     const r = run(...args)
     assert.deepEqual([r.status, r.stdout.trim()], [0, want], args.join(' '))
