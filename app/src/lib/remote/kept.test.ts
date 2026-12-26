@@ -3679,3 +3679,48 @@ test('one comment edited in two tabs that both close: no words go when the page 
   await turn(60)
   assert.deepEqual([[oneOf(server, 'zero')?.text, ...toldOf(page).map(one => one[3])].toSorted(), page.client.pendingCount()], [['Words 0', 'Words 1'], 0])
 })
+
+const onNew = (page: Page, fn: (list: Words[]) => Words[]) => page.store.update({ activity: { ...page.state().activity, 'ISS-2': fn((page.state().activity['ISS-2'] ?? []) as Words[]) as Data[] } })
+const ON_NEW: Record<string, { acts: ((list: Words[]) => Words[])[]; want: unknown }> = {
+  'edited': { acts: [on('c1', one => ({ ...one, text: 'Second words', edited: true }))], want: ['Second words', [], []] },
+  'edited twice': { acts: [on('c1', one => ({ ...one, text: 'Second words', edited: true })), on('c1', one => ({ ...one, text: 'Last words', edited: true }))], want: ['Last words', [], []] },
+  'answered': { acts: [on('c1', replied('mine'))], want: ['First words', ['mine'], []] },
+  'edited, answered and given a reaction': { acts: [on('c1', one => ({ ...one, text: 'Second words', edited: true })), on('c1', replied('mine')), on('c1', upFor('me'))], want: ['Second words', ['mine'], ['me']] },
+}
+for (const [what, { acts, want }] of Object.entries(ON_NEW)) for (const reloads of [0, 1, 2]) for (const between of [false, true]) test(`a comment on a new item, ${what}, is made with its newest words under another number, after ${reloads} reload${reloads === 1 ? '' : 's'}${between ? ', with one before it was changed and one while the question is open' : ''}`, async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  let page = await openPage(server, browser, { hold: true })
+  page.add('issues', { id: 'ISS-2', title: 'Mine', status: 'backlog' })
+  onNew(page, list => [...list, { id: 'c1', kind: 'comment', who: 'me', text: 'First words', replies: [] }])
+  await turn(3)
+  if (between) {
+    page.close()
+    page = await openPage(server, browser, { hold: true })
+    await turn(3)
+  }
+  for (const act of acts) {
+    onNew(page, act)
+    await turn(3)
+  }
+  theirsOn(server, 'ISS-2')
+  for (let n = 0; n < reloads; n++) {
+    page.close()
+    page = await openPage(server, browser, { hold: true })
+    await turn(3)
+  }
+  page.net.hold = false
+  await turn(60)
+  assert.deepEqual(page.questions().map(q => q.kind), ['taken'])
+  if (between) {
+    page.close()
+    page = await openPage(server, browser)
+    await turn(30)
+  }
+  page.answer(page.questions()[0]!.id, true, () => 'ISS-7')
+  await turn(60)
+  const made = ((server.get('activity', 'ISS-7')?.['value'] ?? []) as Words[])
+  assert.deepEqual([made.map(one => [one.text, (one.replies ?? []).map(x => x.id), one.reactions?.['up'] ?? []]), page.questions(), page.client.pendingCount()], [[want], [], 0])
+  page.close()
+  assert.deepEqual(browser.keep(), [])
+})
