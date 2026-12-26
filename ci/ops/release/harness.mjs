@@ -67,6 +67,10 @@ async function main() {
       const git = (...a) => execFileSync('git', a, { cwd: process.cwd(), encoding: 'utf8' }).trim()
       mkdirSync('site/dist', { recursive: true })
       writeFileSync('site/dist/version.json', JSON.stringify({ commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--untracked-files=no') !== '' }))
+      if (config.siteBuildSays) {
+        process.stderr.write(config.siteBuildSays + '\n')
+        return finish(1)
+      }
       return finish(0)
     }
     if (args.join(' ') === '--prefix site run deploy' || args.join(' ') === 'run --cwd site deploy') {

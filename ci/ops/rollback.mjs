@@ -21,6 +21,9 @@ const ROLLBACK = 'mutation($id: String!) { deploymentRollback(id: $id) }'
 const DEPLOYMENT = 'query($id: String!) { deployment(id: $id) { id status canRollback projectId } }'
 const LONG_LOOK = { samples: 13, gapMs: 5000 }
 const short = sha => sha.slice(0, 7)
+const ROUTING = 'scripts/check-routing.mjs'
+const WRONG_ROUTING = /Which files start the Worker is wrong/
+const ROUTING_NOT_READ = /The routing check could not run\. This is not a routing fault/
 
 async function railwayApi(root, env, document, id) {
   const r = await runProgram('railway', ['api', document, '--var', `id=${id}`], { cwd: root, env, timeout: 2 * MINUTE })
@@ -335,14 +338,16 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
   const runnerChanged = parts.some(name => range(name).some(file => file.startsWith('runner/')))
   const order = parts.length === 2 ? (runnerChanged && !siteFirst ? ['backend', 'site'] : ['site', 'backend']) : parts
 
-  const siteUsesBun = sha => {
+  const hasFile = (sha, path) => {
     try {
-      git('cat-file', '-e', `${sha}:app/bun.lock`)
+      git('cat-file', '-e', `${sha}:${path}`)
       return true
     } catch {
       return false
     }
   }
+  const siteUsesBun = sha => hasFile(sha, 'app/bun.lock')
+  const checksRouting = sha => hasFile(sha, `site/${ROUTING}`)
   for (const [tool, wanted] of [['railway', parts.includes('backend')], ['wrangler', parts.includes('site')], ['bun', parts.includes('site') && siteUsesBun(plans.site.target)]]) {
     if (!wanted) continue
     const problem = await signedIn(tool, { root, env, wrangler: config.wrangler })
@@ -359,6 +364,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
         ? 'bun install --frozen-lockfile --cwd app, bun install --frozen-lockfile --cwd site, bun run --cwd site build, in the worktree'
         : 'npm ci --prefix app, npm ci --prefix site, npm --prefix site run build, in the worktree',
       `carry the live release's files and history into the build with site/scripts/carry.mjs from this checkout`,
+      ...(checksRouting(sha) ? [`node ${ROUTING}, in the worktree: files that would start or skip the Worker wrongly stop the rollback before the deploy, a check that cannot run does not`] : []),
       'npx --yes <wrangler pinned in that commit> deploy, in the worktree',
       `wait until ${siteUrl}/version.json answers commit ${short(sha)} and ${siteUrl}/ loads${awaited.map(place => `, and ${hostOf(place.address)} too`).join('')}`,
       ...(runnerChanged ? [`wait until ${siteUrl}/runner/manifest.json answers the version in runner/package.json at ${short(sha)}`] : []),
@@ -412,6 +418,19 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
     return dir
   }
   const sent = new Set()
+  let isRoutingWrong = false
+  const routed = async (name, command, args, options) => {
+    if (await step(name, command, args, options)) return true
+    const log = join(logs, `${name}.log`)
+    const said = existsSync(log) ? readFileSync(log, 'utf8') : ''
+    isRoutingWrong = WRONG_ROUTING.test(said)
+    if (isRoutingWrong) io.out(`failed  the build would start or skip the Worker for the wrong files, so the site was not deployed. ${log} names them`)
+    else if (ROUTING_NOT_READ.test(said) && existsSync(join(options.site, 'dist/version.json'))) {
+      io.out('note    the routing check could not run, which is not a routing fault: the rollback goes on without it')
+      return true
+    }
+    return false
+  }
   const roll = {
     site: async sha => {
       const dir = await checkout(sha)
@@ -421,11 +440,11 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
       if (siteUsesBun(sha)) {
         if (!(await step('app-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'app'], { cwd: dir, timeout: 15 * MINUTE }))) return false
         if (!(await step('site-install', 'bun', ['install', '--frozen-lockfile', '--cwd', 'site'], { cwd: dir, timeout: 15 * MINUTE }))) return false
-        if (!(await step('site-build', 'bun', ['run', '--cwd', 'site', 'build'], { cwd: dir, timeout: 30 * MINUTE }))) return false
+        if (!(await routed('site-build', 'bun', ['run', '--cwd', 'site', 'build'], { cwd: dir, site: join(dir, 'site'), timeout: 30 * MINUTE }))) return false
       } else {
         if (!(await step('app-install', 'npm', ['ci', '--prefix', 'app'], { cwd: dir, timeout: 15 * MINUTE }))) return false
         if (!(await step('site-install', 'npm', ['ci', '--prefix', 'site'], { cwd: dir, timeout: 15 * MINUTE }))) return false
-        if (!(await step('site-build', 'npm', ['--prefix', 'site', 'run', 'build'], { cwd: dir, timeout: 30 * MINUTE }))) return false
+        if (!(await routed('site-build', 'npm', ['--prefix', 'site', 'run', 'build'], { cwd: dir, site: join(dir, 'site'), timeout: 30 * MINUTE }))) return false
       }
       const store = storeOf(env)
       const bring = async kept => {
@@ -441,6 +460,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
         }
       }
       await bring(null)
+      if (checksRouting(sha) && !(await routed('site-routing', 'node', [ROUTING], { cwd: join(dir, 'site'), site: join(dir, 'site'), timeout: 15 * MINUTE }))) return false
       let wrangler
       try {
         wrangler = siteConfig(dir).wrangler
@@ -531,7 +551,9 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
       const last = guarded && !done.includes('backend') ? await nextOnce(guarded) : null
       if (stopped === 'backend' && last?.isReached && !last.isHome && !last.leads) io.out(`note    ${hostOf(guarded.address)} answers with an error, so it cannot say that nobody is led away. If that stays so, take the site back first: node ci/ops.mjs rollback --to ${after.site.commit === plans.backend.target ? '<an older commit whose pages work>' : plans.backend.target} --site, then this again`)
       if (last && !last.isReached) io.out(`note    ${hostOf(guarded.address)} does not answer this computer at all, so it cannot see whether people are still led to ${hostOf(guarded.next)}. Try from another network`)
-      io.out(`Run the same command again to finish: parts already rolled back are skipped.`)
+      io.out(isRoutingWrong
+        ? `The same command would stop here again. Roll back to another commit with --to <commit>, or repair main and run node ci/ops.mjs deploy.`
+        : `Run the same command again to finish: parts already rolled back are skipped.`)
       return 1
     }
     if (done.includes('backend')) await backendSaves({ io, root, siteUrl })
