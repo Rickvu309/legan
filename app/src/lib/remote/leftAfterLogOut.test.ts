@@ -63,7 +63,8 @@ async function fill(browser: Browser, page: Page, app: App): Promise<string[]> {
 
   patch('issues', 'ENG-2', { title: word('refusedtitle') })
   await browser.clock.run(3000)
-  browser.net = (path, method) => (method === 'POST' && path !== '/auth/sign-out' ? { fail: 'refused' } : null)
+  const before = browser.net
+  browser.net = (path, method, asking) => (asking === page && method === 'POST' && path !== '/auth/sign-out' ? { fail: 'refused' } : before(path, method, asking))
 
   patch('issues', 'ENG-1', { title: word('issuetitle') })
   patch('issues', 'ENG-1', { description: word('issuedescription') })
@@ -163,13 +164,12 @@ const everything = (browser: Browser, origin: string) => {
 }
 const holding = (browser: Browser, origin: string, word: string) => everything(browser, origin).filter(([key, value]) => `${key} ${value}`.toLowerCase().includes(word.toLowerCase())).map(([key]) => key)
 
-for (const app of ['task', 'factory'] as const) for (const otherOpen of [false, true]) {
-  test(`after Log out inside ${app}, ${otherOpen ? 'with the other app open' : 'with the other app closed'}, no unsent word is in the storage of either app`, async t => {
+for (const app of ['task', 'factory'] as const) for (const place of ['closed', 'open', 'out of reach'] as const) {
+  test(`after Log out inside ${app}, with the other app ${place}, no unsent word is in the storage that Log out reaches`, async t => {
     const browser = newBrowser()
     const other = await openAt(browser, OTHER[app])
     const here = await openAt(browser, app)
     const theirs = await fill(browser, other, OTHER[app])
-    browser.net = () => null
     const ours = await fill(browser, here, app)
     await choose(here, NAMED)
     await choose(other, NAMED)
@@ -184,7 +184,10 @@ for (const app of ['task', 'factory'] as const) for (const otherOpen of [false, 
       assert.ok(everything(browser, origin).some(([key]) => key.startsWith('copy ')), 'the test sees the copy of the workspace')
     }
 
-    if (!otherOpen) other.close()
+    const marks = () => ORIGINS.flatMap(origin => everything(browser, origin).filter(([key]) => key.startsWith('legan.taken.')).map(([key, value]) => `${origin} ${JSON.stringify(key)} = ${value}`))
+    t.diagnostic(`moved marks before: ${marks().join(' ; ') || 'none'}`)
+    if (place !== 'open') other.close()
+    if (place === 'out of reach') for (const page of browser.pages) if (page.kind === 'kept') page.close()
     void here.logOut()
     await browser.clock.run(20_000, () => here.closed || here.leaving?.state === 'asking')
     t.diagnostic(`asked: ${here.leaving?.state ?? 'left'} ${here.leaving?.left.length ?? 0} named`)
@@ -194,7 +197,7 @@ for (const app of ['task', 'factory'] as const) for (const otherOpen of [false, 
     assert.ok(here.closed, 'logged out')
 
     const found: string[] = []
-    for (const origin of ORIGINS) {
+    for (const origin of place === 'out of reach' ? [SITE, AT[app]] : ORIGINS) {
       for (const [key, value] of everything(browser, origin)) t.diagnostic(`after, ${origin}: ${JSON.stringify(key)} = ${value.slice(0, 200)}`)
       for (const word of [...ours, ...theirs]) for (const key of holding(browser, origin, word)) found.push(`${origin} ${word} in ${key}`)
     }
