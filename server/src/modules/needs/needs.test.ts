@@ -245,6 +245,15 @@ test('a due date of today gives its row at 00:30 in Ho Chi Minh City, and not at
   assert.deepEqual(await p.list(), [])
 })
 
+test('a run keeps its issue even with a future due date, and malformed dates give no due row', async () => {
+  const p = await person()
+  await p.write('issues', 'ADV-1', { title: 'Later', status: 'todo', dueDate: '2099-01-01' })
+  await p.write('issues', 'ADV-2', { title: 'Bad date', dueDate: '2020-13-01' })
+  await p.write('issues', 'ADV-3', { title: 'Not a date', dueDate: 123 })
+  const run = await p.ends('ses-later', ASKS, { issueId: 'ADV-1' })
+  assert.deepEqual((await p.list()).map(one => [one.run, one.path, one.title]), [[run, '/issue/ADV-1', 'Later']])
+})
+
 test('Factory chats, deleted chats and other people’s work give no Office row', async () => {
   const p = await person()
   await p.start('ses-factory', { factory: { record: null } })

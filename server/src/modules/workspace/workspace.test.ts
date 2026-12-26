@@ -615,6 +615,21 @@ test('get and list read one record or one collection of live records, for one ac
   assert.deepEqual(await ws.list(a, 'nothing'), [])
 })
 
+test('a list of named or due issues reads only the matching live rows of that account, once each', async () => {
+  const a = account()
+  const today = '2026-01-03'
+  await ws.mutate(a, 'browser', [
+    put('issues', 'due', { dueDate: today }), put('issues', 'earlier', { dueDate: '2026-01-02' }),
+    put('issues', 'future', { dueDate: '2026-01-04' }), put('issues', 'named', { dueDate: '2026-01-04' }),
+    put('issues', 'undated', {}), put('issues', 'none', { dueDate: null }), put('issues', 'gone', { dueDate: today }),
+    del('issues', 'gone'), put('projects', 'project', { dueDate: today }),
+  ])
+  await ws.mutate(account(), 'browser', [put('issues', 'other', { dueDate: today })])
+  const read = async (ids: string[]) => (await ws.list(a, 'issues', { ids, orDueBy: today, fields: ['title'] })).map(row => row.id)
+  assert.deepEqual(await read([]), ['due', 'earlier'])
+  assert.deepEqual(await read(['due', 'named', 'gone', 'undated', 'other']), ['due', 'earlier', 'named', 'undated'])
+})
+
 test('a server module may write only the collections it owns, with mutation ids in its own namespace', async () => {
   const a = account()
   ws.policy('ownedByRuns', { owner: 'runs' })
