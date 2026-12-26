@@ -15,7 +15,7 @@ import type { Data } from './records.ts'
 type Ask = NonNullable<AppState['askedChanges']>[number]
 type Row = Data & { id: string }
 type State = { issues: Row[]; projects: Row[]; documents: Row[]; activity: Record<string, Data[]>; auditLog: Row[] } & Data
-type Fate = 'answered' | 'cut' | 'landed' | 'landed, 503' | 'turned down'
+type Fate = 'answered' | 'cut' | 'late, 503' | 'landed' | 'landed, 503' | 'turned down'
 
 const turn = async (n = 12) => { for (let i = 0; i < n; i++) await new Promise(resolve => globalThis.setImmediate(resolve)) }
 const copy = <T>(value: T): T => structuredClone(value)
@@ -125,6 +125,7 @@ async function openPage(server: Server, browser: Browser, { account = 'acct_1', 
     if (fate === 'landed') { server.mutate(mutations); return never }
     if (fate === 'landed, 503') { server.mutate(mutations); echo(); return { status: 503, ok: false, json: async () => ({}) } }
     if (fate === 'cut') { late.push(() => { server.mutate(mutations) }); return never }
+    if (fate === 'late, 503') { late.push(() => { server.mutate(mutations) }); return { status: 503, ok: false, json: async () => ({}) } }
     if (fate === 'turned down') return { status: 422, ok: false, json: async () => ({}) }
     if (net.status !== 200) return { status: net.status, ok: false, json: async () => ({}) }
     const results = server.mutate(mutations)
@@ -3992,4 +3993,187 @@ for (const [what, { acts, want }] of Object.entries(ON_NEW)) for (const reloads 
   assert.deepEqual([made.map(one => [one.text, (one.replies ?? []).map(x => x.id), one.reactions?.['up'] ?? []]), page.questions(), page.client.pendingCount()], [[want], [], 0])
   page.close()
   assert.deepEqual(browser.keep(), [])
+})
+
+for (const [key, id, name, other] of THINGS) for (const [landed, meanwhile] of [[false, 'nobody touched it'], [false, 'others changed it'], [false, 'others deleted it'], [true, 'nobody touched it']] as const) for (const reload of [false, true]) test(`${key}: a delete that was the first thing done without a connection${landed ? ', and reached the server,' : ''} is undone, ${meanwhile}${reload ? ', sent after a reload' : ''}: it is there without a question`, async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  let page = await openPage(server, browser)
+  await turn(20)
+  if (landed) page.net.fates.push('landed, 503')
+  page.net.status = 503
+  const undo = key === 'issues' ? removeAndUndo(page, id) : takeAndUndo(page, key, id)
+  await turn(6)
+  assert.equal(!!server.rows.get(`${key}/${id}`)?.deleted, landed)
+  if (meanwhile === 'others changed it') server.theirs(key, id, { [other]: 'started' })
+  if (meanwhile === 'others deleted it') server.mutate([{ mutationId: 'away', op: 'delete', collection: key, id }])
+  undo()
+  await turn(6)
+  if (reload) {
+    page.close()
+    page = await openPage(server, browser, { status: 503 })
+  }
+  page.change(key, id, { [name]: 'My words' })
+  await turn(3)
+  page.net.status = 200
+  await turn(60)
+  const row = server.rows.get(`${key}/${id}`)
+  assert.deepEqual([row?.deleted, row?.data[name], row?.data[other] === 'started', page.find(key, id)?.[name], page.questions(), page.client.pendingCount()], [false, 'My words', meanwhile === 'others changed it', 'My words', [], 0])
+})
+
+for (const [key, id, name] of THINGS) for (const reload of [false, true]) test(`${key}: a delete that was saved is undone without a connection${reload ? ', sent after a reload' : ''}: it is there without a question`, async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  let page = await openPage(server, browser)
+  await turn(20)
+  const undo = takeAndUndo(page, key, id)
+  await turn(20)
+  assert.equal(server.rows.get(`${key}/${id}`)?.deleted, true)
+  page.net.status = 503
+  undo()
+  await turn(6)
+  if (reload) {
+    page.close()
+    page = await openPage(server, browser, { status: 503 })
+  }
+  page.net.status = 200
+  await turn(60)
+  const row = server.rows.get(`${key}/${id}`)
+  assert.deepEqual([row?.deleted, String(row?.data[name]).startsWith('Old'), !!page.find(key, id), page.questions(), page.client.pendingCount()], [false, true, true, [], 0])
+})
+
+const LATE = ['before the Undo leaves', 'right after the Undo is saved', 'long after the Undo is saved'] as const
+for (const [key, id, name, other] of THINGS) for (const arrives of LATE) for (const reload of ['no reload', 'a reload before the Undo leaves', 'a reload after the Undo is saved'] as const) for (const meanwhile of ['nobody touched it', 'others changed it', 'others deleted it'] as const) test(`${key}: a delete whose request seemed lost arrives ${arrives}, ${reload}, ${meanwhile}: what was brought back stays, with its words`, async () => {
+  const server = seeded()
+  if (key === 'issues') server.mutate([{ mutationId: 'words', op: 'put', collection: 'activity', id, data: { value: [{ id: 'act-old', text: 'old words' }] } }])
+  const browser = makeBrowser()
+  let page = await openPage(server, browser)
+  await turn(20)
+  const first = page
+  page.net.fates.push('late, 503')
+  page.net.status = 503
+  const undo = key === 'issues' ? removeAndUndo(page, id) : takeAndUndo(page, key, id)
+  await turn(1)
+  const arrive = () => { for (const go of first.late.splice(0)) go() }
+  if (meanwhile === 'others changed it') server.theirs(key, id, { [other]: 'started' })
+  if (meanwhile === 'others deleted it') server.mutate([{ mutationId: 'away', op: 'delete', collection: key, id }])
+  await turn(6)
+  assert.equal(first.late.length, 1)
+  undo()
+  await turn(3)
+  if (reload === 'a reload before the Undo leaves') { page.close(); page = await openPage(server, browser, { status: 503 }) }
+  if (arrives === 'before the Undo leaves') arrive()
+  if (arrives === 'right after the Undo is saved') {
+    const { mutate } = server
+    server.mutate = list => { const results = mutate(list); if (list.some(m => m.op === 'put' && m.id === id)) arrive(); return results }
+  }
+  page.net.status = 200
+  await turn(40)
+  if (reload === 'a reload after the Undo is saved') { page.close(); page = await openPage(server, browser) }
+  await turn(20)
+  arrive()
+  page.reread()
+  await turn(40)
+  const row = server.rows.get(`${key}/${id}`)
+  const isTheirs = meanwhile === 'others changed it' && arrives !== 'before the Undo leaves'
+  assert.deepEqual([row?.deleted, String(row?.data[name]).startsWith('Old'), isTheirs ? row?.data[other] : 'started', !!page.find(key, id), page.questions(), page.client.pendingCount()], [false, true, 'started', true, [], 0])
+  if (key === 'issues') assert.deepEqual([saidOn(server, id), (page.state().activity[id] ?? []).map(x => x['text'])], [['old words'], ['old words']])
+})
+
+test(`${ROUNDS} random rounds of deleting and undoing with requests that arrive late: nothing brought back is lost`, async () => {
+  const wrong: string[] = []
+  for (let seed = 1; seed <= ROUNDS; seed++) {
+    const { chance, of } = dice(seed * 6271)
+    const server = seeded()
+    const browser = makeBrowser()
+    let page = await openPage(server, browser)
+    await turn(20)
+    page.say('ISS-1', 'first')
+    await turn(20)
+    const late: (() => void)[] = []
+    const steps: string[] = []
+    const words = ['first']
+    const values = { status: 'backlog' }
+    let count = 0
+    page.net.status = 503
+    for (let i = 0; i < 7; i++) {
+      const what: string = of(['undo', 'undo', 'undo', 'say', 'theirs', 'reload', 'late', 'online'])
+      steps.push(what)
+      if (what === 'undo') {
+        if (chance(0.7)) page.net.fates.push('late, 503')
+        const undo = removeAndUndo(page, 'ISS-1')
+        await turn(of([3, 6]))
+        undo()
+      }
+      if (what === 'say') { const text = `words ${++count}`; words.push(text); page.say('ISS-1', text) }
+      if (what === 'theirs' && !server.rows.get('issues/ISS-1')?.deleted) { values.status = `theirs ${++count}`; server.theirs('issues', 'ISS-1', { status: values.status }) }
+      if (what === 'reload') { page.close(); late.push(...page.late.splice(0)); page = await openPage(server, browser, { status: 503 }) }
+      if (what === 'late') { late.push(...page.late.splice(0)); if (late.length) late.splice(Math.floor(late.length / 2), 1)[0]!() }
+      if (what === 'online') { page.net.status = 200; await turn(of([2, 8, 30])); page.net.status = 503 }
+      if (chance(0.7)) await turn(3)
+    }
+    page.net.status = 200
+    await turn(40)
+    for (const go of [...late, ...page.late.splice(0)]) go()
+    page.reread()
+    await turn(60)
+    const row = server.rows.get('issues/ISS-1')
+    const got = [row?.deleted, row?.data['title'], saidOn(server, 'ISS-1'), !!page.find('issues', 'ISS-1'), page.questions().length, page.client.pendingCount()]
+    if (JSON.stringify(got) !== JSON.stringify([false, 'Old title', words, true, 0, 0])) wrong.push(`${seed}: ${steps.join(', ')} | ${JSON.stringify(got)} and not ${JSON.stringify(words)}`)
+    page.crash()
+  }
+  assert.deepEqual(wrong, [])
+})
+
+for (const [key, id] of THINGS) test(`${key}: the page hears of the late delete while the Undo waits: that is not taken for the Undo, and the page saves its copy again afterwards`, async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const page = await openPage(server, browser)
+  await turn(20)
+  page.net.fates.push('late, 503')
+  page.net.status = 503
+  const undo = takeAndUndo(page, key, id)
+  await turn(6)
+  undo()
+  await turn(3)
+  const sent = page.posts.flat().find(m => m.op === 'delete' && m.id === id)!.mutationId
+  page.late.splice(0)[0]!()
+  page.hear(key, id, sent)
+  await turn(3)
+  assert.deepEqual([!!page.find(key, id), page.client.pendingCount() > 0], [true, true])
+  page.net.status = 200
+  await turn(40)
+  await new Promise(resolve => setTimeout(resolve, 1_700))
+  const copy = (await browser.cache.read()) as { records: { collection: string; id: string; rev: number; deleted: boolean }[] }
+  const [kept] = copy.records.filter(row => row.collection === key && row.id === id)
+  const row = server.rows.get(`${key}/${id}`)
+  assert.deepEqual([row?.deleted, kept?.deleted, kept?.rev, page.questions(), page.client.pendingCount()], [false, false, row?.rev, [], 0])
+})
+
+for (const when of ['before the delete is saved', 'after the delete is saved', 'after the delete is saved without an answer'] as const) for (const reload of [false, true]) test(`a comment that others write ${when} stays beside the comments that an Undo brings back${reload ? ', sent after a reload' : ''}`, async () => {
+  const server = seeded()
+  const old = { id: 'act-old', text: 'old words' }
+  const theirs = { id: 'act-theirs', text: 'their words' }
+  server.mutate([{ mutationId: 'words', op: 'put', collection: 'activity', id: 'ISS-1', data: { value: [old] } }])
+  const browser = makeBrowser()
+  let page = await openPage(server, browser)
+  await turn(20)
+  const isSaved = when !== 'before the delete is saved'
+  if (when === 'after the delete is saved without an answer') page.net.fates.push('late, 503')
+  if (when !== 'after the delete is saved') page.net.status = 503
+  const undo = removeAndUndo(page, 'ISS-1')
+  await turn(when === 'after the delete is saved' ? 20 : 6)
+  for (const go of page.late.splice(0)) go()
+  assert.equal(server.rows.get('activity/ISS-1')?.deleted, isSaved)
+  server.mutate([{ mutationId: 'theirs', op: 'put', collection: 'activity', id: 'ISS-1', data: { value: isSaved ? [theirs] : [old, theirs] } }])
+  page.net.status = 503
+  undo()
+  await turn(6)
+  if (reload) {
+    page.close()
+    page = await openPage(server, browser, { status: 503 })
+  }
+  page.net.status = 200
+  await turn(60)
+  assert.deepEqual([server.rows.get('issues/ISS-1')?.deleted, saidOn(server, 'ISS-1').sort(), page.questions(), page.client.pendingCount()], [false, ['old words', 'their words'], [], 0])
 })

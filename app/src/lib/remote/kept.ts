@@ -206,7 +206,7 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
       return item
     }
     const change = { op, collection, id, data: entry.list ? { value: entry.list.did.added } : data } as Change
-    const item = entry.back ? collection in ASKED ? { ...keepOf(mutationId, entry.made?.at ?? now(), change as Change & { op: 'put' }, before), rev: entry.m.baseRev! } : null : !entry.quiet && change.op !== 'delete' && keeps(change, !before) ? keepOf(mutationId, entry.made?.at ?? now(), change, before) : null
+    const item = entry.back ? collection in ASKED || entry.instead ? { ...keepOf(mutationId, entry.made?.at ?? now(), change as Change & { op: 'put' }, entry.instead ? null : before), rev: entry.m.baseRev! } : null : !entry.quiet && change.op !== 'delete' && keeps(change, !before) ? keepOf(mutationId, entry.made?.at ?? now(), change, before) : null
     if (item && entry.list?.did.gone.length) item.gone = entry.list.did.gone
     if (item && edits.length) Object.assign(item, { data: { value: [...entry.list!.did.added, ...edits.flatMap(linesOf)] }, changed: edits, ask: 'refused' })
     items.set(entry, item)
