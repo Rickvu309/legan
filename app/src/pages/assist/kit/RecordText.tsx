@@ -30,7 +30,7 @@ export function QuietSteps({ steps, className }: { steps: readonly { id?: string
       {steps.map((step, i) => (
         <li key={step.id ?? i} className={step.status === 'error' ? 'is-failed' : undefined}>
           <Icon name={step.status === 'error' ? 'alertCircle' : STEP_ICON[step.tool ?? ''] ?? 'docRow'} size={14} />
-          <span><RecordText text={step.title} />{step.status === 'error' && ' didn’t work'}</span>
+          <span><RecordText text={step.title} />{step.status === 'error' && ' didn’t work'}{step.status === 'tried' && ', tried'}</span>
         </li>
       ))}
     </ul>

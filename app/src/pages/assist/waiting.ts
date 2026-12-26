@@ -1,6 +1,8 @@
-import { AGENT_NAME, latestRun } from '../../lib/agent/agentSession.ts'
+import { AGENT_NAME, latestRun, stateLine } from '../../lib/agent/agentSession.ts'
 import { computersOf } from '../../lib/agent/computer.ts'
-import type { AgentId, AgentRun, SessionRun } from '../../../../shared/index.ts'
+import { plainLabel } from './resultDraft.ts'
+import { plainDetail } from './toolSummary.ts'
+import type { AgentId, AgentRun, SessionActivity, SessionRun } from '../../../../shared/index.ts'
 
 type RunRecord = Pick<AgentRun, 'id'> & Partial<Pick<AgentRun, 'machine' | 'requestedMachine' | 'queuedCause' | 'queuedReason' | 'unconfirmed'>>
 
@@ -69,4 +71,16 @@ export function computerList(s: ListState): Listed {
   if (s.computers === listed.computers && s.computer === listed.computer) return listed.list
   listed = { computers: s.computers, computer: s.computer, list: computersOf(s).list }
   return listed.list
+}
+
+export type Line = { text: string; detail?: string | null; moving?: boolean; state?: boolean }
+
+type LineRun = Pick<SessionRun, 'state' | 'requestId'> & { sending?: true; elsewhere?: true; unconfirmed?: true }
+
+export function runLine(run: LineRun, now: SessionActivity['action'], computer: string | null, checking: string | null): Line {
+  if (run.sending) return { text: run.elsewhere ? 'Sending in another tab…' : 'Sending…' }
+  if (run.state === 'stopping') return { text: stateLine('stopping'), state: true }
+  if (checking) return { text: waitingForComputer(checking) }
+  if (run.state === 'queued' || run.unconfirmed) return computer ? { text: `Sent to ${computer}` } : run.requestId ? { text: 'Sent' } : { text: stateLine('pending'), state: true }
+  return now ? { text: plainLabel(now.label), detail: plainDetail(now.label, now.detail) || null, moving: true } : { text: stateLine('active'), moving: true, state: true }
 }

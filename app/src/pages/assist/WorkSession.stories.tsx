@@ -164,9 +164,25 @@ export const SessionStepsOpen: Story = {
     const lists = within(fold).getAllByRole('list', { name: 'Tool steps' })
     await expect(lists).toHaveLength(2)
     const rows = within(lists[1]!).getAllByRole('listitem')
-    await expect(rows[0]).toHaveTextContent('Edited Open documents.md')
-    await expect(within(rows[0]!).getByText('Failed')).toBeVisible()
-    await expect(rows.slice(1).map(r => r.textContent)).toEqual(['Edited Land rights memo.md', 'Edited Open documents.md', 'Wrote Sources.docx18 lines'])
+    await expect(rows.map(r => r.textContent)).toEqual(['Edited Land rights memo.md', 'Edited Open documents.mdTried', 'Edited Open documents.md', 'Wrote Sources.docx18 lines'])
+    await expect(fold).not.toHaveTextContent('Failed')
+  },
+}
+export const SessionFailedStepsOpen: Story = {
+  ...page('/workbench', { setup: () => {
+    const to = codeSession({ runs: 2, failed: true })
+    update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, activities: x.activities.map((a): Activity => a.runId === 'run-story-2' && a.action?.label === 'Edited Land rights memo.md' ? { ...a, action: { ...a.action, state: 'failed' } } : a) } : x) }))
+    return to
+  } }),
+  name: 'Session that failed, steps open',
+  play: async ({ canvasElement }) => {
+    const ends = within(thread(canvasElement))
+    await expect(await ends.findByText('Legan couldn’t finish')).toBeVisible()
+    const worked = ends.getAllByRole('button', { name: /^Worked for/ }).at(-1)!
+    await userEvent.click(worked)
+    const fold = worked.closest<HTMLElement>('.as-worked')!
+    const list = await waitFor(() => within(fold).getByRole('list', { name: 'Tool steps' }))
+    await waitFor(() => expect(within(list).getAllByRole('listitem').map(r => r.textContent)).toEqual(['Edited Land rights memo.mdFailed', 'Searched files for “Risks”data-room/memos']))
   },
 }
 function OpenWorkedFor({ children }: { children: ReactNode }) {
