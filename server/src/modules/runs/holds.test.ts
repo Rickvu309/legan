@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { QueuedCause, WorkSpec } from '../../../../shared/index.ts'
 import type { RunId } from '../../platform/index.ts'
 import { LIMITED, type BuildHold } from './holds.ts'
+import { LOCK_ORDER } from './testing/locks.ts'
 import { AGENTS, account, bench, MARK, REPO, RUNNER, type Paired } from './testing/router.ts'
 
 const SAID = 'Waiting for your plan. It resets at 14:00 UTC.'
@@ -70,12 +71,12 @@ test('without a question every build is taken as before, with not one query more
     const seen = await s.statements(async () => { given = await s.ids() })
     assert.deepEqual(given, builds.slice(0, 2))
     const swept = await s.statements(s.settled)
-    polls.push({ seen, own: [...seen, ...swept].filter(sql => sql === LIMITED || /build_hold|statement_timeout|claimed_at is null and work/.test(sql)).length })
+    polls.push({ seen, own: [...seen, ...swept].filter(sql => sql === LIMITED || /transaction read only|statement_timeout|claimed_at is null and work/.test(sql)).length })
   }
   const [without, asking] = polls
   assert.equal(without?.own, 0)
   assert.ok(asking && asking.own > 0, 'the look finds the queries of a question')
-  assert.equal(asking.seen.length - without.seen.length, 5)
+  assert.equal(asking.seen.length - without.seen.length, 4)
 })
 
 test('a held build stays queued with its reason, takes no place, and nobody waits behind it', async () => {
@@ -207,7 +208,7 @@ test('after a question that failed, the next one of that workspace comes ten sec
   const seen = await s.statements(async () => { assert.deepEqual(await s.ids(), [second.id]) })
   await s.settled()
   assert.equal(asked.here, 1)
-  assert.equal(seen.filter(sql => sql === LIMITED || /build_hold|statement_timeout/.test(sql)).length, 0)
+  assert.equal(seen.filter(sql => sql === LIMITED || /transaction read only|statement_timeout/.test(sql)).length, 0)
   assert.deepEqual(await beside.ids(), [beside.id])
   assert.ok(asked.beside > 0)
   s.platform.clock.advance(1)
@@ -223,6 +224,75 @@ test('a computer that waits for work gets a build soon after the question answer
   s.hold()
   s.platform.clock.advance(REST_MS)
   assert.deepEqual((await commands).flatMap(command => (command.type === 'run' ? [command.run.id] : [])), [id])
+})
+
+test('a request asks once, before it takes anything, also when it looks again for a conversation of its own', async () => {
+  const s = await holding()
+  const alone = new Set<string>()
+  s.runs.material(async (_tx, run) => (alone.has(run.requestId) ? 'alone' : null))
+  const older = await s.start({ sessionId: 'ses-old', requestId: 'older' })
+  const [spec] = await s.taken()
+  assert.equal(spec?.id, older.id)
+  assert.equal((await s.report(s.laptop.token, older.id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: '0b9f5a52-7c55-4f0e-9d0e-2f8a4f1f6a11' }, { seq: 2, type: 'text', text: 'I begin.' }, { seq: 3, type: 'failed', error: 'Out of credit' }])).status, 200)
+  const held = await s.build()
+  const anew = await s.start({ sessionId: 'ses-old', requestId: 'letter' })
+  alone.add('letter')
+  const stop = s.platform.recordLocks(LOCK_ORDER)
+  const { db } = s.platform
+  const { tx } = db
+  let open = 0
+  db.tx = async fn => {
+    open++
+    try {
+      return await tx.call(db, fn) as never
+    } finally {
+      open--
+    }
+  }
+  const openThen: number[] = []
+  s.runs.buildHold(async () => {
+    openThen.push(open)
+    return new Map([[held.id, SAID]])
+  })
+  const given = await s.ids()
+  const all = stop()
+  assert.deepEqual([given, openThen], [[anew.id], [1]], 'only the transaction of the question is open while it is asked')
+  assert.ok(all.filter(({ kinds }) => kinds.includes('computers')).length > 1, 'the request looked again')
+  for (const { locks, sorted } of all) assert.deepEqual(locks, sorted)
+})
+
+test('a build that is queued after the question waits for the next look', async () => {
+  const s = await holding()
+  const late: RunId[] = []
+  s.runs.buildHold(async () => {
+    if (!late.length) late.push((await s.build()).id)
+    return new Map()
+  })
+  const { id } = await s.build()
+  assert.deepEqual(await s.ids(), [id])
+  assert.deepEqual(await s.ids([id]), late)
+})
+
+test('to queue a job asks nothing, and a held build is not ahead of it', async () => {
+  const s = await holding()
+  s.hold()
+  const [a, b] = [await s.build(), await s.build()]
+  for (const { id } of [a, b]) s.held.add(id)
+  await s.settled()
+  const before = s.asked.length
+  const next = await s.start()
+  assert.equal(s.asked.length, before)
+  assert.deepEqual(await s.said(next.id), ['queued', null, null])
+})
+
+test('a job queued behind builds that are held, but not yet said so, stops waiting for them at the next sweep', async () => {
+  const s = await holding()
+  s.hold()
+  for (const { id } of [await s.build(), await s.build()]) s.held.add(id)
+  const next = await s.start()
+  assert.equal((await s.said(next.id))[1], 'computer_full')
+  await s.settled()
+  assert.deepEqual(await s.said(next.id), ['queued', null, null])
 })
 
 test('a question that is over can not use the transaction of the request any more', async () => {

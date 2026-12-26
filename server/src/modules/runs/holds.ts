@@ -7,12 +7,17 @@ export type LimitedBuild = WaitingBuild & { endedAt: Date; resetsAt: string | nu
 export type BuildHold = (q: Queryable, accountId: AccountId, builds: { waiting: readonly WaitingBuild[]; limited: readonly LimitedBuild[] }) => Promise<ReadonlyMap<RunId, string>>
 
 export type Holds = ReadonlyMap<RunId, Waiting | null>
+export type Answer = { held: Holds; asked: ReadonlySet<RunId> | null }
+
+const NO_QUESTION: Answer = { held: new Map(), asked: null }
+
+export const isHeldBy = ({ held, asked }: Answer, { id, work, claimed_at }: { id: RunId; work: WorkSpec | null; claimed_at: Date | null }): boolean =>
+  held.has(id) || (asked !== null && work?.action === 'build' && claimed_at === null && !asked.has(id))
 
 const LIMITED_FOR_MS = 10 * 60_000
 const ANSWER_MS = 2000
 const SAID_EVERY_MS = 60_000
 const REST_MS = 10_000
-const NONE: Holds = new Map()
 
 type Build = { id: RunId; work: Extract<WorkSpec, { action: 'build' }> }
 
@@ -72,39 +77,38 @@ export function createHolds({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     log.warn('runs.build_hold_failed', { accountId, builds, error })
   }
 
-  async function ask(tx: Tx, accountId: AccountId, hold: BuildHold): Promise<Holds> {
-    const waiting = (await tx.query<Build>(WAITING, [accountId])).rows.map(buildOf)
-    if (!waiting.length) return NONE
-    const unanswered = new Map(waiting.map(({ run }) => [run, null]))
+  async function ask(accountId: AccountId): Promise<Answer> {
+    const hold = rules.buildHold
+    if (!hold) return NO_QUESTION
+    const waiting = (await db.query<Build>(WAITING, [accountId])).rows.map(buildOf)
+    const asked = new Set(waiting.map(({ run }) => run))
+    if (!waiting.length) return { held: new Map(), asked }
+    const unanswered: Answer = { held: new Map(waiting.map(({ run }) => [run, null])), asked }
     if (rests(accountId)) return unanswered
-    await tx.query('savepoint build_hold')
     try {
-      const held = await inTime(tx, async q => {
-        const { rows } = await q.query<Build & { ended_at: Date; resets_at: string | null }>(LIMITED, [accountId, new Date(clock.now().getTime() - LIMITED_FOR_MS)])
-        return hold(q, accountId, { waiting, limited: rows.map(row => ({ ...buildOf(row), endedAt: row.ended_at, resetsAt: row.resets_at })) })
+      const said = await db.tx(async tx => {
+        await tx.query('set transaction read only')
+        return inTime(tx, async q => {
+          const { rows } = await q.query<Build & { ended_at: Date; resets_at: string | null }>(LIMITED, [accountId, new Date(clock.now().getTime() - LIMITED_FOR_MS)])
+          return hold(q, accountId, { waiting, limited: rows.map(row => ({ ...buildOf(row), endedAt: row.ended_at, resetsAt: row.resets_at })) })
+        })
       })
-      return new Map(waiting.flatMap(({ run }) => {
-        const text = held.get(run)
+      return { held: new Map(waiting.flatMap(({ run }) => {
+        const text = said.get(run)
         return text === undefined ? [] : [[run, { cause: 'plan_limit', text }]]
-      }))
+      })), asked }
     } catch (error) {
       failedAt.set(accountId, clock.now().getTime())
       say(accountId, waiting.length, error)
       return unanswered
-    } finally {
-      await tx.query('rollback to savepoint build_hold')
     }
   }
 
   return {
-    async forRequest(tx: Tx, accountId: AccountId): Promise<Holds> {
-      return rules.buildHold ? ask(tx, accountId, rules.buildHold) : NONE
-    },
+    ask,
     async forSweep(accountId: AccountId): Promise<Holds | null> {
-      const hold = rules.buildHold
-      if (!hold) return NONE
       try {
-        return await db.tx(tx => ask(tx, accountId, hold))
+        return (await ask(accountId)).held
       } catch (error) {
         say(accountId, 0, error)
         return null
