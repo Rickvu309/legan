@@ -121,14 +121,16 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
     const pick = { source: account.account.source ?? accountId, machine, model }
     const list = split.can.map(row => row.id)
     void send(async requestId => {
-      await Promise.all(list.map(one => recordSaved('workOrders', one)))
       if (!now) return factoryApi().press({ requestId, project, orders: list, pick, ...(anyway && { anyway }) })
       await factoryApi().startAttempt(list[0]!, { requestId, ...target, ...(account.account.source && { pick }), anyway: true })
       return { started: list, waiting: [], refused: [] }
-    }, answer => done(answer, target), problem => {
-      if (!(problem instanceof ApiError) || problem.code !== 'reviews_waiting') return false
-      setAsks(problem.message)
-      return true
+    }, answer => done(answer, target), {
+      save: () => Promise.all(list.map(one => recordSaved('workOrders', one))),
+      refused: problem => {
+        if (!(problem instanceof ApiError) || problem.code !== 'reviews_waiting') return false
+        setAsks(problem.message)
+        return true
+      },
     })
   }
 

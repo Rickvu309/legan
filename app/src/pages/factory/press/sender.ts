@@ -3,7 +3,8 @@ import { ApiError } from '../../../lib/remote/index.ts'
 type Sending = {
   newId: () => string
   signal: AbortSignal
-  onLost: () => void
+  onWaiting: (step: 'saving' | 'asking') => void
+  save?: (() => Promise<unknown>) | undefined
   wait?: (tries: number, signal: AbortSignal) => Promise<void>
 }
 
@@ -22,17 +23,30 @@ const untilOnlineOrLater = (tries: number, signal: AbortSignal): Promise<void> =
   signal.addEventListener('abort', done)
 })
 
-export async function sendUntilAnswered<T>(call: (requestId: string) => Promise<T>, { newId, signal, onLost, wait = untilOnlineOrLater }: Sending): Promise<T> {
+const unlessForNow = (error: unknown): void => {
+  if (!(error instanceof ApiError) || !error.forNow) throw error
+}
+
+const unlessRefused = (error: unknown): void => {
+  if (error instanceof ApiError && !error.forNow) throw error
+}
+
+export async function sendUntilAnswered<T extends object>(call: (requestId: string) => Promise<T>, { newId, signal, onWaiting, save, wait = untilOnlineOrLater }: Sending): Promise<T> {
   const requestId = newId()
+  let step: 'saving' | 'asking' = save ? 'saving' : 'asking'
   for (let tries = 0; ; tries++) {
     try {
-      return await call(requestId)
+      if (step === 'saving') await save?.()
+      step = 'asking'
+      const answer: T | null | undefined = await call(requestId)
+      if (answer) return answer
     } catch (error) {
-      if (!(error instanceof ApiError) || !error.forNow) throw error
-      signal.throwIfAborted()
-      onLost()
-      await wait(tries, signal)
-      signal.throwIfAborted()
+      if (step === 'saving') unlessForNow(error)
+      else unlessRefused(error)
     }
+    onWaiting(step)
+    signal.throwIfAborted()
+    await wait(tries, signal)
+    signal.throwIfAborted()
   }
 }
