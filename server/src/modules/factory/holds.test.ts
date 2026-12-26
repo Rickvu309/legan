@@ -103,7 +103,7 @@ test('when the build that tries meets the limit again, the rest wait for Go on, 
   await s.stops(next, s.inMs(HOUR))
   assert.deepEqual([await s.claim(), await s.waits(rest.slice(2)), await s.openHolds()], [[], ['reset'], 1], 'a later limit is a new hold')
   assert.equal((await s.goOn(id)).status, 200)
-  assert.deepEqual([await s.claim(), await s.openHolds()], [[], 1], 'the ended hold releases nothing more')
+  assert.deepEqual([await s.claim(), await s.openHolds(), await s.waits(rest.slice(2))], [[], 1, ['reset']], 'the ended hold releases nothing more')
 })
 
 for (const [why, resetsIn] of [['has no reset time', null], ['resets in more than six hours', 6 * HOUR + 1]] as const) test(`a limit that ${why} waits for Go on from the start`, async () => {
