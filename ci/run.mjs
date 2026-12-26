@@ -194,7 +194,7 @@ if (mode === 'changed' || mode === 'preflight') {
 } else if (mode === 'all') {
   ciTests = { tests: 'all', why: [] }
   selection = { lanes: since === undefined ? LANES : landedLanes(landedPaths(since)), stories: 'all' }
-  picked = { all: true, reason: 'every push to main and node ci/run.mjs all run every story' }
+  picked = { all: true, reason: 'node ci/run.mjs all runs every story, and so does a push to main that selects the story lanes' }
 } else if (mode.startsWith('stories')) {
   selection = { lanes: ['stories'], stories: mode === 'stories:pages' ? 'pages' : 'all' }
 } else if (mode === 'cli:unit') {
@@ -618,7 +618,7 @@ const skipped = LANES.flatMap(l => {
 })
 const lead = mode === 'changed' || mode === 'preflight' ? 'Skipped for this change' : 'Not run here'
 if (skipped.length) {
-  console.log(`${lead}: ${skipped.join(', ')}. Main runs every lane after merge, but install and windows only when what they check changed.`)
+  console.log(`${lead}: ${skipped.join(', ')}. After a merge, main runs the lanes that the merges since its last green run select.`)
 } else if (!preflight || !ciOnly.length) {
   console.log('Every lane ran.')
 }

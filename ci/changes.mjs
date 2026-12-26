@@ -147,8 +147,7 @@ export function storiesReason(paths) {
 }
 
 export function landedLanes(paths) {
-  const picked = paths ? changes(paths).lanes : OPT_IN_LANES
-  return [...LANES, ...OPT_IN_LANES.filter(lane => picked.includes(lane))]
+  return paths ? changes(paths).lanes : ALL_LANES
 }
 
 export function changes(paths) {
