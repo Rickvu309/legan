@@ -12,7 +12,8 @@ import { agentDocument, agentIssue } from './access.ts'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
 import { computersOf, modelName } from '../../lib/agent/computer.ts'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.ts'
-import { checkingOn, computerList, runFacts, runLine, waitingForComputer, waitingOf, withConfirmation } from './waiting.ts'
+import { runFacts, useWaiting, type Waiting as WaitsFor } from '../../lib/waiting/waiting.ts'
+import { checkingOn, computerList, runLine, waitingForComputer, withConfirmation } from './waiting.ts'
 import type { Line } from './waiting.ts'
 import { limitTitle, resetLine } from './planLimit.ts'
 import { readLine } from './readWords.ts'
@@ -62,8 +63,6 @@ type LooseShown = Omit<Shown, 'id' | 'at'> & Partial<Pick<Shown, 'id' | 'at'>>
 
 type Seg = { key?: string | undefined; run: Run | null; activities: Shown[] }
 
-type Waiting = NonNullable<ReturnType<typeof waitingOf>>
-
 type EndKind = NonNullable<ReturnType<typeof endKind>>
 
 type RunDoc = ReturnType<typeof runDocuments> extends Map<string, (infer D)[]> ? D : never
@@ -84,11 +83,6 @@ export function useSessionOrPending(id: string | null | undefined): Session | nu
   const session = useStore(s => (id ? s.agentSessions.find(x => x.id === id) : null))
   const pending = useStore(s => (id ? pendingOf(s, id) : null))
   return session && caughtUp(session, pending) ? session : pending ? pendingSession(id!, pending) as Session : null
-}
-
-export function useWaiting(session: Pick<Session, 'runs'>) {
-  const agentRuns = useStore(runFacts)
-  return waitingOf(latestRun(session), agentRuns)
 }
 
 export function SessionBadge({ session: stored }: { session: Session }) {
@@ -316,7 +310,7 @@ function Request({ text, via, icon, files }: NonNullable<ReturnType<typeof useRe
   )
 }
 
-function Waiting({ waiting, stated, elsewhere, refused }: { waiting: Waiting; stated: boolean; elsewhere: ReactNode; refused: string | null }) {
+function Waiting({ waiting, stated, elsewhere, refused }: { waiting: WaitsFor; stated: boolean; elsewhere: ReactNode; refused: string | null }) {
   return (
     <Callout tone="pending" icon="server" title={stated ? null : waiting.label} className="ses-callout ses-waiting" role="status">
       {waiting.reason && <p>{waiting.reason}</p>}
@@ -466,7 +460,7 @@ export function useCheckingOn(run: Run | null | undefined) {
   return checkingOn(run, agentRuns, computers)
 }
 
-type RunSaid = { session: string; run: Run | undefined; waiting: Waiting | null; computer: string | null; checking: string | null }
+type RunSaid = { session: string; run: Run | undefined; waiting: WaitsFor | null; computer: string | null; checking: string | null }
 
 const CONFIRM_WITHIN_MS = 1000
 
@@ -525,7 +519,7 @@ const RunWork = memo(function RunWork({ items = [], run = null, live = false, st
   live?: boolean
   stated?: boolean
   fresh?: (key: string) => string
-  waiting?: Waiting | null
+  waiting?: WaitsFor | null
   computer?: string | null
   checking?: string | null
   reply?: string | null | undefined
