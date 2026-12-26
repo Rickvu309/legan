@@ -17,9 +17,10 @@ async function run(job: ConvertJob): Promise<ConvertReply> {
       markdownMod ??= await import('./markdown.ts')
       return { op: 'readReport', result: markdownMod.markdownToBlocks(job.text, { previous: job.previous, ...(job.by !== null && { by: job.by }) }) }
     }
-    case 'writeReport': {
+    case 'writeReports': {
       markdownMod ??= await import('./markdown.ts')
-      return { op: 'writeReport', text: markdownMod.blocksToMarkdown(job.body) }
+      const { blocksToMarkdown } = markdownMod
+      return { op: 'writeReports', texts: job.bodies.map(body => blocksToMarkdown(body)) }
     }
     case 'docx': {
       docxMod ??= await import('./docx.ts')

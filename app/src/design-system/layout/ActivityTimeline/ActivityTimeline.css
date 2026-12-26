@@ -19,7 +19,7 @@
 .actfeed-card-head { --actfeed-line: 18px; display: flex; align-items: flex-start; gap: var(--space-1) var(--space-2); min-width: 0; font-size: var(--text-sm); }
 .actfeed-card-head .actfeed-glyph { width: 18px; height: 18px; margin-block: calc((var(--actfeed-line) - 18px) / 2); background: transparent; box-shadow: none; }
 .actfeed-card-head .actfeed-time { font-size: var(--text-sm); }
-.actfeed-card-head :is(.actfeed-actor, .actfeed-action) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.actfeed-card-head :is(.actfeed-actor, .actfeed-action) { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .actfeed-card-head :is(.actfeed-glyph, .actfeed-time, .actfeed-card-actions) { flex: none; }
 .actfeed-action { color: var(--muted); }
 .actfeed-card-main { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; line-height: var(--actfeed-line); }

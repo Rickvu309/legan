@@ -1650,7 +1650,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (!run) return true
     if (run.mode && !(afresh && run.mode === 'work')) return run.mode !== 'work'
     const rows = await runsBefore(accountId, run.session_id, { last: runId, afresh })
-    const earlier = held ? await Promise.all(rows.map(async row => ({ ...row, inputs: await held.named(row.id, row.inputs ?? []) }))) : rows
+    const earlier = held ? [] : rows
+    if (held) for (const row of rows) earlier.push({ ...row, inputs: await held.named(row.id, row.inputs ?? []) })
     const issue = run.issue_id ? await records.get(accountId, 'issues', run.issue_id) : null
     const projectId = (typeof issue?.data?.['project'] === 'string' ? issue.data['project'] : null) ?? run.project_id
     const project = projectId ? await records.get(accountId, 'projects', projectId) : null
