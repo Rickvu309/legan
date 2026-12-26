@@ -82,7 +82,7 @@ function UsedHub({ use, view }: { use: HubUse; view: UsedView }) {
       {state !== 'refused' && (
         <SettingsSection className="s-section" title="Stop using this hub">
           <SettingsCard flush>
-            <SettingsRow className="pc-row" label={`Open Terminal on ${computer}`} description="This ends its access and deletes its key. Later work that you set to use this hub goes to your own account again. To join again, you need a new code." />
+            <SettingsRow className="pc-row" label={`Open Terminal on ${computer}`} description="This ends its access and deletes its key. New work goes as if you had never chosen this hub. Work that waits for it and open conversations stay until you choose another account for them. To join again, you need a new code." />
             <Command name="Terminal" args="leave" />
           </SettingsCard>
         </SettingsSection>
