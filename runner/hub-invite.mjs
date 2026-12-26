@@ -15,6 +15,7 @@ const LASTS_MS = 24 * 60 * 60_000
 const SLIP_MS = 5 * 60_000
 const DAY_MS = 24 * 60 * 60_000
 const TOLD_DAYS = 31
+const MOST_BEFORE = 5
 const MAX_BODY = 4096
 const WAIT_MS = 5000
 const CODE = /^lgi_([\w-]{43})_([\w-]{1,80})$/
@@ -70,9 +71,8 @@ export function createGuests({ store, unsure = () => false, stranger, accounts, 
   const nameOfHub = () => plain(store.settings().owner ?? '', 60) || null
   const welcomed = ({ id }) => ({ mark: id, name: nameOfHub() })
 
-  function earlierLimited(guests, device) {
-    const limited = new Set(store.limits().map(({ guest }) => guest))
-    const had = guests.filter(({ id }) => limited.has(id)).toReversed()
+  function earlierOf(guests, device) {
+    const had = guests.toReversed()
     return had.find(one => one.device.id === device.id) ?? had.find(one => one.left && !device.tag && !one.device.tag && one.device.user === device.user) ?? null
   }
 
@@ -87,8 +87,12 @@ export function createGuests({ store, unsure = () => false, stranger, accounts, 
     const used = guests.find(({ invite }) => invite === invitation.id)
     if (used) return !used.left && !gone.includes(used.id) && used.hash === hash && isDeepStrictEqual(used.device, device) ? welcomed(used) : null
     if ([...store.callers(), ...store.joined(), ...guests].some(one => one.hash === hash)) return null
-    const guest = { id: `guest_${randomUUID()}`, name: invitation.name, computer: plain(who.name ?? '', 100) || null, hash, device, invite: invitation.id, addedAt: new Date().toISOString() }
-    const earlier = earlierLimited(guests.filter(one => !byCommand(one) && !gone.includes(one.id) && !gone.includes(one.invite)), device)
+    const known = guests.filter(one => !byCommand(one) && !gone.includes(one.id) && !gone.includes(one.invite))
+    const last = earlierOf(known, device)
+    const before = last && [last.id, ...last.before ?? []].slice(0, MOST_BEFORE)
+    const guest = { id: `guest_${randomUUID()}`, name: invitation.name, computer: plain(who.name ?? '', 100) || null, hash, device, invite: invitation.id, addedAt: new Date().toISOString(), ...(before && { before }) }
+    const limited = new Set(store.limits().map(({ guest }) => guest))
+    const earlier = earlierOf(known.filter(({ id }) => limited.has(id)), device)
     if (earlier) store.copyLimit(earlier.id, guest.id, SOON)
     store.changeGuests(now => [...now.map(one => !one.left && !byCommand(one) && one.device.id === device.id ? { ...one, left: guest.addedAt } : one), guest], SOON)
     try {

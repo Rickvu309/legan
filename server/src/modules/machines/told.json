@@ -189,6 +189,7 @@
     "page": "your-computer/hub",
     "says": {
       "id": "a random mark that the hub made for them",
+      "before": "up to five earlier marks of theirs if they joined again",
       "name": "the name you wrote for them",
       "computer": "their computer's name in Tailscale",
       "lastUsedAt": "when they last used the hub",
