@@ -18,7 +18,13 @@ const name = basename(process.argv[1])
 const args = process.argv.slice(2)
 const config = JSON.parse(readFileSync(join(__dirname, 'fake.json'), 'utf8'))
 appendFileSync(config.log, JSON.stringify({ name, args, cwd: process.cwd() }) + '\n')
-const control = (path, body) => fetch(config.control + path, { method: 'POST', body: JSON.stringify(body ?? {}) })
+const { request } = require('node:http')
+const { text } = require('node:stream/consumers')
+const control = (path, body = {}, method = 'POST') => new Promise((resolve, reject) => {
+  const req = request(config.control + path, { method }, res => resolve(text(res)))
+  req.on('error', reject)
+  req.end(method === 'GET' ? undefined : JSON.stringify(body))
+})
 const finish = code => process.exit(code)
 async function main() {
   if (name === 'gh') {
@@ -40,7 +46,7 @@ async function main() {
     }
     if (args.includes('secret') && args.includes('list')) {
       if (config.secretListFails) return finish(1)
-      process.stdout.write(await (await control('/secrets')).text())
+      process.stdout.write(await control('/secrets'))
       return finish(0)
     }
     if (args.includes('secret')) {
@@ -102,14 +108,13 @@ async function main() {
     }
     if (args[0] === 'deployment' && args[1] === 'list') {
       if (config.railwayListFails) return finish(1)
-      const res = await fetch(config.control + '/deployments')
-      process.stdout.write(await res.text())
+      process.stdout.write(await control('/deployments', null, 'GET'))
       return finish(0)
     }
     if (args[0] === 'api') {
       const id = args[args.indexOf('--var') + 1].split('=')[1]
       const res = await control(args[1].includes('deploymentRollback') ? '/rollback' : '/deployment', { id })
-      const answer = await res.json()
+      const answer = JSON.parse(res)
       process.stdout.write(JSON.stringify(answer, null, 2))
       return finish(answer.errors ? 1 : 0)
     }
