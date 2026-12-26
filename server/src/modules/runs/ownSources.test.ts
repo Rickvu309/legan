@@ -33,7 +33,8 @@ const startOn = (s: Awaited<ReturnType<typeof bench>>) => {
     return row
   }
   const jobs = async (...given: Parameters<typeof report>) => (await report(...given)).flatMap(c => (c.type === 'run' ? [c.run] : []))
-  return { ...s, rows, report, only, jobs }
+  const late = async (on: Paired, id: string, leaseToken: string) => (await s.report(on.token, id, leaseToken, [{ seq: 1, type: 'started', sessionId: 'agent-session-1' }, { seq: 2, ...GONE }])).status
+  return { ...s, rows, report, only, jobs, late }
 }
 
 test('a reported source is shown with its name and host, one that can’t be read is left out, and a poll without the field changes nothing', async () => {
@@ -254,6 +255,49 @@ test('a refused key stops the source until the key is changed, and the sign-in g
   assert.deepEqual((await s.jobs(desk, [KEY])).map(({ id }) => id), [usual.id])
   assert.deepEqual((await s.jobs(desk, [{ ...KEY, rev: 2 }])).map(({ id }) => id), [waiting.id])
   assert.equal((await s.only()).state, 'ready')
+})
+
+const handedOutAgain = async () => {
+  const s = await start()
+  const desk = await s.computer('Desk')
+  await s.report(desk, [KEY])
+  const { source } = await s.only()
+  const { id } = await s.start({ pick: { source } })
+  const [first] = await s.jobs(desk, [KEY])
+  s.platform.clock.advance(60_000)
+  const changed = { ...KEY, rev: 2 }
+  const [second] = await s.jobs(desk, [changed])
+  assert.ok(first && second)
+  assert.deepEqual([first.id, second.id, first.leaseToken === second.leaseToken], [id, id, false])
+  return { ...s, desk, id, first, second, changed }
+}
+
+test('a job that is handed out again keeps the version of the key it was given last', async () => {
+  const s = await handedOutAgain()
+  await s.finish(s.desk, s.id, s.second.leaseToken, GONE)
+  assert.equal((await s.only()).state, 'key_refused')
+  const waiting = await s.start({ pick: { source: (await s.only()).source } })
+  assert.match(waiting.queuedReason ?? '', /“My gateway” refused its key/)
+  assert.deepEqual(await s.jobs(s.desk, [s.changed]), [])
+})
+
+test('a refusal counts for the version of the key that the job was given', async () => {
+  const s = await handedOutAgain()
+  assert.notEqual(await s.late(s.desk, s.id, s.first.leaseToken), 200)
+  assert.deepEqual([(await s.only()).state, (await s.run(s.id)).state], ['ready', 'running'])
+})
+
+test('a job on a sign-in keeps the account that it was first handed out for when it is handed out again', async () => {
+  const s = await start()
+  const desk = await s.computer('Desk')
+  const run = await s.start()
+  const signIn = async () => (await s.platform.db.query<{ sign_in: string | null }>('select sign_in from runs_runs where id = $1', [run.id])).rows[0]?.sign_in
+  assert.equal((await s.jobs(desk, []))[0]?.id, run.id)
+  const first = await signIn()
+  assert.ok(first)
+  s.platform.clock.advance(60_000)
+  assert.equal((await s.jobs(desk, []))[0]?.id, run.id)
+  assert.equal(await signIn(), first)
 })
 
 test('company settings, an older Legan and the switch on the page each stop a source', async () => {
