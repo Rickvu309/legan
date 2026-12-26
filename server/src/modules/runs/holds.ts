@@ -11,6 +11,7 @@ export type Holds = ReadonlyMap<RunId, Waiting | null>
 const LIMITED_FOR_MS = 10 * 60_000
 const ANSWER_MS = 2000
 const SAID_EVERY_MS = 60_000
+const REST_MS = 10_000
 const NONE: Holds = new Map()
 
 type Build = { id: RunId; work: Extract<WorkSpec, { action: 'build' }> }
@@ -55,18 +56,27 @@ const buildOf = ({ id, work }: Build): WaitingBuild => ({ run: id, order: work.o
 
 export function createHolds({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>, rules: { buildHold: BuildHold | null }) {
   const saidAt = new Map<AccountId, number>()
+  const failedAt = new Map<AccountId, number>()
+
+  const isWithin = (at: number, ms: number): boolean => Math.abs(clock.now().getTime() - at) < ms
+
+  function rests(accountId: AccountId): boolean {
+    for (const [account, at] of failedAt) if (!isWithin(at, REST_MS)) failedAt.delete(account)
+    return failedAt.has(accountId)
+  }
 
   function say(accountId: AccountId, builds: number, error: unknown) {
-    const now = clock.now().getTime()
-    for (const [account, at] of saidAt) if (now - at >= SAID_EVERY_MS) saidAt.delete(account)
+    for (const [account, at] of saidAt) if (!isWithin(at, SAID_EVERY_MS)) saidAt.delete(account)
     if (saidAt.has(accountId)) return
-    saidAt.set(accountId, now)
+    saidAt.set(accountId, clock.now().getTime())
     log.warn('runs.build_hold_failed', { accountId, builds, error })
   }
 
   async function ask(tx: Tx, accountId: AccountId, hold: BuildHold): Promise<Holds> {
     const waiting = (await tx.query<Build>(WAITING, [accountId])).rows.map(buildOf)
     if (!waiting.length) return NONE
+    const unanswered = new Map(waiting.map(({ run }) => [run, null]))
+    if (rests(accountId)) return unanswered
     await tx.query('savepoint build_hold')
     try {
       const held = await inTime(tx, async q => {
@@ -78,8 +88,9 @@ export function createHolds({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
         return text === undefined ? [] : [[run, { cause: 'plan_limit', text }]]
       }))
     } catch (error) {
+      failedAt.set(accountId, clock.now().getTime())
       say(accountId, waiting.length, error)
-      return new Map(waiting.map(({ run }) => [run, null]))
+      return unanswered
     } finally {
       await tx.query('rollback to savepoint build_hold')
     }

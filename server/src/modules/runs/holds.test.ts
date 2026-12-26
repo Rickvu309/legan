@@ -9,6 +9,7 @@ const SAID = 'Waiting for your plan. It resets at 14:00 UTC.'
 const OFFLINE_MS = 61_000
 const LIMIT_MS = 2000
 const SLACK_MS = 2500
+const REST_MS = 10_000
 
 type Asked = Parameters<BuildHold>[2]
 
@@ -48,6 +49,15 @@ const holding = async () => {
     return seen
   }
   return { ...s, laptop, source, build, held, asked, hold, taken, ids, said, statements }
+}
+
+const workspaceBeside = async (s: Awaited<ReturnType<typeof holding>>) => {
+  const other = await s.beside()
+  const desk = await other.computer('Desk')
+  const { id: source } = await other.keyOf(desk, 'claude')
+  const { id } = await other.start({ sessionId: 'wo-1', machineId: desk.machineId, work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, from: null, account: source, proxy: null } as WorkSpec })
+  const ids = async () => (await other.poll(desk)).flatMap(command => (command.type === 'run' ? [command.run.id] : []))
+  return { other, id, ids }
 }
 
 test('without a question every build is taken as before, with not one query more', async () => {
@@ -170,7 +180,49 @@ for (const [kind, fails] of [
   await s.ids([other.id])
   assert.equal(failures(), 2, 'one line a minute')
   s.hold()
+  s.platform.clock.advance(REST_MS)
   assert.deepEqual(await s.ids([other.id]), [build.id])
+})
+
+test('after a question that failed, the next one of that workspace comes ten seconds later', async () => {
+  const s = await holding()
+  const beside = await workspaceBeside(s)
+  const asked = { here: 0, beside: 0 }
+  let isBroken = true
+  s.runs.buildHold(async (_q, accountId) => {
+    asked[accountId === s.person.accountId ? 'here' : 'beside']++
+    if (isBroken && accountId === s.person.accountId) throw new Error('No answer.')
+    return new Map()
+  })
+  const [first, build] = [await s.start(), await s.build()]
+  asked.here = 0
+  s.platform.clock.advance(REST_MS)
+  const [given] = await s.taken()
+  assert.equal(given?.id, first.id)
+  assert.equal(asked.here, 1)
+  await s.finish(s.laptop, given.id, given.leaseToken)
+  const second = await s.start()
+  isBroken = false
+  s.platform.clock.advance(REST_MS - 5000 - 1)
+  const seen = await s.statements(async () => { assert.deepEqual(await s.ids(), [second.id]) })
+  await s.settled()
+  assert.equal(asked.here, 1)
+  assert.equal(seen.filter(sql => sql === LIMITED || /build_hold|statement_timeout/.test(sql)).length, 0)
+  assert.deepEqual(await beside.ids(), [beside.id])
+  assert.ok(asked.beside > 0)
+  s.platform.clock.advance(1)
+  assert.deepEqual(await s.ids([second.id]), [build.id])
+  assert.equal(asked.here, 2)
+})
+
+test('a computer that waits for work gets a build soon after the question answers again', async () => {
+  const s = await holding()
+  s.runs.buildHold(async () => { throw new Error('No answer.') })
+  const { id } = await s.build()
+  const { commands } = await s.heldPoll(20_000, s.laptop.token, [], AGENTS, { ...RUNNER, accounts: [account('claude', MARK), account('codex', null)] })
+  s.hold()
+  s.platform.clock.advance(REST_MS)
+  assert.deepEqual((await commands).flatMap(command => (command.type === 'run' ? [command.run.id] : [])), [id])
 })
 
 test('a question that is over can not use the transaction of the request any more', async () => {
@@ -195,13 +247,7 @@ const NO_ANSWER: readonly [string, BuildHold][] = [
 
 for (const [kind, fails] of NO_ANSWER) test(`the sweep goes on with the other workspaces when the question of one ${kind}`, async () => {
   const s = await holding()
-  const beside = await Promise.all([1, 2].map(async () => {
-    const other = await s.beside()
-    const desk = await other.computer('Desk')
-    const { id: source } = await other.keyOf(desk, 'claude')
-    const run = await other.start({ sessionId: 'wo-1', machineId: desk.machineId, work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, from: null, account: source, proxy: null } as WorkSpec })
-    return { other, id: run.id }
-  }))
+  const beside = [await workspaceBeside(s), await workspaceBeside(s)]
   await s.build()
   s.runs.buildHold(async (q, accountId, builds) => accountId === s.person.accountId ? fails(q, accountId, builds) : new Map(builds.waiting.map(({ run }) => [run, SAID])))
   const began = performance.now()
