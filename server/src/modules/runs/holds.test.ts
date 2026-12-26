@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { QueuedCause, WorkSpec } from '../../../../shared/index.ts'
-import type { RunId } from '../../platform/index.ts'
+import type { AccountId, RunId } from '../../platform/index.ts'
 import { LIMITED, type BuildHold } from './holds.ts'
 import { LOCK_ORDER } from './testing/locks.ts'
 import { AGENTS, account, bench, MARK, REPO, RUNNER, type Paired } from './testing/router.ts'
@@ -26,7 +26,8 @@ const holding = async () => {
   }
   const held = new Set<string>()
   const asked: Asked[] = []
-  const hold = () => s.runs.buildHold(async (_tx, _accountId, builds) => {
+  const ask = (question: BuildHold, ...others: AccountId[]) => s.runs.buildHold(question, new Set([s.person.accountId, ...others]))
+  const hold = () => ask(async (_tx, _accountId, builds) => {
     asked.push(builds)
     return new Map(builds.waiting.filter(({ run }) => held.has(run)).map(({ run }) => [run, SAID]))
   })
@@ -49,7 +50,7 @@ const holding = async () => {
     }
     return seen
   }
-  return { ...s, laptop, source, build, held, asked, hold, taken, ids, said, statements }
+  return { ...s, laptop, source, build, held, asked, ask, hold, taken, ids, said, statements }
 }
 
 const workspaceBeside = async (s: Awaited<ReturnType<typeof holding>>) => {
@@ -77,6 +78,23 @@ test('without a question every build is taken as before, with not one query more
   assert.equal(without?.own, 0)
   assert.ok(asking && asking.own > 0, 'the look finds the queries of a question')
   assert.equal(asking.seen.length - without.seen.length, 4)
+})
+
+test('a workspace nobody asks about has its builds taken with not one query more, also while the question of another one fails', async () => {
+  const seen = []
+  for (const asks of [false, true]) {
+    const s = await holding()
+    const beside = await workspaceBeside(s)
+    if (asks) {
+      s.ask(async () => { throw new Error('No answer.') })
+      await s.build()
+      assert.deepEqual(await s.ids(), [])
+    }
+    const sent = await s.statements(async () => { assert.deepEqual(await beside.ids(), [beside.id]) })
+    assert.equal((await beside.other.run(beside.id)).queuedReason, null)
+    seen.push(sent)
+  }
+  assert.deepEqual(seen[1], seen[0])
 })
 
 test('a held build stays queued with its reason, takes no place, and nobody waits behind it', async () => {
@@ -167,7 +185,7 @@ for (const [kind, fails] of [
   const [held, build, other] = [await s.build(), await s.build(), await s.start()]
   s.held.add(held.id)
   await s.settled()
-  s.runs.buildHold(fails)
+  s.ask(fails)
   const began = performance.now()
   assert.deepEqual(await s.ids(), [other.id])
   const took = performance.now() - began
@@ -190,11 +208,11 @@ test('after a question that failed, the next one of that workspace comes ten sec
   const beside = await workspaceBeside(s)
   const asked = { here: 0, beside: 0 }
   let isBroken = true
-  s.runs.buildHold(async (_q, accountId) => {
+  s.ask(async (_q, accountId) => {
     asked[accountId === s.person.accountId ? 'here' : 'beside']++
     if (isBroken && accountId === s.person.accountId) throw new Error('No answer.')
     return new Map()
-  })
+  }, beside.other.person.accountId)
   const [first, build] = [await s.start(), await s.build()]
   asked.here = 0
   s.platform.clock.advance(REST_MS)
@@ -218,7 +236,7 @@ test('after a question that failed, the next one of that workspace comes ten sec
 
 test('a computer that waits for work gets a build soon after the question answers again', async () => {
   const s = await holding()
-  s.runs.buildHold(async () => { throw new Error('No answer.') })
+  s.ask(async () => { throw new Error('No answer.') })
   const { id } = await s.build()
   const { commands } = await s.heldPoll(20_000, s.laptop.token, [], AGENTS, { ...RUNNER, accounts: [account('claude', MARK), account('codex', null)] })
   s.hold()
@@ -250,7 +268,7 @@ test('a request asks once, before it takes anything, also when it looks again fo
     }
   }
   const openThen: number[] = []
-  s.runs.buildHold(async () => {
+  s.ask(async () => {
     openThen.push(open)
     return new Map([[held.id, SAID]])
   })
@@ -264,7 +282,7 @@ test('a request asks once, before it takes anything, also when it looks again fo
 test('a build that is queued after the question waits for the next look', async () => {
   const s = await holding()
   const late: RunId[] = []
-  s.runs.buildHold(async () => {
+  s.ask(async () => {
     if (!late.length) late.push((await s.build()).id)
     return new Map()
   })
@@ -298,7 +316,7 @@ test('a job queued behind builds that are held, but not yet said so, stops waiti
 test('a question that is over can not use the transaction of the request any more', async () => {
   const s = await holding()
   const kept: Parameters<BuildHold>[0][] = []
-  s.runs.buildHold(async q => {
+  s.ask(async q => {
     kept.push(q)
     return new Map()
   })
@@ -319,7 +337,7 @@ for (const [kind, fails] of NO_ANSWER) test(`the sweep goes on with the other wo
   const s = await holding()
   const beside = [await workspaceBeside(s), await workspaceBeside(s)]
   await s.build()
-  s.runs.buildHold(async (q, accountId, builds) => accountId === s.person.accountId ? fails(q, accountId, builds) : new Map(builds.waiting.map(({ run }) => [run, SAID])))
+  s.ask(async (q, accountId, builds) => accountId === s.person.accountId ? fails(q, accountId, builds) : new Map(builds.waiting.map(({ run }) => [run, SAID])), ...beside.map(({ other }) => other.person.accountId))
   const began = performance.now()
   for (let i = 0; i < 5; i++) await s.runs.sweep()
   assert.ok(performance.now() - began < LIMIT_MS + SLACK_MS)

@@ -6,6 +6,8 @@ export type WaitingBuild = { run: RunId; order: string; attempt: number; account
 export type LimitedBuild = WaitingBuild & { endedAt: Date; resetsAt: string | null }
 export type BuildHold = (q: Queryable, accountId: AccountId, builds: { waiting: readonly WaitingBuild[]; limited: readonly LimitedBuild[] }) => Promise<ReadonlyMap<RunId, string>>
 
+export type HeldFor = { ask: BuildHold; accounts: ReadonlySet<AccountId> }
+
 export type Holds = ReadonlyMap<RunId, Waiting | null>
 export type Answer = { held: Holds; asked: ReadonlySet<RunId> | null }
 
@@ -59,7 +61,7 @@ async function inTime<T>(tx: Tx, ask: (q: Queryable) => Promise<T>): Promise<T> 
 
 const buildOf = ({ id, work }: Build): WaitingBuild => ({ run: id, order: work.order, attempt: work.attempt, account: work.account })
 
-export function createHolds({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>, rules: { buildHold: BuildHold | null }) {
+export function createHolds({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>, rules: { buildHold: HeldFor | null }) {
   const saidAt = new Map<AccountId, number>()
   const failedAt = new Map<AccountId, number>()
 
@@ -79,7 +81,7 @@ export function createHolds({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
 
   async function ask(accountId: AccountId): Promise<Answer> {
     const hold = rules.buildHold
-    if (!hold) return NO_QUESTION
+    if (!hold?.accounts.has(accountId)) return NO_QUESTION
     const waiting = (await db.query<Build>(WAITING, [accountId])).rows.map(buildOf)
     const asked = new Set(waiting.map(({ run }) => run))
     if (!waiting.length) return { held: new Map(), asked }
@@ -90,7 +92,7 @@ export function createHolds({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
         await tx.query('set transaction read only')
         return inTime(tx, async q => {
           const { rows } = await q.query<Build & { ended_at: Date; resets_at: string | null }>(LIMITED, [accountId, new Date(clock.now().getTime() - LIMITED_FOR_MS)])
-          return hold(q, accountId, { waiting, limited: rows.map(row => ({ ...buildOf(row), endedAt: row.ended_at, resetsAt: row.resets_at })) })
+          return hold.ask(q, accountId, { waiting, limited: rows.map(row => ({ ...buildOf(row), endedAt: row.ended_at, resetsAt: row.resets_at })) })
         })
       })
       return { held: new Map(waiting.flatMap(({ run }) => {
