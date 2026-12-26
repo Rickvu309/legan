@@ -1,0 +1,12 @@
+{
+  "format": ["1"],
+  "stores": ["one", "changes", "documents"],
+  "drafts": ["issueDrafts", "composerDrafts"],
+  "ops": ["put", "patch"],
+  "fields": ["id", "turn", "at", "op", "collection", "record", "data", "from", "own", "ask", "rev", "follow", "gone", "said"],
+  "asks": ["changed", "taken", "gone", "refused", "old"],
+  "what": ["comment", "edit"],
+  "why": ["long", "deleted", "other"],
+  "document": ["requestId", "baseRev", "content", "base", "conflict", "at"],
+  "content": ["body", "slides", "title"]
+}
