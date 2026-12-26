@@ -20,7 +20,7 @@ import { saveDraft } from './drafts.ts'
 import { SessionActivities, SessionBody } from './SessionView.tsx'
 import { openAgentPanel } from './AgentPanel.tsx'
 import { applyEvent } from '../../lib/agent/agentSession.ts'
-import { expectMotion, expectNoEntranceOnLoad, expectNoReplay, watchEntrances } from '../../design-system/testing/motion.ts'
+import { expectMotion, expectNoEntranceOnLoad, expectNoReplay, settled, watchEntrances } from '../../design-system/testing/motion.ts'
 
 const leadLine = (text: string | RegExp) => (_: string, el: Element | null) => !!el?.classList?.contains('ws-review-lead-wide') && (typeof text === 'string' ? el!.textContent === text : text.test(el!.textContent))
 const leadState = (lead: HTMLElement) => {
@@ -2203,14 +2203,16 @@ export const SessionResultNotSaved = notKeptStory('Session result not saved', as
 const WHY_FILE = 'BienBanNghiemThuThangMayToaNhaPhiaBacHarborPointBanCuoiCungDaKyVaDongDauGuiKhachHang20261224v12.json'
 const WHY_TITLE = 'Công văn đề nghị Sở Kế hoạch và Đầu tư gia hạn giấy chứng nhận đăng ký doanh nghiệp'
 
+const sayNotApplied = () => update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, activities: [...x.activities, {
+  id: 'run-story-2-document', runId: 'run-story-2', at: ago(26), type: 'response', about: 'result', attach: [{ fileId: 'file_why', name: WHY_FILE }],
+  body: `Legan’s changes to “${WHY_TITLE}” were not applied, because deck.json has a problem:\n- slide 3: columns must hold exactly two columns, not 0\nAsk Legan to fix deck.json, or make the change yourself. The file is attached.`,
+}] } : x) }))
+
 export const SessionResultNotApplied: Story = {
   ...page('/workbench', {
     setup: () => {
       const to = codeSession({ runs: 2 })
-      update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, activities: [...x.activities, {
-        id: 'run-story-2-document', runId: 'run-story-2', at: ago(26), type: 'response', about: 'result', attach: [{ fileId: 'file_why', name: WHY_FILE }],
-        body: `Legan’s changes to “${WHY_TITLE}” were not applied, because deck.json has a problem:\n- slide 3: columns must hold exactly two columns, not 0\nAsk Legan to fix deck.json, or make the change yourself. The file is attached.`,
-      }] } : x) }))
+      sayNotApplied()
       return to
     },
   }),
@@ -2231,6 +2233,35 @@ export const SessionResultNotAppliedAt390: Story = {
     await expect(why.previousElementSibling).toHaveTextContent('The memo has a Risks section now')
     await expect(chip.getBoundingClientRect().right).toBeLessThanOrEqual(why.getBoundingClientRect().right + 1)
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+}
+
+const openedSession = (canvasElement: HTMLElement) => waitFor(() => {
+  const column = canvasElement.querySelector('.as-ses-col')
+  expect(column?.querySelector('.ses-files')).toBeTruthy()
+  return column!
+})
+
+export const SessionReasonArrives: Story = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2 }) }),
+  name: 'Session’s reason slides in once, and nothing moves when the session is opened again',
+  beforeEach: holdFolder('Land rights memo.md'),
+  play: async ({ canvasElement }) => {
+    const column = await openedSession(canvasElement)
+    await settled(column, { subtree: true })
+    const reasonIn = (root: Element) => root.querySelector('.ses-response:has(.ses-file-list)')
+    const watch = watchEntrances(column)
+    sayNotApplied()
+    await waitFor(() => expect(watch.entered).toHaveLength(1))
+    await new Promise(ok => setTimeout(ok, 250))
+    watch.stop()
+    await expect(watch.entered).toEqual([reasonIn(column)])
+    navigate('/inbox')
+    await waitFor(() => expect(column.isConnected).toBe(false))
+    navigate('/workbench/story-theme')
+    const again = await openedSession(canvasElement)
+    await expect(reasonIn(again)).toHaveTextContent(WHY_TITLE)
+    await expectNoEntranceOnLoad(again)
   },
 }
 
