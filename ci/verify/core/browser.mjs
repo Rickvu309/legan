@@ -5,10 +5,15 @@ import { join } from 'node:path'
 import { CHROME_ARGS, chromeStopper, findChrome } from '../../../app/scripts/chrome.mjs'
 import { countRequests } from '../../ops/release/budget.mjs'
 import { heavySlot } from '../../../app/scripts/heavy-slot.mjs'
+import { addressesOf, nameOf, readList } from '../../products.mjs'
 import { cookiesOf, FAMILY_COOKIE, SESSION_COOKIE } from './session.mjs'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
-const familyDomain = origin => new URL(origin).hostname.replace(/^(task|factory)\./, '')
+const APP_NAMES = new Set(readList(join(import.meta.dirname, '../../..')).products.flatMap(addressesOf).map(nameOf))
+const familyDomain = origin => {
+  const { hostname } = new URL(origin)
+  return APP_NAMES.has(nameOf(origin)) ? hostname.slice(hostname.indexOf('.') + 1) : hostname
+}
 const SIGNED_OUT_COOKIE = '__Host-legan_signed_out'
 
 const KEYS = {
