@@ -3,10 +3,12 @@ export type Refusal = { code: string; retryAfter?: number }
 export const UNREACHABLE = 'Legan can’t be reached right now. Check your connection, then try again.'
 
 export const COPY = {
-  emailTitle: 'Login to Legan',
+  emailTitle: 'Log in to Legan',
   signupTitle: 'Create your account',
   emailLead: (product: string) => `You’ll continue to ${product}.`,
   mayBeLeft: 'Some unsent work may still be in this browser.',
+  codeHelp: 'Check your spam folder or resend the code. Only the latest email works, for 10 minutes.',
+  remembers: 'This browser remembers how you last signed in.',
   slugHint: '3 to 32 lowercase letters, numbers or hyphens.',
   emailMissing: 'Enter your email address.',
   emailInvalid: 'Enter a valid email address.',

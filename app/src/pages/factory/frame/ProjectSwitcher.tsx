@@ -21,7 +21,7 @@ export function ProjectSwitcher({ project, module }: { project: Project; module:
           menu.toggle()
         }}>{project.name}</SidebarItem>
       {menu.open && (
-        <Menu anchor={menu.anchor} onClose={menu.close} width={302} className="fac-projects" label="Projects" search placeholder="Find a project…"
+        <Menu anchor={menu.anchor} onClose={menu.close} width={302} className="fac-projects fac-whole-names" label="Projects" search placeholder="Find a project…"
           header={(
             <div className="fac-projects-of">
               <span><b>{workspace}</b><small>{members === 1 ? '1 member' : `${members} members`}</small></span>

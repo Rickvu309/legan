@@ -175,7 +175,7 @@ To roll back, run `npx --yes wrangler@4.173.1 rollback` in `app/`.
 
 ## Open or close a page of the site
 
-Every deploy of `legan.app` ships what is on `main`, so a page that is not ready is held. `PUBLISHED` in `site/scripts/published.mjs` has one line per group of pages. `home` is the new home page, at `/` and `/home`; while it is held, `/` is the present page. `legal` is `/privacy` and `/terms`.
+Every deploy of `legan.app` ships what is on `main`, so a page that is not ready is held. `PUBLISHED` in `site/scripts/published.mjs` has one line per group of pages. `home` is the new home page, at `/` and `/home`; while it is held, `/` is the present page. `legal` is `/privacy` and `/terms`. `products` is the page of each product, at `/office`, `/factory`, `/router` and `/bot`; while it is held, the home page links to Docs for each product.
 
 - To open a page, change its line to `true` in a pull request, land it, and deploy. The footer links, the links under the sign-in form and the sitemap follow the same line. Release the Lab again after that, because its footer has the links too.
 - Before you open `home`, run `node site/scripts/outside.mjs`. It asks every outside address the page links to, and names each one that does not answer 200.

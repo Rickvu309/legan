@@ -1,4 +1,5 @@
 import type { Computer, MachineRepository } from '../../../../../shared/index.ts'
+import { byText } from '../kit/byText.ts'
 import { useFleet } from '../kit/fleet.ts'
 import { repositoryName } from '../kit/repository.ts'
 
@@ -14,7 +15,7 @@ export function repositoriesOn(computers: readonly WithRepositories[]): Reposito
       found.set(repo.key, { ...choice, computers: [...choice.computers, name] })
     }
   }
-  return [...found.values()].toSorted((a, b) => a.name.localeCompare(b.name))
+  return [...found.values()].toSorted((a, b) => byText(a.name, b.name))
 }
 
 export function useRepositories(chosen: string | null): RepositoryChoice[] {

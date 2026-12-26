@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { PullRequest, WorkOrderGrouping, WorkOrderSort } from '../../../../../shared/index.ts'
-import { Avatar, Button, CellText, Icon, PriorityIcon, Tag, Tooltip, priorityLabel, useCut, useRowStop, type RecordTableColumn } from '../../../design-system/index.ts'
+import { Avatar, Button, CellText, Icon, PriorityIcon, Tag, Tooltip, priorityLabel, useCut, useRowAlone, useRowStop, type RecordTableColumn } from '../../../design-system/index.ts'
 import { asksYou } from '../home/home.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText } from '../kit/kinds.ts'
@@ -73,6 +73,7 @@ function Why({ children }: { children: string }) {
 }
 
 function NameCell({ row, folds }: { row: OrderRow; folds: Folds }) {
+  const alone = useRowAlone()
   const blockers = row.order.line ? [] : row.waitsFor.map(blockerWords)
   return (
     <>
@@ -88,6 +89,7 @@ function NameCell({ row, folds }: { row: OrderRow; folds: Folds }) {
           <span className="ot-key">{row.key}</span>
         </span>
       )}>{row.name || 'Untitled'}</CellText>
+      {alone && <span className="ot-stage-under">{row.short === row.words ? row.words : <><span aria-hidden="true">{row.short}</span><span className="sr-only">{row.words}</span></>}</span>}
       {row.why && <span className="ot-why-under">{row.why}</span>}
     </>
   )
@@ -102,13 +104,14 @@ const StageCell = ({ row }: { row: OrderRow }) => (
 )
 
 function LabelsCell({ ids, facts }: { ids: readonly string[]; facts: OrderFacts }) {
+  const [name, cut] = useCut<HTMLSpanElement>()
   const own = facts.labels.filter(one => ids.includes(one.id))
   if (!own.length) return <Quiet>None</Quiet>
   return (
-    <Tooltip label={own.length > 1 ? own.map(one => one.name).join(', ') : ''}>
+    <Tooltip label={cut || own.length > 1 ? own.map(one => one.name).join(', ') : ''}>
       <span className="ot-labels">
         <span className="wo-dot" style={{ background: own[0]!.color }} />
-        <span className="ot-cut">{own[0]!.name}</span>
+        <span ref={name} className="ot-cut">{own[0]!.name}</span>
         {own.length > 1 && <span className="ot-more"><span aria-hidden="true">+{own.length - 1}</span><span className="sr-only">, {own.slice(1).map(one => one.name).join(', ')}</span></span>}
       </span>
     </Tooltip>
