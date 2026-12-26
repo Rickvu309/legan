@@ -77,6 +77,7 @@ export type HubPlaces = {
   places(q: Queryable, accountId: AccountId, computers: readonly Computer[]): Promise<SourcePlace[]>
   others(q: Queryable, accountId: AccountId): Promise<OthersHubs>
   hold(tx: Tx, accountId: AccountId, machineId: MachineId): Promise<HeldHub | null>
+  holdAll(tx: Tx, accountId: AccountId): Promise<void>
 }
 
 const limitedAt = (now: Date) => (use: UseRow): UseRow => ({ ...use, limited: use.limited && Date.parse(use.limited.until) > now.getTime() ? use.limited : null })
@@ -100,5 +101,10 @@ export const createHubPlaces = (open: (accountId: AccountId) => boolean, clock: 
     if (join) return { join: join.id, name: join.name, hub: join.hub }
     const [use] = await usesOf(tx, accountId, machineId, 'for share')
     return use && use.state !== 'refused' ? { join: use.mark, name: use.name ?? SOMEBODY, hub: use.mark, guest: true } : null
+  },
+  async holdAll(tx, accountId) {
+    if (!open(accountId)) return
+    await joinsOf(tx, accountId, null, 'for share of j')
+    await usesOf(tx, accountId, null, 'for share')
   },
 })
