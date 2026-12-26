@@ -84,10 +84,11 @@ async function pair(home, code, { server, name }) {
     const gone = previousToken && sameAccount === false
     let cleared = null
     try {
-      if (sameAccount !== true) cleared = await startEmpty(home)
+      if (sameAccount !== true) cleared = await unlessEnded(signal => startEmpty(home, signal))
     } catch (error) {
+      if (error instanceof Ended) return await giveBack(createApi({ server: api.origin, token }), stillHere(true, gone))
       print(`This computer is not connected to the new account, because Legan couldn’t clear what it had before.${stillHere(error.kept, gone)} ${error.kept ?? error.message}\nAfter that, copy a fresh command from Legan (Router) and run it.`)
-      await createApi({ server: api.origin, token }).forget().catch(() => print('Legan may already list this computer in the new account. Remove it there (Router).'))
+      await createApi({ server: api.origin, token }).forget().catch(() => print(STILL_LISTED))
       return 1
     }
     home.writeConfig({ server: api.origin, machineId, name, token })
@@ -111,7 +112,33 @@ function stillHere(kept, gone) {
   return lost && ` ${lost[0].toUpperCase()}${lost.slice(1)}`
 }
 
-async function startEmpty(home) {
+const STILL_LISTED = 'Legan may already list this computer in the new account. Remove it there (Router).'
+const ENDINGS = ['SIGINT', 'SIGTERM', 'SIGHUP']
+
+class Ended extends Error {}
+
+async function unlessEnded(work) {
+  const ending = new AbortController()
+  const ended = Promise.withResolvers()
+  const end = () => {
+    ending.abort(new Ended())
+    ended.reject(ending.signal.reason)
+  }
+  for (const name of ENDINGS) process.on(name, end)
+  try {
+    return await Promise.race([work(ending.signal), ended.promise])
+  } finally {
+    for (const name of ENDINGS) process.off(name, end)
+  }
+}
+
+async function giveBack(api, kept) {
+  const left = await api.forget().then(() => '', () => `\n${STILL_LISTED}`)
+  print(`Stopped. This computer is not connected to the new account.${kept} A hub on it may have stopped. To connect this computer, copy a fresh command from Legan (Router) and run it.${left}`)
+  process.exit(1)
+}
+
+async function startEmpty(home, signal) {
   const sharing = proxySwitch(home)
   const store = hubStore(home)
   const hub = store.exists()
@@ -125,7 +152,7 @@ async function startEmpty(home) {
   ].filter(Boolean)
   await hubServiceOf(home, store).canTurnOff()
   if (await isStill(store.live() ?? undefined)) print('The hub on this computer is stopping. Open answers have up to 30 seconds to finish.')
-  await removeHub(home)
+  await removeHub(home, { signal })
   rmSync(home.repos, { force: true })
   rmSync(home.sourceList, { force: true })
   if (sharing.on()) sharing.turn(false)

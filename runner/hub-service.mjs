@@ -312,10 +312,11 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
   }
 }
 
-export async function removeHub(home, options) {
+export async function removeHub(home, { signal, ...options } = {}) {
   const store = hubStore(home)
   const had = store.exists()
   await hubServiceOf(home, store, options).remove()
+  signal?.throwIfAborted()
   removeFiles(home.home, /^(?:hub\.log(?:\.1)?|hub-use\.json(?:\.\d+\.tmp)?)$/)
   store.remove()
   return had
