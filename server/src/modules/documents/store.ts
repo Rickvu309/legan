@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { VersionChecks } from '../../../../shared/index.ts'
-import { HttpError, type AccountId, type Platform, type Queryable, type Row, type Tx } from '../../platform/index.ts'
+import { HttpError, whole, type AccountId, type Platform, type Queryable, type Row, type Tx } from '../../platform/index.ts'
 import type { DeckFile } from '../decks/index.ts'
 import type { Origin, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { parseDeck, parseDocumentBody, type DocumentBody, type Problem, type Slide } from './model.ts'
@@ -160,7 +160,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
       if (again) return again
       const doc = await read(accountId, documentId, { tx })
       if (!doc || doc.kind !== before.kind) throw notFound()
-      const title = input.title?.trim() || undefined
+      const title = whole(input.title)?.trim() || undefined
       const stale = async (rev: number): Promise<SaveResult> => {
         const version = await versions.add(tx, accountId, documentId, { kind: doc.kind, reason: 'conflict', by, rev: input.baseRev, title: title ?? doc.title, content: checked.content, outside: doc.outside })
         return { status: 'conflict', rev, version }

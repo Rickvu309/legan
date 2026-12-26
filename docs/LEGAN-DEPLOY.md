@@ -9,9 +9,10 @@ Use `node ci/ops.mjs status`, `deploy`, `move`, `restart`, `rollback`, `backup`,
 | Railway project | `legan`, id `47929477-d4e1-42a9-98ef-73442ccab8e7`, environment `production` (Hobby plan: no automatic Railway backups; a timer runs `node ci/ops.mjs backup`, see section 4) |
 | Services | `api` (`server/Dockerfile`, volume `api-files` at `/data`), `postgres` (Postgres 18, private network) |
 | Backend origin | `https://api-production-cd61333c.up.railway.app` (`asia-southeast1`), configured in `site/wrangler.jsonc` |
-| Cloudflare Worker | `legan-web` on `legan.app`, `office.legan.app`, `task.legan.app` and `factory.legan.app`: one Worker, one backend, one database (see Move to task.legan.app); Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
+| Cloudflare Worker | `legan-web` on `legan.app`, `www.legan.app` (sends people to `legan.app`), `office.legan.app`, `task.legan.app` (Office's old address, see Lead task.legan.app to office.legan.app) and `factory.legan.app`: one Worker, one backend, one database (see Move to task.legan.app); Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
 | Docs Worker | `legan-docs` on `docs.legan.app` (custom domain), static assets from `docs-site/dist`, configured in `docs-site/wrangler.jsonc` |
 | Lab Worker | `legan-lab` on `lab.legan.app` (custom domain), static assets from `site/dist-lab` and no Worker code, configured in `site/lab.wrangler.jsonc` |
+| Design Worker | `legan-storybook` on `design.legan.app` (custom domain), static assets from `app/storybook-static` and no Worker code, configured in `app/wrangler.jsonc` |
 
 ## Tools
 
@@ -66,6 +67,12 @@ Every request to a public address counts against Cloudflare's 100,000 a day for 
 - `deploy` reads the day's count from Cloudflare first and refuses when the count plus 1,000, for a deploy and its way back, would pass 100,000. `--past-budget` goes on anyway, for a repair that cannot wait, and is logged in `past-budget.jsonl` in the release folder. If the count can't be read, `deploy` says so and goes on.
 - `deploy`, `rollback`, `move`, the smoke check and the live check stop at the first 429 with Error 1027. Do not run them again before 00:00 UTC. The ways back still work: `move next back`, and `move on` once a split has begun, store their value without asking the pages, because storing costs no request. They say that it is not confirmed; look after 00:00 UTC with `node ci/ops.mjs move`.
 - Open pages still ask for the files of the release before. `site/scripts/carry.mjs` takes them from the release folder on the computer that deploys: `~/legan-releases`, or the folder `LEGAN_RELEASES` names. Each deploy deletes what no live page can need any more and prints the size of the folder. The carry fetches a file from the live site only when that folder lacks it, once per file, so the first deploy from a new computer sends several hundred requests. If the live site answers 429 or 5xx, or its `/version.json` names no files although this computer has published a release, the deploy fails before the upload.
+
+The site's build, and the deploy again after the carry, ask a local Wrangler which built files Cloudflare would serve without our Worker:
+
+- "/name.hash.js skips the Worker and is not one of the free files", in the `site-deploy` log: the carry brought an older release's file that is on no list, and the site was not deployed. Add its pattern, such as `/name.*`, to `run_worker_first` in `site/wrangler.jsonc` in a pull request, land it and deploy again. A renamed file's old pattern stays on the list until 24 hours after the release that renamed it.
+- The check adds about 10 seconds to each build. When Wrangler cannot be downloaded, the build stops with "This is not a routing fault", at once or after 2 minutes, and never waits longer than about 4. `rollback` builds the older commit and so runs its check too, but `wrangler deploy` needs the same download anyway.
+- To let the Worker serve every file again, run `node ci/ops.mjs rollback --to <the commit before the change> --site`, then revert the pull request. Setting `run_worker_first` to `true` does not pass the check.
 
 The tools look at every open address of the product list (`server/src/platform/products.json`), old addresses included, and name the one that is wrong. `status` and the smoke check print one line for each: it opens, it saves, and it never redirects `/api`. The list and `site/wrangler.jsonc` are read at the live site's commit, and an address counts only once both have it. A commit from before the list names its addresses in `site/wrangler.jsonc` alone. A redirect on `/api` is always an error; a problem there stops a deploy only once people are sent there. After every backend deploy, a change with the real `Origin` must be accepted at each address, or the deploy stops and names the rollback to run.
 
@@ -154,7 +161,17 @@ Nothing refuses a rollback in Railway's own page, or `NEXT_ADDRESS` written by h
 
 ## Deploy the docs
 
-The docs at `docs.legan.app` deploy on their own; the backend deploy does not touch them. From a clean checkout of `main`, run `bun install --frozen-lockfile --cwd app`, then in `docs-site/` run `bun install` and `bun run deploy`. It builds and checks the site, carries the hashed files the live docs still use (`docs-site/scripts/carry.mjs`, so pages open during the rollout keep loading), then runs `npx --yes wrangler@4.173.1 deploy`. Check with `curl -I https://docs.legan.app/` (200 with the security headers) and `curl -H 'Accept: text/markdown' https://docs.legan.app/` (Markdown). To roll back, run `npx --yes wrangler@4.173.1 rollback` in `docs-site/`. Add a renamed page's old URL to `docs-site/worker/redirects.js`.
+The docs at `docs.legan.app` deploy on their own; the backend deploy does not touch them. From a clean checkout of `main`, run `bun install --frozen-lockfile --cwd app`, then in `docs-site/` run `bun install` and `bun run deploy`. It builds and checks the site, carries the hashed files the live docs still use (`docs-site/scripts/carry.mjs`, so pages open during the rollout keep loading), then runs `npx --yes wrangler@4.173.1 deploy`. Check with `curl -I https://docs.legan.app/` (200 with the security headers) and `curl -H 'Accept: text/markdown' https://docs.legan.app/` (Markdown). `curl -s https://docs.legan.app/version.json` names your commit with `"dirty":false`. To roll back, run `npx --yes wrangler@4.173.1 rollback` in `docs-site/`, or `rollback <version id>` for an earlier version (`npx --yes wrangler@4.173.1 versions list` names them). It puts the files, the Worker and `run_worker_first` of that version back without a build or the routing check. The next deploy from `main` brings the change back, so correct `main` first. Setting `run_worker_first` to `true` does not pass the check. Add a renamed page's old URL to `docs-site/worker/redirects.js`.
+
+## Deploy Design
+
+The design system at `design.legan.app` deploys on its own. It never changes `legan.app`, and the deploy of `legan.app` never changes it.
+
+1. Use a clean checkout of green `main`. Run `bun install --frozen-lockfile --cwd app`.
+2. In `app/`, run `bun run deploy`. It builds the Storybook into `storybook-static`, then runs `npx --yes wrangler@4.173.1 deploy`.
+3. Check it: `curl -sI https://design.legan.app/` answers 200. `curl -s https://design.legan.app/version.json` names your commit with `"dirty":false`.
+
+To roll back, run `npx --yes wrangler@4.173.1 rollback` in `app/`.
 
 ## Open or close a page of the site
 
@@ -163,7 +180,7 @@ Every deploy of `legan.app` ships what is on `main`, so a page that is not ready
 - To open a page, change its line to `true` in a pull request, land it, and deploy. The footer links, the links under the sign-in form and the sitemap follow the same line. Release the Lab again after that, because its footer has the links too.
 - Before you open `home`, run `node site/scripts/outside.mjs`. It asks every outside address the page links to, and names each one that does not answer 200.
 - To take it back, change the line to `false` and deploy.
-- While a page is held, its address answers 404 like any unknown page. The build also writes the site with every page open into `site/dist-open`, which CI checks and no Worker ships.
+- While a page is held, its address answers 404 like any unknown page. The build also writes the site with every page open into `site/dist-open`, which CI checks and no Worker ships. It also writes `site/dist-former`, the site with `home` closed. CI checks that too, so the way back works.
 - A page with an unfilled place, such as `[OWNER: date]`, cannot be opened: the build stops and names it.
 - A part of a page can wait too: a `section`, `p` or `span` with `data-when="hub"` shows when `hub` is `true`. It is what Privacy and Terms say about a hub, so open it when somebody can have one. `notices` and `conversation` are what Privacy says about deleting messages and about what Legan remembers. Open each one together with the line of the same name in `docs-site/src/held.mjs` (that file comes with #1299): `notices` when `BOT_NOTICES` goes on, `conversation` when the conversation opens. The delete button must be live first. `mailNotices` is what Privacy says about notices by mail, so open it before anyone can choose them. `dailyNote` is what Privacy says about the daily note. It is open from the deploy that brings the note; open the line of the same name in `docs-site/src/held.mjs` after that deploy.
 - `site/scripts/times.mjs` reads every time on the Privacy page from the code. A place such as `[LEG-373: days]` fills itself when that issue's file is on `main`.

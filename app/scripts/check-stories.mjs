@@ -11,7 +11,7 @@ import { narrow as narrowTo, readSelection, report } from './story-selection.mjs
 import { settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
 import { noteShaky, onceMoreEach } from './retry-once.mjs'
 import { leftOutOfA11y, readsA11y } from './a11y-width.mjs'
-import { checkInTabs, keepBuilt, storyTabs } from './story-tabs.mjs'
+import { checkInTabs, keepBuilt, openStory, storyTabs } from './story-tabs.mjs'
 import { SCALED_ALLOWED, SCALED_BELOW, measureScaledText, scaledTextFault, unusedAllowed } from './scaled-text.mjs'
 
 const { values: { only, theme, a11y, 'with-a11y': withA11y, capture, narrow, browse, shard: shardArg, list, concurrency: concurrencyArg }, positionals } = parseArgs({
@@ -539,7 +539,7 @@ async function checkEntry(tab, entry) {
   const axe = axeOn(entry)
   await tab.useAxe(axe)
   tab.takeErrors()
-  await tab.send('Page.navigate', { url: url.href })
+  await openStory(tab.send, url.href)
   const r = await waitForPreview(tab.evalJS, entry)
   const missing = r.links?.filter(target => !index.entries[target])
   if (missing?.length) r.error = 'Broken Storybook links: ' + missing.join(', ')

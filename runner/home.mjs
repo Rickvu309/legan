@@ -213,7 +213,7 @@ function runJournals(dir) {
     keep(ids) {
       const wanted = new Set([...ids].map(id => file(id)))
       for (const name of files()) {
-        if (/\.jsonl(\.\d+\.tmp)?$/.test(name) && !wanted.has(join(dir, name))) rmSync(join(dir, name), { force: true })
+        if (/^[0-9a-f]{32}\.jsonl(\.\d+\.tmp)?$/.test(name) && !wanted.has(join(dir, name))) rmSync(join(dir, name), { force: true })
       }
     },
     closeAll() {

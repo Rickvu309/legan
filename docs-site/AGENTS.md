@@ -10,6 +10,7 @@ From the repository root, install the app once: `bun install --frozen-lockfile -
 - `bun run dev` rebuilds on every change and serves `dist/` with live reload on http://localhost:4400
 - `bun run build` writes `dist/`. It fails on missing frontmatter and on a broken internal link or `#anchor`, naming the file and the link. Entries in `meta.json` whose file does not exist yet are skipped with a warning.
 - `bun run build` also writes `_headers` from `worker/headers.js` and starts the pinned wrangler on this computer to ask for every built file (`scripts/check-routing.mjs`). A new top-level folder of pages goes on `run_worker_first` in `wrangler.jsonc`; the build names the file until it is there. Files on `FREE_FILES` skip the Worker and must answer exactly as it does.
+- The build also writes `dist/version.json` with the commit it was built from, and whether the checkout had changes. A deploy adds the commits before it.
 - `bun run test` runs the unit tests in `test/`
 - `bun run check:browser` loads every built page in Chromium at 390px and 1440px, light and dark, runs axe, and checks the theme switch, the mobile sidebar, tabs and the search shortcut. It also checks the frame with long names, words that cannot break and accents (`scripts/worst-case.mjs`, page `test/fixtures/worst-case.mdx`, never published). Locally set `CHROME` to a chrome-headless-shell and `LEGAN_LOCAL` to a reason.
 - `bun run check` runs build, test and check:browser
@@ -47,6 +48,7 @@ From the repository root, install the app once: `bun install --frozen-lockfile -
   - `content/learn/meta.json`: `{ "pages": ["index", "tutorials", "best-practices", "paths"] }`
 - Headings: `##` for sections, `###` for sub-sections. They feed the "On this page" outline; keep them short.
 - Links: internal links are absolute paths without the domain or `.mdx`: `[Connect your computer](/get-started/connect-your-computer)`. The build fails on a broken internal link or anchor.
+- Addresses: name only an address that a product has open now. `test/address.test.mjs` reads them from the product list. The page about addresses and the changelog may name an old one.
 
 ## MDX components
 
@@ -90,7 +92,7 @@ Use for "See also" and for the main areas on an index page: 2 to 4 cards, one li
 
 ### Products
 
-Prints every product with its name, stage, line and note, and its named parts with their own stage. It is for the home page: a page that holds it gets the home page's layout. It reads `src/products.mjs`, the generated copy of `server/src/platform/products.json`, so never type a product's stage on a page. A product whose address is not open has no link.
+Prints every product with its name, stage, line and note, and its named parts with their own stage. It is for the home page: a page that holds it gets the home page's layout. It reads `src/products.mjs`, the generated copy of `server/src/platform/products.json`, so never type a product's stage on a page: `test/stages.test.mjs` finds one beside the name of a product or its part. The changelog is history, so it may say what was true then. A product whose address is not open has no link.
 
 ```mdx
 <Products />
@@ -110,6 +112,14 @@ Prints every product with its name, stage, line and note, and its named parts wi
 
 ```mdx
 Legan reads linked items.<When open="conversation"> In your conversation, it can also search your items.</When>
+```
+
+### ProductAddresses
+
+Prints the table of what lives where: a row for `legan.app`, then one for each product whose address is open, with its name and line from the product list. `site` is the text of the `legan.app` row.
+
+```mdx
+<ProductAddresses site="Sign-in, and a page to choose a product." />
 ```
 
 ### Kbd

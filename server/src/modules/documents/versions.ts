@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { VersionChecks } from '../../../../shared/index.ts'
-import type { AccountId, Queryable, Row, Tx } from '../../platform/index.ts'
+import { whole, type AccountId, type Queryable, type Row, type Tx } from '../../platform/index.ts'
 import type { DeckFile } from '../decks/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { DocumentBody, Slide } from './model.ts'
@@ -105,7 +105,7 @@ function canonicalJson(value: unknown): string {
   return `{${keys.map(key => `${JSON.stringify(key)}:${canonicalJson(obj[key])}`).join(',')}}`
 }
 
-export const contentHash = (content: VersionContent): string => createHash('sha256').update(canonicalJson(content)).digest('hex')
+export const contentHash = (content: VersionContent): string => createHash('sha256').update(canonicalJson(whole(content))).digest('hex')
 
 export type Versions = {
   latest(q: Queryable, accountId: AccountId, documentId: string, options?: { applied?: boolean }): Promise<(VersionSummary & { openedAt: Date }) | null>
@@ -131,7 +131,8 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
     }], { tx })
   }
 
-  const write = async (tx: Tx, accountId: AccountId, documentId: string, n: number | null, version: NewVersion) => {
+  const write = async (tx: Tx, accountId: AccountId, documentId: string, n: number | null, sent: NewVersion) => {
+    const version = whole(sent)
     const content = JSON.stringify(version.content)
     const sha256 = contentHash(version.content)
     const at = now()
@@ -169,11 +170,11 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
         [accountId, documentId, n],
       )
       const row = rows[0]
-      if (!row || row.title !== state.title) return false
+      if (!row || row.title !== whole(state.title)) return false
       if (row.content_sha256 !== null) return row.content_sha256 === contentHash(state.content)
       const fallback = await q.query<{ n: number } & Row>(
         'select n from documents_versions where account_id = $1 and document_id = $2 and n = $3 and content = $4::jsonb',
-        [accountId, documentId, n, JSON.stringify(state.content)],
+        [accountId, documentId, n, JSON.stringify(whole(state.content))],
       )
       return fallback.rows.length > 0
     },

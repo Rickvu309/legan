@@ -1,7 +1,7 @@
 import { buffer } from 'node:stream/consumers'
 import { pipeline, Readable, Transform } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { HttpError, newId, parseId, type AccountId, type FileId, type Platform, type Row } from '../../platform/index.ts'
+import { HttpError, newId, parseId, whole, type AccountId, type FileId, type Platform, type Row } from '../../platform/index.ts'
 import { extract, needsBytes } from './extract.ts'
 import { cleanName, detect, type FileKind, type TextLine, type TextStatus } from './text.ts'
 
@@ -91,7 +91,7 @@ export function fileStore(platform: Platform): FileFunctions {
     let result
     try {
       const bytes = !needsBytes(row.kind) ? new Uint8Array(0) : localBytes ?? (await buffer(files.open(storeKey(row))))
-      result = await extract(row.kind, bytes)
+      result = whole(await extract(row.kind, bytes))
     } catch (error) {
       result = { status: 'failed' as const, lines: [], truncated: false, reason: error instanceof Error ? error.message.slice(0, 200) : 'unknown' }
     }

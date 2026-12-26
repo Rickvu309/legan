@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import type { Block } from '../../../../shared/index.ts'
-import { HttpError, parseId, type AccountId, type Env, type MachineId, type Module, type Queryable } from '../../platform/index.ts'
+import { HttpError, parseId, whole, type AccountId, type Env, type MachineId, type Module, type Queryable } from '../../platform/index.ts'
 import { decks } from '../decks/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -182,7 +182,7 @@ export const documents: Module<DocumentsHandle> = {
         app.post('/documents/:id/ask', async c => {
           const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
-          const body = askBody.parse(await c.req.json())
+          const body = askBody.parse(whole(await c.req.json()))
           const run: RunView = await work.ask(accountId, id, { ...body, pick: agentRuns.readPick(body.pick), machineId: (body.machineId ?? null) as MachineId | null })
           return c.json({ run })
         })

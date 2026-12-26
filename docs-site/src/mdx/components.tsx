@@ -3,8 +3,8 @@ import { Badge, Button, Callout as DsCallout, Card as DsCard, Cards as DsCards, 
 import { slugify } from './remark-outline.mjs'
 import { imageSize } from './image-size.mjs'
 import { useBuild } from '../context.ts'
-import { productFact, productRows } from './product-rows.mjs'
-import { STEPS } from '../products.mjs'
+import { addressRows, productFact, productRows } from './product-rows.mjs'
+import { SITE, STEPS } from '../products.mjs'
 
 export type Tone = 'neutral' | 'accent' | 'pending' | 'error'
 const TONES = new Set<Tone>(['neutral', 'accent', 'pending', 'error'])
@@ -74,6 +74,22 @@ export function Products() {
 export function Product({ of, part, show }: { of: string; part?: string; show: 'name' | 'line' | 'stage' | 'note' }) {
   const fact = productFact({ of, part, show })
   return show === 'stage' ? <Badge size="sm">{fact}</Badge> : <>{fact}</>
+}
+
+export function ProductAddresses({ site }: { site: string }) {
+  return (
+    <Table>
+      <thead>
+        <tr><th>Address</th><th>What you find there</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><InlineCode className="mdx-inline-code">{new URL(SITE).host}</InlineCode></td><td>{site}</td></tr>
+        {addressRows().map(({ key, host, name, line }) => (
+          <tr key={key}><td><InlineCode className="mdx-inline-code">{host}</InlineCode></td><td><strong>{name}</strong>: {line}</td></tr>
+        ))}
+      </tbody>
+    </Table>
+  )
 }
 
 export function ProductSteps() {
@@ -231,6 +247,7 @@ export const components = {
   Card,
   Products,
   Product,
+  ProductAddresses,
   ProductSteps,
   Kbd,
   Tabs,

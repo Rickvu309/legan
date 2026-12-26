@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { mdxToMarkdown } from '../src/mdx/markdown.mjs'
-import { productFact, productRows } from '../src/mdx/product-rows.mjs'
-import { PRODUCTS } from '../src/products.mjs'
+import { addressRows, productFact, productRows } from '../src/mdx/product-rows.mjs'
+import { PRODUCTS, SITE } from '../src/products.mjs'
 
 const page = name => readFileSync(join(import.meta.dirname, '../content/docs', name + '.mdx'), 'utf8')
 const list = JSON.parse(readFileSync(join(import.meta.dirname, '../../server/src/platform/products.json'), 'utf8'))
@@ -47,6 +47,34 @@ for (const [when, note] of [['is there', 'Open to a few people for now.'], ['is 
     assert.equal(stages, `- ${name}: ${stage}${more}`)
   })
 }
+
+test('the page about addresses has a row for the main address and for each product with an open address, and opening one adds its row', t => {
+  const was = PRODUCTS.map(product => product.open)
+  t.after(() => PRODUCTS.forEach((product, i) => { product.open = was[i] }))
+  const rows = () => mdxToMarkdown(page('resources/new-address')).split('\n').filter(row => row.startsWith('| `')).map(row => row.split('|').slice(1, -1).map(cell => cell.trim()))
+  const rowsFor = open => [[`\`${new URL(SITE).host}\``, 'Sign-in, and a page to choose a product.'], ...open.map(({ name, address, line }) => [`\`${new URL(address).host}\``, `**${name}**: ${line}`])]
+  assert.deepEqual(rows(), rowsFor(products.filter(product => product.open)))
+  PRODUCTS.forEach((product, i) => { product.open = i === 0 })
+  assert.deepEqual(rows(), rowsFor(products.slice(0, 1)))
+  PRODUCTS.at(-1).open = true
+  assert.deepEqual(rows(), rowsFor([products[0], products.at(-1)]))
+  assert.deepEqual(addressRows().map(row => row.key), [products[0].key, products.at(-1).key])
+})
+
+test('the table names no address before it opens, and follows the list when a product moves', t => {
+  const [first] = PRODUCTS
+  const was = { ...first }
+  t.after(() => Object.assign(first, was))
+  const source = '<ProductAddresses site="Sign in." />'
+  const table = address => { Object.assign(first, address); return mdxToMarkdown(source) }
+  const [now, next] = ['https://now.legan.app', 'https://next.legan.app']
+  const before = table({ address: now, nextAddress: next, oldAddresses: [] })
+  assert.ok(before.includes('`now.legan.app`'), before)
+  assert.ok(!before.includes('next.legan.app'), before)
+  const after = table({ address: next, nextAddress: undefined, oldAddresses: [now] })
+  assert.ok(after.includes('`next.legan.app`'), after)
+  assert.ok(!after.includes('now.legan.app'), after)
+})
 
 test('the pages say what a reader must know before they rely on it', () => {
   const said = [

@@ -4,9 +4,10 @@ import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { buildInstall } from '../../runner/install/build.mjs'
 import { SITE } from '../products.js'
+import { APP_HEADER_RULES } from '../worker/headers.js'
 import { homePage } from './home.mjs'
 import { appDir, appFont, buildCss, buildPage, hashOf, landingFont, legalLinks, openDist, readImages, sitemap, src, writeShared } from './pages.mjs'
-import { EVERYTHING, markGaps, pagesFor, PUBLISHED, withLegalTag } from './published.mjs'
+import { EVERYTHING, FORMER, markGaps, pagesFor, PUBLISHED, withLegalTag } from './published.mjs'
 import { readTimes } from './times.mjs'
 
 const NAV = ['<a href="#what-legan-can-do">Product</a>', '<a href="#private-by-design">Privacy</a>', ''].join('\n      ')
@@ -69,13 +70,14 @@ async function writeSite(name, published, options) {
   const images = published.home ? homeImages : landingImages
   for (const { hashed, bytes } of images) writeFileSync(join(dist, hashed), bytes)
   for (const asset of ['robots.txt', 'og.png']) copyFileSync(join(src, asset), join(dist, asset))
-  writeShared(dist, { fonts: [appFont, landingFont], immutable: [...files, ...images.map(image => '/' + image.hashed)] })
+  writeShared(dist, { fonts: [appFont, landingFont], immutable: [...files, ...images.map(image => '/' + image.hashed)], rules: APP_HEADER_RULES })
   return { dist, installer: buildInstall(dist) }
 }
 
 const { dist, installer } = await writeSite('dist', PUBLISHED)
 console.log(`Built the installer for runner ${installer.version}`)
 await writeSite('dist-open', EVERYTHING, { draft: true })
+await writeSite('dist-former', FORMER)
 
 const appOut = join(dist, 'assets/app')
 const app = spawnSync(vite, ['build', '--mode', 'product', '--outDir', appOut, '--emptyOutDir', '--logLevel', 'warn'], { cwd: appDir, stdio: 'inherit' })
