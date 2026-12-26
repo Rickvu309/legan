@@ -1576,10 +1576,11 @@ const openFromCard = async (canvasElement: HTMLElement, title: string) => {
   await userEvent.click(within(cards.at(-1)!).getByRole('button', { name: /^Open / }))
   return within(await pane())
 }
-const docStory = (name: string, options: DocSession, play: Play, { query = '', narrow = false, ...extra }: { query?: string; narrow?: boolean } = {}): Story => ({
+const docStory = (name: string, options: DocSession, play: Play, { query = '', narrow = false, prepare, ...extra }: { query?: string; narrow?: boolean; prepare?: () => void } = {}): Story => ({
   ...page('/workbench', {
     setup: () => {
       const to = docSession(options)
+      prepare?.()
       if (narrow) localStorage.setItem(SPLIT, '5000')
       return to + query
     },
@@ -1597,12 +1598,36 @@ const opened = async (title: string, mode = 'split', canvasElement?: HTMLElement
   return p
 }
 
+const LAND_MEMO: readonly [Block['type'], string][] = [
+  ['p', 'The land can transfer with the shares. The certificate runs to 2046 (section 2), and the lease allows the transfer (clause 7.2).'],
+  ['h', 'Findings'],
+  ['li', 'Certificate, section 2: industrial land, for use until 2046.'],
+  ['li', 'Lease, clause 7.2: the land stays with the factory when its shares are sold.'],
+  ['li', 'Share purchase agreement, clause 4.1: the seller confirms both points.'],
+  ['h', 'Risks'],
+  ['li', 'Without the 2024 receipt, unpaid land rent could pass to the buyer.'],
+  ['li', 'Without the fire safety approval, the factory may have to stop work.'],
+  ['h', 'Documents we still need'],
+  ['li', 'The 2024 land rent receipt'],
+  ['li', 'The fire safety approval'],
+  ['h', 'Sources'],
+  ['p', 'The land use certificate, the lease and the share purchase agreement.'],
+]
+const writeLandMemo = () => update(s => {
+  const body = LAND_MEMO.map(([type, text], n) => ({ id: `land-memo-${n}`, type, text }) as Block)
+  const risks = LAND_MEMO.findIndex(([, text]) => text === 'Risks')
+  const revisions = [{ n: 2, who: 'legan', date: 'Jan 15, 2027', body }, { n: 1, who: 'legan', date: 'Jan 15, 2027', body: body.filter((_, n) => n < risks || n > risks + 2) }]
+  return { documents: s.documents.map(d => d.id === 'doc-run-1' ? { ...d, body, revision: 2, revisions, touched: Date.parse(ago(27)) } : d) }
+})
+
 export const SessionWithDocument = docStory('Session with its document', {}, async ({ canvasElement }) => {
   const c = within(canvasElement)
   const p = await opened('Land rights memo', 'split', canvasElement)
   await waitFor(() => expect(p.getByRole('tab', { name: 'Details' })).toBeVisible())
   await waitFor(() => expect(p.getByRole('textbox', { name: 'Title' })).toHaveValue('Land rights memo'))
   await expect(p.getByRole('radio', { name: 'Reading' })).toHaveAttribute('aria-checked', 'true')
+  await expect(p.getByText('Version 2')).toBeVisible()
+  await expect(p.getByText('Risks')).toBeVisible()
   await expect(await c.findByRole('article', { name: /^Land rights memo.*Created.*Version 1/ })).toBeVisible()
   await expect(c.getByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })).toHaveAttribute('aria-current', 'true')
   await expect(c.getByRole('article', { name: /^Land rights memo.*Created.*Version 1/ })).not.toHaveAttribute('aria-current')
@@ -1613,7 +1638,7 @@ export const SessionWithDocument = docStory('Session with its document', {}, asy
   await openFromCard(canvasElement, 'Land rights memo')
   await waitFor(() => expect(getRoute().query).toEqual({ pane: 'doc-run-1' }))
   await expect(getRoute().path).toBe('/workbench/story-theme')
-}, { query: '?pane=doc-run-1' })
+}, { query: '?pane=doc-run-1', prepare: writeLandMemo })
 
 const restoreOne = (by = getState().session.me) => update(s => ({
   documentVersions: [...s.documentVersions!, fixture<DocumentVersion>({ document: 'doc-run-1', kind: 'document', by, applied: true, title: 'Land rights memo', bytes: 1200, id: 'ver_doc-run-1_3', n: 3, reason: 'restore', restoredFrom: 1, run: null, rev: 3, at: ago(5) })],

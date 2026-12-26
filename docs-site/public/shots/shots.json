@@ -57,15 +57,15 @@
   },
   "pages--session-follow-up": {
     "source": "src/pages/assist/WorkSession.stories.tsx",
-    "hash": "73524bc46cfdc572"
+    "hash": "616b820a5aed6f27"
   },
   "pages--session-running": {
     "source": "src/pages/assist/WorkSession.stories.tsx",
-    "hash": "73524bc46cfdc572"
+    "hash": "616b820a5aed6f27"
   },
   "pages--session-with-document": {
     "source": "src/pages/assist/WorkSession.stories.tsx",
-    "hash": "73524bc46cfdc572"
+    "hash": "616b820a5aed6f27"
   },
   "pages--settings-document-template": {
     "source": "src/pages/settings/Settings.stories.tsx",
