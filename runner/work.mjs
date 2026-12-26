@@ -7,7 +7,7 @@ import { firstPart, lastPart } from './cut.mjs'
 import { newTests, rulesOf, touchedBy } from './facts.mjs'
 import { trialMerges } from './fits.mjs'
 import { capture, runCheck } from './checks.mjs'
-import { branchOf, builtHere, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
+import { branchOf, builtHere, fileReader, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { newestOnRemote } from './newest.mjs'
 import { AGENT_HOME, claimFolder, isFolder, isHeld, keepPackages, keptFor, packageLists, removeTree } from './place.mjs'
@@ -244,10 +244,26 @@ export function parseChanges(statuses, counts) {
   return files
 }
 
+const textId = (mode, id) => mode.startsWith('100') ? id : null
+
+function changesFrom(raw) {
+  const parts = raw.split('\0')
+  const statuses = []
+  const texts = []
+  for (let i = 0; i < parts.length - 1;) {
+    const [, modeBefore, modeAfter, before, after, letter] = /^:(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) ([A-Z])/.exec(parts[i++])
+    statuses.push(letter, ...parts.slice(i, i += letter === 'R' ? 2 : 1))
+    texts.push({ before: textId(modeBefore, before), after: textId(modeAfter, after) })
+  }
+  return { statuses: statuses.map(part => `${part}\0`).join(''), texts }
+}
+
 async function evidenceOf({ mine, env, own, dir }, base, head, secrets) {
   const range = ['diff-tree', '-r', '-M', '--no-ext-diff', '--no-textconv']
-  const [statuses, counts] = await Promise.all([mine([...range, '-z', '--name-status', base, head]), mine([...range, '-z', '--numstat', base, head])])
+  const [raw, counts] = await Promise.all([mine([...range, '-z', '--raw', '--no-abbrev', base, head]), mine([...range, '-z', '--numstat', base, head])])
+  const { statuses, texts } = changesFrom(raw)
   const files = parseChanges(statuses, counts)
+  const textsOf = new Map(files.map((file, i) => [file, texts[i]]))
   const listed = []
   let room = MAX_LISTED
   for (const file of files) if ((room -= Buffer.byteLength(JSON.stringify(file)) + 1) > 0) listed.push(file)
@@ -257,7 +273,7 @@ async function evidenceOf({ mine, env, own, dir }, base, head, secrets) {
   const patchTruncated = tooLong || shown.length > MAX_PATCH || listed.length < files.length
   const patch = join(dir, 'out/changes.patch')
   writeFileSync(patch, tooLong || shown.length > MAX_PATCH ? shown.slice(0, shown.lastIndexOf('\n', MAX_PATCH) + 1) : shown, { mode: 0o600 })
-  return { files, listed, patch, patchTruncated, redacted: shown !== stdout }
+  return { files, textsOf, listed, patch, patchTruncated, redacted: shown !== stdout }
 }
 
 const SCRIPTS = /\b(?:npm|npx|pnpm|pnpx|yarn|bun|bunx)\b/
@@ -688,14 +704,11 @@ async function withoutChange(tests, { base, head }, place, packages, context) {
   return { result: 'not_run', log, note: 'A check did not finish.' }
 }
 
-async function factsOf(files, checks, { base, head }, place, packages, context) {
-  const { repo, signal } = context
+async function factsOf(files, textsOf, checks, { base, head }, place, packages, context) {
+  const { repo, signal, log } = context
   const rules = rulesOf([...repo.checks.map(({ command }) => command), ...(repo.install ? [repo.install] : [])], repo.tests)
-  const textAt = commit => path => place.mine(['cat-file', 'blob', `${commit}:${path}`]).catch(() => {
-    signal.throwIfAborted()
-    return ''
-  })
-  const touched = await touchedBy(files, rules, { before: textAt(base), after: textAt(head) })
+  const read = fileReader({ cwd: place.own, env: place.env, timeout: FETCH_MS, signal, log })
+  const touched = await touchedBy(files, rules, { before: (_, file) => read(textsOf.get(file).before), after: (_, file) => read(textsOf.get(file).after) })
   if (!checks.length || checks.every(({ status }) => status === 'not_run')) return { touched }
   if (checks.some(didNotPass)) await addBefore(checks, base, place, packages, context)
   if (!checks.every(({ status }) => status === 'passed')) return { touched }
@@ -736,9 +749,9 @@ async function checked({ job: _job, text, said, costUsd, tokens, restarts = 0, .
   const { repo, blocked, send, secrets = [] } = context
   const skipped = whyNoChecks(blocked, restarts)
   const checks = skipped ? noneRan(repo, skipped) : await runChecks(saved.head, place, packages, context)
-  const { files, listed, patch, patchTruncated, redacted } = await evidenceOf(place, saved.base, saved.head, secrets)
+  const { files, textsOf, listed, patch, patchTruncated, redacted } = await evidenceOf(place, saved.base, saved.head, secrets)
   doubt(checks, files)
-  const { touched, without } = await factsOf(files, checks, saved, place, packages, { ...context, restarts })
+  const { touched, without } = await factsOf(files, textsOf, checks, saved, place, packages, { ...context, restarts })
   const fits = await step(context, 'fits', 'Comparing with the default branch', () => comparedWithBase(saved.head, place, { ...context, secrets }), ({ answer }) => answer !== 'unknown')
   const changed = repo.install ? packageLists(files).slice(0, MAX_PACKAGE_LISTS) : []
   const evidence = { repository: repo.key, ...saved, files: listed, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, checks: await withLogs(checks, secrets, send), touched, fits, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }) }
