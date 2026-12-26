@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { findCommands, startAt } from './search.ts'
+import { findCommands, keepFound, startAt } from './search.ts'
 
 const rows = (...labels: string[]) => labels.map(label => ({ label }))
 const found = (labels: string[], query: string) => findCommands(rows(...labels), query).map(item => item.label)
@@ -42,4 +42,23 @@ test('the highlight starts on the first row with the letters as typed, else on t
 test('a row its page found for the search keeps the highlight over the row that repeats the search', () => {
   const list = findCommands([{ label: 'Công văn', keywords: ['cong van'] }, { label: 'See all results for “cong van”' }], 'cong van')
   assert.equal(startAt(list, 'cong van'), 0)
+})
+
+const highlighted = (items: { label: string; keywords?: string[] }[], query: string) => {
+  const kept = keepFound(items, query)
+  const list = findCommands([...kept, { label: `See all results for “${query}”` }], query)
+  assert.equal(list.length, items.length + 1, `every row its page found stays for ${query}`)
+  assert.deepEqual(kept.flatMap((row, i) => row.starts ? [i] : []), [startAt(list, query)], `the marked row is the highlighted one for ${query}`)
+  return list[startAt(list, query)]?.label
+}
+
+test('among the rows a page found itself, the highlight starts on the first with the letters as typed', () => {
+  for (const form of ['NFC', 'NFD']) assert.equal(highlighted(rows('Do', 'Đỗ', 'Đỗ Lê'), 'Đỗ'.normalize(form)), 'Đỗ', form)
+  assert.equal(highlighted([{ label: 'Do', keywords: ['Requirement'] }, { label: 'One', keywords: ['Báo giá Đỗ'] }], 'Đỗ'), 'One')
+})
+
+test('rows a page found itself stay in the list, and the first is highlighted when none has the letters as typed', () => {
+  assert.equal(highlighted(rows('Do', 'Export'), 'Đỗ'), 'Do')
+  for (const typed of ['do', 'Do']) assert.equal(highlighted(rows('Đỗ', 'Do'), typed), 'Đỗ', typed)
+  assert.equal(highlighted(rows('Export', 'Reminder'), 'REQ 1'), 'Export')
 })
