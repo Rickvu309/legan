@@ -8,7 +8,7 @@ import { useChoices } from './SpecChange.tsx'
 import { reviewPath } from './paths.ts'
 import { UNFINISHED, type ReviewState } from './useReview.ts'
 import { checksOf } from '../gaps.ts'
-import { evidenceShort, gapWords, plural, verdictShort } from './words.ts'
+import { barShort, gapWords, plural, verdictShort } from './words.ts'
 import { whenText } from '../kit/clock.ts'
 
 const Problem = ({ text }: { text: string | null }) => <p className="fac-rv-problem" role="alert">{text}</p>
@@ -128,9 +128,7 @@ function Decided({ review, leave }: { review: ReviewState; leave: () => void }) 
 function Measured({ review, showChecks }: { review: ReviewState; showChecks: () => void }) {
   const { attempt, openGaps } = review
   const checks = checksOf(attempt)
-  const issues = evidenceShort(openGaps.filter(({ kind }) => kind === 'check' || kind === 'check_doubt' || kind === 'checks' || kind === 'evidence'))
-  const weak = evidenceShort(openGaps.filter(({ kind }) => kind === 'weak_tests'))
-  const other = evidenceShort(openGaps.filter(({ kind }) => kind === 'changes' || kind === 'unseen' || kind === 'redacted'))
+  const { issues, weak, other } = barShort(openGaps)
   const failed = checks.some(({ status }) => status === 'failed' || status === 'timed_out')
   const tone = failed ? 'fac-rv-open' : issues ? 'fac-rv-hinted' : undefined
   return (

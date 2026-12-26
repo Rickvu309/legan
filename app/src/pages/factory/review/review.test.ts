@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Blueprint, SpecProposal, SpecRevision, WorkOrder } from '../../../../../shared/index.ts'
+import type { Blueprint, ReviewGap, SpecProposal, SpecRevision, WorkOrder } from '../../../../../shared/index.ts'
 import { EMPTY, finished, readDraft, typedInto, verdictsOf, writeDraft, type SpecChange } from './draft.ts'
 import { gapsOf } from '../gaps.ts'
 import { besideFile, isNew, unexplained } from './said.ts'
 import { moveOf, nextRevision, nextStepOf } from './nextSteps.ts'
-import { evidenceShort, gapWords, plainText, ranked, resultOf, sinceOf, tookText, verdictShort } from './words.ts'
+import { barShort, evidenceShort, gapWords, plainText, ranked, resultOf, sinceOf, tookText, verdictShort } from './words.ts'
 
 const c = (id: string, text = id) => ({ id, text })
 
@@ -145,6 +145,16 @@ test('a passed check with a warning, an unseen file and a change that was not sh
     '1,201 changed files have no text to show: a.png, and 1,200 more.', '3 changed files have no text to show.',
     'Legan couldn’t read a changed test, so look at it yourself: a.test.js.', 'Legan couldn’t read 8 changed tests, so look at them yourself: a, b, c, d, e, and 3 more.',
   ])
+})
+
+test('the bar says every reason why accepting is not the main button', () => {
+  const issues: ReviewGap[] = [{ kind: 'evidence' }, { kind: 'checks' }, { kind: 'check', name: 'Lint', status: 'failed' }, { kind: 'check_doubt', name: 'Lint', reason: 'x' }]
+  const other: ReviewGap[] = [{ kind: 'redacted' }, { kind: 'unseen', files: ['a.png'] }, { kind: 'unread_tests', files: ['a.test.js'] }, { kind: 'changes' }]
+  for (const gap of issues) assert.deepEqual(barShort([gap]), { issues: evidenceShort([gap]), weak: '', other: '' })
+  for (const gap of other) assert.deepEqual(barShort([gap]), { issues: '', weak: '', other: evidenceShort([gap]) })
+  assert.ok([...issues, ...other].every(gap => evidenceShort([gap])))
+  assert.deepEqual(barShort([{ kind: 'weak_tests' }]), { issues: '', weak: 'The new tests don’t show that it works', other: '' })
+  assert.equal(barShort([{ kind: 'unread_tests', files: ['a.test.js'] }]).other, 'Legan couldn’t read a changed test')
 })
 
 test('changes that are whole are no gap when only the list of files was cut', () => {

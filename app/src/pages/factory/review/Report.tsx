@@ -58,7 +58,7 @@ function Lists({ said, order, attempt }: { said: WorkSaid; order: WorkOrder; att
 }
 
 function Shortened({ texts = 0, places = 0 }: ShortSaid) {
-  const said = [...(texts ? [`${plural(texts, 'text is', 'texts are')} shortened`] : []), ...(places ? [`${plural(places, 'file isn’t', 'files aren’t')} listed`] : [])]
+  const said = [...(texts ? [`${plural(texts, 'text is', 'texts are')} shortened`] : []), ...(places ? [`${plural(places, 'file name is', 'file names are')} left out`] : [])]
   return said.length > 0 && <p className="fac-rv-packages">This list was too long for Legan: {said.join(', and ')}.</p>
 }
 
