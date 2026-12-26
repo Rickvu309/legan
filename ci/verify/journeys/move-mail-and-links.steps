@@ -31,40 +31,40 @@ tab B
 open {link}
 find heading ~Log in as
 click button Log in
-url {task}/
+url {office}/
 drawn
-address task
+address office
 note The task app's address sends a link to itself
 click button ~Workspace menu
 click menuitem ~Log out
-url {task}/login
-signed-out task
+url {office}/login
+signed-out office
 mail-later
 fill textbox Email address = {email}
 click button Continue with email
 find textbox Sign-in code
-mail-link Sign in at task
+mail-link Sign in at office
 tab C
 open {link}
 find heading ~Log in as
 click button Log in
-url {task}/
+url {office}/
 drawn
 note A request by email and one by Telegram come back with a link that opens at the task app's address
 email Oat milk note = {stand-in:report} Write a short note about oat milk
 wait run settled done
-mail-link Oat milk note at task
+mail-link Oat milk note at office
 open {link}
-url {task}{path}
+url {office}{path}
 url /issue/
 drawn
 see Oat milk note
 shot item-from-email
 telegram {stand-in:report} Write a staff note about closing time
 wait run settled done
-telegram-link Wrote at task
+telegram-link Wrote at office
 open {link}
-url {task}{path}
+url {office}{path}
 url /issue/
 drawn
 see closing time

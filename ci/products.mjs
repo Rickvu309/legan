@@ -96,6 +96,11 @@ export const OWNERS = ${table(ownersOf(products))} as const
 `,
   'app/src/lib/appHost.ts': ({ products }) => `export const APP_HOST = '${new URL(products.find(product => product.pages === REST).address).host}'
 `,
+  'app/src/pages/settings/oldAddress.ts': ({ products }) => {
+    const { address, oldAddresses: [old] } = products.find(product => product.pages === REST)
+    return `export const MOVED: { from: string; to: string } | null = ${old ? `{ from: '${nameOf(old)}', to: '${nameOf(address)}' }` : 'null'}
+`
+  },
   'app/src/choose/products.ts': ({ products }) => `export const PRODUCTS = ${table(products.filter(product => product.open).map(({ key, name, icon, line, home, stage, minor = false }) => ({ key, name, icon, line, home, stage, minor })))} as const
 `,
 }

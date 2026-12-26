@@ -29,9 +29,9 @@ test('every install command downloads from legan.app', () => {
   assert.deepEqual([...seen].sort(), [...INSTALL].sort())
 })
 
-test('pages send people to task.legan.app, and only the page about the move names the old address', () => {
+test('pages send people to office.legan.app, and only the page about the move names the old address', () => {
   assert.equal(oldAddresses('[log in](https://legan.app/login)\n`legan.app/` and a name\nhttps://www.legan.app').length, 3)
-  assert.deepEqual(oldAddresses('https://task.legan.app/login\ntask@in.legan.app support@legan.app\nhttps://docs.legan.app\nirm https://legan.app/install.ps1 | iex\n[Privacy](https://legan.app/privacy) and [Terms](https://legan.app/terms)'), [])
+  assert.deepEqual(oldAddresses('https://office.legan.app/login\ntask@in.legan.app support@legan.app\nhttps://docs.legan.app\nirm https://legan.app/install.ps1 | iex\n[Privacy](https://legan.app/privacy) and [Terms](https://legan.app/terms)'), [])
   for (const file of mdxFiles(content)) {
     if (relative(content, file) === EXPLAINS_THE_MOVE) continue
     assert.deepEqual(oldAddresses(readFileSync(file, 'utf8')), [], relative(root, file))

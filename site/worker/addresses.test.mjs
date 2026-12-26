@@ -10,6 +10,7 @@ import { APP_CSP, APP_HEADERS } from './headers.js'
 
 const SITE = 'https://legan.app'
 const TASK = 'https://task.legan.app'
+const OFFICE = 'https://office.legan.app'
 const FACTORY = 'https://factory.legan.app'
 const API = 'https://api.example.test'
 const FROM_APP = { referer: SITE + '/', 'sec-fetch-site': 'same-origin', 'sec-fetch-dest': 'document' }
@@ -35,6 +36,10 @@ const ASSETS = {
     return new Response(NOT_FOUND, { status: 404, headers: { 'content-type': 'text/html' } })
   },
 }
+
+const LISTED = structuredClone(PRODUCTS)
+const beforeOffice = products => Object.assign(products.find(product => product.key === 'task'), { address: TASK, nextAddress: OFFICE, oldAddresses: [] })
+beforeOffice(PRODUCTS)
 
 let live
 let down
@@ -314,9 +319,8 @@ async function withList(change, run) {
   }
 }
 
-const OFFICE = 'https://office.legan.app'
 const CRM = 'https://crm.legan.app'
-const officeOpens = products => Object.assign(products.find(product => product.key === 'task'), { name: 'Office', address: OFFICE, nextAddress: null, oldAddresses: [TASK] })
+const officeOpens = products => Object.assign(products.find(product => product.key === 'task'), { address: OFFICE, nextAddress: null, oldAddresses: [TASK] })
 const crmOpens = products => products.push({ key: 'crm', name: 'CRM', icon: 'project', line: 'Keep customers.', address: CRM, open: true, pages: ['customers'], home: '/customers', drafts: [], oldAddresses: [], stage: 'Beta' })
 
 test('every pair of addresses and every kind of page of the list: one step to the page’s own address, two at most through a sign-in, and no circle, with Office and a new product in the list', async () => {
@@ -394,6 +398,12 @@ test('the switch gives the same answers as a list that names office. itself, and
       for (const value of [undefined, 'on', 'back']) assert.deepEqual(says(state, next(value)), switched, `${state}, ${value}`)
     })
   }
+})
+
+test('the published list names office. as the address and keeps task. as an old one', async () => {
+  await withList(officeOpens, products => {
+    assert.deepEqual(products, LISTED)
+  })
 })
 
 test('no page goes in a circle at any address, in any state, before the switch, after it and after going back', async () => {
@@ -1111,6 +1121,31 @@ test('the page follows the product list: it opens at an old address and at a new
     }
     assert.equal((await ask(TASK + '/acme/issues', { env })).headers.get('location'), OFFICE + '/acme/issues')
     for (const path of NEVER_REDIRECTED) assert.ok(!REDIRECTS.includes((await ask(TASK + path, { env })).status), path)
+  })
+})
+
+test('a sign-in from text left at an old address that fails anywhere ends at that page again, which says so and asks for nothing by itself', async () => {
+  for (const change of [officeOpens, () => {}]) await withList(change, async () => {
+    const left = change === officeOpens ? TASK : OFFICE
+    const env = settings('split')
+    const page = `next=${encodeURIComponent(UNSENT_PAGE)}`
+    for (const jar of [{}, { [SITE]: 'site-token' }, { [SITE]: 'site-token', [left]: 'task-token' }]) {
+      for (const broken of ['refused', 'slow', 503, 429]) {
+        for (const start of [`${left}${BEGIN}?${page}`, `${SITE}/api/auth/handover/issue?app=${nameOf(left)}&challenge=x&${page}`, `${left}/api/auth/handover/finish?token=x&${page}`]) {
+          down = broken
+          const end = await follow(start, { jar: { ...jar }, env })
+          assert.deepEqual([end.at, kindOf(end.body)], [`${left}${UNSENT_PAGE}?again`, 'unsent'], `${start}, ${broken}`)
+          assert.equal(signInFrom(end.body), `${BEGIN}?${page}`)
+          assert.ok(end.seen.length <= 3, end.seen.join(' -> '))
+        }
+        down = null
+      }
+      assert.equal((await ask(`${left}/login?here&${page}`, { cookie: jar[left], env })).headers.get('location'), `${left}${UNSENT_PAGE}?again`)
+    }
+    for (const query of [`?${page}`, '?here', '?here&next=%2Facme%2Finbox', '?here&next=%2F%2Fevil.example']) {
+      const to = (await ask(`${left}/login${query}`, { env })).headers.get('location')
+      assert.notEqual(new URL(to, left).origin, left, `${query} went to ${to}`)
+    }
   })
 })
 

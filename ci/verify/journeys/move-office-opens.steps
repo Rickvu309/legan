@@ -18,6 +18,8 @@ click button Count the beans
 url /issue/
 drawn
 copy-link
+note This stack starts with the addresses as they were before the switch
+move next off
 move on
 move split
 address task

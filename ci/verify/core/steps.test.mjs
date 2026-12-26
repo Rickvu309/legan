@@ -22,7 +22,7 @@ const EXAMPLES = {
   'still-open': ['still-open', { verb: 'still-open' }],
   [`address ${AT}`]: ['address task', { verb: 'address', at: 'task' }],
   'move on|split|off': ['move split', { verb: 'move', to: 'split' }],
-  'move next on|back': ['move next on', { verb: 'move', next: 'on' }],
+  'move next on|back|off': ['move next on', { verb: 'move', next: 'on' }],
   'sign-in-here [email]': ['sign-in-here', { verb: 'sign-in-here', email: null }],
   [`unsent ${AT} has [no] <words>`]: ['unsent site has no Oat milk', { verb: 'unsent', at: 'site', absent: true, words: 'Oat milk' }],
   [`workspace-copy ${AT} has [no] <words>`]: ['workspace-copy task has Oat milk', { verb: 'workspace-copy', at: 'task', absent: false, words: 'Oat milk' }],

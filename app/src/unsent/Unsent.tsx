@@ -12,6 +12,7 @@ export type UnsentEnv = {
   left: (account: string) => LeftText[]
   copy: (text: string) => Promise<void>
   signIn: () => string
+  again: () => boolean
   host: () => string
 }
 
@@ -20,6 +21,7 @@ const browser: UnsentEnv = {
   left: account => textLeft(localStorage, account),
   copy: text => navigator.clipboard.writeText(text),
   signIn: () => document.querySelector<HTMLMetaElement>('meta[name="legan-sign-in-at"]')?.content ?? '/login',
+  again: () => new URLSearchParams(location.search).has('again'),
   host: () => location.host,
 }
 
@@ -47,6 +49,7 @@ function useLeft(env: UnsentEnv) {
 
 export function Unsent({ env = browser }: { env?: UnsentEnv }) {
   const { shown, retry } = useLeft(env)
+  const isAgain = shown.state === 'signed-out' && env.again()
   return (
     <DesignSystemProvider>
       <main className="unsent" data-state={shown.state}>
@@ -55,7 +58,7 @@ export function Unsent({ env = browser }: { env?: UnsentEnv }) {
           <Stack gap={2} className="unsent-head" align="center">
             <h1>Text left here</h1>
             {shown.state === 'signed-in' && <Text as="p" size="md" weight="regular" tone="muted">{shown.left.length ? `You typed this at ${env.host()} and it wasn’t sent. Copy what you still need.` : `Nothing you typed at ${env.host()} is waiting in this browser.`}</Text>}
-            {shown.state === 'signed-out' && <Text as="p" size="md" weight="regular" tone="muted">Log in to see text you typed here that wasn’t sent.</Text>}
+            {shown.state === 'signed-out' && <Text as="p" role={isAgain ? 'alert' : undefined} size="md" weight="regular" tone="muted">{isAgain ? 'We couldn’t log you in. Text you typed here is still in this browser.' : 'Log in to see text you typed here that wasn’t sent.'}</Text>}
           </Stack>
           {shown.state === 'checking' && (
             <Inline gap={2} role="status">
@@ -63,7 +66,7 @@ export function Unsent({ env = browser }: { env?: UnsentEnv }) {
               <Text size="md" weight="regular" tone="muted">Checking your session…</Text>
             </Inline>
           )}
-          {shown.state === 'signed-out' && <Button kind="primary" size="lg" href={env.signIn()}>Log in</Button>}
+          {shown.state === 'signed-out' && <Button kind="primary" size="lg" href={env.signIn()}>{isAgain ? 'Try again' : 'Log in'}</Button>}
           {shown.state === 'failed' && (
             <Stack gap={4} align="center">
               <Text as="p" role="alert" size="md" weight="regular" tone="muted">We couldn’t load your text. It’s still in this browser.</Text>

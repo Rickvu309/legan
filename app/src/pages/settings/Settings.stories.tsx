@@ -577,7 +577,14 @@ export const SettingsTelegramLink: Story = {
   },
 }
 
-export const SettingsPreferences: Story = { ...page('/settings/preferences'), name: 'Preferences' }
+export const SettingsPreferences: Story = {
+  ...page('/settings/preferences'),
+  name: 'Preferences',
+  play: async ({ canvasElement }) => {
+    const link = await within(canvasElement).findByRole('link', { name: 'See it at the old address' })
+    await expect(link).toHaveAttribute('href', '//task.legan.app/app/unsent')
+  },
+}
 export const SettingsNotifications: Story = { ...page('/settings/notifications'), name: 'Notifications' }
 export const SettingsGmail: Story = { ...page('/settings/connections/gmail'), name: 'Gmail' }
 export const SettingsIntegrationsOneStyle: Story = {
