@@ -457,6 +457,31 @@ async function replied(c: Awaited<ReturnType<typeof talking>>, text: string) {
   return c.work()
 }
 
+const TALK = '11111111-1111-4111-8111-111111111111'
+
+async function agreedAndDone(c: Awaited<ReturnType<typeof talking>>) {
+  await propose(c)
+  const { turn, told } = await agree(c)
+  assert.match(told, /goes with it/)
+  await turn.done('All right.')
+  await c.settle()
+  const [run] = await c.work()
+  assert.ok(run)
+  assert.equal((await c.computer.events(run, [{ seq: 1, type: 'started', sessionId: TALK }, { seq: 2, type: 'text', text: 'I begin.' }, { seq: 3, type: 'done', text: 'It is written.', files: [] }])).status, 200)
+  await c.settle()
+  return run
+}
+
+test('after finished work the next request goes on in its conversation', async t => {
+  const c = await talking(t)
+  const first = await agreedAndDone(c)
+  const [run] = await replied(c, 'Make it shorter')
+  assert.ok(run)
+  assert.deepEqual([run.resumeSessionId, run.folder], [TALK, first.folder])
+  assert.match(run.prompt, /Make it shorter/)
+  assert.doesNotMatch(run.prompt, /The history/)
+})
+
 const ASKS_FOR_ALL = /^Legan has a question about ISS-1[^\n]*:\n\nI’m not sure what we agreed for this\. Please write the whole request in one sentence\.\n\nReply to this message with your answer/
 
 test('a reply to a failure starts work that knows the proposal, a second one gets one question, and its answer starts the work', async t => {

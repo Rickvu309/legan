@@ -608,6 +608,25 @@ test('a whole request as a reply stays behind only when the message was a questi
   }
 })
 
+test('what work was agreed to stands while the proposal and the answer to it are there', async t => {
+  const c = await proposing(t)
+  await c.propose()
+  const yes = await c.turn('Yes')
+  assert.match(await yes.start(), /goes with it/)
+  await yes.reply('All right.')
+  const plain = await c.turn('Write a letter')
+  await plain.start()
+  await plain.reply('All right.')
+  const [keys = [], own = []] = c.taken
+  const standing = (accountId: typeof c.accountId, ...works: Parameters<typeof c.handle.standing>[2]) => c.db.tx(tx => c.handle.standing(tx, accountId, works))
+  assert.equal(await standing(c.accountId, { agreed: true, keys }), true)
+  assert.equal(await standing(c.accountId, { agreed: true, keys: ['beside', ...keys] }), true, 'one of its messages leads to it')
+  assert.equal(await standing(c.accountId, { agreed: false, keys: own }), true, 'work without a proposal')
+  assert.equal(await standing(c.accountId, { agreed: false, keys: own }, { agreed: true, keys }), true, 'each work counts')
+  const other = await testSignIn(c.app, c.platform, 'binh@khachhang.vn')
+  assert.deepEqual([await standing(other.accountId, { agreed: true, keys }), await standing(other.accountId, { agreed: false, keys })], [false, true], 'rows of another account are not seen')
+})
+
 const turnOff = async (c: Setup) => assert.equal((await c.app.request('/api/bot/notices', { method: 'PATCH', headers: { ...c.headers, 'content-type': 'application/json' }, body: JSON.stringify({ mayRead: false }) })).status, 200)
 
 test('what Legan proposed before reading was turned off goes with no work that is asked for later, and stays with work asked for before', async t => {
