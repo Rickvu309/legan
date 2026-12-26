@@ -222,6 +222,7 @@ export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_M
   let loading = null
   let writing = false
   let closing = false
+  let halting = null
   let saving = null
   let tidying = null
   let looking = null
@@ -230,16 +231,17 @@ export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_M
 
   const inWork = createLine()
   const inWrites = createLine()
-  const markStopped = () => writeFile(paths.stopped, '', { mode: 0o600 }).catch(() => {})
+  const markStopped = () => Promise.race([writeFile(paths.stopped, '', { mode: 0o600 }).catch(() => {}), sleep(GIVE_UP_MS, null, { ref: false })])
 
-  async function halt(error) {
-    if (stopped) return
+  async function stopCounting(error) {
     stopped = true
     waiting = []
     for (const kept of [totals, spent, unsaved, begun]) kept.clear()
     log(`hub: tokens are not counted until the hub starts again, because its count can’t be saved (${error.code ?? error.name}).`)
     await markStopped()
   }
+
+  const halt = error => halting ??= stopCounting(error)
 
   const next = act => inWork(() => stopped || act()).catch(halt)
 
@@ -460,10 +462,11 @@ export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_M
       clearTimeout(saving)
       clearTimeout(looking)
       await writeNow()
-      return next(async () => {
+      await next(async () => {
         if (unsaved.size) await save()
         clearTimeout(looking)
       })
+      await halting
     },
   }
 }

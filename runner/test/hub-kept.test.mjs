@@ -2,7 +2,7 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, fork } from 'node:child_process'
 import { once } from 'node:events'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
+import { appendFileSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
 import { rename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -512,4 +512,33 @@ test('answers that end while a long day is read are counted once, in the totals 
   await usage.close()
   assert.deepEqual(await requestsOf(w), { c1: long + added, c2: others })
   assert.deepEqual(w.lines, [])
+})
+
+async function unwritable(t) {
+  const w = await world(t)
+  const usage = createUsage({ home: w.home, log: text => w.lines.push(text), now: () => new Date(NOON) })
+  await usage.start()
+  mkdirSync(w.file(), { recursive: true })
+  return { w, usage, mark: join(w.folder, '..', 'stopped') }
+}
+
+test('a hub that couldn’t count an answer has said so on the disk when it is closed', async t => {
+  for (let times = 0; times < 60; times++) {
+    const { w, usage, mark } = await unwritable(t)
+    usage.add(done('c1'))
+    for (let turn = 0; turn < times % 6; turn++) await new Promise(setImmediate)
+    await usage.close()
+    assert.ok(existsSync(mark), `close ${times}`)
+    assert.equal(w.lines.length, 1)
+    assert.equal(await w.used({ tokens: { max: 100, per: 'day' } }), null)
+  }
+})
+
+test('a hub closes in a short time when it can’t write that it stopped counting', POSIX, async t => {
+  const { usage, mark } = await unwritable(t)
+  execFileSync('mkfifo', [mark])
+  usage.add(done('c1'))
+  const ended = await Promise.race([usage.close().then(() => true), sleep(10_000).then(() => false)])
+  closeSync(openSync(mark, constants.O_RDONLY | constants.O_NONBLOCK))
+  assert.equal(ended, true)
 })
