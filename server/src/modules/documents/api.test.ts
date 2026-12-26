@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
+import type { ChildProcess } from 'node:child_process'
+import { subscribe } from 'node:diagnostics_channel'
 import { readFileSync } from 'node:fs'
 import { afterEach, test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import JSZip from 'jszip'
-import { type AccountId, type FileId, type Module } from '../../platform/index.ts'
+import { HttpError, type AccountId, type FileId, type Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, holdBack, testApp } from '../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn, type TestSignIn } from '../identity/index.ts'
@@ -10,7 +13,9 @@ import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type
 import { runs, type RunFile, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
 import { decks } from '../decks/index.ts'
+import { inTurn } from './convert.ts'
 import { documents, type DocumentsHandle } from './index.ts'
+import { CONVERT_LIMITS, CONVERT_TURNS } from './limits.ts'
 import { createJudging, judgeOf } from './outside.ts'
 import type { SaveResult } from './store.ts'
 import { VERSIONS_COLLECTION, versionRecordId, type DocumentVersion, type VersionSummary } from './versions.ts'
@@ -2468,4 +2473,257 @@ test('samples from before are covered once by who wrote them, and a sample or a 
   await createJudging(s.platform, s.records, judgeOf(s.platform, s.records, s.files, s.runs)).judgeAll()
   assert.deepEqual([(await s.markOf('sample-deck')) === true, await s.markOf('sample-memo')], [false, true])
   assert.equal((await s.doc(other.accountId, 'sample-memo')).data['outside'], true)
+})
+
+const started: ChildProcess[] = []
+subscribe('child_process', message => started.push((message as { process: ChildProcess }).process))
+const converting = () => started.filter(each => each.exitCode === null && each.signalCode === null && each.spawnargs?.some(arg => arg.endsWith('convert-process.ts')))
+
+async function whileLimited<T>(limits: Partial<typeof CONVERT_LIMITS>, work: () => Promise<T>): Promise<T> {
+  const before = { ...CONVERT_LIMITS }
+  await Promise.all(converting().map(each => new Promise(done => {
+    each.once('exit', done)
+    each.kill('SIGKILL')
+  })))
+  Object.assign(CONVERT_LIMITS, limits)
+  try {
+    return await work()
+  } finally {
+    Object.assign(CONVERT_LIMITS, before)
+  }
+}
+
+const whileTaken = async <T>(work: () => Promise<T>): Promise<T> => {
+  const gate = Promise.withResolvers<void>()
+  const held = Array.from({ length: CONVERT_LIMITS.concurrent }, () => inTurn(() => gate.promise))
+  try {
+    return await work()
+  } finally {
+    gate.resolve()
+    await Promise.all(held)
+  }
+}
+
+const TOO_LARGE = { replyBytes: 10 }
+const TOO_SLOW = { ms: 1 }
+const NOT_STARTING = { dataMb: 1 }
+const isLinux = process.platform === 'linux'
+
+async function oneDocument() {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
+  const download = async (init: RequestInit = {}): Promise<Response> => s.app.request('/api/documents/doc-1/export', { headers: browser.headers, ...init })
+  return { ...s, browser, download }
+}
+
+test('a download that cannot be made says why, and the same document comes out once it can', async () => {
+  const s = await oneDocument()
+  for (const [limits, status, code] of [[TOO_LARGE, 422, 'document_too_large'], [TOO_SLOW, 422, 'document_too_slow'], ...(isLinux ? [[NOT_STARTING, 503, 'file_not_made'] as const] : [])] as const) {
+    const res = await whileLimited(limits, () => s.download())
+    assert.equal(res.status, status)
+    assert.equal(((await res.json()) as { error: { code: string } }).error.code, code)
+  }
+  assert.equal((await s.download()).status, 200)
+})
+
+const isBusy = (error: unknown) => error instanceof HttpError && error.code === 'files_busy' && error.status === 503
+
+async function withMessageMs<T>(messageMs: number, work: () => Promise<T>): Promise<T> {
+  const before = CONVERT_TURNS.messageMs
+  CONVERT_TURNS.messageMs = messageMs
+  try {
+    return await work()
+  } finally {
+    CONVERT_TURNS.messageMs = before
+  }
+}
+
+test('the files of one message wait for one time together, and a file after it is made when a converter is free', async () => {
+  const s = await oneDocument()
+  const file = (until: number) => s.documents.exportFor(s.browser.accountId, 'doc-1', null, until)
+  await withMessageMs(400, async () => {
+    const from = performance.now()
+    const until = s.documents.messageDeadline()
+    await whileTaken(async () => {
+      await assert.rejects(file(until), isBusy)
+      await assert.rejects(file(until), isBusy)
+      const took = performance.now() - from
+      assert.ok(took >= 390 && took < 750, `${Math.round(took)} ms`)
+    })
+    assert.equal((await file(until))?.fileName, 'Báo cáo.docx')
+  })
+})
+
+test('a download waits for a turn, with what the document holds when its turn comes', async () => {
+  const s = await oneDocument()
+  let waiting: Promise<Response> | undefined
+  await whileTaken(async () => {
+    waiting = s.download()
+    await sleep(100)
+    await s.save(s.browser, 'doc-1', { requestId: 'later', baseRev: 1, body: TAB_A })
+  })
+  const res = await waiting
+  assert.equal(res?.status, 200)
+  assert.match(await everyPart(new Uint8Array(await res.arrayBuffer())), /Tab A viết thêm/)
+})
+
+test('a document deleted while its download waits does not come out, and a download nobody waits for is dropped', async () => {
+  const s = await oneDocument()
+  const page = new AbortController()
+  let waiting: Promise<Response> | undefined
+  await whileTaken(async () => {
+    const left = s.download({ signal: page.signal })
+    await sleep(100)
+    page.abort()
+    assert.notEqual((await left).status, 200)
+    waiting = s.download()
+    await sleep(100)
+    await s.sync(s.browser, [{ mutationId: 'gone', collection: 'documents', id: 'doc-1', op: 'delete' }])
+  })
+  assert.equal((await waiting)?.status, 404)
+})
+
+async function finishedRun() {
+  const s = await oneDocument()
+  const runner = s.runner(await s.pair(s.browser.accountId))
+  await runner.claim().catch(() => null)
+  await s.sync(s.browser, [{ mutationId: 'issue-1', collection: 'issues', id: 'MKT-1', op: 'put', data: { title: 'Thuê nhà', status: 'todo', team: 'mkt' } }])
+  await s.ask(s.browser, 'doc-1', { issueId: 'MKT-1' })
+  const spec = await runner.claim()
+  const uploaded = await runner.upload(spec, { 'report.md': '# Báo cáo\n\nBản mới.\n' })
+  const settle = async (times: number, afterMs: number) => {
+    for (let time = 0; time < times; time++) {
+      await s.platform.outbox.drain()
+      s.platform.clock.advance(afterMs)
+    }
+  }
+  const said = async () => (await s.activity(s.browser.accountId)).filter(entry => entry['text'] !== 'Xong.').map(entry => [entry['text'], (entry['attach'] as unknown[]).length])
+  return { ...s, end: () => runner.end(spec, { type: 'done', text: 'Xong.', files: uploaded }, false), settle, said, body: async () => JSON.stringify((await s.doc(s.browser.accountId, 'doc-1')).data['body']) }
+}
+
+async function whileDownloading<T>(download: () => Promise<Response>, work: () => Promise<T>): Promise<T> {
+  const over = new AbortController()
+  const readers = Array.from({ length: 6 }, async () => {
+    while (!over.signal.aborted) assert.equal((await download()).status, 200)
+  })
+  try {
+    await sleep(200)
+    return await work()
+  } finally {
+    over.abort()
+    await Promise.all(readers)
+  }
+}
+
+test('while downloads never stop, a result, a file for a channel and a start each get their turn', async () => {
+  const s = await finishedRun()
+  await whileDownloading(s.download, async () => {
+    await s.end()
+    await s.settle(1, 5_000)
+    assert.match(await s.body(), /Bản mới/)
+    for (let time = 0; time < 3; time++) assert.equal((await s.documents.exportFor(s.browser.accountId, 'doc-1'))?.fileName, 'Báo cáo.docx')
+    assert.equal((await s.call(s.browser, 'POST', '/api/documents/doc-1/ask', { requestId: 'ask-more', sessionId: 'ses-more', message: 'Viết thêm.', agent: 'claude' })).status, 200)
+  })
+})
+
+test('one account fills its places in the line of downloads, another still gets in line, and a cancelled download leaves its place', async () => {
+  const s = await oneDocument()
+  const other = await testSignIn(s.app, s.platform, 'binh@khachhang.vn')
+  await s.newDocument(other, 'doc-9', { title: 'Khác', body: BODY })
+  const waiting: Promise<Response>[] = []
+  await whileTaken(async () => {
+    const page = new AbortController()
+    const left = s.download({ signal: page.signal })
+    waiting.push(...Array.from({ length: 4 }, () => s.download()))
+    await sleep(300)
+    const sixth = await s.download()
+    assert.deepEqual([sixth.status, ((await sixth.json()) as { error: { code: string } }).error.code], [503, 'files_busy'])
+    waiting.push((async () => s.app.request('/api/documents/doc-9/export', { headers: other.headers }))())
+    page.abort()
+    await left
+    waiting.push(s.download())
+    await sleep(300)
+    assert.equal((await s.download()).status, 503)
+  })
+  assert.deepEqual((await Promise.all(waiting)).map(({ status }) => status), Array.from({ length: 6 }, () => 200))
+})
+
+test('a result that finds no free converter is read a little later, and becomes the document', async () => {
+  const s = await finishedRun()
+  const before = await s.body()
+  await withMessageMs(50, () => whileTaken(async () => {
+    await s.end()
+    await s.settle(5, 5_000)
+    assert.equal(await s.body(), before)
+  }))
+  await s.settle(1, 5_000)
+  assert.match(await s.body(), /Bản mới/)
+})
+
+test('a result that stays unread leaves the document as it is and ends after a few tries', { skip: !isLinux }, async () => {
+  const s = await finishedRun()
+  const before = await s.body()
+  await whileLimited(NOT_STARTING, async () => {
+    await s.end()
+    await s.settle(3, 60_000)
+    assert.deepEqual(await s.said(), [])
+    await s.settle(1, 60_000)
+  })
+  assert.equal(await s.body(), before)
+  const said = await s.said()
+  assert.deepEqual(said, [['Legan’s changes to “Báo cáo” were not applied, because Legan could not read report.md just now. The file is attached.', 1]])
+  await s.settle(2, 60_000)
+  assert.deepEqual([await s.body(), await s.said()], [before, said])
+})
+
+test('work on a document that cannot be handed over does not start, and says why', async () => {
+  const s = await oneDocument()
+  await s.pair(s.browser.accountId)
+  const ask = () => s.call(s.browser, 'POST', '/api/documents/doc-1/ask', { requestId: `ask-${Math.random().toString(36).slice(2, 8)}`, sessionId: 'ses-1', message: 'Viết thêm.', agent: 'claude' })
+  for (const [limits, status, code] of [[TOO_LARGE, 422, 'document_over_limit'], ...(isLinux ? [[NOT_STARTING, 503, 'document_not_ready'] as const] : [])] as const) {
+    const res = await whileLimited(limits, ask)
+    assert.equal(res.status, status)
+    assert.equal(((await res.json()) as { error: { code: string } }).error.code, code)
+  }
+  assert.equal((await ask()).status, 200)
+})
+
+test('old work stays unjudged and keeps its mark while the texts cannot be compared, and is judged once they can', async () => {
+  const s = await beforeTexts()
+  await s.own('doc-1')
+  await s.wrote({ documentId: 'doc-1' })
+  await s.before()
+  const { docs } = await s.state()
+  await whileLimited(TOO_LARGE, s.judgeAgain)
+  assert.deepEqual(await s.state(), { docs, versions: [null] })
+  await s.judgeAgain()
+  assert.deepEqual((await s.state()).versions, [false])
+})
+
+test('a companion document that cannot be handed over is left out and counted, and the work starts', async () => {
+  const s = await oneDocument()
+  const runner = s.runner(await s.pair(s.browser.accountId))
+  for (const [id, text] of [['doc-2', 'Ngắn.'], ['doc-3', 'dài '.repeat(1_000)]] as const) await s.newDocument(s.browser, id, { title: id, body: [p('x', text)] })
+  await s.sync(s.browser, [{ mutationId: 'ses-1', collection: 'agentSessions', id: 'ses-1', op: 'put', data: { title: 'Tham khảo', document: 'doc-2' } }])
+  await s.runs.linkDocument(s.browser.accountId, 'ses-1', 'doc-3')
+  await whileLimited({ replyBytes: 2_000 }, () => startWork(s, s.browser, { sessionId: 'ses-1', documentId: 'doc-1', message: 'Tóm tắt' }))
+  const spec = await runner.claim()
+  assert.deepEqual(spec.inputs.map(input => input.path), ['report.md', 'reference/doc-2.md'])
+  assert.match(headOf(spec), /1 older document of this work item was left out/)
+})
+
+test('two companion documents that cannot be handed over end the search for more, all are counted, and the work starts', async () => {
+  const s = await oneDocument()
+  const runner = s.runner(await s.pair(s.browser.accountId))
+  const ids = ['doc-2', 'doc-3', 'doc-4', 'doc-5']
+  for (const id of ids) await s.newDocument(s.browser, id, { title: id, body: [p('x', 'dài '.repeat(1_000))] })
+  await s.sync(s.browser, [{ mutationId: 'ses-1', collection: 'agentSessions', id: 'ses-1', op: 'put', data: { title: 'Tham khảo', document: 'doc-2' } }])
+  for (const id of ids.slice(1)) await s.runs.linkDocument(s.browser.accountId, 'ses-1', id)
+  const before = started.length
+  await whileLimited({ replyBytes: 2_000 }, () => startWork(s, s.browser, { sessionId: 'ses-1', documentId: 'doc-1', message: 'Tóm tắt' }))
+  assert.equal(started.length - before, 2, 'two tries and no more')
+  const spec = await runner.claim()
+  assert.deepEqual(spec.inputs.map(input => input.path), ['report.md'])
+  assert.match(headOf(spec), /4 older documents of this work item were left out/)
 })

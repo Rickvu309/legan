@@ -9,9 +9,7 @@ import { getState, patch } from '../../../lib/store.ts'
 import { WsDialog } from '../kit/WsDialog.tsx'
 import { missingFields } from './documentBlocks.ts'
 import { templateOf } from './documentWork.ts'
-import { fileTitle, saveFile } from './saveFile.ts'
-
-type Failure = { network?: boolean; message?: string } | null | undefined
+import { downloadRefusal, fileTitle, saveFile, type Failure } from './saveFile.ts'
 
 type FieldsProps = {
   doc: Pick<Doc, 'id' | 'fields'>
@@ -97,8 +95,8 @@ export async function exportTemplated(docId: string, { onFill, force = false }: 
       const file = await api().documents.export(docId)
       saveFile(file.blob, file.name || fileTitle(getState().documents.find(d => d.id === docId)?.title) + '.docx')
     } catch (caught) {
-      const error = caught as Failure
-      toast(error?.network ? error.message : 'Could not download this document. Try again.', { tone: 'error' })
+      const { message, ...button } = downloadRefusal(caught as Failure, 'document', run)
+      toast(message, { tone: 'error', ...button })
     }
   }
   if (missing.length && !force) {
