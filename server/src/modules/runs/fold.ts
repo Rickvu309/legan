@@ -19,6 +19,8 @@ export type Activity = {
   computer?: string
   reason?: string
   files?: string[]
+  about?: 'result'
+  attach?: Array<{ fileId: string; name: string }>
   choices?: string[]
 }
 
@@ -209,5 +211,5 @@ export function foldRun(runId: string, state: string, endedAt: string | null, ev
 }
 
 export function withRunActivities(current: readonly Activity[], runId: string, folded: readonly Activity[]): Activity[] {
-  return [...current.filter(a => a.runId !== runId || a.type === 'prompt'), ...folded]
+  return [...current.filter(a => a.runId !== runId || a.type === 'prompt'), ...folded, ...current.filter(a => a.runId === runId && a.about === 'result')]
 }

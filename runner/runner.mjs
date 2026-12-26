@@ -1,4 +1,4 @@
-import { rmdirSync, statSync } from 'node:fs'
+import { rmSync, rmdirSync, statSync } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { buildSignInProblem, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, agentFolderProblem, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
+import { compareResults } from './compare.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
 import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
@@ -33,7 +34,7 @@ import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt } from './tokens.mjs'
 import { invalidTest, testAttempt } from './tests.mjs'
-import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, invalidJob, tryChecks } from './work.mjs'
+import { WorkError, build, canCheckAgain, checkAgain, checkAttempt, forgetOld, hasAgent, invalidJob, mayBuild, tryChecks } from './work.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const ENDS = new Set(['question', 'failed', 'stopped'])
@@ -217,12 +218,11 @@ export function createRunner({
   }
 
   function fitting(run, event) {
-    const place = home.unsent.place(run.id)
-    const short = shortened(event, { computer: computerName(), place })
+    const short = shortened(event, () => ({ computer: computerName(), place: home.unsent.place(run.id) }))
     if (!short) return event
     try {
       keepAnswer(run, event)
-      log(`run ${run.id}: the answer was too long for Legan, so it goes out shortened. The whole text is in ${place}.`)
+      log(`run ${run.id}: the answer was too long for Legan, so it goes out shortened. The whole text is in ${home.unsent.place(run.id)}.`)
       return short
     } catch (error) {
       log(`run ${run.id}: couldn’t keep the whole answer, so it isn’t shortened: ${error.message}`)
@@ -404,7 +404,7 @@ export function createRunner({
 
   function jobProblem(run) {
     if (run.job.action === 'deliver') return null
-    if (run.job.action === 'checks') return invalidJob(run.job)
+    if (run.job.action === 'checks' || run.job.action === 'compare') return invalidJob(run.job)
     if (!hasAgent(run.job)) return 'This computer’s Legan runner is too old for this work. It updates itself when it is idle, so try again later.'
     return invalidRun({ ...run, resumeSessionId: null }, secrets) ?? (run.job.action === 'test' ? invalidTest(run) : invalidJob(run.job))
   }
@@ -535,6 +535,7 @@ export function createRunner({
 
   async function work(run) {
     if (run.job.action === 'deliver') return deliverJob(run)
+    if (run.job.action === 'compare') return compareJob(run)
     blocked = await sandbox.problem()
     if (run.job.action === 'checks') {
       dispatch(run, { type: 'spawned' })
@@ -552,6 +553,13 @@ export function createRunner({
       saved: event => delivered(run, event),
       onBuilt: built => { run.built = redactAll(built, secrets); save(run) },
     }).finally(() => source?.close())
+  }
+
+  async function compareJob(run) {
+    dispatch(run, { type: 'spawned' })
+    const context = buildContext(run)
+    await mayBuild(run.job, context)
+    return compareResults(run.job, context)
   }
 
   function buildContext(run) {
@@ -986,6 +994,7 @@ export function createRunner({
       dispatch(run, { type: 'restarted' })
     }
     for (const [folder, { copy }] of Object.entries(state.folders)) if (copy && validFolder(folder)) removeCopy({ folder, cwd: join(home.tasks, folder) })
+    rmSync(home.ends, { recursive: true, force: true })
   }
 
   function revoke() {

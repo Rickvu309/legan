@@ -399,7 +399,8 @@ async function status(home) {
   for (const line of agentLines(agents)) print(line)
   const repos = home.readRepos()
   const stopped = agents.some(agent => agent.noSandbox && !outdatedCodex(agent))
-  for (const line of repos.length ? [...await sandboxLines(), ...installLines(repos)] : stopped ? await codexLines() : []) print(line)
+  const forCodex = stopped ? await codexLines({ builds: !!repos.length }) : []
+  for (const line of repos.length ? [...await sandboxLines(), ...forCodex, ...installLines(repos)] : forCodex) print(line)
   return code
 }
 

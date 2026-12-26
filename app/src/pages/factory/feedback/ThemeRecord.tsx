@@ -69,7 +69,7 @@ export function ThemeRecord({ theme: saved }: { theme: ThemeRow }) {
           <PickRow label="Status" items={statusItems(theme.status, status => setThemeStatus([theme], status))}><PlaceTag place={theme.status} /></PickRow>
           <PickRow label="Type" items={typeItems(theme.type, type => edits.edit({ type }))}><TypeTag type={theme.type} /></PickRow>
           <PickRow label="Priority" items={priorityItems(theme.priority, priority => edits.edit({ priority }))}><span className="fb-inline"><PriorityIcon priority={theme.priority} />{priorityLabel(theme.priority)}</span></PickRow>
-          <PickRow label="Assignee" search="Find a person…" placeholder="Add assignee" items={personItems(people, theme.assignee, next => edits.edit({ assignee: next }))}>{assignee ? <span className="fb-inline"><Avatar person={assignee} size={16} />{assignee.name}</span> : ''}</PickRow>
+          <PickRow label="Assignee" icon={assignee && <span aria-hidden="true"><Avatar person={assignee} size={16} /></span>} search="Find a person…" placeholder="Add assignee" items={personItems(people, theme.assignee, next => edits.edit({ assignee: next }))}>{assignee?.name}</PickRow>
           <PickRow label="Labels" search="Find or name a label…" placeholder="Add labels" checkboxes items={labelItems(labels, theme.labels, next => editRecord('feedbackThemes', theme.id, { labels: next }))}>{theme.labels.length ? <Labels ids={theme.labels} /> : ''}</PickRow>
         </PropertyList>
       </aside>

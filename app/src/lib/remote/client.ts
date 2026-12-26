@@ -4,7 +4,7 @@ import { RUN_READS } from './runReads.ts'
 import type { Edit, Keeper, NewNumber, Queue } from './kept.ts'
 import { accessOf } from '../access/access.ts'
 import { overtaken } from './access.ts'
-import { ALONGSIDE, ASKED, DERIVED, FOLDS, JOINED, MIRRORS, ORDER, STRICT, SYNCED } from './keys.ts'
+import { ALONGSIDE, ASKED, DERIVED, FOLDS, JOINED, MIRRORS, ORDER, STRICT, SYNCED, VALUES } from './keys.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { waitingAs } from './stored.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
@@ -475,7 +475,14 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return { from: Object.fromEntries(fields.filter(f => !(f in long)).map(f => [f, before[f] ?? null])), ...(Object.keys(long).length && { fromLong: long }) }
   }
 
-  function parts(change: Change): Change[] {
+  function parts(whole: Change): Change[] {
+    const known = whole.op === 'put' && whole.collection === VALUES && JOINED[whole.id] && pendingView(rk(VALUES, whole.id))
+    const change: Change = known ? { ...whole, op: 'patch' } : whole
+    if (change.op === 'patch' && Object.keys(change.data).some(f => joinedIn(change).includes(f)) && !STRICT[change.collection]) {
+      const fields = Object.entries(change.data)
+      const own = fields.filter(([f]) => ASKED[change.collection]?.includes(f))
+      return [fields.filter(field => !own.includes(field)), own].filter(some => some.length).map(some => ({ ...change, data: Object.fromEntries(some) }))
+    }
     const before = change.op === 'put' && !STRICT[change.collection] ? pendingView(rk(change.collection, change.id)) : null
     if (!before) return [change]
     const data = Object.fromEntries((ASKED[change.collection] ?? []).filter(f => f in change.data! && !same(before[f], change.data![f])).map(f => [f, change.data![f]]))
@@ -524,9 +531,11 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     index(key, k)
   }
 
-  const joins = ({ op, collection, data }: Change): boolean => {
-    const fields = op === 'patch' ? Object.keys(data) : []
-    return fields.some(f => JOINED[collection]?.includes(f)) && fields.every(f => JOINED[collection]!.includes(f) || ALONGSIDE[collection]?.includes(f))
+  const joinedIn = ({ collection, id }: Change): readonly string[] => JOINED[collection === VALUES ? id : collection] ?? []
+
+  const joins = (change: Change): boolean => {
+    const fields = change.op === 'patch' ? Object.keys(change.data) : []
+    return fields.some(f => joinedIn(change).includes(f)) && fields.every(f => joinedIn(change).includes(f) || (STRICT[change.collection] ? ALONGSIDE[change.collection]?.includes(f) : !ASKED[change.collection]?.includes(f)))
   }
 
   function startOf({ collection, data }: Change, shown: Data): Data {
@@ -756,8 +765,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         if (before && !keeper && change?.op === 'patch') edits.push({ k: rk(change.collection, change.id), data: change.data, at: now() })
         if (change) {
           const prior = change.op === 'put' && STRICT[change.collection] ? (previous ??= project(key, shadow[key])).get(rk(change.collection, change.id))?.data : undefined
-          const shown = FOLDS[key] && change.op === 'put' ? project(key, { [change.id]: (shadow[key] as Data | undefined)?.[change.id] }).get(rk(change.collection, change.id))?.data ?? null : joins(change) ? (previous ??= project(key, shadow[key])).get(rk(change.collection, change.id))?.data : undefined
-          for (const part of parts(change)) enqueue(key, part, { prior, shown })
+          const own = FOLDS[key] && change.op === 'put' ? project(key, { [change.id]: (shadow[key] as Data | undefined)?.[change.id] }).get(rk(change.collection, change.id))?.data ?? null : undefined
+          for (const part of parts(change)) enqueue(key, part, { prior, shown: joins(part) ? (previous ??= project(key, shadow[key])).get(rk(change.collection, change.id))?.data : own })
           queued = true
         }
       }

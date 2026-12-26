@@ -47,7 +47,7 @@ const dayExists = text => {
 }
 
 for (const file of ['privacy.html', 'terms.html']) test(`${file} as it is published shows the date of its text once, and that day exists`, () => {
-  const values = { home: '/', login: '/login', nav: '', legal: '', ...times }
+  const values = { home: '/', login: '/login', signup: '/signup', nav: '', legal: '', ...times }
   const [{ html }] = pagesFor([{ file, html: () => buildPage(file, { css: '', font: { url: '' }, values }) }], { ...PUBLISHED, legal: true }, { draft: true })
   const shown = html.split('<!--').map((part, i) => i ? part.split('-->').slice(1).join('-->') : part).join('')
   const dates = [...shown.matchAll(/<p>Date of this text: ([^<]*)\.<\/p>/g)].map(([, date]) => date)
