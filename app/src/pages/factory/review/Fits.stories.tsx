@@ -1,7 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, within } from 'storybook/test'
-import type { WorkFits } from '../../../../../shared/index.ts'
+import type { WorkDelivery, WorkFits, WorkOrder } from '../../../../../shared/index.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { update } from '../../../lib/store.ts'
 import { standIn } from '../api.ts'
 import { at, attempt, showReview, textOnly } from './fixtures.ts'
 
@@ -61,6 +62,55 @@ export const OddNamesAt390: Story = {
     const said = await answer(doc.body)
     await expect(said.scrollWidth).toBeLessThanOrEqual(said.clientWidth)
     await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(390)
+  },
+}
+
+const merged = (n: number, time: string): { order: WorkOrder; delivery: WorkDelivery } => {
+  const [order, id, repository, branch, head] = [`wor-merged-${n}`, `att-merged-${n}`, 'github.com/kestrel/client-portal', `legan/wo-${n}-attempt-1`, `${n}`.repeat(40).slice(0, 40)]
+  return {
+    order: { id: order, key: `WO-${n}`, project: 'invoices', title: 'Send a receipt after each payment', body: [], outOfScope: '', criteria: [], ready: true, repository, target: null, pins: null, stage: 'delivered', attempts: 1, latestAttempt: id, acceptedAttempt: id, latestDelivery: `dlv-${n}`, createdAt: at('00:01'), updatedAt: at(time) },
+    delivery: { id: `dlv-${n}`, order, attempt: id, n: 1, run: `run-${n}`, state: 'delivered', repository, branch, head, error: null, reason: null, startedAt: at('00:30'), endedAt: at('00:31'), pullRequest: { url: `https://${repository}/pull/${n}`, number: n, title: 'Send a receipt', branch, head, state: 'merged', seenAt: at(time) } },
+  }
+}
+
+const afterMerges = (fits: WorkFits, merges: ReturnType<typeof merged>[]) => ({
+  ...page('/work-order/WO-7/review', {
+    setup: () => {
+      update(s => ({ workOrders: (s.workOrders ?? []).filter(one => !merges.some(({ order }) => order.key === one.key)) }))
+      const path = show(fits)()
+      update(s => ({ workOrders: [...(s.workOrders ?? []), ...merges.map(one => one.order)], workDeliveries: merges.map(one => one.delivery) }))
+      return path
+    },
+    beforeEach: () => void Object.assign(standIn, { reachable: true, waitMs: 0 }),
+  }),
+})
+
+export const MergedSince: Story = {
+  ...afterMerges({ answer: 'yes', ...compared }, [merged(912, '01:40'), merged(913, '01:10')]),
+  name: 'Another result was merged after the comparison',
+  play: async ({ canvasElement }) => {
+    const said = await answer(canvasElement)
+    await expect(said).toHaveTextContent('Legan saw WO-912 merged after this comparison, so it may be out of date.')
+    await expect(within(canvasElement).getByRole('button', { name: 'Accept' })).toBeEnabled()
+  },
+}
+
+export const MergedSinceAt390: Story = {
+  ...inFrame('pages-factory-conflicts--many-merged-since', 390, 'Merged after the comparison, on a phone'),
+  name: 'Merged after the comparison, on a phone, 390 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-conflicts--many-merged-since', found => found.querySelector('.fac-rv-fits'))
+    const said = await answer(doc.body)
+    await expect(said.scrollWidth).toBeLessThanOrEqual(said.clientWidth)
+    await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(390)
+  },
+}
+
+export const ManyMergedSince: Story = {
+  ...afterMerges({ answer: 'no', ...compared, files: ['server/schedule.ts'] }, [merged(911, '01:41'), merged(912, '01:42'), merged(913, '01:43'), merged(914, '01:44')]),
+  name: 'Four results were merged after the comparison',
+  play: async ({ canvasElement }) => {
+    await expect(await answer(canvasElement)).toHaveTextContent('Legan saw WO-914, WO-913, and 2 more merged after this comparison, so it may be out of date.')
   },
 }
 
