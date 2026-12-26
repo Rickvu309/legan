@@ -127,7 +127,6 @@ test('no part of the block reaches the live view, also when its fence arrives in
   const report = `Fixed sum.\n\n${fenced(LIST)}`
   const [first, rest] = [report.slice(0, 14), report.slice(14)]
   const piece = text => `out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: ${JSON.stringify(text)} } } })`
-  assert.ok(first.endsWith('``'))
   const task = b.order(`out({ type: 'stream_event', event: { type: 'message_start' } }); out({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'text' } } }); ${piece(first)}; ${piece(rest)}; say(${JSON.stringify(report)}); say(${JSON.stringify(fenced(LIST))}); ${ends(report)}`)
   const done = await b.last(task)
   assert.ok(done.said)

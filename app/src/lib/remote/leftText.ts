@@ -5,7 +5,7 @@ import type { DraftStorage } from './stored.ts'
 
 type LeftText = { store: 'issueDrafts' | 'composerDrafts' | 'documents' | 'changes'; id: string; text: string }
 
-const WORDS = new Set(['title', 'name', 'text', 'body', 'description', 'notes', 'note', 'heading', 'rows', 'columns', 'links', 'subs', 'mine', 'message', 'words', 'acceptNote', 'lesson', 'why'])
+const WORDS = new Set(['title', 'name', 'text', 'body', 'description', 'notes', 'note', 'heading', 'rows', 'columns', 'subs', 'mine', 'message', 'words', 'acceptNote', 'lesson', 'why'])
 const ALL_TYPED = new Set(['notes', 'mine'])
 const NOT_TYPED = new Set(['cellHtml', 'base', 'requestId', 'tried'])
 const FORM = /^(?:factory:(?:new:(?!feedback)|edit:|review:|result(?:-unsent)?:)|start:)|:unsent$/

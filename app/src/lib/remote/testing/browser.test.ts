@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
+import type { LoadFnOutput } from 'node:module'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers'
 import vm from 'node:vm'
@@ -19,22 +20,34 @@ const ACCOUNT = 'acct_1'
 const HOME = 'https://legan.test'
 const KEPT = readFileSync(new URL('../../../../../site/src/kept.js', import.meta.url), 'utf8')
 const pages = new Map<string, object>()
+const sharing = new Set<string>()
+const sources = new Map<string, LoadFnOutput>()
+const found = new Map<string, string>()
 Object.assign(globalThis, { leganPages: pages })
 let nextPage = 0
 
 const SHADOWED = ['document', 'location', 'history', 'navigator', 'localStorage', 'indexedDB', 'fetch', 'EventSource', 'XMLHttpRequest', 'BroadcastChannel', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'AbortSignal', 'HTMLElement', 'FocusEvent', 'Date', 'console', 'crypto']
 
+const pageOf = (url: string | undefined) => /[?&]page=(\w+)/.exec(url ?? '')?.[1]
+
 registerHooks({
   resolve(specifier, context, next) {
-    const found = next(specifier, context)
-    const page = /[?&]page=(\w+)/.exec(context.parentURL ?? '')?.[1]
-    return page && found.url.startsWith('file:') && !found.url.includes('node_modules') && !found.url.includes('page=') ? { ...found, url: `${found.url}?page=${page}` } : found
+    const page = pageOf(context.parentURL)
+    const place = page && sharing.has(page) ? `${context.parentURL!.split('?')[0]} ${specifier}` : null
+    const known = place && found.get(place)
+    if (known) return { url: `${known}?page=${page}`, shortCircuit: true }
+    const one = next(specifier, context)
+    if (!page || !one.url.startsWith('file:') || one.url.includes('node_modules') || one.url.includes('page=')) return one
+    if (place && !one.url.includes('?')) found.set(place, one.url)
+    return { ...one, url: `${one.url}?page=${page}` }
   },
   load(url, context, next) {
-    const page = /[?&]page=(\w+)/.exec(url)?.[1]
-    const loaded = next(url, context)
-    if (!page) return loaded
-    return { ...loaded, source: `const globalThis = self.leganPages.get('${page}'), { ${SHADOWED.join(', ')} } = globalThis; ${String(loaded.source)}` }
+    const page = pageOf(url)
+    if (!page) return next(url, context)
+    const file = sharing.has(page) ? url.split('?')[0]! : url
+    const loaded = sources.get(file) ?? next(url, context)
+    if (sharing.has(page)) sources.set(file, loaded)
+    return { ...loaded, source: `const globalThis = self.leganPages.get('${page}'), { ${SHADOWED.join(', ')} } = globalThis; ${String(loaded.source)}`, shortCircuit: true }
   },
 })
 Object.assign(globalThis, { self: globalThis })
@@ -152,8 +165,10 @@ export class Browser {
   net: Net = () => null
   clock = new Clock()
   code: string
-  constructor(code = new URL('../', import.meta.url).href) {
+  readonly readOnce: boolean
+  constructor(code = new URL('../', import.meta.url).href, { readOnce = false } = {}) {
     this.code = code
+    this.readOnce = readOnce
   }
   async open(origin = HOME): Promise<Page> {
     const page = new Page(this, 'app', origin)
@@ -284,6 +299,7 @@ export class Page {
     this.kind = kind
     this.openedAt = browser.clock.now
     this.tags = { ...browser.tags }
+    if (browser.readOnce) sharing.add(this.id)
     browser.pages.push(this)
   }
   hears = false

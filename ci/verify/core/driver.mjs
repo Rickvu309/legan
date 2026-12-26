@@ -58,6 +58,10 @@ const WORKSPACE_COPY = `(async () => {
 })()`
 const RETRY_WITHIN = 45_000
 export const SETTLED_RUN = ['done', 'failed', 'stopped', 'lost', 'waiting_input']
+export const unlessLeaving = look => look().catch(error => {
+  if (/Inspected target navigated or closed/.test(error.message)) return false
+  throw error
+})
 const NAMED_ROLES = ['button', 'link', 'textbox', 'menuitem', 'tab', 'combobox', 'checkbox', 'switch', 'radio', 'option', 'heading', 'dialog', 'menuitemradio', 'menuitemcheckbox', 'listbox', 'searchbox']
 const BROWSER_TODAY = "(d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'))(new Date())"
 
@@ -288,7 +292,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
     const { code, seen: mails } = await ask('/mail/code', { to: address, after: seen.mail.get(address) ?? 0 })
     seen.mail.set(address, mails)
     await fillNode(codeBox, code)
-    const landed = async () => (await page.js(APP_READY)) || (await page.find('textbox', 'Workspace name', 0)) || (await page.js(TEXT_LEFT))
+    const landed = async () => (await unlessLeaving(() => page.js(APP_READY))) || (await page.find('textbox', 'Workspace name', 0)) || (await unlessLeaving(() => page.js(TEXT_LEFT)))
     await waitFor(async () => (await landed()) || (await page.find('button', 'Continue', 0)), 'the code to be taken', 20_000)
     if (!(await landed())) {
       const submit = await page.find('button', 'Continue', 0)
@@ -322,7 +326,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       await fillNode(named, `Verify ${randomBytes(4).toString('hex')}`)
       await page.pointer(await onScreen('button', 'Create workspace'))
     }
-    await waitFor(async () => (await page.js(APP_READY)) || (await page.js(TEXT_LEFT)), 'the app to draw', 20_000)
+    await waitFor(async () => (await unlessLeaving(() => page.js(APP_READY))) || (await unlessLeaving(() => page.js(TEXT_LEFT))), 'the app to draw', 20_000)
     await page.quiet()
     account.email = address
     account.slug = (await page.js(TEXT_LEFT)) ? null : (await page.js('location.pathname')).split('/')[1]

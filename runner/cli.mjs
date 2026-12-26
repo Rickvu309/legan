@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
 import { OWN_KEY, holdsAccountKey } from './account-keys.mjs'
 import { account } from './accounts.mjs'
-import { computerName, personalGrants, probeAgents, systemName } from './agents.mjs'
+import { agentFolderProblem, computerName, personalGrants, probeAgents, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
 import { isStill, removeHub } from './hub-service.mjs'
@@ -23,7 +23,7 @@ import { leave, restarts, within } from './restart.mjs'
 import { leganHere, linkCommand, usage } from './command.mjs'
 import { createRunner } from './runner.mjs'
 import { sandboxLines } from './sandbox.mjs'
-import { UPDATE_EXIT, createUpdater, installed } from './update.mjs'
+import { UPDATE_EXIT, createUpdater, installed, linkKeeper } from './update.mjs'
 import pkg from './package.json' with { type: 'json' }
 
 export const VERSION = pkg.version
@@ -269,7 +269,9 @@ async function background(home) {
   }
   process.once('SIGTERM', quit)
   process.once('SIGINT', quit)
+  const keepLink = linkKeeper(home, log)
   for (;;) {
+    keepLink()
     child = spawn(process.execPath, [process.argv[1], 'service'], { stdio: 'ignore', env: process.env, windowsHide: true })
     const [code, signal] = await once(child, 'exit').catch(error => [error.code])
     child = null
@@ -290,11 +292,12 @@ const FIXES = {
   codex: { install: 'npm install -g @openai/codex', signIn: 'codex login' },
 }
 
-export function agentLines(agents) {
+export function agentLines(agents, programs = commands()) {
   const lines = ['claude', 'codex'].map(id => {
     const agent = agents.find(a => a.id === id)
     const name = id === 'claude' ? 'Claude Code' : 'Codex'
     if (!agent) return `${name}: not installed. To use it, install it with: ${FIXES[id].install}`
+    if (agent.problem?.endsWith('_folder')) return `${name}: installed. ${agentFolderProblem(id, programs[id])?.error ?? ''}`.trim()
     if (agent.problem === 'signed_out') return `${name}: installed, but not signed in. To sign in, run: ${FIXES[id].signIn}`
     if (agent.problem === 'sandbox') return `${name}: installed, but its safety sandbox can't start on this computer, so Legan can't use it here.`
     if (agent.settings) return `${name}: ready to build (version ${agent.version}). Legan doesn't start chats or documents with it, because its own settings add the folder ${personalGrants().unheld}. Remove that from ~/.claude/settings.json, then run this again.`

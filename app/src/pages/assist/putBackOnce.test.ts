@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { setImmediate as settled } from 'node:timers/promises'
 import { putBackOnce, storedDraft } from './putBackOnce.ts'
 import { scriptLocks } from './sendLock.ts'
 
@@ -45,12 +46,20 @@ test('two tabs that hear at once: one puts it back, and the other waits until it
   assert.deepEqual(did, ['one put', 'two follows Reply'])
 })
 
-test('a device that cannot store it leaves no mark, so the other tab puts it back too and nothing is lost', { timeout: 10_000 }, async () => {
+test('a device that cannot store it leaves no mark, so the other tab puts it back too and nothing is lost', { timeout: 10_000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   device()
   const did: string[] = []
   const full = (name: string) => ({ ...tab(did, name), put: () => { did.push(name + ' put'); drafts = { [KEY]: 'Reply' } } })
-  await putBackOnce('req-full', [], full('one'))
-  await putBackOnce('req-full', [], full('two'))
+  for (const name of ['one', 'two']) {
+    let over = false
+    const back = putBackOnce('req-full', [], full(name)).finally(() => { over = true })
+    while (!over) {
+      await settled()
+      t.mock.timers.tick(50)
+    }
+    await back
+  }
   assert.deepEqual(did, ['one put', 'two put'])
 })
 

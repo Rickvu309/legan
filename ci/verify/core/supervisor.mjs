@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { adoptSlot, stoppedBy, stopWhenIdle } from '../../../app/scripts/heavy-slot.mjs'
+import { cleanEnv } from '../../acceptance/clean-env.mjs'
 import { agentCalls, mailbox, SECRETS } from '../../acceptance/local.mjs'
 import { changeRemote, CHECKS, makeBench, pullRequests } from '../factory/bench.mjs'
 import { setMode, TOOLS } from '../factory/state.mjs'
@@ -104,8 +105,6 @@ function postEmail(serverUrl, raw, { from, to }) {
 
 const alive = child => child.exitCode === null && child.signalCode === null
 
-const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(CLAUDECODE|CLAUDE_CODE_|CLAUDE_PID|CLAUDE_AGENT_SDK_|CLAUDE_EFFORT|LEGAN_|ACCEPTANCE_)/.test(key)))
-
 async function main() {
   const stops = []
   const runners = []
@@ -153,7 +152,7 @@ async function main() {
   const runnerCli = (args, logName, { env = { ...computer.env, LEGAN_HOME: join(work, 'runner-home'), ACCEPTANCE_AGENT_CALLS: calls }, into = runners } = {}) => {
     const log = createWriteStream(join(work, logName), { flags: 'a' })
     const child = spawn(process.execPath, [join(code, 'runner/cli.mjs'), ...args], {
-      env: { ...cleanEnv(), ...env, ACCEPTANCE_REAL_CLAUDE: options.claude ?? '', ACCEPTANCE_REAL_MODEL: options.claude ? options.model ?? 'haiku' : '' },
+      env: { ...cleanEnv(process.env, { real: !!options.claude }), ...env, ACCEPTANCE_REAL_CLAUDE: options.claude ?? '', ACCEPTANCE_REAL_MODEL: options.claude ? options.model ?? 'haiku' : '' },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     child.stdout.pipe(log, { end: false })

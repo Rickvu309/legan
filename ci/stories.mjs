@@ -4,8 +4,8 @@ import { A11Y_WIDTH, readsA11y } from '../app/scripts/a11y-width.mjs'
 
 export const STORY_GLOBS = ['../src/**/*.mdx', '../src/**/*.stories.@(ts|tsx)', '../scripts/flows/*.stories.jsx']
 export const STORY_LANES = ['stories', 'a11y', 'parity']
-export const MAX_SHARDS = { stories: 10, parity: 7 }
-export const PER_SHARD = { stories: 370, parity: 266 }
+export const MAX_SHARDS = { stories: 14, parity: 12 }
+export const PER_SHARD = { stories: 350, parity: 222 }
 export const A11Y_COST = 0.5
 export const SHARE_LIMIT = 0.6
 const SCANNED = ['app/src', 'app/.storybook', 'app/scripts/flows']

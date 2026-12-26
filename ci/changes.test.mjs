@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { PAGES_STORIES, SERVER_PARTS, appTestReads, changes, landedLanes, staticRoots } from './changes.mjs'
 import { FACTORY } from './factory-lane.mjs'
 import { GROUPS } from './journeys-lane.mjs'
@@ -25,7 +27,7 @@ const withDocs = ({ lanes, stories }) => ({ lanes: lanes.flatMap(lane => lane ==
 const standIns = { lanes: ['static', 'journeys', 'factory'], stories: null }
 const cli = { lanes: ['cli-unit', 'cli'], stories: null }
 const SERVER = JSON.stringify(['static', ...Array.from({ length: SERVER_PARTS }, (_, i) => `${i + 1}/${SERVER_PARTS}`)])
-const J = `${JSON.stringify(Object.keys(GROUPS))},"factory":${JSON.stringify(Object.keys(FACTORY))}`
+const J = `${JSON.stringify(Object.keys(GROUPS))},"factory":${JSON.stringify(Object.keys(FACTORY))},"site":["pages","stack"]`
 const staticOnly = { lanes: ['static'], stories: null }
 const smoke = { lanes: ['static', 'image'], stories: null }
 const packs = { lanes: ['static', 'cli-unit'], stories: null }
@@ -77,10 +79,11 @@ test('each row selects its lanes', () => {
   ]) assertSelects([path], want)
 })
 
-test('the runner lane runs whenever the server lane does, and never without it', () => {
+test('the runner lane runs whenever the server lane does, and without it only for the page of the app that a runner test reads', () => {
+  const page = 'app/src/pages/factory/review/OnlineChecks.tsx'
   for (const path of execFileSync('git', ['ls-files'], { cwd: join(import.meta.dirname, '..'), encoding: 'utf8', maxBuffer: 2 ** 26 }).trim().split('\n')) {
     const { lanes } = changes([path])
-    assert.equal(lanes.includes('runner'), lanes.includes('server'), path)
+    assert.equal(lanes.includes('runner'), lanes.includes('server') || path === page, path)
   }
 })
 
@@ -127,6 +130,7 @@ test('the chart values and page text rules the export shares with the app run bo
   }
   assertSelects(['server/src/modules/documents/chartValues.ts'], server)
   assertSelects(['app/src/pages/workspace/documents/Deck.jsx'], app)
+  assertSelects(['app/src/pages/factory/review/OnlineChecks.tsx'], { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'runner', 'site', 'journeys'], stories: 'affected' })
 })
 
 test('the counting rule the project history shares with the app runs both the server and the app lanes', () => {
@@ -144,9 +148,12 @@ test('a change only under server/, runner/, .railway/ or site/ runs only its own
   assertSelects(['server/AGENTS.md'], server)
   for (const path of ['server/package.json', 'server/bun.lock', 'server/scripts/ran.mjs']) assertSelects([path], server)
   for (const path of ['server/scripts/parts.mjs', 'server/scripts/seconds.json', 'server/scripts/test.mjs']) assertSelects([path], { lanes: ['static', 'server', 'runner', 'image', 'journeys'], stories: null })
-  for (const path of ['runner/package.json', 'runner/bun.lock']) assertSelects([path], runner)
+  assertSelects(['runner/package.json'], { lanes: ['static', ...runner.lanes], stories: null })
+  assertSelects(['runner/bun.lock'], runner)
+  assertSelects(['runner/install/check.mjs'], { lanes: ['static', ...runner.lanes], stories: null })
   for (const path of ['.railway/package.json', '.railway/bun.lock']) assertSelects([path], image)
-  for (const path of ['site/package.json', 'site/bun.lock']) assertSelects([path], site)
+  for (const path of ['site/package.json', 'site/scripts/check-browser.mjs']) assertSelects([path], { lanes: ['static', 'site', 'journeys'], stories: null })
+  assertSelects(['site/bun.lock'], site)
   for (const path of ['docs-site/package.json', 'docs-site/bun.lock']) assertSelects([path], docsSite)
   assertSelects(['site/README.md'], site)
   assertSelects(['server/src/main.ts', 'site/src/worker.ts'], { lanes: ['server', 'runner', 'site', 'image', 'journeys'], stories: null })
@@ -157,30 +164,6 @@ test('a change only under server/, runner/, .railway/ or site/ runs only its own
 
 test('the shared types run both type checks and the image, and no browser lane', () => {
   for (const path of ['shared/synced.ts', 'shared/pack.yml']) assertSelects([path], { lanes: ['static', 'cli-unit', 'server', 'runner', 'image'], stories: null })
-})
-
-test('app-only changes never select server or image', () => {
-  for (const path of [
-    'app/package.json', 'app/bun.lock', 'app/.storybook/preview.jsx',
-    'app/src/design-system/index.js', 'app/src/data/seed.ts', 'app/vite.config.js',
-    'app/index.html', 'app/login.html', 'app/src/areas.js', 'app/src/auth/SignIn.jsx',
-    'app/scripts/check-ui.mjs', 'app/src/pages/org/Views.tsx', 'app/src/shell/Shell.jsx',
-  ]) {
-    const { lanes } = changes([path])
-    assert.ok(!lanes.includes('server') && !lanes.includes('image'), path)
-  }
-})
-
-test('regular page and lib changes run cli-unit without triggering full cli stories', () => {
-  for (const path of ['app/src/pages/org/Views.tsx', 'app/src/lib/store.ts', 'app/src/App.jsx', 'app/src/pack.yml']) {
-    const { lanes } = changes([path])
-    assert.ok(lanes.includes('cli-unit'), path)
-    assert.ok(!lanes.includes('cli'), path)
-  }
-  for (const path of ['cli/check.js', 'app/.storybook/preview.jsx', 'app/src/design-system/index.js', 'app/src/shell/Shell.jsx', 'app/src/areas.js', 'app/package.json']) {
-    const { lanes } = changes([path])
-    assert.ok(lanes.includes('cli-unit') && lanes.includes('cli'), path)
-  }
 })
 
 test('a pull request that changes only the prompt of a build tries it with the real program', () => {
@@ -212,7 +195,6 @@ test('the install and windows lanes run on costly machines, so only what they ch
   assertSelects(['runner/install/install.sh'], runner)
   assertSelects(['.github/workflows/ci.yml'], { lanes: [...everything.lanes, 'install', 'windows'], stories: 'all' })
   assertSelects(['.github/workflows/ci.yml', 'app/src/App.jsx'], { lanes: [...everything.lanes, 'install', 'windows'], stories: 'all' })
-  assert.ok(!everything.lanes.includes('install') && !everything.lanes.includes('windows'))
   assertSelects(['.github/workflows/red-main.yml'], everything)
   const { lanes, reason } = changes(['ci/run.mjs', 'runner/cli.mjs'])
   assert.deepEqual(lanes, [...everything.lanes, 'install', 'windows'])
@@ -315,7 +297,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
   const run = (...args) => execFileSync(process.execPath, [join(dir, 'ci/run.mjs'), 'changed', ...args], { cwd: tmpdir(), env: envWithoutGitHookVars, encoding: 'utf8' }).trim()
   try {
     mkdirSync(join(dir, 'ci/checks'), { recursive: true })
-    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'products.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
+    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'static-lane.mjs', 'site-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'products.mjs']) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
     cpSync(join(import.meta.dirname, 'remote'), join(dir, 'ci/remote'), { recursive: true })
     cpSync(join(import.meta.dirname, 'proof'), join(dir, 'ci/proof'), { recursive: true })
     for (const file of ['annotate.mjs', 'roles.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(dir, 'ci/verify/core', file))
@@ -332,7 +314,7 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
     const first = JSON.parse(run('--json'))
     assert.deepEqual(first.lanes, everything.lanes)
     assert.equal(first.stories, 'all')
-    assert.deepEqual(first.shards, { stories: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], parity: [1, 2, 3, 4, 5, 6, 7] })
+    assert.deepEqual(first.shards, { stories: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], parity: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] })
     assert.equal(first.selection.all, true)
     assert.match(first.selection.reason, /^could not read the diff/)
 
@@ -354,13 +336,54 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
 
     mkdirSync(join(dir, 'cli'))
     writeFileSync(join(dir, 'cli/x.js'), '')
-    assert.equal(run('--json'), `{"lanes":["cli-unit","cli"],"stories":null,"shards":{"stories":[1],"parity":[1]},"journeys":${J},"server":${SERVER},"selection":null,"tests":{"tests":[],"why":[]}}`)
+    assert.equal(run('--json'), `{"lanes":["cli-unit","cli"],"stories":null,"shards":{"stories":[1],"parity":[1]},"static":["checks"],"journeys":${J},"server":${SERVER},"selection":null,"tests":{"tests":[],"why":[]}}`)
     mkdirSync(join(dir, 'server'), { recursive: true })
     writeFileSync(join(dir, 'server/bun.lock'), '{}')
-    assert.equal(run('--json'), `{"lanes":["cli-unit","cli","server","runner","image","journeys"],"stories":null,"shards":{"stories":[1],"parity":[1]},"journeys":${J},"server":${SERVER},"selection":null,"tests":{"tests":[],"why":[]}}`)
+    assert.equal(run('--json'), `{"lanes":["cli-unit","cli","server","runner","image","journeys"],"stories":null,"shards":{"stories":[1],"parity":[1]},"static":["checks"],"journeys":${J},"server":${SERVER},"selection":null,"tests":{"tests":[],"why":[]}}`)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('run.mjs prints what a running step had kept, with the name of the step, when it is stopped from outside', { timeout: 60_000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-ci-stop-'))
+  const pidFile = join(dir, 'pid')
+  t.after(() => {
+    if (existsSync(pidFile)) {
+      try {
+        process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL')
+      } catch {}
+    }
+    rmSync(dir, { recursive: true, force: true })
+  })
+  cpSync(import.meta.dirname, join(dir, 'ci'), { recursive: true })
+  cpSync(join(import.meta.dirname, '../app/scripts'), join(dir, 'app/scripts'), { recursive: true })
+  cpSync(join(import.meta.dirname, '..', LIST), join(dir, LIST))
+  mkdirSync(join(dir, 'runner/node_modules'), { recursive: true })
+  writeFileSync(join(dir, 'ci/runner-tests.mjs'), "import { writeFileSync } from 'node:fs'\nconsole.log('kept line one')\nconsole.log('kept line two')\nsetTimeout(() => writeFileSync('pid', String(process.pid)), 300)\nsetInterval(() => {}, 1000)\n")
+  const script = join(dir, 'step.sh')
+  writeFileSync(script, `exec "${process.execPath}" ci/run.mjs runner --shard 1/1\n`)
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    rmSync(pidFile, { force: true })
+    const child = spawn('bash', ['-e', script], { cwd: dir, env: { ...process.env, CI: '1', GITHUB_WORKFLOW: '', GITHUB_STEP_SUMMARY: '' }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    child.stdout.on('data', chunk => { out += chunk })
+    child.stderr.on('data', chunk => { out += chunk })
+    const closed = once(child, 'close')
+    for (let i = 0; i < 200 && !existsSync(pidFile) && child.exitCode === null; i++) await sleep(50)
+    assert.ok(existsSync(pidFile), out)
+    child.kill(signal)
+    assert.deepEqual(await closed, [null, signal])
+    process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL')
+    assert.ok(out.endsWith(`stop  runner:test  still ran when ${signal} came. What it had printed:\n    kept line one\n    kept line two\n`), out)
+  }
+})
+
+test('every step of the ci workflow that runs a lane on Linux or macOS is run.mjs itself, because GitHub signals only the first process of a step', () => {
+  const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8')
+  const steps = workflow.match(/run: .*\bci\/run\.mjs .*/g)
+  assert.ok(steps.length > 10)
+  for (const step of steps) assert.match(step, step.includes('run.mjs windows ') ? /^run: node ci/ : /^run: exec node ci/)
 })
 
 test('run.mjs parses its arguments before it runs anything', () => {
@@ -380,7 +403,7 @@ test('run.mjs parses its arguments before it runs anything', () => {
     [['site', '--json'], '{"lanes":["site"],"stories":null}'],
     [['image', '--json'], '{"lanes":["image"],"stories":null}'],
     [['static', '--fresh', '--json'], '{"lanes":["static"],"stories":null}'],
-    [['all', '--json'], `{"lanes":["static","ui","stories","parity","cli-unit","cli","server","runner","site","docs","image","journeys","factory"],"stories":"all","shards":{"stories":[1,2,3,4,5,6,7,8,9,10],"parity":[1,2,3,4,5,6,7]},"journeys":${J},"server":${SERVER},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"},"tests":{"tests":"all","why":[]}}`],
+    [['all', '--json'], `{"lanes":["static","ui","stories","parity","cli-unit","cli","server","runner","site","docs","image","journeys","factory"],"stories":"all","shards":{"stories":[1,2,3,4,5,6,7,8,9,10,11,12,13,14],"parity":[1,2,3,4,5,6,7,8,9,10,11,12]},"static":["checks","tests","dev-tests","move-tests"],"journeys":${J},"server":${SERVER},"selection":{"all":true,"reason":"every push to main and node ci/run.mjs all run every story"},"tests":{"tests":"all","why":[]}}`],
   ]) {
     const r = run(...args)
     assert.deepEqual([r.status, r.stdout.trim()], [0, want], args.join(' '))
@@ -393,7 +416,7 @@ test('run.mjs parses its arguments before it runs anything', () => {
     assert.deepEqual([r.status, r.stdout], [2, ''], args.join(' '))
     assert.match(r.stderr, /^Usage: node ci\/run\.mjs /, args.join(' '))
   }
-  for (const args of [['journeys', '--only', 'no-such-journey'], ['factory', '--only', 'no-such-group'], ['journeys', '--only', 'pages-*'], ['ui', '--only', 'acceptance']]) {
+  for (const args of [['journeys', '--only', 'no-such-journey'], ['factory', '--only', 'no-such-group'], ['journeys', '--only', 'pages-*'], ['ui', '--only', 'acceptance'], ['static', '--only', 'no-such-part'], ['site', '--only', 'no-such-part']]) {
     const r = run(...args)
     assert.deepEqual([r.status, r.stdout], [2, ''], args.join(' '))
   }

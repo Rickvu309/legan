@@ -179,6 +179,33 @@ export const EmptySearch: Story = {
   },
 }
 
+export const SearchWithoutAccents: Story = {
+  name: 'Search without accents',
+  parameters: { controls: { disable: true }, docs: { description: { story: 'The search ignores accents and reads đ as d. The highlight starts on the first row that holds the letters as typed, else on the first row found.' } } },
+  render: ({ onSelect, ...args }) => <CommandMenu {...args} label="People" placeholder="Search people…"
+    items={['Do', 'Đỗ', 'Công văn'.normalize('NFD')].map(label => ({ id: label, label, onSelect: () => onSelect(label) }))} />,
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement)
+    const input = canvas.getByRole('combobox')
+    const names = () => canvas.queryAllByRole('option').map(row => row.textContent.trim().normalize('NFC'))
+    const lit = () => canvas.getByRole('option', { selected: true }).textContent.trim()
+    await userEvent.type(input, 'cong van')
+    await expect(names()).toEqual(['Công văn'])
+    await userEvent.clear(input)
+    await userEvent.type(input, 'do')
+    await expect(names()).toEqual(['Do', 'Đỗ'])
+    await expect(lit()).toBe('Do')
+    await userEvent.clear(input)
+    await userEvent.type(input, 'Đỗ')
+    await expect(input).toHaveValue('Đỗ')
+    await expect(names()).toEqual(['Do', 'Đỗ'])
+    await expect(lit()).toBe('Đỗ')
+    await expect(input).toHaveAttribute('aria-activedescendant', canvas.getByRole('option', { name: 'Đỗ' }).id)
+    await userEvent.keyboard('{Enter}')
+    await expect(args.onSelect).toHaveBeenCalledWith('Đỗ')
+  },
+}
+
 export const DialogMode: Story = {
   args: { inline: false, open: false },
   play: async ({ canvasElement, args }) => {

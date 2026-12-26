@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -9,6 +9,7 @@ import { legan } from '../home.mjs'
 import { hubUse, useSecrets } from '../hub-join.mjs'
 import { hubSecrets, hubStore } from '../hub-store.mjs'
 import { mayOpen } from '../reach.mjs'
+import { redact } from '../redact.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { setup, withEnv } from './harness.mjs'
 
@@ -117,11 +118,11 @@ test('no command of a build may read the keys of the accounts, also when their f
 test('no command of a build may read what a broken-off save of a closed file left beside it', UNIX, t => {
   const home = fresh(t)
   withEnv(t, { LEGAN_HOME: home.home })
-  const left = ['runner.json.12.tmp', 'hub-use.json.3456.tmp', 'accounts.key.1.tmp', 'accounts.shared-key.77.tmp']
-  const others = ['runner.json.tmp', 'runner.json.a1.tmp', 'runner.json.12.tmp.txt', 'my-runner.json.12.tmp', 'repos.json.12.tmp']
+  const left = ['runner.json.12.tmp', 'hub-use.json.3456.tmp', 'accounts.key.1.tmp', 'accounts.shared-key.77.tmp', 'runner-state.json.5.tmp', 'accounts.json.6.tmp', 'repos.json.12.tmp']
+  const others = ['runner.json.tmp', 'runner.json.a1.tmp', 'runner.json.12.tmp.txt', 'my-runner.json.12.tmp', 'proxy.json.12.tmp']
   for (const name of [...left, ...others]) put(home, name, 'made-up')
   const closed = closedTo().filter(path => path.startsWith(home.home)).map(path => path.slice(home.home.length + 1))
-  assert.deepEqual(closed.sort(), ['accounts.key', 'accounts.shared-key', 'hub', 'hub-sessions', 'hub-use.json', 'runner.json', 'sources', 'unsent', ...left].sort())
+  assert.deepEqual(closed.sort(), ['accounts.json', 'accounts.key', 'accounts.shared-key', 'hub', 'hub-sessions', 'hub-use.json', 'repos.json', 'runner-runs', 'runner-state.json', 'runner.json', 'sources', 'unsent', ...left].sort())
 })
 
 test('a shared key that arrives while a job runs is hidden at once in what that job says', UNIX, async t => {
@@ -167,4 +168,44 @@ process.stdin.resume().on('end', () => {
 
 test('each part that keeps keys can be loaded on its own', () => {
   for (const name of ['home', 'hub-store', 'hub-join', 'source', 'redact', 'report', 'proxy-hide', 'account-keys']) execFileSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(new URL(`../${name}.mjs`, import.meta.url).href)})`])
+})
+
+const VALUES = [
+  'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_AWS_API_KEY', 'ANTHROPIC_FOUNDRY_API_KEY', 'ANTHROPIC_IDENTITY_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN',
+  'AWS_BEARER_TOKEN_BEDROCK', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN',
+]
+const settings = (t, env) => {
+  const folder = join(process.env.HOME, '.claude')
+  mkdirSync(folder, { recursive: true })
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  writeFileSync(join(folder, 'settings.json'), typeof env === 'string' ? env : JSON.stringify({ env }))
+  withEnv(t, { CLAUDE_CONFIG_DIR: folder })
+}
+
+test('the sign-in values the person set are known, from the environment and from the settings', t => {
+  const home = fresh(t)
+  withEnv(t, Object.fromEntries(VALUES.map(name => [name, `outside ${name}`])))
+  settings(t, Object.fromEntries(VALUES.map(name => [name, `settings ${name}`])))
+  assert.deepEqual(home.secrets(), [...VALUES.map(name => `outside ${name}`), ...VALUES.map(name => `settings ${name}`)])
+  settings(t, '{')
+  assert.equal(legan(home.home).secrets().length, VALUES.length)
+  assert.equal(home.secrets().length, VALUES.length * 2, 'what was read once stays known')
+})
+
+test('of the headers a person adds only the value of one that is named like a key is known', t => {
+  const lines = ['x-api-key: made-up-1', 'Authorization: Bearer made-up-2', ' x-team-token :  made-up-3 ', 'proxy-authorization: basic made-up-4', 'x-client-secret: made-up-5', 'x-password: made:up:6', 'anthropic-beta: context-1m-2025', 'x-team: engineering', 'x-request-from: made-up-place', 'no header at all', 'x-key: short']
+  settings(t, { ANTHROPIC_CUSTOM_HEADERS: lines.join('\n') })
+  const wanted = ['made-up-1', 'made-up-2', 'made-up-3', 'made-up-4', 'made-up-5', 'made:up:6']
+  assert.deepEqual(fresh(t).secrets(), wanted)
+  settings(t, {})
+  withEnv(t, { ANTHROPIC_CUSTOM_HEADERS: lines.join('\r\n') })
+  assert.deepEqual(fresh(t).secrets(), wanted)
+})
+
+test('a short value, an empty one and an address are no key, and nothing else is hidden for them', t => {
+  settings(t, { ANTHROPIC_API_KEY: 'test', OPENAI_API_KEY: '', CODEX_API_KEY: 12345678, ANTHROPIC_AUTH_TOKEN: null, ANTHROPIC_CUSTOM_HEADERS: 7 })
+  withEnv(t, { ANTHROPIC_AUTH_TOKEN: '1234567', ANTHROPIC_BASE_URL: 'https://models.example/v1', AWS_REGION: 'eu-central-1' })
+  const known = fresh(t).secrets()
+  assert.deepEqual(known, [])
+  assert.equal(redact('The test in eu-central-1 took 1234567 ms at https://models.example/v1', known), 'The test in eu-central-1 took 1234567 ms at https://models.example/v1')
 })

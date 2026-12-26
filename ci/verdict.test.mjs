@@ -63,9 +63,7 @@ test('each browser lane takes its shard matrix and its story selection from the 
     const start = workflow.indexOf(`\n  ${lane}:\n`)
     return start < 0 ? null : workflow.slice(start, workflow.indexOf('\n\n  ', start + 1))
   }
-  assert.equal(jobOf('a11y'), null)
   assert.ok(jobOf('stories').includes("LEGAN_A11Y_CHECKS: ${{ github.event_name == 'push' && '1' || '' }}"))
-  assert.ok(!JOBS.includes('a11y'))
 })
 
 test('the server lane runs its cached steps in one part and its tests in the parts the change map names', () => {
@@ -73,9 +71,28 @@ test('the server lane runs its cached steps in one part and its tests in the par
   const start = workflow.indexOf('\n  server:\n')
   const job = workflow.slice(start, workflow.indexOf('\n\n  ', start + 1))
   assert.ok(job.includes('part: ${{ fromJSON(needs.changes.outputs.lanes).server }}'))
-  assert.ok(job.includes("- run: node ci/run.mjs server:static\n        if: matrix.part == 'static'\n"))
-  assert.ok(job.includes("- if: matrix.part != 'static'\n        run: node ci/run.mjs server --shard \"${{ matrix.part }}\"\n"))
+  assert.ok(job.includes("- run: exec node ci/run.mjs server:static\n        if: matrix.part == 'static'\n"))
+  assert.ok(job.includes("- if: matrix.part != 'static'\n        run: exec node ci/run.mjs server --shard \"${{ matrix.part }}\"\n"))
   assert.equal(job.match(/ci\/run\.mjs/g).length, 2)
+})
+
+test('each group of steps of the install check runs in one job on every system, and both halves of the runner tests run on macOS', () => {
+  const read = path => readFileSync(join(import.meta.dirname, path), 'utf8')
+  const workflow = read('../.github/workflows/ci.yml')
+  const start = workflow.indexOf('\n  install:\n')
+  const job = workflow.slice(start, workflow.indexOf('\n\n  ', start + 1))
+  const names = (text, found) => text.match(found)[1].split(', ').map(name => name.replaceAll("'", ''))
+  const check = read('../runner/install/check.mjs')
+  const groups = names(check, /const GROUPS = \[(.+)\]/)
+  const parts = Object.fromEntries([...check.match(/const PARTS = \{ (.+) \}/)[1].matchAll(/(\w+): \[(.+?)\]/g)].map(m => [m[1], m[2].split(', ').map(name => name.replaceAll("'", ''))]))
+  assert.deepEqual(names(read('run.mjs'), /const INSTALL_PARTS = \[(.+)\]/), [...Object.keys(parts), 'tests-builds', 'tests-rest'])
+  const linux = names(job, /\n {8}part: \[(.+)\]/)
+  const mac = [...job.matchAll(/- os: macos-latest\n {12}part: (.+)/g)].map(m => m[1])
+  assert.deepEqual(names(job, /\n {8}os: \[(.+)\]/), ['ubuntu-latest', 'ubuntu-24.04'])
+  assert.deepEqual(linux.flatMap(part => parts[part]).sort(), [...groups].sort())
+  assert.deepEqual(mac.flatMap(part => parts[part] ?? part).sort(), [...groups, 'tests-builds', 'tests-rest'].sort())
+  assert.equal(job.match(/macos/g).length, mac.length)
+  assert.ok(job.includes('node ci/run.mjs install --only ${{ matrix.part }}\n'))
 })
 
 test('a note about main leads the error, so the annotation carries it, and its lines are printed', () => {

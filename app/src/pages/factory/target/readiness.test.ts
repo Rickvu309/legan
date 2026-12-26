@@ -22,8 +22,8 @@ function read({ computer = {}, block = null, about = 'computer', choice = CHOSEN
   return { ...found, blocked: state.blocked, fixes: found.rows.filter(one => one.state === 'fix').map(one => one.id), states: Object.fromEntries(found.rows.map(one => [one.id, one.state])), value: (id: string) => found.rows.find(one => one.id === id)?.value }
 }
 
-const COMPUTER = ['machine_unsupported', 'machine_offline', 'machine_paused', 'runner_outdated', 'repo_missing'] as const
-const ACCOUNT = ['account_expired', 'account_signed_out', 'account_changed', 'account_disconnected', 'machine_offline', 'machine_paused', 'machine_unsupported', 'machine_revoked', 'agent_missing', 'agent_outdated', 'sandbox_unavailable', 'proxy_off'] as const
+const COMPUTER = ['machine_unsupported', 'machine_offline', 'machine_paused', 'runner_outdated', 'repo_missing', 'computer_folder'] as const
+const ACCOUNT = ['account_expired', 'account_signed_out', 'account_changed', 'account_disconnected', 'machine_offline', 'machine_paused', 'machine_unsupported', 'machine_revoked', 'agent_missing', 'agent_outdated', 'sandbox_unavailable', 'proxy_off', 'account_folder', 'computer_folder'] as const
 
 test('a row says to fix something exactly when the server refuses the build', () => {
   const cases: Case[] = [
@@ -43,6 +43,8 @@ test('what the server refuses is on the row that names it', () => {
   assert.deepEqual(read({ block: 'repo_missing', computer: { repos: [] } }).fixes, ['repository'])
   assert.deepEqual(read({ block: 'account_signed_out', about: 'account' }).fixes, ['account'])
   assert.deepEqual(read({ block: 'sandbox_unavailable', about: 'account' }).fixes, ['sandbox'])
+  assert.deepEqual(read({ block: 'computer_folder' }).fixes, ['computer'])
+  assert.deepEqual([read({ block: 'account_folder', about: 'account' }).fixes, read({ block: 'account_folder', about: 'account' }).value('account')], [['account'], 'Claude Code uses a wrong folder'])
   const paused = (state: AgentAccount['state']) => {
     const both = { block: { reason: 'machine_paused' as const, text: 'No.' }, warning: null }
     const mine = { block: { ...both.block, about: 'account' as const }, warning: null }

@@ -4,7 +4,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readd
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-export const MODES = ['toolchain', 'installed', 'utc-date', 'packwerk-version', 'audit', 'status']
+const MODES = ['toolchain', 'installed', 'utc-date', 'packwerk-version', 'audit', 'status']
 export const RUNTIME_MODES = ['toolchain', 'installed', 'utc-date', 'packwerk-version']
 
 export const STRIPPED_ENV = [
@@ -195,7 +195,7 @@ export const readResults = file => {
   return text === null ? null : JSON.parse(text)
 }
 
-export async function runNx(root, args, { env = process.env, isolatedDir, allowRemoteCache = false, resultsFile, echo = false } = {}) {
+export async function runNx(root, args, { env = process.env, isolatedDir, allowRemoteCache = false, resultsFile, echo = false, onOutput = () => {} } = {}) {
   const refused = refusal(args)
   if (refused) throw new Error(refused)
   const bin = ensureNx(root)
@@ -213,10 +213,12 @@ export async function runNx(root, args, { env = process.env, isolatedDir, allowR
       let stderr = ''
       child.stdout.on('data', chunk => {
         stdout += chunk
+        onOutput(chunk)
         if (echo) process.stdout.write(chunk)
       })
       child.stderr.on('data', chunk => {
         stderr += chunk
+        onOutput(chunk)
         if (echo) process.stderr.write(chunk)
       })
       child.on('error', fail)
@@ -317,12 +319,12 @@ export function taskOutcomes(ids, report, wallMs) {
   }
 }
 
-export async function runNxBatch(root, targetIds, { fresh = false, parallel = 6, env = process.env, isolatedDir, allowRemoteCache = false } = {}) {
+export async function runNxBatch(root, targetIds, { fresh = false, parallel = 6, env = process.env, isolatedDir, allowRemoteCache = false, onOutput } = {}) {
   const { ids, projects, targets } = batchPlan(readRegistry(root), targetIds)
   if (!ids.length) return []
   const args = ['run-many', `--targets=${targets.join(',')}`, `--projects=${projects.join(',')}`, `--parallel=${parallel}`, '--output-style=static', ...(fresh ? ['--skip-nx-cache'] : [])]
   const start = performance.now()
-  const run = await runNx(root, args, { env, isolatedDir, allowRemoteCache })
+  const run = await runNx(root, args, { env, isolatedDir, allowRemoteCache, onOutput })
   const { tasks, error } = taskOutcomes(ids, run.results, performance.now() - start)
   if (error) throw new Error(`${error}.\nnx ${args.join(' ')} exited with ${run.code}:\n${tail(`${run.stdout}${run.stderr}`)}`)
   if (!isolatedDir) recordTelemetry(root, tasks)

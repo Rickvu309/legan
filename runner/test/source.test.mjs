@@ -9,7 +9,7 @@ import { buildArgs, buildEnv, claudeArgs } from '../agents.mjs'
 import { secretFiles } from '../reach.mjs'
 import { redact } from '../redact.mjs'
 import { repo } from '../repos.mjs'
-import { OUTRANKS_A_KEY, checkedSource, managedSettings, openSource, secretsOf } from '../source.mjs'
+import { OUTRANKS_A_KEY, checkedSource, forgetSources, managedSettings, openSource, secretsOf } from '../source.mjs'
 import { plainly } from './builder.mjs'
 import { KEY, SIGN_IN, fakeSourceClaude, modelServer, settingsThatOutrankAKey, signedInHome } from './fake-source.mjs'
 import { repository } from './git-fixture.mjs'
@@ -480,9 +480,36 @@ test('a program that is gone, and one that can’t be started, leave no key fold
   }
 })
 
+test('a start of the runner takes the files of ended runs from the sources folder, and nothing else there', UNIX, async t => {
+  const sources = mkdtempSync(join(tmpdir(), 'legan-sources-'))
+  t.after(() => rmSync(sources, { recursive: true, force: true }))
+  const put = (folder, names) => { mkdirSync(join(sources, folder), { recursive: true }); for (const name of names) writeFileSync(join(sources, folder, name), name) }
+  const own = ['key', 'settings.json', 'agent']
+  put('run-a1B2c3', own.slice(0, 2))
+  put('run-empty0', [])
+  put('run-mixed0', [...own.slice(0, 2), 'notes.txt'])
+  put('run-mixed0/more', ['key'])
+  put('run-backup', ['letter.txt'])
+  put('run-living', own)
+  writeFileSync(join(sources, 'run-living/agent'), '4242')
+  const others = ['run-notes', 'run-letters', 'my-run-a1B2c3']
+  for (const name of others) put(name, own)
+  writeFileSync(join(sources, 'run-a1B2c4'), 'a file')
+  writeFileSync(join(sources, 'list.json'), '{}')
+  const asked = []
+  await forgetSources(sources, async (pid, folder) => { asked.push([pid, folder]); return false })
+  assert.deepEqual(asked, [[4242, join(sources, 'run-living')]])
+  assert.deepEqual(readdirSync(sources).sort(), ['list.json', 'my-run-a1B2c3', 'run-a1B2c4', 'run-backup', 'run-letters', 'run-living', 'run-mixed0', 'run-notes'])
+  const within = name => readdirSync(join(sources, name)).sort()
+  assert.deepEqual([within('run-mixed0'), within('run-mixed0/more'), within('run-backup'), within('run-living')], [['more', 'notes.txt'], ['key'], ['letter.txt'], own.toSorted()])
+  for (const name of others) assert.deepEqual(within(name), own.toSorted())
+  await forgetSources(sources, async () => true)
+  assert.equal(existsSync(join(sources, 'run-living')), false, 'it goes once its agent has ended')
+})
+
 test('after a crash the next runner ends the agent that still holds a key, and only then removes the folder', UNIX, async t => {
   const c = await setup(t)
-  const folders = Object.fromEntries(['held', 'reused', 'bare'].map(name => [name, join(c.home.sources, `run-${name}`)]))
+  const folders = Object.fromEntries(['held', 'reused', 'bare'].map(name => [name, join(c.home.sources, `run-${name.padEnd(6, '0')}`)]))
   for (const folder of Object.values(folders)) {
     mkdirSync(folder, { recursive: true })
     writeFileSync(join(folder, 'key'), KEY)

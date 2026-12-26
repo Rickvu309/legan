@@ -1,20 +1,32 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import test from 'node:test'
+import test, { after } from 'node:test'
 import { setImmediate as immediate, setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { COPY_LIMITS, copyNote, copyRepository, filesOf, lookUp, newestCommit } from '../copy.mjs'
 import { secretInRepository } from '../reach.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
+import { REMOVE } from './remove.mjs'
+
+const made = realpathSync(mkdtempSync(join(tmpdir(), 'legan-copy-first-')))
+after(() => rmSync(made, REMOVE))
+const first = repository(made)
+function firstRepository(dir) {
+  const [bare, folder] = [join(dir, 'app.git'), join(dir, 'app')]
+  cpSync(first.bare, bare, { recursive: true })
+  cpSync(first.folder, folder, { recursive: true })
+  run(folder, 'config', '--rename-section', `url.${first.bare}`, `url.${bare}`)
+  return { ...first, bare, folder }
+}
 
 function bench(t, files) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'legan-copy-')))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const made = repository(dir, 'app', files)
+  t.after(() => rmSync(dir, REMOVE))
+  const made = files ? repository(dir, 'app', files) : firstRepository(dir)
   const cwd = join(dir, 'task')
   mkdirSync(cwd)
   const repo = { key: made.key, path: made.folder, remote: 'origin', defaultBranch: 'main' }

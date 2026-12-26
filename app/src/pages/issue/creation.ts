@@ -39,3 +39,8 @@ const freshId = (name: string, taken: readonly { id: string }[], word: string): 
 
 export const labelId = (name: string, labels: readonly { id: string }[]): string => freshId(name, labels, 'label')
 export const projectId = (name: string, projects: readonly { id: string }[]): string => freshId(name, projects, 'project')
+
+export function branchName(first: string | undefined, id: string, title: string): string {
+  const words = slugText(title).slice(0, 40).replace(/-+$/, '')
+  return `${slugText(first ?? '') || 'me'}/${id.toLowerCase()}${words && '-' + words}`
+}

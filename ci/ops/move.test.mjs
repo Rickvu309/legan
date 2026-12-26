@@ -187,10 +187,11 @@ describe('ops move', { concurrency: 4 }, () => {
   })
 
   test('when only the time of the split could be stored, it says that nothing started and can be run again', async t => {
-    const { platform, move } = await setup(t, { tools: { secretFailsFor: 'TASK_MOVE' } })
+    const { platform, move, changes } = await setup(t, { tools: { secretFailsFor: 'TASK_MOVE' } })
     platform.state.move = 'on'
     const { code, text } = await move('split')
     assert.equal(code, 1)
+    assert.deepEqual(changes(), ['npx --yes wrangler@4.173.1 secret put SPLIT_SINCE', 'npx --yes wrangler@4.173.1 secret put TASK_MOVE'])
     assert.match(text, /^The split did not start: only its time was stored, which does nothing by itself\. Nobody has to sign in again\. Run node ci\/ops\.mjs move split again; it stores a new time$/m)
     assert.equal(platform.state.move, 'on')
     assert.equal(platform.state.secrets.SPLIT_SINCE, String(BACKEND_TIME))
@@ -1331,15 +1332,6 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
         assert.equal(code, 1, out.join('\n'))
         assert.match(out.join('\n'), /^Cloudflare took NEXT_ADDRESS=back\. Every answer said so: .*\. The smoke check did not finish\. The daily limit starts over/m)
       })
-
-      test('a split whose start time was stored and whose move was not says so', async t => {
-        const { platform, move, changes } = await known(t, { tools: { secretFailsFor: 'TASK_MOVE' } })
-        platform.state.move = 'on'
-        const { code, text } = await move('split')
-        assert.equal(code, 1, text)
-        assert.deepEqual(changes(), [PUT + 'SPLIT_SINCE', PUT + 'TASK_MOVE'])
-        assert.match(text, /^The split did not start: only its time was stored, which does nothing by itself\. .*move split again/m)
-      })
     })
 
     test('a deploy looks at the next address three times, although it looks at the rest once', async t => {
@@ -1458,7 +1450,7 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
 
       test('after the switch, neither commit can be read: the backend goes first as it says, and then the site alone', async t => {
         const { platform, repo, call } = await known(t)
-        const links = repo.commit(flat(platform)('main'))
+        repo.commit(flat(platform)('main'))
         const newer = repo.commit({ 'app/src/App.jsx': 'export const a = 2\n', 'server/src/main.ts': 'export const s = 2\n' })
         live(platform, { site: UNREAD, backend: UNREAD, next: 'on' })
         const BACKUP = ['--backup-taken', 'legan-20261223T110000Z.dump']
@@ -1470,7 +1462,6 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
         const then = await call(deployRun, '--site', ...SETTLE)
         assert.equal(platform.state.site.commit, newer, then.text)
         assert.equal(then.code, 0, then.text)
-        assert.notEqual(links, newer)
       })
 
       test('after the switch, a site that cannot be read is repaired by the site alone', async t => {

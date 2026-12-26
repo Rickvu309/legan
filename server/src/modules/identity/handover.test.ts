@@ -900,10 +900,9 @@ test('in the split only a sign-in at legan.app after the switch counts, and goin
 
 test('the switch time is part of an answer from memory, in both directions', async t => {
   const stage = await setup(t)
-  const { app, platform, state, browser } = stage
+  const { platform, state, browser } = stage
   const old = await oldSession(stage, HUB)
   const change = (person: ReturnType<typeof browser>) => person.send(HUB + '/api/auth/workspace', { method: 'PATCH', headers: { origin: HUB, 'content-type': 'application/json' }, body: '{"slug":"x"}' })
-  assert.ok(app)
   assert.equal((await change(old)).status, 400)
   state.said = split(platform.clock.now().getTime())
   assert.equal((await change(old)).status, 401)
@@ -934,7 +933,7 @@ test('a lost header counts nobody once a split has been seen, and changes nothin
 
 test('a second server that shares the database gives the same answers, also when it has not heard of the switch', async t => {
   const stage = await setup(t)
-  const { platform, state } = stage
+  const { platform } = stage
   const old = await oldSession(stage, TASK)
   const { createApp } = await import('../../platform/index.ts')
   const second = createApp([identity], platform)
@@ -944,7 +943,6 @@ test('a second server that shares the database gives the same answers, also when
   for (const [said, status] of [['anywhere', 200], [undefined, 200], [since, 401], [undefined, 401], ['anywhere', 200], [since, 401]] as const) {
     assert.deepEqual([await asks(stage.app, said), await asks(second, said)], [status, status], String(said))
   }
-  assert.ok(state)
 })
 
 test('split, on, split: a new switch time asks everyone to sign in again, and a logout in the split holds after going back', async t => {

@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { BlockList, isIP, isIPv4 } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { removeEmpty, removeFiles } from './hub-store.mjs'
+import { nameProblem } from './reach.mjs'
 
 const LOCAL_KEY = 'local'
 export const SHORTEST_KEY = 8
@@ -134,6 +136,18 @@ function envIn(file) {
   }
 }
 
+const SIGN_IN_VALUES = [
+  'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_AWS_API_KEY', 'ANTHROPIC_FOUNDRY_API_KEY', 'ANTHROPIC_IDENTITY_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN',
+  'AWS_BEARER_TOKEN_BEDROCK', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN',
+]
+function headerValues(lines) {
+  return String(lines ?? '').split(/\r?\n/).flatMap(line => {
+    const [, name, value] = /^([\w-]+)\s*:\s*(?:(?:Bearer|Basic)\s+)?(.*)$/i.exec(line.trim()) ?? []
+    return name && (/authorization/i.test(name) || nameProblem(`X_${name.replaceAll('-', '_')}`)) ? [value] : []
+  })
+}
+export const signInValues = () => [process.env, envIn(settingsOfPerson())].flatMap(env => [...SIGN_IN_VALUES.map(name => env[name]), ...headerValues(env.ANTHROPIC_CUSTOM_HEADERS)]).flatMap(key => secretsOf({ key }))
+
 function pastProxies(address, files) {
   const host = new URL(address).hostname
   if (!loopback(host)) return {}
@@ -147,10 +161,12 @@ function pastProxies(address, files) {
 
 export async function forgetSources(sources, endAgent) {
   if (!existsSync(sources)) return
-  for (const name of readdirSync(sources).filter(name => name.startsWith('run-'))) {
+  for (const name of readdirSync(sources).filter(name => /^run-[A-Za-z0-9]{6}$/.test(name))) {
     const folder = join(sources, name)
     const agent = join(folder, 'agent')
     const pid = existsSync(agent) && Number(readFileSync(agent, 'utf8'))
-    if (!pid || await endAgent(pid, folder)) rmSync(folder, { recursive: true, force: true })
+    if (pid && !await endAgent(pid, folder)) continue
+    removeFiles(folder, /^(?:key|settings\.json|agent)$/)
+    removeEmpty(folder)
   }
 }

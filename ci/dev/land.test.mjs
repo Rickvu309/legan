@@ -122,7 +122,7 @@ function setup({ rules = [], subject = 'feat(ci): land a pull request with one c
     STUB_RUN_LOG: join(dir, 'run.log'),
     LEGAN_LAND_POLL_MS: '1',
   }
-  const land = async (argv, extra = {}, { follow = false, limits, pace } = {}) => {
+  const land = async (argv, extra = {}, { follow = false, limits, pace = { pause: async () => {} } } = {}) => {
     if (!follow && !argv.includes('--status')) argv = [...argv, '--no-wait']
     const lines = []
     const io = { out: l => lines.push(l), err: l => lines.push(l), env: { ...env, ...extra }, cwd: work, limits, pace }
@@ -411,7 +411,6 @@ test('after its one update, land merges the green head even when main gains anot
   const rival = mainGains(s, 'app/src/pages/work/Work.jsx', 'feat(app): a first rival change (#199)')
   const r = await s.land([], {}, { follow: true })
   assert.equal(r.code, 0, r.text)
-  assert.equal(MAX_REFRESHES, 1)
   assert.equal(r.lines.filter(l => l.startsWith('update  ')).length, 1, r.text)
   assert.equal(updates(s).length, 1)
   const head = s.remoteHead('feat/land')
@@ -1176,7 +1175,7 @@ test('a squash that meets the limit goes back to the top, and a head land did no
   const stranger = join(s.dir, 'stranger.sh')
   writeFileSync(stranger, STRANGER)
   limitFirst(s, LIMITED('api -X PUT repos/{owner}/{repo}/pulls/7/merge', 2, { run: `sh ${stranger} ${s.remote}` }))
-  const r = await s.land([], {}, { follow: true })
+  const r = await s.land([], {}, { follow: true, limits: { pause: async () => {}, jitter: () => 0 } })
   assert.equal(r.code, 1, r.text)
   assert.match(r.lines.at(-1), /^#7's head is [0-9a-f]{7}, not [0-9a-f]{7}, the commit land checked/)
   assert.equal(merges(s).length, 1)

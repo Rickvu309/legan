@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { addActivity, addRun, applyEvent, createSession, isUnread } from '../../lib/agent/agentSession.ts'
-import { MARK, chatCount, holdOrder, projectLabel, projectNames, sessionName, visibleIds, workList } from './workList.ts'
+import { chatCount, holdOrder, projectLabel, projectNames, sessionName, visibleIds, workList } from './workList.ts'
 import { withQuote } from './kit/quote.ts'
 import { data } from './demo.ts'
 import type { AgentSession, SessionActivity, SessionRun } from '../../../../shared/index.ts'
@@ -347,7 +347,6 @@ test('a run that lost its computer gets its own mark, and one interrupted withou
   assert.deepEqual(rows['cut']!.slice(0, 2), ['stopped', 'Stopped before finishing'])
   assert.deepEqual(rows['halted']!.slice(0, 2), ['stopped', 'Stopped'])
   assert.deepEqual(rows['ask']!.slice(0, 2), ['needs-review', 'Needs input'])
-  assert.equal(MARK.stale, 'idle')
 })
 
 test('a session row carries its session state, so the sidebar can tell a failed run from a finished one', () => {

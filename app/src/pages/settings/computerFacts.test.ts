@@ -25,6 +25,7 @@ test('with builds on, the line says what a work order needs', () => {
 test('with builds off, the line never mentions repositories or work orders', () => {
   assert.equal(line({}, false, [account]), 'macOS 16.2, Claude Code and Codex ready')
   assert.equal(line({ os: 'Ubuntu 24.04', agents: [claude, { ...codex, problem: 'signed_out' }] }, false), 'Ubuntu 24.04, Claude Code ready, Codex not signed in')
+  for (const problem of ['own_folder', 'legan_folder', 'system_folder']) assert.equal(line({ os: 'Ubuntu 24.04', agents: [claude, { ...codex, problem }] }, false), 'Ubuntu 24.04, Claude Code ready, Codex wrong folder')
 })
 
 test('a Windows computer says that no work starts on it, with builds on or off, and has no green mark', () => {
@@ -103,6 +104,7 @@ test('a computer that holds a ready hub and can take no work itself is online wi
     assert.equal(mark({ holder: { agents: [{ ...claude, problem }] } }), 'pending Not ready')
     assert.equal(mark({ holder: { agents: [out, { ...codex, problem }] } }), 'pending Not ready')
   }
+  for (const problem of ['own_folder', 'legan_folder', 'system_folder']) assert.equal(mark({ holder: { agents: [out, { ...codex, problem }] } }), 'pending Not ready', problem)
   assert.equal(mark({ holder: { status: 'offline' } }), 'neutral Offline')
   assert.equal(mark({ holder: { pausedAt: mac.lastSeenAt } }), 'neutral Paused')
   assert.equal(mark({ on: { ...hub, on: false } }), 'pending Not ready')

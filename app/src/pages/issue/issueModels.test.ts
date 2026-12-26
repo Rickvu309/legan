@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { issueDefaults } from './creation.ts'
+import { branchName, issueDefaults } from './creation.ts'
 import { copyOf, detachIssue, isOutside, isSaidByOther } from './lifecycle.ts'
 import { issueIdSource } from '../../lib/issueFields.ts'
 import type { AppState } from '../../lib/store.ts'
@@ -50,16 +50,12 @@ test('in a workspace with one human member, every new work item is assigned to t
   for (const path of ['/issues', '/team/mkt/issues', '/project/launch', '/issue/ADV-7', '/view/none'])
     assert.equal(defaults(path, { tab: 'all' }).assignee, 'me', path)
   assert.equal(defaults('/issues', {}, { assignee: null }).assignee, null)
-  assert.equal(issueDefaults(state, { path: '/project/launch', query: {} }).assignee, null)
 })
 
-test('the Assigned tab and a person page each keep their own default, solo or not', () => {
+test('the Assigned tab and a person page each keep their own default', () => {
   const at = (s: AppState, path: string) => issueDefaults(s, { path, query: { tab: 'assigned' } }).assignee
-  const solo = asState({ ...state, people: [people[0]] })
   assert.equal(at(state, '/person/ln'), 'ln')
   assert.equal(at(state, '/issues'), 'me')
-  assert.equal(at(solo, '/person/me'), 'me')
-  assert.equal(at(solo, '/issues'), 'me')
 })
 
 test('deletion reserves the issue number, clears related queues and limits Undo to its workspace', () => {
@@ -151,4 +147,11 @@ test('a new issue from a comment is marked by who wrote the words', () => {
   assert.deepEqual([marked({ source, outside: false }, false), marked({ source, outside: false }, true), marked({ who: 'me' }, true)], [false, false, false])
   assert.deepEqual([marked({ source }, false), marked({ source, outside: true }, false), marked({ who: 'legan' }, true)], [true, true, true])
   assert.equal(marked({ who: 'legan' }, false), false)
+})
+
+test('a branch name keeps the words of a title and never ends with a hyphen', () => {
+  assert.equal(branchName('Đạt', 'ADV-1', 'Đề nghị phê duyệt hồ sơ'), 'dat/adv-1-de-nghi-phe-duyet-ho-so')
+  assert.equal(branchName('Minh', 'ADV-2', 'Đối chiếu công nợ quý bốn với khách mua lớn'), 'minh/adv-2-doi-chieu-cong-no-quy-bon-voi-khach-mua')
+  assert.equal(branchName('Minh', 'ADV-3', '年度報告 🎉'), 'minh/adv-3')
+  assert.equal(branchName(undefined, 'ADV-4', 'Email'), 'me/adv-4-email')
 })

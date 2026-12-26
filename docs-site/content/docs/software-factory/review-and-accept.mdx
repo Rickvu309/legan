@@ -96,7 +96,9 @@ You can review the newest attempt that finished. Earlier ones stay readable. If 
 
 ## If Legan finds something like a key
 
-Legan looks for text that has the shape of a password, key or token. If the changes hold some, the review says **These changes contain what looks like a key** and hides that text on the page. Ask the agent to remove it. The hidden text is still in the commit, so a pull request would publish it.
+Your computer hides keys and tokens of known shapes in the changes before it sends them to Legan. If it hid any, the review says **These changes contain what looks like a key**. Ask the agent to remove it. The hidden text is still in the commit, so a pull request would publish it.
+
+That doesn't catch every secret, such as an ordinary password. A review without this warning is no proof that the changes hold no secret, so read them before you accept.
 
 ## See also
 

@@ -8,7 +8,8 @@ import { main, readTask } from './remote.mjs'
 import { parseStep } from './verify/core/steps.mjs'
 import { machinesFor, publicSite, siteStepProblems, splitSteps } from './remote/site.mjs'
 import { REPEAT_CAP, copiesInput } from './remote/repeat.mjs'
-import { TASKS, checkTask, describeTask, laneArgs, planOf, scratchRef, serverTestPath, shardOf, storyPattern } from './remote/tasks.mjs'
+import { MOST_PARTS, TASKS, checkTask, describeTask, laneArgs, planOf, scratchRef, serverTestPath, shardOf, storyPattern } from './remote/tasks.mjs'
+import { MAX_SHARDS } from './stories.mjs'
 
 const JOURNEYS = ['sign-in', 'pages-draw']
 const scratch = mkdtempSync(join(tmpdir(), 'legan-remote-test-'))
@@ -70,11 +71,12 @@ test('a pattern that is not a regular expression or holds a newline is refused',
   assert.equal(storyPattern('^pages-(issues|inbox)--'), '^pages-(issues|inbox)--')
 })
 
-test('a shard is k/n with 1 <= k <= n <= 12', () => {
+test('a shard is k/n with 1 <= k <= n, up to the most parts a lane has in CI', () => {
   assert.equal(shardOf('1/3'), '1/3')
   assert.equal(shardOf('0/3'), null)
   assert.equal(shardOf('4/3'), null)
-  assert.equal(shardOf('1/13'), null)
+  for (const n of Object.values(MAX_SHARDS)) assert.equal(shardOf(`${n}/${n}`), `${n}/${n}`)
+  assert.equal(shardOf(`1/${MOST_PARTS + 1}`), null)
   assert.equal(shardOf('1/3; rm -rf /'), null)
 })
 

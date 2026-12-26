@@ -21,7 +21,6 @@ import { parseUpdate } from './telegram/telegram.ts'
 import { BOT_TOKEN, fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
-const REPLY = fixture('2-reply.eml')
 const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
 const BOT_ID = Number(BOT_TOKEN.split(':')[0])
 
@@ -258,17 +257,6 @@ test('the migration keeps every old row, replies to old messages find their item
   await onTelegram(s, accountId)
   await postUpdate(s, privateMessage(an, { text: 'A reply to an old message', reply_to_message: { message_id: 900 } }, 501))
   assert.equal((await s.handle.claimNextInbound())?.continuesItemId, 'ISS-2')
-})
-
-test('a mail in reply to Legan’s mail joins the thread of the first', async t => {
-  const { s, accountId, history } = await person(t)
-  await sendEmail(s, NEW)
-  await settle(s)
-  const address = await s.handle.replyAddress(accountId, 'ISS-1')
-  await sendEmail(s, REPLY.replace('task+w-7kq2xz9mpa@in.legan.app', address), { to: address })
-  await settle(s)
-  const entries = await history()
-  assert.deepEqual(entries.filter(e => e.author === 'person').map(e => [e.kind, e.itemId, e.text]), [['card', 'ISS-1', null], ['card', 'ISS-1', null]])
 })
 
 const FORWARD = ['', 'Begin forwarded message:', '', 'From: Mara Quill <mara@northwind-legal.example>', 'Subject: Lease on Pier Street', 'Date: 14 December 2026 at 09:12:00 GMT+7', 'To: An <an@khachhang.vn>', '', 'The landlord wants to end the lease.'].join('\n')

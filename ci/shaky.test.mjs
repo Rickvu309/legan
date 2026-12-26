@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { dataOf, firstFailureOf, judge, rerunFailures, rerunStateFile, judgeRun, MAX_FRESH, prOf, merge, passedOnRetry, readList, readShaky, render, runRecord, shakyAnnotation, shakyReport, sightingOf, STORY_LANES } from './shaky.mjs'
+import { dataOf, firstFailureOf, judge, rerunFailures, rerunStateFile, judgeRun, MAX_FRESH, prOf, merge, passedOnRetry, readList, readShaky, render, runRecord, shakyAnnotation, shakyReport, sightingOf } from './shaky.mjs'
 import { verdict, JOBS, envName } from './verdict.mjs'
 
 const story = { lane: 'a11y', name: 'pages--toast-inside-agent-panel', files: ['app/src/pages/assist/Assist.stories.jsx'], error: 'color-contrast (1) at .toast' }
@@ -56,7 +56,8 @@ test('a failed job still names the failure first, and the shaky notes ride along
 })
 
 test('no shaky entry leaves the verdict as it was', () => {
-  assert.deepEqual(verdict(passing()), { table: verdict(passing()).table, error: null, notes: [] })
+  const { error, notes } = verdict(passing())
+  assert.deepEqual({ error, notes }, { error: null, notes: [] })
 })
 
 test('the rerun state names only leaf tests that passed on the second attempt', () => {
@@ -162,10 +163,6 @@ const addComputer = { lane: 'stories', name: 'pages--work-home-add-computer-at-4
 const deckFits = { lane: 'stories', name: 'pages--pane-deck-slide-fits-at-420', files: ['app/src/pages/assist/work/PaneTabs.stories.tsx'], error: 'Cannot read properties of null' }
 const inFolder = record => [record.files[0].replace(/[^/]+$/, 'Other.jsx')]
 
-test('the story lanes are the sharded story lanes: stories, a11y and parity', () => {
-  assert.deepEqual(STORY_LANES, ['stories', 'a11y', 'parity'])
-})
-
 test('#667: a story shaky on main in stories and parity before is known shaky, not this PR, when the PR touches its folder in a11y', () => {
   const judged = judge([suggestions], { event: 'pull_request', changed: inFolder(suggestions), list: LIST_AT_667, now: AT_667 })
   assert.deepEqual(judged.own, [])
@@ -188,7 +185,6 @@ test('#656 and #660: a story first seen shaky in the PR that touches it is its o
 
 test('a sighting that was another PR\'s own does not lift the block', () => {
   assert.equal(sightingOf(deckFits, LIST_AT_667, AT_667), null)
-  assert.deepEqual(judge([deckFits], { event: 'pull_request', changed: inFolder(deckFits), list: LIST_AT_667, now: AT_667 }).own, [deckFits])
 })
 
 test('a test outside the story lanes counts only a sighting in its own lane', () => {

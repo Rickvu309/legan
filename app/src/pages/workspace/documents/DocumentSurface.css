@@ -35,9 +35,9 @@
 .btn.ws-addpage { flex: none; height: 24px; color: var(--muted); }
 .btn.ws-addpage:hover { color: var(--heading); }
 .ws-doc-pages { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-top: 12px; }
-.ws-doc-page { display: inline-flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; margin-left: -8px; border-radius: var(--r-item); font-size: var(--text-md); font-weight: var(--weight-medium); color: var(--heading); }
+.ws-doc-page { display: inline-flex; align-items: flex-start; gap: 8px; min-height: 28px; padding: 4px 8px; margin-left: -8px; border-radius: var(--r-item); font-size: var(--text-md); line-height: 20px; overflow-wrap: anywhere; font-weight: var(--weight-medium); color: var(--heading); }
 .ws-doc-page:hover { background: var(--hover-row); }
-.ws-doc-page .ico { color: var(--muted); }
+.ws-doc-page .ico { flex: none; margin-top: 2px; color: var(--muted); }
 .ws-doc-metarow { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-2); }
 .ws-doc-by { display: flex; flex: 1 1 auto; gap: var(--space-1); align-items: center; min-width: 0; }
 .ws-doc-by > .ws-doc-meta { flex: none; margin-left: 0; }
@@ -74,7 +74,7 @@
 .ws-tfields { container: tfields / inline-size; display: grid; grid-template-columns: 132px minmax(0, 1fr); column-gap: var(--space-3); row-gap: 0; margin-top: var(--space-5); padding: var(--space-2) 0; border-top: .5px solid var(--rule); }
 .ws-tfield { display: contents; }
 .ws-tfield + .ws-tfield > * { margin-top: 2px; }
-.ws-tfield label { font-size: var(--text-sm); color: var(--muted); padding-top: 6px; line-height: 20px; }
+.ws-tfield label { font-size: var(--text-sm); color: var(--muted); padding-top: 6px; line-height: 20px; overflow-wrap: anywhere; }
 .ws-tfield .wx-req { color: var(--caption); margin-left: 2px; }
 .ws-tfield :is(input, textarea) { resize: none; font-size: var(--text-sm); line-height: 20px; padding: 6px 8px; margin-left: -8px; border-radius: var(--r-sm); color: var(--heading); width: 100%; }
 .ws-tfield :is(input, textarea):hover { background: var(--hover-row); }

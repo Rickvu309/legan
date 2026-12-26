@@ -61,6 +61,7 @@ test('typed words keep the web and mark nothing', async () => {
   const { spec } = await run({ issueId: 'MKT-1' })
   assert.deepEqual([spec.mode, spec.web], ['work', true])
   assert.match(spec.prompt, /in these files or on the web/)
+  assert.doesNotMatch(spec.prompt, /TEXT_FROM_OUTSIDE/)
   assert.equal((await issueOf(s, accountId, 'MKT-1'))?.['outside'], undefined)
 })
 
@@ -521,12 +522,6 @@ test('everything marked that a run reads stands in blocks, and what is the perso
   const again = await run({ sessionId: 'ses-1', issueId: 'MKT-1', message: 'And again' })
   assert.equal(again.spec.resumeSessionId, 'claude-1')
   assert.deepEqual(blocksOf(again.spec.prompt), [])
-})
-
-test('work with nothing marked has no blocks and no word about them', async () => {
-  const { issue, run } = await begin()
-  await issue('MKT-1')
-  assert.doesNotMatch((await run({ issueId: 'MKT-1' })).spec.prompt, /TEXT_FROM_OUTSIDE/)
 })
 
 test('the part of a request that was passed on stays in a block on a second try and in a later conversation', async () => {

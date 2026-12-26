@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { main } from '../verify.mjs'
 import { compareSides, compareText, readCookieFile } from './core/drive.mjs'
 import { parseSteps } from './core/steps.mjs'
-import { agentCallsSince } from './core/driver.mjs'
+import { agentCallsSince, unlessLeaving } from './core/driver.mjs'
 import { prepareSource } from './core/source.mjs'
 import { defaultBase, shotPairs } from './drive.mjs'
 
@@ -124,4 +124,10 @@ test('agent-started reads the starts since the drive began from the run and its 
   assert.deepEqual(agentCallsSince(scratch, '2026-12-18T10:00:00.000Z').map(c => c.model), ['haiku', 'sonnet'])
   assert.deepEqual(agentCallsSince(null, '2026-12-18T10:00:00.000Z'), [])
   assert.deepEqual(agentCallsSince(scratch, '2026-12-18T10:00:00.000Z', 'r1').map(c => c.model), ['haiku'])
+})
+
+test('a look at a page that is just leaving answers no, and any other fault stays a fault', async () => {
+  assert.equal(await unlessLeaving(async () => { throw new Error('Inspected target navigated or closed') }), false)
+  assert.equal(await unlessLeaving(async () => true), true)
+  await assert.rejects(unlessLeaving(async () => { throw new Error('nope is not defined') }), /nope is not defined/)
 })

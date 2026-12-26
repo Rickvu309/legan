@@ -1,13 +1,14 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 import test from 'node:test'
 import { resolveCommand } from '../launch.mjs'
 import { fakeSourceClaude } from './fake-source.mjs'
 import { literal, lookFor } from './recorded.mjs'
+import { REMOVE } from './remove.mjs'
 
 const HERE = import.meta.dirname
 const ONE = join(HERE, 'made-up-homes.mjs')
@@ -33,8 +34,8 @@ test('every test file starts with folders of its own, and no program that the te
 
 test('a stand-in agent sees nothing that was set outside', t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-outside-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const planted = Object.fromEntries(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDECODE', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CONFIG_DIR', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME', 'LEGAN_HOME', 'HOME', 'GH_TOKEN', 'DEPLOY_KEY', 'DEPLOY-KEY(2)', '2_DEPLOY_KEY', `DEPLOY_KEY_${'A'.repeat(100)}`].map(name => [name, `made-up-${name}`]))
+  t.after(() => rmSync(dir, REMOVE))
+  const planted = Object.fromEntries(['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDECODE', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CONFIG_DIR', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME', 'LEGAN_HOME', 'LEGAN_TOKEN', 'LEGAN_DEPLOY_KEY', 'HOME', 'GH_TOKEN', 'DEPLOY_KEY', 'DEPLOY-KEY(2)', '2_DEPLOY_KEY', `DEPLOY_KEY_${'A'.repeat(100)}`].map(name => [name, `made-up-${name}`]))
   planted['ProgramFiles(x86)'] = 'a folder'
   const { file, prefix, identity } = resolveCommand(fakeSourceClaude(dir))
   const held = lookFor(identity, ['made-up-'])
@@ -61,16 +62,16 @@ spawnSync(${JSON.stringify(file)}, ${JSON.stringify([...prefix, '--settings', '{
 
 test('what a test sets for itself stays, also when more of the tests’ files are loaded', () => {
   const { stdout, stderr } = started(`
-process.env.DEPLOY_KEY = process.env.ANTHROPIC_AUTH_TOKEN = 'made up here'
+process.env.DEPLOY_KEY = process.env.ANTHROPIC_AUTH_TOKEN = process.env.LEGAN_TOKEN = 'made up here'
 await import(${JSON.stringify(new URL('harness.mjs', import.meta.url).href)})
 const { spawnSync } = await import('node:child_process')
-process.stdout.write(spawnSync(process.execPath, ['-p', 'process.env.DEPLOY_KEY + ", " + process.env.ANTHROPIC_AUTH_TOKEN'], { encoding: 'utf8' }).stdout)`, { DEPLOY_KEY: 'made up outside' })
-  assert.equal(stdout, 'made up here, made up here\n', stderr)
+process.stdout.write(spawnSync(process.execPath, ['-p', 'process.env.DEPLOY_KEY + ", " + process.env.ANTHROPIC_AUTH_TOKEN + ", " + process.env.LEGAN_TOKEN + ", " + process.env.LEGAN_PLACE'], { encoding: 'utf8' }).stdout)`, { DEPLOY_KEY: 'made up outside', LEGAN_TOKEN: 'made up outside', LEGAN_PLACE: 'a place' })
+  assert.equal(stdout, 'made up here, made up here, made up here, a place\n', stderr)
 })
 
 test('a test that opens the settings of the person who runs it fails, also when a program it starts does', t => {
   const person = mkdtempSync(join(tmpdir(), 'legan-person-'))
-  t.after(() => rmSync(person, { recursive: true, force: true }))
+  t.after(() => rmSync(person, REMOVE))
   mkdirSync(join(person, '.claude'))
   for (const name of ['.claude/settings.json', 'other.json']) writeFileSync(join(person, name), 'made up')
   const path = name => JSON.stringify(join(person, name))
@@ -83,6 +84,35 @@ test('a test that opens the settings of the person who runs it fails, also when 
     assert.deepEqual([other.status, other.stdout], [0, 'made up'], other.stderr)
     assert.deepEqual([own.status, own.stdout], [1, ''], own.stderr)
     assert.match(own.stderr, /Tests read only folders they made/)
+  }
+})
+
+test('a test that copies the settings of the person who runs it fails, the whole home too, and other copies stay free', t => {
+  const person = mkdtempSync(join(tmpdir(), 'legan-person-'))
+  t.after(() => rmSync(person, REMOVE))
+  for (const name of ['.claude', 'other']) mkdirSync(join(person, name))
+  for (const name of ['.claude/settings.json', 'other/one.json']) writeFileSync(join(person, name), 'made up')
+  const calls = {
+    cpSync: (from, to) => `fs.cpSync(${from}, ${to}, { recursive: true })`,
+    cp: (from, to) => `await new Promise((done, failed) => fs.cp(${from}, ${to}, { recursive: true }, error => error ? failed(error) : done()))`,
+    'promises.cp': (from, to) => `await fs.promises.cp(${from}, ${to}, { recursive: true })`,
+    copyFileSync: (from, to) => `fs.copyFileSync(${from}, ${to})`,
+    copyFile: (from, to) => `await new Promise((done, failed) => fs.copyFile(${from}, ${to}, error => error ? failed(error) : done()))`,
+    'promises.copyFile': (from, to) => `await fs.promises.copyFile(${from}, ${to})`,
+  }
+  const copied = "process.env.TMPDIR + '/copied'"
+  for (const [name, call] of Object.entries(calls)) {
+    const one = name.includes('File')
+    const copy = (from, to = copied) => started(`import * as fs from 'node:fs'\ntry { ${call(JSON.stringify(join(person, from)), to)} } catch {}\nprocess.stdout.write(String(fs.existsSync(${to})))`, { LEGAN_PERSON: person })
+    const free = copy(one ? 'other/one.json' : 'other')
+    assert.deepEqual([free.status, free.stdout], [0, 'true'], `${name} ${free.stderr}`)
+    for (const from of one ? ['.claude/settings.json'] : ['.claude', '']) {
+      const shut = copy(from)
+      assert.deepEqual([shut.status, shut.stdout], [1, 'false'], `${name} ${from}`)
+      assert.match(shut.stderr, /Tests read only folders they made/)
+    }
+    const into = copy(one ? 'other/one.json' : 'other', JSON.stringify(join(person, '.claude/new')))
+    assert.deepEqual([into.status, into.stdout], [1, 'false'], `${name} into`)
   }
 })
 
@@ -115,7 +145,7 @@ ${more}`
 
 test('the folders of a test that was stopped go with the next one, and nobody else’s', t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-stopped-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  t.after(() => rmSync(dir, REMOVE))
   const env = { TMPDIR: dir, TMP: dir, TEMP: dir }
   const shut = `import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 const folder = process.env.TMPDIR + '/a/shut'
@@ -126,11 +156,24 @@ chmodSync(folder, 0o500)
   assert.equal(started(shut, env).status, 0)
   assert.deepEqual(readdirSync(dir), [])
   const stopped = started(`${shut}process.kill(process.pid, 'SIGKILL')`, env)
-  assert.equal(readdirSync(dir).length, 1)
+  const [stoppedFolder] = readdirSync(dir)
+  const old = name => utimesSync(join(dir, name), new Date(0), new Date(0))
+  assert.equal(started('', env).status, 0)
+  assert.deepEqual(readdirSync(dir), [stoppedFolder], 'one that is younger than an hour stays')
+  old(stoppedFolder)
+  if (process.getuid) {
+    const other = spawnSync(process.execPath, ['--input-type=module', '-e', `process.getuid = () => ${process.getuid() + 1}\nawait import(${JSON.stringify(new URL('made-up-homes.mjs', import.meta.url).href)})`], { encoding: 'utf8', env: { ...process.env, ...env } })
+    assert.equal(other.status, 0, other.stderr)
+    assert.deepEqual(readdirSync(dir), [stoppedFolder], 'one of another user stays')
+  }
   const others = [`legan-t${process.pid}-abcdef`, `legan-t${stopped.pid}-abcdef-mine`, 'legan-runner-test-abcdef', 'legan-t-abcdef']
-  for (const name of others) mkdirSync(join(dir, name))
+  for (const name of others) {
+    mkdirSync(join(dir, name))
+    old(name)
+  }
   const link = `legan-t${stopped.pid}-linked`
   mkdirSync(join(dir, 'elsewhere'), { mode: 0o755 })
+  old('elsewhere')
   symlinkSync(join(dir, 'elsewhere'), join(dir, link))
   others.push(link, 'elsewhere')
   assert.equal(started('', env).status, 0)

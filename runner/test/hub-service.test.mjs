@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import os, { tmpdir, userInfo } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, relative, sep } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { startOfLiving } from '../family.mjs'
@@ -107,6 +107,60 @@ test('forgetting this computer takes the hub with it, its service, its keys and 
   assert.match(here.calls.join('\n'), /disable legan-hub\.service/)
   assert.equal(existsSync(join(here.dir, 'person/.config/systemd/user/legan-hub.service')), false)
   assert.deepEqual(readdirSync(here.home.home).sort(), ['runner', 'runner.log'])
+})
+
+const TEMP = '.123.tmp'
+const HUB_FILES = [
+  ...['hub', 'accounts', 'callers', 'joined', 'forgotten', 'live', 'background', 'seen', 'usage-sent', 'usage/ledger', 'usage/days/2026-12-24'].flatMap(name => [`${name}.json`, `${name}.json${TEMP}`]),
+  'errors.log', 'usage/records/2026-12-24.jsonl',
+]
+const put = (folder, names) => { for (const name of names) { mkdirSync(dirname(join(folder, name)), { recursive: true }); writeFileSync(join(folder, name), name) } }
+const filesIn = folder => readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => !entry.isDirectory()).map(entry => relative(folder, join(entry.parentPath, entry.name)).split(sep).join('/')).sort()
+
+test('removing the hub takes every file it writes and leaves no folder of it behind', POSIX, async t => {
+  const here = computer(t, { installed: false })
+  const top = ['hub.log', 'hub.log.1', 'hub-use.json', `hub-use.json${TEMP}`]
+  put(here.home.home, ['runner.log', ...top, ...HUB_FILES.map(name => `hub/${name}`)])
+  assert.equal(await removeHub(here.home, here.options), true)
+  assert.deepEqual(readdirSync(here.home.home), ['runner.log'])
+})
+
+test('removing the hub takes only its own files from its folder', POSIX, async t => {
+  const here = computer(t, { installed: false })
+  const others = ['notes.txt', 'accounts.json.old', 'accounts.json.a1.tmp', 'my-accounts.json', 'photos/hub.json', 'live.json.d/file', 'accounts.json/letter.txt', 'usage/notes.txt', 'usage/ledger.json.old', 'usage/records/letters.jsonl', 'usage/days/plan.json'].map(name => `hub/${name}`)
+  put(here.home.home, [...others, ...HUB_FILES.filter(name => name !== 'accounts.json').map(name => `hub/${name}`)])
+  assert.equal(await removeHub(here.home, here.options), true)
+  assert.deepEqual(filesIn(here.home.home), others.sort())
+  for (const name of others) assert.equal(readFileSync(join(here.home.home, name), 'utf8'), name)
+})
+
+test('an error while the hub is removed is not passed over', { skip: POSIX.skip || (process.getuid() === 0 && 'root may read every folder') }, async t => {
+  const here = computer(t, { installed: false })
+  put(here.home.home, HUB_FILES.map(name => `hub/${name}`))
+  const usage = join(here.home.home, 'hub/usage')
+  chmodSync(usage, 0)
+  try {
+    await assert.rejects(removeHub(here.home, here.options), { code: 'EACCES' })
+  } finally {
+    chmodSync(usage, 0o700)
+  }
+  assert.equal(existsSync(join(here.home.home, 'hub/accounts.json')), false, 'the keys go first')
+  assert.equal(await removeHub(here.home, here.options), true)
+  assert.deepEqual(readdirSync(here.home.home), [])
+})
+
+test('removing the hub from a linked folder takes its files there and keeps the link', POSIX, async t => {
+  const here = computer(t, { installed: false })
+  const other = join(here.dir, 'other')
+  put(other, ['notes.txt', ...HUB_FILES])
+  mkdirSync(here.home.home)
+  symlinkSync(other, join(here.home.home, 'hub'), 'junction')
+  assert.equal(await removeHub(here.home, here.options), true)
+  assert.deepEqual([filesIn(other), readdirSync(here.home.home)], [['notes.txt'], ['hub']])
+  const file = computer(t, { installed: false })
+  put(file.home.home, ['hub'])
+  await removeHub(file.home, file.options)
+  assert.deepEqual(readdirSync(file.home.home), ['hub'], 'a file of that name stays')
 })
 
 for (const system of ['linux', 'darwin']) {
@@ -417,15 +471,17 @@ test('on macOS a process is gone only when that is sure, and is signalled only w
     const { stuck, there, asked } = await ends(slowly, fails)
     assert.deepEqual([stuck, there, asked], [null, false, 1], fails)
   }
-  const unread = await ends('', 'look => look > 1')
+  const record = { started: Date.parse(`${START} UTC`) / 1000 }
+  const [unread, never, unborn] = await Promise.all([
+    ends('', 'look => look > 1'),
+    ends('', 'look => true'),
+    ends('', 'look => false', { record, unborn: 'ask => true' }),
+  ])
   assert.deepEqual([unread.stuck, unread.there, unread.asked], [unread.me, true, 1])
-  const never = await ends('', 'look => true')
   assert.deepEqual([never.stuck, never.there, never.asked], [never.me, true, 0])
 
-  const record = { started: Date.parse(`${START} UTC`) / 1000 }
   const older = await ends(slowly, 'look => false', { record, unborn: 'ask => ask < 4' })
   assert.deepEqual([older.stuck, older.there, older.asked], [null, false, 1])
-  const unborn = await ends('', 'look => false', { record, unborn: 'ask => true' })
   assert.deepEqual([unborn.stuck, unborn.there, unborn.asked], [unborn.me, true, 0])
   const another = await ends('', 'look => false', { record: { started: record.started - 60 } })
   assert.deepEqual([another.stuck, another.there, another.asked], [null, true, 0])

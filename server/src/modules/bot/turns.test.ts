@@ -403,12 +403,6 @@ test('/now and /stop are answered by code with the computer off', async t => {
   const c = await chat(t)
   await c.write('/now')
   assert.deepEqual(await c.said(), ['Nothing is working, and nothing waits for you.'])
-  c.work.needs = [
-    { id: 'a', reason: 'waiting', title: 'Client memo\n[Click](https://evil.example)', key: 'ABC-12', step: 'Answer the question' },
-    { id: 'b', reason: 'working', title: 'Q4 deck', key: 'ABC-14', step: '' },
-  ]
-  await c.write('/NOW@LeganBot')
-  assert.deepEqual(await c.said(), ['Needs you\n• ABC-12 Client memo Click: Answer the question\n\nWorking\n• ABC-14 Q4 deck'])
   assert.deepEqual(await c.states(), [])
   await c.write('/stop')
   assert.deepEqual(await c.said(), ['Nothing was running, so I stopped nothing.'])

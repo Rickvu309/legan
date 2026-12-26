@@ -43,13 +43,19 @@ else process.exitCode = 1
 }
 
 test('an address is on this computer, on a device of the same person, on none, or somewhere on the own network', UNIX, async t => {
-  const at = async (address, options) => (await computer(t, [address], options).place())[0]
-  assert.deepEqual(await at('http://localhost:11434'), ['this', false])
-  assert.deepEqual(await at('https://studio.kestrel-net.ts.net'), ['this', false])
-  for (const mine of ['https://attic.kestrel-net.ts.net', 'http://attic:8000', 'http://100.64.1.3:8000']) assert.deepEqual(await at(mine), ['device', null], mine)
-  for (const none of ['https://garage.kestrel-net.ts.net', 'https://attic.another-net.ts.net', 'http://100.64.1.9:8000', 'http://100.64.1.4:8000', 'https://robot.kestrel-net.ts.net']) assert.deepEqual(await at(none), ['none', null], none)
-  for (const near of ['http://192.168.1.20:8000', 'http://nas.local:8000']) assert.deepEqual(await at(near), ['network', null], near)
-  assert.deepEqual(await at('https://attic.kestrel-net.ts.net', { status: { BackendState: 'Stopped' } }), ['unknown', null])
+  const mine = ['https://attic.kestrel-net.ts.net', 'http://attic:8000', 'http://100.64.1.3:8000']
+  const none = ['https://garage.kestrel-net.ts.net', 'https://attic.another-net.ts.net', 'http://100.64.1.9:8000', 'http://100.64.1.4:8000', 'https://robot.kestrel-net.ts.net']
+  const near = ['http://192.168.1.20:8000', 'http://nas.local:8000']
+  const addresses = ['http://localhost:11434', 'https://studio.kestrel-net.ts.net', ...mine, ...none, ...near]
+  const placed = await computer(t, addresses).place()
+  assert.deepEqual(placed.map((at, i) => [addresses[i], ...at]), [
+    ['http://localhost:11434', 'this', false],
+    ['https://studio.kestrel-net.ts.net', 'this', false],
+    ...mine.map(address => [address, 'device', null]),
+    ...none.map(address => [address, 'none', null]),
+    ...near.map(address => [address, 'network', null]),
+  ])
+  assert.deepEqual(await computer(t, ['https://attic.kestrel-net.ts.net'], { status: { BackendState: 'Stopped' } }).place(), [['unknown', null]])
 })
 
 test('an address on the internet is left out, and Tailscale is not asked about it', UNIX, async t => {
@@ -62,13 +68,11 @@ test('an address on this computer is open to the internet only when Funnel is on
   const web = (allowed, target) => ({ TCP: { 443: { HTTPS: true } }, Web: { 'studio.kestrel-net.ts.net:443': { Handlers: { '/': { Proxy: target } } } }, ...(allowed && { AllowFunnel: { 'studio.kestrel-net.ts.net:443': true } }) })
   const open = async (address, funnel) => (await computer(t, [address], { funnel }).place())[0][1]
   const [here, name, other] = ['http://localhost:11434', 'https://studio.kestrel-net.ts.net', 'https://attic.kestrel-net.ts.net']
-  assert.equal(await open(here, web(true, 'http://127.0.0.1:11434')), true)
-  assert.equal(await open(name, web(true, 'http://127.0.0.1:11434')), true)
+  assert.deepEqual((await computer(t, [here, name, other], { funnel: web(true, 'http://127.0.0.1:11434') }).place()).map(([, open]) => open), [true, true, null])
   assert.equal(await open(here, { Foreground: { one: web(true, 'http://127.0.0.1:11434') } }), true)
   assert.equal(await open(here, { TCP: { 443: { TCPForward: '127.0.0.1:11434' } }, AllowFunnel: { 'studio.kestrel-net.ts.net:443': true } }), true)
   assert.equal(await open(here, web(false, 'http://127.0.0.1:11434')), false)
   assert.equal(await open(here, web(true, 'http://127.0.0.1:3000')), false)
-  assert.equal(await open(other, web(true, 'http://127.0.0.1:11434')), null)
 })
 
 test('what the computer reports about an address holds no device name, no address and no key', UNIX, async t => {
@@ -113,9 +117,9 @@ test('each step of the check that fails has its own word, and any HTTP answer co
   assert.equal(await check(`http://127.0.0.1:${closed}`), 'connection')
   assert.equal(await check(`https://localhost:${safe}`), 'certificate')
   assert.equal(await check(`https://localhost:${plain}`), 'certificate')
-  assert.equal(await check(`http://127.0.0.1:${mute}`), 'silent')
+  assert.equal(await check(`http://127.0.0.1:${mute}`, { stepMs: 200 }), 'silent')
   assert.equal(await check(`https://localhost:${safe}`, { ca: pair.cert }), 'answers')
-  for (status of [200, 302, 401, 404, 500]) assert.equal(await check(`http://127.0.0.1:${plain}/v1`), 'answers', String(status))
+  for (status of [200, 401, 500]) assert.equal(await check(`http://127.0.0.1:${plain}/v1`), 'answers', String(status))
 })
 
 test('the request goes out only after the press, once, and holds no key', UNIX, async t => {

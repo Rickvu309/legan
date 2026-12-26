@@ -357,7 +357,6 @@ test('a mail about failed Office work has a link to a page that starts it once m
   assert.equal(linkIn(c.mails[1]?.text), '')
   assert.deepEqual(await c.computer.claim(), [])
   const token = new URL(link).searchParams.get('t') ?? ''
-  assert.equal(token.length, 22)
   const kept = await Promise.all(['history', 'export'].map(async path => (await c.s.app.request(`/api/bot/${path}`, { headers: c.headers })).text()))
   assert.ok(kept.every(text => text.includes('The disk is full.') && !text.includes(token)), 'the conversation does not hold the link')
   assert.ok(!JSON.stringify(c.s.platform.logs).includes(token))

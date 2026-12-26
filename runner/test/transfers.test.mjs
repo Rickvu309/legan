@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { changedFiles, copyDraft, inOrder, inside, sha256 } from '../files.mjs'
 import { sleep } from './harness.mjs'
+import { REMOVE } from './remove.mjs'
 
 function tracked() {
   const count = { now: 0, peak: 0, started: [] }
@@ -75,12 +76,12 @@ test('a file untouched since its last hash is not read again, and one touched ju
 const WRITER = `const fs = require('node:fs')
 const failed = {}
 let writes = 0
-for (const end = Date.now() + 2000; Date.now() < end; writes++) try { fs.writeFileSync('report.md', '# Corrected') } catch (error) { failed[error.code] = (failed[error.code] ?? 0) + 1 }
+for (const end = Date.now() + 2000; Date.now() < end || writes <= 100; writes++) try { fs.writeFileSync('report.md', '# Corrected') } catch (error) { failed[error.code] = (failed[error.code] ?? 0) + 1 }
 console.log(JSON.stringify({ failed, wrote: writes > 100 }))`
 
 test('the agent can write its report at any moment while the runner copies it, also on Windows', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-copy-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  t.after(() => rmSync(dir, REMOVE))
   writeFileSync(join(dir, 'report.md'), '# Corrected')
   const writer = spawn(process.execPath, ['-e', WRITER], { cwd: dir, stdio: ['ignore', 'pipe', 'inherit'] })
   let said = ''

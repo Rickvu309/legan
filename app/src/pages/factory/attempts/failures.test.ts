@@ -64,6 +64,12 @@ test('a build says when a change holds a saved key, and points to the computer t
   assert.equal(failureOf(attempt('failed', 'change_holds_key'))?.text, 'Nothing was sent back. Say in the work order that this key must not be in any file or file name, then build again.')
 })
 
+test('a build another computer didn’t start names that computer and keeps its sentence', () => {
+  const failed = attempt('failed', 'sandbox_unavailable', 'Update Codex on that computer.')
+  assert.deepEqual(failureOf(failed), { title: 'Workstation didn’t start the agent', text: 'Update Codex on that computer.', about: 'm2' })
+  assert.equal(failureOf({ ...failed, target: { ...target, accountMachine: 'm1', accountMachineName: 'Studio Mac' } })?.title, 'The build failed')
+})
+
 test('a build that never got the code says so, and which computer to look at', () => {
   const away = failureOf(attempt('failed', 'fetch_failed', "This computer couldn't get the latest main branch."))!
   assert.equal(away.title, 'Studio Mac couldn’t get the latest code of client-portal')

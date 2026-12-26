@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import { gzipSync } from 'node:zlib'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, normalize, relative, sep } from 'node:path'
@@ -9,6 +9,7 @@ import { CHROME_ARGS, chromeForCheck, chromeStopper } from '../../app/scripts/ch
 import { FREE_FILES } from '../worker/headers.js'
 import worker from '../worker/index.js'
 import { readConfig, serveLikeCloudflare } from './routing.mjs'
+import { checkWorstCase, worstCasePages } from './worst-case.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dist = join(root, 'dist')
@@ -35,7 +36,10 @@ const ASSETS = {
   },
 }
 const answer = serveLikeCloudflare({ rules: readConfig(root).assets.run_worker_first, free: FREE_FILES, headers: readFileSync(join(dist, '_headers'), 'utf8'), assets: ASSETS, worker })
+let made = new Map()
 const server = createServer(async (req, res) => {
+  const page = made.get(new URL(req.url, 'http://localhost').pathname)
+  if (page) return res.writeHead(200, { 'content-type': page.type, 'cache-control': 'no-store' }).end(page.body)
   const response = await answer(new Request(new URL(req.url, `http://${req.headers.host}`), { method: req.method, headers: req.headers }))
   res.writeHead(response.status, Object.fromEntries(response.headers))
   res.end(Buffer.from(await response.arrayBuffer()))
@@ -61,6 +65,9 @@ try {
       }
     }
   }
+  made = await worstCasePages({ root, dist, origin })
+  await checkWorstCase({ cdp, origin, fail, until })
+  made = new Map()
   await checkTheme()
   await checkSidebar()
   await checkInteractive()
@@ -267,6 +274,13 @@ async function launch() {
       const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
       return r.result?.value
+    },
+    async shot(name) {
+      const dir = process.env.CI_ARTIFACTS_DIR
+      if (!dir) return
+      mkdirSync(dir, { recursive: true })
+      const { data } = await send('Page.captureScreenshot', { format: 'png' })
+      writeFileSync(join(dir, `docs-worst-${name}.png`), Buffer.from(data, 'base64'))
     },
     takeErrors: () => [...new Set(errors.splice(0))],
     async close() {

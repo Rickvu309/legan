@@ -178,7 +178,7 @@ export const CutTitleHovered: Story = {
   play: async ({ canvasElement }) => {
     const long = within(canvasElement).getByRole('button', { name: LONG_TITLE })
     await userEvent.hover(long)
-    await new Promise(done => setTimeout(done, 1200))
+    await screen.findByRole('tooltip', {}, { timeout: 3000 })
     await expect(long).toBeVisible()
   },
 }

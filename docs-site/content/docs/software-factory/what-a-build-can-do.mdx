@@ -26,7 +26,15 @@ A repository lives where builds can't read it. Your home folder is a good place.
 
 When Codex builds on your own computer, it also gets your personal instructions in `~/.codex/AGENTS.md`, and sends them to its model. A build that uses an account on another computer doesn't start while that computer has such a file. Your Codex settings and memory stay out of a build. Codex isn't given the list of your skills, but it can use one that the request names.
 
-A build on another computer's account has the same limits: no web search, no connected apps, and none of the settings that a repository brings for Codex.
+No build with Codex can search the web or use connected apps, and none loads the settings that a repository brings for Codex. When Codex builds with an account on another computer, these differ:
+
+- It uses none of the personal skills on that computer, also when the request names one.
+- It starts no helper agents.
+- That computer needs Codex 0.145 or newer.
+- Newer versions of Codex don't load the repository's own skills there. The agent can still read them as files.
+- A link in the repository's `.agents/skills` or `.codex/skills` must stay inside the repository. If one leads out of it, the build doesn't start.
+
+If Legan on that computer is older, the build waits until it has updated.
 
 Commands, your `--install` command and your checks see only these environment variables of the Legan runner:
 
@@ -96,7 +104,7 @@ With an install command, Legan also keeps one copy of the installed packages the
 - The changed files as a list and a diff, and the log of each check.
 - What it needs to know about your sign-ins. See [what the computer tells Legan about your accounts](/your-computer/what-runs-where#what-the-computer-tells-legan-about-your-accounts).
 
-It doesn't get a copy of your repository. Text that looks like a password, key or token is hidden before it's sent. That catches known shapes, not every secret, so keep secrets out of your repository.
+It doesn't get a copy of your repository. Keys and tokens of known shapes are hidden before anything is sent. That doesn't catch every secret, such as an ordinary password, so keep secrets out of your repository.
 
 Claude Code sends what it reads to Anthropic, and Codex to OpenAI, under your own plan. If you set another address in Claude Code yourself, it sends it there instead.
 

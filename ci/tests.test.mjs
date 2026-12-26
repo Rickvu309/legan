@@ -6,7 +6,8 @@ import test from 'node:test'
 import { TEST_GLOBS, selectTests, testMap } from './tests.mjs'
 
 const root = resolve(import.meta.dirname, '..')
-const pick = (...paths) => selectTests(root, paths)
+const map = testMap(root)
+const pick = (...paths) => selectTests(root, paths, [], map)
 const at = (top, rest) => `${top}/${rest}`
 
 test('an app or server change reaches no ci or skill test unless one imports or names the file', () => {
@@ -22,12 +23,12 @@ test('a file added or deleted outside ci and .agents runs every test that names 
   const remote = rest => at('app', `src/lib/remote/${rest}`)
   const modified = ['client.js', 'client.test.js', 'documents.js', 'index.js', 'pack.yml'].map(remote)
   const added = ['saveState.js', 'saveState.test.js', 'testing/saveState.js'].map(remote)
-  const got = selectTests(root, [...modified, ...added], added)
+  const got = selectTests(root, [...modified, ...added], added, map)
   assert.ok(got.tests.includes('ci/stories.test.mjs'), got.tests.join(' '))
   assert.ok(got.tests.includes('ci/seams.test.mjs'), got.tests.join(' '))
   assert.ok(got.why.some(line => line.startsWith(`${added[0]} was added or deleted`)), got.why.join(' | '))
-  assert.ok(!selectTests(root, modified).tests.includes('ci/stories.test.mjs'), 'an edit keeps the file set, so it stays narrow')
-  assert.deepEqual(selectTests(root, [at('nowhere', 'new.js')], [at('nowhere', 'new.js')]), { tests: [], why: [] })
+  assert.ok(!selectTests(root, modified, [], map).tests.includes('ci/stories.test.mjs'), 'an edit keeps the file set, so it stays narrow')
+  assert.deepEqual(selectTests(root, [at('nowhere', 'new.js')], [at('nowhere', 'new.js')], map), { tests: [], why: [] })
 })
 
 test('a ci file runs its own test and the tests of every file that imports or names it', () => {
@@ -72,7 +73,6 @@ test('a ci or skill file that no test maps runs that whole group and says why', 
 })
 
 test('every test file the globs find maps at least itself, and the globs are the ones the static lane runs', () => {
-  const map = testMap(root)
   const all = map.flatMap(group => group.tests)
   assert.ok(all.length > 30)
   for (const { test: file, covers } of all) assert.ok(covers.includes(file), file)

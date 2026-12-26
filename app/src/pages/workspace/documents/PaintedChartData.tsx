@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { PaintedChart } from '../../../../../shared/index.ts'
 import { Button, Icon, Input } from '../../../design-system/index.ts'
-import { numberFrom, numberText } from './rowEdits.ts'
+import { amountStyle, numberFrom, numberText } from './rowEdits.ts'
 import { EditNotice } from './EditNotice.tsx'
 import { moved, type OpenEdit, type SlideEdits } from './slideEdits.ts'
 
@@ -74,7 +74,7 @@ export function PaintedChartData({ entry, edits, chart, locale: shownLocale, hid
         <Button size="sm" kind="primary" loading={saving} onClick={save}>Save</Button>
       </div>
       <EditNotice entry={entry} gone={!chart} moved={moved(chart?.categories, entry.edit)} noun="chart" onSave={save} onClose={() => edits.close(node)} />
-      <div className="se-table">
+      <div className="se-table" style={amountStyle(cells.flat())}>
         <table>
           <thead>
             <tr><td />{start.map((s, c) => <th key={c} scope="col">{s.name || (start.length > 1 ? `Series ${c + 1}` : 'Value')}</th>)}</tr>

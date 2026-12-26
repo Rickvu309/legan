@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import type { AgentAccount, TargetAnswer, WorkTargets } from '../../../../shared/index.ts'
+import type { AgentAccount, TargetAnswer, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { newId, type AccountId, type MachineId, type Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
-import { workAvailability, type WorkAsk } from './availability.ts'
+import { checksBlock, tooOldFor, workAvailability, type WorkAsk } from './availability.ts'
 import { machines, setPollHold, type Computer, type MachinesHandle } from './index.ts'
+import { CHECKS_BUILDS_FROM, LENDS_CODEX_FROM, oneBefore } from './testing/install.ts'
 
 const closers: Array<() => Promise<void>> = []
 after(() => Promise.all(closers.map(close => close())))
@@ -51,12 +52,66 @@ test('work can run only where the computer, the repository, the account and the 
     ['account_signed_out', here({ agents: [{ ...CLAUDE, problem: 'signed_out' }] })],
     ['account_signed_out', here({}, { agent: 'codex', method: 'own_provider' })],
     ['sandbox_unavailable', here({ agents: [{ ...CODEX, problem: 'sandbox' }] }, { agent: 'codex' })],
+    ['account_folder', here({ agents: [{ ...CLAUDE, problem: 'own_folder' }, CODEX] })],
+    ['computer_folder', here({ agents: [{ ...CLAUDE, problem: 'legan_folder' }] })],
+    ['computer_folder', here({ agents: [CLAUDE, { ...CODEX, problem: 'system_folder' }] })],
+    ['machine_offline', here({ status: 'offline', agents: [{ ...CLAUDE, problem: 'legan_folder' }] })],
   ]
   assert.equal(workAvailability(here({ agents: [{ ...CLAUDE, settings: 'too_wide' }] })).block, null, 'a build does not load the settings that stop chats')
   for (const [expected, ask] of refusals) {
     const { block } = workAvailability(ask)
     assert.equal(block?.reason, expected)
     assert.match(block?.text ?? '', /\.$/)
+  }
+})
+
+test('a Codex build on another computer’s account waits for the Legan there, and no other build does', () => {
+  const build = (used: string): WorkSpec => ({ action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'x', repository: REPO.key, branch: 'legan/wo-1', from: null, account: used, proxy: null })
+  const checks: WorkSpec = { action: 'checks', repository: REPO.key, commit: null } as WorkSpec
+  const old = oneBefore(LENDS_CODEX_FROM)
+  const desk = computer({ name: 'Desk', runnerVersion: '9.0.0' })
+  const lender = computer({ name: 'Studio', runnerVersion: old, proxy: PROXY })
+  const signIns = [
+    { id: 'codex-there', agent: 'codex' as const, machine: lender.id as MachineId }, { id: 'claude-there', agent: 'claude' as const, machine: lender.id as MachineId },
+    { id: 'codex-here', agent: 'codex' as const, machine: desk.id as MachineId }, { id: 'codex-gone', agent: 'codex' as const, machine: newId('mach') },
+  ]
+  const waitsFor = (used: string, changes: Partial<Computer> = {}, work = build(used)) => tooOldFor(desk, work, [desk, { ...lender, ...changes }], signIns)
+  const rows: Array<[string, string, Partial<Computer>, string | null]> = [
+    ['Codex on another computer', 'codex-there', {}, 'Studio'],
+    ['the same once it has updated', 'codex-there', { runnerVersion: LENDS_CODEX_FROM }, null],
+    ['no version', 'codex-there', { runnerVersion: null }, 'Studio'],
+    ['a version nobody can read', 'codex-there', { runnerVersion: 'newest' }, 'Studio'],
+    ['a computer that is asleep', 'codex-there', { status: 'offline' }, null],
+    ['Claude Code on another computer', 'claude-there', {}, null],
+    ['Codex on its own computer', 'codex-here', {}, null],
+    ['a hub', 'codex/hub/1', {}, null],
+    ['an address', 'src_1', {}, null],
+    ['an account whose computer was removed', 'codex-gone', {}, null],
+  ]
+  for (const [which, used, changes, expected] of rows) assert.equal(waitsFor(used, changes)?.name ?? null, expected, which)
+  assert.deepEqual(waitsFor('codex-there'), { name: 'Studio', lends: true })
+  assert.deepEqual(tooOldFor({ ...desk, runnerVersion: oneBefore(CHECKS_BUILDS_FROM), repos: [{ ...REPO, checks: [{ name: 'Links', command: 'npm run links', online: true }] }] }, build('codex-there'), [desk, lender], signIns), { name: 'Desk', lends: false }, 'the computer that builds comes first')
+  assert.equal(waitsFor('codex-there', {}, checks), null, 'checks')
+  const before = { ...desk, runnerVersion: old }
+  assert.equal(tooOldFor(before, build('codex-here'), [before, lender], signIns), null, 'its own Codex on an older Legan')
+
+  const ask = (agent: AgentAccount['agent'], changes: Partial<Computer> = {}): WorkAsk => ({ computer: desk, repository: REPO.key, account: account(lender.id, { agent }), accountComputer: { ...lender, ...changes } })
+  assert.equal(reason(ask('codex')), 'runner_outdated')
+  assert.deepEqual(workAvailability(ask('codex')).block, { reason: 'runner_outdated', about: 'account', text: 'Legan on Studio is too old to lend its Codex account to a build. It updates itself when it is idle, or you can update it there.' })
+  assert.equal(reason(ask('codex', { status: 'offline' })), 'machine_offline')
+  for (const fine of [ask('claude'), ask('codex', { runnerVersion: LENDS_CODEX_FROM })]) assert.equal(reason(fine), null)
+})
+
+test('a wrong folder of one program stops only that program, and names the computer it is on', () => {
+  const wide = { runnerVersion: '9.0.0', agents: [{ ...CLAUDE, problem: 'own_folder' }, CODEX] }
+  assert.equal(reason(here(wide, { agent: 'codex' })), null)
+  assert.equal(checksBlock(computer(wide), REPO.key), null)
+  assert.equal(checksBlock(computer({ agents: [{ ...CLAUDE, problem: 'legan_folder' }] }), REPO.key)?.reason, 'computer_folder')
+  for (const [problem, wanted] of [['own_folder', 'account_folder'], ['system_folder', 'computer_folder']]) {
+    const desk = computer({ name: 'Desk', proxy: PROXY, agents: [{ ...CLAUDE, problem: problem! }] })
+    const { block } = workAvailability({ computer: computer(), repository: REPO.key, account: account(desk.id), accountComputer: desk })
+    assert.deepEqual([block?.reason, block?.about], [wanted, 'account'])
+    assert.match(block?.text ?? '', /on Desk .*Settings, Computers says which folder to change\.$/)
   }
 })
 

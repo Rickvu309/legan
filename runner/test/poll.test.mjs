@@ -3,7 +3,7 @@ import test from 'node:test'
 import { createApi } from '../api.mjs'
 import { CACHED, eventually, gated, rememberAccounts, setup, sleep } from './harness.mjs'
 
-const beating = { backend: { beatMs: 100, holdMs: 3000, joins: false } }
+const beating = { backend: { beatMs: 100, holdMs: 1000, joins: false } }
 
 test('a poll whose server beats and then goes quiet is given up after two missed beats, and a run sent meanwhile starts at once', async t => {
   const ctx = await setup(t, beating)
@@ -30,14 +30,14 @@ test('once a server is known to beat, a poll it never answers is given up as soo
 })
 
 test('a poll that beats is held to its end, and one whose beats never come through or that never beats is not cut short', async t => {
-  for (const [beatMs, buffered] of [[100, false], [100, true], [0, false]]) {
+  await Promise.all([[100, false], [100, true], [0, false]].map(async ([beatMs, buffered]) => {
     const { backend, start } = await setup(t, { backend: { beatMs, buffered, holdMs: 4000, joins: false } })
     const { runner } = start()
     await eventually(() => backend.pollTimes.length === 3, 'the third poll')
     const gap = backend.pollTimes[2] - backend.pollTimes[1]
     assert.ok(gap >= 3900, `beat ${beatMs}, buffered ${buffered}: the next poll came after ${gap} ms`)
     await runner.close()
-  }
+  }))
 })
 
 test('an answer cut off in the middle is a failed poll, not an empty one', async t => {

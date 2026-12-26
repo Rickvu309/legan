@@ -11,7 +11,7 @@ import test from 'node:test'
 import { NEVER_CACHED_IDS, tagProblems, unregisteredProblems } from './checks/nx.mjs'
 import { lanes as testLanes, packageDirs } from './checks/lanes.mjs'
 import { findSeams } from './seams.mjs'
-import { CACHE_HIT_STATUSES, INSTALL_LOCK, INSTALLATION, LOCK_STAMP, MODES, REFUSED_COMMANDS, REMOTE_CACHE_ENV, RUNTIME_MODES, STRIPPED_ENV, TELEMETRY, batchPlan, ensureNx, installedFingerprint, isCacheHit, lockfileHash, nxEnv, packwerkVersion, planBatches, recordTelemetry, refusal, runNx, runNxBatch, staleLock, taskOutcomes, utcDate, withInstallLock } from './nx.mjs'
+import { CACHE_HIT_STATUSES, INSTALL_LOCK, INSTALLATION, LOCK_STAMP, REFUSED_COMMANDS, REMOTE_CACHE_ENV, RUNTIME_MODES, STRIPPED_ENV, TELEMETRY, batchPlan, ensureNx, installedFingerprint, isCacheHit, lockfileHash, nxEnv, packwerkVersion, planBatches, recordTelemetry, refusal, runNx, runNxBatch, staleLock, taskOutcomes, utcDate, withInstallLock } from './nx.mjs'
 import { LIST } from './products.mjs'
 import { closedEnv, exitCodeOf, PASSED_ENV, taskDirectory } from './nx/task.mjs'
 import { PACKWERK_BINARIES, packwerkBinary } from './nx/boundaries.mjs'
@@ -86,21 +86,23 @@ test('isCacheHit is true only for the three cache statuses', () => {
 })
 
 test('every runtime mode prints one line and exits 0, and the commands check can read the modes', () => {
-  assert.deepEqual(MODES, ['toolchain', 'installed', 'utc-date', 'packwerk-version', 'audit', 'status'])
   assert.deepEqual(RUNTIME_MODES, ['toolchain', 'installed', 'utc-date', 'packwerk-version'])
   assert.match(readFileSync(join(import.meta.dirname, 'nx.mjs'), 'utf8'), /const MODES = \['toolchain', 'installed', 'utc-date', 'packwerk-version', 'audit', 'status'\]/)
+  const said = {}
   for (const args of [['toolchain'], ['installed', 'app'], ['installed', 'no-such-folder'], ['installed'], ['utc-date'], ['packwerk-version']]) {
     const r = mode(...args)
     assert.equal(r.status, 0, `${args.join(' ')}: ${r.stderr}`)
     assert.equal(r.stdout.trim().split('\n').length, 1, args.join(' '))
     assert.equal(r.stderr, '', args.join(' '))
+    said[args.join(' ')] = r.stdout
   }
-  assert.match(mode('toolchain').stdout, /^node v\d+\.\d+\.\d+ bun \S+ \w+-\w+\n$/)
-  assert.equal(mode('installed', 'no-such-folder').stdout, 'none\n')
-  assert.equal(mode('installed').stdout, 'none\n')
-  assert.match(mode('utc-date').stdout, /^\d{4}-\d{2}-\d{2}\n$/)
-  assert.equal(mode('status').status, 0)
-  assert.match(mode('status').stdout, /^nx 24\.1\.1: /)
+  assert.match(said.toolchain, /^node v\d+\.\d+\.\d+ bun \S+ \w+-\w+\n$/)
+  assert.equal(said['installed no-such-folder'], 'none\n')
+  assert.equal(said.installed, 'none\n')
+  assert.match(said['utc-date'], /^\d{4}-\d{2}-\d{2}\n$/)
+  const status = mode('status')
+  assert.equal(status.status, 0)
+  assert.match(status.stdout, /^nx 24\.1\.1: /)
   const unknown = mode('nope')
   assert.equal(unknown.status, 2)
   assert.match(unknown.stderr, /Usage: node ci\/nx\.mjs toolchain\|installed\|utc-date\|packwerk-version\|audit\|status/)
@@ -184,7 +186,6 @@ test('the task launcher passes only the allow-listed environment, stays inside t
 })
 
 test('the plugin builds every registry project at its root, caching exactly the ten static checks and the four fast test suites', () => {
-  assert.equal(plugin.name, 'legan-nx-plugin')
   assert.equal(plugin.createNodesV2, undefined)
   const [glob, create] = plugin.createNodes
   assert.equal(glob, 'ci/nx/projects.json')
@@ -280,7 +281,7 @@ test('live: Nx 24 sees exactly the 10 registry projects, infers no package scrip
 
 test('onboarding: a packages/demo project registered with lane:static and a cached test is picked up by changes, test lanes, seams and ci/run.mjs static, with no edit to run.mjs, changes.mjs, seams.mjs or ci.yml', { timeout: 120_000 }, async t => {
   const dir = scratch(t)
-  const RUN_FILES = ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'seams.mjs', 'nx/task.mjs', 'products.mjs']
+  const RUN_FILES = ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'static-lane.mjs', 'site-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'seams.mjs', 'nx/task.mjs', 'products.mjs']
   for (const file of RUN_FILES) cpSync(join(import.meta.dirname, file), join(dir, 'ci', file))
   for (const folder of ['remote', 'proof']) cpSync(join(import.meta.dirname, folder), join(dir, 'ci', folder), { recursive: true })
   for (const file of ['annotate.mjs', 'roles.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(dir, 'ci/verify/core', file))
@@ -654,10 +655,10 @@ const workflowJobs = file => {
 test('CI hands the remote cache token only to the ci/run.mjs step of the jobs that run cached Nx targets, each with a hard timeout, the main token only on a push to main, and no token while the repository variable NX_CACHE is off', () => {
   const jobs = workflowJobs('ci.yml')
   const withToken = Object.keys(jobs).filter(name => jobs[name].includes('NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN'))
-  assert.deepEqual(withToken, ['static', 'cli-unit', 'server', 'runner', 'image'])
+  assert.deepEqual(withToken, ['static', 'cli-unit', 'server', 'image'])
   for (const name of withToken) {
     assert.match(jobs[name], /^ {4}timeout-minutes: \d+$/m, `${name} needs a timeout: Nx retries an unanswered upload for minutes`)
-    assert.match(jobs[name], new RegExp(`^ {6}- run: node ci/run\\.mjs ${name === 'server' ? "server:static\\n {8}if: matrix\\.part == 'static'" : name}\\n {8}env:\\n(?: {10}.*\\n)*? {10}NX_SELF_HOSTED_REMOTE_CACHE_SERVER: `, 'm'), `${name} hands the token to the ci/run.mjs step only, never to setup or install steps`)
+    assert.match(jobs[name], new RegExp(`^ {6}- run: exec node ci/run\\.mjs ${name === 'server' ? "server:static\\n {8}if: matrix\\.part == 'static'" : name}(?: --only "\\$PART")?\\n {8}env:\\n(?: {10}.*\\n)*? {10}NX_SELF_HOSTED_REMOTE_CACHE_SERVER: `, 'm'), `${name} hands the token to the ci/run.mjs step only, never to setup or install steps`)
     assert.equal(jobs[name].match(/NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN/g).length, 1, name)
     assert.match(jobs[name], /^ {10}NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https:\/\/nx-cache\.legan\.app$/m, name)
     assert.match(jobs[name], /^ {10}NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: \$\{\{ vars\.NX_CACHE != 'off' && \(github\.event_name == 'push' && secrets\.NX_CACHE_MAIN_TOKEN \|\| github\.event_name != 'push' && secrets\.NX_CACHE_PR_TOKEN\) \|\| '' \}\}$/m, name)
