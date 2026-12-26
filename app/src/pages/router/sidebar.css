@@ -3,6 +3,8 @@
 .nav-item.router-search { flex: none; }
 .router-rows { --scroll-fade-bg: var(--side-bg, var(--shell)); flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scroll-padding-block: var(--space-1); }
 .router-rows .nav-item > .txt-trunc { flex: 1; }
+.router-rows .nav-item > .txt-trunc:has(+ .router-for) { flex: 0 9999 auto; min-width: var(--space-6); }
+.router-rows .nav-item > .router-for { flex: 1 1 auto; min-width: 0; }
 .router-rows .pc-state { flex: none; }
 .router-models { margin-top: var(--space-4); }
 .router-below { flex: none; padding-top: var(--space-1-5); border-top: 1px solid var(--rule); }

@@ -104,6 +104,11 @@ export function usedView({ machine, name, state, limited }: HubUse, computers: r
   return { ...about, state, tone: 'review', label: 'Online', line: `${computer} uses it.` }
 }
 
+export function usedRows(uses: readonly HubUse[], computers: readonly Known[], now = new Date()): (UsedView & { machine: string; by: string | null })[] {
+  const views = uses.map(use => ({ machine: use.machine, ...usedView(use, computers, now) }))
+  return views.map(view => ({ ...view, by: views.some(other => other !== view && other.title === view.title) ? view.computer : null }))
+}
+
 export function offersOf(forms: readonly HubServes[]): string | null {
   const kinds = new Set(forms.filter(({ form }) => form === 'anthropic').map(({ kind }) => kind))
   return !kinds.size ? null : kinds.size > 1 ? 'API key and local model' : kinds.has('key') ? 'API key' : 'Local model'

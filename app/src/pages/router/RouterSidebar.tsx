@@ -2,13 +2,14 @@ import { useState, type ReactNode } from 'react'
 import { Collapse, Sidebar, SidebarItem, SidebarSection, Text } from '../../design-system/index.ts'
 import { productOf } from '../../lib/places/places.ts'
 import { useRoute } from '../../lib/router.ts'
+import { useTimePassed } from '../../lib/timePassed/useTimePassed.ts'
 import { AccountBar } from '../../shell/AccountBar.tsx'
 import { actions } from '../../shell/actions.ts'
 import { SIDEBARS } from '../../shell/home.ts'
-import { hubView } from './hubFacts.ts'
+import { hubView, usedRows } from './hubFacts.ts'
 import { State } from './hubParts.tsx'
-import { useMyComputers, useMyHubs } from './mine.ts'
-import { MODELS, ROUTER, computerPath, hubPath } from './moved.ts'
+import { useMyComputers, useMyHubUses, useMyHubs } from './mine.ts'
+import { MODELS, ROUTER, computerPath, hubPath, usedHubPath } from './moved.ts'
 import './sidebar.css'
 
 const TASK = '/workspace'
@@ -27,6 +28,8 @@ export function RouterSidebar() {
   const { path } = useRoute()
   const computers = useMyComputers()
   const hubs = useMyHubs()
+  const uses = useMyHubUses()
+  const now = useTimePassed(uses.map(use => use.limited?.until))
   const { ComputerState } = actions
   const link = (to: string, icon: string, name: string, state?: ReactNode) => (
     <SidebarItem key={to} to={to} icon={icon} current={path === to} end={state && <>{' '}{state}</>}>{name}</SidebarItem>
@@ -41,12 +44,18 @@ export function RouterSidebar() {
           {computers.map(computer => link(computerPath(computer.id), 'computer', String(computer.name), ComputerState && <ComputerState computer={computer} />))}
           <SidebarItem icon="computerAdd" onClick={() => actions.addComputer?.()}>Add computer</SidebarItem>
         </Group>
-        {hubs.length > 0 && (
+        {hubs.length + uses.length > 0 && (
           <Group title="Hub">
             {hubs.map(hub => {
               const { id, name, tone, label } = hubView(hub, computers)
               return link(hubPath(id), 'connection', `Hub on ${name}`, <State tone={tone} label={label} />)
             })}
+            {usedRows(uses, computers, now).map(({ machine, title, by, tone, label }) => link(usedHubPath(machine), 'connection', title, (
+              <>
+                {by !== null && <><Text className="router-for" tone="inherit" truncate title={`for ${by}`}>{`for ${by}`}</Text>{' '}</>}
+                <State tone={tone} label={label} />
+              </>
+            )))}
           </Group>
         )}
         <div className="router-models">{link(MODELS, 'gear', 'Models and permissions')}</div>

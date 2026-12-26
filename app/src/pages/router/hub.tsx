@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Hub, HubUse } from '../../../../shared/index.ts'
+import type { Hub } from '../../../../shared/index.ts'
 import { Button, EmptyState, Icon, Inline, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, toast } from '../../design-system/index.ts'
 import { hubPlaces } from '../../lib/hubs/hubs.ts'
 import { getState, useStore } from '../../lib/store.ts'
@@ -10,10 +10,8 @@ import { BackToRouter, Command, State, UsedFor } from './hubParts.tsx'
 import { GROUPINGS, HUB_WORDS, thisWeek, weekLine } from './hubTokens.ts'
 import { Tokens, useHubWeek, type WeekRead } from './hubUsage.tsx'
 import { UsedHubRow } from './hubUsed.tsx'
-import { useMyComputers, useMyHubs } from './mine.ts'
+import { useMyComputers, useMyHubUses, useMyHubs } from './mine.ts'
 import { ROUTER, hubPath } from './moved.ts'
-
-const NO_USES: HubUse[] = []
 
 const TRUST = 'Whoever controls this computer holds these accounts and can read every prompt sent through it. If this computer sleeps or is off, no computer that uses the hub has a model. Tailscale’s free plan is for non-commercial use only.'
 
@@ -52,7 +50,7 @@ function HubRow({ view }: { view: HubView }) {
 export function HubHome() {
   const computers = useMyComputers()
   const hubs = useMyHubs()
-  const uses = useStore(s => s.hubUses) ?? NO_USES
+  const uses = useMyHubUses()
   const mayHave = useMayHaveHub(!hubs.length && computers.length > 0)
   const starts = !hubs.length && mayHave && computers.length > 0
   if (!hubs.length && !uses.length && !starts) return null
