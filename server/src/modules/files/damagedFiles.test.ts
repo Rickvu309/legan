@@ -105,6 +105,24 @@ test('a damaged file with text keeps the text that was read, and is marked', asy
   assert.deepEqual(await slides('<p:sld><a:p><a:t>words', slide('<a:p><a:t>second</a:t></a:p>')), { status: 'ok', lines: [{ text: 'second', slide: 2 }], truncated: false, damaged: true })
 })
 
+const LAST = '<w:p><w:t>last</w:t></w:p>'
+
+test('a Word file is marked for each part that is lost, and keeps the text around it', async () => {
+  const lost = {
+    'a tag without an end': `${FIRST}<w:p><w:r><w:t words`,
+    'a tag that runs over the next': `${FIRST}<w:p><w:r><w:t words</w:t></w:r></w:p>${LAST}`,
+    'a tag that takes in the next': `${FIRST}<w:p <w:r></w:p>${LAST}`,
+    'a quote that ends in the next tag': `${FIRST}<w:p w:a="1><w:r><w:t>words</w:t></w:r></w:p><w:p w:a="2></w:p>${LAST}`,
+    'text outside a paragraph': `${FIRST}<w:r><w:t>words</w:t></w:r>${LAST}`,
+    'text that is not opened': `${FIRST}<w:p><w:x>words</w:t></w:p>${LAST}`,
+    'a paragraph that is not closed': `${FIRST}<w:p><w:t>words</w:t></w:q>`,
+  }
+  for (const [what, xml] of Object.entries(lost)) {
+    const read = await word(body(xml))
+    assert.deepEqual([read.status, read.damaged, read.lines[0]?.text], ['ok', true, 'first'], what)
+  }
+})
+
 test('a sound Word file is never marked, whatever stands in it', async () => {
   const sound = {
     'a sign in an attribute': '<w:p w:a="a < b" w:b=\'<w:t>\'><w:t>words</w:t></w:p>',
@@ -126,10 +144,19 @@ const RELS = 'ppt/_rels/presentation.xml.rels'
 const shown = (text: string, more = '') => `<p:sld${more}><a:p><a:t>${text}</a:t></a:p></p:sld>`
 const link = (id: string, target: string, more = '') => `<Relationship Id="${id}" Target="${target}"${more}/>`
 
-async function deck(links: string, held: Record<string, string>, ids = ['r1', 'r2'], named = (id: string) => `r:id="${id}"`) {
+async function deck(links: string, held: Record<string, string>, ids = ['r1', 'r2'], named = (id: string) => `r:id="${id}"`, end = '</p:presentation>') {
   const list = ids.map(id => `<p:sldId id="256" ${named(id)}/>`).join('')
-  return finish(pptxLines(await filed({ 'ppt/presentation.xml': `<p:presentation><p:sldIdLst>${list}</p:sldIdLst></p:presentation>`, [RELS]: `<Relationships>${links}</Relationships>`, ...held })))
+  return finish(pptxLines(await filed({ 'ppt/presentation.xml': `<p:presentation><p:sldIdLst>${list}</p:sldIdLst>${end}`, [RELS]: `<Relationships>${links}</Relationships>`, ...held })))
 }
+
+test('a deck that lists a slide it does not hold is marked, and the other slides are read', async () => {
+  const one = { 'ppt/slides/slide1.xml': shown('one') }
+  const kept = { status: 'ok', lines: [{ text: 'one', slide: 1 }], truncated: false, damaged: true }
+  assert.deepEqual(await deck(link('r1', 'slides/slide1.xml') + link('r2', 'slides/slide2.xml'), one), kept)
+  assert.deepEqual(await deck(link('r1', 'slides/slide1.xml'), one), kept)
+  assert.deepEqual(await deck(link('r1', 'slides/slide1.xml'), one, ['r1'], undefined, ''), kept)
+  for (const lost of ['', 'r:i="r2"', 'r:id=""', 'r:id="r2']) assert.deepEqual(await deck(link('r1', 'slides/slide1.xml') + link('r2', 'slides/slide2.xml'), { ...one, 'ppt/slides/slide2.xml': shown('two') }, ['r1', 'r2'], id => (id === 'r1' ? 'r:id="r1"' : lost)), kept, lost)
+})
 
 test('a deck with a hidden slide, a linked part or a slide that is not listed is not marked', async () => {
   const held = { 'ppt/slides/slide1.xml': shown('one'), 'ppt/slides/slide2.xml': shown('two', ' show="0"'), 'ppt/slides/slide3.xml': shown('three') }
