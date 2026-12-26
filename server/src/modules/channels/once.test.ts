@@ -63,6 +63,7 @@ async function queued(t: TestContext, topic: (typeof topics)[number][1]) {
 
 const answers = (status: number, more: object = {}) => ({ status, body: { ok: false, error_code: status, description: 'No', ...more } })
 const BUSY = answers(429, { parameters: { retry_after: 60 } })
+const BUSY_FOR_UNKNOWN = answers(429)
 
 for (const [name, topic] of topics) {
   for (const [moment, sentAtKill, heldBack] of [['before', 0, null], ['during', 1, 'lost_contact'], ['after', 1, null]] as const) {
@@ -159,7 +160,7 @@ for (const [name, topic] of topics) {
     const c = await queued(t, topic)
     await c.s.platform.outbox.drain()
     const key = await c.keyOf()
-    const kit = { intent: async <P>(_said: string, _part: string, _thread: unknown, payload: P) => ({ status: 'sending' as const, payload }), refused: async () => {} }
+    const kit = { intent: async <P>(_said: string, _part: string, _thread: unknown, payload: P) => ({ status: 'sending' as const, payload }), refused: async () => false }
     await sendOnce({ platform: c.s.platform, kit, conversation: c.s.conversation }, { accountId: c.accountId, key, botId: 1, chatId: an.id }, async () => assert.fail('it was sent again'))
     assert.equal((await c.entry())?.heldBack, null)
   })
@@ -324,7 +325,7 @@ for (const [what, heldBack, fails] of [
   test(`${SAY_TOPIC}: a fault of the server at the last try is not called a refusal: ${what}`, async t => {
     const c = await queued(t, TOPICS[SAY_TOPIC])
     for (let i = 0; i < 4; i++) {
-      c.s.telegramAnswer.next = () => BUSY
+      c.s.telegramAnswer.next = () => BUSY_FOR_UNKNOWN
       await c.later()
     }
     const { db } = c.s.platform
@@ -347,7 +348,7 @@ for (const [what, heldBack, fails] of [
 test(`${SAY_TOPIC}: when Telegram refuses the last try too, the conversation says it was not sent`, async t => {
   const c = await queued(t, TOPICS[SAY_TOPIC])
   for (let i = 0; i < 6; i++) {
-    c.s.telegramAnswer.next = () => BUSY
+    c.s.telegramAnswer.next = () => BUSY_FOR_UNKNOWN
     await c.later()
   }
   assert.equal(texts(c.s).length, 5)
