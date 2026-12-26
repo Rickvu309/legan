@@ -53,7 +53,7 @@ export function LeavingDialog({ leaving, known = NOTHING, started = false, onSta
       </>}>
       <div className="dialog-body" aria-live="polite">
         {state === 'saving' && <Spinner />}
-        {state === 'offline' && <p>Your changes are kept on this device.</p>}
+        {state === 'offline' && <p>{leaving.endsWithPage ? 'Keep this tab open until you’re online again. Some of your changes aren’t kept on this device.' : 'Your changes are kept on this device.'}</p>}
         {state === 'asking' && <>
           <ul className="log-out-names" tabIndex={0} aria-label="What you’d lose">{linesOf(toTell(leaving.left), known).map(({ key, name }) => <li key={key}>{name}</li>)}</ul>
           <p>{askLine(leaving, started)}</p>

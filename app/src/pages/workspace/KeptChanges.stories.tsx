@@ -8,6 +8,8 @@ import type { AppState } from '../../lib/store.ts'
 
 type Ask = NonNullable<AppState['askedChanges']>[number]
 
+const removable: { clipboard?: Clipboard } = navigator
+
 const navigation = { current: 'home', items: [{ id: 'home', icon: 'railHome', label: 'Home' }, { id: 'inbox', icon: 'railInbox', label: 'Inbox' }] }
 
 const title: Ask = { id: 'a', collection: 'issues', record: 'ADV-12', kind: 'changed', mine: { title: 'Draft the pricing copy for April' }, theirs: { title: 'Draft the pricing copy', status: 'todo' } }
@@ -28,6 +30,11 @@ const JAPANESE = '来月の会議の前に三つの見積もりを比べて、�
 const longWord: Ask = { id: 'j', collection: 'issues', record: 'ADV-20', kind: 'taken', mine: { title: ONE_WORD }, theirs: { title: 'Y' } }
 const hebrew: Ask = { id: 'k', collection: 'issues', record: 'ADV-21', kind: 'gone', mine: { title: HEBREW }, theirs: null }
 const noSpaces: Ask = { id: 'l', collection: 'issues', record: 'ADV-22', kind: 'changed', mine: { description: `${JAPANESE}第一社にします。${JAPANESE}` }, theirs: { title: 'X', description: `${JAPANESE}第二社にします。${JAPANESE}` } }
+
+const comment = (id: string, record: string, said: NonNullable<Ask['said']>, text: string, files?: string): Ask => ({ id, collection: 'activity', record, kind: said.why === 'deleted' ? 'gone' : 'refused', mine: { value: [{ id, kind: 'comment', text, ...(files && { files }) }] }, theirs: null, said })
+const tooLong = comment('m', 'ADV-23', { what: 'comment', why: 'long' }, 'The second supplier can deliver on Monday.')
+const deletedMeanwhile = comment('n', 'ADV-24', { what: 'edit', why: 'deleted' }, 'Ask for the signed copy first!')
+const onlyFiles = comment('o', 'ADV-25', { what: 'comment', why: 'other' }, '', 'plan.pdf, notes.txt')
 
 const people: AppState['people'] = [{ id: 'ln', name: 'Linh Nguyen', first: 'Linh', initials: 'LN', color: '#5B7F6A', email: 'linh@example.com', title: '', role: 'Admin', teams: [], online: false, lastSeen: '', localTime: '' }]
 
@@ -180,5 +187,38 @@ export const AfterAnAnswerTheNextIsReady: Story = {
     await expect(button('Dismiss: “Year-end review”')).toHaveFocus()
     await userEvent.keyboard('{Enter}')
     await expect(button('Keep current: Title of ADV-12'), 'after the last row the one before it').toHaveFocus()
+  },
+}
+
+export const OneCommentNotSaved: Story = {
+  render: () => <Page asks={[tooLong]} />,
+  play: async ({ canvasElement }) => {
+    const notice = await page(canvasElement).findByText('Your comment wasn’t saved')
+    await waitFor(() => expect(notice).toBeVisible())
+    await expect(page(canvasElement).queryByText(/second supplier/), 'the notice doesn’t show the words').toBeNull()
+  },
+}
+
+export const CommentsNotSaved: Story = {
+  render: () => <Page asks={[tooLong, deletedMeanwhile, onlyFiles]} />,
+  play: async ({ canvasElement }) => {
+    const copied: string[] = []
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { copied.push(text) } }, configurable: true })
+    try {
+      await userEvent.click(await page(canvasElement).findByRole('button', { name: 'Review' }))
+      const dialog = within(await page(canvasElement).findByRole('dialog', { name: 'Changes that weren’t saved' }))
+      await waitFor(() => expect(dialog.getByText('The comments on this issue are too long to add more. Yours was “The second supplier can deliver on Monday.”')).toBeVisible())
+      await expect(dialog.getByText('The comment was deleted before your edit was saved. Yours was “Ask for the signed copy first!”')).toBeVisible()
+      await expect(dialog.getByText('Legan couldn’t save this. Yours was “plan.pdf, notes.txt”.')).toBeVisible()
+      await expect(dialog.getAllByRole('button', { name: /^Copy text/ }).map(button => button.getAttribute('aria-label'))).toEqual(['Copy text: Comment on ADV-23', 'Copy text: Comment on ADV-24'])
+      await expect(copied, 'nothing is copied before the press').toEqual([])
+      await userEvent.click(dialog.getByRole('button', { name: 'Copy text: Comment on ADV-23' }))
+      await waitFor(() => expect(copied).toEqual(['The second supplier can deliver on Monday.']))
+      await expect(dialog.getByRole('button', { name: 'Dismiss: Comment on ADV-23' }), 'copying doesn’t dismiss it').toBeVisible()
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+      else delete removable.clipboard
+    }
   },
 }
