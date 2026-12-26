@@ -69,6 +69,13 @@ test('only while more than 20 results are open on the computer, the review says 
   assert.ok(left(21, { attempts: { 8: { target: { machine: 'desk', machineName: 'Desk' } } } })?.includes('Not compared with WO-9, WO-10, WO-11, WO-12 and 15 more yet.'))
 })
 
+test('a result whose pull request got newer commits takes no place among the 20', () => {
+  const orders = Array.from({ length: 21 }, (_, i) => orderOf(i + 7, [], i === 1 ? { stage: 'delivered', acceptedAttempt: 'a8', latestDelivery: 'd8' } : {}, i ? {} : { wait: 'too_many' }))
+  const left = (head?: string) => shown(facts(orders, { deliveries: [pulled(8, 'open', head)] }))?.left
+  assert.deepEqual(left('e'.repeat(40)), ['Can’t compare with WO-8. Its pull request has newer commits.', 'Not compared with WO-9, WO-10, WO-11, WO-12 and 15 more yet.'])
+  assert.deepEqual(left(), ['Can’t compare with WO-8, WO-9, WO-10, WO-11 and 16 more. Legan compares only the 20 newest open results.'])
+})
+
 test('a result whose pull request got newer commits is not compared, on both pages and in the list', () => {
   const moved = { deliveries: [pulled(8, 'open', 'e'.repeat(40))] }
   const delivered = { stage: 'delivered', acceptedAttempt: 'a8', latestDelivery: 'd8' }
