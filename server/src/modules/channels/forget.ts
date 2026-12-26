@@ -1,7 +1,7 @@
 import type { AccountId, InboundId, Platform, Tx } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { Channels } from './channel.ts'
-import { noticeKey, replyKey, tellKey, waitingKey } from './keys.ts'
+import { goneKey, noticeKey, replyKey, tellKey, waitingKey } from './keys.ts'
 import { lockRawFile, RAW_FILE_TOPIC, type RawFile } from './store.ts'
 
 type Sent = NonNullable<Parameters<BotHandle['connect']>[0]['sent']>
@@ -70,7 +70,7 @@ export const createSent = (platform: Pick<Platform, 'clock' | 'outbox'>, channel
     const runs = [...new Set(rows.flatMap(row => row.run_id ?? []))]
     return [
       ...rows.flatMap(({ id }) => [noticeKey(id), noticeKey(id, 'private'), noticeKey(id, 'late'), noticeKey(id, 'refused'), tellKey(id, 'failed'), tellKey(id, 'limit'), tellKey(id, 'answers_notice')]),
-      ...runs.flatMap(run => [waitingKey(run), replyKey(run), ...channels.all().map(([channel]) => replyKey(run, channel))]),
+      ...runs.flatMap(run => [waitingKey(run), goneKey(run), replyKey(run), ...channels.all().map(([channel]) => replyKey(run, channel))]),
     ]
   },
   lock: (tx, accountId) => lockInbound(tx, accountId, null),

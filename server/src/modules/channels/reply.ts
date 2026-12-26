@@ -6,7 +6,7 @@ import type { Agent, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
 import type { ActivityEntry, WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels, Descriptor, Outgoing, SendResult, Thread } from './channel.ts'
 import { checkList } from './checkList.ts'
-import { noticeKey, replyKey, waitingKey } from './keys.ts'
+import { goneKey, noticeKey, replyKey, waitingKey } from './keys.ts'
 import { COMPUTERS_PAGE, type Links } from './links.ts'
 import type { Notice } from './process.ts'
 import type { Sender } from './send.ts'
@@ -39,7 +39,7 @@ const NOT_SENT: ReadonlyMap<string, NotSent> = new Map([
 const WORKING_FILES = new Set(READ_BACK_FILES)
 
 type QueuedCause = NonNullable<RunView['queuedCause']>
-export type RunWaiting = { runId: RunView['id']; accountId: AccountId; cause: QueuedCause }
+export type RunWaiting = { runId: RunView['id']; accountId: AccountId; cause: QueuedCause; gone?: true }
 
 const AGENT_NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex' }
 
@@ -55,6 +55,8 @@ export function untilItStarts(run: RunView | null): string | null {
   if (run.queuedCause === 'agent_not_ready' && run.mode === 'outside') return `${AGENT_NAMES[run.agent]} is not ready on any online computer. Only ${AGENT_NAMES[run.agent]} may do this work for now, because it includes a file or text from someone else. Set it up on a computer, and the work starts by itself.`
   return UNTIL_IT_STARTS[run.queuedCause]?.(AGENT_NAMES[run.agent]) ?? run.queuedReason ?? 'It has not started yet.'
 }
+
+const SAID_GONE = ':gone'
 
 type ReplyFile = Outgoing['files'][number]
 
@@ -171,10 +173,19 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return add ? `${line}\n\nAdd a computer: ${add}` : line
   }
 
-  async function tellWaitingOnce(accountId: AccountId, runId: string, key: string): Promise<boolean> {
+  async function tellWaitingOnce(accountId: AccountId, run: RunView, key: string): Promise<boolean> {
     const { rowCount } = await db.query(
-      'update channels_runs set waiting_told_by = $3 where run_id = $1 and account_id = $2 and (waiting_told_by is null or waiting_told_by = $3)',
-      [runId, accountId, key],
+      `update channels_runs set waiting_told_by = coalesce(waiting_told_by, $3 || $4) where run_id = $1 and account_id = $2 and (waiting_told_by is null or waiting_told_by in ($3, $3 || '${SAID_GONE}'))`,
+      [run.id, accountId, key, run.queuedCause === 'source_gone' ? SAID_GONE : ''],
+    )
+    return rowCount === 1
+  }
+
+  async function tellGoneOnce(accountId: AccountId, run: RunView, key: string): Promise<boolean> {
+    if (run.queuedCause !== 'source_gone') return false
+    const { rowCount } = await db.query(
+      `update channels_runs set waiting_told_by = $3 where run_id = $1 and account_id = $2 and (waiting_told_by = $3 or waiting_told_by not like '%${SAID_GONE}')`,
+      [run.id, accountId, key],
     )
     return rowCount === 1
   }
@@ -355,7 +366,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const item = await label(n.accountId, n.workItemId)
     const open = await opener(t, n.workItemId)
     const line = await waitingLine(n.accountId, run)
-    const told = line && run && (await tellWaitingOnce(n.accountId, run.id, key)) ? line : null
+    const told = line && run && (await tellWaitingOnce(n.accountId, run, key)) ? line : null
     const said = from.rows.flatMap(row => row.notes)
     const notes = said.length && !n.late ? `\n\n${said.join('\n')}` : ''
     const instead = asNew || (n.instead && !(await isPrivate(n.accountId, n.instead)) ? ` To add this to ${n.instead} instead, reply to my last message about ${n.instead}.` : '')
@@ -391,15 +402,17 @@ export function createReplies({ platform, records, work, sender, steps, channels
     if (!workItemId) return
     const run = await work.get(w.accountId, w.runId)
     const line = await waitingLine(w.accountId, run)
-    if (!line) return
+    if (!run || !line) return
+    if (w.gone && !(await records.issue(w.accountId, workItemId))) return
     const [t] = await threads(w.accountId, workItemId, await channelsAsking(db, w.runId))
     if (!t) return
-    const key = waitingKey(w.runId)
-    if (!(await tellWaitingOnce(w.accountId, w.runId, key))) return
+    const key = w.gone ? goneKey(w.runId) : waitingKey(w.runId)
+    if (!(await (w.gone ? tellGoneOnce : tellWaitingOnce)(w.accountId, run, key))) return
     const outgoing: Outgoing = (await isPrivate(w.accountId, workItemId))
       ? { text: `Work on one of your issues has not started yet. ${line}${await home(t)}`, files: [], closed: true }
       : { text: `${await label(w.accountId, workItemId)} has not started yet. ${line}${await opener(t, workItemId)}`, files: [] }
-    const result = await sender.send(key, t, outgoing, 'legan')
+    const about = w.gone ? (await db.query<{ id: string }>('select id from channels_inbound where run_id = $1 and account_id = $2 order by text_deleted_at is not null, seq desc limit 1', [w.runId, w.accountId])).rows[0]?.id : undefined
+    const result = await sender.send(key, t, outgoing, 'legan', about)
     log.info('channels.waiting_told', { runId: w.runId, workItemId, cause: w.cause, result, accountId: w.accountId })
   }
 

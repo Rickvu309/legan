@@ -66,9 +66,9 @@ test('who can use a hub follows what each side said last', () => {
 test('when the hub of another person ends a job, the way on goes through its owner', () => {
   const said = (reason: string) => ended(reason, { source: 'claude/hub/guest_1', label: 'Mira’s hub' })!
   assert.deepEqual(said('hub_off'), { title: 'Lost contact with Mira’s hub', text: 'Ask its owner to check that its computer is awake and the hub is on, then try again. Anything it had written is kept on Laptop.' })
-  assert.deepEqual(said('hub_refused'), { title: 'Mira’s hub refused Laptop', text: 'Later work no longer goes through this hub. Try again to use your own account, or ask its owner for a new code. Anything it had written is kept on Laptop.' })
+  assert.deepEqual(said('hub_refused'), { title: 'Mira’s hub refused Laptop', text: 'Legan doesn’t move this to your own account by itself. Ask the hub’s owner for a new code, then choose the hub again. Anything it had written is kept on Laptop.' })
   for (const reason of ['hub_off', 'hub_no_account', 'hub_account_refused']) assert.match(said(reason).text, /^Ask its owner .* then try again\./)
-  assert.equal(said('hub_left').text, 'Later work no longer goes through this hub. Try again to use your own account, or ask its owner for a new code.')
+  assert.equal(said('hub_left').text, 'Legan doesn’t move this to your own account by itself. Ask the hub’s owner for a new code, then choose the hub again.')
   assert.match(ended('account_changed', { source: 'claude/hub/guest_1', label: 'Mira’s hub' })!.text, /settings on Laptop and remove it/)
 })
 

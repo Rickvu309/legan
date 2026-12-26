@@ -231,7 +231,7 @@ export const WORK_TOPIC = 'runs.changed.factory'
 export type WorkRunChanged = { runId: RunId; accountId: AccountId }
 export const NOTICES_TOPIC = 'runs.changed.bot'
 export const WAITING_TOPICS = ['runs.waiting.channels'] as const
-export type RunWaiting = { runId: RunId; accountId: AccountId; cause: QueuedCause }
+export type RunWaiting = { runId: RunId; accountId: AccountId; cause: QueuedCause; gone?: true }
 
 export const LEASE_MS = 60_000
 export const SHOW_EVERY_MS = 1000
@@ -1467,6 +1467,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const payload: RunWaiting = { runId: row.id, accountId: row.account_id, cause: row.queued_cause }
     for (const topic of WAITING_TOPICS) await platform.outbox.add(tx, topic, row.id, payload)
     await tellBot(tx, row)
+  }
+
+  async function announceGone(tx: Tx, row: RunRow) {
+    const payload: RunWaiting = { runId: row.id, accountId: row.account_id, cause: 'source_gone', gone: true }
+    for (const topic of WAITING_TOPICS) await platform.outbox.add(tx, topic, `${row.id}:gone`, payload)
   }
 
   async function tellBot(tx: Tx, row: RunRow) {
@@ -3076,9 +3081,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
             const { look, waiting, removed } = change
             if (removed) logFor(row).info('runs.moved', { from: row.machine_id })
             const started = !row.queued_reason && waiting
+            const leaves = !!row.queued_reason && waiting?.cause === 'source_gone' && row.queued_cause !== 'source_gone' && !row.work && row.source_reason !== 'sent_by_hand' && known.ended(look.source)
             Object.assign(row, { source: look.source, source_label: look.label, bound: { ...row.bound, ...(!look.ended && { source: look.source }), ...(look.hubBecause && { hubBecause: look.hubBecause }), ...(removed && { only: null }) }, ...(removed && { machine_id: null }), queued_reason: waiting?.text ?? null, queued_cause: waiting?.cause ?? null })
             await show(tx, row, false)
             if (started) await announceWaiting(tx, row)
+            if (leaves) await announceGone(tx, row)
             changed++
             continue
           }
