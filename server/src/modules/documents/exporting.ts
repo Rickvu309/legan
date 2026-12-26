@@ -69,7 +69,7 @@ const REFUSED: Readonly<Record<Exclude<ConvertReason, typeof NO_LETTERS>, readon
 }
 
 const refusalOf = ({ reason, detail }: ConvertError): HttpError =>
-  (reason === NO_LETTERS ? new HttpError(422, 'pdf_letters', `No PDF for ${detail} yet`) : new HttpError(...REFUSED[reason]))
+  (reason === NO_LETTERS ? new HttpError(422, 'pdf_letters', `No PDF for ${detail}`) : new HttpError(...REFUSED[reason]))
 
 function savedAt(value: unknown, now: Date): string {
   const at = new Date(typeof value === 'string' ? value : NaN)

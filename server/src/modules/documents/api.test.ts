@@ -711,7 +711,7 @@ test('a document and an older version of it export as PDF, with their own words,
   assert.equal((await s.call(browser, 'GET', '/api/documents/deck-1/export?format=pdf')).status, 404)
   await s.newDocument(browser, 'doc-2', { title: 'Biên bản', body: [p('x', '会议记录')] })
   const refused = await s.call(browser, 'GET', '/api/documents/doc-2/export?format=pdf')
-  assert.deepEqual([refused.status, await refused.json()], [422, { error: { code: 'pdf_letters', message: 'No PDF for Chinese letters yet' } }])
+  assert.deepEqual([refused.status, await refused.json()], [422, { error: { code: 'pdf_letters', message: 'No PDF for Chinese' } }])
   assert.equal((await s.call(browser, 'GET', '/api/documents/doc-2/export')).status, 200)
 })
 

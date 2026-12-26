@@ -26,6 +26,6 @@ test('a PDF that cannot be made offers the Word file, and anything else that goe
   }
   assert.deepEqual(said('document_too_large'), ['Too large for a PDF', 'Download Word', word])
   assert.deepEqual(said('document_too_slow'), ['Took too long to make', 'Download Word', word])
-  assert.deepEqual(said('pdf_letters', 'No PDF for Chinese letters yet'), ['No PDF for Chinese letters yet', 'Download Word', word])
+  assert.deepEqual(said('pdf_letters', 'No PDF for Chinese'), ['No PDF for Chinese', 'Download Word', word])
   for (const code of ['files_busy', 'file_not_made', 'internal']) assert.deepEqual(downloadRefusal({ code }, 'document', again, word), downloadRefusal({ code }, 'document', again))
 })
