@@ -115,6 +115,8 @@ export function automaticReasons(fields: readonly HeaderField[]): string[] {
   if (AUTO_PRECEDENCE.has(get('precedence'))) reasons.push('precedence')
   if (get('x-autoreply') || get('x-autorespond')) reasons.push('x-autoreply')
   if (get('list-id')) reasons.push('list-id')
+  if (get('content-type').split(';')[0]?.trim() === 'multipart/report') reasons.push('report')
+  if (get('return-path') === '<>') reasons.push('return-path')
   return reasons
 }
 

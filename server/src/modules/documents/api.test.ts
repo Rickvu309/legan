@@ -14,6 +14,7 @@ import { runs, type RunFile, type RunsHandle, type RunView } from '../runs/index
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
 import { decks } from '../decks/index.ts'
 import { inTurn } from './convert.ts'
+import { readPdf } from './fixtures.testkit.ts'
 import { documents, type DocumentsHandle } from './index.ts'
 import { CONVERT_LIMITS, CONVERT_TURNS } from './limits.ts'
 import { createJudging, judgeOf } from './outside.ts'
@@ -621,6 +622,9 @@ test('the file a person downloads names its project, and the file handed to a re
   assert.doesNotMatch(handed, /Chim Ưng/)
 })
 
+const dated = (at: unknown) => `D:${new Date(String(at)).toISOString().replace(/\D/g, '').slice(0, 14)}Z`
+const pdfText = async (bytes: Uint8Array) => (await readPdf(bytes)).text
+
 test('the file handed to a reply channel leaves out the number and title of a private issue, and the file a person downloads keeps them', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
@@ -630,11 +634,17 @@ test('the file handed to a reply channel leaves out the number and title of a pr
   ])
   await s.newDocument(browser, 'doc-1', { title: 'Memo', body: [{ type: 'issue', id: 'x1', ref: 'SHUT-1' }, { type: 'issue', id: 'x2', ref: 'OPEN-1' }] })
   const handed = async () => everyPart((await s.documents.exportFor(browser.accountId, 'doc-1'))?.bytes ?? new Uint8Array())
+  const handedPdf = async () => pdfText((await s.documents.exportFor(browser.accountId, 'doc-1', null, undefined, 'pdf'))?.bytes ?? new Uint8Array())
+  const downloadedPdf = async () => pdfText(new Uint8Array(await (await s.call(browser, 'GET', '/api/documents/doc-1/export?format=pdf')).arrayBuffer()))
   assert.match(await handed(), /A private issue in Legan[\s\S]*OPEN-1 Lease/)
   assert.doesNotMatch(await handed(), /SHUT-1|Salary/)
+  assert.match(await handedPdf(), /A private issue in Legan[\s\S]*OPEN-1 Lease/)
+  assert.doesNotMatch(await handedPdf(), /SHUT-1|Salary/)
+  assert.match(await downloadedPdf(), /SHUT-1 Salary review/)
   assert.match(await everyPart(new Uint8Array(await (await s.call(browser, 'GET', '/api/documents/doc-1/export')).arrayBuffer())), /SHUT-1 Salary review/)
   await s.sync(browser, [{ mutationId: 'i-3', collection: 'issues', id: 'SHUT-1', op: 'patch', data: { importedPrivate: false } }])
   assert.match(await handed(), /SHUT-1 Salary review/)
+  assert.match(await handedPdf(), /SHUT-1 Salary review/)
 })
 
 test('the file handed to a reply channel leaves out the title of a document of a private issue until the issue is shared', async () => {
@@ -646,13 +656,86 @@ test('the file handed to a reply channel leaves out the title of a document of a
   await s.newDocument(browser, 'copy-9', { title: 'Salary memo copy', copiedFor: ['SHUT-1'], body: [p('x', 'Secret.')] })
   await s.newDocument(browser, 'doc-1', { title: 'Memo', body: [{ type: 'doc', id: 'x1', ref: 'doc-9' }, { type: 'doc', id: 'x2', ref: 'doc-2' }, { type: 'doc', id: 'x3', ref: 'copy-9' }, { type: 'issue', id: 'x4', ref: 'NONE-1' }] })
   const handed = async () => everyPart((await s.documents.exportFor(browser.accountId, 'doc-1'))?.bytes ?? new Uint8Array())
+  const handedPdf = async () => pdfText((await s.documents.exportFor(browser.accountId, 'doc-1', null, undefined, 'pdf'))?.bytes ?? new Uint8Array())
+  const downloadedPdf = async () => pdfText(new Uint8Array(await (await s.call(browser, 'GET', '/api/documents/doc-1/export?format=pdf')).arrayBuffer()))
   assert.match(await handed(), /A private document in Legan[\s\S]*Lease memo[\s\S]*NONE-1/)
+  assert.match(await handedPdf(), /A private document in Legan[\s\S]*Lease memo[\s\S]*NONE-1/)
   assert.doesNotMatch(await handed(), /doc-9|copy-9|Salary/)
+  assert.doesNotMatch(await handedPdf(), /doc-9|copy-9|Salary/)
   assert.match(await everyPart(new Uint8Array(await (await s.call(browser, 'GET', '/api/documents/doc-1/export')).arrayBuffer())), /Salary memo/)
+  assert.match(await downloadedPdf(), /Salary memo/)
   await s.sync(browser, [{ mutationId: 'i-2', collection: 'issues', id: 'SHUT-1', op: 'patch', data: { importedPrivate: false } }])
   assert.match(await handed(), /Salary memo/)
+  assert.match(await handedPdf(), /Salary memo/)
   await s.sync(browser, [{ mutationId: 'i-3', collection: 'issues', id: 'SHUT-1', op: 'patch', data: { importedPrivate: true } }, { mutationId: 'i-4', collection: 'issues', id: 'SHUT-1', op: 'delete' }])
   assert.doesNotMatch(await handed(), /doc-9|copy-9|Salary/)
+  assert.doesNotMatch(await handedPdf(), /doc-9|copy-9|Salary/)
+})
+
+test('a document and an older version of it export as PDF, with their own words, their date and the mark of outside text', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.sync(browser, [
+    { mutationId: 'p-1', collection: 'projects', id: 'prj-1', op: 'put', data: { name: 'Dự án Chim Ưng', team: 'mkt' } },
+    { mutationId: 'i-1', collection: 'issues', id: 'MKT-9', op: 'put', data: { title: 'Ký hợp đồng thuê' } },
+  ])
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo quý 1', project: 'prj-1', body: [...BODY, { type: 'issue', id: 'r1', ref: 'MKT-9' }] })
+  await s.newDocument(browser, 'deck-1', { kind: 'deck', title: 'Kế hoạch', body: [], slides: SLIDES })
+  await s.save(browser, 'doc-1', { requestId: 'save-1', baseRev: 1, body: TAB_B, newVersion: true })
+  s.platform.clock.advance(60_000)
+  await s.save(browser, 'doc-1', { requestId: 'save-2', baseRev: 2, body: TAB_A, newVersion: true })
+  s.platform.clock.advance(60_000)
+
+  const res = await s.call(browser, 'GET', '/api/documents/doc-1/export?format=pdf')
+  assert.deepEqual([res.status, res.headers.get('content-type'), res.headers.get('x-content-type-options')], [200, 'application/pdf', 'nosniff'])
+  assert.match(res.headers.get('content-disposition') ?? '', /filename="Bao cao quy 1\.pdf"/)
+  const newest = await readPdf(new Uint8Array(await res.arrayBuffer()))
+  const now = newest.text
+  assert.equal(newest.info['CreationDate'], dated((await s.doc(browser.accountId, 'doc-1')).data['updatedAt']))
+  assert.match(now, /Tab A viết thêm\./)
+  assert.match(now, /Dự án Chim Ưng/)
+
+  const older = await s.documents.exportFor(browser.accountId, 'doc-1', 1, undefined, 'pdf')
+  const first = await readPdf(older?.bytes.slice() ?? new Uint8Array())
+  const was = first.text
+  const saved = await s.platform.db.query<{ at: Date }>('select at from documents_versions where document_id = $1 and n = 1', ['doc-1'])
+  assert.equal(first.info['CreationDate'], dated(saved.rows[0]?.at.toISOString()))
+  assert.equal(new Set([first.info['CreationDate'], newest.info['CreationDate'], dated(s.platform.clock.now().toISOString())]).size, 3, 'each version has the time of its own save')
+  assert.match(was, /MKT-9 Ký hợp đồng thuê/)
+  assert.doesNotMatch(was, /Tab A viết thêm|Chim Ưng/)
+  assert.deepEqual((await s.documents.exportFor(browser.accountId, 'doc-1', 1, undefined, 'pdf'))?.bytes, older?.bytes)
+  assert.equal(older?.outside, false)
+  await s.platform.db.query('update documents_versions set outside = true where document_id = $1 and n = 1', ['doc-1'])
+  assert.equal((await s.documents.exportFor(browser.accountId, 'doc-1', 1, undefined, 'pdf'))?.outside, true)
+
+  assert.equal((await s.call(browser, 'GET', '/api/documents/deck-1/export?format=pdf')).status, 404)
+  await s.newDocument(browser, 'doc-2', { title: 'Biên bản', body: [p('x', '会议记录')] })
+  const refused = await s.call(browser, 'GET', '/api/documents/doc-2/export?format=pdf')
+  assert.deepEqual([refused.status, await refused.json()], [422, { error: { code: 'pdf_letters', message: 'No PDF for Chinese' } }])
+  assert.equal((await s.call(browser, 'GET', '/api/documents/doc-2/export')).status, 200)
+})
+
+test('a document with an unusual page or title gives a PDF, and one that is too large is refused in words', { timeout: 60_000 }, async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const two = [{ type: 'table', id: 't', rows: [['Một', 'Hai'], ['Ba', 'Bốn']] }]
+  await s.sync(browser, [{ mutationId: 't-1', collection: 'documentTemplates', id: 'low', op: 'put', data: { name: 'Thấp', layout: 'plain', format: { height: 50 }, fields: [] } }])
+  await s.newDocument(browser, 'long', { title: 'Tên rất dài '.repeat(750), body: two })
+  await s.newDocument(browser, 'low', { title: 'Thử', body: two, template: 'low' })
+  const download = async (id: string) => {
+    const started = performance.now()
+    const res = await s.call(browser, 'GET', `/api/documents/${id}/export?format=pdf`)
+    assert.ok(performance.now() - started < 8_000, id)
+    return res
+  }
+  for (const id of ['long', 'low']) {
+    const res = await download(id)
+    assert.equal(res.status, 200, id)
+    assert.match(await pdfText(new Uint8Array(await res.arrayBuffer())), /Ba Bốn/)
+  }
+  await s.newDocument(browser, 'large', { title: 'Lớn', body: [{ type: 'table', id: 't', rows: Array.from({ length: 1_000 }, () => Array.from({ length: 50 }, () => '1')) }] })
+  const refused = await download('large')
+  assert.deepEqual([refused.status, await refused.json()], [422, { error: { code: 'document_too_large', message: 'This document is too large to download. Split it into two documents.' } }])
 })
 
 test('a run is asked to check its report only when files are behind it, also when the only one is a companion document', async () => {
@@ -2514,19 +2597,52 @@ async function oneDocument() {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
   await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
-  const download = async (init: RequestInit = {}): Promise<Response> => s.app.request('/api/documents/doc-1/export', { headers: browser.headers, ...init })
+  const download = async ({ as = '', ...init }: RequestInit & { as?: '' | '?format=pdf' } = {}): Promise<Response> => s.app.request(`/api/documents/doc-1/export${as}`, { headers: browser.headers, ...init })
   return { ...s, browser, download }
 }
 
-test('a download that cannot be made says why, and the same document comes out once it can', async () => {
-  const s = await oneDocument()
-  for (const [limits, status, code] of [[TOO_LARGE, 422, 'document_too_large'], [TOO_SLOW, 422, 'document_too_slow'], ...(isLinux ? [[NOT_STARTING, 503, 'file_not_made'] as const] : [])] as const) {
-    const res = await whileLimited(limits, () => s.download())
-    assert.equal(res.status, status)
-    assert.equal(((await res.json()) as { error: { code: string } }).error.code, code)
-  }
-  assert.equal((await s.download()).status, 200)
-})
+for (const as of ['', '?format=pdf'] as const) {
+  const kind = as ? 'PDF' : 'Word'
+
+  test(`a ${kind} download that cannot be made says why, and the same document comes out once it can`, async () => {
+    const s = await oneDocument()
+    for (const [limits, status, code] of [[TOO_LARGE, 422, 'document_too_large'], [TOO_SLOW, 422, 'document_too_slow'], ...(isLinux ? [[NOT_STARTING, 503, 'file_not_made'] as const] : [])] as const) {
+      const res = await whileLimited(limits, () => s.download({ as }))
+      assert.equal(res.status, status)
+      assert.equal(((await res.json()) as { error: { code: string } }).error.code, code)
+    }
+    assert.equal((await s.download({ as })).status, 200)
+  })
+
+  test(`a ${kind} download waits for a turn, with what the document holds when its turn comes`, async () => {
+    const s = await oneDocument()
+    let waiting: Promise<Response> | undefined
+    await whileTaken(async () => {
+      waiting = s.download({ as })
+      await sleep(100)
+      await s.save(s.browser, 'doc-1', { requestId: 'later', baseRev: 1, body: TAB_A })
+    })
+    const res = await waiting
+    assert.equal(res?.status, 200)
+    assert.match(await (as ? pdfText : everyPart)(new Uint8Array(await res.arrayBuffer())), /Tab A viết thêm/)
+  })
+
+  test(`a document deleted while its ${kind} download waits does not come out, and a download nobody waits for is dropped`, async () => {
+    const s = await oneDocument()
+    const page = new AbortController()
+    let waiting: Promise<Response> | undefined
+    await whileTaken(async () => {
+      const left = s.download({ as, signal: page.signal })
+      await sleep(100)
+      page.abort()
+      assert.notEqual((await left).status, 200)
+      waiting = s.download({ as })
+      await sleep(100)
+      await s.sync(s.browser, [{ mutationId: 'gone', collection: 'documents', id: 'doc-1', op: 'delete' }])
+    })
+    assert.equal((await waiting)?.status, 404)
+  })
+}
 
 const isBusy = (error: unknown) => error instanceof HttpError && error.code === 'files_busy' && error.status === 503
 
@@ -2554,35 +2670,6 @@ test('the files of one message wait for one time together, and a file after it i
     })
     assert.equal((await file(until))?.fileName, 'Báo cáo.docx')
   })
-})
-
-test('a download waits for a turn, with what the document holds when its turn comes', async () => {
-  const s = await oneDocument()
-  let waiting: Promise<Response> | undefined
-  await whileTaken(async () => {
-    waiting = s.download()
-    await sleep(100)
-    await s.save(s.browser, 'doc-1', { requestId: 'later', baseRev: 1, body: TAB_A })
-  })
-  const res = await waiting
-  assert.equal(res?.status, 200)
-  assert.match(await everyPart(new Uint8Array(await res.arrayBuffer())), /Tab A viết thêm/)
-})
-
-test('a document deleted while its download waits does not come out, and a download nobody waits for is dropped', async () => {
-  const s = await oneDocument()
-  const page = new AbortController()
-  let waiting: Promise<Response> | undefined
-  await whileTaken(async () => {
-    const left = s.download({ signal: page.signal })
-    await sleep(100)
-    page.abort()
-    assert.notEqual((await left).status, 200)
-    waiting = s.download()
-    await sleep(100)
-    await s.sync(s.browser, [{ mutationId: 'gone', collection: 'documents', id: 'doc-1', op: 'delete' }])
-  })
-  assert.equal((await waiting)?.status, 404)
 })
 
 async function finishedRun() {
