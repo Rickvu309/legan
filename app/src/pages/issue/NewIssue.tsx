@@ -6,7 +6,7 @@ import { agentDocument, canAssign } from '../assist/access.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import { available } from '../../lib/available.ts'
 import { useKeptUploads } from '../../lib/uploads/keptUploads.ts'
-import { documentRole } from '../workspace/documents/documentState.ts'
+import { documentRole, linkedDocument } from '../workspace/documents/documentState.ts'
 import { issueDefaults } from './creation.ts'
 import { actions } from '../../shell/actions.ts'
 import './icons.ts'
@@ -15,6 +15,7 @@ import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDat
 import { me, stamp, dueFields, nextIssueId } from './lib.ts'
 import { FileChip, OfficeInputs, toolItems, useOffice, type ChipData } from './OfficeInputs.tsx'
 import { isOutside } from './lifecycle.ts'
+import { useMissingDocument } from './linkWords.ts'
 import { hasInputs, toolOf } from './office.ts'
 import { asked, hasContent, keptForm, startForm, type Draft } from './issueDrafts.ts'
 import { documentMark } from '../../lib/documentMark.ts'
@@ -110,7 +111,9 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     setTimeout(() => (i > 0 ? subRefs.current[i - 1] : desc.current)?.focus(), 0)
   }
   const linkable = state.documents.filter(doc => documentRole(doc, state.session.me))
-  const toggleLink = (name: string) => setD(o => ({ ...o, links: o.links.includes(name) ? o.links.filter(l => l !== name) : [...o.links, name] }))
+  const documentOf = (link: string) => linkedDocument(state.documents, link, state.session.me)
+  const dropLink = (link: string) => setD(o => ({ ...o, links: o.links.filter(l => l !== link) }))
+  const toggleLink = (id: string) => setD(o => ({ ...o, links: o.links.some(l => documentOf(l)?.id === id) ? o.links.filter(l => documentOf(l)?.id !== id) : [...o.links, id] }))
 
   const create = (build: boolean) => {
     if (!d.title.trim()) { setError(true); title.current?.focus(); return }
@@ -146,7 +149,7 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     if (!work) toast(`${id} created`, { action: 'View', onAction: () => navigate('/issue/' + id) })
     created.current = true
     update(s => ({ issueDrafts: keptForm(s.issueDrafts, slot, null).drafts }))
-    uploads.clear()
+    uploads.clear(ready)
     onCreated()
   }
 
@@ -183,7 +186,7 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
 
   return {
     office, openTool, closeTool, state, d, setD, set, error, setError, pop, setPop, open, shut, openAt, later, team, canDraft, files, setFiles, localFiles, uploads, fileChips,
-    stillUploading, title, desc, file, moreChip, subRefs, addSub, setSub, dropSub, linkable, toggleLink, create, keys, pickFile,
+    stillUploading, title, desc, file, moreChip, subRefs, addSub, setSub, dropSub, linkable, documentOf, dropLink, toggleLink, create, keys, pickFile,
   }
 }
 
@@ -218,9 +221,10 @@ function IssueFields({ f }: { f: Form }) {
   const projects = useStore(s => s.projects)
   const issues = useStore(s => s.issues)
   const { d, set, setError, error, title, desc, subRefs, setSub, addSub, dropSub, open, pop, team, canDraft, moreChip, file, create } = f
+  const missing = useMissingDocument()
   const issueChips = [
     ...(d.tool ? [] : f.fileChips),
-    ...d.links.map(l => { const doc = f.linkable.find(x => x.title === l); return { key: 'l' + l, label: l, icon: doc ? documentMark(doc) : 'docLink', rm: () => f.toggleLink(l) } }),
+    ...d.links.map(l => { const doc = f.documentOf(l); return { key: 'l' + l, label: doc ? doc.title : missing, icon: doc ? documentMark(doc) : 'docLink', rm: () => f.dropLink(l) } }),
   ]
   const labelObjs = labels.filter(l => d.labels.includes(l.id))
   const proj = projects.find(p => p.id === d.project)
@@ -300,7 +304,7 @@ function IssueFields({ f }: { f: Form }) {
 function IssueMenus({ f }: { f: Form }) {
   const teams = useStore(s => s.teams)
   const projects = useStore(s => s.projects)
-  const { pop, shut, d, set, setD, canDraft, later, addSub, linkable, toggleLink } = f
+  const { pop, shut, d, set, setD, canDraft, later, addSub, linkable, documentOf, toggleLink } = f
   const teamList = teams.filter(availableTeam)
   const delegated = d.delegate && canDraft
   return (
@@ -319,7 +323,7 @@ function IssueMenus({ f }: { f: Form }) {
       {pop?.kind === 'due' && <DueDateMenu anchor={pop.el} onClose={shut} value={d.due} onPick={v => set('due', v)} />}
       {pop?.kind === 'link' && (
         <Menu anchor={pop.el} onClose={shut} search width={272} label="Add link" placeholder="Link a document…"
-          items={linkable.length ? linkable.map(doc => ({ id: doc.id, label: doc.title, icon: documentMark(doc), checked: d.links.includes(doc.title), onSelect: () => toggleLink(doc.title) }))
+          items={linkable.length ? linkable.map(doc => ({ id: doc.id, label: doc.title, icon: documentMark(doc), checked: d.links.some(l => documentOf(l)?.id === doc.id), onSelect: () => toggleLink(doc.id) }))
             : [{ id: 'none', label: 'No documents yet', disabled: true }]} />
       )}
       {pop?.kind === 'more' && (

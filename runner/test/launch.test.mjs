@@ -6,7 +6,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { launch, resolveCommand } from '../launch.mjs'
+import { within } from './clock.mjs'
 import { fakeAgent } from './fake-agents.mjs'
+import { WIDE } from './harness.mjs'
+import { REMOVE } from './remove.mjs'
 
 const WINDOWS = process.platform === 'win32'
 const ECHO = `let input = ''
@@ -16,7 +19,7 @@ const TRICKY = ['a b', '"quoted"', '& echo pwned', '%PATH%', '^caret', 'a|b', '!
 
 function folder(t) {
   const dir = mkdtempSync(join(tmpdir(), 'legan launch test '))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  t.after(() => rmSync(dir, REMOVE))
   return dir
 }
 
@@ -24,7 +27,7 @@ async function output(launched, input) {
   let out = ''
   launched.child.stdout.on('data', d => { out += d })
   launched.child.stdin.end(input)
-  const [code] = await once(launched.child, 'close')
+  const [code] = await within(WIDE, once(launched.child, 'close'), 'the end of the agent').finally(() => launched.child.kill('SIGKILL'))
   assert.equal(code, 0)
   return JSON.parse(out)
 }

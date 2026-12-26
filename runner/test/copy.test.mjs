@@ -1,20 +1,33 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import test from 'node:test'
+import test, { after } from 'node:test'
 import { setImmediate as immediate, setTimeout as sleep } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { COPY_LIMITS, copyNote, copyRepository, filesOf, lookUp, newestCommit } from '../copy.mjs'
 import { secretInRepository } from '../reach.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
+import { eventually } from './harness.mjs'
+import { REMOVE } from './remove.mjs'
+
+const made = realpathSync(mkdtempSync(join(tmpdir(), 'legan-copy-first-')))
+after(() => rmSync(made, REMOVE))
+const first = repository(made)
+function firstRepository(dir) {
+  const [bare, folder] = [join(dir, 'app.git'), join(dir, 'app')]
+  cpSync(first.bare, bare, { recursive: true })
+  cpSync(first.folder, folder, { recursive: true })
+  run(folder, 'config', '--rename-section', `url.${first.bare}`, `url.${bare}`)
+  return { ...first, bare, folder }
+}
 
 function bench(t, files) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'legan-copy-')))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const made = repository(dir, 'app', files)
+  t.after(() => rmSync(dir, REMOVE))
+  const made = files ? repository(dir, 'app', files) : firstRepository(dir)
   const cwd = join(dir, 'task')
   mkdirSync(cwd)
   const repo = { key: made.key, path: made.folder, remote: 'origin', defaultBranch: 'main' }
@@ -194,14 +207,16 @@ test('a copy that is stopped halfway, or can’t write a file, has no write left
   const b = bench(t)
   many(b, 1200)
   const part = join(b.cwd, '.legan-repository/many')
-  const halfway = async then => { while (!existsSync(join(part, '0/0.md'))) await immediate(); then() }
+  const halfway = copying => eventually(() => existsSync(join(part, '0/0.md')), 'the first file of the copy', undefined, { during: copying, pause: immediate })
   const stop = new AbortController()
   const stopping = b.copy({ signal: stop.signal })
-  await halfway(() => stop.abort())
+  await halfway(stopping).finally(() => stop.abort())
   await assert.rejects(stopping, { name: 'AbortError' })
   assert.deepEqual(readdirSync(b.cwd), [])
   const failing = b.copy()
-  await halfway(() => { rmSync(join(part, '99'), { recursive: true, force: true }); writeFileSync(join(part, '../full'), '') })
+  await halfway(failing)
+  rmSync(join(part, '99'), { recursive: true, force: true })
+  writeFileSync(join(part, '../full'), '')
   await assert.rejects(failing, { code: 'ENOENT' })
   assert.deepEqual(readdirSync(b.cwd), [])
   await sleep(100)

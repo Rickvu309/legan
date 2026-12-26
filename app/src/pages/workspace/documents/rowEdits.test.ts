@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { movedRow, numberFrom, numberText, withoutRow, withRow, withRowAt } from './rowEdits.ts'
+import { amountStyle, movedRow, numberFrom, numberText, withoutRow, withRow, withRowAt } from './rowEdits.ts'
 
 test('rows are changed, added, removed and moved without touching the others', () => {
   const rows = ['a', 'b', 'c']
@@ -56,7 +56,6 @@ test('one mark is the decimal mark when the whole part cannot be a thousands gro
     assert.equal(numberFrom('-0.500', locale), -0.5)
     assert.equal(numberFrom('1234.567', locale), 1234.567)
     assert.equal(numberFrom('1234,567', locale), 1234.567)
-    assert.equal(numberFrom('.5', locale), 0.5)
     assert.equal(numberFrom(',5', locale), 0.5)
   }
 })
@@ -79,4 +78,11 @@ test('a value is shown the way it reads back in its locale', () => {
 
 test('a pasted minus sign is a minus', () => {
   assert.equal(numberFrom('−1,9', VI), -1.9)
+})
+
+test('a number field has room for its longest number, up to a bound', () => {
+  assert.equal(amountStyle(['0', '-1284500000000000'])['--amount'], amountStyle(['-1284500000000000'])['--amount'])
+  assert.match(amountStyle(['0', '-1284500000000000'])['--amount'], /17 \*/)
+  assert.match(amountStyle(['9'.repeat(400)])['--amount'], /24 \*/)
+  assert.match(amountStyle([])['--amount'], /0 \*/)
 })

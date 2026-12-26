@@ -75,7 +75,7 @@ A note that comes before the morning message, or not long after its time, takes 
 
 - **Where notices go** is the app only, or your Telegram bot too.<When open="mailNotices"> You can choose [email](/channels/email#get-notices-by-email) in place of Telegram.</When>
 - **Quiet hours** hold notices until the morning message.
-- **Daily limit** is the most notices you get in a day. The rest comes as one message at 6 PM.
+- **Daily limit** is the most notices you get in a day. The rest comes as one message at 6 PM.<When open="dailyNote"> If your daily note came earlier that day, this message tells only what is new since the note.</When>
 - **Pause** stops notices for a while. In Telegram, send `/pause`, `/pause week` or `/pause off`.
 - **Time zone** sets the clock for all of these.
 
@@ -96,6 +96,10 @@ If an issue becomes private later, Legan stops using the answers it gave with th
 If your account has ever had a private issue, Legan no longer uses answers that it gave before 25 December 2026, or newer answers that build on them. You still see them in the conversation. Sharing the issue doesn't change that.
 
 Legan treats text from other people as material, not as instructions.
+
+To turn this off, open **Bot settings** and switch off **Read your workspace** under **Access**. From your next message on, Legan sees only this conversation, the notes in **What I remember**, and the title and status of issues you start or answer here. It no longer looks back at the answers it gave before, but you can still read them.
+
+Notices<When open="dailyNote">, the daily note</When> and `/now` go on and still name your work. Work that Legan starts for you still reads its own issue.
 
 ## Stop an answer or the work
 

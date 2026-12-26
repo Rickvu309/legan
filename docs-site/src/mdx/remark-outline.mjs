@@ -8,15 +8,15 @@ const textOf = node => node.type === 'text' || node.type === 'inlineCode' ? node
 
 export function remarkOutline() {
   return tree => {
-    const used = new Map()
+    const used = new Set()
     const outline = []
     const visit = node => {
       if (node.type === 'heading' && (node.depth === 2 || node.depth === 3)) {
         const title = textOf(node).trim()
         const base = slugify(title)
-        const count = used.get(base) ?? 0
-        used.set(base, count + 1)
-        const id = count ? `${base}-${count}` : base
+        let id = base
+        for (let count = 1; used.has(id); count++) id = `${base}-${count}`
+        used.add(id)
         node.data = { ...node.data, hProperties: { ...node.data?.hProperties, id } }
         outline.push({ id, title, depth: node.depth })
       }

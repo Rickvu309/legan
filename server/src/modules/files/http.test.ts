@@ -128,6 +128,21 @@ test('a Content-Length over 50 MB is refused before the body is read', async () 
   assert.ok(pulled <= 2 * 1024 * 1024, `pulled ${pulled} bytes`)
 })
 
+test('a file of exactly 50 MB is stored, and one that is one byte larger is refused', async () => {
+  const { headers } = await signIn()
+  const type = { 'content-type': 'multipart/form-data; boundary=legan-boundary' }
+  const head = Buffer.from('--legan-boundary\r\ncontent-disposition: form-data; name="file"; filename="largest.txt"\r\ncontent-type: text/plain\r\n\r\n')
+  const whole = (bytes: number) => Buffer.concat([head, Buffer.alloc(bytes, 0x61), Buffer.from('\r\n--legan-boundary--\r\n')])
+  for (const [bytes, status] of [[50 * 1024 * 1024, 201], [50 * 1024 * 1024 + 1, 413]] as const) {
+    const body = whole(bytes)
+    for (const said of [{ 'content-length': String(body.length) }, {}] as Array<Record<string, string>>) {
+      const res = await upload(headers, new Blob([body]).stream(), { ...type, ...said })
+      assert.equal(res.status, status)
+      if (status === 413) assert.equal(await errorCode(res), 'file_too_large')
+    }
+  }
+})
+
 test('a body that lies about its length is stopped once it passes 50 MB', async () => {
   const { headers } = await signIn()
   let pulled = 0

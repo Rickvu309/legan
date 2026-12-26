@@ -1,6 +1,8 @@
-export const PUBLISHED = { home: false, legal: true, hub: true, notices: true, conversation: false, mailNotices: true, sources: false, dailyNote: true, mailTryAgain: true, telegramButtons: true }
+export const PUBLISHED = { home: true, legal: true, hub: true, notices: true, conversation: false, mailNotices: true, sources: false, dailyNote: true, mailTryAgain: true, telegramButtons: true }
 
 export const EVERYTHING = Object.fromEntries(Object.keys(PUBLISHED).map(name => [name, true]))
+
+export const FORMER = { ...PUBLISHED, home: false }
 
 const HELD_PART = /<(section|span|p) data-when="(\w+)"([^>]*)>([\s\S]*?)<\/\1>/g
 const GAP = /\[[A-Z][A-Z0-9 -]*: [^\]]*\]/g

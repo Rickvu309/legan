@@ -1,4 +1,4 @@
-import { HttpError, type AccountId, type FileId } from '../../../platform/index.ts'
+import { cut, HttpError, takesUpTo, type AccountId, type FileId } from '../../../platform/index.ts'
 import { readCapped } from '../body.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, placeByNewest, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Outgoing, type SendResult } from '../channel.ts'
 import { matchesHash } from '../crypto.ts'
@@ -12,6 +12,8 @@ import type { OwnBot } from './bots.ts'
 import { TELEGRAM_UPLOAD_LIMIT, TelegramError, type MessageButton } from './telegram-api.ts'
 import { MAX_UPDATE_BYTES, parseUpdate } from './telegram.ts'
 import { sentTogether } from './together.ts'
+
+const MAX_HOOK_BODY = 1_000_000
 
 export const TELEGRAM: Descriptor = { label: 'Telegram', noun: 'a Telegram message', via: 'on Telegram' }
 
@@ -168,7 +170,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
         const pages = outgoing.drawn && !left.length ? pagesOf(outgoing.drawn, outgoing.text) : null
         const parts: TelegramPart[] = [
           ...(pages?.map(page => ({ kind: 'blocks' as const, ...page })) ?? chunks((outgoing.open && !canOpen(outgoing.open) ? withLink(outgoing.text, outgoing.open) : outgoing.text) + kit.tooLarge(left)).map(text => ({ kind: 'text' as const, text, ...(outgoing.closed && { closed: outgoing.closed }) }))),
-          ...fit.map(file => ({ kind: 'file' as const, fileId: file.fileId, name: file.name, caption: file.name.slice(0, TELEGRAM_CAPTION_LIMIT) })),
+          ...fit.map(file => ({ kind: 'file' as const, fileId: file.fileId, name: file.name, caption: cut(file.name, TELEGRAM_CAPTION_LIMIT) })),
         ]
 
         const post = async (part: TelegramPart, under: readonly MessageButton[]): Promise<number | null> => {
@@ -229,7 +231,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
       },
 
       routes(app) {
-        app.post(`/channels/${id}/hook/:hookId`, async ctx => {
+        app.post(`/channels/${id}/hook/:hookId`, takesUpTo(MAX_HOOK_BODY), async ctx => {
           const hook = await bots.byHook(ctx.req.param('hookId'))
           if (!hook) throw new HttpError(404, 'not_found', 'Nothing is here.')
           if (!hook.secretHashes.some(hash => matchesHash(ctx.req.header('x-telegram-bot-api-secret-token'), hash))) {

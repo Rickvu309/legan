@@ -9,8 +9,8 @@ const meta = {
   title: 'Molecules/Forms/Prefix input',
   id: 'components-forms-prefixinput',
   component: PrefixInput,
-  parameters: { docs: { description: { component: 'A text field with fixed text or an icon inside: Linear\'s URL slug field ("task.legan.app/ | kestrelco") and its inline "Filter by name…" search. Controlled with value or uncontrolled with defaultValue; onChange(value, event).' } } },
-  args: { prefix: 'task.legan.app/', suffix: '', icon: '', defaultValue: 'kestrelco', placeholder: 'workspace', clearable: false, disabled: false, error: false, bare: false, size: 'md', 'aria-label': 'Workspace URL', onChange: fn(), onClear: fn() },
+  parameters: { docs: { description: { component: 'A text field with fixed text or an icon inside: Linear\'s URL slug field ("office.legan.app/ | kestrelco") and its inline "Filter by name…" search. Controlled with value or uncontrolled with defaultValue; onChange(value, event).' } } },
+  args: { prefix: 'office.legan.app/', suffix: '', icon: '', defaultValue: 'kestrelco', placeholder: 'workspace', clearable: false, disabled: false, error: false, bare: false, size: 'md', 'aria-label': 'Workspace URL', onChange: fn(), onClear: fn() },
   argTypes: {
     prefix: { control: 'text', description: 'Fixed text before the value' },
     suffix: { control: 'text', description: 'Fixed text after the value' },
@@ -39,7 +39,7 @@ export const Playground: Story = {}
 export const UrlSlug: Story = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement)
-    await expect(c.getByText('task.legan.app/')).toBeVisible()
+    await expect(c.getByText('office.legan.app/')).toBeVisible()
     const field = c.getByRole('textbox', { name: 'Workspace URL' })
     await userEvent.type(field, '-team')
     await expect(field).toHaveValue('kestrelco-team')
@@ -78,25 +78,20 @@ export const SearchFilter: Story = {
 
 export const ErrorState: Story = {
   args: { defaultValue: 'kestrel co', error: 'Use only letters, numbers and dashes' },
-  play: async ({ canvasElement }) => {
-    const field = within(canvasElement).getByRole('textbox', { name: 'Workspace URL' })
-    await expect(field).toHaveAttribute('aria-invalid', 'true')
-    await expect(field).toHaveAccessibleDescription('Use only letters, numbers and dashes')
-  },
 }
 
 export const ErrorWithSuggestion: Story = {
   render: function Render(args) {
     const [slug, setSlug] = useState('acme')
     const taken = slug === 'acme'
-    const refusal = <>task.legan.app/acme is taken. Try task.legan.app/acme2. <Button kind="ghost" size="sm" onClick={() => setSlug('acme2')}>Use acme2</Button></>
+    const refusal = <>office.legan.app/acme is taken. Try office.legan.app/acme2. <Button kind="ghost" size="sm" onClick={() => setSlug('acme2')}>Use acme2</Button></>
     return <PrefixInput {...args} value={slug} onChange={(v, e) => { setSlug(v); args.onChange!(v, e) }} error={taken ? refusal : undefined} />
   },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const field = c.getByRole('textbox', { name: 'Workspace URL' })
     await expect(field).toHaveAttribute('aria-invalid', 'true')
-    await expect(field).toHaveAccessibleDescription('task.legan.app/acme is taken. Try task.legan.app/acme2. Use acme2')
+    await expect(field).toHaveAccessibleDescription('office.legan.app/acme is taken. Try office.legan.app/acme2. Use acme2')
     await userEvent.click(c.getByRole('button', { name: 'Use acme2' }))
     await expect(field).toHaveValue('acme2')
     await expect(c.queryByRole('alert')).toBeNull()

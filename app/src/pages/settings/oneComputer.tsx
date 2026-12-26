@@ -119,7 +119,7 @@ function AgentRow({ computer, id, builds }: { computer: Computer; id: AgentId; b
   const windows = isWindows(computer)
   const installed = installedView(computer, id, account ?? null, { builds: builds || windows, buildsHere: !windows, ready: windows ? () => '' : says?.ready })
   return (
-    <SettingsRow className="pc-detail" icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
+    <SettingsRow className="pc-detail" data-part={problem?.endsWith('_folder') ? `folder:${id}` : undefined} icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
       description={problem ? readiness(computer, id).text : installed.note}>
       {problem
         ? <State tone={online ? 'pending' : 'neutral'}>{problemWords(problem)}</State>

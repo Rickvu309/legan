@@ -7,6 +7,7 @@ export interface ChipProps extends HTMLAttributes<HTMLElement> {
   dot?: string
   icon?: string
   as?: ElementType
+  href?: string
   children?: ReactNode
   className?: string
 }

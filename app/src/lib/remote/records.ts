@@ -1,6 +1,6 @@
 import type { SyncedKey } from '../../../../shared/index.ts'
 import { fromServer } from '../feed.ts'
-import { isData } from './stored.ts'
+import { isData, same } from './stored.ts'
 import { FOLDS, MIRRORS, NEWEST_FIRST, ORDER, SYNCED, VALUES } from './keys.ts'
 
 export type Data = Record<string, unknown>
@@ -13,19 +13,7 @@ type Timed = { id: string; at?: unknown } & Data
 
 export const rk = (collection: string, id: string): string => `${collection}\u0000${id}`
 
-export { isData } from './stored.ts'
-
-export function same(a: unknown, b: unknown): boolean {
-  if (a === b) return true
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
-  if (Array.isArray(a) !== Array.isArray(b)) return false
-  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => same(x, b[i]))
-  const x = a as Data
-  const y = b as Data
-  const ka = Object.keys(x).filter(k => x[k] !== undefined)
-  const kb = Object.keys(y).filter(k => y[k] !== undefined)
-  return ka.length === kb.length && ka.every(k => same(x[k], y[k]))
-}
+export { isData, same } from './stored.ts'
 
 function clone(value: unknown, inArray: boolean): unknown {
   if (value === null) return null

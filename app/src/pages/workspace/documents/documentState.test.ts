@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { DeletedDocument, Doc, LibraryItem } from '../../../../../shared/index.ts'
-import { documentRole, canEditDocument, documentsForTab, documentScope, deleteSnapshot, expiredDeletions, recentDeletions, restoreSnapshot } from './documentState.ts'
+import { documentRole, canEditDocument, documentsForTab, documentScope, linkedName, deleteSnapshot, expiredDeletions, recentDeletions, restoreSnapshot, linkedDocument, linksTo } from './documentState.ts'
 
 const session = { me: 'me' }
 const teams = [
@@ -37,6 +37,18 @@ test('document visibility, direct shares, recent pins and team scope are indepen
   assert.equal(canEditDocument(documents[1]!, 'me'), true)
   const changed = documents.map(d => ({ ...d, pinned: true }))
   assert.deepEqual(ids(documentsForTab({ ...state, documents: changed, me: 'me' }, 'recent')), ['brief', 'draft', 'manual'])
+})
+
+test('a link finds its document by id, and an older link by title the newest one this person may open', () => {
+  const brief = { title: 'Brief', owner: 'me' }
+  const list = [{ ...brief, id: 'older', touched: 1 }, { ...brief, id: 'private', owner: 'ln', visibility: 'Only you', touched: 3 }, { ...brief, id: 'newer', touched: 2 }]
+  assert.equal(linkedDocument(list, 'Brief', 'me')?.id, 'newer')
+  assert.equal(linkedDocument(list.slice(1, 2), 'Brief', 'me'), undefined)
+  assert.equal(linkedDocument(list, 'Deleted', 'me'), undefined)
+  assert.equal(linkedDocument(list, 'older', 'me')?.id, 'older')
+  assert.deepEqual(['b1', 'Brief', 'Other'].map(link => linksTo({ id: 'b1', title: 'Brief' }, link)), [true, true, false])
+  assert.equal(linkedDocument(list, 'private', 'me'), undefined)
+  assert.equal(linkedDocument([{ ...brief, id: 'older', title: 'Renamed' }, ...list.slice(1)], 'older', 'me')?.title, 'Renamed')
 })
 
 test('explicit document location takes precedence over the default access setting', () => {
@@ -86,4 +98,14 @@ test('a deleted document entry carries the document id, so it syncs as a record,
   assert.deepEqual(restored.deletedDocuments, [])
   assert.deepEqual(expiredDeletions(deleted, 1000 + 30 * 86400000).map(e => e.id), ['d1'])
   assert.deepEqual(expiredDeletions(deleted, 1000 + 29 * 86400000), [])
+})
+
+test('a linked document or issue has its name only for a person who may open it', () => {
+  const name = (type: 'doc' | 'issue', ref: string) => linkedName({ documents, issues, session } as unknown as Parameters<typeof linkedName>[0], { type, ref })
+  assert.equal(name('doc', 'brief'), 'Brief')
+  assert.equal(name('issue', 'ADV-7'), 'ADV-7 Email')
+  for (const ref of ['private', 'never-existed']) assert.equal(name('doc', ref), 'A document you can’t open')
+  assert.equal(name('issue', 'ADV-404'), 'An issue you can’t open')
+  const secret = [{ id: 'secret', title: 'Salary list', owner: 'ln', visibility: 'Restricted', access: [] }] as unknown as Doc[]
+  assert.equal(linkedName({ documents: secret, issues: [], session } as unknown as Parameters<typeof linkedName>[0], { type: 'doc', ref: 'secret' }), 'A document you can’t open')
 })

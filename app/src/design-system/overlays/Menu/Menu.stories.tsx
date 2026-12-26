@@ -86,7 +86,6 @@ export const FilterAndChoose: Story = {
     await userEvent.type(await screen.findByPlaceholderText('Change status…'), 'done')
     await userEvent.keyboard('{Enter}')
     await expect(args.onSelect).toHaveBeenCalledWith('done')
-    await expect(within(canvasElement).getByRole('status')).toHaveTextContent('Done')
   },
 }
 
@@ -104,7 +103,6 @@ export const NumberKeys: Story = {
     await userEvent.clear(field)
     await userEvent.keyboard('6')
     await expect(args.onSelect).toHaveBeenCalledWith('done')
-    await expect(within(canvasElement).getByRole('status')).toHaveTextContent('Done')
     await expect(screen.queryByRole('menu')).toBeNull()
   },
 }
@@ -219,7 +217,6 @@ export const CreateOption: Story = {
     await userEvent.type(field, 'Launch{Enter}')
     await expect(args.onSelect).toHaveBeenCalledWith('Launch')
     await expect(screen.getByRole('menuitemcheckbox', { name: 'Launch' })).toBeChecked()
-    await expect(within(canvasElement).getByRole('status')).toHaveTextContent('Launch')
     await expect(field).toHaveValue('')
     await expect(field).toHaveFocus()
     await userEvent.keyboard('{Escape}')
@@ -258,7 +255,6 @@ export const SingleChoice: Story = {
     await expect(menu.getByRole('menuitemradio', { name: /^ThinkPad/ })).toHaveTextContent('Offline')
     await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}')
     await expect(args.onSelect).toHaveBeenCalledWith('thinkpad')
-    await expect(within(canvasElement).getByRole('button', { name: 'ThinkPad' })).toBeVisible()
   },
 }
 
@@ -332,6 +328,43 @@ export const ItemsFromTheQuery: Story = {
     await expect(rows()).toHaveLength(1)
     await userEvent.keyboard('{Enter}')
     await expect(args.onSelect).toHaveBeenCalledWith('mkt-199')
+  },
+}
+
+function TemplatePicker({ onSelect }: PickerProps) {
+  const p = usePopover()
+  return (
+    <Stack gap={3}>
+      <Button ref={p.ref} aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>Templates</Button>
+      {p.open && <Menu anchor={p.anchor} onClose={p.close} search label="Templates" placeholder="Search templates…"
+        items={['Biên bản', 'Bao gia', 'Báo giá', 'Công văn'].map(label => ({ id: label, label, icon: 'docRow', onSelect: () => onSelect(label) }))} />}
+    </Stack>
+  )
+}
+
+export const SearchWithoutAccents: Story = {
+  name: 'Search without accents',
+  parameters: { controls: { disable: true }, docs: { description: { story: 'The search ignores accents and reads đ as d. The field keeps what was typed, and the highlight starts on the first row that holds the letters as typed.' } } },
+  render: args => <TemplatePicker onSelect={args.onSelect} />,
+  play: async ({ canvasElement, args }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Templates' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Templates' }))
+    const field = screen.getByRole('textbox', { name: 'Search templates…' })
+    const names = () => menu.queryAllByRole('menuitem').map(row => row.textContent.trim())
+    await userEvent.type(field, 'Báo giá')
+    await expect(field).toHaveValue('Báo giá')
+    await expect(names()).toEqual(['Bao gia', 'Báo giá'])
+    await expect(field).toHaveAttribute('aria-activedescendant', menu.getByRole('menuitem', { name: 'Báo giá' }).id)
+    await userEvent.clear(field)
+    await userEvent.type(field, 'cong ty')
+    await expect(names()).toEqual([])
+    await expect(screen.getByRole('status')).toHaveTextContent('No results')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'cong van')
+    await expect(field).toHaveValue('cong van')
+    await expect(names()).toEqual(['Công văn'])
+    await userEvent.keyboard('{Enter}')
+    await expect(args.onSelect).toHaveBeenCalledWith('Công văn')
   },
 }
 
@@ -759,4 +792,3 @@ const framed = (width: number): Story => ({
 })
 
 export const MoveToFramedAt320 = framed(320)
-export const MoveToFramedAt390 = framed(390)

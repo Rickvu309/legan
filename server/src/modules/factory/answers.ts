@@ -1,4 +1,5 @@
 import type { WorkAnswer } from '../../../../shared/index.ts'
+import { firstPart } from './firstPart.ts'
 
 const MOST_CHARS = 40_000
 const QUESTION_CHARS = 2_000
@@ -6,7 +7,7 @@ const ANSWER_CHARS = 10_000
 
 const REPLIED_TO = /^> \*\*[^\n]+\*\*\n(?:>[^\n]*\n)*\n/
 
-const cut = (text: string, most: number): string => (text.length > most ? `${text.slice(0, most).trimEnd()} […]` : text)
+const cut = (text: string, most: number): string => (text.length > most ? `${firstPart(text, most).trimEnd()} […]` : text)
 
 export function allAnswers(sent: readonly WorkAnswer[], before: readonly WorkAnswer[], unsent: WorkAnswer | null): WorkAnswer[] {
   const kept = [...before.filter(({ withNextBuild }) => withNextBuild), ...(unsent ? [unsent] : [])]

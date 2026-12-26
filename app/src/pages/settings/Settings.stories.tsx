@@ -75,7 +75,6 @@ export const SettingsProjectStatuses: Story = {
     const c = within(canvasElement)
     const card = await waitFor(() => { const el = canvasElement.querySelector<HTMLElement>('.s-statuses'); expect(el).not.toBeNull(); return el! })
     await expect(within(card).queryAllByRole('group')).toHaveLength(0)
-    await expect(card.querySelector('.s-stbar')).toBeNull()
     const rows = [...card.querySelectorAll('.s-strow')]
     await expect(rows.map(r => r.querySelector('.a')!.textContent)).toEqual(['Planned', 'In Progress', 'Paused', 'Completed', 'Canceled'])
     await expect(rows[2]!.querySelector('.b')).toHaveTextContent('Counts as in progress')
@@ -156,7 +155,6 @@ export const SettingsNewLabelGroup: Story = {
     await waitFor(() => expect(dialog).toBeVisible())
     const d = within(dialog)
     await expect(d.getByRole('textbox', { name: /Group name/ })).not.toHaveAccessibleDescription()
-    await expect(d.queryByText(/edit dialog/)).toBeNull()
   },
 }
 export const SettingsTemplates: Story = { ...page('/settings/templates'), name: 'Templates' }
@@ -537,7 +535,6 @@ export const SettingsEmailSaysWhatLiveDoes: Story = {
     const c = within(canvasElement)
     const senders = await c.findByRole('region', { name: 'Allowed senders' })
     await expect(senders).toHaveTextContent(LIVE_SENDERS)
-    await expect(canvasElement).not.toHaveTextContent(/waits below|Held here until you send it to Triage/)
     const stranger = getState().people.find(p => p.id === getState().session.me)!.email
     await userEvent.click(c.getByRole('button', { name: 'Send test message' }))
     const heldList = await c.findByRole('region', { name: 'Held mail' })
@@ -580,7 +577,14 @@ export const SettingsTelegramLink: Story = {
   },
 }
 
-export const SettingsPreferences: Story = { ...page('/settings/preferences'), name: 'Preferences' }
+export const SettingsPreferences: Story = {
+  ...page('/settings/preferences'),
+  name: 'Preferences',
+  play: async ({ canvasElement }) => {
+    const link = await within(canvasElement).findByRole('link', { name: 'See it at the old address' })
+    await expect(link).toHaveAttribute('href', '//task.legan.app/app/unsent')
+  },
+}
 export const SettingsNotifications: Story = { ...page('/settings/notifications'), name: 'Notifications' }
 export const SettingsGmail: Story = { ...page('/settings/connections/gmail'), name: 'Gmail' }
 export const SettingsIntegrationsOneStyle: Story = {

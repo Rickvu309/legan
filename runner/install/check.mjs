@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlink
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { dirname, extname, join } from 'node:path'
+import { basename, dirname, extname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fakeBackend } from '../test/fake-backend.mjs'
 import { sandboxState } from '../sandbox.mjs'
@@ -112,10 +112,22 @@ function showLogins() {
   }
 }
 
+export function faultOf(file, closing, { args = [], env = process.env } = {}) {
+  const { status, stdout, stderr } = spawnSync(process.execPath, [file, ...args], { encoding: 'utf8', env })
+  console.log(stdout + stderr)
+  if (status !== 0) return `${basename(file)} failed.`
+  return stdout.trimEnd().endsWith(closing) ? null : `${basename(file)} did not run: it ended without “${closing}”`
+}
+
+const GROUPS = ['service', 'build', 'sources']
+const PARTS = { service: ['service'], programs: ['build', 'sources'], build: ['build'], rest: ['service', 'sources'] }
 const bump = version => version.replace(/\d+$/, n => String(Number(n) + 1))
 
 async function main() {
-  const { values } = parseArgs({ options: { home: { type: 'string' }, keep: { type: 'boolean' } } })
+  const { values } = parseArgs({ options: { home: { type: 'string' }, keep: { type: 'boolean' }, part: { type: 'string' } } })
+  if (values.part !== undefined && !Object.hasOwn(PARTS, values.part)) throw new Error(`There is no part ${values.part}. The parts are ${Object.keys(PARTS).join(', ')}.`)
+  const groups = values.part ? PARTS[values.part] : GROUPS
+  if (!groups.includes('service') && process.env.LEGAN_CHECK_SUDO !== '1') throw new Error(`The part ${values.part} has steps only with LEGAN_CHECK_SUDO=1.`)
   const work = mkdtempSync(join(tmpdir(), 'legan-install-check-'))
   const home = values.home ?? process.env.LEGAN_CHECK_HOME ?? join(work, 'home')
   mkdirSync(home, { recursive: true })
@@ -133,7 +145,10 @@ async function main() {
   const backend = await fakeBackend({ holdMs: 1000, me: { hub: true } })
   const env = { ...baseEnv(home), LEGAN_SERVER: backend.url, LEGAN_DOWNLOADS: files.url }
   const results = []
+  let [group] = GROUPS
   const step = async (name, body) => {
+    if (!GROUPS.includes(group)) throw new Error(`The step "${name}" is in the group ${group}. The groups are ${GROUPS.join(', ')}.`)
+    if (!groups.includes(group)) return
     const started = Date.now()
     console.log(`\n▶ ${name}`)
     await body()
@@ -156,7 +171,7 @@ async function main() {
     await eventually(() => readFileSync(join(legan, 'hub.log'), 'utf8').includes(`The hub moves to Legan runner ${version}.`), `the hub to move to ${version}`, 45000)
     await eventually(() => hubPid() && hubPid() !== before, 'the new hub', 45000)
   }
-  const login = process.env.LEGAN_CHECK_LOGIN
+  const login = groups.includes('service') && process.env.LEGAN_CHECK_LOGIN
   const onlyMachine = () => [...backend.machines.values()].filter(m => !m.revoked)
   let machineId
 
@@ -374,15 +389,18 @@ async function main() {
       const ended = once(late, 'exit')
       await once(late.stdout, 'data')
       for (const name of ['background.pid', 'runner.lock']) writeFileSync(join(legan, name), String(late.pid))
-      mkdirSync(join(legan, 'sources/run-left'), { recursive: true })
-      for (const name of ['list.json', 'run-left/key']) writeFileSync(join(legan, 'sources', name), 'made-up')
-      mkdirSync(join(legan, 'hub-sessions/1-left'), { recursive: true })
+      mkdirSync(join(legan, 'sources/run-a1B2c3'), { recursive: true })
+      for (const name of ['list.json', 'run-a1B2c3/key']) writeFileSync(join(legan, 'sources', name), 'made-up')
+      mkdirSync(join(legan, 'hub-sessions/1-0123456789abcdef'), { recursive: true })
       for (const name of ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.12.tmp', 'hub-use.json.12.tmp']) writeFileSync(join(legan, name), 'made-up')
-      const result = await run('bash', [join(legan, 'bin/legan-setup'), '--uninstall'], { ...env, LEGAN_HOME: `${legan}/` })
+      mkdirSync(join(legan, 'unsent'))
+      writeFileSync(join(legan, 'unsent/run_1.txt'), 'made-up')
+      const result = await run('bash', [join(legan, 'bin/legan'), 'uninstall'], env)
       assert.deepEqual(await ended, [0, null], 'a runner that ends late wrote its hub files')
       assert.equal(result.status, 0, result.output)
       assert.equal(existsSync(join(bin, 'legan')), false, 'the link goes with it')
       assert.match(result.output, /Legan is removed from this computer/)
+      assert.match(result.output, /Answers that Legan couldn’t store are still in .*unsent\./)
       assert.match(result.output, /Your task folders are still in .*tasks/)
       assert.match(result.output, /The hub on this computer is gone too/)
       assert.match(result.output, /The AI addresses on this computer are gone too, with their keys/)
@@ -391,7 +409,9 @@ async function main() {
         assert.equal(userState('Linger'), 'yes')
       }
       assert.doesNotMatch(result.output, /The hub on this computer is gone, with/, 'the runner ended before the hub was deleted, so nothing was left for forget')
-      assert.deepEqual(readdirSync(legan), ['tasks'])
+      assert.deepEqual(readdirSync(legan).sort(), ['tasks', 'unsent'])
+      assert.equal(readFileSync(join(legan, 'unsent/run_1.txt'), 'utf8'), 'made-up')
+      rmSync(join(legan, 'unsent/run_1.txt'))
       const elsewhere = join(work, 'elsewhere')
       mkdirSync(elsewhere)
       writeFileSync(join(elsewhere, 'list.json'), 'not Legan’s')
@@ -399,7 +419,8 @@ async function main() {
       const linked = await run('bash', [join(work, 'dist-2/install.sh'), '--uninstall'], { ...env, LEGAN_HOME: legan })
       assert.equal(linked.status, 0, linked.output)
       assert.doesNotMatch(linked.output, /AI addresses/)
-      assert.deepEqual([readdirSync(legan), readdirSync(elsewhere)], [['tasks'], ['list.json']], 'only the link is removed')
+      assert.deepEqual([readdirSync(legan).sort(), readdirSync(elsewhere)], [['sources', 'tasks'], ['list.json']], 'a link to another place stays, with what is there')
+      rmSync(join(legan, 'sources'))
       assert.equal(serviceState(home, 'hub'), 'absent')
       assert.throws(() => process.kill(door, 0), { code: 'ESRCH' })
       assert.equal(serviceState(home), 'absent')
@@ -420,18 +441,26 @@ async function main() {
     }
 
     if (process.env.LEGAN_CHECK_SUDO === '1') {
-      await step('a build with the real Claude Code and a stand-in model stays inside its folder', async () => {
-        const tools = join(work, 'tools')
+      group = 'build'
+      const tools = join(work, 'tools')
+      const installPrograms = async () => {
+        if (existsSync(tools)) return
         const { fix = [] } = await sandboxState() ?? {}
         const setup = spawnSync('bash', ['-ec', [...(fix.length ? ['sudo apt-get update -q', ...fix] : []), 'npm install --silent --no-audit --no-fund --prefix "$1" @anthropic-ai/claude-code@2.1.347 @openai/codex@0.177.3'].join('\n'), '-', tools], { encoding: 'utf8' })
         assert.equal(setup.status, 0, setup.stdout + setup.stderr)
-        const check = spawnSync(process.execPath, [join(import.meta.dirname, 'build-check.mjs'), '--need-sandbox'], { encoding: 'utf8', env: { ...process.env, LEGAN_CLAUDE: join(tools, 'node_modules/.bin/claude'), LEGAN_CODEX: join(tools, 'node_modules/.bin/codex') } })
-        console.log(check.stdout + check.stderr)
-        const escape = spawnSync(process.execPath, [join(import.meta.dirname, 'escape-check.mjs')], { encoding: 'utf8' })
-        console.log(escape.stdout + escape.stderr)
-        assert.deepEqual([check.status, escape.status], [0, 0], 'a build could leave its folder, or could not work inside it')
+      }
+      await step('a build with the real Claude Code and a stand-in model stays inside its folder', async () => {
+        await installPrograms()
+        const env = { ...process.env, LEGAN_CLAUDE: join(tools, 'node_modules/.bin/claude'), LEGAN_CODEX: join(tools, 'node_modules/.bin/codex') }
+        const faults = [
+          faultOf(join(import.meta.dirname, 'build-check.mjs'), 'The build check passed.', { args: ['--need-sandbox'], env }),
+          faultOf(join(import.meta.dirname, 'escape-check.mjs'), 'The escape check passed.'),
+        ]
+        assert.deepEqual(faults.filter(Boolean), [], 'a build could leave its folder, or could not work inside it')
       })
+      group = 'sources'
       await step('the real Claude Code and the real Codex ask only the source they were given, with the source’s own key', async () => {
+        await installPrograms()
         const check = spawnSync(process.execPath, ['--test', ...['source', 'codex-source'].map(name => join(import.meta.dirname, `../test/${name}.test.mjs`))], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_REAL_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
         console.log(check.status === 0 ? check.stdout.split('\n').filter(line => line.startsWith('Tested with ')).join('\n') : check.stdout + check.stderr)
         assert.equal(check.status, 0, 'a real program asked somebody else, or sent another key')
@@ -447,6 +476,12 @@ async function main() {
         assert.deepEqual([...ran.filter(line => line.startsWith('FAIL')), ...missing.map(([part, found, count]) => `${part}: ${found} of ${count} checks ran`)], [])
         assert.equal(check.status, 0, 'the read check ended with an error')
       })
+      await step('where company settings decide which AI the real programs ask, Legan sends no work', async () => {
+        const check = spawnSync(process.execPath, [join(import.meta.dirname, 'company-check.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_CLAUDE: join(work, 'tools/node_modules/.bin/claude'), LEGAN_CODEX: join(work, 'tools/node_modules/.bin/codex') } })
+        console.log(check.stdout + check.stderr)
+        assert.equal(check.status, 0, 'a real program followed company settings that Legan does not see')
+        assert.equal(check.stdout.match(/^pass /gm)?.length, process.platform === 'darwin' ? 8 : 2, 'every place was looked at')
+      })
       await step('a build’s commands don’t see the hub’s door', async () => {
         const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', join(import.meta.dirname, '../test/hub-sandbox.test.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude') } })
         if (check.status !== 0) console.log(check.stdout + check.stderr)
@@ -455,6 +490,14 @@ async function main() {
         const [told] = /^Tested with the sandbox on, the hub’s door: .+$/m.exec(check.stdout.replaceAll(/^ *# /gm, '')) ?? []
         assert.ok(told, 'the test says how many commands ran')
         console.log(told)
+      })
+      await step('the commands of a test run stay inside their own copy', async () => {
+        const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', join(import.meta.dirname, '../test/tests-sandbox.test.mjs')], { encoding: 'utf8' })
+        const wanted = ['a command that an agent chose reads no private file, writes nowhere else, and still tests its own copy', 'a test case that talks the agent into reading outside its copy never ends as passed']
+        const said = check.stdout.split('\n').filter(line => /^(?:not )?ok \d+ - /.test(line))
+        const passed = said.filter(line => line.startsWith('ok ') && !line.includes('# SKIP')).map(line => line.replace(/^ok \d+ - /, ''))
+        assert.deepEqual({ ended: check.status ?? check.signal, missing: wanted.filter(name => !passed.includes(name)), others: said.length - passed.length }, { ended: 0, missing: [], others: 0 })
+        console.log(`Tested with the sandbox on, the commands of a test run: ${passed.length} of ${wanted.length} tests passed, ${said.length - passed.length} skipped`)
       })
     }
 

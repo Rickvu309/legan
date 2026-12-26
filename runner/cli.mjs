@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
 import { OWN_KEY, holdsAccountKey } from './account-keys.mjs'
 import { account } from './accounts.mjs'
-import { computerName, personalGrants, probeAgents, systemName } from './agents.mjs'
+import { agentFolderProblem, computerName, personalGrants, probeAgents, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
 import { isStill, removeHub } from './hub-service.mjs'
@@ -21,9 +21,10 @@ import { pairing, unnamed } from './report.mjs'
 import { installLines, repo } from './repos.mjs'
 import { leave, restarts, within } from './restart.mjs'
 import { leganHere, linkCommand, usage } from './command.mjs'
+import { renewLauncher } from './launcher.mjs'
 import { createRunner } from './runner.mjs'
 import { sandboxLines } from './sandbox.mjs'
-import { UPDATE_EXIT, createUpdater, installed } from './update.mjs'
+import { UPDATE_EXIT, createUpdater, installed, linkKeeper } from './update.mjs'
 import pkg from './package.json' with { type: 'json' }
 
 export const VERSION = pkg.version
@@ -64,6 +65,7 @@ export async function main(argv, home = legan()) {
   if (command === 'account') return account(home, rest, { commands: commands(), print })
   if (command === 'proxy') return proxyCommand(home, rest, print)
   if (command === 'link') { print(leganHere()); return 0 }
+  if (command === 'uninstaller') { process.stdout.write((await import('./uninstaller.mjs')).uninstaller); return 0 }
   if (command === 'version') { print(VERSION); return 0 }
   print(usage(USAGE))
   return 64
@@ -104,7 +106,7 @@ async function pair(home, code, { server, name }) {
 async function startEmpty(home) {
   const sharing = proxySwitch(home)
   const store = hubStore(home)
-  const hub = existsSync(store.folder)
+  const hub = store.exists()
   const sources = hasSources(home)
   const gone = [
     hub && ['deleted the hub on this computer, with every account and key in it, the list of its computers and its token counts', `${leganHere()} hub on`],
@@ -228,7 +230,10 @@ async function serve(home, log, held) {
   if (!config?.token || !config.server) throw new Error('runner.json has no key for this computer in it.')
   log(`Legan runner ${VERSION} starting.`)
   held.token = config.token
-  if (installed(home)) held.updater = createUpdater({ home, config, version: VERSION, log })
+  if (installed(home)) {
+    held.updater = createUpdater({ home, config, version: VERSION, log })
+    if (UNIX) void renewLauncher(home, log)
+  }
   const working = work(home, config, log, held)
   if (held.runner) restarts(home).forgetOnce(held.runner)
   const reason = await working
@@ -269,7 +274,9 @@ async function background(home) {
   }
   process.once('SIGTERM', quit)
   process.once('SIGINT', quit)
+  const keepLink = linkKeeper(home, log)
   for (;;) {
+    keepLink()
     child = spawn(process.execPath, [process.argv[1], 'service'], { stdio: 'ignore', env: process.env, windowsHide: true })
     const [code, signal] = await once(child, 'exit').catch(error => [error.code])
     child = null
@@ -290,11 +297,12 @@ const FIXES = {
   codex: { install: 'npm install -g @openai/codex', signIn: 'codex login' },
 }
 
-export function agentLines(agents) {
+export function agentLines(agents, programs = commands()) {
   const lines = ['claude', 'codex'].map(id => {
     const agent = agents.find(a => a.id === id)
     const name = id === 'claude' ? 'Claude Code' : 'Codex'
     if (!agent) return `${name}: not installed. To use it, install it with: ${FIXES[id].install}`
+    if (agent.problem?.endsWith('_folder')) return `${name}: installed. ${agentFolderProblem(id, programs[id])?.error ?? ''}`.trim()
     if (agent.problem === 'signed_out') return `${name}: installed, but not signed in. To sign in, run: ${FIXES[id].signIn}`
     if (agent.problem === 'sandbox') return `${name}: installed, but its safety sandbox can't start on this computer, so Legan can't use it here.`
     if (agent.settings) return `${name}: ready to build (version ${agent.version}). Legan doesn't start chats or documents with it, because its own settings add the folder ${personalGrants().unheld}. Remove that from ~/.claude/settings.json, then run this again.`

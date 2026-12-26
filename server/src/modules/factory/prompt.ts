@@ -2,9 +2,10 @@ import { HttpError } from '../../platform/index.ts'
 import type { Block, Criterion, CriterionVerdict, GuidanceNote, MachineRepository, SpecRevisionContent, WorkAnswer, WorkFeedback } from '../../../../shared/index.ts'
 import { keepQuotesClosed, oneLine } from './customerWords.ts'
 import { NOT_CLEAR, type CheckResult } from './feedback.ts'
+import { firstPart } from './firstPart.ts'
 import type { AttemptInputs } from './workOrders.ts'
 
-const MAX_PROMPT_CHARS = 600_000
+export const MAX_PROMPT_CHARS = 600_000
 
 export type Earlier = { attempt: number; accepted: boolean; summary: string | null; criteria: readonly Criterion[]; verdicts: readonly CriterionVerdict[]; unpassed: readonly CheckResult[]; head: string | null }
 
@@ -21,7 +22,7 @@ export type BuildPrompt = {
 
 type Markdown = (body: Block[]) => Promise<string>
 
-const TAG = /<(?=\s*(?:\/\s*)?(?:work-order|not-included|acceptance-criteria|checks|check-result|language-sample|blueprint|requirement|feedback|notes|earlier-attempt|earlier-question|earlier-answer|project-records|record)\b)/gi
+const TAG = /<(?=\s*(?:\/\s*)?(?:work-order|test-case|not-included|acceptance-criteria|checks|check-result|language-sample|blueprint|requirement|feedback|notes|earlier-attempt|earlier-question|earlier-answer|project-records|record)\b)/gi
 
 const attribute = (value: string) => value.replace(/[&"<>\n]/g, ' ')
 
@@ -139,7 +140,7 @@ const REASON = 500
 
 function resultText({ command, reason, status, log }: CheckResult): string {
   const printed = log?.trim() ? `The end of its log:\n${log.split('\n').map(line => `| ${line}`).join('\n')}` : status === 'not_run' ? '' : 'It has no log to show.'
-  return [`Command: ${command}`, reason ? `Why: ${oneLine(reason).slice(0, REASON)}` : '', printed].filter(Boolean).join('\n')
+  return [`Command: ${command}`, reason ? `Why: ${firstPart(oneLine(reason), REASON)}` : '', printed].filter(Boolean).join('\n')
 }
 
 const resultSection = (attempt: number) => (result: CheckResult): string =>

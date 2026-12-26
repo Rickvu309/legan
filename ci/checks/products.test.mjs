@@ -61,10 +61,13 @@ test('a public page may link to an open address, and to a closed one only after 
 })
 
 test('the next address of a product is written by hand nowhere, and no public page names it before it is the address', t => {
-  const { write, problems } = setup(t)
-  write('server/src/links.ts', "export const at = 'https://office.legan.app'\n")
-  write('docs-site/content/docs/office.mdx', 'Open [Office](https://office.legan.app).')
-  assert.deepEqual(problems(), ['server/src/links.ts writes office.legan.app by hand.', 'docs-site/content/docs/office.mdx names office.legan.app, which is not open.'])
+  const { write, publish, problems } = setup(t)
+  const now = list()
+  product(now, 'task').nextAddress = 'https://desk.legan.app'
+  publish(now)
+  write('server/src/links.ts', "export const at = 'https://desk.legan.app'\n")
+  write('docs-site/content/docs/desk.mdx', 'Open [Desk](https://desk.legan.app).')
+  assert.deepEqual(problems(), ['server/src/links.ts writes desk.legan.app by hand.', 'docs-site/content/docs/desk.mdx names desk.legan.app, which is not open.'])
 })
 
 test('a list that is not whole says what is wrong', () => {
@@ -117,11 +120,17 @@ test('the site copy gives the full line only when its setting is on for everyone
   const bot = PRODUCTS.find(one => one.key === 'bot')
   assert.equal(lineOf(bot), bot.line)
   assert.equal(lineOf(bot, { BOT_THREAD: true }), bot.fullLine)
-  assert.deepEqual(PRODUCTS.map(linkOf), ['https://task.legan.app', 'https://factory.legan.app', null, null])
+  assert.deepEqual(PRODUCTS.map(linkOf), ['https://office.legan.app', 'https://factory.legan.app', null, null])
   const on = list()
   on.onForEveryone.BOT_THREAD = true
   const live = await from(on)
   assert.equal(live.lineOf(live.PRODUCTS.find(one => one.key === 'bot')), bot.fullLine)
+})
+
+test('the sign-in page knows an open product by every address it has or had, and never one that is not open', () => {
+  const now = list()
+  Object.assign(product(now, 'task'), { address: 'https://office.legan.app', oldAddresses: ['https://task.legan.app'] })
+  assert.match(COPIES['app/src/auth/products.ts'](now), /\[\n  \["office","Office"\],\n  \["task","Office"\],\n  \["factory","Factory"\],\n\]\)/)
 })
 
 test('a new open product is on the choose page with its own words, from the list alone', () => {

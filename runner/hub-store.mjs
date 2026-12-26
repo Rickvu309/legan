@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { writePrivate } from './home.mjs'
 import { secretsOf } from './source.mjs'
@@ -48,6 +48,29 @@ function lastGood(file, key, known, log) {
     }
     return good
   }
+}
+
+const DAY = String.raw`\d{4}-\d{2}-\d{2}`
+const OWN_FILES = [
+  ['.', /^(?:errors\.log|(?:hub|accounts|callers|joined|forgotten|live|background|seen|usage-sent)\.json(?:\.\d+\.tmp)?)$/],
+  ['usage', /^ledger\.json(?:\.\d+\.tmp)?$/],
+  ['usage/days', new RegExp(`^${DAY}\\.json(?:\\.\\d+\\.tmp)?$`)],
+  ['usage/records', new RegExp(`^${DAY}\\.jsonl$`)],
+]
+const NOT_THERE = ['ENOENT', 'ENOTDIR']
+
+function filesIn(folder, names) {
+  let entries = []
+  try { entries = readdirSync(folder, { withFileTypes: true }) } catch (error) { if (!NOT_THERE.includes(error.code)) throw error }
+  return entries.filter(entry => !entry.isDirectory() && names.test(entry.name)).map(({ name }) => join(folder, name))
+}
+
+export function removeFiles(folder, names) {
+  for (const file of filesIn(folder, names)) rmSync(file, { force: true })
+}
+
+function removeEmpty(folder) {
+  if (existsSync(folder) && lstatSync(folder).isDirectory() && !readdirSync(folder).length) rmdirSync(folder)
 }
 
 export const hubSecrets = home => hubStore(home).accounts().flatMap(account => secretsOf(account ?? {}))
@@ -104,6 +127,11 @@ export function hubStore(home) {
       }
     },
     live,
+    exists: () => OWN_FILES.some(([name, names]) => filesIn(join(folder, name), names).length),
+    remove() {
+      for (const [name, names] of OWN_FILES) removeFiles(join(folder, name), names)
+      for (const [name] of OWN_FILES.toReversed()) removeEmpty(join(folder, name))
+    },
     setLive: ({ pid, started, start, address, stuck, before }) => write('live.json', { pid, started, start, address, stuck, before: before?.map(one => ({ pid: one.pid, started: one.started, start: one.start, stuck: one.stuck })) }),
     clearLive: () => live()?.pid === process.pid && rmSync(path('live.json'), { force: true }),
     leftBehind() {

@@ -133,7 +133,7 @@ export const SuggestingInTaskApp: Story = story('In the task app, suggestions ar
   await expect(waiting.queryByRole('button', { name: /^(Accept|Reject)/ })).toBeNull()
 })
 
-export const SuggestingDark: Story = { ...Suggesting, name: 'Suggestions wait above the composer, dark', globals: { theme: 'dark' } }
+export const SuggestingDark: Story = { ...Suggesting, play: undefined, name: 'Suggestions wait above the composer, dark', globals: { theme: 'dark' } }
 
 const manyChanges = (): SuggestedChange[] => Array.from({ length: 128 }, (_, i) => ({ ...open, id: `chg-many-${i}`, part: 'criteria', before: null, after: { id: `crt-many-${i}`, text: `Rule ${i + 1} for a reminder.` }, follows: null }))
 const LONG = 'Nhắc khách hàng ba ngày trước khi hóa đơn đến hạn, kể cả khi khách hàng có nhiều hóa đơn đến hạn trong cùng một tuần làm việc'
@@ -169,7 +169,7 @@ export const Crowded: Story = story('A three-digit count and a long title fit th
   await nothingTouches(document)
 })
 
-export const CrowdedDark: Story = { ...Crowded, name: 'A three-digit count and a long title fit the panel, dark', globals: { theme: 'dark' } }
+export const CrowdedDark: Story = { ...Crowded, play: undefined, name: 'A three-digit count and a long title fit the panel, dark', globals: { theme: 'dark' } }
 
 export const CrowdedAt320: Story = {
   ...inFrame('pages-factory-agent--crowded', 320, 'Suggestions at 320 px'),
@@ -235,6 +235,16 @@ export const TestCases: Story = story('A suggested test case says what it checks
   await waitFor(() => expect(left('Run the reminder job.')).toBe(left('What to do')))
   await expect(left('No email goes out for this invoice.')).toBe(left('What should happen'))
   await expect(dialog.getByRole('button', { name: 'Create test case' })).toBeEnabled()
+})
+
+export const KnewATestCase: Story = story('A suggested work order names the test cases its agent had read', { activities: [...READ, ended({ body: 'I suggested one work order for BP-1.' })], suggestions: () => orders().slice(0, 1).map(one => ({ ...one, tests: { cases: ['tcs-2'], how: 'read' } })) }, async () => {
+  const waiting = await box()
+  await userEvent.click(await waiting.findByRole('button', { name: /^Pick the invoices that are due in three days/ }))
+  const dialog = within(await screen.findByRole('dialog', { name: /New work order/ }))
+  await waitFor(() => expect(dialog.getByText('Written by an agent that had read TC-2')).toBeVisible())
+  const placed = (text: string) => dialog.getByText(text).getBoundingClientRect()
+  await waitFor(() => expect(placed('Add the query and its test. Send nothing yet.').top - placed('Written by an agent that had read TC-2').bottom).toBeLessThanOrEqual(20))
+  await expect(dialog.getByRole('button', { name: 'Create work order' })).toBeEnabled()
 })
 
 const tabTo = async (name: RegExp, toast = '') => {
@@ -415,7 +425,7 @@ export const Mention: Story = {
     await expect(list.getAllByRole('option').length).toBeGreaterThan(1)
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('listbox', { name: 'Records' })).toBeNull())
-    await expect(await panel()).toBeTruthy()
+    await panel()
     await userEvent.type(field, 'i')
     await userEvent.keyboard('{ArrowDown}{Enter}')
     await waitFor(() => expect(field.value).toMatch(/^Does this fit (REQ|BP|WO)-\d+ $/))

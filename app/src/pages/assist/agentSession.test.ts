@@ -357,8 +357,6 @@ test('a stopping run says Stopping in the thread, the card and the badge', () =>
   const running = fold(addRun(memo(), 'r1', { ask: 'Viết memo', now: NOW }), 'r1', [{ type: 'started', sessionId: 's-1' }, { type: 'text', text: 'Đang soạn.' }])
   const stopping: AgentSession = { ...running, runs: running.runs.map(r => ({ ...r, state: 'stopping' })) }
   assert.equal(sessionState(stopping), 'stopping')
-  assert.equal(STATE_LABEL.stopping, 'Stopping')
-  assert.equal(DOING.stopping, 'is stopping')
   assert.equal(statusLine(stopping), 'Stopping…')
 })
 

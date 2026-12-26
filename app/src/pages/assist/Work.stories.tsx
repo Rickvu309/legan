@@ -326,12 +326,13 @@ export const WorkNewChatInView: Story = {
       expect(box.top).toBeGreaterThanOrEqual(view.top + fade('::before') - 1)
       expect(box.bottom).toBeLessThanOrEqual(view.bottom - fade('::after') + 1)
     })
+    await settled(list, { subtree: true })
     list.scrollTop = 0
-    const last = [...list.querySelectorAll('.wsess-item:not(.faded) .wsess-item-link')].at(-1)!
-    await expect(last.getBoundingClientRect().top).toBeGreaterThan(list.getBoundingClientRect().bottom)
-    navigate('/workbench/' + last.getAttribute('href')!.split('/workbench/')[1])
+    const low = [...list.querySelectorAll('.wsess-item:not(.faded) .wsess-item-link')].at(-2)!
+    await expect(low.getBoundingClientRect().top).toBeGreaterThan(list.getBoundingClientRect().bottom)
+    navigate('/workbench/' + low.getAttribute('href')!.split('/workbench/')[1])
     await waitFor(() => {
-      const box = last.closest('.wsess-item')!.getBoundingClientRect(), view = list.getBoundingClientRect()
+      const box = low.closest('.wsess-item')!.getBoundingClientRect(), view = list.getBoundingClientRect()
       expect(box.bottom).toBeLessThanOrEqual(view.bottom - fade('::after') + 1)
       expect(box.top).toBeGreaterThanOrEqual(view.top)
     })

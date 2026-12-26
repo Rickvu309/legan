@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { newRequestId } from '../../app/src/lib/remote/index.ts'
-import { browser, cleanEnv } from '../acceptance.mjs'
+import { browser } from '../acceptance.mjs'
+import { cleanEnv } from '../acceptance/clean-env.mjs'
 import { LimitReached, MARGIN, writeWhole } from './ledger.mjs'
 import { holdFor } from './nightly.mjs'
 import { agentCommand, freePort, mailbox, serverProcess, startPostgres, startTelegram } from '../acceptance/local.mjs'
@@ -76,7 +77,7 @@ export async function startStack({ code, agent = 'claude', engine = 'new', claud
       writeFileSync(capped, `#!/bin/sh\nif [ "$1" = "--version" ] || [ ! -f "${work}/budget" ]; then exec "${realClaude}" "$@"; fi\nexec "${realClaude}" "$@" --max-budget-usd "$(cat "${work}/budget")"\n`, { mode: 0o755 })
       const shim = agentCommand(work, agent === 'claude' ? capped : realClaude)
       const runnerHome = join(work, 'runner-home')
-      const env = { ...cleanEnv(), LEGAN_HOME: runnerHome, LEGAN_CLAUDE: shim.path, LEGAN_CODEX: realCodex || join(work, 'no-codex'), ACCEPTANCE_AGENT_CALLS: shim.calls, ACCEPTANCE_REAL_CLAUDE: shim.realClaude }
+      const env = { ...cleanEnv(process.env, { real: true }), LEGAN_HOME: runnerHome, LEGAN_CLAUDE: shim.path, LEGAN_CODEX: realCodex || join(work, 'no-codex'), ACCEPTANCE_AGENT_CALLS: shim.calls, ACCEPTANCE_REAL_CLAUDE: shim.realClaude }
       const cli = join(root, 'runner/cli.mjs')
       const pairing = await b.api.machines.pairingCode()
       const pair = spawnSync(process.execPath, [cli, 'pair', pairing.code, '--server', server.url, '--name', 'Studio computer'], { env, encoding: 'utf8' })

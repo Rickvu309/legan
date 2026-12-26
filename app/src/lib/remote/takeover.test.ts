@@ -76,6 +76,9 @@ function seenLate(box: Storage, ms: number) {
   }
 }
 
+const PAGE_GLOBALS = ['window', 'globalThis', 'document', 'localStorage', 'location', 'setTimeout', 'navigator', 'indexedDB', 'parent', 'Date', 'addEventListener']
+const openPage = vm.compileFunction(page, PAGE_GLOBALS, { parsingContext: vm.createContext({}) })
+
 function keptPage(storage: Storage, { held = [], from = NEW, at = OLD, locks = true, tags = {}, request }: { held?: string[]; from?: string; at?: string; locks?: boolean; tags?: Record<string, string>; request?: Request } = {}) {
   let hear: (event: unknown) => Promise<void> = async () => {}
   let wrote: (event: unknown) => void = () => {}
@@ -85,11 +88,11 @@ function keptPage(storage: Storage, { held = [], from = NEW, at = OLD, locks = t
   let cleared = 0
   const parent = { postMessage: (message: Saved, to: string) => said.push({ message, to }) }
   const url = new URL(at)
-  const db = { transaction: () => { const work: Saved = { objectStore: () => ({ clear: () => setTimeout(() => { cleared++; (work['oncomplete'] as () => void)() }) }) }; return work }, close() {} }
+  const db = { transaction: () => { const work: Saved = { objectStore: () => ({ clear: () => globalThis.setImmediate(() => { cleared++; (work['oncomplete'] as () => void)() }) }) }; return work }, close() {} }
   const indexedDB = { open: () => { const asked: Saved = { result: db }; queueMicrotask(() => (asked['onsuccess'] as () => void)()); return asked } }
   const document = { querySelector: (selector: string) => { const content = tags[/name="([^"]+)"/.exec(selector)![1]!]; return content ? { content } : null } }
   const context = { document, localStorage: storage, location: { host: url.host, protocol: url.protocol }, setTimeout: (fn: () => void, ms = 0) => { if (ms < 1000) setTimeout(fn, ms); else later.push(fn) }, navigator: locks ? { locks: { query: async () => ({ held: held.map(name => ({ name })) }), request } } : {}, indexedDB, parent, Date: { now: () => now }, addEventListener: (type: string, fn: typeof hear) => { if (type === 'storage') wrote = fn; else hear = fn } }
-  vm.runInNewContext(`var window = globalThis;${page}`, context)
+  openPage(...PAGE_GLOBALS.map(name => (name === 'window' || name === 'globalThis' ? context : context[name as keyof typeof context])))
   now = 1e6
   const pass = async (ms: number) => {
     now += ms

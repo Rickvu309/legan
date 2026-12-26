@@ -95,7 +95,7 @@ test('a live start that meets the limit is never sent twice: with no run to show
       RUN,
       DOWNLOAD,
     ])
-    const r = await s.live([])
+    const r = await s.live([], { limits: { pause: async () => {}, jitter: () => 0 }, pace: { pause: async () => {} } })
     assert.equal(r.code, 3, r.text)
     assert.equal(s.ghCalls().filter(c => c.includes('POST')).length, 1)
     const request = s.ghCalls().find(c => c.includes('POST')).find(a => a.startsWith('inputs[request]=')).split('=')[1]
@@ -109,7 +109,7 @@ test('every unsure end after a live start names the request: a first wait past t
     [LIMITED('api -X POST repos/{owner}/{repo}/actions/workflows/live.yml/dispatches', 2), { args: 'api repos/{owner}/{repo}/actions/workflows/live.yml/runs', stdout: '<html>not json' }],
   ]) {
     const s = setup([...rules, RUN, DOWNLOAD])
-    const r = await s.live([])
+    const r = await s.live([], { limits: { pause: async () => {}, jitter: () => 0 }, pace: { pause: async () => {} } })
     assert.equal(r.code, 3, r.text)
     assert.equal(s.ghCalls().filter(c => c.includes('POST')).length, 1)
     const request = s.ghCalls().find(c => c.includes('POST')).find(a => a.startsWith('inputs[request]=')).split('=')[1]

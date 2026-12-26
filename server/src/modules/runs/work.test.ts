@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId, FileId, MachineId } from '../../platform/index.ts'
 import type { WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
-import { LATEST_RUNNER_VERSION, setPollHold, type RunSpec } from '../machines/index.ts'
+import { LATEST_RUNNER_VERSION, type RunSpec } from '../machines/index.ts'
 import type { RunView, StartInput } from './index.ts'
 import { ACCOUNT_ENDED_TOPIC, WORK_TOPIC, type AccountEnded, type WorkRunChanged } from './store.ts'
-import { saidBy } from './work.ts'
+import { hasAgent, saidBy } from './work.ts'
 import { CLAUDE, errorCode, newAccount, setup, type Setup } from './testing/setup.ts'
 
 const REPO = 'github.com/acme/app'
@@ -469,20 +469,17 @@ test('a stop ends the build’s use of its account at once, also when its comput
 
 test('a build handed to a poll the computer has already given up reaches the poll it holds now, at once', async () => {
   const s = await bench()
-  setPollHold(s.platform, 6000)
   for (let attempt = 1; attempt <= 6; attempt++) {
-    const givenUp = s.claim(s.laptop.token)
-    await new Promise(resolve => setTimeout(resolve, 150))
+    const givenUp = await s.heldPoll(6000, s.laptop.token, [], [CLAUDE], BUILDER)
     s.platform.clock.advance(1000)
-    const held = s.claim(s.laptop.token)
-    await new Promise(resolve => setTimeout(resolve, 150))
+    const held = await s.heldPoll(6000, s.laptop.token, [], [CLAUDE], BUILDER)
     const began = Date.now()
     const run = await s.start(work(s.laptop.machineId, attempt))
-    const spec = only(await held)
+    const spec = only((await held.commands).flatMap(c => (c.type === 'run' ? [c.run] : [])))
     assert.ok(Date.now() - began < 3000)
     assert.equal(spec.id, run.id)
     assert.equal((await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'failed', error: 'x' }])).status, 200)
-    await givenUp
+    await givenUp.commands
   }
 })
 
@@ -543,7 +540,7 @@ test('a build takes no text from someone else with an answer, and the question s
   const run = await s.start(work(s.laptop.machineId))
   const spec = only(await s.claim(s.laptop.token))
   await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: 'Which zone?' }])
-  await assert.rejects(s.runs.answer(s.accountId, run.id, { text: 'In UTC.', quoted: [[0, 7]] }), { code: 'build_takes_no_quotes' })
+  await assert.rejects(s.runs.answer(s.accountId, run.id, { text: 'In UTC.', quoted: [[0, 7]], answer: [0, 7] }), { code: 'build_takes_no_quotes' })
   assert.equal(await s.state(run), 'waiting_input')
   assert.equal((await s.runs.answer(s.accountId, run.id, { text: 'In UTC.', quoted: [] })).message, 'In UTC.')
 })
@@ -579,4 +576,9 @@ test('a run keeps the agent’s list beside its evidence, and a list it can’t 
     const kept = await s.runs.get(s.accountId, run.id)
     assert.deepEqual([kept?.state, kept?.evidence, kept?.said], ['done', facts, i ? null : said])
   }
+})
+
+test('an agent works in a build and in a test, and in no delivery and no try of the checks', () => {
+  assert.deepEqual([build(), deliver, { action: 'checks', order: null, key: null, attempt: null, repository: 'github.com/a/b', commit: null, install: true, online: true } as const, null].map(hasAgent), [true, false, false, false])
+  assert.equal(hasAgent({ action: 'test', order: 'o', key: 'WO-1', attempt: 1, testRun: 't', repository: 'github.com/a/b', commit: 'a'.repeat(40), cases: ['c'], account: 'x', proxy: null }), true)
 })

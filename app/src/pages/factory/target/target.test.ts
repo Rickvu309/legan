@@ -33,6 +33,10 @@ test('what the server refuses is refused here, in the person’s words, with the
   assert.equal(says(block('machine_offline', 'account'))[0], 'account_unknown')
   assert.equal(says(block('machine_paused', 'account'))[0], 'account_paused')
   assert.equal(says(block('sandbox_unavailable', 'account'))[0], 'account_sandbox')
+  assert.equal(says(block('runner_outdated', 'account'))[0], 'account_runner')
+  assert.equal(says(block('runner_outdated', 'computer'))[0], 'runner_outdated')
+  assert.deepEqual(says(block('account_folder', 'account')), ['account_folder', 'Claude Code on Workstation keeps its settings in a folder that also holds other files, so Legan doesn’t use it there.'])
+  for (const [about, name] of [['computer', 'Studio Mac'], ['account', 'Workstation']] as const) assert.equal(says(block('computer_folder', about))[1], `A folder setting on ${name} names a folder that also holds other files, so Legan starts nothing there.`)
   assert.deepEqual(says(block('repo_missing', 'computer', 'The folder is gone from this computer.')), ['repo_problem', 'acme/app on Studio Mac can’t be used. The folder is gone from this computer.'])
   assert.equal(says(block('timed_out', 'computer'))[1], 'The server’s words.')
 })
@@ -45,6 +49,19 @@ test('every command can be pasted as it is, and a sandbox that can’t start lea
   assert.equal(fix('account_signed_out', 'account').command, '~/.legan/bin/legan account login claude')
   assert.equal(fix('account_signed_out', 'account', 'Windows 11').command, '& "$env:USERPROFILE\\.legan\\bin\\legan.cmd" account login claude')
   for (const about of ['computer', 'account'] as const) assert.deepEqual(fix('sandbox_unavailable', about, 'Ubuntu 24.04').action, { does: 'open_computers', label: 'How to fix', at: 'commands' })
+  for (const [reason, at] of [['account_folder', 'folder:codex'], ['computer_folder', 'folder']] as const) assert.deepEqual(explainBlock(block(reason, 'account').block, { ...names, agent: 'codex' }).fix, { text: 'Settings shows which folder to change.', action: { does: 'open_computers', label: 'How to fix', at } }, 'the row of the agent that names the folder')
+})
+
+test('on a computer with both programs, a block on an account leads to the row of its own program', () => {
+  const both = { computers: [studio], accounts: [account('a-claude', 'studio'), { ...account('a-codex', 'studio'), agent: 'codex' as const }] }
+  for (const [reason, part] of [['account_folder', 'folder'], ['account_signed_out', 'account'], ['account_expired', 'account'], ['account_changed', 'account'], ['account_disconnected', 'account']] as const) {
+    const stopped = block(reason, 'account')
+    const from = facts({ computers: [{ id: 'studio', ...FINE, accounts: { 'a-claude': stopped, 'a-codex': stopped } }], accounts: { 'a-claude': stopped, 'a-codex': stopped } }, both)
+    for (const [agent, label] of [['claude', 'Claude Code'], ['codex', 'Codex']] as const) {
+      const { blocked } = readTarget(from, REPO, choose('studio', `a-${agent}`))
+      assert.deepEqual([blocked?.reason, blocked?.fix.action?.at, blocked?.says.includes(label)], [reason, `${part}:${agent}`, true], `${reason}, ${agent}`)
+    }
+  }
 })
 
 test('nothing counts as ready before the server answered, or after it could not be asked', () => {

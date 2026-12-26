@@ -4,8 +4,8 @@ import { Menu, Tag, usePopover } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { useRecords } from '../kit/useEdits.ts'
-import { RESULT, TEXT_CHANGED } from './marks.tsx'
-import { countsAs, coverageOf, type Coverage } from './model.ts'
+import { RESULT, TEXT_CHANGED, TO_CONFIRM } from './marks.tsx'
+import { awaitsConfirm, countsAs, coverageOf, type Coverage } from './model.ts'
 import { openNewTestCase } from './NewTestCase.tsx'
 import { useLast } from './store.ts'
 
@@ -32,7 +32,7 @@ export function CriterionTests({ requirement, criterion, coverage }: CriterionTe
         <Menu anchor={menu.anchor} onClose={menu.close} align="end" width={340} label="Test cases" items={[
           ...coverage.cases.map(({ testCase, last }) => {
             const found = RESULT[countsAs(last)]
-            return { id: testCase.id, label: testCase.title, icon: found.icon, trail: last.changed ? TEXT_CHANGED : found.label, onSelect: () => navigate(recordPath('testCase', testCase.key)) }
+            return { id: testCase.id, label: testCase.title, icon: found.icon, trail: awaitsConfirm(last) ? TO_CONFIRM : last.changed ? TEXT_CHANGED : found.label, onSelect: () => navigate(recordPath('testCase', testCase.key)) }
           }),
           { separator: true },
           { id: 'new', label: 'New test case…', icon: 'plus', onSelect: write },

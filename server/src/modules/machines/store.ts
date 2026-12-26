@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto'
 import type { Computer as SharedComputer } from '../../../../shared/index.ts'
-import { HttpError, newId, type AccountId, type MachineId, type Platform, type Tx } from '../../platform/index.ts'
+import { HttpError, newId, type AccountId, type MachineId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import days from './days.json' with { type: 'json' }
 import { installCommands, type InstallCommands } from './install.ts'
 import { COMPUTER_COLUMNS, shownComputer, type ComputerRow, type Mirror, type Shown } from './mirror.ts'
@@ -44,8 +44,8 @@ export type Store = {
   pair(client: string, input: PairInput, onRevoked: (machineId: MachineId) => void): Promise<{ token: string; machineId: MachineId; sameAccount: boolean }>
   byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; name: string } | null>
   heartbeat(machineId: MachineId, report: Report): Promise<boolean>
-  list(accountId: AccountId): Promise<Computer[]>
-  get(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
+  list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
+  get(accountId: AccountId, machineId: MachineId, q?: Queryable): Promise<Computer | null>
   revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
   askToLook(accountId: AccountId, machineId: MachineId): Promise<boolean>
@@ -158,16 +158,16 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       })
     },
 
-    async list(accountId: AccountId): Promise<Computer[]> {
-      const { rows } = await db.query<ListedRow>(
+    async list(accountId: AccountId, q: Queryable = db): Promise<Computer[]> {
+      const { rows } = await q.query<ListedRow>(
         `select ${COLUMNS} from machines_computers where account_id = $1 and revoked_at is null order by created_at, id`,
         [accountId],
       )
       return rows.map(toComputer)
     },
 
-    async get(accountId: AccountId, machineId: MachineId): Promise<Computer | null> {
-      const { rows } = await db.query<ListedRow>(
+    async get(accountId: AccountId, machineId: MachineId, q: Queryable = db): Promise<Computer | null> {
+      const { rows } = await q.query<ListedRow>(
         `select ${COLUMNS} from machines_computers where account_id = $1 and id = $2 and revoked_at is null`,
         [accountId, machineId],
       )

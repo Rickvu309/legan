@@ -312,9 +312,7 @@ test('text from the other address is in the app before it draws, and signing in 
   t.after(() => clientOf(started).stop())
   assert.deepEqual(getState().composerDrafts, { 'comment:ENG-1': 'typed there' })
   assert.deepEqual(asked.map(({ type }) => type), ['list'])
-  await new Promise(resolve => setTimeout(resolve, 1000))
-  assert.deepEqual(asked.map(({ type }) => type), ['list', 'confirm'])
-  assert.equal(storage.getItem('legan.left.acct_1'), null)
+  await becomes(() => [asked.map(({ type }) => type), storage.getItem('legan.left.acct_1')], [['list', 'confirm'], null], { stays: 500 })
 })
 
 test('an address that never answers holds up neither the start nor logging out', async t => {
@@ -344,14 +342,13 @@ test('text still at the other address counts in the question before logging out'
   const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, storage, handover })
   t.after(() => clientOf(started).stop())
   const done = signOut()
-  await new Promise(resolve => setTimeout(resolve, 100))
-  assert.deepEqual(getState().leaving?.left.map(({ collection }) => collection).sort(), ['messages', 'other-address'])
+  await becomes(() => getState().leaving?.left.map(({ collection }) => collection).sort(), ['messages', 'other-address'])
   assert.ok(!asked.some(({ type }) => type === 'forget'))
   void signOut('stay')
   assert.equal(await done, false)
 })
 
-for (const key of ['factory:edit:requirements:r-1', 'factory:review:a-1']) test(`a second text for the same place comes over as soon as the first is saved, ${key}`, async t => {
+for (const key of ['factory:edit:requirements:r-1']) test(`a second text for the same place comes over as soon as the first is saved, ${key}`, async t => {
   fresh()
   const server = backend()
   const { handover } = otherAddress([draftAt(key, '{"title":"second"}')])
@@ -360,8 +357,7 @@ for (const key of ['factory:edit:requirements:r-1', 'factory:review:a-1']) test(
   t.after(() => clientOf(started).stop())
   assert.deepEqual(getState().composerDrafts, { [key]: '{"title":"first"}' })
   update({ composerDrafts: {} })
-  await new Promise(resolve => setTimeout(resolve, 600))
-  assert.deepEqual(getState().composerDrafts, { [key]: '{"title":"second"}' })
+  await becomes(() => getState().composerDrafts, { [key]: '{"title":"second"}' }, { stays: 400 })
 })
 
 test('drafts typed before a reload come back for the same account, and Log out removes them', async t => {
@@ -374,12 +370,10 @@ test('drafts typed before a reload come back for the same account, and Log out r
   t.after(() => clientOf(started).stop())
   assert.deepEqual(getState().composerDrafts, { 'comment:ENG-1': 'Ship it' })
   update(s => ({ composerDrafts: { ...s.composerDrafts, work: 'Plan the launch' } }))
-  await seen('the new draft on the device', () => mineIn(storage)?.['work'] === 'Plan the launch')
-  assert.deepEqual(mineIn(storage), { 'comment:ENG-1': 'Ship it', work: 'Plan the launch' })
+  await becomes(() => mineIn(storage), { 'comment:ENG-1': 'Ship it', work: 'Plan the launch' })
   update(s => ({ composerDrafts: { ...s.composerDrafts, work: 'Plan the launch, typed late' } }))
   const done = signOut()
-  await seen('the question about the drafts', () => getState().leaving?.state === 'asking')
-  assert.deepEqual([getState().leaving?.state, left], ['asking', []])
+  await becomes(() => [getState().leaving?.state, left], ['asking', []])
   void signOut('lose')
   assert.equal(await done, true)
   const texts = () => textKeys(storage)
@@ -513,18 +507,15 @@ test('saveWorkspace changes the slug on the server, then the store and the addre
   clientOf(result).stop()
 })
 
-const settled = () => new Promise(resolve => setTimeout(resolve, 50))
-
 test('after start, every request the page makes names the account it was opened for, the stream address included', async () => {
   fresh()
   const server = backend({ patch: body => response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: { ...LINH, ...body } }) })
   const before = clientOf(await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {} }))
   const opened = server.calls.length
   update(s => ({ projects: [...s.projects, { id: 'p-named', name: 'Named' } as Project] }))
-  await settled()
+  await becomes(() => server.calls.slice(opened).some(c => c.url === '/api/sync/mutations'), true)
   await saveWorkspace({ name: 'Linh Law' })
   const later = server.calls.slice(opened)
-  assert.ok(later.some(c => c.url === '/api/sync/mutations'))
   assert.ok(later.some(c => c.url === '/api/auth/workspace'))
   assert.deepEqual(later.filter(c => c.account !== 'acct_1'), [])
   assert.deepEqual(server.sources.map(source => new URL(source.url, 'https://legan.app').searchParams.get('account')), ['acct_1'])
@@ -553,8 +544,7 @@ test('a write the server answers 401 for, as it does when the browser session be
   const left: string[] = []
   const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(path) })
   update(s => ({ projects: [...s.projects, { id: 'p-stale', name: 'Stale' } as Project] }))
-  await settled()
-  assert.deepEqual(left, ['/login?next=%2Flinh-law'])
+  await becomes(() => left, ['/login?next=%2Flinh-law'], { stays: 600 })
   assert.equal(clientOf(result).status, 'stopped')
 })
 
@@ -569,8 +559,7 @@ for (const loggedOut of [false, true]) test(`a page that notices that its sessio
   }
   await startRemote({ fetch, EventSource: server.EventSource, leave: path => left.push(path), storage, here: at('/linh-law/issue/ENG-1?tab=a').here })
   update(s => ({ projects: [...s.projects, { id: 'p-stale', name: 'Stale' } as Project] }))
-  await new Promise(resolve => setTimeout(resolve, 700))
-  assert.deepEqual(left, [loggedOut ? LOGIN : '/login?next=%2Flinh-law%2Fissue%2FENG-1%3Ftab%3Da'])
+  await becomes(() => left, [loggedOut ? LOGIN : '/login?next=%2Flinh-law%2Fissue%2FENG-1%3Ftab%3Da'], { stays: 600 })
 })
 
 const TYPED = ['typed before the reload']
@@ -625,7 +614,7 @@ test('Log out and lose them leaves no text on the device and sends none later, a
   let savesAtLeaving = -1
   const { saves, storage } = await reloadedWithEdit(t, BASE, { status: 503, leave: () => { savesAtLeaving = saves.length; for (const hide of hides) hide() } })
   const done = signOut()
-  await seen('a save of the text, and the question about it', () => saves.length > 0 && getState().leaving?.left[0]?.id === 'd')
+  await becomes(() => ({ aSaveWasSent: saves.length > 0, askedAbout: getState().leaving?.left[0]?.id }), { aSaveWasSent: true, askedAbout: 'd' })
   void signOut('lose')
   assert.equal(await done, true)
   await new Promise(resolve => setTimeout(resolve, 1300))
@@ -701,11 +690,8 @@ test('text typed before a reload comes back by itself a second later, then saves
   const { saves, events, shown } = await reloadedWithEdit(t, BASE)
   await new Promise(resolve => setTimeout(resolve, 700))
   assert.deepEqual([shown(), saves.length, events], [BASE, 0, []])
-  await seen('the text back on the page', () => events.length > 0)
-  assert.deepEqual([shown(), events], [TYPED, ['restored']])
-  await seen('the save', () => saves.length > 0)
-  await new Promise(resolve => setTimeout(resolve, 200))
-  assert.deepEqual(saves.map(save => save['body']), [TYPED])
+  await becomes(() => [shown(), events], [TYPED, ['restored']], { stays: 300 })
+  await becomes(() => saves.map(save => save['body']), [TYPED], { stays: 500 })
 })
 
 test('a document flushed right after a reload keeps newer text on the server and puts the typed text aside as a version', async t => {
@@ -732,12 +718,10 @@ test('a stop still on its way is answered before Log out ends the session, and o
   t.after(() => clientOf(result).stop())
   const refused = api().runs.stop('run-1').catch(() => {})
   const first = signOut()
-  await wait(200)
-  assert.deepEqual([ended(), getState().leaving?.left], [false, [{ collection: 'stops', id: 'run-1', stuck: false }]])
+  await becomes(() => [ended(), getState().leaving?.left], [false, [{ collection: 'stops', id: 'run-1', stuck: false }]])
   answers.shift()!(503)
   await refused
-  await wait(100)
-  assert.deepEqual([ended(), getState().leaving?.state], [false, 'asking'])
+  await becomes(() => [ended(), getState().leaving?.state], [false, 'asking'])
   void signOut('stay')
   assert.equal(await first, false)
   const stopping = api().runs.stop('run-1')
@@ -839,8 +823,7 @@ test('when only document saves cannot get through, losing the text still logs ou
   const page = await openPage(t, async () => { throw new TypeError('Failed to fetch') })
   page.write('d', 'typed')
   const done = signOut()
-  await soon(300)
-  assert.deepEqual([getState().leaving?.state, getState().leaving?.reachable, page.names()], ['saving', false, ['documents/d']])
+  await becomes(() => [getState().leaving?.state, getState().leaving?.reachable, page.names()], ['saving', false, ['documents/d']])
   void signOut('lose')
   assert.equal(await done, true)
   assert.deepEqual([page.left, namesIn(page.storage)], [[LOGOUT], ['legan.left.acct_1']])
@@ -856,8 +839,7 @@ test('when the sign-out itself cannot reach the server, the person stays with ev
   const done = signOut()
   await soon(300)
   void signOut('lose')
-  await soon()
-  assert.deepEqual([getState().leaving?.state, page.left, page.told()], ['offline', [], 0])
+  await becomes(() => [getState().leaving?.state, page.left, page.told()], ['offline', [], 0])
   void signOut('stay')
   assert.equal(await done, false)
   assert.deepEqual((getState().documents.find(d => d.id === 'd') as unknown as { body: unknown }).body, ['typed'])
@@ -899,8 +881,7 @@ test('a document edited while Log out is waiting joins the list and is saved', a
   const done = signOut()
   await soon(300)
   assert.doesNotThrow(() => page.write('e', 'typed while it waits'))
-  await soon(50)
-  assert.deepEqual(page.names()?.sort(), ['documents/d', 'documents/e'])
+  await becomes(() => page.names()?.sort(), ['documents/d', 'documents/e'])
   through = true
   for (let i = 0; i < 200 && saves.length < 2; i++) await soon(20)
   void signOut('stay')
@@ -914,12 +895,10 @@ test('text on a deck slide counts until the server has it, and one it could not 
   const edit = { kind: 'text', node: 'n', was: 'a', text: 'b' } as const
   const saving = api().documents.editSlide('d', edit, { requestId: 'slide-1' }).catch(() => {})
   const done = signOut()
-  await soon()
-  assert.deepEqual([page.signOuts.length, page.names()], [0, ['documents/d']])
+  await becomes(() => [page.signOuts.length, page.names()], [0, ['documents/d']])
   answers[0]!(response(503))
   await saving
-  await soon(50)
-  assert.deepEqual([page.signOuts.length, getState().leaving?.state, page.names()], [0, 'asking', ['documents/d stuck']])
+  await becomes(() => [page.signOuts.length, getState().leaving?.state, page.names()], [0, 'asking', ['documents/d stuck']])
   void signOut('stay')
   assert.equal(await done, false)
 })
@@ -933,8 +912,7 @@ test('text and messages that another tab left on the device are asked about, and
   page.storage.setItem('legan.drafts.documents.acct_1', JSON.stringify({ d: entry('from the other tab'), e: entry('as saved') }))
   page.storage.setItem('legan.drafts.acct_1', JSON.stringify({ composerDrafts: { work: 'typed in the other tab' } }))
   const done = signOut()
-  await soon()
-  assert.deepEqual([page.signOuts.length, getState().leaving?.state, page.names()?.sort()], [0, 'asking', ['documents/d stuck', 'unsent/work stuck']])
+  await becomes(() => [page.signOuts.length, getState().leaving?.state, page.names()?.sort()], [0, 'asking', ['documents/d stuck', 'unsent/work stuck']])
   void signOut('stay')
   assert.equal(await done, false)
 })
@@ -963,8 +941,7 @@ test('when the answer to the sign-out is lost, hearing later that the session is
     const done = signOut()
     await soon(300)
     void signOut('lose')
-    await soon()
-    assert.equal(getState().leaving?.state, 'offline')
+    await becomes(() => getState().leaving?.state, 'offline')
     page.storage.setItem('legan.drafts.acct_1', '{"composerDrafts":{"work":"typed"}}')
     if (ok) void signOut('stay')
     await soon(10)
@@ -983,8 +960,7 @@ test('text this tab is still saving is not taken for another tab’s', async t =
   await soon()
   page.storage.setItem('legan.drafts.documents.acct_1', JSON.stringify({ d: { requestId: 'mine', baseRev: 4, content: { body: ['typed'] }, base: null, at: 1 } }))
   const done = signOut()
-  await soon(300)
-  assert.deepEqual([getState().leaving?.state, page.names()], ['saving', ['documents/d']])
+  await becomes(() => [getState().leaving?.state, page.names()], ['saving', ['documents/d']], { stays: 300 })
   void signOut('stay')
   await done
 })
@@ -995,8 +971,7 @@ test('text from before a reload that is still not saved is asked about, also whe
     const page = await openPage(t, async () => response(503), { entries: { 'legan.drafts.documents.acct_1': JSON.stringify({ d: entry }) } })
     if (pressed) void flushDocument('d').catch(() => {})
     const done = signOut()
-    await soon(400)
-    assert.deepEqual([page.signOuts.length, page.names()], [0, ['documents/d']])
+    await becomes(() => [page.signOuts.length, page.names()], [0, ['documents/d']], { stays: 300 })
     void signOut('stay')
     assert.equal(await done, false)
   }

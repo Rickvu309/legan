@@ -28,8 +28,8 @@ export class ProxyFailure extends Error {
 }
 
 const KNOWN = new Set([
-  'proxy_unreachable', 'proxy_off', 'proxy_version', 'proxy_busy', 'proxy_cut', 'grant_refused', 'account_expired', 'account_signed_out', 'account_changed', 'account_disconnected',
-  'machine_revoked', 'machine_offline', 'machine_paused', 'agent_missing', 'agent_outdated', 'agent_signed_out', 'sandbox_unavailable', 'tree_too_large', 'patch_refused', 'change_holds_key', 'timed_out',
+  'proxy_unreachable', 'proxy_off', 'proxy_version', 'proxy_busy', 'proxy_cut', 'grant_refused', 'account_expired', 'account_signed_out', 'account_changed', 'account_disconnected', 'account_folder',
+  'machine_revoked', 'machine_offline', 'machine_paused', 'runner_outdated', 'agent_missing', 'agent_outdated', 'agent_signed_out', 'sandbox_unavailable', 'tree_too_large', 'patch_refused', 'change_holds_key', 'timed_out',
 ])
 
 export const plain = (text, length = 1000, secrets = []) => redact(String(text ?? ''), secrets).replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim().slice(0, length)

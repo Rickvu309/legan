@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test } from 'node:test'
-import { TEST_FACTORY_ORIGIN as FACTORY, TEST_SITE_ORIGIN as HUB, TEST_TASK_ORIGIN as TASK, testApp } from '../../platform/testing/index.ts'
+import { TEST_FACTORY_ORIGIN as FACTORY, TEST_SITE_ORIGIN as HUB, TEST_TASK_ORIGIN as TASK, testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { safeNext } from './handover.ts'
 import { identity } from './index.ts'
 
@@ -28,8 +28,8 @@ const fallback = (origin: string, next: string | null = NEXT) => withNext(`${ori
 const hubLogin = (app = 'task', next: string | null = NEXT) => withNext(`${HUB}/login?app=${app}`, next)
 const secretOf = (cookie: string | undefined) => cookie?.split('.')[0] ?? ''
 
-async function setup(t: test.TestContext) {
-  const { app, platform } = await testApp([identity], { taskOrigin: TASK, factoryOrigin: FACTORY, officeOrigin: OFFICE, edgeSecret: EDGE, start: START })
+async function setup(t: test.TestContext, addresses?: TestPlatformOptions['addresses']) {
+  const { app, platform } = await testApp([identity], { taskOrigin: TASK, factoryOrigin: FACTORY, officeOrigin: OFFICE, ...(addresses && { addresses }), edgeSecret: EDGE, start: START })
   t.after(() => platform.close())
   const state: { said: string | undefined } = { said: split() }
   const later = (seconds: number) => platform.clock.advance(seconds * SECOND)
@@ -160,6 +160,15 @@ test('both addresses of a product sign in on their own: each comes back to the a
   assert.equal((await codes()).length, 2)
   assert.equal((await person.signOut(OFFICE)).status, 204)
   for (const origin of [HUB, TASK, OFFICE]) assert.equal(await person.who(origin), null)
+})
+
+test('an app is known by the name the config gives it, whatever its address is called', async t => {
+  const { browser } = await setup(t, { taskOrigin: OFFICE, apps: { task: OFFICE }, ownOrigins: [HUB, OFFICE] })
+  const person = browser()
+  assert.equal((await person.follow(begin(OFFICE))).end, hubLogin('task'))
+  await person.signIn(HUB, 'ada@example.com')
+  assert.equal((await person.follow(begin(OFFICE))).end, OFFICE + NEXT)
+  assert.equal(await person.who(OFFICE), 'ada@example.com')
 })
 
 test('an app asks legan.app and nobody else, and legan.app asks nobody', async t => {
@@ -900,10 +909,9 @@ test('in the split only a sign-in at legan.app after the switch counts, and goin
 
 test('the switch time is part of an answer from memory, in both directions', async t => {
   const stage = await setup(t)
-  const { app, platform, state, browser } = stage
+  const { platform, state, browser } = stage
   const old = await oldSession(stage, HUB)
   const change = (person: ReturnType<typeof browser>) => person.send(HUB + '/api/auth/workspace', { method: 'PATCH', headers: { origin: HUB, 'content-type': 'application/json' }, body: '{"slug":"x"}' })
-  assert.ok(app)
   assert.equal((await change(old)).status, 400)
   state.said = split(platform.clock.now().getTime())
   assert.equal((await change(old)).status, 401)
@@ -934,7 +942,7 @@ test('a lost header counts nobody once a split has been seen, and changes nothin
 
 test('a second server that shares the database gives the same answers, also when it has not heard of the switch', async t => {
   const stage = await setup(t)
-  const { platform, state } = stage
+  const { platform } = stage
   const old = await oldSession(stage, TASK)
   const { createApp } = await import('../../platform/index.ts')
   const second = createApp([identity], platform)
@@ -944,7 +952,6 @@ test('a second server that shares the database gives the same answers, also when
   for (const [said, status] of [['anywhere', 200], [undefined, 200], [since, 401], [undefined, 401], ['anywhere', 200], [since, 401]] as const) {
     assert.deepEqual([await asks(stage.app, said), await asks(second, said)], [status, status], String(said))
   }
-  assert.ok(state)
 })
 
 test('split, on, split: a new switch time asks everyone to sign in again, and a logout in the split holds after going back', async t => {

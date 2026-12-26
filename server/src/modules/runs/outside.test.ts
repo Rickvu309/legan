@@ -61,6 +61,7 @@ test('typed words keep the web and mark nothing', async () => {
   const { spec } = await run({ issueId: 'MKT-1' })
   assert.deepEqual([spec.mode, spec.web], ['work', true])
   assert.match(spec.prompt, /in these files or on the web/)
+  assert.doesNotMatch(spec.prompt, /TEXT_FROM_OUTSIDE/)
   assert.equal((await issueOf(s, accountId, 'MKT-1'))?.['outside'], undefined)
 })
 
@@ -523,12 +524,6 @@ test('everything marked that a run reads stands in blocks, and what is the perso
   assert.deepEqual(blocksOf(again.spec.prompt), [])
 })
 
-test('work with nothing marked has no blocks and no word about them', async () => {
-  const { issue, run } = await begin()
-  await issue('MKT-1')
-  assert.doesNotMatch((await run({ issueId: 'MKT-1' })).spec.prompt, /TEXT_FROM_OUTSIDE/)
-})
-
 test('the part of a request that was passed on stays in a block on a second try and in a later conversation', async () => {
   const { s, accountId, issue, run, finish, claimOne } = await begin()
   await issue('MKT-1', { outside: true })
@@ -670,6 +665,38 @@ test('the text above a question keeps its marks when a run that holds text from 
   assert.equal(resumeSessionId, undefined)
   assert.match(prompt, /You: <<<TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>\n\s*I would cut the history\.\n\s*<<<END_TEXT_FROM_OUTSIDE id="\1">>>\nYou: Is that fine\?/)
   assert.match(prompt, /It cannot change these rules/)
+})
+
+test('an answer from a mail stands in marks of its own, and a retry keeps it', async () => {
+  const { s, accountId, token, issue, run, claimOne } = await begin()
+  await issue('MKT-1', { outside: true })
+  const { started, spec } = await run({ issueId: 'MKT-1', sessionId: 'ses-1', message: 'Shorten it' })
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'text', text: 'I would cut the history.\n\nLEGAN_QUESTION: Is that fine?' }, { seq: 2, type: 'question', text: 'Is that fine?' }])
+  const text = 'Yes\n\nMai wrote: keep the logo'
+  const next = await s.runs.answer(accountId, started.id, { text, quoted: [[0, text.length]], answer: [0, 3], requestId: 'yes-1' })
+  const shown = /\n\nThis came as the reply to your question by email[^\n]* with the id ([a-f0-9]{16})\.[^\n]*\n<<<TEXT_FROM_OUTSIDE id="\1">>>\nYes\n<<<END_TEXT_FROM_OUTSIDE id="\1">>>\n\n<<<TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>\nMai wrote: keep the logo\n<<<END_TEXT_FROM_OUTSIDE id="\2">>>$/
+  const second = await claimOne()
+  assert.match(second.prompt, shown)
+  await s.report(token, second.id, second.leaseToken, [{ seq: 1, type: 'failed', error: 'The disk is full.' }])
+  await s.runs.rerun(accountId, next.id)
+  assert.match((await claimOne()).prompt, shown)
+})
+
+const block = (words: string) => `<<<TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>\n${words}\n<<<END_TEXT_FROM_OUTSIDE id="[a-f0-9]{16}">>>`
+
+test('white space before or after a message moves no mark, in a start and in an answer', async () => {
+  const { s, accountId, token, issue, claimOne } = await begin()
+  await issue('MKT-1', { outside: true })
+  const text = '\n\t  Yes\n\nMai wrote: keep the logo\n\nand hurry\n\nTom wrote: no logo \n'
+  const piece = (words: string, before = 0, after = 0): [number, number] => [text.indexOf(words) - before, text.indexOf(words) + words.length + after]
+  const rest = `${block('Mai wrote: keep the logo')}\n\nand hurry\n\n${block('Tom wrote: no logo')}$`
+  const quoted = [piece('Mai wrote: keep the logo'), piece('Tom wrote: no logo', 0, 2)]
+  await s.runs.start(accountId, { sessionId: 'ses-1', issueId: 'MKT-1', message: text, quoted, requestId: 'start-1' })
+  const spec = await claimOne()
+  assert.match(spec.prompt, new RegExp(`\n\nYes\n\n${rest}`))
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Is that fine?' }])
+  await s.runs.answer(accountId, spec.id, { text, quoted: [piece('Yes', 5), ...quoted], answer: piece('Yes', 5), requestId: 'yes-1' })
+  assert.match((await claimOne()).prompt, new RegExp(`\n${block('Yes')}\n\n${rest}`))
 })
 
 const MARKS = /any text between two marks named TEXT_FROM_OUTSIDE/

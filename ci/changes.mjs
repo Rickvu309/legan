@@ -6,6 +6,7 @@ const BROWSER_LANES = [...APP_BASE_LANES, 'cli']
 export const LANES = [...BROWSER_LANES, 'server', 'runner', 'site', 'docs', 'image', 'journeys', 'factory']
 export const OPT_IN_LANES = ['install', 'windows']
 const ALL_LANES = [...LANES, ...OPT_IN_LANES]
+export const SERVER_PARTS = 6
 export const PAGES_STORIES = '^(pages|checks)-|--docs$'
 
 const appEverything = { lanes: [...BROWSER_LANES, 'site', 'journeys'], stories: 'all' }
@@ -67,6 +68,8 @@ const ROWS = [
     selects: { lanes: ['static', 'server', 'runner', 'image', 'journeys', 'factory'], stories: null },
   },
   { name: 'factory server', match: p => /^server\/src\/modules\/(factory|runs|machines)\//.test(p), selects: { lanes: ['server', 'runner', 'image', 'journeys', 'factory'], stories: null } },
+  { name: 'the parts of the server tests', match: p => ['parts.mjs', 'seconds.json', 'test.mjs'].some(f => p === 'server/scripts/' + f), selects: { lanes: ['static', 'server', 'runner', 'image', 'journeys'], stories: null } },
+  { name: 'addresses the server accepts', match: p => p === 'server/src/platform/config.ts', selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys'], stories: null } },
   { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'runner', 'image', 'journeys'], stories: null } },
   { name: 'factory types', match: p => p === 'shared/factory.ts', selects: { lanes: ['static', 'cli-unit', 'server', 'runner', 'image', 'factory', 'install'], stories: null } },
   { name: 'shared types', match: p => p.startsWith('shared/'), selects: { lanes: ['static', 'cli-unit', 'server', 'runner', 'image'], stories: null } },
@@ -75,12 +78,16 @@ const ROWS = [
     match: p => p === 'runner/report.mjs' || p === 'runner/test/whole-report.mjs',
     selects: { lanes: ['static', 'server', 'runner', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null },
   },
+  { name: 'the test script of the runner', match: p => p === 'runner/package.json', selects: { lanes: ['static', 'server', 'runner', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null } },
+  { name: 'the parts of the install check', match: p => p === 'runner/install/check.mjs', selects: { lanes: ['static', 'server', 'runner', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null } },
   { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server', 'runner', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null } },
   { name: 'ci workflow', match: p => p === '.github/workflows/ci.yml', selects: { lanes: ALL_LANES, stories: 'all' } },
   { name: 'remote workflow', match: p => p === '.github/workflows/remote.yml', selects: { lanes: ['static'], stories: null } },
   { name: 'railway', match: p => p.startsWith('.railway/'), selects: { lanes: ['image'], stories: null } },
+  { name: 'the check of the site', match: p => p === 'site/package.json' || p === 'site/scripts/check-browser.mjs', selects: { lanes: ['static', 'site', 'journeys'], stories: null } },
   { name: 'site', match: p => p.startsWith('site/'), selects: { lanes: ['site', 'journeys'], stories: null } },
   { name: 'the picture of the home page', match: p => p === 'docs-site/public/shots/pages-factory--blueprint-approved-light.webp', selects: { lanes: ['docs', 'site'], stories: null } },
+  { name: 'the routing check of both sites', match: p => ['docs-site/scripts/ask-wrangler.mjs', 'docs-site/scripts/routing.mjs'].includes(p), selects: { lanes: ['static', 'docs', 'site'], stories: null } },
   { name: 'docs site', match: p => p.startsWith('docs-site/'), selects: { lanes: ['docs'], stories: null } },
   ...STATIC_ROOTS.map(root => ({ name: `${root} package`, match: p => p.startsWith(root + '/'), selects: { lanes: ['static'], stories: null } })),
   { name: 'app package file', match: p => p === 'app/package.json' || p === 'app/bun.lock', selects: withDocs(appEverything) },
@@ -120,6 +127,7 @@ const ROWS = [
   { name: 'seed data', match: p => p.startsWith('app/src/data/') || p === 'app/src/demoRows.ts', selects: appAffected },
   { name: 'Vite config', match: p => p === 'app/vite.config.js', selects: appEverything },
   { name: 'app shell', match: p => p.startsWith('app/src/shell/'), selects: appAffected },
+  { name: 'the review page that a runner test reads', match: p => p === 'app/src/pages/factory/review/OnlineChecks.tsx', selects: { lanes: [...APP_BASE_LANES, 'runner', 'site', 'journeys'], stories: 'affected' } },
   {
     name: 'app',
     match: p => /^app\/src\/(pages|lib)\//.test(p) || /^app\/src\/App\.[jt]sx$/.test(p),

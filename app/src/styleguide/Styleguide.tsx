@@ -271,7 +271,7 @@ export function Styleguide() {
             <div className="sg-grid">
               <Card title="Inputs, Field and prefix fields"><Stack gap={3}>
                 <Field label="Issue title" description="Keep it short and actionable" required><Input placeholder="Draft the client tax alert" /></Field>
-                <PrefixInput aria-label="Workspace URL" prefix="task.legan.app/" defaultValue="kestrelco" />
+                <PrefixInput aria-label="Workspace URL" prefix="office.legan.app/" defaultValue="kestrelco" />
                 <PrefixInput aria-label="Filter by name" icon="search" placeholder="Filter by name…" clearable />
                 <Field label="Work email" error="Enter a valid email address"><Input invalid defaultValue="lan@" /></Field>
                 <Textarea aria-label="Description" rows={2} placeholder="Add a short description…" />

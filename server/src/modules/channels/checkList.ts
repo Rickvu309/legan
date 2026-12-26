@@ -1,6 +1,6 @@
 import type { VersionCheck, VersionChecks } from '../../../../shared/index.ts'
 
-export const POINTS = 3
+const POINTS = 3
 
 const LEFT_OUT = '“…”'
 const HOLE = '\0'
@@ -8,7 +8,7 @@ const PASSAGE = 20
 const SOURCE = 100
 const QUOTED = /“[^”]*(?:”|$)|„[^“”]*(?:[“”]|$)|«[^»]*(?:»|$)|「[^」]*(?:」|$)|‘.+?’(?!\p{L})|(?<![\p{L}\p{N}])"[^"]*(?:"|$)|(?<![\p{L}\p{N}])'[^']+'(?!\p{L})/gu
 
-const inOneLine = (quote: string): string => quote.replace(/(?: \|)+ /g, ' ')
+const inOneLine = (quote: string): string => quote.split(/\s*\|\s*/).filter(Boolean).join(' ')
 
 const unquoted = (text: string, quote: string): string =>
   [quote, inOneLine(quote)].reduce((out, passage) => (passage.length >= PASSAGE ? out.replaceAll(passage, HOLE) : out), text).replace(QUOTED, HOLE).replaceAll(HOLE, LEFT_OUT)

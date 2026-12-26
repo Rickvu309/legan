@@ -13,8 +13,8 @@ import { tailnetOf } from '../tailscale.mjs'
 import { fakeBackend } from './fake-backend.mjs'
 import { fakeClaude, fakeCodex } from './fake-agents.mjs'
 import { bootedAt, macStart } from './mac-starts.mjs'
+import { REMOVE } from './remove.mjs'
 
-const REMOVE = { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }
 const folder = mkdtempSync(join(tmpdir(), 'legan-runner-test-'))
 process.on('exit', () => rmSync(folder, REMOVE))
 
@@ -90,8 +90,14 @@ export function gated(t, dir) {
 export const CACHED = [{ id: 'claude', name: 'Claude Code', version: '2.1.319', model: 'sonnet' }]
 export const WIDE = 30000
 export const sleep = ms => new Promise(ok => setTimeout(ok, ms))
-export async function eventually(check, label, ms = WIDE) {
-  for (const end = performance.now() + ms; performance.now() < end; await sleep(25)) if (await check()) return
+export async function eventually(check, label, ms = WIDE, { during, pause = () => sleep(25) } = {}) {
+  let over = null
+  const end = (error = new Error(`The work ended while waiting for ${label}`)) => { over = { error } }
+  during?.then(() => end(), end)
+  for (const last = performance.now() + ms; performance.now() < last; await pause()) {
+    if (await check()) return
+    if (over) throw over.error
+  }
   throw new Error(`Timed out waiting for ${label}`)
 }
 const firstLetter = text => text.trim().slice(0, 1)
@@ -118,6 +124,10 @@ export function pidIn(file) {
   const pids = pidsIn(readFileSync(file, 'utf8'))
   if (pids.length !== 1) throw new Error(`${file} names ${pids.length} processes, not one`)
   return pids[0]
+}
+export function grantees(file) {
+  const { stdout } = spawnSync('icacls', [file], { encoding: 'utf8' })
+  return [...stdout.replace(file, '').matchAll(/^\s*(?:[^\s\\]+\\)?([^:\r\n]+):\(/gm)].map(m => m[1].trim().toLowerCase())
 }
 export const types = events => events.map(e => e.type)
 

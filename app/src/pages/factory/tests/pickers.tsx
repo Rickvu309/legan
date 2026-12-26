@@ -3,6 +3,7 @@ import type { Criterion, CriterionLink, ProofKind, Requirement, TestCase } from 
 import { LabelChip, Menu, PropertyRow, usePopover } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { PROOFS } from '../caseLinks.ts'
+import { attemptName, type Testable } from './attempts.ts'
 
 type Items = NonNullable<ComponentProps<typeof Menu>['items']>
 
@@ -21,6 +22,11 @@ export const requirementItems = (requirements: readonly Requirement[], now: stri
 export const criterionItems = (requirement: Requirement | undefined, now: string | null, pick: (criterion: string | null) => void): Items => [
   { id: 'none', label: 'The whole requirement', radio: true, checked: !now, onSelect: () => pick(null) },
   ...(requirement?.criteria ?? []).map((one, i) => ({ id: one.id, label: `${i + 1}. ${one.text}`, radio: true, checked: one.id === now, onSelect: () => pick(one.id) })),
+]
+
+export const attemptItems = (attempts: readonly Testable[], now: string | null, pick: (attempt: string | null) => void): Items => [
+  { id: 'none', label: 'No attempt', radio: true, checked: !now, onSelect: () => pick(null) },
+  ...attempts.map(one => ({ id: one.id, label: one.title, trail: attemptName(one), icon: 'facWorkOrders', radio: true, checked: one.id === now, onSelect: () => pick(one.id) })),
 ]
 
 export const PROOF: Record<ProofKind, string> = { command: 'A command', picture: 'A picture', person: 'A person' }

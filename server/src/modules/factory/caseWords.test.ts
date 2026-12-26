@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AccountId } from '../../platform/index.ts'
+import type { TestCase, TestRun, WorkOrder } from '../../../../shared/index.ts'
+import { copiedFrom, keepRead } from './caseWords.ts'
+import { createStore } from './store.ts'
+import { setupAgent, type Said } from './testing/agent.ts'
+import { REPO, setupBuilds } from './testing/builds.ts'
+
+const REMINDER = 'A client gets one reminder three days before the deadline.'
+const ACTION = 'Mark the seventh invoice as paid, then run the job by hand.'
+const EXPECTED = 'The outbox still shows six emails and the log names the seventh.'
+const BEFORE = 'Seven invoices that are due in exactly three days from now.'
+const SECRET = [ACTION, EXPECTED, BEFORE]
+const STEPS = [{ id: 's1', action: ACTION, expected: EXPECTED }]
+const idIn = (said: Said) => /sug_\w+/.exec(said.text)?.[0] ?? ''
+
+async function bench() {
+  const t = await setupAgent()
+  const add = async (requestId: string, more: Record<string, unknown> = {}) =>
+    (await t.call<{ testCase: TestCase }>(t.person, 'POST', '/factory/test-cases', { requestId, project: 'portal', title: 'The seventh invoice', preconditions: BEFORE, steps: STEPS, requirement: t.requirementId, criterion: 'c1', ...more })).body.testCase
+  const testCase = await add('t1')
+  const order = (spec: Awaited<ReturnType<typeof t.start>>, more: Record<string, unknown> = {}) =>
+    t.use(spec, 'suggest_record', { kind: 'work_order', title: 'Skip paid invoices', text: 'Leave out invoices that are paid.', criteria: ['A paid invoice is left out.'], blueprint: 'BP-1', why: 'One step.', ...more })
+  const marked = async (said: Said) => (await t.suggestions()).find(one => one.id === idIn(said))?.tests
+  const accept = async (said: Said, requestId?: string) => (await t.decide('accept', [{ suggestion: idIn(said) }], requestId)).body.results[0]
+  const made = async (id: string | undefined) => (await t.record(t.person, 'workOrders', id ?? ''))?.data as unknown as WorkOrder
+  return { ...t, add, testCase, order, marked, accept, made }
+}
+
+async function failed(t: Pick<Awaited<ReturnType<typeof setupBuilds>>, 'call' | 'person'>, testCase: TestCase, more: Record<string, unknown> = {}) {
+  const { body: { testRun } } = await t.call<{ testRun: TestRun }>(t.person, 'POST', '/factory/test-runs', { requestId: 'run', project: 'portal', title: 'Release 1', cases: [testCase.id] })
+  const sent = await t.call(t.person, 'POST', '/factory/test-results', { id: 'result', run: testRun.id, case: testCase.id, status: 'failed', step: 's1', note: 'It went out.', files: [], tested: { title: testCase.title, preconditions: testCase.preconditions, steps: testCase.steps }, recordedAt: '2027-01-10T08:00:00.000Z' })
+  assert.equal(sent.status, 200, JSON.stringify(sent.body))
+  return (await t.call<{ workOrder: WorkOrder }>(t.person, 'POST', '/factory/test-results/result/fix', { requestId: 'fix', repository: REPO, ...more })).body.workOrder
+}
+
+for (const steps of [false, true]) {
+  test(`the agent that builds ${steps ? 'reads the steps of a test case only in a fix that includes them' : 'never reads how the work is tested, in a first build or in a fix'}`, async () => {
+    const t = await setupBuilds()
+    const { body: { testCase } } = await t.call<{ testCase: TestCase }>(t.person, 'POST', '/factory/test-cases', { requestId: 't1', project: 'portal', title: 'The seventh invoice', preconditions: BEFORE, steps: STEPS, requirement: t.requirement.id, criterion: 'c1' })
+    await t.press('build')
+    const [first] = await t.desk.claim()
+    assert.ok(first)
+    for (const part of SECRET) assert.equal(first.prompt.includes(part), false, part)
+    const fix = await failed(t, testCase, { steps })
+    const ready = await t.call(t.person, 'POST', `/factory/work-orders/${fix.id}/ready`, { requestId: 'go' })
+    assert.equal(ready.status, 200, JSON.stringify(ready.body))
+    await t.call(t.person, 'POST', `/factory/work-orders/${fix.id}/attempts`, { requestId: 'press', pick: { source: `${t.desk.account}/1`, machine: t.desk.machineId, model: 'haiku' } })
+    await t.platform.outbox.drain()
+    const [second] = await t.desk.claim()
+    assert.ok(second)
+    for (const part of ['It went out.', REMINDER]) assert.ok(second.prompt.includes(part), part)
+    for (const part of SECRET) assert.equal(second.prompt.includes(part), steps, part)
+  })
+}
+
+const PLANNED = 'node --test reminders/seventh.test.ts'
+
+async function planned(t: Pick<Awaited<ReturnType<typeof setupBuilds>>, 'call' | 'person' | 'platform' | 'records'>, testCase: TestCase) {
+  const { body: { testRun } } = await t.call<{ testRun: TestRun }>(t.person, 'POST', '/factory/test-runs', { requestId: 'planned', project: 'portal', title: 'Release 1', cases: [testCase.id] })
+  const agentRun = { run: 'job', state: 'running', machineName: 'Studio', cases: [testCase.id], plan: [{ case: testCase.id, command: PLANNED, expected: EXPECTED }], reason: null, startedAt: '2027-01-10T08:00:00.000Z', endedAt: null }
+  await t.platform.db.tx(tx => createStore(t.platform, t.records).patch(tx, t.person.accountId, 'testRuns', testRun.id, { agentRun } as Partial<TestRun>))
+  assert.ok(JSON.stringify((await t.records.get(t.person.accountId, 'testRuns', testRun.id))?.data).includes(PLANNED))
+  return testRun
+}
+
+test('no chat agent and no build reads the commands the testing agent chose', async () => {
+  const t = await bench()
+  const testRun = await planned(t, t.testCase)
+  const spec = await t.start({ factory: { record: testRun.id } })
+  const read = await t.use(spec, 'read_record', { key: testRun.key })
+  assert.ok(read.text.includes(testRun.key))
+  const found = await t.use(spec, 'find_records', { words: 'seventh.test' })
+  for (const text of [spec.prompt, read.text, found.text]) for (const part of [PLANNED, EXPECTED]) assert.equal(text.includes(part), false, part)
+  const b = await setupBuilds()
+  const { body: { testCase } } = await b.call<{ testCase: TestCase }>(b.person, 'POST', '/factory/test-cases', { requestId: 't1', project: 'portal', title: 'The seventh invoice', steps: STEPS, requirement: b.requirement.id, criterion: 'c1', proof: 'command' })
+  await planned(b, testCase)
+  await b.press('build')
+  const [built] = await b.desk.claim()
+  assert.ok(built)
+  assert.equal(built.prompt.includes(PLANNED), false)
+})
+
+test('a work order says which test cases its agent had read, in any run of the chat, and nothing when it read none', async () => {
+  const t = await bench()
+  const spec = await t.start()
+  const before = await t.order(spec)
+  assert.equal(before.refused, false, before.text)
+  assert.equal(await t.marked(before), undefined)
+  await t.use(spec, 'read_record', { key: 'REQ-1' })
+  assert.equal(await t.marked(await t.order(spec)), undefined)
+  await t.use(spec, 'read_record', { key: 'TC-1' })
+  const after = await t.order(spec)
+  assert.deepEqual(await t.marked(after), { cases: [t.testCase.id], how: 'read' })
+  const answer = await t.accept(after)
+  assert.deepEqual((await t.made(answer?.record?.id)).tests, { cases: [t.testCase.id], how: 'read' })
+  assert.equal(await t.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }, { seq: 2, type: 'done', text: 'Ready.', files: [] }]), 200)
+  const next = await t.start()
+  assert.deepEqual(await t.marked(await t.order(next)), { cases: [t.testCase.id], how: 'read' })
+})
+
+test('a chat never knows the test cases that another account has read, even in a chat with the same id', async () => {
+  const t = await bench()
+  const spec = await t.start()
+  const { rows: [chat] } = await t.platform.db.query<{ session_id: string }>('select session_id from factory_agent_runs')
+  assert.ok(chat)
+  await t.platform.db.tx(tx => keepRead(tx, 'acct_another' as AccountId, chat.session_id, ['case-of-another']))
+  assert.equal(await t.marked(await t.order(spec)), undefined)
+  await t.use(spec, 'read_record', { key: 'TC-1' })
+  assert.deepEqual(await t.marked(await t.order(spec)), { cases: [t.testCase.id], how: 'read' })
+})
+
+test('an open or mentioned test case counts as read', async () => {
+  const t = await bench()
+  const spec = await t.start({ factory: { record: t.testCase.id } })
+  assert.ok(spec.prompt.includes(ACTION))
+  assert.deepEqual(await t.marked(await t.order(spec)), { cases: [t.testCase.id], how: 'read' })
+})
+
+test('a fix that includes the steps of a test case shows them to an agent that reads it, and one without them doesn’t', async () => {
+  const t = await bench()
+  const spec = await t.start()
+  const plain = await failed(t, t.testCase)
+  await t.use(spec, 'read_record', { key: plain.key })
+  assert.equal(await t.marked(await t.order(spec)), undefined)
+  await t.call(t.person, 'POST', '/factory/test-results', { id: 'again', run: (await t.all('testRuns'))[0]?.id, case: t.testCase.id, status: 'failed', step: null, note: 'Again.', files: [], tested: { title: t.testCase.title, preconditions: BEFORE, steps: STEPS }, recordedAt: '2027-01-10T09:00:00.000Z' })
+  const { body: { workOrder } } = await t.call<{ workOrder: WorkOrder }>(t.person, 'POST', '/factory/test-results/again/fix', { requestId: 'fix-2', steps: true })
+  await t.use(spec, 'read_record', { key: workOrder.key })
+  assert.deepEqual(await t.marked(await t.order(spec)), { cases: [t.testCase.id], how: 'read' })
+})
+
+test('an agent knows the test cases it suggested itself, the work order names the ones that were made, and undo is not in the way', async () => {
+  const t = await bench()
+  const spec = await t.start()
+  const suggested = await t.use(spec, 'suggest_record', { kind: 'test_case', title: 'Nothing twice', text: 'x', checks: [{ requirement: 'REQ-1', criterion: REMINDER }], proof: 'command', steps: [{ action: 'Run it twice.', expected: 'One email.' }], why: 'x' })
+  assert.equal(suggested.refused, false, suggested.text)
+  const order = await t.order(spec)
+  assert.deepEqual(await t.marked(order), { cases: [idIn(suggested)], how: 'read' })
+  const testCase = await t.accept(suggested, 'case')
+  const made = await t.accept(order)
+  assert.deepEqual((await t.made(made?.record?.id)).tests, { cases: [testCase?.record?.id], how: 'read' })
+  const undone = await t.undo('case')
+  assert.equal(undone.status, 200, JSON.stringify(undone.body))
+})
+
+test('a work order that repeats a test case word for word is refused, and the agent is told to describe the behaviour', async () => {
+  const t = await bench()
+  const spec = await t.start()
+  for (const more of [{ text: `First do this. ${ACTION.toUpperCase().replace(' ', '\n')}` }, { criteria: [EXPECTED] }, { out_of_scope: BEFORE }]) {
+    const said = await t.order(spec, more)
+    assert.equal(said.refused, true, JSON.stringify(more))
+    assert.match(said.text, /TC-1, word for word[^]*Describe what the product should do, not the test\./)
+  }
+  await t.use(spec, 'suggest_record', { kind: 'test_case', title: 'Mine', text: 'x', checks: [{ requirement: 'REQ-1', criterion: REMINDER }], proof: 'command', steps: [{ action: 'Open the outbox twice within the same minute and count.', expected: 'One.' }], why: 'x' })
+  assert.match((await t.order(spec, { criteria: ['Open the outbox twice within the same minute and count.'] })).text, /your test case “Mine”/)
+  assert.deepEqual((await t.suggestions()).filter(one => one.kind === 'workOrder'), [])
+})
+
+test('words that a requirement has too, and short ones, are no copy', async () => {
+  const t = await bench()
+  await t.add('t2', { title: 'Same words', preconditions: '', steps: [{ id: 's1', action: 'Run the job.', expected: REMINDER }] })
+  const said = await t.order(await t.start(), { text: 'Run the job.', criteria: [REMINDER] })
+  assert.equal(said.refused, false, said.text)
+})
+
+const foundAt = (length: number) => copiedFrom([`Do ${'x'.repeat(length)} now`], [{ name: 'TC-1', steps: [{ id: 's1', action: 'x'.repeat(length), expected: '' }] }], [])
+
+test('text counts as copied from 40 characters on', () => {
+  assert.deepEqual([foundAt(39), foundAt(40)?.name], [null, 'TC-1'])
+})
+
+test('the words that a work order repeats are quoted up to a whole character', () => {
+  const long = `${'a'.repeat(199)}👩‍👩‍👧‍👦 and more`
+  assert.deepEqual(copiedFrom([long], [{ name: 'TC-1', steps: [{ id: 's1', action: long, expected: '' }] }], []), { name: 'TC-1', words: 'a'.repeat(199) })
+})

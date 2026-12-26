@@ -1,9 +1,9 @@
 import rules from '../../server/src/modules/identity/address.json' with { type: 'json' }
 import { safeNext, slugShaped } from '../../app/src/lib/address.ts'
 import { placesTag } from '../../app/src/lib/places/places.ts'
-import { HANDOVER, UNSENT, addressOf, elsewhere, homeOf, isTaskFile, isUnsent, isWorkspaceRoot, samePageAt, signInAt } from './addresses.js'
+import { HANDOVER, UNSENT, addressOf, elsewhere, homeOf, isTaskFile, isUnsent, isWorkspaceRoot, samePageAt, signInAt, notOpenYet } from './addresses.js'
 import { handleEmail } from './email.js'
-import { APP_HEADERS, LOGIN_HEADERS, appHeadersFraming, keptHeaders } from './headers.js'
+import { AN_HOUR, APP_HEADERS, IMMUTABLE, LOGIN_HEADERS, appHeadersFraming, keptHeaders } from './headers.js'
 
 const CANONICAL_HOST = 'legan.app'
 const SESSION_COOKIE = '__Host-legan_session'
@@ -26,7 +26,7 @@ const SERVES = {
   moved: { home: movedHome, login: move, logout, kept, unsent, app: move, workspace: move, file: siteFile },
   app: { home: appHome, login, logout, kept, unsent, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: appFile },
   hub: { home: landing, login, logout, kept, unsent, app: atItsAddress(appHome), workspace: atItsAddress(choose), file: siteFile },
-  waiting: { home: move, login: move, logout: move, kept: ifLinked(kept), unsent: ifLinked(unsent), app: move, workspace: move, file: move },
+  waiting: { home: move, login: moveLogin, logout: move, kept: ifLinked(kept), unsent: ifLinked(unsent), app: move, workspace: move, file: move },
 }
 
 export default {
@@ -131,6 +131,13 @@ function move(request, env, url, at, kind) {
   return moveTo((kind === 'workspace' && elsewhere(at, url.origin, url.pathname)) || at.other, url, kind)
 }
 
+function moveLogin(request, env, url, at, kind) {
+  const failed = url.searchParams.has('here') && isTextLeft(url)
+  return failed ? redirect(url, UNSENT + '?again') : move(request, env, url, at, kind)
+}
+
+const isTextLeft = url => isUnsent(nextIn(url.searchParams.get('next'), url.origin)?.split(/[?#]/)[0])
+
 function atItsAddress(serve) {
   return (request, env, url, at, kind) => {
     if (at.home && isWorkspaceRoot(url.pathname)) return redirect(url, homeOf(at, url.pathname.split('/')[1]) + url.search)
@@ -154,13 +161,20 @@ async function appHome(request, env, url, at) {
   return redirect(url, session?.workspace ? homeOf(at, session.workspace.slug) : '/login')
 }
 
-function siteFile(request, env) {
-  return env.ASSETS.fetch(request)
+const notFoundPage = async (env, url) => withHeaders(await env.ASSETS.fetch(new URL('/404', url)), {}, 404)
+
+async function siteFile(request, env, url) {
+  const file = await env.ASSETS.fetch(request)
+  return file.status === 404 ? notFoundPage(env, url) : file
+}
+
+async function preparedPage(env, url, name) {
+  const page = await env.ASSETS.fetch(new URL(APP_ASSETS + name, url))
+  return page.status === 404 ? notFoundPage(env, url) : page
 }
 
 async function appFile(request, env, url) {
-  if (isTaskFile(url.pathname)) return siteFile(request, env)
-  return withHeaders(await env.ASSETS.fetch(new URL('/404', url)), {}, 404)
+  return isTaskFile(url.pathname) ? siteFile(request, env, url) : notFoundPage(env, url)
 }
 
 function askedByOurPage(request, ours) {
@@ -246,7 +260,7 @@ async function login(request, env, url, at, kind) {
 
 async function loginPage(env, url, shows = '') {
   const tag = shows && `<meta name="legan-sign-in" content="${shows}">\n`
-  const page = await env.ASSETS.fetch(new URL(APP_ASSETS + 'login', url))
+  const page = await preparedPage(env, url, 'login')
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
   return withPreloads(page, { ...LOGIN_HEADERS, vary: 'cookie', 'cache-control': 'private, no-store' }, '/', tag)
 }
@@ -349,24 +363,25 @@ async function withPreloads(response, extra, path = '/', tag = '') {
 
 async function choose(request, env, url, at) {
   if (!hasSession(request)) return redirect(url, '/login?next=' + encodeURIComponent('/' + url.pathname.split('/')[1] + (url.searchParams.has('choose') ? '?choose' : '')))
-  const page = await env.ASSETS.fetch(new URL(APP_ASSETS + 'choose', url))
+  const page = await preparedPage(env, url, 'choose')
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
-  return withPreloads(page, { ...APP_HEADERS, 'x-robots-tag': 'noindex', vary: 'cookie', 'cache-control': 'private, no-store' }, '/', placesTag(at.places) + '\n')
+  const headers = appHeadersFraming([...at.others, ...notOpenYet(env)].join(' '))
+  return withPreloads(page, { ...headers, 'x-robots-tag': 'noindex', vary: 'cookie', 'cache-control': 'private, no-store' }, '/', `<meta name="legan-other-address" content="${at.others.join(' ')}">\n${placesTag(at.places)}\n`)
 }
 
 async function unsent(request, env, url, at) {
-  const page = await env.ASSETS.fetch(new URL(APP_ASSETS + 'unsent', url))
+  const page = await preparedPage(env, url, 'unsent')
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
   const signIn = withNext(at.hub && at.hub !== url.origin ? HANDOVER + 'begin' : '/login', UNSENT)
   return withPreloads(page, { ...APP_HEADERS, 'x-robots-tag': 'noindex', 'cache-control': 'private, no-store' }, '/', `<meta name="legan-sign-in-at" content="${signIn}">\n`)
 }
 
 async function shell(request, env, url, at) {
-  const page = await env.ASSETS.fetch(new URL(APP_ASSETS, url))
+  const page = await preparedPage(env, url, '')
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
   const [, first, ...rest] = url.pathname.split('/')
   const path = isWorkspace(first) ? '/' + rest.join('/') : '/'
-  const headers = { ...(at.textAt ? appHeadersFraming(at.app ? at.others.join(' ') : at.textAt) : APP_HEADERS), 'cache-control': 'no-store' }
+  const headers = { ...(at.textAt ? appHeadersFraming(at.app ? [...at.others, ...notOpenYet(env)].join(' ') : at.textAt) : APP_HEADERS), 'cache-control': 'no-store' }
   const tags = [at.textAt && `<meta name="legan-other-address" content="${at.textAt}">`, at.places && placesTag(at.places)]
   return withPreloads(page, headers, path, tags.filter(Boolean).map(tag => tag + '\n').join(''))
 }
@@ -383,7 +398,7 @@ async function appAsset(env, url) {
   if (!asset.ok) return notFound()
   const hashed = /-[\w-]{8,}\.[a-z0-9]+$/i.test(name)
   const text = name.endsWith('.txt') ? { 'content-type': 'text/plain; charset=utf-8' } : {}
-  return withHeaders(asset, { ...APP_HEADERS, ...text, 'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'public, max-age=3600' })
+  return withHeaders(asset, { ...APP_HEADERS, ...text, 'cache-control': hashed ? IMMUTABLE : AN_HOUR })
 }
 
 async function version(env, url) {
@@ -401,7 +416,7 @@ async function download(request, env, url) {
   if (!file.ok) return missing()
   return withHeaders(file, {
     'content-type': DOWNLOAD_TYPES[url.pathname.split('.').at(-1)],
-    'cache-control': fresh ? 'public, max-age=0, must-revalidate' : 'public, max-age=31536000, immutable',
+    'cache-control': fresh ? 'public, max-age=0, must-revalidate' : IMMUTABLE,
     'x-content-type-options': 'nosniff',
   })
 }
@@ -409,7 +424,8 @@ async function download(request, env, url) {
 async function handover(request, env, url) {
   const answer = addressOf(url, env).hub ? await proxy(request, env, url, AbortSignal.timeout(LOOKUP_TIMEOUT_MS)).catch(() => null) : null
   if (answer && answer.status < 400) return answer
-  return redirect(url, withNext('/login?here', nextIn(url.searchParams.get('next'), url.origin)))
+  const from = isTextLeft(url) && signInAt(url.searchParams.get('app'), UNSENT, env)?.origin
+  return redirect(from || url, withNext('/login?here', nextIn(url.searchParams.get('next'), url.origin)))
 }
 
 async function proxy(request, env, url, signal) {

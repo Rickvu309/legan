@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { AppState } from '../lib/store.ts'
+import { toTell, unsentName } from './unsentNames.ts'
+
+const state = {
+  documents: [{ id: 'd', title: 'Lease' }], issues: [{ id: 'ENG-1', title: 'Order cups' }], projects: [{ id: 'p', name: '' }],
+  requirements: [{ id: 'r-1', key: 'REQ-1' }], workOrders: [{ id: 'w-1', key: 'WO-12' }], feedbackThemes: [{ id: 't-1', key: 'THM-3' }],
+} as unknown as AppState
+const named = (id: string, collection = 'unsent') => unsentName({ collection, id, stuck: true }, state)
+
+test('the question before logging out names what is unsent the way its own page does', () => {
+  const names = {
+    'comment:ENG-1': 'An unfinished comment on ENG-1', 'comment:ENG-1:tool': 'Inputs for a tool on ENG-1', 'reply:c-1': 'An unfinished reply to a comment', 'issue:eng': 'A new issue', work: 'A message to Legan', 'session:s-1': 'A message to Legan', 'pr-1': 'A review',
+    'factory:comment:requirement:r-1': 'An unfinished comment on REQ-1', 'factory:comment:requirement:r-1:block-2': 'An unfinished comment on REQ-1', 'factory:reply:c-2': 'An unfinished reply to a comment',
+    'factory:edit:workOrders:w-1': 'An unfinished edit to WO-12', 'factory:edit:feedbackThemes:t-1': 'An unfinished edit to THM-3', 'factory:result:run:case': 'A test result', 'factory:review:a-1': 'A review',
+    'attempt:a-1:answer': 'An answer to Legan', 'factory:p': 'A message to Legan', 'factory-chat:p': 'A message to Legan',
+  }
+  for (const [id, name] of Object.entries(names)) assert.equal(named(id), name, id)
+})
+
+test('a Factory record that is not in the store any more is still named', () => {
+  assert.deepEqual([named('factory:comment:blueprint:b-9'), named('factory:edit:blueprints:b-9')], ['An unfinished comment on a Factory record', 'An unfinished edit to a Factory record'])
+})
+
+test('a test result that could not be sent is still called a test result', () => {
+  assert.equal(named('factory:result-unsent:run:case:tsr_1'), 'A test result')
+})
+
+test('records, messages and tabs keep their names, and the rest has none', () => {
+  assert.deepEqual([named('d', 'documents'), named('ENG-1', 'issues'), named('p', 'projects'), named('s', 'messages'), named('s', 'stops'), named('other', 'tabs'), named('x', 'other-address')],
+    ['“Lease”', 'ENG-1 Order cups', '“Untitled”', 'A message to Legan', 'A stop for a run', 'Changes in another tab', null])
+})
+
+test('what lies in the other app says where, and a record nobody knows any more is left out', () => {
+  const where = (id: string, app: string, collection = 'unsent') => unsentName({ collection, id, stuck: true, app, where: { factory: 'the Factory', task: 'Office' }[app] ?? app }, state)
+  assert.deepEqual([where('factory:comment:requirement:r-1', 'factory'), where('factory:edit:blueprints:b-9', 'factory'), where('work', 'task'), where('comment:ENG-1', 'task'), where('d', 'task', 'documents'), where('eng', 'task', 'started'), where('x', 'task', 'other-address')],
+    ['An unfinished comment on REQ-1 in the Factory', 'An unfinished edit in the Factory', 'A message to Legan in Office', 'An unfinished comment on ENG-1 in Office', '“Lease” in Office', 'A new item in Office', null])
+})
+
+test('a key both apps use is named by the app it was typed in', () => {
+  const inFactory = (id: string, collection = 'unsent') => unsentName({ collection, id, stuck: true, app: 'factory', where: 'the Factory' }, state)
+  assert.deepEqual([inFactory('session:s-1'), inFactory('s-1', 'messages'), inFactory('work'), inFactory('comment:ENG-1'), inFactory('reply:c-1'), inFactory('s-1', 'stops'), inFactory('d', 'documents'), inFactory('ENG-1', 'issues')],
+    ['A message to Legan in the Factory', 'A message to Legan in the Factory', 'A message to Legan in the Factory', 'An unfinished comment on ENG-1 in the Factory', 'An unfinished reply to a comment in the Factory', 'A stop for a run in the Factory', '“Lease” in the Factory', 'ENG-1 Order cups in the Factory'])
+})
+
+test('another product is named as the list names it, and text of a kind nobody knows is still a line', () => {
+  const inBot = (id: string) => unsentName({ collection: 'unsent', id, stuck: true, app: 'bot', where: 'Bot' }, state)
+  assert.deepEqual([inBot('bot'), inBot('bot:m-1'), inBot('someday:m-1')], ['A message to Legan in Bot', 'A message to Legan in Bot', 'Unsent text in Bot'])
+})
+
+test('where nothing is known about the workspace, a document and a project still have a line of their own', () => {
+  const nothing = { documents: [], issues: [], projects: [] }
+  const there = (id: string, collection: string) => unsentName({ collection, id, stuck: true, app: 'task', where: 'Office' }, nothing)
+  assert.deepEqual([there('d', 'documents'), there('p', 'projects'), there('ENG-1', 'issues')], ['A document in Office', 'A project in Office', 'ENG-1 in Office'])
+})
+
+test('a title that reads from right to left keeps its end at its end, beside a key or inside quotes', () => {
+  const titles = { documents: [{ id: 'd', title: 'חוזה!' }], issues: [{ id: 'ENG-1', title: 'تجديد العقد (3)' }], projects: [] } as unknown as AppState
+  const of = (id: string, collection: string) => unsentName({ collection, id, stuck: true }, titles)
+  assert.deepEqual([of('d', 'documents'), of('ENG-1', 'issues')], ['“\u2068חוזה!\u2069”', 'ENG-1 \u2068تجديد العقد (3)\u2069'])
+})
+
+test('a posted comment is named, and only history lines of a listed issue and the order of a list are not counted', () => {
+  const item = (of: string) => ({ collection: of.split(' ')[0]!, id: of.split(' ')[1]!, stuck: false, ...(of.endsWith(' history') && { history: true as const }) })
+  const told = (...left: string[]) => toTell(left.map(item)).map(({ collection, id }) => `${collection} ${id}`)
+  assert.equal(named('ENG-1', 'comments'), 'A comment on ENG-1')
+  assert.deepEqual(told('issues ENG-1', 'storeOrder issues', 'activity ENG-1 history', 'comments ENG-1', 'unsent comment:ENG-1'), ['issues ENG-1', 'comments ENG-1', 'unsent comment:ENG-1'])
+  assert.deepEqual(told('issues ENG-1', 'activity ENG-1'), ['issues ENG-1', 'activity ENG-1'])
+  assert.deepEqual([told('activity ENG-2 history', 'issues ENG-1'), told('activity ENG-1 history'), told('storeOrder issues')], [['activity ENG-2', 'issues ENG-1'], ['activity ENG-1'], ['storeOrder issues']])
+})

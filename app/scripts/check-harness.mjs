@@ -140,13 +140,14 @@ const inspect = f => {
   return moduleCache.get(f)
 }
 
-rule('ds/entry-only-imports', 'error', 'Pages, shell and auth consume UI through the public entry. The sign-in screens, the page that offers the apps and the page of text left behind may use the smaller signin.ts entry, the boot script may use the frameSizes.ts entry, only the local styleguide may also show documentation specimens, and stories may use the design system\'s testing helpers.', report => {
+rule('ds/entry-only-imports', 'error', 'Pages, shell and auth consume UI through the public entry. The sign-in screens, the page that offers the apps and the page of text left behind may use the smaller signin.ts entry, the question before logging out may use the dialog.ts entry, the boot script may use the frameSizes.ts entry, only the local styleguide may also show documentation specimens, and stories may use the design system\'s testing helpers.', report => {
   for (const f of appCode) {
     for (const dep of inspect(f).imports) {
       const target = localPath(f, dep.path, SRC)
       if (!target || !under(target, DS) || target === join(DS, 'index.ts') || target === join(DS, 'index')) continue
       if (under(f, join(SRC, 'styleguide')) && under(target, join(DS, 'docs'))) continue
       if (target === join(DS, 'signin.ts') && ['auth', 'choose', 'unsent'].some(folder => under(f, join(SRC, folder)))) continue
+      if (target === join(DS, 'dialog.ts') && under(f, join(SRC, 'leaving'))) continue
       if (target === join(DS, 'frameSizes.ts') && f === join(SRC, 'boot.ts')) continue
       if (/\.stories\.[jt]sx?$/.test(f) && under(target, join(DS, 'testing'))) continue
       report(f, dep.line, `deep import '${dep.path}'. Import from '${relative(dirname(f), DS)}'`)
@@ -264,6 +265,19 @@ rule('css/scale-token', 'error', 'A corner, font size or font weight that has a 
   for (const f of all.filter(f => f.endsWith('.css') && !under(f, join(DS, 'tokens')))) for (const r of cssRules(read(f))) for (const d of declarations(r.body)) {
     const scale = scales.find(([prop]) => prop.test(d.prop))?.[1]
     for (const value of scale ? d.value.split(/\s+/) : []) if (scale.has(value)) report(f, r.line, `${r.selector.replace(/\s+/g, ' ')} { ${d.prop}: ${d.value} } writes ${value} by hand; use var(${scale.get(value)})`)
+  }
+})
+
+const SHADOW_WORDS = new Set(['inset', 'none', 'transparent', 'inherit', 'initial', 'unset', 'revert', 'important', 'drop-shadow', 'var', 'calc', 'color-mix', 'in', 'srgb', 'oklab'])
+const shadowOf = ({ prop, value }) => /^(?:box|text)-shadow$/.test(prop) ? value : prop === 'filter' ? (value.match(/drop-shadow\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g) ?? []).join(' ') : ''
+const LENGTH = String.raw`(?:-?[\d.]+[a-z]*|calc\([^()]*\))`
+const SHADOW_BLUR = new RegExp(String.raw`(?<![\w.%-])${LENGTH}\s+${LENGTH}\s+(${LENGTH})(?![\w.%-])`, 'gi')
+rule('css/shadow-token', 'error', 'A soft shadow is a --shadow-* token, and the color of a hard ring comes from a token or a color-mix of one, so both themes and the Factory look can change it in one place.', report => {
+  for (const f of all.filter(f => f.endsWith('.css') && !under(f, join(DS, 'tokens')))) for (const r of cssRules(read(f))) for (const d of declarations(r.body)) {
+    const shadow = shadowOf(d), at = `${r.selector.replace(/\s+/g, ' ')} { ${d.prop}: ${d.value} }`
+    const raw = [...shadow.matchAll(/#[\da-f]+|(?<![\w.-])[a-z][\w-]*/gi)].map(m => m[0]).filter(word => !SHADOW_WORDS.has(word.toLowerCase()))
+    for (const word of raw) report(f, r.line, `${at} writes a shadow color by hand; take ${word} from a color token or a --shadow-* token`)
+    if (!raw.length) for (const [, blur] of shadow.matchAll(SHADOW_BLUR)) if (parseFloat(blur) !== 0) report(f, r.line, `${at} writes a soft shadow by hand; a blur of ${blur} takes the whole shadow from a --shadow-* token`)
   }
 })
 

@@ -254,6 +254,7 @@
 .office-menu .menu-item { min-height: var(--menu-item-height); height: auto; padding-block: var(--space-1); white-space: normal; overflow-wrap: anywhere; text-align: start; }
 .office-inputs { padding-block: var(--space-1) var(--space-2); overflow-wrap: anywhere; }
 .office-inputs :is(.btn, .ni-file) { min-height: var(--control-sm); height: auto; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+[data-input=key] .office-inputs button:focus-visible { outline: var(--focus-outline, 1px solid var(--accent)); outline-offset: var(--focus-offset, 0); }
 .office-inputs input[type=number] { max-width: 12ch; }
 .office-inputs textarea { max-height: 20dvh; }
 .iss-office, .iss-working { margin-block-start: var(--space-5); }

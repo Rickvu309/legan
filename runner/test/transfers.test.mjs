@@ -5,8 +5,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { setImmediate as immediate } from 'node:timers/promises'
 import { changedFiles, copyDraft, inOrder, inside, sha256 } from '../files.mjs'
-import { sleep } from './harness.mjs'
+import { eventually, sleep } from './harness.mjs'
+import { REMOVE } from './remove.mjs'
 
 function tracked() {
   const count = { now: 0, peak: 0, started: [] }
@@ -75,19 +77,22 @@ test('a file untouched since its last hash is not read again, and one touched ju
 const WRITER = `const fs = require('node:fs')
 const failed = {}
 let writes = 0
-for (const end = Date.now() + 2000; Date.now() < end; writes++) try { fs.writeFileSync('report.md', '# Corrected') } catch (error) { failed[error.code] = (failed[error.code] ?? 0) + 1 }
+for (const end = Date.now() + 2000; Date.now() < end || writes <= 100; writes++) try { fs.writeFileSync('report.md', '# Corrected') } catch (error) { failed[error.code] = (failed[error.code] ?? 0) + 1 }
 console.log(JSON.stringify({ failed, wrote: writes > 100 }))`
 
 test('the agent can write its report at any moment while the runner copies it, also on Windows', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-copy-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  t.after(() => rmSync(dir, REMOVE))
   writeFileSync(join(dir, 'report.md'), '# Corrected')
   const writer = spawn(process.execPath, ['-e', WRITER], { cwd: dir, stdio: ['ignore', 'pipe', 'inherit'] })
   let said = ''
   writer.stdout.on('data', chunk => { said += chunk })
   const closed = once(writer, 'close')
-  while (writer.exitCode === null) await copyDraft(dir, true)
-  await closed
+  await eventually(async () => {
+    await copyDraft(dir, true)
+    return writer.exitCode !== null || writer.signalCode !== null
+  }, 'the program that writes the report to end', undefined, { pause: immediate }).finally(() => writer.kill('SIGKILL'))
+  assert.deepEqual(await closed, [0, null], 'the program that writes the report ended by itself')
   assert.deepEqual(JSON.parse(said), { failed: {}, wrote: true })
   const copy = await copyDraft(dir, true)
   assert.deepEqual([copy.path, readFileSync(copy.full, 'utf8'), copy.sha], ['report.md', '# Corrected', sha256('# Corrected')])

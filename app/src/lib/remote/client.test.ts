@@ -848,6 +848,30 @@ test('server activity records fold onto their work item by time, and loading the
   client.stop()
 })
 
+const lineOf = (id: string, kind: string, text: string): Row => ({ id, kind, text, replies: [] })
+const onMine = (change: Row) => (list: Row[]) => list.map(row => (row.id === 'act-me1' ? { ...row, ...change } : row))
+const WAITS: Record<string, [(list: Row[]) => Row[], Record<string, unknown>[]]> = {
+  'only a history line': [list => list, [{ collection: 'activity', history: true }]],
+  'a reply to a saved comment': [onMine({ replies: [{ id: 'r', text: 'Yes' }] }), [{ collection: 'activity' }]],
+  'an edit of a saved comment': [onMine({ text: 'Looks better' }), [{ collection: 'activity' }]],
+  'a reaction on a saved comment': [onMine({ reactions: { '👍': ['mv'] } }), [{ collection: 'activity' }]],
+  'a saved comment deleted': [list => list.filter(row => row.id !== 'act-me1'), [{ collection: 'activity' }]],
+  'a new comment': [list => [...list, lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }]],
+  'a new comment and a reply to a saved one': [list => [...onMine({ replies: [{ id: 'r', text: 'Yes' }] })(list), lineOf('act-n', 'comment', 'Two more cups')], [{ collection: 'comments' }, { collection: 'activity' }]],
+}
+for (const [name, [change, expected]] of Object.entries(WAITS)) test(`what waits beside a changed status: ${name}`, async () => {
+  const server = fakeServer()
+  seedRecords(server, channelRecords())
+  const { client, store } = open(server, fakeStore(base()), { defaults: () => ({}) })
+  await client.start()
+  await settled(client)
+  store.update(s => ({ activity: { ...s.activity, 'ADV-7': change([...s.activity['ADV-7']!, lineOf('act-h', 'event', 'changed the status')]) } }))
+  assert.deepEqual(client.waiting(), expected.map(item => ({ id: 'ADV-7', ...item })))
+  await settled(client)
+  assert.deepEqual(client.waiting(), [])
+  client.stop()
+})
+
 test('an edit to a server comment patches only that record, and an own comment writes only the work item record', async () => {
   const server = fakeServer()
   seedRecords(server, channelRecords())
@@ -2532,27 +2556,6 @@ test('text typed while a save is answered, then flushed after another writer cha
     kept: realConflicts(route).map(v => v.content),
     shown: editor.shown,
   }, { sentBase: 2, save: 'conflict', body: ['B'], kept: [['C', 'D']], shown: ['C', 'D'] })
-  tab.client.stop()
-})
-
-test('a first keystroke on the text the editor still shows, after another writer’s body reached the page, saves as a conflict and their body stays', async () => {
-  const server = strictDocs()
-  const route = saveRoute(server)
-  const tab = await savingTab(server, route.api, server.fetch, memoryStorage(), [{ id: 'd', title: 'Plan', body: ['A'] }])
-  const editor = bodyEditor(tab, 'd')
-  server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { body: ['B'] } }])
-  await settled(tab.client)
-  editor.type(['A', 'D'])
-  editor.adopt()
-  editor.flush()
-  await settled(tab.client)
-  const saved = await tab.saver.save('d')
-  assert.deepEqual({
-    sentBase: lastBase(route),
-    save: saved?.status ?? 'nothing sent',
-    body: bodyOf(server),
-    kept: realConflicts(route).map(v => v.content),
-  }, { sentBase: 0, save: 'conflict', body: ['B'], kept: [['A', 'D']] })
   tab.client.stop()
 })
 
@@ -4995,20 +4998,6 @@ test('when an overdue answer is read while another request cannot reach the serv
   tab.client.stop()
 })
 
-test('when an overdue answer is read while the stream is live, the page reads live again', async () => {
-  const { clock, tab, bodies, hang, touches, edit } = await unreadTab()
-  hang.when = touches
-  edit('d', { project: undefined })
-  await waitFor(() => posted(bodies) === 1)
-  await ticks()
-  await clock.elapse(20_000)
-  await waitFor(() => tab.client.status === 'offline')
-  hang.until.resolve()
-  await settled(tab.client)
-  assert.equal(tab.client.status, 'live')
-  tab.client.stop()
-})
-
 test('a create that conflicted with a live copy, whose answer is read only from the request asked again after another writer deleted the document, is reported as a conflict and not sent again', async () => {
   const { server, sync, clock, tab, all, bodies } = await unreadTab([{ id: 'e', title: 'Other', body: [] }])
   const speak = muteStream(server)
@@ -5508,21 +5497,6 @@ test('a title refused before Send is pressed stops that Send once, and a title s
   tab.edit('d', { title: 'Short' })
   await settled(tab.client)
   assert.equal(send().read!['title'], 'Short')
-  tab.client.stop()
-})
-
-test('Send while the connection is down starts the run after it is back, with the new title', async () => {
-  const { server, sync, tab, send } = await runTab()
-  const hold = deferred()
-  sync.gate.before = () => hold.promise
-  tab.edit('d', { title: 'Typed offline' })
-  const run = send()
-  await ticks()
-  await new Promise(resolve => setTimeout(resolve, 30))
-  assert.deepEqual([run.read, run.error, server.records.get('documents/d').data['title']], [null, null, 'Plan'])
-  hold.resolve()
-  await settled(tab.client)
-  assert.equal(run.read!['title'], 'Typed offline')
   tab.client.stop()
 })
 

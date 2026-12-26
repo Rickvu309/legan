@@ -181,3 +181,20 @@ test('every form GitHub acts on is made still, and stays readable', () => {
   for (const [text, still] of Object.entries(changes)) assert.deepEqual([quiet(text), quiet(still)], [still, still])
   for (const text of ['an@example.com', 'https://example.com/@octocat/post?a=b#12', 'https://github.com/acme/app', 'https://notgithub.com/a/b/issues/1', 'Mục # 12', 'C# 12']) assert.equal(quiet(text), text)
 })
+
+test('only the requests that fit are written out, newest first, and an unmet criterion is known with what the reviewer said of it', () => {
+  let written = 0
+  const criteria = [{ id: 'c1', text: 'It is sent' }, { id: 'c2', text: 'It is sent once' }]
+  const request = (attempt: number) => Object.defineProperty({ attempt, note: '', unmet: ['It is sent once\nReviewer: Twice for Mai.'] }, 'note', { get: () => (written++, `Request ${attempt} ${'word '.repeat(700)}`) })
+  const bodyOf = (requests: number) => {
+    written = 0
+    return pullRequestBody(facts({ criteria, verdicts: [], feedback: Array.from({ length: requests }, (_, i) => request(i + 1)) }))
+  }
+  const long = bodyOf(100)
+  const some = written
+  assert.ok(some < 30)
+  bodyOf(200)
+  assert.equal(written, some)
+  assert.ok(long.includes('After attempt 100:') && !long.includes('After attempt 1:\n') && long.includes('There are more requests than fit here.'))
+  assert.match(bodyOf(1), /- It is sent once\n  Reviewer: Twice for Mai\.\n  Now: \*\*Not judged\*\*/)
+})

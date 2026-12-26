@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect as dial, createServer as tcp } from 'node:net'
 import { createServer } from 'node:http'
+import { syncBuiltinESMExports } from 'node:module'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import timers from 'node:timers/promises'
 import { windowsUsed } from '../limits.mjs'
 import { Refused, Revoked, Unreachable, createApi } from '../api.mjs'
 import { legan } from '../home.mjs'
@@ -18,7 +21,7 @@ import { onTailnet, splitAddress, tailnetOf, tailscaleAddress } from '../tailsca
 import { hiddenText, lineHider } from '../proxy-hide.mjs'
 import { redact } from '../redact.mjs'
 import { createStreamParser } from '../stream-json.mjs'
-import { OWN_SIGN_INS, SAME_SIGN_INS, SIGN_IN_BY_SETTINGS, SIGN_IN_NAMES, fakeAgent, signInBelow } from './fake-agents.mjs'
+import { OWN_SIGN_INS, SAME_SIGN_INS, SIGN_IN_BY_SETTINGS, SIGN_IN_NAMES, fakeAgent, signInBelow, lentCodex as lentCheck } from './fake-agents.mjs'
 import { alive, eventually, withEnv } from './harness.mjs'
 import { freePort } from './hub-provider.mjs'
 
@@ -32,6 +35,7 @@ const GRANT = `lgg_${'a'.repeat(43)}`
 const PROOF = 'p'.repeat(43)
 const STORED = 'QZ'.repeat(12)
 const POSITIONS = Array.from({ length: STORED.length + 1 }, (_, at) => at)
+const sideBySide = (items, act, lanes = 5) => Promise.all(Array.from({ length: lanes }, async (_, lane) => { for (let i = lane; i < items.length; i += lanes) await act(items[i]) }))
 const clear = text => assert.doesNotMatch(text, /[QZ]/)
 const quick = { ...TIMES, pingMs: 60, beatMs: 40, unheardMs: 300, connectMs: 1500 }
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' })
@@ -196,8 +200,7 @@ test('the account computer learns what is left of its plan from a build that bor
 
 const CODEX = `const fs = require('node:fs')
 const args = process.argv.slice(2)
-if (args.includes('sandbox')) { if (args.at(-1).includes('.legan-check-')) console.log('shown'); else process.exitCode = 1; return }
-if (args[0] === 'app-server') {
+${lentCheck()}if (args[0] === 'app-server') {
   const at = Math.floor(Date.UTC(2030, 0, 1) / 1000)
   return require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
     const { id, method } = JSON.parse(line)
@@ -215,11 +218,15 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   process.exitCode = 1
 })`
 
+function personOf(t, HOME, CODEX_HOME) {
+  const before = { HOME: process.env.HOME, CODEX_HOME: process.env.CODEX_HOME }
+  Object.assign(process.env, { HOME, CODEX_HOME })
+  t.after(() => { for (const [name, value] of Object.entries(before)) if (value === undefined) delete process.env[name]; else process.env[name] = value })
+}
+
 async function lentCodex(t) {
-  const { CODEX_HOME } = process.env
   const ctx = await setup(t, { legan: { redeem: { agent: 'codex', proof: PROOF } } })
-  process.env.CODEX_HOME = ctx.dir
-  t.after(() => { if (CODEX_HOME === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = CODEX_HOME })
+  personOf(t, ctx.dir, join(ctx.dir, '.codex'))
   ctx.commands.codex = fakeAgent(ctx.dir, 'codex', CODEX)
   return { ...ctx, build: prompt => ctx.run(prompt, { agent: 'codex', model: null }) }
 }
@@ -242,6 +249,7 @@ test('a long answer arrives whole through a slow reader', POSIX, async t => {
 for (const [reason, message] of [
   ['grant_refused', 'This permission was used already.'], ['account_expired', 'The sign-in ran out.'], ['account_disconnected', 'The account was disconnected.'],
   ['account_changed', 'Somebody else signed in.'], ['machine_revoked', 'The computer was removed.'],
+  ['runner_outdated', 'Legan there is too old.'],
 ]) {
   test(`Legan's refusal ${reason} reaches the build computer in its own words, and nothing runs`, POSIX, async t => {
     const { run, seen, dir, repo } = await setup(t, { legan: { redeem: new Refused(403, reason, message) } })
@@ -460,12 +468,11 @@ test('Codex runs nothing when its profile can’t be shown to hold', POSIX, asyn
   const ran = join(dir, 'ran')
   const leaky = fakeAgent(dir, 'codex', `const fs = require('node:fs')
 if (process.argv[2] === 'sandbox') { process.stdout.write(fs.readFileSync(process.argv.at(-1))); process.exit(0) }
+${lentCheck()}
 fs.writeFileSync(${JSON.stringify(ran)}, '')`)
   const own = join(dir, 'codex-home')
   mkdirSync(own)
-  const before = process.env.CODEX_HOME
-  process.env.CODEX_HOME = own
-  t.after(() => { if (before === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = before })
+  personOf(t, dir, own)
   const { run } = await setup(t, { host: { commands: { claude: 'no', codex: leaky } }, legan: { redeem: { agent: 'codex', proof: PROOF } } })
   await assert.rejects(run('Build'), refused('sandbox_unavailable', /Codex can’t keep a run inside/))
   writeFileSync(join(own, 'AGENTS.md'), 'Mine only.\n')
@@ -560,7 +567,13 @@ test('nobody can start a program here, or be locked out, before Legan has answer
     socket.on('error', () => {}).on('close', ok).resume()
     socket.write(`GET /run HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\nx-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\n\r\n`)
   })
+  const pause = timers.setTimeout
+  const restore = () => { timers.setTimeout = pause; syncBuiltinESMExports() }
+  t.after(restore)
+  timers.setTimeout = (ms, ...rest) => pause(ms / 50, ...rest)
+  syncBuiltinESMExports()
   for (let i = 0; i < 5; i++) await Promise.all([one(), one()])
+  restore()
   assert.equal(started, 0)
   down = false
   await run('[same]')
@@ -706,13 +719,25 @@ test('a runner that starts again ends the agent the last one left behind', POSIX
   const left = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' })
   t.after(() => left.kill('SIGKILL'))
   mkdirSync(join(home.home, 'proxy-sessions'), { recursive: true })
-  writeFileSync(join(home.home, 'proxy-sessions', 'old.json'), JSON.stringify({ dir: work, pid: 2 ** 22 + 1, started: startOf(left.pid), boot: bootOf(), child: { pid: left.pid, started: startOf(left.pid) } }))
-  writeFileSync(join(home.home, 'proxy-sessions', 'odd.json'), JSON.stringify({ dir }))
+  writeFileSync(join(home.home, 'proxy-sessions', `${randomUUID()}.json`), JSON.stringify({ dir: work, pid: 2 ** 22 + 1, started: startOf(left.pid), boot: bootOf(), child: { pid: left.pid, started: startOf(left.pid) } }))
+  writeFileSync(join(home.home, 'proxy-sessions', `${randomUUID()}.json`), JSON.stringify({ dir }))
+  const others = ['list.json', 'notes.txt']
+  for (const name of others) writeFileSync(join(home.home, 'proxy-sessions', name), '{}')
+  const [check, linked, elsewhere] = [`lent-check-${randomUUID()}`, `lent-check-${randomUUID()}`, 'elsewhere'].map(name => join(home.home, name))
+  for (const folder of [check, elsewhere, join(home.home, 'lent-check-notes')]) {
+    mkdirSync(folder)
+    writeFileSync(join(folder, 'a.txt'), 'mine')
+  }
+  symlinkSync(elsewhere, linked)
   const next = createProxyHost({ home, scratch: tmpdir(), api: {}, signedIn: async () => [], commands: {}, address: async () => null, killGraceMs: 200 })
   await next.start()
   t.after(() => next.close())
   await eventually(() => left.signalCode !== null, 'the old agent to end')
   assert.equal(existsSync(work), false)
+  assert.deepEqual(readdirSync(join(home.home, 'proxy-sessions')).sort(), others)
+  assert.equal(existsSync(check), false)
+  assert.ok(lstatSync(linked).isSymbolicLink())
+  for (const folder of [elsewhere, join(home.home, 'lent-check-notes')]) assert.equal(readFileSync(join(folder, 'a.txt'), 'utf8'), 'mine')
   assert.equal(existsSync(dir), true)
 })
 
@@ -789,16 +814,18 @@ test('legan proxy on, off and status say what is true', POSIX, async t => {
 })
 
 test('the error output from the other computer is hidden', POSIX, async t => {
-  let at = 0
+  const left = [...POSITIONS]
   const other = await answering(t, async wire => {
+    const at = left.shift()
     for (const piece of [STORED.slice(0, at), `${STORED.slice(at)}${'.'.repeat(2000 - at)}`]) if (piece) await wire.put('err', piece)
     await wire.put('closed', closed)
   })
-  for (at of POSITIONS) {
+  await sideBySide(POSITIONS, async () => {
     const { stderr } = await other.go({ secrets: [STORED] })
     assert.match(stderr, /\.{1900}$/)
     clear(stderr)
-  }
+  })
+  assert.deepEqual(left, [])
 })
 
 test('what the other computer says about a run is hidden', POSIX, async t => {
@@ -830,12 +857,15 @@ test('the log of the computer with the account is hidden', POSIX, async t => {
 test('what Git says while a repository crosses is hidden', POSIX, async t => {
   const { dir, repo, base } = await setup(t)
   const says = join(dir, 'says')
+  const place = at => join(repo, `at-${at}`)
   const tools = join(dir, 'tools')
   mkdirSync(tools)
   const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
   writeFileSync(join(tools, 'git'), `#!/bin/sh
+at="\${PWD##*/at-}"
+at="\${at%%/*}"
 case " $* " in
-  *" pack-objects "*|*" index-pack "*|*" --cached --binary --full-index "*|*" apply "*) cat '${says}-1' >&2; sleep 0.02; cat '${says}-2' >&2; exit 1;;
+  *" pack-objects "*|*" index-pack "*|*" --cached --binary --full-index "*|*" apply "*) cat "${says}-$at-1" >&2; sleep 0.02; cat "${says}-$at-2" >&2; exit 1;;
   *" --work-tree="*|*" read-tree "*) exit 0;;
   *) exec '${real}' "$@";;
 esac
@@ -844,23 +874,25 @@ esac
   const { PATH } = process.env
   process.env.PATH = `${tools}:${PATH}`
   t.after(() => { process.env.PATH = PATH })
-  const saying = (...pieces) => pieces.forEach((piece, at) => writeFileSync(`${says}-${at + 1}`, piece))
+  const saying = (at, ...pieces) => pieces.forEach((piece, i) => writeFileSync(`${says}-${at}-${i + 1}`, piece))
   const read = async chunks => { for await (const _ of chunks); }
   const hidden = ending => ({ message, cause }) => { const said = ending.test(message) ? message : cause.message; assert.match(said, ending); clear(said); return true }
   const secrets = [STORED]
   const tree = git(repo, 'rev-parse', `${base}^{tree}`).trim()
-  for (const at of POSITIONS) {
-    saying(STORED.slice(0, at), `${STORED.slice(at)}${'.'.repeat(2000 - at)}`)
-    await assert.rejects(async () => read((await packTree(repo, base, LIMITS, secrets)).chunks), hidden(/\.{1900}$/))
-    const received = await receiveTree(mkdtempSync(join(dir, 'received-')), { secrets })
+  await sideBySide(POSITIONS, async at => {
+    const cwd = place(at)
+    mkdirSync(cwd)
+    saying(at, STORED.slice(0, at), `${STORED.slice(at)}${'.'.repeat(2000 - at)}`)
+    await assert.rejects(async () => read((await packTree(cwd, base, LIMITS, secrets)).chunks), hidden(/\.{1900}$/))
+    const received = await receiveTree(mkdtempSync(join(cwd, 'received-')), { secrets })
     await received.write(Buffer.from('x'), 'sha1')
     await assert.rejects(received.checkout(tree), hidden(/\.{1900}$/))
     await assert.rejects(read(received.patch(tree)), hidden(/\.{1900}$/))
-    saying('', `${'x'.repeat(299 - at)} ${STORED} and more`)
-    const patch = await patchInto(repo, tree, LIMITS, secrets)
+    saying(at, '', `${'x'.repeat(299 - at)} ${STORED} and more`)
+    const patch = await patchInto(cwd, tree, LIMITS, secrets)
     await assert.rejects(patch.apply(), hidden(/x{200}/))
     await patch.drop()
-  }
+  })
 })
 
 const STREAMS = ['textDelta', 'writeDelta']

@@ -204,7 +204,8 @@ export const Missing = story('New issue, missing inputs are named beside their f
   await expect(await dialog.findByText('Enter an issue title.')).toBeVisible()
 })
 
-const kept = (tool: string, values: Record<string, string>) => () => update(s => ({ composerDrafts: { ...s.composerDrafts, [`comment:${ISSUE}:tool`]: JSON.stringify({ id: tool, values, files: [] }) } }))
+const kept = (tool: string, values: Record<string, string>, files: string[] = []) => () => update(s => ({ composerDrafts: { ...s.composerDrafts, [`comment:${ISSUE}:tool`]: JSON.stringify({ id: tool, values, files: files.map((name, i) => ({ key: `kept-${i}`, fileId: `kept-${i}`, name, size: 9, state: 'ready', progress: 100 })) }) } }))
+const formOf = async (canvasElement: HTMLElement, tool: string) => within(await within(canvasElement).findByRole('group', { name: tool }))
 
 export const TemplateGone = story('Issue, the picked template was deleted', PAGE, async ({ canvasElement }) => {
   const form = within(await within(canvasElement).findByRole('group', { name: PROPOSAL }))
@@ -214,6 +215,62 @@ export const TemplateGone = story('Issue, the picked template was deleted', PAGE
   await expect(form.getByRole('button', { name: 'Choose template' })).toHaveFocus()
   await expect(form.getByLabelText('Client notes')).toHaveValue('Two workshops')
 }, kept('proposal', { template: 'template-gone', notes: 'Two workshops', scope: 'Training only' }))
+
+export const Untitled = story('Issue, a document without a title is called Untitled everywhere', PAGE, async ({ canvasElement }) => {
+  const form = await openOn(canvasElement, DECK)
+  await userEvent.click(form.getByRole('button', { name: 'Choose Legan document' }))
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Untitled' }))
+  await expect(await form.findByRole('button', { name: 'Untitled' })).toBeVisible()
+  await expect(form.getByRole('button', { name: 'Remove Untitled' })).toBeVisible()
+  await expect(form.queryByRole('button', { name: 'Attach file' })).toBeNull()
+  await fill(form, 'Decisions for the board', 'Approve the budget')
+  await userEvent.click(form.getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(server.starts).toHaveLength(1))
+  await expect(server.starts[0]!.message).toContain('Report: Untitled')
+}, () => update(s => ({ documents: s.documents.map(doc => (doc.id === 'doc-run-1' ? { ...doc, title: ' ' } : doc)) })))
+
+export const DocumentGone = story('Issue, a file takes the place of a deleted document', PAGE, async ({ canvasElement }) => {
+  const form = await formOf(canvasElement, DECK)
+  const gone = 'This document is no longer in Legan. Choose another one.'
+  await expect(form.getByText(gone)).toBeVisible()
+  await attach(form, 'Costs.xlsx')
+  await expect(form.queryByText(gone)).toBeNull()
+  await userEvent.click(form.getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(server.starts).toHaveLength(1))
+  await expect(server.starts[0]!.message).toContain('Report: Costs.xlsx')
+  await expect(server.starts[0]!.files?.map(file => file.fileId)).toEqual(['file-1'])
+}, kept('board-deck', { report: 'doc-gone', decisions: 'Approve the budget' }))
+
+export const DocumentAndFile = story('Issue, a chosen document keeps its name when another tool left a file', PAGE, async ({ canvasElement }) => {
+  const form = await formOf(canvasElement, DECK)
+  await expect(await form.findByRole('button', { name: 'Land rights memo' })).toBeVisible()
+  await userEvent.click(form.getByRole('button', { name: 'Remove Land rights memo' }))
+  await expect(await form.findByRole('button', { name: 'Remove Costs.xlsx' })).toBeVisible()
+  await expect(form.getByRole('button', { name: 'Attach file' })).toBeVisible()
+}, kept('board-deck', { report: 'doc-run-1', decisions: 'Approve the budget' }, ['Costs.xlsx']))
+
+export const ManyFiles = story('Issue, more files than one start can carry', PAGE, async ({ canvasElement }) => {
+  const form = await memoForm(canvasElement)
+  await expect(form.getByText('Attach up to 50 files.')).toBeVisible()
+  await userEvent.click(form.getByRole('button', { name: 'Start' }))
+  await expect(server.starts).toHaveLength(0)
+  await expect(form.getAllByRole('button', { name: /^Remove Site report/ })).toHaveLength(51)
+  await userEvent.click(form.getByRole('button', { name: 'Remove Site report 51.pdf' }))
+  await waitFor(() => expect(form.queryByText('Attach up to 50 files.')).toBeNull())
+  await userEvent.click(form.getByRole('button', { name: 'Start' }))
+  await waitFor(() => expect(server.starts.map(sent => sent.files?.length)).toEqual([50]))
+}, kept('client-memo', { reader: 'Finance director' }, Array.from({ length: 51 }, (_, i) => `Site report ${i + 1}.pdf`)))
+
+const LONG_NAMES = ['Đề nghị phê duyệt phương án nghiệm thu và bàn giao toà nhà phía bắc, bản ngắn', 'Đề nghị phê duyệt phương án nghiệm thu và bàn giao toà nhà phía bắc, bản đầy đủ 📐', VI_FILE, 'Q']
+export const LongNames = story('Issue, long template names are readable to the end', PAGE, async ({ canvasElement }) => {
+  const form = await openOn(canvasElement, PROPOSAL)
+  await userEvent.click(form.getByRole('button', { name: 'Choose template' }))
+  for (const name of LONG_NAMES) {
+    const label = within(await screen.findByRole('menuitemradio', { name })).getByText(name)
+    await expect(label.scrollWidth, name).toBeLessThanOrEqual(label.clientWidth)
+  }
+}, () => update(s => ({ documentTemplates: LONG_NAMES.map((name, i) => ({ ...s.documentTemplates[0]!, id: `template-long-${i}`, name })) })))
+export const LongNamesDark: Story = { ...LongNames, name: 'Issue, long template names, dark', globals: { theme: 'dark' } }
 
 export const Refused = story('Issue, a refused start keeps the inputs and tries again', PAGE, async ({ canvasElement }) => {
   server.answer = refuses
@@ -479,6 +536,7 @@ export const AfterBuild = story('Issue, a tool opens clean after a Build that di
 }, () => update({ pendingWork: { 'ses-build': { input: { requestId: 'req-build', sessionId: 'ses-build', issueId: ISSUE, message: null }, at: new Date().toISOString(), error: OFFLINE } } } as Partial<ReturnType<typeof getState>>))
 
 const MAIL = 'From: Mai Tran, 12 Jan\nThe lift certificate is late. We can deliver by 6 March.'
+const cameByMail = () => update(s => ({ issues: s.issues.map(issue => (issue.id === ISSUE ? { ...issue, description: MAIL, outside: true as const } : issue)) }))
 export const Mail = story('Issue that came by mail, the tool points to its text', PAGE, async ({ canvasElement }) => {
   const form = await openOn(canvasElement, MEMO)
   await expect(form.getByLabelText('Email thread')).toHaveValue('')
@@ -490,13 +548,35 @@ export const Mail = story('Issue that came by mail, the tool points to its text'
   await expect(again.getByText('This issue’s text')).toBeVisible()
   await waitFor(() => expect(again.getByLabelText('Reader')).toHaveFocus())
   await fill(again, 'Reader', 'Finance director')
-}, () => update(s => ({ issues: s.issues.map(issue => (issue.id === ISSUE ? { ...issue, description: MAIL, outside: true as const } : issue)) })))
+}, cameByMail)
 
 export const MailStart = story('Issue that came by mail, the start holds none of the mail’s words', PAGE, async context => {
   await Mail.play!(context)
   await userEvent.click((await memoForm(context.canvasElement)).getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(server.starts.map(sent => sent.message)).toEqual([`${MEMO}\n\nEmail thread: the text of this issue\n\nReader: Finance director`]))
-}, () => update(s => ({ issues: s.issues.map(issue => (issue.id === ISSUE ? { ...issue, description: MAIL, outside: true as const } : issue)) })))
+}, cameByMail)
+
+const BEFORE_TOOL: Input = { requestId: 'before-tool', sessionId: SESSION, message: 'Read the mail' }
+export const MailWorking = story('Issue that came by mail, a tool waits for the work that runs, and Stop makes room for it', PAGE, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const line = (await working(canvasElement)).closest<HTMLElement>('[role=status]')!
+  for (const name of ['Use a tool', 'Build']) await expect(c.queryByRole('button', { name })).toBeNull()
+  await expect(server.starts).toHaveLength(0)
+  await userEvent.click(within(line).getByRole('button', { name: 'Stop' }))
+  await waitFor(() => expect(server.stops).toEqual(['run-before-tool']))
+  arrives('stopped', BEFORE_TOOL)
+
+  const form = await openOn(canvasElement, MEMO)
+  await expect(c.queryByText('Legan is working on this issue.')).toBeNull()
+  await expect(form.getByText('This issue’s text')).toBeVisible()
+  await fill(form, 'Reader', 'Finance director')
+  await userEvent.click(form.getByRole('button', { name: 'Start' }))
+  await working(canvasElement)
+  await expect(server.starts.map(({ sessionId, tool, message }) => ({ sessionId, tool, message }))).toEqual([{ sessionId: SESSION, tool: { id: 'client-memo' }, message: `${MEMO}\n\nEmail thread: the text of this issue\n\nReader: Finance director` }])
+}, () => {
+  cameByMail()
+  arrives('running', BEFORE_TOOL)
+})
 
 export const FromMail = story('New issue from someone else’s comment, the text stays the issue’s own', LIST, async ({ canvasElement }) => {
   await compose(canvasElement)
@@ -530,6 +610,85 @@ export const Keyboard = story('New issue, a tool from start to finish with the k
   await expect((await startedFrom(canvasElement)).tool).toEqual({ id: 'client-memo' })
 })
 
+const accent = () => {
+  const probe = document.body.appendChild(Object.assign(document.createElement('i'), { style: 'color: var(--accent)' }))
+  const { color } = getComputedStyle(probe)
+  probe.remove()
+  return color
+}
+const lands = (find: () => HTMLElement) => {
+  const colour = accent()
+  return waitFor(() => {
+    const at = find()
+    expect(at).toHaveFocus()
+    const { outlineStyle, outlineColor, boxShadow } = getComputedStyle(at)
+    const field = at.matches('input, textarea')
+    expect(field ? boxShadow : `${outlineStyle} ${outlineColor}`, 'the person sees where they are').toContain(field ? colour : `solid ${colour}`)
+  })
+}
+const pick = async (search: string, name: string) => {
+  await userEvent.keyboard('{Enter}')
+  await waitFor(() => expect(screen.getByRole('textbox', { name: search })).toHaveFocus())
+  await userEvent.keyboard(name)
+  await waitFor(() => expect(screen.getAllByRole('menuitemradio').map(item => item.textContent.trim())).toEqual([name]))
+  await userEvent.keyboard('{Enter}')
+}
+const pickFile = async (dialog: Scope, name: string) => {
+  const input = dialog.getByLabelText('Attach source files') as HTMLInputElement
+  const opened = new Promise<void>(resolve => input.addEventListener('click', e => { e.preventDefault(); resolve() }, { once: true }))
+  await userEvent.keyboard('{Enter}')
+  await opened
+  const picked = new DataTransfer()
+  picked.items.add(new File(['Row 14'], name))
+  input.files = picked.files
+  input.dispatchEvent(new Event('change', { bubbles: true }))
+  await dialog.findByRole('button', { name: `Remove ${name}` })
+}
+const byKeys = (tool: string, search: string, sent: () => Partial<Input>, inputs: (dialog: Scope, next: (role: string, name: string, typed?: string) => Promise<void>) => Promise<void>) => story(`New issue, ${tool} with the keyboard only`, LIST, async ({ canvasElement }) => {
+  const dialog = await compose(canvasElement)
+  await userEvent.keyboard('{Control>}{Alt>}t{/Alt}{/Control}')
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Search tools and templates…' })).toHaveFocus())
+  await userEvent.keyboard(search + '{Enter}')
+  await inputs(dialog, async (role, name, typed) => {
+    await userEvent.tab()
+    await lands(() => dialog.getByRole(role, { name }))
+    if (typed) await userEvent.keyboard(typed)
+  })
+  await userEvent.keyboard('{Control>}{Enter}{/Control}')
+  await expect(await startedFrom(canvasElement)).toMatchObject(sent())
+})
+
+export const BriefKeys = byKeys(BRIEF, 'brief from', () => ({ tool: { id: 'one-page-brief' }, files: [{ fileId: 'file-1' }], message: `${BRIEF}\n\nSource file: Lease review.pdf\n\nReader: Finance director\n\nDecision to make: Should we renew the lease?` }), async (dialog, next) => {
+  await lands(() => dialog.getByRole('button', { name: 'Attach file' }))
+  await pickFile(dialog, 'Lease review.pdf')
+  await lands(() => dialog.getByRole('button', { name: 'Attach file' }))
+  await next('button', 'Remove Lease review.pdf')
+  await next('textbox', 'Reader', 'Finance director')
+  await next('textbox', 'Decision to make', 'Should we renew the lease?')
+})
+
+const firstTemplate = () => getState().documentTemplates[0]!
+export const ProposalKeys = byKeys(PROPOSAL, 'proposal from', () => ({ tool: { id: 'proposal', template: firstTemplate().id }, message: `${PROPOSAL}\n\nDocument template: ${firstTemplate().name}\n\nClient notes: Two workshops\n\nScope and limits: Training only\n\nFees: $4,800` }), async (dialog, next) => {
+  const { name } = firstTemplate()
+  await lands(() => dialog.getByRole('button', { name: 'Choose template' }))
+  await pick('Search templates…', name)
+  await lands(() => dialog.getByRole('button', { name }))
+  await next('textbox', 'Client notes', 'Two workshops')
+  await next('button', 'Attach file')
+  await next('textbox', 'Scope and limits', 'Training only')
+  await next('textbox', 'Fees (optional)', '$4,800')
+})
+
+export const DeckKeys = byKeys(DECK, 'board deck', () => ({ tool: { id: 'board-deck' }, sources: ['doc-run-1'], message: `${DECK}\n\nReport: Land rights memo\n\nNumber of slides: 8\n\nDecisions for the board: Approve the budget` }), async (dialog, next) => {
+  await lands(() => dialog.getByRole('button', { name: 'Attach file' }))
+  await next('button', 'Choose Legan document')
+  await pick('Search documents…', 'Land rights memo')
+  await lands(() => dialog.getByRole('button', { name: 'Land rights memo' }))
+  await next('button', 'Remove Land rights memo')
+  await next('spinbutton', 'Number of slides', '{Control>}a{/Control}8')
+  await next('textbox', 'Decisions for the board', 'Approve the budget')
+})
+
 const vietnamese = async (scope: Scope) => {
   await fill(scope, 'Email thread', VI_THREAD)
   await attach(scope, VI_FILE)
@@ -555,8 +714,10 @@ const phone = (id: string, inside: string, name: string): Story => ({
     for (const el of doc.querySelectorAll<HTMLElement>(inside + ' *')) {
       const box = el.getBoundingClientRect()
       if (box.width && win.getComputedStyle(el).display !== 'inline') await expect(box.right, el.outerHTML.slice(0, 120)).toBeLessThanOrEqual(320)
+      if (el.matches('.menu-item-label')) await expect(el.scrollWidth, 'the name is not cut').toBeLessThanOrEqual(el.clientWidth)
     }
   },
 })
 export const Phone = phone('pages-office-tools--vietnamese', '.office-inputs', 'New issue, a tool at 320px')
 export const PhoneIssue = phone('pages-office-tools--vietnamese-issue', '.iss-office', 'Issue, a tool at 320px')
+export const PhoneNames = phone('pages-office-tools--long-names', '.menu-popup', 'Issue, long template names at 320px')

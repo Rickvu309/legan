@@ -14,11 +14,15 @@ export const STATES = {
   missing: { tone: 'neutral', state: 'Not installed' },
   outdated: { tone: 'pending', state: 'Needs an update' },
   sandbox: { tone: 'pending', state: 'Can’t start' },
+  own_folder: { tone: 'pending', state: 'Wrong folder' },
+  legan_folder: { tone: 'pending', state: 'Wrong folder' },
+  system_folder: { tone: 'pending', state: 'Wrong folder' },
   no_work: { tone: 'neutral', state: 'Takes no work yet' },
 } satisfies Record<string, { tone: Tone; state: string }>
 
-export const agentFault = (agent: ComputerAgent | undefined): 'missing' | 'outdated' | 'sandbox' | null =>
-  !agent ? 'missing' : agent.problem === 'outdated' || agent.problem === 'sandbox' ? agent.problem : null
+export const FAULTS = ['missing', 'outdated', 'sandbox', 'own_folder', 'legan_folder', 'system_folder'] as const
+
+export const agentFault = (agent: ComputerAgent | undefined): (typeof FAULTS)[number] | null => agent ? FAULTS.find(fault => fault === agent.problem) ?? null : 'missing'
 
 export const runsWithoutSignIn = ({ status, pausedAt, agents }: Pick<Computer, 'status' | 'agents' | 'pausedAt'>, id: AgentId): boolean =>
   status === 'online' && !pausedAt && agents.some(agent => agent.id === id && (!agent.problem || agent.problem === 'signed_out'))

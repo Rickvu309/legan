@@ -1,12 +1,12 @@
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Tx } from '../../platform/index.ts'
 import type { GuidanceNote, ReviewFinding, SpecProposal, WorkAttempt, WorkOrderStage, WorkReview } from '../../../../shared/index.ts'
-import { body, criteria, longText, recordId, requestId, title } from './content.ts'
+import { body, criteria, longText, oneRecord, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { factIn, listed, type FactOf, type Facts } from './feedback.ts'
 import { gapsOf } from './gaps.ts'
 import { markOf } from './revisions.ts'
-import { ORIGIN, notFound } from './store.ts'
+import { ORIGIN, idIn, notFound } from './store.ts'
 import { isLastFinished, stopDelivery, stopLater, stopPresses } from './unwanted.ts'
 
 const verdict = z.object({ id: z.string().min(1).max(64), verdict: z.enum(['met', 'unmet', 'unclear']), note: z.string().trim().max(2000).optional() })
@@ -133,9 +133,9 @@ export function createReviews(factory: Factory): Lane {
 
   return {
     routes(app) {
-      app.post('/factory/attempts/:id/review', async c => {
+      app.post('/factory/attempts/:id/review', oneRecord, async c => {
         const accountId = await requireAccount(c)
-        const attempt = c.req.param('id')
+        const attempt = idIn(c)
         const input = reviewBody.parse(await c.req.json())
         const written = await store.once(accountId, `review:${attempt}:${input.requestId}`, tx => review(tx, accountId, attempt, input))
         await stopUnwanted(accountId, written)
@@ -145,7 +145,7 @@ export function createReviews(factory: Factory): Lane {
 
       app.post('/factory/proposals/:id/accept', async c => {
         const accountId = await requireAccount(c)
-        const key = c.req.param('id')
+        const key = idIn(c)
         const input = acceptBody.parse(await c.req.json())
         const proposal = await store.once(accountId, `proposal-accept:${key}:${input.requestId}`, tx => decide(tx, accountId, key, 'accepted', item => acceptProposal(tx, accountId, item, input.mark)))
         return c.json({ proposal })
@@ -153,7 +153,7 @@ export function createReviews(factory: Factory): Lane {
 
       app.post('/factory/proposals/:id/dismiss', async c => {
         const accountId = await requireAccount(c)
-        const key = c.req.param('id')
+        const key = idIn(c)
         const input = actionBody.parse(await c.req.json())
         const proposal = await store.once(accountId, `proposal-dismiss:${key}:${input.requestId}`, tx => decide(tx, accountId, key, 'dismissed', async item => ({ ...item, state: 'dismissed', decidedAt: now() })))
         return c.json({ proposal })
@@ -162,7 +162,7 @@ export function createReviews(factory: Factory): Lane {
       for (const [action, state] of [['keep', 'kept'], ['dismiss', 'dismissed']] as const) {
         app.post(`/factory/guidance/:id/${action}`, async c => {
           const accountId = await requireAccount(c)
-          const key = c.req.param('id') ?? ''
+          const key = idIn(c)
           const input = actionBody.parse(await c.req.json())
           const note = await store.once(accountId, `guidance-${action}:${key}:${input.requestId}`, async (tx): Promise<GuidanceNote> => {
             const current = await need(tx, accountId, 'guidanceNotes', key)

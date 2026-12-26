@@ -1,10 +1,10 @@
 import { z } from 'zod'
 import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 import type { Block, Blueprint, BlueprintSection, SpecPin } from '../../../../shared/index.ts'
-import { body, criteria, place, recordId, requestId, title } from './content.ts'
+import { body, criteria, oneRecord, place, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { markOf } from './revisions.ts'
-import { ORIGIN, notFound, type Draft } from './store.ts'
+import { ORIGIN, idIn, notFound, type Draft } from './store.ts'
 
 const links = z.array(recordId).max(50).transform(list => [...new Set(list)])
 const createBody = z.object({ requestId, project: recordId, title, body: body.optional(), requirements: links.optional(), section: z.enum(['containers', 'components', 'features']).optional(), ...place })
@@ -16,12 +16,6 @@ const textIn = (value: unknown): string => (typeof value === 'string' ? value : 
 
 export const written = (block: Block): boolean =>
   !!textIn(['text' in block && block.text, 'rows' in block && block.rows, 'ref' in block && block.ref]).trim()
-
-const idOf = (param: string): string => {
-  const id = recordId.safeParse(param)
-  if (!id.success) throw notFound()
-  return id.data
-}
 
 const samePins = (a: readonly SpecPin[], b: readonly SpecPin[]) => a.length === b.length && a.every((pin, i) => pin.id === b[i]?.id && pin.revision === b[i]?.revision)
 
@@ -75,7 +69,7 @@ export function createBlueprints(factory: Factory): Lane {
 
   return {
     routes(app) {
-      app.post('/factory/blueprints', async c => {
+      app.post('/factory/blueprints', oneRecord, async c => {
         const accountId = await requireAccount(c)
         const input = createBody.parse(await c.req.json())
         const blueprint = await store.once(accountId, `blueprint:${input.requestId}`, tx => {
@@ -87,7 +81,7 @@ export function createBlueprints(factory: Factory): Lane {
 
       app.post('/factory/blueprints/:id/approve', async c => {
         const accountId = await requireAccount(c)
-        const id = idOf(c.req.param('id'))
+        const id = idIn(c)
         const input = approveBody.parse(await c.req.json())
         const blueprint = await store.once(accountId, `approve:${id}:${input.requestId}`, tx => approve(tx, accountId, id, input.marks))
         return c.json({ blueprint })
@@ -95,7 +89,7 @@ export function createBlueprints(factory: Factory): Lane {
 
       app.get('/factory/revisions/:id/:n', async c => {
         const accountId = await requireAccount(c)
-        const id = idOf(c.req.param('id'))
+        const id = idIn(c)
         const n = Number(c.req.param('n'))
         const revision = Number.isSafeInteger(n) && n > 0 && n < 1_000_000 ? await revisions.one(accountId, id, n) : null
         if (!revision) throw notFound()

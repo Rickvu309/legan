@@ -10,6 +10,7 @@ import { shownHost } from '../../lib/mode.ts'
 import { openCustomize } from '../org/Sidebar.tsx'
 import { Go, Page, TextField, Val, setIn, initialsOf } from './kit.tsx'
 import { Sessions } from './sessions.tsx'
+import { MOVED } from './oldAddress.ts'
 
 function useMe() {
   const people = useStore(s => s.people)
@@ -117,6 +118,13 @@ export function Notifications() {
 
 const Pick = (props: ComponentProps<typeof Select>) => <Select variant="field" align="end" width={200} {...props} />
 
+function TextLeftBehind() {
+  const here = shownHost()
+  const old = MOVED ? here.replace(new RegExp(`^${MOVED.to}\\.`), `${MOVED.from}.`) : here
+  if (old === here) return null
+  return <p className="s-note">Missing text you didn’t send? <a className="s-learn" href={`//${old}/app/unsent`}>See it at the old address</a></p>
+}
+
 export function Preferences() {
   const p = useStore(s => s.settings.preferences)
   const set = (k: PreferenceChoice | 'sourcesBeside', v: string | boolean) => setIn('preferences', { [k]: v })
@@ -143,6 +151,7 @@ export function Preferences() {
           </SettingsCard>
         </SettingsSection>
       )}
+      <TextLeftBehind />
     </Page>
   )
 }

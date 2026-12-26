@@ -1,10 +1,10 @@
 import type { Readable } from 'node:stream'
-import { HttpError, MailError, MAX_MAIL_ATTACHMENT_BYTES, whole, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
-import { readCapped } from '../body.ts'
+import { HttpError, MailError, MAX_MAIL_ATTACHMENT_BYTES, whole, takesUpTo, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Heard, type Outgoing } from '../channel.ts'
 import { sha256 } from '../crypto.ts'
 import { replySubject, titleFrom } from '../text.ts'
-import { checkSignature, MAX_SIGNED_BYTES, normalizeAddress, NOTICE_MAILBOX } from './email.ts'
+import { checkSignature, MAX_SIGNED_BYTES, normalizeAddress, NOTICE_MAILBOX, questionAddress, withoutQuestionPart } from './email.ts'
+import { answerLength } from './answer.ts'
 import { emailRef } from '../refs.ts'
 import { emailHeard } from './heard.ts'
 import { readFiles, withoutQuote } from './large.ts'
@@ -91,7 +91,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
 
       async read(claim) {
         const parsed = claim.payload.parsed
-        const raw = parsed?.text ?? ''
+        const raw = withoutQuestionPart(parsed?.text ?? '', c.taskEmailDomain)
         const from = parsed?.from?.address ?? ''
         const name = parsed?.from?.name || null
         const asSent = (await answersLegan(claim)) ? await withoutQuote(raw, error => log.warn('channels.reply_not_split', { inboundId: claim.id, error: error instanceof Error ? error.message : String(error) })) : raw.trim()
@@ -124,6 +124,20 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
             },
           },
         }
+      },
+
+      async answers({ accountId, inboundId, keys, text }) {
+        const { rows } = await db.query<{ payload: EmailPayload; question: Partial<EmailOut> }>(
+          `select i.payload, s.payload as question from channels_inbound i join channels_sends s
+             on s.account_id = i.account_id and s.channel = i.channel and s.key = any($4) and s.status = 'sent' and lower(s.payload->>'replyTo') = lower(i.payload#>>'{envelope,to}')
+           where i.id = $1 and i.account_id = $2 and i.channel = $3 and i.raw_file_key is not null and i.text_deleted_at is null and s.text_deleted_at is null`,
+          [inboundId, accountId, id, keys],
+        )
+        const { payload, question } = rows[0] ?? {}
+        const from = payload?.parsed?.from?.address
+        if (!payload?.parsed || !from || !question?.text || from !== normalizeAddress(question.to ?? '') || !(await isConnected(accountId, from))) return 0
+        const bytes = await openRawEmail(platform, id, accountId, inboundId as InboundId).then(kit.bytesOf).catch(() => null)
+        return bytes === null ? 0 : answerLength(payload.parsed, bytes, text, { subject: question.subject ?? '', text: question.text }, c.taskEmailDomain)
       },
 
       continues: async () => NEW_REQUEST,
@@ -159,6 +173,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           log.warn('channels.email_reply_unconfigured', { workItemId: thread.workItemId })
           return 'skipped'
         }
+        const replyTo = notice && !thread.workItemId ? `${NOTICE_MAILBOX}@${c.taskEmailDomain}` : await kit.replyAddress(thread.accountId, thread.workItemId)
         const { fit, left } = await kit.fitFiles(thread.accountId, outgoing.files, MAIL_RAW_BUDGET, false)
         const first: EmailOut = {
           to,
@@ -167,7 +182,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           messageId: `<legan.${sha256(key).slice(0, 32)}@${c.taskEmailDomain}>`,
           inReplyTo: thread.address.lastMessageId,
           references: [...thread.address.references].slice(-MAX_REFERENCES),
-          replyTo: notice && !thread.workItemId ? `${NOTICE_MAILBOX}@${c.taskEmailDomain}` : await kit.replyAddress(thread.accountId, thread.workItemId),
+          replyTo: outgoing.asks ? questionAddress(replyTo) : replyTo,
           files: fit,
           ...(outgoing.closed && { closed: true }),
           ...(notice && { headers: { 'Auto-Submitted': 'auto-generated', 'List-Unsubscribe': `<${notice.stop.url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }),
@@ -214,11 +229,10 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
       },
 
       routes(app) {
-        app.post(`/channels/${id}/inbound`, async ctx => {
+        app.post(`/channels/${id}/inbound`, takesUpTo(MAX_SIGNED_BYTES, 'The message is larger than Legan accepts.'), async ctx => {
           const secret = c.emailSecret
           if (!secret) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          const body = await readCapped(ctx.req.raw, MAX_SIGNED_BYTES)
-          if (!body) throw new HttpError(413, 'too_large', 'The message is larger than Legan accepts.')
+          const body = new Uint8Array(await ctx.req.arrayBuffer())
           const check = checkSignature(secret.reveal(), name => ctx.req.header(name), body, platform.clock.now().getTime())
           if (!check.ok) {
             ctx.get('log').warn('channels.email_refused', { reason: check.reason })

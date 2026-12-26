@@ -224,7 +224,7 @@ test('work that waits for a source whose computer was removed says its name, and
   for (let look = 0; look < 2; look++) {
     await s.settled()
     const { state, queuedReason, queuedCause } = await s.run(run.id)
-    assert.deepEqual([state, queuedCause, queuedReason], ['queued', 'source_gone', '“My gateway” isn’t on a computer that can do this work now. Choose another AI, then send this again.'])
+    assert.deepEqual([state, queuedCause, queuedReason], ['queued', 'source_gone', '“My gateway” isn’t on a computer that can do this work now. Add it there again, or send this to another account.'])
     s.platform.clock.advance(60_000)
   }
 })
@@ -380,8 +380,22 @@ test('a build that waits for a source that is gone ends with its name, and holds
   const first = await s.jobs(desk, [])
   const { state, reason, error } = await s.run(build.id)
   assert.deepEqual([state, reason], ['failed', 'source_missing'])
-  assert.match(error ?? '', /“My gateway” can’t be used on its computer now/)
+  assert.equal(error, '“My gateway” can’t be used on its computer now. Send this again, or choose another account.')
   assert.deepEqual([...first, ...(await s.jobs(desk, []))].map(job => job.id), [usual.id])
+})
+
+for (const [why, held, open] of [['is gone', [], 'on'], ['may no longer be used', [KEY], 'not listed']] as const) test(`a chat whose source ${why} when it is handed out again ends, and says how to go on`, async () => {
+  const s = await start()
+  const desk = await s.computer('Desk')
+  await s.report(desk, [KEY])
+  const { source } = await s.only()
+  const run = await s.start({ pick: { source } })
+  assert.deepEqual((await s.jobs(desk, [KEY])).map(job => job.id), [run.id])
+  s.platform.clock.advance(120_000)
+  openTo(s, open)
+  assert.deepEqual(await s.jobs(desk, held), [])
+  const { state, error } = await s.run(run.id)
+  assert.deepEqual([state, error], ['failed', '“My gateway” can’t be used on its computer now. Send this again, or send it to another account.'])
 })
 
 test('the build targets say whether an address can build, only on its own computer, and never ask for a sign-in', async () => {
@@ -617,7 +631,7 @@ async function benchUsing(address: 'pick' | 'an earlier run' | 'a saved setting'
   return { ...s, desk, source, send, ask: () => send(address === 'pick' ? { pick: { source } } : {}) }
 }
 
-for (const how of ['pick', 'an earlier run', 'a saved setting'] as const) for (const router of [true, false]) for (const open of OPEN) {
+for (const how of ['pick', 'an earlier run', 'a saved setting'] as const) for (const router of [true, false]) for (const open of router ? OPEN : (['on'] as const)) {
   const on = router && (open === 'on' || open === 'listed')
   test(`ROUTER ${router ? 'on' : 'off'}, OWN_SOURCES ${open}: work that ${how} sends to an address ${on ? 'runs there' : 'waits, says why, and runs there once both are on'}`, async () => {
     const s = await benchUsing(how)

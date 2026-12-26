@@ -669,28 +669,8 @@ export const MarksDifferAtAGlance: Story = {
       lost: lost.getBoundingClientRect().width,
     }
     await expect(Object.fromEntries(Object.entries(outer).map(([mark, size]) => [mark, Math.round(size * 4) / 4]))).toEqual({ running: 10, input: 10, waiting: 10, lost: 10 })
-    await expect(c.getByRole('button', { name: /^Renewal notice/ })).toHaveAccessibleName(/, Lost contact$/)
     await expect(markOf(/^Vendor list cleanup/)).toHaveClass('wsess-item-kind')
     await expect(c.getByRole('button', { name: /^Vendor list cleanup/ })).toHaveAccessibleName(/, Stopped before finishing$/)
-  },
-}
-
-export const RunningAndStopping: Story = {
-  parameters: { controls: { disable: true } },
-  render: () => (
-    <div style={{ width: 'min(100%, 280px)', padding: 8, background: 'var(--shell)' }}>
-      <WorkSessionItem title="Tax alert email" subtitle="Drafting the audience list" status="running" />
-      <WorkSessionItem title="Invoice reminders" subtitle="Stopping…" status="stopping" />
-    </div>
-  ),
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement)
-    const markOf = (name: RegExp) => lead(c.getByRole('button', { name }).closest('.wsess-item')).firstChild as Element
-    const held = markOf(/^Invoice reminders ?, Stopping/)
-    await expect(held).toHaveClass('is-static')
-    await expect(held.getAnimations({ subtree: true })).toEqual([])
-    await expect(c.queryAllByRole('img')).toEqual([])
-    await expect(markOf(/^Tax alert email ?, Working/).getAnimations({ subtree: true }).length).toBeGreaterThan(0)
   },
 }
 

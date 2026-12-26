@@ -1,7 +1,6 @@
 import type { Hono } from 'hono'
-import { bodyLimit } from 'hono/body-limit'
 import { z } from 'zod'
-import { HttpError, type Env, type Platform } from '../../platform/index.ts'
+import { HttpError, takesUpTo, type Env, type Platform } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import { dayIn, readHistory } from './history.ts'
 import type { Mutation, WorkspaceHandle } from './index.ts'
@@ -77,12 +76,7 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
 
   app.post(
     '/sync/mutations',
-    bodyLimit({
-      maxSize: LIMITS.requestBytes,
-      onError: () => {
-        throw new HttpError(413, 'request_too_large', `Send at most ${LIMITS.requestBytes} bytes at once.`)
-      },
-    }),
+    takesUpTo(LIMITS.requestBytes, `Send at most ${LIMITS.requestBytes} bytes at once.`, 'request_too_large'),
     async c => {
       const accountId = await requireAccount(c)
       const raw = (await c.req.json()) as { mutations?: unknown }
@@ -91,7 +85,9 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
       }
       const body = MutationBody.parse(raw)
       try {
-        return c.json({ results: await ws.mutate(accountId, 'browser', body.mutations as Mutation[]) })
+        const results = await ws.mutateInParts(accountId, body.mutations as Mutation[])
+        if (!results) throw new HttpError(413, 'answer_too_large', `Everything is saved, but the answer is too large. Send at most ${LIMITS.answeredInFull} mutations at once to read it.`)
+        return c.json({ results })
       } catch (error) {
         if (error instanceof WorkspaceError) throw new HttpError(400, error.code, error.message)
         throw error

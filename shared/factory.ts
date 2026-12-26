@@ -108,6 +108,8 @@ type Planning = {
 
 export type OrderSource = { attempt: string; finding: number }
 
+export type KnownCases = { cases: string[]; how: 'included' | 'read' }
+
 export type WorkOrder = FactoryRecord & Planning & {
   outOfScope: string
   criteria: Criterion[]
@@ -122,6 +124,7 @@ export type WorkOrder = FactoryRecord & Planning & {
   acceptedAttempt: string | null
   latestDelivery: string | null
   from?: OrderSource | null
+  tests?: KnownCases
 }
 
 export type CheckStatus = 'passed' | 'failed' | 'timed_out' | 'not_run'
@@ -234,6 +237,18 @@ export type WorkSpec =
     online: boolean
     shown?: ShownChecks
   }
+  | {
+    action: 'test'
+    order: string
+    key: string
+    attempt: number
+    testRun: string
+    repository: string
+    commit: string
+    cases: string[]
+    account: string
+    proxy: WorkProxy | null
+  }
 
 export type WorkProxy = { machine: string; address: string | null; grant: string }
 
@@ -251,6 +266,8 @@ export type WorkFailure =
   | 'account_signed_out'
   | 'account_changed'
   | 'account_disconnected'
+  | 'account_folder'
+  | 'computer_folder'
   | 'hub_off'
   | 'hub_left'
   | 'hub_refused'
@@ -533,6 +550,8 @@ export type TestFile = { fileId: string; name: string; size: number }
 
 export type TestedText = { title: string; preconditions: string; steps: TestStep[]; criterion?: string | null; also?: string | null }
 
+export type AgentCheck = { run: string; command: string; expected: string; exitCode: number | null; log: string | null; durationMs: number | null }
+
 export type TestResult = {
   id: string
   project: string
@@ -546,15 +565,36 @@ export type TestResult = {
   workOrder?: string | null
   after?: string[]
   undoes?: string
+  agent?: AgentCheck
+  confirms?: string
   recordedAt: string
   at?: string
   by?: string
+}
+
+export type TestPlanItem = { case: string; command: string; expected: string; why?: string }
+
+export type RanCase = { case: string; command: string; exitCode: number | null; durationMs: number | null; log: string | null; blocked: string | null }
+
+export type RanTests = { plan: TestPlanItem[]; ran: RanCase[] }
+
+export type TestAgentRun = {
+  run: string
+  state: 'queued' | 'planning' | 'running' | 'stopping' | 'ended' | 'stopped' | 'failed'
+  machineName: string
+  cases: string[]
+  plan: TestPlanItem[] | null
+  reason: string | null
+  note?: string | undefined
+  startedAt: string
+  endedAt: string | null
 }
 
 export type TestRun = FactoryRecord & {
   cases: string[]
   attempt: string | null
   workOrder?: string | null
+  agentRun?: TestAgentRun | null
   completedAt: string | null
   completedBy?: string | null
 }
@@ -650,6 +690,7 @@ export type FactorySuggestion = {
   state: SuggestionState
   changes: SuggestedChange[]
   record: SuggestedRecord | null
+  tests?: KnownCases
   read?: FilesRead
   made: string | null
   at: string

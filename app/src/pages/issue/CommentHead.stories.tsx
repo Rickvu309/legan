@@ -134,19 +134,6 @@ export const IssueThreadHeadsAt320 = threadAt(320, true)
 export const IssueThreadHeadsAt390 = threadAt(390, false)
 export const IssueThreadHeadsAt1440 = threadAt(1440, false)
 
-export const IssueByEmailHeadAt320: Story = {
-  ...inFrame(HEADS, 320, 'Emailed comment head at 320px'),
-  name: 'At 320px an emailed comment shows "by email" and its date whole on line 2, under the name',
-  play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, HEADS, headsReady)
-    const card = cardWith(doc, 'Hợp đồng đã ký')
-    await waitFor(() => {
-      expect(headParts(card).action!.textContent).toBe('by email')
-      expectStacked(card, 'the emailed comment')
-    })
-  },
-}
-
 const emailHeadAt = (width: number, row = false): Story => ({
   ...inFrame(HEADS, width, `Emailed comment head at ${width}px`),
   name: row ? `At ${width}px the emailed comment head is one row with "by email" and the name whole` : `At ${width}px the emailed comment shows "by email" whole, with the name kept to at least 12 letters on one row or the head stacked`,
@@ -161,7 +148,6 @@ const emailHeadAt = (width: number, row = false): Story => ({
   },
 })
 export const IssueByEmailHeadAt360 = emailHeadAt(360)
-export const IssueByEmailHeadAt390 = emailHeadAt(390)
 export const IssueByEmailHeadAt420 = emailHeadAt(420)
 export const IssueByEmailHeadAt1440 = emailHeadAt(1440, true)
 

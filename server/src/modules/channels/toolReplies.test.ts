@@ -4,7 +4,7 @@ import type { VersionCheck } from '../../../../shared/index.ts'
 import { HttpError, type AccountId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
-import { checkList, POINTS } from './checkList.ts'
+import { checkList } from './checkList.ts'
 import { DOCUMENT_WAIT_ATTEMPTS } from './reply.ts'
 import { TELEGRAM_TEXT_LIMIT } from './text.ts'
 import { fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Runner, type Setup, type TelegramUser } from './testing/support.ts'
@@ -372,13 +372,14 @@ test('a list names its sources and quotes nothing from them', () => {
   const row = 'Mill Gate | 2023-01-20 | | 142 | 6'
   for (const said of [row, 'Mill Gate 2023-01-20 142 6'])
     assert.equal(listOf(check(`Is the row ${said} right?`, { quote: row, where: `Slide 4, ${said}` })), '\n\nCheck before sending:\n- Is the row “…” right?\n  Slide 4, “…”: Mai, 12 Jan', said)
+  const open = '| | 2023-01-20 | 142 units | |'
+  assert.equal(listOf(check('Is the row 2023-01-20 142 units right?', { quote: open })), '\n\nCheck before sending:\n- Is the row “…” right?\n  Mai, 12 Jan')
   assert.equal(listOf(check('“The landlord may end it”')), '\n\nCheck before sending: 1 point in Legan.')
 })
 
 test('a list shows a few points in their order, or one line when there is no room or nothing to flag', () => {
   const entries = ['One?', 'Two?', 'Three?', 'Four?', 'Five?'].map(says => check(says, { source: 'Lease.pdf' }))
   const list = (room: number) => checkList({ ran: true, entries }, { unchecked: false, room })
-  assert.equal(POINTS, 3)
   assert.equal(list(4000), '\n\nCheck before sending:\n- One?\n  Lease.pdf\n- Two?\n  Lease.pdf\n- Three?\n  Lease.pdf\n…and 2 more in Legan.')
   assert.equal(list(80), '\n\nCheck before sending:\n- One?\n  Lease.pdf\n…and 4 more in Legan.')
   assert.equal(list(-500), '\n\nCheck before sending: 5 points in Legan.')

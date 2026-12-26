@@ -1,9 +1,10 @@
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
-import type { TestCase, TestResult, TestedText } from '../../../../shared/index.ts'
+import type { AgentCheck, TestCase, TestResult, TestStatus, TestedText } from '../../../../shared/index.ts'
 import type { Mutation, Policy, WorkspaceHandle } from '../workspace/index.ts'
 import { alsoOf } from './caseLinks.ts'
 import { longText, recordId } from './content.ts'
+import { changedSince, headsOf, inOrder, notUndone, standingOf, type Standing } from './standing.ts'
 import { ORIGIN, type FactoryStore } from './store.ts'
 
 type Taken = Awaited<ReturnType<NonNullable<Policy['takes']>>>
@@ -23,15 +24,27 @@ export const sentResult = z.object({
   tested: z.object({ title: z.string().max(1000), preconditions: longText, steps, criterion: longText.nullish(), also: longText.nullish() }),
   after: z.array(recordId).max(200).default([]),
   undoes: recordId.optional(),
+  confirms: recordId.optional(),
   recordedAt: z.iso.datetime(),
-}).refine(one => !one.undoes || one.status === 'untested', 'Only an untested result takes another one back.')
+}).refine(one => !one.undoes || one.status === 'untested', 'Only an untested result takes another one back.').refine(one => !one.confirms || one.status === 'passed', 'Only a pass confirms another one.')
 
 export type SentResult = z.infer<typeof sentResult>
 
+export type AgentRan = { id: string; run: string; case: string; tested: TestedText; check: AgentCheck; blocked: string | null }
+
 export type Results = {
+  textOf(tx: Tx, accountId: AccountId, testCase: TestCase): Promise<TestedText>
+  latestIn(tx: Tx, accountId: AccountId, run: string): Promise<ReadonlyMap<string, TestResult>>
+  addFromAgent(tx: Tx, accountId: AccountId, ran: AgentRan): Promise<TestResult | null>
   add(tx: Tx, accountId: AccountId, input: SentResult): Promise<TestResult>
   isUndone(tx: Tx, accountId: AccountId, id: string): Promise<boolean>
   take(tx: Tx, accountId: AccountId, mutation: Mutation): Promise<Taken>
+}
+
+function outcomeOf({ check: { command, exitCode, log }, blocked }: AgentRan): { status: TestStatus; note: string } {
+  const why = blocked ?? (!command.trim() ? 'The agent named no command.' : exitCode === null ? 'The command didn’t end.' : !log ? 'What the command printed wasn’t saved.' : null)
+  if (why) return { status: 'blocked', note: why }
+  return { status: exitCode === 0 ? 'passed' : 'failed', note: '' }
 }
 
 const refused = (reason: Extract<Taken, { status: 'refused' }>['reason']): Taken => ({ status: 'refused', reason })
@@ -67,11 +80,43 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
     return found?.data.criteria?.find(one => one.id === criterion)?.text ?? null
   }
 
-  const testedOf = async (tx: Tx, accountId: AccountId, testCase: TestCase, { criterion: shown, also: alsoShown, ...words }: SentResult['tested']): Promise<TestedText> => {
-    const first = await wordsOf(tx, accountId, testCase)
+  const criteriaOf = async (tx: Tx, accountId: AccountId, testCase: TestCase): Promise<{ first: string | null; second?: string | null }> => {
     const second = alsoOf(testCase)
-    const also = second && await wordsOf(tx, accountId, second)
-    return { ...words, ...(shown !== undefined && { criterion: shown === first ? first : null }), ...(second && { also: alsoShown === also ? also : null }) }
+    return { first: await wordsOf(tx, accountId, testCase), ...(second && { second: await wordsOf(tx, accountId, second) }) }
+  }
+
+  const testedOf = async (tx: Tx, accountId: AccountId, testCase: TestCase, { criterion: shown, also: alsoShown, ...words }: SentResult['tested']): Promise<TestedText> => {
+    const { first, second } = await criteriaOf(tx, accountId, testCase)
+    return { ...words, ...(shown !== undefined && { criterion: shown === first ? first : null }), ...(second !== undefined && { also: alsoShown === second ? second : null }) }
+  }
+
+  const textOf: Results['textOf'] = async (tx, accountId, testCase) => {
+    const { first, second } = await criteriaOf(tx, accountId, testCase)
+    const { title, preconditions, steps: listed } = testCase
+    return { title, preconditions, steps: listed, criterion: first, ...(second !== undefined && { also: second }) }
+  }
+
+  const latestIn: Results['latestIn'] = async (tx, accountId, run) => {
+    const all = (await records.list(accountId, 'testResults', { tx })).flatMap(({ id, data, deleted }) => (data && !deleted ? [{ ...data, id }] : []))
+    return new Map([...Map.groupBy(all, one => one.case)].flatMap(([of, list]) => {
+      const { result, toConfirm } = standingOf(notUndone(inOrder(list)).filter(one => one.run === run))
+      const latest = toConfirm && (!result || result.agent) ? toConfirm : result
+      return latest ? [[of, latest] as const] : []
+    }))
+  }
+
+  const resultsIn = async (tx: Tx, accountId: AccountId, run: string, of: string): Promise<{ heads: string[]; standing: Standing<TestResult> }> => {
+    const all = (await records.list(accountId, 'testResults', { tx })).flatMap(({ id, data, deleted }) => (data && !deleted && data.case === of ? [{ ...data, id }] : []))
+    return { heads: headsOf(all).map(one => one.id), standing: standingOf(notUndone(inOrder(all)).filter(one => one.run === run)) }
+  }
+
+  const confirmed = async (tx: Tx, accountId: AccountId, testCase: TestCase, { run, case: of, confirms }: SentResult): Promise<TestedText> => {
+    const { toConfirm } = (await resultsIn(tx, accountId, run, of)).standing
+    if (!toConfirm || toConfirm.id !== confirms) throw new HttpError(422, 'nothing_to_confirm', 'This pass can’t be confirmed any more. Look at the test case again.')
+    const { first, second } = await criteriaOf(tx, accountId, testCase)
+    const { criterion = null, also } = toConfirm.tested
+    if (changedSince(toConfirm, testCase) || criterion !== first || also !== second) throw new HttpError(422, 'text_changed', 'The text changed after the agent ran this. Test it yourself.')
+    return toConfirm.tested
   }
 
   const make = async (tx: Tx, accountId: AccountId, input: SentResult): Promise<Applied> => {
@@ -85,9 +130,11 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
       if (!before || before.undoes || before.run !== input.run || before.case !== input.case || (await isUndone(tx, accountId, before.id))) throw new HttpError(422, 'nothing_to_undo', 'There is no such result to take back.')
     }
     const { step = null, tested, ...rest } = input
-    const { undoes, ...more } = rest
+    const { undoes, confirms, ...more } = rest
     return insert(tx, accountId, {
-      ...more, ...(undoes && { undoes }), step, tested: await testedOf(tx, accountId, testCase.data as TestCase, tested), project: run.data.project, at: platform.clock.now().toISOString(), by: accountId,
+      ...more, ...(undoes && { undoes }), ...(confirms && { confirms }), step, project: run.data.project,
+      tested: confirms ? await confirmed(tx, accountId, testCase.data as TestCase, input) : await testedOf(tx, accountId, testCase.data as TestCase, tested),
+      at: platform.clock.now().toISOString(), by: accountId,
     })
   }
 
@@ -101,12 +148,27 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
   }
 
   return {
+    textOf,
+    latestIn,
     async add(tx, accountId, input) {
       await records.mutate(accountId, ORIGIN, [], { tx })
       const kept = await read(tx, accountId, input.id)
       if (!kept) return (await make(tx, accountId, input)).record.data as TestResult
       if (kept.run === input.run && kept.case === input.case) return kept
       throw new HttpError(409, 'result_exists', 'Another result already uses this id. Record it again.')
+    },
+    async addFromAgent(tx, accountId, ran) {
+      const { id, tested, check } = ran
+      await records.mutate(accountId, ORIGIN, [], { tx })
+      const before = await read(tx, accountId, id)
+      if (before) return before
+      const run = await store.read(accountId, 'testRuns', ran.run, tx)
+      const testCase = await store.read(accountId, 'testCases', ran.case, tx)
+      if (!run || !testCase || !run.data.cases.includes(ran.case) || run.data.archivedAt || run.data.completedAt) return null
+      const { heads, standing } = await resultsIn(tx, accountId, ran.run, ran.case)
+      if (standing.result && !standing.result.agent) return null
+      const at = platform.clock.now().toISOString()
+      return (await insert(tx, accountId, { id, project: run.data.project, run: ran.run, case: ran.case, ...outcomeOf(ran), step: null, files: [], tested, after: heads, agent: check, recordedAt: at, at, by: accountId })).record.data as TestResult
     },
     isUndone,
     async take(tx, accountId, m) {

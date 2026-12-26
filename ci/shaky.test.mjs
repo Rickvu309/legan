@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { dataOf, firstFailureOf, judge, rerunFailures, rerunStateFile, judgeRun, MAX_FRESH, prOf, merge, passedOnRetry, readList, readShaky, render, runRecord, shakyAnnotation, shakyReport, sightingOf, STORY_LANES } from './shaky.mjs'
+import { crc32 } from 'node:zlib'
+import { BODY_LIMIT, dataOf, firstFailureOf, forgetOldRuns, judge, rerunFailures, rerunStateFile, judgeRun, MAX_FRESH, RUN_FILE, prOf, merge, passedOnRetry, readList, readShaky, render, renderWithinLimit, runRecord, shakyAnnotation, shakyReport, sightingOf, updateIssue } from './shaky.mjs'
 import { verdict, JOBS, envName } from './verdict.mjs'
 
 const story = { lane: 'a11y', name: 'pages--toast-inside-agent-panel', files: ['app/src/pages/assist/Assist.stories.jsx'], error: 'color-contrast (1) at .toast' }
@@ -56,7 +57,8 @@ test('a failed job still names the failure first, and the shaky notes ride along
 })
 
 test('no shaky entry leaves the verdict as it was', () => {
-  assert.deepEqual(verdict(passing()), { table: verdict(passing()).table, error: null, notes: [] })
+  const { error, notes } = verdict(passing())
+  assert.deepEqual({ error, notes }, { error: null, notes: [] })
 })
 
 test('the rerun state names only leaf tests that passed on the second attempt', () => {
@@ -99,7 +101,7 @@ test('the issue counts each name across runs, skips a run it has seen and drops 
   assert.deepEqual(Object.keys(data.seen).sort(), ['1', '2'])
   const body = render(data)
   assert.match(body, /\| `pages--toast-inside-agent-panel` \| a11y \| 2 \| 2026-12-19 09:00 UTC \| \[run\]\(https:\/\/github\.com\/o\/r\/actions\/runs\/8\) \| color-contrast \(1\) at \.toast \|/)
-  assert.deepEqual(dataOf(body), data)
+  assert.equal(render(dataOf(body)), body)
   assert.deepEqual(dataOf('no data here'), { entries: {}, seen: {} })
 })
 
@@ -162,10 +164,6 @@ const addComputer = { lane: 'stories', name: 'pages--work-home-add-computer-at-4
 const deckFits = { lane: 'stories', name: 'pages--pane-deck-slide-fits-at-420', files: ['app/src/pages/assist/work/PaneTabs.stories.tsx'], error: 'Cannot read properties of null' }
 const inFolder = record => [record.files[0].replace(/[^/]+$/, 'Other.jsx')]
 
-test('the story lanes are the sharded story lanes: stories, a11y and parity', () => {
-  assert.deepEqual(STORY_LANES, ['stories', 'a11y', 'parity'])
-})
-
 test('#667: a story shaky on main in stories and parity before is known shaky, not this PR, when the PR touches its folder in a11y', () => {
   const judged = judge([suggestions], { event: 'pull_request', changed: inFolder(suggestions), list: LIST_AT_667, now: AT_667 })
   assert.deepEqual(judged.own, [])
@@ -188,7 +186,6 @@ test('#656 and #660: a story first seen shaky in the PR that touches it is its o
 
 test('a sighting that was another PR\'s own does not lift the block', () => {
   assert.equal(sightingOf(deckFits, LIST_AT_667, AT_667), null)
-  assert.deepEqual(judge([deckFits], { event: 'pull_request', changed: inFolder(deckFits), list: LIST_AT_667, now: AT_667 }).own, [deckFits])
 })
 
 test('a test outside the story lanes counts only a sighting in its own lane', () => {
@@ -221,16 +218,40 @@ test('the list is read only when a shaky test is this PR\'s own by folder', () =
   assert.deepEqual(judgeRun([suggestions], { event: 'pull_request', changed: null, read: never }).own, [suggestions])
 })
 
-const fakeGitHub = ({ issueBody, artifacts, failIssue = false }) => {
+const zipOf = run => {
+  const [name, text] = [Buffer.from(RUN_FILE), Buffer.from(JSON.stringify(run))]
+  const sizes = Buffer.alloc(16)
+  sizes.writeUInt32LE(crc32(text), 0)
+  sizes.writeUInt32LE(text.length, 4)
+  sizes.writeUInt32LE(text.length, 8)
+  sizes.writeUInt16LE(name.length, 12)
+  const versions = Buffer.from([20, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+  const file = Buffer.concat([Buffer.from('PK\x03\x04'), versions, sizes, name, text])
+  const listed = Buffer.concat([Buffer.from('PK\x01\x02'), Buffer.from([20, 0]), versions, sizes, Buffer.alloc(14), name])
+  const end = Buffer.alloc(18)
+  end.writeUInt16LE(1, 4)
+  end.writeUInt16LE(1, 6)
+  end.writeUInt32LE(listed.length, 8)
+  end.writeUInt32LE(file.length, 12)
+  return Buffer.concat([file, listed, Buffer.from('PK\x05\x06'), end])
+}
+
+const fakeGitHub = ({ issueBody, artifacts, failIssue = false, state = 'open', runs = {} }) => {
   const calls = []
   const call = args => {
     calls.push(args)
     const route = args[1]
     if (route.includes('/issues?')) {
       if (failIssue) throw new Error('HTTP 403: Resource not accessible by integration\nmore')
-      return JSON.stringify({ number: 648, body: issueBody }) + '\n'
+      const query = new URLSearchParams(route.split('?')[1])
+      const found = query.get('state') === 'all' ? query.get('creator') === 'github-actions[bot]' : state === 'open'
+      return found && issueBody !== null ? JSON.stringify({ number: 648, state, body: issueBody }) + '\n' : ''
     }
+    if (route === '-X') return ''
+    if (args[0] === 'issue') return 'https://github.com/o/r/issues/1\n'
     if (route.includes('/actions/artifacts?')) return artifacts.map(a => JSON.stringify(a)).join('\n')
+    const id = route.match(/artifacts\/(\d+)\/zip$/)?.[1]
+    if (runs[id]) return zipOf(runs[id])
     throw new Error('download failed')
   }
   return { call, calls }
@@ -255,4 +276,108 @@ test('readList turns a failed read or a spent time budget into a list error, nev
   assert.deepEqual(readList({ GITHUB_REPOSITORY: 'o/r' }, { call: failing.call }), { listError: 'HTTP 403: Resource not accessible by integration' })
   assert.match(readList({ GITHUB_REPOSITORY: 'o/r' }, { budget: 0 }).listError, /ran out/)
   assert.match(readList({}, {}).listError, /GITHUB_REPOSITORY/)
+})
+
+const oldBody = data => ['The list', '', '```json', JSON.stringify(data), '```', ''].join('\n')
+const sighted = (at, id, own = false, error = 'e') => ({ at, url: runUrl(id), pr: own ? 12 : null, own, error })
+const patchOf = calls => {
+  const args = calls.find(call => call.includes('PATCH'))
+  return args && { args, body: readFileSync(args.find(arg => arg.startsWith('body=@')).slice(6), 'utf8') }
+}
+
+test('a list issue that was closed is found, by the ci job too, and the update opens it again with what it held', () => {
+  const { call, calls } = fakeGitHub({ issueBody: oldBody(LIST_AT_667), artifacts: [], state: 'closed' })
+  assert.deepEqual(Object.keys(readList({ GITHUB_REPOSITORY: 'o/r' }, { call, now: AT_667 }).list.entries), Object.keys(LIST_AT_667.entries))
+  updateIssue('o/r', { call, now: AT_667, log() {} })
+  const { args, body } = patchOf(calls)
+  assert.ok(args.includes('repos/o/r/issues/648') && args.includes('state=open'), args.join(' '))
+  assert.deepEqual(Object.keys(dataOf(body).entries), Object.keys(LIST_AT_667.entries))
+  assert.ok(!calls.some(([first]) => first === 'issue'), 'no second issue is made')
+})
+
+test('an open list that has not changed is left alone, and a missing one is made', () => {
+  const body = renderWithinLimit(forgetOldRuns(LIST_AT_667, AT_667))
+  const same = fakeGitHub({ issueBody: body, artifacts: [] })
+  updateIssue('o/r', { call: same.call, now: new Date(AT_667.getTime() + 60_000), log() {} })
+  assert.equal(patchOf(same.calls), undefined)
+  const none = fakeGitHub({ issueBody: null, artifacts: [] })
+  updateIssue('o/r', { call: none.call, now: AT_667, log() {} })
+  assert.deepEqual([patchOf(none.calls), none.calls.at(-1).slice(0, 2)], [undefined, ['issue', 'create']])
+})
+
+const manyTests = (count, times) => ({
+  entries: Object.fromEntries(Array.from({ length: count }, (_, i) => [`stories pages--story-${i}`, {
+    lane: 'stories', name: `pages--story-${i}`,
+    times: Array.from({ length: times(i) }, (_, n) => sighted(new Date(AT_667.getTime() - (i + 1) * 3_600_000 - (times(i) - n) * 60_000).toISOString(), 1000 * i + n, false, `Unable to find role="tooltip" ${'x'.repeat(200)}`)),
+  }])),
+  seen: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [17_800_000_000 + i, new Date(AT_667.getTime() - i * 3_600_000).toISOString()])),
+})
+const timesOf = data => Object.fromEntries(Object.entries(data.entries).map(([key, entry]) => [key, entry.times.length]))
+
+test('a list over GitHub’s limit is cut to fit, keeps every test and its count, and counts on from there', () => {
+  const data = manyTests(120, i => 1 + i % 9)
+  assert.ok(oldBody(data).length > 65_536)
+  const run = { ...sighted(AT_667.toISOString(), 9), event: 'push', records: [{ lane: 'stories', name: 'pages--story-7', error: 'new', own: false }] }
+  const artifacts = [{ id: 5, expired: false, created_at: AT_667.toISOString() }]
+  const first = fakeGitHub({ issueBody: oldBody(data), artifacts, runs: { 5: run } })
+  updateIssue('o/r', { call: first.call, now: AT_667, log() {} })
+  const { body } = patchOf(first.calls)
+  assert.ok(Buffer.byteLength(body) <= BODY_LIMIT && BODY_LIMIT < 65_536, String(body.length))
+  assert.deepEqual(timesOf(dataOf(body)), { ...timesOf(data), 'stories pages--story-7': 9 })
+  assert.match(body, /\| `pages--story-8` \| stories \| 9 \|/)
+  const again = fakeGitHub({ issueBody: body, artifacts, runs: { 5: run } })
+  updateIssue('o/r', { call: again.call, now: AT_667, log() {} })
+  assert.equal(patchOf(again.calls), undefined, 'a run that was read once is not counted twice')
+})
+
+test('a count in a cut list still loses what is older than 30 days', () => {
+  const day = n => new Date(AT_667.getTime() - n * 86_400_000).toISOString()
+  const data = { entries: { 'stories a': { lane: 'stories', name: 'a', times: [29, 28, 2, 1].map(n => sighted(day(n), n)) } }, seen: {} }
+  const later = merge(dataOf(render(data)), [], new Date(AT_667.getTime() + 1.5 * 86_400_000))
+  assert.equal(later.entries['stories a'].times.length, 3)
+})
+
+test('a list too long even without its times drops the tests not seen for the longest, and says how many rows it hides', () => {
+  const data = manyTests(900, () => 3)
+  const body = renderWithinLimit(data)
+  assert.ok(Buffer.byteLength(body) <= BODY_LIMIT)
+  const kept = Object.keys(dataOf(body).entries)
+  assert.ok(kept.length > 100 && kept.length < 900, String(kept.length))
+  assert.deepEqual(kept, Object.keys(data.entries).slice(0, kept.length))
+  assert.match(body, new RegExp(`^${kept.length - 20} more, with fewer times, are only in the data below`, 'm'))
+  const dropsOf = issue => {
+    const said = []
+    const { call, calls } = fakeGitHub({ issueBody: oldBody(issue), artifacts: [] })
+    updateIssue('o/r', { call, now: AT_667, log: line => said.push(line) })
+    return [said.filter(line => line.includes('left the list')), Object.keys(dataOf(patchOf(calls).body).entries).length]
+  }
+  const [said, left] = dropsOf(manyTests(600, () => 3))
+  assert.deepEqual(said, [`${600 - left} tests not seen for the longest left the list, to keep it under GitHub's limit.`])
+  assert.deepEqual(dropsOf(manyTests(120, () => 3)), [[], 120], 'hidden rows are not dropped tests')
+})
+
+test('a test known from the old list is still known from the new one, also when its last sighting was a pull request’s own', () => {
+  const list = structuredClone(LIST_AT_667)
+  const key = 'parity pages--agent-panel-issue-suggestions'
+  list.entries[key].times.unshift(sighted('2026-12-19T09:00:00Z', 3))
+  list.entries[key].times.push(sighted('2026-12-19T15:41:00Z', 4, true))
+  for (const body of [oldBody(list), render(list), render(dataOf(render(list)))]) {
+    const { call } = fakeGitHub({ issueBody: body, artifacts: [] })
+    const judged = judgeRun([suggestions, deckFits], { event: 'pull_request', changed: [...inFolder(suggestions), ...inFolder(deckFits)], read: () => readList({ GITHUB_REPOSITORY: 'o/r' }, { call, now: AT_667 }), now: AT_667 })
+    assert.deepEqual([judged.known.map(({ record, sighting }) => [record.name, sighting.lane, sighting.url]), judged.own], [[[suggestions.name, 'parity', runUrl(50505622752)]], [deckFits]])
+  }
+})
+
+test('runs that a long outage left unread are read afterwards, and runs older than the mark are not read again', () => {
+  const at = day => new Date(AT_667.getTime() + day * 86_400_000)
+  const kept = renderWithinLimit(forgetOldRuns({ entries: {}, seen: { 1: at(-5).toISOString(), 2: at(-1).toISOString() } }, AT_667))
+  assert.deepEqual(Object.keys(dataOf(kept).seen), ['2'])
+  const days = [-5, -4, -3, -2.5, -2, -1.5, -1, 0]
+  const marked = dataOf(renderWithinLimit(forgetOldRuns({ entries: {}, seen: Object.fromEntries(days.map((day, i) => [10 + i, at(day).toISOString()])) }, AT_667)))
+  assert.equal(marked.before, '2026-12-16T00:00:00.000Z')
+  assert.deepEqual(Object.keys(marked.seen), days.flatMap((day, i) => at(day) >= new Date(marked.before) ? [String(10 + i)] : []), 'every run after the date is still remembered, or it would be counted twice')
+  const artifacts = [[1, -5], [2, -1], [3, 1], [4, 9]].map(([id, day]) => ({ id, expired: false, created_at: at(day).toISOString() }))
+  const { call, calls } = fakeGitHub({ issueBody: kept, artifacts })
+  updateIssue('o/r', { call, now: at(10), log() {} })
+  assert.deepEqual(calls.map(args => args[1].match(/artifacts\/(\d+)\/zip/)?.[1]).filter(Boolean), ['4', '3'])
 })

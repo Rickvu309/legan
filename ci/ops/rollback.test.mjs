@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, test } from 'node:test'
 import { run as deployRun } from './deploy.mjs'
 import { collect, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
-import { run } from './rollback.mjs'
+import { ROUTING_SAYS, run } from './rollback.mjs'
 import { run as statusRun } from './status.mjs'
 
 const NOW = Date.UTC(2026, 11, 18, 12, 0, 0)
@@ -36,6 +36,27 @@ async function setup(t, { tools = {}, message = 'the bad release', change = { 'a
 }
 
 describe('ops rollback', { concurrency: 4 }, () => {
+  test('when Railway puts the variables back, the plan names every one that main leaves to people, also one that is new there, and goes on without the list', async t => {
+    const { repo, good, bad, rollback } = await setup(t)
+    const named = /^note {4}set by hand on api: (.*), and the ones that railway config apply sets, such as (.*), if they changed since$/m
+    const unread = await rollback('--to', good, '--backend', '--dry-run')
+    assert.equal(unread.code, 0, unread.text)
+    assert.match(unread.text, /^note {4}their names cannot be read from \.railway\/railway\.ts at \w{7}: look at every variable of api$/m)
+    assert.doesNotMatch(unread.text, named)
+
+    const list = readFileSync(join(import.meta.dirname, '../../.railway/railway.ts'), 'utf8')
+    repo.commit({ '.railway/railway.ts': list.replace("'api/HUB',", "'api/HUB',\n        'api/BRAND_NEW',") }, 'a new variable')
+    repo.git('switch', '--quiet', '--detach', bad)
+    const { code, text } = await rollback('--to', good, '--backend', '--dry-run')
+    assert.equal(code, 0, text)
+    assert.match(text, /^note {4}Railway puts back the variables .* set by hand is undone\. Look at each of them afterwards$/m)
+    const names = text.match(named)[1].split(', ')
+    for (const name of ['BRAND_NEW', 'HUB', 'BOT_THREAD', 'EDGE_SECRET', 'S3_*']) assert.ok(names.includes(name), `${name}: ${text}`)
+    assert.equal(names.includes('LEGAN_VERSION'), false)
+    assert.equal(names.length, list.match(/'api\//g).length)
+    for (const name of ['DECK_ENGINE', 'ROUTER']) assert.ok(text.match(named)[2].split(' and ').includes(name), `${name}: ${text}`)
+  })
+
   test('--previous rolls the site back to the release before it and the backend to the deployment before it, site first', async t => {
     const { platform, fakes, good, bad, rollback, worktrees } = await setup(t)
     const { code, text } = await rollback('--previous')
@@ -239,6 +260,95 @@ describe('ops rollback', { concurrency: 4 }, () => {
     assert.deepEqual(fakes.calls().slice(before).filter(MUTATING).map(c => [c.name, ...c.args].join(' ')), [
       'npm ci --prefix app', 'npm ci --prefix site', 'npm --prefix site run build', 'npx --yes wrangler@4.173.1 deploy',
     ])
+  })
+
+  describe('a commit that checks which files start the Worker', () => {
+    const NOT_RUN = 'The routing check could not run. This is not a routing fault. npm could not fetch wrangler, so no file was asked for'
+    const WRONG = 'Which files start the Worker is wrong in 1 place(s):\n  /assets/app/Old.js is a free file and starts the Worker'
+    const checker = (says, code) => ({ 'site/scripts/check-routing.mjs': `import { readFileSync } from 'node:fs'\nif (!JSON.parse(readFileSync('dist/version.json', 'utf8')).history) throw new Error('asked before the carry')\nconsole.error(${JSON.stringify(says)})\nprocess.exitCode = ${code}\n` })
+    const DEPLOY = 'npx --yes wrangler@4.173.1 deploy'
+    const RUNS = 'node scripts/check-routing.mjs'
+    const stage = async (t, files, tools) => {
+      const at = await setup(t, { tools })
+      const to = at.repo.commit(files, 'checks its routing')
+      const live = at.repo.commit({ 'app/src/App.jsx': 'export const a = 3\n' }, 'newer')
+      at.platform.seed([to, live])
+      at.platform.state.site = { commit: live, dirty: false }
+      return { ...at, to, live, back: (...flags) => at.rollback('--to', to, '--site', ...flags) }
+    }
+    const deployed = fakes => fakes.calls().some(c => [c.name, ...c.args].join(' ') === DEPLOY)
+
+    test('is asked again after the carry and before the deploy, and the plan names it', async t => {
+      const { platform, to, back } = await stage(t, checker('Routing: fine', 0))
+      const dry = await back('--dry-run')
+      assert.equal(dry.code, 0, dry.text)
+      assert.match(dry.text, /carry the live release's files .*\n {2}site {5}node scripts\/check-routing\.mjs, in the worktree: .*\n {2}site {5}npx --yes <wrangler/)
+      const { code, text } = await back()
+      assert.equal(code, 0, text)
+      const order = ['ok      Carried ', `run     ${RUNS}`, `run     ${DEPLOY}`].map(line => text.indexOf(line))
+      assert.ok(order[0] >= 0 && order[0] < order[1] && order[1] < order[2], text)
+      assert.equal(platform.state.site.commit, to)
+    })
+
+    test('stops before the deploy when the build itself has wrong files, and says what to do', async t => {
+      for (const says of [WRONG, `${NOT_RUN}\n${WRONG}`]) {
+        const { platform, fakes, live, back, worktrees } = await stage(t, checker('Routing: fine', 0), { siteBuildSays: says })
+        const { code, text } = await back()
+        assert.equal(code, 1, text)
+        assert.match(text, /^failed {2}the build would start or skip the Worker for the wrong files, so the site was not deployed\. .*site-build\.log names them$/m)
+        assert.match(text, /^The same command would stop here again\. Roll back to another commit with --to <commit>, or repair main and run node ci\/ops\.mjs deploy\.$/m)
+        assert.doesNotMatch(text, /Run the same command again/)
+        assert.equal(deployed(fakes), false)
+        assert.equal(platform.state.site.commit, live)
+        assert.equal(worktrees(), 1)
+      }
+    })
+
+    test('goes on after the carry whatever the check says there, and names the files a bad release brought', async t => {
+      const many = Array.from({ length: 7 }, (_, at) => `  /new-${at}.js skips the Worker and is not one of the free files`).join('\n')
+      for (const [says, line] of [
+        [`${WRONG}\n  /assets/app/Old.js has another body without the Worker\n  /new.js skips the Worker`, /^note {4}with the live release's files carried in, these would start or skip the Worker wrongly: \/assets\/app\/Old\.js, \/new\.js\. The rollback goes on\. .*site-routing\.log says more$/m],
+        [`Which files start the Worker is wrong in 7 place(s):\n${many}`, /wrongly: \/new-0\.js, .*\/new-4\.js and 2 more\. The rollback goes on\./],
+        [NOT_RUN, /^note {4}the routing check could not run, which is not a routing fault: the rollback goes on without it$/m],
+        ['TypeError: something else', /^note {4}the routing check after the carry broke: the rollback goes on without it\. .*site-routing\.log says why$/m],
+      ]) {
+        const { platform, fakes, to, back } = await stage(t, checker(says, 1))
+        const { code, text } = await back()
+        assert.equal(code, 0, text)
+        assert.match(text, line)
+        assert.equal(deployed(fakes), true)
+        assert.equal(platform.state.site.commit, to)
+      }
+    })
+
+    test('goes on when the check in the build could not run, and stops when the build breaks for another reason', async t => {
+      const unread = await stage(t, checker('Routing: fine', 0), { siteBuildSays: NOT_RUN })
+      const went = await unread.back()
+      assert.equal(went.code, 0, went.text)
+      assert.match(went.text, /^note {4}the routing check could not run, which is not a routing fault: the rollback goes on without it$/m)
+      assert.equal(unread.platform.state.site.commit, unread.to)
+      const broken = await stage(t, checker('Routing: fine', 0), { siteBuildSays: 'TypeError: something else' })
+      const stopped = await broken.back()
+      assert.equal(stopped.code, 1, stopped.text)
+      assert.match(stopped.text, /^Run the same command again to finish/m)
+      assert.equal(deployed(broken.fakes), false)
+    })
+
+    test('says the sentences and lists the files the way a rollback reads them', () => {
+      const script = readFileSync(join(import.meta.dirname, '../../docs-site/scripts/ask-wrangler.mjs'), 'utf8')
+      const printed = script.split('\n').filter(line => line.includes('console.error('))
+      assert.equal(printed.filter(line => ROUTING_SAYS.wrong.test(line)).length, 1, printed.join('\n'))
+      assert.equal(printed.filter(line => ROUTING_SAYS.notRun.test(line)).length, 1, printed.join('\n'))
+      assert.ok(printed.some(line => ROUTING_SAYS.wrong.test(line) && line.includes("place(s):\\n  ${problems.join('\\n  ')}")), 'one file on each line, after two spaces')
+      assert.ok(readFileSync(join(import.meta.dirname, '../../site/scripts/check-routing.mjs'), 'utf8').includes("from '../../docs-site/scripts/ask-wrangler.mjs'"))
+    })
+
+    test('is not mentioned when the commit has no such check', async t => {
+      const { back } = await stage(t, { 'docs/notes.md': 'no check\n' })
+      const { code, text } = await back()
+      assert.equal(code, 0, text)
+      assert.doesNotMatch(text, /routing/)
+    })
   })
 
   test('a live site that cannot be read is replaced with the files and the history this computer kept', async t => {

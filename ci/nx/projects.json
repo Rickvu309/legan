@@ -93,7 +93,7 @@
         "test": {
           "command": "node ci/nx/task.mjs runner bun run test",
           "cache": true,
-          "inputs": ["toolchain", "{workspaceRoot}/runner/**/*"],
+          "inputs": ["toolchain", "{workspaceRoot}/runner/**/*", "{workspaceRoot}/shared/router.ts", "{workspaceRoot}/app/src/pages/factory/review/OnlineChecks.tsx", "{workspaceRoot}/server/src/modules/runs/index.ts"],
           "outputs": []
         }
       }
@@ -116,7 +116,7 @@
       "name": "site",
       "root": "site",
       "tags": [],
-      "implicitDependencies": ["app", "runner", "server"],
+      "implicitDependencies": ["app", "docs", "runner", "server"],
       "targets": {
         "build": {
           "command": "node ci/nx/task.mjs site bun run build",

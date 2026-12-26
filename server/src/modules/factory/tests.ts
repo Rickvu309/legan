@@ -2,11 +2,11 @@ import { z } from 'zod'
 import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 import type { Block, CriterionLink, ProofKind, TestCase, TestResult, TestRun, TestStep, WorkOrder } from '../../../../shared/index.ts'
 import { PROOFS } from './caseLinks.ts'
-import { body, labels, links, longText, recordId, requestId, title } from './content.ts'
+import { body, labels, links, longText, oneRecord, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { sentResult } from './results.ts'
 import { blueprintsFor, comesToNothing, fixOf, unmergedFor } from './fix.ts'
-import { notFound, within } from './store.ts'
+import { idIn, notFound, within } from './store.ts'
 import { createWorkOrderIn } from './workOrders.ts'
 
 const start = { requestId, project: recordId, title, body: body.optional() }
@@ -14,7 +14,7 @@ const steps = z.array(z.object({ id: recordId, action: longText, expected: longT
 
 const testCase = z.object({ ...start, preconditions: longText.optional(), steps: steps.optional(), requirement: recordId.nullish(), criterion: recordId.nullish(), also: z.object({ requirement: recordId, criterion: recordId }).nullish(), proof: z.enum(PROOFS).optional(), labels: labels.optional() })
 const testRun = z.object({ ...start, cases: links, attempt: recordId.nullish(), workOrder: recordId.nullish() })
-const fix = z.object({ requestId, repository: z.string().trim().min(1).max(300).nullish(), workOrder: recordId.nullish() })
+const fix = z.object({ requestId, repository: z.string().trim().min(1).max(300).nullish(), workOrder: recordId.nullish(), steps: z.boolean().optional() })
 const recorded = z.object({
   project: recordId, run: recordId, case: recordId, status: z.string(), step: z.string().nullish(), note: longText,
   files: z.array(z.object({ name: z.string().max(1000) })).max(50),
@@ -52,18 +52,19 @@ export function createTests(factory: Factory): Lane {
     const [order] = await inProject(tx, accountId, 'workOrders', project, [workOrder], 'The work order')
     const found = attempt ? await records.get(accountId, 'workAttempts', attempt, { tx }) : null
     if (!order || !found?.data || found.deleted || found.data.order !== order.id) throw new HttpError(422, 'attempt_not_found', 'This attempt doesn’t belong to that work order. Choose another one.')
+    if (!found.data.evidence?.head) throw new HttpError(422, 'attempt_without_commit', 'This attempt left no commit, so there is nothing of it to test. Choose another one.')
   }
 
   return {
     routes(app) {
-      app.post('/factory/test-cases', async c => {
+      app.post('/factory/test-cases', oneRecord, async c => {
         const accountId = await requireAccount(c)
         const input = testCase.parse(await c.req.json())
         const made = await store.once(accountId, `test-case:${input.requestId}`, tx => createTestCaseIn(factory, tx, accountId, input))
         return c.json({ testCase: made })
       })
 
-      app.post('/factory/test-runs', async c => {
+      app.post('/factory/test-runs', oneRecord, async c => {
         const accountId = await requireAccount(c)
         const input = testRun.parse(await c.req.json())
         const made = await store.once(accountId, `test-run:${input.requestId}`, async tx => {
@@ -74,7 +75,7 @@ export function createTests(factory: Factory): Lane {
         return c.json({ testRun: made })
       })
 
-      app.post('/factory/test-results', async c => {
+      app.post('/factory/test-results', oneRecord, async c => {
         const accountId = await requireAccount(c)
         const input = sentResult.parse(await c.req.json())
         return c.json({ testResult: await store.once(accountId, `test-result:${input.id}`, tx => results.add(tx, accountId, input)) })
@@ -82,7 +83,7 @@ export function createTests(factory: Factory): Lane {
 
       app.post('/factory/test-results/:id/fix', async c => {
         const accountId = await requireAccount(c)
-        const id = c.req.param('id')
+        const id = idIn(c)
         const input = fix.parse(await c.req.json())
         const made = await store.once(accountId, `test-fix:${id}:${input.requestId}`, async tx => {
           const result = await resultOf(tx, accountId, id)
@@ -101,7 +102,7 @@ export function createTests(factory: Factory): Lane {
           const [one] = await inProject(tx, accountId, 'testCases', result.project, [result.case], 'The test case')
           const [run] = await inProject(tx, accountId, 'testRuns', result.project, [result.run], 'The test run')
           const requirement = one!.data.requirement ? await store.read(accountId, 'requirements', one!.data.requirement, tx) : null
-          const words = fixOf({ result, testCase: one!.data as TestCase, run: run!.data as TestRun, criteria: requirement?.data.criteria ?? [] })
+          const words = fixOf({ result, testCase: one!.data as TestCase, run: run!.data as TestRun, criteria: requirement?.data.criteria ?? [] }, { steps: input.steps })
           const known = async <C extends 'blueprints' | 'workOrders' | 'workDeliveries'>(collection: C) =>
             (await records.list(accountId, collection, { tx })).flatMap(({ id: of, data, deleted }) => (data && !deleted ? [{ ...data, id: of }] : []))
           const [blueprint, another] = requirement ? blueprintsFor(requirement.id, (await known('blueprints')).filter(each => each.project === result.project)) : []

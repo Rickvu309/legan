@@ -8,6 +8,7 @@ const release = (version, files) => snapshot(['package.json', ...Object.keys(fil
 test('a shipped runner file that changed without a newer version is caught, by name', () => {
   assert.deepEqual(unbumped(release('0.2.0', { 'api.mjs': 'a' }), release('0.2.0', { 'api.mjs': 'b' })), ['api.mjs'])
   assert.deepEqual(unbumped(release('0.2.0', { 'api.mjs': 'a' }), release('0.2.0', { 'api.mjs': 'a', 'launch.mjs': 'c' })), ['launch.mjs'])
+  assert.deepEqual(unbumped(release('0.2.0', { 'install/install.sh': 'a' }), release('0.2.0', { 'install/install.sh': 'b' })), ['install/install.sh'], 'the uninstaller is made from it')
   assert.deepEqual(unbumped(release('0.2.0', { 'api.mjs': 'a', 'old.mjs': 'x' }), release('0.2.0', { 'api.mjs': 'a' })), ['old.mjs'])
   assert.deepEqual(unbumped(release('0.2.1', { 'api.mjs': 'a' }), release('0.2.0', { 'api.mjs': 'b' })), ['api.mjs'], 'a lower version is no update either')
 })

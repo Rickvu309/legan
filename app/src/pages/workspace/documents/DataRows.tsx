@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type RefObject } from 'react'
 import { ActionMenu, Button, Input, toast } from '../../../design-system/index.ts'
-import { movedRow, numberFrom, numberText, withoutRow, withRow, withRowAt } from './rowEdits.ts'
+import { amountStyle, movedRow, numberFrom, numberText, withoutRow, withRow, withRowAt } from './rowEdits.ts'
 import './DataRows.css'
 
 const focusLater = (list: RefObject<HTMLDivElement | null>, selector: string) => requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(selector)?.focus())
@@ -85,6 +85,7 @@ export function DataRows<R>({ rows, fields, onChange, blank, noun, max, label, l
   })
   useLayoutEffect(() => endUndo, [])
   const hint = useId()
+  const amounts = fields.flatMap(f => (f.number ? rows.map(row => numberText(f.get(row), locale)) : []))
   const first = fields[0]!.id
   const save = (next: R[]) => {
     ours = next
@@ -121,7 +122,7 @@ export function DataRows<R>({ rows, fields, onChange, blank, noun, max, label, l
     }
   }
   return (
-    <div className="dk-rows" ref={list} role="group" aria-label={label}>
+    <div className="dk-rows" style={amountStyle(amounts)} ref={list} role="group" aria-label={label}>
       {rows.length > 0 && (
         <>
           <div className="dk-rows-head" aria-hidden="true">

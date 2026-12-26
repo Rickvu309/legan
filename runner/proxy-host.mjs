@@ -15,6 +15,7 @@ import { startAgent, validModel } from './proxy-agent.mjs'
 import { askLegan, failureOf, keepAsking } from './proxy-grant.mjs'
 import { hiddenText, lineHider } from './proxy-hide.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
+import { dropLeftChecks } from './lent-check.mjs'
 import { isTree, receiveTree } from './proxy-tree.mjs'
 import { LIMITS, PROTOCOL, PROXY_VERSION, ProxyFailure, TIMES, createWire, cut, lineTooLong, plain, readJson } from './proxy-wire.mjs'
 import { onTailnet, plainAddress, tailscaleAddress, withPort } from './tailscale.mjs'
@@ -334,7 +335,7 @@ export function createProxyHost({
 
   async function sweep() {
     let names = []
-    try { names = readdirSync(records) } catch {}
+    try { names = readdirSync(records).filter(name => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.json$/.test(name)) } catch {}
     for (const name of names) {
       const record = join(records, name)
       try {
@@ -352,6 +353,7 @@ export function createProxyHost({
   return {
     async start() {
       await sweep()
+      await dropLeftChecks(home).catch(error => log(`proxy: couldn’t clean up after an earlier check: ${error.message}`))
       await check()
       timer = setInterval(check, tickMs)
       timer.unref()

@@ -15,6 +15,8 @@ const IN_THE_FACTORY: ReadonlySet<WorkKind> = new Set(['factory_chat', 'build', 
 
 export const computersPage = (kind: WorkKind): string => (IN_THE_FACTORY.has(kind) ? 'Settings, Computers' : 'Router')
 
+export const buildsAgain = (kind: WorkKind): boolean => kind === 'build' || kind === 'test'
+
 const LOGIN = '~/.legan/bin/legan account login'
 
 const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' | 'only_by_choice'>, (agent: AgentId, computer: string, page: string, version: string | null, name: string) => Said> = {
@@ -46,9 +48,10 @@ export function saysLine({ ahead }: { ahead: number }, computer: string | null):
 
 export function saysWaiting({ state, computer, version = null, hub, name, costs }: WaitsFor, { kind, agent, source, computers }: Asked): Said {
   const page = computersPage(kind)
+  const builds = buildsAgain(kind)
   if (state === 'choose') return {
     cause: 'sign_in',
-    text: `You have more than one ${AGENT_NAMES[agent]} account. ${kind === 'build' || kind === 'test' ? 'Choose the one for this build on the work order, then build again.' : `Choose your default computer in ${page}, and the work begins.`}`,
+    text: `You have more than one ${AGENT_NAMES[agent]} account. ${builds ? 'Choose the one for this build on the work order, then build again.' : `Choose your default computer in ${page}, and the work begins.`}`,
   }
   if (state === 'only_by_choice') return {
     cause: 'agent_not_ready',
@@ -59,8 +62,8 @@ export function saysWaiting({ state, computer, version = null, hub, name, costs 
   if (!computers.length) return { cause: 'no_computer', text: `No computer is connected yet. Connect one in ${page}, and the work begins.` }
   if (isHubKey(source) && agent === 'codex') return { cause: 'source_gone', text: 'Codex can’t use a hub yet. Choose another account for it, then send this again.' }
   if (isHubKey(source)) return { cause: 'source_gone', text: `The hub this work was sent to can’t be used for ${AGENT_NAMES[agent]} now. Choose where it runs, then send it again.` }
-  if (isAddress(source)) return { cause: 'source_gone', text: `${name ? `“${name}”` : 'The AI chosen for this work'} isn’t on a computer that can do this work now. Choose another AI, then ${kind === 'build' || kind === 'test' ? 'build' : 'send this'} again.` }
-  if (source !== null) return { cause: 'source_gone', text: `The ${AGENT_NAMES[agent]} account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in ${page}, or choose another account, then ${kind === 'build' || kind === 'test' ? 'build' : 'send this'} again.` }
+  if (isAddress(source)) return { cause: 'source_gone', text: `${name ? `“${name}”` : 'The AI chosen for this work'} isn’t on a computer that can do this work now. ${builds ? 'Choose another AI, then build again.' : 'Add it there again, or send this to another account.'}` }
+  if (source !== null) return { cause: 'source_gone', text: `The ${AGENT_NAMES[agent]} account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in ${page}, or ${builds ? 'choose another account, then build again' : 'send this to another account'}.` }
   if (computers.every(c => c.state === 'offline')) return { cause: 'all_offline', text: `None of your computers is online. Wake one up, or run the command from ${page} on it again, and the work begins.` }
   if (computers.every(c => c.state !== 'ready')) return { cause: 'all_paused', text: `Your online computers are paused. Resume one in ${page}, and the work begins.` }
   if (CLAUDE_ONLY.has(kind)) return { cause: 'agent_not_ready', text: 'This works with Claude Code only, and none of your computers has it ready. Install it on one and sign in, and the work begins.' }

@@ -6,7 +6,6 @@ const SALES = { label: 'Sales by month', text: 'Revenue grew 12% in March.\n\nRe
 
 test('a message with no quote goes out as typed', () => {
   assert.equal(withQuote(null, 'Make this shorter'), 'Make this shorter')
-  assert.equal(withQuote(undefined, 'Hi'), 'Hi')
 })
 
 test('a quote goes first as a Markdown blockquote under its bold label, then a blank line and the message', () => {

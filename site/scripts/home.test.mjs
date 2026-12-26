@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { ON_FOR_EVERYONE, PRODUCTS, SITE } from '../products.js'
+import { ON_FOR_EVERYONE, PRODUCTS, SITE, STEPS } from '../products.js'
+import { checkClaims } from './claims.mjs'
 import { homePage } from './home.mjs'
 import { OUTSIDE } from './outside.mjs'
 import { legalLinks } from './pages.mjs'
+import { EVERYTHING, pagesFor } from './published.mjs'
 
 const published = { home: true, legal: true }
 const page = (products = PRODUCTS, more = {}) => homePage({ products, published, script: '/home.js', blueprint: '/blueprint.webp', ...more })
@@ -13,9 +15,10 @@ const words = html => html.replace(/<(style|script|title)\b[\s\S]*?<\/\1>/g, ' '
 const between = (html, from, to) => html.slice(html.indexOf(from), html.indexOf(to, html.indexOf(from)))
 
 test('a new name in the product list reaches every place, and the old one is on none', () => {
-  const html = page(change('task', { name: 'Office', address: 'https://office.legan.app' }))
-  assert.doesNotMatch(html.replaceAll('task@in.legan.app', ''), /task\b/i)
-  for (const text of ['<title>Legan · Office and Factory</title>', '<a href="#office">Office</a>', 'id="office"', 'Legan Office <span>Beta</span>', '<a class="button" href="https://office.legan.app">Open Legan Office</a>', 'Read about Office']) assert.ok(html.includes(text), text)
+  const steps = STEPS.map(({ who, text }) => ({ who: who.replace('Office', 'Desk'), text }))
+  const html = page(change('task', { name: 'Desk', address: 'https://desk.legan.app' }), { steps })
+  assert.doesNotMatch(html.replaceAll('task@in.legan.app', ''), /\b[Tt]ask\b|\bOffice\b|office\.legan/)
+  for (const text of ['<title>Legan · Desk and Factory</title>', '<a href="#desk">Desk</a>', 'id="desk"', 'Legan Desk <span>Beta</span>', '<a class="button" href="https://desk.legan.app">Open Legan Desk</a>', 'Read about Desk', '<strong>Desk or Factory</strong>', 'Desk makes an issue']) assert.ok(html.includes(text), text)
 })
 
 test('a chapter whose product left the list stops the build', () => {
@@ -28,7 +31,7 @@ test('the page makes one promise and names every product with its stage, in the 
   assert.equal(titles.length, 1)
   assert.ok(words(titles[0]).trim().split(' ').length <= 8)
   const text = words(html)
-  const places = ['Legan Task Beta', 'Legan Factory Beta', 'Router Beta', 'Bot In development'].map(name => text.indexOf(name))
+  const places = ['Legan Office Beta', 'Legan Factory Beta', 'Router Beta', 'Bot In development'].map(name => text.indexOf(name))
   assert.ok(places.every((at, i) => at > (places[i - 1] ?? 0)), places.join())
   const footer = words(between(html, '<nav aria-label="Products">', '</nav>')).trim()
   assert.equal(footer, ['Products', ...PRODUCTS.map(({ name }) => name)].join(' '))
@@ -60,7 +63,36 @@ test('Router and Bot say as much as is on for everyone, and no more', () => {
   assert.equal(line('router', { HUB: false }), 'Beta Use your own AI, signed in on each computer. A hub on your own network · In development')
   assert.equal(line('router', { HUB: true }), 'Beta Use your own AI, signed in on each computer or from one hub on your own network.')
   assert.equal(line('bot', { BOT_THREAD: false }), 'Beta Send Legan work by email or Telegram, and get the result back there.')
-  assert.match(line('bot', { BOT_THREAD: true }), /^Beta One conversation with Legan/)
+  assert.equal(line('bot', { BOT_THREAD: true }), 'Beta One conversation with Legan, in the app and on Telegram. Mail you send shows in it as cards. Ask what is waiting, start work in your own words, hear when it is done.')
+  for (const other of [false, true]) {
+    for (const on of [false, true]) {
+      assert.equal(line('router', { HUB: on, BOT_THREAD: other }), line('router', { HUB: on }))
+      assert.equal(line('bot', { BOT_THREAD: on, HUB: other }), line('bot', { BOT_THREAD: on }))
+    }
+  }
+})
+
+const flow = html => between(html, '<ol class="flow"', '</ol>')
+const stepsOn = html => [...flow(html).matchAll(/<li>\s*<strong>(.*?)<\/strong>\s*<span>(.*?)<\/span>/g)].map(([, who, text]) => ({ who, text }))
+
+test('the home page and the Docs page name the same five steps, with the same verbs, in the same order', () => {
+  const docs = path => readFileSync(new URL(`../../docs-site/${path}`, import.meta.url), 'utf8')
+  assert.equal(docs('content/docs/how-it-works/how-the-products-fit.mdx').match(/^<ProductSteps \/>$/gm)?.length, 1)
+  const printed = JSON.parse(docs('src/products.mjs').match(/^export const STEPS = (\[[\s\S]*?^\])$/m)[1])
+  assert.equal(printed.length, 5)
+  assert.deepEqual(stepsOn(page()), printed)
+})
+
+test('the picture has room for five steps, and a list of another length stops the build', () => {
+  for (const other of [STEPS.slice(1), [...STEPS, STEPS[0]]]) assert.throws(() => page(PRODUCTS, { steps: other }), /has five steps, and the product list has [46]/)
+})
+
+test('one example runs through all five steps, and nothing in it waits for the hub or the conversation', () => {
+  const off = { BOT_THREAD: false, HUB: false }
+  const examples = [...flow(page(PRODUCTS, { on: off })).matchAll(/<p>(.*?)<\/p>/g)].map(([, text]) => text)
+  assert.equal(examples.length, 5)
+  for (const example of examples) assert.equal(checkClaims({ name: 'The example' }, example, off), example)
+  assert.throws(() => page(PRODUCTS, { on: off, steps: STEPS.map((step, i) => (i === 4 ? { ...step, text: 'keeps one conversation with you.' } : step)) }), /says "conversation" on the home page, which waits for BOT_THREAD/)
 })
 
 test('a line that promises what is not on for everyone stops the build', () => {
@@ -70,6 +102,8 @@ test('a line that promises what is not on for everyone stops the build', () => {
     ['router', { line: 'Use one hub for everything.' }, /Router says "hub" on the home page, which waits for HUB/],
     ['router', { line: 'Use your own AI. See what every job and computer uses.' }, /waits for H1/],
     ['router', { line: 'Your own AI for your team.' }, /waits for H10/],
+    ['factory', { note: 'Your team builds together.' }, /Factory says "team" on the home page, which waits for H10/],
+    ['router', { parts: [{ key: 'cards', name: 'Cards for your hub', stage: 'In development', setting: 'HUB' }] }, /Router says "Cards" on the home page, which waits for BOT_THREAD/],
   ]
   for (const [key, fields, message] of refused) assert.throws(() => page(change(key, fields)), message)
 })
@@ -89,9 +123,11 @@ test('every picture of the product says that it is a sample, and nothing old cam
   assert.doesNotMatch(html, /Minh(%20| )Corp|>(Overview|Guide|Diff)</)
 })
 
-test('the footer names Privacy and Terms only while they are published', () => {
-  assert.ok(page().includes('<a href="/privacy">Privacy</a>'))
-  assert.doesNotMatch(page(PRODUCTS, { published: { home: true, legal: false } }), /href="\/(privacy|terms)"/)
+test('the footer and the text name Privacy and Terms only while they are published', () => {
+  const shown = legal => pagesFor([{ file: 'index.html', path: '/', html: published => page(PRODUCTS, { published }) }], { ...EVERYTHING, legal })[0].html
+  assert.match(shown(true), /<a href="\/privacy">Privacy<\/a> says what else it stores\./)
+  assert.match(shown(true).split('<footer')[1], /<a href="\/privacy">Privacy<\/a>/)
+  assert.doesNotMatch(shown(false), /href="\/(privacy|terms)"/)
 })
 
 test('the footer leads to the licences the app names, on every page and from the Lab', () => {

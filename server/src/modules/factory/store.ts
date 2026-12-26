@@ -1,6 +1,8 @@
-import { HttpError, newId, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import type { Context } from 'hono'
+import { HttpError, newId, whole, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { DataOf } from '../../../../shared/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import { recordId } from './content.ts'
 import { createSwitch, requireOn } from './switch.ts'
 
 export type DraftKind = 'requirement' | 'blueprint' | 'workOrder' | 'testCase' | 'testRun' | 'feedback' | 'theme'
@@ -42,6 +44,12 @@ export type FactoryStore = {
 export const ORIGIN = 'server:factory'
 
 export const notFound = (): HttpError => new HttpError(404, 'not_found', 'Nothing is here.')
+
+export function idIn(c: Context): string {
+  const id = recordId.safeParse(c.req.param('id'))
+  if (!id.success) throw notFound()
+  return id.data
+}
 
 const live = <C extends ReadCollection>(record: WorkspaceRecord<C> | null): Draft<C> | null =>
   record?.data && !record.deleted ? { id: record.id, rev: record.rev, data: record.data } : null
@@ -85,7 +93,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
         const again = await remembered<Awaited<ReturnType<typeof make>>>(tx, accountId, key)
         if (again) return again.response
         await requireOn(off, tx, accountId)
-        const response = await make(tx)
+        const response = whole(await make(tx))
         await tx.query('insert into factory_requests (account_id, key, response, created_at) values ($1, $2, $3, $4)', [accountId, key, JSON.stringify(response), clock.now()])
         return response
       })

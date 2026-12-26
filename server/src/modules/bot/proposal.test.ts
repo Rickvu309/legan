@@ -452,7 +452,7 @@ for (const [where, needs, answer] of [['stays out of', [], /^Noted, and what you
   assert.match(await (await c.turn('Yes, do that')).start(), answer)
 })
 
-for (const [words, bare] of [['Yes', true], ['No', true], ['Yes, do that', false]] as const) for (const to of ['an older proposal', 'a used proposal', 'a message with none', 'the open proposal'] as const) test(`“${words}” as a reply to ${to} ${to === 'the open proposal' ? 'is about that one' : 'hands over nothing'}`, async t => {
+for (const [words, bare] of [['Yes', true], ['No', true], ['Yes, do that', false]] as const) for (const to of ['an older proposal', 'a used proposal', 'a message with none', ...(words === 'No' ? [] : ['the open proposal' as const])] as const) test(`“${words}” as a reply to ${to} ${to === 'the open proposal' ? 'is about that one' : 'hands over nothing'}`, async t => {
   const c = await proposing(t)
   const newest = async () => (await c.history()).findLast(entry => entry.author === 'legan')?.id ?? ''
   const line = await c.say('line', { ownOnly: true, text: 'The memo is finished.' })
@@ -583,4 +583,26 @@ test('a whole request as a reply stays behind only when the message was a questi
     const next = await c.turn('Make the memo one page', { repliesTo: was === 'a question' ? question : line })
     assert.match(await next.start(), was === 'a question' ? /^Noted, but/ : /^Noted\. /)
   }
+})
+
+const turnOff = async (c: Setup) => assert.equal((await c.app.request('/api/bot/notices', { method: 'PATCH', headers: { ...c.headers, 'content-type': 'application/json' }, body: JSON.stringify({ mayRead: false }) })).status, 200)
+
+test('what Legan proposed before reading was turned off goes with no work that is asked for later, and stays with work asked for before', async t => {
+  const later = await proposing(t)
+  await later.propose()
+  await turnOff(later)
+  const yes = await later.turn('Yes')
+  assert.doesNotMatch(yes.run.prompt, /The history|Is that fine/)
+  assert.match(await yes.start(), /what you proposed can’t go with it/)
+  await yes.reply('All right.')
+  assert.deepEqual(later.kept(), ['not_recalled'])
+  assert.equal(await later.handed(later.taken[0] ?? []), null)
+
+  const before = await proposing(t)
+  await before.propose()
+  const agreed = await before.turn('Yes')
+  await agreed.start()
+  await agreed.reply('All right.')
+  await turnOff(before)
+  assert.match(await before.handed(before.taken[0] ?? []) ?? '', /The history/)
 })

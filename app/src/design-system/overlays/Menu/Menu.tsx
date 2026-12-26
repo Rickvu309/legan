@@ -4,6 +4,7 @@ import { Keys, shortcutSteps } from '../../components/data-display/Kbd/Kbd.tsx'
 import { Icon } from '../../icons/Icon.tsx'
 import { ToggleMark } from '../../components/forms/Toggle/Toggle.tsx'
 import { Popover, type PopoverAnchor } from '../Popover/Popover.tsx'
+import { findItems, firstMatch, isNamed, startingWith } from './menu/search.ts'
 import './Menu.css'
 
 export type MenuShortcut = string | string[]
@@ -98,10 +99,6 @@ const fit = (width: number | null | undefined, room: string, opened?: number | n
   maxWidth: `min(${Math.max(width ?? 0, 400)}px, ${room})`,
 })
 
-function titleOf(item: MenuItem): string {
-  return String(item.searchText ?? item.label ?? '').toLowerCase()
-}
-
 export function Menu({
   anchor, onClose, items = [], create, search = !!create, placeholder = 'Search…', align, side, gap, width = 240, room = 'calc(100vw - 16px)', header, footer, className,
   label, parent, onComplete = onClose, searchShortcut, emptyItem, inline = false, autoHighlight = !inline, checkboxes = false, onEnter, back,
@@ -118,11 +115,11 @@ export function Menu({
   const [offset, setOffset] = useState<number>()
   const intent = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(intent.current), [])
-  const query = q.trim().toLowerCase()
+  const query = q.trim()
   const fromQuery = typeof items === 'function'
   const shown = fromQuery ? items(q.trim()) : items
-  const matches = query && !fromQuery ? shown.filter(i => !i.separator && !i.header && titleOf(i).includes(query)) : shown
-  const exact = query && matches.some(item => titleOf(item) === query)
+  const matches = query && !fromQuery ? findItems(shown, query) : shown
+  const exact = query && matches.some(item => isNamed(item, query))
   const list: MenuItem[] = creating && !exact ? [] : [...matches]
   const prompt = creating ? create?.placeholder || placeholder : placeholder
   if (search && create && !exact) {
@@ -145,7 +142,8 @@ export function Menu({
   if (back) list.unshift({ id: id + '-back', back: true, icon: 'back', label: back.label, ariaLabel: `${back.label}, back to ${back.menu}`, onSelect: onClose, keepOpen: true })
   const enabled = list.flatMap((it, i) => !it.separator && !it.header && !it.disabled ? [i] : [])
   const highlightFirst = parent || back || (search && (autoHighlight || !!query))
-  const current = query ? undefined : enabled.find(i => list[i]!.checked)
+  const first = query && !fromQuery ? firstMatch(matches, query) : undefined
+  const current = enabled.find(i => query ? list[i] === first : list[i]!.checked)
   const active = index != null && enabled.includes(index) ? index : highlightFirst ? current ?? enabled.find(i => !list[i]!.back) ?? enabled[0] : undefined
   const activeId = active != null ? id + '-' + active : undefined
   const name = String(label || anchor?.getAttribute?.('aria-label') || anchor?.textContent?.trim() || 'Actions')
@@ -229,8 +227,8 @@ export function Menu({
         const time = Date.now()
         const text = (time - typed.current.time < 600 ? typed.current.text : '') + e.key.toLowerCase()
         typed.current = { time, text }
-        const next = enabled.find(i => titleOf(list[i]!).startsWith(text))
-        if (next != null) move(next)
+        const next = startingWith(enabled.map(i => list[i]!), text)
+        if (next) move(list.indexOf(next))
       }
     }
   }

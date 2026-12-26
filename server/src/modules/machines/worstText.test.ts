@@ -8,6 +8,7 @@ import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
 
 const SLOW_MS = 5_000
+const SIDE_BY_SIDE = 4
 const FAMILY = '👨‍👩‍👧‍👦'
 const TEXTS = {
   'half a character': 'Desk \ud83d',
@@ -187,22 +188,24 @@ async function setup(t: TestContext) {
 const REFUSES_THE_REPORT = new Set(['agents.id', 'agents.name', 'agents.version', 'agents.problem', 'running', 'version', 'checking'].map(field => `poll ${field}`))
 
 test('no text breaks a write path, is stored in pieces, is refused without a reason or takes long', async t => {
-  const { paths, steady, stored, platform } = await setup(t)
   const wrong: string[] = []
-  for (const [path, run] of Object.entries(paths)) {
-    await steady()
-    for (const kind of KINDS) {
-      const { status, code, message, took } = await run(TEXTS[kind])
-      const at = `${path}, ${kind}: ${status}`
-      if (status >= 500) wrong.push(at)
-      if (status >= 400 && !(code && message)) wrong.push(`${at} without a reason`)
-      if (status !== 200 && path.startsWith('poll ') && !REFUSES_THE_REPORT.has(path)) wrong.push(`${at} costs the whole report`)
-      if (took > SLOW_MS) wrong.push(`${at} after ${Math.round(took)} ms`)
+  const servers = await Promise.all(Array.from({ length: SIDE_BY_SIDE }, () => setup(t)))
+  await Promise.all(servers.map(async ({ paths, steady, stored }, own) => {
+    for (const [path, run] of Object.entries(paths).filter((_, i) => i % SIDE_BY_SIDE === own)) {
+      await steady()
+      for (const kind of KINDS) {
+        const { status, code, message, took } = await run(TEXTS[kind])
+        const at = `${path}, ${kind}: ${status}`
+        if (status >= 500) wrong.push(at)
+        if (status >= 400 && !(code && message)) wrong.push(`${at} without a reason`)
+        if (status !== 200 && path.startsWith('poll ') && !REFUSES_THE_REPORT.has(path)) wrong.push(`${at} costs the whole report`)
+        if (took > SLOW_MS) wrong.push(`${at} after ${Math.round(took)} ms`)
+      }
+      for (const table of await stored()) wrong.push(`${path} left half a character in ${table}`)
     }
-    for (const table of await stored()) wrong.push(`${path} left half a character in ${table}`)
-  }
+  }))
   assert.deepEqual(wrong, [])
-  assert.deepEqual(platform.logs.filter(line => line['event'] === 'machines.asks_failed'), [])
+  assert.deepEqual(servers.flatMap(({ platform }) => platform.logs.filter(line => line['event'] === 'machines.asks_failed')), [])
 })
 
 const ID_PATHS: Record<string, string> = {
@@ -211,6 +214,8 @@ const ID_PATHS: Record<string, string> = {
 }
 
 const ID_IN_THE_BODY = new Set(['offer join', 'answer join', 'answer refused', 'choose hub'])
+const TOO_LARGE = { status: 413, code: 'too_large', message: 'This request is too large.', body: null }
+const isTooLarge = (kind: Kind) => Buffer.byteLength(TEXTS[kind]) > 256 * 1024
 const NO_SUCH_ADDRESS = { status: 404, code: 'not_found', message: 'Nothing is here.', body: null }
 
 test('an id that is not one gets the answer of an id nobody has, and a NUL in the address the answer of no such address', async t => {
@@ -223,12 +228,13 @@ test('an id that is not one gets the answer of an id nobody has, and a NUL in th
   for (const [path, prefix] of Object.entries(ID_PATHS)) {
     const unknown = await answers(path, `${prefix}_${'0'.repeat(26)}`)
     for (const kind of KINDS) {
-      const wanted = TEXTS[kind].includes('\0') && !ID_IN_THE_BODY.has(path) ? NO_SUCH_ADDRESS : unknown
+      const inTheBody = ID_IN_THE_BODY.has(path)
+      const wanted = inTheBody && isTooLarge(kind) ? TOO_LARGE : TEXTS[kind].includes('\0') && !inTheBody ? NO_SUCH_ADDRESS : unknown
       assert.deepEqual(await answers(path, TEXTS[kind]), wanted, `${path}, ${kind}`)
     }
   }
   const unknown = await answers('check answer', `chk_${randomUUID()}`)
-  for (const kind of KINDS) assert.deepEqual(await answers('check answer', TEXTS[kind]), unknown, `check answer, ${kind}`)
+  for (const kind of KINDS) assert.deepEqual(await answers('check answer', TEXTS[kind]), isTooLarge(kind) ? TOO_LARGE : unknown, `check answer, ${kind}`)
   assert.equal(unknown.status, 204)
 })
 

@@ -1,8 +1,10 @@
 import { checkTargets } from '../proof/targets.mjs'
 import { GROUPS } from '../journeys-lane.mjs'
+import { MAX_SHARDS } from '../stories.mjs'
 import { LANE_TASKS, LIMITS } from './lanes.mjs'
 import { publicSite, siteRefusal } from './site.mjs'
 
+export const MOST_PARTS = Math.max(LIMITS.shards, ...Object.values(MAX_SHARDS))
 export const VERIFY_TASKS = ['journey', 'drive']
 export const TASKS = [...LANE_TASKS, ...VERIFY_TASKS, 'bench', 'proof']
 
@@ -55,7 +57,7 @@ export function shardOf(text) {
   const found = String(text).match(/^(\d{1,2})\/(\d{1,2})$/)
   if (!found) return null
   const [k, n] = found.slice(1).map(Number)
-  return k >= 1 && k <= n && n <= LIMITS.shards ? `${k}/${n}` : null
+  return k >= 1 && k <= n && n <= MOST_PARTS ? `${k}/${n}` : null
 }
 
 const whole = (value, [min, max]) => Number.isInteger(value) && value >= min && value <= max
@@ -73,7 +75,7 @@ export function checkTask({ task, options = {}, journeys = [] }) {
   }
   if (options.shard !== undefined) {
     clean.shard = shardOf(options.shard)
-    if (!clean.shard) problems.push(`shard must be k/n with 1 <= k <= n <= ${LIMITS.shards}.`)
+    if (!clean.shard) problems.push(`shard must be k/n with 1 <= k <= n <= ${MOST_PARTS}.`)
   }
   if (options.files !== undefined) {
     const files = Array.isArray(options.files) ? options.files : null

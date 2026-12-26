@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import fs, { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { pathToFileURL } from 'node:url'
 import { buildInstall } from '../install/build.mjs'
 import { legan } from '../home.mjs'
-import { createUpdater, installed, newer, stageUpdate, switchTo } from '../update.mjs'
+import { createUpdater, installed, linkKeeper, newer, stageUpdate, switchTo } from '../update.mjs'
 import { calls } from './fake-agents.mjs'
 import { eventually, setup } from './harness.mjs'
 
@@ -56,6 +59,87 @@ test('a newer runner is downloaded, checked against the manifest, and switched t
   switchTo(home, staged.dir)
   assert.equal(realpathSync(join(home.home, 'runner/current')), realpathSync(staged.dir))
   assert.equal(JSON.parse(readFileSync(join(home.home, 'runner/current/package.json'), 'utf8')).version, '9.0.0')
+})
+
+test('every file of the runner has a name that each earlier runner takes, and the uninstaller among them is the installer itself', async t => {
+  const { dir } = layout(t)
+  const { version, manifest } = buildInstall(join(dir, 'dist'))
+  const at = name => join(dir, 'dist/runner', version, name)
+  assert.deepEqual(manifest.files.filter(({ path }) => !/^[\w-]+\.(mjs|json)$/.test(path)), [])
+  assert.ok(manifest.files.some(({ path }) => path === 'uninstaller.mjs'))
+  for (const { path, sha256 } of manifest.files) assert.equal(createHash('sha256').update(readFileSync(at(path))).digest('hex'), sha256, path)
+  const functions = text => text.slice(text.indexOf('\nlegan_say()')).trimEnd()
+  const { uninstaller } = await import(pathToFileURL(at('uninstaller.mjs')).href)
+  assert.equal(functions(uninstaller), functions(readFileSync(join(dir, 'dist/install.sh'), 'utf8')))
+  assert.ok(Buffer.byteLength(uninstaller) < 100_000, 'bin/legan hands the uninstaller to bash as one argument, and Linux takes at most 128 KiB in one')
+})
+
+function onWindows(t, home, fails) {
+  const current = join(home.home, 'runner/current')
+  const refused = step => Object.assign(new Error(`${step} refused`), { code: 'EPERM' })
+  const { renameSync: rename, symlinkSync: link } = fs
+  if (process.platform !== 'win32') {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' })
+    t.after(() => Object.defineProperty(process, 'platform', platform))
+    t.mock.method(fs, 'rmdirSync', path => unlinkSync(path))
+  }
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    if (to === current) fails.meanwhile?.()
+    if (to === current && fails.rename) throw refused('rename')
+    return rename(from, to)
+  })
+  t.mock.method(fs, 'symlinkSync', (target, path, type) => {
+    if (path === current && fails.link) throw refused('link')
+    return link(target, path, type)
+  })
+  syncBuiltinESMExports()
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
+}
+
+test('on Windows, a switch that fails after the old link is gone puts the old link back and reports the failure', t => {
+  const { home } = layout(t)
+  const at = () => realpathSync(join(home.home, 'runner/current'))
+  const next = join(home.home, 'runner/9.0.0')
+  mkdirSync(next)
+  const fails = { rename: true }
+  onWindows(t, home, fails)
+  assert.throws(() => switchTo(home, next), /^Error: rename refused$/)
+  assert.equal(at(), realpathSync(join(home.home, 'runner/0.0.1')))
+  fails.rename = false
+  switchTo(home, next)
+  assert.equal(at(), realpathSync(next))
+})
+
+test('on Windows, a failed switch counts the old link as put back when the background process was first', t => {
+  const { home } = layout(t)
+  const next = join(home.home, 'runner/9.0.0')
+  mkdirSync(next)
+  const lines = []
+  const keep = linkKeeper(home, line => lines.push(line))
+  keep()
+  onWindows(t, home, { rename: true, meanwhile: keep })
+  assert.throws(() => switchTo(home, next), /^Error: rename refused$/)
+  assert.equal(realpathSync(join(home.home, 'runner/current')), realpathSync(join(home.home, 'runner/0.0.1')))
+  assert.equal(lines.length, 1)
+  assert.match(lines[0], /was missing, so Legan put it back/)
+})
+
+test('on Windows, when the old link can’t be put back either, the log says so, the runner goes on, and a later check still switches', async t => {
+  const { home, updater, lines, current } = await hinted(t, { firstMs: 1, everyMs: 1500 })
+  const fails = { rename: true, link: true }
+  onWindows(t, home, fails)
+  let closed = 0
+  updater.watch({ busy: () => [], close: async () => { closed++ } })
+  await eventually(() => lines.some(line => line.startsWith("Couldn't switch")), 'the failed switch')
+  const said = lines.find(line => line.startsWith("Couldn't switch"))
+  assert.match(said, /This version goes on working and tries again/)
+  assert.match(said, /rename refused.*could not be put back.*link refused/)
+  assert.deepEqual([closed, updater.switched()], [0, false])
+  assert.throws(current, { code: 'ENOENT' })
+  Object.assign(fails, { rename: false, link: false })
+  await eventually(() => closed, 'the next check')
+  assert.deepEqual([updater.switched(), current()], [true, '9.0.0'])
 })
 
 test('a file that does not match its checksum stops the update and leaves the running version alone', async t => {

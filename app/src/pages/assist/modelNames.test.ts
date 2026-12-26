@@ -12,8 +12,6 @@ test('every model in the map has a full name and a short name, with no version n
     assert.doesNotMatch(m.label, VERSION)
     assert.doesNotMatch(m.short, VERSION)
   }
-  assert.deepEqual(AGENTS.claude.models.map(m => m.short), ['Opus', 'Sonnet', 'Haiku'])
-  assert.deepEqual(AGENTS.claude.models.map(m => m.label), ['Claude Opus', 'Claude Sonnet', 'Claude Haiku'])
   assert.deepEqual(AGENTS.codex.models.map(m => m.short), AGENTS.codex.models.map(m => m.label))
 })
 

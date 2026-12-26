@@ -5,19 +5,21 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import type { AddressInfo } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
 import { type Module, type OutboxMessage } from '../../platform/index.ts'
-import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, outboxState, testApp } from '../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
-import { machines, type MachinesHandle } from '../machines/index.ts'
+import { machines, setPollHold, type MachinesHandle } from '../machines/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { runs, type RunsHandle, type RunView } from './index.ts'
 import { SETTLED_TOPICS } from './store.ts'
 
 const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
 const LOOK_EVERY_MS = 50
+const POLL_HOLD_MS = 25_000
 const SESSION = 'b5a0c2d4-0000-4000-8000-000000000001'
 
 function agentScript(calls: string): string {
@@ -74,6 +76,9 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const dir = mkdtempSync(join(tmpdir(), 'legan-runs-real-'))
   const children: Array<ReturnType<typeof spawn>> = []
+  const loop = monitorEventLoopDelay()
+  loop.enable()
+  t.after(() => loop.disable())
   const calls = join(dir, 'claude.calls')
   t.after(async () => {
     for (const child of children) child.kill('SIGKILL')
@@ -108,8 +113,11 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   const { code } = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: browser.headers })).json()) as { code: string }
   const pair = cli(['pair', code, '--server', url, '--name', 'CI computer'])
   assert.equal(await pair.exited, 0, pair.output())
+  setPollHold(platform, 1000)
   let runner = cli(['start'])
   await until(async () => (await h?.machines.list(accountId))?.[0]?.status === 'online', 'the runner to come online')
+  await until(async () => !!(await h?.machines.list(accountId))?.[0]?.lookedAt, 'the runner to finish its first look at the computer')
+  setPollHold(platform, POLL_HOLD_MS)
 
   const post = async (path: string, body: unknown) => {
     const res = await app.request(path, { method: 'POST', headers: browser.headers, body: JSON.stringify(body) })
@@ -127,7 +135,7 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
       return check()
     }, ...rest)
   const settled = (runId: string, states: string[], ms?: number) =>
-    untilLater(async () => states.includes(await stateOf(runId)), `run ${runId} to reach ${states.join(' or ')}`, ms, async () => `. It is ${await stateOf(runId)}. The runner said last:\n${lastLines()}`)
+    untilLater(async () => states.includes(await stateOf(runId)), `run ${runId} to reach ${states.join(' or ')}`, ms, async () => `. It is ${await stateOf(runId)}. The runner said last:\n${lastLines()}${await outboxState(platform, children, loop)}`)
 
   const brief = await stored.put(accountId, { name: 'brief.md', body: new TextEncoder().encode('thuê văn phòng\n'), source: 'upload' })
   const run = await post('/api/runs', { requestId: 'real-1', sessionId: 'ses-real', issueId: 'MKT-1', agent: 'claude', message: '[summarize] the brief', files: [{ fileId: brief.id }] })

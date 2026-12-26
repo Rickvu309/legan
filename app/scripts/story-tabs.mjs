@@ -1,6 +1,26 @@
 import { appendFileSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 
 export const CLEAR_EVERY = 25
+
+export const tabsFor = processors => Math.max(1, Math.min(4, Math.floor(processors * 0.75)))
+export const storyTabs = String(tabsFor(availableParallelism()))
+
+export const keepBuilt = path => path.startsWith('/assets/') ? { 'cache-control': 'max-age=31536000, immutable' } : {}
+
+const START_EMPTY = `if (window === top) {
+  localStorage.clear()
+  sessionStorage.clear()
+}`
+
+export async function openStory(send, url) {
+  const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: START_EMPTY })
+  try {
+    return await send('Page.navigate', { url })
+  } finally {
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+  }
+}
 
 export async function checkInTabs({ lane, tabs, entries, check, send }) {
   let next = 0

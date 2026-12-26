@@ -5,20 +5,20 @@ import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { parseArgs } from 'node:util'
-import { CHROME_ARGS, chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
+import { CHROME_ARGS, chromeForCheck, chromeStopper } from './chrome.mjs'
 import { browserError, waitForFrames, waitForPreview } from './story-probe.mjs'
 import { narrow as narrowTo, readSelection, report } from './story-selection.mjs'
 import { settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
 import { noteShaky, onceMoreEach } from './retry-once.mjs'
-import { checkInTabs } from './story-tabs.mjs'
 import { leftOutOfA11y, readsA11y } from './a11y-width.mjs'
+import { checkInTabs, keepBuilt, openStory, storyTabs } from './story-tabs.mjs'
 import { SCALED_ALLOWED, SCALED_BELOW, measureScaledText, scaledTextFault, unusedAllowed } from './scaled-text.mjs'
 
 const { values: { only, theme, a11y, 'with-a11y': withA11y, capture, narrow, browse, shard: shardArg, list, concurrency: concurrencyArg }, positionals } = parseArgs({
   options: {
     a11y: { type: 'boolean' }, 'with-a11y': { type: 'boolean' }, only: { type: 'string' }, theme: { type: 'string', default: 'light' },
     capture: { type: 'string' }, narrow: { type: 'boolean' }, browse: { type: 'boolean' },
-    shard: { type: 'string' }, list: { type: 'boolean' }, concurrency: { type: 'string', default: defaultTabs },
+    shard: { type: 'string' }, list: { type: 'boolean' }, concurrency: { type: 'string', default: storyTabs },
   },
   allowPositionals: true,
 })
@@ -460,6 +460,7 @@ let missNextSheet = false
 async function checkPreviewRetry(cdp, url) {
   const probe = new URL(url)
   probe.searchParams.set('embed', 'true')
+  await cdp.send('Network.enable')
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
   try {
     missNextSheet = true
@@ -475,6 +476,7 @@ async function checkPreviewRetry(cdp, url) {
   } finally {
     missNextSheet = false
     await cdp.send('Network.setCacheDisabled', { cacheDisabled: false })
+    await cdp.send('Network.disable')
   }
 }
 
@@ -490,7 +492,7 @@ const server = createServer(async (req, res) => {
   }
   try {
     const body = await readFile(file)
-    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream' })
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', ...keepBuilt(path) })
     res.end(body)
   } catch {
     res.writeHead(404); res.end()
@@ -537,7 +539,7 @@ async function checkEntry(tab, entry) {
   const axe = axeOn(entry)
   await tab.useAxe(axe)
   tab.takeErrors()
-  await tab.send('Page.navigate', { url: url.href })
+  await openStory(tab.send, url.href)
   const r = await waitForPreview(tab.evalJS, entry)
   const missing = r.links?.filter(target => !index.entries[target])
   if (missing?.length) r.error = 'Broken Storybook links: ' + missing.join(', ')

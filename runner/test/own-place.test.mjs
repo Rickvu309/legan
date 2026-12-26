@@ -12,7 +12,7 @@ import { repo, reportRepos } from '../repos.mjs'
 import { contained } from '../sandbox.mjs'
 import { checkAgain } from '../work.mjs'
 import { FIX, UNIX, builder } from './builder.mjs'
-import { fakeAgent, fakeCodex } from './fake-agents.mjs'
+import { fakeAgent, fakeCodex, lentCodex } from './fake-agents.mjs'
 import { repository, run } from './git-fixture.mjs'
 import { withEnv } from './harness.mjs'
 
@@ -49,27 +49,31 @@ function likeSystem(t, folder) {
 
 test('Codex starts with the same limits on this computer’s account and on another computer’s', UNIX, async t => {
   const { dir, home, folder } = place(t)
-  withEnv(t, { CODEX_HOME: folder('codex-home') })
+  withEnv(t, { HOME: dir, CODEX_HOME: folder('codex-home') })
   const said = join(dir, 'argv.json')
   const codex = fakeAgent(dir, 'codex', `const fs = require('node:fs')
-if (process.argv[2] === 'sandbox') { if (!process.argv.at(-1).includes('.legan-check-')) process.exit(1); process.stdout.write('shown'); process.exit(0) }
-fs.writeFileSync(${JSON.stringify(said)}, JSON.stringify(process.argv.slice(2)))`)
+${lentCodex()}fs.writeFileSync(${JSON.stringify(said)}, JSON.stringify(process.argv.slice(2)))`)
   const work = folder('work')
   symlinkSync(work, join(dir, 'link'))
   const cwd = join(dir, 'link')
   const { signal } = new AbortController()
-  const limits = () => {
+  const ofLent = /^(?:agents\.enabled|features\.multi_agent|skills\.config)=/
+  const started = () => {
     const args = JSON.parse(readFileSync(said, 'utf8'))
     rmSync(said)
     const own = /^(?:default_permissions|permissions\.\w+\.filesystem|shell_environment_policy\.|developer_instructions)/
-    return args.filter((arg, at) => !own.test(arg === '-c' ? args[at + 1] : arg)).map(arg => arg.replace(/^permissions\.\w+\./, 'permissions.')).sort()
+    const limits = args.filter((arg, at) => ![own, ofLent].some(one => one.test(arg === '-c' ? args[at + 1] : arg)))
+    return { only: args.filter(arg => ofLent.test(arg)), limits: limits.map(arg => arg.replace(/^permissions\.\w+\./, 'permissions.')).sort() }
   }
   const same = { agent: 'codex', model: 'gpt-6.3-astra', prompt: 'Build', signal }
   await localAgent({ commands: { codex }, sandboxed: true, killGraceMs: 200, onKept() {} })({ ...same, cwd, onLine() {}, onStderr() {} })
-  const local = limits()
+  const { only: none, limits: local } = started()
+  assert.deepEqual(none, [])
   const lent = await startAgent({ ...same, work: cwd, home, commands: { codex }, stallMs: 1000, graceMs: 200, onKept() {} })
   await lent.exited
-  assert.deepEqual(limits(), local)
+  const { only, limits } = started()
+  assert.deepEqual(only.sort(), ['agents.enabled=false', 'features.multi_agent=false', 'skills.config=[]'])
+  assert.deepEqual(limits, local)
   for (const wanted of ['web_search="disabled"', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]', 'skills.include_instructions=false', `projects={${JSON.stringify(work)}={"trust_level"="untrusted"}}`]) assert.ok(local.includes(wanted), wanted)
 })
 
@@ -105,7 +109,7 @@ test('a repository in a system folder is refused, also through a link from the h
 test('Git data that builds can read is refused: of a linked worktree, linked objects, and borrowed objects', LINUX, async t => {
   const { dir, folder, add, refused } = place(t)
   const system = folder('system')
-  const { folder: main, bare, key } = repository(system, 'store')
+  const { folder: main, bare } = repository(system, 'store')
   const worktree = join(dir, 'worktree')
   run(main, 'worktree', 'add', '-q', '-b', 'side', worktree)
   const linked = repository(dir, 'linked').folder
@@ -123,7 +127,6 @@ test('Git data that builds can read is refused: of a linked worktree, linked obj
   for (const path of all) assert.equal((await add(path)).code, 0, path)
   likeSystem(t, system)
   for (const path of all) await refused([path], STORE)
-  assert.ok(key)
 })
 
 test('a repository in a folder opened with --tools is refused, whichever of the two comes first', UNIX, async t => {
@@ -213,6 +216,7 @@ test('a press runs nothing in a repository that is now where builds can read it'
 
 test('a repository beside the program of Codex is not built with it, and is built with another agent', UNIX, async t => {
   const b = await builder(t, { checks: ['true'] })
+  withEnv(t, { CLAUDE_CONFIG_DIR: join(tmpdir(), 'legan-no-settings') })
   b.commands.codex = fakeCodex(b.dir)
   await b.runner.close()
   b.start()
