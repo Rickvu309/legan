@@ -14,6 +14,7 @@ const MARK = '[redacted]'
 
 export const OWN = 'x-legan-hub'
 export const MODEL_PATH = '/legan/model'
+export const NOT_A_PATH = 'The hub doesn’t answer this address.'
 
 const ROUTES = new Map([
   ['POST /v1/messages', 'anthropic'],

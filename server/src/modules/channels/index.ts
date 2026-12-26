@@ -112,7 +112,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     }
     if (c.worker) {
       startWorker(platform, processNext)
-      if (c.telegramButtons) startRenewing(platform, bots)
+      startRenewing(platform, bots)
       startDeleting(platform, startCopy(platform, createCopy(platform, conversation, kinds)))
     }
 

@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DecideAsk, DecideResult, FactorySuggestion } from '../../../../../shared/index.ts'
 import { Button, Icon, IconButton, openDialog, toast } from '../../../design-system/index.ts'
-import { ApiError, newRequestId } from '../../../lib/remote/index.ts'
+import { newRequestId } from '../../../lib/remote/index.ts'
 import { otherAddress } from '../../../lib/places/places.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { outdated } from '../caseLinks.ts'
 import { contentMark } from '../mark.ts'
 import { KINDS, listPath, recordPath } from '../kit/kinds.ts'
+import { isRefusal, refusalOf } from '../kit/refusal.ts'
 import { decide, undo } from './decide.ts'
 import { NewRecordDialog } from './NewRecordDialog.tsx'
 import { ICON } from './recordIcon.ts'
@@ -61,9 +62,8 @@ function useDecide() {
       const done = results.filter(result => result.outcome === (decision === 'accept' ? 'accepted' : 'rejected')).length
       if (done) toast(decision === 'accept' ? acceptedWords(results) : `${counted(done, 'suggestion', 'suggestions')} rejected`, { action: 'Undo', onAction: () => void takeBack(results) })
     } catch (error) {
-      const network = error instanceof ApiError && error.network
-      if (!network) held.current = null
-      setNote(network ? 'You’re offline, so nothing changed. Try again when you’re back.' : error instanceof ApiError && error.message ? error.message : 'That didn’t work. Try again.')
+      if (isRefusal(error)) held.current = null
+      setNote(refusalOf(error, 'Look at the suggestions before you try again.'))
     } finally {
       setBusy(false)
     }
@@ -73,7 +73,7 @@ function useDecide() {
     try {
       await undo(results)
     } catch (error) {
-      toast(error instanceof ApiError && !error.network ? error.message : 'Not undone. Check your connection.', { tone: 'error' })
+      toast(refusalOf(error), { tone: 'error' })
     }
   }
   return { busy, note, press }

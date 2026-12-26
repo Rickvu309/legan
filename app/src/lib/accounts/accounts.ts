@@ -27,6 +27,7 @@ export type Account = {
   ownModel: boolean
   own: { name: string; heldBy: string; readyOn: readonly string[] } | null
   hub: HubPlace | null
+  lost: { title: string; text: string } | null
 }
 
 export const isAddress = (source: string | null | undefined): boolean => !!source?.startsWith('asrc_')
@@ -37,7 +38,7 @@ const NOT_OFFERED: ReadonlySet<Source['situation']> = new Set(['disconnected', '
 
 function fromSignIn({ source, agent, label, who, held, situation, takesWork, state, paidByUse, price }: Source & { source: string }): Omit<Account, 'on'> {
   return {
-    source, agent, called: 'account', offered: true, short: null, ownModel: false, own: null, hub: null,
+    source, agent, called: 'account', offered: true, short: null, ownModel: false, own: null, hub: null, lost: null,
     name: label === who ? who : `${label}, ${who}`,
     computer: held[0]?.computer ?? null,
     stops: takesWork ? null : situation === 'ready' ? 'Its computer is paused' : state,
@@ -53,7 +54,7 @@ const ADDRESS_STOPS: Record<Exclude<AiSource['state'], 'ready'>, string> = { off
 
 function fromAddress({ source, agent, name, kind, state }: AiSource, computer: Computer): Omit<Account, 'on'> {
   return {
-    source, agent, computer, called: 'address', hub: null, offered: true, short: null, ownModel: true, mayStillWork: false,
+    source, agent, computer, called: 'address', hub: null, lost: null, offered: true, short: null, ownModel: true, mayStillWork: false,
     name: `${AGENTS[agent].label}, ${name}`,
     own: { name, heldBy: computer.id, readyOn: state === 'ready' && runsWithoutSignIn(computer, agent) ? [computer.id] : [] },
     stops: state === 'ready' ? stoppedOn(computer, agent) : ADDRESS_STOPS[state],
@@ -97,7 +98,7 @@ type Named = { id: string; name: string; status?: Computer['status'] | undefined
 const lastSeen = ({ status, lastSeenAt }: Named, now: Date): string =>
   status === 'online' ? 'online' : lastSeenAt ? `last seen ${recentText(lastSeenAt, now) ?? whenText(lastSeenAt, { day: true, mid: true, now })}` : 'not connected yet'
 
-const programs = ({ agents = [] }: Named): string => AGENT_IDS.filter(id => agents.some(agent => agent.id === id)).map(id => AGENTS[id].label).join(' and ')
+const programs = ({ agents }: Named): string => Array.isArray(agents) ? AGENT_IDS.filter(id => agents.some(agent => agent.id === id)).map(id => AGENTS[id].label).join(' and ') : ''
 
 export function namesApart(all: readonly Named[], { now = new Date(), seen = true }: { now?: Date; seen?: boolean } = {}): Map<string, string> {
   const facts = [({ os }: Named) => os, ...(seen ? [(one: Named) => lastSeen(one, now)] : []), programs]

@@ -60,6 +60,6 @@ export function headlineOf(computers: readonly Computer[], accounts: readonly Ag
   if (running) return { title: running === 1 ? 'One job is running' : `${running} jobs are running`, text: says }
   if (ready.length) return { title: 'Ready for work', text: says }
   if (!open.length) return { title: able.length === 1 ? `${able[0]!.name} is paused` : 'Your computers are paused', text: 'Open a computer’s page to let it take new work.' }
-  const { title, text } = needOf(open, usable, accounts)
+  const { title, text } = list.find(one => one.lost)?.lost ?? needOf(open, usable, accounts)
   return { title, text: `${text}${byChoice(list)}` }
 }

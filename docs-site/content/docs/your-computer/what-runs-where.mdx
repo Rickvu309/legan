@@ -33,7 +33,7 @@ From the runner:
 | --- | --- |
 | You add the computer | The computer's name, its system (such as macOS 15.2), and the one-time code from the app. If it was connected before, also the key Legan gave it then |
 | While the runner is on | Which agents are installed, their versions and models, whether each is signed in and ready, and when the runner last checked them |
-| While the runner is on | The runner's version, which jobs are running, which of them it was told to stop, whether it is checking the computer again right now, whether the computer can run commands in a sandbox, whether your Claude Code settings are too open for documents and chats, and whether the runner can do a job that may only read |
+| While the runner is on | The runner's version, a newer version that did not start or did not keep running there, which jobs are running, which of them it was told to stop, whether it is checking the computer again right now, whether the computer can run commands in a sandbox, whether your Claude Code settings are too open for documents and chats, and whether the runner can do a job that may only read |
 | While the runner is on | [The details of your accounts](#what-the-computer-tells-legan-about-your-accounts) |
 | While the runner is on | What the tool last said about the limits of your Claude or ChatGPT plan: [the name of each limit, how much of it is used, and when it resets](#what-the-computer-tells-legan-about-your-accounts) |
 | While the runner is on | Whether GitHub's command line tool is installed and signed in to `github.com` |
@@ -43,6 +43,7 @@ From the runner:
 | An AI address of your own is saved on the computer | Only that there is one, until your workspace may use them. Then also its name, its host and model, which agent it works with, whether it has a key or is a local model, when you last changed it, and whether company settings block it. Never the key or the rest of the address |
 | That address is on your own network | Once your workspace may use it: whether it is on that computer or on another of your devices, and whether Tailscale opens it to the internet. When you select **Check address** in Legan, also what the check found, and that it is still running |
 | You share this computer's accounts with your other computers | Its Tailscale address and port, and its name in Tailscale if the runner sends one |
+| You press **Check connection** | Which two computers it was between, when, and what it found, with one-time proofs that it reached the right computer. Never an address or a name from Tailscale |
 | A build uses an AI account on the computer that builds | How Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires (or that the runner couldn't check one of them), the one-time permission Legan gave for the build, and a random id for the build |
 | A build uses an AI account on another of your computers | From the computer that builds, its own Tailscale address. From the computer with the account, the address the request came from, how Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires (or that the runner couldn't check one of them), and a random id for the build. Both also send back the one-time permission Legan gave for the build |
 | While the agent works | What the agent writes in reply, its plan, a line for each step, and the text of files as it writes them |
@@ -109,7 +110,7 @@ The runner runs as your own user, never as administrator, so it can only reach w
 
 ## Updates
 
-When Legan has a new version, the runner gets it within minutes and installs it as soon as it is not working. The download is checked against what Legan expects before it runs.
+When Legan has a new version, the runner gets it within minutes and installs it as soon as it is not working. The download is checked against what Legan expects before it runs. If a computer is back on an earlier version, or a new version didn't start on it, its page says so and names that version.
 
 <Callout tone="neutral" title="Remove everything at any time">
 Remove a computer in **Settings**, **Router**, then run `legan uninstall` on it. If `LEGAN_HOME` on it is set to your home folder or a system folder, remove the computer in **Router** only, and don't run `legan uninstall`. Your task folders, answers that Legan couldn't store in `~/.legan/unsent`, and build folders in `~/.legan/work` stay on your computer until you delete them. See [Install the runner](/your-computer/install#remove-a-computer).

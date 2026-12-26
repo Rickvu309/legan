@@ -1351,7 +1351,8 @@ export const IssueLongLinksAt320: Story = {
       const text = [...chip.children].find(el => !el.classList.contains('ico') && el.textContent === name)!
       expect(text, 'the name sits in its own box').toBeTruthy()
       const style = getComputedStyle(text)
-      expect([style.textOverflow, style.overflow]).toEqual(['ellipsis', 'hidden'])
+      expect(style.textOverflow).toBe('ellipsis')
+      expect(['clip', 'hidden']).toContain(style.overflowX)
       expect(text.scrollWidth, 'the long name is cut short').toBeGreaterThan(text.clientWidth)
     }
     const short = chips.find(el => el.textContent.includes('Tax alert brief'))!
@@ -1359,6 +1360,7 @@ export const IssueLongLinksAt320: Story = {
     const cut = chips.find(el => el.textContent.includes(LONG_LINKS[0]!))!
     hoverChip(doc, cut)
     await waitFor(() => expect(tipOf(doc), 'the cut chip names itself on hover').toBe(LONG_LINKS[0]), { timeout: 3000 })
+    expect(doc.querySelectorAll('[role=tooltip]').length, 'the cut chip has one tooltip').toBe(1)
     leaveChip(doc, cut)
     await waitFor(() => expect(tipOf(doc), 'the hover tooltip closes').toBeNull())
     tabTo(doc, cut)

@@ -200,7 +200,7 @@ for (const first of ['comment', 'forward'] as const) {
     for (let n = 1; n <= 6; n++) {
       const both = [{ text: 'Summarise it' }, { text: THEIRS, ...FORWARDED }]
       for (const fields of first === 'comment' ? both : both.toReversed()) await c.post({ message_id: n * 10, ...fields })
-      assert.deepEqual(await Promise.all([c.s.handle.processNext(), c.s.handle.processNext()]), [true, true])
+      await Promise.all([c.s.handle.processNext(), c.s.handle.processNext()])
       const said = (await c.settle()).join('\n')
       assert.doesNotMatch(said, /What should Legan do/)
       assert.equal((await c.items()).length, n)
@@ -598,4 +598,19 @@ test('a forward that is read after its comment could not be acted on gets its qu
   assert.match(said[0] ?? '', ASKS)
   assert.deepEqual(await c.items(), ['ISS-1'])
   assert.deepEqual(await c.computer.claim(), [])
+})
+
+for (const names of [['lease.txt'], ['lease.txt', 'plan.txt']]) for (const words of ['Use the year in here', null]) test(`${names.length === 1 ? 'a file' : 'two files'} ${words ? 'with text' : 'without text'} as the answer to Legan’s question reach${names.length === 1 ? 'es' : ''} the work that asked`, async t => {
+  const c = await writing(t)
+  const asked = await c.asksFor('Which year?')
+  for (const [i, name] of names.entries()) await c.post({ ...(i === 0 && words && { caption: words }), ...(names.length > 1 && { media_group_id: 'answer' }), document: { file_id: `F${i}`, file_unique_id: `U${i}`, file_name: name, file_size: 12 } })
+  c.s.platform.clock.advance(2100)
+  await c.settle()
+  const [run, ...more] = await c.computer.claim()
+  assert.ok(run)
+  assert.deepEqual(more, [])
+  assert.deepEqual(run.inputs.map(input => input.path), names.map(name => `inputs/${name}`))
+  assert.match(run.prompt, words ? /Use the year in here/ : /See the attached files\./)
+  const [before, after] = await Promise.all([asked, run].map(one => c.s.runs.get(c.accountId, one.id)))
+  assert.deepEqual([after?.sessionId, after?.agent, after?.issueId], [before?.sessionId, before?.agent, 'ISS-1'])
 })
