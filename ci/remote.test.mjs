@@ -52,6 +52,24 @@ test('a story task passes the pattern and shard as their own arguments', () => {
   assert.equal(describeTask(checked), 'stories --only ^components-button-- --shard 2/3')
 })
 
+test('each machine runs a different shard of the full story suite', () => {
+  const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/remote.yml'), 'utf8')
+  assert.ok(workflow.includes('REMOTE_COPY: ${{ matrix.copy }}'))
+  for (const task of ['stories', 'parity', 'a11y']) {
+    const env = { REMOTE_TASK: task, REMOTE_COPIES: copiesInput(3), REMOTE_OPTIONS: '{"machines":3}' }
+    for (const copy of [1, 2, 3]) {
+      const checked = readTask({ ...env, REMOTE_COPY: String(copy) }, JOURNEYS)
+      assert.deepEqual(checked.problems, [])
+      assert.deepEqual(laneArgs(checked), ['ci/run.mjs', task, '--shard', `${copy}/3`])
+    }
+    for (const bad of [{}, { REMOTE_COPY: '4' }, { REMOTE_COPY: '0' }, { REMOTE_COPY: '1.5' }, { REMOTE_COPY: '1', REMOTE_COPIES: '[1,2]' }]) {
+      assert.match(readTask({ ...env, ...bad }, JOURNEYS).problems[0], /match --machines/)
+    }
+    const repeated = readTask({ ...env, REMOTE_COPY: '3', REMOTE_OPTIONS: '{}' }, JOURNEYS)
+    assert.deepEqual(laneArgs(repeated), ['ci/run.mjs', task])
+  }
+})
+
 test('ui takes a test name pattern and passes it to its lane', () => {
   const checked = checkTask({ task: 'ui', options: { only: 'a film draws' } })
   assert.deepEqual(checked.problems, [])
