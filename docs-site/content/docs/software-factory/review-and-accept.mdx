@@ -67,7 +67,7 @@ The extra runs together get as long as one check may take. If that isn't enough,
 When a build ends, Legan gets the newest commits of the default branch once more and asks Git whether the build changes the same lines. The answer is below the tests and checks:
 
 - **Git finds no conflicting lines**: the two can be merged as they are. Changes in different files can still affect each other, and the checks ran on the build alone.
-- **These files conflict**: the pull request will show the same conflict. Solve it there. Asking for changes on the same computer goes on from the files you reviewed, so the conflict stays.
+- **These files conflict**: solve it in the pull request, or when you merge the branch yourself if the repository isn't on GitHub. Asking for changes on the same computer normally goes on from the files you reviewed and doesn't bring in the newer default branch, so don't count on it to solve the conflict.
 - **Legan doesn't know**: the reason is beside it. The comparison needs Git 2.38 or newer on that computer.
 
 The answer holds for the time and the commit it names. If Legan sees the pull request of another work order merged in the same repository after that, the review names that work order, because the answer may be out of date. It never stops you from accepting or delivering, and nothing is merged.
