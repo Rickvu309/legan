@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import type { MaxFileBytes } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, whole, type AccountId, type FileId, type Platform, type Row } from '../../platform/index.ts'
 import { NOT_STARTED, extract, needsBytes } from './extract.ts'
-import { cleanName, detect, type FileKind, type TextLine, type TextStatus } from './text.ts'
+import { cleanName, detect, type Extracted, type FileKind, type TextLine, type TextStatus } from './text.ts'
 
 export const MAX_FILE_BYTES: MaxFileBytes = 52_428_800
 const HEAD_BYTES = 4096
@@ -51,6 +51,11 @@ type FileRow = {
 }
 
 const COLUMNS = 'id, account_id, name, kind, content_type, size, sha256, source, outside, text_status, text_tries, text_next_at, text_line_count, text_truncated, created_at'
+
+const GONE = new Set<unknown>(['ENOENT', 'NoSuchKey'])
+const isGone = (error: unknown) => error instanceof Error && 'code' in error && GONE.has(error.code)
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message.slice(0, 200) : 'unknown')
+const failed = (error: unknown): Extracted => ({ status: 'failed', lines: [], truncated: false, reason: reasonOf(error) })
 
 function markOf({ source, outside = null }: PutInput): boolean | null {
   if (source === 'channel') return true
@@ -110,13 +115,15 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
   }
 
   async function extractAndSave(row: FileRow, localBytes?: Uint8Array): Promise<FileRow> {
-    let result
+    let bytes = localBytes ?? new Uint8Array(0)
+    let result: Extracted | null = null
     try {
-      const bytes = !needsBytes(row.kind) ? new Uint8Array(0) : localBytes ?? (await buffer(files.open(storeKey(row))))
-      result = whole(await extract(row.kind, bytes))
+      if (!localBytes && needsBytes(row.kind)) bytes = await buffer(files.open(storeKey(row)))
     } catch (error) {
-      result = { status: 'failed' as const, lines: [], truncated: false, reason: error instanceof Error ? error.message.slice(0, 200) : 'unknown' }
+      if (!isGone(error)) return readLater(row, reasonOf(error))
+      result = failed(error)
     }
+    result ??= whole(await extract(row.kind, bytes).catch(failed))
     if (result.reason === NOT_STARTED) return readLater(row, NOT_STARTED)
     if (result.status === 'failed') log.warn('files.extract_failed', { accountId: row.account_id, fileId: row.id, kind: row.kind, reason: result.reason ?? 'unknown' })
     const saved = await one(

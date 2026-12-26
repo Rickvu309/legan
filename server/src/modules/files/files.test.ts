@@ -39,7 +39,7 @@ async function putAndRead(name: string, body: Uint8Array = fixture(name), source
   return { account, ref, text }
 }
 
-function withClock(afterLook: () => Promise<unknown> = async () => null) {
+function withClock(broken: () => Error | null = () => null, afterLook: () => Promise<unknown> = async () => null) {
   let now = platform.clock.now().getTime()
   const jobs = new Map<number, () => unknown>()
   const opened: string[] = []
@@ -52,7 +52,11 @@ function withClock(afterLook: () => Promise<unknown> = async () => null) {
       return answer
     } } as typeof platform.db,
     every: (ms: number, job: () => unknown) => void jobs.set(ms, job),
-    files: { ...platform.files, open: (key: string) => (opened.push(key), platform.files.open(key)) },
+    files: { ...platform.files, open(key: string) {
+      opened.push(key)
+      const error = broken()
+      return error ? new Readable({ read() { this.destroy(error) } }) : platform.files.open(key)
+    } },
   }
   const identityHandle = identity.start(platform, () => {
     throw new Error('identity uses no module')
@@ -601,6 +605,30 @@ describe('reading files', () => {
     assert.equal(opened.length, 1)
   })
 
+  test('a file that storage does not give out right now waits like one whose reader could not be started', async () => {
+    let error: Error | null = Object.assign(new Error('S3 GET answered 503 SlowDown'), { code: 'SlowDown' })
+    const { store, look } = withClock(() => error)
+    const account = newId('acct')
+    const ref = await withoutReaders(() => store.put(account, LEASE))
+    await look(1)
+    assert.deepEqual([(await store.meta(account, ref.id))?.text.status, triesOf(ref.id)], ['waiting', [1, 2]])
+    error = null
+    await look(5)
+    assert.equal((await store.meta(account, ref.id))?.text.status, 'ok')
+  })
+
+  test('a file that storage no longer has is failed at once', async () => {
+    const missing = Object.assign(new Error('S3 GET answered 404 NoSuchKey'), { code: 'NoSuchKey' })
+    for (const error of [missing, null]) {
+      const { store, look } = withClock(() => error)
+      const account = newId('acct')
+      const ref = await withoutReaders(() => store.put(account, LEASE))
+      if (!error) await platform.files.remove(`${account}/${ref.id}`)
+      await look(1)
+      assert.deepEqual([(await store.meta(account, ref.id))?.text.status, triesOf(ref.id)], ['failed', [1]])
+    }
+  })
+
   test('two servers that look at the same time read each waiting file once', async () => {
     const [one, other] = [withClock(), withClock()]
     const account = newId('acct')
@@ -613,7 +641,7 @@ describe('reading files', () => {
   test('a server that saw a file waiting before another tried it leaves it for its next time', async () => {
     const seen = Promise.withResolvers<void>()
     const tried = Promise.withResolvers<void>()
-    const slow = withClock(() => (seen.resolve(), tried.promise))
+    const slow = withClock(undefined, () => (seen.resolve(), tried.promise))
     const quick = withClock()
     const account = newId('acct')
     await withoutReaders(async () => {
