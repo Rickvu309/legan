@@ -17,6 +17,7 @@ click textbox Message Legan
 type What is waiting for me?
 press Enter
 see-after What is waiting for me? = spring order
+see-after What is waiting for me? = check
 see-no Writing…
 shot what-is-waiting
 go /workspace
@@ -54,7 +55,7 @@ click textbox Message Legan
 type Start a new task called “Handbook on returned cups”: write a handbook with twenty chapters of a full page each. It is only for me
 press Enter
 agree on page
-server issues has once Handbook on returned cups
+server issues has once "title":"Handbook on returned cups"
 go /router
 drawn
 find region What happened
