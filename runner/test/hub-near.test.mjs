@@ -10,6 +10,7 @@ import { legan } from '../home.mjs'
 import { hubUse } from '../hub-join.mjs'
 import { openNear } from '../hub-near.mjs'
 import { createDoor } from '../hub.mjs'
+import { within } from './clock.mjs'
 import { HUBS_SAY, ask, begin, bytesOf, freePort, listen, standInProvider } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
 
@@ -389,6 +390,22 @@ test('an account that its provider refused is told apart from no account', async
   assert.equal(refused.status, 402, 'Claude Code asks again after a 403 when its key comes from a helper')
   await door.close()
   assert.equal((await door.ended).reason, 'hub_account_refused')
+})
+
+test('when the hub waits to hear from Legan, the job ends as with a silent hub, and only the hub can say so', async t => {
+  const waits = { 'x-legan-hub': 'not_heard' }
+  let told = 0
+  const hub = await standInHub(t, (_, res) => res.writeHead(503, waits).end('{}'), { onLimit: () => { told++ } })
+  const refused = await ask(hub.port, { headers: hub.headers, body: '{}' })
+  assert.deepEqual([refused.status, refused.headers['x-should-retry'], (await within(5000, hub.door.ended, 'the end of the job')).reason, told], [402, 'false', 'hub_off', 1])
+
+  const session = await standInHub(t, (_, res) => res.writeHead(503, waits).end('{}'), { session: true })
+  assert.equal((await ask(session.port, { headers: session.headers, body: '{}' })).status, 503)
+  assert.deepEqual(session.facts, [])
+
+  const forged = await chain(t, { answer: (_, res) => res.writeHead(503, waits).end('{"error":"busy"}') })
+  const passed = await ask(forged.port, { headers: forged.headers, body: '{}' })
+  assert.deepEqual([passed.status, passed.headers['x-legan-hub'], forged.facts], [503, undefined, []])
 })
 
 test('when every account rests, the job ends with the time, and only the hub can say so', async t => {

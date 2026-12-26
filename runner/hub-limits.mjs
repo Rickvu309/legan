@@ -1,8 +1,14 @@
+import { uptime } from 'node:os'
+import { bootOf } from './family.mjs'
 import { OWN } from './hub-wire.mjs'
 
 const MOST = 1e15
 const SOON_S = 2
 export const MOST_COUNTED = 8
+const HEARD_MINUTES = 60
+const HEARD_MS = HEARD_MINUTES * 60_000
+const BOOT_AGAIN_MS = 60_000
+export const HEARD_WORDS = `${HEARD_MINUTES} minutes`
 const WHOLE = /^[1-9]\d{0,14}$/
 
 const isWhole = value => Number.isSafeInteger(value) && value > 0 && value <= MOST
@@ -10,6 +16,37 @@ export const isLimit = limit => limit === null || (typeof limit === 'object'
   && (limit.tokens === null || (isWhole(limit.tokens?.max) && ['day', 'week'].includes(limit.tokens.per)))
   && (limit.requests === null || isWhole(limit.requests))
   && (limit.tokens !== null || limit.requests !== null))
+
+let boot = null
+let askAgainAt = -Infinity
+export function learnBoot() {
+  if (boot !== null || process.platform === 'win32' || performance.now() < askAgainAt) return
+  boot = bootOf()
+  askAgainAt = performance.now() + BOOT_AGAIN_MS
+}
+function upFor() {
+  try {
+    return Math.round(uptime() * 1000)
+  } catch {
+    return null
+  }
+}
+const clocks = () => ({ wall: Date.now(), up: upFor(), boot })
+export function moment() {
+  learnBoot()
+  return clocks()
+}
+export const isMoment = at => Number.isFinite(at?.wall) && Number.isFinite(at.up) && typeof at.boot === 'string' && at.boot !== ''
+const within = passed => passed >= 0 && passed < HEARD_MS
+export function isHeard(at) {
+  const now = clocks()
+  return isMoment(at) && isMoment(now) && at.boot === now.boot && within(now.wall - at.wall) && within(now.up - at.up)
+}
+
+export const NOT_HEARD = {
+  status: 503, headers: { [OWN]: 'not_heard' },
+  message: `The hub has not heard from Legan for ${HEARD_WORDS}, so it answers no teammate now. It goes on by itself when it has. If that takes long, ask the hub’s owner to check that its computer is online and Legan runs there.`,
+}
 
 const figure = number => number.toLocaleString('en-GB')
 const dayOf = date => [String(date.getFullYear()).padStart(4, '0'), ...[date.getMonth() + 1, date.getDate()].map(part => String(part).padStart(2, '0'))].join('-')
