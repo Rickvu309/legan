@@ -32,6 +32,7 @@ test('changed files are counted, with binary files as no lines', () => {
   assert.deepEqual(filesOf({ files: [file(3, 1), file(null, null)] }), { words: '2 files changed', added: 3, removed: 1 })
   assert.equal(filesOf({ files: [file(1, 0)] })?.words, '1 file changed')
   assert.equal(filesOf({ files: [] }), null)
+  assert.deepEqual(filesOf({ files: [file(1, 0)], left: { files: 4999 } }), { words: '5,000 files changed', added: 1, removed: 0, part: true })
 })
 
 test('changed lines are said in the singular and the plural', () => {
@@ -56,4 +57,11 @@ test('a change that holds what looks like a key says so', () => {
   assert.match(originLines({ builtOn: null, evidence: evidence({ redacted: true }) }, false).join(), /^These changes contain what looks like a key\..*still in the commit\. Read the review/)
   assert.doesNotMatch(originLines({ builtOn: null, evidence: evidence({ redacted: true }) }, true).join(), /Read the review/)
   assert.deepEqual(originLines({ builtOn: null, evidence: evidence({ redacted: false }) }, false), [])
+})
+
+test('a long result counts as many changed files here as its pull request does', () => {
+  for (const [listed, left, total] of [[2, 0, '2'], [50, 7, '57'], [600, 4400, '5,000'], [3, 4997, '5,000']] as const) {
+    const files = Array.from({ length: listed }, (_, i) => ({ path: `src/${i}.ts`, change: 'modified' as const, added: 1, removed: 0 }))
+    assert.equal(filesOf({ files, ...(left && { left: { files: left, touched: 12 } }) })?.words, `${total} files changed`)
+  }
 })

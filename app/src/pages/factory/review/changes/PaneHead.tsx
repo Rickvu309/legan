@@ -36,13 +36,13 @@ function GoToFile({ state }: { state: ChangesState }) {
 }
 
 export function PaneHead({ state, barRef }: { state: ChangesState; barRef: Ref<HTMLDivElement> }) {
-  const { entries, patch, setAll, isOpen } = state
+  const { entries, total, patch, setAll, isOpen } = state
   const added = entries.reduce((sum, entry) => sum + (entry.added ?? 0), 0)
   const removed = entries.reduce((sum, entry) => sum + (entry.removed ?? 0), 0)
   const anyOpen = entries.some(isOpen)
   return (
     <div ref={barRef} className="fac-cg-bar">
-      <h2 className="fac-cg-total">{entries.length === 1 ? '1 file changed' : `${number(entries.length)} files changed`}</h2>
+      <h2 className="fac-cg-total">{total === 1 ? '1 file changed' : `${number(total)} files changed`}</h2>
       <ChangeCounts added={added} removed={removed} />
       {entries.length > 1 && (
         <span className="fac-cg-bar-actions">
@@ -55,7 +55,7 @@ export function PaneHead({ state, barRef }: { state: ChangesState; barRef: Ref<H
 }
 
 export function PatchNotice({ state, machine, branch }: { state: ChangesState; machine: string; branch: string }) {
-  const { entries, patch, cut, retry } = state
+  const { entries, total, patch, cut, retry } = state
   if (patch === 'missing') return <Callout size="sm" tone="pending">{entries.length ? 'There is no saved text of these changes. These are the files the computer reported.' : 'There is no saved text of these changes.'}</Callout>
   if (patch === 'failed') {
     return (
@@ -65,11 +65,12 @@ export function PatchNotice({ state, machine, branch }: { state: ChangesState; m
       </Callout>
     )
   }
-  if (patch === 'loading' || !cut || !entries.length) return null
+  if (patch === 'loading' || !entries.length) return null
+  if (!cut) return total > entries.length ? <Callout size="sm" tone="pending">{number(total - entries.length)} more {total - entries.length === 1 ? 'file is' : 'files are'} not listed here. {total - entries.length === 1 ? 'It is' : 'They are'} on {visibleText(machine)}, in {visibleText(branch)}.</Callout> : null
   const whole = entries.filter(entry => entry.shown === 'whole').length
   return (
     <Callout size="sm" tone="pending" className="fac-cg-cut">
-      The changes were too large to send in full. {number(whole)} of {number(entries.length)} {entries.length === 1 ? 'file' : 'files'} {whole === 1 ? 'is' : 'are'} shown here. The rest is on {visibleText(machine)}, in {visibleText(branch)}.
+      The changes were too large to send in full. {number(whole)} of {number(total)} {total === 1 ? 'file' : 'files'} {whole === 1 ? 'is' : 'are'} shown here. The rest is on {visibleText(machine)}, in {visibleText(branch)}.
     </Callout>
   )
 }

@@ -100,6 +100,28 @@ export const Removed: Story = {
   },
 }
 
+const CUT = 'A list in this result was too long for Legan, so more changed files may decide what runs.'
+
+export const Cut: Story = {
+  ...story(() => show({ evidence: { patchTruncated: true, patchWhole: true, left: { files: 4_000, touched: 900 } } })),
+  name: 'Online checks, when the list of changed files was too long',
+  play: async ({ canvasElement }) => {
+    const found = await block(canvasElement)
+    await expect(found.getByText('This changed file decides what runs:')).toBeVisible()
+    await expect(found.getByText(CUT)).toBeVisible()
+  },
+}
+
+export const CutToNothing: Story = {
+  ...story(() => show({ evidence: { patchTruncated: true, patchWhole: true, left: { files: 4_000, touched: 900 }, touched: [] } })),
+  name: 'Online checks, when no file that decides is left in the list',
+  play: async ({ canvasElement }) => {
+    const found = await block(canvasElement)
+    await expect(found.getByText(CUT)).toBeVisible()
+    await expect(found.queryByText(/what runs:$/)).toBeNull()
+  },
+}
+
 export const Packages: Story = {
   ...story(() => show({ install: 'npm ci', evidence: { packages: { changed: ['package.json', 'package-lock.json'] } } })),
   name: 'This build changed its packages, so they can be installed again',

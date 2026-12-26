@@ -35,7 +35,7 @@ function Entry({ order, review, attempt, next, specs }: { order: WorkOrder; revi
   return (
     <li className="fac-rv-entry">
       <p className="fac-rv-decided-head"><StageMark stage={review.decision} /><b>{review.decision === 'accepted' ? 'Accepted' : 'Changes requested'}, attempt {attempt.n}</b><Button kind="ghost" size="sm" to={reviewPath(order.key, attempt.n)}>Open</Button></p>
-      <p className="fac-rv-by">{whenText(review.at)}{attempt.evidence ? `. ${plural(attempt.evidence.files.length, 'file', 'files')} changed` : ''}</p>
+      <p className="fac-rv-by">{whenText(review.at)}{attempt.evidence ? `. ${plural(attempt.evidence.files.length + (attempt.evidence.left?.files ?? 0), 'file', 'files')} changed` : ''}</p>
       {review.note && <p className="fac-rv-note">{review.note}</p>}
       {review.decision === 'changes_requested' && open.length > 0 && (
         <ul className="fac-rv-asked">{open.map(item => <li key={item.id}><b>{item.verdict === 'unmet' ? 'Not met' : 'Unclear'}:</b> {attempt.criteria.find(criterion => criterion.id === item.id)?.text}{item.note && <span>{item.note}</span>}</li>)}</ul>

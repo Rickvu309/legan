@@ -7,6 +7,8 @@ const SETTINGS = { 'core.hooksPath': devNull, 'core.fsmonitor': 'false', 'gc.aut
 export const settingsInEnv = Object.fromEntries([['GIT_CONFIG_COUNT', String(Object.keys(SETTINGS).length)], ...Object.entries(SETTINGS).flatMap(([key, value], n) => [[`GIT_CONFIG_KEY_${n}`, key], [`GIT_CONFIG_VALUE_${n}`, value]])])
 const QUIET = Object.entries(SETTINGS).flatMap(([key, value]) => ['-c', `${key}=${value}`])
 const MAX_OUTPUT = 256 * 1024 * 1024
+const MAX_TOGETHER = 16 * 1024 * 1024
+const MAX_FAILED = 20
 
 export const ownEnv = (env = process.env) => Object.fromEntries(Object.entries(env).filter(([name]) => !/^GIT_/i.test(name)))
 
@@ -22,6 +24,91 @@ export function git(args, { cwd, env, timeout = 30000, signal, encoding = 'utf8'
     child.stdin?.on('error', () => {})
     child.stdin?.end(input)
   })
+}
+
+export function fileReader({ signal, log = () => {}, together: limit = MAX_TOGETHER, ...options }) {
+  let waiting = []
+  let reading = false
+  let failed = 0
+
+  async function ask(args, more) {
+    signal?.throwIfAborted()
+    if (failed === MAX_FAILED) return null
+    const said = await git(args, { ...options, signal, ...more })
+    signal?.throwIfAborted()
+    if (!said.ok) log(`couldn't read a changed file${++failed === MAX_FAILED ? ', and reads no more of them' : ''}`)
+    return said
+  }
+
+  async function through(how, files) {
+    const found = new Map()
+    let left = files
+    while (left.length) {
+      const said = await ask(['cat-file', how], { input: left.map(({ id }) => `${id}\n`).join(''), encoding: 'latin1' })
+      if (!said) break
+      let at = 0
+      let done = 0
+      for (const file of left) {
+        const start = said.stdout.indexOf('\n', at) + 1
+        const size = start && / blob (\d+)$/.exec(said.stdout.slice(at, start - 1))?.[1]
+        const end = size && how === '--batch' ? start + Number(size) + 1 : start
+        if (!start || end > said.stdout.length) break
+        if (size) found.set(file, how === '--batch' ? Buffer.from(said.stdout.slice(start, end - 1), 'latin1').toString().trim() : Number(size))
+        at = end
+        done++
+      }
+      left = said.ok ? [] : left.slice(done + 1)
+    }
+    return found
+  }
+
+  async function alone(file) {
+    const said = await ask(['cat-file', 'blob', file.id])
+    file.resolve(said?.ok ? said.stdout.trim() : null)
+  }
+
+  async function together(files) {
+    const texts = await through('--batch', files)
+    for (const file of files) file.resolve(texts.get(file) ?? null)
+  }
+
+  async function read(files) {
+    const sizes = await through('--batch-check', files)
+    let group = []
+    let room = limit
+    for (const file of files) {
+      const size = sizes.get(file)
+      if (size === undefined) file.resolve(null)
+      else if (size > limit) await alone(file)
+      else {
+        if (size > room) {
+          await together(group)
+          group = []
+          room = limit
+        }
+        group.push(file)
+        room -= size
+      }
+    }
+    if (group.length) await together(group)
+  }
+
+  async function readAll() {
+    await Promise.resolve()
+    while (waiting.length) {
+      const files = waiting
+      waiting = []
+      await read(files).catch(error => files.forEach(({ reject }) => reject(error)))
+    }
+    reading = false
+  }
+
+  return id => id ? new Promise((resolve, reject) => {
+    waiting.push({ id, resolve, reject })
+    if (reading) return
+    reading = true
+    readAll()
+  }) : Promise.resolve(null)
 }
 
 const BRANCHES = 'refs/heads/legan/'

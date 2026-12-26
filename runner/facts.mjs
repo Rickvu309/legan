@@ -11,10 +11,10 @@ const DECIDES = new RegExp([
 const SWITCHES_OFF = new RegExp([
   String.raw`\b(?:it|test|describe|context|suite|bench)(?:\.\w+)?\.(?:skip|skipIf|todo|fixme|only)\b`, String.raw`\b[xf](?:it|describe|test|context)\s*\(`, String.raw`\bskip:\s*(?:true|['"\x60])`, String.raw`\btodo:\s*true`,
   String.raw`@(?:pytest\.mark|unittest)\.(?:skip\w*|xfail)`, String.raw`\bpytest\.(?:skip|xfail)\s*\(`, String.raw`\bself\.skipTest\s*\(`, String.raw`\b[tb]\.Skip(?:f|Now)?\s*\(`, String.raw`#\[ignore\b`,
-  String.raw`@(?:Disabled|Ignore|Ignored)\b`, String.raw`\[(?:Ignore|Skip)\b`, String.raw`\bSkip\s*=\s*"`, String.raw`\bXCTSkip`, String.raw`\bmarkTest(?:Skipped|Incomplete)\s*\(`, String.raw`^\s*(?:pending|skip)\b(?:\s*$|\s*[('"])`,
+  String.raw`@(?:Disabled|Ignore|Ignored)\b`, String.raw`\[(?:Ignore|Skip)\b`, String.raw`\bSkip\s*=\s*"`, String.raw`\bXCTSkip`, String.raw`\bmarkTest(?:Skipped|Incomplete)\s*\(`, String.raw`^[^\S\n\r\u2028\u2029]*(?:pending|skip)\b(?:\s*$|\s*[('"])`,
 ].join('|'), 'gm')
 const WEIGHT = ['decides', 'switched_off', 'deleted', 'changed', 'added']
-const MAX_BYTES = 40 * 1024
+const AT_ONCE = 200
 
 const words = command => command.split(/[\s;&|()<>"'`=]+/).map(word => word.replace(/^\.\//, '')).filter(Boolean)
 
@@ -33,20 +33,43 @@ const scriptsOf = text => {
     return text
   }
 }
-const switchedOff = text => text.match(SWITCHES_OFF)?.length ?? 0
+const offIn = text => text === null ? null : text.match(SWITCHES_OFF)?.length ?? 0
+
+const sizeOf = item => Buffer.byteLength(JSON.stringify(item)) + 1
+const startWithin = (items, room) => items.filter(item => sizeOf(item) < room && (room -= sizeOf(item)))
+
+export const sharesOf = (touched, room) => new Set(WEIGHT.flatMap(kind => startWithin(touched.filter(({ how }) => how === kind), room / WEIGHT.length)))
+
+export function withinRoom(touched, room) {
+  const kept = sharesOf(touched, room)
+  const left = room - [...kept].reduce((sum, item) => sum + sizeOf(item), 0)
+  for (const item of startWithin(touched.filter(item => !kept.has(item)), left)) kept.add(item)
+  return touched.filter(item => kept.has(item))
+}
 
 export async function touchedBy(files, { isTest, decides }, { before, after }) {
-  const touched = []
-  for (const { path, from, change } of files) {
-    const old = from ?? path
-    if (isTest(old) && (change === 'deleted' || (from && !isTest(path)))) touched.push({ path: old, how: 'deleted' })
-    else if (isTest(path)) {
-      const off = switchedOff(await after(path)) > (change === 'added' ? 0 : switchedOff(await before(old)))
-      touched.push({ path, how: off ? 'switched_off' : change === 'added' ? 'added' : 'changed' })
-    } else if (basename(path) === 'package.json' ? scriptsOf(change === 'added' ? '{}' : await before(old)) !== scriptsOf(change === 'deleted' ? '{}' : await after(path)) : decides(path) || decides(old)) touched.push({ path, how: 'decides' })
+  async function scriptsChanged(file) {
+    const { path, from, change } = file
+    const [old, now] = [change === 'added' ? '{}' : await before(from ?? path, file), change === 'deleted' ? '{}' : await after(path, file)]
+    return old === null || now === null || scriptsOf(old) !== scriptsOf(now)
   }
-  let room = MAX_BYTES
-  return touched.sort((a, b) => WEIGHT.indexOf(a.how) - WEIGHT.indexOf(b.how)).filter(item => (room -= Buffer.byteLength(JSON.stringify(item)) + 1) > 0)
+
+  async function howOf(file) {
+    const { path, from, change } = file
+    const old = from ?? path
+    if (isTest(old) && (change === 'deleted' || (from && !isTest(path)))) return { path: old, how: 'deleted' }
+    if (isTest(path)) {
+      const now = offIn(await after(path, file))
+      const then = change === 'added' ? 0 : offIn(await before(old, file))
+      if (now === null || then === null) return { path, how: 'decides', unread: true }
+      return { path, how: now > then ? 'switched_off' : change === 'added' ? 'added' : 'changed' }
+    }
+    return (basename(path) === 'package.json' ? await scriptsChanged(file) : decides(path) || decides(old)) ? { path, how: 'decides' } : null
+  }
+
+  const touched = []
+  for (let at = 0; at < files.length; at += AT_ONCE) touched.push(...(await Promise.all(files.slice(at, at + AT_ONCE).map(howOf))).filter(Boolean))
+  return touched.sort((a, b) => WEIGHT.indexOf(a.how) - WEIGHT.indexOf(b.how))
 }
 
 export const newTests = (files, { isTest }) => files.filter(({ path, change }) => change !== 'deleted' && isTest(path)).map(({ path }) => path)

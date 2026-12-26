@@ -428,6 +428,50 @@ for (const [platform, system] of PLATFORMS) test(`an agent on ${system} can't re
   }
 })
 
+test('commands on Linux see a system folder with a place for sign-ins as it was at the start, and can’t write to it', UNIX, t => {
+  const here = computer(t)
+  here.put('system/deep/tool')
+  symlinkSync('bin/tool', here.at('system/also'))
+  withEnv(t, { CLAUDE_CONFIG_DIR: here.at('system/deep/not/yet'), CODEX_HOME: here.at('system/not-yet') })
+  const { args } = contained('true', placed(here, [], false))
+  const [system, deep] = ['system', 'system/deep'].map(here.at)
+  const bind = path => ['--ro-bind-try', here.at(path), here.at(path)]
+  const from = args.findIndex((arg, at) => arg === '--tmpfs' && args[at + 1] === system)
+  const wanted = ['--tmpfs', system, '--symlink', 'bin/tool', here.at('system/also'), ...bind('system/always'), ...bind('system/bin'), ...bind('system/deep'), '--remount-ro', system, '--tmpfs', deep, ...bind('system/deep/tool'), '--remount-ro', deep]
+  assert.deepEqual(args.slice(from, from + wanted.length), wanted)
+  withEnv(t, { CLAUDE_CONFIG_DIR: here.at('people/me/not-yet'), CODEX_HOME: here.at('disk/not-yet') })
+  assert.ok(!contained('true', placed(here, [], false)).args.includes('--remount-ro'), 'a folder that commands don’t see')
+})
+
+test('two places for sign-ins in one system folder leave everything else in it as it is, for commands on Linux', UNIX, t => {
+  const here = computer(t)
+  const etc = here.at('system/etc')
+  const files = Array.from({ length: 200 }, (_, at) => `file-${String(at).padStart(3, '0')}`)
+  for (const file of files) here.put(`system/etc/${file}`)
+  symlinkSync('../bin/tool', join(etc, 'a-link'))
+  symlinkSync('nowhere', join(etc, 'a-loose-link'))
+  const all = () => contained('true', placed(here, [], false)).args
+  const before = all()
+  withEnv(t, { CLAUDE_CONFIG_DIR: join(etc, 'claude'), CODEX_HOME: join(etc, 'codex') })
+  const args = all()
+  const added = ['--tmpfs', etc, '--symlink', '../bin/tool', join(etc, 'a-link'), '--symlink', 'nowhere', join(etc, 'a-loose-link'), ...files.flatMap(file => ['--ro-bind-try', join(etc, file), join(etc, file)]), '--remount-ro', etc]
+  const from = args.findIndex((arg, at) => arg === '--tmpfs' && args[at + 1] === etc)
+  assert.deepEqual(args.slice(from, from + added.length), added)
+  assert.deepEqual(args.toSpliced(from, added.length), before)
+})
+
+test('a linked home folder works the same for commands on Linux', UNIX, t => {
+  const here = computer(t)
+  mkdirSync(here.at('disk/people/me'), { recursive: true })
+  symlinkSync(here.at('disk/people'), here.at('system/people'))
+  const home = here.at('system/people/me')
+  withEnv(t, { HOME: home, LEGAN_HOME: join(home, '.legan'), CLAUDE_CONFIG_DIR: join(home, '.claude'), CODEX_HOME: join(home, '.codex') })
+  const { args } = contained('true', placed(here, [], false))
+  assert.ok(!args.includes('--remount-ro'))
+  assert.deepEqual(args.filter(arg => arg !== here.at('work/home') && holds(home, arg) || /\.(?:claude|codex|legan)$/.test(arg)), [])
+  assert.deepEqual(args.slice(args.indexOf(here.at('work/home')) - 1).slice(0, 3), ['--bind', here.at('work/home'), here.at('disk/people/me')])
+})
+
 for (const [platform, system] of PLATFORMS) test(`a sign-in that isn't there yet is closed by its name in the home folder and above it on ${system}`, UNIX, t => {
   const here = computer(t, platform)
   here.put('people/me/.legan/work/one/a')

@@ -224,7 +224,7 @@ export function createRunner({
     if (!short) return event
     try {
       keepAnswer(run, event)
-      log(`run ${run.id}: the answer was too long for Legan, so it goes out shortened. The whole text is in ${home.unsent.place(run.id)}.`)
+      log(`run ${run.id}: the ${event.evidence ? 'result' : 'answer'} was too long for Legan, so it goes out shortened. ${event.evidence ? 'A longer version' : 'The whole text'} is in ${home.unsent.place(run.id)}.`)
       return short
     } catch (error) {
       log(`run ${run.id}: couldn’t keep the whole answer, so it isn’t shortened: ${error.message}`)
@@ -1081,12 +1081,16 @@ export function createRunner({
     await forgetOld(home.work, [...runs.keys()], { olderThanMs: keepWorkMs, log })
   }
 
-  const reposAt = () => statSync(home.repos, { throwIfNoEntry: false })?.mtimeMs ?? 0
+  const changedAt = file => statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0
 
   async function watchRepos() {
     let seen = null
+    let sourcesSeen = changedAt(home.sourceList)
     const look = async () => {
-      const at = reposAt()
+      const sourcesAt = changedAt(home.sourceList)
+      if (sourcesAt !== sourcesSeen) refreshPoll()
+      sourcesSeen = sourcesAt
+      const at = changedAt(home.repos)
       if (at === seen) return
       seen = at
       await learnRepos().catch(error => log(`Couldn't read the repositories on this computer: ${error.message}`))

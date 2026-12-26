@@ -34,9 +34,11 @@ export function gapsOf(attempt: Evident & Pick<WorkAttempt, 'criteria'>, verdict
     if (evidence.without?.result === 'pass' && checks.length && checks.every(({ status }) => status === 'passed')) gaps.push({ kind: 'weak_tests' })
     const paths = evidence.files.map(file => file.path)
     const unseen = new Set(evidence.files.flatMap(({ path, added, removed }) => (added === null || removed === null ? [path] : [])))
-    if (unseen.size) gaps.push({ kind: 'unseen', files: [...unseen] })
+    const more = evidence.left?.unseen
+    if (unseen.size || more) gaps.push({ kind: 'unseen', files: [...unseen], ...(more && { more }) })
+    if (evidence.unread) gaps.push({ kind: 'unread_tests', ...evidence.unread })
     const noCommit = !evidence.head || evidence.head === evidence.base
-    if (!changesShown || noCommit || !evidence.patch || evidence.patchTruncated || new Set(paths).size !== paths.length) gaps.push({ kind: 'changes' })
+    if (!changesShown || noCommit || !evidence.patch || (evidence.patchTruncated && !evidence.patchWhole) || new Set(paths).size !== paths.length) gaps.push({ kind: 'changes' })
   }
   const judged = new Map(verdicts.map(item => [item.id, item.verdict]))
   for (const { id, text } of criteria) {

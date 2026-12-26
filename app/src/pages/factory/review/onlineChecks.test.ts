@@ -18,7 +18,7 @@ test('a build without an online check or a changed list of packages has nothing 
 
 test('the page names the commands, the files that decide and whether the install can move', () => {
   const found = of({ touched: [{ path: 'package.json', how: 'decides' }, { path: 'a.test.ts', how: 'added' }] })
-  assert.deepEqual(found, { commands: ['npm run links'], decides: ['package.json'], waits: true, offers: true, install: null, reinstalls: false, movable: true })
+  assert.deepEqual(found, { commands: ['npm run links'], decides: ['package.json'], cut: false, waits: true, offers: true, install: null, reinstalls: false, movable: true })
   assert.equal(of({ checks: [passed, { ...waiting, waits: undefined }] })?.waits, true, 'one that did not run for another reason also waits for a press')
   const both = of({ packages: { changed: ['package.json'] }, again: { at: 'x', install: passed } }, computer('npm ci'))
   assert.deepEqual([both?.install, both?.reinstalls, both?.movable], ['npm ci', true, false])
@@ -32,6 +32,12 @@ test('the page names every changed file that stands in a command it runs, tests 
   const more = { files, checks, packages: { changed: ['package-lock.json'] }, touched: [{ path: 'test/links.test.mjs', how: 'changed' as const }] }
   assert.deepEqual(of(more, computer('sh ./setup.sh'))?.decides, ['test/links.test.mjs', 'setup.sh', 'src/other.js', 'package-lock.json', '.npmrc'])
   assert.deepEqual(of(more)?.decides, ['test/links.test.mjs'], 'without an install only the online checks and the ones after them run')
+})
+
+test('a list of files that was cut says so, also when no file that decides is left in it', () => {
+  const touched = [{ path: 'package.json', how: 'decides' as const }]
+  const cutOf = (more: Partial<WorkEvidence>) => { const found = of(more); return [found?.decides, found?.cut] }
+  assert.deepEqual([{ left: { touched: 3 }, touched }, { left: { files: 1 } }, { left: { unseen: 1, packages: 2 }, touched }, { touched }].map(cutOf), [[['package.json'], true], [[], true], [['package.json'], false], [['package.json'], false]])
 })
 
 test('a press says what it does, and why it did not finish', () => {

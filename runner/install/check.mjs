@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fakeBackend } from '../test/fake-backend.mjs'
-import { sandboxState } from '../sandbox.mjs'
+import { capture } from '../checks.mjs'
+import { contained, sandboxState } from '../sandbox.mjs'
 import { fakeAgent, fakeClaude } from '../test/fake-agents.mjs'
 import { onlyInCi } from '../test/real-processes.mjs'
 import { buildInstall } from './build.mjs'
@@ -502,6 +503,26 @@ async function main() {
         const [told] = /^Tested with the sandbox on, the hub’s door: .+$/m.exec(check.stdout.replaceAll(/^ *# /gm, '')) ?? []
         assert.ok(told, 'the test says how many commands ran')
         console.log(told)
+      })
+      if (process.platform === 'linux') await step('where a setting names a folder in a system folder that isn’t there yet, a command runs and sees the rest of the system folder', async () => {
+        await installPrograms()
+        const [folder, temp, ownHome] = ['code', 'temp', 'home'].map(name => join(work, 'commands', name))
+        for (const path of [folder, temp, ownHome]) mkdirSync(path, { recursive: true })
+        const { CLAUDE_CONFIG_DIR: before } = process.env
+        process.env.CLAUDE_CONFIG_DIR = `/etc/legan-check-${process.pid}`
+        try {
+          const command = contained('ls -A /etc > names && cat /etc/passwd > users', { folder, temp, ownHome })
+          assert.ok(command.args.some((arg, at) => arg === '--remount-ro' && command.args[at + 1] === '/etc'), 'the system folder is arranged for the command')
+          const { ok, stderr } = await capture(command, { timeout: 60000, signal: new AbortController().signal })
+          assert.ok(ok, stderr)
+        } finally {
+          if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR
+          else process.env.CLAUDE_CONFIG_DIR = before
+        }
+        const names = readFileSync(join(folder, 'names'), 'utf8').trimEnd().split('\n')
+        assert.deepEqual(names.sort(), readdirSync('/etc').sort())
+        assert.equal(readFileSync(join(folder, 'users'), 'utf8'), readFileSync('/etc/passwd', 'utf8'))
+        console.log(`Tested with the sandbox on: a command sees ${names.length} names in /etc`)
       })
       await step('the commands of a test run stay inside their own copy', async () => {
         const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', join(import.meta.dirname, '../test/tests-sandbox.test.mjs')], { encoding: 'utf8' })

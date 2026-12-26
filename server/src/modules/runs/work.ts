@@ -51,6 +51,14 @@ const without = z.object({ result: z.enum(['fail', 'pass', 'none', 'not_run']), 
 
 const changedLists = z.object({ changed: z.array(line(4096)).min(1).max(100) })
 
+const leftCount = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional().catch(undefined)
+
+const some = <T extends Record<string, number | undefined>>(counts: T) => Object.fromEntries(Object.entries(counts).filter(([, n]) => n !== undefined)) as { [K in keyof T]?: number }
+
+const leftOut = z.object({ files: leftCount, unseen: leftCount, touched: leftCount, packages: leftCount }).transform(some)
+
+const unreadTests = z.object({ files: z.array(line(4096)).min(1).max(50), more: leftCount }).transform(({ files, more }) => ({ files, ...(more && { more }) }))
+
 const fitting = z.object({ answer: z.literal('yes'), branch: line(300), commit })
 
 const conflicting = z.object({ answer: z.literal('no'), branch: line(300), commit, files: z.array(line(600)).min(1).max(50), more: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() })
@@ -122,7 +130,10 @@ const evidence = z.object({
   without: without.optional().catch(undefined),
   fits: fits.optional().catch(undefined),
   packages: changedLists.optional().catch(undefined),
-}).transform(({ touched: files, without: comparison, fits: trial, packages, ...rest }) => ({ ...rest, ...(files && { touched: files }), ...(comparison && { without: comparison }), ...(trial && { fits: trial }), ...(packages && { packages }) }))
+  patchWhole: z.literal(true).optional().catch(undefined),
+  left: leftOut.optional().catch(undefined),
+  unread: unreadTests.optional().catch(undefined),
+}).transform(({ touched: files, without: comparison, fits: trial, packages, patchWhole, left, unread, ...rest }) => ({ ...rest, ...(files && { touched: files }), ...(comparison && { without: comparison }), ...(trial && { fits: trial }), ...(packages && { packages }), ...(patchWhole && { patchWhole }), ...(left && Object.keys(left).length && { left }), ...(unread && { unread }) }))
 
 const checked = z.object({ commit, install: check.nullable(), checks: z.array(check).max(50) })
 
@@ -182,12 +193,15 @@ const saidCriterion = z.object({ n: z.number().int().min(1), claim: z.enum(['don
 
 const saidDecision = z.object({ chose: saidLine, instead: saidText.catch(''), why: saidText.catch(''), path: place.nullable().catch(null) })
 
+const shortSaid = z.object({ texts: leftCount, places: leftCount }).transform(some)
+
 const saidList = z.object({
   criteria: kept(saidCriterion, 100)
     .transform(items => items.filter((one, i) => items.findIndex(({ n }) => n === one.n) === i)),
   decisions: kept(saidDecision, 6),
   differs: kept(saidLine, 20), notRun: kept(saidLine, 20), missing: kept(saidLine, 20), alsoFound: kept(saidLine, 20),
-})
+  short: shortSaid.optional().catch(undefined),
+}).transform(({ short, ...rest }) => ({ ...rest, ...(short && Object.keys(short).length && { short }) }))
 
 const MAX_SAID = 64 * 1024
 

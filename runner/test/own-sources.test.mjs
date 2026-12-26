@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { once } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable } from '../api.mjs'
 import { legan } from '../home.mjs'
 import { saying } from './fake-agents.mjs'
@@ -202,6 +203,47 @@ test('the runner tells Legan about a saved address only while Legan says that th
     me.sources = true
     await eventually(() => machine().sources?.length, 'the address to be told again')
   }
+})
+
+const SAVED = { agent: 'claude', name: 'My gateway', address: ADDRESS, key: KEY, model: null, rev: 1 }
+const LOOK_MS = 50
+
+async function waitingRunner(t) {
+  const ctx = await bench(t, { backend: { me: { sources: true }, holdMs: 50 } })
+  const write = over => ctx.home.writeSources({ 'src-0123456789abcdef': { ...SAVED, ...over } })
+  write({})
+  const { lines } = ctx.start({ managed, wakeCheckMs: LOOK_MS })
+  const machine = () => ctx.backend.machines.get(ctx.config.machineId)
+  const told = () => machine().sources?.map(({ rev }) => rev)
+  await eventually(() => told()?.[0] === 1, 'the address to be told')
+  ctx.backend.behave({ holdMs: 3 * WIDE })
+  let polls
+  const rests = async () => {
+    polls = machine().polls
+    await sleep(10 * LOOK_MS)
+    return machine().polls === polls
+  }
+  await eventually(rests, 'a request that stays open')
+  return { ...ctx, write, lines, machine, told, polls }
+}
+
+test('a waiting request ends when an address is changed, removed or added, and the next one tells it', UNIX, async t => {
+  const { home, write, lines, told } = await waitingRunner(t)
+  write({ key: `${KEY}-two`, rev: 2 })
+  await eventually(() => told()?.[0] === 2, 'the changed key to be told')
+  rmSync(home.sourceList)
+  await eventually(() => told()?.length === 0, 'the removal to be told')
+  write({ rev: 3 })
+  await eventually(() => told()?.[0] === 3, 'the added address to be told')
+  assert.deepEqual(lines.filter(line => /Couldn't poll|Polling .*again\./.test(line)), [])
+})
+
+test('a waiting request stays open when the list of addresses is saved again with nothing changed in it', UNIX, async t => {
+  const { home, machine, polls } = await waitingRunner(t)
+  const { mtimeMs } = statSync(home.sourceList)
+  utimesSync(home.sourceList, new Date(), new Date(mtimeMs + 60_000))
+  await sleep(10 * LOOK_MS)
+  assert.equal(machine().polls, polls)
 })
 
 test('a key that was typed can’t be brought back at the next question', UNIX, async () => {
