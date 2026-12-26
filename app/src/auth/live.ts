@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { safeNext, slugFromName, slugShaped, workspaceAddress } from '../lib/address.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
+import { PRODUCT_AT } from './products.ts'
 import { COPY, UNREACHABLE, cleanSlug, codeDigits, emailProblem, startMessage, verifyMessage } from './copy.ts'
 
 export type Step = 'email' | 'code' | 'workspace' | 'link' | 'again' | 'still-in'
@@ -33,7 +34,7 @@ export type SignInEnv = {
 
 export type SessionData = { account?: { email?: string | null } | null; workspace?: { slug?: string } | null; onward?: string } | null | undefined
 
-export type EmailProps = { email?: string; error?: string; busy?: boolean; focus?: number; onEmailChange: (email: string) => void; onSubmit: () => void; extra?: ReactNode }
+export type EmailProps = { email?: string; product?: string | undefined; error?: string; busy?: boolean; focus?: number; onEmailChange: (email: string) => void; onSubmit: () => void; extra?: ReactNode }
 
 export type CodeProps = {
   email?: string
@@ -116,6 +117,8 @@ type SignIn = {
 
 type Changes = Partial<SignIn>
 
+const FREE = { emailBusy: false, codeBusy: false, linkBusy: false, workspaceBusy: false } satisfies Changes
+
 const SLUG_REFUSALS = ['slug_taken', 'slug_reserved', 'slug_invalid']
 const RESEND_WAIT = 60
 const SECOND_LOOK_MS = 2000
@@ -137,6 +140,8 @@ function goalIn(search: string): Goal {
   const next = params.get('next')
   return app ? { app, ...(next ? { next } : {}) } : {}
 }
+
+const productAt = ({ search, origin }: SignInPlace): string | undefined => PRODUCT_AT.get(goalIn(search).app ?? new URL(origin).hostname.split('.')[0]!)
 
 function onwardFrom(search: string): string | null {
   const goal = goalIn(search)
@@ -181,9 +186,10 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     return () => clearInterval(timer)
   }, [counting])
 
-  const toEmail = (emailError = '') => refocus({ step: 'email', emailError, wait: 0 })
+  const toEmail = (emailError = '') => refocus({ ...FREE, step: 'email', emailError, wait: 0 })
 
   const toWorkspace = (email: string): void => refocus({
+    ...FREE,
     step: 'workspace', accountEmail: email, name: '', slug: '', editing: false, nameError: '', slugError: '', wait: 0,
   })
 
@@ -253,6 +259,12 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     }
   }, [])
 
+  useEffect(() => {
+    const cameBack = (event: PageTransitionEvent) => { if (event.persisted) set(FREE) }
+    addEventListener('pageshow', cameBack)
+    return () => removeEventListener('pageshow', cameBack)
+  }, [])
+
   const submitEmail = async (): Promise<void> => {
     const value = current.current.email.trim()
     const problem = emailProblem(value)
@@ -270,10 +282,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     if (code.length !== 6) return refocus({ codeError: COPY.codeShort })
     set({ codeBusy: true, status: '' })
     const result = await env.auth.verify({ email: current.current.address, code })
-    if (result.ok) {
-      set({ codeBusy: false })
-      return enter(result.data as SessionData)
-    }
+    if (result.ok) return enter(result.data as SessionData)
     refocus({ codeBusy: false, codeError: verifyMessage(result) })
   }
 
@@ -299,17 +308,17 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
 
   const submitWorkspace = async (): Promise<void> => {
     const s = current.current
+    if (s.workspaceBusy) return
     const name = s.name.trim()
     if (!name) return refocus({ nameError: COPY.nameMissing, editing: false })
     const slug = s.slug.trim()
     if (s.editing && !slugShaped(slug)) return refocus({ slugError: COPY.slugShape })
     set({ workspaceBusy: true, nameError: '', slugError: '' })
     const result = await env.auth.workspace(s.editing ? { name, slug } : { name })
-    set({ workspaceBusy: false })
     if (result.ok) return enter(result.data as SessionData)
     if (SLUG_REFUSALS.includes(result.code)) {
       const fallback = s.editing ? slug : slugFromName(name, s.accountEmail)
-      return refocus({ editing: true, slug: result.suggestion || fallback, slugError: result.message || COPY.slugOther })
+      return refocus({ workspaceBusy: false, editing: true, slug: result.suggestion || fallback, slugError: result.message || COPY.slugOther })
     }
     if (result.code === 'workspace_exists') {
       const session = await env.auth.session()
@@ -317,7 +326,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     }
     if (result.status === 401) return toEmail(COPY.sessionExpired)
     const message = result.code === 'invalid_request' ? COPY.nameLong : UNREACHABLE
-    refocus(s.editing ? { slugError: message } : { nameError: message })
+    refocus({ workspaceBusy: false, ...(s.editing ? { slugError: message } : { nameError: message }) })
   }
 
   const retry = (): void => {
@@ -327,7 +336,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
 
   const screen: StepProps = {
     email: {
-      email: state.email, error: state.emailError, busy: state.emailBusy, focus: state.focus,
+      email: state.email, product: productAt(env.location()), error: state.emailError, busy: state.emailBusy, focus: state.focus,
       onEmailChange: (email: string) => set({ email, emailError: '' }),
       onSubmit: submitEmail,
     },

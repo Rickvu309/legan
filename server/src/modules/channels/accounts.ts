@@ -70,7 +70,7 @@ export function createAccounts(platform: Platform, lookup: AccountLookup, bots: 
     },
 
     async addSender(accountId: AccountId, address: string): Promise<EmailSender> {
-      if (!emailOn(platform)) throw unavailable('Task email')
+      if (!emailOn(platform)) throw unavailable('Email')
       const normal = normalizeAddress(address)
       if (!normal) throw new HttpError(400, 'invalid_address', 'Enter one email address, like an@example.com.')
       await seeded(accountId)

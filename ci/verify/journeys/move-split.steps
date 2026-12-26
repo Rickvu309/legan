@@ -40,7 +40,7 @@ mail-later
 sign-in-here
 url {site}/
 find heading ~Verify
-find link ~Task
+find link ~Office
 find link ~Factory
 shot choose-an-app
 note The Factory opens at its own address, already signed in
@@ -58,9 +58,9 @@ drawn
 click button Comments
 fill textbox Comment on the document = Ask the owner how many cups are enough
 unsent factory has Ask the owner how many cups are enough
-note The Factory's link to the task app leads to its address, already signed in, and an old link to a work item does too
+note The Factory's link to Office leads to its address, already signed in, and an old link to a work item does too
 click button ~back to the main menu
-click link Task
+click link Office
 url {office}/
 url /workspace
 drawn
@@ -90,10 +90,10 @@ drawn
 click button ~Account:
 click menuitem ~Switch product
 url {site}/
-click link ~Task
+click link ~Office
 url {office}/
 drawn
-note Now the task app is the one that legan.app opens, and its workspace menu leads back to the Factory
+note Now Office is the one that legan.app opens, and its workspace menu leads back to the Factory
 address site
 go /
 url {office}/
@@ -115,7 +115,7 @@ press o
 press a
 url {site}/
 find heading Choose a product
-click link ~Task
+click link ~Office
 url {office}/
 drawn
 note A sign-in that began on a page of the Factory returns to that page, whatever was chosen last
@@ -131,7 +131,7 @@ sign-in-here
 url {factory}/
 url /requirement/REQ-1
 drawn
-note From the task app, the Factory and its records open at the Factory's address
+note From Office, the Factory and its records open at the Factory's address
 address office
 go /workspace
 drawn
@@ -149,7 +149,7 @@ press Enter
 url {factory}/
 url /requirement/REQ-1
 drawn
-note Nothing makes a Factory record in the task app: the shortcut opens the Factory
+note Nothing makes a Factory record in Office: the shortcut opens the Factory
 go /issues
 url {office}/
 drawn
@@ -194,7 +194,7 @@ click button ~Log out and lose
 url {site}/login
 signed-out factory
 signed-out site
-note Going back from the split: the whole app is at the task app's address again
+note Going back from the split: the whole app is at Office's address again
 move on
 address office
 go /requirement/REQ-1

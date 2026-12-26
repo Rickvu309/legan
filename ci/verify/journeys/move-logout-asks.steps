@@ -29,7 +29,7 @@ drawn
 click button Comments
 fill textbox Comment on the document = Ask the owner how many cups are enough
 unsent factory has Ask the owner how many cups are enough
-note Logging out of Task names it, and staying keeps it
+note Logging out of Office names it, and staying keeps it
 address office
 go /issues
 drawn

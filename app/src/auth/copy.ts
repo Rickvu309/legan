@@ -4,6 +4,7 @@ export const UNREACHABLE = 'Legan can’t be reached right now. Check your conne
 
 export const COPY = {
   emailTitle: 'Log in to Legan',
+  emailLead: (product: string) => `You’ll continue to ${product}.`,
   emailHint: 'New to Legan? This creates your account.',
   codeHint: 'The code works for 10 minutes.',
   slugHint: '3 to 32 lowercase letters, numbers or hyphens.',

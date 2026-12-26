@@ -50,7 +50,7 @@ see Finished when told.
 still-open
 same-computer
 shot run-finished-after-the-move
-note Tab B lands at the task app's address, and its unsent message comes along
+note Tab B lands at Office's address, and its unsent message comes along
 tab B
 reload
 url {office}/login
@@ -97,7 +97,7 @@ still-open
 fill textbox Reply = Count the lids too
 unsent site has Count the lids too
 tab B
-note Logging out at the task app's address ends both sign-ins and leaves nothing of this account at legan.app
+note Logging out at Office's address ends both sign-ins and leaves nothing of this account at legan.app
 click button ~Workspace menu
 click menuitem ~Log out
 find alertdialog 2 drafts aren’t sent yet

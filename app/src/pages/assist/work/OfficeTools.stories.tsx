@@ -536,6 +536,7 @@ export const AfterBuild = story('Issue, a tool opens clean after a Build that di
 }, () => update({ pendingWork: { 'ses-build': { input: { requestId: 'req-build', sessionId: 'ses-build', issueId: ISSUE, message: null }, at: new Date().toISOString(), error: OFFLINE } } } as Partial<ReturnType<typeof getState>>))
 
 const MAIL = 'From: Mai Tran, 12 Jan\nThe lift certificate is late. We can deliver by 6 March.'
+const cameByMail = () => update(s => ({ issues: s.issues.map(issue => (issue.id === ISSUE ? { ...issue, description: MAIL, outside: true as const } : issue)) }))
 export const Mail = story('Issue that came by mail, the tool points to its text', PAGE, async ({ canvasElement }) => {
   const form = await openOn(canvasElement, MEMO)
   await expect(form.getByLabelText('Email thread')).toHaveValue('')
@@ -547,13 +548,35 @@ export const Mail = story('Issue that came by mail, the tool points to its text'
   await expect(again.getByText('This issue’s text')).toBeVisible()
   await waitFor(() => expect(again.getByLabelText('Reader')).toHaveFocus())
   await fill(again, 'Reader', 'Finance director')
-}, () => update(s => ({ issues: s.issues.map(issue => (issue.id === ISSUE ? { ...issue, description: MAIL, outside: true as const } : issue)) })))
+}, cameByMail)
 
 export const MailStart = story('Issue that came by mail, the start holds none of the mail’s words', PAGE, async context => {
   await Mail.play!(context)
   await userEvent.click((await memoForm(context.canvasElement)).getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(server.starts.map(sent => sent.message)).toEqual([`${MEMO}\n\nEmail thread: the text of this issue\n\nReader: Finance director`]))
-}, () => update(s => ({ issues: s.issues.map(issue => (issue.id === ISSUE ? { ...issue, description: MAIL, outside: true as const } : issue)) })))
+}, cameByMail)
+
+const BEFORE_TOOL: Input = { requestId: 'before-tool', sessionId: SESSION, message: 'Read the mail' }
+export const MailWorking = story('Issue that came by mail, a tool waits for the work that runs, and Stop makes room for it', PAGE, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  const line = (await working(canvasElement)).closest<HTMLElement>('[role=status]')!
+  for (const name of ['Use a tool', 'Build']) await expect(c.queryByRole('button', { name })).toBeNull()
+  await expect(server.starts).toHaveLength(0)
+  await userEvent.click(within(line).getByRole('button', { name: 'Stop' }))
+  await waitFor(() => expect(server.stops).toEqual(['run-before-tool']))
+  arrives('stopped', BEFORE_TOOL)
+
+  const form = await openOn(canvasElement, MEMO)
+  await expect(c.queryByText('Legan is working on this issue.')).toBeNull()
+  await expect(form.getByText('This issue’s text')).toBeVisible()
+  await fill(form, 'Reader', 'Finance director')
+  await userEvent.click(form.getByRole('button', { name: 'Start' }))
+  await working(canvasElement)
+  await expect(server.starts.map(({ sessionId, tool, message }) => ({ sessionId, tool, message }))).toEqual([{ sessionId: SESSION, tool: { id: 'client-memo' }, message: `${MEMO}\n\nEmail thread: the text of this issue\n\nReader: Finance director` }])
+}, () => {
+  cameByMail()
+  arrives('running', BEFORE_TOOL)
+})
 
 export const FromMail = story('New issue from someone else’s comment, the text stays the issue’s own', LIST, async ({ canvasElement }) => {
   await compose(canvasElement)
@@ -585,6 +608,85 @@ export const Keyboard = story('New issue, a tool from start to finish with the k
   await expect(dialog.getByLabelText('Reader')).toHaveFocus()
   await userEvent.keyboard('Finance director{Control>}{Enter}{/Control}')
   await expect((await startedFrom(canvasElement)).tool).toEqual({ id: 'client-memo' })
+})
+
+const accent = () => {
+  const probe = document.body.appendChild(Object.assign(document.createElement('i'), { style: 'color: var(--accent)' }))
+  const { color } = getComputedStyle(probe)
+  probe.remove()
+  return color
+}
+const lands = (find: () => HTMLElement) => {
+  const colour = accent()
+  return waitFor(() => {
+    const at = find()
+    expect(at).toHaveFocus()
+    const { outlineStyle, outlineColor, boxShadow } = getComputedStyle(at)
+    const field = at.matches('input, textarea')
+    expect(field ? boxShadow : `${outlineStyle} ${outlineColor}`, 'the person sees where they are').toContain(field ? colour : `solid ${colour}`)
+  })
+}
+const pick = async (search: string, name: string) => {
+  await userEvent.keyboard('{Enter}')
+  await waitFor(() => expect(screen.getByRole('textbox', { name: search })).toHaveFocus())
+  await userEvent.keyboard(name)
+  await waitFor(() => expect(screen.getAllByRole('menuitemradio').map(item => item.textContent.trim())).toEqual([name]))
+  await userEvent.keyboard('{Enter}')
+}
+const pickFile = async (dialog: Scope, name: string) => {
+  const input = dialog.getByLabelText('Attach source files') as HTMLInputElement
+  const opened = new Promise<void>(resolve => input.addEventListener('click', e => { e.preventDefault(); resolve() }, { once: true }))
+  await userEvent.keyboard('{Enter}')
+  await opened
+  const picked = new DataTransfer()
+  picked.items.add(new File(['Row 14'], name))
+  input.files = picked.files
+  input.dispatchEvent(new Event('change', { bubbles: true }))
+  await dialog.findByRole('button', { name: `Remove ${name}` })
+}
+const byKeys = (tool: string, search: string, sent: () => Partial<Input>, inputs: (dialog: Scope, next: (role: string, name: string, typed?: string) => Promise<void>) => Promise<void>) => story(`New issue, ${tool} with the keyboard only`, LIST, async ({ canvasElement }) => {
+  const dialog = await compose(canvasElement)
+  await userEvent.keyboard('{Control>}{Alt>}t{/Alt}{/Control}')
+  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Search tools and templates…' })).toHaveFocus())
+  await userEvent.keyboard(search + '{Enter}')
+  await inputs(dialog, async (role, name, typed) => {
+    await userEvent.tab()
+    await lands(() => dialog.getByRole(role, { name }))
+    if (typed) await userEvent.keyboard(typed)
+  })
+  await userEvent.keyboard('{Control>}{Enter}{/Control}')
+  await expect(await startedFrom(canvasElement)).toMatchObject(sent())
+})
+
+export const BriefKeys = byKeys(BRIEF, 'brief from', () => ({ tool: { id: 'one-page-brief' }, files: [{ fileId: 'file-1' }], message: `${BRIEF}\n\nSource file: Lease review.pdf\n\nReader: Finance director\n\nDecision to make: Should we renew the lease?` }), async (dialog, next) => {
+  await lands(() => dialog.getByRole('button', { name: 'Attach file' }))
+  await pickFile(dialog, 'Lease review.pdf')
+  await lands(() => dialog.getByRole('button', { name: 'Attach file' }))
+  await next('button', 'Remove Lease review.pdf')
+  await next('textbox', 'Reader', 'Finance director')
+  await next('textbox', 'Decision to make', 'Should we renew the lease?')
+})
+
+const firstTemplate = () => getState().documentTemplates[0]!
+export const ProposalKeys = byKeys(PROPOSAL, 'proposal from', () => ({ tool: { id: 'proposal', template: firstTemplate().id }, message: `${PROPOSAL}\n\nDocument template: ${firstTemplate().name}\n\nClient notes: Two workshops\n\nScope and limits: Training only\n\nFees: $4,800` }), async (dialog, next) => {
+  const { name } = firstTemplate()
+  await lands(() => dialog.getByRole('button', { name: 'Choose template' }))
+  await pick('Search templates…', name)
+  await lands(() => dialog.getByRole('button', { name }))
+  await next('textbox', 'Client notes', 'Two workshops')
+  await next('button', 'Attach file')
+  await next('textbox', 'Scope and limits', 'Training only')
+  await next('textbox', 'Fees (optional)', '$4,800')
+})
+
+export const DeckKeys = byKeys(DECK, 'board deck', () => ({ tool: { id: 'board-deck' }, sources: ['doc-run-1'], message: `${DECK}\n\nReport: Land rights memo\n\nNumber of slides: 8\n\nDecisions for the board: Approve the budget` }), async (dialog, next) => {
+  await lands(() => dialog.getByRole('button', { name: 'Attach file' }))
+  await next('button', 'Choose Legan document')
+  await pick('Search documents…', 'Land rights memo')
+  await lands(() => dialog.getByRole('button', { name: 'Land rights memo' }))
+  await next('button', 'Remove Land rights memo')
+  await next('spinbutton', 'Number of slides', '{Control>}a{/Control}8')
+  await next('textbox', 'Decisions for the board', 'Approve the budget')
 })
 
 const vietnamese = async (scope: Scope) => {
