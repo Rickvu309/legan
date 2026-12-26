@@ -18,6 +18,7 @@ type Spoken = Parameters<NonNullable<Parameters<BotHandle['connect']>[0]['speak'
 
 type TakeWork = NonNullable<Parameters<BotHandle['connect']>[0]['takeWork']>
 
+const IS_LEAVING = "status = 'processed' and claimed_until is not null and run_id is null"
 const LAST_SEQ = '9223372036854775807'
 
 type Item = { id: string | null; title: string; key?: string; hidden?: true }
@@ -68,10 +69,12 @@ export function joinConversation({ platform, conversation, channels, sender, ste
       `with ended as (
          update channels_inbound set outcome = ${ENDED_BY('$5')}, waits_for = null, step = null,
            status = case when claimed_until > $2 then status else 'processed' end, processed_at = case when claimed_until > $2 then processed_at else $2 end
-         where account_id = $1 and channel = any($3) and status = 'accepted' and joined_to is null and run_id is null and seq < $4
-         returning id, status)
+         where account_id = $1 and channel = any($3) and run_id is null and seq < $4
+           and (status = 'accepted' and (joined_to is null or joined_to in (select id from channels_inbound where account_id = $1 and ${IS_LEAVING}))
+             or ${IS_LEAVING} and claimed_until > $2)
+         returning id, coalesce(claimed_until > $2, false) as "isTaken")
        update channels_inbound set status = 'processed', processed_at = $2
-       where account_id = $1 and status = 'accepted' and joined_to in (select id from ended where status = 'processed')`,
+       where account_id = $1 and status = 'accepted' and joined_to in (select id from ended where not "isTaken")`,
       [accountId, clock.now(), chats, before, command],
     )
   }
