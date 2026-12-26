@@ -17,6 +17,7 @@ const MAX_ACCOUNTS = 50
 const MAX_CALLERS = 200
 export const MAX_GUESTS = 200
 const MAX_SEEN_LIMITS = 20
+const MAX_PAIRED_AGAIN = 20
 const MAX_ENDED = 100
 const MAX_BEFORE = 5
 
@@ -96,6 +97,7 @@ export const closed = () => new HttpError(403, 'hub_closed', 'Hubs are not open 
 export const notFound = () => new HttpError(404, 'computer_not_found', 'This computer is not in your account.')
 const ofAnother = () => new HttpError(403, 'hub_of_another', 'This hub belongs to another person. To use it, ask them to invite you.')
 const gone = () => new HttpError(404, 'hub_join_gone', 'This computer has no such request to use a hub. It may have been stopped in Legan.')
+const listUnknown = () => new HttpError(503, 'hub_list_unknown', 'The hub hasn’t said yet who uses it, so nothing was changed. Try again.')
 const guestGone = () => new HttpError(404, 'hub_guest_gone', 'This person no longer uses the hub.')
 const alreadyRefused = () => new HttpError(409, 'hub_join_refused', 'This request was refused. Choose the hub again in Legan to start a new one.')
 
@@ -169,6 +171,18 @@ async function ended(tx: Tx, machineId: MachineId, ids: readonly string[], guest
      where machine_id = $1`,
     [machineId, ids, JSON.stringify(guests), JSON.stringify(heirs)],
   )
+}
+
+async function heldEntry(tx: Tx, accountId: AccountId, person: AccountId, asked: MachineId): Promise<MachineId | null> {
+  let id = asked
+  for (let step = 0; step <= MAX_PAIRED_AGAIN; step++) {
+    const { rowCount } = await tx.query('select 1 from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2 and id = $3 and revoked_at is null for no key update', [accountId, person, id])
+    if (rowCount) return id
+    const { rows: [entry] } = await tx.query<{ replaced_by: MachineId | null }>('select replaced_by from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2 and id = $3', [accountId, person, id])
+    if (!entry?.replaced_by) return null
+    id = entry.replaced_by
+  }
+  return null
 }
 
 const touch = (tx: Tx, machineIds: readonly MachineId[]) =>
@@ -266,7 +280,7 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     if (!callerId || !hubId) throw notFound()
     return db.tx(async tx => {
       const { rows } = await tx.query<{ id: MachineId; owner: AccountId; name: string; os: string; revoked_at: Date | null; paused_at: Date | null; answering: boolean | null; heard: HubReport['callers'] | null }>(
-        `select c.id, coalesce(c.owner_id, c.account_id) as owner, c.name, c.os, c.revoked_at, c.paused_at, h.answering, h.report->'callers' as heard from machines_computers c left join machines_hubs h on h.machine_id = c.id
+        `select c.id, coalesce(c.owner_id, c.account_id) as owner, c.name, c.os, c.revoked_at, c.paused_at, h.answering, h.report->'callers' as heard from machines_computers c left join machines_hubs h on h.machine_id = c.id and c.last_seen_at is not null
          where c.account_id = $1 and c.id = any($2) order by c.id for no key update of c`,
         [accountId, [callerId, hubId]],
       )
@@ -314,14 +328,15 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     const hubId = parseId('mach', asked)
     if (!hubId) throw notFound()
     await db.tx(async tx => {
-      const { rows: [hub] } = await tx.query<{ id: MachineId }>('select id from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2 and id = $3 and revoked_at is null for no key update', [accountId, person, hubId])
+      const hub = await heldEntry(tx, accountId, person, hubId)
       if (!hub) throw notFound()
-      const { rows: [now] } = await tx.query<Pick<Standing, 'report' | 'removed' | 'limits'>>('select report, removed, limits from machines_hubs where machine_id = $1 for update', [hub.id])
+      const { rows: [now] } = await tx.query<Pick<Standing, 'report' | 'removed' | 'limits'>>('select report, removed, limits from machines_hubs where machine_id = $1 for update', [hub])
+      if (TEAMMATE.test(id) && !now?.report?.guests && !now?.removed.includes(id)) throw listUnknown()
       const next = change(now?.report?.guests?.find(guest => guest.id === id), now ?? NOTHING)
       if (!next) return
-      await tx.query('update machines_hubs set removed = $2, limits = $3 where machine_id = $1', [hub.id, next.removed, JSON.stringify(next.limits)])
-      await reconcile(tx, hub.id)
-      await touch(tx, [hub.id])
+      await tx.query('update machines_hubs set removed = $2, limits = $3 where machine_id = $1', [hub, next.removed, JSON.stringify(next.limits)])
+      await reconcile(tx, hub)
+      await touch(tx, [hub])
     })
   }
 
@@ -415,6 +430,18 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
       )
       await reconcile(tx, machineId)
       if (now.report?.address !== report?.address) await touch(tx, now.links.flatMap(link => (link.hub_id === machineId ? [link.caller_id] : [])))
+    },
+    async replaced(tx, before, after) {
+      const { rows: [earlier] } = await tx.query<{ shown: Shown | null }>(
+        `select h.shown from machines_hubs h join machines_computers c on c.id = h.machine_id
+         where h.machine_id = $1 and c.account_id = $2 and coalesce(c.owner_id, c.account_id) = (select coalesce(owner_id, account_id) from machines_computers where id = $3)`,
+        [before.machineId, after.accountId, after.machineId],
+      )
+      if (!earlier) return
+      await tx.query('update machines_hubs set machine_id = $2, shown = null where machine_id = $1', [before.machineId, after.machineId])
+      if (earlier.shown) await mirror(tx, after.accountId, before.machineId, null)
+      await reconcile(tx, after.machineId)
+      await touch(tx, [after.machineId])
     },
     async changed(tx, { accountId, machineId }, change) {
       if (change !== 'revoked') return
