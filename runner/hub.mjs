@@ -2,7 +2,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { createCount, createQuestion } from './hub-count.mjs'
 import { GUEST_KINDS, JOIN, ME } from './hub-invite.mjs'
 import { formsOf } from './hub-store.mjs'
-import { MODEL_PATH, TIMES, formOf, forward, newServer, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
+import { MODEL_PATH, NOT_A_PATH, TIMES, formOf, forward, newServer, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
 import { plain } from './proxy-wire.mjs'
 
 export const LIMITS = { body: 50 * 1024 * 1024, each: 32, all: 64, guests: 32, joins: 8, ...TIMES }
@@ -96,7 +96,7 @@ export function createDoor({ admit, accounts, guests = null, guard = null, limit
       return void res.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) }).end(body)
     }
     if (asksMe(req, caller)) return guests.me(req, res, caller)
-    if (!route) return no(404, 'The hub doesn’t answer this address.')
+    if (!route) return no(404, NOT_A_PATH)
     if (!guard || route.path === '/v1/models') return answer()
     const { refused, leave, tokens } = await guard.enter(caller)
     if (refused) return no(refused.status, refused.message, refused.headers)

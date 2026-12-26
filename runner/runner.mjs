@@ -23,6 +23,7 @@ import { createProxyHost, proxiedAgent } from './proxy.mjs'
 import { errorLine, hiding, redact, redactAll } from './redact.mjs'
 import { reportSources } from './own-sources.mjs'
 import { forgetSources, managedFor, openSource, settingsOfPerson } from './source.mjs'
+import { createConnections } from './connection.mjs'
 import { watchNetwork } from './network.mjs'
 import { pollReport, unnamed } from './report.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
@@ -91,6 +92,7 @@ export function createRunner({
   const host = createProxyHost({ home, api, signedIn, commands, log, killGraceMs, onChange: () => refreshPoll(), onEnded: (agent, error) => void accounts.ended(agent, error), hears: accounts.hears, ...network })
   const hub = createHubJoin({ home, api, network, version, log, lookMs: wakeCheckMs, onChange: () => refreshPoll(), onRevoked: () => revoke() })
   const around = watchNetwork({ home, network, open: () => sourcesOpen, tell: api.checked, everyMs: networkMs })
+  const connections = createConnections({ home, network, api })
   let visit = null
   let gitHub = null
   let probing = null
@@ -1160,6 +1162,7 @@ export function createRunner({
     if (command?.type === 'run') claim(command)
     else if (command?.type === 'look') void lookNow({ answer: true })
     else if (command?.type === 'check') around.check(command).catch(error => log(`Couldn't tell Legan about the check of an address: ${error.message}`))
+    else if (command?.type === 'connect') connections.check(command).catch(error => log(`Couldn't check a connection: ${error.message}`))
     else if (command?.type === 'stop') {
       const run = runs.get(command.runId)
       if (run) heardStop(run)
@@ -1194,7 +1197,9 @@ export function createRunner({
         const [running, stopping] = [working, working.filter(r => r.told)].map(list => list.map(r => r.id))
         polling = { sent: newest(), cut }
         const left = accounts.left().map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) }))
-        answer = await api.poll(facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...around.report(), running, stopping, ...(seeing && answering && { looking: true }), version }), AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
+        const near = around.report()
+        const checking = [...(near.checking ?? []), ...connections.checking()]
+        answer = await api.poll(facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }) }), AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()

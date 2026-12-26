@@ -57,12 +57,13 @@ test('an email keeps its subject, and an empty message gets the fallback', () =>
 })
 
 test('one list says which subjects reply and which forward, for the title and for an answer', () => {
-  for (const prefix of ['Re:', 'AW:', 'SV:', 'VS:', 'Re: Re:']) {
-    assert.equal(hasReplyPrefix(`${prefix} Hợp đồng`), true, prefix)
-    assert.equal(titleFrom(`${prefix} Hợp đồng`, '', ''), 'Hợp đồng', prefix)
-    assert.equal(withoutReplyPrefix(`${prefix} Hợp đồng`), 'Hợp đồng', prefix)
+  for (const prefix of ['Re:', 'Re: Re:', 'R:', 'AW:', 'Antw:', 'SV:', 'VS:', 'Odp:', 'YNT:', 'Atb:', 'TL:', 'Trả lời:', '回复：', '回覆：', '答复：', '答覆：', 'Re[2]:', '[EXT] Re:', 'Re: [External] TL:']) for (const form of ['NFC', 'NFD'] as const) {
+    const subject = `${prefix} Hợp đồng`.normalize(form)
+    assert.equal(hasReplyPrefix(subject), true, subject)
+    assert.equal(titleFrom(subject, '', ''), 'Hợp đồng', subject)
+    assert.equal(withoutReplyPrefix(subject), 'Hợp đồng', subject)
   }
-  for (const prefix of ['Fwd:', 'FW:', 'TR:', 'WG:', 'RV:', 'Enc:', 'Re: Fwd:']) {
+  for (const prefix of ['Fwd:', 'FW:', 'TR:', 'WG:', 'RV:', 'Enc:', 'Chuyển tiếp:', 'Re: Fwd:']) {
     assert.equal(titleFrom(`${prefix} Hợp đồng`, '', ''), 'Hợp đồng', prefix)
     assert.equal(hasReplyPrefix(`${prefix} Hợp đồng`), true, prefix)
     assert.notEqual(withoutReplyPrefix(`${prefix} Hợp đồng`), 'Hợp đồng', `${prefix} is no answer`)

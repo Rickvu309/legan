@@ -69,6 +69,17 @@ test('a closed pull request is shown as closed, blocks what waits for it, and is
   assert.equal(where(stage => mayHaveChanged({ stage }, delivery)), 'delivered')
 })
 
+test('Home uses the same delivery for a lost commit and the work waiting for it', () => {
+  const first = orderAt('delivered')
+  const next = { ...orderAt('ready'), id: 'next', key: 'WO-3', blockedBy: [first.id] }
+  const lost: WorkDelivery = { ...delivery, pullRequest: { ...PULL, lost: true } }
+  const merged: WorkDelivery = { ...delivery, pullRequest: { ...PULL, state: 'merged' } }
+  const steps = (deliveries: WorkDelivery[]) => needsYou(homeOf([first, next], { deliveries })).map(row => [row.id, row.step])
+  assert.deepEqual(steps([lost, merged]), [[first.id, 'Check the accepted commit']])
+  assert.deepEqual(steps([merged, lost]), [[next.id, 'Build it']])
+  assert.deepEqual(steps([]), [])
+})
+
 test('what a person can do follows the stage', () => {
   assert.equal(where(stage => stageIs(stage, 'starts')), 'changes_requested closed delivery_failed failed ready')
   assert.equal(where(stage => stageIs(stage, 'buildNext')), 'changes_requested closed failed ready')
