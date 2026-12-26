@@ -10,14 +10,40 @@ drawn
 click textbox Title
 type Opening hours for March
 click textbox Text
-type The shop opens at seven from 9 March.
-server documents has opens at seven from 9 March
+type The shop opens at seven from 9 March. Quán mở cửa lúc bảy giờ từ ngày 9 tháng 3.
+server documents has từ ngày 9 tháng 3
 downloads
 click button Document options
 click menuitem Download
 click menuitem Download as Word
 see-download docx
 shot document-after-download
+note walk step 9: the same document, with Vietnamese in it, is downloaded as a PDF
+downloads
+click button Document options
+click menuitem Download
+click menuitem Download as PDF
+see-download pdf
+note walk step 9: a document with Chinese letters has no PDF; Legan says so and offers the Word file
+go /documents
+drawn
+click button New document
+click menuitem ~New document
+url /document/
+drawn
+click textbox Title
+type Sign on the door
+click textbox Text
+type The sign on the door says 營業中.
+server documents has 營業中
+downloads
+click button Document options
+click menuitem Download
+click menuitem Download as PDF
+see No PDF for Chinese
+shot no-pdf-for-chinese
+click button Download Word
+see-download docx
 note walk step 9: a deck opens and is downloaded as a PowerPoint file
 go /documents
 drawn
