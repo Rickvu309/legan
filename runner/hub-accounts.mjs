@@ -23,9 +23,17 @@ const onNearby = host => host === 'localhost' || onTailnet(host) || (isIP(host) 
 const PLACE = /(?:\/v1(?:\/(?:messages|responses|models|chat\/completions))?)?\/*$/
 const same = (a, b) => a.toLowerCase() === b.toLowerCase()
 
+function readName(text) {
+  const name = text.trim()
+  if (!name) throw new Error('Type a name.')
+  if (name.length > 60) throw new Error('Use at most 60 characters for the name.')
+  if (/\p{Cc}/u.test(name)) throw new Error('Type the name on one line, without tabs.')
+  if (/\p{Cf}/u.test(name)) throw new Error('This name contains an invisible character, such as the one that joins some emoji or letters. Legan can’t keep it. Choose a name without it.')
+  return name
+}
+
 export function readLabel(text, accounts) {
-  const label = text.trim()
-  if (!label || label.length > 60 || /[\p{Cc}\p{Cf}]/u.test(label)) throw new Error('Give it a name of 1 to 60 characters, on one line.')
+  const label = readName(text)
   if (accounts.some(account => same(account.label, label))) throw new Error(`This hub already has an account named “${label}”. Choose another name.`)
   return label
 }
@@ -43,8 +51,7 @@ export function readYes(text) {
 }
 
 export function readPerson(text, taken = []) {
-  const name = text.trim()
-  if (!name || name.length > 60 || /[\p{Cc}\p{Cf}]/u.test(name)) throw new Error('A name has 1 to 60 characters, on one line.')
+  const name = readName(text)
   if (taken.some(one => same(one, name))) throw new Error(`This hub already has a computer or an open invitation named “${name}”. Choose another name, such as “${name} 2”.`)
   return name
 }

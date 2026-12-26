@@ -161,7 +161,7 @@ test('a computer’s page gets one line for each other computer, with when it la
   const seenAt = ctx.platform.clock.now().toISOString()
   assert.deepEqual(await ctx.others(laptop.machineId), {
     status: 200,
-    others: [{ id: desktop.machineId, name: 'Desktop', seenAt, reason: null, on: null, text: 'Laptop can use the accounts on Desktop, as far as Legan knows.', warning: null }],
+    others: [{ id: desktop.machineId, name: 'Desktop', seenAt, reason: null, on: null, text: 'Laptop can use the accounts on Desktop, as far as Legan knows.', warning: null, connection: { mayCheck: true, text: null, check: null } }],
     hub: null,
   })
   await ctx.poll(desktop, facts({ sharing: false }))
