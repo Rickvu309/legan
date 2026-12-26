@@ -567,6 +567,48 @@ for (const accounts of [1, 10]) {
   })
 }
 
+for (const isBusy of [false, true]) {
+  test(`with four slow messages in hand and ten accounts with a backlog, a new message waits for one round of all accounts, not longer${isBusy ? ', also when more keep coming in' : ''}`, async t => {
+    const { platform, one, clock, add } = await twoServers(t)
+    const seen: string[] = []
+    const open: Array<() => void> = []
+    one.on('note.saved', async ({ key }) => {
+      seen.push(key)
+      await new Promise<void>(resolve => void open.push(resolve))
+    })
+    await backlog(platform, 10, 1000)
+    const running = one.drain()
+    const until = async (count: number) => {
+      for (let n = 0; seen.length < count; n++) {
+        assert.ok(n < 2000)
+        await new Promise(resolve => setTimeout(resolve, 1))
+      }
+    }
+    await until(4)
+    const next = async () => {
+      clock.advance(250)
+      open.shift()?.()
+      await until(seen.length + 1)
+    }
+    for (let n = 0; n < 20; n++) await next()
+    await add('new', 'acct_new')
+    void one.drain()
+    const before = seen.length
+    for (let n = 1; n <= 100 && !seen.includes('new'); n++) {
+      if (isBusy && n % 4 === 0) {
+        await add(`more-${n}`, 'acct_old_0')
+        void one.drain()
+      }
+      await next()
+    }
+    const stopped = one.stop()
+    for (const go of open) go()
+    await Promise.all([stopped, running])
+    const between = seen.indexOf('new') < 0 ? 'all' : seen.indexOf('new') - before
+    assert.ok(between !== 'all' && between <= 14, `${between} older messages went before it`)
+  })
+}
+
 async function failing(t: test.TestContext) {
   const { platform, clock, logs } = await twoServers(t)
   const { db, log } = platform
@@ -714,6 +756,36 @@ test('what an older server had in hand or had failed goes once after its time, w
   await one.drain()
   await one.drain()
   assert.deepEqual(seen, ['waiting', 'claimed', 'failed', 'claimed-again'])
+})
+
+test('a message that never ends takes one of the four places; four of them leave this server none, and each is logged', async t => {
+  const { one, other, add, pass, logs } = await twoServers(t)
+  const seen: string[] = []
+  const end = Promise.withResolvers<void>()
+  for (const server of [one, other]) server.on('note.saved', async ({ key }) => {
+    seen.push(key)
+    if (key.startsWith('hangs')) await end.promise
+  })
+  await add('hangs-1', 'acct_1')
+  const running = one.drain()
+  await answered()
+  await add('quick', 'acct_a')
+  void one.drain()
+  await answered()
+  assert.deepEqual(seen, ['hangs-1', 'quick'])
+  for (const n of [2, 3, 4]) await add(`hangs-${n}`, `acct_${n}`)
+  await add('waits', 'acct_b')
+  await add('same-account', 'acct_1')
+  void one.drain()
+  await answered()
+  assert.deepEqual(seen.slice(2), ['hangs-2', 'hangs-3', 'hangs-4'])
+  await pass(320)
+  assert.equal(logs.filter(line => line['event'] === 'outbox.long_in_hand').length, 4)
+  assert.equal(await other.drain(), 1)
+  assert.deepEqual(seen.slice(5), ['waits'])
+  end.resolve()
+  assert.equal(await running, 6)
+  assert.equal(seen.at(-1), 'same-account')
 })
 
 test('a drain asked for before any topic has a handler ends', async t => {
