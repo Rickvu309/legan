@@ -694,7 +694,10 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const handed = await handedTo(accountId, run.runId)
     const target = handed ? { doc: await liveDoc(accountId, handed.document_id), issue: await liveIssue(accountId, run.issueId), creates: handed.creates } : await targetOf(accountId, run).then(found => found && { ...found, doc: null, creates: null })
     if (!target) return null
-    if (!tool && target.doc && 'design' in target.doc.content) return { deck: target.doc.content.design, title: target.doc.title }
+    if (!tool && target.doc && 'design' in target.doc.content) {
+      const { id, rev, title, content } = target.doc
+      return { deck: content.design, title, opened: async tx => void (await tx.query('update documents_runs set base_rev = $4, base_sha256 = $5 where account_id = $1 and run_id = $2 and document_id = $3', [accountId, run.runId, id, rev, contentHash(content)])) }
+    }
     if (!tool && target.doc && target.creates !== 'deck') return null
     if (!tool && !wantsSlides(run, target)) return null
     return { deck: null, title: target.issue?.title?.trim() || (await runs.session(accountId, run.sessionId))?.title || 'Untitled deck' }
