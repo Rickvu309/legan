@@ -459,6 +459,22 @@ test('requests without a grant, with another version, or in too great a number n
   assert.equal(calls.filter(c => c.name === 'check').length, 10)
 })
 
+test('checks and builds are counted apart, so checks without a ticket keep no build out, and refused builds no check', POSIX, async t => {
+  const { host, run, seen } = await setup(t)
+  const at = splitAddress(host.reported().address)
+  const check = async () => (await fetch(`http://${at.host}:${at.port}/check`)).status
+  const answers = []
+  for (let i = 0; i < 30; i++) answers.push(await check())
+  assert.deepEqual([answers.filter(status => status === 401).length, answers.at(-1)], [10, 429])
+  assert.equal((await run('[same]')).code, 0)
+  assert.equal(seen.length, 1)
+  const fresh = await setup(t, { legan: { redeem: new Refused(403, 'grant_refused', 'No.') } })
+  for (let i = 0; i < 10; i++) await assert.rejects(fresh.run('[same]'))
+  await assert.rejects(fresh.run('[same]'), refused('grant_refused', /Too many requests/))
+  const other = splitAddress(fresh.host.reported().address)
+  assert.equal((await fetch(`http://${other.host}:${other.port}/check`)).status, 401)
+})
+
 test('a full account computer answers busy', POSIX, async t => {
   const { run, seen } = await setup(t, { host: { maxSessions: 1 } })
   const stop = new AbortController()

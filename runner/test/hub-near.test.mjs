@@ -10,7 +10,7 @@ import { legan } from '../home.mjs'
 import { hubUse } from '../hub-join.mjs'
 import { openNear } from '../hub-near.mjs'
 import { createDoor } from '../hub.mjs'
-import { ask, begin, bytesOf, freePort, listen, standInProvider } from './hub-provider.mjs'
+import { HUBS_SAY, ask, begin, bytesOf, freePort, listen, standInProvider } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
 
 const HUB_KEY = `lgh_${'h'.repeat(43)}`
@@ -114,7 +114,10 @@ test('a request without the key of this job is refused and goes no further', asy
 test('it listens on this computer only, and a WebSocket and other paths are refused', async t => {
   const { door, port, headers, hubSaw } = await chain(t)
   assert.match(door.address, /^http:\/\/127\.0\.0\.1:\d+$/)
-  for (const path of ['/v0/management/config', '/v1/chat/completions', '/v1//messages', '/']) assert.equal((await ask(port, { path, headers, body: '{}' })).status, 404)
+  for (const path of ['/v0/management/config', '/v1/chat/completions', '/v1//messages', '/']) {
+    const { status, body } = await ask(port, { path, headers, body: '{}' })
+    assert.deepEqual([status, JSON.parse(body).error.message], [404, HUBS_SAY])
+  }
   const socket = connect(port, '127.0.0.1')
   socket.write(`GET /v1/responses HTTP/1.1\r\nhost: 127.0.0.1:${port}\r\nx-api-key: ${door.key}\r\nconnection: Upgrade\r\nupgrade: websocket\r\n\r\n`)
   assert.match(String(await bytesOf(socket)), /^HTTP\/1\.1 426 /)
