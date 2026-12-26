@@ -373,9 +373,9 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   const deckDraft = async (accountId: AccountId, run: RunView, besideFile: boolean): Promise<Found | null> => {
     const draft = await decks.draft(accountId, run.id)
     const stands = draft && (besideFile ? decks.on && draft.complete : draft.complete || !run.unchecked)
-    const design = stands ? await decks.check(draft.deck) : null
+    const design = stands ? await decks.check(accountId, draft.deck) : null
     if (!design) return null
-    const [cover] = await decks.outline(design)
+    const [cover] = await decks.outline(accountId, design)
     return { kind: 'deck', fileId: null, read: { ok: true, content: { design }, title: cover?.title ?? '' } }
   }
 
@@ -613,15 +613,15 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return target?.doc ? [target.doc, ...target.others].some(doc => 'body' in doc.content) : false
   }
 
-  const textOf = async ({ content }: DocState, turn: ConvertTurn): Promise<string> => {
+  const textOf = async (accountId: AccountId, { content }: DocState, turn: ConvertTurn): Promise<string> => {
     if (!('design' in content)) return fileText(content, turn)
-    const slides = (await decks.outline(content.design)).map(({ title, texts, notes }) => ({ title, texts, notes }))
+    const slides = (await decks.outline(accountId, content.design)).map(({ title, texts, notes }) => ({ title, texts, notes }))
     return JSON.stringify({ slides }, null, 2) + '\n'
   }
 
-  const ownText = async (doc: DocState, turn: ConvertTurn): Promise<string> => {
+  const ownText = async (accountId: AccountId, doc: DocState, turn: ConvertTurn): Promise<string> => {
     try {
-      return await textOf(doc, turn)
+      return await textOf(accountId, doc, turn)
     } catch (error) {
       throw notOpened(error)
     }
@@ -635,7 +635,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     let refused = 0
     for (const doc of others.toReversed()) {
       if (given.length >= REFERENCE_LIMIT || refused >= REFERENCES_NOT_WRITTEN) break
-      const text = await textOf(doc, turn).catch(notWritten)
+      const text = await textOf(accountId, doc, turn).catch(notWritten)
       if (text === null) {
         refused++
         continue
@@ -758,7 +758,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const { doc, holder, others, creates } = target
     const name = FILE_FOR[doc.kind]
     const turn = startTurn(accountId)
-    const file = 'design' in doc.content ? null : await stored.put(accountId, { name, body: new TextEncoder().encode(await ownText(doc, turn)), source: 'export', outside: doc.outside, idempotencyKey: `documents:run:${run.requestId ?? run.runId}` })
+    const file = 'design' in doc.content ? null : await stored.put(accountId, { name, body: new TextEncoder().encode(await ownText(accountId, doc, turn)), source: 'export', outside: doc.outside, idempotencyKey: `documents:run:${run.requestId ?? run.runId}` })
     const read = await references(accountId, run, others, turn)
     await db.query(
       `insert into documents_runs (account_id, run_id, session_id, document_id, kind, base_rev, base_sha256, file_id, creates, created_at)

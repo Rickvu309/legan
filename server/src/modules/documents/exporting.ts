@@ -109,7 +109,7 @@ export function createExporter(store: Store, records: WorkspaceHandle, decks: De
 
     const deck = async ({ title, outside }: Opened, design: NonNullable<Opened['design']>) => {
       const kind = format ?? 'pptx'
-      const bytes = await decks.file(kind, design).catch((error: unknown) => { throw deckNotMade(error) })
+      const bytes = await decks.file(accountId, kind, design).catch((error: unknown) => { throw deckNotMade(error) })
       return { fileName: fileNameFor(title, 'Untitled deck', kind), contentType: DECK_TYPES[kind], bytes, outside }
     }
 
