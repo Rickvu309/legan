@@ -1,5 +1,5 @@
 import { buffer } from 'node:stream/consumers'
-import { HttpError, type AccountId, type MachineId, type OutboxMessage, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type FileId, type MachineId, type OutboxMessage, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { ProposedIssue, SourcePick, VersionChecks } from '../../../../shared/index.ts'
 import { asksForDeck, type DecksHandle } from '../decks/index.ts'
 import type { FilesHandle } from '../files/index.ts'
@@ -235,6 +235,16 @@ function attachOf(run: RunView, name: string) {
   return file ? [{ fileId: file.fileId, path: file.path, name }] : []
 }
 
+function dropped<F extends { fileId: string; name: string }>(run: RunView, kind: DocumentKind, files: readonly F[], earlier: readonly F[]): { text: string; attach: F[] } {
+  const finished = run.state === 'done'
+  const drafts = earlier.filter(draft => !files.some(({ fileId }) => fileId === draft.fileId))
+  const attached = files.length && drafts.length ? ' The file and its earlier draft are attached.' : files.length || drafts.length ? ` The ${finished && files.length ? 'file' : 'draft'} is attached.` : ''
+  return {
+    text: `${finished ? `Legan finished, but the ${noun(kind)} was deleted while it worked` : `The ${noun(kind)} was deleted while Legan worked`}, so its changes were not applied.${attached}`,
+    attach: [...files, ...drafts.map(draft => (files.length ? { ...draft, name: `draft of ${draft.name}` } : draft))],
+  }
+}
+
 const folded = (text: string) => text.trim().toLocaleLowerCase()
 
 function withoutTitle(content: VersionContent, title: string): VersionContent {
@@ -390,15 +400,28 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     }, { tx })
   }
 
+  const present = async (tx: Tx, accountId: AccountId, files: readonly { fileId: string; name: string }[]): Promise<{ fileId: string; name: string }[]> => {
+    const there = await stored.present(tx, accountId, files.map(({ fileId }) => fileId as FileId))
+    return files.flatMap(({ fileId, name }) => (there.has(fileId as FileId) ? [{ fileId, name }] : []))
+  }
+
+  const explain = async (tx: Tx, accountId: AccountId, run: RunView, text: string, extra: Parameters<typeof activity>[4], slot: Slot, file: string | null = null) => {
+    const attach = file ? attachOf(run, file) : []
+    const words = (files: readonly unknown[]) => (files.length ? `${text} The file is attached.` : text)
+    if (run.issueId) return activity(tx, accountId, run, words(attach), { ...extra, attach }, slot)
+    const files = await present(tx, accountId, attach)
+    await runs.explain(tx, accountId, run.id, `document${SLOT_SUFFIX[slot]}`, async () => ({ text: words(files), attach: files }))
+  }
+
   const invalid = async (tx: Tx, accountId: AccountId, run: RunView, kind: DocumentKind, title: string | null, document: string | null, { problems, unread }: NotRead, slot: Slot = 'first'): Promise<Outcome> => {
     const name = FILE_FOR[kind]
     const subject = title ? `Legan’s changes to ${quote(title)} were not applied` : `Legan’s ${noun(kind)} was not created`
-    const text = unread ? `${subject}, because Legan could not read ${name} just now. The file is attached.` : [
+    const text = unread ? `${subject}, because Legan could not read ${name} just now.` : [
       `${subject}, because ${name} has ${problems.length === 1 ? 'a problem' : 'problems'}:`,
       ...problems.map(p => `- ${p.message}`),
-      `Ask Legan to fix ${name}, or make the change yourself. The file is attached.`,
+      `Ask Legan to fix ${name}, or make the change yourself.`,
     ].join('\n')
-    await activity(tx, accountId, run, text, { attach: attachOf(run, name), ...(document ? { document } : {}) }, slot)
+    await explain(tx, accountId, run, text, document ? { document } : {}, slot, name)
     return { outcome: 'invalid', document, problems: problems.map(p => p.message) }
   }
 
@@ -410,6 +433,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const lockedWithConversation = <T>(accountId: AccountId, run: RunView, documentId: string, work: (tx: Tx) => Promise<T>): Promise<T> =>
     store.locked(accountId, documentId, async tx => {
+      if (!run.issueId) await runs.holdRunning(tx, accountId, run.id)
       await tx.query(`select pg_advisory_xact_lock(hashtextextended('documents:conversation:' || $1 || ':' || $2, 0))`, [accountId, run.sessionId])
       return work(tx)
     })
@@ -425,16 +449,13 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   }
 
   const tellDropped = async (tx: Tx, accountId: AccountId, run: RunView, kind: DocumentKind, files: ActivityEntry['attach'], slot: Slot): Promise<void> => {
-    const finished = run.state === 'done'
     const [draftKey, draftSlot] = kind === 'deck' ? [`run:${run.id}:draft-deck`, 'draftDeck' as const] : [`run:${run.id}:draft`, 'draft' as const]
-    const id = outcomeActivityId(run.id, draftSlot)
     const again = wasDropped(await store.remembered<Outcome>(tx, accountId, draftKey))
+    if (!run.issueId) return runs.explain(tx, accountId, run.id, `document${SLOT_SUFFIX[again ? draftSlot : slot]}`, async earlier => dropped(run, kind, await present(tx, accountId, files), await present(tx, accountId, earlier)))
+    const id = outcomeActivityId(run.id, draftSlot)
     if (again) await records.mutate(accountId, 'server:documents', [], { tx })
     const told = again ? ((await records.get<string>(accountId, ACTIVITY_COLLECTION, id, { tx }))?.data as ActivityEntry | null | undefined) : null
-    const drafts = (told?.attach ?? []).filter(draft => !files.some(({ fileId }) => fileId === draft.fileId))
-    const attached = files.length && drafts.length ? ' The file and its earlier draft are attached.' : files.length || drafts.length ? ` The ${finished && files.length ? 'file' : 'draft'} is attached.` : ''
-    const text = `${finished ? `Legan finished, but the ${noun(kind)} was deleted while it worked` : `The ${noun(kind)} was deleted while Legan worked`}, so its changes were not applied.${attached}`
-    const attach = [...files, ...drafts.map(draft => (files.length ? { ...draft, name: `draft of ${draft.name}` } : draft))]
+    const { text, attach } = dropped(run, kind, files, told?.attach ?? [])
     if (told) await records.addActivity(accountId, 'server:documents', { mutationId: `documents:${run.id}:told${SLOT_SUFFIX[slot]}`, id, replaces: true, entry: { ...told, text, attach } }, { tx })
     else await activity(tx, accountId, run, text, { attach }, slot)
   }
@@ -474,7 +495,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
             ? `Legan could not tell whether ${quote(doc.title)} changed while it worked`
             : `${quote(doc.title)} was edited while Legan worked`
           const version: VersionSummary = await store.versions.add(tx, accountId, doc.id, { kind: doc.kind, reason: 'agent_not_applied', by: AGENT, run: run.id, rev: baseRev, title: doc.title, content: read.content, why: `${why}, so this version was not applied.`, unchecked: run.unchecked, ...listed, outside: outside || doc.outside })
-          await activity(tx, accountId, run, `${why}, so Legan’s version was not applied and nothing was overwritten. It is saved as version ${version.n} in the ${noun(doc.kind)}’s history: open the history to compare it with the current ${doc.kind === 'deck' ? 'slides' : 'text'} and restore it if you want it.${unfinished(run)}`, { document: doc.id, version: version.n }, slot)
+          await explain(tx, accountId, run, `${why}, so Legan’s version was not applied and nothing was overwritten. It is saved as version ${version.n} in the ${noun(doc.kind)}’s history: open the history to compare it with the current ${doc.kind === 'deck' ? 'slides' : 'text'} and restore it if you want it.${unfinished(run)}`, { document: doc.id, version: version.n }, slot)
           result = { outcome: 'not_applied', document: doc.id, version: version.n }
         }
         await link(tx, accountId, run, doc.id)
