@@ -39,7 +39,7 @@ const SLOT_SUFFIX: Readonly<Record<Slot, string>> = { first: '', second: '-new',
 const outcomeActivityId = (runId: string, slot: Slot = 'first') => `act-${runId}-document${SLOT_SUFFIX[slot]}`
 
 export type AgentResult = { document: string | null; version: number | null; applied: boolean; file: string | null; checks: VersionChecks | null }
-export type AgentOutcome = { document: string | null; applied: boolean; results: AgentResult[] }
+export type AgentOutcome = { document: string | null; applied: boolean; results: AgentResult[]; noDocument?: true }
 
 const CONTENT_BUDGET = WORKSPACE_LIMITS.recordBytes - 100_000
 
@@ -707,6 +707,14 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (slides) await kept('deck', { ...run, files: [] }, { key: `run:${runId}:draft-deck`, slot: 'draftDeck', base: !handed && !run.draft })
   }
 
+  const endedWithoutDocument = async (accountId: AccountId, runId: string): Promise<boolean> => {
+    const run = await runs.get(accountId, runId as RunId)
+    if (!run?.tool || run.state !== 'done' || run.unchecked || run.files.length > 0) return false
+    if (await decks.draft(accountId, runId)) return false
+    const kept = await Promise.all([`run:${runId}:draft`, `run:${runId}:draft-deck`].map(key => store.remembered(db, accountId, key)))
+    return !kept.some(Boolean)
+  }
+
   const onSettled: AgentWork['onSettled'] = async message => {
     const { state, accountId, runId } = message.payload
     if (state === 'lost') return keepDraft(accountId, runId as RunId, message)
@@ -717,7 +725,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     }
     if (state !== 'done') return
     await keep(message)
-    await runs.resultsKept(accountId, runId as RunId)
+    await runs.resultsKept(accountId, runId as RunId, { noDocument: await endedWithoutDocument(accountId, runId) })
   }
 
   const toolPrompt = async (accountId: AccountId, run: PromptRulesRun, tool: Tool, target: Target): ReturnType<PromptRules> => {
@@ -800,7 +808,10 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const taken = async (slot: Slot, key: string) =>
       (await records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(runId, slot))) ?? (wasDropped(await store.remembered<Outcome>(db, accountId, key)) ? { data: null } : null)
     const [first, second] = await Promise.all([taken('first', `run:${runId}`), taken('second', `run:${runId}:new`)])
-    if (!first) return (await yetToTake(accountId, runId)) ? null : { document: null, applied: false, results: [] }
+    if (!first) {
+      if (await yetToTake(accountId, runId)) return null
+      return { document: null, applied: false, results: [], ...((await endedWithoutDocument(accountId, runId)) && { noDocument: true as const }) }
+    }
     const resultOf = async (told: NonNullable<typeof first>, file: string | null): Promise<AgentResult> => {
       const entry: Record<string, unknown> | null = told.data
       const document = entry?.['document']

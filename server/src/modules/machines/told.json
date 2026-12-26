@@ -49,6 +49,28 @@
       "result": "what the check found"
     }
   },
+  "connections.ts startBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "check": "Which two computers it was between"
+    }
+  },
+  "connections.ts redeemBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "ticket": "one-time proofs that it reached the right computer",
+      "mark": "one-time proofs that it reached the right computer"
+    }
+  },
+  "connections.ts answerBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "check": "Which two computers it was between",
+      "result": "what it found",
+      "word": "one-time proofs that it reached the right computer",
+      "mark": "one-time proofs that it reached the right computer"
+    }
+  },
   "poll.ts agentSchema": {
     "page": "your-computer/what-runs-where",
     "says": {
