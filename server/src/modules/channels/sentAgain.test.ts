@@ -429,6 +429,23 @@ test('the card of a Telegram message names only the files that went when its iss
   assert.deepEqual(await cardFiles(c), ['rent.txt'])
 })
 
+test('a Telegram message that arrived whole is not followed by the fixed words, and its card names only the files that went', async t => {
+  const c = await bothAsk(t, 'telegram')
+  const { meta } = c.s.files
+  c.s.files.meta = async (...args) => {
+    const file = await meta(...args)
+    return file && file.name === 'deposit.txt' ? { ...file, size: 60 * 1024 * 1024 } : file
+  }
+  c.answers.push(REFUSED)
+  await c.computer.finish(c.next, TOLD, FILES)
+  await c.settle()
+  assert.equal(c.chats().length, 2)
+  await c.isPrivate('ISS-2', true)
+  await c.again()
+  assert.equal(c.chats().length, 2)
+  assert.deepEqual(await cardFiles(c), ['rent.txt'])
+})
+
 test('a Telegram message whose issue becomes private before its first part goes out in the fixed words alone', async t => {
   const c = await bothAsk(t, 'telegram')
   const meta = c.s.files.meta.bind(c.s.files)

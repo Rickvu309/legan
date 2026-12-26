@@ -154,9 +154,9 @@ export async function parts(app, query = '', layer, intent) {
   return found.sort((a, b) => scores.get(b) - scores.get(a))
 }
 
-export async function showPart(app, name) {
+export async function showPart(app, name, options) {
   const { readParts } = await load(app, '.storybook/partCatalog.mjs')
-  const catalog = await readFullCatalog(app, readParts)
+  const catalog = await readFullCatalog(app, readParts, options)
   const norm = normalize(name)
   const exact = catalog.find(p => p.exports.some(exp => normalize(exp) === norm))
     || catalog.find(p => normalize(p.title.split('/').at(-1)) === norm)
@@ -167,5 +167,5 @@ export async function showPart(app, name) {
     if (!found.length) throw new Error(`Unknown part "${name}". Try legan-ds list.`)
     throw new Error('Choose one of ' + found.map(p => p.exports[0]).join(', ') + '.')
   }
-  return introspectPart(app, part, name)
+  return introspectPart(app, part, name, options)
 }

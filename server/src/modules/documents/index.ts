@@ -139,7 +139,7 @@ export const documents: Module<DocumentsHandle> = {
       [accountId, runIds],
     )).rows.map(({ id }) => id))
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
-    agentRuns.keepResults()
+    agentRuns.keepResults(engine.hasDraft)
 
     const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline(), format) => exportFor(accountId, documentId, { version, format, sharedOnly: true, turn: { line: 'results', account: accountId, until } }), messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), resultTries: async (accountId, runId) => ((await agentRuns.get(accountId, runId as RunId)) ? platform.outbox.tries(SETTLED_TOPIC, runId) : null), needsConverter, handsText: work.handsText, toldOutside, toolsFor, markdown, unjudged: store.versions.unjudged, blocks, dayFrom: read => { dayOf = read } }
 

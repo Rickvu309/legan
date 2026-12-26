@@ -579,12 +579,13 @@ export const LongNameAndLongText: Story = {
     const row = long!.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)
     await expect(Math.abs(text.offsetWidth - row * 0.4), 'the text keeps 40% of the row').toBeLessThanOrEqual(1)
     await expect(label.offsetWidth, 'the name is wider than the text').toBeGreaterThan(text.offsetWidth)
-    for (const part of [label, text]) {
-      await userEvent.hover(part)
-      await expect(part.title).toBe(part.textContent)
-    }
     await expect(whole(within(old!).getByText(LONG_TEXTS[1]!.trail))).toBe(true)
     await expect(old!.offsetHeight, 'a row with one line keeps its height').toBe(32)
+    await userEvent.hover(label)
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(label.textContent))
+    await userEvent.unhover(label)
+    await userEvent.hover(text)
+    await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(text.textContent))
   },
 }
 
