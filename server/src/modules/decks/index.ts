@@ -11,7 +11,7 @@ export { asksForDeck, DECK_FONT }
 export type { DeckFile }
 
 type DeckDraft = { deck: DeckFile; rev: number; complete: boolean; beganEmpty: boolean }
-type DeckTarget = { deck: DeckFile | null; title: string }
+type DeckTarget = { deck: DeckFile | null; title: string; opened?: (tx: Tx) => Promise<void> }
 type TargetRun = { runId: string } & Pick<RunView, 'sessionId' | 'issueId' | 'documentId' | 'message' | 'tool'>
 
 export type DecksHandle = {
@@ -116,11 +116,13 @@ export const decks: Module<DecksHandle> = {
       if (!wanted) return null
       const token = `deck_${randomBytes(32).toString('base64url')}`
       const now = clock.now()
-      await tx.query(
+      const { rows: drafts } = await tx.query<{ first: boolean }>(
         `insert into decks_drafts (run_id, account_id, session_id, document_id, title, token_hash, deck, began_empty, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
-         on conflict (run_id) do update set token_hash = excluded.token_hash, complete_rev = null, updated_at = excluded.updated_at`,
+         on conflict (run_id) do update set token_hash = excluded.token_hash, complete_rev = null, updated_at = excluded.updated_at
+         returning xmax = 0 as first`,
         [run.runId, run.accountId, run.sessionId, run.documentId, wanted.title, sha256(token), wanted.deck && JSON.stringify(wanted.deck), wanted.deck === null, now],
       )
+      if (drafts[0]?.first) await wanted.opened?.(tx)
       engine.close(run.runId)
       engine.warm(run.runId)
       return { path: TOOLS_PATH, token, allow: DECK_TOOLS }
