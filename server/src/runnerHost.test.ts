@@ -32,6 +32,7 @@ const SERVED = [
   ['POST', '/api/runner/hub/offer', 400],
   ['POST', '/api/runner/hub/answer', 400],
   ['POST', '/api/runner/hub/usage', 400],
+  ['POST', '/api/runner/hub/used', 200],
   ['POST', '/api/runner/grants/open', 400],
   ['POST', '/api/runner/grants/redeem', 400],
   ['POST', '/api/runner/grants/beat', 400],
@@ -87,14 +88,19 @@ async function nothing(res: Response, label: string) {
 const fits = (route: string, path: string) => new RegExp(`^${route.replaceAll(/:\w+/g, '[^/]+')}$`).test(path)
 const shape = (text: string) => text.replaceAll(/"(machineId|accountsKey|rev)":"[^"]*"/g, '"$1":""')
 
-const bodyOf = (path: string) => (path.endsWith('/poll') ? { agents: [], running: [] } : {})
+const bodyOf = (path: string, now: Date) => {
+  if (path.endsWith('/poll')) return { agents: [], running: [] }
+  if (!path.endsWith('/hub/used')) return {}
+  const totals = [{ model: 'claude-opus-5-6', kind: null, fresh: 10, cached: 20, written: 30, output: 40, requests: 1, notCounted: 0 }]
+  return { mark: 'guest_anna', name: 'Mira', ledger: 'ledger-one', days: [{ day: now.toISOString().slice(0, 10), totals }] }
+}
 
 test('every route a runner uses is served at its own address to a computer that is paired, and to nobody else', async t => {
-  const { ask, pair, handle, platform } = await setup(t, {}, modules)
+  const { ask, pair, handle, platform } = await setup(t, { hub: { mode: 'on' } }, modules)
   for (const [method, path, status] of SERVED) {
     const label = `${method} ${path}`
     const { token, accountId, machineId } = await pair()
-    const body = bodyOf(path)
+    const body = bodyOf(path, platform.clock.now())
     for (const [who, init] of Object.entries<Init>({
       'no token': {},
       'a wrong token': { token: WRONG },
@@ -404,7 +410,7 @@ test('no sign-in rule reaches a computer’s token, at either address', async t 
   for (const said of ['anywhere', 'site', `site;since=${now}`, `site;since=${now + 3_600_000}`, 'nobody', '']) {
     for (const host of [null, NAME]) {
       for (const [method, path] of [['GET', '/api/runner/me'], ['POST', '/api/runner/poll'], ['GET', '/api/runner/accounts']] as const) {
-        const res = await ask(method, path, { token, host, body: bodyOf(path), headers: { 'x-legan-sign-in': said } })
+        const res = await ask(method, path, { token, host, body: bodyOf(path, platform.clock.now()), headers: { 'x-legan-sign-in': said } })
         assert.equal(res.status, 200, `${said} ${host} ${path}`)
       }
     }
@@ -415,13 +421,13 @@ test('with the settings empty the name is a stranger, and with them set the old 
   const [off, on] = [await setup(t, { runnerHost: null }, modules), await setup(t, { runnerHost: OPEN }, modules)]
   const [a, b] = [await off.pair(), await on.pair()]
   await nothing(await off.ask('GET', '/api/runner/me', { token: a.token }), 'the name while it is off')
-  const answers = async ({ ask }: typeof off, token: string) => {
+  const answers = async ({ ask, platform }: typeof off, token: string) => {
     const seen = []
     for (const [method, path] of [...SERVED, ['GET', '/api/health'], ['GET', '/api/auth/session'], ['POST', '/api/runner/pair'], ['GET', '/api/runner/nothing'], ['GET', '/']] as const) {
       for (const headers of [{}, FORGED, { origin: TEST_SITE_ORIGIN }, { cookie: 'a=b' }] as Array<Record<string, string>>) {
         for (const init of [{}, { token: WRONG }, ...(path === '/api/runner/me' && method === 'DELETE' ? [] : [{ token }])]) {
           for (const host of [null, 'legan.test']) {
-            const res = await ask(method, path, { ...init, headers, host, body: bodyOf(path) })
+            const res = await ask(method, path, { ...init, headers, host, body: bodyOf(path, platform.clock.now()) })
             const kept = [...res.headers].filter(([name]) => name !== 'x-request-id' && name !== 'content-length')
             seen.push({ ask: `${method} ${path}`, status: res.status, headers: kept, text: shape(await res.text()) })
           }

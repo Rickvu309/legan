@@ -19,6 +19,7 @@ const OPEN = [
   'POST /runner/hub/offer',
   'POST /runner/hub/answer',
   'POST /runner/hub/usage',
+  'POST /runner/hub/used',
   'POST /runner/grants/open',
   'POST /runner/grants/redeem',
   'POST /runner/grants/beat',
