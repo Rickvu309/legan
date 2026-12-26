@@ -2,7 +2,8 @@ import { writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import type { DeckFile, DeckOutline, EditOutcome, PaintedDeck, SlideEdit } from 'legan-deck-engine'
 import type { Log } from '../../platform/index.ts'
-import { groupMemoryMb, killGroup, startConfined, type Allowed } from './sandbox.ts'
+import { createPainters, isForPainter } from './painter.ts'
+import { memoryMb as memoryNow, startConfined } from './sandbox.ts'
 
 export type { DeckFile, DeckOutline, EditOutcome, PaintedDeck, SlideEdit }
 
@@ -39,6 +40,7 @@ const NO_PICTURE = /No screenshot of .{1,200}?: (?!it is no longer)([^"\\]{1,200
 export const missedPicture = (body: Uint8Array): string | null => NO_PICTURE.exec(new TextDecoder().decode(body))?.[1] ?? null
 
 const RUN_HEAP_MB = 384
+const PAINTERS_PER_CALL = 12
 const SHARED_HEAP_MB = 600
 const RUN_CALL_MS = 45_000
 const SHARED_JOB_MS = 60_000
@@ -74,13 +76,14 @@ export type Engine = {
 
 const ENGINE = fileURLToPath(new URL('./engine-worker.ts', import.meta.url))
 
-type Limits = Allowed & { memoryMb: number; jobMs: number; idleMs: number }
+type Limits = { heapMb: number; memoryMb: number; painters: number; jobMs: number; idleMs: number }
 type Lane = { rev: number | null; ask(job: EngineJob): Promise<EngineReply>; busy(): boolean; end(reason: string): void }
 type Waiting = { resolve: (reply: EngineReply) => void; timer: NodeJS.Timeout }
 
-function createLane({ heapMb, programs, memoryMb, jobMs, idleMs }: Limits, on: { rest: () => void; gone: (reason: string, peakMb: number) => void }): Lane {
+function createLane({ heapMb, memoryMb, painters: perJob, jobMs, idleMs }: Limits, on: { rest: () => void; gone: (reason: string, peakMb: number) => void }): Lane {
   const waiting = new Map<number, Waiting>()
-  const worker = startConfined(ENGINE, [], { heapMb, programs })
+  const worker = startConfined(ENGINE, [], { heapMb, threads: true })
+  const painters = createPainters(worker, perJob, reason => end(reason))
   if (worker.pid) writeFile(`/proc/${worker.pid}/oom_score_adj`, '1000').catch(() => null)
   let count = 0
   let ended = false
@@ -88,7 +91,7 @@ function createLane({ heapMb, programs, memoryMb, jobMs, idleMs }: Limits, on: {
   let peakMb = 0
 
   const checkMemory = async () => {
-    const mb = worker.pid ? await groupMemoryMb(worker.pid) : 0
+    const mb = await memoryNow([worker.pid, painters.pid()])
     peakMb = Math.max(peakMb, mb)
     if (mb > memoryMb) end('memory')
   }
@@ -116,11 +119,13 @@ function createLane({ heapMb, programs, memoryMb, jobMs, idleMs }: Limits, on: {
     clearInterval(watch)
     on.gone(reason, peakMb)
     for (const n of waiting.keys()) settle(n, { op: 'failed', reason })
-    killGroup(worker.pid)
+    painters.end()
+    worker.kill('SIGKILL')
   }
 
   worker.on('message', message => {
-    const { n, reply } = message as { n: number; reply: EngineReply }
+    if (isForPainter(message)) return ended ? undefined : painters.heard(message)
+    const { n, reply } = (message ?? {}) as { n: number; reply: EngineReply }
     settle(n, reply)
   })
   worker.on('error', error => end(error.message.slice(0, 300)))
@@ -130,6 +135,7 @@ function createLane({ heapMb, programs, memoryMb, jobMs, idleMs }: Limits, on: {
     rev: null,
     ask(job) {
       clearTimeout(idle)
+      painters.renew()
       worker.ref()
       worker.channel?.ref()
       const n = ++count
@@ -213,11 +219,11 @@ export function createEngine({ working, awake, memoryMb }: EngineLimits, log: Pi
       lanes.set(key, held)
       return held
     }
-    const limits = key === SHARED ? { memoryMb, heapMb: SHARED_HEAP_MB, programs: false, jobMs: SHARED_JOB_MS, idleMs: SHARED_IDLE_MS } : { memoryMb, heapMb: RUN_HEAP_MB, programs: true, jobMs: RUN_CALL_MS, idleMs: RUN_IDLE_MS }
+    const limits = key === SHARED ? { memoryMb, heapMb: SHARED_HEAP_MB, painters: 0, jobMs: SHARED_JOB_MS, idleMs: SHARED_IDLE_MS } : { memoryMb, heapMb: RUN_HEAP_MB, painters: PAINTERS_PER_CALL, jobMs: RUN_CALL_MS, idleMs: RUN_IDLE_MS }
     const made: Lane = createLane(limits, {
       rest: sleepExtra,
       gone(reason, peakMb) {
-        log[reason === 'memory' || reason.startsWith('exit') ? 'warn' : 'info']('decks.process_ended', { runId: key, reason, peakMb, processes: lanes.size - 1 })
+        log[['memory', 'unread', 'painter_name'].includes(reason) || reason.startsWith('exit') ? 'warn' : 'info']('decks.process_ended', { runId: key, reason, peakMb, processes: lanes.size - 1 })
         if (lanes.get(key) === made) lanes.delete(key)
       },
     })

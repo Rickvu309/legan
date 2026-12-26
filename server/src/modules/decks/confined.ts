@@ -14,16 +14,8 @@ dgram.createSocket = refuse
 Object.assign(dns, { lookup: refuse, resolve: refuse })
 globalThis.fetch = refuse
 
-const NOT_FOR_THE_PAINTER = ['--allow-child-process', '--allow-worker']
-const painterFlags = [...process.execArgv.filter(flag => !NOT_FOR_THE_PAINTER.includes(flag)), `--import=${import.meta.url}`]
-const { fork } = childProcess
 const { realpathSync } = fs
-Object.assign(childProcess, {
-  fork: (file: string, args: readonly string[], options: childProcess.ForkOptions) => fork(file, args, { ...options, execArgv: painterFlags }),
-  exec: refuse,
-  execFile: refuse,
-  spawn: refuse,
-})
+Object.assign(childProcess, { exec: refuse, execFile: refuse, fork: refuse, spawn: refuse })
 Object.assign(fs, {
   realpathSync(path: string) {
     try {
