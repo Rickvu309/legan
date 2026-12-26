@@ -1,13 +1,13 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentRun, Computer, Hub, HubLimit, HubUse, HubUsedWeek, SourceSetting } from '../../../../shared/index.ts'
+import type { AgentRun, Computer, Hub, HubLimit, HubUsageWeek, HubUse, HubUsedWeek, SourceSetting } from '../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { getRoute } from '../../lib/router.ts'
 import { getState, update, type AppState } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { cut } from './cutText.ts'
-import { hubCalls } from './hubCalls.ts'
+import { hubCalls, type Former } from './hubCalls.ts'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-shared-hub', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -160,6 +160,99 @@ export const TeammatesLongNames: Story = {
     const section = await within(canvasElement).findByRole('region', { name: 'Teammates' })
     await expect(within(section).getByText('<b>Lab</b> &amp; **shop** https://example.test')).toBeVisible()
     await expect(section.querySelectorAll('a')).toHaveLength(0)
+    await fits(canvasElement)
+  },
+}
+
+const formerWeek = (names: Former[], gone: string[]): Calls['usage'] => async (_hub, from): Promise<HubUsageWeek> => ({
+  from, first: '2026-12-14', accounts: [{ id: 'key', name: 'Studio key' }],
+  callers: names.map(({ id, name }) => gone.includes(id) ? { id, machine: null, name: null, former: true } : { id, machine: null, name }),
+  rows: names.map(({ id }, i) => ({ day: '2026-12-16', caller: id, account: 'key', model: 'claude-sonnet-5', kind: null, fresh: 1000 * (i + 1), cached: 0, written: 0, output: 500, requests: 2, notCounted: 0 })),
+})
+const LEFT: Former[] = [{ id: 'guest_binh', name: 'Bình' }, { id: 'guest_mai', name: 'Mai' }]
+const leaving = (names: Former[]): Partial<Calls> => {
+  const gone: string[] = []
+  return {
+    former: async () => names.filter(({ id }) => !gone.includes(id)),
+    unname: async (_hub, id) => { gone.push(id) },
+    usage: (hubId, from) => formerWeek(names, gone)(hubId, from),
+  }
+}
+const askUnname = async (canvasElement: HTMLElement, name: string) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: `Remove the name: ${name}` }))
+  return within(await screen.findByRole('alertdialog', { name: `Remove the name ${name}?` }))
+}
+const byComputer = async (canvasElement: HTMLElement) => {
+  const tokens = within(await within(canvasElement).findByRole('region', { name: 'Tokens' }))
+  await userEvent.click(await tokens.findByRole('combobox', { name: 'Group tokens' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'By computer' }))
+  return tokens
+}
+
+export const FormerTeammates: Story = {
+  ...owns({ guests: TEAM }, {}, leaving(LEFT)),
+  name: 'People who are gone, and whose names the counts still have',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: 'Remove the name: Mai' })
+    await expect((await rows(canvasElement, 'Teammates')).slice(2)).toEqual(LEFT.map(({ name }) => `${name}This name is still in Legan’s counts, from an access that has ended.Remove the name`))
+    await fits(canvasElement)
+  },
+}
+
+export const RemoveNameQuestion: Story = {
+  ...owns({ guests: [] }, {}, leaving(LEFT)),
+  name: 'The question before a name is removed',
+  play: async ({ canvasElement }) => {
+    const dialog = await askUnname(canvasElement, 'Mai')
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Remove the name' })).toBeVisible())
+    await expect(dialog.getByText('The name leaves Legan’s counts for the access that has ended. Earlier versions of the hub’s entry in your account still hold it, and the hub’s own files on its computer can hold it too. The counts stay. This can’t be undone. If this person joins the hub again, the counts can show their name again.')).toBeInTheDocument()
+  },
+}
+
+export const RemoveName: Story = {
+  ...owns({ guests: TEAM }, {}, leaving(LEFT)),
+  name: 'Names are removed, and the counts stay in one line',
+  play: async ({ canvasElement }) => {
+    const tokens = await byComputer(canvasElement)
+    await expect(await tokens.findByText('Mai')).toBeVisible()
+    for (const [name, line] of [['Mai', 'A former teammate'], ['Bình', 'Former teammates']] as const) {
+      const dialog = await askUnname(canvasElement, name)
+      await userEvent.click(dialog.getByRole('button', { name: 'Remove the name' }))
+      await waitFor(() => expect(within(canvasElement).queryByRole('button', { name: `Remove the name: ${name}` })).toBeNull())
+      await expect(await tokens.findByText(line)).toBeVisible()
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    }
+    await expect(tokens.queryByText('Mai')).toBeNull()
+    await expect(await rows(canvasElement, 'Teammates')).toHaveLength(2)
+  },
+}
+
+export const RemoveNameFails: Story = {
+  ...owns({ guests: [] }, {}, { ...leaving(LEFT), unname: async () => { throw new ApiError({ code: 'network', message: '', status: 0 }) } }),
+  name: 'A name that couldn’t be removed keeps its row',
+  play: async ({ canvasElement }) => {
+    const dialog = await askUnname(canvasElement, 'Mai')
+    await userEvent.click(dialog.getByRole('button', { name: 'Remove the name' }))
+    await expect(await dialog.findByText('Legan can’t be reached right now. Check your connection, then try again.')).toBeInTheDocument()
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await expect(within(canvasElement).getByRole('button', { name: 'Remove the name: Mai', hidden: true })).toBeInTheDocument()
+  },
+}
+
+export const FormerNotLoaded: Story = {
+  ...owns({ guests: TEAM }, {}, { former: async () => { throw new ApiError({ code: 'network', message: '', status: 0 }) } }),
+  name: 'Former teammates that couldn’t be loaded',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Couldn’t load former teammates')).toBeVisible()
+    await expect(await rows(canvasElement, 'Teammates')).toHaveLength(3)
+  },
+}
+
+export const FormerLongNames: Story = {
+  ...owns({ guests: [] }, {}, leaving([...NAMES, NAMES[0]!].map((name, i) => ({ id: `guest_f${i}`, name })))),
+  name: 'Worst case, former teammates with every kind of name, and two with the same',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findAllByRole('button', { name: 'Remove the name: J' })).toHaveLength(2)
     await fits(canvasElement)
   },
 }

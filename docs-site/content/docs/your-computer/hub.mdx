@@ -198,6 +198,8 @@ When they have joined, they show in **Router**, on your hub's page, under **Team
 
 To end their access, press **Remove** there, or run `hub forget "Their name"` on the hub. An answer that is running is finished. If the hub is offline, a removal in Router waits until it's back, and until then the teammate may still use the hub. Invite them again only once they're gone from the list, because a removal that waits also ends their new access. Two teammates who share one Tailscale login count as one person here, so removing one can end the other's access too. `hub forget` works at once.
 
+When the access of a teammate who used the hub has ended, Legan's counts still have their name. To take it out, press **Remove the name** next to the name under **Teammates**. The counts stay, under **A former teammate**, or **Former teammates** if there are several, and this can't be undone. If they join again, the counts can show their name again. Earlier versions of the hub's entry in your account still hold the name, and the hub's own files on its computer can hold it too. People you let in with a command have no such button.
+
 `hub forget "Their name"` also cancels a code that nobody has used. So does `hub off`, for all of them.
 
 ### Limit what a teammate uses
