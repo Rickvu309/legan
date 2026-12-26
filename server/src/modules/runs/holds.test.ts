@@ -313,6 +313,65 @@ test('a job queued behind builds that are held, but not yet said so, stops waiti
   assert.deepEqual(await s.said(next.id), ['queued', null, null])
 })
 
+test('the transaction of a question ends only after its last query has ended', async () => {
+  const s = await holding()
+  await s.build()
+  const { db } = s.platform
+  const { tx } = db
+  const leftRunning: number[] = []
+  db.tx = fn => tx.call(db, async inner => {
+    let running = 0
+    const query = (sql: string, params?: readonly unknown[]) => {
+      running++
+      return inner.query(sql, params).finally(() => { running-- })
+    }
+    try {
+      return await fn({ ...inner, query } as typeof inner)
+    } finally {
+      leftRunning.push(running)
+    }
+  }) as never
+  let hasAsked = false
+  s.ask(async q => {
+    void q.query('select pg_sleep(20)').catch(() => {})
+    await new Promise(done => setTimeout(done, 200))
+    hasAsked = true
+    throw new Error('No answer.')
+  })
+  await s.ids()
+  assert.ok(hasAsked)
+  assert.ok(leftRunning.every(count => count === 0), leftRunning.join(' '))
+})
+
+test('a build that was stopped before a computer took it is not asked about', async () => {
+  const s = await holding()
+  s.hold()
+  const [stopped, waits] = [await s.build(), await s.build()]
+  await s.runs.stop(s.person.accountId, stopped.id)
+  s.held.add(waits.id)
+  assert.deepEqual(await s.ids(), [])
+  assert.deepEqual(s.asked.at(-1)?.waiting.map(({ run }) => run), [waits.id])
+})
+
+test('the sweep goes on with the other workspaces when the waiting builds of one can not be read', async () => {
+  const s = await holding()
+  const beside = [await workspaceBeside(s), await workspaceBeside(s)]
+  await s.build()
+  s.ask(async (_q, _accountId, builds) => new Map(builds.waiting.map(({ run }) => [run, SAID])), ...beside.map(({ other }) => other.person.accountId))
+  const { db } = s.platform
+  const { query } = db
+  let failed = 0
+  db.query = ((sql, params) => {
+    if (!sql.includes('claimed_at is null and work') || params?.[0] !== s.person.accountId) return query.call(db, sql, params)
+    failed++
+    return Promise.reject(new Error('No answer.'))
+  }) as typeof db.query
+  for (let i = 0; i < 5; i++) await s.runs.sweep()
+  db.query = query
+  assert.ok(failed > 0)
+  for (const { other, id } of beside) assert.equal((await other.run(id)).queuedReason, SAID)
+})
+
 test('a question that is over can not use the transaction of the request any more', async () => {
   const s = await holding()
   const kept: Parameters<BuildHold>[0][] = []
