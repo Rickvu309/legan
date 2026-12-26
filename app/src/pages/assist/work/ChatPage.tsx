@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import type { AgentChat, ChatMessage } from '../../../../../shared/index.ts'
 import { ActionMenu, Icon, ModelLogo, Panel, WorkSpinner, toast, useHotkey, useToastClearance } from '../../../design-system/index.ts'
+import { cutTitle } from '../../../lib/titles/titles.ts'
 import { getRoute, navigate } from '../../../lib/router.ts'
 import { productOf } from '../../../lib/places/places.ts'
 import { getState } from '../../../lib/store.ts'
@@ -52,7 +53,7 @@ export function ChatPage({ run }: { run: AgentChat }) {
   const branch = (upto: number): ReturnType<typeof toast> | void => {
     const id = newRun(run)
     if (!id) return toast('Legan doesn’t have access here')
-    patchRun(id, { title: run.title + ' (branch)', messages: run.messages.slice(0, upto + 1), live: 'Branched chat', parent: run.id })
+    patchRun(id, { title: cutTitle(run.title, ' (branch)'), messages: run.messages.slice(0, upto + 1), live: 'Branched chat', parent: run.id })
     navigate('/workbench/' + id)
     toast('Chat branched')
   }

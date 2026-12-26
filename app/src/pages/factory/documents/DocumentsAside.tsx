@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
 import { Tree, copyWithToast } from '../../../design-system/index.ts'
+import { cutTitle } from '../../../lib/titles/titles.ts'
 import { pageLink } from '../../../lib/pageLink.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState, patch } from '../../../lib/store.ts'
@@ -26,7 +27,7 @@ export function DocumentsAside({ project, current }: { project: Project; current
   return (
     <Tree id={`documents-${project.id}`} label="Documents" sections={sections} selected={current}
       onAdd={({ parent }) => navigate(documentsPath(project.id, 'new') + (parent ? `?inside=${encodeURIComponent(parent)}` : ''))}
-      renaming={renaming} onRenamingChange={setRenaming} onRename={(id, title) => patch('documents', id, { title })}
+      renaming={renaming} onRenamingChange={setRenaming} onRename={(id, title) => patch('documents', id, { title: cutTitle(title) })}
       menu={({ id }) => [
         { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(documentsPath(project.id, id)), 'Link copied') },
         ...(canEdit(id) ? [{ id: 'rename', label: 'Rename', icon: 'edit', shortcut: 'F2', onSelect: () => setRenaming(id) }] : []),

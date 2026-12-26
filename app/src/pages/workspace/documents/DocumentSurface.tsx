@@ -2,6 +2,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useS
 import type { ComponentProps, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent, ReactNode, Ref, RefObject } from 'react'
 import type { AgentSession, Block, Doc, PaintedDeck } from '../../../../../shared/index.ts'
 import { ActionMenu, Avatar, Button, DURATION, EmptyState, Icon, IconButton, Popover, SegmentedControl, StatusIcon, Textarea, Tooltip, WorkSessionMark, WorkSpinner, confirmDialog, reduced, useCut, usePopover } from '../../../design-system/index.ts'
+import { cutTitle, titleTooLong } from '../../../lib/titles/titles.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { getState, patch, useStore } from '../../../lib/store.ts'
 import type { AppState } from '../../../lib/store.ts'
@@ -515,7 +516,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
 
   const ensure = (t: string, body: Block[]) => {
     if (idRef.current) return idRef.current
-    const made = newDocument?.create(t, body)
+    const made = newDocument?.create(cutTitle(t), body)
     if (made) {
       idRef.current = made
       if (pending.current) remote()?.pin('documents', made, { body })
@@ -553,6 +554,11 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
     titleRef.current = v
     settled()
     const current = idRef.current && getState().documents.find(d => d.id === idRef.current)
+    const problem = titleTooLong(v, current ? current.title : undefined)
+    if (problem) {
+      refused.current = true
+      return setRefusal(problem)
+    }
     if (idRef.current) patch('documents', idRef.current, { title: storedTitle(v), ...(isDeck(current as Doc | null | undefined) && { autoTitle: false }), ...touch() })
     else if (v.trim()) ensure(v, pending.current || [newBlock()])
   }
@@ -597,7 +603,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
     setTitle(titleRef.current)
     settled()
   }
-  const titleNotice = refusal && <EditNotice entry={{ status: 'failed', reason: refusal }} onSave={() => onTitle(titleRef.current)} onClose={takeSavedTitle} />
+  const titleNotice = refusal && <EditNotice entry={{ status: 'failed', reason: refusal }} onSave={titleTooLong(title, doc?.title) ? undefined : () => onTitle(titleRef.current)} onClose={takeSavedTitle} />
 
   const addPage = (open: (to: string) => void) => {
     flush()

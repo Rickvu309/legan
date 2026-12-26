@@ -4,6 +4,7 @@ import { logAudit } from '../../lib/audit.ts'
 import { nowIso } from '../../lib/feed.ts'
 import { LABEL_COLORS, STATUSES, PRIORITIES } from '../../design-system/index.ts'
 
+import { cutTitle } from '../../lib/titles/titles.ts'
 import { dueFields, issueIdSource } from '../../lib/issueFields.ts'
 import { labelId, projectId } from './creation.ts'
 export { dueFields, dueISO, MONTHS } from '../../lib/issueFields.ts'
@@ -101,7 +102,7 @@ export function createLabel(name: string): string {
 
 export function createProject(name: string, team: string): string {
   const id = projectId(name, getState().projects)
-  insert('projects', { id, name, team, health: 'On track', priority: 'none', lead: me(), creator: me(), target: '', issues: 0, progress: 0, status: 'planned', initiative: null })
+  insert('projects', { id, name: cutTitle(name), team, health: 'On track', priority: 'none', lead: me(), creator: me(), target: '', issues: 0, progress: 0, status: 'planned', initiative: null })
   return id
 }
 

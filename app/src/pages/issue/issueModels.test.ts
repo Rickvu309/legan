@@ -105,6 +105,11 @@ test('a new label or project id keeps the words of its name, accents folded', as
   assert.equal(projectId('!!!', []), 'project')
 })
 
+test('an id made from a long name is one the server takes', async () => {
+  const { labelId, projectId } = await import('./creation.ts')
+  for (const id of [labelId('Quarterly plan '.repeat(40), []), projectId('Quarterly plan '.repeat(40), [])]) assert.match(id, /^[a-z-]{1,99}[a-z]$/)
+})
+
 test('an id made by the old rule stays as it is and a new one does not take it', async () => {
   const { projectId } = await import('./creation.ts')
   const old = [{ id: 'i-t-c', name: 'Đối tác' }]

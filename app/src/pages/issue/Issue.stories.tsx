@@ -1735,3 +1735,23 @@ export const IssueOpensResult: Story = {
     await waitFor(() => expect(getState().agentSessions.find(x => x.id === BUILT.sessionId)!.seenAt).toBe(at(9, 2)))
   },
 }
+
+export const IssueTitleTooLong: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'Issue title over the limit',
+  play: async ({ canvasElement }) => {
+    const field = await within(canvasElement).findByRole('textbox', { name: 'Title' })
+    const stored = () => getState().issues.find(issue => issue.id === 'ADV-1')!.title
+    const before = stored()
+    await userEvent.clear(field)
+    await userEvent.paste('Plan '.repeat(120))
+    await userEvent.tab()
+    await expect(await within(canvasElement).findByRole('alert')).toHaveTextContent('This title is too long to save. The most is 500 characters.')
+    await expect(field, 'the typed title stays').toHaveValue('Plan '.repeat(120))
+    await expect(stored()).toBe(before)
+    await userEvent.click(field)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(within(canvasElement).queryByRole('alert')).toBeNull())
+    await expect(field).toHaveValue(before)
+  },
+}

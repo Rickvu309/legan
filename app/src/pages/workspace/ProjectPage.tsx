@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Issue, Milestone, Project } from '../../../../shared/index.ts'
 import { copyWithToast, Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, IconButton, Input, Menu, Panel, ProgressRing, PropertyList, SegmentedControl, Tabs, Tooltip, useCut, useHotkey } from '../../design-system/index.ts'
 import { useDisplayPeople } from '../../lib/presentation.ts'
+import { titleTooLong } from '../../lib/titles/titles.ts'
 import { navigate } from '../../lib/router.ts'
 import { uid, useStore } from '../../lib/store.ts'
 import { available, factoryOn } from '../../lib/available.ts'
@@ -371,7 +372,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
   ) : (
     <div className="ws-pmain">
       <IconTile icon="project" color={projectColor(p)} colorId={p.color} label="Choose icon" onColor={color => set({ color })} />
-      <Editable className="ws-ptitle type-title" value={p.name} label="Name" required placeholder="Project name" onChange={v => set({ name: v })} />
+      <Editable className="ws-ptitle type-title" value={p.name} label="Name" required placeholder="Project name" problemOf={(name, stored) => titleTooLong(name, stored, 'name')} onChange={v => set({ name: v })} />
       <Editable className="ws-psub type-reading" value={p.summary || ''} label="Summary" placeholder="Add a short summary…" onChange={v => set({ summary: v })} />
       {shown !== 'details' && chips}
 

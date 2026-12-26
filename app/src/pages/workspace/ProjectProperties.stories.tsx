@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
-import { update } from '../../lib/store.ts'
+import { getState, update } from '../../lib/store.ts'
 
 const meta = {
   title: 'Pages/Project properties',
@@ -101,5 +101,25 @@ export const ProjectMenuKeys: Story = {
       await userEvent.keyboard('{Escape}')
       await waitFor(() => expect(screen.queryByRole('textbox', { name: placeholder })).toBeNull())
     }
+  },
+}
+
+export const ProjectNameTooLong: Story = {
+  ...page('/project/q1-launch'),
+  name: 'Project name over the limit',
+  play: async ({ canvasElement }) => {
+    const field = await within(canvasElement).findByRole('textbox', { name: 'Name' })
+    const stored = () => getState().projects.find(p => p.id === 'q1-launch')!.name
+    const before = stored()
+    await userEvent.click(field)
+    await userEvent.paste('Plan '.repeat(120))
+    await expect(await within(canvasElement).findByRole('alert')).toHaveTextContent('This name is too long to save. The most is 500 characters.')
+    await expect(stored()).toBe(before)
+    await userEvent.tab()
+    await expect(field, 'the typed name stays').toHaveValue(before + 'Plan '.repeat(120))
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Launch')
+    await waitFor(() => expect(within(canvasElement).queryByRole('alert')).toBeNull())
+    await expect(stored()).toBe('Launch')
   },
 }
