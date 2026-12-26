@@ -115,7 +115,7 @@ export type Adapter<P, A> = {
   address(columns: ThreadColumns): A
   send(key: string, thread: Thread<A>, outgoing: Outgoing): Promise<SendResult>
   about(payload: P): string | null
-  tell(to: { accountId: AccountId; payload: P; key: string }, text: string): Promise<string | null>
+  tell(to: { accountId: AccountId; payload: P; key: string }, text: string): Promise<void>
   told(payload: P, text: string): Heard
   followsItem(columns: ThreadColumns): boolean
   confirmsEveryMessage: boolean

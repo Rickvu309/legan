@@ -2,7 +2,7 @@ import type { AccountId, InboundId, Platform } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { Channels } from './channel.ts'
 import { tellKey } from './keys.ts'
-import { stillThere } from './store.ts'
+import { sendBegan, stillThere } from './store.ts'
 
 export const TELL_TOPIC = 'channels.tell'
 
@@ -30,12 +30,11 @@ export function tellPeople(platform: Platform, channels: Channels, conversation:
     const key = tellKey(inboundId, what)
     const recorded = await db.tx(async tx => {
       if (!(await stillThere(tx, inboundId))) return false
-      await conversation.record(tx, accountId, { ...adapter.told(first.payload, text), key, channel: first.channel, author: 'legan', origin: about ? 'outside' : 'legan', ownOnly: !about, at: clock.now() })
+      if (!(await sendBegan(tx, key))) await conversation.record(tx, accountId, { ...adapter.told(first.payload, text), key, channel: first.channel, author: 'legan', origin: about ? 'outside' : 'legan', ownOnly: !about, at: clock.now() })
       return true
     })
     if (!recorded) return
-    const ref = await adapter.tell({ accountId, payload: first.payload, key }, text)
-    if (ref) await conversation.sent(db, accountId, key, ref)
+    await adapter.tell({ accountId, payload: first.payload, key }, text)
     log.info('channels.told', { inboundId, what, accountId })
   })
 }

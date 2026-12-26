@@ -3,10 +3,11 @@ import { readCapped } from '../body.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, placeByNewest, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Outgoing, type SendResult } from '../channel.ts'
 import { matchesHash } from '../crypto.ts'
 import { chunks, TELEGRAM_CAPTION_LIMIT, TELEGRAM_TEXT_LIMIT, titleFrom, withLink } from '../text.ts'
-import { telegramMessageIn, telegramRef } from '../refs.ts'
+import { telegramMessageIn } from '../refs.ts'
 import { howItWent } from '../store.ts'
 import { pagesOf, type Page } from './drawing.ts'
 import { telegramHeard } from './heard.ts'
+import { sendOnce } from './once.ts'
 import { takePress } from './press.ts'
 import { receiveTelegram, type TelegramPayload } from './receive.ts'
 import type { OwnBot } from './bots.ts'
@@ -152,14 +153,14 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
 
       async tell({ accountId, payload, key }, text) {
         const bot = await bots.own(accountId)
-        if (!bot || bot.botId !== payload.botId || payload.chatId === null || bot.chatId !== payload.chatId) return null
+        if (!bot || bot.botId !== payload.botId || payload.chatId === null || bot.chatId !== payload.chatId) return
+        const { chatId, messageId } = payload
         try {
-          return telegramRef(bot.botId, payload.chatId, await bot.api.sendMessage(payload.chatId, text, payload.messageId))
+          await sendOnce({ platform, kit, conversation }, { accountId, key, botId: bot.botId, chatId }, () => bot.api.sendMessage(chatId, text, messageId))
         } catch (error) {
           if (!(error instanceof TelegramError)) throw error
-          if (error.definite && (error.status === null || error.status === 429)) throw error
+          if (error.status === null || error.status === 429) throw error
           log.warn('channels.telegram_tell_dropped', { key, status: error.status })
-          return null
         }
       },
 
