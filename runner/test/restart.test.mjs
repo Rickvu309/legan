@@ -24,8 +24,28 @@ const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const POSIX = { skip: process.platform === 'win32' && 'uses links and signals of Linux and macOS' }
 const BAD_AGENT = { toString: 1, valueOf: 1 }
 
+const FAULT = String.raw`import { existsSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+const every = globalThis.setInterval
+globalThis.setInterval = function (...given) {
+  const mark = join(process.env.LEGAN_HOME ?? '', 'made-up-fault')
+  const fault = Object.assign(new Error('ELOOP: too many symbolic links encountered, stat ' + mark), { code: 'ELOOP' })
+  Error.captureStackTrace(fault, globalThis.setInterval)
+  if (/^ +at .*runner\.mjs:/.test(fault.stack.split('\n')[1])) {
+    globalThis.setInterval = every
+    writeFileSync(join(import.meta.dirname, 'options'), process.env.NODE_OPTIONS)
+    const look = () => { if (existsSync(mark)) throw fault }
+    look()
+    every(look, 2000).unref()
+  }
+  return every(...given)
+}`
+
 function begin(t, ctx, command = 'service', env = {}, cli = CLI) {
-  const child = spawn(process.execPath, [cli, command], { env: { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, CLAUDE_CONFIG_DIR: join(ctx.dir, 'own-settings'), LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex, LEGAN_GH: ctx.commands.gh, ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
+  const faultFile = join(ctx.dir, 'fault.mjs')
+  writeFileSync(faultFile, FAULT)
+  const options = [process.env.NODE_OPTIONS, `--import=${pathToFileURL(faultFile)}`, env.NODE_OPTIONS].filter(Boolean).join(' ')
+  const child = spawn(process.execPath, [cli, command], { env: { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, CLAUDE_CONFIG_DIR: join(ctx.dir, 'own-settings'), LEGAN_HOME: ctx.home.home, LEGAN_CLAUDE: ctx.commands.claude, LEGAN_CODEX: ctx.commands.codex, LEGAN_GH: ctx.commands.gh, ...env, NODE_OPTIONS: options }, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', text => { output += text })
   t.after(() => child.kill('SIGKILL'))
@@ -35,8 +55,9 @@ function begin(t, ctx, command = 'service', env = {}, cli = CLI) {
 const logOf = ctx => existsSync(ctx.home.log) ? readFileSync(ctx.home.log, 'utf8') : ''
 const machine = ctx => ctx.backend.machines.get(ctx.config.machineId)
 const polling = ctx => { const from = machine(ctx).polls; return eventually(() => machine(ctx).polls > from + 1, 'polls') }
-const breakIt = ctx => symlinkSync('repos.json', ctx.home.repos)
-const repairIt = ctx => rmSync(ctx.home.repos)
+const markOf = ctx => join(ctx.home.home, 'made-up-fault')
+const breakIt = ctx => writeFileSync(markOf(ctx), '')
+const repairIt = ctx => rmSync(markOf(ctx))
 const failures = ctx => join(ctx.home.home, 'runner', 'failures')
 const failedBefore = (ctx, count) => { mkdirSync(join(ctx.home.home, 'runner'), { recursive: true }); writeFileSync(failures(ctx), String(count)) }
 
@@ -100,6 +121,8 @@ test('an error that names the key of an AI address is logged without that key', 
   const throwing = `data:text/javascript,${encodeURIComponent(`process.on('SIGUSR2', () => { throw new Error('refused <${key}>') })`)}`
   const run = begin(t, ctx, 'service', { NODE_OPTIONS: `--import=${throwing}` })
   await polling(ctx)
+  const options = readFileSync(join(ctx.dir, 'options'), 'utf8')
+  for (const part of ['only-made-up.cjs', 'fault.mjs', throwing]) assert.ok(options.includes(part), `a started service has ${part.slice(0, 40)}`)
   run.child.kill('SIGUSR2')
   assert.equal(await run.exited, 1)
   assert.match(logOf(ctx), /stopped on an error.*refused <\[redacted\]>/)
@@ -302,6 +325,23 @@ describe('ends and starts that take their real time', { concurrency: 4 }, () => 
     const run = begin(t, ctx, 'service', { LEGAN_CODEX: codex })
     assert.equal(await run.exited, 75)
     assert.equal(current(), '99.0.0')
+  })
+
+  test('a service goes on as the same process when the list of repositories becomes a link to itself, and says so once', POSIX, async t => {
+    const ctx = await setup(t)
+    ctx.home.writeRepos([])
+    const run = begin(t, ctx)
+    await polling(ctx)
+    const said = text => logOf(ctx).split('\n').filter(line => line.includes(text)).length
+    const held = () => readFileSync(join(ctx.home.home, 'runner.lock'), 'utf8')
+    assert.equal(held(), String(run.child.pid))
+    rmSync(ctx.home.repos)
+    symlinkSync('repos.json', ctx.home.repos)
+    await eventually(() => said("Couldn't read the repositories on this computer"), 'the line about the list')
+    await sleep(7000)
+    await polling(ctx)
+    assert.deepEqual([run.child.exitCode, run.child.signalCode, held()], [null, null, String(run.child.pid)])
+    assert.deepEqual([said("Couldn't read the repositories on this computer"), said('starting.'), said('stopped on an error'), existsSync(failures(ctx))], [1, 1, 0, false])
   })
 
   test('the background way on starts the runner again after an error', POSIX, async t => {

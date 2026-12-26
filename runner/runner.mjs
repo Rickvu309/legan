@@ -1084,12 +1084,22 @@ export function createRunner({
     await forgetOld(home.work, [...runs.keys()], { olderThanMs: keepWorkMs, log })
   }
 
-  const reposAt = () => statSync(home.repos, { throwIfNoEntry: false })?.mtimeMs ?? 0
+  const changedAt = file => {
+    try {
+      return statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0
+    } catch {
+      return 0
+    }
+  }
 
   async function watchRepos() {
     let seen = null
+    let sourcesSeen = changedAt(home.sourceList)
     const look = async () => {
-      const at = reposAt()
+      const sourcesAt = changedAt(home.sourceList)
+      if (sourcesAt !== sourcesSeen) refreshPoll()
+      sourcesSeen = sourcesAt
+      const at = changedAt(home.repos)
       if (at === seen) return
       seen = at
       await learnRepos().catch(error => log(`Couldn't read the repositories on this computer: ${error.message}`))
