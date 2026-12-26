@@ -49,6 +49,27 @@ const nextTo = (files, path) => {
   return files.filter(f => TEST.test(f) && near.has(dirname(f)) && posix.basename(f).replace(TEST, '') === stem)
 }
 
+function serverSelection(paths, files, packs, skipped) {
+  const related = paths.filter(p => /^(?:server|shared|runner)\//.test(p))
+  if (related.length && related.every(p => p.startsWith('server/src/') && p.endsWith('.test.ts') && files.includes(p))) {
+    skipped.push('other server tests: only test files changed in the server')
+    return new Set(related)
+  }
+  const touched = [...new Set(paths.map(packOf).filter(p => p && p !== 'server/src/platform'))]
+  const reached = dependents(packs, touched)
+  const serverFiles = new Set()
+  for (const pack of reached) for (const f of serverTests(files, pack)) serverFiles.add(f)
+  for (const path of paths.filter(p => packOf(p) === 'server/src/platform')) {
+    const near = nextTo(files, path)
+    for (const f of near) serverFiles.add(f)
+    skipped.push(`${path}: every module uses the platform, so only ${near.length ? near.join(', ') : 'no test'} ran here`)
+  }
+  const untouched = Object.keys(packs).filter(p => p.startsWith(MODULES) && !reached.includes(p)).map(p => p.slice(MODULES.length))
+  if (touched.length && untouched.length) skipped.push(`server tests of ${untouched.join(', ')}: they do not depend on what changed`)
+  for (const path of paths.filter(p => p.startsWith('server/') && !packOf(p) && !p.endsWith('.md'))) skipped.push(`${path}: no module owns it`)
+  return serverFiles
+}
+
 export function quickPlan(paths, { files, packs }) {
   const steps = [
     { name: 'comments', cwd: '.', cmd: 'node ci/comments.mjs' },
@@ -65,19 +86,11 @@ export function quickPlan(paths, { files, packs }) {
   if (paths.some(p => p.startsWith('server/src/') || p.startsWith('shared/'))) steps.push({ name: 'server tsc', cwd: 'server', cmd: 'bun run --silent typecheck' })
   if (paths.some(p => p.startsWith('app/src/') || p.startsWith('shared/') || p === 'app/tsconfig.json')) steps.push({ name: 'app tsc', cwd: 'app', cmd: 'bun run --silent typecheck' })
 
-  const touched = [...new Set(paths.map(packOf).filter(p => p && p !== 'server/src/platform'))]
-  const reached = dependents(packs, touched)
-  const serverFiles = new Set()
-  for (const pack of reached) for (const f of serverTests(files, pack)) serverFiles.add(f)
-  for (const path of paths.filter(p => packOf(p) === 'server/src/platform')) {
-    const near = nextTo(files, path)
-    for (const f of near) serverFiles.add(f)
-    skipped.push(`${path}: every module uses the platform, so only ${near.length ? near.join(', ') : 'no test'} ran here`)
+  const serverFiles = serverSelection(paths, files, packs, skipped)
+  if (serverFiles.size) {
+    const command = serverFiles.size === 1 ? 'node --test' : 'node scripts/test.mjs'
+    steps.push({ name: 'server tests', cwd: 'server', cmd: `${command} ${[...serverFiles].sort().map(f => f.slice(7)).join(' ')}` })
   }
-  const untouched = Object.keys(packs).filter(p => p.startsWith(MODULES) && !reached.includes(p)).map(p => p.slice(MODULES.length))
-  if (touched.length && untouched.length) skipped.push(`server tests of ${untouched.join(', ')}: they do not depend on what changed`)
-  for (const path of paths.filter(p => p.startsWith('server/') && !packOf(p) && !p.endsWith('.md'))) skipped.push(`${path}: no module owns it`)
-  if (serverFiles.size) steps.push({ name: 'server tests', cwd: 'server', cmd: `node --test ${[...serverFiles].sort().map(f => f.slice(7)).join(' ')}` })
 
   for (const pkg of PACKAGES) {
     const tests = new Set()

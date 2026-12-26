@@ -33,11 +33,11 @@
   },
   "pages--log-in-email": {
     "source": "src/auth/Auth.stories.tsx",
-    "hash": "0f907fc890e71a64"
+    "hash": "6e315f7b8538f0ca"
   },
   "pages--log-in-workspace-typed": {
     "source": "src/auth/Auth.stories.tsx",
-    "hash": "0f907fc890e71a64"
+    "hash": "6e315f7b8538f0ca"
   },
   "pages--marketing-board": {
     "source": "src/pages/issues-list/Issues.stories.tsx",

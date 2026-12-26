@@ -65,6 +65,16 @@ test('a stored session whose earlier steps were folded into one line still shows
   assert.deepEqual(shown(live, session('running', [prompt, line])).map(a => a[0]), ['req_1', `${RUN}:s1`, `${RUN}:s2`])
 })
 
+test('what is said about a result stays after the live steps and thoughts of its run', async () => {
+  const server = feed()
+  const live = createLive({ api: server.api, page: tab() })
+  live.open(RUN)
+  live.observe(RUN, server.add({ type: 'step', id: 's1', tool: 'Read', label: 'Read brief.md', detail: '' }, { type: 'text', text: 'Reading the brief.' }), true)
+  await flush()
+  const why: LiveActivity = { id: `${RUN}-document-draft`, runId: RUN, at: at(1), type: 'response', about: 'result', body: 'Not applied.' }
+  assert.deepEqual(shown(live, session('running', [prompt, why])).map(a => a[1]), ['prompt', 'action', 'thought', 'response'])
+})
+
 test('only events the server stored are shown, and a thread with none shows the stored session as it is', async () => {
   const server = feed()
   const live = createLive({ api: server.api, page: tab() })

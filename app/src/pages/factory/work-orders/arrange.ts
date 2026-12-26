@@ -1,4 +1,5 @@
 import type { FactoryPhase, IssueFilter, Label, Person, WorkOrderGrouping, WorkOrderSort, WorkOrdersView } from '../../../../../shared/index.ts'
+import { byText } from '../kit/byText.ts'
 import type { ComposeLinks } from '../kit/compose.ts'
 import { byKey } from '../kit/kinds.ts'
 import { STAGE_GROUPS } from '../kit/stages.ts'
@@ -105,10 +106,10 @@ export function comparer(sort: WorkOrderSort, { phases, people }: OrderFacts): (
   switch (sort) {
     case 'manual': return null
     case 'key': return byKey
-    case 'name': return (a, b) => a.name.localeCompare(b.name)
+    case 'name': return (a, b) => byText(a.name, b.name)
     case 'stage': return (a, b) => at(STAGE_GROUPS, a.group) - at(STAGE_GROUPS, b.group) || a.words.localeCompare(b.words)
     case 'priority': return (a, b) => at(PRIORITY_ORDER, a.priority) - at(PRIORITY_ORDER, b.priority)
-    case 'assignee': return (a, b) => Number(!a.assignee) - Number(!b.assignee) || (names.get(a.assignee ?? '') ?? '').localeCompare(names.get(b.assignee ?? '') ?? '')
+    case 'assignee': return (a, b) => Number(!a.assignee) - Number(!b.assignee) || byText(names.get(a.assignee ?? '') ?? '', names.get(b.assignee ?? '') ?? '')
     case 'phase': return (a, b) => at(phaseIds, a.phase) - at(phaseIds, b.phase)
     case 'type': return (a, b) => TYPES.findIndex(one => one.id === a.type) - TYPES.findIndex(one => one.id === b.type)
     case 'created': return (a, b) => a.created.localeCompare(b.created)

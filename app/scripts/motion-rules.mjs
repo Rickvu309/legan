@@ -3,6 +3,24 @@ import { join } from 'node:path'
 
 export const TODO_FILE = 'scripts/motion-todo.txt'
 
+export const MOTION_RULES = {
+  'css/motion-token-only': 'A transition or animation reads its duration and curve from the motion tokens (--duration-*, --speed-*, --ease-*). Infinite loops and @keyframes bodies are exempt.',
+  'css/motion-explicit-easing': 'Every transition names its timing function as a var(--ease-…) token. Without one it runs ease.',
+  'css/highlight-in-zero': 'Hover and active highlights light at once and fade out: background and color transitions run on --speed-highlight-out, and the :hover rule sets --speed-highlight-in (or use .hl).',
+  'css/no-layout-transition': 'Motion never animates layout (width, height, margin, padding, inset, grid-template, flex-basis, gap). Animate transform or opacity, or hold the space.',
+  'css/no-transition-all': 'A transition names each property. transition: all, or one with no property, animates whatever changes next.',
+  'css/no-unused-keyframes': 'Every @keyframes is played by a CSS animation or a JS animate.',
+  'css/no-duplicate-keyframes': 'Two @keyframes never hold the same motion. Play the first one.',
+  'css/enter-needs-exit': 'An overlay that animates in (.popover, .hcard, .dialog, .ap, .side-peek, .cmdm, .selbar) has a component beside it that calls useExit, so it also leaves.',
+  'css/reduced-motion-opacity-only': 'Under prefers-reduced-motion: reduce, only opacity, color and background-color may change over time.',
+  'css/entrance-on-arrival': 'In pages, an entrance animation (as-enter, enter, rise, pop, fade) sits under .arrived or an overlay class, so a reload or a thread switch does not replay it.',
+  'css/shimmer-owner': 'A text shimmer (background-clip: text with an animation) is drawn only by the shimmer class in design-system/foundations.',
+  'js/motion-token-only': 'JS motion (.animate, useExit, exitGhost, useFlip) takes its durations and curves from design-system/foundations/motion.ts, never a number literal or a cubic-bezier string.',
+  'js/thread-scroll-owner': 'In the thread files, only useFollow scrolls: no scrollIntoView( and no scrollTop = elsewhere.',
+  'js/keys-use-mod': 'A keys prop never spells Ctrl; it writes Mod, which shows ⌘ on a Mac and Ctrl elsewhere.',
+  'js/status-stable-key': 'In pages/assist, a role="status" element has no key, so it stays one live region whose text changes.',
+}
+
 export const LAYOUT = /^(?:width|height|min-width|min-height|max-width|max-height|margin(?:-[a-z-]+)?|padding(?:-[a-z-]+)?|top|left|right|bottom|inset(?:-[a-z-]+)?|grid-template-(?:rows|columns|areas)|flex-basis|gap|row-gap|column-gap)$/
 const QUIET = /^(?:opacity|color|background-color)$/
 const HIGHLIGHT = /^(?:background|background-color|color)$/

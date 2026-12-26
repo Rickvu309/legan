@@ -9,6 +9,7 @@ import { trialMerges } from './fits.mjs'
 import { capture, runCheck } from './checks.mjs'
 import { branchOf, builtHere, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
 import { createEnding, limitFields } from './limits.mjs'
+import { newestOnRemote } from './newest.mjs'
 import { AGENT_HOME, claimFolder, isFolder, isHeld, keepPackages, keptFor, packageLists, removeTree } from './place.mjs'
 import { mayOpen, real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
@@ -24,6 +25,7 @@ export const KEY = /^[a-z][a-z0-9]{0,15}-\d{1,9}$/i
 const FETCH_MS = 5 * 60 * 1000
 const COMPARE_FETCH_MS = 30_000
 const COMPARE_MS = 30_000
+const MAX_COMPARED = 20
 const MAX_PATCH = 5 * 1024 * 1024
 const MAX_LISTED = 120 * 1024
 const MAX_COPIES = 50
@@ -57,6 +59,13 @@ export function invalidJob(job) {
     const forAttempt = KEY.test(job.key) && typeof job.order === 'string' && Number.isInteger(job.attempt) && job.attempt > 0 && HASH.test(job.commit) && typeof job.install === 'boolean' && isShown(job)
     const forTry = !job.order && !job.commit && job.install === true
     return typeof job.repository === 'string' && job.online === true && (forAttempt || forTry) ? null : 'This computer’s Legan runner doesn’t know this kind of check. It updates itself when it is idle, so try again later.'
+  }
+  if (job.action === 'compare') {
+    const isOther = (key, one) => key !== one.key && job.results.some(other => other?.key === key)
+    const namesOthers = one => one.with === undefined || (Array.isArray(one.with) && one.with.length < MAX_COMPARED && one.with.every(key => isOther(key, one)))
+    const isAsked = one => KEY.test(one?.key) && Number.isInteger(one.attempt) && one.attempt > 0 && HASH.test(one.commit) && namesOthers(one)
+    const sound = typeof job.repository === 'string' && Array.isArray(job.results) && job.results.length > 0 && job.results.length <= MAX_COMPARED && job.results.every(isAsked)
+    return sound ? null : 'The comparison names something the runner cannot use.'
   }
   if (job.action !== 'build') return null
   const sound = KEY.test(job.key) && Number.isInteger(job.attempt) && job.attempt > 0 && typeof job.repository === 'string' && (job.from == null || HASH.test(job.from))
@@ -93,15 +102,6 @@ async function fetchBase(repo, signal, log) {
       : `This computer couldn't get the latest ${repo.defaultBranch} branch of ${repo.key}. Its remote can't be reached, or Git here isn't signed in to an account that can read it. Check that git fetch works in its folder, then try again.`)
   }
   return must(['rev-parse', '--verify', `${tracking}^{commit}`], { cwd: repo.path, signal }, `Couldn't read the ${repo.defaultBranch} branch`)
-}
-
-function newestBase(repo, signal, log, ms) {
-  const limited = AbortSignal.any([signal, AbortSignal.timeout(ms)])
-  const ended = new Promise((_, no) => { limited.addEventListener('abort', () => no(limited.reason), { once: true }) })
-  return Promise.race([ended, alone(repo.path, () => {
-    limited.throwIfAborted()
-    return fetchBase(repo, limited, log)
-  })])
 }
 
 async function startingPoint(repo, from, signal, log) {
@@ -376,7 +376,7 @@ function stillRuns(left, place, { log }) {
 
 export async function commandRun(command, log, place, online, context, timeout = context.checkMs) {
   const { signal, contained, secrets = [], onKept, runCommand = runCheck } = context
-  const { left, ...ended } = await runCommand(contained(command, sandboxOf(place, context, online)), { log, timeout, signal, secrets, clean: cleaner(place, secrets), onKept })
+  const { left, ...ended } = await runCommand(contained(command, sandboxOf(place, context, online)), { log, timeout, signal, secrets, clean: cleaner(place, secrets), onKept, receipts: context.home.ends })
   stillRuns(left, place, context)
   return ended
 }
@@ -714,11 +714,11 @@ async function placed(said, files, { mine }, { head }, { signal, log }) {
   }
 }
 
-async function comparedWithBase(head, { dir }, { repo, signal, secrets, log, compareFetchMs = COMPARE_FETCH_MS }) {
+async function comparedWithBase(head, { dir }, { repo, signal, secrets, log, compareFetchMs: ms = COMPARE_FETCH_MS }) {
   const branch = redact(repo.defaultBranch, secrets)
   let commit
   try {
-    commit = await newestBase(repo, signal, log, compareFetchMs)
+    commit = await newestOnRemote(repo, { signal, ms })
   } catch {
     signal.throwIfAborted()
     log("couldn't compare with the default branch: not_fetched")

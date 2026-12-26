@@ -56,7 +56,12 @@
 .ot-why { min-width: 0; overflow: hidden; border-radius: var(--r-sm); display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted); font-feature-settings: normal; letter-spacing: normal; }
 .ot-why > .ico { flex: none; }
 .ot-why > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ot-why-under { display: none; }
+:is(.ot-why-under, .ot-stage-under) { display: none; }
 .narrow .ot-why { display: none; }
 .narrow .rt-first:has(> .ot-why-under) { flex-wrap: wrap; align-content: center; gap: var(--space-0-5) 0; padding-block: var(--space-2); }
-.narrow .ot-why-under { display: block; flex: 0 0 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: var(--text-xs); line-height: 1.4; color: var(--muted); }
+.narrow :is(.ot-why-under, .ot-stage-under) { flex: 0 0 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; font-size: var(--text-xs); line-height: 1.4; color: var(--muted); }
+.narrow .ot-why-under { display: block; }
+@container record-table (width < 332px) {
+  .ot-stage-under { display: block; }
+  .narrow .rt-first:has(> .ot-stage-under) { flex-wrap: wrap; align-content: center; gap: var(--space-0-5) 0; padding-block: var(--space-2); }
+}
