@@ -17,7 +17,7 @@ import { Dialog } from '../overlays/Dialog/Dialog.tsx'
 
 const LONG_LABEL = 'Khách hàng doanh nghiệp miền Trung và Tây Nguyên cần trả lời trong ngày'
 const LONG_GROUP = 'Engagement letters for the Đà Nẵng and Cần Thơ offices, second half of 2026'
-const LONG_ADDRESS = 'bartholomew.fitzgerald@northwind-industries-holdings.example.com'
+const LONG_ADDRESS = 'bartholomew.fitzgerald@northwindindustriesholdings.example.com'
 const ACCENTS = 'KẾ HOẠCH THUẾ'
 const LONG_ACCENTS = 'KẾ HOẠCH THUẾ CHO DOANH NGHIỆP VỪA VÀ NHỎ Ở ĐÀ NẴNG VÀ CẦN THƠ'
 
