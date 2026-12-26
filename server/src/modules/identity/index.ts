@@ -6,7 +6,7 @@ import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugPro
 import { createHandover, onward } from './handover.ts'
 import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
 import { browserName } from './browser.ts'
-import { newToken, sha256 } from './secrets.ts'
+import { asToken, newToken, PAGE_FORGET_EVERY_MS, PAGE_REPEATS_MS, sessionKey, sha256 } from './secrets.ts'
 import { clearSession, endExpiredFamilies, endLinkedSessions, endMarkedFamilies, endUncounted, extendFamily, openSession, readSessionToken, setSessionCookie } from './session.ts'
 import { endEntry, endOtherSessions, signInEntries } from './sessionList.ts'
 import { createSignInRule, MADE, madeOf, type Connection, type MadeRow, type SignInMade } from './signInRule.ts'
@@ -86,16 +86,18 @@ const workspaceMessages: Record<WorkspaceRefusal['code'], string> = {
 }
 
 const linkBody = z.object({ token: z.string().min(1).max(200) })
-const verifyBody = z.union([linkBody, z.object({ email, code: z.string().max(32) })])
+const pageSecret = z.string().transform(asToken).optional().catch(null)
+const verifyBody = z.union([linkBody.extend({ pageSecret }), z.object({ email, code: z.string().max(32), pageSecret })])
 
 const codeHash = (signInId: string, code: string) => sha256(`${signInId}:${code}`)
+const reasonOf = (error: unknown) => (error instanceof Error && 'code' in error ? error.code : 'unknown')
 const same = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b)
 
 const invalidCode = () => new HttpError(400, 'auth_code_invalid', 'That code or link is wrong, used or expired. Check the newest email, or ask for a new code.')
 const tooManyTries = () => new HttpError(400, 'auth_too_many_tries', 'Too many wrong codes. Open the link in the email, or ask for a new code.')
 const unauthenticated = () => new HttpError(401, 'unauthenticated', 'Sign in to continue.')
 
-type SignInRow = { id: string; code_hash: Buffer; tries: number; expires_at: Date; closed_at: Date | null; app: string | null; next: string | null }
+type SignInRow = { id: string; email: string; session_seed: Buffer | null; code_hash: Buffer; tries: number; expires_at: Date; closed_at: Date | null; app: string | null; next: string | null }
 
 function retryAfter(times: Date[], limits: typeof EMAIL_LIMITS, now: number): number {
   let wait = 0
@@ -290,7 +292,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     }
     const open = () => db.tx(tx => openSignIn(tx, address, signInId))
     await open().catch((error: unknown) => {
-      log.warn('identity.open_repeated', { signInId, reason: error instanceof Error && 'code' in error ? error.code : 'unknown' })
+      log.warn('identity.open_repeated', { signInId, reason: reasonOf(error) })
       return open()
     })
     log.info('identity.sign_in_sent', { signInId })
@@ -319,31 +321,45 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     const held = rule === 'anywhere' ? null : readSessionToken(c)
     const body = verifyBody.parse(await c.req.json())
     const now = clock.now()
+    const page = body.pageSecret ?? null
     const outcome = await db.tx(async tx => {
-      let row: (SignInRow & { email: string }) | undefined
-      if ('token' in body) {
-        row = (await tx.query<SignInRow & { email: string }>(`select * from identity_sign_ins where token_hash = $1 for update`, [sha256(body.token)])).rows[0]
-        if (!row || row.closed_at || row.expires_at <= now) return { error: 'invalid' as const }
-      } else {
-        row = (await tx.query<SignInRow & { email: string }>(`select * from identity_sign_ins where email = $1 and closed_at is null order by created_at desc limit 1 for update`, [body.email])).rows[0]
-        if (!row || row.expires_at <= now) return { error: 'invalid' as const }
-        if (row.tries >= MAX_CODE_TRIES) return { error: 'tries' as const }
+      const byLink = 'token' in body
+      const row = (await tx.query<SignInRow>(
+        `select * from identity_sign_ins where ${byLink ? 'token_hash' : 'email'} = $1
+         and (closed_at is null or (closed_reason = 'used' and page_hash = $2 and closed_at > $3))
+         order by closed_at is null, created_at desc limit 1 for update`,
+        [byLink ? sha256(body.token) : body.email, page && sha256(page), new Date(now.getTime() - PAGE_REPEATS_MS)],
+      )).rows[0]
+      if (!row) return { error: 'invalid' as const }
+      const isRepeat = row.closed_at !== null
+      if (!isRepeat && row.expires_at <= now) return { error: 'invalid' as const }
+      if (!byLink) {
+        if (!isRepeat && row.tries >= MAX_CODE_TRIES) return { error: 'tries' as const }
         const code = body.code.trim()
         if (!/^\d{6}$/.test(code)) return { error: 'invalid' as const }
         if (!same(codeHash(row.id, code), row.code_hash)) {
+          if (isRepeat) return { error: 'invalid' as const }
           const tries = row.tries + 1
           await tx.query(`update identity_sign_ins set tries = $2 where id = $1`, [row.id, tries])
           return { error: tries >= MAX_CODE_TRIES ? ('tries' as const) : ('invalid' as const) }
         }
       }
-      await tx.query(`update identity_sign_ins set closed_at = $2, closed_reason = 'used' where id = $1`, [row.id, now])
+      const goal = handover.goal(row.app ?? undefined, row.next ?? undefined)
+      if (isRepeat) {
+        if (!page || !row.session_seed) return { error: 'invalid' as const }
+        const token = sessionKey(row.session_seed, page)
+        const account = toAccount((await tx.query<AccountRow>(`${accountSelect} where a.email = $1 and exists (select 1 from identity_sessions s where s.account_id = a.id and s.token_hash = $2 and s.expires_at > $3)`, [row.email, sha256(token), now])).rows[0])
+        return account ? { account, token, ended: [], signInId: row.id, goal, isRepeat } : { error: 'invalid' as const }
+      }
+      const seed = page && randomBytes(32)
+      await tx.query(`update identity_sign_ins set closed_at = $2, closed_reason = 'used', page_hash = $3, session_seed = $4 where id = $1`, [row.id, now, page && sha256(page), seed])
       await tx.query(`insert into identity_accounts (id, email, created_at) values ($1, $2, $3) on conflict (email) do nothing`, [newId('acct', now.getTime()), row.email, now])
       const account = toAccount((await tx.query<AccountRow>(`${accountSelect} where a.email = $1`, [row.email])).rows[0])
       if (!account) throw new Error('The account was not saved.')
       const ended = held ? await endLinkedSessions(tx, sha256(held), null) : []
       if (rule !== 'anywhere') ended.push(...(await endMarkedFamilies(tx, readEveryFamilyMark(c))))
-      const token = await openSession(tx, account.id, now, { signedInAt: now, signedInOrigin: handover.reachedAt(c) }, { browser: browserName(c.req.header('user-agent')) })
-      return { account, token, ended, signInId: row.id, goal: handover.goal(row.app ?? undefined, row.next ?? undefined) }
+      const token = await openSession(tx, account.id, now, { signedInAt: now, signedInOrigin: handover.reachedAt(c) }, { browser: browserName(c.req.header('user-agent')) }, page && seed ? sessionKey(seed, page) : newToken())
+      return { account, token, ended, signInId: row.id, goal, isRepeat }
     })
     if ('error' in outcome) {
       log.info('identity.verify_refused', { reason: outcome.error, method: 'token' in body ? 'link' : 'code' })
@@ -352,7 +368,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     forget(outcome.ended)
     setSessionCookie(c, outcome.token)
     if (rule !== 'anywhere') setFamilyTag(c, platform.config.siteOrigin, outcome.token)
-    log.info('identity.signed_in', { accountId: outcome.account.id, signInId: outcome.signInId, method: 'token' in body ? 'link' : 'code' })
+    log.info(outcome.isRepeat ? 'identity.sign_in_repeated' : 'identity.signed_in', { accountId: outcome.account.id, signInId: outcome.signInId, method: 'token' in body ? 'link' : 'code' })
     const answer = sessionBody(outcome.account)
     return c.json(outcome.goal ? { ...answer, onward: onward(outcome.goal) } : answer)
   }
@@ -540,6 +556,10 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   }
 
   type AccountRow = { id: AccountId; email: string; slug: string | null; name: string | null }
+  const forgetPages = () => db.query(`update identity_sign_ins set page_hash = null, session_seed = null where page_hash is not null and closed_at <= $1`, [new Date(clock.now().getTime() - PAGE_REPEATS_MS)])
+    .catch((error: unknown) => log.warn('identity.forget_pages_failed', { reason: reasonOf(error) }))
+  platform.every(PAGE_FORGET_EVERY_MS, forgetPages)
+
   const accountSelect = `select a.id, a.email, w.slug, w.name from identity_accounts a left join identity_workspaces w on w.account_id = a.id`
   const toAccount = (row: AccountRow | undefined): Account | null =>
     row ? { id: row.id, email: row.email, workspace: row.slug !== null && row.name !== null ? { slug: row.slug, name: row.name } : null } : null

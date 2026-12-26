@@ -1,0 +1,7 @@
+metadata:
+  purpose: Who has a document, as a list, and that list once the document is passed on, written once for the screens and for sync.
+layer: platform
+public: [access.ts]
+dependencies:
+  - shared
+max_public_names: 2

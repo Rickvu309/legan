@@ -48,6 +48,9 @@ export const stillThere = async (tx: Tx, inboundId: string): Promise<boolean> =>
 export const wasClosed = async (q: Queryable, key: string): Promise<boolean> =>
   (await q.query("select 1 from channels_sends where key in ($1, $1 || ':0') and payload ? 'closed'", [key])).rowCount > 0
 
+export const wentInPart = async (q: Queryable, accountId: string, key: string): Promise<boolean> =>
+  (await q.query<{ part: boolean | null }>("select bool_and(payload ? 'more') as part from channels_sends where account_id = $1 and starts_with(key, $2 || ':') and regexp_replace(key, '(:[0-9]+)+$', '') = $2", [accountId, key])).rows[0]?.part === true
+
 export const lockRawFile = (tx: Tx, key: string) => tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [key])
 
 export type Stored = { id: InboundId; stored: boolean; status: InboundStatus; reason: Decision['reason'] }

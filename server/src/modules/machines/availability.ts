@@ -81,6 +81,7 @@ export function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
   if (agent.problem === 'outdated' || tooOld) return onAccount('agent_outdated', `${label} on ${computer.name} is too old to build. Update it there.`)
   if (agent.problem === 'signed_out') return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run ${LEGAN} account login ${id} there.`)
   if (agent.problem === 'own_folder') return onAccount('account_folder', `${label} on ${computer.name} keeps its settings in a folder that also holds other files, so Legan doesn’t use it there. Settings, Computers says which folder to change.`)
+  if (agent.problem === 'codex_folder') return onAccount('computer_folder', `Legan’s own folder on ${computer.name} is in a system folder that Codex can always read, so Legan starts no work with Codex there. Use Claude Code, or give Legan another folder. Settings, Computers says how.`)
   if (agent.problem || (id === 'codex' && computer.commands === false)) return onAccount('sandbox_unavailable', `${computer.name} can’t start its sandbox, so builds can’t use its ${label} account.`)
   return null
 }
