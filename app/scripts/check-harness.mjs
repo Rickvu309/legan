@@ -34,7 +34,10 @@ const productFiles = all.filter(f => under(f, pagesDir) || under(f, shellDir))
 const productCss = productFiles.filter(f => f.endsWith('.css'))
 const productCode = productFiles.filter(f => /\.[jt]sx?$/.test(f))
 
+const uncommented = new Map()
 function stripJsComments(src) {
+  if (!src.includes('//') && !src.includes('/*')) return src
+  if (uncommented.has(src)) return uncommented.get(src)
   let out = '', i = 0, quote = null
   while (i < src.length) {
     const c = src[i], n = src[i + 1]
@@ -49,6 +52,7 @@ function stripJsComments(src) {
     if (c === '"' || c === "'" || c === '`') quote = c
     out += c; i++
   }
+  uncommented.set(src, out)
   return out
 }
 const stripCssComments = src => src.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
@@ -109,6 +113,7 @@ rule('brand/no-linear-blue', 'error', "Linear's indigo is Linear's brand. Legan'
 rule('brand/no-workbench-copy', 'error', 'Legan calls the agent space Work. "Workbench" stays only in routes, icon names, file names and the Linear mapping docs.', report => {
   for (const f of [...dsCode, ...pageCode, ...appChromeCode]) {
     const code = stripJsComments(read(f))
+    if (!code.includes('Workbench')) continue
     for (const frag of copyFragments(code)) {
       if (!/\bWorkbench\b/.test(frag.text)) continue
       if (frag.kind === 'string' && /^[./@]|\.[jt]sx?$|^\/|^[a-z][\w-]*$/.test(frag.text)) continue

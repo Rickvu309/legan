@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util'
 import { fakeBackend } from '../test/fake-backend.mjs'
 import { sandboxState } from '../sandbox.mjs'
 import { fakeAgent, fakeClaude } from '../test/fake-agents.mjs'
+import { onlyInCi } from '../test/real-processes.mjs'
 import { buildInstall } from './build.mjs'
 import { faultLines } from './codex-turn.mjs'
 
@@ -534,4 +535,7 @@ async function main() {
   }
 }
 
-if (import.meta.main) await main()
+if (import.meta.main) {
+  onlyInCi('The install check')
+  await main()
+}

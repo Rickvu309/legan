@@ -159,6 +159,48 @@ export const SettingsNewLabelGroup: Story = {
 }
 export const SettingsTemplates: Story = { ...page('/settings/templates'), name: 'Templates' }
 export const SettingsDocumentTemplate: Story = { ...page('/settings/templates/cong-van'), name: 'Document template' }
+export const SettingsDocumentTemplateChangedMeanwhile: Story = {
+  ...page('/settings/templates/cong-van'),
+  name: 'Document template, changed by someone else while open',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const stored = () => getState().documentTemplates.find(t => t.id === 'cong-van')!
+    const opened = stored()
+    const name = await c.findByRole('textbox', { name: 'Name' })
+    await userEvent.clear(name)
+    await userEvent.type(name, 'Mine')
+    await userEvent.clear(c.getByRole('textbox', { name: 'Field 1 name' }))
+    await userEvent.type(c.getByRole('textbox', { name: 'Field 1 name' }), 'My field')
+    const theirField = { id: 'their-field', label: 'Their field', required: true }
+    const theirs = { summary: 'Their description', format: { ...opened.format, size: 17 }, fields: [...opened.fields!, theirField], blocks: [{ id: 'theirs', type: 'p' as const, text: 'Their outline' }] }
+    update(s => ({ documentTemplates: s.documentTemplates.map(t => (t.id === opened.id ? { ...t, ...theirs } : t)) }))
+    await userEvent.click(c.getByRole('button', { name: 'Save template' }))
+    await waitFor(() => expect(stored().name).toBe('Mine'))
+    const [first, ...others] = opened.fields!
+    await expect(stored()).toEqual({ ...opened, ...theirs, name: 'Mine', fields: [{ ...first, label: 'My field' }, ...others, theirField] })
+  },
+}
+export const SettingsMemberChangedMeanwhile: Story = {
+  ...page('/settings/members'),
+  name: 'Member access, changed by someone else while open',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const { people, teams, session } = getState()
+    const person = people.find(p => p.role === 'Member' && p.id !== session.me)!
+    const [mine, theirs] = teams.filter(t => !t.archived && t.lead !== person.id && !t.members.includes(person.id))
+    const team = (id: string) => getState().teams.find(t => t.id === id)!
+    navigate(`/settings/members/${person.id}`)
+    await userEvent.click(await c.findByRole('switch', { name: `Member of ${mine!.name}` }))
+    update(s => ({
+      people: s.people.map(p => (p.id === person.id ? { ...p, role: 'Admin' as const } : p)),
+      teams: s.teams.map(t => (t.id === theirs!.id ? { ...t, members: [...t.members, person.id] } : t)),
+    }))
+    await userEvent.click(c.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(team(mine!.id).members).toContain(person.id))
+    await expect(team(theirs!.id).members).toContain(person.id)
+    await expect(getState().people.find(p => p.id === person.id)!.role).toBe('Admin')
+  },
+}
 export const SettingsImport: Story = { ...page('/settings/import'), name: 'Import' }
 export const SettingsBilling: Story = { ...page('/settings/billing'), name: 'Billing' }
 export const SettingsTemplatesEmpty: Story = { ...page('/settings/templates', { fresh: true }), name: 'No templates' }

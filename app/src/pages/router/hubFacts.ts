@@ -126,8 +126,9 @@ function windowsRow(row: Omit<CallerRow, 'mark' | 'line' | 'actions'>, caller: H
 function rowOf(computer: Known, hub: Hub, view: HubView, hubs: readonly Hub[], computers: readonly Known[], now: Date): CallerRow {
   const caller = hub.callers.find(one => one.machine === computer.id)
   const row = { machine: computer.id, name: computer.name, join: caller?.join ?? null }
+  const hubName = computer.id !== hub.machine && computer.name === view.name ? `${view.name} (the hub)` : view.name
   if (isWindows(computer)) return windowsRow(row, caller)
-  if (caller?.refusal) return { ...row, mark: { tone: 'error', label: 'Refused' }, line: refusalText(caller.refusal, computer.name, view.name), actions: caller.state === 'joined' ? ['again', 'stop'] : ['again'] }
+  if (caller?.refusal) return { ...row, mark: { tone: 'error', label: 'Refused' }, line: refusalText(caller.refusal, computer.name, hubName), actions: caller.state === 'joined' ? ['again', 'stop'] : ['again'] }
   if (caller?.state === 'joined') return { ...row, mark: { tone: view.state === 'online' ? 'review' : 'neutral', label: 'Uses this hub' }, line: usedText(caller.lastUsedAt, now), actions: ['stop'] }
   if (caller?.state === 'asked' || caller?.state === 'offered') return { ...row, mark: { tone: 'pending', label: 'Joining…' }, line: waitText(caller, computer, view), actions: ['cancel'] }
   const other = hubs.find(one => one.machine !== hub.machine && one.callers.some(({ machine, refusal, state }) => machine === computer.id && !refusal && state !== 'refused'))

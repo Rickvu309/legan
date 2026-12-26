@@ -1,0 +1,7 @@
+metadata:
+  purpose: What work that hasn't started yet waits for, read in one place and said in the same words by every page that shows a job.
+layer: platform
+public: [waiting.ts]
+dependencies:
+  - app/src/lib
+max_public_names: 5
