@@ -626,47 +626,47 @@ for (const [collection, replay] of [['projects', true], ['issues', true], ['issu
   })
 }
 
-for (const replay of [true, false]) test(`${replay ? 'issue replay keeps' : 'live issue changes keep'} order and untouched rows, including multiple events in the same turn`, async () => {
+for (const [collection, replay] of [['issues', true], ['issues', false], ['documents', true], ['documents', false]] as const) test(`${collection} ${replay ? 'replay keeps' : 'live changes keep'} order and untouched rows, including multiple events in the same turn`, async () => {
   const server = fakeServer()
   let orderReads = 0
   server.mutate([
-    { mutationId: 'a', op: 'put', collection: 'issues', id: 'a', data: { id: 'a', title: 'First' } },
-    { mutationId: 'b', op: 'put', collection: 'issues', id: 'b', data: { id: 'b', title: 'Second' } },
-    { mutationId: 'order', op: 'put', collection: 'storeOrder', id: 'issues', data: { get ids() { orderReads++; return ['b', 'a'] } } },
+    { mutationId: 'a', op: 'put', collection, id: 'a', data: { id: 'a', title: 'First' } },
+    { mutationId: 'b', op: 'put', collection, id: 'b', data: { id: 'b', title: 'Second' } },
+    { mutationId: 'order', op: 'put', collection: 'storeOrder', id: collection, data: { get ids() { orderReads++; return ['b', 'a'] } } },
   ])
   const EventSource = heldReady(server)
   EventSource.hold = replay
   const { client, store } = open({ ...server, EventSource }, fakeStore(base()), { defaults: () => ({}) })
   await client.start()
   assert.equal(client.status, replay ? 'connecting' : 'live')
-  const original = store.getState().issues
+  const original = store.getState()[collection]
   const initialReads = orderReads
-  const patch = (id: string, title: string): Sent => ({ mutationId: title, op: 'patch', collection: 'issues', id, data: { title } })
-  const reached = client.reached('issues', 'a', 2)
+  const patch = (id: string, title: string): Sent => ({ mutationId: title, op: 'patch', collection, id, data: { title } })
+  const reached = client.reached(collection, 'a', 2)
   server.mutate([patch('a', 'A')])
   await reached
   assert.equal(orderReads, initialReads)
-  const edited = store.getState().issues
+  const edited = store.getState()[collection]
   assert.equal(original[1]?.title, 'First')
   assert.equal(edited[0], original[0])
   assert.equal(edited[1]?.title, 'A')
   server.mutate([{ ...patch('a', 'A'), mutationId: 'same' }])
   await tick()
-  assert.equal(store.getState().issues, edited)
+  assert.equal(store.getState()[collection], edited)
   server.mutate([patch('b', 'B'), patch('a', 'A2')])
   await tick()
-  assert.deepEqual(store.getState().issues.map(issue => issue.title), ['B', 'A2'])
-  server.mutate([patch('a', 'A3'), { mutationId: 'again', op: 'put', collection: 'storeOrder', id: 'issues', data: { ids: ['a', 'b', 'a'] } }])
+  assert.deepEqual(store.getState()[collection].map(row => row.title), ['B', 'A2'])
+  server.mutate([patch('a', 'A3'), { mutationId: 'again', op: 'put', collection: 'storeOrder', id: collection, data: { ids: ['a', 'b', 'a'] } }])
   await tick()
   server.mutate([patch('a', 'A4')])
   await tick()
-  assert.deepEqual(store.getState().issues.map(issue => issue.title), ['A4', 'B', 'A4'])
-  server.mutate([{ mutationId: 'missing', op: 'put', collection: 'issues', id: 'b', data: { title: 'Without id' } }])
+  assert.deepEqual(store.getState()[collection].map(row => row.title), ['A4', 'B', 'A4'])
+  server.mutate([{ mutationId: 'missing', op: 'put', collection, id: 'b', data: { title: 'Without id' } }])
   await tick()
-  assert.deepEqual(store.getState().issues[1], { id: 'b', title: 'Without id' })
-  server.mutate([{ mutationId: 'wrong', op: 'put', collection: 'issues', id: 'b', data: { id: 'other', title: 'Mismatched' } }])
+  assert.deepEqual(store.getState()[collection][1], { id: 'b', title: 'Without id' })
+  server.mutate([{ mutationId: 'wrong', op: 'put', collection, id: 'b', data: { id: 'other', title: 'Mismatched' } }])
   await tick()
-  assert.equal(store.getState().issues[1]?.id, 'other')
+  assert.equal(store.getState()[collection][1]?.id, 'other')
   assert.equal(client.cursor, 12)
   assert.equal(server.calls.mutations.length, 0)
   client.stop()
@@ -683,6 +683,9 @@ test('a live issue change preserves a pending edit and held document text', asyn
   store.update(s => ({ issues: s.issues.map(i => ({ ...i, pinned: true })), documents: [{ id: 'd', body: ['Typing'] }] }))
   server.mutate([{ mutationId: 'other', op: 'patch', collection: 'issues', id: 'a', data: { title: 'New' } }])
   await tick()
+  server.mutate([{ mutationId: 'rename', op: 'patch', collection: 'documents', id: 'd', data: { title: 'Renamed' } }])
+  await tick()
+  assert.deepEqual(store.getState().documents, [{ id: 'd', title: 'Renamed', body: ['Typing'] }])
   assert.equal(client.pendingCount(), 1)
   assert.equal(store.getState().issues[0]?.pinned, true)
   assert.equal(store.getState().issues[0]?.title, 'New')
