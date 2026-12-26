@@ -3,11 +3,11 @@ import type { Block } from '../../../../../shared/index.ts'
 import { Button, Crumbs, EmptyState, Panel, Textarea, toast } from '../../../design-system/index.ts'
 import { FACTORY_START } from '../frame/paths.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
-import { useStore } from '../../../lib/store.ts'
 import { Editor } from '../../workspace/documents/index.ts'
 import '../../issue/issue.css'
 import { nowISO } from './clock.ts'
 import { KINDS, listPath, recordPath, type DraftCollection, type RecordKind } from './kinds.ts'
+import { useArriving } from './useArriving.ts'
 import { editRecord } from './useEdits.ts'
 import './kit.css'
 
@@ -94,19 +94,17 @@ export function Section({ title, count, action, children }: { title: string; cou
   )
 }
 
-export function RefRow({ kind, record, mark, end }: { kind: RecordKind; record: { key: string; title: string }; mark?: ReactNode; end?: ReactNode }) {
+export function RefRow({ kind, record, mark, end, onClick }: { kind: RecordKind; record: { key: string; title: string }; mark?: ReactNode; end?: ReactNode; onClick?: () => void }) {
   return (
-    <a className="fac-ref" href={hrefTo(recordPath(kind, record.key))}>
+    <a className="fac-ref" href={hrefTo(recordPath(kind, record.key))} onClick={onClick}>
       {mark}<span className="type-id fac-ref-id">{record.key}</span><span className="fac-ref-title">{record.title}</span>{end && <span className="fac-ref-end">{end}</span>}
     </a>
   )
 }
 
-const ARRIVING = new Set(['starting', 'connecting'])
-
 export function RecordNotFound({ kind, id }: { kind: RecordKind; id: string }) {
   const { name } = KINDS[kind]
-  const arriving = useStore(s => ARRIVING.has(s.remote?.status ?? 'live'))
+  const arriving = useArriving()
   if (arriving) return <Panel title="" aria-busy="true" />
   return (
     <Panel title={<Crumbs items={[{ label: 'Factory', to: FACTORY_START }, { label: 'Not found' }]} />}>

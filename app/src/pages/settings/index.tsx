@@ -16,12 +16,13 @@ import { Labels, openLabel } from './labels.tsx'
 import { Templates, EditTemplate } from './templates.tsx'
 import { Connections, Gmail } from './connections.tsx'
 import { Agents, AgentSetup } from './agents.tsx'
-import { ComputerRows, ComputerSettings, ModelsAndPermissions } from './computers.tsx'
+import { ComputerRows, ComputerSettings, ComputerState, ModelsAndPermissions } from './computers.tsx'
 import { MySources } from './mySources.tsx'
 import { WhatGoesWhere } from './whatGoesWhere.tsx'
 import { OneComputer } from './oneComputer.tsx'
 import { ComputersPlace } from './computerFacts.ts'
 import { openAddComputer } from './addComputer.tsx'
+import { Readable } from './readable.tsx'
 import { Email, Telegram } from './channelPages.tsx'
 import { channelPath, movedChannel } from './moved.ts'
 import { FeedingChannels } from './remoteChannelPages.tsx'
@@ -44,6 +45,7 @@ actions.Computers = ({ at, id }) => {
   const Part = at.part ? PARTS[at.part] : ComputerSettings
   return <ComputersPlace value={at}>{id ? <OneComputer id={id} /> : <Part />}</ComputersPlace>
 }
+actions.ComputerState = ({ computer }) => <Readable computer={computer} instead={null}><ComputerState computer={computer} /></Readable>
 actions.FeedingChannels = FeedingChannels
 
 let lastApp: string | null = null

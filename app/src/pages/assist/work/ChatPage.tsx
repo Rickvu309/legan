@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import type { AgentChat, ChatMessage } from '../../../../../shared/index.ts'
-import { ActionMenu, Icon, ModelLogo, Panel, WorkSpinner, toast, useHotkey, useToastClearance } from '../../../design-system/index.ts'
+import { ActionMenu, Icon, ModelLogo, Panel, WorkSpinner, toast, useArrived, useHotkey, useToastClearance } from '../../../design-system/index.ts'
 import { getRoute, hrefTo, navigate } from '../../../lib/router.ts'
 import { productOf } from '../../../lib/places/places.ts'
 import { getState } from '../../../lib/store.ts'
@@ -13,6 +13,11 @@ import { itemFor } from '../workList.ts'
 import { openRename, workItemMenu } from './rowMenu.tsx'
 import { markUnread } from './triage.ts'
 import './session-page.css'
+
+function ChatThread(props: Omit<Parameters<typeof Thread>[0], 'arrived'>) {
+  const arrived = useArrived(props.messages.map(m => m.id))
+  return <Thread {...props} arrived={arrived} />
+}
 
 export function ChatPage({ run }: { run: AgentChat }) {
   const text = run.draft || ''
@@ -64,7 +69,7 @@ export function ChatPage({ run }: { run: AgentChat }) {
       navigate('/workbench/' + id)
       toast('Chat branched')
     }
-    return <Thread key={workspace} follow={false} messages={run.messages} stream={conv.stream} stamp={stampOf(run.createdAt, now)}
+    return <ChatThread key={workspace} follow={false} messages={run.messages} stream={conv.stream} stamp={stampOf(run.createdAt, now)}
       onTask={(prompt, issue) => startTask(prompt, issue, runRef.current)} onEdit={m => focusReply(m.text)} onReply={() => focusReply()} onBranch={branch} />
   }, [run.messages, run.createdAt, conv.stream, now, workspace])
   useHotkey('shift+r', () => openRename(run.id))

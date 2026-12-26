@@ -20,7 +20,7 @@ import { saveDraft } from './drafts.ts'
 import { SessionActivities, SessionBody } from './SessionView.tsx'
 import { openAgentPanel } from './AgentPanel.tsx'
 import { applyEvent } from '../../lib/agent/agentSession.ts'
-import { expectMotion, expectNoReplay } from '../../design-system/testing/motion.ts'
+import { expectMotion, expectNoEntranceOnLoad, expectNoReplay, watchEntrances } from '../../design-system/testing/motion.ts'
 
 const leadLine = (text: string | RegExp) => (_: string, el: Element | null) => !!el?.classList?.contains('ws-review-lead-wide') && (typeof text === 'string' ? el!.textContent === text : text.test(el!.textContent))
 const leadState = (lead: HTMLElement) => {
@@ -218,6 +218,16 @@ const holdStop = (behave: typeof transport.stop) => () => {
   transport.stop = behave
   return () => { transport.stop = real }
 }
+let folder: Awaited<ReturnType<typeof transport.files>> = []
+let folderReads = 0
+const holdFolder = (...names: string[]) => () => {
+  const real = transport.files
+  folder = names.map(folderFile)
+  folderReads = 0
+  transport.files = async () => { folderReads++; return folder }
+  return () => { transport.files = real }
+}
+const folderFile = (name: string) => ({ name, size: 2048, modified: STORY_NOW })
 const cssName = (a: Animation) => (a as CSSAnimation).animationName
 const thread = (canvasElement: HTMLElement) => canvasElement.querySelector<HTMLElement>('.as-sess-scroll')!
 const runStatus = (scope: Canvas) => {
@@ -259,6 +269,48 @@ export const SessionRunning: Story = {
     await expect(shimmer).toHaveTextContent(said)
     await userEvent.click(stop)
     await expect(getState().agentSessions.find(s => s.id === 'story-theme')!.runs.at(-1)!.state).toBe('running')
+  },
+}
+
+export const SessionOpenedWithFiles: Story = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }),
+  name: 'Session opened with files moves nothing',
+  beforeEach: holdFolder('Land rights memo.md'),
+  play: async ({ canvasElement }) => {
+    const files = await waitFor(() => {
+      const found = canvasElement.querySelector('.as-ses-col > .ses-files')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    await expectNoEntranceOnLoad(files)
+  },
+}
+
+export const SessionFirstFileArrives: Story = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, live: true }) }),
+  name: 'Session’s first file slides in once',
+  beforeEach: holdFolder(),
+  play: async ({ canvasElement }) => {
+    const column = await waitFor(() => {
+      const found = canvasElement.querySelector('.as-ses-col')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    await waitFor(() => expect(folderReads).toBeGreaterThan(0))
+    await new Promise(ok => setTimeout(ok, 100))
+    expect(column.querySelector('.ses-files')).toBeNull()
+    const watch = watchEntrances(column)
+    const sections = () => watch.entered.filter(el => el.matches('.ses-files'))
+    folder = [folderFile('Land rights memo.md')]
+    pushStep(3, 'Read Open documents.md', '42 lines')
+    await waitFor(() => expect(sections()).toHaveLength(1))
+    const files = column.querySelector('.ses-files')!
+    folder = [...folder, folderFile('Open documents.md')]
+    pushStep(4, 'Searched files for “land rent”', 'data-room/**/*.pdf')
+    await waitFor(() => expect(files).toHaveTextContent('Open documents.md'))
+    await new Promise(ok => setTimeout(ok, 250))
+    watch.stop()
+    expect(sections()).toEqual([files])
   },
 }
 
@@ -1594,11 +1646,11 @@ export const SessionDroppedModel: Story = {
 const LONG_TITLE = 'Quarterly review of the riverside kiosk launch with every supplier price, the cup count per day and the plan for the second site'
 const LEGAN_WORKING = 'Legan is working on this. Changes show when it finishes.'
 
-type DocSession = { docs?: string[]; live?: boolean; view?: AppState['documentView'] | null; long?: boolean; issue?: string | null }
+type DocSession = { docs?: string[]; live?: boolean; view?: AppState['documentView'] | null; long?: boolean | string; issue?: string | null }
 
 function docSession({ docs = ['doc-run-1'], live = false, view = null, long = false, issue = null }: DocSession = {}) {
   addServerDocuments()
-  if (long) update(s => ({ documents: [{ ...s.documents.find(d => d.id === 'doc-run-1')!, id: 'doc-run-long', title: LONG_TITLE }, ...s.documents] }))
+  if (long) update(s => ({ documents: [{ ...s.documents.find(d => d.id === 'doc-run-1')!, id: 'doc-run-long', title: typeof long === 'string' ? long : LONG_TITLE }, ...s.documents] }))
   const to = codeSession({ runs: 2, live, issue })
   update(s => ({
     ...(view && { documentView: view }),
@@ -1857,6 +1909,34 @@ export const SessionCardReplacedAt320: Story = {
     for (const [top, first] of starts) {
       await expect(Math.abs(first.left - start), `the line at ${top} in "${first.text}" starts level with the title, with no separator before it`).toBeLessThanOrEqual(1)
     }
+  },
+}
+
+const WHOLE_TITLE = 'Biên bản cuộc họp đánh giá tiến độ mở quầy bên sông, KẾ HOẠCH SỬA CHỮA VÀ BẢO TRÌ, every supplier price, the cup count per day, the opening hours of each season and the plan for the second site, with riverside_kiosk_supplier_prices_and_opening_hours_for_every_season_final_version attached for the whole team to read before Friday'
+const wholeTitle = async (card: HTMLElement) => {
+  const title = card.querySelector<HTMLElement>('.ses-doc-title')!
+  await expect(title.textContent).toBe(WHOLE_TITLE)
+  const box = title.getBoundingClientRect()
+  const lines = textLines(title)
+  await expect(new Set(lines.map(line => Math.round(line.top))).size, 'the title takes more than two lines').toBeGreaterThan(2)
+  for (const line of lines) {
+    await expect(line.bottom, 'every line of the title shows').toBeLessThanOrEqual(box.bottom + 1)
+    await expect(line.right, 'every line of the title ends inside it').toBeLessThanOrEqual(box.right + 1)
+  }
+  await expect(box.bottom, 'the title ends above the line under it').toBeLessThanOrEqual(card.querySelector<HTMLElement>('.ses-doc-line')!.getBoundingClientRect().top)
+  await expect(card.scrollWidth, 'nothing in the card is wider than the card').toBeLessThanOrEqual(card.clientWidth)
+}
+
+export const SessionCardLongTitle = docStory('Session card shows a very long title whole', { docs: ['doc-run-long'], long: WHOLE_TITLE }, async ({ canvasElement }) => {
+  await wholeTitle(await within(canvasElement).findByRole('article', { name: /^Biên bản cuộc họp.*Version 1/ }))
+})
+
+export const SessionCardLongTitleAt390: Story = {
+  ...inFrame('pages--session-card-long-title', 390, 'Session card with a very long title at 390px'),
+  name: 'Session card at 390px shows a very long title whole',
+  play: async ({ canvasElement }) => {
+    const { doc }: { doc: Document } = await frameReady(canvasElement, 'pages--session-card-long-title', (found: Document) => found.querySelector('.ses-doc.is-result .ses-doc-title'))
+    await wholeTitle(doc.querySelector<HTMLElement>('.ses-doc.is-result')!)
   },
 }
 
