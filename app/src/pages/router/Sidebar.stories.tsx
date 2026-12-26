@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { Computer, Hub } from '../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
+import { expectedErrors } from '../../design-system/testing/errors.ts'
 import { productOf } from '../../lib/places/places.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { update } from '../../lib/store.ts'
@@ -15,6 +16,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 
+const OFFICE = productOf('/workspace')!.name
 const ago = (minutes: number) => new Date(Date.parse(STORY_NOW) - minutes * 60_000).toISOString()
 const computer = (id: string, name: string, more: Partial<Computer> = {}): Computer => ({
   id, name, os: 'macOS 16.2', status: 'online', lastSeenAt: ago(0), detailsOld: false, pausedAt: null, commands: true, proxy: null, runnerVersion: '0.3.0', updateAvailable: false,
@@ -59,10 +61,10 @@ export const SidebarOneOffline: Story = {
     const side = await sidebar(canvasElement)
     await waitFor(() => expect(rows(side)).toEqual(['Home', 'My computers', 'Desktop Online', 'Laptop Online', 'Studio Offline', 'Add computer', 'Models and permissions']))
     await expect(canvasElement.querySelector('.rail'), 'no icon strip').toBeNull()
-    await expect(side.getByRole('link', { name: 'Task' })).toBeVisible()
+    await expect(side.getByRole('link', { name: OFFICE })).toBeVisible()
     await expect(side.getByRole('button', { name: /^Account: / })).toBeVisible()
     await expect(side.getByRole('button', { name: 'Help' })).toBeVisible()
-    await userEvent.click(side.getByRole('link', { name: 'Task' }))
+    await userEvent.click(side.getByRole('link', { name: OFFICE }))
     await waitFor(() => expect(canvasElement.querySelector('.rail')).not.toBeNull())
   },
 }
@@ -116,7 +118,7 @@ export const SidebarStateLater: Story = {
 }
 
 export const SidebarUnreadable: Story = {
-  ...shows([{ ...LAPTOP, agents: 'none' as unknown as Computer['agents'] }, DESKTOP], { path: '/router/computer/desktop' }),
+  ...shows([{ ...LAPTOP, agents: 'none' as unknown as Computer['agents'] }, DESKTOP], { path: '/router/computer/desktop', steps: [expectedErrors] }),
   name: 'A computer Legan can’t read keeps its row, and the others their state',
   play: async ({ canvasElement }) => {
     await waitFor(async () => expect(rows(await sidebar(canvasElement)).slice(2, 4)).toEqual(['Laptop', 'Desktop Online']))
