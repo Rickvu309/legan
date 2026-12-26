@@ -270,14 +270,20 @@ export function nextPrompt(session: Pick<AgentSession, 'runs' | 'agent' | 'activ
 }
 
 export function thread(session: Pick<AgentSession, 'runs' | 'activities'>): Segment[] {
+  const byId = new Map<string, SessionRun>()
+  const quiet = new Set(session.runs)
+  for (const run of quiet) if (!byId.has(run.id)) byId.set(run.id, run)
   const segments: Segment[] = []
   for (const activity of session.activities) {
-    const run = session.runs.find(r => r.id === activity.runId) ?? null
+    const run = activity.runId === undefined ? null : byId.get(activity.runId) ?? null
     const last = segments.at(-1)
     if (last && last.run === run) last.activities.push(activity)
-    else segments.push({ run, activities: [activity] })
+    else {
+      if (run) quiet.delete(run)
+      segments.push({ run, activities: [activity] })
+    }
   }
-  for (const run of session.runs) if (!segments.some(s => s.run === run)) segments.push({ run, activities: [] })
+  for (const run of quiet) segments.push({ run, activities: [] })
   return segments
 }
 
