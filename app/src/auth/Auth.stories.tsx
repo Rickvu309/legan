@@ -416,7 +416,7 @@ export const LogInOtherTabLater: Story = {
   },
 }
 const plainEnv: SignInEnv = { ...pressedEnv, auth: { ...pressedEnv.auth, session: async () => unreached }, location: () => ({ pathname: '/login', search: '', hash: '', origin: location.origin }) }
-export const SignUp: Story = {
+export const SignUpToOffice: Story = {
   name: 'Sign up on the way to Office',
   render: () => <Login env={{ ...plainEnv, location: () => ({ ...plainEnv.location(), pathname: '/signup', search: '?app=task&next=%2Fapp%2Finbox' }) }} />,
   play: async ({ canvasElement }) => {
@@ -427,7 +427,7 @@ export const SignUp: Story = {
     await expect(c.queryByText('Last used')).toBeNull()
   },
 }
-export const SignUpDark = { ...SignUp, ...dark, name: 'Sign up on the way to Office, dark' }
+export const SignUpToOfficeDark = { ...SignUpToOffice, ...dark, name: 'Sign up on the way to Office, dark' }
 
 export const LogInLastUsed = screen('email', { lastMethod: 'email' }, 'Last used, email')
 export const LogInLastUsedDark = { ...LogInLastUsed, ...dark, name: 'Last used, email, dark' }

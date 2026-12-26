@@ -114,7 +114,7 @@ function escapeHtml(value: string): string {
 }
 
 function signInMail(to: string, code: string, link: string) {
-  const subject = 'Your Legan verification code'
+  const subject = 'Sign in to Legan'
   const expiry = 'The code and link work once and expire in 10 minutes.'
   const safety = 'Don’t share them. If you didn’t request this email, ignore it.'
   const text = [subject, '', code, '', 'Or verify your email here:', link, '', expiry, safety].join('\n')

@@ -4,6 +4,7 @@ import type { AgainProps, CodeProps, EmailProps, LinkProps, Step, StillInProps, 
 import { Button, Field, Inline, Input, LeganLogo, PrefixInput, Spinner, Stack, Text } from '../design-system/signin.ts'
 import { COPY, UNREACHABLE } from './copy.ts'
 import { shownHost } from '../lib/mode.ts'
+import { Horizon } from './Horizon.tsx'
 import './auth.css'
 
 function useFocus(focus: number | undefined, select?: boolean) {
@@ -54,7 +55,7 @@ function Help({ forget }: Pick<AuthPageProps, 'forget'>) {
 }
 
 export function AuthPage({ step, home, legal, aside, children, forget }: AuthPageProps) {
-  const logo = <LeganLogo size={48} color="currentColor" />
+  const logo = <LeganLogo size={60} color="currentColor" />
   return (
     <div className="auth">
       <main className="auth-main">
@@ -68,6 +69,7 @@ export function AuthPage({ step, home, legal, aside, children, forget }: AuthPag
         <Help forget={forget} />
         {legal && <LegalLinks />}
       </footer>
+      <Horizon />
     </div>
   )
 }
@@ -76,7 +78,7 @@ function Head({ title, lead, focus }: { title: ReactNode; lead?: ReactNode; focu
   const ref = useFocus(focus)
   return (
     <Stack gap={2} className="auth-head">
-      <Text as="h1" size="xl" weight="semibold" tone="heading" tabIndex={-1} ref={focus === undefined ? undefined : ref}>{title}</Text>
+      <Text as="h1" size="2xl" weight="semibold" tone="heading" tabIndex={-1} ref={focus === undefined ? undefined : ref}>{title}</Text>
       {lead && <Text as="p" size="md" tone="muted" className="auth-lead">{lead}</Text>}
     </Stack>
   )
