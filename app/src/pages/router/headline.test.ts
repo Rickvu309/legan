@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { AgentAccount, Computer, Hub, HubUse } from '../../../../shared/index.ts'
+import { accountsOf } from '../../lib/accounts/accounts.ts'
+import { headlineOf } from './headline.ts'
+
+const LAPTOP: Computer = {
+  id: 'laptop', name: 'Laptop', os: 'macOS', status: 'online', lastSeenAt: null, runnerVersion: null, updateAvailable: false,
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null, problem: 'signed_out' }],
+}
+const DESKTOP: Computer = { ...LAPTOP, id: 'desktop', name: 'Desktop', status: 'offline' }
+const HOME: Computer = { ...LAPTOP, id: 'home', name: 'Home' }
+const CLAUDE: AgentAccount = { id: 'a', machine: 'laptop', agent: 'claude', method: 'claude.ai', plan: null, label: '', state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }
+const HUB: Hub = {
+  id: 'desktop', machine: 'desktop', on: true, address: '', version: null, accounts: [{ id: 'k', label: 'Key', kind: 'key', form: 'anthropic', on: true }],
+  callers: [{ join: 'j', machine: 'laptop', name: 'Laptop', state: 'joined', refusal: null, lastUsedAt: null }],
+}
+const says = (hubs: Hub[], computers: Computer[], agentAccounts: AgentAccount[] = [], hubUses: HubUse[] = []) => Object.values(headlineOf(computers, agentAccounts, 0, accountsOf({ computers, agentAccounts, hubs, hubUses })))
+
+const LOST = ['The hub on Desktop doesn’t answer', 'Check that its computer is awake and the hub is on.']
+const SIGN_IN = ['Sign in on Laptop', 'Sign in to Claude Code or Codex to start work.']
+
+test('a computer that uses a hub is not asked to sign in while the hub doesn’t answer, and the heading names the hub', () => {
+  assert.deepEqual(says([HUB], [LAPTOP, DESKTOP]), LOST)
+  assert.deepEqual(says([{ ...HUB, on: false }], [LAPTOP, { ...DESKTOP, status: 'online' }]), LOST)
+  assert.deepEqual(says([HUB], [LAPTOP, HOME, DESKTOP]), LOST)
+  for (const state of ['signed_out', 'expired', 'disconnected'] as const) assert.deepEqual(says([HUB], [LAPTOP, DESKTOP], [{ ...CLAUDE, state }]), LOST)
+})
+
+test('a hub that doesn’t answer takes the heading only when it would let work start again', () => {
+  const ready: Computer = { ...LAPTOP, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }] }
+  assert.equal(says([HUB], [ready, DESKTOP], [CLAUDE])[0], 'Ready for work')
+  assert.deepEqual(says([{ ...HUB, callers: [] }], [LAPTOP, DESKTOP]), SIGN_IN)
+  assert.deepEqual(says([{ ...HUB, callers: [{ ...HUB.callers[0]!, refusal: { by: 'hub', reason: 'other_user' } }] }], [LAPTOP, DESKTOP]), SIGN_IN)
+  assert.deepEqual(says([{ ...HUB, accounts: [] }], [LAPTOP, DESKTOP]), SIGN_IN)
+  assert.equal(says([HUB], [{ ...LAPTOP, status: 'offline' }, HOME, DESKTOP])[0], 'Sign in on Home')
+  assert.equal(says([HUB], [{ ...LAPTOP, pausedAt: '2026-12-24T03:00:00.000Z' }, DESKTOP])[0], 'Laptop is paused')
+  assert.notEqual(says([HUB], [{ ...LAPTOP, agents: [{ ...LAPTOP.agents[0]!, problem: 'missing' }] }, DESKTOP])[0], LOST[0])
+})
+
+test('a hub that doesn’t answer is named beside a teammate’s hub that work can go through once it is chosen', () => {
+  const use: HubUse = { id: 'home', machine: 'home', mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }
+  assert.deepEqual(says([HUB], [LAPTOP, HOME, DESKTOP], [], [use]), [LOST[0], `${LOST[1]} Work can also go through Mira’s hub once you choose it in What goes where.`])
+  assert.deepEqual(says([HUB], [LAPTOP, HOME, DESKTOP], [], [{ ...use, state: 'silent' }]), LOST)
+})

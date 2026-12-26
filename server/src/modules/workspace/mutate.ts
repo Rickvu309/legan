@@ -76,6 +76,17 @@ function madeOverIn(m: Mutation): [string, (value: unknown) => boolean][] {
   ]
 }
 
+function keepItemMarks(items: readonly unknown[], remembered: readonly unknown[], marks: NonNullable<Policy['marks']>): readonly unknown[] | null {
+  let kept = items
+  for (const [mark, isSet] of Object.entries(marks)) {
+    const marked = new Set<unknown>(remembered.flatMap(item => (isData(item) && item['id'] !== undefined && isSet(item) ? [item['id']] : [])))
+    const isMarked = (item: unknown): item is Data => isData(item) && marked.has(item['id'])
+    kept = kept.map(item => (isMarked(item) && item[mark] === undefined ? { ...item, [mark]: true } : item))
+    if (kept.some(item => isMarked(item) && item[mark] !== true)) return null
+  }
+  return kept
+}
+
 function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | undefined, now: Date, erased: Data | null): { outcome: Outcome } | { data: Data | null } {
   const rev = row ? Number(row.rev) : 0
   const live = row !== null && !row.deleted
@@ -107,6 +118,13 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
     if (madeOver(next[field])) {
       if (current && field in current) next[field] = current[field]
     } else if (!madeOver(current?.[field]) && !sameValue(current?.[field], next[field])) return { outcome: { status: 'conflict', record: record() } }
+  }
+  if (browser && remembered) for (const [list, itemMarks] of Object.entries(rules?.listMarks ?? {})) {
+    const [items, before] = [next[list], remembered[list]]
+    if (items === before || !Array.isArray(items) || !Array.isArray(before)) continue
+    const kept = keepItemMarks(items, before, itemMarks)
+    if (!kept) return { outcome: refused('server_owned') }
+    next[list] = kept
   }
   const changed = changedKeys(current, next)
   if (browser && changedKeys(known, next).some(key => serverOwned.includes(key) && !(key in marks && next[key] === true))) return { outcome: refused('server_owned') }
@@ -216,7 +234,7 @@ async function lockAccount(q: Queryable, accountId: AccountId) {
 const without = (data: unknown, fields: readonly string[]) => (isData(data) ? Object.fromEntries(Object.entries(data).filter(([key]) => !fields.includes(key))) : data)
 
 async function madeAgain(tx: Tx, accountId: AccountId, m: Mutation, policy: Policy | undefined): Promise<{ m: Mutation; erased: Data | null }> {
-  if (!policy?.marks && !policy?.undeleted) return { m, erased: null }
+  if (!policy?.marks && !policy?.listMarks && !policy?.undeleted) return { m, erased: null }
   const last = (await readLastData(tx, accountId, m.collection, [m.id])).get(m.id) ?? null
   if (!policy.undeleted) return { m, erased: last }
   return { m: { ...m, data: without(m.data, policy.undeletedFields ?? []) as Data }, erased: { ...last, ...await policy.undeleted(tx, accountId, m.id, last ?? {}) } }
