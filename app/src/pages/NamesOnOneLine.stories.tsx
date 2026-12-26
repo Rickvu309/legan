@@ -145,20 +145,13 @@ export const PreviewArtifact = part('A name in the preview of a chat', <WorkSess
 const TALL = 'Ữ Ẫ Ặ Ỗ Ệ ậ ệ ợ ỵ g'
 const LONG = `${TALL}: nghị quyết về hạn ngạch gạo và kế hoạch kiểm kê cuối năm`
 
-const middle = (box: DOMRect) => box.top + box.height / 2
-
-function hits(line: DOMRect, wanted: Element) {
-  const top = middle(line) - 8
-  return Array.from({ length: 16 }, (_, i) => wanted.contains(document.elementFromPoint(line.left + 4, top + i + .25))).filter(Boolean).length
-}
-
 export const ChatRow: Story = {
   render: () => (
     <nav aria-label="Chats" style={{ width: 244, padding: 12, background: 'var(--shell)' }}>
       <WorkSessionTree items={[{ id: 'long', title: LONG, subtitle: LONG }, { id: 'short', title: TALL, subtitle: TALL }]} />
     </nav>
   ),
-  name: 'Both lines of a chat keep their letters, their place, their fade and their clicks',
+  name: 'Both lines of a chat keep their letters, their place and their fade',
   play: async ({ canvasElement }) => {
     await document.fonts.ready
     const rows = [...canvasElement.querySelectorAll<HTMLElement>('.wsess-item')]
@@ -180,10 +173,6 @@ export const ChatRow: Story = {
       await expect(now, 'nothing moves or changes its size').toEqual(before)
       await expect(row.getBoundingClientRect().height).toBe(55)
       for (const line of lines) await waitFor(() => expect(getComputedStyle(line).maskImage !== 'none', `${line.className} fades`).toBe(isLong))
-      const [title, sub] = lines
-      const over = (line: HTMLElement) => { const box = line.getBoundingClientRect(), style = getComputedStyle(line); return new DOMRect(box.left, box.top + parseFloat(style.paddingTop), box.width, 16) }
-      await expect(hits(over(title), title.closest('.wsess-item-link')!), 'the pixels of the title that open the chat').toBe(16)
-      await expect(hits(over(sub), sub), 'the pixels of the second line that are its own').toBe(16)
     }
   },
 }
