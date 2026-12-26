@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,6 +10,7 @@ import { test } from 'node:test'
 import { serve } from '@hono/node-server'
 import { type Module, type RunId } from '../../platform/index.ts'
 import { NO_MIGRATIONS, outboxState, testApp } from '../../platform/testing/index.ts'
+import { ENDS_WITH_TEST } from '../../platform/testing/ends-with-test.ts'
 import { files } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle } from '../machines/index.ts'
@@ -26,7 +27,7 @@ function agentScript(calls: string): string {
   return `#!${process.execPath}
 const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
-fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ cwd: process.cwd(), pid: process.pid }) + '\\n')
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ cwd: process.cwd() }) + '\\n')
 const out = m => console.log(JSON.stringify(m))
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
@@ -80,15 +81,10 @@ test('the real runner edits report.md for a document and the result lands in the
   const calls = join(dir, 'claude.calls')
   t.after(async () => {
     for (const child of children) child.kill('SIGKILL')
-    for (const line of existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : []) {
-      try {
-        process.kill((JSON.parse(line) as { pid: number }).pid, 'SIGKILL')
-      } catch {}
-    }
     await platform.close()
     if ('closeAllConnections' in server) server.closeAllConnections()
     await new Promise(resolve => server.close(resolve))
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
   if (!h) throw new Error('documents did not start')
   const handles = h
@@ -96,7 +92,7 @@ test('the real runner edits report.md for a document and the result lands in the
   const claude = join(dir, 'claude')
   writeFileSync(claude, agentScript(calls))
   chmodSync(claude, 0o755)
-  const env = { PATH: process.env['PATH'] ?? '', HOME: dir, LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
+  const env = { ...ENDS_WITH_TEST, PATH: process.env['PATH'] ?? '', HOME: dir, LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
   const cli = (args: string[]) => {
     const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     children.push(child)

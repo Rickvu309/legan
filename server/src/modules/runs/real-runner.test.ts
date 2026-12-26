@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,6 +11,7 @@ import { serve } from '@hono/node-server'
 import type { LateAnswer } from '../../../../shared/index.ts'
 import { type Module, type OutboxMessage } from '../../platform/index.ts'
 import { NO_MIGRATIONS, outboxState, testApp } from '../../platform/testing/index.ts'
+import { ENDS_WITH_TEST } from '../../platform/testing/ends-with-test.ts'
 import { files, type FilesHandle } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { machines, setPollHold, type MachinesHandle } from '../machines/index.ts'
@@ -28,7 +29,7 @@ function agentScript(calls: string): string {
 const fs = require('node:fs')
 if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
 const resume = process.argv.includes('--resume') ? process.argv[process.argv.indexOf('--resume') + 1] : null
-fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ resume, cwd: process.cwd(), pid: process.pid }) + '\\n')
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ resume, cwd: process.cwd() }) + '\\n')
 const out = m => console.log(JSON.stringify(m))
 const init = () => out({ type: 'system', subtype: 'init', session_id: resume ?? ${JSON.stringify(SESSION)}, model: 'claude-haiku-5-5' })
 const say = text => out({ type: 'assistant', message: { model: 'claude-haiku-5-5', content: [{ type: 'text', text }] } })
@@ -97,15 +98,10 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   const calls = join(dir, 'claude.calls')
   t.after(async () => {
     for (const child of children) child.kill('SIGKILL')
-    for (const line of existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n') : []) {
-      try {
-        process.kill((JSON.parse(line) as { pid: number }).pid, 'SIGKILL')
-      } catch {}
-    }
     await platform.close()
     if ('closeAllConnections' in server) server.closeAllConnections()
     await new Promise(resolve => server.close(resolve))
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
   if (!h) throw new Error('runs did not start')
   const { runs: handle, files: stored } = h
@@ -113,7 +109,7 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   const claude = join(dir, 'claude')
   writeFileSync(claude, agentScript(calls))
   chmodSync(claude, 0o755)
-  const env = { PATH: process.env['PATH'] ?? '', HOME: dir, LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
+  const env = { ...ENDS_WITH_TEST, PATH: process.env['PATH'] ?? '', HOME: dir, LEGAN_HOME: join(dir, 'home'), LEGAN_CLAUDE: claude, LEGAN_CODEX: join(dir, 'no-codex') }
   const cli = (args: string[]) => {
     const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
     children.push(child)
