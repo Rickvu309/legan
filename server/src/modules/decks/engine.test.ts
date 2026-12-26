@@ -28,6 +28,7 @@ type Sent = { open?: () => Promise<boolean>; signal?: AbortSignal }
 
 const send = async (engine: Engine, runId: string, name: string, args: Record<string, unknown> = {}, { open: still = async () => true, signal }: Sent = {}) => {
   const reply = await engine.request({
+    account: 'a',
     runId,
     request: {
       url: 'https://legan.app/tools',
@@ -46,7 +47,7 @@ const deckId = (text: string) => /deck\\":\s*\\"([\w-]+)/.exec(text)?.[1]
 
 test('a deck process that passes its memory cap is ended', async () => {
   const { engine, logs } = open({ memoryMb: 60 })
-  engine.warm('greedy')
+  engine.warm('a', 'greedy')
   for (let i = 0; i < 50 && !logs.some(log => log['reason'] === 'memory'); i++) await new Promise(resolve => setTimeout(resolve, 100))
   const ended = logs.find(log => log['reason'] === 'memory' && log['runId'] === 'greedy')
   assert.equal(ended?.['event'], 'decks.process_ended')
@@ -61,7 +62,7 @@ test('more decks than may work at once wait in line, all finish, and only the al
     const deck = deckId((await send(engine, run, 'airdesign_get_app_state')).text)
     return (await send(engine, run, 'airdesign_execute', { deck, script: `update({ target: "s:4", text: "${run}" })` })).changed
   }))
-  for (const [i, deck] of titles.entries()) assert.equal((await engine.outline(deck ?? { format: 'airdesign-1', fold: null }))[0]?.title, `run${i}`)
+  for (const [i, deck] of titles.entries()) assert.equal((await engine.outline('a', deck ?? { format: 'airdesign-1', fold: null }))[0]?.title, `run${i}`)
   const waits = logs.filter(log => log['event'] === 'decks.waiting')
   assert.ok(waits.length > 0 && waits.every(log => Number(log['waiting']) > 0))
   assert.ok(logs.filter(log => log['reason'] === 'asleep').length >= 4)
@@ -211,7 +212,7 @@ test('a run that is ended for what it asks of its painters says so in the log', 
   startsWith(t, real => (_file, args, options) => real(NAMING_WORKER, args, options))
   const { engine, logs } = open()
   t.after(() => engine.end())
-  await assert.rejects(engine.check({}), { reason: 'painter_name' })
+  await assert.rejects(engine.check('a', {}), { reason: 'painter_name' })
   assert.deepEqual(logs.map(log => log['reason']), ['painter_name'])
 })
 
@@ -255,18 +256,18 @@ test('the shared process shows, exports and edits a deck with a chart', { timeou
   const deck = deckId((await send(engine, 'chart', 'airdesign_get_app_state')).text)
   const { changed, text } = await send(engine, 'chart', 'airdesign_execute', { deck, script: 'insert({ kind: "block", block: "column", parent: insert({ kind: "slide" }), title: "", subtitle: "Orders", rows: [["May", 131], ["June", 128]], focus: "June", source: "Sales book" })' })
   assert.ok(changed, `The run’s script changes the deck: ${text.slice(0, 300)}`)
-  const { slides } = await engine.paint(changed)
+  const { slides } = await engine.paint('a', changed)
   const chart = slides.flatMap(slide => slide.charts)[0]
   const title = slides[0]?.texts[0]
   assert.ok(chart && title)
   const numbers = chart.series.map(({ name, values }) => ({ name, values: values.map(value => (value ?? 0) + 9) }))
-  const edited = await engine.edit(changed, { kind: 'chart', node: chart.node, categories: chart.categories, was: chart.series, series: numbers })
+  const edited = await engine.edit('a', changed, { kind: 'chart', node: chart.node, categories: chart.categories, was: chart.series, series: numbers })
   assert.equal(edited.status, 'saved', `A chart is changed by a script in a thread: ${edited.status === 'refused' ? edited.why : edited.status}`)
   const after = edited.status === 'saved' ? edited.deck : changed
-  assert.deepEqual((await engine.paint(after)).slides.flatMap(slide => slide.charts)[0]?.series, numbers)
-  const written = await engine.edit(after, { kind: 'text', node: title.node, was: title.text, text: 'Orders rose' })
+  assert.deepEqual((await engine.paint('a', after)).slides.flatMap(slide => slide.charts)[0]?.series, numbers)
+  const written = await engine.edit('a', after, { kind: 'text', node: title.node, was: title.text, text: 'Orders rose' })
   assert.equal(written.status, 'saved')
-  for (const kind of ['pptx', 'pdf'] as const) assert.ok((await engine.file(kind, after)).byteLength > 1000)
+  for (const kind of ['pptx', 'pdf'] as const) assert.ok((await engine.file('a', kind, after)).byteLength > 1000)
 })
 
 test('an answer without the picture that was asked for is noticed, in the engine’s own words', () => {
