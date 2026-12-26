@@ -12,6 +12,7 @@ const REPORT = '# Lease review\n\nThree points.\n'
 const WITH_FILE = [['Done.\n\nAttached: Lease review.docx.', ['Lease review.docx']]]
 const NOT_READY = [['Done.\n\nLegan could not make the Word or PowerPoint file yet, so its working file is attached instead.\n\nAttached: report.md.', ['report.md']]]
 const FIXED = 'Work on one of your issues is done. Open Legan to see it.'
+const DELETED = 'You deleted the issue Legan was working on, so nothing from it is sent.'
 const MINUTE = 60
 
 type Taking = Awaited<ReturnType<DocumentsHandle['resultTries']>>
@@ -102,6 +103,21 @@ test('an issue that becomes private while its reply waits is not told in it', as
   await c.passes(MINUTE)
   assert.deepEqual(c.mails(), [[FIXED, []]])
   assert.equal(c.report.asked, 0)
+})
+
+test('an issue that is deleted while its reply waits is told as deleted without a longer wait and leaves nothing waiting', async t => {
+  const c = await working(t)
+  await c.finishes()
+  await c.passes(MINUTE)
+  assert.equal((await c.waiting()).length, 1)
+  const [gone] = await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'gone', op: 'delete', collection: 'issues', id: 'ISS-1' }])
+  assert.equal(gone?.status, 'applied')
+  await c.passes(MINUTE)
+  assert.deepEqual([c.mails(), await c.waiting()], [[[DELETED, []]], []])
+  assert.equal(c.report.asked, 0)
+  c.late.clear()
+  await c.passes(10 * MINUTE)
+  assert.equal(c.mails().length, 1)
 })
 
 test('an account that is erased while its reply waits sends nothing and leaves nothing waiting', async t => {

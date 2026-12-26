@@ -121,11 +121,26 @@ test('a field with a strict form goes out exactly, or is left out', () => {
   assert.equal(left(['proxy', 'address'], STORED), undefined)
   for (const name of ['mark', 'state']) assert.equal(Object.hasOwn(pollReport(swapped(REPORT, ['hub', 'uses', name], () => STORED), [STORED]).hub, 'uses'), false)
   assert.equal(pollReport({ ...REPORT, hub: { rev: 'r1', uses: null } }, []).hub.uses, null)
+  for (const field of ['version', 'why']) for (const value of [STORED, 'two words\n', null]) assert.equal(pollReport(swapped(REPORT, ['notTaken', field], () => value), [STORED]).notTaken, undefined, `notTaken.${field} with ${value}`)
   assert.equal(pollReport(swapped(REPORT, ['network', 'tailscale'], () => STORED), [STORED]).network, undefined)
   const unknown = { tailscale: 'missing', keyExpiresAt: null, blocksIncoming: null, mark: null, sharing: false }
   assert.deepEqual(pollReport({ ...REPORT, network: unknown }, [STORED]).network, unknown)
   assert.equal(left(['repos', 0, 'env', 0], `ghp_${'a1B2'.repeat(9)}`), undefined)
   assert.equal(pollReport({ ...REPORT, accounts: null }, []).accounts, null)
+})
+
+test('each report says anew which newer version this computer does not take', async t => {
+  let now = null
+  const ctx = await setup(t, { version: '1.0.0', notTaken: () => now })
+  ctx.start()
+  const machine = () => ctx.backend.machines.get(ctx.config.machineId)
+  await eventually(() => machine().polls > 0, 'the first report')
+  assert.equal(machine().notTaken, undefined)
+  now = { version: '1.1.0', why: 'not_started' }
+  await eventually(() => machine().notTaken, 'the report that says it')
+  assert.deepEqual(machine().notTaken, now)
+  now = null
+  await eventually(() => !machine().notTaken, 'the report that no longer says it')
 })
 
 test('a pattern for test files goes out as the server takes it', () => {

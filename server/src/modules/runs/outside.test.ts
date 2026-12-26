@@ -71,7 +71,8 @@ test('a file attached to a work item takes the web away and marks the item, whoe
     await issue('MKT-1')
     const { spec } = await run({ issueId: 'MKT-1', inputs: [await file('brief.txt', source)] })
     assert.deepEqual([spec.mode, spec.web], ['outside', false], source)
-    assert.match(spec.prompt, /You cannot use the web in this work[\s\S]*allow it on MKT-1/)
+    assert.match(spec.prompt, /You cannot use the web in this work.*If the request needs the web, do what the files allow, say in your answer that the web was not used, and tell the person directly: “you can allow it on MKT-1 in Legan”\./)
+    assert.doesNotMatch(spec.prompt, /the person can allow/)
     assert.doesNotMatch(spec.prompt, /or on the web/)
     assert.equal((await issueOf(s, accountId, 'MKT-1'))?.['outside'], true, source)
   }
@@ -171,6 +172,46 @@ test('an answer, a second try and a move to another computer keep the run withou
   assert.equal(moved.id, again.id)
   assert.deepEqual([moved.mode, moved.web], ['outside', false])
   assert.ok(moved.inputs.some(i => i.path === 'inputs/brief.txt'))
+})
+
+test('a file from someone else puts work in the same mode with an answer as at the start', async () => {
+  const { s, accountId, token, issue, file, run, claimOne } = await begin()
+  const theirs = await file('mail.txt', 'channel')
+  await issue('MKT-1')
+  await issue('MKT-2')
+  const { spec: atStart } = await run({ issueId: 'MKT-1', inputs: [theirs] })
+  const { started, spec } = await run({ issueId: 'MKT-2' })
+  assert.deepEqual([spec.mode, spec.web], ['work', true])
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Which year?' }])
+  await s.runs.answer(accountId, started.id, { text: 'It is in the mail', inputs: [theirs] })
+  const answered = await claimOne()
+  assert.ok(answered.inputs.some(input => input.path === theirs.path))
+  assert.deepEqual([answered.mode, answered.web], ['outside', false])
+  assert.deepEqual([answered.mode, answered.web], [atStart.mode, atStart.web])
+  assert.equal((await issueOf(s, accountId, 'MKT-2'))?.['outside'], true)
+})
+
+test('a document or issue sent with an answer counts as one sent with a message: a marked one takes the web away and stands in a block, also for what comes later, and an own one does neither', async () => {
+  for (const collection of ['documents', 'issues']) for (const outside of [true, false]) {
+    const { s, accountId, token, issue, write, post, run, finish, claimOne } = await begin()
+    const what = `${collection}, ${outside}`
+    await issue('MKT-1')
+    const words = collection === 'issues' ? { description: 'their words' } : { body: [{ type: 'p', text: 'their words' }] }
+    await write(collection, 'SRC-1', { title: 'Source', ...words, ...(outside && { outside }) })
+    const { spec } = await run({ sessionId: 'ses-src', issueId: 'MKT-1' })
+    assert.equal(spec.web, true, what)
+    await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Which source?' }])
+    const { status } = await post(`/api/runs/${spec.id}/answer`, { requestId: 'answer-1', text: 'This one', sources: ['SRC-1'] })
+    assert.equal(status, 200, what)
+    const answered = await claimOne()
+    assert.deepEqual([answered.mode, answered.web], outside ? ['outside', false] : ['work', true], what)
+    assert.match(answered.prompt, /their words/, what)
+    assert.equal(/their words/.test(answered.prompt.replace(BLOCKS, '')), !outside, what)
+    await finish(answered)
+    await issue('MKT-2')
+    await s.start(accountId, { sessionId: 'ses-src', issueId: 'MKT-2' })
+    assert.equal((await claimOne()).web, !outside, what)
+  }
 })
 
 test('the person’s yes opens the web for that one item, for the next run, and says who and when', async () => {

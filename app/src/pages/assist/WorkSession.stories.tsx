@@ -1646,11 +1646,11 @@ export const SessionDroppedModel: Story = {
 const LONG_TITLE = 'Quarterly review of the riverside kiosk launch with every supplier price, the cup count per day and the plan for the second site'
 const LEGAN_WORKING = 'Legan is working on this. Changes show when it finishes.'
 
-type DocSession = { docs?: string[]; live?: boolean; view?: AppState['documentView'] | null; long?: boolean; issue?: string | null }
+type DocSession = { docs?: string[]; live?: boolean; view?: AppState['documentView'] | null; long?: boolean | string; issue?: string | null }
 
 function docSession({ docs = ['doc-run-1'], live = false, view = null, long = false, issue = null }: DocSession = {}) {
   addServerDocuments()
-  if (long) update(s => ({ documents: [{ ...s.documents.find(d => d.id === 'doc-run-1')!, id: 'doc-run-long', title: LONG_TITLE }, ...s.documents] }))
+  if (long) update(s => ({ documents: [{ ...s.documents.find(d => d.id === 'doc-run-1')!, id: 'doc-run-long', title: typeof long === 'string' ? long : LONG_TITLE }, ...s.documents] }))
   const to = codeSession({ runs: 2, live, issue })
   update(s => ({
     ...(view && { documentView: view }),
@@ -1909,6 +1909,34 @@ export const SessionCardReplacedAt320: Story = {
     for (const [top, first] of starts) {
       await expect(Math.abs(first.left - start), `the line at ${top} in "${first.text}" starts level with the title, with no separator before it`).toBeLessThanOrEqual(1)
     }
+  },
+}
+
+const WHOLE_TITLE = 'Biên bản cuộc họp đánh giá tiến độ mở quầy bên sông, KẾ HOẠCH SỬA CHỮA VÀ BẢO TRÌ, every supplier price, the cup count per day, the opening hours of each season and the plan for the second site, with riverside_kiosk_supplier_prices_and_opening_hours_for_every_season_final_version attached for the whole team to read before Friday'
+const wholeTitle = async (card: HTMLElement) => {
+  const title = card.querySelector<HTMLElement>('.ses-doc-title')!
+  await expect(title.textContent).toBe(WHOLE_TITLE)
+  const box = title.getBoundingClientRect()
+  const lines = textLines(title)
+  await expect(new Set(lines.map(line => Math.round(line.top))).size, 'the title takes more than two lines').toBeGreaterThan(2)
+  for (const line of lines) {
+    await expect(line.bottom, 'every line of the title shows').toBeLessThanOrEqual(box.bottom + 1)
+    await expect(line.right, 'every line of the title ends inside it').toBeLessThanOrEqual(box.right + 1)
+  }
+  await expect(box.bottom, 'the title ends above the line under it').toBeLessThanOrEqual(card.querySelector<HTMLElement>('.ses-doc-line')!.getBoundingClientRect().top)
+  await expect(card.scrollWidth, 'nothing in the card is wider than the card').toBeLessThanOrEqual(card.clientWidth)
+}
+
+export const SessionCardLongTitle = docStory('Session card shows a very long title whole', { docs: ['doc-run-long'], long: WHOLE_TITLE }, async ({ canvasElement }) => {
+  await wholeTitle(await within(canvasElement).findByRole('article', { name: /^Biên bản cuộc họp.*Version 1/ }))
+})
+
+export const SessionCardLongTitleAt390: Story = {
+  ...inFrame('pages--session-card-long-title', 390, 'Session card with a very long title at 390px'),
+  name: 'Session card at 390px shows a very long title whole',
+  play: async ({ canvasElement }) => {
+    const { doc }: { doc: Document } = await frameReady(canvasElement, 'pages--session-card-long-title', (found: Document) => found.querySelector('.ses-doc.is-result .ses-doc-title'))
+    await wholeTitle(doc.querySelector<HTMLElement>('.ses-doc.is-result')!)
   },
 }
 
