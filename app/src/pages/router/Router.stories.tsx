@@ -473,6 +473,7 @@ const PAST: Shown = {
   jobs: [
     [runOn('laptop', 'run-catalogue', { ...chosen(), createdAt: ago(3) }), 'Spring catalogue'],
     [past('line', 5, { state: 'queued', queuedReason: 'Waiting for Studio to come online.', ...chosen({ kind: 'chat' }) }), 'Reply to the printer'],
+    [past('build-waits', 6, { state: 'queued', queuedReason: '“Studio” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.', work: { action: 'build', order: 'p', key: 'WO-4', attempt: 1 }, ...chosen({ kind: 'build', reason: 'picked', computer: 'picked' }) }), 'WO-4 Print the shelf labels'],
     [past('turn-old', 90, chosen({ kind: 'thread', reason: 'default_agent' })), 'Old turn'],
     [past('turn', 8, chosen({ kind: 'thread', reason: 'default_agent' })), 'New turn'],
     [past('mail', 20, { state: 'failed', ...chosen({ kind: 'message', reason: 'default_agent', computer: 'same_source' }) }, 'desktop'), 'Price list for March'],
@@ -492,6 +493,7 @@ export const WhatHappened: Story = {
     await expect(await rows(canvasElement, 'What happened')).toBe([
       'Spring catalogue3 minutes ago. Claude Code, t•••@k•••.com on Laptop. You set this account for documents and decks. The computer was your default.Running',
       'Reply to the printer5 minutes ago. Waiting for Studio to come online.Waiting',
+      'WO-4 Print the shelf labels6 minutes ago. “Studio” is offline. Wake it up, or run the command from Router on it again, and the work begins.Waiting',
       'Conversation with Legan8 minutes ago. Claude Code, t•••@k•••.com on Laptop. This work needs Claude Code. The computer was your default.Done',
       'Price list for March20 minutes ago. Claude Code, t•••@k•••.com on Desktop. No account was set for mail and Telegram, so Legan chose Claude Code. The computer had this account ready.Failed',
       'WO-3 Count the units per shelf30 minutes ago. Pull request. Desktop built it. No AI account was used.Done',

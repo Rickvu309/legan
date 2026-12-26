@@ -7,7 +7,7 @@ import type { RunView } from '../runs/index.ts'
 import { checkList } from './checkList.ts'
 import { DOCUMENT_WAIT_ATTEMPTS } from './reply.ts'
 import { TELEGRAM_TEXT_LIMIT } from './text.ts'
-import { fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Runner, type Setup, type TelegramUser } from './testing/support.ts'
+import { fixture, linkBot, neverSaves, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Runner, type Setup, type TelegramUser } from './testing/support.ts'
 
 const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
 const check = (says: string, more: Partial<VersionCheck> = {}): VersionCheck => ({ says, where: '', source: 'Mai, 12 Jan', quote: '', ...more })
@@ -197,6 +197,20 @@ test('deck tools: a reply asked for before documents took the slides waits for t
     s.platform.clock.advance(10 * 60_000)
   }
   assert.deepEqual(mails(s).map(m => m.attachments?.map(a => a.filename)), [['Lease.pptx']])
+})
+
+test('deck tools: when the slides can never be saved, the one reply says so and sends nobody to slides that are not there', async t => {
+  const { s, accountId, computer, start } = await item(t, 'email')
+  const spec = await start(null, 'Make slides about the lease')
+  await slides(s, spec, 'Lease')
+  neverSaves(s, 'documents')
+  await computer.finish(spec, 'The slides are written.')
+  for (let i = 0; i <= 2 * DOCUMENT_WAIT_ATTEMPTS; i++) {
+    await work(s)
+    s.platform.clock.advance(10 * 60_000)
+  }
+  assert.equal(await s.records.get(accountId, 'documents', `deck-${spec.id}`), null)
+  assert.deepEqual(mails(s).map(m => [m.text.replace(/https?:\S+/, 'URL'), m.attachments ?? []]), [['The slides are written.\n\nLegan could not make the PowerPoint file yet.\n\nOpen ISS-1 in Legan: URL', []]])
 })
 
 test('an answer with no document goes out at once with nothing about a file, and a follow-up without the tool keeps today’s text', async t => {

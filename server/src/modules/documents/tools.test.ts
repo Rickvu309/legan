@@ -10,8 +10,9 @@ import { identity, testSignIn, type IdentityHandle } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
+import { inTurn } from './convert.ts'
 import { documents, type DocumentsHandle } from './index.ts'
-import { LIMITS } from './limits.ts'
+import { CONVERT_LIMITS, CONVERT_TURNS, LIMITS } from './limits.ts'
 import { TOOLS, toolsFor } from './tools.ts'
 import type { VersionSummary } from './versions.ts'
 
@@ -141,7 +142,7 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
   await put('documentTemplates', 'dt-offer', OFFER)
   await put('documentTemplates', 'cong-van', CONG_VAN)
   const closed = async (id: string) => (await h.records.closedIssues(browser.accountId, [id])).has(id)
-  return { app, accountId: browser.accountId, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, sessionOf, settleAgain, rememberDraft, send, lose, count, email: (await h.identity.account(browser.accountId))?.email ?? '', dayFrom: h.documents.dayFrom, close: () => platform.close() }
+  return { app, runs: h.runs, accountId: browser.accountId, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', dayFrom: h.documents.dayFrom, close: () => platform.close(), sessionOf, settleAgain, rememberDraft, send, lose }
 }
 
 const s = await setup()
@@ -956,6 +957,52 @@ test('a version not judged yet is judged when its proposal is accepted', async t
     assert.ok(accepted?.kind === 'accepted')
     assert.equal((await on.issues()).find(issue => issue.id === accepted.issue)?.data?.['outside'] === true, outside)
   }
+})
+
+const whileNoTurnIsFree = async (accountId: string, work: () => Promise<void>): Promise<void> => {
+  const gate = Promise.withResolvers<void>()
+  const held = Array.from({ length: CONVERT_LIMITS.concurrent + CONVERT_TURNS.waitingEach }, () => inTurn(() => gate.promise, { line: 'downloads', account: accountId }))
+  try {
+    await work()
+  } finally {
+    gate.resolve()
+    await Promise.all(held)
+  }
+}
+
+const judgedByItsText = async (t: TestContext) => {
+  const on = await fresh(t)
+  const earlier = await record(on, 'OPS-1', { checks: [] })
+  on.platform.clock.advance(60_000)
+  const { spec } = await record(on, 'OPS-1', { checks: [] }, { source: { document: earlier.id } })
+  const given = spec.inputs.find(input => input.path.startsWith('reference/'))
+  assert.ok(given)
+  on.platform.clock.advance(60_000)
+  await on.put('issues', 'OPS-20', { ...PLACE, title: 'Site meeting', status: 'todo' })
+  const run = await on.runs.start(on.accountId, { sessionId: 'ses-judged', agent: 'claude', tool: { id: 'meeting-record' }, message: 'Meeting notes: Linh calls the builder.', issueId: 'OPS-20', inputs: [{ fileId: given.fileId, path: given.path }] })
+  await on.finish(await on.claim(run.id), { 'report.md': '# Second record\n\nLinh calls the builder.\n', 'checks.json': JSON.stringify({ checks: [], issues: [STEP] }) })
+  const id = `doc-${run.id}`
+  await on.platform.db.query('update documents_versions set outside = null where document_id = $1', [id])
+  return { on, id }
+}
+
+test('a proposal is declined and opened again while no conversion turn is free', async t => {
+  const { on, id } = await judgedByItsText(t)
+  await whileNoTurnIsFree(on.accountId, async () => {
+    assert.deepEqual(await decided(await decide(on, id, 'p1', 'decline')), { kind: 'declined' })
+    assert.equal(await decided(await decide(on, id, 'p1', 'reopen')), null)
+  })
+})
+
+test('an accept that gets no conversion turn creates nothing, and accepting again works', async t => {
+  const { on, id } = await judgedByItsText(t)
+  const before = (await on.comments()).length
+  await whileNoTurnIsFree(on.accountId, async () => refused(await decide(on, id, 'p1', 'accept'), 503, 'document_not_ready', /Try again/))
+  assert.deepEqual((await on.issues()).map(issue => issue.id), ['OPS-1', 'OPS-20'])
+  assert.deepEqual((await proposed(on, id))?.map(proposal => proposal.decision), [null])
+  assert.equal((await on.comments()).length, before)
+  assert.deepEqual(await decided(await decide(on, id, 'p1', 'accept')), { kind: 'accepted', issue: 'OPS-21' })
+  assert.equal((await on.issues()).find(issue => issue.id === 'OPS-21')?.data?.['outside'] === true, false)
 })
 
 const acceptedIn = async (on: typeof s, id: string, proposal = 'p1') => {

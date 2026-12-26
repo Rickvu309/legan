@@ -1068,6 +1068,10 @@ const held = async (kind: 'slides' | 'text', id: string) => {
 type Line = { id: string; runId?: string; type: string; body?: string; about?: string; at: string; attach?: { fileId: string; name: string }[] }
 const linesOf = async (id: string, runId: string) =>
   (((await s.records.get<string>(s.browser.accountId, 'agentSessions', `ses-${id}`))?.data?.['activities'] ?? []) as Line[]).filter(line => line.runId === runId && line.about === 'result')
+const says = (entry: Record<string, unknown>) => [entry['text'] ?? entry['body'], attached(entry)]
+const sameInTalk = async (id: string, runId: string) => {
+  assert.deepEqual((await linesOf(id, runId)).map(says), (await commentsOf(runId)).map(entry => says(entry ?? {})))
+}
 let deliveries = 0
 const settlesAgain = async (run: RunView, state: 'lost' | 'done', times = 1) => {
   const payload = { runId: run.id, accountId: s.browser.accountId, sessionId: run.sessionId, state, issueId: run.issueId, documentId: run.documentId }
@@ -1095,6 +1099,7 @@ for (const [kind, named] of [['slides', 'a deck'], ['text', 'a text']] as const)
     const told = await commentsOf(run.id)
     assert.deepEqual(told.map(entry => [entry['text'], entry['issue']]), [[DROPPED[kind], `OPEN-${kind}-${id}`]])
     assert.deepEqual(((told[0]?.['attach'] ?? []) as { name: string }[]).map(({ name }) => name), kind === 'text' ? ['report.md'] : [])
+    await sameInTalk(`${kind}-${id}`, run.id)
     assert.deepEqual([await everyDocument(), failures()], [documentsBefore, failed])
     assert.deepEqual((await s.documents.agentOutcome(s.browser.accountId, run.id))?.results.map(({ document, applied }) => [document, applied]), [[null, false]])
   })
@@ -1126,6 +1131,7 @@ for (const [kind, named] of [['slides', 'a deck'], ['text', 'a text']] as const)
     const told = await commentsOf(run.id)
     assert.deepEqual(told.map(entry => entry['text']), [CUT_OFF[kind]])
     assert.deepEqual(attached(told[0]), sent.map(fileId => [fileId, 'report.md']))
+    await sameInTalk(`${kind}-lost`, run.id)
   })
 
   test(`${named} deleted while Legan changes it is told in one comment, also when the computer is lost and comes back`, async () => {
@@ -1145,6 +1151,7 @@ for (const [kind, named] of [['slides', 'a deck'], ['text', 'a text']] as const)
     const told = await commentsOf(run.id)
     assert.deepEqual(told.map(entry => [entry['text'], entry['replies']]), [[kind === 'text' ? BOTH : DROPPED.slides, replies]])
     assert.deepEqual(attached(told[0]), [...whole.map(fileId => [fileId, 'report.md']), ...draft.map(fileId => [fileId, 'draft of report.md'])])
+    await sameInTalk(`${kind}-again`, run.id)
     assert.equal(failures(), failed)
     assert.deepEqual((await s.documents.agentOutcome(s.browser.accountId, run.id))?.results.map(({ document, applied }) => [document, applied]), [[null, false]])
   })

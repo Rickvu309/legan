@@ -5,12 +5,12 @@ import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, whole, type Tx } from '../../platform/index.ts'
+import { cut, HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type ModuleHandle, type RunId, whole, type Tx } from '../../platform/index.ts'
 import type { SourcePick, WorkAnswer, WorkKind } from '../../../../shared/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines, modelName } from '../machines/index.ts'
-import { workspace } from '../workspace/index.ts'
+import { workspace, WORKSPACE_LIMITS } from '../workspace/index.ts'
 import { documentsOf, inputPath, type RunFile } from './context.ts'
 import type { HeldText } from './reach.ts'
 import { readPick } from './choose.ts'
@@ -70,7 +70,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => P
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: QuoteSource | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[] }
+export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: QuoteSource | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[] }
 export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
 
 export type RunsHandle = {
@@ -196,12 +196,15 @@ const path = z
   }, 'A path must stay inside the task folder, and no part of it may start with a dot.')
 
 const pick = z.unknown().optional().transform(readPick)
+const carried = {
+  sources: z.array(recordId).max(50).optional(),
+  files: z.array(z.object({ fileId })).max(50).optional(),
+}
 const about = {
   issueId: recordId.nullish(),
   documentId: recordId.nullish(),
   projectId: recordId.nullish(),
-  sources: z.array(recordId).max(50).optional(),
-  files: z.array(z.object({ fileId })).max(50).optional(),
+  ...carried,
 }
 const resolveBody = z.object({ kind: z.enum(['chat', 'document', 'message', 'thread', 'factory_chat', 'build', 'test']), sessionId: recordId.nullish(), repository: z.string().max(300).nullish(), pick, ...about })
 
@@ -211,7 +214,7 @@ const startBody = z.object({
   insteadOf: z.array(requestId).max(100).optional(),
   sessionId: recordId,
   ...about,
-  title: z.string().max(200).nullish(),
+  title: z.string().transform(title => cut(title, WORKSPACE_LIMITS.titleChars)).nullish(),
   message: z.string().max(100_000).nullish(),
   quote,
   pick,
@@ -221,7 +224,7 @@ const startBody = z.object({
   factory: z.object({ record: recordId.nullable() }).nullish(),
   tool: z.object({ id: z.string().regex(/^[a-z][a-z0-9-]{0,63}$/), template: recordId.optional() }).nullish(),
 })
-const answerBody = z.object({ requestId, pick, quote, text: z.string().trim().min(1).max(100_000) })
+const answerBody = z.object({ requestId, pick, quote, text: z.string().trim().min(1).max(100_000), ...carried })
 const rerunBody = z.object({ requestId, pick, agent: agent.optional(), model: modelName.nullish(), ifWaiting: z.boolean().optional() }).refine(body => body.pick || !body.ifWaiting, 'ifWaiting needs a pick.')
 const namesBody = z.object({ leaseToken: z.string().min(1).max(200) })
 const eventsBody = z.object({
@@ -264,7 +267,7 @@ export const runs: Module<RunsHandle> = {
     records.policy(RUNS_COLLECTION, { owner: 'runs', serverOwned: true })
     const written: Written[] = []
     records.policy(SESSIONS_COLLECTION, {
-      owner: 'runs', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: [...SESSION_SERVER_FIELDS, 'document'],
+      owner: 'runs', titleField: 'title', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: [...SESSION_SERVER_FIELDS, 'document'],
       undeleted: async (tx, accountId, sessionId, last) => ({ ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
@@ -370,6 +373,7 @@ export const runs: Module<RunsHandle> = {
       if (!run) throw notFound()
       if (run.work && input.quoted?.length) throw new HttpError(422, 'build_takes_no_quotes', 'A build can’t read text from someone else with an answer. Write the answer in your own words.')
       if (run.work && input.inputs?.length) throw new HttpError(422, 'build_takes_no_files', 'A build can’t read files with an answer. Write the answer as text.')
+      if (run.work && input.sources?.length) throw new HttpError(422, 'build_takes_no_sources', 'A build can’t read documents or issues with an answer. Write the answer as text.')
       if (run.work) return store.answerWork(accountId, runId, { text: input.text.trim(), requestId: input.requestId ?? null })
       if (run.state !== 'waiting_input') throw new HttpError(409, 'not_waiting', 'This run is not waiting for an answer.')
       const { message, shift } = withoutEdges(input.text)
@@ -392,7 +396,7 @@ export const runs: Module<RunsHandle> = {
         model: run.model,
         whenHeld: input.whenHeld ?? null,
         machineId: run.requestedMachineId,
-        sources: [],
+        sources: input.sources ?? [],
         inputs,
         retry: false,
         previous: run.id,
@@ -636,8 +640,9 @@ export const runs: Module<RunsHandle> = {
         })
         app.post('/runs/:id/answer', takesUpTo(MAX_MESSAGE_BODY), async c => {
           const accountId = await accounts.requireAccount(c)
-          const body = answerBody.parse(whole(await c.req.json()))
-          return c.json({ run: await answer(accountId, runParam(c), body) })
+          const { files: listed, ...body } = answerBody.parse(whole(await c.req.json()))
+          const { inputs } = await attached(accountId, listed)
+          return c.json({ run: await answer(accountId, runParam(c), { ...body, inputs }) })
         })
         app.post('/runs/:id/rerun', async c => {
           const accountId = await accounts.requireAccount(c)

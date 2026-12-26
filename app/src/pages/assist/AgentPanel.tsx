@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { ActionMenu, Callout, DURATION, EASE, Input, Button, Dialog, Icon, IconButton, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useArrived, useEdgeResize, usePopover, useToastClearance } from '../../design-system/index.ts'
+import { ActionMenu, Callout, DURATION, EASE, Input, Button, Dialog, Field, Icon, IconButton, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useArrived, useEdgeResize, usePopover, useToastClearance } from '../../design-system/index.ts'
 import { getState, patch, remove, uid, update, useStore } from '../../lib/store.ts'
 import { getRoute, match, navigate } from '../../lib/router.ts'
 import { agentDocument, canAssign } from './access.ts'
+import { titleTooLong } from '../../lib/titles/titles.ts'
 import { canAgentRead } from '../../lib/issueFields.ts'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.tsx'
 import { useFollow } from './kit/follow.tsx'
@@ -413,10 +414,11 @@ const agentTrigger = () => [...document.querySelectorAll<HTMLElement>('.as-agent
 
 export function RenameChat({ title, onSave, close, heading = 'Rename chat' }: RenameChatProps) {
   const [v, setV] = useState(title)
-  const save = () => { if (!v.trim()) return; onSave(v.trim()); close() }
+  const problem = titleTooLong(v, title, 'name')
+  const save = () => { if (!v.trim() || problem) return; onSave(v.trim()); close() }
   return (
-    <Dialog title={heading} onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={!v.trim()} onClick={save}>Save</Button></>}>
-      <div className="dialog-body"><Input autoFocus value={v} onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); save() } }} aria-label={heading === 'Rename chat' ? 'Chat name' : 'Session name'} /></div>
+    <Dialog title={heading} onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={!v.trim() || !!problem} onClick={save}>Save</Button></>}>
+      <div className="dialog-body"><Field {...(problem && { error: problem })}><Input autoFocus value={v} onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); save() } }} aria-label={heading === 'Rename chat' ? 'Chat name' : 'Session name'} /></Field></div>
     </Dialog>
   )
 }
@@ -654,7 +656,9 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   }, [])
 
   const about = place && { record: dropped ? null : place.record }
-  const mentioned = (q: string) => factory?.mentioned(q, getState()) ?? []
+  const asking = session && latestRun(session)
+  const answersBuild = asking?.state === 'waiting_input' && !!agentRuns?.find(r => r.id === asking.id)?.work
+  const mentioned = (q: string) => (answersBuild ? [] : factory?.mentioned(q, getState()) ?? [])
   const startSession = (q: string): void | ReturnType<typeof toast> => {
     if (session) {
       const sent = attach.sent()

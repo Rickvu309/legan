@@ -202,15 +202,27 @@ test('a build whose computer was away for two minutes arrives as finished with i
   assert.deepEqual([done?.state, done?.evidence?.patch], ['done', patch])
 })
 
-test('a note on a check that is too long is shortened, and the build still counts as finished', async () => {
+test('a long note is cut between words to 2,000 characters, with every sign whole, and the build still counts as finished', async () => {
   const s = await bench()
-  const run = await s.start(work(s.laptop.machineId))
-  const { leaseToken } = only(await s.claim(s.laptop.token))
   const [check] = evidence().checks
   assert.ok(check)
-  await s.report(s.laptop.token, run.id, leaseToken, [{ seq: 1, type: 'done', text: 'x', evidence: evidence({ checks: [{ ...check, reason: 'n'.repeat(5000) }] }) }])
-  const done = await s.runs.get(s.accountId, run.id)
-  assert.deepEqual([done?.state, done?.evidence?.checks[0]?.reason], ['done', `${'n'.repeat(1999)}…`])
+  const family = '👨‍👩‍👧‍👦'
+  for (const [n, [note, kept]] of ([
+    ['n'.repeat(5000), `${'n'.repeat(1999)}…`],
+    [`${'word '.repeat(399)}${'x'.repeat(30)}`, `${'word '.repeat(399).trimEnd()}…`],
+    [`${'n'.repeat(1990)}${family} and more`, `${'n'.repeat(1990)}…`],
+    [`${'n'.repeat(1998)}😀 and more`, `${'n'.repeat(1998)}…`],
+    ['n'.repeat(2000), 'n'.repeat(2000)],
+    [`first line\n${'word '.repeat(300)}`, `first line\n${'word '.repeat(300)}`],
+  ] as const).entries()) {
+    const run = await s.start(work(s.laptop.machineId, n + 1))
+    const { leaseToken } = only(await s.claim(s.laptop.token))
+    const without = { result: 'not_run' as const, log: null, note }
+    await s.report(s.laptop.token, run.id, leaseToken, [{ seq: 1, type: 'done', text: 'x', evidence: evidence({ branch: branchOf(n + 1), without, checks: [{ ...check, reason: note, before: 'not_run', beforeNote: note }] }) }])
+    const done = await s.runs.get(s.accountId, run.id)
+    const told = done?.evidence?.checks[0]
+    assert.deepEqual([done?.state, told?.reason, told?.beforeNote, done?.evidence?.without?.note], ['done', kept, kept, kept], String(n))
+  }
 })
 
 test('the package files a build changed are kept with it, and a list Legan can’t read never costs the build', async () => {
@@ -611,13 +623,14 @@ test('an agent works in a build and in a test, and in no delivery and no try of 
   assert.equal(hasAgent({ action: 'test', order: 'o', key: 'WO-1', attempt: 1, testRun: 't', repository: 'github.com/a/b', commit: 'a'.repeat(40), cases: ['c'], account: 'x', proxy: null }), true)
 })
 
-test('a build takes no files with an answer, and the question stays open for text', async () => {
+test('a build takes no files, documents or issues with an answer, and the question stays open for text', async () => {
   const s = await bench()
   const run = await s.start(work(s.laptop.machineId))
   const spec = only(await s.claim(s.laptop.token))
   await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: 'Which zone?' }])
   const file = await s.files.put(s.accountId, { name: 'zones.txt', body: new TextEncoder().encode('UTC'), source: 'upload' })
   await assert.rejects(s.runs.answer(s.accountId, run.id, { text: 'In the file.', inputs: [{ fileId: file.id, path: 'inputs/zones.txt' }] }), { code: 'build_takes_no_files' })
+  await assert.rejects(s.runs.answer(s.accountId, run.id, { text: 'In the plan.', sources: ['doc-1'] }), { code: 'build_takes_no_sources' })
   assert.equal(await s.state(run), 'waiting_input')
   assert.equal((await answer(s, s.accountId, run)).message, 'In UTC.')
 })

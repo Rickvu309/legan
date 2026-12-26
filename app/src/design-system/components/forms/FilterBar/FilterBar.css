@@ -17,8 +17,8 @@
 button.fbar-seg { transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out), transform var(--duration-medium) var(--ease-out); }
 button.fbar-seg:hover { background: var(--hover-row); color: var(--heading); transition-duration: var(--speed-highlight-in), var(--speed-highlight-in), var(--duration-medium); }
 .fbar-op { color: var(--muted); }
-.fbar-value { color: var(--heading); font-weight: var(--weight-medium); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.fbar-value > span { overflow: hidden; text-overflow: ellipsis; }
+.fbar-value { color: var(--heading); font-weight: var(--weight-medium); min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
+.fbar-value > span { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 input.fbar-value { max-width: 28ch; cursor: text; }
 .fbar-remove { padding: 0 var(--space-1-5); color: var(--caption); }
 .fbar-remove .ico { transform: scale(.86); }

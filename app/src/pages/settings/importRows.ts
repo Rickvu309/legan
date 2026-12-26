@@ -1,4 +1,5 @@
 import type { ImportError, ImportField, ImportRow, ImportSkippedRow, Issue } from '../../../../shared/index.ts'
+import { cutTitle } from '../../lib/titles/titles.ts'
 import { dueFields, issueIdSource } from '../../lib/issueFields.ts'
 
 type Column = ImportField | 'Skip column'
@@ -87,7 +88,7 @@ const issueRef = (id: string | null | undefined): string | null => id as string 
 export function importedIssues(state: Parameters<typeof issueIdSource>[0], rows: readonly ImportRow[], creator: string | null): Issue[] {
   const next = issueIdSource(state)
   return rows.map(({ team, title, description, priority, assignee, dueDate }) => ({
-    id: next(team), team: issueRef(team), title, description, creator, assignee: issueRef(assignee), priority, ...dueFields(dueDate),
+    id: next(team), team: issueRef(team), title: cutTitle(title), description, creator, assignee: issueRef(assignee), priority, ...dueFields(dueDate),
     project: null, status: 'backlog', subscribed: true, labels: [], parent: null, importedPrivate: true,
   }))
 }

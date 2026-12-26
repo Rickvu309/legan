@@ -4,7 +4,8 @@ import { getState } from '../../lib/store.ts'
 import { navigate } from '../../lib/router.ts'
 import { toast } from '../../design-system/index.ts'
 import { agentDocument, agentIssue } from './access.ts'
-import { followUp, startWork } from './sessions.ts'
+import { followUp, sessionById, startWork } from './sessions.ts'
+import { latestRun } from '../../lib/agent/agentSession.ts'
 import { deckTarget } from './deckTarget.ts'
 
 type DeckItem = Parameters<typeof agentIssue>[1] & { id: string }
@@ -22,7 +23,8 @@ export function makeDeckFrom(doc: Doc, { items = [], chat = null }: DeckWork = {
   const sources = [doc.id]
   const { issue, session } = deckTarget({ items: items.filter(i => agentIssue(s, i)), chat }, s.agentSessions)
   if (session) {
-    if (!followUp(session, prompt, { documentId: null, sources })) {
+    const asked = sessionById(s, session)
+    if (!followUp(session, prompt, { documentId: null, sources, past: asked && latestRun(asked)?.id })) {
       toast('Legan is still working in this chat. Try again when it stops.', { replaceKey: 'deck-from-report' })
       return null
     }
