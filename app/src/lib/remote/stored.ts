@@ -45,6 +45,55 @@ export function printOf(value: unknown): string {
   return `${text.length}.${a >>> 0}.${b >>> 0}`
 }
 
+const parsed = (text: string | null): unknown => {
+  try {
+    return JSON.parse(text ?? 'null')
+  } catch {
+    return undefined
+  }
+}
+
+const isBlank = (value: unknown): boolean => value === undefined || value === null || (typeof value === 'string' && !value.trim())
+
+export const isUnread = (slice: string, value: unknown): boolean => !isBlank(value) && !(Object.hasOwn(VALID, slice) && VALID[slice as Slice](value))
+
+export const isOwn = (saved: unknown, slice: Slice): saved is StoredDrafts => isData(saved) && Object.keys(saved).every(name => name === slice || name === 'over') && (saved[slice] === undefined || isData(saved[slice]))
+
+const readOwn = (storage: DraftStorage, key: string, slice: Slice): StoredDrafts => (isOwn(parsed(storage.getItem(key)), slice) ? read(storage, key) : {})
+
+export function unreadOwn(storage: DraftStorage, account: string, slice: Slice, id: string): string | null {
+  const text = storage.getItem(keyOf(account, slice, id))
+  const saved = parsed(text)
+  return text !== null && (!isOwn(saved, slice) || isUnread(slice, saved[slice]?.[id])) ? text : null
+}
+
+export function rawOlder(storage: DraftStorage, account: string): Data {
+  const saved = parsed(storage.getItem(PREFIX + account))
+  return isData(saved) ? saved : {}
+}
+
+export const isFull = (error: unknown): boolean => /quota/i.test(String((error as { name?: unknown } | null)?.name))
+
+export const MOST_TEXT = 2_000_000
+
+class PastMost extends Error {
+  override name = 'QuotaExceededError'
+}
+
+export const isPastMost = (error: unknown): boolean => error instanceof PastMost
+
+export function putText(storage: DraftStorage, account: string, key: string, text: string, instead: string | null = null): void {
+  if (text.length > (storage.getItem(key)?.length ?? 0)) {
+    const own = [`${OWN}${account}.`, `${KEPT_PREFIX}${account}.`]
+    let size = key.length + text.length
+    for (const other of keysOf(storage)) if (other !== key && other !== instead && (other === PREFIX + account || own.some(prefix => other.startsWith(prefix)))) size += other.length + (storage.getItem(other)?.length ?? 0)
+    if (size > MOST_TEXT) throw new PastMost('As much text is kept as may be.')
+  }
+  storage.setItem(key, text)
+}
+
+export const asideOf = (account: string): string => `${OWN}${account}.aside.`
+
 export const olderOf = (storage: DraftStorage, account: string): Stored => read(storage, PREFIX + account)
 
 function latest(older: Stored, own: StoredDrafts, slice: Slice, id: string): unknown {
@@ -52,7 +101,7 @@ function latest(older: Stored, own: StoredDrafts, slice: Slice, id: string): unk
   return before !== undefined && own.over !== printOf(before) ? before : own[slice]?.[id]
 }
 
-export const readDraft = (storage: DraftStorage, account: string, slice: Slice, id: string): unknown => latest(olderOf(storage, account), read(storage, keyOf(account, slice, id)), slice, id)
+export const readDraft = (storage: DraftStorage, account: string, slice: Slice, id: string): unknown => latest(olderOf(storage, account), readOwn(storage, keyOf(account, slice, id), slice), slice, id)
 
 export function readDrafts(storage: DraftStorage, account: string): Record<Slice, Data> {
   const older = olderOf(storage, account)
@@ -61,7 +110,7 @@ export function readDrafts(storage: DraftStorage, account: string): Record<Slice
     const prefix = keyOf(account, slice, '')
     if (!key.startsWith(prefix)) continue
     const id = key.slice(prefix.length)
-    const value = latest(older, read(storage, key), slice, id)
+    const value = latest(older, readOwn(storage, key, slice), slice, id)
     if (value === undefined) delete all[slice][id]
     else all[slice][id] = value
   }
@@ -81,6 +130,8 @@ export function documentPlaces(storage: DraftStorage | null, account: string | n
   const shared = LEFT_PREFIX + account
   return storage ? keysOf(storage).filter(key => key === shared || key.startsWith(`${shared}.`)) : []
 }
+
+export const isPlace = (text: string | null): boolean => isData(parsed(text))
 
 export function readPlace(storage: DraftStorage | null, key: string): Place {
   try {
@@ -102,8 +153,14 @@ export type Unsaid = NonNullable<AskedChange['said']>
 
 export type KeptChange = { id: string; turn: number; at: number; op: 'put' | 'patch'; collection: string; record: string; data: Data; from: Data; own?: Data[]; ask?: AskKind; rev?: number; follow?: KeptChange[]; gone?: string[]; said?: Unsaid }
 
+const FIELDS: Record<keyof KeptChange, true> = { id: true, turn: true, at: true, op: true, collection: true, record: true, data: true, from: true, own: true, ask: true, rev: true, follow: true, gone: true, said: true }
+const ASKS: Record<AskKind, true> = { changed: true, taken: true, gone: true, refused: true, old: true }
+const SAID: { [F in keyof Unsaid]: Record<Unsaid[F], true> } = { what: { comment: true, edit: true }, why: { long: true, deleted: true, other: true } }
+
+const isSaid = (said: unknown): boolean => isData(said) && Object.keys(said).every(name => Object.hasOwn(SAID, name)) && Object.entries(SAID).every(([name, known]) => Object.hasOwn(known, String(said[name])))
+
 export function isKept(value: unknown): value is KeptChange {
-  return isData(value) && typeof value['id'] === 'string' && typeof value['record'] === 'string' && typeof value['collection'] === 'string' && Number.isSafeInteger(value['turn']) && typeof value['at'] === 'number' && (value['op'] === 'put' || value['op'] === 'patch') && isData(value['data']) && isData(value['from'])
+  return isData(value) && Object.keys(value).every(name => Object.hasOwn(FIELDS, name)) && (value['ask'] === undefined || Object.hasOwn(ASKS, String(value['ask']))) && (value['said'] === undefined || isSaid(value['said'])) && (value['follow'] === undefined || (Array.isArray(value['follow']) && value['follow'].every(isKept))) && typeof value['id'] === 'string' && typeof value['record'] === 'string' && typeof value['collection'] === 'string' && Number.isSafeInteger(value['turn']) && typeof value['at'] === 'number' && (value['op'] === 'put' || value['op'] === 'patch') && isData(value['data']) && isData(value['from'])
 }
 
 export function same(a: unknown, b: unknown): boolean {

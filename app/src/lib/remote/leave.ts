@@ -1,9 +1,11 @@
 import type { AppState } from '../store.ts'
 import type { Client } from './client.ts'
 import type { Saver } from './documents.ts'
-import { NEW_TAB, ONE_WRITER, PLACE, markLeft, wipeText } from './device.ts'
+import { markLeft, whenAlone, wipeText } from './device.ts'
 import type { DeviceStorage } from './device.ts'
 import { PREFIX, endDrafts, moveOlder } from './drafts.ts'
+import { dropKept, keptOn, tabOf } from './onDevice.ts'
+import type { Kept } from './onDevice.ts'
 import { joined, waitingAs } from './stored.ts'
 import type { TabLocks } from './tabs.ts'
 
@@ -261,12 +263,17 @@ export async function endSession({ ask, hold, onSignedOut, out, failed, alone = 
   return false
 }
 
-export function forgetDrafts(storage: DeviceStorage | null | undefined, account: string) {
+export const unreadHere = (storage: DeviceStorage | null, account: string, tabs: readonly string[]): Kept[] => (storage ? keptOn(storage, account, namedDrafts).filter(({ parts, unread }) => unread && !tabs.includes(tabOf(account, parts) ?? '')) : [])
+
+export function forgetDrafts(storage: DeviceStorage | null | undefined, account: string, counted: readonly Kept[] = []) {
   endDrafts()
   if (!storage) return
   markLeft(storage, account, true)
   try {
     for (const list of ['back', 'sent']) storage.removeItem(PREFIX + list)
+    dropKept(storage, account, namedDrafts, counted)
+  } catch {}
+  try {
     wipeText(storage, account)
   } catch {}
 }
@@ -278,17 +285,6 @@ export function forgetHere(storage: DeviceStorage | null | undefined, account: s
   } catch {}
 }
 
-const SEEN_BY_ALL_MS = 50
-
 export async function tidyDrafts(storage: DeviceStorage | null | undefined, account: string, tab: string, locks: TabLocks | null): Promise<void> {
-  if (!storage || !locks) return
-  const pause = () => new Promise(resolve => { setTimeout(resolve, SEEN_BY_ALL_MS) })
-  const open = [`${PREFIX}changes.${account}.`, `${PLACE}${account}.`, `${NEW_TAB}split.${account}.`, `${NEW_TAB}one.${account}.`]
-  await locks.request(ONE_WRITER, {}, async () => {
-    await pause()
-    const { held = [] } = await locks.query()
-    if (held.some(({ name = '' }) => open.some(prefix => name.startsWith(prefix) && name !== prefix + tab))) return
-    moveOlder(storage, account)
-    await pause()
-  })
+  if (storage) await whenAlone(account, tab, locks, () => moveOlder(storage, account))
 }

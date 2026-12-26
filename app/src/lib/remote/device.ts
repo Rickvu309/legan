@@ -1,3 +1,5 @@
+import type { TabLocks } from './tabs.ts'
+
 export const PREFIX = 'legan.drafts.'
 export const ONE_WRITER = 'legan.text'
 export const NEW_TAB = 'legan.new.'
@@ -129,4 +131,19 @@ export async function sweepLeft(storage: DeviceStorage | null | undefined, excep
   }
   const { held = [] } = await locks.query()
   if (except === null && !held.some(lock => lock.name?.startsWith(`${PREFIX}changes.`))) for (const list of ['back', 'sent']) storage.removeItem(PREFIX + list)
+}
+
+const SEEN_BY_ALL_MS = 50
+
+export async function whenAlone(account: string, tab: string, locks: TabLocks | null, work: () => void, within?: AbortSignal): Promise<void> {
+  if (!locks) return
+  const pause = () => new Promise(resolve => { setTimeout(resolve, SEEN_BY_ALL_MS) })
+  const open = [`${PREFIX}changes.${account}.`, `${PLACE}${account}.`, `${NEW_TAB}split.${account}.`, `${NEW_TAB}one.${account}.`]
+  await locks.request(ONE_WRITER, within ? { signal: within } : {}, async () => {
+    await pause()
+    const { held = [] } = await locks.query()
+    if (held.some(({ name = '' }) => open.some(prefix => name.startsWith(prefix) && name !== prefix + tab))) return
+    work()
+    await pause()
+  })
 }
