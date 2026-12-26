@@ -262,6 +262,24 @@ test('an answer does not follow fixed words that may have arrived, also when its
 
 const LONG = `It is nine. ${'More of it. '.repeat(700)}`
 const LONG_QUESTION = `${LONG}\nLEGAN_ASKS: Shall I raise it?`
+const partsOf = (c: Awaited<ReturnType<typeof talking>>, answerTo: (part: number) => typeof FAULT | null | Promise<typeof FAULT | null>) => {
+  let part = 0
+  c.s.telegramAnswer.next = call => (call.method === 'sendChatAction' ? null : answerTo(++part))
+}
+
+test('a long question whose first part may have arrived and whose other parts went stays open, also when its issue becomes private later', async t => {
+  const c = await talking(t)
+  partsOf(c, () => FAULT)
+  await c.answer(LONG_QUESTION)
+  await c.settle()
+  const all = c.calls().length
+  assert.ok(all > 1)
+  assert.deepEqual([await c.isOpen(), (await c.last()).heldBack], [true, 'lost_contact'])
+  await c.shut()
+  await c.sayAgain({ markdown: true })
+  assert.equal(c.calls().length, all)
+  assert.deepEqual([await c.isOpen(), (await c.last()).heldBack], [true, 'lost_contact'])
+})
 
 for (const plain of [false, true]) test(`a long question that arrived whole stays open when its issue becomes private${plain ? ', also when its parts went as plain words' : ''}`, async t => {
   const c = await talking(t)

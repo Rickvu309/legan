@@ -145,10 +145,12 @@ export function joinConversation({ platform, conversation, channels, sender, ste
         await conversation.holdBack(db, accountId, key, 'lost_contact')
         return 'may_have_arrived'
       }
-      const outgoing = await outgoingOf(spoken)
+      const { isClosed } = spoken
+      let held = false
+      const outgoing = await outgoingOf({ ...spoken, ...(isClosed && { isClosed: async () => (held = await isClosed()) }) })
       const result = await sender.sendRecorded(key, { accountId, workItemId: itemId, channel, address }, outgoing)
       log.info('channels.said', { key, result, accountId })
-      if (result === 'cut') return 'cut'
+      if (result === 'cut' || (held && result === 'unknown')) return 'cut'
       return before && result === 'unknown' ? 'may_have_arrived' : undefined
     },
   })
