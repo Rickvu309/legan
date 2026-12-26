@@ -1,10 +1,10 @@
 import { memo, type CSSProperties } from 'react'
 import { ActionMenu, Button, ContextMenu, Icon, Tag, Tooltip } from '../../../design-system/index.ts'
-import { StageMark } from '../kit/marks.tsx'
 import { spanText } from '../phases/phases.ts'
 import type { OrderGroup } from './arrange.ts'
 import { BlockedTag, blockedWords, blockersOf } from './BoardOrderCard.tsx'
 import type { MenuItem } from './menus.tsx'
+import { RowMark } from './OrderStage.tsx'
 import type { OrderRow } from './row.ts'
 
 export type Side = 'before' | 'after' | null
@@ -33,7 +33,7 @@ type RowProps = {
   onFind: (group: OrderGroup) => void
 }
 
-const about = (row: OrderRow, late: boolean): string => [row.words, late && 'Late', blockersOf(row).length > 0 && `Blocked by ${blockedWords(row)}`].filter(Boolean).join('. ')
+const about = (row: OrderRow, late: boolean): string => [row.words, late && 'Late', row.why, !row.why && blockersOf(row).length > 0 && `Blocked by ${blockedWords(row)}`].filter(Boolean).join('. ')
 
 export const RoadmapRow = memo(function RoadmapRow({ row, group, top, at, of, span, side, split, late, open, held, menu, onOpen, onFind }: RowProps) {
   const name = row.name || 'Untitled'
@@ -44,7 +44,7 @@ export const RoadmapRow = memo(function RoadmapRow({ row, group, top, at, of, sp
     <ContextMenu className="wor-row" role="listitem" aria-setsize={of} aria-posinset={at + 1} data-card={row.id} data-in={group.id} data-open={open || undefined} data-held={held || undefined} style={{ top }} items={() => menu(row)} width={240}>
       {named && (
         <div className="wor-name" data-grab="name">
-          <StageMark stage={row.stage} latestAttempt={row.state} />{opener}
+          <RowMark row={row} />{opener}
           {!span && <BlockedTag row={row} short />}
           <span className="wor-key">{row.key}</span>
           <span className="wor-more"><ActionMenu label={`Options for ${row.key}`} tooltip={false} width={240} items={() => menu(row)} /></span>
@@ -54,7 +54,7 @@ export const RoadmapRow = memo(function RoadmapRow({ row, group, top, at, of, sp
         <div className="wor-bar" data-grab="bar" aria-hidden={named || undefined} style={{ ...span, ...tone }} onClick={event => { if (!(event.target as Element).closest('button')) onOpen(row.key) }}>
           {named && <Tooltip label={`${row.key} ${name}`}><span className="wor-bar-hit" /></Tooltip>}
           <span className={'wor-bar-in' + (row.tone === 'success' ? '' : ' fac-toned')}>
-            <StageMark stage={row.stage} latestAttempt={row.state} />
+            <RowMark row={row} />
             {named ? <span className="wor-bar-words">{row.short}</span> : <>{opener}<span className="wor-key">{row.key}</span></>}
             {late && <Tag className="wor-late" tone="danger" icon="clock">Late</Tag>}
             <BlockedTag row={row} short={!named} />

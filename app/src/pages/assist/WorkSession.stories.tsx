@@ -164,9 +164,25 @@ export const SessionStepsOpen: Story = {
     const lists = within(fold).getAllByRole('list', { name: 'Tool steps' })
     await expect(lists).toHaveLength(2)
     const rows = within(lists[1]!).getAllByRole('listitem')
-    await expect(rows[0]).toHaveTextContent('Edited Open documents.md')
-    await expect(within(rows[0]!).getByText('Failed')).toBeVisible()
-    await expect(rows.slice(1).map(r => r.textContent)).toEqual(['Edited Land rights memo.md', 'Edited Open documents.md', 'Wrote Sources.docx18 lines'])
+    await expect(rows.map(r => r.textContent)).toEqual(['Edited Land rights memo.md', 'Edited Open documents.mdTried', 'Edited Open documents.md', 'Wrote Sources.docx18 lines'])
+    await expect(fold).not.toHaveTextContent('Failed')
+  },
+}
+export const SessionFailedStepsOpen: Story = {
+  ...page('/workbench', { setup: () => {
+    const to = codeSession({ runs: 2, failed: true })
+    update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, activities: x.activities.map((a): Activity => a.runId === 'run-story-2' && a.action?.label === 'Edited Land rights memo.md' ? { ...a, action: { ...a.action, state: 'failed' } } : a) } : x) }))
+    return to
+  } }),
+  name: 'Session that failed, steps open',
+  play: async ({ canvasElement }) => {
+    const ends = within(thread(canvasElement))
+    await expect(await ends.findByText('Legan couldn’t finish')).toBeVisible()
+    const worked = ends.getAllByRole('button', { name: /^Worked for/ }).at(-1)!
+    await userEvent.click(worked)
+    const fold = worked.closest<HTMLElement>('.as-worked')!
+    const list = await waitFor(() => within(fold).getByRole('list', { name: 'Tool steps' }))
+    await waitFor(() => expect(within(list).getAllByRole('listitem').map(r => r.textContent)).toEqual(['Edited Land rights memo.mdFailed', 'Searched files for “Risks”data-room/memos']))
   },
 }
 function OpenWorkedFor({ children }: { children: ReactNode }) {
@@ -497,7 +513,7 @@ export const IssueSessionRerunRunningStillDark: Story = { ...IssueSessionRerunRu
 const clockOf = (at: string | undefined) => new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(new Date(at!))
 const RECOVERED_END = 'The checklist has twenty steps now, each with a short reason.'
 
-function recovered({ issue = null, tries = ['restarted'] }: { issue?: string | null; tries?: string[] } = {}) {
+function recovered({ issue = null, tries = ['restarted'], late }: { issue?: string | null; tries?: string[]; late?: NonNullable<AgentRun['late']> } = {}) {
   const id = 'story-recovered'
   const runs: Run[] = []
   const activities: Activity[] = [{ id: 'rec-1-ask', runId: 'rec-1', at: ago(30), type: 'prompt', body: 'Write the opening checklist for the shop.' }]
@@ -516,7 +532,7 @@ function recovered({ issue = null, tries = ['restarted'] }: { issue?: string | n
   activities.push(step(last, 1, 'Wrote checklist.md', '', 'done'), { id: last + '-end', runId: last, at: ago(9), type: 'response', body: RECOVERED_END })
   update(s => ({
     computers: [fixture<Computer>({ id: 'm-quay', name: 'Máy quầy', os: 'mac', status: 'online' })],
-    agentRuns: runs.map(r => fixture<AgentRun>({ id: r.id, machine: 'm-quay', state: r.state })),
+    agentRuns: runs.map((r, n) => fixture<AgentRun>({ id: r.id, machine: 'm-quay', state: r.state, ...(n === 0 && late && { late }) })),
     agentSessions: [{ id, issue, document: null, project: null, title: 'Write the opening checklist', creator: s.session.me, createdAt: ago(30), seenAt: ago(0), agent: 'claude', sessionId: id, plan: null, folder: 'work-' + id, runs, activities }, ...s.agentSessions],
   }))
   return issue ? '/issue/' + issue : '/workbench/' + id
@@ -626,6 +642,31 @@ export const SessionRecoveredThirdTry: Story = {
     await expect(lines[0]).toMatch(/^First try lost contact with Máy quầy at .+\. Ran again at /)
     await expect(lines[1]).toMatch(/^Second try couldn’t finish at .+\. Ran again at /)
     await noFailure(thread(canvasElement))
+  },
+}
+
+const LATE = { at: ago(7), text: 'The checklist has fifteen steps. The till comes **before** the lights.', again: true } as const
+
+export const SessionLateAnswer: Story = {
+  ...page('/workbench', { setup: () => recovered({ tries: ['lost'], late: { ...LATE, files: [{ fileId: 'fil_late', path: 'opening-checklist.pdf' }] } }) }),
+  name: 'Session with an answer that came in late',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    await t.findByText(RECOVERED_END)
+    const late = t.getByRole('region', { name: 'Late answer' })
+    await expect(within(late).getByText('This answer came in after you ran the job again.')).toBeVisible()
+    await expect(within(late).getByText(/The checklist has fifteen steps/)).toBeVisible()
+    await expect(within(late).getByText('opening-checklist.pdf')).toBeVisible()
+    await expect(late.compareDocumentPosition(t.getByText(RECOVERED_END))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  },
+}
+
+export const SessionLateAnswerWithoutFiles: Story = {
+  ...page('/workbench', { setup: () => recovered({ tries: ['lost'], late: { ...LATE, files: [], missing: true } }) }),
+  name: 'Session with an answer that came in late, without its files',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    await expect(await t.findByText('This answer came in after you ran the job again. Its files were not kept.')).toBeVisible()
   },
 }
 
@@ -1576,10 +1617,11 @@ const openFromCard = async (canvasElement: HTMLElement, title: string) => {
   await userEvent.click(within(cards.at(-1)!).getByRole('button', { name: /^Open / }))
   return within(await pane())
 }
-const docStory = (name: string, options: DocSession, play: Play, { query = '', narrow = false, ...extra }: { query?: string; narrow?: boolean } = {}): Story => ({
+const docStory = (name: string, options: DocSession, play: Play, { query = '', narrow = false, prepare, ...extra }: { query?: string; narrow?: boolean; prepare?: () => void } = {}): Story => ({
   ...page('/workbench', {
     setup: () => {
       const to = docSession(options)
+      prepare?.()
       if (narrow) localStorage.setItem(SPLIT, '5000')
       return to + query
     },
@@ -1597,12 +1639,36 @@ const opened = async (title: string, mode = 'split', canvasElement?: HTMLElement
   return p
 }
 
+const LAND_MEMO: readonly [Block['type'], string][] = [
+  ['p', 'The land can transfer with the shares. The certificate runs to 2046 (section 2), and the lease allows the transfer (clause 7.2).'],
+  ['h', 'Findings'],
+  ['li', 'Certificate, section 2: industrial land, for use until 2046.'],
+  ['li', 'Lease, clause 7.2: the land stays with the factory when its shares are sold.'],
+  ['li', 'Share purchase agreement, clause 4.1: the seller confirms both points.'],
+  ['h', 'Risks'],
+  ['li', 'Without the 2024 receipt, unpaid land rent could pass to the buyer.'],
+  ['li', 'Without the fire safety approval, the factory may have to stop work.'],
+  ['h', 'Documents we still need'],
+  ['li', 'The 2024 land rent receipt'],
+  ['li', 'The fire safety approval'],
+  ['h', 'Sources'],
+  ['p', 'The land use certificate, the lease and the share purchase agreement.'],
+]
+const writeLandMemo = () => update(s => {
+  const body = LAND_MEMO.map(([type, text], n) => ({ id: `land-memo-${n}`, type, text }) as Block)
+  const risks = LAND_MEMO.findIndex(([, text]) => text === 'Risks')
+  const revisions = [{ n: 2, who: 'legan', date: 'Jan 15, 2027', body }, { n: 1, who: 'legan', date: 'Jan 15, 2027', body: body.filter((_, n) => n < risks || n > risks + 2) }]
+  return { documents: s.documents.map(d => d.id === 'doc-run-1' ? { ...d, body, revision: 2, revisions, touched: Date.parse(ago(27)) } : d) }
+})
+
 export const SessionWithDocument = docStory('Session with its document', {}, async ({ canvasElement }) => {
   const c = within(canvasElement)
   const p = await opened('Land rights memo', 'split', canvasElement)
   await waitFor(() => expect(p.getByRole('tab', { name: 'Details' })).toBeVisible())
   await waitFor(() => expect(p.getByRole('textbox', { name: 'Title' })).toHaveValue('Land rights memo'))
   await expect(p.getByRole('radio', { name: 'Reading' })).toHaveAttribute('aria-checked', 'true')
+  await expect(p.getByText('Version 2')).toBeVisible()
+  await expect(p.getByText('Risks')).toBeVisible()
   await expect(await c.findByRole('article', { name: /^Land rights memo.*Created.*Version 1/ })).toBeVisible()
   await expect(c.getByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })).toHaveAttribute('aria-current', 'true')
   await expect(c.getByRole('article', { name: /^Land rights memo.*Created.*Version 1/ })).not.toHaveAttribute('aria-current')
@@ -1613,7 +1679,7 @@ export const SessionWithDocument = docStory('Session with its document', {}, asy
   await openFromCard(canvasElement, 'Land rights memo')
   await waitFor(() => expect(getRoute().query).toEqual({ pane: 'doc-run-1' }))
   await expect(getRoute().path).toBe('/workbench/story-theme')
-}, { query: '?pane=doc-run-1' })
+}, { query: '?pane=doc-run-1', prepare: writeLandMemo })
 
 const restoreOne = (by = getState().session.me) => update(s => ({
   documentVersions: [...s.documentVersions!, fixture<DocumentVersion>({ document: 'doc-run-1', kind: 'document', by, applied: true, title: 'Land rights memo', bytes: 1200, id: 'ver_doc-run-1_3', n: 3, reason: 'restore', restoredFrom: 1, run: null, rev: 3, at: ago(5) })],

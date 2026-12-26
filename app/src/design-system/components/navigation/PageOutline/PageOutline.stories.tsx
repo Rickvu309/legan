@@ -67,4 +67,13 @@ const ScrollPage = () => (
 export const WhileScrolling: Story = {
   decorators: [Story => <Story />],
   render: () => <ScrollPage />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const current = (name: string) => waitFor(() => expect(c.getByRole('link', { name })).toHaveAttribute('aria-current', 'location'))
+    await current('Before you start')
+    window.scrollTo(0, document.documentElement.scrollHeight)
+    await current('Troubleshooting')
+    window.scrollTo(0, 0)
+    await current('Before you start')
+  },
 }

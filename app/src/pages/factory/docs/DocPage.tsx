@@ -100,7 +100,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
   const toggle = (next: PaneId) => setPane(now => now === next ? null : next)
   const paneButton = (next: PaneId, icon: string, label: string, count = 0) => (
     <IconButton icon={icon} label={label} pressed={pane === next} className={count ? 'doc-counted' : ''} onClick={() => toggle(next)}>
-      {count > 0 && <span className="doc-count" aria-hidden="true">{count > 99 ? '99+' : count}</span>}
+      {count > 0 && <span className="doc-count" aria-hidden="true">{count}</span>}
     </IconButton>
   )
 

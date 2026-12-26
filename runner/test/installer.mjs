@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { isOn, SWITCH } from './real-processes.mjs'
 
 const MAY_NAME_MAIN = [/^legan_main\(\) \{$/m, /^ {4}printf 'legan_main "\$@"\\n'$/m, /^ {4}case "\$script" in '#!'\*'legan_main "\$@"'\) exec bash -c "\$script" legan --uninstall ;; esac$/m]
 
@@ -28,6 +29,7 @@ export function onlyMadeUp(dir, folders) {
 }
 
 export function startMadeUp(dir, args, env) {
+  assert.ok(isOn(), `the installer runs in CI only, with ${SWITCH}=1`)
   const [tools] = env.PATH.split(':')
   onlyMadeUp(dir, [env.HOME, env.LEGAN_HOME, tools, ...['XDG_CONFIG_HOME', 'TMPDIR'].filter(name => name in env).map(name => env[name])])
   for (const tool of ['systemctl', 'launchctl', 'loginctl']) assert.ok(existsSync(join(tools, tool)), `only a made-up ${tool}`)

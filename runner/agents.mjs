@@ -1,13 +1,14 @@
 import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
-import { homedir, hostname, tmpdir, version as osVersion } from 'node:os'
+import { devNull, homedir, hostname, tmpdir, version as osVersion } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
+import { firstPart } from './cut.mjs'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
-import { CODEX_SYSTEM, closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, namedEnv, openNames, secretFiles, toolFolders } from './reach.mjs'
+import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, secretFiles, toolFolders } from './reach.mjs'
 import { NAMES_OF_A_SOURCE } from './source.mjs'
 import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
@@ -167,7 +168,7 @@ export function buildProblem({ agent, version, commands }) {
 
 const NO_SITES = ['WebFetch(domain:*)']
 
-function claudeSettings(commands, reads, alsoDeny, names, source) {
+function claudeSettings(commands, reads, alsoDeny, names, source, folder) {
   return {
     disableAllHooks: true,
     permissions: inFolder([], [...NO_SITES, ...alsoDeny]),
@@ -175,7 +176,7 @@ function claudeSettings(commands, reads, alsoDeny, names, source) {
       sandbox: {
         enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false,
         enableWeakerNestedSandbox: false, enableWeakerNetworkIsolation: false, allowNestedUserNamespaces: false, allowAppleEvents: false,
-        filesystem: { disabled: false, allowRead: reads },
+        filesystem: { disabled: false, denyRead: leganHomes(), allowRead: [...new Set([...reads, folder])] },
         credentials: {
           preset: 'standard',
           files: secretFiles().map(path => ({ path, mode: 'deny' })),
@@ -190,8 +191,7 @@ function claudeSettings(commands, reads, alsoDeny, names, source) {
 const toml = value => typeof value === 'string' ? JSON.stringify(value) : `{${Object.entries(value).map(([key, inner]) => `${JSON.stringify(key)}=${toml(inner)}`).join(',')}}`
 
 function codexProfile(name, reads, own) {
-  const system = CODEX_SYSTEM.filter(path => existsSync(path))
-  const files = { ':minimal': 'read', ...Object.fromEntries([...system, ...reads].map(path => [path, 'read'])), ...own, ...Object.fromEntries(closedToCodex(reads).map(path => [path, 'deny'])) }
+  const files = { ':minimal': 'read', ...Object.fromEntries([...openedToCodex(), ...reads].map(path => [path, 'read'])), ...own, ...Object.fromEntries(closedToCodex(reads).map(path => [path, 'deny'])) }
   return settings([`default_permissions="${name}"`, `permissions.${name}.filesystem=${toml(files)}`, `permissions.${name}.network.enabled=false`])
 }
 
@@ -203,9 +203,11 @@ export const packageEnv = home => home ? {
   XDG_CACHE_HOME: join(home, '.cache'), GOCACHE: join(home, '.cache/go-build'), ...Object.fromEntries(Object.entries(PACKAGE_HOMES).map(([name, folder]) => [name, join(home, folder)]).filter(([, folder]) => existsSync(folder))),
 } : {}
 
+const WITHOUT_OWN_GIT = `shell_environment_policy.set.GIT_CONFIG_GLOBAL=${JSON.stringify(devNull)}`
+
 export const codexBuild = ({ model, folder, profile, own }) => [
   'exec', '--json', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"']),
-  ...profile, ...settings([distrust(folder), ...CODEX_CLOSED, ...CODEX_NO_SKILLS, ...CODEX_NO_WEB, ...own]), ...(model ? ['-m', model] : []), '-',
+  ...profile, ...settings([distrust(folder), ...CODEX_CLOSED, ...CODEX_NO_SKILLS, ...CODEX_NO_WEB, WITHOUT_OWN_GIT, ...own]), ...(model ? ['-m', model] : []), '-',
 ]
 
 export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny = [], names = [], packages = null, source, folder }) {
@@ -215,7 +217,7 @@ export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny
     return codexBuild({
       model, folder, profile: codexProfile('legan_build', reads, { ':tmpdir': 'write', ':workspace_roots': { '.': 'write' } }),
       own: [
-        'shell_environment_policy.inherit="all"', `shell_environment_policy.include_only=${JSON.stringify([...new Set([...openNames(), ...open])])}`, ...(source?.codex() ?? []),
+        'shell_environment_policy.inherit="all"', `shell_environment_policy.include_only=${JSON.stringify([...new Set([...openNames(), ...open, 'GIT_CONFIG_GLOBAL'])])}`, ...(source?.codex() ?? []),
         ...Object.entries(packageEnv(packages)).map(([name, home]) => `shell_environment_policy.set.${name}=${JSON.stringify(home)}`), ...(packages ? [`developer_instructions=${JSON.stringify(withPackages(packages).trim())}`] : []),
       ],
     })
@@ -223,7 +225,7 @@ export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits', '--no-session-persistence',
     '--tools', [...EDIT_TOOLS, ...(commands ? ['Bash'] : [])].join(','), '--strict-mcp-config', ...WITHOUT_OWN_SETTINGS,
-    '--settings', settingsOf(claudeSettings(commands, reads, alsoDeny, open, source), source), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS + (packages ? withPackages(packages) : '') : WITHOUT_COMMANDS),
+    '--settings', settingsOf(claudeSettings(commands, reads, alsoDeny, open, source, folder), source), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS + (packages ? withPackages(packages) : '') : WITHOUT_COMMANDS),
     '--model', model ?? AGENTS.claude.defaultModel,
   ]
 }
@@ -271,7 +273,7 @@ const SESSION_ID = /^[a-z0-9][a-z0-9-]{7,63}$/i
 
 export function invalidRun(run, secrets) {
   if (!Object.hasOwn(AGENTS, run.agent)) return 'Legan runs work with Claude Code or Codex.'
-  if (run.model != null && !(typeof run.model === 'string' && MODEL.test(run.model))) return `"${redact(String(run.model), secrets).slice(0, 40)}" is not a model name.`
+  if (run.model != null && !(typeof run.model === 'string' && MODEL.test(run.model))) return `"${firstPart(redact(String(run.model), secrets), 40)}" is not a model name.`
   if (run.resumeSessionId != null && !(typeof run.resumeSessionId === 'string' && SESSION_ID.test(run.resumeSessionId))) return 'The session to resume has an id that is not valid.'
   if (typeof run.prompt !== 'string' || !run.prompt.trim()) return 'The run has no request.'
   return null
@@ -288,6 +290,8 @@ export function agentFolderProblem(agent, command = agent) {
   if (process.platform === 'win32') return null
   const found = folderProblem(agent)
   if (found) return found
+  const place = agent === 'codex' && leganInCodexPlace()
+  if (place) return { problem: 'codex_folder', error: `Legan's own folder on this computer is in ${place}, and Codex can always read that. Legan can't close it to Codex, so it starts no work with Codex here. Use Claude Code, or give Legan a folder outside ${place}: set LEGAN_HOME to it, then run a fresh command from Add computer in Legan (Router) in the same terminal. After that, remove the old computer in Legan (Router).` }
   const args = buildArgs({ agent, commands: true, folder: homedir(), reads: agent === 'codex' ? [...toolFolders(), ...installOf(command)] : toolFolders() })
   if (args.every(arg => Buffer.byteLength(arg) <= MOST_BYTES)) return null
   const [name, owner] = holdingWork(agent)

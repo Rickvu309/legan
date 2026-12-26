@@ -55,6 +55,9 @@ test('many rows that need the person leave room for what is working', () => {
 test('a title is one line of at most 120 characters with no address, and a file name stays', () => {
   assert.equal(safeTitle('Memo\r\n\u2028for  A'), 'Memo for A')
   assert.equal(safeTitle('x'.repeat(500)).length, 120)
+  assert.equal(safeTitle(`${'x'.repeat(100)} Sales plan for all teams`), `${'x'.repeat(100)} Sales plan for all…`)
+  assert.equal(safeTitle('Plan 👨‍👩‍👧‍👦 day, 👩🏽‍🚀 and ❤️‍🔥'), 'Plan 👨‍👩‍👧‍👦 day, 👩🏽‍🚀 and ❤️‍🔥')
+  assert.equal(safeTitle('Pl\u200dan\u200d 👩\u200dday'), 'Pl an 👩 day')
   for (const address of ['https://evil.example/a?b=c', 'evil.example', 'www.evil.example/a', 'an@evil.example', 'evil.example/memo.docx']) assert.equal(safeTitle(`See ${address} now`), 'See [link] now')
   assert.equal(safeTitle('Check memo.docx'), 'Check memo.docx')
   assert.equal(safeTitle('/stop, then “/pause week” and 1/2 or and/or'), '∕stop, then “∕pause week” and 1/2 or and/or')

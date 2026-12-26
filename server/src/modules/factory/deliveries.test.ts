@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PullRequest, WorkDelivery, WorkEvidence, WorkReview } from '../../../../shared/index.ts'
 import { belongs, outcomeOf } from './deliveries.ts'
+import { gapsOf } from './gaps.ts'
 import { HEAD, REPO, evidence } from './testing/builds.ts'
 import { AT, pullRequest, setupDeliveries } from './testing/deliveries.ts'
 
@@ -212,6 +213,25 @@ const secondAttempt = async (built: Partial<WorkEvidence> = {}, second: Partial<
   await t.inTx(tx => t.orders.record(tx, t.person.accountId, { review }))
   return (await t.call<{ pullRequest: { body: string } }>(t.person, 'GET', `/factory/attempts/${t.id}:2/pull-request`)).body.pullRequest.body
 }
+
+const shownOf = async (built: Partial<WorkEvidence>) => {
+  const t = await setupDeliveries({ built })
+  const preview = await t.preview()
+  const { status } = await t.deliver('one')
+  const { work, prompt } = await t.claimed()
+  const again = await setupDeliveries({ decision: 'changes_requested', built })
+  assert.equal((await again.press('again')).status, 200)
+  const next = await again.claimed()
+  return { status, preview, told: JSON.stringify([work, prompt, next.work, next.prompt]) }
+}
+
+test('a conflict that Git finds with the default branch changes neither the pull request, nor its delivery, nor what the next agent is told', async () => {
+  const conflict = { answer: 'no' as const, branch: 'trunk-of-theirs', commit: 'd'.repeat(40), at: AT, files: ['src/collides.ts'] }
+  const [plain, collides] = [await shownOf({}), await shownOf({ fits: conflict })]
+  assert.deepEqual(gapsOf({ criteria: [], checks: [], evidence: evidence({ fits: conflict }) }, [], true), gapsOf({ criteria: [], checks: [], evidence: evidence() }, [], true))
+  assert.deepEqual([collides.status, collides.preview], [plain.status, plain.preview])
+  for (const word of [conflict.branch, conflict.commit, 'collides']) assert.ok(!collides.told.includes(word), word)
+})
 
 test('the pull request says what was asked for in review, unless an attempt held what looks like a key', async () => {
   const body = await secondAttempt()

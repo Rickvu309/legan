@@ -1,6 +1,6 @@
 import { buffer } from 'node:stream/consumers'
-import { HttpError, type AccountId, type MachineId, type OutboxMessage, type Platform, type RunId, type Tx } from '../../platform/index.ts'
-import type { SourcePick, VersionChecks } from '../../../../shared/index.ts'
+import { HttpError, type AccountId, type MachineId, type OutboxMessage, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import type { ProposedIssue, SourcePick, VersionChecks } from '../../../../shared/index.ts'
 import { asksForDeck, type DecksHandle } from '../decks/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Agent, PromptRules, PromptRulesRun, RunFile, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
@@ -16,17 +16,21 @@ import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
 import type { Behind } from './origins.ts'
 import { documentScope } from './visibility.ts'
+import { readProposals } from './proposals.ts'
 import { TEMPLATE_FILE, chosenTemplate, templateChoices, templateFacts, titleBesideTemplate, toolTemplateRules, type ChosenTemplate, type KnownValues } from './templates.ts'
 import { templateIdOf, toolOf, toolRules, type Tool } from './tools.ts'
 import { VERSIONS_COLLECTION, contentHash, versionRecordId, type DocumentKind, type VersionContent, type VersionSummary } from './versions.ts'
 
 export const SETTLED_TOPIC = 'runs.settled.documents'
 
+export const needsConverter = ({ converts }: { converts?: boolean }): readonly 'converter'[] => (converts === false ? [] : ['converter'])
+
 const BUSY_AGAIN_MS = 5_000
 const BUSY_ATTEMPTS = 40
 const LOST_ATTEMPTS = 4
 
-type EndedRun = RunView & { attempt: number; until: number }
+type Tried = Pick<OutboxMessage, 'attempt' | 'waits'>
+type EndedRun = RunView & Tried & { until: number }
 
 const unfinished = (run: RunView): string => (run.unchecked ? ` ${UNCHECKED}` : '')
 
@@ -263,6 +267,7 @@ export const startedAfter = (one: string, other: string): boolean => one.slice(0
 
 export type AgentWork = {
   outcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
+  handsText(accountId: AccountId, issueId: string, sessionId: string): Promise<boolean>
   ask(accountId: AccountId, documentId: string, input: AskInput): Promise<RunView>
   promptRules: PromptRules
   onSettled(message: OutboxMessage<RunSettled>): Promise<void>
@@ -310,7 +315,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   type NotRead = { ok: false; problems: Problem[]; unread?: true }
 
-  const readResult = async (accountId: AccountId, fileId: RunView['files'][number]['fileId'], kind: DocumentKind, previous: DocState | null, { attempt, until }: Pick<EndedRun, 'attempt' | 'until'>): Promise<{ ok: true; content: VersionContent } | NotRead> => {
+  const readResult = async (accountId: AccountId, fileId: RunView['files'][number]['fileId'], kind: DocumentKind, previous: DocState | null, { attempt, waits, until }: Tried & { until: number }): Promise<{ ok: true; content: VersionContent } | NotRead> => {
     const name = FILE_FOR[kind]
     const opened = await stored.open(accountId, fileId)
     if (!opened) return { ok: false, problems: [problem(name, 'is gone from the file store')] }
@@ -334,7 +339,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       }
     } catch (error) {
       if (error instanceof ConvertError && (error.reason === BUSY || error.reason === LOST)) {
-        if (attempt >= (error.reason === BUSY ? BUSY_ATTEMPTS : LOST_ATTEMPTS)) return { ok: false, unread: true, problems: [problem(name, 'could not be read just now')] }
+        if (error.reason === BUSY ? waits + 1 >= BUSY_ATTEMPTS : attempt >= LOST_ATTEMPTS) return { ok: false, unread: true, problems: [problem(name, 'could not be read just now')] }
         throw error.reason === BUSY ? Object.assign(new Error(`${name} waits for its turn to be read`), { retryAfterMs: BUSY_AGAIN_MS }) : error
       }
       if (error instanceof ConvertError) return { ok: false, problems: [problem(name, error.reason === TIMEOUT ? 'took too long to read; make it shorter or simpler' : 'is too complex to read; make it shorter or simpler')] }
@@ -436,7 +441,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!found) return { outcome: 'ignored', why: 'no_file' }
     const { read, fileId } = found
     const base = await asked(accountId, run, documentId)
-    const checks = await checksOf(accountId, run)
+    const listed = await listsOf(accountId, run)
     const outside = await runs.wroteOutside(accountId, run.id)
     const behind = await behindRun(accountId, run.id)
     return lockedWithConversation(accountId, run, documentId, async tx => {
@@ -452,7 +457,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const baseRev = base ? Number(base.base_rev) : null
         const own = base ? null : await store.versions.latest(tx, accountId, documentId, { applied: true })
         const same = own?.run === run.id && own.rev === doc.rev ? true : unchanged(base, doc)
-        const applied = same ? await store.commit(tx, accountId, doc, read.content, { origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id, unchecked: run.unchecked, checks, outside, behind }) : null
+        const applied = same ? await store.commit(tx, accountId, doc, read.content, { origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id, unchecked: run.unchecked, ...listed, outside, behind }) : null
         if (applied?.status === 'applied') {
           await remembersBase(tx, accountId, run, doc.id, doc.kind, applied.rev, read.content, fileId)
           const kept = doc.kind === 'deck' ? 'The earlier slides are kept in the deck’s history.' : 'The earlier text is kept in the document’s history.'
@@ -462,7 +467,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
           const why = same === null
             ? `Legan could not tell whether ${quote(doc.title)} changed while it worked`
             : `${quote(doc.title)} was edited while Legan worked`
-          const version: VersionSummary = await store.versions.add(tx, accountId, doc.id, { kind: doc.kind, reason: 'agent_not_applied', by: AGENT, run: run.id, rev: baseRev, title: doc.title, content: read.content, why: `${why}, so this version was not applied.`, unchecked: run.unchecked, checks, outside: outside || doc.outside })
+          const version: VersionSummary = await store.versions.add(tx, accountId, doc.id, { kind: doc.kind, reason: 'agent_not_applied', by: AGENT, run: run.id, rev: baseRev, title: doc.title, content: read.content, why: `${why}, so this version was not applied.`, unchecked: run.unchecked, ...listed, outside: outside || doc.outside })
           await activity(tx, accountId, run, `${why}, so Legan’s version was not applied and nothing was overwritten. It is saved as version ${version.n} in the ${noun(doc.kind)}’s history: open the history to compare it with the current ${doc.kind === 'deck' ? 'slides' : 'text'} and restore it if you want it.${unfinished(run)}`, { document: doc.id, version: version.n }, slot)
           result = { outcome: 'not_applied', document: doc.id, version: version.n }
         }
@@ -481,12 +486,13 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return pairs.filter((_, i) => metas[i]?.source === 'export').map(input => input.path.slice(0, -4))
   }
 
-  const checksOf = async (accountId: AccountId, run: RunView): Promise<VersionChecks | null> => {
-    if (!run.tool) return null
+  const listsOf = async (accountId: AccountId, run: RunView): Promise<{ checks: VersionChecks | null; proposals: ProposedIssue[] | null }> => {
+    if (!run.tool) return { checks: null, proposals: null }
     const opened = run.toolFile ? await stored.open(accountId, run.toolFile.fileId) : null
     const readable = opened !== null && opened.meta.size <= CHECKS_FILE_BYTES
     if (!readable) opened?.stream.destroy()
-    return readChecks(readable ? new Uint8Array(await buffer(opened.stream)) : null, await textCopies(accountId, run))
+    const bytes = readable ? new Uint8Array(await buffer(opened.stream)) : null
+    return { checks: readChecks(bytes, await textCopies(accountId, run)), proposals: run.issueId && toolOf(run.tool)?.proposes ? readProposals(bytes) : null }
   }
 
   type Made = { key: string; slot: Slot; base: boolean }
@@ -507,8 +513,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const { read, fileId } = found
     const chosen = kind === 'document' ? await templateAsked(accountId, run) : null
     const written = read.ok ? (chosen ? await titleBesideTemplate(records, accountId, chosen.template, read.content) : read.title) : ''
-    const checks = await checksOf(accountId, run)
     const behind = await behindRun(accountId, run.id)
+    const listed = await listsOf(accountId, run)
     const session = issue ? null : await runs.session(accountId, run.sessionId)
     const projectId = issue ? issue.project : run.projectId ?? session?.projectId ?? null
     const project = !issue && typeof projectId === 'string' ? await records.get(accountId, 'projects', projectId) : null
@@ -535,7 +541,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
           : { title, owner, pinned: false, ...content, ...place, ...chosen, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
         const [created] = await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${run.id}:create${SLOT_SUFFIX[made.slot]}`, collection: DOCUMENTS_COLLECTION, id: documentId, op: 'put', baseRev: 0, data }], { tx })
         if (created?.status !== 'applied') throw new Error(`The ${noun(kind)} for run ${run.id} was not created: ${created?.status}`)
-        const version = await store.versions.add(tx, accountId, documentId, { kind, reason: 'agent', by: AGENT, run: run.id, rev: created.record.rev, title, content, unchecked: run.unchecked, checks, outside })
+        const version = await store.versions.add(tx, accountId, documentId, { kind, reason: 'agent', by: AGENT, run: run.id, rev: created.record.rev, title, content, unchecked: run.unchecked, ...listed, outside })
         if (made.base) await remembersBase(tx, accountId, run, documentId, kind, created.record.rev, content, fileId)
         await link(tx, accountId, run, documentId)
         await activity(tx, accountId, run, `Legan made the ${noun(kind)} ${quote(title)} for this work item.${unfinished(run)}`, { document: documentId, version: version.n }, made.slot)
@@ -552,27 +558,32 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const wantsSlides = (run: { message: string }, { doc, issue }: Pick<Target, 'doc' | 'issue'>): boolean => asksForDeck(run.message, ...(doc ? [] : [issue?.title, issue?.description]))
 
-  const targetOf = async (accountId: AccountId, run: { sessionId: string; issueId: string | null; documentId: string | null }): Promise<Target | null> => {
-    const issue = await liveIssue(accountId, run.issueId)
-    const session = await runs.session(accountId, run.sessionId)
+  const targetOf = async (accountId: AccountId, run: { sessionId: string; issueId: string | null; documentId: string | null }, options?: { tx?: Tx }): Promise<Target | null> => {
+    const issue = await liveIssue(accountId, run.issueId, options)
+    const session = await runs.session(accountId, run.sessionId, options)
     const held: DocState[] = []
     for (const id of new Set([...(issue?.document ? [issue.document] : []), ...(session?.documentIds ?? [])])) {
-      const doc = await liveDoc(accountId, id)
+      const doc = await liveDoc(accountId, id, options)
       if (doc) held.push(doc)
     }
-    const closed = await records.closedDocuments(accountId, held.map(d => d.id).filter(id => id !== run.documentId))
+    const closed = await records.closedDocuments(accountId, held.map(d => d.id).filter(id => id !== run.documentId), options)
     const listed = held.filter(d => !closed.has(d.id))
     const left = closed.size
     const own = listed.find(d => d.id === issue?.document) ?? null
     const latest = listed.find(d => d.id === session?.documentId) ?? listed.filter(d => d.id !== own?.id).at(-1) ?? null
     const chosen: { holder: Holder; doc: DocState } | null = run.documentId
-      ? await liveDoc(accountId, run.documentId).then(doc => (doc ? { holder: 'request' as const, doc } : null))
+      ? await liveDoc(accountId, run.documentId, options).then(doc => (doc ? { holder: 'request' as const, doc } : null))
       : own ? { holder: 'issue', doc: own } : latest ? { holder: 'session', doc: latest } : null
     if (run.documentId && !chosen) return null
     if (!chosen) return { holder: null, doc: null, issue, left }
     const others = listed.filter(d => d.id !== chosen.doc.id)
     const wanted = otherKind(chosen.doc.kind)
     return { ...chosen, issue, others, left, creates: others.some(d => d.kind === wanted) ? null : wanted }
+  }
+
+  const handsText: AgentWork['handsText'] = async (accountId, issueId, sessionId) => {
+    const target = await targetOf(accountId, { issueId, sessionId, documentId: null })
+    return target?.doc ? [target.doc, ...target.others].some(doc => 'body' in doc.content) : false
   }
 
   const textOf = async ({ content }: DocState, turn: TurnOptions): Promise<string> => {
@@ -616,13 +627,13 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { given, inputs, left: others.length - given.length }
   }
 
-  const handedTo = async (accountId: AccountId, runId: string): Promise<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null } | null> =>
-    (await db.query<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null }>('select kind, document_id, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0] ?? null
+  const handedTo = async (accountId: AccountId, runId: string, q: Queryable = db): Promise<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null } | null> =>
+    (await q.query<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null }>('select kind, document_id, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0] ?? null
 
-  const endedRun = async (accountId: AccountId, runId: RunId, attempt: number): Promise<EndedRun | null> => {
+  const endedRun = async (accountId: AccountId, runId: RunId, { attempt, waits }: Tried): Promise<EndedRun | null> => {
     const until = messageDeadline()
     const run = await runs.get(accountId, runId)
-    return run && { ...run, attempt, until, issueId: await runs.issueOf(accountId, run) }
+    return run && { ...run, attempt, waits, until, issueId: await runs.issueOf(accountId, run) }
   }
 
   const keep = async (message: OutboxMessage<RunSettled>): Promise<void> => {
@@ -631,7 +642,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const second = `run:${runId}:new`
     const drafted = await decks.draft(accountId, runId as RunId)
     if ((await store.remembered(db, accountId, `run:${runId}`)) && (!(handed?.creates ?? drafted) || (await store.remembered(db, accountId, second)))) return
-    const run = await endedRun(accountId, runId as RunId, message.attempt)
+    const run = await endedRun(accountId, runId as RunId, message)
     if (!run || run.factory) return
     const report = (result: Outcome) => log.info('documents.run_result', { runId, outcome: result.outcome, ...('document' in result && result.document ? { documentId: result.document } : {}) })
     const own = [`doc-${run.id}`, `deck-${run.id}`]
@@ -656,8 +667,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return create(accountId, run, await liveIssue(accountId, run.issueId), kind, made)
   }
 
-  const keepDraft = async (accountId: AccountId, runId: RunId, attempt: number): Promise<void> => {
-    const run = await endedRun(accountId, runId, attempt)
+  const keepDraft = async (accountId: AccountId, runId: RunId, tried: Tried): Promise<void> => {
+    const run = await endedRun(accountId, runId, tried)
     if (run?.state !== 'lost' || run.factory) return
     const slides = (await decks.draft(accountId, runId))?.complete ?? false
     if (!run.draft && !slides) return
@@ -674,7 +685,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const onSettled: AgentWork['onSettled'] = async message => {
     const { state, accountId, runId } = message.payload
-    if (state === 'lost') return keepDraft(accountId, runId as RunId, message.attempt)
+    if (state === 'lost') return keepDraft(accountId, runId as RunId, message)
     if (state === 'stopped' || state === 'failed') {
       const run = await runs.get(accountId, runId as RunId)
       if (run?.unchecked) await keep(message)
@@ -730,19 +741,19 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { instructions, check, slidesCheck, inputs: [...(file ? [{ fileId: file.id, path: name, document: doc.id }] : []), ...read.inputs] }
   }
 
-  decks.targets(async (accountId, run) => {
+  decks.targets(async (accountId, run, { tx }) => {
     const tool = toolOf(run.tool)
     if (tool?.kind === 'document') return null
-    const handed = await handedTo(accountId, run.runId)
-    const target = handed ? { doc: await liveDoc(accountId, handed.document_id), issue: await liveIssue(accountId, run.issueId), creates: handed.creates } : await targetOf(accountId, run).then(found => found && { ...found, doc: null, creates: null })
+    const handed = await handedTo(accountId, run.runId, tx)
+    const target = handed ? { doc: await liveDoc(accountId, handed.document_id, { tx }), issue: await liveIssue(accountId, run.issueId, { tx }), creates: handed.creates } : await targetOf(accountId, run, { tx }).then(found => found && { ...found, doc: null, creates: null })
     if (!target) return null
     if (!tool && target.doc && 'design' in target.doc.content) {
       const { id, rev, title, content } = target.doc
-      return { deck: content.design, title, opened: async tx => void (await tx.query('update documents_runs set base_rev = $4, base_sha256 = $5 where account_id = $1 and run_id = $2 and document_id = $3', [accountId, run.runId, id, rev, contentHash(content)])) }
+      return { deck: content.design, title, opened: async opening => void (await opening.query('update documents_runs set base_rev = $4, base_sha256 = $5 where account_id = $1 and run_id = $2 and document_id = $3', [accountId, run.runId, id, rev, contentHash(content)])) }
     }
     if (!tool && target.doc && target.creates !== 'deck') return null
     if (!tool && !wantsSlides(run, target)) return null
-    return { deck: null, title: target.issue?.title?.trim() || (await runs.session(accountId, run.sessionId))?.title || 'Untitled deck' }
+    return { deck: null, title: target.issue?.title?.trim() || (await runs.session(accountId, run.sessionId, { tx }))?.title || 'Untitled deck' }
   })
 
   const yetToTake = async (accountId: AccountId, runId: string): Promise<boolean> => {
@@ -779,5 +790,5 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { document: lead?.document ?? null, applied: lead?.applied ?? false, results }
   }
 
-  return { ask, onSettled, promptRules, outcome }
+  return { ask, onSettled, promptRules, outcome, handsText }
 }

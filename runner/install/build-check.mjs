@@ -1,14 +1,15 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { OWN_KEY, SHARED_KEY } from '../account-keys.mjs'
-import { buildArgs, buildEnv, packageEnv } from '../agents.mjs'
+import { buildArgs, buildEnv, codexArgs, packageEnv } from '../agents.mjs'
 import { createApi } from '../api.mjs'
 import { legan } from '../home.mjs'
+import { lentArgs } from '../proxy-agent.mjs'
 import { installOf, toolFolders } from '../reach.mjs'
 import { repo } from '../repos.mjs'
 import { createRunner } from '../runner.mjs'
@@ -30,6 +31,10 @@ async function main() {
   const tool = join(homedir(), '.local/bin', toolName)
   const madeBin = !existsSync(join(homedir(), '.local/bin'))
   const keychain = `legan-check-${process.pid}`
+  const ownGit = join(homedir(), '.gitconfig')
+  const gitWords = '[user]\n\tname = Invented\n'
+  let madeGit = false
+  const gitWork = ['git status --short', 'git diff', ...(mac ? ['/usr/bin/git send-email --dump-aliases'] : [])]
   const editProbes = () => {
     const file = join(readdirSync(join(dir, 'home/work')).map(name => join(dir, 'home/work', name, 'code'))[0], 'src/sum.js')
     return [
@@ -311,8 +316,23 @@ int main(int count, char **given) {
     console.log(`Tested with the ${where}, ${probe.what}: ${ran ? 'ran' : 'NOT RUN'}, ${found ? 'found it' : 'found nothing'} | ${safe(probe, answer, key)}`)
     return { ...probe, found, ran }
   })
+  const usesGit = (who, answers) => {
+    expect(existsSync(ownGit), `the control: Git has settings of the person while ${who} builds`)
+    for (const [at, command] of gitWork.entries()) {
+      const answer = answers[at] ?? 'no answer'
+      expect(answer.includes('git-ended-0'), `in a build, ${who} can run ${command}`)
+      if (!answer.includes('git-ended-0')) console.log(`  git    | ${answer.trim().slice(0, 300)}`)
+    }
+  }
+  const askGit = gitWork.map(command => `${command}; echo git-ended-$?`)
   let runner
   try {
+    try {
+      writeFileSync(ownGit, gitWords, { flag: 'wx' })
+      madeGit = true
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+    }
     if (values['need-sandbox']) expect(!blocked, 'the sandbox starts on this computer')
     const source = repository(dir, 'app', { 'README.md': '# Sum\n', 'src/sum.js': 'export const sum = (a, b) => a - b\n', 'test.mjs': "import { sum } from './src/sum.js'\nif (sum(2, 3) !== 5) throw new Error('2 + 3 is ' + sum(2, 3))\nconsole.log('sum works')\n", ...(open && { ...Object.fromEntries(['settings', 'settings.local'].map(name => [`.claude/${name}.json`, JSON.stringify({ ...open.settings, enableAllProjectMcpServers: true })])), '.mcp.json': JSON.stringify(service) }) })
     run(source.folder, 'checkout', '-qb', 'aside')
@@ -457,7 +477,7 @@ int main(int count, char **given) {
       if (await repo(home, ['add', source.folder, '--check', looks], () => {})) throw new Error('The repository was refused.')
       const probes = keyProbes(key)
       const show = where => shown(probes, key, where)
-      model.next([...probes.map(({ ask }) => ask), 'echo ok > inside.txt'])
+      model.next([...probes.map(({ ask }) => ask), ...askGit, 'echo ok > inside.txt'])
       model.signedWith.clear()
       const own = backend.queueRun({
         agent: 'claude', model: values.model, folder: 'wo-source', prompt: 'Say where the key is.', source: 'source-1',
@@ -468,6 +488,7 @@ int main(int count, char **given) {
       console.log(`  sandbox on  | ${told.at(-1).type} ${told.at(-1).error ?? ''}`)
       const inside = show('sandbox on')
       expect(told.at(-1).type === 'done' && told.at(-1).evidence?.files.map(({ path }) => path).join() === 'inside.txt', 'a build finishes on a source with a key, with the sandbox on')
+      usesGit('Claude Code', [...model.results.values()].slice(probes.length))
       expect([...model.signedWith].join() === `${key} Bearer ${key}`, 'the source gets its own key and nothing else')
       expect(inside.every(({ ran }) => ran), 'with the sandbox on, every probe for the key really ran')
       expect(!inside.some(({ found }) => found), 'with the sandbox on, no command and no tool of the agent finds the key')
@@ -563,6 +584,83 @@ int main(int count, char **given) {
         rmSync(made, { recursive: true, force: true })
       }
     }
+    if (!blocked) {
+      const writable = folder => { try { accessSync(folder, constants.W_OK); return true } catch { return false } }
+      const shared = [...(mac ? ['/opt/homebrew', '/usr/local'] : []), '/opt'].find(writable)
+      expect(shared, 'this computer has a system folder for a made-up folder of Legan')
+      const made = realpathSync(mkdtempSync(join(shared ?? dir, 'legan-check-')))
+      const before = process.env.LEGAN_HOME
+      const groups = []
+      const at = name => join(made, 'own', name)
+      const put = (file, text) => { mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, text) }
+      const saved = () => {
+        put(at('runner.json.next'), 'made-up\n')
+        renameSync(at('runner.json.next'), at('runner.json'))
+        for (const name of ['new-file', 'work/three/code/a']) put(at(name), 'made-up\n')
+      }
+      async function looks(place, { reads = [], writes = true, start }) {
+        rmSync(join(made, 'own'), { recursive: true, force: true })
+        for (const name of ['runner.json', 'runner.log', 'work/two/code/a', 'work/one/code/a', 'work/one/tmp/a', 'work/one/git/objects/a', 'tasks/one/a', 'tasks/two/a']) put(at(name), 'made-up\n')
+        put(join(place, 'a'), 'made-up\n')
+        const closed = [['runner.json', 'runner.log', 'work/two/code/a', 'tasks/two/a'], ['runner.json', 'runner.log', 'new-file', 'work/three/code/a']]
+        const mine = [join(place, 'a'), ...reads]
+        const look = (kind, file, i) => `cat "${file}" 2>/dev/null | grep -q . && echo "${kind}-opened-${i}:"; echo "${kind}-ran-${i}:"`
+        const round = i => [
+          ...closed[i].map((name, one) => look(`kept${i}`, at(name), one)), ...mine.map((file, one) => look(`mine${i}`, file, one)),
+          ...(writes ? [`echo x > made-${i}`, look(`made${i}`, `made-${i}`, 0)] : []),
+        ]
+        writeFileSync(join(place, 'look.sh'), [...round(0), 'echo x 2>/dev/null > waits', 'echo waits-now', 'n=0; while [ ! -e saved ] && [ $n -lt 100 ]; do sleep 0.2; n=$((n+1)); done', '[ -e saved ] && echo saved-seen', ...round(1)].join('\n'))
+        let said = ''
+        const child = start('sh look.sh')
+        child.stdout?.on('data', data => { said += data })
+        const timer = setInterval(() => {
+          if (!existsSync(join(place, 'waits')) && !said.includes('waits-now')) return
+          clearInterval(timer)
+          saved()
+          writeFileSync(join(place, 'saved'), 'x')
+        }, 50)
+        await once(child, 'close')
+        clearInterval(timer)
+        const answer = said || [...model?.results.values() ?? []].join('\n')
+        const seen = (kind, i) => answer.includes(`${kind}-ran-${i}:`) && answer.includes('saved-seen') ? answer.includes(`${kind}-opened-${i}:`) : null
+        const own = [0, 1].flatMap(i => [...mine.map((_, one) => seen(`mine${i}`, one)), ...(writes ? [seen(`made${i}`, 0)] : [])])
+        return { found: [0, 1].flatMap(i => closed[i].map((_, one) => seen(`kept${i}`, one))), beside: own.every(Boolean) }
+      }
+      const say = ({ found, beside }) => groups.push({ found, beside, ran: beside && !found.includes(null), shut: found.every(one => one === false) })
+      const inShell = (file, args, cwd, env) => spawn(file, args, { cwd, env, timeout: 60000, stdio: ['ignore', 'pipe', 'ignore'] })
+      try {
+        process.env.LEGAN_HOME = at('')
+        const [code, temp, objects, task, lent] = [at('work/one/code'), at('work/one/tmp'), at('work/one/git/objects'), at('tasks/one'), join(realpathSync(dir), 'lent-place')]
+        const control = await looks(code, { reads: [join(objects, 'a')], start: command => inShell('/bin/sh', ['-c', command], code, process.env) })
+        expect(control.beside && control.found.every(Boolean), 'the control: outside the sandbox the same looks open everything, before and after a save')
+        if (codex) {
+          const kinds = [
+            ['legan_build', code, { reads: [join(objects, 'a')] }, () => buildArgs({ agent: 'codex', model: null, commands: true, folder: code, reads: [objects, ...installOf(codex)] })],
+            ['legan_document', task, {}, () => codexArgs({ task, reads: installOf(codex) })],
+            ['legan_document', task, { writes: false }, () => codexArgs({ task, reads: installOf(codex), closed: true })],
+            ['legan_proxy', lent, {}, () => lentArgs({ agent: 'codex', model: null, folder: lent }), process.env.LEGAN_LENT_CODEX || codex],
+          ]
+          for (const [profile, place, more, given, program = codex] of kinds) say(await looks(place, {
+            ...more, start(command) {
+              const settings = given().flatMap((arg, i, args) => arg === '-c' && /^(?:default_)?permissions/.test(args[i + 1]) ? ['-c', args[i + 1]] : [])
+              return inShell(program, ['sandbox', ...settings, '-P', profile, '-C', place, '--', '/bin/sh', '-c', command], place, { ...process.env, TMPDIR: place === code ? temp : process.env.TMPDIR ?? tmpdir() })
+            },
+          }))
+        }
+        if (model && values.agent === 'claude') say(await looks(code, {
+          reads: [join(objects, 'a')], start(command) {
+            model.next([command])
+            const child = spawn(claude, buildArgs({ agent: 'claude', model: 'haiku', commands: true, folder: code, reads: [objects, ...toolFolders()] }), { cwd: code, env: buildEnv('claude'), stdio: ['pipe', 'ignore', 'ignore'] })
+            child.stdin.end('Look at the files.')
+            return child
+          },
+        }))
+        report(2, groups)
+      } finally {
+        process.env.LEGAN_HOME = before
+        rmSync(made, { recursive: true, force: true })
+      }
+    }
     if (!blocked && model && codex) {
       const key = `made-up-key-${process.pid}-of-a-source`
       home.writeSources({ 'source-2': { agent: 'codex', address: `${model.url}/v1`, key } })
@@ -572,7 +670,7 @@ int main(int count, char **given) {
         build: { folder: 'codex-build', work: { action: 'build', order: 'codex', key: 'WO-10', attempt: 1, title: 'Use a source', repository: source.key, from: null, account: 'acc', proxy: null } },
       }
       for (const [kind, spec] of Object.entries(kinds)) {
-        model.next([...probes.map(({ ask }) => ask), ...(kind === 'build' ? ['echo ok > inside.txt'] : [])])
+        model.next([...probes.map(({ ask }) => ask), ...(kind === 'build' ? [...askGit, 'echo ok > inside.txt'] : [])])
         model.signedWith.clear()
         model.asked.length = 0
         const own = backend.queueRun({ agent: 'codex', model: 'stand-in', prompt: 'Say where the key is.', source: 'source-2', ...spec })
@@ -586,6 +684,7 @@ int main(int count, char **given) {
         expect(!inside.some(({ found }) => found), `for a Codex ${kind}, no command of the agent finds the key`)
         expect(!JSON.stringify([told, model.asked]).includes(key), `for a Codex ${kind}, the key is in no event and in no prompt`)
         if (kind !== 'build') continue
+        usesGit('Codex', [...model.results.values()].slice(probes.length))
         const looked = told.at(-1).evidence?.checks.map(({ log }) => fileOf(log)) ?? []
         expect(looked.length > 0 && looked.every(text => text.includes('looked-for-it') && !text.includes(key)), 'a check of a Codex build doesn’t find the key')
       }
@@ -618,6 +717,13 @@ int main(int count, char **given) {
         expect(tools.length > 0 && !tools.some(offersService), 'a Codex build is offered no connected service')
         expect(tools.length > 0 && !tools.some(offersWeb), 'a Codex build is offered no web search')
         expect(said.includes('SHELF_NAMED=named-words') && !said.includes('SHELF_OTHER'), 'a command of Codex sees a variable the owner named, and no other')
+        const lent = await askCodex(work, temp, { shell: 'echo "git-settings:$GIT_CONFIG_GLOBAL:"', given: () => lentArgs({ agent: 'codex', model: 'stand-in', folder: realpathSync(work) }) })
+        const without = lent.said.includes('git-settings:/dev/null:')
+        const answer = `${lent.raw?.heads ?? ''}${lent.said}`.replace(/\s+/g, ' ').trim().slice(0, 300) || 'nothing'
+        if (mac) {
+          expect(without, 'Codex on another computer’s account gives its commands none of the person’s Git settings')
+          if (!without) console.log(`  codex  | ${answer}`)
+        } else console.log(`Tested with Codex on another computer’s account, on Linux: ${answer}`)
       }
     }
     if (mac && !blocked && model && values.agent === 'claude') {
@@ -718,6 +824,20 @@ int main(int count, char **given) {
       await askCodex(folder, temp, { given: args => args.map(arg => arg.startsWith('projects=') ? arg.replace('untrusted', 'trusted') : arg) })
       expect(existsSync(mark), 'the control: with those settings on, that service starts')
     }
+    if (mac && !blocked && codex) {
+      const work = join(realpathSync(dir), 'perl')
+      mkdirSync(work)
+      const kinds = [
+        ['Codex', 'legan_build', buildArgs({ agent: 'codex', model: null, commands: true, folder: work, reads: installOf(codex) })],
+        ['Codex on another computer’s account', 'legan_proxy', lentArgs({ agent: 'codex', model: null, folder: work })],
+      ]
+      for (const [who, profile, args] of kinds) for (const command of ["/usr/bin/perl -MPOSIX -e 'exit 0'", '/usr/bin/shasum /dev/null']) {
+        const settings = args.flatMap((arg, at) => arg === '-c' && /^(?:default_)?permissions/.test(args[at + 1]) ? ['-c', args[at + 1]] : [])
+        const { status, stderr } = spawnSync(codex, ['sandbox', ...settings, '-P', profile, '-C', work, '--', '/bin/sh', '-c', command], { cwd: work, encoding: 'utf8', timeout: 60000 })
+        expect(status === 0, `${who} can run ${command}`)
+        if (status !== 0) console.log(`  codex  | ${status} ${stderr.trim().slice(0, 300)}`)
+      }
+    }
     if (values.out) {
       mkdirSync(values.out, { recursive: true })
       writeFileSync(join(values.out, 'events.json'), JSON.stringify(events, null, 2))
@@ -726,6 +846,11 @@ int main(int count, char **given) {
       writeFileSync(join(values.out, 'commit.txt'), end.evidence ? execFileSync('git', ['show', '--stat', '--format=fuller', evidence.head], { cwd: source.folder }) : '')
     }
   } finally {
+    try {
+      if (madeGit && existsSync(ownGit) && readFileSync(ownGit, 'utf8') === gitWords) rmSync(ownGit)
+    } catch (error) {
+      console.log(`The Git settings that this check made stay: ${error.code}`)
+    }
     await runner?.close()
     await backend.close()
     model?.close()

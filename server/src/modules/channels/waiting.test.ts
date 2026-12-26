@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AccountId } from '../../platform/index.ts'
+import { outboxMessages } from '../../platform/testing/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import { ALBUM_QUIET_MS } from './queue.ts'
@@ -62,10 +63,12 @@ test('Telegram with no computer: one message says it is saved and starts by itse
   assert.deepEqual([record?.['queuedCause'], record?.['queuedReason']], ['no_computer', waiting.queuedReason])
 
   await deliver(s, update)
-  const { rows } = await s.platform.db.query<{ outcome: unknown }>('select outcome from channels_inbound')
-  await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'channels.notice', 'restarted', rows[0]?.outcome))
+  const told = (await outboxMessages(s.platform)).find(({ topic }) => topic === 'channels.notice')?.payload as { accountId: AccountId; runId: string } | undefined
+  assert.equal(told?.runId, waiting.id)
+  await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'channels.notice', 'restarted', told))
   for (let i = 0; i < 6; i++) await s.runs.sweep()
   await drain(s)
+  assert.equal((await outboxMessages(s.platform)).find(({ key }) => key === 'restarted')?.delivered, true)
   assert.equal(texts(s).length, 1)
 
   const computer = await runner(s, accountId)

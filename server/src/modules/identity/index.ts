@@ -6,7 +6,7 @@ import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugPro
 import { createHandover, onward } from './handover.ts'
 import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
 import { browserName } from './browser.ts'
-import { newToken, sha256 } from './secrets.ts'
+import { asToken, newToken, PAGE_FORGET_EVERY_MS, PAGE_REPEATS_MS, sessionKey, sha256 } from './secrets.ts'
 import { clearSession, endExpiredFamilies, endLinkedSessions, endMarkedFamilies, endUncounted, extendFamily, openSession, readSessionToken, setSessionCookie } from './session.ts'
 import { endEntry, endOtherSessions, signInEntries } from './sessionList.ts'
 import { createSignInRule, MADE, madeOf, type Connection, type MadeRow, type SignInMade } from './signInRule.ts'
@@ -24,7 +24,7 @@ export type IdentityHandle = {
   connection(c: Context<Env>): Promise<Connection>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
   account(accountId: AccountId): Promise<Account | null>
-  accountByEmail(email: string): Promise<Account | null>
+  accountByEmail(email: string, q?: Queryable): Promise<Account | null>
   onWorkspaceCreated(fill: (tx: Tx, accountId: AccountId) => Promise<void>): void
   accountIds(options: { after?: AccountId; limit: number }): Promise<AccountId[]>
 }
@@ -86,16 +86,18 @@ const workspaceMessages: Record<WorkspaceRefusal['code'], string> = {
 }
 
 const linkBody = z.object({ token: z.string().min(1).max(200) })
-const verifyBody = z.union([linkBody, z.object({ email, code: z.string().max(32) })])
+const pageSecret = z.string().transform(asToken).optional().catch(null)
+const verifyBody = z.union([linkBody.extend({ pageSecret }), z.object({ email, code: z.string().max(32), pageSecret })])
 
 const codeHash = (signInId: string, code: string) => sha256(`${signInId}:${code}`)
+const reasonOf = (error: unknown) => (error instanceof Error && 'code' in error ? error.code : 'unknown')
 const same = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b)
 
 const invalidCode = () => new HttpError(400, 'auth_code_invalid', 'That code or link is wrong, used or expired. Check the newest email, or ask for a new code.')
 const tooManyTries = () => new HttpError(400, 'auth_too_many_tries', 'Too many wrong codes. Open the link in the email, or ask for a new code.')
 const unauthenticated = () => new HttpError(401, 'unauthenticated', 'Sign in to continue.')
 
-type SignInRow = { id: string; code_hash: Buffer; tries: number; expires_at: Date; closed_at: Date | null; app: string | null; next: string | null }
+type SignInRow = { id: string; email: string; session_seed: Buffer | null; code_hash: Buffer; tries: number; expires_at: Date; closed_at: Date | null; app: string | null; next: string | null }
 
 function retryAfter(times: Date[], limits: typeof EMAIL_LIMITS, now: number): number {
   let wait = 0
@@ -112,30 +114,22 @@ function escapeHtml(value: string): string {
 }
 
 function signInMail(to: string, code: string, link: string) {
-  const text = [
-    'Sign in to Legan',
-    '',
-    'Enter this code to sign in:',
-    '',
-    code,
-    '',
-    'Or open this link:',
-    link,
-    '',
-    'The code and the link work once and expire in 10 minutes.',
-    'If you did not try to sign in, you can ignore this email.',
-  ].join('\n')
+  const subject = 'Sign in to Legan'
+  const expiry = 'The code and link work once and expire in 10 minutes.'
+  const safety = 'Don’t share them. If you didn’t request this email, ignore it.'
+  const text = [subject, '', code, '', 'Or verify your email here:', link, '', expiry, safety].join('\n')
   const html = `<!doctype html>
-<html><body style="margin:0;padding:32px 16px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#1b1b1f">
-<div style="max-width:420px;margin:0 auto">
-<h1 style="font-size:20px;font-weight:600;margin:0 0 24px">Sign in to Legan</h1>
-<p style="font-size:15px;line-height:22px;margin:0 0 16px">Enter this code to sign in:</p>
-<p style="font-size:28px;font-weight:600;letter-spacing:6px;font-family:ui-monospace,Menlo,Consolas,monospace;margin:0 0 24px">${escapeHtml(code)}</p>
-<p style="font-size:15px;line-height:22px;margin:0 0 24px"><a href="${escapeHtml(link)}" style="display:inline-block;background:#1b1b1f;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:500">Sign in to Legan</a></p>
-<p style="font-size:13px;line-height:20px;color:#6b6b76;margin:0">The code and the link work once and expire in 10 minutes. If you did not try to sign in, you can ignore this email.</p>
+<html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:40px 16px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#1b1b1b">
+<div style="max-width:400px;margin:0 auto;text-align:center">
+<p style="margin:0 0 32px;font-size:24px;font-weight:600;letter-spacing:-1px;color:#000000">Legan</p>
+<h1 style="margin:0;font-size:15px;line-height:22px;font-weight:400;color:#5c5c5e">Your verification code</h1>
+<p style="margin:10px 0 26px;font-size:34px;letter-spacing:5px;font-weight:600;font-variant-numeric:tabular-nums">${escapeHtml(code)}</p>
+<a href="${escapeHtml(link)}" style="display:inline-block;background:#0e4a2e;color:#ffffff;text-decoration:none;padding:14px 32px;border-radius:32px;font-size:15px;font-weight:500">Verify email</a>
+<p style="margin:28px 0 0;border-top:1px solid #e6e6e6;padding:20px 0 0;color:#5c5c5e;font-size:13px;line-height:20px">${expiry}<br>${safety}</p>
 </div>
 </body></html>`
-  return { to, subject: 'Sign in to Legan', text, html }
+  return { to, subject, text, html }
 }
 
 const sessionBody = (account: Account) => ({ account: { id: account.id, email: account.email }, workspace: account.workspace })
@@ -290,7 +284,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     }
     const open = () => db.tx(tx => openSignIn(tx, address, signInId))
     await open().catch((error: unknown) => {
-      log.warn('identity.open_repeated', { signInId, reason: error instanceof Error && 'code' in error ? error.code : 'unknown' })
+      log.warn('identity.open_repeated', { signInId, reason: reasonOf(error) })
       return open()
     })
     log.info('identity.sign_in_sent', { signInId })
@@ -319,31 +313,45 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     const held = rule === 'anywhere' ? null : readSessionToken(c)
     const body = verifyBody.parse(await c.req.json())
     const now = clock.now()
+    const page = body.pageSecret ?? null
     const outcome = await db.tx(async tx => {
-      let row: (SignInRow & { email: string }) | undefined
-      if ('token' in body) {
-        row = (await tx.query<SignInRow & { email: string }>(`select * from identity_sign_ins where token_hash = $1 for update`, [sha256(body.token)])).rows[0]
-        if (!row || row.closed_at || row.expires_at <= now) return { error: 'invalid' as const }
-      } else {
-        row = (await tx.query<SignInRow & { email: string }>(`select * from identity_sign_ins where email = $1 and closed_at is null order by created_at desc limit 1 for update`, [body.email])).rows[0]
-        if (!row || row.expires_at <= now) return { error: 'invalid' as const }
-        if (row.tries >= MAX_CODE_TRIES) return { error: 'tries' as const }
+      const byLink = 'token' in body
+      const row = (await tx.query<SignInRow>(
+        `select * from identity_sign_ins where ${byLink ? 'token_hash' : 'email'} = $1
+         and (closed_at is null or (closed_reason = 'used' and page_hash = $2 and closed_at > $3))
+         order by closed_at is null, created_at desc limit 1 for update`,
+        [byLink ? sha256(body.token) : body.email, page && sha256(page), new Date(now.getTime() - PAGE_REPEATS_MS)],
+      )).rows[0]
+      if (!row) return { error: 'invalid' as const }
+      const isRepeat = row.closed_at !== null
+      if (!isRepeat && row.expires_at <= now) return { error: 'invalid' as const }
+      if (!byLink) {
+        if (!isRepeat && row.tries >= MAX_CODE_TRIES) return { error: 'tries' as const }
         const code = body.code.trim()
         if (!/^\d{6}$/.test(code)) return { error: 'invalid' as const }
         if (!same(codeHash(row.id, code), row.code_hash)) {
+          if (isRepeat) return { error: 'invalid' as const }
           const tries = row.tries + 1
           await tx.query(`update identity_sign_ins set tries = $2 where id = $1`, [row.id, tries])
           return { error: tries >= MAX_CODE_TRIES ? ('tries' as const) : ('invalid' as const) }
         }
       }
-      await tx.query(`update identity_sign_ins set closed_at = $2, closed_reason = 'used' where id = $1`, [row.id, now])
+      const goal = handover.goal(row.app ?? undefined, row.next ?? undefined)
+      if (isRepeat) {
+        if (!page || !row.session_seed) return { error: 'invalid' as const }
+        const token = sessionKey(row.session_seed, page)
+        const account = toAccount((await tx.query<AccountRow>(`${accountSelect} where a.email = $1 and exists (select 1 from identity_sessions s where s.account_id = a.id and s.token_hash = $2 and s.expires_at > $3)`, [row.email, sha256(token), now])).rows[0])
+        return account ? { account, token, ended: [], signInId: row.id, goal, isRepeat } : { error: 'invalid' as const }
+      }
+      const seed = page && randomBytes(32)
+      await tx.query(`update identity_sign_ins set closed_at = $2, closed_reason = 'used', page_hash = $3, session_seed = $4 where id = $1`, [row.id, now, page && sha256(page), seed])
       await tx.query(`insert into identity_accounts (id, email, created_at) values ($1, $2, $3) on conflict (email) do nothing`, [newId('acct', now.getTime()), row.email, now])
       const account = toAccount((await tx.query<AccountRow>(`${accountSelect} where a.email = $1`, [row.email])).rows[0])
       if (!account) throw new Error('The account was not saved.')
       const ended = held ? await endLinkedSessions(tx, sha256(held), null) : []
       if (rule !== 'anywhere') ended.push(...(await endMarkedFamilies(tx, readEveryFamilyMark(c))))
-      const token = await openSession(tx, account.id, now, { signedInAt: now, signedInOrigin: handover.reachedAt(c) }, { browser: browserName(c.req.header('user-agent')) })
-      return { account, token, ended, signInId: row.id, goal: handover.goal(row.app ?? undefined, row.next ?? undefined) }
+      const token = await openSession(tx, account.id, now, { signedInAt: now, signedInOrigin: handover.reachedAt(c) }, { browser: browserName(c.req.header('user-agent')) }, page && seed ? sessionKey(seed, page) : newToken())
+      return { account, token, ended, signInId: row.id, goal, isRepeat }
     })
     if ('error' in outcome) {
       log.info('identity.verify_refused', { reason: outcome.error, method: 'token' in body ? 'link' : 'code' })
@@ -352,7 +360,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     forget(outcome.ended)
     setSessionCookie(c, outcome.token)
     if (rule !== 'anywhere') setFamilyTag(c, platform.config.siteOrigin, outcome.token)
-    log.info('identity.signed_in', { accountId: outcome.account.id, signInId: outcome.signInId, method: 'token' in body ? 'link' : 'code' })
+    log.info(outcome.isRepeat ? 'identity.sign_in_repeated' : 'identity.signed_in', { accountId: outcome.account.id, signInId: outcome.signInId, method: 'token' in body ? 'link' : 'code' })
     const answer = sessionBody(outcome.account)
     return c.json(outcome.goal ? { ...answer, onward: onward(outcome.goal) } : answer)
   }
@@ -540,6 +548,10 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   }
 
   type AccountRow = { id: AccountId; email: string; slug: string | null; name: string | null }
+  const forgetPages = () => db.query(`update identity_sign_ins set page_hash = null, session_seed = null where page_hash is not null and closed_at <= $1`, [new Date(clock.now().getTime() - PAGE_REPEATS_MS)])
+    .catch((error: unknown) => log.warn('identity.forget_pages_failed', { reason: reasonOf(error) }))
+  platform.every(PAGE_FORGET_EVERY_MS, forgetPages)
+
   const accountSelect = `select a.id, a.email, w.slug, w.name from identity_accounts a left join identity_workspaces w on w.account_id = a.id`
   const toAccount = (row: AccountRow | undefined): Account | null =>
     row ? { id: row.id, email: row.email, workspace: row.slug !== null && row.name !== null ? { slug: row.slug, name: row.name } : null } : null
@@ -548,10 +560,10 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     return toAccount((await db.query<AccountRow>(`${accountSelect} where a.id = $1`, [accountId])).rows[0])
   }
 
-  async function accountWithEmail(address: string): Promise<Account | null> {
+  async function accountWithEmail(address: string, q: Queryable = db): Promise<Account | null> {
     const parsed = email.safeParse(address)
     if (!parsed.success) return null
-    return toAccount((await db.query<AccountRow>(`${accountSelect} where a.email = $1`, [parsed.data])).rows[0])
+    return toAccount((await q.query<AccountRow>(`${accountSelect} where a.email = $1`, [parsed.data])).rows[0])
   }
 
   return {

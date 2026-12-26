@@ -11,11 +11,12 @@ type Jobs = Array<{ ms: number; job: () => unknown }>
 type Pressed = { press: { id: string; started: string[]; waiting: string[]; refused: { order: string; reason: string; text: string }[] } }
 
 const LOOK_EVERY_MS = 10_000
+const PULLS_EVERY_MS = 60_000
 
 const collect = (jobs: Jobs): Pick<TestPlatformOptions, 'every'> => ({ every: (ms, job) => void jobs.push({ ms, job }) })
 
-const runLook = async (jobs: Jobs) => {
-  const looks = jobs.filter(one => one.ms === LOOK_EVERY_MS)
+const runLook = async (jobs: Jobs, every = LOOK_EVERY_MS) => {
+  const looks = jobs.filter(one => one.ms === every)
   assert.ok(looks.length)
   for (const { job } of looks) await job()
 }
@@ -64,6 +65,7 @@ export async function setupPresses() {
   }
   const limit = (reviewLimit: unknown) => s.sync(s.person, { mutationId: next('limit'), collection: 'projects', id: 'portal', op: 'patch', data: { reviewLimit } })
   const look = () => s.settle(runLook(jobs))
+  const askGitHub = () => s.settle(runLook(jobs, PULLS_EVERY_MS))
   const minuteLater = async () => {
     s.platform.clock.advance(60_000)
     await s.desk.claim()
@@ -75,5 +77,5 @@ export async function setupPresses() {
     return { ...other, look: () => runLook(others) }
   }
   const pressRows = async () => (await s.platform.db.query<{ id: string; pick: unknown; waiting: unknown; ended_at: Date | null }>('select id, pick, waiting, ended_at from factory_presses where account_id = $1 order by created_at, id', [s.person.accountId])).rows
-  return { ...s, post, pick, add, orderOf, why, stage, attemptOf, pressAll, done, review, decide, open, see, limit, look, minuteLater, secondServer, pressRows }
+  return { ...s, post, pick, add, orderOf, why, stage, attemptOf, pressAll, done, review, decide, open, see, limit, look, askGitHub, minuteLater, secondServer, pressRows }
 }

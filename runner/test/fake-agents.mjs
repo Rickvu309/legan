@@ -54,7 +54,7 @@ const init = () => out({ type: 'system', subtype: 'init', session_id: resume ?? 
 const say = text => out({ type: 'assistant', message: { model: 'claude-haiku-5-5', content: [{ type: 'text', text }] } })
 const result = text => out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0.001, duration_ms: 900 })
 let prompt = ''
-process.stdin.on('data', d => prompt += d).on('end', () => {
+process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
   if (process.argv[process.argv.indexOf('--tools') + 1] !== '') fs.writeFileSync('.prompt', prompt)
   ${SAY}
   if (resume && prompt.includes('[gone')) {
@@ -267,7 +267,7 @@ if (process.argv[2] === 'debug') {
 const planted = ${JSON.stringify(join(dir, 'codex.account.json'))}
 const limits = ${JSON.stringify(join(dir, 'codex.limits.json'))}
 const quiet = ${JSON.stringify(join(dir, 'codex.silences'))}
-if (process.argv[2] === 'app-server') {
+if (process.argv.includes('app-server')) {
   const silences = Number(fs.existsSync(quiet) && fs.readFileSync(quiet, 'utf8'))
   if (silences > 0) { fs.writeFileSync(quiet, String(silences - 1)); process.exit(2) }
   if (!fs.existsSync(planted) && !fs.existsSync(limits)) process.exit(2)
@@ -333,7 +333,7 @@ async function askSource(provider) {
   out({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: 'It is ' + key } })
   out({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } })
 }
-process.stdin.on('data', d => prompt += d).on('end', () => {
+process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
   if (given('model_provider')) return askSource(given('model_provider'))
   ${SAY}
   if (resume && prompt.includes('[gone]')) { process.stderr.write(${goneWords('codex-missing-session', 'stderr.txt')}); process.exitCode = 1; return }

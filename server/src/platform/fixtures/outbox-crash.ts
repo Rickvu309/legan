@@ -11,5 +11,5 @@ const outbox = createOutbox({ db, clock: fixedClock(new Date(time)), log })
 outbox.on('crash.test', async () => {
   process.exit(3)
 })
-await db.tx(tx => outbox.add(tx, 'crash.test', 'only', { n: 1 }))
+await db.tx(tx => outbox.add(tx, 'crash.test', 'only', { order: 'none', n: 1 }))
 await outbox.drain()

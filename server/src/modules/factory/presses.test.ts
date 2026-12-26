@@ -4,6 +4,7 @@ import { intervals, startModules, type ModuleHandle } from '../../platform/index
 import { countAccount, eraseAccount, testPlatform } from '../../platform/testing/index.ts'
 import { reviewLimitOf } from './line.ts'
 import { setup, withFactory } from './testing/bench.ts'
+import { pullRequest } from './testing/deliveries.ts'
 import { orderIn, setupPresses } from './testing/presses.ts'
 
 type Bench = Awaited<ReturnType<typeof setupPresses>>
@@ -72,6 +73,22 @@ test('after the last merge a waiting order starts by itself, once, with the pick
   await s.look()
   assert.equal((await s.orderOf(id)).data.attempts, 1)
   assert.ok((await s.pressRows())[0]?.ended_at)
+})
+
+test('a merge that Legan finds by asking GitHub itself starts the order that waits for it', async () => {
+  const s = await setupPresses()
+  const { clock } = s.platform
+  await s.deliverAs('delivered', { seenAt: clock.now().toISOString() })
+  const waits = await s.add([s.id])
+  assert.deepEqual((await s.pressAll([waits])).body.press.waiting, [waits])
+  clock.advance(5 * 60_000)
+  await s.desk.claim()
+  await s.askGitHub()
+  const [asks] = await s.desk.claim()
+  assert.ok(asks?.work?.action === 'deliver' && asks.work.quiet)
+  assert.equal(await s.stage(waits), 'ready')
+  await s.settle(s.desk.report(asks, [{ seq: 1, type: 'done', text: '', pullRequest: pullRequest({ state: 'merged', seenAt: clock.now().toISOString() }) }]))
+  assert.deepEqual([await s.stage(waits), await s.why(waits), (await s.desk.claim()).map(orderIn)], ['queued', null, [waits]])
 })
 
 test('a pull request closed without a merge starts nothing and says so, until the person builds it anyway', async () => {
@@ -717,6 +734,15 @@ test('one look at the history of the settings answers for every open press', asy
   }
   assert.deepEqual([walks, (await ended(s)).filter(Boolean).length], [1, 2])
   assert.deepEqual((await Promise.all(orders.map(s.why))).map(why => why?.kind), ['refused', 'refused', 'merge', 'merge'])
+})
+
+test('a press that knows a later change of the settings than the one that is kept ends, because nobody can say the Factory stayed on', async () => {
+  const s = await setupPresses()
+  const id = await s.add([s.id])
+  await s.pressAll([id])
+  await s.platform.db.query('update factory_presses set switch_rev = switch_rev + 1000 where account_id = $1', [s.person.accountId])
+  await s.look()
+  assert.deepEqual([await ended(s), (await s.why(id))?.kind], [[true], 'refused'])
 })
 
 test('an account whose line can’t be read now keeps no other account waiting', async () => {

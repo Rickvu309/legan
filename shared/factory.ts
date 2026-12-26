@@ -166,6 +166,14 @@ export type WorkSaid = { criteria: SaidCriterion[]; decisions: SaidDecision[]; d
 
 export type SaidByNumber = Omit<WorkSaid, 'criteria'> & { criteria: (Omit<SaidCriterion, 'id'> & { n: number })[] }
 
+export type FitsUnknown = 'not_fetched' | 'git_old' | 'too_slow' | 'history' | 'failed'
+
+export type WorkFits = { branch: string } & (
+  | { answer: 'yes'; commit: string; at: string }
+  | { answer: 'no'; commit: string; at: string; files: string[]; more?: number }
+  | { answer: 'unknown'; why: FitsUnknown; commit?: string; at?: string }
+)
+
 export type ChangedFile = {
   path: string
   from?: string
@@ -187,6 +195,7 @@ export type WorkEvidence = {
   checks: WorkCheck[]
   touched?: TouchedFile[]
   without?: WithoutChange
+  fits?: WorkFits
   packages?: { changed: string[] }
   again?: { at: string; install: WorkCheck | null }
 }
@@ -234,6 +243,7 @@ export type WorkSpec =
     title: string
     body: string
     pullRequest: number | null
+    quiet?: true
   }
   | {
     action: 'checks'
@@ -274,6 +284,8 @@ export type WorkFailure =
   | 'source_managed'
   | 'account_signed_out'
   | 'account_changed'
+  | 'account_unasked'
+  | 'account_unnamed'
   | 'account_disconnected'
   | 'account_folder'
   | 'computer_folder'
@@ -426,6 +438,7 @@ export type WorkDelivery = {
   reason: WorkFailure | string | null
   startedAt: string
   endedAt: string | null
+  unseen?: { at: string; reason: WorkFailure | string; error: string }
 }
 
 export type CheckedCommit = { commit: string; install: WorkCheck | null; checks: WorkCheck[] }

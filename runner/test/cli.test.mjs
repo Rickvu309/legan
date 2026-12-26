@@ -10,6 +10,8 @@ import { hubStore } from '../hub-store.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
 import { alive, eventually, grantees, NO_TAILSCALE, pidIn, setup, WIDE } from './harness.mjs'
+import { ciOnly } from './real-processes.mjs'
+import { agentLines } from '../cli.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 
@@ -130,7 +132,7 @@ test('when the hub can’t be stopped, the computer keeps everything, is not con
 
 const HURRIED = `--import=data:text/javascript,${encodeURIComponent('const now = performance.now.bind(performance); performance.now = () => now() * 100')}`
 
-test('while a hub can’t be ended, the computer is not connected to the new account and keeps everything, as often as it is tried', { skip: (process.platform !== 'linux' || !existsSync('/proc/2') || process.getuid() === 0) && 'needs a process of another user' }, async t => {
+test('while a hub can’t be ended, the computer is not connected to the new account and keeps everything, as often as it is tried', ciOnly({ skip: (process.platform !== 'linux' || !existsSync('/proc/2') || process.getuid() === 0) && 'needs a process of another user' }), async t => {
   const ctx = await setup(t)
   ctx.home.writeRepos(REPOS)
   asHub(ctx.home)
@@ -349,4 +351,20 @@ test('status shows how to let builds run commands only once a repository is adde
   assert.doesNotMatch(await status(), /can't run commands/)
   ctx.home.writeRepos([{ key: 'github.com/acme/app', path: ctx.dir, name: 'app', remote: 'origin', defaultBranch: 'main', host: 'github', checks: [] }])
   assert.match(await status(), /can't run commands or your checks/)
+})
+
+test('status says that Codex can’t start when Ubuntu stops it, what the commands change, and nothing about builds', { skip: process.platform !== 'linux' && 'the steps are for Linux' }, async t => {
+  const ctx = await setup(t)
+  const run = cli({ ...envOf(ctx), PATH: ctx.dir, LEGAN_FAKE_NO_SANDBOX: '1' }, ['status'])
+  await run.exited
+  const restricted = '/proc/sys/kernel/apparmor_restrict_unprivileged_userns'
+  const shown = process.getuid() !== 0 && existsSync(restricted) && readFileSync(restricted, 'utf8').trim() === '1'
+  assert.equal(/Ubuntu stops Codex’s safety sandbox from starting\. The commands below change this computer: [^]*\n {2}sudo apparmor_parser -r /.test(run.output()), shown)
+  assert.doesNotMatch(run.output(), /can't run commands|unconfined/)
+})
+
+test('status says that Codex is too old before it says anything about its sandbox', () => {
+  const [, codex] = agentLines([{ id: 'codex', version: '0.138.0', noSandbox: true }])
+  assert.equal(codex, 'Codex: installed. Codex 0.138.0 is too old to be kept inside the folder of its work. Update it to 0.139.0 or newer on this computer.')
+  assert.match(agentLines([{ id: 'codex', version: '0.177.3', problem: 'sandbox', noSandbox: true }])[1], /its safety sandbox can't start on this computer/)
 })

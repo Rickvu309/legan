@@ -38,7 +38,9 @@ export const closedNames = (added, env = process.env) => {
   return Object.keys(namedEnv(env)).filter(name => !open.has(name))
 }
 
-export const CODEX_SYSTEM = ['/usr', '/opt', '/nix']
+export const MAC_PERL = '/System/Library/Perl'
+export const CODEX_SYSTEM = ['/usr', '/opt', '/nix', MAC_PERL]
+export const CODEX_ALWAYS = ['/usr', '/etc', '/bin', '/sbin', '/lib', '/lib64', '/nix/store', '/run/current-system/sw']
 export const SYSTEM = [...CODEX_SYSTEM, '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/etc']
 export const HIDDEN_ON_MAC = ['/Users', '/Volumes', '/private/tmp', '/private/var/tmp', '/private/var/folders', '/private/var/root']
 
@@ -50,7 +52,7 @@ export const everyBuildReads = path => process.platform === 'darwin' ? !HIDDEN_O
 
 const ownHome = () => resolve(process.env.LEGAN_HOME || join(homedir(), '.legan'))
 const both = paths => [...new Set(paths.flatMap(path => [path, real(path)]).filter(Boolean))]
-const leganHomes = () => both([ownHome(), join(homedir(), '.legan')])
+export const leganHomes = () => both([ownHome(), join(homedir(), '.legan')])
 const signIns = () => both([...SECRET_PATHS.map(name => join(homedir(), name)), ...[process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME].filter(Boolean).map(path => resolve(path))])
 export const closedPlaces = () => [...signIns(), ...leganHomes()]
 
@@ -161,7 +163,26 @@ const within = (places, opened) => {
   return found.filter(place => !found.some(other => other !== place && holds(other, place)))
 }
 export const closedWithin = (opened = []) => within(closedPlaces(), opened)
-export function closedToCodex(reads) {
+const alwaysAround = path => CODEX_ALWAYS.find(place => holds(real(place) ?? place, path))
+export const leganInCodexPlace = () => process.platform === 'linux' ? leganHomes().map(alwaysAround).find(Boolean) ?? null : null
+
+function besideLegan(folder, top = folder) {
+  return entries(folder).flatMap(name => {
+    const path = join(folder, name)
+    const at = real(path)
+    if (!at || leganHomes().some(home => holds(home, at))) return []
+    const around = leganHomes().some(home => holds(at, home))
+    if (at !== path) return holds(top, at) && !around ? [path] : []
+    return around ? besideLegan(path, top) : [path]
+  })
+}
+export const openedToCodex = () => CODEX_SYSTEM.filter(path => existsSync(path)).flatMap(place => {
+  const at = real(place)
+  return process.platform === 'linux' && !alwaysAround(at) && leganHomes().some(home => holds(at, home)) ? besideLegan(at) : [place]
+})
+
+export function closedToCodex(reads, { opensPlaces = true } = {}) {
   const opened = reads.map(real).filter(Boolean)
-  return within([...signIns(), ...leganHomes().flatMap(filesOf)], opened).flatMap(place => closing(place, [...opened, ...workOf()]))
+  const own = within(leganHomes(), opened).filter(home => !opensPlaces || process.platform !== 'linux' || alwaysAround(home) || opened.some(open => holds(open, home)))
+  return [...new Set([...within(signIns(), opened).flatMap(place => closing(place, [...opened, ...leganHomes()])), ...own])]
 }

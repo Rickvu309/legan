@@ -24,9 +24,11 @@ import { fakeAgent } from './fake-agents.mjs'
 import { fakeBackend } from './fake-backend.mjs'
 import { WIDE, eventually, pair, sleep } from './harness.mjs'
 import { WITH_ME, ask, begin, bytesOf, standInProvider } from './hub-provider.mjs'
+import { ciOnly } from './real-processes.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
+const CI_ONLY = ciOnly(POSIX)
 const alive = pid => !!startOfLiving(pid)
 
 async function earlier(t, onTerm = '{}') {
@@ -321,6 +323,65 @@ test('two terminals that turn the hub on at once keep one port', POSIX, async t 
   assert.equal(new Set(ports).size, 1)
 })
 
+test('a hub whose start the computer doesn’t say isn’t written down or started, and the person hears why', POSIX, async t => {
+  const here = await desk(t)
+  const myRecord = async () => { throw new Error('no start') }
+  const said = []
+  const service = { canTurnOn: () => assert.fail('nothing is changed'), start: () => assert.fail('nothing is started') }
+  assert.equal(await within(5000, hubCommand(here.home, ['on'], line => said.push(line), { network: here.network, service, myRecord }), 'on'), 1)
+  assert.match(said.join('\n'), /^This computer doesn’t say when a program on it started.* Nothing was changed\. Restart this computer, then run: .*hub on$/)
+  assert.equal(here.store.settings().on, false)
+
+  here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
+  const earlier = { pid: 99_999_999, started: 1000, start: 'made-up', address: null, before: [] }
+  here.store.setLive(earlier)
+  const lines = []
+  assert.equal(await within(5000, hubService({ home: here.home, store: here.store, network: here.network, log: line => lines.push(line), myRecord }), 'the hub'), 1)
+  assert.deepEqual([lines.length, /doesn’t say when this hub started/.test(lines[0])], [1, true], lines.join('\n'))
+  assert.deepEqual(here.store.live(), earlier)
+})
+
+async function turnedOn(t, { address = `127.0.0.1:${20_000 + randomInt(10_000)}`, current = () => true, record, againMs = 100 } = {}) {
+  const here = await desk(t)
+  here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
+  here.store.setLive({ ...record ?? await recordOf(process.pid), address })
+  let starts = 0
+  const service = { canTurnOn() {}, current, start() { starts++ }, lasts: () => '' }
+  const said = []
+  const code = await within(15_000, hubCommand(here.home, ['on'], line => said.push(line), { network: here.network, service, startMs: 300, againMs }), 'on')
+  return { code, starts, said: said.join('\n') }
+}
+
+async function door(t, host = '127.0.0.1') {
+  const server = createServer()
+  await new Promise(ok => server.listen(0, host, ok))
+  t.after(() => server.close())
+  return server
+}
+
+test('a hub that is started again says which look found it missing', POSIX, async t => {
+  const gone = await turnedOn(t, { record: { pid: 99_999_999, started: 1000, start: 'made-up' } })
+  assert.deepEqual([gone.starts, /it isn’t running\. Legan starts it again/.test(gone.said)], [1, true], gone.said)
+  const silent = await turnedOn(t)
+  assert.deepEqual([silent.starts, /it doesn’t answer\. Legan starts it again/.test(silent.said)], [1, true], silent.said)
+  const { port } = (await door(t)).address()
+  const changed = await turnedOn(t, { address: `127.0.0.1:${port}`, current: () => false })
+  assert.deepEqual([changed.starts, /background service of the hub has stopped or changed\. Legan starts it again/.test(changed.said)], [1, true], changed.said)
+})
+
+test('a hub that runs is not started again because one look failed', POSIX, async t => {
+  const late = await door(t)
+  const { port } = late.address()
+  await new Promise(ok => late.close(ok))
+  const opens = setTimeout(() => late.listen(port, '127.0.0.1'), 700)
+  t.after(() => clearTimeout(opens))
+  const slow = await turnedOn(t, { address: `127.0.0.1:${port}`, againMs: 10_000 })
+  assert.deepEqual([slow.code, slow.starts, slow.said.startsWith('The hub is already on')], [0, 0, true], slow.said)
+  let asked = 0
+  const twice = await turnedOn(t, { address: `127.0.0.1:${port}`, current: () => ++asked > 1 })
+  assert.deepEqual([twice.code, twice.starts, twice.said.startsWith('The hub is already on')], [0, 0, true], twice.said)
+})
+
 test('turning the hub on twice is one hub, and a file left by a crash fools nobody', POSIX, async t => {
   const here = await desk(t)
   const [one, two] = await Promise.all([here.cli(['on']), here.cli(['on'])])
@@ -385,7 +446,7 @@ test('pairing with another account stops a running hub first, lets an open answe
   await assert.rejects(ask(port, message(key)))
 })
 
-test('a number and a port that others have now are not a hub', POSIX, async t => {
+test('a number and a port that others have now are not a hub', CI_ONLY, async t => {
   const here = await desk(t)
   const other = createServer().listen(0, '127.0.0.1')
   t.after(() => other.close())
@@ -534,7 +595,7 @@ describe('one hub at a time, side by side', { concurrency: 2 }, () => {
 })
 
 for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
-  test(`off waits as long as it says, whatever the clock does (${name})`, POSIX, async t => {
+  test(`off waits as long as it says, whatever the clock does (${name})`, CI_ONLY, async t => {
     const here = await desk(t)
     const setClock = ownClock(t)
     const provider = await standInProvider(t, async (_, res) => { await sleep(1500); res.end('{"done":true}') })
@@ -581,7 +642,7 @@ for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
   })
 }
 
-test('a hub that can’t be ended keeps the next one from starting, and status says so', { skip: !OTHERS && 'needs a process of another user' }, async t => {
+test('a hub that can’t be ended keeps the next one from starting, and status says so', ciOnly({ skip: !OTHERS && 'needs a process of another user' }), async t => {
   const here = await desk(t)
   here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
   const theirs = await recordOf(2)

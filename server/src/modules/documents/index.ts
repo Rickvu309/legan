@@ -1,20 +1,22 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import type { Block } from '../../../../shared/index.ts'
-import { parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Queryable } from '../../platform/index.ts'
+import { parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Outbox, type Queryable, type RunId } from '../../platform/index.ts'
 import { decks } from '../decks/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { modelName } from '../machines/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
-import { SETTLED_TOPIC, createAgentWork, toldOutside, type AgentOutcome } from './agent.ts'
+import { SETTLED_TOPIC, createAgentWork, needsConverter, toldOutside, type AgentOutcome } from './agent.ts'
 import { CHECKS_FILE } from './checks.ts'
 import { contentDisposition, createExporter } from './exporting.ts'
 import type { ExportedFile } from './files.ts'
 import { ConvertError, messageDeadline, readReport, writeReport } from './convert.ts'
 import { BUSY, LOST } from './files.ts'
+import { CONVERT_LIMITS } from './limits.ts'
 import type { DocumentBody } from './model.ts'
+import { createProposals } from './proposals.ts'
 import { createSamples } from './samples.ts'
 import { checkTool, toolsFor } from './tools.ts'
 import { nameOf } from './templates.ts'
@@ -28,9 +30,12 @@ export { READ_BACK_FILES, type AgentOutcome } from './agent.ts'
 export type { ExportedFile }
 
 export type DocumentsHandle = {
-  exportFor(accountId: AccountId, documentId: string, version?: number | null, until?: number): Promise<(ExportedFile & { outside: boolean }) | null>
+  exportFor(accountId: AccountId, documentId: string, version?: number | null, until?: number, format?: 'pdf'): Promise<(ExportedFile & { outside: boolean }) | null>
   messageDeadline(): number
   agentOutcome(accountId: AccountId, runId: string): Promise<AgentOutcome | null>
+  resultTries(accountId: AccountId, runId: string): ReturnType<Outbox['tries']>
+  needsConverter(payload: { converts?: boolean }): readonly 'converter'[]
+  handsText(accountId: AccountId, issueId: string, sessionId: string): Promise<boolean>
   toldOutside(text: string): string
   toolsFor(came: ReadonlyArray<'thread' | 'file'>): string[]
   markdown(body: Block[]): Promise<string>
@@ -41,6 +46,7 @@ export type DocumentsHandle = {
 
 const MAX_SAVE_BODY = 2_000_000
 const MAX_ASK_BODY = 1_000_000
+const MAX_VERSION = 2_147_483_647
 
 const recordId = z.string().regex(/^(?!\s)\P{Cc}{1,128}$/u)
 const requestId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,100}$/)
@@ -52,6 +58,7 @@ const saveBody = z.object({
   slides: z.unknown().optional(),
   newVersion: z.boolean().optional(),
 })
+const answerBody = z.object({ decision: z.enum(['accept', 'decline', 'reopen']), person: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/) })
 const restoreBody = z.object({ requestId })
 const askBody = z.object({
   requestId,
@@ -72,7 +79,7 @@ function documentParam(c: Context<Env>): string {
 
 function versionParam(c: Context<Env>): number {
   const n = Number(c.req.param('n'))
-  if (!Number.isSafeInteger(n) || n < 1) throw notFound()
+  if (!Number.isInteger(n) || n < 1 || n > MAX_VERSION) throw notFound()
   return n
 }
 
@@ -114,10 +121,12 @@ export const documents: Module<DocumentsHandle> = {
       date: ((await dayOf?.(accountId)) ?? '').split('-').toReversed().join('/'),
     })
     const work = createAgentWork(platform, store, records, stored, agentRuns, engine, behind, known)
+    const proposals = createProposals(platform, store, records, agentRuns, wroteOutside, behind)
     const editSlides = createSlideEdits(platform.db, store, engine)
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[1] } }) => ({ rev: doc.rev, ...(await engine.paint(`doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
     const exportFor = createExporter(store, records, engine, platform.clock, platform.db, platform.log)
-    platform.outbox.on(SETTLED_TOPIC, work.onSettled)
+    platform.outbox.atMost('converter', CONVERT_LIMITS.concurrent)
+    platform.outbox.on(SETTLED_TOPIC, work.onSettled, needsConverter)
     agentRuns.promptRules(work.promptRules)
     agentRuns.handed(async (accountId, runIds, tx) => (await tx.query<{ run: string; id: string }>('select run_id as run, document_id as id from documents_runs where account_id = $1 and run_id = any($2)', [accountId, runIds])).rows)
     agentRuns.written(async (tx, accountId, runIds) => (await tx.query<{ id: string }>(
@@ -128,7 +137,7 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults()
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline()) => exportFor(accountId, documentId, { version, sharedOnly: true, turn: { line: 'results', until } }), messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), toldOutside, toolsFor, markdown: body => writeReport(body as DocumentBody, { line: 'starts' }), unjudged: store.versions.unjudged, blocks, dayFrom: read => { dayOf = read } }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline(), format) => exportFor(accountId, documentId, { version, format, sharedOnly: true, turn: { line: 'results', until } }), messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), resultTries: async (accountId, runId) => ((await agentRuns.get(accountId, runId as RunId)) ? platform.outbox.tries(SETTLED_TOPIC, runId) : null), needsConverter, handsText: work.handsText, toldOutside, toolsFor, markdown: body => writeReport(body as DocumentBody, { line: 'starts' }), unjudged: store.versions.unjudged, blocks, dayFrom: read => { dayOf = read } }
 
     return {
       ...handle,
@@ -181,6 +190,11 @@ export const documents: Module<DocumentsHandle> = {
           const body = restoreBody.parse(await c.req.json())
           return c.json(await store.restore(accountId, id, n, accountId, body.requestId))
         })
+        app.post('/documents/:id/versions/:n/proposals/:proposal', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const given = answerBody.parse(await c.req.json())
+          return c.json({ proposal: await proposals.answer(accountId, documentParam(c), versionParam(c), c.req.param('proposal'), given) })
+        })
         app.post('/documents/:id/ask', takesUpTo(MAX_ASK_BODY), async c => {
           const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
@@ -198,6 +212,7 @@ export const documents: Module<DocumentsHandle> = {
               'content-length': String(file.bytes.byteLength),
               'content-disposition': contentDisposition(file.fileName),
               'cache-control': 'no-store',
+              'x-content-type-options': 'nosniff',
             },
           })
         })
