@@ -126,7 +126,7 @@ main()
 `
 
 async function listen(handler) {
-  const server = createServer(handler)
+  const server = createServer({ keepAliveTimeout: answerWithin.ms }, handler)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   return { origin: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(resolve => {
