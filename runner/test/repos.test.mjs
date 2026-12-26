@@ -51,6 +51,19 @@ test('adding a repository keeps its remote, default branch and checks in a file 
   assert.equal((await repo('remove', 'app')).code, 1)
 })
 
+test('each repo list checks where Git keeps its files now', UNIX, async t => {
+  const { dir, repo } = place(t)
+  const { folder } = repository(dir)
+  const tools = join(dir, 'sdk')
+  mkdirSync(tools)
+  assert.equal((await repo('add', folder, '--tools', tools)).code, 0)
+  assert.doesNotMatch((await repo('list')).text, /Not usable/)
+  const packs = join(folder, '.git/objects/pack')
+  renameSync(packs, join(tools, 'pack'))
+  symlinkSync(join(tools, 'pack'), packs)
+  assert.match((await repo('list')).text, /Not usable: Builds can read the folder with this repository’s Git data/)
+})
+
 test('adding a repository again keeps every option that was left out, and says which checks stay', UNIX, async t => {
   const { dir, home, repo } = place(t)
   const { folder } = repository(dir)

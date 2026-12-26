@@ -175,7 +175,7 @@ async function checkPlaces(repo, repos, lookup, { codex = null, secrets = [] } =
   return null
 }
 
-async function problemOf(repo, repos, secrets, lookup) {
+async function problemOf(repo, repos, secrets, lookup = placesOf) {
   if (!existsSync(repo.path)) return 'The folder is gone from this computer.'
   try {
     const { ok, missing } = await git(['rev-parse', '--show-toplevel'], { cwd: repo.path })
