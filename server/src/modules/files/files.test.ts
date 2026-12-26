@@ -747,6 +747,18 @@ describe('reading files', () => {
     await platform.db.query('delete from files_files where account_id = $1', [many])
   })
 
+  test('files are there for their own account until they are removed, also when their text is pending, which stays so', async () => {
+    const { account, ref } = await putAndRead('plan.md')
+    const removed = await handle.put(account, { name: 'old.md', body: fixture('plan.md'), source: 'upload' })
+    await handle.remove(account, removed.id)
+    const { ref: foreign } = await putAndRead('plan.md')
+    await platform.db.query(`update files_files set text_status = 'pending', text_claimed_at = null where id = $1`, [ref.id])
+    const there = await platform.db.tx(tx => handle.present(tx, account, [foreign.id, removed.id, ref.id]))
+    assert.deepEqual([...there], [ref.id])
+    const { rows } = await platform.db.query('select text_status, text_claimed_at from files_files where id = $1', [ref.id])
+    assert.deepEqual(rows, [{ text_status: 'pending', text_claimed_at: null }])
+  })
+
   test('put reads a file with text from the store once, and a picture not at all', async () => {
     let opens = 0
     const spyPlatform = {

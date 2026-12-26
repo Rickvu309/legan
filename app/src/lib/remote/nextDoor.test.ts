@@ -292,3 +292,8 @@ test('changes on an item that the browser kept are counted, because they do not 
     [{ collection: 'comments', id: 'ENG-1', stuck: true }],
   ])
 })
+
+test('a kept edit and a kept reply are named as a comment, and a kept reaction as a reaction', () => {
+  const kept = (from: object, to: object, value: object[] = []) => itemsOf(() => [], ['changes', 'tab', 'm-1'], { collection: 'activity', record: 'ENG-1', data: { value }, from: {}, ask: 'refused', changed: [{ id: 'c', from: { id: 'c', ...from }, to: { id: 'c', ...to } }] }).map(({ collection, id }) => `${collection} ${id}`)
+  assert.deepEqual([kept({ text: 'a' }, { text: 'b' }, [{ id: 'c', kind: 'comment', text: 'b' }]), kept({ replies: [] }, { replies: [{ id: 'r', text: 'r' }] }, [{ id: 'r', text: 'r' }]), kept({ reactions: { up: [] } }, { reactions: { up: ['me'] } })], [['comments ENG-1'], ['comments ENG-1'], ['reactions ENG-1']])
+})

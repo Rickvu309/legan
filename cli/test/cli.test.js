@@ -19,6 +19,24 @@ test('help and version work outside Legan, invalid commands exit nonzero', () =>
   fails(repo, /Unexpected argument/, 'icons', 'one', 'two')
 })
 
+test('CLI errors stay a single JSON line when Nx forces colors in a plain terminal', async t => {
+  for (const key of ['NO_COLOR', 'FORCE_COLOR']) {
+    const before = process.env[key]
+    t.after(() => {
+      if (before === undefined) delete process.env[key]
+      else process.env[key] = before
+    })
+    process.env[key] = '1'
+  }
+  for (const call of [run, runAsync]) {
+    const { status, stdout, stderr } = await call(repo, 'creat', '--json')
+    assert.equal(status, 1)
+    assert.equal(stdout, '')
+    assert.equal(stderr, JSON.stringify({ error: 'Unknown command "creat". See legan-ds --help.' }) + '\n')
+    assert.equal(process.env.FORCE_COLOR, '1')
+  }
+})
+
 test('discovers every public export, CSS utilities, intents and rich show metadata', async () => {
   const cwd = join(repo, 'app/src/pages')
   const fors = ['kanban', 'modal', 'bulk', 'inspector', 'hotkey', 'loading', 'confirm delete', 'more menu', 'detail page inspector']

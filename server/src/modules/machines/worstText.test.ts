@@ -41,6 +41,10 @@ const REPO = { key: 'github.com/kestrel/catalogue', name: 'catalogue' }
 const WINDOW = { agent: 'claude', window: 'five_hour', used: 1, resetsAt: null, agoMs: 0 }
 const JOIN = `join_${'0'.repeat(26)}`
 
+const GUEST = `guest_${randomUUID()}`
+
+const guestOf = (over: object) => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [], guests: [{ id: GUEST, name: 'An', computer: null, lastUsedAt: null, by: 'code', limit: { tokens: { max: 5, per: 'day' }, requests: null }, used: { tokens: 1, until: '2027-01-02T00:00:00.000Z' }, reached: false, change: 'one', ...over }] } } })
+
 const REPORTS: Record<string, (v: string) => object> = {
   'agents.id': v => ({ agents: [{ ...FINE.agents[0], id: v }] }),
   'agents.name': v => ({ agents: [{ ...FINE.agents[0], name: v }] }),
@@ -87,6 +91,17 @@ const REPORTS: Record<string, (v: string) => object> = {
   'hub.version': v => ({ hub: { rev: null, state: { address: HUB_AT, version: v, accounts: [], callers: [] } } }),
   'hub.accounts': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [{ id: 'acc', label: v, kind: 'key', form: 'anthropic', on: true }], callers: [] } } }),
   'hub.accounts.id': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [{ id: v, label: 'Key', kind: 'key', form: 'anthropic', on: true }], callers: [] } } }),
+  'hub.guests': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [], guests: [{ id: GUEST, name: v, computer: v, lastUsedAt: v }] } } }),
+  'hub.guests.id': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [], guests: [{ id: v, name: 'An', computer: 'Laptop', lastUsedAt: null }] } } }),
+  'hub.guests.by': v => guestOf({ by: v }),
+  'hub.guests.limit': v => guestOf({ limit: { tokens: { max: 5, per: v }, requests: null } }),
+  'hub.guests.used': v => guestOf({ used: { tokens: 1, until: v } }),
+  'hub.guests.change': v => guestOf({ change: v }),
+  'hub.uses.limited': v => ({ hub: { rev: null, state: null, uses: { mark: GUEST, name: 'Mira', state: 'answers', forms: [], limited: { until: v } } } }),
+  'hub.uses.name': v => ({ hub: { rev: null, state: null, uses: { mark: GUEST, name: v, state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }] } } }),
+  'hub.uses.mark': v => ({ hub: { rev: null, state: null, uses: { mark: v, name: 'Mira', state: 'answers', forms: [] } } }),
+  'hub.uses.state': v => ({ hub: { rev: null, state: null, uses: { mark: GUEST, name: 'Mira', state: v, forms: [] } } }),
+  'hub.uses.forms': v => ({ hub: { rev: null, state: null, uses: { mark: GUEST, name: 'Mira', state: 'answers', forms: [{ form: v, kind: v }] } } }),
   'hub.callers': v => ({ hub: { rev: null, state: { address: HUB_AT, version: null, accounts: [], callers: [{ join: v, lastUsedAt: v, refused: null }] } } }),
 }
 
@@ -120,6 +135,7 @@ async function setup(t: TestContext) {
   const [desk, laptop] = [await pair('Desk'), await pair('Laptop')]
   const today = platform.clock.now().toISOString().slice(0, 10)
   const usage = (over: object, more: object = {}) => ({ ledger: 'ledger-one', days: [{ day: today, totals: [{ caller: 'hand', account: 'acc', model: 'm', kind: null, fresh: 1, cached: 1, written: 1, output: 1, requests: 1, notCounted: 0, ...over }] }], ...more })
+  const used = (over: object, more: object = {}) => ({ mark: GUEST, name: 'Mira', ledger: 'ledger-one', days: [{ day: today, totals: [{ model: 'm', kind: null, fresh: 1, cached: 1, written: 1, output: 1, requests: 1, notCounted: 0, ...over }] }], ...more })
   const path = encodeURIComponent
   const well = (v: string) => path(v.toWellFormed().slice(0, 2_000).toWellFormed())
   const redeem = (over: object) => send('POST', '/runner/grants/redeem', by(desk), { grant: `lgg_${'a'.repeat(43)}`, session: randomUUID(), address: '100.64.0.7', signedIn: [], ...over })
@@ -150,6 +166,17 @@ async function setup(t: TestContext) {
     'usage kind': v => send('POST', '/runner/hub/usage', by(desk), usage({ kind: v })),
     'usage names': v => send('POST', '/runner/hub/usage', by(desk), usage({}, { names: { hand: v } })),
     'usage name keys': v => send('POST', '/runner/hub/usage', by(desk), usage({}, { names: { [v]: 'Hand' } })),
+    'used mark': v => send('POST', '/runner/hub/used', by(laptop), used({}, { mark: v })),
+    'used name': v => send('POST', '/runner/hub/used', by(laptop), used({}, { name: v })),
+    'used ledger': v => send('POST', '/runner/hub/used', by(laptop), used({}, { ledger: v })),
+    'used model': v => send('POST', '/runner/hub/used', by(laptop), used({ model: v })),
+    'used kind': v => send('POST', '/runner/hub/used', by(laptop), used({ kind: v })),
+    'read used': v => send('GET', `/machines/${well(v)}/hub/used?from=${today}`, person.headers),
+    'read used from': v => send('GET', `/machines/${laptop.machineId}/hub/used?from=${well(v)}`, person.headers),
+    'remove guest': v => send('DELETE', `/machines/${desk.machineId}/hub/guests/${well(v)}`, person.headers),
+    'remove guest hub': v => send('DELETE', `/machines/${well(v)}/hub/guests/${GUEST}`, person.headers),
+    'limit guest': v => send('PUT', `/machines/${desk.machineId}/hub/guests/${well(v)}/limit`, person.headers, { limit: null }),
+    'limit guest hub': v => send('PUT', `/machines/${well(v)}/hub/guests/${GUEST}/limit`, person.headers, { limit: null }),
     'offer join': v => send('POST', '/runner/hub/offer', by(laptop), { join: v, hash: HEX, address: '100.64.0.7' }),
     'offer hash': v => send('POST', '/runner/hub/offer', by(laptop), { join: JOIN, hash: v, address: '100.64.0.7' }),
     'offer address': v => send('POST', '/runner/hub/offer', by(laptop), { join: JOIN, hash: HEX, address: v }),
@@ -167,6 +194,17 @@ async function setup(t: TestContext) {
     'turn source machine': v => send('PUT', `/machines/${well(v)}/sources/asrc_1`, person.headers, { on: true }),
     'check source': v => send('POST', `/machines/${desk.machineId}/sources/${well(v)}/check`, person.headers),
     'check answer': v => send('POST', '/runner/checks', by(desk), { check: v, result: 'answers' }),
+    'connection caller': v => send('POST', `/machines/${well(v)}/connections/${desk.machineId}/check`, person.headers, { way: 'accounts' }),
+    'connection holder': v => send('POST', `/machines/${laptop.machineId}/connections/${well(v)}/check`, person.headers, { way: 'accounts' }),
+    'connection way': v => send('POST', `/machines/${laptop.machineId}/connections/${desk.machineId}/check`, person.headers, { way: v }),
+    'connection start': v => send('POST', '/runner/connections/start', by(laptop), { check: v }),
+    'connection redeem ticket': v => send('POST', '/runner/connections/redeem', by(desk), { ticket: v, mark: HEX }),
+    'connection redeem mark': v => send('POST', '/runner/connections/redeem', by(desk), { ticket: `lgc_${'a'.repeat(43)}`, mark: v }),
+    'connection answer': v => send('POST', '/runner/connections/answer', by(laptop), { check: v, result: 'refused' }),
+    'connection answer proved': v => send('POST', '/runner/connections/answer', by(laptop), { check: v, result: 'answered', word: 'w'.repeat(43), mark: HEX }),
+    'connection answer result': v => send('POST', '/runner/connections/answer', by(laptop), { check: `con_${randomUUID()}`, result: v }),
+    'connection answer word': v => send('POST', '/runner/connections/answer', by(laptop), { check: `con_${randomUUID()}`, result: 'answered', word: v, mark: HEX }),
+    'connection answer mark': v => send('POST', '/runner/connections/answer', by(laptop), { check: `con_${randomUUID()}`, result: 'answered', word: 'w'.repeat(43), mark: v }),
     'connect label': v => send('POST', `/machines/${desk.machineId}/accounts`, person.headers, { agent: 'claude', method: 'claude.ai', label: v, person: null }),
     'connect person': v => send('POST', `/machines/${desk.machineId}/accounts`, person.headers, { agent: 'claude', method: v, label: 'x', person: v }),
     'disconnect': v => send('DELETE', `/machines/${desk.machineId}/accounts/${well(v)}`, person.headers),
@@ -209,8 +247,16 @@ test('no text breaks a write path, is stored in pieces, is refused without a rea
 })
 
 const ID_PATHS: Record<string, string> = {
-  'offer join': 'join', 'answer join': 'join', 'answer refused': 'join', 'choose hub': 'mach', 'choose caller': 'mach', 'stop caller': 'mach', 'read usage': 'mach', 'read others': 'mach',
+  'offer join': 'join', 'answer join': 'join', 'answer refused': 'join', 'choose hub': 'mach', 'choose caller': 'mach', 'stop caller': 'mach', 'read usage': 'mach', 'read used': 'mach', 'remove guest hub': 'mach', 'remove guest': 'guest', 'limit guest hub': 'mach', 'limit guest': 'guest', 'read others': 'mach',
   'read addresses': 'mach', 'turn source': 'asrc', 'turn source machine': 'mach', 'check source': 'asrc', disconnect: 'agac', remove: 'mach', pause: 'mach',
+  'connection caller': 'mach', 'connection holder': 'mach',
+}
+
+const CHECK_IDS: Record<string, { prefix: string; status: number }> = {
+  'check answer': { prefix: 'chk', status: 204 },
+  'connection start': { prefix: 'con', status: 403 },
+  'connection answer': { prefix: 'con', status: 204 },
+  'connection answer proved': { prefix: 'con', status: 204 },
 }
 
 const ID_IN_THE_BODY = new Set(['offer join', 'answer join', 'answer refused', 'choose hub'])
@@ -233,9 +279,11 @@ test('an id that is not one gets the answer of an id nobody has, and a NUL in th
       assert.deepEqual(await answers(path, TEXTS[kind]), wanted, `${path}, ${kind}`)
     }
   }
-  const unknown = await answers('check answer', `chk_${randomUUID()}`)
-  for (const kind of KINDS) assert.deepEqual(await answers('check answer', TEXTS[kind]), isTooLarge(kind) ? TOO_LARGE : unknown, `check answer, ${kind}`)
-  assert.equal(unknown.status, 204)
+  for (const [path, { prefix, status }] of Object.entries(CHECK_IDS)) {
+    const unknown = await answers(path, `${prefix}_${randomUUID()}`)
+    assert.equal(unknown.status, status, path)
+    for (const kind of KINDS) assert.deepEqual(await answers(path, TEXTS[kind]), isTooLarge(kind) ? TOO_LARGE : unknown, `${path}, ${kind}`)
+  }
 })
 
 test('a name with joined emoji, either Vietnamese form or right-to-left marks is kept as it was sent', async t => {
