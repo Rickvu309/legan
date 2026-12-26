@@ -172,15 +172,15 @@
     "page": "your-computer/what-runs-where",
     "says": {
       "grant": "the one-time permission Legan gave for the build",
-      "session": "a random id for it",
+      "session": "a random id for the build",
       "address": "From the computer that builds, its own Tailscale address",
-      "signedIn": "how that account is signed in, its fingerprint and when the sign-in expires"
+      "signedIn": "how Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires"
     }
   },
   "grants.ts sessionBody": {
     "page": "your-computer/what-runs-where",
     "says": {
-      "session": "a random id for it"
+      "session": "a random id for the build"
     }
   },
   "hubs.ts offerBody": {
