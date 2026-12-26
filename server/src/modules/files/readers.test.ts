@@ -26,6 +26,13 @@ test('a reader sees no variable of the server', { skip: !existsSync('/proc/self/
   assert.deepEqual(names, [])
 })
 
+test('the system holds a reader to its limit, under which it reads', { skip: process.platform !== 'linux' }, async () => {
+  assert.equal((await read('a')).status, 'ok')
+  const limits = readers.filter(reader => !ended(reader)).map(({ pid }) => /Max data size\s+(\d+)/.exec(readFileSync(`/proc/${pid}/limits`, 'utf8'))?.[1])
+  assert.ok(limits.length > 0)
+  assert.deepEqual(limits, limits.map(() => String(EXTRACT_LIMITS.dataMb * 1024 * 1024)))
+})
+
 test('a reader that needs too long is ended, that file has failed, and the next one is read', async () => {
   const before = readers.length
   assert.deepEqual(await read('a\n'.repeat(1_000_000), 1), { status: 'failed', lines: [], truncated: false, reason: 'timeout' })

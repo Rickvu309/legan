@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseArgs } from 'node:util'
+import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { OWN_KEY, SHARED_KEY } from '../account-keys.mjs'
 import { buildArgs, buildEnv, packageEnv } from '../agents.mjs'
 import { createApi } from '../api.mjs'
@@ -105,12 +105,14 @@ createInterface({ input: process.stdin }).on('line', line => {
   function standIn() {
     let turn = 0
     let probes = null
+    let answer = 'Fixed the sum.'
     const offered = []
     const results = new Map()
     const asked = []
     const signedWith = new Set()
-    const next = commands => {
+    const next = (commands, said = 'Fixed the sum.') => {
       turn = 0
+      answer = said
       probes = commands
       results.clear()
     }
@@ -145,7 +147,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       const wanted = typeof asks === 'function' ? asks() : asks
       const probe = typeof wanted === 'string' ? ['Bash', { command: wanted, description: 'Work' }] : wanted
       const block = probe ? { type: 'tool_use', id: `toolu_${turn}_${Date.now()}`, name: probe[0], input: {} } : { type: 'text', text: '' }
-      const delta = probe ? { type: 'input_json_delta', partial_json: JSON.stringify(probe[1]) } : { type: 'text_delta', text: 'Fixed the sum.' }
+      const delta = probe ? { type: 'input_json_delta', partial_json: JSON.stringify(probe[1]) } : { type: 'text_delta', text: answer }
       const message = { id: `msg_${turn}`, type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }
       const events = [
         ['message_start', { message }], ['content_block_start', { index: 0, content_block: block }], ['content_block_delta', { index: 0, delta }], ['content_block_stop', { index: 0 }],
@@ -400,6 +402,50 @@ int main(int count, char **given) {
       expect([...model.results.values()][0]?.includes('a + b'), 'the second attempt starts from the files of the first')
       expect(second.base === evidence.base && /\+.*a \+ b/.test(patch) && patch.includes('+sum adds two numbers.'), 'its patch holds the work of both attempts')
       expect(second.checks[0]?.status === 'passed', 'the real check passed on the second attempt too')
+    }
+    if (!blocked && model && values.agent === 'claude' && evidence.head) {
+      const chosen = [`"${process.execPath}" test.mjs`, "cat src/sum.js && grep -q 'a - b' src/sum.js", 'legan-no-such-program']
+      const cases = ['passes', 'fails', 'is blocked']
+      model.next([], ['```legan', JSON.stringify({ commands: chosen.map((command, i) => ({ n: i + 1, command, expected: 'It holds.' })) }), '```'].join('\n'))
+      model.offered.length = 0
+      const tested = backend.queueRun({
+        agent: 'claude', model: values.model, folder: 'test-1', prompt: 'Choose one command for each test case.',
+        work: { action: 'test', order: 'wo1', key: 'WO-1', attempt: 1, testRun: 'run1', repository: source.key, commit: evidence.head, cases, account: 'acc', proxy: null },
+      })
+      await backend.settled(tested.id, 300000)
+      const told = backend.events(tested.id)
+      const results = told.filter(({ type }) => type === 'testResult').map(({ result }) => ({ ...result, printed: fileOf(result.log).trim() }))
+      const endings = results.map(({ exitCode, blocked: why }) => why ? 'Blocked' : exitCode === 0 ? 'Passed' : 'Failed')
+      console.log(`Tested with the sandbox on, a test run by the real Claude Code: ${told.at(-1).type} ${told.at(-1).error ?? ''}| ${results.map(({ exitCode, blocked: why, printed }, at) => `${endings[at]}, exit code ${exitCode}: ${why ?? printed.split('\n').slice(-1)[0].slice(0, 120)}`).join(' | ')}`)
+      expect(told.at(-1).type === 'done' && told.find(({ type }) => type === 'testPlan')?.plan.map(({ command }) => command).join('\n') === chosen.join('\n'), 'the real Claude Code chooses the commands of a test run, and they are the saved list')
+      expect(model.offered.length > 0 && !model.offered.some(({ name }) => name === 'Bash'), 'the agent of a test run is offered no way to run a command itself')
+      expect(endings.join() === 'Passed,Failed,Blocked', 'one test case passes, one fails and one is blocked')
+      expect(results[0]?.printed.includes('sum works') && results[1]?.printed.includes('a + b') && /couldn’t be started/.test(results[2]?.blocked), 'the pass and the failure keep what they printed, and the blocked one says why')
+    }
+    if (!blocked && model && values.agent === 'claude') {
+      const own = repository(dir, 'said', { '.gitignore': 'deps/\n', 'package.json': '{"type":"module"}\n', 'src/sum.js': 'export const sum = (a, b) => a - b\n', 'test/old.mjs': 'import { sum } from "../src/sum.js"\nif (sum(2, 0) !== 2) throw new Error("2 and 0 is " + sum(2, 0))\n' })
+      const check = `for file in test/*.mjs; do "${process.execPath}" "$file" || exit 1; done`
+      if (await repo(home, ['add', own.folder, '--install', 'mkdir deps && echo installed > deps/tool', '--check', check], () => {})) throw new Error('The repository was refused.')
+      const [place, missing] = [path => ({ path, found: true }), path => ({ path, found: false })]
+      const decisions = [{ chose: 'Plain numbers', instead: 'BigInt', why: 'The callers pass numbers.', path: 'src/sum.js' }]
+      const saying = async (number, commands, list) => {
+        model.next(commands, ['The sum is done.', '```legan', JSON.stringify(list), '```'].join('\n'))
+        const built = backend.queueRun({
+          agent: 'claude', model: values.model, folder: `said-${number}`, prompt: 'Make sum add.',
+          work: { action: 'build', order: `said-${number}`, key: `WO-2${number}`, attempt: 1, title: 'Make sum add', repository: own.key, from: null, account: 'acc', proxy: null },
+        })
+        await backend.settled(built.id, 300000)
+        const { type, error, said, evidence: found } = backend.events(built.id).at(-1)
+        return { type, error, says: said && { criteria: said.criteria, decisions: said.decisions }, measured: found && { checks: found.checks.map(({ status, before }) => ({ status, ...(before && { before }) })), touched: found.touched, ...(found.without && { without: found.without.result }), ...(found.packages && { packages: found.packages.changed }) }, log: fileOf(found?.without?.log) }
+      }
+      const good = await saying(1, [
+        "printf 'export const sum = (a, b) => a + b\\n' > src/sum.js", `printf 'import { sum } from "../src/sum.js"\\nif (sum(2, 3) !== 5) throw new Error("2 and 3 is " + sum(2, 3))\\n' > test/new.mjs`, `printf '{"type":"module","version":"1.0.1"}\\n' > package.json`,
+      ], { criteria: [{ n: 1, claim: 'done', places: ['src/sum.js', 'test/new.mjs'] }, { n: 2, claim: 'not_sure', places: ['src/never.js'] }], decisions })
+      const broken = await saying(2, ["printf 'export const sum = (a, b) => a * b\\n' > src/sum.js"], { criteria: [{ n: 1, claim: 'done', places: ['src/sum.js'] }] })
+      console.log(`Tested with the sandbox on, what a build says and what was measured: ${[good, broken].map(({ type, error, says, measured }, at) => `build ${at + 1} ${type} ${error ?? ''}says ${JSON.stringify(says)} measured ${JSON.stringify(measured)}`).join(' | ')}`)
+      expect(isDeepStrictEqual(good.says, { criteria: [{ n: 1, claim: 'done', places: ['src/sum.js', 'test/new.mjs'].map(place) }, { n: 2, claim: 'not_sure', places: [missing('src/never.js')] }], decisions: [{ ...decisions[0], path: place('src/sum.js') }] }), 'a build carries the agent’s list for each criterion and its decisions as they were said, and whether each file is there')
+      expect(isDeepStrictEqual(good.measured, { checks: [{ status: 'passed' }], touched: [{ path: 'test/new.mjs', how: 'added' }], without: 'fail', packages: ['package.json'] }) && good.log.includes('2 and 3 is -1'), 'it carries which tests the build touched, that they fail without the change, and which list of packages changed')
+      expect(isDeepStrictEqual(broken.measured, { checks: [{ status: 'failed', before: 'passed' }], touched: [] }) && broken.says?.criteria[0]?.claim === 'done', 'a check that failed says that it passed before the build, also when the agent says the work is done')
     }
     if (!blocked && model && values.agent === 'claude') {
       const { ANTHROPIC_BASE_URL, ANTHROPIC_API_KEY } = process.env

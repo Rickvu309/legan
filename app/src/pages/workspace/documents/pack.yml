@@ -30,6 +30,7 @@ door:
 dependencies:
   - app/src/design-system#runtime
   - app/src/lib
+  - app/src/lib/docs
   - app/src/lib/remote
   - app/src/shell
   - app/src/shell/wait
