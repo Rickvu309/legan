@@ -461,3 +461,48 @@ export const ReplyMeetsNewQuestionStill = askedStory('Reply to an old question w
   update(s => ({ agentSessions: s.agentSessions.map(x => (x.id === ID ? { ...x, activities: [...x.activities, { id: ID + '-r2-end', runId: ID + '-r2', at: now(), type: 'elicitation' as const, body: 'Should I leave out the empty shelves?' }] } : x)) }))
   await says(canvasElement, NOT_WAITING)
 })
+
+const NEXT = 'Leave out shelf nine.'
+const bubbleOf = async (canvasElement: HTMLElement, text: string) => (await within(canvasElement).findByText(text, { selector: '.as-bubble, .as-bubble *' })).closest<HTMLElement>('.ses-prompt')!
+const unsentWords = (canvasElement: HTMLElement) => [...canvasElement.querySelectorAll<HTMLElement>('.ses-prompt')].filter(el => within(el).queryByRole('button', { name: 'Discard' })).map(el => el.querySelector('.as-bubble')!.textContent.trim())
+
+async function twoUnsent(canvasElement: HTMLElement) {
+  server.answer = lost
+  for (const [n, text] of [ASK, NEXT].entries()) {
+    await userEvent.type(await box(canvasElement), text)
+    await userEvent.keyboard('{Enter}')
+    await savedBy(n + 1)
+    await within(await bubbleOf(canvasElement, text)).findByText('Not sent. You’re offline.')
+  }
+  await waitFor(() => expect(unsentWords(canvasElement)).toEqual([ASK, NEXT]))
+}
+
+export const TwoRepliesNotSent = replyStory('Replies that weren’t sent all stay in the order they were written, and each is sent again or discarded alone', async ({ canvasElement }) => {
+  await twoUnsent(canvasElement)
+  const [first, second] = server.starts
+  reloadPage()
+  await waitFor(() => expect(unsentWords(canvasElement)).toEqual([ASK, NEXT]))
+
+  await userEvent.click(within(await bubbleOf(canvasElement, ASK)).getByRole('button', { name: 'Try again' }))
+  await savedBy(3)
+  await within(await bubbleOf(canvasElement, ASK)).findByText('Not sent. You’re offline.')
+  await waitFor(() => expect(unsentWords(canvasElement)).toEqual([ASK, NEXT]))
+  await expect(server.starts[2]!.requestId).toBe(first!.requestId)
+
+  server.answer = async () => ({ id: ID + '-r2', state: 'queued' })
+  await userEvent.click(within(await bubbleOf(canvasElement, NEXT)).getByRole('button', { name: 'Try again' }))
+  await savedBy(4)
+  await waitFor(() => expect(server.starts).toHaveLength(4))
+  await expect(server.starts[3]!.requestId).toBe(second!.requestId)
+  await waitFor(() => expect(unsentWords(canvasElement)).toEqual([ASK]))
+
+  reloadPage()
+  await waitFor(() => expect(unsentWords(canvasElement)).toEqual([ASK]))
+  await userEvent.click(within(await bubbleOf(canvasElement, ASK)).getByRole('button', { name: 'Discard' }))
+  await waitFor(() => expect(unsentWords(canvasElement)).toEqual([]))
+  await expect(Object.keys(getState().composerDrafts).filter(key => key.startsWith(`session:${ID}`))).toEqual([])
+  await expect(server.starts).toHaveLength(4)
+})
+
+export const TwoRepliesNotSentStill = replyStory('Replies that weren’t sent all stay, still', async ({ canvasElement }) => { await twoUnsent(canvasElement) })
+export const TwoRepliesNotSentStillDark: Story = { ...TwoRepliesNotSentStill, name: 'Replies that weren’t sent all stay, still, dark', globals: { theme: 'dark' } }
