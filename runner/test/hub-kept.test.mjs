@@ -19,7 +19,7 @@ const HUB = fileURLToPath(new URL('./hub-process.mjs', import.meta.url))
 const DAY = '2026-12-24'
 const NOON = `${DAY}T12:00:00`
 const LINUX = { skip: process.platform !== 'linux' && 'only Linux has a device that is always full' }
-const POSIX = { skip: process.platform === 'win32' }
+const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
 const PROMPT = JSON.stringify({ model: 'm-asked', stream: true, messages: [{ role: 'user', content: 'planted words '.repeat(40) }] })
 const event = ({ type, ...more }) => `event: ${type}\ndata: ${JSON.stringify({ type, ...more })}\n\n`
 const FIRST = event({ type: 'message_start', message: { model: 'm-answered', usage: { input_tokens: 12, output_tokens: 1 } } }) + event({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'One moment. ' } })
@@ -52,7 +52,9 @@ async function world(t, options = {}) {
   function start(more = {}) {
     const child = fork(HUB, [JSON.stringify({ home: home.home, address: provider.address, at: NOON, ...options, ...more })])
     children.push(child)
-    return new Promise(ok => child.on('message', ({ port, line }) => line ? lines.push(line) : ok({
+    const { promise, resolve: ready, reject: failed } = Promise.withResolvers()
+    child.once('exit', (code, signal) => failed(new Error(`The hub ended before it named its port: ${signal ?? `exit ${code}`}.`)))
+    child.on('message', ({ port, line }) => line ? lines.push(line) : ready({
       port,
       kill: () => kill(child),
       close: () => { child.send('close'); return once(child, 'exit') },
@@ -63,7 +65,8 @@ async function world(t, options = {}) {
         await once(res, 'readable')
         return { end: bytesOf(res).then(() => 'whole', () => 'cut') }
       },
-    })))
+    }))
+    return promise
   }
 
   const folder = join(home.home, 'hub', 'usage', 'records')
@@ -80,7 +83,7 @@ async function world(t, options = {}) {
 const begun = rows => rows.filter(row => 'begun' in row)
 const written = w => eventually(() => begun(w.rows()).length)
 
-test('an answer that was running when the hub was killed is one request that isn’t counted, however often the hub is killed', async t => {
+test('an answer that was running when the hub was killed is one request that isn’t counted, however often the hub is killed', POSIX, async t => {
   const w = await world(t)
   const hub = await w.start()
   const answer = await hub.answering()
@@ -93,7 +96,7 @@ test('an answer that was running when the hub was killed is one request that isn
   }
 })
 
-test('a finished answer is on disk at once, before the totals are saved', async t => {
+test('a finished answer is on disk at once, before the totals are saved', POSIX, async t => {
   const w = await world(t, { usage: { saveMs: 60_000 } })
   const hub = await w.start()
   const answer = await hub.answering()
@@ -105,7 +108,7 @@ test('a finished answer is on disk at once, before the totals are saved', async 
   assert.deepEqual(await w.totals(), { [DAY]: [COUNTED] })
 })
 
-test('an answer that ends keeps its count and one request, whether or not its beginning was written', async t => {
+test('an answer that ends keeps its count and one request, whether or not its beginning was written', POSIX, async t => {
   const w = await world(t)
   const hub = await w.start()
   const long = await hub.answering()
@@ -121,7 +124,7 @@ test('an answer that ends keeps its count and one request, whether or not its be
   assert.deepEqual(await w.totals(), twice)
 })
 
-test('for a person with a limit of tokens, an answer that was lost counts with an estimate, also in what they are shown', async t => {
+test('for a person with a limit of tokens, an answer that was lost counts with an estimate, also in what they are shown', POSIX, async t => {
   const limit = { tokens: { max: 100, per: 'day' }, requests: null }
   const w = await world(t, { limit })
   const hub = await w.start()
@@ -142,7 +145,7 @@ test('for a person with a limit of tokens, an answer that was lost counts with a
   assert.deepEqual(await w.totals(), { [DAY]: [NOT_COUNTED] })
 })
 
-test('the hub that takes over leaves the open answers of the one before it alone', async t => {
+test('the hub that takes over leaves the open answers of the one before it alone', POSIX, async t => {
   const w = await world(t, { usage: { againMs: 50 } })
   const before = await w.start()
   const answer = await before.answering()
@@ -159,7 +162,7 @@ test('the hub that takes over leaves the open answers of the one before it alone
   assert.deepEqual(await w.totals(), { [DAY]: [COUNTED] })
 })
 
-test('an answer of the hub before is counted as lost while the next one runs, once that hub has been killed', async t => {
+test('an answer of the hub before is counted as lost while the next one runs, once that hub has been killed', POSIX, async t => {
   const limit = { tokens: { max: 100, per: 'day' }, requests: null }
   const w = await world(t, { limit, usage: { againMs: 50 } })
   const before = await w.start()
@@ -176,7 +179,7 @@ test('an answer of the hub before is counted as lost while the next one runs, on
   assert.deepEqual(await w.totals(), { [DAY]: [NOT_COUNTED] })
 })
 
-test('a hub that can’t learn when it started counts on, and the next one still knows whether it runs', async t => {
+test('a hub that can’t learn when it started counts on, and the next one still knows whether it runs', POSIX, async t => {
   const w = await world(t, { usage: { saveMs: 20, againMs: 50 } })
   const before = await w.start({ unmarked: true })
   const whole = await before.answering()
@@ -200,7 +203,7 @@ test('a hub that can’t learn when it started counts on, and the next one still
   assert.deepEqual(w.lines.filter(line => line.includes('tokens are not counted')), [])
 })
 
-test('an answer that the hub before finishes during a hand-over counts once towards the limit: first its estimate, then its count', async t => {
+test('an answer that the hub before finishes during a hand-over counts once towards the limit: first its estimate, then its count', POSIX, async t => {
   const limit = { tokens: { max: 1e9, per: 'day' }, requests: null }
   const w = await world(t, { limit })
   const before = await w.start()
@@ -236,7 +239,7 @@ test('an answer that the hub before finishes during a hand-over counts once towa
   assert.deepEqual((await w.totals())[DAY].filter(({ caller }) => caller === 'c1'), [COUNTED])
 })
 
-test('while nobody can tell whether the hub of an open answer runs, its estimate counts towards the limit, until its record comes or the day is deleted', async t => {
+test('while nobody can tell whether the hub of an open answer runs, its estimate counts towards the limit, until its record comes or the day is deleted', POSIX, async t => {
   const limit = { tokens: { max: 100, per: 'day' }, requests: null }
   const w = await world(t, { limit })
   const line = more => `${JSON.stringify({ at: new Date(NOON).toISOString(), day: DAY, ...names, model: 'm-asked', ...more })}\n`
@@ -264,7 +267,7 @@ test('while nobody can tell whether the hub of an open answer runs, its estimate
   assert.equal((await w.used(limit)).tokens, 0)
 })
 
-test('an answer over midnight belongs to the day it began', async t => {
+test('an answer over midnight belongs to the day it began', POSIX, async t => {
   const w = await world(t, { at: `${DAY}T23:59:50` })
   const hub = await w.start()
   const answer = await hub.answering()
@@ -275,7 +278,7 @@ test('an answer over midnight belongs to the day it began', async t => {
   assert.deepEqual(await w.totals(), { [DAY]: [NOT_COUNTED] })
 })
 
-test('the line of an answer that began holds names and numbers only, and older runners skip it', async t => {
+test('the line of an answer that began holds names and numbers only, and older runners skip it', POSIX, async t => {
   const w = await world(t, { limit: { tokens: { max: 1e9, per: 'day' }, requests: null } })
   const hub = await w.start()
   const answer = await hub.answering()
@@ -291,7 +294,7 @@ test('the line of an answer that began holds names and numbers only, and older r
   await answer.end
 })
 
-test('nothing counts twice when the hub is killed between two writes', async t => {
+test('nothing counts twice when the hub is killed between two writes', POSIX, async t => {
   const w = await world(t)
   const gone = fork(HUB, ['{"home":"","address":""}'], { stdio: 'ignore', execArgv: ['--check'] })
   const { pid } = gone
@@ -311,7 +314,7 @@ test('nothing counts twice when the hub is killed between two writes', async t =
   }
 })
 
-test('an answer that ends while the next hub starts keeps its count', async t => {
+test('an answer that ends while the next hub starts keeps its count', POSIX, async t => {
   const w = await world(t)
   const hub = await w.start()
   const answer = await hub.answering()
@@ -362,7 +365,7 @@ test('an answer doesn’t wait for a disk that hangs', POSIX, async t => {
   await hub.kill()
 })
 
-test('two hubs that save at the same moment both stay in the totals', async t => {
+test('two hubs that save at the same moment both stay in the totals', POSIX, async t => {
   const w = await world(t)
   let held = null
   const move = async (from, to) => {
@@ -516,7 +519,7 @@ test('answers that end while a long day is read are counted once, in the totals 
 
 async function unwritable(t) {
   const w = await world(t)
-  const usage = createUsage({ home: w.home, log: text => w.lines.push(text), now: () => new Date(NOON) })
+  const usage = createUsage({ home: w.home, log: text => w.lines.push(text), now: () => new Date(NOON), myRecord: async () => ({ pid: process.pid }) })
   await usage.start()
   mkdirSync(w.file(), { recursive: true })
   return { w, usage, mark: join(w.folder, '..', 'stopped') }
