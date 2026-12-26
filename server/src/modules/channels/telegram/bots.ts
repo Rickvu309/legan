@@ -65,6 +65,8 @@ const context = (accountId: AccountId) => `channels.telegram.token:${accountId}`
 
 export const unavailable = (): HttpError => new HttpError(404, 'channel_unavailable', 'Telegram isn’t available yet.')
 
+const notConnected = () => new HttpError(503, 'not_connected', 'Connecting the bot didn’t work. Try again in a minute.')
+
 function fromTelegram(error: unknown): HttpError {
   if (error instanceof TelegramError && (error.status === 401 || error.status === 404)) {
     return new HttpError(400, 'token_rejected', 'Telegram did not accept this token. Copy it again from BotFather, or send /token to BotFather for a new one.')
@@ -103,6 +105,8 @@ const hookPath = (hookId: string) => `/api/channels/telegram/hook/${hookId}`
 const pointsHere = async (bot: TelegramApi, hookId: string): Promise<boolean> => (await bot.webhookUrl()).endsWith(hookPath(hookId))
 
 const lockAccount = (accountId: AccountId) => `channels.telegram.account.${accountId}`
+
+const lockBot = (botId: number) => `channels.telegram.bot.${botId}`
 
 export function createBots(platform: Platform): Bots {
   const { db, clock, log } = platform
@@ -145,6 +149,22 @@ export function createBots(platform: Platform): Bots {
     } catch (error) {
       log.warn('channels.telegram_commands_failed', { botId, status: error instanceof TelegramError ? error.status : null })
     }
+  }
+
+  async function followRecord(k: Uint8Array, bot: TelegramApi, accountId: AccountId, botId: number, hookId: string): Promise<BotRow | null> {
+    return db.tx(async tx => {
+      await tx.query('select pg_advisory_xact_lock(hashtext($1))', [lockAccount(accountId)])
+      await tx.query('select pg_advisory_xact_lock(hashtext($1))', [lockBot(botId)])
+      const row = (await tx.query<BotRow>('select * from channels_telegram_bots where bot_id = $1', [botId])).rows[0]
+      if (row?.hook_id === hookId) return row
+      try {
+        if (row) await bot.setWebhook(hookUrl(row.hook_id), hookSecret(k, row.hook_id), 'keep')
+        else await bot.deleteWebhook()
+      } catch (error) {
+        log.warn('channels.telegram_unpoint_failed', { botId, status: error instanceof TelegramError ? error.status : null })
+      }
+      return null
+    })
   }
 
   async function renew(tx: Tx, k: Uint8Array, row: BotRow): Promise<TelegramApi | null> {
@@ -211,13 +231,13 @@ export function createBots(platform: Platform): Bots {
       if (!TOKEN_SHAPE.test(token)) throw new HttpError(400, 'token_invalid', 'That does not look like a bot token. Copy the whole token BotFather sent you, like 123456789:AAH…')
       const bot = api(token, CONNECT_TIMEOUT_MS)
       const me = await asking(() => bot.getMe())
-      let pointed = false
+      let pointed: string | null = null
       let previous: BotRow | undefined
       let saved: BotRow
       try {
         saved = await db.tx(async tx => {
           await tx.query('select pg_advisory_xact_lock(hashtext($1))', [lockAccount(accountId)])
-          await tx.query('select pg_advisory_xact_lock(hashtext($1))', [`channels.telegram.bot.${me.id}`])
+          await tx.query('select pg_advisory_xact_lock(hashtext($1))', [lockBot(me.id)])
           const taken = await tx.query('select 1 from channels_telegram_bots where bot_id = $1 and account_id <> $2', [me.id, accountId])
           if (taken.rowCount) throw new HttpError(409, 'bot_taken', 'This bot is connected to another Legan account. Disconnect it there, or create a new bot with BotFather.')
           previous = (await tx.query<BotRow>('select * from channels_telegram_bots where account_id = $1', [accountId])).rows[0]
@@ -225,7 +245,7 @@ export function createBots(platform: Platform): Bots {
           const hookId = randomSecret(24)
           const secret = hookSecret(k, hookId)
           await asking(() => bot.setWebhook(hookUrl(hookId), secret, 'drop'))
-          pointed = true
+          pointed = hookId
           const { rows } = await tx.query<BotRow>(
             `insert into channels_telegram_bots (account_id, bot_id, username, hook_id, secret_hash, token_sealed, token_key_version, chat_id, telegram_user_id, chat_username, linked_at, connected_at, updates)
              values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
@@ -250,10 +270,14 @@ export function createBots(platform: Platform): Bots {
           return row
         })
       } catch (error) {
-        if (pointed && (!previous || Number(previous.bot_id) !== me.id)) {
-          await bot.deleteWebhook().catch(() => log.warn('channels.telegram_unpoint_failed', { botId: me.id }))
-        }
-        throw error
+        if (!pointed) throw error
+        log.error('channels.telegram_connect_unanswered', { accountId, botId: me.id, error })
+        const stored = await followRecord(k, bot, accountId, me.id, pointed).catch((unread: unknown) => {
+          log.error('channels.telegram_record_unread', { accountId, botId: me.id, error: unread })
+          return null
+        })
+        if (!stored) throw notConnected()
+        saved = stored
       }
       if (previous && Number(previous.bot_id) !== me.id) await retire(k, previous, 'replaced')
       await showCommands(bot, me.id)
