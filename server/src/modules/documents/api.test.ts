@@ -377,6 +377,25 @@ test('a result that arrives after someone edited the document is kept as a versi
   assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], (await s.version(browser, 'doc-1', 3)).body)
 })
 
+test('work on a document that is edited while the work waits gets the text as it was when asked, and its result is kept as a version, not applied', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
+  const { run } = await s.ask(browser, 'doc-1')
+  assert.equal((await s.save(browser, 'doc-1', { requestId: 'edit-1', baseRev: 1, body: TAB_A })).status, 'saved')
+  assert.equal((await s.runs.get(browser.accountId, run.id))?.state, 'queued')
+
+  const spec = await runner.claim()
+  assert.equal(spec.id, run.id)
+  const given = await runner.input(spec, 'report.md')
+  assert.match(given, /Đoạn mở đầu\./)
+  assert.doesNotMatch(given, /Tab A viết thêm\./)
+  await runner.finish(spec, { 'report.md': '# Báo cáo của Legan\n\nNội dung mới.\n' })
+  assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], TAB_A)
+  assert.deepEqual((await s.versions(browser, 'doc-1')).map(v => [v.n, v.reason, v.applied]), [[3, 'agent_not_applied', false], [2, 'saved', true], [1, 'saved', true]])
+})
+
 test('a result is applied when only the record changed while Legan worked: a field value, a link, a viewed stamp or the title', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
@@ -725,6 +744,37 @@ test('export returns DOCX and PPTX with an encoded Vietnamese file name, the pla
 })
 
 const everyPart = async (bytes: Uint8Array) => (await Promise.all(Object.values((await JSZip.loadAsync(bytes)).files).map(f => f.async('string')))).join('\n')
+
+test('export reads linked titles once per collection and checks privacy even for deleted links', async t => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.sync(browser, [
+    { mutationId: 'i-1', collection: 'issues', id: 'SHUT-1', op: 'put', data: { title: 'Secret', importedPrivate: true, source: { kind: 'mail' } } },
+    { mutationId: 'i-2', collection: 'issues', id: 'GONE-1', op: 'put', data: { title: 'Former secret', importedPrivate: true } },
+    { mutationId: 'i-3', collection: 'issues', id: 'GONE-1', op: 'delete' },
+  ])
+  await s.newDocument(browser, 'SHUT-1', { title: 'Public memo', body: BODY })
+  await s.newDocument(browser, 'doc-1', { title: 'Index', body: [
+    { type: 'issue', id: 'a', ref: 'SHUT-1' },
+    { type: 'doc', id: 'b', ref: 'SHUT-1' },
+    { type: 'doc', id: 'c', ref: 'missing' },
+    { type: 'issue', id: 'd', ref: 'GONE-1' },
+    { type: 'doc', id: 'e', ref: 'SHUT-1' },
+  ] })
+  const reads = t.mock.method(s.records, 'list')
+  const file = await s.documents.exportFor(browser.accountId, 'doc-1')
+  assert.ok(file)
+  assert.deepEqual(reads.mock.calls.map(({ arguments: [, collection, options] }) => [collection, options?.ids]), [
+    ['issues', ['SHUT-1', 'GONE-1']],
+    ['documents', ['SHUT-1', 'missing']],
+  ])
+  const xml = await everyPart(file.bytes)
+  assert.match(xml, /A private issue in Legan[\s\S]*Public memo[\s\S]*missing[\s\S]*A private issue in Legan[\s\S]*Public memo/)
+  assert.doesNotMatch(xml, /SHUT-1|GONE-1|Secret/)
+  assert.equal(file.outside, false)
+  await s.sync(browser, [{ mutationId: 'i-4', collection: 'issues', id: 'SHUT-1', op: 'patch', data: { importedPrivate: false } }])
+  assert.equal((await s.documents.exportFor(browser.accountId, 'doc-1'))?.outside, true)
+})
 
 test('the file a person downloads names its project, and the file handed to a reply channel never does', async () => {
   const s = await setup()

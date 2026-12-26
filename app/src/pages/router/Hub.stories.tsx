@@ -432,7 +432,7 @@ export const SignInCommandsFolded: Story = {
     await expect(ai.queryByText('No account found')).toBeNull()
     await userEvent.click(ai.getByRole('button', { name: 'Hide commands' }))
     await expect(ai.getByText('No account found')).toBeVisible()
-    update({ hubs: [{ ...STUDIO_HUB, on: false }] })
+    update({ hubs: [] })
     await waitFor(() => expect(ai.getAllByText(/account login claude/)).toHaveLength(2))
     await expect(ai.queryByRole('button', { name: 'Sign-in commands' })).toBeNull()
     update({ hubs: [STUDIO_HUB] })
