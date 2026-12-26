@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
@@ -26,11 +26,22 @@ function isRunning(pid) {
 export function takeLock(command, argv, io) {
   const file = lockFile()
   const own = JSON.stringify({ command: ['node ci/ops.mjs', command, ...argv].join(' '), pid: process.pid, since: new Date().toISOString() })
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
+  const cannotWrite = error => {
+    const isFull = ['ENOSPC', 'EDQUOT', 'EFBIG'].includes(error.code)
+    io.out(`refuse  the release lock ${file} cannot be written: ${error.message}. Without it a second command could start beside this one`)
+    io.out(`Nothing was changed. ${isFull ? `Make room on the disk (df -h and df -i show what is full)` : `Make ${dirname(file)} a folder that you can write to (ls -ld '${dirname(file)}')`}, then this again. What is live: node ci/ops.mjs status`)
+    return false
+  }
   try {
-    writeFileSync(file, own, { flag: 'wx', mode: 0o600 })
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
   } catch (error) {
-    if (error.code !== 'EEXIST') throw error
+    return cannotWrite(error)
+  }
+  let lock
+  try {
+    lock = openSync(file, 'wx', 0o600)
+  } catch (error) {
+    if (error.code !== 'EEXIST') return cannotWrite(error)
     let held = {}
     try {
       held = JSON.parse(read(file))
@@ -42,6 +53,14 @@ export function takeLock(command, argv, io) {
       ? `Nothing was changed. Wait until it ends. To get past it on purpose: stop it with Ctrl-C in its own window, or with kill ${held.pid}, then this again. If the lock is still there, ${remove}`
       : `Nothing was changed. ${held?.pid ? 'That process no longer runs, so it was cut off. First' : 'If no other release command runs,'} ${remove}. Then look with node ci/ops.mjs status`)
     return false
+  }
+  try {
+    writeFileSync(lock, own)
+  } catch (error) {
+    unlinkSync(file)
+    return cannotWrite(error)
+  } finally {
+    closeSync(lock)
   }
   process.once('exit', () => {
     if (read(file) === own) unlinkSync(file)

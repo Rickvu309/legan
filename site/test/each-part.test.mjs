@@ -28,7 +28,7 @@ function serverAt(name) {
   return { taskOrigin, apps, ownOrigins }
 }
 
-async function release(t, server, site) {
+async function release(t, server, site, value) {
   const { app, platform } = await testApp([identity], { addresses: serverAt(server), edgeSecret: EDGE, start: START })
   const main = PRODUCTS.find(product => product.key === 'task')
   const today = { ...main }
@@ -44,7 +44,7 @@ async function release(t, server, site) {
     return app.request(target.pathname + target.search, init)
   }
   const page = { fetch: async () => new Response('<!doctype html><html><head></head><body></body></html>', { headers: { 'content-type': 'text/html' } }) }
-  const env = { ASSETS: page, BACKEND_ORIGIN: API, EDGE_SECRET: EDGE, SITE_ORIGIN: HUB, TASK_MOVE: 'split', SPLIT_SINCE: String(START.getTime() - 1000), NEXT_ADDRESS: 'on' }
+  const env = { ASSETS: page, BACKEND_ORIGIN: API, EDGE_SECRET: EDGE, SITE_ORIGIN: HUB, TASK_MOVE: 'split', SPLIT_SINCE: String(START.getTime() - 1000), ...(value && { NEXT_ADDRESS: value }) }
 
   function browser() {
     const jars = new Map()
@@ -63,6 +63,7 @@ async function release(t, server, site) {
     }
     const post = (origin, path, body) => send(origin + path, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body) })
     return {
+      leadsTo: async address => (await send(address, { headers: NAVIGATES })).headers.get('location'),
       async open(address, steps = 8) {
         const res = await send(address, { headers: NAVIGATES })
         if (res.status === 200) return address
@@ -94,10 +95,13 @@ async function release(t, server, site) {
 }
 
 const NAMED = Object.keys(NAMES)
-for (const server of NAMED) for (const site of NAMED) {
-  test(`server at ${server}, and site at ${site}: a person signs in at office. and at task.`, async t => {
-    const { browser } = await release(t, server, site)
-    for (const [i, [origin, page]] of ([[OFFICE, '/acme/inbox'], [TASK, UNSENT], [OFFICE, UNSENT], [FACTORY, '/acme/factory']]).entries()) {
+const isAtOffice = (site, value) => site === NAMED[1] || value === 'on'
+for (const server of NAMED) for (const site of NAMED) for (const value of ['on', 'back', undefined]) {
+  const [main, other] = isAtOffice(site, value) ? [OFFICE, TASK] : [TASK, OFFICE]
+  test(`server at ${server}, and site at ${site}, NEXT_ADDRESS ${value ?? 'not set'}: a person signs in at office. and at task.`, async t => {
+    const { browser } = await release(t, server, site, value)
+    assert.equal(await browser().leadsTo(`${other}/acme/inbox`), `${main}/acme/inbox`)
+    for (const [i, [origin, page]] of ([[main, '/acme/inbox'], [other, UNSENT], [main, UNSENT], [FACTORY, '/acme/factory']]).entries()) {
       const person = browser()
       const email = `ada${i}@example.com`
       const asked = new URL(await person.open(page === UNSENT ? await person.logInLink(origin + page) : origin + page))
