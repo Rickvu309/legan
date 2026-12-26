@@ -1,4 +1,5 @@
 const ORDER = ['results', 'starts', 'downloads', 'background'] as const
+const OTHERS_FIRST = { results: Infinity, starts: 2, downloads: 4, background: Infinity }
 
 export type TurnLine = (typeof ORDER)[number]
 export type TurnOptions = { line?: TurnLine; until?: number; account?: string; signal?: AbortSignal }
@@ -9,6 +10,7 @@ type Waiter = { account: string | undefined; go: () => void }
 
 export function createTurns(limits: () => TurnLimits, refused: (why: string) => Error): Turns {
   const lines: Record<TurnLine, Waiter[]> = { results: [], starts: [], downloads: [], background: [] }
+  const passed: Record<TurnLine, number> = { results: 0, starts: 0, downloads: 0, background: 0 }
   let working = 0
   let inBackground = 0
 
@@ -16,11 +18,17 @@ export function createTurns(limits: () => TurnLimits, refused: (why: string) => 
 
   function begin(line: TurnLine) {
     working++
+    for (const each of ORDER) passed[each] = each === line || lines[each].length === 0 ? 0 : passed[each] + 1
     if (line === 'background') inBackground++
   }
 
+  function first(): TurnLine | undefined {
+    const waiting = ORDER.filter(line => lines[line].length > 0)
+    return waiting.findLast(line => passed[line] >= OTHERS_FIRST[line]) ?? waiting[0]
+  }
+
   function next() {
-    for (const line of ORDER) while (lines[line].length > 0 && isFree(line)) lines[line].shift()?.go()
+    for (let line = first(); line && isFree(line); line = first()) lines[line].shift()?.go()
   }
 
   function over(line: TurnLine) {
@@ -70,6 +78,7 @@ export function createTurns(limits: () => TurnLimits, refused: (why: string) => 
       }
       if (Number.isFinite(waitMs)) timer = setTimeout(() => drop('waited'), waitMs)
       signal?.addEventListener('abort', left, { once: true })
+      if (queue.length === 0) passed[line] = 0
       queue.push(waiter)
     })
   }
