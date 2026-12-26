@@ -162,6 +162,40 @@ test('the stream replays from the cursor, then follows, with the right headers a
   await s.cancel()
 })
 
+test('only opted-in streams group replay, with a resumable id, a size bound and single live changes', async () => {
+  const a = await testSignIn(app, platform)
+  const words = [...Array.from({ length: 102 }, (_, i) => String(i)), 'x'.repeat(70_000), '帳'.repeat(12_000), '帳'.repeat(12_000)]
+  const results = await send(a.headers, words.map((title, i) => put('issues', `i-${i}`, { title })))
+  const seqs = results.map(r => r.status === 'applied' ? r.seq : 0)
+  const open = async (query: string, last = '') => {
+    const res = await app.request(`/api/sync/stream?after=0${query}`, { headers: { ...a.headers, 'last-event-id': last } })
+    const stream = reader(res.body as ReadableStream<Uint8Array>)
+    await stream.until(() => stream.events.some(e => e.event === 'ready'))
+    return stream
+  }
+  for (const query of ['', '&replay=0']) {
+    const legacy = await open(query)
+    assert.deepEqual(legacy.changes().map(change => change.seq), seqs)
+    await legacy.cancel()
+  }
+  const s = await open('&replay=1')
+  const frames = s.events.filter(e => e.event === 'replay')
+  const groups = frames.map(e => JSON.parse(e.data ?? '') as Change[])
+  assert.deepEqual(groups.map(group => group.length), [100, 2])
+  assert.deepEqual(frames.map(e => e.id), [String(seqs[99]), String(seqs[101])])
+  assert.deepEqual(s.changes().map(change => change.data?.['title']), words.slice(102))
+  assert.deepEqual([...groups.flat(), ...s.changes()].map(change => change.seq), seqs)
+  await send(a.headers, [put('issues', 'live-1', {}), put('issues', 'live-2', {})])
+  await s.until(() => s.changes().length === 5)
+  assert.deepEqual(s.changes().slice(-2).map(change => change.id), ['live-1', 'live-2'])
+  await s.cancel()
+
+  const resumed = await open('&replay=1', frames[0]!.id)
+  const next = resumed.events.find(e => e.event === 'replay')
+  assert.deepEqual(JSON.parse(next?.data ?? ''), groups[1])
+  await resumed.cancel()
+})
+
 test('Last-Event-ID wins over the query cursor, so a reconnect neither repeats nor skips', async () => {
   const a = await testSignIn(app, platform)
   const results = await send(a.headers, [put('issues', 'a', {}), put('issues', 'b', {}), put('issues', 'c', {})])

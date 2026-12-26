@@ -554,6 +554,47 @@ test('a local edit still waiting to be sent survives a remote change to the same
   assert.deepEqual(server.records.get('projects/p').data, { id: 'p', name: 'Mine', lead: 'y' })
 })
 
+test('a replay publishes once before ready, keeps pending edits and resumes at the last applied change', async () => {
+  const server = fakeServer()
+  server.mutate([{ mutationId: 'seed', op: 'put', collection: 'projects', id: 'p', data: { id: 'p', name: 'First' } }])
+  const EventSource = heldReady(server)
+  EventSource.hold = true
+  const gate = Promise.withResolvers<void>()
+  const fetch: Fetch = async (url, init) => {
+    if (url.endsWith('/sync/mutations')) await gate.promise
+    return server.fetch(url, init)
+  }
+  const { client, store } = open({ EventSource, fetch }, fakeStore(base()), { defaults: () => ({}) })
+  await client.start()
+  const first = EventSource.opened.at(-1)!
+  assert.equal(new URL(first.url, 'http://x').searchParams.get('replay'), '1')
+  server.sources.delete(first)
+  store.update({ projects: [{ id: 'p', name: 'Local' }] })
+  assert.equal(client.pendingCount(), 1)
+  const before = store.updates.length
+  server.mutate([
+    { mutationId: 'edit', op: 'patch', collection: 'projects', id: 'p', data: { lead: 'New lead' } },
+    { mutationId: 'add', op: 'put', collection: 'projects', id: 'q', data: { id: 'q', name: 'Second' } },
+    { mutationId: 'rename', op: 'patch', collection: 'projects', id: 'q', data: { name: 'Renamed' } },
+  ])
+  first.emit('replay', server.log.slice(1))
+  await tick()
+  assert.equal(store.updates.slice(before).filter(patch => patch.projects).length, 1)
+  assert.deepEqual(store.getState().projects, [{ id: 'p', name: 'Local', lead: 'New lead' }, { id: 'q', name: 'Renamed' }])
+  assert.equal(client.status, 'connecting')
+  assert.equal(client.cursor, 4)
+  first.fail()
+  await tick()
+  assert.equal(EventSource.opened.at(-1)!.after, 4)
+  EventSource.release()
+  gate.resolve()
+  await settled(client)
+  assert.equal(client.status, 'live')
+  assert.equal(client.pendingCount(), 0)
+  assert.deepEqual(server.records.get('projects/p').data, { id: 'p', name: 'Local', lead: 'New lead' })
+  client.stop()
+})
+
 test('a dropped stream reconnects from its cursor with backoff, and a resync reloads the snapshot', async () => {
   const server = fakeServer()
   const { client, store, sleeps } = open(server)

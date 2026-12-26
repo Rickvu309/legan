@@ -1,8 +1,31 @@
 import type { AccountId, Log } from '../../platform/index.ts'
-import type { WorkspaceHandle } from './index.ts'
+import type { Change, WorkspaceHandle } from './index.ts'
 import { LIMITS } from './limits.ts'
 
 const encoder = new TextEncoder()
+const REPLAY_CHANGES = 100
+const REPLAY_BYTES = 64 * 1024
+
+function sendReplay(changes: readonly Change[], send: (text: string) => void) {
+  const batch: string[] = []
+  let bytes = 2
+  let seq = 0
+  const flush = () => {
+    if (batch.length === 1) send(`id: ${seq}\nevent: change\ndata: ${batch[0]}\n\n`)
+    else if (batch.length) send(`id: ${seq}\nevent: replay\ndata: [${batch.join(',')}]\n\n`)
+    batch.length = 0
+    bytes = 2
+  }
+  for (const change of changes) {
+    const text = JSON.stringify(change)
+    const size = Buffer.byteLength(text)
+    if (batch.length === REPLAY_CHANGES || bytes + size + 1 > REPLAY_BYTES) flush()
+    bytes += size + (batch.length ? 1 : 0)
+    batch.push(text)
+    seq = change.seq
+  }
+  flush()
+}
 
 export const STREAM_HEADERS = {
   'content-type': 'text/event-stream; charset=utf-8',
@@ -16,6 +39,7 @@ export function changeStream(
   after: number,
   signals: { shutdown: AbortSignal; request?: AbortSignal; closed?: () => void },
   log: Log,
+  batchReplay = false,
 ): ReadableStream<Uint8Array> {
   let cursor = after
   let closed = false
@@ -63,7 +87,8 @@ export function changeStream(
                 close()
                 return
               }
-              for (const change of page.changes) send(`id: ${change.seq}\nevent: change\ndata: ${JSON.stringify(change)}\n\n`)
+              if (batchReplay && !ready && page.changes.length > 1) sendReplay(page.changes, send)
+              else for (const change of page.changes) send(`id: ${change.seq}\nevent: change\ndata: ${JSON.stringify(change)}\n\n`)
               cursor = page.seq
               if (!page.more) break
             }

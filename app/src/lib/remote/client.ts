@@ -1336,7 +1336,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   function connect() {
     if (stopped) return
     if (transport !== 'offline') setStatus('connecting')
-    const es = new EventSource(`${base}/sync/stream?after=${cursor}`, { withCredentials: true })
+    const es = new EventSource(`${base}/sync/stream?after=${cursor}&replay=1`, { withCredentials: true })
     source = es
     streaming = false
     for (const entry of undone.values()) entry.pings = 0
@@ -1349,8 +1349,16 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (source === es && streaming) for (const [k, entry] of [...undone]) if (++entry.pings > 1) caughtUp(k)
     })
     es.addEventListener('change', event => {
+      if (source !== es) return
       heard()
       apply(JSON.parse(event.data) as StreamChange)
+    })
+    es.addEventListener('replay', event => {
+      heard()
+      for (const change of JSON.parse(event.data) as StreamChange[]) {
+        if (source !== es) return
+        apply(change)
+      }
     })
     es.addEventListener('ready', () => {
       if (source !== es) return
