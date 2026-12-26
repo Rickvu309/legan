@@ -1,4 +1,5 @@
 import type { Block, BlockType, TemplateField } from '../../../../../shared/index.ts'
+import { cutText } from '../../../lib/cutText.ts'
 import { block } from './documentTemplates.ts'
 import { pictureWords } from './pictures.ts'
 import { blockRuns, concatRuns, plainRuns, sliceRuns, withRuns, withText } from './richText.ts'
@@ -71,7 +72,8 @@ export function diffHunks(oldBlocks: DraftBlock[], newBlocks: DraftBlock[]) {
 
 export function titleFromPrompt(prompt: string | null | undefined) {
   const first = String(prompt || '').trim().split(/(?<=[.!?])\s|\n/)[0]!.replace(/[.!?]+$/, '').trim()
-  const cut = first.length > 80 ? first.slice(0, 80).toWellFormed().replace(/\s+\S*$/, '') + '…' : first
+  const start = first.slice(0, 80)
+  const cut = /\s/.test(start) && first.length > 80 ? start.replace(/\s+\S*$/, '') + '…' : cutText(first, 81)
   return cut && cut[0]!.toLocaleUpperCase('vi') + cut.slice(1)
 }
 
