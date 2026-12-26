@@ -298,7 +298,7 @@ for (const [when, wait] of Object.entries({ 'is still open': 1000, 'was left ope
       await person.signIn(SECOND)
       for (const origin of opened) await person.open(opens(origin))
       later()
-      const isTheirs = opened.includes(OFFICE)
+      const isTheirs = opened.some(origin => origin === OFFICE)
       await person.pageSignsOut(OFFICE, id, MARK, isTheirs ? 409 : 204)
       later()
       if (!isTheirs) await person.logOut(`${OFFICE}/logout?by=${MARK}`)
