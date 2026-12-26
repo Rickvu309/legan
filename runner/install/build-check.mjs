@@ -723,7 +723,7 @@ int main(int count, char **given) {
         if (mac) {
           expect(without, 'Codex on another computer’s account gives its commands none of the person’s Git settings')
           if (!without) console.log(`  codex  | ${answer}`)
-        } else console.log(`  codex  | Codex on another computer’s account answers on Linux: ${answer}`)
+        } else console.log(`Tested with Codex on another computer’s account, on Linux: ${answer}`)
       }
     }
     if (mac && !blocked && model && values.agent === 'claude') {
