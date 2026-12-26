@@ -1,3 +1,5 @@
+import { watchSections } from '../../../app/src/design-system/components/navigation/PageOutline/outline/watchSections.ts'
+
 const KEY = 'legan-docs-theme'
 type Choice = 'light' | 'dark' | 'system'
 
@@ -97,41 +99,14 @@ function setupSidebar() {
 function setupOutline() {
   const links = [...document.querySelectorAll<HTMLAnchorElement>('.docs-outline .outline-link')]
   const idOf = (link: HTMLAnchorElement) => decodeURIComponent(link.hash.slice(1))
-  if (!links.length) return
-  const headings = links
-    .map(link => document.getElementById(idOf(link)))
-    .filter((el): el is HTMLElement => !!el)
-  if (!headings.length) return
-  let current = ''
-  const mark = (id: string) => {
-    if (id === current) return
-    current = id
+  watchSections(links.map(idOf), id => {
     for (const link of links) {
       const on = idOf(link) === id
       link.classList.toggle('is-active', on)
       if (on) link.setAttribute('aria-current', 'location')
       else link.removeAttribute('aria-current')
     }
-  }
-  let frame = 0
-  const update = () => {
-    frame = 0
-    const offset = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--docs-top')) || 100
-    const line = offset + 72
-    const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4
-    let id = headings[0].id
-    if (atEnd) id = headings[headings.length - 1].id
-    else for (const heading of headings) {
-      if (heading.getBoundingClientRect().top <= line) id = heading.id
-      else break
-    }
-    mark(id)
-  }
-  const schedule = () => { if (!frame) frame = requestAnimationFrame(update) }
-  addEventListener('scroll', schedule, { passive: true })
-  addEventListener('resize', schedule, { passive: true })
-  addEventListener('hashchange', schedule)
-  update()
+  })
 }
 
 function setupKeys() {

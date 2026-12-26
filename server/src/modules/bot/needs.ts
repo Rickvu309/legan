@@ -1,10 +1,10 @@
 import type { Need as Listed } from '../../../../shared/index.ts'
-import type { AccountId, Tx } from '../../platform/index.ts'
+import { shortened, type AccountId, type Tx } from '../../platform/index.ts'
 import type { NeedsHandle } from '../needs/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { hiddenAmong } from './hidden.ts'
-import { fit, safeTitle, short, tokens } from './words.ts'
+import { fit, safeTitle, tokens } from './words.ts'
 
 export type Need = Pick<Listed, 'id' | 'reason' | 'title' | 'key' | 'step'> & { place?: string; issue?: string | null; hidden?: true; behind?: Behind }
 
@@ -17,9 +17,9 @@ export type NeedsReader = { list(accountId: AccountId): Promise<Need[]>; zone: N
 const GROUPS: ReadonlyArray<{ heading: string; reasons: ReadonlyArray<Need['reason']> }> = [
   { heading: 'Needs you', reasons: ['waiting', 'failed', 'due'] },
   { heading: 'Working', reasons: ['working'] },
-  { heading: 'Done lately', reasons: ['finished'] },
+  { heading: 'To check', reasons: ['finished'] },
 ]
-const MOST_SHOWN = 8
+export const MOST_SHOWN = 8
 
 export type Records = Pick<WorkspaceHandle, 'list' | 'closedIssues'> & Parameters<typeof hiddenAmong>[0]
 
@@ -84,13 +84,13 @@ const TO_PERSON: Told = { name: nameOf, step: ({ step }) => step }
 
 const TO_MODEL: Told = {
   name: need => (need.key ? nameOf(need) : `${need.behind?.runs?.length ? 'a chat, no id' : 'no id'}, “${safeTitle(need.title) || 'Untitled'}”`),
-  step: ({ reason, step }) => (reason === 'finished' ? 'finished' : step),
+  step: ({ reason, step }) => (reason === 'finished' ? 'finished, ready to check' : step),
 }
 
 function lineOf(need: Need, told: Told): string {
   const { place } = need
   const about = [told.name(need), place && `in ${safeTitle(place)}`].filter(Boolean).join(' ')
-  const next = short(safeTitle(told.step(need)), 80)
+  const next = shortened(safeTitle(told.step(need)), 80)
   return next ? `${/[?!…]$/.test(about) ? about : `${about.replace(/[.:;,]+$/, '')}:`} ${next}` : about
 }
 

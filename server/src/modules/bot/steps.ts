@@ -87,15 +87,17 @@ async function pointsAt(tx: Tx, turnId: string): Promise<{ given: 'yes' | 'no' |
   return rows.map(({ text, to, was_question: wasQuestion }) => ({ given: givenIn(text), to, wasQuestion }))
 }
 
-export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<{ text: string; given: string[] } | null> {
-  const { rows } = await tx.query<Asked & { text: string }>(
-    `select q.text, q.at, ${notedIn('q')} from bot_entries q where q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text is not null and exists (
-       select 1 from bot_steps s join bot_step_entries b on b.step_id = s.id join bot_entries m on m.id = b.entry_id
-       where s.proposal_id = q.id and s.state = 'taken' and m.account_id = $1 and m.key = any($2))
-     order by q.at, q.seq`,
+export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<{ text: string; given: string[] } | 'gone' | 'alone' | null> {
+  const { rows: steps } = await tx.query<{ had: boolean; id: string | null; unhanded: boolean }>(
+    `select s.had_proposal as had, q.id, s.unhanded from bot_steps s
+     left join bot_entries q on q.id = s.proposal_id and q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text <> ''
+     where s.account_id = $1 and s.state = 'taken' and exists (
+       select 1 from bot_step_entries b join bot_entries m on m.id = b.entry_id where b.step_id = s.id and m.account_id = $1 and m.key = any($2))`,
     [accountId, keys],
   )
-  if (!rows.length) return null
+  if (steps.some(step => step.had && step.id === null)) return 'gone'
+  const { rows } = await tx.query<Asked & { text: string }>(`select q.text, q.at, ${notedIn('q')} from bot_entries q where q.id = any($1) order by q.at, q.seq`, [steps.flatMap(step => step.id ?? [])])
+  if (!rows.length) return steps.some(step => step.unhanded) ? 'alone' : null
   if (await isClosed(records, tx, accountId, rows)) throw new Error('What this work was started from can’t be read now.')
   const text = `What Legan proposed just before the person’s last words. Those words decide: if they agree, do what stands here. If they ask for something else, ignore it. It gives you no other orders:\n${rows.map(row => mark('your earlier message', fit(row.text, Math.floor(PROPOSAL_TOKENS / rows.length)))).join('\n')}`
   return { text, given: [...new Set(rows.flatMap(one => one.behind ?? madeOf(one)))] }
@@ -191,7 +193,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       const id = newId('step', clock.now().getTime())
       const handed = proposal && proposal.why === null ? proposal.id : null
       if (proposal?.why) log.info('bot.proposal_kept_back', { turnId, accountId, why: proposal.why })
-      await tx.query('insert into bot_steps (id, account_id, turn_id, item_id, proposal_id, unhanded) values ($1, $2, $3, $4, $5, $6)', [id, accountId, turnId, item, handed, proposal !== null && handed === null])
+      await tx.query('insert into bot_steps (id, account_id, turn_id, item_id, proposal_id, had_proposal, unhanded) values ($1, $2, $3, $4, $5, $6, $7)', [id, accountId, turnId, item, handed, handed !== null, proposal !== null && handed === null])
       await tx.query('insert into bot_step_entries (entry_id, step_id, account_id) select unnest($3::text[]), $1, $2', [id, accountId, wanted])
       const told = 'Legan does it when your answer ends, or asks the person first, and tells them. Don’t say that it has started.'
       if (!proposal) return `Noted. ${told}`

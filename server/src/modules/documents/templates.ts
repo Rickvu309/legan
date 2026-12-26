@@ -1,8 +1,7 @@
 import type { AccountId, Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
-import { ConvertError, writeReport } from './convert.ts'
+import { ConvertError, writeReport, type ConvertTurn } from './convert.ts'
 import { pageFormat, type DocxTemplate } from './docxLayout.ts'
-import type { TurnOptions } from './convertTurns.ts'
 import { parseDocumentBody, type DocumentBody } from './model.ts'
 import type { DocState } from './store.ts'
 import type { VersionContent } from './versions.ts'
@@ -92,7 +91,7 @@ export async function templateFacts(records: WorkspaceHandle, accountId: Account
 export const hasTemplate = async (records: WorkspaceHandle, accountId: AccountId, id: string, options: { tx: Tx }): Promise<boolean> =>
   live(await records.get(accountId, TEMPLATES_COLLECTION, id, options)) !== null
 
-async function outlineOf(blocks: unknown, turn: TurnOptions): Promise<string | null> {
+async function outlineOf(blocks: unknown, turn: ConvertTurn): Promise<string | null> {
   const body = parseDocumentBody(blocks)
   if (!body.ok) return null
   const outline = await writeReport(body.value, turn).then(text => text.trim(), (error: unknown) => {
@@ -102,7 +101,7 @@ async function outlineOf(blocks: unknown, turn: TurnOptions): Promise<string | n
   return outline && outline.length <= OUTLINE_CHARS ? outline : null
 }
 
-export async function toolTemplateRules(records: WorkspaceHandle, accountId: AccountId, id: string, known: KnownValues = {}, turn: TurnOptions = { line: 'starts' }): Promise<string | null> {
+export async function toolTemplateRules(records: WorkspaceHandle, accountId: AccountId, id: string, known: KnownValues = {}, turn: ConvertTurn = { line: 'starts', account: accountId }): Promise<string | null> {
   const template = live(await records.get(accountId, TEMPLATES_COLLECTION, id))
   if (!template) return null
   const standard = oneLine(str(template['standard']), 200)

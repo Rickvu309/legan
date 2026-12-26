@@ -6,13 +6,14 @@ import { join } from 'node:path'
 import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
 import { AGENTS, WITHOUT_OWN_SETTINGS, personalSettings, quiet } from './agents.mjs'
 import { Revoked, createApi } from './api.mjs'
-import { codexAsker, usesOwnProvider } from './codex-app.mjs'
+import { closeCodex, codexAsker, usesOwnProvider } from './codex-app.mjs'
 import { resolveCommand } from './launch.mjs'
 import { codexLimits, limitOf, windowsUsed } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
 import { conversationGone } from './stream-json.mjs'
 
 const READ_MS = 10_000
+const ENDS_MS = 2000
 const LENT_TURN_MS = 45_000
 const KEY_MS = 5_000
 const KEY_AGAIN_MS = 30_000
@@ -20,7 +21,7 @@ const LEFT_AGAIN_MS = 5 * 60_000
 const OUT = { state: 'out' }
 const UNCLEAR = { state: 'unclear' }
 const UNASKED = { state: 'unclear' }
-export const unasked = name => `Legan couldn’t ask ${name} on this computer which account it uses, so this work did not start. Nothing else was tried. Try again.`
+export const unasked = name => ({ reason: 'account_unasked', error: `Legan couldn’t ask ${name} on this computer which account it uses, so this work did not start. Nothing else was tried. Try again.` })
 
 const METHODS = {
   'claude.ai': { label: 'Claude account', person: true },
@@ -138,8 +139,8 @@ function signedIn(home, agent, { method, email, organization, plan, expiresAt },
   }
 }
 
-async function readClaude(command, home, key, { build }) {
-  const { stdout } = await quiet(command, [...(build ? WITHOUT_OWN_SETTINGS : []), ...AGENTS.claude.signInCheck], home.tasks, READ_MS)
+async function readClaude(command, home, key, { build, times }) {
+  const { stdout } = await quiet(command, [...(build ? WITHOUT_OWN_SETTINGS : []), ...AGENTS.claude.signInCheck], home.tasks, READ_MS, times.signal)
   const status = parsed(stdout)
   if (typeof status?.loggedIn !== 'boolean') return UNCLEAR
   if (!status.loggedIn) return OUT
@@ -148,7 +149,7 @@ async function readClaude(command, home, key, { build }) {
 
 async function readCodex(command, home, key, { learnLeft, times }) {
   if (process.env.CODEX_API_KEY) return signedIn(home, 'codex', { method: 'api_key' })
-  const { failed, stdout, stderr } = await quiet(command, AGENTS.codex.signInCheck, home.tasks, READ_MS)
+  const { failed, stdout, stderr } = await quiet(command, AGENTS.codex.signInCheck, home.tasks, READ_MS, times.signal)
   const said = stdout + stderr
   if (failed) {
     if (!/not logged in/i.test(said)) return UNCLEAR
@@ -175,7 +176,7 @@ const names = ({ state, account }) => state === 'out' || (state === 'in' && (!ME
 
 async function readTwice(agent, where) {
   const first = await readAccount(agent, where)
-  if (names(first) || first === UNASKED) return first
+  if (names(first) || first === UNASKED || where.signal?.aborted) return first
   const second = await readAccount(agent, { ...where, turnMs: READ_MS })
   return second.state === 'unclear' ? first : second
 }
@@ -246,9 +247,9 @@ function shown(kept) {
   return { ...kept.account, ...(refused && { expiresAt: kept.refusedAt }), refused }
 }
 
-export async function signedInNow(agent, { command, home }) {
-  const seen = await readTwice(agent, { command, home, turnMs: LENT_TURN_MS })
-  if (seen.state !== 'in') return null
+export async function signedInNow(agent, { command, home, signal }) {
+  const seen = await readTwice(agent, { command, home, signal, turnMs: LENT_TURN_MS })
+  if (seen.state !== 'in') return seen.state === 'out' ? null : { unasked: true }
   const { expiresAt } = shown(follow(readKept(home)[agent], seen, markedAt(home)))
   return { method: seen.account.method, fingerprint: seen.account.fingerprint, expiresAt }
 }
@@ -290,6 +291,7 @@ export function keyCheck({ agent, signIn, source, hub, resumeSessionId }) {
   if (!source && !hub) return line => keyDiffers(agent, signIn?.method, line)
   if (agent !== 'claude') return () => null
   const wrong = { reason: 'account_changed', error: `Claude Code didn’t start with the key of ${hub ? `the hub on ${hub.name}` : 'the AI address this work was sent to'}, so Legan stopped it. Nothing else was tried. Look for another key or sign-in in the Claude Code settings of this computer and remove it, then try again.` }
+  const unnamed = { error: 'Claude Code reported an error before it named the key it uses, so Legan stopped it. Nothing else was tried. Try again. If it happens again, run “claude” in a terminal on this computer to see what is wrong.' }
   let named = false
   return line => {
     if (named && !line.includes('"init"')) return null
@@ -299,7 +301,8 @@ export function keyCheck({ agent, signIn, source, hub, resumeSessionId }) {
       return named ? null : wrong
     }
     if (named || !ANSWERS.has(said?.type)) return null
-    return said.type === 'result' && said.is_error === true && conversationGone(resumeSessionId, line) ? null : wrong
+    if (said.type !== 'result' || said.is_error !== true) return wrong
+    return conversationGone(resumeSessionId, line) ? null : unnamed
   }
 }
 
@@ -394,14 +397,14 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       const { name } = AGENTS[agent]
       if (seen === UNASKED) {
         doubted = true
-        return { error: unasked(name) }
+        return unasked(name)
       }
       const unnamed = !names(seen) && (seen.state === 'unclear' || sent.fingerprint)
       const other = seen.state === 'in' && signInDiffers(sent, seen.account)
       if (unnamed && !other) {
         if (!stillKnown(kept[agent], markedAt(home))) {
           doubted = true
-          return { reason: 'account_changed', error: `${name} on this computer didn’t say which account it uses since the last sign-in there, so this work did not start. Nothing else was tried. Try again, or see what Legan finds there: ${ANYWHERE} account list` }
+          return { reason: 'account_unnamed', error: `${name} on this computer didn’t say which account it uses since the last sign-in there, so this work did not start. Nothing else was tried. Try again, or see what Legan finds there: ${ANYWHERE} account list` }
         }
         if (!kept[agent] || !signInDiffers(sent, kept[agent].account)) return null
       } else if (seen.state === 'in' && !other) return null
@@ -472,9 +475,13 @@ async function list(home, commands, print) {
   }
   for (const agent of Object.keys(SIGN_IN)) {
     const { name } = AGENTS[agent]
+    const began = performance.now()
     const { seen, account } = await look(home, agent, commands[agent])
+    const silent = !names(seen) && performance.now() - began >= READ_MS
+    if (silent) await closeCodex(commands[agent], ENDS_MS)
     const row = connected?.find(a => a.agent === agent)
-    if (seen.state === 'unclear') print(`${name}: couldn't check the sign-in.`)
+    if (silent) print(`${name}: didn't answer within ${READ_MS / 1000} seconds, so Legan couldn't check which account it uses.`)
+    else if (seen.state === 'unclear') print(`${name}: couldn't check the sign-in.`)
     else if (!account) print(`${name}: not signed in. To sign in, run: ${leganHere()} account login ${agent}`)
     else if (pastDate(account)) print(`${name}: ${describe(account)}. The sign-in has expired. To sign in again, run: ${leganHere()} account login ${agent}`)
     else print(`${name}: ${describe(account)}. ${connected ? (Object.hasOwn(WORDS, row?.state ?? '') ? WORDS[row.state] : WORDS.disconnected) : 'Signed in here.'}`)

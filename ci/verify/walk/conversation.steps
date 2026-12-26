@@ -1,0 +1,76 @@
+sign-in
+note walk step 8: needs a stack started with --on bot
+note on the live site conversation-on-page.steps takes its place, because the walk there has no Telegram
+go /router
+drawn
+click button Add computer
+find dialog Add computer
+connect-computer
+see Claude Code is ready
+click button Done
+go /bot/telegram
+drawn
+fill textbox Bot token = {bot-token}
+click button Connect
+see connected
+telegram-start Start in Telegram
+telegram-sent Linked. This chat is your conversation with Legan, the same one as in the app. Ask a question or send a request. To add to an issue, reply to a Legan message about it. To always start a new issue, begin with /new and your request.
+note setup: a client's mail and the memo made from it
+email-forward ci/verify/fixtures/walk/client-mail.txt
+server new issues has once Delivery dates for the spring order
+mail-link Delivery dates for the spring order at site
+open {link}
+drawn
+click button Use a tool
+click menuitem ~Client memo from an email thread
+in group Client memo from an email thread: fill textbox Reader = {stand-in:memo} Finance director
+note the person leaves the item before the memo is ready, because a result that they have seen no longer waits for them
+{stand-in} stop-computer
+in group Client memo from an email thread: click button Start
+server new agentRuns has "state"
+go /workspace
+drawn
+{stand-in} start-computer
+wait run settled done
+note walk step 8: Telegram names the same work as Today
+telegram {stand-in:bot:waiting} What is waiting for me?
+telegram-sent Delivery dates for the spring order
+go /workspace
+drawn
+find button Today
+see Delivery dates for the spring order
+shot today
+note walk step 8: a reply makes the same memo shorter, with its file and with no new item
+{stand-in} telegram-reply Delivery dates for the spring order = {stand-in:bot:shorter} {stand-in:memo} Make the memo shorter
+{real} telegram-reply Delivery dates for the spring order = Make the memo shorter
+{real} note Legan may start at once or ask for a yes or no first; both are right. It must not ask which memo is meant (LEG-525)
+{real} agree in telegram
+wait run settled done
+telegram-sent .docx
+server issues has once Delivery dates for the spring order
+server new issues has no Make the memo shorter
+note walk step 8: Remember keeps the person's words and offers a way back
+telegram Remember: always show me a draft first
+telegram-sent Remembered: “Remember: always show me a draft first”
+telegram-sent Send “undo” to take it back.
+note walk step 8: Bot in the app holds the same conversation
+go /bot
+drawn
+find region Conversation
+see What is waiting for me?
+see Make the memo shorter
+see always show me a draft first
+shot same-conversation
+note walk step 8: the Agent panel on Today holds the same conversation, with no new chat to start
+go /workspace
+drawn
+click button Agent
+find complementary Agent
+in complementary Agent: find heading Bot
+in complementary Agent: find link Open Bot
+in complementary Agent: find textbox Message Legan
+in complementary Agent: find-no button ~New chat
+see What is waiting for me?
+see Make the memo shorter
+shot same-conversation-in-the-panel of complementary Agent
+note not walked, waits for LEG-407: the card of the build. Its notice is in factory.steps

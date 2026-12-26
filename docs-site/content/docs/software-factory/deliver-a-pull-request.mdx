@@ -34,7 +34,7 @@ At the side, **Development** links to the pull request. Under **Pull request**, 
 
 ## After it's open
 
-Your team reviews and merges it on GitHub as usual. Legan shows **Open**, **Merged** or **Closed** from the last time it looked. Select **Check GitHub** to look again.
+Your team reviews and merges it on GitHub as usual. Legan shows **Open**, **Merged** or **Closed** from the last time it looked, and when that was. While the pull request is open, the computer that delivered it looks again every 30 minutes for 14 days, or every 5 minutes for a day if another work order waits for this one. It uses no AI, and it needs the computer to be online. Select **Check GitHub** to look now.
 
 In lists and phases, the work order counts as **Delivered** from the moment the pull request is open. If the pull request is closed without a merge, the work order says **Closed without a merge** the next time Legan looks, and it's back in **Needs you**. Open it again on GitHub and select **Check GitHub**, or select **Build again**.
 
@@ -66,6 +66,7 @@ The work order says why, and what to do. Your accepted work stays on the compute
 | The computer is paused | Open its page in **Settings**, **Computers**, turn on **Take new work**, then deliver again |
 | The computer can't reach GitHub | Check its connection, then deliver again |
 | Lost contact with the computer | Check that it's on and connected, then deliver again |
+| Legan can't check this pull request now | The page says why, such as `gh` being signed out on the computer. Fix that, then select **Check GitHub** |
 | The delivery was stopped, or the computer restarted during it | Deliver again. It looks on GitHub first, and never opens a second pull request |
 | The branch is on a computer, and Legan opens pull requests only on github.com | Push the branch yourself. The work order names it and the computer it's on |
 

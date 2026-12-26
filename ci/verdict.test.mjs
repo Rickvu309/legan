@@ -91,6 +91,11 @@ test('each group of steps of the install check runs in one job on every system, 
   assert.deepEqual(names(job, /\n {8}os: \[(.+)\]/), ['ubuntu-latest', 'ubuntu-24.04'])
   assert.deepEqual(linux.flatMap(part => parts[part]).sort(), [...groups].sort())
   assert.deepEqual(mac.flatMap(part => parts[part] ?? part).sort(), [...groups, 'tests-builds', 'tests-rest'].sort())
+  const builds = [...new Set([...linux, ...mac])].filter(part => parts[part]?.includes('build'))
+  const needsPrompt = builds.map(part => `matrix.part == '${part}'`).join(' || ')
+  for (const step of ['uses: oven-sh/setup-bun@', 'run: bun install --frozen-lockfile --cwd server', 'run: |\n          node server/src/modules/factory/testing/secondPrompt.ts']) {
+    assert.ok(job.includes(`- if: ${needsPrompt}\n        ${step}`), step)
+  }
   assert.equal(job.match(/macos/g).length, mac.length)
   assert.ok(job.includes('node ci/run.mjs install --only ${{ matrix.part }}\n'))
 })

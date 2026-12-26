@@ -40,6 +40,7 @@
 .fac-projects-of > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
 .fac-projects-of b { color: var(--heading); font-weight: var(--weight-medium); }
 .fac-projects-of small { color: var(--caption); font: var(--type-caption); }
+.fac-whole-names .menu-item { height: auto; min-height: var(--menu-item-height); padding-block: var(--space-1-5); white-space: normal; overflow-wrap: anywhere; }
 .fac-projects .menu-list { max-height: min(45vh, 360px); overflow: hidden auto; }
 .btn.fac-projects-new { display: flex; width: calc(100% - 2 * var(--space-2)); margin: var(--space-2) var(--space-2) calc(var(--space-2) - var(--space-1-5)); }
 .fac-nav + .fac-nav, .fac-below > :first-child { margin-top: var(--space-1-5); padding-top: var(--space-1-5); border-top: 1px solid var(--rule); }

@@ -1,4 +1,4 @@
-import type { AgentChat, AgentSession, Blueprint, Doc, FactoryRecordKind, Feedback, FeedbackTheme, FactorySuggestion, GuidanceNote, PullRequest, Requirement, RunState, SpecProposal, SpecRevision, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
+import type { AgentChat, AgentSession, Blueprint, Doc, FactoryRecordKind, Feedback, FeedbackTheme, FactorySuggestion, GuidanceNote, LineReason, PullRequest, Requirement, RunState, SpecProposal, SpecRevision, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import { stoppedByServer } from '../attempts/stops.ts'
 import { changesOf, waitingOn } from '../kit/change.ts'
 import { sessionMark, sessionState, STATE_LABEL } from '../../../lib/agent/agentSession.ts'
@@ -52,6 +52,8 @@ const STEPS: Partial<Record<WorkOrderStage, string>> = {
   closed: 'Reopen it or build it again',
 }
 
+const LINE_STEPS: Partial<Record<LineReason['kind'], string>> = { not_merged: 'See why it waits', refused: 'See why it can’t start' }
+
 export const asksYou = (stage: WorkOrderStage): boolean => stage in STEPS
 
 const newest = (a: { at: string }, b: { at: string }): number => b.at.localeCompare(a.at)
@@ -80,6 +82,7 @@ const lostCommit = ({ deliveries }: HomeFacts, order: WorkOrder): boolean => {
 function stepFor(facts: HomeFacts, order: WorkOrder): string | undefined {
   if (order.stage === 'delivered' && lostCommit(facts, order)) return 'Check the accepted commit'
   if ((order.stage === 'accepted' || order.stage === 'delivery_failed') && order.repository && !onGitHub(order.repository)) return 'See the branch'
+  if (order.line) return LINE_STEPS[order.line.why.kind]
   if (order.stage === 'ready') return waitingOn(order.blockedBy ?? [], byId(facts.orders), facts.deliveries).length ? undefined : 'Build it'
   if (order.stage === 'failed' && stoppedByYou(facts, order)) return 'You stopped it. Build it again'
   return STEPS[order.stage]
@@ -302,9 +305,14 @@ export function tracks(facts: HomeFacts): Track[] {
 export type Starter = { label: string; prompt: string }
 
 export function starters(facts: HomeFacts): Starter[] {
-  const written = facts.requirements.filter(one => one.criteria.length)
-  const unplanned = written.find(one => !facts.blueprints.some(blueprint => blueprint.requirements.includes(one.id)))
-  const uncut = facts.blueprints.find(one => blueprintState(one, facts.every.requirements, facts.revisions).state === 'approved' && !facts.orders.some(order => order.pins?.blueprint.id === one.id))
+  const planned = new Set<string>()
+  for (const blueprint of facts.blueprints) for (const id of blueprint.requirements ?? []) planned.add(id)
+  const cut = new Set<string>()
+  if (facts.blueprints.length) {
+    for (const order of facts.orders) if (order.pins?.blueprint) cut.add(order.pins.blueprint.id)
+  }
+  const unplanned = facts.requirements.find(one => one.criteria.length && !planned.has(one.id))
+  const uncut = facts.blueprints.find(one => !cut.has(one.id) && blueprintState(one, facts.every.requirements, facts.revisions).state === 'approved')
   const bare = facts.requirements.find(one => !one.criteria.length)
   const list: (Starter | false | undefined)[] = [
     !facts.requirements.length && { label: 'Draft the first requirements', prompt: 'Draft the first requirements for this project. It should ' },

@@ -18,6 +18,8 @@ const EXAMPLES = {
   'close-tab <name>': ['close-tab A', { verb: 'close-tab', name: 'A' }],
   'session-expires': ['session-expires', { verb: 'session-expires' }],
   'kept-page held|answers': ['kept-page held', { verb: 'kept-page', held: true }],
+  'see-later <text>': ['see-later Can be used', { verb: 'see-later', text: 'Can be used' }],
+  'see-after <earlier> = <words>': ['see-after Why did it stop? = stopped', { verb: 'see-after', earlier: 'Why did it stop?', text: 'stopped' }],
   'see-once <text>': ['see-once Oat milk', { verb: 'see-once', text: 'Oat milk' }],
   'still-open': ['still-open', { verb: 'still-open' }],
   [`address ${AT}`]: ['address task', { verb: 'address', at: 'task' }],
@@ -38,8 +40,11 @@ const EXAMPLES = {
   'click <role> <name>': ['click button More destinations', { verb: 'click', role: 'button', name: 'More destinations' }],
   'fill <role> <name> = <text>': ['fill textbox Workspace name = Verify Coffee', { verb: 'fill', role: 'textbox', name: 'Workspace name', text: 'Verify Coffee' }],
   'connect-second-computer [name]': ['connect-second-computer', { verb: 'connect-second-computer', name: 'Second computer' }],
-  'second-computer stop|start|proxy-on|proxy-off|sign-in': ['second-computer proxy-on', { verb: 'second-computer', action: 'proxy-on' }],
+  'second-computer stop|start|proxy-on|proxy-off|sign-in|hub-on|hub-off': ['second-computer proxy-on', { verb: 'second-computer', action: 'proxy-on' }],
+  'hub-key-hidden': ['hub-key-hidden', { verb: 'hub-key-hidden' }],
+  'hub-asked <n>': ['hub-asked 1', { verb: 'hub-asked', n: 1 }],
   'agents-ran <n> here, <n> there': ['agents-ran 0 here, 1 there', { verb: 'agents-ran', here: 0, there: 1 }],
+  'jobs-started <n> here, <n> there': ['jobs-started 2 here, 3 there', { verb: 'jobs-started', here: 2, there: 3 }],
   'pull-requests <n> [with <words>]': ['pull-requests 1 with REQ-1 revision 2', { verb: 'pull-requests', n: 1, words: 'REQ-1 revision 2' }],
   'stand-in <tool> <mode> [there]': ['stand-in gh signed_out', { verb: 'stand-in', tool: 'gh', mode: 'signed_out' }],
   'repository add|remove': ['repository add', { verb: 'repository', action: 'add' }],
@@ -85,6 +90,10 @@ const EXAMPLES = {
   'telegram-start <name>': ['telegram-start Start in Telegram', { verb: 'telegram-start', name: 'Start in Telegram' }],
   'telegram <text>': ['telegram hello', { verb: 'telegram', text: 'hello' }],
   'email <subject> = <text>': ['email Weekly note = Please write it', { verb: 'email', subject: 'Weekly note', text: 'Please write it' }],
+  'email-forward <file>': ['email-forward ci/verify/fixtures/walk/client-mail.txt', { verb: 'email-forward', file: 'ci/verify/fixtures/walk/client-mail.txt' }],
+  'agree in telegram': ['agree in telegram', { verb: 'agree', where: 'in telegram' }],
+  'agree on page': ['agree on page', { verb: 'agree', where: 'on page' }],
+  'telegram-reply <words> = <text>': ['telegram-reply The memo = Make it shorter', { verb: 'telegram-reply', words: 'The memo', text: 'Make it shorter' }],
   'email-reply <text>': ['email-reply Focus on March', { verb: 'email-reply', text: 'Focus on March' }],
   'mail-sent <words>': ['mail-sent Re: Q1 cold brew note', { verb: 'mail-sent', words: 'Re: Q1 cold brew note' }],
   'telegram-sent <words>': ['telegram-sent .docx', { verb: 'telegram-sent', words: '.docx' }],
@@ -189,6 +198,14 @@ test('one journey drives the stand-in and a real agent: slots become tags or not
   assert.deepEqual(forAgent(['type {stand-in:work:bad,good} Go'], false), ['type [stand-in:work:bad,good] Go'])
   assert.deepEqual(forAgent(['type {stand-in:work:bad,good} Go'], true), ['type Go'])
   assert.deepEqual(forAgent(['type {stand-in:ask}{stand-in:report} Go'], false), ['type [stand-in:ask] [stand-in:report] Go'])
+})
+
+test('{live} and {local} steps run only on a deployed site or only on a local stack, also together with an agent mark', () => {
+  const lines = ['{local} telegram Hello', '{live} go /bot', '{live} {real} see yes', '{real} {local} see no', 'see Summary']
+  assert.deepEqual(forAgent(lines, false), ['telegram Hello', 'see Summary'])
+  assert.deepEqual(forAgent(lines, true), ['telegram Hello', 'see no', 'see Summary'])
+  assert.deepEqual(forAgent(lines, false, true), ['go /bot', 'see Summary'])
+  assert.deepEqual(forAgent(lines, true, true), ['go /bot', 'see yes', 'see Summary'])
 })
 
 test('point and arrow take an optional note, arrow splits on " -> " so names can hold "to", and every note stays short', () => {

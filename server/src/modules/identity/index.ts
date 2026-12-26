@@ -9,6 +9,7 @@ import { browserName } from './browser.ts'
 import { asToken, newToken, PAGE_FORGET_EVERY_MS, PAGE_REPEATS_MS, sessionKey, sha256 } from './secrets.ts'
 import { clearSession, endExpiredFamilies, endLinkedSessions, endMarkedFamilies, endUncounted, extendFamily, openSession, readSessionToken, setSessionCookie } from './session.ts'
 import { endEntry, endOtherSessions, signInEntries } from './sessionList.ts'
+import { signInMail } from './signInMail.ts'
 import { createSignInRule, MADE, madeOf, type Connection, type MadeRow, type SignInMade } from './signInRule.ts'
 
 export type Workspace = { slug: string; name: string }
@@ -107,29 +108,6 @@ function retryAfter(times: Date[], limits: typeof EMAIL_LIMITS, now: number): nu
     if (blocking) wait = Math.max(wait, blocking.getTime() + window - now)
   }
   return Math.ceil(wait / 1000)
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`)
-}
-
-function signInMail(to: string, code: string, link: string) {
-  const subject = 'Sign in to Legan'
-  const expiry = 'The code and link work once and expire in 10 minutes.'
-  const safety = 'Don’t share them. If you didn’t request this email, ignore it.'
-  const text = [subject, '', code, '', 'Or verify your email here:', link, '', expiry, safety].join('\n')
-  const html = `<!doctype html>
-<html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;padding:40px 16px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#1b1b1b">
-<div style="max-width:400px;margin:0 auto;text-align:center">
-<p style="margin:0 0 32px;font-size:24px;font-weight:600;letter-spacing:-1px;color:#000000">Legan</p>
-<h1 style="margin:0;font-size:15px;line-height:22px;font-weight:400;color:#5c5c5e">Your verification code</h1>
-<p style="margin:10px 0 26px;font-size:34px;letter-spacing:5px;font-weight:600;font-variant-numeric:tabular-nums">${escapeHtml(code)}</p>
-<a href="${escapeHtml(link)}" style="display:inline-block;background:#0e4a2e;color:#ffffff;text-decoration:none;padding:14px 32px;border-radius:32px;font-size:15px;font-weight:500">Verify email</a>
-<p style="margin:28px 0 0;border-top:1px solid #e6e6e6;padding:20px 0 0;color:#5c5c5e;font-size:13px;line-height:20px">${expiry}<br>${safety}</p>
-</div>
-</body></html>`
-  return { to, subject, text, html }
 }
 
 const sessionBody = (account: Account) => ({ account: { id: account.id, email: account.email }, workspace: account.workspace })

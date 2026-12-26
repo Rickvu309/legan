@@ -7,7 +7,7 @@
 .crumb-item { display: flex; align-items: center; gap: var(--crumb-gap, var(--space-1-5)); min-width: 0; }
 .crumb-parent { flex: 0 10000 content; width: var(--crumb-parent-width, auto); min-width: var(--crumb-parent-min, 0); color: var(--crumb-ink, inherit); }
 @container (max-width: 560px) { .crumb-parent { min-width: 0; } }
-.crumb-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.crumb-label { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .crumb-label > span:only-child { max-width: 100%; vertical-align: middle; }
 .crumb a.crumb-label { padding: var(--space-0-5) var(--space-1); margin: calc(-1 * var(--space-0-5)) calc(-1 * var(--space-1)); border-radius: var(--r-item); transition: background var(--speed-highlight-out) var(--ease-quad-out), color var(--speed-highlight-out) var(--ease-quad-out); }
 .crumb a:hover { color: var(--muted); background: var(--hover-control); transition-duration: var(--speed-highlight-in), var(--speed-highlight-in); }

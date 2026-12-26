@@ -76,6 +76,7 @@ test('what a person can do follows the stage', () => {
   assert.equal(where(stage => stageIs(stage, 'over')), 'canceled delivered')
   assert.equal(where(stage => stageIs(stage, 'keepsPlace')), 'delivering needs_input queued running')
   assert.equal(where(stage => stageIs(stage, 'delivery')), 'accepted closed delivered delivering delivery_failed')
+  assert.equal(where(stage => stageIs(stage, 'openResult')), 'accepted delivered delivering delivery_failed review')
   assert.equal(where(stage => stageIs(stage, 'reviewLocked')), 'canceled delivered delivering')
   const blueprint = { ...all.blueprints[0]!, approved: null }
   const proposal = { state: 'accepted', kind: 'blueprint', of: blueprint.id, revision: 99 } as Parameters<typeof nextStepOf>[0]

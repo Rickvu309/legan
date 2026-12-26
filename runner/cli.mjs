@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process'
-import { appendFileSync, existsSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -8,14 +8,18 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
 import { OWN_KEY, holdsAccountKey } from './account-keys.mjs'
 import { account } from './accounts.mjs'
-import { agentFolderProblem, computerName, personalGrants, probeAgents, systemName } from './agents.mjs'
+import { agentFolderProblem, computerName, personalGrants, probeAgents, runProblem, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
-import { isStill, removeHub } from './hub-service.mjs'
+import { hubLog } from './hub-log.mjs'
+import { byCode } from './hub-guest.mjs'
+import { hubUse } from './hub-join.mjs'
+import { hubServiceOf, isStill, removeHub } from './hub-service.mjs'
 import { hubStore } from './hub-store.mjs'
 import { sourceCommand } from './own-sources.mjs'
 import { proxyCommand } from './proxy.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
+import { fileLog } from './log.mjs'
 import { errorLine } from './redact.mjs'
 import { pairing, unnamed } from './report.mjs'
 import { installLines, repo } from './repos.mjs'
@@ -23,12 +27,11 @@ import { leave, restarts, within } from './restart.mjs'
 import { leganHere, linkCommand, usage } from './command.mjs'
 import { renewLauncher } from './launcher.mjs'
 import { createRunner } from './runner.mjs'
-import { sandboxLines } from './sandbox.mjs'
+import { codexLines, sandboxLines } from './sandbox.mjs'
 import { UPDATE_EXIT, createUpdater, goBack, installed, linkKeeper } from './update.mjs'
 import pkg from './package.json' with { type: 'json' }
 
 export const VERSION = pkg.version
-const LOG_LIMIT = 5 * 1024 * 1024
 const RESTART_AFTER_MS = 5000
 const TAKE_NEWER_MS = 2 * 60 * 1000
 const REFUSED_MS = 60_000
@@ -42,7 +45,8 @@ const USAGE = `Usage:
   legan repo add|remove|list                         the repositories Legan may build in
   legan account list | login | disconnect            the Claude Code and Codex sign-ins here
   legan proxy on|off|status                          let your other computers use the accounts here
-  legan hub on|off|status|add|list|allow             let your other computers use the keys and local models here
+  legan hub on|off|status|add|list|allow|invite      let your other computers, or a teammate, use the keys and local models here
+  legan hub join|leave                               use the hub of a teammate, or stop using it
   legan version`
 
 const ASKED = new Set(['repo', 'account', 'source', 'proxy', 'hub', 'status', 'link'])
@@ -52,7 +56,7 @@ const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: p
 export async function main(argv, home = legan()) {
   if (process.env.LEGAN_HOME && ASKED.has(argv[0]) && !process.env.LEGAN_SETUP) linkCommand(home.home)
   if (argv[0] === 'repo') return repo(home, argv.slice(1), print)
-  if (argv[0] === 'hub') return hubCommand(home, argv.slice(1), print, { claude: commands().claude, ...(['service', 'background'].includes(argv[1]) && { log: fileLog(home, join(home.home, 'hub.log')) }) })
+  if (argv[0] === 'hub') return hubCommand(home, argv.slice(1), print, { claude: commands().claude, ...(['service', 'background'].includes(argv[1]) && { log: logOfHub(home) }) })
   if (argv[0] === 'source') return sourceCommand(home, argv.slice(1), { print })
   const { positionals: [command, ...rest], values } = parseArgs({
     args: argv, allowPositionals: true, options: { server: { type: 'string' }, name: { type: 'string' } },
@@ -78,46 +82,92 @@ async function pair(home, code, { server, name }) {
     const api = createApi({ server })
     const previous = home.readConfig()
     const previousToken = previous?.token && previous.server === api.origin ? previous.token : undefined
-    const said = pairing({ name: name || await computerName(), os: await systemName() }, home.secrets(), unnamed(line => fileLog(home)(line)))
+    const said = pairing({ name: name || await computerName(), os: await systemName() }, home.secrets(), unnamed(line => runnerLog(home)(line)))
     name = said.name
     const { token, machineId, sameAccount } = await api.pair({ code: code.trim().toUpperCase(), ...said, previousToken })
+    const gone = previousToken && sameAccount === false
     let cleared = null
     try {
-      if (sameAccount !== true) cleared = await startEmpty(home)
+      if (sameAccount !== true) cleared = await unlessEnded(signal => startEmpty(home, signal))
     } catch (error) {
-      print(`This computer is not connected to the new account, because Legan couldn’t clear what it had before. ${error.message}\nAfter that, copy a fresh command from Legan (Router) and run it.`)
-      await createApi({ server: api.origin, token }).forget().catch(() => print('Legan may already list this computer in the new account. Remove it there (Router).'))
+      if (error instanceof Ended) return await stopped(api.origin, token, stillHere(true, gone))
+      print(`This computer is not connected to the new account, because Legan couldn’t clear what it had before.${stillHere(error.kept, gone)} ${error.kept ?? error.message}\nAfter that, copy a fresh command from Legan (Router) and run it.`)
+      if (!await takenBack(api.origin, token)) print(STILL_LISTED)
       return 1
     }
     home.writeConfig({ server: api.origin, machineId, name, token })
     rmSync(home.disconnected, { force: true })
     print(`Connected this computer to ${api.origin} as “${name}”. Its key is saved in ${join(home.home, 'runner.json')}, readable only by you.`)
-    if (previousToken && sameAccount === false) print('The Legan account it was connected to before no longer lists it.')
+    if (gone) print('The Legan account it was connected to before no longer lists it.')
     if (cleared) print(cleared)
     if (previous?.token && !previousToken) await retire(previous)
     return 0
   } catch (error) {
     if (error instanceof Refused && error.code === 'pairing_code_invalid') print(`This command has expired or was used already. ${FRESH_COMMAND}`)
     else if (error instanceof Refused) print(`Couldn't connect this computer: ${error.message}`)
-    else print(`Couldn't connect this computer: ${error.message} Check the internet connection, then run the command again.`)
+    else print(`Couldn't connect this computer: ${error.message}${error instanceof Unreachable ? ' Check the internet connection, then run the command again.' : ''}`)
     return 1
   }
 }
 
-async function startEmpty(home) {
+function stillHere(kept, gone) {
+  const lost = gone ? 'the Legan account it was connected to before no longer lists it.' : ''
+  if (kept) return ` Everything is still on this computer${lost ? `, but ${lost}` : '.'}`
+  return lost && ` ${lost[0].toUpperCase()}${lost.slice(1)}`
+}
+
+const STILL_LISTED = 'Legan may already list this computer in the new account. Remove it there (Router).'
+const ENDINGS = ['SIGINT', 'SIGTERM', 'SIGHUP']
+const GIVE_BACK_MS = 10_000
+
+class Ended extends Error {}
+
+async function unlessEnded(work) {
+  const ending = new AbortController()
+  const ended = Promise.withResolvers()
+  const end = () => {
+    ending.abort(new Ended())
+    ended.reject(ending.signal.reason)
+  }
+  for (const name of ENDINGS) process.on(name, end)
+  try {
+    return await Promise.race([work(ending.signal), ended.promise])
+  } finally {
+    if (!ending.signal.aborted) for (const name of ENDINGS) process.off(name, end)
+  }
+}
+
+async function takenBack(server, token) {
+  const goOn = () => {}
+  for (const name of ENDINGS) process.on(name, goOn)
+  try {
+    return await createApi({ server, token }).forget({ timeout: GIVE_BACK_MS }).then(() => true, () => false)
+  } finally {
+    for (const name of ENDINGS) process.off(name, goOn)
+  }
+}
+
+async function stopped(server, token, kept) {
+  const left = await takenBack(server, token) ? '' : `\n${STILL_LISTED}`
+  print(`Stopped. This computer is not connected to the new account.${kept} A hub on it may have stopped. To connect this computer, copy a fresh command from Legan (Router) and run it.${left}`)
+  process.exit(1)
+}
+
+async function startEmpty(home, signal) {
   const sharing = proxySwitch(home)
   const store = hubStore(home)
   const hub = store.exists()
   const sources = hasSources(home)
   const gone = [
     hub && ['deleted the hub on this computer, with every account and key in it, the list of its computers and its token counts', `${leganHere()} hub on`],
-    existsSync(join(home.home, 'hub-use.json')) && ['deleted the key it used another hub with', '“Use the hub” in Legan (Router)'],
+    existsSync(join(home.home, 'hub-use.json')) && ['deleted the key it used another hub with', byCode(hubUse(home).read()) ? `${leganHere()} hub join` : '“Use the hub” in Legan (Router)'],
     hasRepos(home) && ['removed the repositories it may build in, with their checks', `${leganHere()} repo add`],
     sources && ['removed its AI addresses, with their keys', `${leganHere()} source add`],
     sharing.on() && ['turned off the sharing of its AI accounts', `${leganHere()} proxy on`],
   ].filter(Boolean)
+  await hubServiceOf(home, store).canTurnOff()
   if (await isStill(store.live() ?? undefined)) print('The hub on this computer is stopping. Open answers have up to 30 seconds to finish.')
-  await removeHub(home)
+  await removeHub(home, { signal })
   rmSync(home.repos, { force: true })
   rmSync(home.sourceList, { force: true })
   if (sharing.on()) sharing.turn(false)
@@ -186,26 +236,18 @@ async function work(home, config, log, held = {}) {
   return reason
 }
 
-function fileLog(home, file = home.log) {
-  let writes = 0
+function logOfHub(home) {
   home.ensure()
-  return line => {
-    if (writes++ % 200 === 0) {
-      try {
-        if (statSync(file).size > LOG_LIMIT) renameSync(file, `${file}.1`)
-      } catch {}
-    }
-    const text = `${new Date().toISOString()} ${line}\n`
-    try {
-      appendFileSync(file, text, { mode: 0o600 })
-    } catch {
-      process.stderr.write(text)
-    }
-  }
+  return hubLog(home)
+}
+
+function runnerLog(home) {
+  home.ensure()
+  return fileLog(home.log)
 }
 
 async function service(home) {
-  const log = fileLog(home)
+  const log = runnerLog(home)
   const broken = Promise.withResolvers()
   const held = {}
   let ending = false
@@ -283,7 +325,7 @@ async function comeBack(home, log, { runner, updater }) {
 }
 
 async function background(home) {
-  const log = fileLog(home)
+  const log = runnerLog(home)
   try {
     writeFileSync(home.background, String(process.pid), { mode: 0o600 })
   } catch (error) {
@@ -320,6 +362,8 @@ const FIXES = {
   codex: { install: 'npm install -g @openai/codex', signIn: 'codex login' },
 }
 
+const outdatedCodex = ({ id, version }) => id === 'codex' ? runProblem({ agent: id, version }) : null
+
 export function agentLines(agents, programs = commands()) {
   const lines = ['claude', 'codex'].map(id => {
     const agent = agents.find(a => a.id === id)
@@ -327,6 +371,7 @@ export function agentLines(agents, programs = commands()) {
     if (!agent) return `${name}: not installed. To use it, install it with: ${FIXES[id].install}`
     if (agent.problem?.endsWith('_folder')) return `${name}: installed. ${agentFolderProblem(id, programs[id])?.error ?? ''}`.trim()
     if (agent.problem === 'signed_out') return `${name}: installed, but not signed in. To sign in, run: ${FIXES[id].signIn}`
+    if (agent.noSandbox && outdatedCodex(agent)) return `${name}: installed. ${outdatedCodex(agent)}`
     if (agent.problem === 'sandbox') return `${name}: installed, but its safety sandbox can't start on this computer, so Legan can't use it here.`
     if (agent.settings) return `${name}: ready to build (version ${agent.version}). Legan doesn't start chats or documents with it, because its own settings add the folder ${personalGrants().unheld}. Remove that from ~/.claude/settings.json, then run this again.`
     return `${name}: ready (version ${agent.version}).`
@@ -350,9 +395,12 @@ async function status(home) {
       code = error instanceof Revoked ? 2 : 1
     }
   }
-  for (const line of agentLines(await probeAgents(commands(), home.tasks))) print(line)
+  const agents = await probeAgents(commands(), home.tasks)
+  for (const line of agentLines(agents)) print(line)
   const repos = home.readRepos()
-  if (repos.length) for (const line of [...await sandboxLines(), ...installLines(repos)]) print(line)
+  const stopped = agents.some(agent => agent.noSandbox && !outdatedCodex(agent))
+  const forCodex = stopped ? await codexLines({ builds: !!repos.length }) : []
+  for (const line of repos.length ? [...await sandboxLines(), ...forCodex, ...installLines(repos)] : forCodex) print(line)
   return code
 }
 

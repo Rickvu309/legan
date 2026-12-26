@@ -536,7 +536,7 @@ test('the folders ci installs for the site job are the ones the deploy installs 
   const siteJob = next === -1 ? rest : rest.slice(0, next)
   const scope = siteJob.match(/cache-scope:\s*([\w-]+)/)[1]
   const explicit = [...siteJob.matchAll(/bun install --frozen-lockfile --cwd (\w+)/g)].map(m => m[1])
-  const ciFolders = [...new Set([...setupFolders(scope), ...explicit])]
+  const ciFolders = [...setupFolders(scope), ...explicit]
 
   assert.deepEqual([...new Set(deployFolders)].sort(), ciFolders.sort())
 })
