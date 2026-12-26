@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { agentIssue, BUILD_STEPS } from './fixes.ts'
+import { agentIssue, agentSandboxSteps, buildSteps } from './fixes.ts'
 
 const commands = (steps: { command?: string }[]) => steps.map(({ command }) => command ?? '').join('\n')
-const codex = agentIssue({ agents: { codex: { version: null, state: 'sandbox' } } }, 'codex')!.steps
+const UBUNTU = 'Ubuntu 24.04.3 LTS'
+const issueOn = (os: string | null) => agentIssue({ os, agents: { codex: { version: null, state: 'sandbox' } } }, 'codex')!
+const codex = issueOn(UBUNTU).steps
 
 test('when only Codex is stopped on Ubuntu, the steps load Ubuntu’s own rule and not the one for builds', () => {
   assert.match(commands(codex), /install bubblewrap apparmor-profiles/)
@@ -18,7 +20,36 @@ test('the steps for Codex switch the rule on again before they load it', () => {
 })
 
 test('the steps for builds switch Ubuntu’s own rule off before they write the looser one', () => {
-  const said = commands(BUILD_STEPS)
+  const said = commands(buildSteps(UBUNTU))
   const off = said.indexOf('apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict')
   assert.ok(off > 0 && off < said.indexOf('flags=(unconfined)'))
+})
+
+test('the steps a computer’s page shows for Ubuntu end with the one for AppArmor, for Codex alone and for builds', () => {
+  for (const steps of [agentSandboxSteps(UBUNTU, 'codex'), buildSteps(UBUNTU)]) {
+    assert.deepEqual([steps.length, /AppArmor/.test(steps.at(-1)!.text), /apparmor/.test(steps.at(-1)!.command!)], [2, true, true])
+    assert.ok(!steps.some(({ title }) => title === 'Check again'))
+  }
+})
+
+test('no system but Ubuntu is told anything about Ubuntu or its rules, for Codex alone and for builds', () => {
+  for (const os of ['Debian GNU/Linux 12 (bookworm)', 'Fedora Linux 43 (Workstation Edition)', 'Linux Mint 22', 'Kubuntu 24.04', 'macOS 26.1', 'Linux', '', null]) {
+    const { text, steps } = issueOn(os)
+    assert.doesNotMatch(JSON.stringify([text, steps, agentSandboxSteps(os, 'codex'), buildSteps(os)]), /ubuntu|apparmor/i, String(os))
+  }
+})
+
+test('Debian gets the command that installs the tools, and a system Legan doesn’t know gets only their names', () => {
+  assert.equal(commands(agentSandboxSteps('Debian GNU/Linux 12 (bookworm)', 'codex')), 'sudo apt install bubblewrap')
+  assert.equal(commands(buildSteps('Debian GNU/Linux 12 (bookworm)')), 'sudo apt install bubblewrap socat')
+  for (const os of ['Fedora Linux 43 (Workstation Edition)', 'Linux', null]) {
+    const steps = [agentSandboxSteps(os, 'codex'), buildSteps(os)]
+    assert.deepEqual(steps.map(commands), ['', ''], String(os))
+    assert.deepEqual(steps.map(([step]) => step!.title), ['Install bubblewrap', 'Install bubblewrap and socat'], String(os))
+  }
+})
+
+test('a Mac is told nothing about bubblewrap', () => {
+  const { text, steps } = issueOn('macOS 26.1')
+  assert.deepEqual([/bubblewrap/.test(text), steps.map(({ title }) => title)], [false, ['Check again']])
 })

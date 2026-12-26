@@ -263,6 +263,7 @@ export const ComputerNoCommands: Story = {
     await expect(run.getByText('This computer can edit files but can’t run commands. Checks are reported as not run, and Codex can’t build here.')).toBeVisible()
     await expect(run.getByText('sudo apt install bubblewrap socat')).toBeVisible()
     await expect(run.getByText('Allow bubblewrap in AppArmor')).toBeVisible()
+    await expect(run.queryByText('Check again')).toBeNull()
   },
 }
 
@@ -274,6 +275,28 @@ export const ComputerCodexSandbox: Story = {
     await expect(run.getAllByText('Install bubblewrap and Ubuntu’s rules')).toHaveLength(1)
     await expect(run.getByText('Load Ubuntu’s rule for bubblewrap')).toBeVisible()
     await expect(run.queryByText('Allow bubblewrap in AppArmor')).toBeNull()
+    await expect(run.queryByText('Check again')).toBeNull()
+  },
+}
+
+const DEBIAN = { os: 'Debian GNU/Linux 12 (bookworm)', name: 'Build box' }
+export const ComputerCodexSandboxDebian: Story = {
+  ...shows({ ...DEBIAN, commands: true, agents: [{ id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'sandbox' }] }),
+  name: 'One computer with Debian, only Codex can’t start its sandbox',
+  play: async ({ canvasElement }) => {
+    const run = await region(canvasElement, 'What it can run')
+    await expect(run.getByText('sudo apt install bubblewrap')).toBeVisible()
+    await expect(run.queryByText(/Ubuntu|AppArmor/)).toBeNull()
+  },
+}
+
+export const ComputerNoCommandsDebian: Story = {
+  ...shows({ ...DEBIAN, commands: false }),
+  name: 'One computer with Debian, it can’t run commands',
+  play: async ({ canvasElement }) => {
+    const run = await region(canvasElement, 'What it can run')
+    await expect(run.getByText('sudo apt install bubblewrap socat')).toBeVisible()
+    await expect(run.queryByText(/Ubuntu|AppArmor/)).toBeNull()
   },
 }
 
