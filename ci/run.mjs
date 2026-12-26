@@ -414,17 +414,36 @@ const env = {
 const formatSecs = ms => `${(ms / 1000).toFixed(1)}s`
 const tailLines = process.env.CI ? 200 : 40
 
+const running = new Set()
+const keep = name => {
+  const step = { name, chunks: [] }
+  running.add(step)
+  return step
+}
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => {
+    const kept = [...running].map(({ name, chunks }) => {
+      const output = Buffer.concat(chunks).toString('utf8').trimEnd()
+      return `stop  ${name}  still ran when ${signal} came. ${output ? `What it had printed:\n${output.split('\n').map(l => '    ' + l).join('\n')}` : 'It had printed nothing.'}\n`
+    })
+    process.stdout.write(kept.join(''), () => process.kill(process.pid, signal))
+  })
+}
+
 function runOne({ name, cmd, cwd }, stepEnv = env) {
   const start = performance.now()
   return new Promise(resolveStep => {
     const child = spawn(`${cmd} 2>&1`, { cwd, env: stepEnv, shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
-    const chunks = []
+    const step = keep(name)
+    const { chunks } = step
     child.stdout.on('data', chunk => chunks.push(chunk))
     child.stderr.on('data', chunk => chunks.push(chunk))
     child.on('error', err => {
+      running.delete(step)
       resolveStep({ name, cmd, ok: false, ms: performance.now() - start, output: err.message })
     })
     child.on('close', (code, signal) => {
+      running.delete(step)
       const output = Buffer.concat(chunks).toString('utf8')
       resolveStep({
         name,
@@ -459,14 +478,17 @@ async function runCached(steps, { stepEnv = env, live = Boolean(fresh) } = {}) {
   const start = performance.now()
   let tasks = []
   let error = null
+  const kept = keep(claimed.map(step => step.name).join(', '))
   try {
     nx ??= await import('./nx.mjs')
     const batches = nx.planBatches(nx.readRegistry(root), claimed.map(step => step.nx))
     for (const batch of batches) {
-      tasks.push(...await nx.runNxBatch(root, batch, { fresh: live, env: { ...stepEnv, ...remoteCache } }))
+      tasks.push(...await nx.runNxBatch(root, batch, { fresh: live, env: { ...stepEnv, ...remoteCache }, onOutput: chunk => kept.chunks.push(chunk) }))
     }
   } catch (e) {
     error = e
+  } finally {
+    running.delete(kept)
   }
   const ms = performance.now() - start
   return claimed.map(step => {

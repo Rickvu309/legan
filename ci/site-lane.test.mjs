@@ -52,7 +52,7 @@ test('the site job takes its parts from the change map', () => {
   const start = workflow.indexOf('\n  site:\n')
   const job = workflow.slice(start, workflow.indexOf('\n\n  ', start + 1))
   assert.ok(job.includes('part: ${{ fromJSON(needs.changes.outputs.lanes).site }}'))
-  assert.ok(job.includes('run: node ci/run.mjs site --only "$PART"'))
+  assert.ok(job.includes('run: exec node ci/run.mjs site --only "$PART"'))
   assert.ok(job.includes('PART: ${{ matrix.part }}'))
   assert.ok(job.includes('fail-fast: false'))
 })

@@ -59,7 +59,7 @@ const backToApp = () => navigate(lastApp || '/issues')
 const NAV: NavGroup[] = [
   { items: [{ id: 'overview', label: 'Overview', icon: 'sOverview', to: '/settings', words: 'home summary' }] },
   { group: 'Account', items: [
-    { id: 'preferences', label: 'Preferences', icon: 'sPrefs', to: '/settings/preferences', words: 'general default home view display names first day week language time format review sources' },
+    { id: 'preferences', label: 'Preferences', icon: 'sPrefs', to: '/settings/preferences', words: 'general default home view display names first day week language time format review sources unsent draft missing text' },
     { id: 'account', label: 'Profile', icon: 'sAccount', to: '/settings/account', words: 'account profile avatar email name username sessions browsers devices logged in log out sign out' },
     { id: 'notifications', label: 'Notifications', icon: 'sNotif', to: '/settings/notifications', words: 'digest email desktop alerts mentions drafts agents' },
     { id: 'appearance', label: 'Appearance', icon: 'sAppearance', to: '/settings/appearance', words: 'interface theme dark light system sidebar customize' },

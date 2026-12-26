@@ -14,16 +14,15 @@
   "products": [
     {
       "key": "task",
-      "name": "Task",
+      "name": "Office",
       "icon": "checkCircle",
       "line": "Track issues, projects and documents.",
-      "address": "https://task.legan.app",
-      "nextAddress": "https://office.legan.app",
+      "address": "https://office.legan.app",
       "open": true,
       "pages": "*",
       "home": "",
       "drafts": "*",
-      "oldAddresses": [],
+      "oldAddresses": ["https://task.legan.app"],
       "stage": "Beta"
     },
     {

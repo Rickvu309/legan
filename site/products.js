@@ -8,17 +8,19 @@ export const ON_FOR_EVERYONE = {
 export const PRODUCTS = [
   {
     "key": "task",
-    "name": "Task",
+    "name": "Office",
     "icon": "checkCircle",
     "line": "Track issues, projects and documents.",
-    "address": "https://task.legan.app",
-    "nextAddress": "https://office.legan.app",
+    "address": "https://office.legan.app",
     "open": true,
     "pages": "*",
     "home": "",
     "drafts": "*",
-    "oldAddresses": [],
+    "oldAddresses": [
+      "https://task.legan.app"
+    ],
     "stage": "Beta",
+    "nextAddress": null,
     "note": null,
     "parts": []
   },
@@ -106,7 +108,7 @@ export const STEPS = [
     "text": "ask: in the app, by email or by Telegram."
   },
   {
-    "who": "Task or Factory",
+    "who": "Office or Factory",
     "text": "holds the work: the request, the files and the result."
   },
   {

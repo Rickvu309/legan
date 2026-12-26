@@ -160,7 +160,7 @@ require('node:fs').writeFileSync(${JSON.stringify(ran)}, JSON.stringify({ args: 
   for (const name of proxies) assert.equal(inCheck.env[name], 'http://127.0.0.1:9', name)
   const checks = () => readdirSync(join(dir, 'home/.legan')).filter(name => name.startsWith('lent-check-'))
   assert.deepEqual(checks(), [])
-  put('home/.legan/lent-check-left/a', '')
+  put('home/.legan/lent-check-0b9f1c1e-2a3b-4c5d-8e9f-0123456789ab/a', '')
   await dropLeftChecks(legan(join(dir, 'home/.legan')))
   assert.deepEqual(checks(), [])
   assert.equal(prompt, 'Use $invoices, it costs $5')

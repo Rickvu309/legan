@@ -10,7 +10,7 @@ import { leganHere } from './command.mjs'
 import { signalTo, startOfLiving } from './family.mjs'
 import { alive } from './home.mjs'
 import { openEnv } from './reach.mjs'
-import { hubStore } from './hub-store.mjs'
+import { hubStore, removeFiles } from './hub-store.mjs'
 import { UPDATE_EXIT, installed } from './update.mjs'
 
 const LABEL = 'app.legan.hub'
@@ -301,9 +301,10 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
 
 export async function removeHub(home, options) {
   const store = hubStore(home)
-  const had = existsSync(store.folder)
+  const had = store.exists()
   await hubServiceOf(home, store, options).remove()
-  for (const name of ['hub', 'hub.log', 'hub.log.1', 'hub-use.json']) rmSync(join(home.home, name), { recursive: true, force: true })
+  removeFiles(home.home, /^(?:hub\.log(?:\.1)?|hub-use\.json(?:\.\d+\.tmp)?)$/)
+  store.remove()
   return had
 }
 

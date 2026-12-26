@@ -61,7 +61,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-app
-      - run: node ci/run.mjs static --only "$PART"
+      - run: exec node ci/run.mjs static --only "$PART"
         env:
           PART: ${{ matrix.part }}
           NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
@@ -81,7 +81,7 @@ jobs:
         with:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
-      - run: node ci/run.mjs ui
+      - run: exec node ci/run.mjs ui
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -111,7 +111,7 @@ jobs:
           key: ${{ runner.os }}-storybook-${{ hashFiles('app/bun.lock', 'app/.storybook/**') }}
           restore-keys: |
             ${{ runner.os }}-storybook-
-      - run: node ci/run.mjs storybook
+      - run: exec node ci/run.mjs storybook
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.storybook-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
@@ -148,7 +148,7 @@ jobs:
         with:
           name: storybook
           path: app/storybook-static
-      - run: node ci/run.mjs stories --shard "${{ matrix.shard }}/${{ strategy.job-total }}" --no-build
+      - run: exec node ci/run.mjs stories --shard "${{ matrix.shard }}/${{ strategy.job-total }}" --no-build
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -186,7 +186,7 @@ jobs:
         with:
           name: storybook
           path: app/storybook-static
-      - run: node ci/run.mjs parity --shard "${{ matrix.shard }}/${{ strategy.job-total }}" --no-build
+      - run: exec node ci/run.mjs parity --shard "${{ matrix.shard }}/${{ strategy.job-total }}" --no-build
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -209,7 +209,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-app
-      - run: node ci/run.mjs cli-unit
+      - run: exec node ci/run.mjs cli-unit
         env:
           NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
           NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ vars.NX_CACHE != 'off' && (github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN) || '' }}
@@ -231,7 +231,7 @@ jobs:
         with:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
-      - run: node ci/run.mjs cli:stories
+      - run: exec node ci/run.mjs cli:stories
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -272,8 +272,8 @@ jobs:
           path: ~/.bun/install/cache
           key: ${{ steps.bun-cache.outputs.cache-primary-key }}
       - if: matrix.part != 'static'
-        run: node ci/run.mjs server --shard "${{ matrix.part }}"
-      - run: node ci/run.mjs server:static
+        run: exec node ci/run.mjs server --shard "${{ matrix.part }}"
+      - run: exec node ci/run.mjs server:static
         if: matrix.part == 'static'
         env:
           NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
@@ -318,7 +318,7 @@ jobs:
       - if: steps.passed.outputs.cache-hit != 'true' && hashFiles('runner/bun.lock') != ''
         run: bun install --frozen-lockfile --cwd runner
       - if: steps.passed.outputs.cache-hit != 'true'
-        run: node ci/run.mjs runner --shard ${{ matrix.part }}/${{ strategy.job-total }}
+        run: exec node ci/run.mjs runner --shard ${{ matrix.part }}/${{ strategy.job-total }}
       - if: steps.passed.outputs.cache-hit != 'true'
         run: echo "run $GITHUB_RUN_ID passed this part" > runner-passed
       - if: steps.passed.outputs.cache-hit != 'true'
@@ -351,7 +351,7 @@ jobs:
       - if: hashFiles('site/bun.lock') != ''
         run: bun install --frozen-lockfile --cwd site
       - run: bun install --frozen-lockfile --cwd server
-      - run: node ci/run.mjs site --only "$PART"
+      - run: exec node ci/run.mjs site --only "$PART"
         env:
           PART: ${{ matrix.part }}
       - if: always() && hashFiles('ci-shaky/*') != ''
@@ -383,7 +383,7 @@ jobs:
           playwright-version: ${{ env.PLAYWRIGHT }}
       - if: hashFiles('docs-site/bun.lock') != ''
         run: bun install --frozen-lockfile --cwd docs-site
-      - run: node ci/run.mjs docs
+      - run: exec node ci/run.mjs docs
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -418,7 +418,7 @@ jobs:
           playwright-version: ${{ env.PLAYWRIGHT }}
           cache-scope: app-server
       - run: bun install --frozen-lockfile --cwd server
-      - run: node ci/run.mjs journeys --only "$GROUP"
+      - run: exec node ci/run.mjs journeys --only "$GROUP"
         env:
           GROUP: ${{ matrix.group }}
       - if: failure()
@@ -447,7 +447,7 @@ jobs:
         with:
           cache-scope: app-server
       - run: bun install --frozen-lockfile --cwd server
-      - run: node ci/run.mjs factory --only "$GROUP"
+      - run: exec node ci/run.mjs factory --only "$GROUP"
         env:
           GROUP: ${{ matrix.group }}
 
@@ -478,7 +478,7 @@ jobs:
         with:
           path: ~/.bun/install/cache
           key: ${{ steps.bun-cache.outputs.cache-primary-key }}
-      - run: node ci/run.mjs image
+      - run: exec node ci/run.mjs image
         env:
           NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
           NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ vars.NX_CACHE != 'off' && (github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN) || '' }}
@@ -533,7 +533,7 @@ jobs:
           echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
           echo "LEGAN_CHECK_SYSTEMD=1" >> "$GITHUB_ENV"
           echo "LEGAN_CHECK_LOGIN=legan-check-login" >> "$GITHUB_ENV"
-      - run: node ci/run.mjs install --only ${{ matrix.part }}
+      - run: exec node ci/run.mjs install --only ${{ matrix.part }}
         env:
           LEGAN_CHECK_SUDO: '1'
 

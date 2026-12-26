@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { PAGES_STORIES, SERVER_PARTS, appTestReads, changes, landedLanes, staticRoots } from './changes.mjs'
 import { FACTORY } from './factory-lane.mjs'
 import { GROUPS } from './journeys-lane.mjs'
@@ -100,6 +102,11 @@ test('a change to any file that holds a time the Privacy page states runs the si
 test('the docs picture the home page shows also runs the site lane, and no other docs file does', () => {
   assert.deepEqual(changes(['docs-site/public/shots/pages-factory--blueprint-approved-light.webp']).lanes.sort(), ['docs', 'site'])
   assertSelects(['docs-site/public/shots/pages--issue-light.webp'], docsSite)
+})
+
+test('the routing check the site shares with the docs runs both lanes', () => {
+  for (const name of ['ask-wrangler', 'routing']) assertSelects([`docs-site/scripts/${name}.mjs`], { lanes: ['site', 'docs'], stories: null })
+  assertSelects(['docs-site/scripts/check-routing.mjs'], docsSite)
 })
 
 test('the lists of fields a run’s prompt reads also run the static lane, where they are checked against the app', () => {
@@ -341,6 +348,47 @@ test('run.mjs changed --json reads committed and untracked changes since origin/
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('run.mjs prints what a running step had kept, with the name of the step, when it is stopped from outside', { timeout: 60_000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-ci-stop-'))
+  const pidFile = join(dir, 'pid')
+  t.after(() => {
+    if (existsSync(pidFile)) {
+      try {
+        process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL')
+      } catch {}
+    }
+    rmSync(dir, { recursive: true, force: true })
+  })
+  cpSync(import.meta.dirname, join(dir, 'ci'), { recursive: true })
+  cpSync(join(import.meta.dirname, '../app/scripts'), join(dir, 'app/scripts'), { recursive: true })
+  cpSync(join(import.meta.dirname, '..', LIST), join(dir, LIST))
+  mkdirSync(join(dir, 'runner/node_modules'), { recursive: true })
+  writeFileSync(join(dir, 'ci/runner-tests.mjs'), "import { writeFileSync } from 'node:fs'\nconsole.log('kept line one')\nconsole.log('kept line two')\nsetTimeout(() => writeFileSync('pid', String(process.pid)), 300)\nsetInterval(() => {}, 1000)\n")
+  const script = join(dir, 'step.sh')
+  writeFileSync(script, `exec "${process.execPath}" ci/run.mjs runner --shard 1/1\n`)
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    rmSync(pidFile, { force: true })
+    const child = spawn('bash', ['-e', script], { cwd: dir, env: { ...process.env, CI: '1', GITHUB_WORKFLOW: '', GITHUB_STEP_SUMMARY: '' }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let out = ''
+    child.stdout.on('data', chunk => { out += chunk })
+    child.stderr.on('data', chunk => { out += chunk })
+    const closed = once(child, 'close')
+    for (let i = 0; i < 200 && !existsSync(pidFile) && child.exitCode === null; i++) await sleep(50)
+    assert.ok(existsSync(pidFile), out)
+    child.kill(signal)
+    assert.deepEqual(await closed, [null, signal])
+    process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL')
+    assert.ok(out.endsWith(`stop  runner:test  still ran when ${signal} came. What it had printed:\n    kept line one\n    kept line two\n`), out)
+  }
+})
+
+test('every step of the ci workflow that runs a lane on Linux or macOS is run.mjs itself, because GitHub signals only the first process of a step', () => {
+  const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8')
+  const steps = workflow.match(/run: .*\bci\/run\.mjs .*/g)
+  assert.ok(steps.length > 10)
+  for (const step of steps) assert.match(step, step.includes('run.mjs windows ') ? /^run: node ci/ : /^run: exec node ci/)
 })
 
 test('run.mjs parses its arguments before it runs anything', () => {

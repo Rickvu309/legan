@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { BlockList, isIP, isIPv4 } from 'node:net'
-import { homedir } from 'node:os'
+import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { nameProblem } from './reach.mjs'
 
@@ -43,11 +43,15 @@ export function checkedSource({ address, key } = {}) {
   return { address: url.href.replace(/\/$/, ''), key: own }
 }
 
+const userName = () => { try { return userInfo().username } catch { return '' } }
+
+const profilesOf = domain => process.platform === 'darwin' ? ['', userName()].map(user => join('/Library/Managed Preferences', user, `${domain}.plist`)) : []
+
 export function managedSettings({ folder = process.platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : '/etc/claude-code', own = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude') } = {}) {
   const dropIns = join(folder, 'managed-settings.d')
   const found = [
     join(folder, 'managed-settings.json'), ...dropped(dropIns),
-    ...(process.platform === 'darwin' ? ['/Library/Managed Preferences/com.anthropic.claudecode.plist'] : []), join(own, 'remote-settings.json'),
+    ...profilesOf('com.anthropic.claudecode'), join(own, 'remote-settings.json'),
   ].filter(path => existsSync(path))
   return found.find(path => !emptySettings(path)) ?? null
 }
@@ -63,7 +67,7 @@ function dropped(folder) {
 export function managedCodex({ folder = '/etc/codex', own = process.env.CODEX_HOME || join(homedir(), '.codex') } = {}) {
   const found = [
     join(folder, 'managed_config.toml'), join(folder, 'requirements.toml'), join(own, 'managed_config.toml'),
-    ...(process.platform === 'darwin' ? ['/Library/Managed Preferences/com.openai.codex.plist'] : []),
+    ...profilesOf('com.openai.codex'),
   ]
   return found.find(path => existsSync(path) && statSync(path).size > 0) ?? null
 }
@@ -81,6 +85,9 @@ const shellPath = path => `'${path.replaceAll("'", `'\\''`)}'`
 const MANAGED = { claude: managedSettings, codex: managedCodex }
 export const PROGRAMS = { claude: 'Claude Code', codex: 'Codex' }
 export const managedFor = agent => MANAGED[agent]()
+
+export const withoutNames = (path, { home = homedir(), user = userName() } = {}) =>
+  (path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path).split('/').map(part => part && part === user ? '<user>' : part).join('/')
 const CODEX_REFUSAL = /^(?:Reconnecting\.\.\. \d+\/\d+ \()?unexpected status (\d{3})\b/
 
 function statusOf(event) {
@@ -89,15 +96,15 @@ function statusOf(event) {
   return Number(status)
 }
 
-export function openSource(source, { sources, agent = 'claude', managed = managedFor(agent), loads = [] }) {
+export function openSource(source, { sources, agent = 'claude', managed = managedFor(agent), loads = [], session = false }) {
   if (process.platform === 'win32') throw refused('Legan uses an AI address with a key on Linux and macOS.', 'source_unsupported')
   const { address, key } = checkedSource(source)
-  if (managed) throw refused(`Your company’s ${PROGRAMS[agent]} settings on this computer decide which AI it uses (${managed}), so Legan sends no work to another source here.`, 'source_managed')
+  if (managed) throw refused(`Your company’s ${PROGRAMS[agent]} settings on this computer decide which AI it uses (${withoutNames(managed)}), so Legan sends no work to another source here.`, 'source_managed')
   mkdirSync(sources, { recursive: true, mode: 0o700 })
   const folder = mkdtempSync(join(sources, 'run-'))
   const [keyFile, settingsFile] = ['key', 'settings.json'].map(name => join(folder, name))
   writeFileSync(keyFile, key, { mode: 0o600, flag: 'wx' })
-  const past = pastProxies(address, loads)
+  const added = { ...pastProxies(address, loads), ...(agent === 'claude' && !session && { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }) }
   let refusal = false
   return {
     secrets: secretsOf({ key }),
@@ -111,7 +118,7 @@ export function openSource(source, { sources, agent = 'claude', managed = manage
     },
     usedBy(pid) { try { writeFileSync(join(folder, 'agent'), String(pid), { mode: 0o600 }) } catch {} },
     settings(own) {
-      const env = { ...own.env, ...past, ...Object.fromEntries(OUTRANKS_A_KEY.map(name => [name, ''])), ANTHROPIC_BASE_URL: address }
+      const env = { ...own.env, ...added, ...Object.fromEntries(OUTRANKS_A_KEY.map(name => [name, ''])), ANTHROPIC_BASE_URL: address }
       writeFileSync(settingsFile, JSON.stringify({ ...own, customHeadersHelper: '', apiKeyHelper: `cat ${shellPath(keyFile)}`, env }), { mode: 0o600 })
       return settingsFile
     },
@@ -120,7 +127,7 @@ export function openSource(source, { sources, agent = 'claude', managed = manage
       const provider = { name: JSON.stringify('Legan source'), base_url: JSON.stringify(address), wire_api: '"responses"', requires_openai_auth: false, supports_websockets: false, 'auth.command': '"/bin/cat"', 'auth.args': JSON.stringify([keyFile]), 'auth.refresh_interval_ms': 0 }
       return [`model_provider="${name}"`, ...Object.entries(provider).map(([key, value]) => `model_providers.${name}.${key}=${value}`), 'web_search="disabled"', 'analytics.enabled=false', 'features.plugins=false']
     },
-    env: own => ({ ...(agent === 'codex' ? own : Object.fromEntries(Object.entries(own).filter(([name]) => !NAMES_OF_A_SOURCE.includes(name)))), ...past }),
+    env: own => ({ ...(agent === 'codex' ? own : Object.fromEntries(Object.entries(own).filter(([name]) => !NAMES_OF_A_SOURCE.includes(name)))), ...added }),
     close: () => rmSync(folder, { recursive: true, force: true }),
   }
 }
@@ -158,12 +165,22 @@ function pastProxies(address, files) {
   return { NO_PROXY: except(set.NO_PROXY ?? set.no_proxy), no_proxy: except(set.no_proxy ?? set.NO_PROXY) }
 }
 
-export async function forgetSources(sources, endAgent) {
+const RUN_FOLDER = /^run-[A-Za-z0-9]{6}$/
+const RUN_FILES = ['key', 'settings.json', 'agent']
+
+const isRunFolder = folder => lstatSync(folder).isDirectory() && readdirSync(folder, { withFileTypes: true }).every(entry => entry.isFile() && RUN_FILES.includes(entry.name))
+
+export async function forgetSources(sources, endAgent, log) {
   if (!existsSync(sources)) return
-  for (const name of readdirSync(sources).filter(name => name.startsWith('run-'))) {
+  for (const name of readdirSync(sources).filter(name => RUN_FOLDER.test(name))) {
     const folder = join(sources, name)
     const agent = join(folder, 'agent')
-    const pid = existsSync(agent) && Number(readFileSync(agent, 'utf8'))
-    if (!pid || await endAgent(pid, folder)) rmSync(folder, { recursive: true, force: true })
+    try {
+      if (!isRunFolder(folder)) continue
+      const pid = existsSync(agent) && Number(readFileSync(agent, 'utf8'))
+      if (!pid || await endAgent(pid, folder)) rmSync(folder, { recursive: true, force: true })
+    } catch (error) {
+      log(`Couldn't tidy the folder ${name} of an ended run (${error.code ?? error.name}).`)
+    }
   }
 }

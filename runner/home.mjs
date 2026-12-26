@@ -13,6 +13,7 @@ import { secretsOf, signInValues } from './source.mjs'
 
 const WINDOWS = process.platform === 'win32'
 const UNSENT_KEPT = 50
+const OWN_ANSWER = /^(?:run_[0-9A-HJKMNP-TV-Z]{26}|[0-9a-f]{32})\.txt(?:\.\d+\.tmp)?$/
 const UNSENT_KEPT_MS = 30 * 24 * 60 * 60 * 1000
 export const MAX_REPO_NAME = 100
 const system32 = (...names) => join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', ...names)
@@ -163,8 +164,8 @@ function unsentAnswers(home) {
       chmodSync(dir, 0o700)
       const file = join(dir, nameOf(id))
       writeText(file, text, { toDisk: true, before: WINDOWS ? onlyMe : undefined })
-      for (const name of readdirSync(dir)) if (/\.txt\.\d+\.tmp$/.test(name)) rmSync(join(dir, name), { force: true })
-      const kept = readdirSync(dir).filter(name => name.endsWith('.txt') && name !== nameOf(id)).map(name => ({ name, at: statSync(join(dir, name)).mtimeMs })).sort((a, b) => b.at - a.at)
+      for (const name of readdirSync(dir)) if (name.endsWith('.tmp') && OWN_ANSWER.test(name)) rmSync(join(dir, name), { force: true })
+      const kept = readdirSync(dir).filter(name => name.endsWith('.txt') && OWN_ANSWER.test(name) && name !== nameOf(id)).map(name => ({ name, at: statSync(join(dir, name)).mtimeMs })).sort((a, b) => b.at - a.at)
       for (const { name, at } of kept.slice(UNSENT_KEPT - 1)) if (Date.now() - at > UNSENT_KEPT_MS) rmSync(join(dir, name), { force: true })
     },
   }
@@ -212,7 +213,7 @@ function runJournals(dir) {
     keep(ids) {
       const wanted = new Set([...ids].map(id => file(id)))
       for (const name of files()) {
-        if (/\.jsonl(\.\d+\.tmp)?$/.test(name) && !wanted.has(join(dir, name))) rmSync(join(dir, name), { force: true })
+        if (/^[0-9a-f]{32}\.jsonl(\.\d+\.tmp)?$/.test(name) && !wanted.has(join(dir, name))) rmSync(join(dir, name), { force: true })
       }
     },
     closeAll() {

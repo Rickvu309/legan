@@ -154,7 +154,7 @@ export function createUsage({ home, log, now = () => new Date(), saveMs = SAVE_M
       const named = (await readDay(paths.days, day))?.ledger
       if (named) return named
     }
-    await rm(paths.records, { recursive: true, force: true })
+    for (const day of await daysIn(paths.records, '.jsonl')) await rm(join(paths.records, `${day}.jsonl`), { force: true })
     return randomUUID()
   }
 
