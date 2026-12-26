@@ -1,10 +1,10 @@
 import type { AgentId, ThisComputer } from '../../../../shared/index.ts'
 import { AGENTS, agentOf } from './computer.ts'
-import { olderThan } from './minimum.ts'
+import { olderThan, oldestOf } from './minimum.ts'
 
 type AgentStep = { title: string; text: string; command?: string }
 
-type AgentProblem = { title: string; text: string; steps: AgentStep[] }
+type AgentProblem = { title: string; text: string; needs?: string; steps: AgentStep[] }
 
 export const AGENT_STATE: Record<string, { label: string; tone: string }> = {
   ready: { label: 'Ready', tone: 'review' },
@@ -28,7 +28,7 @@ profile bwrap /usr/bin/bwrap flags=(unconfined) {
 EOF
 sudo systemctl reload apparmor`
 
-export function agentIssue(c: Partial<Pick<ThisComputer, 'agents'>>, id: AgentId): AgentProblem | null {
+export function agentIssue(c: Partial<Pick<ThisComputer, 'agents' | 'os'>>, id: AgentId): AgentProblem | null {
   const a = AGENTS[id]
   const st = agentOf(c, id)
   const check: AgentStep = { title: 'Check again', text: `Legan tests ${a.label} again. Legan can use it once it works.` }
@@ -41,9 +41,11 @@ export function agentIssue(c: Partial<Pick<ThisComputer, 'agents'>>, id: AgentId
       check,
     ],
   }
+  const oldest = oldestOf(id, c.os ?? null)
   if (st.state === 'outdated') return {
     title: `${a.label} ${st.version} is too old`,
-    text: `Legan needs ${a.label} ${a.min} or newer.`,
+    text: `Legan needs ${a.label} ${oldest} or newer.`,
+    needs: oldest,
     steps: [{ title: `Update ${a.label}`, text: 'Run this in Terminal.', command: a.install + '@latest' }, check],
   }
   if (st.state === 'sandbox') return {
