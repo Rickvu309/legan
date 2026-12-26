@@ -50,6 +50,11 @@ test('a repeated ending can match earlier in the new text', () => {
   const before = [h('a1', 'Orders'), p('a2', 'Confirm delivery.')]
   const after = [h('b1', 'Orders'), p('b2', 'Check stock.'), p('b3', 'Confirm delivery.'), p('b4', 'Check dates.'), p('b5', 'Confirm delivery.')]
   assert.deepEqual(diffBlocks(before, after).map(e => e.kind), ['same', 'added', 'same', 'added', 'added'])
+  const tail = [h('a3', 'Returns'), p('a4', 'Confirm delivery.'), h('a5', 'Invoices')]
+  const extended = [...after, ...tail.map(block => ({ ...block, id: 'next-' + block.id }))]
+  const entries = diffBlocks([...before, ...tail], extended)
+  assert.deepEqual(entries.map(e => e.kind), ['same', 'added', 'same', 'added', 'added', 'same', 'same', 'same'])
+  entries.forEach((entry, i) => assert.equal(entry.block, extended[i]))
 })
 
 test('a block that grew right after a removed one is a rewrite, not a removal and a new block', () => {

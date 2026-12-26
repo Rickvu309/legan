@@ -95,8 +95,12 @@ function unambiguousSuffix(a: readonly string[], b: readonly string[], start: nu
   while (end < a.length - start && end < b.length - start && a.at(-1 - end) === b.at(-1 - end)) end++
   if (!end) return 0
   const middle = new Set([...a.slice(start, a.length - end), ...b.slice(start, b.length - end)])
-  for (let k = a.length - end; k < a.length; k++) if (middle.has(a[k]!)) return 0
-  return end
+  let first = a.length - end
+  for (let k = first; k < a.length; k++) {
+    if (!middle.has(a[k]!)) continue
+    while (first <= k) middle.add(a[first++]!)
+  }
+  return a.length - first
 }
 
 export function diffBlocks(before: readonly Block[] = [], after: readonly Block[] = []): BlockEntry[] {
