@@ -491,7 +491,7 @@ export async function startRemote({
     close: () => tabs.close().then(commit),
     open: tabs.open,
     stayed: () => { presses++; tabs.stay() },
-    show: leaving => update({ leaving }),
+    show: leaving => update({ leaving: leaving?.state === 'offline' && client?.endsWithPage() ? { ...leaving, endsWithPage: true } : leaving }),
     end: async () => {
       if (!tabs.leads()) return outUnlessLate(true)
       agreed = true
