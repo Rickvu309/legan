@@ -736,6 +736,15 @@ test('one look at the history of the settings answers for every open press', asy
   assert.deepEqual((await Promise.all(orders.map(s.why))).map(why => why?.kind), ['refused', 'refused', 'merge', 'merge'])
 })
 
+test('a press that knows a later change of the settings than the one that is kept ends, because nobody can say the Factory stayed on', async () => {
+  const s = await setupPresses()
+  const id = await s.add([s.id])
+  await s.pressAll([id])
+  await s.platform.db.query('update factory_presses set switch_rev = switch_rev + 1000 where account_id = $1', [s.person.accountId])
+  await s.look()
+  assert.deepEqual([await ended(s), (await s.why(id))?.kind], [[true], 'refused'])
+})
+
 test('an account whose line can’t be read now keeps no other account waiting', async () => {
   const s = await setupPresses()
   const other = await s.someone('binh@example.com', 'site')
