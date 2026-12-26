@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { Block, LineReason, WorkOrder, WorkOrdersView, WorkOrderStage } from '../../../../../shared/index.ts'
+import type { Block, LineReason, WorkHold, WorkOrder, WorkOrdersView, WorkOrderStage } from '../../../../../shared/index.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
@@ -285,6 +285,26 @@ export const Reasons: Story = {
   },
 }
 export const ReasonsDark = dark(Reasons, 'Each reason on its row, dark')
+const HOLDS: WorkHold['waits'][] = ['reset', 'trial', 'go_on']
+const holdRows = () => {
+  fill(HOLDS.map(() => ['queued']))()
+  const resetsAt = new Date(Date.now() + 3_600_000).toISOString()
+  const held = getState().workAttempts!.map((one, i) => ({ ...one, hold: { id: `hld_${i + 1}`, waits: HOLDS[i]!, resetsAt: HOLDS[i] === 'reset' ? resetsAt : null } }))
+  const runs = held.map(one => ({ ...getState().agentRuns![0]!, id: one.run, state: 'queued' as const, queuedCause: 'plan_limit' as const, queuedReason: 'Waiting for your plan to reset.' }))
+  update(s => ({ workAttempts: held, agentRuns: [...(s.agentRuns ?? []).filter(one => !runs.some(run => run.id === one.id)), ...runs] }))
+}
+
+export const Held: Story = {
+  ...page(LIST, { setup: holdRows }),
+  name: 'Builds that wait for the plan say so on their rows',
+  play: async ({ canvasElement }) => {
+    for (const words of [/^Waiting for your plan\. It resets (today|tomorrow), /, 'One build goes first, to see if your plan has room again.', 'Your plan’s limit was reached. The waiting builds start when you select Go on.'])
+      await waitFor(() => expect(within(canvasElement).getByText(words, { selector: canvasElement.querySelector('.rtable.narrow') ? '.ot-why-under' : '.ot-why > span' })).toBeVisible())
+    await expect(within(canvasElement).queryByText('Waiting for your plan to reset.')).toBeNull()
+  },
+}
+export const HeldDark = dark(Held, 'Builds that wait for the plan, dark')
+
 export const ReasonsBoard: Story = { ...reasons({ show: 'board' }), name: 'Each reason on its card' }
 export const ReasonsBoardDark = dark(ReasonsBoard, 'Each reason on its card, dark')
 export const ReasonsOnAPhone: Story = {
