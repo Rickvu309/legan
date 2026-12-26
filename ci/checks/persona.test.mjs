@@ -64,3 +64,15 @@ test('finds a banned phrase in any case, spacing or accents, and names only the 
   r.remove('app/src/people.js')
   r.remove('site/src/page.html')
 })
+
+test('repeated phrases still report every line and a clean scan cannot clear a later check', t => {
+  const files = repo({ 'a.md': 'Ada Lovelace\nAda Lovelace\n', 'b.md': 'Àda\nLovelace\nAda Lovelace' })
+  t.after(files.cleanup)
+  assert.deepEqual(check({ ...files, persona: { longest: 12, digests: new Set() } }), [])
+  assert.deepEqual(check({ ...files, persona: banned }), [
+    'a.md:1 names the old seed persona.',
+    'a.md:2 names the old seed persona.',
+    'b.md:1 names the old seed persona.',
+    'b.md:3 names the old seed persona.',
+  ])
+})

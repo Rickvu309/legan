@@ -1,6 +1,6 @@
 import { posix } from 'node:path'
 import yauzl from 'yauzl'
-import { CUT, HELD_CHARS, TEXT_LIMITS, cleanText, linesOf, type Cut, type ReadLine } from './text.ts'
+import { CUT, DAMAGED, HELD_CHARS, TEXT_LIMITS, cleanText, linesOf, type Cut, type Damage, type ReadLine } from './text.ts'
 
 export const ZIP_LIMITS = { entries: 5000, entryBytes: 64 * 1024 * 1024, totalBytes: 192 * 1024 * 1024 }
 
@@ -110,11 +110,13 @@ const DOUBLE = 34
 const SINGLE = 39
 const SECTIONS = [{ start: '<![CDATA[', end: ']]>', text: true }, { start: '<!--', end: '-->', text: false }, { start: '<?', end: '?>', text: false }]
 
-function* tokens(xml: string): Generator<Token> {
+function* tokens(xml: string, damaged: () => void = () => {}): Generator<Token> {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('xml_dtd_refused')
   const endOf = tagEnds(xml)
   const open = new Set(SECTIONS)
-  const name = /<(\/?)([A-Za-z_][\w.:-]*)/y
+  const name = /<(\/?)([\p{L}_][\p{L}\p{M}\p{N}_.:·-]*)/uy
+  let seen = false
+  let depth = 0
   for (let at = 0; at < xml.length;) {
     if (xml[at] !== '<') {
       const next = xml.indexOf('<', at)
@@ -132,7 +134,12 @@ function* tokens(xml: string): Generator<Token> {
       const end = endOf(from)
       if (end >= 0) {
         const selfClose = end > from && xml[end - 1] === '/'
-        yield { tag: tag[2] ?? '', close: tag[1] === '/', selfClose, attrs: xml.slice(from, selfClose ? end - 1 : end) }
+        const close = tag[1] === '/'
+        const attrs = xml.slice(from, selfClose ? end - 1 : end)
+        seen = true
+        if (!selfClose) depth += close ? -1 : 1
+        if (attrs.includes('<')) damaged()
+        yield { tag: tag[2] ?? '', close, selfClose, attrs }
         at = end + 1
         continue
       }
@@ -148,8 +155,10 @@ function* tokens(xml: string): Generator<Token> {
       }
       open.delete(section)
     }
+    damaged()
     at++
   }
+  if (!seen || depth) damaged()
 }
 
 function attr(attrs: string, name: string): string | undefined {
@@ -157,11 +166,12 @@ function attr(attrs: string, name: string): string | undefined {
   return undefined
 }
 
-function* paragraphs(xml: string, ns: 'w' | 'a'): Generator<string | Cut> {
+function* paragraphs(xml: string, ns: 'w' | 'a'): Generator<string | Cut | Damage> {
   const stack: string[] = []
   const rows: string[][] = []
   let held = 0
   let inText = false
+  let damaged = false
   const p = `${ns}:p`
   const t = `${ns}:t`
   const add = (text: string) => {
@@ -179,7 +189,7 @@ function* paragraphs(xml: string, ns: 'w' | 'a'): Generator<string | Cut> {
     }
     else yield* linesOf(line, false)
   }
-  for (const token of tokens(xml)) {
+  for (const token of tokens(xml, () => { damaged = true })) {
     if (held > HELD_CHARS) {
       yield* linesOf(stack.at(-1) ?? '', false)
       yield CUT
@@ -187,6 +197,7 @@ function* paragraphs(xml: string, ns: 'w' | 'a'): Generator<string | Cut> {
     }
     if ('text' in token) {
       if (inText && stack.length) add(token.text)
+      else if (inText && /\S/.test(token.text)) damaged = true
       continue
     }
     if (token.tag === p) {
@@ -213,6 +224,7 @@ function* paragraphs(xml: string, ns: 'w' | 'a'): Generator<string | Cut> {
       rows.at(-1)?.push('')
       held++
     } else if (token.tag === t) {
+      if (token.close && !inText) damaged = true
       inText = !token.close && !token.selfClose
     } else if (stack.length && !token.close && (token.tag === `${ns}:tab` || token.tag === 'w:tab')) {
       add(' ')
@@ -220,6 +232,7 @@ function* paragraphs(xml: string, ns: 'w' | 'a'): Generator<string | Cut> {
       add('\n')
     }
   }
+  if (damaged || stack.length || rows.length) yield DAMAGED
 }
 
 function* textLines(xml: string, ns: 'w' | 'a', slide?: number): Generator<ReadLine> {

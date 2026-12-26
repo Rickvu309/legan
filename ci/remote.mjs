@@ -150,6 +150,12 @@ export function summaryMarkdown({ label, sha, code, seconds, problems = [] }) {
   ].join('\n')
 }
 
+export function setupFor(install) {
+  const scope = install.includes('site') ? 'app-server-site' : install.includes('server') ? 'app-server' : 'app'
+  const extra = install.filter(dir => dir !== 'server' && dir !== 'site')
+  return { scope, extra }
+}
+
 export async function main(mode, env = process.env) {
   if (!['plan', 'run'].includes(mode)) {
     console.error(USAGE)
@@ -172,7 +178,8 @@ export async function main(mode, env = process.env) {
   if (mode === 'plan') {
     const plan = planOf(checked)
     console.log(`task ${plan.label}; browser ${plan.browser}; installs ${plan.install.join(' ') || 'nothing more'}`)
-    if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `browser=${plan.browser}\ninstall=${plan.install.join(' ')}\n`)
+    const { scope, extra } = setupFor(plan.install)
+    if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `browser=${plan.browser}\nscope=${scope}\ninstall=${extra.join(' ')}\n`)
     return 0
   }
   const started = Date.now()

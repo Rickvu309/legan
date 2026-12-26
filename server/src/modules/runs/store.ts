@@ -1230,6 +1230,13 @@ async function forgetConversations(tx: Tx, records: WorkspaceHandle, row: RunRow
   row.agent_session_id = null
 }
 
+async function startAnew(tx: Tx, records: WorkspaceHandle, row: RunRow) {
+  await forgetConversations(tx, records, row)
+  await tx.query('update runs_runs set resume_session_id = null where id = $1', [row.id])
+  row.resume_session_id = null
+  await takeFreshPrompt(tx, row)
+}
+
 async function takeFreshPrompt(tx: Tx, row: RunRow): Promise<boolean> {
   const { rows } = await tx.query<{ prompt: string }>('update runs_runs set prompt = fresh_prompt, fresh_prompt = null where id = $1 and fresh_prompt is not null returning prompt', [row.id])
   Object.assign(row, rows[0])
@@ -2195,7 +2202,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   type Agreed = { text: string | null; given: string[] }
-  type Begins = Agreed & Pick<RunRow, 'agreed' | 'agreed_from'>
+  type Begins = Agreed & Pick<RunRow, 'agreed' | 'agreed_from'> & { anew?: boolean }
 
   async function agreedIn(tx: Tx, row: RunRow, ask: Material): Promise<Agreed & { own: boolean; held: boolean; alone: boolean }> {
     const first = row.repeats ? await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [row.account_id, row.repeats]) : row
@@ -2213,7 +2220,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (own.own) return asked
     const { before, read } = (await unfinishedBefore(tx, row, machineId)) ?? { before: null, read: false }
     const without = { text: before?.agreed === 'asked' ? AGREED_UNKNOWN : null, given: [], agreed: null, agreed_from: null }
-    if (own.alone) return without
+    if (own.alone) return { ...without, anew: read && before !== null && knewWhat(before) }
     if (read && before && knewWhat(before)) {
       const from = before.agreed === 'held' ? before.agreed_from : (before.repeats ?? before.id)
       const source = from && (await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [row.account_id, from]))
@@ -2233,8 +2240,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (row.work || row.turn || !rules.material) return { text: null }
     await tx.query('savepoint material')
     try {
-      const { text, given, agreed, agreed_from } = await agreedFor(tx, row, machineId, rules.material)
+      const { text, given, agreed, agreed_from, anew } = await agreedFor(tx, row, machineId, rules.material)
       if (given.length) await tx.query('update runs_runs set given = array(select distinct unnest(given || $2::text[])) where id = $1 and given is not null', [row.id, await records.withOrigins(row.account_id, given, { tx })])
+      if (anew) await startAnew(tx, records, row)
       await tx.query('release savepoint material')
       unreadSince.delete(row.id)
       Object.assign(row, { agreed, agreed_from })
