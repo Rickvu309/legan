@@ -11,7 +11,7 @@ import { lookAtQuiet } from './late.ts'
 import type { Replies } from './reply.ts'
 import type { Sender } from './send.ts'
 import { ENDED_BY, isStep, type Steps } from './steps.ts'
-import { INBOUND_NOTIFY, wasClosed } from './store.ts'
+import { howItWent, INBOUND_NOTIFY, wasClosed } from './store.ts'
 import { createUndo } from './undo.ts'
 
 type Spoken = Parameters<NonNullable<Parameters<BotHandle['connect']>[0]['speak']>>[0]
@@ -160,16 +160,8 @@ export function joinConversation({ platform, conversation, channels, sender, ste
       }
     },
     begun,
-    async partly(spoken) {
-      const { accountId, key, channel, replyTo } = spoken
-      const { adapter } = channels.of(channel)
-      if (!adapter.chats || !(await begun(accountId, key))) return false
-      const address = await adapter.chatAddress(accountId, replyTo)
-      if (!address) return true
-      let missing = false
-      const isClosed = async () => (missing = true)
-      await adapter.send(key, { accountId, workItemId: null, channel, address }, await outgoingOf({ ...spoken, isClosed }))
-      return missing
+    async partly({ accountId, key, channel }) {
+      return channels.of(channel).adapter.chats && (await howItWent(db, accountId, key)).how === 'part'
     },
     async speak(spoken) {
       const { accountId, key, channel, replyTo, itemId = null, notice, closed } = spoken
