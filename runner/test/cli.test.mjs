@@ -9,7 +9,7 @@ import { isStill, recordOf } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
-import { alive, eventually, grantees, NO_TAILSCALE, pidIn, setup, WIDE } from './harness.mjs'
+import { alive, eventually, grantees, NO_TAILSCALE, pidIn, setup, sleep, WIDE } from './harness.mjs'
 import { ciOnly } from './real-processes.mjs'
 import { agentLines } from '../cli.mjs'
 
@@ -114,7 +114,9 @@ test('without a clear yes the computer is cleared: a server that says nothing, a
   }
 })
 
-test('when the hub can’t be stopped, the computer keeps everything, is not connected to the new account and says what to do', { skip: process.platform !== 'linux' && 'the case is systemd without a session' }, async t => {
+const NO_SESSION = { skip: process.platform !== 'linux' && 'the case is systemd without a session' }
+
+async function hubOutOfReach(t) {
   const ctx = await setup(t)
   ctx.home.writeRepos(REPOS)
   asHub(ctx.home)
@@ -125,14 +127,43 @@ test('when the hub can’t be stopped, the computer keeps everything, is not con
   t.after(() => hub.kill('SIGKILL'))
   hubStore(ctx.home).setLive({ ...await recordOf(hub.pid), address: null })
   ctx.backend.behave({ sameAccount: false })
-  const run = cli({ ...envOf(ctx), PATH: '/nowhere', XDG_CONFIG_HOME: settings, LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url, '--name', 'Again'])
+  return {
+    ctx,
+    pairing: () => cli({ ...envOf(ctx), PATH: '/nowhere', XDG_CONFIG_HOME: settings, LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url, '--name', 'Again']),
+    async nothingChanged() {
+      assert.deepEqual([ctx.home.readConfig(), ctx.home.readRepos(), hubFiles(ctx.home).length], [ctx.config, REPOS, 5])
+      assert.equal(await isStill(hubStore(ctx.home).live()), true)
+      assert.deepEqual([...ctx.backend.machines.values()].map(({ revoked }) => revoked), [true, true])
+    },
+  }
+}
+
+test('when the hub can’t be stopped, the computer keeps everything, is not connected to the new account and says what to do', NO_SESSION, async t => {
+  const { pairing, nothingChanged } = await hubOutOfReach(t)
+  const run = pairing()
   assert.equal(await run.exited, 1, run.output())
   assert.match(run.output(), /not connected to the new account.*terminal can’t reach it.*fresh command from Legan \(Router\)/s)
   assert.match(run.output(), /Everything is still on this computer, but the Legan account it was connected to before no longer lists it\. The hub runs as a service/)
   assert.doesNotMatch(run.output(), /internet connection|Connected this computer|nothing was changed|is stopping/)
-  assert.deepEqual([ctx.home.readConfig(), ctx.home.readRepos(), hubFiles(ctx.home).length], [ctx.config, REPOS, 5])
-  assert.equal(await isStill(hubStore(ctx.home).live()), true)
-  assert.ok([...ctx.backend.machines.values()].every(({ revoked }) => revoked))
+  await nothingChanged()
+})
+
+test('when the hub can’t be stopped and the person ends the command, the computer leaves the new account all the same', NO_SESSION, async t => {
+  const { ctx, pairing, nothingChanged } = await hubOutOfReach(t)
+  const answer = ctx.backend.holdForget()
+  t.after(answer)
+  const run = pairing()
+  t.after(() => run.child.kill('SIGKILL'))
+  await eventually(() => ctx.backend.log.some(({ route }) => route === 'DELETE /api/runner/me'), 'the new connection to be taken back', undefined, { during: run.exited })
+  for (let presses = 0; presses < 2; presses++) {
+    run.child.kill('SIGINT')
+    await sleep(50)
+  }
+  answer()
+  assert.equal(await run.exited, 1, run.output())
+  assert.match(run.output(), /not connected to the new account/)
+  assert.doesNotMatch(run.output(), /may already list/)
+  await nothingChanged()
 })
 
 test('with a damaged runner.json the person hears what pairing again deletes, before anything is deleted', async t => {
@@ -147,7 +178,7 @@ test('with a damaged runner.json the person hears what pairing again deletes, be
     return run.output()
   }
   const said = await pairing(ctx.backend.url)
-  assert.match(said, /runner\.json is not readable JSON\. Move it away and pair again\. This computer then starts empty: pairing deletes its hub with every key in it, its AI addresses and its list of repositories\./)
+  assert.match(said, /runner\.json is not readable JSON\. Move it away and pair again\. This computer then starts empty: pairing deletes its hub with every key in it, the key it uses another hub with, its AI addresses and its list of repositories, and turns off the sharing of its AI accounts\./)
   assert.doesNotMatch(said, /internet connection/)
   assert.deepEqual([readFileSync(file, 'utf8'), hubFiles(ctx.home).length, ctx.backend.machines.size], ['{"token":', 5, machines])
   rmSync(file)

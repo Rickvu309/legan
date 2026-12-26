@@ -22,7 +22,7 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
   const path = name => join(home, name)
   const ensure = () => mkdirSync(home, { recursive: true, mode: 0o700 })
   const journals = runJournals(path('runner-runs'))
-  const readConfig = () => readJson(path('runner.json'), 'Move it away and pair again. This computer then starts empty: pairing deletes its hub with every key in it, its AI addresses and its list of repositories.')
+  const readConfig = () => readJson(path('runner.json'), 'Move it away and pair again. This computer then starts empty: pairing deletes its hub with every key in it, the key it uses another hub with, its AI addresses and its list of repositories, and turns off the sharing of its AI accounts.')
   const readSources = () => readJson(path('sources/list.json'), 'Move it away and add your AI addresses again.') ?? {}
   const seen = new Set()
   const secrets = () => {

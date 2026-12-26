@@ -86,9 +86,9 @@ async function pair(home, code, { server, name }) {
     try {
       if (sameAccount !== true) cleared = await unlessEnded(signal => startEmpty(home, signal))
     } catch (error) {
-      if (error instanceof Ended) return await giveBack(createApi({ server: api.origin, token }), stillHere(true, gone))
+      if (error instanceof Ended) return await stopped(api.origin, token, stillHere(true, gone))
       print(`This computer is not connected to the new account, because Legan couldn’t clear what it had before.${stillHere(error.kept, gone)} ${error.kept ?? error.message}\nAfter that, copy a fresh command from Legan (Router) and run it.`)
-      await createApi({ server: api.origin, token }).forget().catch(() => print(STILL_LISTED))
+      if (!await takenBack(api.origin, token)) print(STILL_LISTED)
       return 1
     }
     home.writeConfig({ server: api.origin, machineId, name, token })
@@ -114,6 +114,7 @@ function stillHere(kept, gone) {
 
 const STILL_LISTED = 'Legan may already list this computer in the new account. Remove it there (Router).'
 const ENDINGS = ['SIGINT', 'SIGTERM', 'SIGHUP']
+const GIVE_BACK_MS = 10_000
 
 class Ended extends Error {}
 
@@ -128,12 +129,22 @@ async function unlessEnded(work) {
   try {
     return await Promise.race([work(ending.signal), ended.promise])
   } finally {
-    for (const name of ENDINGS) process.off(name, end)
+    if (!ending.signal.aborted) for (const name of ENDINGS) process.off(name, end)
   }
 }
 
-async function giveBack(api, kept) {
-  const left = await api.forget().then(() => '', () => `\n${STILL_LISTED}`)
+async function takenBack(server, token) {
+  const goOn = () => {}
+  for (const name of ENDINGS) process.on(name, goOn)
+  try {
+    return await createApi({ server, token }).forget({ timeout: GIVE_BACK_MS }).then(() => true, () => false)
+  } finally {
+    for (const name of ENDINGS) process.off(name, goOn)
+  }
+}
+
+async function stopped(server, token, kept) {
+  const left = await takenBack(server, token) ? '' : `\n${STILL_LISTED}`
   print(`Stopped. This computer is not connected to the new account.${kept} A hub on it may have stopped. To connect this computer, copy a fresh command from Legan (Router) and run it.${left}`)
   process.exit(1)
 }
