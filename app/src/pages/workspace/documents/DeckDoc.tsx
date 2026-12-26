@@ -8,6 +8,8 @@ import { WsDialog } from '../kit/WsDialog.tsx'
 import { LAYOUTS, changeLayout, cloneSlides, getDeck, isDirty, layoutLabel, makeSlide, saveVersion, setSlides, versionsOf } from './deckModel.ts'
 import { ChartData } from './ChartData.tsx'
 import { TableData } from './TableData.tsx'
+import { deckLanguage } from './documentLanguage.ts'
+import type { DocumentLanguage } from './documentLanguage.ts'
 import { rowsOff, splitTableSlide } from './tableEdits.ts'
 import { SlideView, sectionNumber } from './SlideView.tsx'
 import { PaintedSlideView } from './PaintedSlideView.tsx'
@@ -98,12 +100,19 @@ type SlideEdits = {
   onLayout: SetLayout
 }
 
+const languages = new WeakMap<readonly AnySlide[], DocumentLanguage>()
+function languageOf(slides: readonly AnySlide[]): DocumentLanguage {
+  const language = languages.get(slides) ?? deckLanguage(slides)
+  languages.set(slides, language)
+  return language
+}
+
 type SlideFaceProps = { slides: readonly AnySlide[]; index: number; label?: string | undefined; className?: string | undefined; skeleton?: boolean | undefined }
 
 function SlideFace({ slides, index, label, className, skeleton }: SlideFaceProps) {
   const slide = slides[index]!
   if (isPainted(slide)) return <PaintedSlideView slide={slide} label={label ?? slideName(slide, index)} className={className} />
-  return <SlideView slide={slide} number={index + 1} section={sectionNumber(slides, index)} label={label} className={className} skeleton={skeleton} />
+  return <SlideView slide={slide} language={languageOf(slides)} number={index + 1} section={sectionNumber(slides, index)} label={label} className={className} skeleton={skeleton} />
 }
 
 export const slideName = (slide: AnySlide, index: number) => `Slide ${index + 1}${isPainted(slide) ? '' : `, ${layoutLabel(slide.layout)}`}: ${slide.title || 'Untitled'}`
@@ -335,7 +344,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
     const i = before.findIndex(s => s.id === id)
     const n = over.id === id ? over.n : 0
     if (i < 0 || !n) return
-    const [kept, rest] = splitTableSlide(before[i]!, before[i]!.table!.rows.length - n)
+    const [kept, rest] = splitTableSlide(before[i]!, before[i]!.table!.rows.length - n, languageOf(before))
     const created = makeSlide(rest)
     focusFirst.current = created.id
     write([...before.slice(0, i), kept, created, ...before.slice(i + 1)])
@@ -389,7 +398,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
       edits={readOnly ? undefined : { onMove: move, onAdd: add, onDuplicate: duplicate, onDelete: remove, onLayout: setLayout }}>
       <div className="dk-canvas-wrap">
         <div className="dk-canvas">
-          <SlideView key={slide.id} slide={slide} number={index + 1} section={sectionNumber(slides, index)}
+          <SlideView key={slide.id} slide={slide} language={languageOf(slides)} number={index + 1} section={sectionNumber(slides, index)}
             label={`Slide ${index + 1} editor`} onChange={readOnly ? undefined : changes => editSlide(slide.id, changes)}
             onOverflow={n => setOver(o => o.id === slide.id && o.n === n ? o : { id: slide.id, n })} below={readOnly ? undefined : below} />
         </div>

@@ -83,6 +83,12 @@ test('page and shell code is held to the design-craft rules', () => {
       "export const A = ({ id }) => <a href={'#/issue/' + id}><Icon name=\"noSuchIcon\" /></a>",
       'export const B = () => <a href="#/inbox">Inbox</a>',
     ].join('\n'))
+    writeFileSync(join(root, 'src', 'pages', 'Copy.jsx'), [
+      '/* Workbench &mdash;',
+      '&middot; */',
+      'export const link = "https://example.com" // Workbench &middot;',
+      'export const label = "Workbench &mdash; &middot;"',
+    ].join('\r\n'))
     writeFileSync(join(root, 'src', 'pages', 'Planted.stories.jsx'), [
       "import { expect, screen, within } from 'storybook/test'",
       "export default { title: 'Planted' }",
@@ -95,6 +101,11 @@ test('page and shell code is held to the design-craft rules', () => {
     let out = ''
     try { execFileSync(process.execPath, [join(APP, 'scripts', 'check-harness.mjs'), '--root', root, '--json'], { encoding: 'utf8' }) } catch (e) { out = e.stdout }
     const found = JSON.parse(out).findings.map(f => `${f.file}:${f.line} ${f.rule}`)
+    assert.deepEqual(found.filter(line => line.startsWith('src/pages/Copy.jsx:')), [
+      'src/pages/Copy.jsx:4 brand/no-workbench-copy',
+      'src/pages/Copy.jsx:4 copy/no-em-dash',
+      'src/pages/Copy.jsx:4 copy/no-middle-dot',
+    ])
     for (const expected of [
       'src/pages/planted.css:1 css/no-raw-hover-color',
       'src/pages/planted.css:2 css/no-bare-focus-outline',

@@ -1,36 +1,38 @@
-import type { AgentId, Computer, Hub } from '../../../../shared/index.ts'
-import { AGENTS, isWindows } from '../agent/computer.ts'
-import { capital, hubPrice, hubSource, throughHub } from '../hubs/hubs.ts'
+import type { AgentId, Computer } from '../../../../shared/index.ts'
+import { AGENTS } from '../agent/computer.ts'
+import { capital, throughHub, type HubPlace } from '../hubs/hubs.ts'
+import { whenText } from '../when.ts'
 import type { Account } from './accounts.ts'
 import { runsWithoutSignIn } from './states.ts'
 
 const AGENT: AgentId = 'claude'
 
-export function fromHub(hub: Hub, computers: readonly Computer[]): Omit<Account, 'on'> {
-  const holder = computers.find(({ id }) => id === hub.machine)
-  const users = computers.filter(computer => !isWindows(computer) && hub.callers.some(caller => caller.machine === computer.id && caller.state === 'joined' && !caller.refusal))
+export function fromHub(hub: HubPlace, computers: readonly Computer[]): Omit<Account, 'on'> {
+  const { source, label: name, guest, machine, users: ids, state, until, serves, cost, price } = hub
+  const holder = computers.find(({ id }) => id === machine) ?? null
+  const users = computers.filter(({ id }) => ids.includes(id))
   const able = users.filter(computer => runsWithoutSignIn(computer, AGENT))
-  const accounts = hub.accounts.filter(({ on, form }) => on && form === 'anthropic')
-  const keys = accounts.filter(({ kind }) => kind === 'key').length
-  const name = `the hub on ${holder?.name ?? 'a computer'}`
   const Name = capital(name)
   const says = (): [string, string] | null => {
     if (!users.length) return ['Not used', `No Mac or Linux computer uses ${name}`]
-    if (!accounts.length) return ['No account', `${Name} has no account for ${AGENTS[AGENT].label}`]
-    if (!hub.on) return ['Hub is off', `${Name} is off`]
-    if (holder?.status !== 'online') return ['Hub is offline', `${Name} is offline`]
+    if (state === 'silent') return ['Doesn’t answer', `${Name} doesn’t answer`]
+    if (!serves) return ['No account', `${Name} has no account for ${AGENTS[AGENT].label}`]
+    if (state === 'limited') return ['Limit reached', `Your limit on ${name} is reached until ${whenText(until, { mid: true })}. You can ask its owner for a higher one`]
+    if (state === 'off') return ['Hub is off', `${Name} is off`]
+    if (state === 'offline') return ['Hub is offline', `${Name} is offline`]
     return able.length ? null : ['No computer ready', `No computer that uses ${name} is ready`]
   }
   const [short = null, stops = null] = says() ?? []
   return {
-    source: hubSource(AGENT, hub.machine), agent: AGENT, called: 'hub', ownModel: true, mayStillWork: false, canPick: true,
-    offered: users.length > 0 && accounts.length > 0,
+    source, hub, agent: AGENT, called: 'hub', ownModel: true, mayStillWork: false, canPick: true,
+    offered: users.length > 0 && serves,
     name: `${AGENTS[AGENT].label}, ${throughHub(name)}`,
-    computer: users[0] ?? null,
+    computer: users[0] ?? (guest ? holder : null),
     short, stops,
-    own: { name, heldBy: hub.machine, readyOn: stops ? [] : able.map(({ id }) => id) },
-    cost: !keys ? null : keys === accounts.length ? 'Charged per use' : 'May be charged per use',
-    paid: keys > 0 && users.length > 0,
-    price: hubPrice(hub.accounts, name),
+    lost: !guest && serves && able.length && (state === 'off' || state === 'offline') ? { title: `${Name} doesn’t answer`, text: 'Check that its computer is awake and the hub is on.' } : null,
+    own: { name, heldBy: machine, readyOn: stops || guest ? [] : able.map(({ id }) => id) },
+    cost,
+    paid: !!cost && users.length > 0,
+    price,
   }
 }

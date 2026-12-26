@@ -13,10 +13,10 @@ import type { RecordTableMove } from './record/moves.ts'
 import { useTouch } from './record/touch.ts'
 import { RecordHead } from './record/RecordHead.tsx'
 import { RecordRows } from './record/RecordRows.tsx'
-import { CellText, useRowStop, type CellTextProps, type RowHandlers } from './record/RecordRow.tsx'
+import { CellText, useRowAlone, useRowStop, type CellTextProps, type RowHandlers } from './record/RecordRow.tsx'
 import './RecordTable.css'
 
-export { CellText, useRowStop, RECORD_ROW_HEIGHT }
+export { CellText, useRowAlone, useRowStop, RECORD_ROW_HEIGHT }
 export type { CellTextProps, RecordTableColumn, RecordTableLayout, RecordTableMove }
 export type { RecordTableMenu } from './record/columns.ts'
 

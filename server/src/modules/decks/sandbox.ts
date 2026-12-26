@@ -40,3 +40,10 @@ export async function memoryMb(pids: readonly (number | undefined)[]): Promise<n
   const each = await Promise.all(pids.map(pid => (pid ? memoryOf(pid) : 0)))
   return Math.round(each.reduce((sum, kb) => sum + kb, 0) / 1024)
 }
+
+export const stopped = (child: ChildProcess): Promise<void> =>
+  new Promise(done => {
+    if (!child.pid || child.exitCode !== null || child.signalCode !== null) return done()
+    child.once('exit', () => done())
+    child.kill('SIGKILL')
+  })

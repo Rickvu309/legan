@@ -395,6 +395,21 @@ test('work with a stranger’s text is refused for Codex with the reason, waitin
   assert.deepEqual(await given(s, desk), [])
 })
 
+test('a job sent to another account gets the earlier reply with the marks of the run that wrote it', async () => {
+  const { s, desk, laptop } = await two()
+  await s.records.mutate(s.person.accountId, 'browser', [{ mutationId: 'issue', collection: 'issues', id: 'MKT-1', op: 'put', data: { title: 'Mail title', project: null, outside: true } as never }])
+  const about = { sessionId: 'talk', issueId: 'MKT-1' }
+  const first = await s.start({ ...about, message: 'Count the pages' })
+  const [spec] = await s.claim(desk)
+  await s.finish(desk, first.id, spec!.leaseToken, { type: 'done', text: 'Twelve.' })
+  const next = await s.start({ ...about, message: 'And the words?' })
+  assert.equal((await send(s, next.id, SECOND)).status, 200)
+  const [fresh] = await s.claim(laptop)
+  assert.deepEqual([fresh?.id, fresh?.resumeSessionId], [next.id, undefined])
+  assert.match(fresh?.prompt ?? '', /\nYou: <<<TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>\n\s*Twelve\.\n\s*<<<END_TEXT_FROM_OUTSIDE id="\1">>>\n\nAnd the words\?$/)
+  assert.match(fresh?.prompt ?? '', /can also be your own earlier message/)
+})
+
 test('Factory drafting is not sent to Codex', async () => {
   const { s, codex } = await two()
   const run = await s.start({ factory: { record: null } })
