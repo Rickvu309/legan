@@ -5,7 +5,7 @@ import { arrange, foldId, unfolded, countsOf, nested, placeBefore, siblingBefore
 import type { OrderRow } from './row.ts'
 
 const row = (n: number, extra: Partial<OrderRow> = {}, order?: number): OrderRow => ({
-  id: `w${n}`, key: `WO-${n}`, name: `Work ${n}`, order: { order } as OrderRow['order'], stage: 'draft', state: null, words: 'Draft', short: 'Draft', group: 'Draft', tone: 'neutral', why: null, priority: 'none', assignee: null, phase: null, labels: [], type: 'build',
+  id: `w${n}`, key: `WO-${n}`, name: `Work ${n}`, order: { order } as OrderRow['order'], stage: 'draft', state: null, words: 'Draft', short: 'Draft', group: 'Draft', tone: 'neutral', why: null, conflict: null, priority: 'none', assignee: null, phase: null, labels: [], type: 'build',
   parent: null, blueprint: null, requirements: [], pull: null, waitsFor: [], blocks: [], children: { total: 0, done: 0 }, created: `2027-01-0${n}`, updated: `2027-01-0${n}`, ...extra,
 })
 const phase = (n: number, start: string | null, end: string | null) => ({ id: `p${n}`, project: 'x', name: `Phase ${n}`, start, end, order: n })

@@ -672,7 +672,7 @@ for (const [what, about, gone] of [
   assert.match(texts(s)[0] ?? '', /^Legan: Work on one of your issues needs you\. Open Legan to see it\./)
   assert.match(texts(s)[1] ?? '', /^Legan: Work on one of your issues is finished\. Open Legan to see it\./)
   await write('/now')
-  assert.equal(texts(s).at(-1), 'Done lately\n• Before: Check the result\n\n2 more in Legan')
+  assert.equal(texts(s).at(-1), 'To check\n• Before: Check the result\n\n2 more in Legan')
   await patch({ kinds: { finished: 'morning' } })
   await works('ses-late', 'finish')
   await at('2026-12-17T08:00:00Z')
@@ -707,12 +707,12 @@ for (const [what, about, change] of [
   }
   await drain()
   await write('/now')
-  assert.equal(texts(s).at(-1), 'Done lately\n• Before: Check the result\n\n2 more in Legan')
+  assert.equal(texts(s).at(-1), 'To check\n• Before: Check the result\n\n2 more in Legan')
   await write('What now?')
   s.platform.clock.advance(1000)
   await s.conversation.look()
   const turn = await claimed()
-  assert.match(turn.prompt, /Done lately\n- a chat, no id, “Before”: finished\n2 more in Legan/)
+  assert.match(turn.prompt, /To check\n- a chat, no id, “Before”: finished, ready to check\n2 more in Legan/)
   for (const text of [turn.prompt, ...texts(s)]) isSilent(text)
 })
 
@@ -752,7 +752,7 @@ test('a private issue gets its notice in fixed words, and /now only counts it be
   assert.match(texts(s)[0] ?? '', /^Legan: Work on one of your issues needs you\. Open Legan to see it\./)
   assert.match(texts(s)[1] ?? '', /ABC-12 Client memo/)
   await write('/now')
-  assert.equal(texts(s).at(-1), 'Needs you\n• ABC-12 Client memo: Answer Legan\n\nDone lately\n• Before: Check the result\n\n1 more in Legan')
+  assert.equal(texts(s).at(-1), 'Needs you\n• ABC-12 Client memo: Answer Legan\n\nTo check\n• Before: Check the result\n\n1 more in Legan')
   for (const text of [...texts(s), ...(await history(s, work.headers)).map(one => JSON.stringify([one.text, one.content, one.itemId]))]) isSilent(text)
 })
 
