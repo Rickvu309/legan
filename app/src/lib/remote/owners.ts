@@ -5,7 +5,7 @@ export const OWNERS: readonly (readonly [product: string, words: readonly string
 ]
 
 export const NAMES: Partial<Record<string, string>> = {
-  "task": "Task",
+  "task": "Office",
   "factory": "the Factory",
   "router": "Router",
   "bot": "Bot"
