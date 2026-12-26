@@ -1755,3 +1755,23 @@ export const IssueTitleTooLong: Story = {
     await expect(field).toHaveValue(before)
   },
 }
+
+export const IssueNewProjectNameTooLong: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'New project from the issue, name over the limit',
+  play: async ({ canvasElement }) => {
+    const toasts = within(document.querySelector<HTMLElement>('.toasts')!)
+    const made = async (typed: string) => {
+      await userEvent.click(canvasElement.querySelector<HTMLElement>('.iss-proj')!.closest('button')!)
+      await userEvent.click(await screen.findByRole('textbox', { name: 'Move to project…' }))
+      await userEvent.paste(typed)
+      await userEvent.click(await screen.findByRole('menuitem', { name: /^Create new project/ }))
+      const id = getState().issues.find(issue => issue.id === 'ADV-1')!.project
+      return getState().projects.find(p => p.id === id)?.name
+    }
+    await expect(await made('a'.repeat(500)), 'a name at the limit stays whole').toBe('a'.repeat(500))
+    await expect(toasts.queryByText('Name shortened to 500 characters')).toBeNull()
+    await expect(await made('b'.repeat(501))).toBe('b'.repeat(499) + '…')
+    await waitFor(() => expect(toasts.getByText('Name shortened to 500 characters')).toBeVisible())
+  },
+}

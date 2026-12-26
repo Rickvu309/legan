@@ -2,7 +2,7 @@ import type { Issue } from '../../../../shared/index.ts'
 import { getState, update, patch, insert, uid } from '../../lib/store.ts'
 import { logAudit } from '../../lib/audit.ts'
 import { nowIso } from '../../lib/feed.ts'
-import { LABEL_COLORS, STATUSES, PRIORITIES } from '../../design-system/index.ts'
+import { LABEL_COLORS, STATUSES, PRIORITIES, toast } from '../../design-system/index.ts'
 
 import { cutTitle } from '../../lib/titles/titles.ts'
 import { dueFields, issueIdSource } from '../../lib/issueFields.ts'
@@ -100,9 +100,11 @@ export function createLabel(name: string): string {
   return id
 }
 
-export function createProject(name: string, team: string): string {
-  const id = projectId(name, getState().projects)
-  insert('projects', { id, name: cutTitle(name), team, health: 'On track', priority: 'none', lead: me(), creator: me(), target: '', issues: 0, progress: 0, status: 'planned', initiative: null })
+export function createProject(typed: string, team: string): string {
+  const id = projectId(typed, getState().projects)
+  const name = cutTitle(typed)
+  insert('projects', { id, name, team, health: 'On track', priority: 'none', lead: me(), creator: me(), target: '', issues: 0, progress: 0, status: 'planned', initiative: null })
+  if (name !== typed) toast('Name shortened to 500 characters')
   return id
 }
 
