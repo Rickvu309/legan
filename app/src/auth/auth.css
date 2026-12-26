@@ -62,6 +62,7 @@
 .auth-content #resend { height: var(--space-11); font-size: var(--text-sm); color: var(--accent-text); font-variant-numeric: tabular-nums; }
 .auth-content #resend:disabled { opacity: 1; color: var(--muted); }
 .auth-links { flex: 0 0 calc(var(--tide-height) * .58); display: flex; justify-content: center; align-items: end; padding-bottom: max(calc(var(--tide-height) * .24), env(safe-area-inset-bottom)); }
+.auth-links::before { content: ''; height: var(--space-11); }
 .auth-sea { position: relative; z-index: -1; flex: 0 0 var(--tide-height); margin-top: calc(-1 * var(--tide-height)); color: var(--accent-text); pointer-events: none; overflow: clip; }
 .auth-vessel, .auth-gulls { position: absolute; }
 .auth-vessel { width: min(13%, calc(var(--tide-height) * .42)); bottom: 44.5%; left: 77.78%; transform: translateX(-50%) rotate(2deg); }
