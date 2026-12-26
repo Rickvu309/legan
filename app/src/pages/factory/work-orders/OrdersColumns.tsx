@@ -1,16 +1,17 @@
 import { useMemo } from 'react'
 import type { PullRequest, WorkOrderGrouping, WorkOrderSort } from '../../../../../shared/index.ts'
-import { Avatar, Button, CellText, Icon, PriorityIcon, Tag, Tooltip, priorityLabel, type RecordTableColumn } from '../../../design-system/index.ts'
+import { Avatar, Button, CellText, Icon, PriorityIcon, Tag, Tooltip, priorityLabel, useCut, useRowStop, type RecordTableColumn } from '../../../design-system/index.ts'
 import { asksYou } from '../home/home.ts'
 import { useStore } from '../../../lib/store.ts'
 import { dayText } from '../kit/kinds.ts'
-import { StageMark } from '../kit/marks.tsx'
 import { useRecords } from '../kit/useEdits.ts'
 import type { OrderFacts } from './arrange.ts'
 import { editOrder, pickBlueprint } from './changes.ts'
 import { assigneeItems, blueprintItems, labelItems, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
 import { blockerWords } from './waiting.ts'
 import { typeLabel, type OrderRow } from './row.ts'
+import { RowMark } from './OrderStage.tsx'
+import { sentence } from '../press/words.ts'
 import './orders-icons.ts'
 
 export const COLUMNS = [
@@ -63,24 +64,38 @@ function Fold({ id, folds }: { id: string; folds: Folds }) {
   )
 }
 
+const needsYou = ({ order: { line }, stage }: OrderRow): boolean => line ? line.why.kind === 'not_merged' || line.why.kind === 'refused' : asksYou(stage)
+
+function Why({ children }: { children: string }) {
+  const [text, cut] = useCut<HTMLSpanElement>()
+  const stop = useRowStop()
+  return <Tooltip label={cut ? children : ''}><span className="ot-why" tabIndex={cut ? stop ? 0 : -1 : undefined}><Icon name="clock" size={14} /><span ref={text}>{children}</span></span></Tooltip>
+}
+
 function NameCell({ row, folds }: { row: OrderRow; folds: Folds }) {
-  const blockers = row.waitsFor.map(blockerWords)
+  const blockers = row.order.line ? [] : row.waitsFor.map(blockerWords)
   return (
-    <CellText trail={(
-      <span className="ot-trail">
-        {asksYou(row.stage) && <Tooltip label={`${row.key} needs you. ${row.words}.`}><span className="fac-decision"><Icon name="alert" size={13} /><span className="sr-only">Needs you</span></span></Tooltip>}
-        <Fold id={row.id} folds={folds} />
-        {blockers.length > 0 && <Tooltip label={<>Blocked by {blockers.join(', ')}</>}><span className="ot-blocked"><Icon name="woBlocked" size={14} /><span className="sr-only">Blocked by {blockers.join(', ')}</span></span></Tooltip>}
-        {row.pull && <Tooltip label={`Pull request ${pullWords(row.pull)}`}><span className="ot-mark"><PullMark pull={row.pull} /><span className="sr-only">Pull request {pullWords(row.pull)}</span></span></Tooltip>}
-        {row.key}
-      </span>
-    )}>{row.name || 'Untitled'}</CellText>
+    <>
+      <CellText trail={(
+        <span className="ot-trail">
+          <span className="ot-marks">
+            {needsYou(row) && <Tooltip label={`${row.key} needs you. ${sentence(row.why ?? row.words)}`}><span className="fac-decision"><Icon name="alert" size={13} /><span className="sr-only">Needs you</span></span></Tooltip>}
+            <Fold id={row.id} folds={folds} />
+            {blockers.length > 0 && <Tooltip label={<>Blocked by {blockers.join(', ')}</>}><span className="ot-blocked"><Icon name="woBlocked" size={14} /><span className="sr-only">Blocked by {blockers.join(', ')}</span></span></Tooltip>}
+            {row.pull && <Tooltip label={`Pull request ${pullWords(row.pull)}`}><span className="ot-mark"><PullMark pull={row.pull} /><span className="sr-only">Pull request {pullWords(row.pull)}</span></span></Tooltip>}
+          </span>
+          {row.why && <Why>{row.why}</Why>}
+          <span className="ot-key">{row.key}</span>
+        </span>
+      )}>{row.name || 'Untitled'}</CellText>
+      {row.why && <span className="ot-why-under">{row.why}</span>}
+    </>
   )
 }
 
 const StageCell = ({ row }: { row: OrderRow }) => (
   <Tooltip label={row.short === row.words ? '' : row.words}>
-    <Tag tone={row.tone} iconNode={<StageMark stage={row.stage} latestAttempt={row.state} />}>
+    <Tag tone={row.tone} iconNode={<RowMark row={row} />}>
       {row.short === row.words ? row.words : <><span aria-hidden="true">{row.short}</span><span className="sr-only">{row.words}</span></>}
     </Tag>
   </Tooltip>
@@ -108,7 +123,7 @@ export function useOrderColumns(project: string, facts: OrderFacts, group: WorkO
     const names = new Map(people.map(one => [one.id, one.name]))
     const phaseNames = new Map(phases.map(one => [one.id, one.name]))
     const columns: RecordTableColumn<OrderRow>[] = [
-      { key: 'name', label: 'Name', sortable: true, minWidth: 160, fit: row => [row.name || 'Untitled', 52 + 24 * [asksYou(row.stage), folds.count(row.id) > 0, folds.count(row.id) > 0, row.waitsFor.length > 0, !!row.pull].filter(Boolean).length], render: row => <NameCell row={row} folds={folds} /> },
+      { key: 'name', label: 'Name', sortable: true, minWidth: 160, fit: row => [row.name || 'Untitled', (row.why ? 220 : 0) + 52 + 24 * [needsYou(row), folds.count(row.id) > 0, folds.count(row.id) > 0, row.waitsFor.length > 0, !!row.pull].filter(Boolean).length], render: row => <NameCell row={row} folds={folds} /> },
       { key: 'stage', label: 'Stage', sortable: true, width: 'var(--ot-stage, clamp(118px, 36cqi, 140px))', minWidth: 104, foldBelow: 330, render: row => <StageCell row={row} />, menu: row => menu('Stage', 0, () => stageItems(row)) },
       {
         key: 'priority', label: 'Priority', sortable: true, width: 80, minWidth: 72, foldBelow: 812,

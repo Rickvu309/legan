@@ -1,13 +1,14 @@
 metadata:
-  purpose: The Legan design system. The app imports parts only from its entry; the sign-in page imports the few parts it draws from signin.ts; the docs site loads its search from commandMenu.ts; the styleguide also shows its specimens.
+  purpose: The Legan design system. The app imports parts only from its entry; the sign-in page imports the few parts it draws from signin.ts; the docs site loads its search from commandMenu.ts and marks the section being read with watchSections.ts, both without the rest; the styleguide also shows its specimens.
 layer: design
 public:
   runtime: [index.ts]
   signin: [signin.ts]
   dialog: [dialog.ts]
   commands: [commandMenu.ts]
+  outline: [components/navigation/PageOutline/outline/watchSections.ts]
   boot: [frameSizes.ts]
   docs: [docs/Composition.tsx, docs/Guide.tsx, docs/Specimens.tsx]
   tooling: [foundations/brand.ts, foundations/motion.ts, icons/icons.ts, tokens/contrast.ts, tokens/palette.ts]
-  testing: [testing/clock.ts, testing/motion.ts, testing/toolbar.ts, testing/unsent.ts]
+  testing: [testing/backToTop.ts, testing/clock.ts, testing/motion.ts, testing/toolbar.ts, testing/unsent.ts]
 dependencies: []
