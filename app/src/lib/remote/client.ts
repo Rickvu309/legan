@@ -1324,7 +1324,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     cursor = seq
   }
 
-  async function loadSnapshot({ known = 0 }: { known?: number } = {}): Promise<boolean> {
+  async function loadSnapshot({ known = 0 }: { known?: number } = {}): Promise<'unchanged' | 'fresh' | false> {
     const early = prefetched
     prefetched = null
     const answer = early && (await early.catch(() => null))
@@ -1335,7 +1335,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (res.status === 304 && known > 0) {
       complete = true
       copyChecked()
-      return true
+      return 'unchanged'
     }
     if (!res.ok) throw Object.assign(new Error(`snapshot answered ${res.status}`), { status: res.status })
     const snap = (await res.json()) as Snapshot
@@ -1344,7 +1344,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     raiseNumbers(snap.numbers)
     copyChecked()
     saveCache()
-    return true
+    return 'fresh'
   }
 
   async function readCache(): Promise<Snapshot | null> {
@@ -1465,10 +1465,13 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   async function revalidate(known: number): Promise<void> {
     try {
-      if (!(await loadSnapshot({ known }))) return setStatus('signed-out')
+      const result = await loadSnapshot({ known })
+      if (!result) return setStatus('signed-out')
       if (stopped) return
       seedDefaults()
-      rebuild(syncedKeys().filter(key => key in store.getState() || byKey.has(key)))
+      const state = store.getState()
+      const reuseIssues = result === 'unchanged' && cursor === known && issuesCurrent && !pending.length && !held.size && !dirty.has('issues') && state['issues'] === shadow['issues']
+      rebuild(syncedKeys().filter(key => !(reuseIssues && key === 'issues') && (key in state || byKey.has(key))))
       connect()
       void flush()
     } catch (error) {

@@ -409,6 +409,55 @@ const issueTab = async (server: FakeServer, extra: Partial<ClientOptions> = {}) 
   return tab
 }
 
+test('a 304 reuses cached issues without reading them again unless the local list changed', async () => {
+  for (const changed of [false, true]) {
+    const server = fakeServer()
+    withIssues(server, 'ADV-1')
+    let reads = 0
+    const data = { get id() { reads++; return 'ADV-1' }, title: 'One' }
+    const cache = { read: async () => ({ seq: 2, numbers: { ADV: 1 }, records: [{ collection: 'issues', id: 'ADV-1', data, rev: 1 }] }), write() {} }
+    const gate = deferred()
+    const snapshot = gate.promise.then(() => ({ seq: 2, res: { status: 304, ok: false, json: async () => null } }))
+    const { client, store } = open(server, undefined, { cache, snapshot, defaults: () => ({}) })
+    await client.start()
+    const issues = store.getState().issues
+    if (changed) store.update({ issues: [...issues, ...issues] })
+    assert.equal(client.pendingCount(), 0)
+    reads = 0
+    gate.resolve()
+    await settled(client)
+    assert.equal(client.status, 'live')
+    if (!changed) {
+      assert.equal(reads, 0)
+      assert.equal(store.getState().issues, issues)
+    }
+    assert.deepEqual(store.getState().issues, [data])
+    client.stop()
+  }
+})
+
+test('a 304 still adds issue defaults that arrived while checking the cache', async () => {
+  const server = fakeServer()
+  withIssues(server)
+  const cache = { read: async () => ({ seq: 1, numbers: {}, records: [] }), write() {} }
+  const snapshot = Promise.resolve({ seq: 1, res: { status: 304, ok: false, json: async () => null } })
+  const issue = { id: 'ADV-1', title: 'One' }
+  let calls = 0
+  const { client, store } = await issueTab(server, { cache, snapshot, defaults: () => ++calls === 1 ? {} : { issues: [issue] } })
+  assert.deepEqual(store.getState().issues, [issue])
+  assert.deepEqual(server.records.get('issues/ADV-1').data, issue)
+  client.stop()
+})
+
+test('a full snapshot at the cached sequence can remove the last issue', async () => {
+  const server = fakeServer()
+  withIssues(server)
+  const cache = { read: async () => ({ seq: 1, numbers: { ADV: 1 }, records: [{ collection: 'issues', id: 'ADV-1', data: { id: 'ADV-1' }, rev: 1 }] }), write() {} }
+  const { client, store } = await issueTab(server, { cache })
+  assert.deepEqual(store.getState().issues, [])
+  client.stop()
+})
+
 test('a number is used once: after a deletion the next issue gets a new number in the same tab, after a reload and on another device', async () => {
   const server = fakeServer()
   withIssues(server, 'ADV-1', 'ADV-2')
