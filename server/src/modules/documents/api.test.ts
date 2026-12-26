@@ -2530,12 +2530,12 @@ test('a download that cannot be made says why, and the same document comes out o
 const isBusy = (error: unknown) => error instanceof HttpError && error.code === 'files_busy' && error.status === 503
 
 async function withMessageMs<T>(messageMs: number, work: () => Promise<T>): Promise<T> {
-  const before = CONVERT_TURNS.messageMs
-  CONVERT_TURNS.messageMs = messageMs
+  const { messageMs: before, atStartMs } = CONVERT_TURNS
+  Object.assign(CONVERT_TURNS, { messageMs, atStartMs: messageMs })
   try {
     return await work()
   } finally {
-    CONVERT_TURNS.messageMs = before
+    Object.assign(CONVERT_TURNS, { messageMs: before, atStartMs })
   }
 }
 
@@ -2602,13 +2602,12 @@ async function finishedRun() {
   return { ...s, end: () => runner.end(spec, { type: 'done', text: 'Xong.', files: uploaded }, false), settle, said, body: async () => JSON.stringify((await s.doc(s.browser.accountId, 'doc-1')).data['body']) }
 }
 
-async function whileDownloading<T>(download: () => Promise<Response>, work: () => Promise<T>): Promise<T> {
+async function whileDownloading<T>(work: () => Promise<T>): Promise<T> {
   const over = new AbortController()
-  const readers = Array.from({ length: 6 }, async () => {
-    while (!over.signal.aborted) assert.equal((await download()).status, 200)
-  })
+  const readers = ['a', 'b', 'c'].flatMap(account => Array.from({ length: 5 }, async () => {
+    while (!over.signal.aborted) await inTurn(() => sleep(120), { line: 'downloads', account })
+  }))
   try {
-    await sleep(200)
     return await work()
   } finally {
     over.abort()
@@ -2616,15 +2615,15 @@ async function whileDownloading<T>(download: () => Promise<Response>, work: () =
   }
 }
 
-test('while downloads never stop, a result, a file for a channel and a start each get their turn', async () => {
+test('while downloads of three accounts never stop, a result, a file for a channel and a start each get their turn in a short time', async () => {
   const s = await finishedRun()
-  await whileDownloading(s.download, async () => {
+  await withMessageMs(500, () => whileDownloading(async () => {
     await s.end()
     await s.settle(1, 5_000)
     assert.match(await s.body(), /Bản mới/)
     for (let time = 0; time < 3; time++) assert.equal((await s.documents.exportFor(s.browser.accountId, 'doc-1'))?.fileName, 'Báo cáo.docx')
     assert.equal((await s.call(s.browser, 'POST', '/api/documents/doc-1/ask', { requestId: 'ask-more', sessionId: 'ses-more', message: 'Viết thêm.', agent: 'claude' })).status, 200)
-  })
+  }))
 })
 
 test('one account fills its places in the line of downloads, another still gets in line, and a cancelled download leaves its place', async () => {
