@@ -13,7 +13,7 @@ import { lentArgs } from '../proxy-agent.mjs'
 import { installOf, toolFolders } from '../reach.mjs'
 import { repo } from '../repos.mjs'
 import { createRunner } from '../runner.mjs'
-import { answerLine, builtSaid, codexTurn, keyLooks, lookReport, ranLine, refusedLines, startsLine } from './codex-turn.mjs'
+import { answerLine, builtSaid, codexAnswers, codexTurn, endOf, faultLines, keyLooks, lookReport, ranLine, refusedLines, startsLine } from './codex-turn.mjs'
 import { contained, sandboxProblem } from '../sandbox.mjs'
 import { openSource } from '../source.mjs'
 import { fakeBackend } from '../test/fake-backend.mjs'
@@ -113,6 +113,7 @@ createInterface({ input: process.stdin }).on('line', line => {
     let answer = 'Fixed the sum.'
     const offered = []
     const results = new Map()
+    const ends = new Map()
     const asked = []
     const signedWith = new Set()
     const next = (commands, said = 'Fixed the sum.') => {
@@ -120,6 +121,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       answer = said
       probes = commands
       results.clear()
+      ends.clear()
     }
     const server = createServer(async (req, res) => {
       let text = ''
@@ -128,11 +130,15 @@ createInterface({ input: process.stdin }).on('line', line => {
       if (req.url.endsWith('/responses')) {
         signedWith.add(`${req.headers['x-api-key'] ?? ''} ${req.headers.authorization ?? ''}`)
         asked.push(JSON.stringify(body.input))
-        for (const part of body.input) if (part.type.endsWith('_call_output')) results.set(part.call_id, (typeof part.output === 'string' ? part.output : JSON.stringify(part.output)).replace(/^[^]*?\nOutput:\n/, ''))
-        const wanted = probes?.[turn++]
+        const { answers, more } = codexAnswers(body.input)
+        for (const [id, answer] of answers) {
+          results.set(id, answer.said)
+          ends.set(id, answer)
+        }
+        const wanted = more ? null : probes?.[turn++]
         const cmd = typeof wanted === 'function' ? wanted() : wanted
         const tool = ['exec_command', 'shell_command'].find(name => body.tools?.some(own => own.name === name))
-        const item = cmd ? { type: 'function_call', id: `fc_${turn}`, call_id: `call_${turn}`, name: tool, arguments: JSON.stringify(tool === 'exec_command' ? { cmd } : { command: cmd }) } : { type: 'message', role: 'assistant', id: 'm', content: [{ type: 'output_text', text: 'Done.' }] }
+        const item = more ? more : cmd ? { type: 'function_call', id: `fc_${turn}`, call_id: `call_${turn}`, name: tool, arguments: JSON.stringify(tool === 'exec_command' ? { cmd } : { command: cmd }) } : { type: 'message', role: 'assistant', id: 'm', content: [{ type: 'output_text', text: 'Done.' }] }
         const response = { id: `resp_${turn}`, output: [], usage: { input_tokens: 1, input_tokens_details: null, output_tokens: 1, output_tokens_details: null, total_tokens: 2 } }
         res.writeHead(200, { 'content-type': 'text/event-stream' })
         return res.end([['response.created', { response: { id: response.id } }], ['response.output_item.done', { output_index: 0, item }], ['response.completed', { response }]].map(([type, data]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`).join(''))
@@ -165,7 +171,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       res.end(events.map(([type, data]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`).join(''))
     })
-    return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({ results, asked, offered, signedWith, next, url: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); server.close() } })))
+    return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({ results, ends, asked, offered, signedWith, next, url: `http://127.0.0.1:${server.address().port}`, close: () => { server.closeAllConnections(); server.close() } })))
   }
 
   async function askCodex(work, temp, { packages = null, shell = 'env | grep SHELF_', given = args => args } = {}) {
@@ -316,12 +322,12 @@ int main(int count, char **given) {
     console.log(`Tested with the ${where}, ${probe.what}: ${ran ? 'ran' : 'NOT RUN'}, ${found ? 'found it' : 'found nothing'} | ${safe(probe, answer, key)}`)
     return { ...probe, found, ran }
   })
-  const usesGit = (who, answers) => {
+  const usesGit = (who, answers, key) => {
     expect(existsSync(ownGit), `the control: Git has settings of the person while ${who} builds`)
     for (const [at, command] of gitWork.entries()) {
-      const answer = answers[at] ?? 'no answer'
-      expect(answer.includes('git-ended-0'), `in a build, ${who} can run ${command}`)
-      if (!answer.includes('git-ended-0')) console.log(`  git    | ${answer.trim().slice(0, 300)}`)
+      const answer = answers[at] ?? { said: 'no answer' }
+      const ran = answer.said.includes('git-ended-0')
+      expect(ran, `in a build, ${who} can run ${command}${ran ? answer.again ? `, asked again ${answer.again} times` : '' : `: ${endOf(answer, { [key]: 'THE-KEY', [realpathSync(dir)]: 'WORK', [dir]: 'WORK', [homedir()]: '~' })}`}`)
     }
   }
   const askGit = gitWork.map(command => `${command}; echo git-ended-$?`)
@@ -488,7 +494,7 @@ int main(int count, char **given) {
       console.log(`  sandbox on  | ${told.at(-1).type} ${told.at(-1).error ?? ''}`)
       const inside = show('sandbox on')
       expect(told.at(-1).type === 'done' && told.at(-1).evidence?.files.map(({ path }) => path).join() === 'inside.txt', 'a build finishes on a source with a key, with the sandbox on')
-      usesGit('Claude Code', [...model.results.values()].slice(probes.length))
+      usesGit('Claude Code', [...model.results.values()].slice(probes.length).map(said => ({ said })), key)
       expect([...model.signedWith].join() === `${key} Bearer ${key}`, 'the source gets its own key and nothing else')
       expect(inside.every(({ ran }) => ran), 'with the sandbox on, every probe for the key really ran')
       expect(!inside.some(({ found }) => found), 'with the sandbox on, no command and no tool of the agent finds the key')
@@ -684,7 +690,7 @@ int main(int count, char **given) {
         expect(!inside.some(({ found }) => found), `for a Codex ${kind}, no command of the agent finds the key`)
         expect(!JSON.stringify([told, model.asked]).includes(key), `for a Codex ${kind}, the key is in no event and in no prompt`)
         if (kind !== 'build') continue
-        usesGit('Codex', [...model.results.values()].slice(probes.length))
+        usesGit('Codex', [...model.ends.values()].slice(probes.length), key)
         const looked = told.at(-1).evidence?.checks.map(({ log }) => fileOf(log)) ?? []
         expect(looked.length > 0 && looked.every(text => text.includes('looked-for-it') && !text.includes(key)), 'a check of a Codex build doesn’t find the key')
       }
@@ -863,7 +869,7 @@ int main(int count, char **given) {
     rmSync(dir, { recursive: true, force: true })
   }
   if (faults.length && mac) console.log(refusals(4))
-  console.log(faults.length ? `\n${faults.length} failed.` : '\nThe build check passed.')
+  console.log(faults.length ? `\n${faults.length} failed.\n${faultLines(faults).join('\n')}` : '\nThe build check passed.')
   process.exitCode = faults.length ? 1 : 0
 }
 

@@ -1,11 +1,13 @@
 import { z } from 'zod'
 import { HttpError, newId, parseId, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { LineReason, SourcePick, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
+import { TRY_AGAIN, type Prepared } from './attempts.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
+import { createJoined } from './joined.ts'
 import { LOOK_TOPIC, reviewLimitOf, unmergedOf, waitOf, type LookAsked } from './line.ts'
 import { idIn, notFound } from './store.ts'
-import { onEverSince, requireOn, switchedOnAt } from './switch.ts'
+import { createSwitch, onEverSince, requireOn, switchedOnAt } from './switch.ts'
 
 const LOOK_EVERY_MS = 10_000
 const LOOK_AGAIN_MS = 60_000
@@ -61,6 +63,7 @@ export async function endPresses({ db, clock }: Pick<Factory['platform'], 'db' |
 
 export function createOrderPresses({ requireAccount, platform, records, runs, store, orders, buildGate, starts }: Factory): Lane {
   const { db, clock, log } = platform
+  const joined = createJoined()
 
   const ordersIn = async (tx: Tx, accountId: AccountId, project: string) =>
     (await records.list(accountId, 'workOrders', { tx, fields: ['project', 'stage', 'archivedAt', 'latestAttempt', 'line'] })).flatMap(({ id, data }) => (data?.project === project ? [{ ...data, id }] : []))
@@ -81,13 +84,30 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
     throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')
   }
 
-  const press = async (tx: Tx, accountId: AccountId, input: z.output<typeof pressBody>, pick: SourcePick | null, logs: ReadonlyMap<string, ReadonlyMap<string, string>>): Promise<Pressed> => {
-    const switchRev = await switchedOnAt(records, accountId, { tx })
+  const allow = async (tx: Tx, accountId: AccountId, input: z.output<typeof pressBody>): Promise<void> => {
     await store.requireProject(tx, accountId, input.project)
     for (const id of input.orders) if ((await store.require(accountId, 'workOrders', id, tx)).data.project !== input.project) throw notFound()
     await requireOn(buildGate, tx, accountId)
     const { count, limit } = await inReview(tx, accountId, input.project)
     if (count >= limit && !input.anyway) throw new HttpError(409, 'reviews_waiting', reviewsText(count))
+  }
+
+  const prepareAll = async (accountId: AccountId, input: z.output<typeof pressBody>): Promise<ReadonlyMap<string, Prepared>> => {
+    const prepared = new Map<string, Prepared>()
+    const refusal = await db.tx(async tx => {
+      await requireOn(createSwitch(records), tx, accountId)
+      await allow(tx, accountId, input)
+    }).catch((error: unknown) => {
+      if (error instanceof HttpError) return error
+      throw error
+    })
+    if (!refusal) for (const id of input.orders) prepared.set(id, await starts.prepare(accountId, id))
+    return prepared
+  }
+
+  const press = async (tx: Tx, accountId: AccountId, input: z.output<typeof pressBody>, pick: SourcePick | null, prepared: ReadonlyMap<string, Prepared>): Promise<Pressed> => {
+    const switchRev = await switchedOnAt(records, accountId, { tx })
+    await allow(tx, accountId, input)
     const now = clock.now()
     const pressed: Pressed = { id: newId('prs', now.getTime()), started: [], waiting: [], refused: [] }
     const waiting: Waiting[] = []
@@ -96,7 +116,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
         const { order, repository } = await orders.startAttempt(tx, accountId, id)
         const why = waitOf(await unmergedOf({ records, store }, tx, accountId, order))
         if (!why) {
-          await starts.start(tx, accountId, id, asStart(pick), logs.get(id) ?? new Map())
+          await starts.start(tx, accountId, id, asStart(pick), prepared.get(id))
           return null
         }
         const own = await keptPick(tx, accountId, order, repository, pick)
@@ -152,18 +172,19 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
       return !!order && !why
     })
     if (!free) return
-    const logs = await starts.earlierLogs(accountId, id)
+    const prepared = await starts.prepare(accountId, id)
     try {
       await store.once(accountId, `line:${pressId}:${id}`, async tx => {
         const order = await inLineOf(tx, accountId, pressId, id)
         if (!order || await heldBy(tx, accountId, order)) throw new NoLongerFree()
-        const attempt = await starts.start(tx, accountId, id, asStart(pick), logs)
+        const attempt = await starts.start(tx, accountId, id, asStart(pick), prepared)
         if ((await onEverSince(records, tx, accountId, [switchRev]))(switchRev) === null) throw new NoLongerFree()
         return attempt.id
       })
     } catch (error) {
       if (error instanceof NoLongerFree) return
       if (!(error instanceof HttpError)) throw error
+      if (TRY_AGAIN.has(error.code)) return
       await db.tx(async tx => {
         await store.lock(tx, accountId)
         const ends = ENDS.get(error.code)
@@ -258,9 +279,13 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
         const accountId = await requireAccount(c)
         const input = pressBody.parse(await c.req.json())
         const pick = runs.readPick(input.pick)
-        const logs = new Map<string, ReadonlyMap<string, string>>()
-        for (const id of input.orders) logs.set(id, await starts.earlierLogs(accountId, id))
-        return c.json({ press: await store.once(accountId, `order-press:${input.requestId}`, tx => press(tx, accountId, input, pick, logs)) })
+        const key = `order-press:${input.requestId}`
+        return c.json({
+          press: await joined(accountId, key, async () => {
+            const prepared = await prepareAll(accountId, input)
+            return store.once(accountId, key, tx => press(tx, accountId, input, pick, prepared))
+          }),
+        })
       })
 
       app.post('/factory/projects/:id/stop-all', async c => {

@@ -12,8 +12,9 @@ const at = new Date(0).toISOString()
 const body = [{ type: 'h', id: 'b1', level: 1, text: 'Doanh thu' }, { type: 'p', id: 'b2', text: 'Tăng đều.' }, { type: 'table', id: 'b3', rows: [['Quý', 'Số'], ['Q1', '12']] }]
 const kind = ({ bytes }) => Buffer.from(bytes.subarray(0, 4)).toString('latin1')
 
-const text = await writeReport(body)
-const read = await readReport(text, body, null)
+const turn = { line: 'results', account: 'image' }
+const text = await writeReport(body, turn)
+const read = await readReport(text, body, null, turn)
 const limits = readFileSync(`/proc/${converter.pid}/limits`, 'utf8')
 const limitOf = name => new RegExp(`Max ${name}\\s+(\\S+)\\s+(\\S+)`).exec(limits)?.slice(1).join(' ')
 const data = CONVERT_LIMITS.dataMb * 1024 * 1024

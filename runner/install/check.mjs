@@ -10,6 +10,7 @@ import { fakeBackend } from '../test/fake-backend.mjs'
 import { sandboxState } from '../sandbox.mjs'
 import { fakeAgent, fakeClaude } from '../test/fake-agents.mjs'
 import { buildInstall } from './build.mjs'
+import { faultLines } from './codex-turn.mjs'
 
 const TYPES = { '.sh': 'text/plain; charset=utf-8', '.ps1': 'text/plain; charset=utf-8', '.json': 'application/json', '.mjs': 'text/javascript' }
 const sleep = ms => new Promise(ok => setTimeout(ok, ms))
@@ -115,7 +116,7 @@ function showLogins() {
 export function faultOf(file, closing, { args = [], env = process.env } = {}) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [file, ...args], { encoding: 'utf8', env })
   console.log(stdout + stderr)
-  if (status !== 0) return `${basename(file)} failed.`
+  if (status !== 0) return [`${basename(file)} failed.`, ...faultLines(stdout.split('\n').filter(line => line.startsWith('FAIL  ')).map(line => line.slice(6)))].join('\n')
   return stdout.trimEnd().endsWith(closing) ? null : `${basename(file)} did not run: it ended without “${closing}”`
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { intervals, startModules, type ModuleHandle } from '../../platform/index.ts'
+import { HttpError, intervals, startModules, type ModuleHandle } from '../../platform/index.ts'
 import { countAccount, eraseAccount, testPlatform } from '../../platform/testing/index.ts'
 import { reviewLimitOf } from './line.ts'
 import { setup, withFactory } from './testing/bench.ts'
@@ -11,6 +11,15 @@ type Bench = Awaited<ReturnType<typeof setupPresses>>
 
 const start = (s: Bench, id: string, extra: Record<string, unknown> = {}) => s.post<{ attempt: { startedBefore?: string[] } }>(`/factory/work-orders/${id}/attempts`, { pick: s.pick, ...extra })
 const codeOf = ({ status, body }: { status: number; body: { error?: { code: string } } }) => [status, body.error?.code]
+const countTexts = (s: Bench) => {
+  const { markdown } = s.documents
+  let count = 0
+  s.documents.markdown = (accountId, bodies) => {
+    count++
+    return markdown(accountId, bodies)
+  }
+  return () => count
+}
 const messageOf = ({ body }: { body: object }) => (body as { error?: { message: string } }).error?.message
 const mergeOf = (...orders: string[]) => ({ kind: 'merge', orders })
 
@@ -56,6 +65,91 @@ test('one press starts what waits on nothing, puts the rest in line, and says wh
   assert.deepEqual([line?.press, line?.why], [body.press.id, mergeOf(free)])
   assert.deepEqual([(await s.orderOf(free)).data.line ?? null, (await s.orderOf(draft)).data.line ?? null], [null, null])
   assert.equal((await s.desk.claim()).length, 1)
+})
+
+test('a press starts the orders whose texts are ready, and says of each other one what is wrong with its texts', async () => {
+  const s = await setupPresses()
+  const [free, long, changed, waits] = [await s.add(), await s.add(), await s.add(), await s.add([s.id])]
+  const { markdown } = s.documents
+  let written = 0
+  s.documents.markdown = async (accountId, bodies) => {
+    written++
+    if (written === 2) throw new HttpError(422, 'document_over_limit', 'Too large.')
+    const texts = await markdown(accountId, bodies)
+    if (written === 3) await s.sync(s.person, { mutationId: 'edit', collection: 'workOrders', id: changed, op: 'patch', data: { body: [{ id: 'b1', type: 'p', text: 'Newer words.' }] } })
+    return texts
+  }
+  const { body } = await s.pressAll([free, long, changed, waits])
+  assert.deepEqual([body.press.started, body.press.waiting, written], [[free], [waits], 3])
+  assert.deepEqual(body.press.refused.map(({ order, reason, text }) => [order, reason, text]), [
+    [long, 'too_much_text', 'WO-3 is too long for one build. Its text is the longest part. Shorten it, or split the work order.'],
+    [changed, 'work_order_changed', 'WO-4 changed just now. Build it again.'],
+  ])
+  s.documents.markdown = markdown
+  assert.deepEqual((await s.pressAll([long, changed])).body.press.started, [long, changed])
+})
+
+for (const [code, status] of [['document_not_ready', 503], ['work_order_changed', 409]] as const) {
+  test(`an order in line whose texts say ${code} keeps its reason, and a look a minute later starts it`, async () => {
+    const s = await setupPresses()
+    const id = await s.add([s.id])
+    await s.pressAll([id])
+    const delivery = await s.open()
+    const before = await s.why(id)
+    const { markdown } = s.documents
+    let asked = 0
+    s.documents.markdown = () => {
+      asked++
+      return Promise.reject(new HttpError(status, code, 'Try again.'))
+    }
+    await s.see(delivery, 'merged')
+    s.documents.markdown = markdown
+    assert.ok(asked)
+    assert.deepEqual([await s.stage(id), await s.why(id)], ['ready', before])
+    await s.look()
+    assert.equal(await s.stage(id), 'ready')
+    await s.minuteLater()
+    await s.look()
+    assert.deepEqual([await s.stage(id), await s.why(id)], ['queued', null])
+  })
+}
+
+test('a press or a start that is refused anyway writes no texts, and a press that was answered keeps its answer', async () => {
+  const s = await setupPresses()
+  const [first, id] = [await s.add(), await s.add()]
+  const counted = countTexts(s)
+  const answered = { requestId: 'answered' }
+  const { body } = await s.pressAll([first], answered)
+  assert.deepEqual([body.press.started, counted()], [[first], 1])
+  s.mayBuild(s.person, false)
+  assert.deepEqual([codeOf(await s.pressAll([id])), codeOf(await start(s, id)), counted()], [[403, 'build_not_open'], [403, 'build_not_open'], 1])
+  assert.deepEqual((await s.pressAll([first], answered)).body, body)
+  s.mayBuild(s.person, true)
+  await s.turn(s.person, false)
+  assert.deepEqual([codeOf(await s.pressAll([id])), codeOf(await start(s, id)), counted()], [[403, 'factory_off'], [403, 'factory_off'], 1])
+  await s.turn(s.person, true)
+  await s.limit(1)
+  const [run] = await s.desk.claim()
+  assert.ok(run)
+  await s.done(run)
+  assert.deepEqual([codeOf(await s.pressAll([id])), counted()], [[409, 'reviews_waiting'], 1])
+  assert.deepEqual([(await s.pressAll([id], { anyway: true })).body.press.started, counted()], [[id], 2])
+})
+
+test('a press or a start sent again while the first one runs writes each text once and gets the same answer', async () => {
+  const s = await setupPresses()
+  const [one, two, three] = [await s.add(), await s.add(), await s.add()]
+  const counted = countTexts(s)
+  const presses = await Promise.all([1, 2].map(() => s.pressAll([one, two], { requestId: 'again' })))
+  assert.deepEqual([presses[0]?.body.press.started, counted()], [[one, two], 2])
+  assert.deepEqual(presses[0]?.body, presses[1]?.body)
+  const { markdown } = s.documents
+  s.documents.markdown = () => Promise.reject(new HttpError(503, 'document_not_ready', 'Try again.'))
+  assert.deepEqual(codeOf(await start(s, three, { requestId: 'again' })), [503, 'document_not_ready'])
+  s.documents.markdown = markdown
+  const attempts = await Promise.all([1, 2].map(() => start(s, three, { requestId: 'again' })))
+  assert.deepEqual([attempts.map(({ status }) => status), counted()], [[200, 200], 3])
+  assert.deepEqual(attempts[0]?.body, attempts[1]?.body)
 })
 
 test('after the last merge a waiting order starts by itself, once, with the pick of its press', async () => {
