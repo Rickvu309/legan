@@ -49,15 +49,8 @@ const forgetting = ({ clock, outbox }: Pick<Platform, 'clock' | 'outbox'>): Sent
   const now = clock.now()
   const which = keys === 'all' ? null : keys
   await lockInbound(tx, accountId, which)
-  if (which) {
-    await tx.query(
-      `update channels_inbound set joined_to = null where account_id = $1 and status = 'accepted' and joined_to in (
-         select id from channels_inbound where account_id = $1 and ${ONE_MESSAGE} and (claimed_until is null or claimed_until <= $3))`,
-      [accountId, which, now],
-    )
-  }
   const { rows } = await tx.query<{ id: InboundId; raw_file_key: string | null }>(
-    `update channels_inbound set waits_for = null, step = null, claim_token = null, claimed_until = null,
+    `update channels_inbound set waits_for = null, step = null, claim_token = null,
        status = case when status = 'accepted' then 'processed' else status end, processed_at = case when status = 'accepted' then $3 else processed_at end
      where account_id = $1 and status <> 'held' and (text_deleted_at is null or waits_for is not null)
        and ($2::text[] is null or ${ONE_MESSAGE})

@@ -132,6 +132,18 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     throw new Error('Could not find a free work item id.')
   }
 
+  async function ownWords(claim: InboundClaim, m: Message, itemId: string): Promise<void> {
+    const issue = await records.get<string>(claim.accountId, 'issues', itemId)
+    const source = issue?.data?.['source'] as { message?: string } | null | undefined
+    if (!issue || source?.message !== claim.after) return
+    const written = await records.past(claim.accountId, 'issues', itemId, ['title', 'description'])
+    const untouched = (field: 'title' | 'description') => written.every(one => one[field] === written[0]?.[field])
+    const words = { ...(untouched('title') && { title: titleFrom(m.subject, m.text, `Request from ${channels.of(claim.channel).descriptor.label}`) }), ...(untouched('description') && { description: m.text }) }
+    if (!Object.keys(words).length) return
+    const { status } = await records.setIssueWords(claim.accountId, origin, { mutationId: `${claim.mutationId}:words:${itemId}:${issue.rev}`, id: itemId, baseRev: issue.rev, words })
+    if (status === 'conflict') throw new Error('The issue changed while its words were being replaced.')
+  }
+
   async function addMessage(claim: InboundClaim, m: Message, itemId: string, attached: Attached[], tx?: Tx) {
     await records.addActivity(claim.accountId, origin, {
       mutationId: `${claim.mutationId}:activity:${itemId}`,
@@ -216,6 +228,13 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     const { message: m, notes } = await adapter.read(claim)
     const { chatId } = adapter.columns(m.thread)
     const continued = claim.continuesItemId && (await liveIssue(claim.accountId, claim.continuesItemId)) ? claim.continuesItemId : null
+    if (claim.after && claim.continuesItemId) {
+      if (!continued) {
+        await queue.finishInbound(claim, null)
+        return
+      }
+      await ownWords(claim, m, continued)
+    }
     const repeat = adapter.repeats === 'always' || m.attachments.length ? await repeatOf(claim, m, continued) : null
     if (repeat) return finishRepeat(claim, repeat)
     const attached = await storeAttachments(claim, m)
