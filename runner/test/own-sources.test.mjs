@@ -9,7 +9,10 @@ import { test } from 'node:test'
 import { Refused, Revoked, Unreachable } from '../api.mjs'
 import { legan } from '../home.mjs'
 import { saying } from './fake-agents.mjs'
-import { eventually, setup as bench } from './harness.mjs'
+import { within } from './clock.mjs'
+import { repository } from './git-fixture.mjs'
+import { eventually, setup as bench, WIDE } from './harness.mjs'
+import { repo, savedRepos } from '../repos.mjs'
 import { askOn, reportSources, sourceCommand } from '../own-sources.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'a source with a key is for Linux and macOS' }
@@ -82,6 +85,65 @@ test('a key that is too short to hide is not saved, on this computer too, and th
   ]])
 })
 
+const HERE = 'http://127.0.0.1:1234/v1'
+const NOT_SHOWN = /Not shown in Legan: its address holds a key that is saved on this computer\. If that key is only a placeholder, add the AI address again under the same name, with another key, or with none if its program needs none\. Then run .*legan restart\.$/m
+
+function withRepository(t, name) {
+  const s = setup(t)
+  const { folder } = repository(s.dir, name)
+  const repos = async (...args) => {
+    const from = s.lines.length
+    assert.equal(await repo(legan(s.dir), args, line => s.lines.push(line)), 0, s.lines.join('\n'))
+    return s.lines.slice(from)
+  }
+  return { ...s, folder, repos, shown: () => savedRepos(legan(s.dir)).length }
+}
+
+test('the question for a key says that most programs on this computer need none, and says it only there', UNIX, async t => {
+  const { say } = setup(t)
+  for (const [address, words] of [[HERE, 'Key (most programs on this computer need none, so leave it empty): '], ['http://[::1]:1234', 'Key (most programs on this computer need none, so leave it empty): '], [ADDRESS, 'Key (it stays hidden): '], ['no address', 'Key (it stays hidden): ']]) {
+    const asked = []
+    const ask = async question => { asked.push(question); return ['Name', address][asked.length - 1] ?? '' }
+    await say(['add'], [], { terminal: () => ({ ask, close() {} }) })
+    assert.equal(asked[2], words, address)
+  }
+})
+
+test('whatever is added as an AI address leaves the address of every repository shown, and a refusal repeats no key', UNIX, async t => {
+  const { say, folder, repos, shown, report, lines } = withRepository(t, 'LM-Studio-plugins')
+  await repos('add', folder)
+  assert.equal(shown(), 1)
+  for (const [key, code] of [['lm-studio', 1], ['LM-STUDIO', 1], ['studio-p', 1], ['acme/lm-studio-plugins', 1], ['lm-studio-2', 0], ['not-needed', 0], [KEY, 0], ['', 0]]) {
+    const [before, known] = [lines.length, report().length]
+    assert.equal(await say(['add'], [`Local ${known}`, HERE, key]), code, key)
+    assert.equal(shown(), 1, `${key} hides nothing`)
+    assert.equal(report().length, known + (code ? 0 : 1), key)
+    const said = lines.slice(before).join('\n')
+    if (code) assert.equal(said, 'This key is also in the address of a repository here, so Legan would hide that repository. Leave the key empty if the program needs none, or use another key.')
+    if (key) assert.ok(!said.toLowerCase().includes(key.toLowerCase()), key)
+  }
+  assert.equal(await say(['add'], ['Local', HERE, 'lm-stud']), 1)
+  assert.match(lines.at(-1), /at least 8 characters/, 'a key too short to hide is refused for that, not for the repository')
+})
+
+test('a repository added after such a key is saved with a word about it, and the steps it names show it again', UNIX, async t => {
+  const { say, folder, repos, shown, home } = withRepository(t, 'lm-studio-plugins')
+  assert.equal(await say(['add'], ['Local', HERE, 'lm-studio']), 0)
+  const added = await repos('add', folder)
+  assert.match(added.join('\n'), NOT_SHOWN)
+  assert.doesNotMatch(added.join('\n'), /Legan may now build/)
+  assert.ok(!added.filter(line => NOT_SHOWN.test(line)).join('').includes('lm-studio'))
+  assert.deepEqual([home.readRepos().length, shown()], [1, 0])
+  const [listed, why] = await repos('list')
+  assert.match(listed, /^git\.example\.com\/acme\/lm-studio-plugins in /)
+  assert.match(why, NOT_SHOWN)
+  assert.ok(!why.includes('lm-studio'))
+  assert.equal(await say(['add'], ['Local', HERE, '']), 0)
+  assert.equal(shown(), 1, 'the same name with no key takes the old key away')
+  assert.doesNotMatch((await repos('list')).join('\n'), /Not shown/)
+  assert.match((await repos('add', folder))[0], /^Legan may now build work in git\.example\.com\/acme\/lm-studio-plugins/)
+})
+
 test('company settings are reported with the source, and said when it is added', UNIX, async t => {
   const { home, say, lines } = setup(t)
   await say(['add'], ['My gateway', ADDRESS, KEY], { managed: () => '/etc/company.json' })
@@ -92,10 +154,11 @@ test('company settings are reported with the source, and said when it is added',
 test('the real command reads the key from its input and prints it nowhere', UNIX, async t => {
   const ctx = await bench(t, { backend: { me: { sources: true } } })
   const run = spawn(process.execPath, [join(import.meta.dirname, '../cli.mjs'), 'source', 'add', '--name', 'My gateway'], { env: { PATH: process.env.PATH, HOME: ctx.dir, LEGAN_HOME: ctx.home.home, LEGAN_SETUP: '1' } })
+  t.after(() => run.kill('SIGKILL'))
   let said = ''
   for (const stream of [run.stdout, run.stderr]) stream.on('data', chunk => { said += chunk })
   run.stdin.end(`${ADDRESS}\n${KEY}\n\n`)
-  assert.equal((await once(run, 'close'))[0], 0, said)
+  assert.equal((await within(WIDE, once(run, 'close'), 'the end of legan source add'))[0], 0, said)
   assert.ok(!said.includes(KEY))
   assert.ok(readFileSync(ctx.home.sourceList, 'utf8').includes(KEY))
 })

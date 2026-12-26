@@ -288,7 +288,7 @@ test('a build is refused while nobody could ask Codex whether it has a provider 
     return backend.events(run.id).at(-1)
   }
   const refused = await build(1)
-  assert.deepEqual([refused.type, refused.reason], ['failed', undefined])
+  assert.deepEqual([refused.type, refused.reason], ['failed', 'account_unasked'])
   assert.match(refused.error, /couldn’t ask Codex/)
   let attempt = 1
   await eventually(async () => /documents only/.test((await build(++attempt)).error), 'the next look')

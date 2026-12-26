@@ -3,7 +3,7 @@ import { request } from 'node:http'
 import { StringDecoder } from 'node:string_decoder'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { soundLimit } from './limits.mjs'
-import { askLegan, keepAsking } from './proxy-grant.mjs'
+import { askLegan, keepAsking, saidOf } from './proxy-grant.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
 import { packTree, patchInto } from './proxy-tree.mjs'
 import { hiding } from './redact.mjs'
@@ -29,7 +29,7 @@ export function proxiedAgent({ api, proxy, signedIn, runLocal, address = tailsca
 
   async function alongside({ signal, ...options }) {
     const session = randomUUID()
-    await askLegan(async () => api.grants.redeem({ grant: proxy.grant, session, address: null, signedIn: await signedIn() }), signal)
+    await askLegan(async () => api.grants.redeem({ grant: proxy.grant, session, address: null, ...saidOf(await signedIn()) }), signal)
     const over = new AbortController()
     const stop = keepAsking({ api, session, onEnd: failure => over.abort(failure), ...times })
     try {

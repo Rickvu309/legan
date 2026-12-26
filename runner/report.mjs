@@ -1,5 +1,6 @@
 import { channel } from 'node:diagnostics_channel'
 import { MODEL } from './agents.mjs'
+import { firstPart } from './cut.mjs'
 import { redact } from './redact.mjs'
 
 const HEX = /^[0-9a-f]{64}$/
@@ -15,7 +16,7 @@ const UNREADABLE = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u
 const isPattern = value => value.trim() !== '' && value.trim().length <= 200 && value.isWellFormed() && !UNREADABLE.test(value)
 const REPOSITORY = /^(?=.{1,200}$)[a-z0-9][a-z0-9.-]*(?::\d{1,5})?(?:\/[\w~-][\w.~-]*)+$/i
 
-const text = (max = Infinity) => (value, secrets) => typeof value === 'string' ? redact(value, secrets).slice(0, max) : undefined
+const text = (max = Infinity) => (value, secrets) => typeof value === 'string' ? firstPart(redact(value, secrets), max) : undefined
 const exact = pattern => (value, secrets) => typeof value === 'string' && pattern.test(value) && !secrets.some(secret => value.toLowerCase().includes(secret.toLowerCase())) ? value : undefined
 const clean = pattern => (value, secrets) => {
   const name = exact(pattern)(value, secrets)

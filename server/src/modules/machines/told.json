@@ -174,7 +174,8 @@
       "grant": "the one-time permission Legan gave for the build",
       "session": "a random id for the build",
       "address": "From the computer that builds, its own Tailscale address",
-      "signedIn": "how Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires"
+      "signedIn": "how Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires",
+      "unasked": "that the runner couldn't check one of them"
     }
   },
   "grants.ts sessionBody": {
