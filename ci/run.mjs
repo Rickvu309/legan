@@ -31,7 +31,7 @@ const OWN_PACKAGE = { server: 'server', runner: 'runner', 'server:static': 'serv
 const PARALLEL_LANES = new Set(['static', 'server:static'])
 const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
-const INSTALL_PARTS = ['service', 'programs', 'build', 'rest', 'tests-builds', 'tests-rest']
+const INSTALL_PARTS = ['service', 'programs', 'build', 'sources', 'rest', 'tests-builds', 'tests-rest']
 
 function usage() {
   console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--json] [--shard k/n] [--only <story id pattern>|<static part>|<journey or journey group>|<factory group>|<site part>|<ui test name pattern>|<install part>] [--no-build] [--full] [--install] [--fresh] [--since <commit>] | server [<server test file>...]`)
