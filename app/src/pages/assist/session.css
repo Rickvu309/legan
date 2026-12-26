@@ -84,7 +84,7 @@
 .as-ses-col .ses-thread { padding: 12px 0 20px; }
 .as-ses-col :is(.ses-response, .ses-thought) .as-md { font-size: var(--text-lg); line-height: 24px; font-weight: var(--weight-normal); letter-spacing: var(--tracking-prose); }
 .as-ses-col .ses-seg .as-shimmer { font-size: var(--text-lg); line-height: 24px; }
-.as-ses-col > .ses-files { padding-bottom: var(--space-6); animation: enter var(--duration-slow) var(--ease-quart-out); }
+.as-ses-col > .ses-files { padding-bottom: var(--space-6); }
 .as-ses-side { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-4); }
 :is(.ses-card, .ses-threaded) .ses-body { padding-top: var(--space-1); }
 :is(.ses-card, .ses-threaded) :is(.ses-response, .ses-thought) .as-md, :is(.ses-card, .ses-threaded) .ses-note { font: var(--type-reading); }
@@ -100,7 +100,7 @@
 .ses-doc.is-not-kept, .ses-doc.is-not-kept:hover { padding-inline: 0; background: transparent; box-shadow: none; transition: none; }
 .ses-doc-icon { display: flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--r-item); background: var(--shell); box-shadow: inset 0 0 0 .5px var(--hairline); color: var(--muted); }
 .ses-doc-main { display: flex; flex: 1; flex-direction: column; gap: var(--space-0-5); min-width: 0; }
-.ses-doc-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: 18px; font-weight: var(--weight-medium); color: var(--heading); }
+.ses-doc-title { overflow-wrap: anywhere; font-size: var(--text-sm); line-height: 18px; font-weight: var(--weight-medium); color: var(--heading); }
 .ses-doc-line { display: flex; flex-wrap: wrap; gap: 0 var(--space-2); font-size: var(--text-xs); line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; --mark: calc(1px + var(--space-2)); margin-inline-start: calc(-1 * var(--mark)); clip-path: inset(-4px -4px -4px var(--mark)); }
 .ses-doc-line > span { padding-inline-start: var(--mark); }
 .ses-doc-line > span + span::before { content: ""; display: inline-block; width: 1px; height: 10px; margin-inline: calc(-1 * var(--mark)) var(--space-2); vertical-align: -1px; background: var(--rule); }
@@ -147,7 +147,6 @@
 .ses-made { margin-block-start: var(--space-4); }
 .ses-made > ul { margin: 0; padding: 0; list-style: none; }
 .ses-made > ul > li { container-type: inline-size; }
-.ses-made .ses-doc-title { display: block; }
 .ses-made > .btn { margin-block-start: var(--space-2); margin-inline-start: calc(-1 * var(--space-2)); }
 
 :is(.ses-checks, .ses-proposals) { padding: var(--space-1); overflow-wrap: anywhere; cursor: auto; }
