@@ -22,12 +22,12 @@ export type FileRef = {
   kind: FileKind
   size: number
   sha256: string
-  text: { status: TextStatus; lineCount: number; truncated: boolean }
+  text: { status: TextStatus; lineCount: number; truncated: boolean; damaged?: true }
 }
 
 export type FileMeta = FileRef & { contentType: string; source: FileSource; outside: boolean | null; createdAt: string }
 
-export type FileText = { status: TextStatus; lines: TextLine[]; truncated: boolean }
+export type FileText = { status: TextStatus; lines: TextLine[]; truncated: boolean; damaged?: true }
 
 export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; outside?: boolean | null; idempotencyKey?: string | ((sha256: string) => string) }
 
@@ -47,10 +47,11 @@ type FileRow = {
   text_claimed_at: Date | null
   text_line_count: number
   text_truncated: boolean
+  text_damaged: boolean
   created_at: Date
 }
 
-const COLUMNS = 'id, account_id, name, kind, content_type, size, sha256, source, outside, text_status, text_tries, text_next_at, text_claimed_at, text_line_count, text_truncated, created_at'
+const COLUMNS = 'id, account_id, name, kind, content_type, size, sha256, source, outside, text_status, text_tries, text_next_at, text_claimed_at, text_line_count, text_truncated, text_damaged, created_at'
 
 const GONE = new Set<unknown>(['ENOENT', 'NoSuchKey'])
 const isGone = (error: unknown) => error instanceof Error && 'code' in error && GONE.has(error.code)
@@ -71,7 +72,7 @@ function toMeta(row: FileRow): FileMeta {
     kind: row.kind,
     size: Number(row.size),
     sha256: row.sha256,
-    text: { status: row.text_status === 'pending' ? 'waiting' : row.text_status, lineCount: row.text_line_count, truncated: row.text_truncated },
+    text: { status: row.text_status === 'pending' ? 'waiting' : row.text_status, lineCount: row.text_line_count, truncated: row.text_truncated, ...(row.text_damaged && { damaged: true }) },
     contentType: row.content_type,
     source: row.source,
     outside: row.outside,
@@ -141,9 +142,9 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     let saved: FileRow | null
     try {
       saved = await one(
-        `update files_files set text_status = $3, text_lines = $4::jsonb, text_line_count = $5, text_truncated = $6
+        `update files_files set text_status = $3, text_lines = $4::jsonb, text_line_count = $5, text_truncated = $6, text_damaged = $7
          where account_id = $1 and id = $2 and text_status = 'pending' returning ${COLUMNS}`,
-        [row.account_id, row.id, result.status, JSON.stringify(result.lines), result.lines.length, result.truncated],
+        [row.account_id, row.id, result.status, JSON.stringify(result.lines), result.lines.length, result.truncated, result.damaged ?? false],
       )
     } catch (error) {
       return readLater(row, reasonOf(error))
@@ -314,7 +315,7 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     const found = await meta(accountId, fileId)
     if (!found) return null
     const row = await db.query<{ text_lines: TextLine[] }>(`select text_lines from files_files where account_id = $1 and id = $2`, [accountId, found.id])
-    return { status: found.text.status, lines: row.rows[0]?.text_lines ?? [], truncated: found.text.truncated }
+    return { status: found.text.status, lines: row.rows[0]?.text_lines ?? [], truncated: found.text.truncated, ...(found.text.damaged && { damaged: true }) }
   }
 
   async function remove(accountId: AccountId, fileId: FileId): Promise<void> {

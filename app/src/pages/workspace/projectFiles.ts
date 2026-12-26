@@ -14,7 +14,7 @@ type UploadItem = ProjectUpload & { source: File }
 
 type FileSort = { key?: string | undefined; dir?: string | undefined }
 
-type UploadedRef = { id: string; name?: string; size?: number; text?: { status?: string; lineCount?: number | null; truncated?: boolean } }
+type UploadedRef = { id: string; name?: string; size?: number; text?: { status?: string; lineCount?: number | null; truncated?: boolean; damaged?: true } }
 
 type Refusal = { name?: string; code?: string; message?: string; network?: boolean } | null | undefined
 
@@ -113,7 +113,7 @@ function send({ id, project, name, kind, source }: UploadItem): void {
     uploaded => {
       const ref = uploaded as UploadedRef
       if (!getState().projectUploads.some(u => u.id === id)) return
-      const file: ProjectFile = { id: ref.id, fileId: ref.id, name: ref.name || name, kind, size: ref.size ?? source.size, addedAt: today(), addedBy: getState().session.me, usedByLegan: true, text: ref.text?.status ?? 'ok', lineCount: ref.text?.lineCount ?? null, truncated: !!ref.text?.truncated }
+      const file: ProjectFile = { id: ref.id, fileId: ref.id, name: ref.name || name, kind, size: ref.size ?? source.size, addedAt: today(), addedBy: getState().session.me, usedByLegan: true, text: ref.text?.status ?? 'ok', lineCount: ref.text?.lineCount ?? null, truncated: !!ref.text?.truncated, ...(ref.text?.damaged && { damaged: true }) }
       update(s => ({
         projectUploads: s.projectUploads.filter(u => u.id !== id),
         projects: s.projects.map(p => p.id !== project ? p : { ...p, files: [file, ...filesOf(p).filter(f => f.id !== file.id)] }),

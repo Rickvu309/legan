@@ -955,6 +955,20 @@ export const IssueOneFile: Story = {
   },
 }
 
+const PARTLY_FILES = [
+  { fileId: 'file_story_partly', name: 'supplier-contract.docx', size: 18432, text: 'ok', lineCount: 2, truncated: false, damaged: true as const },
+  { fileId: 'file_story_whole', name: 'opening-hours.txt', size: 2048, text: 'ok', lineCount: 1, truncated: false },
+]
+
+export const IssueFilePartlyRead: Story = {
+  ...page('/issue/ADV-1', { setup: withIssueFiles(PARTLY_FILES) }),
+  name: 'A file with a part Legan could not read, on a work item',
+  play: async () => {
+    await expect(await fileRow('supplier-contract.docx')).toHaveAccessibleName(expect.stringContaining('Part of this file couldn’t be read'))
+    await expect(await fileRow('opening-hours.txt')).not.toHaveAccessibleName(/read/)
+  },
+}
+
 const WAITING_FILES = [
   { fileId: 'file_story_waits', name: 'lease.pdf', size: 524288, text: 'waiting', lineCount: 0, truncated: false },
   { fileId: 'file_story_gave_up', name: 'market-plan.docx', size: 18432, text: 'waiting', lineCount: 0, truncated: false },

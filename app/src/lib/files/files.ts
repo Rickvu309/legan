@@ -7,7 +7,7 @@ type Tone = 'pending' | 'error'
 
 type FileNote = { tone: Tone; text: string }
 
-type NoteInput = { kind?: string | null | undefined; text?: string | undefined; lineCount?: number | null | undefined; truncated?: boolean | undefined; reading?: boolean | undefined }
+type NoteInput = { kind?: string | null | undefined; text?: string | undefined; lineCount?: number | null | undefined; truncated?: boolean | undefined; damaged?: boolean | undefined; reading?: boolean | undefined }
 
 const KB = 1024
 const MB = 1024 * KB
@@ -40,7 +40,7 @@ export const MAX_FILE = { bytes: MAX_FILE_BYTES, size: formatSize(MAX_FILE_BYTES
 
 const count = (n: number): string => n.toLocaleString('en-US')
 
-export function fileNote({ kind, text, lineCount, truncated, reading }: NoteInput = {}): FileNote | null {
+export function fileNote({ kind, text, lineCount, truncated, damaged, reading }: NoteInput = {}): FileNote | null {
   if (reading) return { tone: 'pending', text: 'Reading the text…' }
   if (text === 'failed') return { tone: 'error', text: 'Couldn’t read the text. Open it and save it again as DOCX or PDF' }
   if (text === 'waiting') return { tone: 'pending', text: 'Legan can’t read this file right now and will try again' }
@@ -48,6 +48,7 @@ export function fileNote({ kind, text, lineCount, truncated, reading }: NoteInpu
   if (text === 'unsupported') return { tone: 'error', text: 'Legan can’t read this kind of file. Save it as DOCX, XLSX, PPTX or PDF' }
   if (text === 'none' && truncated) return { tone: 'pending', text: `No text in the first ${PDF_PAGES} pages` }
   if (text === 'none' && kind !== 'img') return { tone: 'pending', text: 'No text found, so Legan sees only its name' }
+  if (damaged) return { tone: 'pending', text: 'Part of this file couldn’t be read' }
   if (truncated) return { tone: 'pending', text: lineCount ? `Legan reads only the first ${count(lineCount)} lines` : 'Legan reads only the start of this file' }
   return null
 }
