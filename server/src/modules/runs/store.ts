@@ -431,7 +431,7 @@ function reasonChange(computers: readonly Computer[], signIns: SignIns, places: 
   const target = targetOf(computers, row.machine_id)
   const moved = target.moved || (row.machine_id === null && row.queued_cause === 'chosen_removed')
   const kind = kindOf(row)
-  const waiting = row.work ? waitingForWork(computers.find(c => c.id === row.machine_id), computersPage(kind), row.work, held) ?? turn : waitingWithHubs(computers.filter(c => mayUse(c, row.started_by)), signIns, places, row, target.machineId, moved, triesWindows, kind)
+  const waiting = row.work ? waitingForWork(computers.find(c => c.id === row.machine_id), row.work, held) ?? turn : waitingWithHubs(computers.filter(c => mayUse(c, row.started_by)), signIns, places, row, target.machineId, moved, triesWindows, kind)
   if (!target.moved && !waiting && row.queued_cause === 'still_held') return null
   if (!target.moved && (waiting?.text ?? null) === row.queued_reason && (waiting?.cause ?? null) === row.queued_cause) return null
   return { target, waiting }
@@ -441,14 +441,14 @@ type Builder = Pick<SharedComputer, 'name' | 'status' | 'repos' | 'commands'>
 
 const canBuild = (computer: Builder): boolean => !!computer.repos && typeof computer.commands === 'boolean'
 
-function waitingForWork(computer: Builder | undefined, page: string, work: WorkSpec, held: TooOld | null): Waiting | null {
+function waitingForWork(computer: Builder | undefined, work: WorkSpec, held: TooOld | null): Waiting | null {
   if (!computer) return null
-  if (computer.status !== 'online') return offline(computer.name, page)
+  if (computer.status !== 'online') return offline(computer.name)
   if (held !== null) return tooOldFor(work, held)
   return canBuild(computer) ? null : tooOldFor(null, { name: computer.name, lends: false })
 }
 
-const offline = (name: string, page: string): Waiting => ({ cause: 'chosen_offline', text: `“${name}” is offline. Wake it up, or run the command from ${page} on it again, and the work begins.` })
+const offline = (name: string): Waiting => ({ cause: 'chosen_offline', text: `“${name}” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.` })
 
 function waitingForRun(computers: readonly Computer[], signIns: SignIns, run: Pick<RunRow, 'agent' | 'work' | 'mode'>, machineId: MachineId | null, moved: boolean, triesWindows: boolean, page: string): Waiting | null {
   const only = needsClaude(run)
@@ -483,7 +483,7 @@ export function waitingFor(computers: readonly Computer[], signIns: SignIns, age
     const chosen = computers.find(c => c.id === machineId)
     if (!chosen) return waitingFor(computers, signIns, agent, page, null, true, only)
     if (chosen.pausedAt) return { cause: 'chosen_paused', text: `“${chosen.name}” is paused. Resume it in ${page}, and the work begins.` }
-    if (chosen.status !== 'online') return offline(chosen.name, page)
+    if (chosen.status !== 'online') return offline(chosen.name)
     if (old(chosen)) return { cause: 'chosen_not_ready', text: tooOld(agent, old(chosen)?.version, chosen.name) }
     if (!ready(chosen)) return { cause: 'chosen_not_ready', text: `${name} is not ready on “${chosen.name}”. Install it or fix it there, and the work begins.` }
     return waitingForSignIn(signIns, agent, chosen, page)
@@ -501,7 +501,7 @@ function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: 
   const reachable = computers.filter(c => c.status === 'online')
   const online = reachable.filter(c => !c.pausedAt)
   if (reachable.length && !online.length) return { cause: 'all_paused', text: `Your online computers are paused. Resume one in ${page}, and the work begins.` }
-  if (!online.length) return { cause: 'all_offline', text: `None of your computers is online. Wake one up, or run the command from ${page} on it again, and the work begins.` }
+  if (!online.length) return { cause: 'all_offline', text: `None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.` }
   const outdated = online.find(old)
   if (!online.some(ready) && outdated) return { cause: 'agent_not_ready', text: tooOld(agent, old(outdated)?.version, outdated.name) }
   if (!online.some(ready)) return { cause: 'agent_not_ready', text: `No online computer has ${AGENT_NAMES[agent]} ready. ${only ? `Only ${AGENT_NAMES[agent]} may do this work for now, because it includes a file or text from someone else. Set it up on one, and the work begins.` : 'Install it on one, or run this with another agent.'}` }
@@ -1977,7 +1977,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const id = newId('run', clock.now().getTime())
     const next = platform.config.router && known ? jobOf({ id, kind, work: input.work, factory: null, document_id: null, started_by: input.startedBy }, input.machineId, known) : null
     const bound = hub && chosen?.bound ? { ...chosen.bound, only: input.machineId } : null
-    const waiting = waitingForWork(computer, computersPage(kind), input.work, heldBy({ ...computer, id: input.machineId }, input.work, computers, await machines.signIns(tx, accountId))) ?? (bound ? chosen?.waiting : null) ?? (next && known ? turnOf((await inLine(tx, accountId, known, unreadSince, { next })).get(id), known) : null)
+    const waiting = waitingForWork(computer, input.work, heldBy({ ...computer, id: input.machineId }, input.work, computers, await machines.signIns(tx, accountId))) ?? (bound ? chosen?.waiting : null) ?? (next && known ? turnOf((await inLine(tx, accountId, known, unreadSince, { next })).get(id), known) : null)
     const inserted = await one(
       tx,
       `insert into runs_runs (id, account_id, session_id, request_id, project_id, agent, model, message, prompt, inputs, folder, machine_id, state, queued_reason, queued_cause, created_at, work,

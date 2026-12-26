@@ -161,7 +161,7 @@ test('work that waits is looked at again when what it waits for changes', async 
     const desk = await s.computer('Desk')
     s.platform.clock.advance(10 * 60_000)
     const run = await s.start()
-    assert.deepEqual([run.queuedCause, run.queuedReason], ['chosen_offline', '“Desk” is offline. Wake it up, or run the command from Router on it again, and the work begins.'])
+    assert.deepEqual([run.queuedCause, run.queuedReason], ['chosen_offline', '“Desk” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.'])
     assert.deepEqual((await s.claim(desk)).map(r => r.id), [run.id])
   })
   await t.test('paused, then resumed', async () => {
@@ -327,7 +327,7 @@ for (const [kind, input] of Object.entries(KINDS)) {
   })
 }
 
-test('with ROUTER=off a build and a Factory chat that wait for an offline computer name Settings, Computers, also when they are looked at again', async () => {
+test('with ROUTER=off a build and a Factory chat that wait for an offline computer say how to start Legan there, also when they are looked at again', async () => {
   const s = await bench({ router: false })
   const desk = await s.computer('Desk')
   const work = { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, from: null, account: (await s.keyOf(desk, 'claude')).id, proxy: null } as WorkSpec
@@ -335,7 +335,7 @@ test('with ROUTER=off a build and a Factory chat that wait for an offline comput
   await s.machines.sweep()
   for (const input of [{ prompt: 'Build it.', work }, KINDS.factory_chat]) {
     const run = await s.start({ ...input, machineId: desk.machineId })
-    const text = '“Desk” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.'
+    const text = '“Desk” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.'
     assert.deepEqual([run.queuedCause, run.queuedReason], ['chosen_offline', text])
     await s.settled()
     assert.equal((await s.run(run.id)).queuedReason, text)

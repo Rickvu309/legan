@@ -82,7 +82,7 @@ const said = (runId: string, n: number, body: string, type: Activity['type'] = '
 
 const REASON = {
   no_computer: 'No computer is connected yet. Connect one in Router, and the work begins.',
-  all_offline: 'None of your computers is online. Wake one up, or run the command from Router on it again, and the work begins.',
+  all_offline: 'None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.',
   chosen_removed: 'The computer chosen for this work was removed, so it runs on another of your computers. None of your computers is online yet.',
   hub_off: 'The hub on “Desktop” doesn’t answer. Check that its computer is awake and the hub is on, and the work begins.',
   hub_limit: 'Your limit on Mira’s hub is reached. Wait until it starts again, or ask its owner for a higher one, and the work begins.',

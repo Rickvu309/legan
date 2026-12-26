@@ -384,7 +384,7 @@ export const Failed: Story = story('Failed', { state: 'failed', activities: [...
 
 const queued = (queuedCause: string, queuedReason: string): Setup => ({ state: 'queued', also: () => update({ agentRuns: [{ id: RUN, session: SESSION, state: 'queued', agent: 'claude', queuedCause, queuedReason } as unknown as NonNullable<ReturnType<typeof getState>['agentRuns']>[number]] }) })
 
-export const Offline: Story = story('Its computer is offline', queued('all_offline', 'None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.'), async () => {
+export const Offline: Story = story('Its computer is offline', queued('all_offline', 'None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.'), async () => {
   await expect(await (await panel()).findByText('Waiting for a computer to come online')).toBeVisible()
 })
 
