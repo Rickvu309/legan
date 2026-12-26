@@ -236,7 +236,6 @@ legan_stop_hub() {
     if [ "$owner" = this ]; then
       launchctl bootout "$LEGAN_DOMAIN/app.legan.hub" </dev/null >/dev/null 2>&1 || true
       while launchctl print "$LEGAN_DOMAIN/app.legan.hub" </dev/null >/dev/null 2>&1 && [ "$i" -lt 100 ]; do sleep 0.5; i=$((i + 1)); done
-      rm -f "$LEGAN_HUB_PLIST"
     fi
   else
     loaded=$(systemctl --user show legan-hub.service --property=ExecStart </dev/null 2>/dev/null || true)
@@ -249,9 +248,6 @@ legan_stop_hub() {
 If this computer has no systemd any more, delete $LEGAN_HUB_UNIT_FILE and try again."
       fi
       systemctl --user stop legan-hub.service </dev/null >/dev/null 2>&1 || true
-      systemctl --user disable legan-hub.service </dev/null >/dev/null 2>&1 || true
-      rm -f "$LEGAN_HUB_UNIT_FILE" "$(dirname "$LEGAN_HUB_UNIT_FILE")/default.target.wants/legan-hub.service"
-      systemctl --user daemon-reload </dev/null >/dev/null 2>&1 || true
     fi
   fi
   for name in background live; do
@@ -268,6 +264,14 @@ If this computer has no systemd any more, delete $LEGAN_HUB_UNIT_FILE and try ag
       fi
     done
   done
+  if [ "$owner" != this ]; then return 0; fi
+  if [ "$LEGAN_OS" = darwin ]; then
+    rm -f "$LEGAN_HUB_PLIST"
+  else
+    systemctl --user disable legan-hub.service </dev/null >/dev/null 2>&1 || true
+    rm -f "$LEGAN_HUB_UNIT_FILE" "$(dirname "$LEGAN_HUB_UNIT_FILE")/default.target.wants/legan-hub.service"
+    systemctl --user daemon-reload </dev/null >/dev/null 2>&1 || true
+  fi
 }
 
 legan_service_of_another() {

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { startOfLiving } from '../family.mjs'
 import { legan } from '../home.mjs'
 import { bornAt, endLeft, hubLoop, hubServiceOf, isStill, recordOf, removeHub } from '../hub-service.mjs'
+import { hubCommand, hubService } from '../hub-command.mjs'
 import { hubStore, removeFiles } from '../hub-store.mjs'
 import { installer, startMadeUp, withoutItsStart } from './installer.mjs'
 import { ciOnly } from './real-processes.mjs'
@@ -100,6 +101,38 @@ test('a home folder with odd characters is written the way each service file ask
   await mac.make().start()
   assert.match(readFileSync(join(mac.dir, 'person/Library/LaunchAgents/app.legan.hub.plist'), 'utf8'), /a \$c 100% &lt;d&gt; &amp; e\/node/)
 })
+
+for (const [platform, file, onlyAfterAFault] of [
+  ['linux', '.config/systemd/user/legan-hub.service', /^Restart=on-failure$/m],
+  ['darwin', 'Library/LaunchAgents/app.legan.hub.plist', /<key>KeepAlive<\/key>\s*<dict>\s*<key>SuccessfulExit<\/key><false\/>\s*<\/dict>/],
+]) {
+  test(`while a hub can’t be ended its service stays on ${platform}, and starts nothing once the hub is turned off`, POSIX, async t => {
+    const here = computer(t, { platform })
+    const path = join(here.dir, 'person', file)
+    here.store.saveSettings({ on: true, port: 20_001 })
+    await here.make().start()
+    const text = readFileSync(path, 'utf8')
+    let stuck = { pid: 99_999_999 }
+    const options = { ...here.options, endEarlier: async () => stuck }
+    await assert.rejects(removeHub(here.home, options), /can’t be ended \(process 99999999\)/)
+    assert.equal(readFileSync(path, 'utf8'), text)
+    assert.deepEqual([here.store.settings().on, here.calls.some(line => /disable/.test(line))], [true, false])
+
+    const said = []
+    const network = { address: () => assert.fail('a hub that is off asks for no address') }
+    assert.equal(await hubCommand(here.home, ['off'], line => said.push(line), { platform, network, service: hubServiceOf(here.home, here.store, options) }), 1)
+    assert.match(said.at(-1), /can’t be ended \(process 99999999\)/)
+    assert.equal(readFileSync(path, 'utf8'), text)
+    const lines = []
+    assert.equal(await within(5000, hubService({ home: here.home, store: here.store, network, log: line => lines.push(line), lookMs: 60_000 }), 'one start by the service'), 0)
+    assert.deepEqual([lines, here.store.live()], [['The hub is off.'], null])
+    assert.match(text, onlyAfterAFault)
+
+    stuck = null
+    assert.equal(await hubCommand(here.home, ['off'], line => said.push(line), { platform, network, service: hubServiceOf(here.home, here.store, options) }), 0)
+    assert.equal(existsSync(path), false)
+  })
+}
 
 test('forgetting this computer takes the hub with it, its service, its keys and its log, and nothing else', POSIX, async t => {
   const here = computer(t)
@@ -245,6 +278,7 @@ for (const system of ['linux', 'darwin']) {
       await once(child, 'spawn')
       hubs.push(await recordOf(child.pid))
     }
+    await here.make().start()
     here.store.saveAccounts([{ key: 'sk-made-up' }])
     here.store.setLive({ ...hubs[0], address: null, before: [hubs[1]] })
     writeFileSync(join(here.home.home, 'runner.json'), '{}')
@@ -253,12 +287,15 @@ for (const system of ['linux', 'darwin']) {
     assert.equal(held.stderr.trim(), `The hub on this computer can't be ended (process ${hubs[0].pid}), so Legan was not removed. Restart this computer, then run the command again.`)
     assert.equal(held.stdout, '')
     assert.deepEqual(['hub/accounts.json', 'hub/live.json', 'runner.json', 'runner/current/cli.mjs'].filter(file => !existsSync(join(here.home.home, file))), [])
+    assert.equal(existsSync(place(here)), true, 'the service is still there to start the hub again')
+    assert.doesNotMatch(held.calls, /disable/)
     const signals = join(here.dir, 'signals')
     const [one, two] = hubs.map(({ pid }) => pid)
     const bothGone = `local looks=0; while { legan_is_hub ${one} || legan_is_hub ${two}; } && [ "$looks" -lt 100 ]; do command sleep 0.05; looks=$((looks + 1)); done`
     const last = uninstall(here, { stop: `kill() { if [ "$1" = -0 ]; then builtin kill "$@"; else echo "$*" >> '${signals}'; builtin kill -9 ${one} ${two}; ${bothGone}; fi; }; legan_stop_hub` })
     assert.equal(last.status, 0, last.stderr)
     assert.equal(readFileSync(signals, 'utf8'), `${hubs[0].pid}\n`)
+    assert.equal(existsSync(place(here)), false)
     const again = uninstall(here, { stop: 'legan_uninstall' })
     assert.equal(again.status, 0, again.stderr)
     assert.match(again.stdout, /The hub on this computer is gone too/)
