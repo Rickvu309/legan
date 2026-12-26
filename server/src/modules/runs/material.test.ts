@@ -435,6 +435,35 @@ test('every work of the conversation is looked at, by its first try and by the w
   assert.deepEqual(s.looked, [['channels:inb_1', 'channels:inb_2']])
 })
 
+test('the cost of an answer that arrives late after work that named no cost is not known', async () => {
+  const s = await followed()
+  await s.start(1)
+  await s.end({ ...FAILED, finished: true, costUsd: 0.2 }, { sessionId: SESSION, read: true })
+  await s.start(2, 'try again')
+  assert.equal((await s.end({ ...FAILED, finished: true }, { sessionId: SESSION, read: true })).resumeSessionId, SESSION)
+  await s.start(3, 'try again')
+  const third = await s.take()
+  assert.equal(third.resumeSessionId, SESSION)
+  assert.equal((await s.report(s.token, third.id, third.leaseToken, [{ seq: 1, type: 'started', sessionId: SESSION }])).status, 200)
+  s.platform.clock.advance(120_000)
+  await s.runs.sweep()
+  await s.start(4, 'and once more')
+  assert.equal((await s.report(s.token, third.id, third.leaseToken, [{ seq: 2, type: 'done', text: 'It is done.', costUsd: 0.9 }])).status, 200)
+  assert.equal((await s.runs.get(s.accountId, third.id))?.costUsd, null)
+})
+
+test('work that goes on in a conversation without a known job before it has no known cost', async () => {
+  const s = await followed()
+  const first = await s.start(1)
+  await s.end({ ...FAILED, finished: true, costUsd: 0.2 }, { sessionId: SESSION, read: true })
+  await s.start(2, 'try again')
+  const second = await s.take()
+  assert.equal(second.resumeSessionId, SESSION)
+  await s.platform.db.query('update runs_runs set agent_session_id = null, resume_session_id = null where id = $1', [first.id])
+  assert.equal((await s.report(s.token, second.id, second.leaseToken, [{ seq: 1, type: 'started', sessionId: SESSION }, { seq: 2, type: 'done', text: 'It is done.', costUsd: 0.9 }])).status, 200)
+  assert.equal((await s.runs.get(s.accountId, second.id))?.costUsd, null)
+})
+
 test('a question of the agent itself is answered in the same conversation', async () => {
   const s = await followed()
   await s.start(1)

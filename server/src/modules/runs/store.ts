@@ -1303,11 +1303,11 @@ async function jobsBefore(tx: Tx, row: RunRow): Promise<JobBefore[]> {
   return rows
 }
 
-function ownCost(cost: number | null, reported: Reported | null, before: readonly JobBefore[]): number | null {
+function ownCost(cost: number | null, reported: Reported | null, before: readonly JobBefore[], resumed: boolean): number | null {
   const [last] = before
   const byTokens = reported && last?.total
   if (cost === null || (last && !last.finished && !byTokens)) return null
-  const earlier = byTokens ? heldBefore(reported, before)?.cost ?? null : before.find(job => job.finished && job.cost !== null)?.cost ?? 0
+  const earlier = byTokens ? heldBefore(reported, before)?.cost ?? null : last ? last.cost : resumed ? null : 0
   if (earlier === null) return null
   return cost < earlier ? cost : Number((cost - earlier).toFixed(8))
 }
@@ -1316,7 +1316,8 @@ async function takeSpent(tx: Tx, row: RunRow, tokens: unknown) {
   const reported = reportedTokens(tokens)
   if (row.cost_usd === null && !reported) return
   const before = await jobsBefore(tx, row)
-  row.cost_usd = ownCost(row.cost_usd, reported, before)
+  const goesOn = row.resume_session_id !== null && (row.agent_session_id ?? row.resume_session_id) === row.resume_session_id
+  row.cost_usd = ownCost(row.cost_usd, reported, before, goesOn)
   if (reported) row.tokens = { total: reported.total, own: ownTokens(reported, { agent: row.agent, resumed: row.resume_session_id !== null, before }) }
 }
 
@@ -2748,7 +2749,6 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (listed.length < ids.length) next.end.missing = true
     }
     const spent = { ...row, agent_session_id: next.session ?? row.agent_session_id, cost_usd: num(end['costUsd']) }
-    if (row.resume_session_id !== null && !(await jobsBefore(tx, spent)).length) spent.cost_usd = null
     await takeSpent(tx, spent, end['tokens'])
     Object.assign(row, { cost_usd: spent.cost_usd, tokens: spent.tokens, ended_at: now })
     await show(tx, row, false)
