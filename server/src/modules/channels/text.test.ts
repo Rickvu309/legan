@@ -103,6 +103,19 @@ test('the words of a reply stay as the person wrote them, also when they look li
   for (const reply of replies) for (const form of ['NFC', 'NFD']) assert.equal(stripQuoted(reply.normalize(form)), reply.normalize(form))
 })
 
+const LEGAN_ADDRESS = 'Legan <task@in.legan.app>'
+const QUOTE_HEADERS = [`Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 ${LEGAN_ADDRESS} đã viết:`, `Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 ${LEGAN_ADDRESS}\nđã viết:`, 'Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 Legan\n<task@in.legan.app> đã viết:', `Vào 15 thg 12, 2026, lúc 13:40, ${LEGAN_ADDRESS} đã viết:`, 'Vào CN, 6 thg 12, 2026 lúc 9:05 Nguyễn Thị Ánh Tuyết <tuyet@khachhang.vn> đã viết:']
+
+test('only the quote goes, and what stands above, between and below stays in order', () => {
+  for (const header of QUOTE_HEADERS) for (const form of ['NFC', 'NFD']) for (const eol of ['\n', '\r\n']) for (const gap of ['\n', '\n\n']) {
+    const of = (...parts: string[]) => stripQuoted(parts.join('').normalize(form).replaceAll('\n', eol)).normalize('NFC')
+    assert.equal(of('Hello\n\n', header, gap, '> Which year?\n>\n> For whom?'), 'Hello', header)
+    assert.equal(of(header, gap, '> Which year?\n\nFor 2026'), 'For 2026', header)
+    assert.equal(of('Hello\n\n', header, gap, '> Which year?\n2026\n> For whom?\nFor the board'), 'Hello\n\n2026\nFor the board', header)
+    assert.equal(of('On Monday I wrote:\n\n', header, gap, '> Which year?\n\nFor 2026'), 'On Monday I wrote:\n\nFor 2026', header)
+  }
+})
+
 const NAMED: Record<string, readonly string[]> = {
   'Plan the summer party': [
     'Start a new task called Plan the summer party',
