@@ -4,7 +4,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useArrived } from '../../hooks/useArrived.ts'
 import { useArgs } from 'storybook/preview-api'
 import { Button, Stack, StatusIcon, Text } from '../../index.ts'
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { WorkSessionItem, WorkSessionPreview, WorkSessionTree, WorkSessionGroup, WorkSessionFold, WorkSpinner, RunStep, ApprovalCard } from './WorkSession.tsx'
 import type { ApprovalStatus, WorkSessionItemProps, WorkSessionStatus, WorkSessionTreeItem } from './WorkSession.tsx'
 import { CodeBlock } from '../../components/data-display/CodeBlock/CodeBlock.tsx'
@@ -855,5 +855,81 @@ export const TitleFadesUnderAction: Story = {
     const title = within(canvasElement).getByText(WIDE[1]!.title)
     await waitFor(() => expect(title.closest('.wsess-item')!.matches(':focus-within')).toBe(true))
     await expect(getComputedStyle(title).maskImage).toContain('23px')
+  },
+}
+
+const opened = fn(), done = fn()
+const AREA: WorkSessionTreeItem[] = [
+  { id: 'plain', title: 'Short', subtitle: 'Ready', time: '4m', menu: [{ id: 'rename', label: 'Rename' }], onClick: () => opened('plain') },
+  { id: 'long', title: 'Check the 248 active recipients against the unsubscribes', subtitle: 'Reading every row of recipients.csv and the unsubscribes', time: '4m', action: { icon: 'check', label: 'Mark as done', onClick: done }, onClick: () => opened('long') },
+  { id: 'parent', title: 'Tax alert', subtitle: 'Ready', pinned: true, badge: <StatusIcon status="todo" />, onClick: () => opened('parent'), children: [{ id: 'child', title: 'Subject lines', onClick: () => opened('child') }] },
+]
+
+export const RowOpensAnywhere: Story = {
+  name: 'Rows, a click anywhere on a row opens it',
+  parameters: { controls: { disable: true } },
+  render: () => (
+    <nav aria-label="Work sessions" style={{ width: 244, padding: 12, background: 'var(--shell)' }}>
+      <WorkSessionTree items={AREA} />
+    </nav>
+  ),
+  play: async ({ canvasElement }) => {
+    const row = (id: string) => canvasElement.querySelector<HTMLElement>(`[data-flip-key="${id}"]`)!
+    const part = (id: string, name: string) => row(id).querySelector<HTMLElement>('.wsess-item-' + name)!
+    const missed: string[] = []
+    for (const id of ['plain', 'long', 'parent', 'child']) {
+      const box = part(id, 'box').getBoundingClientRect(), left = part(id, 'title').getBoundingClientRect().left
+      const line = part(id, 'line').getBoundingClientRect()
+      for (const [what, x] of [['text', left + 4], ['middle', left + 110], ['right side', box.right - 12]] as const) {
+        for (let y = 0; y < box.height; y++) {
+          const at = box.top + y + .25
+          if (id === 'long' && what === 'right side' && at > line.top - 5 && at < line.bottom + 5) continue
+          opened.mockClear()
+          const hit = document.elementFromPoint(x, at)
+          hit?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+          if (opened.mock.calls.length !== 1 || opened.mock.calls[0]![0] !== id) missed.push(`${id}, ${what}, pixel ${y}`)
+        }
+      }
+      const area = getComputedStyle(part(id, 'link'), '::after')
+      await expect([area.width, area.height, area.borderRadius], `${id}: the focus ring goes around the whole row`).toEqual([box.width + 'px', box.height + 'px', getComputedStyle(part(id, 'box')).borderRadius])
+    }
+    await expect(missed.length, `clicks that didn’t open their row: ${missed.join('; ')}`).toBe(0)
+
+    const root = document.documentElement, link = part('plain', 'link')
+    try {
+      root.dataset['focus'] = 'key'
+      link.focus({ focusVisible: true })
+      await expect(link.matches(':focus-visible'), 'the row is focused by key').toBe(true)
+      await expect(getComputedStyle(link).outlineStyle, 'no second ring around the title').toBe('none')
+      await expect(getComputedStyle(link, '::after').boxShadow, 'the ring around the row').not.toBe('none')
+    } finally {
+      delete root.dataset['focus']
+      link.blur()
+    }
+
+    for (const id of ['long', 'parent']) {
+      const end = part(id, 'end').getBoundingClientRect(), line = part(id, 'line').getBoundingClientRect()
+      await expect([end.right, end.top + end.height / 2], `${id}: the end of the title line`).toEqual([line.right, line.top + line.height / 2])
+    }
+
+    const press = async (button: HTMLElement) => {
+      opened.mockClear()
+      const { left, top, width, height } = button.getBoundingClientRect()
+      const hit = document.elementFromPoint(left + width / 2, top + height / 2)
+      await expect(button.contains(hit), `${button.getAttribute('aria-label')} lies on top`).toBe(true)
+      await userEvent.click(button)
+      await expect(opened, 'the row stays closed').not.toHaveBeenCalled()
+    }
+    done.mockClear()
+    await press(within(row('long')).getByRole('button', { name: 'Mark as done' }))
+    await expect(done).toHaveBeenCalledTimes(1)
+    await press(within(row('parent')).getByRole('button', { name: 'Collapse threads' }))
+    await expect(within(row('parent')).getByRole('button', { name: 'Expand threads' })).toHaveAttribute('aria-expanded', 'false')
+
+    const time = part('plain', 'time').getBoundingClientRect()
+    const at = { clientX: time.left + 2, clientY: time.top + 8 }
+    document.elementFromPoint(at.clientX, at.clientY)!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, ...at }))
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Rename' })).toBeVisible())
+    await userEvent.keyboard('{Escape}')
   },
 }
