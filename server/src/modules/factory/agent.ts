@@ -11,6 +11,7 @@ import { contentMark } from './mark.ts'
 import { section } from './prompt.ts'
 import { markOf } from './revisions.ts'
 import { blueprintApproval, blueprintWords, requirementWords, type Texts } from './specWords.ts'
+import type { Draft } from './store.ts'
 import { KINDS, NOUN, createSuggestions, withOpen, type OpenRecord, type Place } from './suggestions.ts'
 import { createSwitch, requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
@@ -281,7 +282,8 @@ export function createAgentLane(factory: Factory): Lane {
     approval: async (tx, { id, data }) => {
       const blueprint = data as unknown as Blueprint
       if (!blueprint.approved) return null
-      const read = await Promise.all(blueprint.approved.requirements.map(pin => store.read(place.accountId, 'requirements', pin.id, tx)))
+      const read: Array<Draft<'requirements'> | null> = []
+      for (const pin of blueprint.approved.requirements) read.push(await store.read(place.accountId, 'requirements', pin.id, tx))
       const pinned = read.flatMap(one => (one ? [one] : []))
       const requirements = new Map(pinned.map(one => [one.id, markOf(one.data)] as const))
       const { textChanged, moved } = blueprintApproval(id, blueprint, { requirements, revisions: await revisions.marks(tx, place.accountId, place.project) })
