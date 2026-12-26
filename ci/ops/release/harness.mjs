@@ -373,10 +373,10 @@ export function makeRepo({ backendOrigin }) {
   const work = join(dir, 'work')
   const git = (...args) => execFileSync('git', args, { cwd: work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   execFileSync('git', ['init', '--quiet', '--bare', '--initial-branch=main', origin])
-  execFileSync('git', ['clone', '--quiet', origin, work], { stdio: 'ignore' })
-  git('config', 'user.email', 'ops@example.invalid')
-  git('config', 'user.name', 'ops test')
-  git('config', 'commit.gpgsign', 'false')
+  execFileSync('git', [
+    'clone', '--quiet', '--config', 'user.email=ops@example.invalid', '--config', 'user.name=ops test',
+    '--config', 'commit.gpgsign=false', origin, work,
+  ], { stdio: 'ignore' })
   const commit = (files, message = 'change') => {
     for (const [path, text] of Object.entries(files)) {
       mkdirSync(dirname(join(work, path)), { recursive: true })
