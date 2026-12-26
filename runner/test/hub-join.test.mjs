@@ -559,10 +559,18 @@ test('a process number that another program has now is not a hub that listens, n
 })
 
 test('the runner sends the field with every poll, asks once for what is new, and an old server hears nothing else', async t => {
-  const { backend, start } = await runnerSetup(t)
+  const { backend, home, start } = await runnerSetup(t)
+  const store = hubStore(home)
+  store.mark([])
   const { ended } = start()
   const [machine] = backend.machines.values()
   await eventually(() => machine.hub?.rev && machine.polls >= 4, 'the state to be applied', 10_000)
+  await eventually(() => store.heard(), 'the time when Legan was heard')
+  const [from, polls] = [Date.now(), machine.polls]
+  await eventually(() => machine.polls >= polls + 3, 'later answers that bring nothing new', 10_000)
+  const file = join(store.folder, 'forgotten.json')
+  writeFileSync(file, JSON.stringify({ joins: JSON.parse(readFileSync(file, 'utf8')).joins }))
+  await eventually(() => JSON.parse(readFileSync(file, 'utf8')).heard?.wall >= from, 'the time of a later answer')
   assert.equal(machine.hub.state, null)
   assert.equal(backend.hub.asked.length, 1)
   backend.revoke()
@@ -574,6 +582,32 @@ test('the runner sends the field with every poll, asks once for what is new, and
   await eventually(() => before.polls >= 4, 'four polls', 10_000)
   assert.deepEqual(before.hub, { rev: null, state: null, uses: null })
   assert.equal(old.backend.log.filter(({ route }) => route.includes('/hub')).length, 0)
+})
+
+test('Legan’s refusal of a removed computer does not count as heard', async t => {
+  const { backend, home, config, start } = await runnerSetup(t)
+  const store = hubStore(home)
+  store.mark([])
+  const file = join(store.folder, 'forgotten.json')
+  const { joins } = JSON.parse(readFileSync(file, 'utf8'))
+  const api = createApi(config)
+  const asked = []
+  let removed = false
+  const poll = async (...given) => {
+    asked.push(Date.now())
+    if (removed) {
+      writeFileSync(file, JSON.stringify({ joins }))
+      backend.revoke()
+    }
+    await sleep(5)
+    return api.poll(...given)
+  }
+  const { ended } = start({ api: { ...api, poll } })
+  await eventually(() => store.heard(), 'the time when Legan was heard')
+  removed = true
+  assert.equal(await ended, 'revoked')
+  const { heard } = JSON.parse(readFileSync(file, 'utf8'))
+  assert.ok(!heard || heard.wall <= asked.at(-2), 'the time is that of an earlier answer')
 })
 
 test('the names two computers keep of each other are hidden', LINUX, async t => {

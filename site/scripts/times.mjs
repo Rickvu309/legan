@@ -29,6 +29,7 @@ const SOURCES = {
   pairingFailure: { file: 'server/src/modules/machines/days.json', name: 'pairingFailureMinutes', unit: 'minute', waits: 'LEG-384' },
   hubLog: { file: 'runner/hub-log.mjs', pattern: /^const KEEP_DAYS = (\d+)$/gm, unit: 'day' },
   hubTold: { file: 'runner/hub-invite.mjs', pattern: /^export const TOLD_DAYS = (\d+)$/gm, unit: 'day' },
+  hubHeard: { file: 'runner/hub-limits.mjs', pattern: /^const HEARD_MINUTES = (\d+)$/gm, unit: 'minute' },
   hubRecord: { file: 'runner/hub-usage.mjs', pattern: /^const KEEP_DAYS = (\d+)$/gm, unit: 'day' },
 }
 const SUMS = { mailInCopy: ['mail', 'databaseCopy'], heldInCopy: ['held', 'databaseCopy'] }

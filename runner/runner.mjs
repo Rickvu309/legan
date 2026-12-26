@@ -1206,6 +1206,7 @@ export function createRunner({
       }
       const began = performance.now()
       const cut = new AbortController()
+      let asked = null
       try {
         const working = [...runs.values()].filter(r => UNSETTLED.has(r.state))
         const [running, stopping] = [working, working.filter(r => r.told)].map(list => list.map(r => r.id))
@@ -1214,7 +1215,9 @@ export function createRunner({
         const left = accounts.left().map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) }))
         const near = around.report()
         const checking = [...(near.checking ?? []), ...connections.checking()]
-        answer = await api.poll(facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }), ...(passed && { notTaken: passed }) }), AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
+        const report = facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
+        asked = hub.asking(report)
+        answer = await api.poll(report, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()
@@ -1237,7 +1240,7 @@ export function createRunner({
           if (command.type === 'run') giveUp(command.run)
         }
       }
-      hub.heard(answer?.hub)
+      hub.heard(answer?.hub, asked)
       sourcesOpen = answer?.sources === true
       if (answer?.newestRunner) onNewest(answer.newestRunner)
     }

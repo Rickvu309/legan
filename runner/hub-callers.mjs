@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { HEARD_WORDS, NOT_HEARD } from './hub-limits.mjs'
 import { plain } from './proxy-wire.mjs'
 import { plainAddress } from './tailscale.mjs'
 
@@ -25,6 +26,7 @@ const WORDS = {
   too_many_tries: 'too many requests without a valid key came from one address',
   tailscale_silent: 'Tailscale did not say who is calling',
   busy: 'it has too many requests open at once',
+  not_heard: `this hub has not heard from Legan for ${HEARD_WORDS}, so it answers no teammate until it has`,
 }
 
 const FOR_NOW = new Set(['unsure', 'unknown_device'])
@@ -140,7 +142,7 @@ function createDevices(whois, { askMs, keepMs }) {
   return { known, ask }
 }
 
-export function createAdmission({ callers, unsure = () => false, network, limits, log, seen, wrong = WRONG, fresh = FRESH }) {
+export function createAdmission({ callers, unsure = () => false, shared = () => false, heard = () => false, network, limits, log, seen, wrong = WRONG, fresh = FRESH }) {
   const tries = createTries(wrong)
   const devices = createDevices(network.whois, fresh)
   const open = new Map()
@@ -177,6 +179,7 @@ export function createAdmission({ callers, unsure = () => false, network, limits
     }
     const path = pathOf(req.headers)
     if (path) return no(turnAway(path))
+    if (shared() && !heard()) return no(refused(NOT_HEARD.status, 'not_heard'))
     let who
     try {
       who = await devices.ask(from)
@@ -208,6 +211,7 @@ export function createAdmission({ callers, unsure = () => false, network, limits
     }
     const reason = caller ? brokenRule(who, from, caller.device) : !key ? 'no_key' : unsure() ? 'unsure' : 'wrong_key'
     if (reason) return turnAway(reason)
+    if (caller.guest && !heard()) return { ...refused(NOT_HEARD.status, 'not_heard', caller), ...NOT_HEARD }
     const running = open.get(caller.id) ?? 0
     if (running >= limits.each) return refused(429, 'busy', caller)
     open.set(caller.id, running + 1)
