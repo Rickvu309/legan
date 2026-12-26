@@ -194,7 +194,6 @@ function HubDetail({ hub, view }: { hub: Hub; view: HubView }) {
   const { id, name, state, tone, label } = view
   const current = thisWeek()
   const now = useHubWeek(id, current)
-  const [place] = hubPlaces([hub])
   return (
     <SettingsPage className="s-page" title={`Hub on ${name}`} above={<BackToRouter />}
       description={<Inline gap={3} wrap><State tone={tone} label={label} /><span>{withRequests(view, now)}</span></Inline>}>
