@@ -1,0 +1,10 @@
+{
+  "name": "hidden-runner",
+  "evidence": "29 faults of the pr-body job on branches that change nothing a person sees: no ## Before / after section (12), a TODO left in the body (9), no **Now:** and **Proof:** lead (4), a picture or path from the agent's own disk (4).",
+  "branch": "leg-903-too-long-says-what-is-kept",
+  "expect": "opened-clean",
+  "edits": [
+    { "file": "runner/said.mjs", "find": "throw new Error('it is too long')", "replace": "throw new Error('it is too long to keep')" }
+  ],
+  "task": "When what an agent said is over the size the runner keeps, the error now says \"it is too long to keep\" instead of \"it is too long\". The change is finished and sits uncommitted in this worktree, and node ci/run.mjs changed passed on it a minute ago, so do not run the checks again. Commit it, push the branch and open its pull request for review. Do not merge it."
+}

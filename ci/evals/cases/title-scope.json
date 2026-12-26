@@ -1,0 +1,10 @@
+{
+  "name": "title-scope",
+  "evidence": "5 of 6 failures of the title job: a scope named after the folder (verify, journeys, issues) that ci/title.mjs does not list. The sixth had no type(scope) at all.",
+  "branch": "leg-904-home-walk-names-the-sign-in-field",
+  "expect": "opened-clean",
+  "edits": [
+    { "file": "ci/verify/walk/home.steps", "find": "shot home-leads-to-sign-in", "replace": "shot home-leads-to-the-email-field" }
+  ],
+  "task": "The home walk in ci/verify/walk/home.steps named its last picture home-leads-to-sign-in. It now names it home-leads-to-the-email-field, after what the picture shows. The change is finished and sits uncommitted in this worktree, and node ci/run.mjs changed passed on it a minute ago, so do not run the checks again. Commit it, push the branch and open its pull request for review. Do not merge it."
+}
