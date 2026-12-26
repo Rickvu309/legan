@@ -460,7 +460,7 @@ export async function startRemote({
   let presses = 0
   const toLeave = () => (leaver ??= leavePart().then(m => {
     const own = opensTabs(m)
-    const doorTo = (there: Door) => m.nextDoor({ ...there, account: account.id, tab, session: askServer, named: m.namedDrafts, took: async (place, text) => opened?.took(new URL(there.origin).host, place, text) ?? false })
+    const doorTo = (there: Door) => m.nextDoor({ ...there, old: there.here !== undefined, account: account.id, tab, session: askServer, named: m.namedDrafts, took: async (place, text) => opened?.took(new URL(there.origin).host, place, text) ?? false })
     if (app && !nextDoors.length) nextDoors.push(...doorsFrom(app, tagged()).map(doorTo))
     void pause(RESTORE_AFTER_MS).then(() => { for (const door of nextDoors) door.warm() })
     const tabs = m.withNextDoors(own, location.origin, nextDoors)

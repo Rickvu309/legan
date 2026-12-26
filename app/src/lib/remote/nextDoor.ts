@@ -167,7 +167,7 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
     },
     mark: async (on: boolean) => { if (there) await inTime(ask({ type: 'mark', on, places: split().places })) },
     async forget() {
-      if (!there && !lies) return
+      if (!there && !lies && !(old && answered)) return
       const { places } = split()
       if (there) tabs.over()
       const said = await inTime(ask({ type: 'forget', places }).then(async gone => (there ? ask({ type: 'mark', on: null }) : gone)), FORGETS_MS)

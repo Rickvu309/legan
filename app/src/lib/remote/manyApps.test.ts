@@ -53,7 +53,7 @@ for (const [name, list] of Object.entries(LISTS)) for (const [app, here] of Obje
     for (const [key, origin] of Object.entries(list.apps)) if (key !== app) pages.push(await open(browser, origin, list))
     const page = await open(browser, here, list)
     for (const origin of others) put(browser, origin, { [keyAt(origin)]: 'Unsent' })
-    const wanted = others.filter(origin => app === 'task' || Object.values(list.apps).includes(origin)).map(origin => {
+    const wanted = others.map(origin => {
       const owner = Object.entries(list.apps).find(([, one]) => one === origin)?.[0] ?? 'task'
       return `${keyAt(origin)} ${owner === app ? 'here' : NAMES[owner]}`
     }).sort()
@@ -70,9 +70,8 @@ for (const [name, list] of Object.entries(LISTS)) for (const [app, here] of Obje
     }
     assert.deepEqual([page.path, pages.map(one => one.path?.split('?')[0]), browser.sessionsEnded], ['/logout', pages.map(() => '/login'), 1])
     for (const origin of [here, ...others]) {
-      const waitsForTask = app !== 'task' && !Object.values(list.apps).includes(origin)
-      assert.deepEqual(textsAt(browser, origin) ?? {}, waitsForTask ? { [keyAt(origin)]: 'Unsent' } : {}, origin)
-      if (!waitsForTask) assert.deepEqual(browser.left(origin), [], origin)
+            assert.deepEqual(textsAt(browser, origin) ?? {}, {}, origin)
+      assert.deepEqual(browser.left(origin), [], origin)
     }
   })
 }
@@ -193,10 +192,10 @@ async function oldTab(answer?: Kept, here = TASK): Promise<{ browser: Browser; o
 for (const here of [TASK, FACTORY]) test(`a tab at ${here} from before an app opened asks that app too, and its question never changes its count`, async () => {
   const { browser, old, router, counts } = await oldTab(undefined, here)
   assert.equal(counts.length, 1)
-  assert.equal(counts[0], here === TASK ? 'session:router Router,session:site here' : 'session:router Router')
+  assert.equal(counts[0], here === TASK ? 'session:router Router,session:site here' : 'session:router Router,session:site Office')
   old.lose()
   await browser.clock.run(4000)
-  assert.deepEqual([old.path, router.path?.split('?')[0], ...[...(here === TASK ? [SITE] : []), TASK, FACTORY, ROUTER].flatMap(origin => browser.left(origin))], ['/logout', '/login'])
+  assert.deepEqual([old.path, router.path?.split('?')[0], ...[SITE, TASK, FACTORY, ROUTER].flatMap(origin => browser.left(origin))], ['/logout', '/login'])
 })
 
 test('a tab from before the switch to office. logs that address out too', async () => {
