@@ -7,8 +7,8 @@ import { buffer } from 'node:stream/consumers'
 import { after, describe, test } from 'node:test'
 import { deflateRawSync } from 'node:zlib'
 import { detect } from './text.ts'
-import { HttpError, newId, type FileId } from '../../platform/index.ts'
-import { testApp } from '../../platform/testing/index.ts'
+import { HttpError, newId, type AccountId, type FileId } from '../../platform/index.ts'
+import { eraseAccount, testApp } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
 import { files, type FilesHandle, type TextLine } from './index.ts'
 
@@ -39,7 +39,7 @@ async function putAndRead(name: string, body: Uint8Array = fixture(name), source
   return { account, ref, text }
 }
 
-function withClock(broken: () => Error | null = () => null, afterLook: () => Promise<unknown> = async () => null) {
+function withClock(broken: () => Error | null = () => null, afterLook: () => Promise<unknown> = async () => null, beforeWrite: (id: unknown, isText: boolean) => Promise<unknown> = async () => null) {
   let now = platform.clock.now().getTime()
   const jobs = new Map<number, () => unknown>()
   const opened: string[] = []
@@ -47,6 +47,7 @@ function withClock(broken: () => Error | null = () => null, afterLook: () => Pro
     ...platform,
     clock: { ...platform.clock, now: () => new Date(now) },
     db: { ...platform.db, async query(sql: string, params?: unknown[]) {
+      if (sql.includes('set text_status')) await beforeWrite(params?.[1], sql.includes('text_lines'))
       const answer = await platform.db.query(sql, params)
       if (sql.includes('row_number()')) await afterLook()
       return answer
@@ -626,6 +627,63 @@ describe('reading files', () => {
       if (!error) await platform.files.remove(`${account}/${ref.id}`)
       await look(1)
       assert.deepEqual([(await store.meta(account, ref.id))?.text.status, triesOf(ref.id)], ['failed', [1]])
+    }
+  })
+
+  test('a file whose text cannot be saved counts each try, and it never keeps the other files of a look waiting', async () => {
+    const refused = new Map<unknown, 'text' | 'all'>()
+    const { store, pass, look } = withClock(undefined, undefined, async (id, isText) => {
+      if (refused.get(id) === 'all' || (isText && refused.has(id))) throw new Error('The database refuses this row')
+    })
+    const account = newId('acct')
+    const ids = await withoutReaders(async () => {
+      const made: FileId[] = []
+      for (let i = 0; i < 3; i++) {
+        made.push((await store.put(account, LEASE)).id)
+        pass(0.01)
+      }
+      return made
+    })
+    const [stuck, unsaved, good] = ids
+    assert.ok(stuck && unsaved && good)
+    refused.set(stuck, 'all').set(unsaved, 'text')
+    await look(1)
+    assert.equal((await store.meta(account, good))?.text.status, 'ok')
+    for (const [n, pause] of [5, 30, 120].entries()) {
+      assert.deepEqual([(await store.meta(account, unsaved))?.text.status, triesOf(unsaved).length], ['waiting', n + 2])
+      await look(pause)
+    }
+    assert.equal((await store.meta(account, unsaved))?.text.status, 'unread')
+    await look(10_000)
+    assert.deepEqual(triesOf(unsaved), [1, 2, 3, 4, 5])
+  })
+
+  test('a file that is deleted, or whose account is erased, while it is read again leaves nothing behind', async () => {
+    const identityHandle = identity.start(platform, () => {
+      throw new Error('identity uses no module')
+    })
+    const ways = [
+      (account: AccountId, id: FileId) => handle.remove(account, id),
+      (account: AccountId) => eraseAccount(platform, [identityHandle], account, { settleMs: 0, stopMs: 0 }),
+    ]
+    for (const remove of ways) {
+      const account = newId('acct')
+      let removed = 0
+      const { store, look } = withClock(undefined, undefined, async (id, isText) => {
+        if (!isText || id !== ref.id) return
+        removed++
+        await remove(account, ref.id)
+      })
+      const ref = await withoutReaders(() => store.put(account, LEASE))
+      const stored = join(platform.config.filesDir, account, ref.id)
+      assert.ok(existsSync(stored))
+      await look(1)
+      assert.equal(removed, 1)
+      assert.equal(await store.text(account, ref.id), null)
+      assert.equal((await platform.db.query('select 1 from files_files where account_id = $1', [account])).rowCount, 0)
+      assert.equal(existsSync(stored), false)
+      await look(10)
+      assert.equal(removed, 1)
     }
   })
 

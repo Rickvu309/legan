@@ -126,11 +126,16 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     result ??= whole(await extract(row.kind, bytes).catch(failed))
     if (result.reason === NOT_STARTED) return readLater(row, NOT_STARTED)
     if (result.status === 'failed') log.warn('files.extract_failed', { accountId: row.account_id, fileId: row.id, kind: row.kind, reason: result.reason ?? 'unknown' })
-    const saved = await one(
-      `update files_files set text_status = $3, text_lines = $4::jsonb, text_line_count = $5, text_truncated = $6
-       where account_id = $1 and id = $2 and text_status = 'pending' returning ${COLUMNS}`,
-      [row.account_id, row.id, result.status, JSON.stringify(result.lines), result.lines.length, result.truncated],
-    )
+    let saved: FileRow | null
+    try {
+      saved = await one(
+        `update files_files set text_status = $3, text_lines = $4::jsonb, text_line_count = $5, text_truncated = $6
+         where account_id = $1 and id = $2 and text_status = 'pending' returning ${COLUMNS}`,
+        [row.account_id, row.id, result.status, JSON.stringify(result.lines), result.lines.length, result.truncated],
+      )
+    } catch (error) {
+      return readLater(row, reasonOf(error))
+    }
     return saved ?? (await find(row.account_id, row.id)) ?? row
   }
 
@@ -170,8 +175,12 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
       )
       for (const row of rows) {
         if (Date.now() > end) return
-        const claimed = await claim(row, false)
-        if (claimed) await extractAndSave(claimed)
+        try {
+          const claimed = await claim(row, false)
+          if (claimed) await extractAndSave(claimed)
+        } catch (error) {
+          log.warn('files.read_waiting_failed', { accountId: row.account_id, fileId: row.id, error })
+        }
       }
     } finally {
       isLooking = false
