@@ -75,7 +75,7 @@ const isQuoteHeader = (line: string): boolean => {
   return !!label && !label.includes('**')
 }
 
-export function quoteSpans(text: string): Span[] {
+export function quoteSpans(text: string, alone = false): Span[] {
   const spans: Span[] = []
   let at = 0
   let free = true
@@ -92,7 +92,7 @@ export function quoteSpans(text: string): Span[] {
     free = !line.trim()
     at = end + 1
   }
-  return own ? spans : []
+  return own || alone ? spans : []
 }
 
 export function withoutEdges(text: string): { message: string; shift: (span: Span) => Span } {

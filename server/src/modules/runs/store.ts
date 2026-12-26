@@ -1731,7 +1731,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const folder = folderWithout(input.sessionId, without)
     const asked = [...input.inputs.map(f => fresh.find(a => a.path === f.path) ?? f), ...fresh.filter(f => !input.inputs.some(i => i.path === f.path))]
     const given = new Set(asked.map(f => f.path))
-    const { marked, reach } = await judge(accountId, gathered, asked, !!input.quoted?.length)
+    const { run: wrote, document: page } = input.quote ?? {}
+    const quotes = input.quote ? quoteSpans(input.message, !!(wrote || page)) : []
+    const quotedPage = quotes.length > 0 && page ? (await records.get(accountId, 'documents', page))?.data ?? null : null
+    const pageOutside = quotedPage !== null && records.isOutside(quotedPage)
+    const { marked, reach } = await judge(accountId, gathered, asked, !!input.quoted?.length || pageOutside)
     const held = heldReach(reach)
     const leftOut = held.projectFiles === 'all' ? [] : context.projectFiles.filter(f => marked.projectFiles.has(f.fileId))
     const leftNotes = held.projectFiles === 'all' ? [] : [...context.outsideNotes]
@@ -1786,11 +1790,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       ).rows[0]?.agent_session_id ?? null
       await tx.query(`update runs_runs set lease_hash = null, fresh_prompt = null where account_id = $1 and session_id = $2 and state = 'lost'`, [accountId, input.sessionId])
       const clean = cleanRuns(earlier)
-      const knownDocument = (documentId: string) => !outsideIds.has(documentId) && read.some(record => record.collection === 'documents' && record.id === documentId)
-      const { run: wrote, document: page } = input.quote ?? {}
-      const quotes = input.quote ? quoteSpans(input.message) : []
       const single = quotes.length === 1 && quotes[0]![0] === 0
-      const plain = single && (wrote ? clean.has(wrote) : page && knownDocument(page))
+      const plain = single && !pageOutside && (wrote ? clean.has(wrote) : quotedPage !== null)
       const asking = quotes.length > 0 && !plain ? { ...input, quoted: quotes } : input
       const said = await saidBefore(tx, accountId, asking, without, outsideRules.on ? clean : null)
       const promptFor = async (session: string | null) => buildPrompt({
