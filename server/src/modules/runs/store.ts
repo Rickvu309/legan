@@ -2415,6 +2415,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         const line = limited && await inLine(tx, poll.accountId, limited, unreadSince, { listed: poll.running, waitedFor: busyHere })
         const here = placed.filter(row => !line?.has(row.id) && !busyHere.has(row.session_id)).slice(0, CLAIM_BATCH)
         const queued = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where id = any($1) and state = 'queued' order by turn is null, n for update skip locked`, [here.map(row => row.id)])
+        lookAgain ||= queued.rows.length < here.length
         const looked = new Map(queuedHere.rows.map(row => [row.id, JSON.stringify(row.bound)]))
         for (const row of queued.rows) {
           if ((await stoppedBySwitch(tx, row)) || (await stoppedByIssue(tx, row))) continue
@@ -2754,6 +2755,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function sweepOne(sql: string, params: unknown[], act: (tx: Tx, row: RunRow) => Promise<void>): Promise<number> {
     let count = 0
+    if (!(await one(db, sql, params))) return count
     for (let i = 0; i < 100; i++) {
       const done = await db.tx(async tx => {
         const row = await one(tx, sql, params)
