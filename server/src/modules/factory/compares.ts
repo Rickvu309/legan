@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
-import { HttpError, type AccountId, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
-import type { FitsWait, WorkSpec } from '../../../../shared/index.ts'
+import { HttpError, newId, type AccountId, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
+import type { ComparedPair, ComparedResult, FitsWait, OtherFits, WorkSpec } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { Factory, Lane } from './context.ts'
-import { keepFits, openResults, ownFits, sayWait } from './fits.ts'
+import { keepFits, lacksPair, openResults, ownFits, pairWith, sayWait, type OpenResult } from './fits.ts'
 import { createSwitch } from './switch.ts'
 
 const LOOK_EVERY_MS = 60_000
@@ -21,6 +21,33 @@ const LIVE: ReadonlySet<RunView['state']> = new Set(['queued', 'running', 'stopp
 const NOT_ITS_FAULT: ReadonlySet<string> = new Set(['machine_paused', 'machine_revoked', 'machine_offline', 'factory_off', 'build_not_open'])
 
 const idOf = ({ machine, repository }: Place): string => `fits-${createHash('sha256').update(JSON.stringify([machine, repository])).digest('hex').slice(0, 24)}`
+
+function workOf(repository: string, results: readonly OpenResult[], pairs: boolean): WorkSpec {
+  const lacking = (one: OpenResult, i: number) => pairs ? results.slice(i + 1).filter(other => lacksPair(one, other)).map(other => other.key) : []
+  return {
+    action: 'compare', order: null, key: null, attempt: null, repository, quiet: true,
+    results: results.map((one, i) => {
+      const others = lacking(one, i)
+      return { order: one.order, key: one.key, attempt: one.n, commit: one.head, ...(others.length && { with: others }) }
+    }),
+  }
+}
+
+const asksPairs = (work: WorkSpec): boolean => work.action === 'compare' && work.results.some(one => one.with)
+
+type Answers = ReadonlyMap<string, ComparedResult>
+
+function pairIn(answers: Answers, one: OpenResult, other: OpenResult): OtherFits | null {
+  const [own, its] = [one, other].map(({ order, n, head }) => {
+    const found = answers.get(order)
+    return found?.attempt === n && found.commit === head ? found : undefined
+  })
+  if (!own || !its) return null
+  const found = own.others?.find(({ key }) => key === other.key) ?? its.others?.find(({ key }) => key === one.key)
+  if (!found) return null
+  const { key: _key, ...said }: ComparedPair = found
+  return { ...said, order: other.order, attempt: other.attempt, head: other.head }
+}
 
 const rowOf = async (tx: Tx, accountId: AccountId, { repository, machine }: Place): Promise<Row | null> =>
   (await tx.query<Row>('select * from factory_compares where account_id = $1 and repository = $2 and machine = $3 for update', [accountId, repository, machine])).rows[0] ?? null
@@ -54,19 +81,22 @@ export function createCompares(factory: Factory): Lane {
     await sayWait({ store }, tx, accountId, open.filter(one => one.moved), 'branch_moved')
     await sayWait({ store }, tx, accountId, known.slice(MOST_RESULTS), 'too_many')
     const asked = known.slice(0, MOST_RESULTS)
-    if (!asked.length) {
+    const hasOld = asked.some(one => ownFits(one).old)
+    const whole = workOf(row.repository, asked, true)
+    if (!hasOld && !asksPairs(whole)) {
       await keep(tx, row, { due_at: null })
       return
     }
-    const work: WorkSpec = { action: 'compare', order: null, key: null, attempt: null, repository: row.repository, results: asked.map(({ order, key, n, head }) => ({ order, key, attempt: n, commit: head })), quiet: true }
-    if (machines.tooOldFor(computer, work, [], [])) {
+    const tooOld = (work: WorkSpec) => !!machines.tooOldFor(computer, work, [], [])
+    const work = hasOld && tooOld(whole) ? workOf(row.repository, asked, false) : whole
+    if (tooOld(work)) {
       await sayWait({ store }, tx, accountId, asked, 'runner_outdated')
       await keep(tx, row, { due_at: later(AGAIN_MS) })
       return
     }
     const id = idOf(row)
-    const run = await runs.start(accountId, { sessionId: id, requestId: `${id}:${row.merges}:${row.misses}:${clock.now().getTime()}`, message: 'Compare the open results', machineId: row.machine as MachineId, work }, { tx })
-    await keep(tx, row, { run: run.id, asked: row.merges, due_at: null })
+    const run = await runs.start(accountId, { sessionId: id, requestId: newId('req', clock.now().getTime()), message: 'Compare the open results', machineId: row.machine as MachineId, work }, { tx })
+    await keep(tx, row, { run: run.id, asked: row.merges, due_at: work === whole ? null : later(AGAIN_MS) })
   })
 
   const missed = async (tx: Tx, row: Row, why: FitsWait): Promise<void> => {
@@ -88,13 +118,16 @@ export function createCompares(factory: Factory): Lane {
       return
     }
     const answers = new Map(run.compared.map(one => [one.order, one]))
-    if (run.compared.some(({ fits }) => fits.answer === 'unknown' && fits.why === 'not_fetched')) return missed(tx, row, 'not_fetched')
-    for (const one of await resultsOn(tx, row)) {
+    const noMain = run.compared.some(({ fits }) => fits.answer === 'unknown' && fits.why === 'not_fetched')
+    const open = await resultsOn(tx, row)
+    for (const one of open) {
       const answer = answers.get(one.order)
       if (answer?.attempt !== one.n || answer.commit !== one.head) continue
-      const { attempt, head, old } = ownFits(one)
-      await keepFits({ store }, tx, accountId, one.order, { attempt, head, main: answer.fits, ...(old && row.merges > row.asked && { old }) })
+      const { attempt, head, main, old } = ownFits(one)
+      const others = open.filter(other => other !== one && !other.moved).flatMap(other => pairIn(answers, one, other) ?? pairWith(one, other) ?? [])
+      await keepFits({ store }, tx, accountId, one.order, { attempt, head, main: noMain || (!old && answer.fits.answer === 'unknown') ? main : answer.fits, ...(old && (noMain || row.merges > row.asked) && { old }), ...(others.length && { others }) })
     }
+    if (noMain && open.some(one => ownFits(one).old)) return missed(tx, row, 'not_fetched')
     await keep(tx, row, { run: null, misses: 0 })
   })
 

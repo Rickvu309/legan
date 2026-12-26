@@ -5,7 +5,7 @@ import type { Block, Criterion, DataOf, KnownCases, OrderSource, RunState, SpecP
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { body, criteria, labels, links, longText, oneRecord, place, priority, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
-import { askToCompare, leavesFits } from './fits.ts'
+import { askForPairs, askToCompare, leavesFits, startsToWait } from './fits.ts'
 import { askToLook } from './line.ts'
 import { waitedFor } from './pulls.ts'
 import type { Revisions } from './revisions.ts'
@@ -152,6 +152,7 @@ function createFacts({ platform, records, store }: Stores) {
     const patch = Object.fromEntries(Object.entries({ ...change, stage, ...(next.line && leavesLine({ ...next, stage }) && { line: null }), ...(leavesFits(next, stage, current, delivery?.attempt === current ? delivery : null) && { fits: null }) }).filter(([field, value]) => !isDeepStrictEqual(order[field as keyof WorkOrder], value)))
     if (!Object.keys(patch).length) return order
     if ('stage' in patch || 'blockedBy' in patch) await askToLook(platform, tx, accountId)
+    if (attempt && startsToWait(order.stage, stage, delivery?.attempt === current ? delivery : null)) await askForPairs(platform, tx, accountId, attempt)
     return (await store.patch(tx, accountId, 'workOrders', order.id, { ...patch, updatedAt: platform.clock.now().toISOString() })).data as WorkOrder
   }
 

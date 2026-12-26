@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { FitsUnknown, WorkDelivery, WorkSpec } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
-import { COMPARES_FROM, oneBefore } from '../machines/testing/install.ts'
+import { COMPARES_FROM, oneBefore, PAIRS_FROM } from '../machines/testing/install.ts'
 import { HEAD, REPO } from './testing/builds.ts'
 import { pullRequest } from './testing/deliveries.ts'
 import { setupPresses } from './testing/presses.ts'
@@ -20,7 +20,7 @@ const compareOf = (specs: RunSpec[]): { spec: RunSpec; work: Compare } | null =>
   return found[0] ? { spec: found[0], work: found[0].work as Compare } : null
 }
 
-async function bench(count = 1) {
+async function bench(count = 1, { paired = true } = {}) {
   const s = await setupPresses()
   const { clock, db } = s.platform
   const start = s.runs.start.bind(s.runs)
@@ -33,7 +33,11 @@ async function bench(count = 1) {
   const runsMade = () => made.length
   const open = await s.review(count)
   const first = open[0] ?? ''
-  const fitsOf = async (id = first) => (await s.orderOf(id)).data.fits ?? null
+  const allOf = async (id = first) => (await s.orderOf(id)).data.fits ?? null
+  const fitsOf = async (id = first) => {
+    const { others: _others, wait: _wait, ...fits } = (await allOf(id)) ?? {}
+    return 'attempt' in fits && (fits.main || fits.old) ? fits : null
+  }
   const handed = async (version = '9.0.0') => compareOf(await s.desk.claim([], { version }))
   const round = async (version?: string) => {
     await s.desk.claim([], { version: version ?? '9.0.0' })
@@ -44,8 +48,8 @@ async function bench(count = 1) {
     clock.advance(minutes * MINUTE)
     return round()
   }
-  const answer = ({ spec, work }: NonNullable<Awaited<ReturnType<typeof handed>>>, fits: object = { answer: 'yes', branch: 'main', commit: MAIN }) =>
-    s.desk.report(spec, [{ seq: 1, type: 'done', text: '', compared: { results: work.results.map(({ key, attempt, commit }) => ({ key, attempt, commit, fits })) } }])
+  const answer = ({ spec, work }: NonNullable<Awaited<ReturnType<typeof handed>>>, fits: object = { answer: 'yes', branch: 'main', commit: MAIN }, pair: (key: string, other: string) => object = () => ({ answer: 'yes' })) =>
+    s.desk.report(spec, [{ seq: 1, type: 'done', text: '', compared: { results: work.results.map(({ key, attempt, commit, with: others }) => ({ key, attempt, commit, fits, ...(others && { others: others.map(other => ({ key: other, ...pair(key, other) })) }) })) } }])
   const fail = ({ spec }: NonNullable<Awaited<ReturnType<typeof handed>>>, reason = 'timed_out') => s.desk.report(spec, [{ seq: 1, type: 'failed', error: 'It took too long.', reason }])
   const merge = async () => s.see(await s.open(), 'merged')
   const mergeAlso = async (id: string) => {
@@ -61,7 +65,13 @@ async function bench(count = 1) {
     const due = (await row())?.due_at
     return due ? Math.round((due.getTime() - clock.now().getTime()) / MINUTE) : null
   }
-  return { ...s, clock, first, results: open, fitsOf, handed, round, later, answer, fail, merge, mergeAlso, made, runsMade, row, minutesLeft }
+  if (paired && count > 1) {
+    const out = await round()
+    assert.ok(out)
+    assert.equal(await answer(out, unknown('not_fetched')), 200)
+    made.length = 0
+  }
+  return { ...s, clock, first, results: open, allOf, fitsOf, handed, round, later, answer, fail, merge, mergeAlso, made, runsMade, row, minutesLeft }
 }
 
 test('after a merge the results that wait in the same repository are compared again, and the answer names its two commits', async () => {
@@ -321,7 +331,7 @@ test('a comparison counts nowhere as a delivery: orders keep their stage, and ca
 })
 
 test('a work order that has no room left for an answer never stops a merge from being recorded', async () => {
-  const s = await bench(2)
+  const s = await bench(2, { paired: false })
   const [full = '', other = ''] = s.results
   const { data } = await s.orderOf(full)
   const outOfScope = 'x'.repeat(999_950 - Buffer.byteLength(JSON.stringify({ ...data, outOfScope: '' })))
@@ -331,4 +341,79 @@ test('a work order that has no room left for an answer never stops a merge from 
   assert.equal((await s.orderOf(s.id)).data.stage, 'delivered')
   assert.equal(await s.answer((await s.round())!), 200)
   assert.deepEqual([await s.fitsOf(full), (await s.fitsOf(other))?.main?.answer, await s.minutesLeft()], [null, 'yes', null])
+})
+
+const askedPairs = ({ results }: Compare) => results.flatMap(one => (one.with ?? []).map(other => [one.key, other].toSorted().join(' '))).toSorted()
+
+test('results that wait are compared with each other, each pair once, and both keep the answer', async () => {
+  const s = await bench(3, { paired: false })
+  const [a = '', b = '', c = ''] = s.results
+  const out = await s.round()
+  assert.ok(out)
+  assert.deepEqual(askedPairs(out.work), ['WO-1 WO-2', 'WO-1 WO-3', 'WO-1 WO-4', 'WO-2 WO-3', 'WO-2 WO-4', 'WO-3 WO-4'])
+  await s.answer(out, unknown('failed'), (one, other) => [one, other].some(key => key === 'WO-4' || key === 'WO-1') ? { answer: 'yes' } : { answer: 'no', files: ['src/a.ts'], more: 2 })
+  const at = s.clock.now().toISOString()
+  const said = async (id: string) => new Map((await s.allOf(id))?.others?.map(({ order, ...rest }) => [order, rest]))
+  const conflict = { answer: 'no', files: ['src/a.ts'], more: 2, head: HEAD, at }
+  assert.deepEqual((await said(a)).get(b), { ...conflict, attempt: `${b}:1` })
+  assert.deepEqual((await said(b)).get(a), { ...conflict, attempt: `${a}:1` })
+  assert.deepEqual([...(await said(c))].map(([order, { answer }]) => [order, answer]).toSorted(), [[s.id, 'yes'], [a, 'yes'], [b, 'yes']].toSorted())
+  assert.equal((await s.allOf(a))?.main, null, 'the answer from the end of the build stays the one that is shown')
+  assert.deepEqual([await s.later(24 * 60), s.runsMade()], [null, 1])
+})
+
+test('a new result asks only for its own pairs, and a merge asks for none that are known', async () => {
+  const s = await bench(2)
+  await s.review(1)
+  const out = await s.round()
+  assert.ok(out)
+  assert.deepEqual(askedPairs(out.work), ['WO-1 WO-4', 'WO-2 WO-4', 'WO-3 WO-4'])
+  await s.answer(out)
+  await s.merge()
+  const again = await s.round()
+  assert.ok(again)
+  assert.deepEqual([again.work.results.length, askedPairs(again.work)], [3, []])
+  await s.answer(again)
+  assert.deepEqual((await s.allOf())?.others?.length, 2)
+})
+
+test('an answer about a pair of which one was replaced meanwhile is kept by neither', async () => {
+  const s = await bench(3, { paired: false })
+  const [a = '', b = '', c = ''] = s.results
+  const out = await s.round()
+  assert.ok(out)
+  assert.equal((await s.decide(b)).status, 200)
+  await s.answer(out)
+  assert.deepEqual((await s.allOf(a))?.others?.map(one => one.order).toSorted(), [s.id, c].toSorted())
+  assert.equal(await s.allOf(b), null)
+})
+
+test('a pair is answered also while main can’t be read, and an old answer about main stays old', async () => {
+  const s = await bench(2, { paired: false })
+  await s.merge()
+  const out = await s.round()
+  assert.ok(out)
+  await s.answer(out, unknown('not_fetched'), () => ({ answer: 'no', files: ['src/a.ts'] }))
+  const fits = await s.allOf()
+  assert.deepEqual([fits?.others?.map(one => one.answer), fits?.old?.why, await s.minutesLeft()], [['no'], 'not_fetched', 5])
+  assert.deepEqual(askedPairs((await s.later(5))!.work), [])
+})
+
+test('a computer that can only compare with main is asked for that alone, and for the pairs once it is newer', async () => {
+  const s = await bench(2, { paired: false })
+  const older = oneBefore(PAIRS_FROM)
+  assert.equal(await s.round(older), null)
+  assert.deepEqual([(await s.allOf())?.wait, s.runsMade()], ['runner_outdated', 0])
+  await s.merge()
+  const out = await s.round(older)
+  assert.ok(out)
+  assert.deepEqual(askedPairs(out.work), [])
+  await s.answer(out)
+  assert.equal((await s.fitsOf())?.main?.answer, 'yes')
+  const pairs = await s.later(5)
+  assert.ok(pairs)
+  assert.deepEqual(askedPairs(pairs.work), ['WO-2 WO-3'])
+  await s.answer(pairs)
+  const { others, wait } = (await s.allOf()) ?? {}
+  assert.deepEqual([others?.length, wait, await s.minutesLeft()], [1, undefined, null])
 })

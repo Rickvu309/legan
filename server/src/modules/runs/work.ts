@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { AskedResult, CheckedCommit, ComparedResult, PullRequest, RanCase, RanTests, SaidByNumber, SaidPlace, TestPlanItem, WithoutChange, WorkCheck, WorkEvidence, WorkFits, WorkSpec } from '../../../../shared/index.ts'
+import type { AskedResult, CheckedCommit, ComparedPair, ComparedResult, PullRequest, RanCase, RanTests, SaidByNumber, SaidPlace, TestPlanItem, WithoutChange, WorkCheck, WorkEvidence, WorkFits, WorkSpec } from '../../../../shared/index.ts'
 
 export type BuildSpec = Extract<WorkSpec, { action: 'build' }>
 
@@ -55,7 +55,9 @@ const fitting = z.object({ answer: z.literal('yes'), branch: line(300), commit }
 
 const conflicting = z.object({ answer: z.literal('no'), branch: line(300), commit, files: z.array(line(600)).min(1).max(50), more: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() })
 
-const notCompared = z.object({ answer: z.literal('unknown'), branch: line(300), commit: commit.optional(), why: z.enum(['not_fetched', 'git_old', 'too_slow', 'history', 'failed', 'gone']) })
+const whyUnknown = z.enum(['not_fetched', 'git_old', 'too_slow', 'history', 'failed', 'gone'])
+
+const notCompared = z.object({ answer: z.literal('unknown'), branch: line(300), commit: commit.optional(), why: whyUnknown })
 
 const fits = z.discriminatedUnion('answer', [fitting, conflicting, notCompared])
 
@@ -72,15 +74,35 @@ function comparedAt(found: z.output<typeof fits>, now: Date): WorkFits {
 
 const MOST_COMPARED = 20
 
-const comparedResult = z.object({ key: line(100), attempt: z.number().int().min(1), commit, fits })
+const pairFitting = z.object({ answer: z.literal('yes'), key: line(100) })
+
+const pairConflicting = z.object({ answer: z.literal('no'), key: line(100), files: z.array(line(600)).min(1).max(5), more: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() })
+
+const pairNotCompared = z.object({ answer: z.literal('unknown'), key: line(100), why: whyUnknown })
+
+const pair = z.discriminatedUnion('answer', [pairFitting, pairConflicting, pairNotCompared])
+
+const comparedResult = z.object({ key: line(100), attempt: z.number().int().min(1), commit, fits, others: z.array(pair).max(MOST_COMPARED - 1).optional() })
 
 const compared = z.object({ results: z.array(comparedResult).min(1).max(MOST_COMPARED) })
+
+function pairsFor(asked: readonly string[] | undefined, found: readonly z.output<typeof pair>[] = [], now: Date): ComparedPair[] | null {
+  const keys = new Set(asked)
+  if (found.length !== keys.size || new Set(found.map(one => one.key)).size !== keys.size || !found.every(one => keys.has(one.key))) return null
+  return found.map((one): ComparedPair => {
+    const at = now.toISOString()
+    if (one.answer !== 'no') return { ...one, at }
+    const { more, ...rest } = one
+    return { ...rest, ...(more && { more }), at }
+  })
+}
 
 function comparedFor(asked: readonly AskedResult[], found: z.output<typeof compared>, now: Date): ComparedResult[] | null {
   if (found.results.length !== asked.length) return null
   const answers = asked.flatMap((one): ComparedResult[] => {
     const own = found.results.filter(({ key, attempt, commit: head }) => key === one.key && attempt === one.attempt && head === one.commit)
-    return own[0] && own.length === 1 ? [{ ...one, fits: comparedAt(own[0].fits, now) }] : []
+    const others = pairsFor(one.with, own[0]?.others, now)
+    return own[0] && own.length === 1 && others ? [{ ...one, fits: comparedAt(own[0].fits, now), ...(one.with && { others }) }] : []
   })
   return answers.length === asked.length ? answers : null
 }

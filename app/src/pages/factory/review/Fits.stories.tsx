@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, within } from 'storybook/test'
-import type { OrderFits, WorkDelivery, WorkFits, WorkOrder } from '../../../../../shared/index.ts'
+import type { OrderFits, OtherFits, WorkAttempt, WorkDelivery, WorkFits, WorkOrder } from '../../../../../shared/index.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { update } from '../../../lib/store.ts'
 import { standIn } from '../api.ts'
@@ -147,6 +147,67 @@ export const ComparedAgain: Story = {
     await expect(said).toHaveTextContent('with 9f8e7d6.')
     await expect(said).not.toHaveTextContent('WO-912')
     await expect(within(canvasElement).getByRole('button', { name: 'Accept' })).toBeEnabled()
+  },
+}
+
+type Result = { n: number; pair?: { answer: 'yes' } | { answer: 'no'; files: string[]; more?: number }; built?: Partial<WorkAttempt> }
+
+const beside = (results: Result[], fits: Partial<OrderFits> = {}) => ({
+  ...page('/work-order/WO-7/review', {
+    setup: () => {
+      const own = attempt(1, { evidence: textOnly({ fits: { answer: 'yes', ...compared } }) })
+      const made = results.map(({ n, pair, built }) => {
+        const { order } = merged(n, '01:40')
+        const other = attempt(1, { id: `${order.id}:1`, order: order.id, evidence: textOnly({ head: `${n}`.padEnd(40, 'a') }), ...built })
+        const said: OtherFits[] = pair ? [{ ...pair, order: order.id, attempt: other.id, head: other.evidence?.head ?? '', at: at('01:45') }] : []
+        return { order: { ...order, stage: 'review' as const, latestAttempt: other.id, acceptedAttempt: null, latestDelivery: null }, other, said }
+      })
+      const path = showReview({ attempts: [own], order: { fits: { attempt: own.id, head: own.evidence?.head ?? '', main: null, others: made.flatMap(one => one.said), ...fits } } })
+      update(s => ({ workOrders: [...(s.workOrders ?? []).filter(one => !made.some(({ order }) => order.key === one.key)), ...made.map(one => one.order)], workAttempts: [own, ...made.map(one => one.other)], workDeliveries: [] }))
+      return path
+    },
+    beforeEach: () => void Object.assign(standIn, { reachable: true, waitMs: 0 }),
+  }),
+})
+
+const elsewhere: Partial<WorkAttempt> = { target: { ...attempt(1).target, machine: 'm2', machineName: 'Desk' } }
+const besideIn = async (canvasElement: HTMLElement) => within(canvasElement).findByRole('group', { name: 'Conflicts with other open results' })
+
+export const WithAnother: Story = {
+  ...beside([{ n: 912, pair: { answer: 'no', files: ['server/schedule.ts', 'server/mail/nhắc-hạn-thanh-toán.ts'], more: 3 } }, { n: 913, pair: { answer: 'yes' } }, { n: 914, pair: { answer: 'yes' } }]),
+  name: 'Conflicts with another open result',
+  play: async ({ canvasElement }) => {
+    const said = await besideIn(canvasElement)
+    await expect(said).toHaveTextContent('These files conflict with WO-912:')
+    await expect(within(said).getAllByRole('listitem').map(item => item.textContent)).toEqual(['server/schedule.ts', 'server/mail/nhắc-hạn-thanh-toán.ts', 'and 3 more'])
+    await expect(said).toHaveTextContent('Whichever is merged second has to solve this.')
+    await expect(said).toHaveTextContent('Git finds no conflicting lines with 2 other open results.')
+    await expect(await answer(canvasElement)).toHaveTextContent('Git finds no conflicting lines with main.')
+    await expect(within(canvasElement).getByRole('button', { name: 'Accept' })).toBeEnabled()
+  },
+}
+
+export const WithAnotherDark: Story = { ...WithAnother, name: 'Conflicts with another open result, dark', globals: { theme: 'dark' } }
+
+export const NotAllCompared: Story = {
+  ...beside([{ n: 912, pair: { answer: 'no', files: [`${'server/'.repeat(12)}${'reminder-'.repeat(8)}.ts`] } }, { n: 913 }, { n: 914, built: elsewhere }, { n: 915, built: elsewhere }]),
+  name: 'Some open results can’t be compared',
+  play: async ({ canvasElement }) => {
+    const said = await besideIn(canvasElement)
+    await expect(said).toHaveTextContent('Not compared with WO-913 yet.')
+    await expect(said).toHaveTextContent('Can’t compare with WO-914 and WO-915. They were built on Desk.')
+    await expect(said).not.toHaveTextContent('Git finds no conflicting lines')
+  },
+}
+
+export const NotAllComparedAt390: Story = {
+  ...inFrame('pages-factory-conflicts--not-all-compared', 390, 'Some open results can’t be compared, on a phone'),
+  name: 'Some open results can’t be compared, on a phone, 390 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-conflicts--not-all-compared', found => found.querySelector('.fac-rv-fits'))
+    const said = await besideIn(doc.body)
+    await expect(said.scrollWidth).toBeLessThanOrEqual(said.clientWidth)
+    await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(390)
   },
 }
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AskedResult, WorkSpec } from '../../../../shared/index.ts'
-import { COMPARES_FROM, oneBefore } from '../machines/testing/install.ts'
+import { COMPARES_FROM, oneBefore, PAIRS_FROM } from '../machines/testing/install.ts'
 import { bench as routerBench, REPO, type Paired } from './testing/router.ts'
 
 const HEAD = 'b'.repeat(40)
@@ -113,4 +113,42 @@ test('a comparison may send no files', async () => {
   form.set('file', new Blob(['text']), 'notes.txt')
   const sent = await s.app.request(`/api/runner/runs/${run.id}/artifacts`, { method: 'POST', headers: { authorization: `Bearer ${s.desk.token}` }, body: form })
   assert.equal(sent.status, 409)
+})
+
+test('an answer about pairs names each pair that was asked for once, with at most five files, or it is refused whole', async () => {
+  const s = await bench()
+  const asked = compare([{ ...result(1), with: ['WO-2', 'WO-3'] }, result(2), result(3)])
+  const answer = async (others: unknown, second: object = {}) => {
+    const run = await s.ask(asked)
+    const [spec] = await s.poll(PAIRS_FROM)
+    assert.equal(spec?.id, run.id)
+    await s.report(s.desk.token, run.id, spec.leaseToken, [{ seq: 1, type: 'done', text: '', compared: { results: [said(1, { others }), said(2, second), said(3)] } }])
+    return s.run(run.id)
+  }
+  const [yes, no] = [{ key: 'WO-2', answer: 'yes' }, { key: 'WO-3', answer: 'no', files: ['a'] }]
+  const refused: [string, unknown, object?][] = [
+    ['none', undefined],
+    ['one left out', [yes]],
+    ['one twice', [yes, yes]],
+    ['one that was not asked for', [yes, { ...no, key: 'WO-9' }]],
+    ['one too many', [yes, no, { ...yes, key: 'WO-1' }]],
+    ['six files', [yes, { ...no, files: Array(6).fill('a') }]],
+    ['no files', [yes, { ...no, files: [] }]],
+    ['a reason Legan does not know', [yes, { key: 'WO-3', answer: 'unknown', why: 'no such folder' }]],
+    ['pairs beside a result without any', [yes, no], { others: [{ ...yes, key: 'WO-1' }] }],
+  ]
+  for (const [what, others, second] of refused) {
+    const { state, reason, compared } = await answer(others, second)
+    assert.deepEqual([state, reason, compared], ['failed', 'report_unreadable', null], what)
+  }
+  const { state, compared } = await answer([no, yes])
+  const at = s.platform.clock.now().toISOString()
+  assert.deepEqual([state, compared?.[0]?.others, compared?.[1]?.others], ['done', [{ ...no, at }, { ...yes, at }], undefined])
+})
+
+test('a computer that can’t compare pairs is never handed one', async () => {
+  const s = await bench()
+  const run = await s.ask(compare([{ ...result(1), with: ['WO-2'] }, result(2)]))
+  assert.deepEqual(await s.poll(oneBefore(PAIRS_FROM)), [])
+  assert.deepEqual((await s.poll(PAIRS_FROM)).map(one => one.id), [run.id])
 })

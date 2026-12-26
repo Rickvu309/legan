@@ -10,6 +10,8 @@ export const TESTS_FROM = '0.2.148'
 
 export const COMPARES_FROM = '0.2.149'
 
+export const PAIRS_FROM = '0.2.155'
+
 const DEFAULT_SITE = 'https://legan.app'
 export const MARKS_FROM = '0.2.41'
 export const HUB_JOBS_FROM = '0.2.82'

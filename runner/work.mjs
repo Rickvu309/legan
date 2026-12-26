@@ -61,7 +61,9 @@ export function invalidJob(job) {
     return typeof job.repository === 'string' && job.online === true && (forAttempt || forTry) ? null : 'This computer’s Legan runner doesn’t know this kind of check. It updates itself when it is idle, so try again later.'
   }
   if (job.action === 'compare') {
-    const isAsked = one => KEY.test(one?.key) && Number.isInteger(one.attempt) && one.attempt > 0 && HASH.test(one.commit)
+    const isOther = (key, one) => key !== one.key && job.results.some(other => other?.key === key)
+    const namesOthers = one => one.with === undefined || (Array.isArray(one.with) && one.with.length < MAX_COMPARED && one.with.every(key => isOther(key, one)))
+    const isAsked = one => KEY.test(one?.key) && Number.isInteger(one.attempt) && one.attempt > 0 && HASH.test(one.commit) && namesOthers(one)
     const sound = typeof job.repository === 'string' && Array.isArray(job.results) && job.results.length > 0 && job.results.length <= MAX_COMPARED && job.results.every(isAsked)
     return sound ? null : 'The comparison names something the runner cannot use.'
   }

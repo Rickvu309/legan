@@ -54,6 +54,19 @@ test('the results that wait are compared with what reached the default branch si
   assert.deepEqual(b.backend.events(task.id).map(event => event.type), ['done'])
 })
 
+test('results are compared with each other, also when the default branch can’t be read, and a commit that is gone is said for its pairs', UNIX, async t => {
+  const b = await comparing(t, { compareFetchMs: 300 })
+  const [one, two, three] = [await b.built(1, change('src/sum.js', 'ours\n')), await b.built(2, change('src/sum.js', 'theirs\n')), await b.built(3, change('src/other.js', 'x\n'))]
+  const gone = { ...three, key: 'WO-4', commit: 'd'.repeat(40) }
+  const pairs = [[{ key: 'WO-2', answer: 'no', files: ['src/sum.js'] }, { key: 'WO-3', answer: 'yes' }, { key: 'WO-4', answer: 'unknown', why: 'gone' }], undefined, [{ key: 'WO-2', answer: 'yes' }], [{ key: 'WO-2', answer: 'unknown', why: 'gone' }]]
+  const results = [{ ...one, with: ['WO-2', 'WO-3', 'WO-4'] }, two, { ...three, with: ['WO-2'] }, { ...gone, with: ['WO-2'] }]
+  b.ran.length = 0
+  const others = async () => (await b.last(b.ask(results))).compared.results.map(found => found.others)
+  assert.deepEqual(await others(), pairs)
+  run(b.folder, 'config', 'remote.origin.uploadpack', 'exec sleep 5; :')
+  assert.deepEqual([await others(), b.ran], [pairs, []])
+})
+
 test('a commit that Legan did not build here is said to be gone, and the others still get their answer', UNIX, async t => {
   const b = await comparing(t)
   const mine = await b.built(1, change('src/other.js', 'x\n'))
@@ -108,9 +121,17 @@ test('a default branch that can’t be read is said for each result', UNIX, asyn
 test('a comparison that names something else than results is refused, and so is a repository Legan may not build in', UNIX, async t => {
   const b = await comparing(t)
   const sound = { order: 'wo1', key: 'WO-1', attempt: 1, commit: b.first }
-  const refused = [[], [{ ...sound, commit: 'main' }], [{ ...sound, commit: '--upload-pack=x' }], [{ ...sound, key: '../x' }], [{ ...sound, attempt: 0 }], [null], Array.from({ length: 21 }, () => sound), 'WO-1']
+  const refused = [[], [{ ...sound, commit: 'main' }], [{ ...sound, commit: '--upload-pack=x' }], [{ ...sound, key: '../x' }], [{ ...sound, attempt: 0 }], [{ ...sound, with: ['WO-1'] }], [{ ...sound, with: ['WO-2'] }], [{ ...sound, with: 'WO-1' }], [null], Array.from({ length: 21 }, () => sound), 'WO-1']
   for (const results of refused) assert.equal((await b.last(b.ask(results))).type, 'failed', JSON.stringify(results))
   assert.equal((await b.last(b.ask([sound], { repository: 'git.example.com/acme/other' }))).reason, 'repo_missing')
+})
+
+test('190 pairs with long names fit one report', () => {
+  const others = n => Array.from({ length: n }, (_, i) => ({ key: `WO-${i}`, answer: 'no', files: Array.from({ length: 5 }, (_file, f) => `${f}`.padEnd(100, '漢')) }))
+  const fits = { branch: 'main', commit: 'b'.repeat(40), answer: 'no', files: Array.from({ length: 50 }, (_, f) => `${f}`.padEnd(300, '漢')) }
+  const sent = sendable(Array.from({ length: 20 }, (_, n) => ({ key: `WO-${n}`, attempt: 1, commit: 'a'.repeat(40), fits, ...(n && { others: others(n) }) })))
+  assert.ok(Buffer.byteLength(JSON.stringify(sent)) <= 200_000)
+  for (const pair of sent.flatMap(one => one.others ?? [])) assert.deepEqual([pair.files.length > 0, pair.files.length + (pair.more ?? 0)], [true, 5])
 })
 
 test('an answer with more long names than one report holds names fewer files and counts the others', () => {

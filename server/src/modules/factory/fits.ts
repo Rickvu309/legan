@@ -1,4 +1,4 @@
-import type { FitsWait, OrderFits, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
+import type { FitsWait, OrderFits, OtherFits, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 import type { Factory } from './context.ts'
 
@@ -13,6 +13,8 @@ type Merged = Pick<WorkDelivery, 'pullRequest'> | null | undefined
 const isMerged = (delivery: Merged): boolean => delivery?.pullRequest?.state === 'merged'
 
 export const staysOpen = (stage: WorkOrderStage, delivery: Merged): boolean => OPEN.has(stage) && !isMerged(delivery)
+
+export const startsToWait = (before: WorkOrderStage, after: WorkOrderStage, delivery: Merged): boolean => !OPEN.has(before) && staysOpen(after, delivery)
 
 export async function openResults({ records }: Pick<Stores, 'records'>, tx: Tx, accountId: AccountId, repository: string): Promise<OpenResult[]> {
   const orders = (await records.list(accountId, 'workOrders', { tx, fields: ['key', 'stage', 'archivedAt', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'fits'] })).flatMap(({ id, data }) => {
@@ -47,18 +49,34 @@ export async function keepFits({ store }: Pick<Stores, 'store'>, tx: Tx, account
 
 export const ownFits = ({ attempt, head, fits }: OpenResult): OrderFits => (fits?.attempt === attempt && fits.head === head ? fits : { attempt, head, main: null })
 
+export const pairWith = (one: OpenResult, other: OpenResult): OtherFits | null =>
+  ownFits(one).others?.find(({ order, attempt, head }) => order === other.order && attempt === other.attempt && head === other.head) ?? null
+
+export const lacksPair = (one: OpenResult, other: OpenResult): boolean =>
+  [pairWith(one, other), pairWith(other, one)].some(found => !found || found.answer === 'unknown')
+
 export async function sayWait(stores: Pick<Stores, 'store'>, tx: Tx, accountId: AccountId, results: readonly OpenResult[], why: FitsWait): Promise<void> {
   for (const one of results) {
     const fits = ownFits(one)
-    if (fits.old && fits.old.why !== why) await keepFits(stores, tx, accountId, one.order, { ...fits, old: { ...fits.old, why } })
+    if (fits.wait !== why || (fits.old && fits.old.why !== why)) await keepFits(stores, tx, accountId, one.order, { ...fits, wait: why, ...(fits.old && { old: { ...fits.old, why } }) })
   }
 }
+
+export const askForPairs = ({ clock }: Pick<Factory['platform'], 'clock'>, tx: Tx, accountId: AccountId, { repository, target }: Pick<WorkAttempt, 'repository' | 'target'>): Promise<unknown> =>
+  tx.query(
+    `insert into factory_compares (account_id, repository, machine, due_at) values ($1, $2, $3, $4)
+     on conflict (account_id, repository, machine) do update set misses = 0, due_at = excluded.due_at`,
+    [accountId, repository, target.machine, clock.now()],
+  )
 
 export async function askToCompare(stores: Stores, tx: Tx, accountId: AccountId, before: Merged, { order, repository, pullRequest }: Pick<WorkDelivery, 'order' | 'repository' | 'pullRequest'>): Promise<void> {
   if (isMerged(before) || !isMerged({ pullRequest })) return
   const now = stores.platform.clock.now()
   const open = (await openResults(stores, tx, accountId, repository)).filter(one => one.order !== order)
-  for (const one of open) await keepFits(stores, tx, accountId, one.order, { ...ownFits(one), old: { since: now.toISOString(), merged: order } })
+  for (const one of open) {
+    const { wait: _wait, ...fits } = ownFits(one)
+    await keepFits(stores, tx, accountId, one.order, { ...fits, old: { since: now.toISOString(), merged: order } })
+  }
   for (const machine of new Set(open.map(one => one.machine))) {
     await tx.query(
       `insert into factory_compares (account_id, repository, machine, due_at, merges) values ($1, $2, $3, $4, 1)

@@ -175,13 +175,19 @@ export type WorkFits = { branch: string } & (
   | { answer: 'unknown'; why: FitsUnknown; commit?: string; at?: string }
 )
 
-export type AskedResult = { order: string; key: string; attempt: number; commit: string }
+export type AskedResult = { order: string; key: string; attempt: number; commit: string; with?: string[] }
 
-export type ComparedResult = AskedResult & { fits: WorkFits }
+export type PairFits = { answer: 'yes' } | { answer: 'no'; files: string[]; more?: number } | { answer: 'unknown'; why: FitsUnknown }
+
+export type ComparedPair = PairFits & { key: string; at: string }
+
+export type OtherFits = PairFits & { order: string; attempt: string; head: string; at: string }
+
+export type ComparedResult = AskedResult & { fits: WorkFits; others?: ComparedPair[] }
 
 export type FitsWait = 'runner_outdated' | 'machine_revoked' | 'too_many' | 'branch_moved' | 'not_fetched' | 'failed'
 
-export type OrderFits = { attempt: string; head: string; main: WorkFits | null; old?: { since: string; merged: string; why?: FitsWait } }
+export type OrderFits = { attempt: string; head: string; main: WorkFits | null; old?: { since: string; merged: string; why?: FitsWait }; others?: OtherFits[]; wait?: FitsWait }
 
 export type ChangedFile = {
   path: string
