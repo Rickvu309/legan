@@ -35,7 +35,7 @@ async function bench() {
   }
   const post = async (path: string, body: object, as = headers) => {
     const res = await s.request('POST', path, { headers: as, body })
-    const said = (await res.json()) as { run?: { id: string; state: string }; error?: { code: string; message: string } }
+    const said = (await res.json()) as { run?: { id: string; state: string; sources: string[] }; error?: { code: string; message: string } }
     return { status: res.status, run: said.run, refused: [res.status, said.error && { code: said.error.code, message: said.error.message }] }
   }
   const send = (body: object, as = headers) => post('/api/runs', { requestId: randomUUID(), sessionId: `ses-${randomUUID()}`, message: 'Go', ...body }, as)
@@ -566,4 +566,45 @@ for (const [what, about, closes, outcome] of [
   }
   assert.deepEqual(outcomes[0], outcomes[1])
   assert.deepEqual(outcomes[0], outcome === 'refused' ? { refused: what.includes('deleted') ? GONE : REFUSED, files: null, secret: null } : { refused: null, files: ['inputs/lease.txt'], secret: false })
+})
+
+test('documents and issues sent with an answer are read by the same rule as with any other message', async () => {
+  const s = await bench()
+  const other = await testSignIn(s.app, s.platform, 'binh@khachhang.vn')
+  await s.put('documents', 'theirs', { title: 'Their plan', body: [{ id: 'b1', type: 'p', text: 'Their words' }] }, other.accountId)
+  await s.put('issues', 'GONE', { title: 'Old', description: 'Gone words' })
+  await s.remove('GONE')
+  const waits = async (sessionId: string) => {
+    await s.send({ sessionId, message: 'Write it' })
+    const asked = await s.claimed()
+    await s.ends(asked, { type: 'question', text: 'Which year?' })
+    return asked
+  }
+  let n = 0
+  const heard = async (sources: string[]) => {
+    const at = ++n
+    const told = []
+    for (const way of ['answer', 'message']) {
+      const sessionId = `ses-${way}-${at}`
+      const asked = await waits(sessionId)
+      const { status, refused, run } = way === 'answer' ? await s.post(`/api/runs/${asked.id}/answer`, { requestId: randomUUID(), text: '2025', sources }) : await s.send({ sessionId, message: '2025', sources })
+      const spec = await s.claimed()
+      await s.ends(spec, { type: 'done', text: 'Ready.', files: [] })
+      told.push({ status, refused, sources: run?.sources, prompt: spec.prompt })
+    }
+    assert.deepEqual(told[0], told[1], sources.join())
+    return told[0]!
+  }
+  const open = await heard(['OPEN'])
+  assert.deepEqual([open.status, open.sources], [200, ['OPEN']])
+  assert.match(open.prompt, /Open words/)
+  const shut = await heard(['SHUT'])
+  assert.match(shut.prompt, /One linked work item is private and was left out\./)
+  assert.doesNotMatch(shut.prompt, /Salary|Secret/)
+  const none = await heard(['no-such-id'])
+  for (const id of ['theirs', 'GONE']) {
+    const { status, prompt } = await heard([id])
+    assert.deepEqual([status, prompt], [none.status, none.prompt])
+    assert.doesNotMatch(prompt, /Their|Gone words/)
+  }
 })

@@ -3,10 +3,11 @@ import { readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
 import { getState, update } from '../../lib/store.ts'
 import { saveDraft } from '../../lib/drafts.ts'
-import { runAfter } from './saveBeforeRun.ts'
 import { quotedFrom } from './followUpInput.ts'
 import { extrasOf, keepExtras } from './keptExtras.ts'
-import { discardReply, editReply, haltReply, keptReplies, keyOf, meetsNewQuestion, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, unsentReply, whyRefused, withReply } from './replies.ts'
+import { filesKey, savedFiles } from './keptUploads.ts'
+import { runAfter } from './saveBeforeRun.ts'
+import { discardReply, editReply, haltReply, keptReplies, keyOf, meetsNewQuestion, needsEdit, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, unsentReply, whyRefused, withReply } from './replies.ts'
 
 const ID = 'ses_reply'
 const KEY = replyDraftKey(ID)
@@ -444,6 +445,21 @@ test('a reply that is sent clears no other one that was kept meanwhile', async (
   answer!({})
   await done
   assert.deepEqual(kept(), [['req_c2', 'Second']])
+})
+
+test('an answer that may only be text goes back into the box with its files and sources, also over a reload', async () => {
+  for (const code of ['build_takes_no_files', 'build_takes_no_sources', 'chat_takes_no_files']) {
+    reset('')
+    await sendReply(ID, { requestId: 'r1', text: 'In the file', with: { answers: 'run_1', files: [{ fileId: 'f1', name: 'zones.txt' }], sources: ['doc-1'] } }, failing(Object.assign(new Error('Write the answer as text.'), { status: 422, code })))
+    assert.equal(needsEdit(session(), unsentReply(ID, 'r1')), true)
+    assert.equal(unsentReply(ID, 'r1')?.note, 'Write the answer as text.')
+    reload()
+    assert.equal(unsentReply(ID, 'r1')?.reason, 'text')
+    assert.equal(needsEdit(session(), unsentReply(ID, 'r1')), true)
+    editReply(ID, 'r1')
+    assert.deepEqual([draft(), extrasOf(KEY).sources, savedFiles(getState().composerDrafts[filesKey(KEY)] ?? '').map(file => [file.fileId, file.name])], ['In the file', ['doc-1'], [['f1', 'zones.txt']]])
+    assert.deepEqual(kept(), [])
+  }
 })
 
 test('a message written before Legan asked something is edited, never sent as the answer', () => {

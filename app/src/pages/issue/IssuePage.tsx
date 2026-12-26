@@ -18,7 +18,7 @@ import { listOf } from './issueNav.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { agentDocument, canAssign, linkedDocument } from '../assist/access.ts'
-import { AccountLine, COMPUTER_LINK, buildInputs, canStartWork, canUseTools, markSeen, pickFor, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
+import { AccountLine, COMPUTER_LINK, buildInputs, canStartWork, canUseTools, isBusy, markSeen, pickFor, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
 import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.ts'
 import { isLive, isUnread, latestRun } from '../../lib/agent/agentSession.ts'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime } from '../assist/SessionView.tsx'
@@ -573,13 +573,16 @@ function TeamCrumb({ icon, color, name, nameRef }: { icon: string; color: string
   )
 }
 
+function filesOf(attach: readonly ActivityAttachment[] | undefined) {
+  if (available('localFiles')) return (attach ?? []).map(f => (typeof f === 'object' ? f?.name : f)).filter(name => !!name)
+  return (attach ?? []).flatMap(f => (typeof f === 'object' && f?.fileId ? [{ fileId: f.fileId, name: f.name }] : []))
+}
+
 function sendToLegan(issueId: string, c: FeedItem): void | Toasted {
   const session = sessionOfIssue(getState(), issueId)
-  if (session && isLive(latestRun(session))) return toast('Legan is still working. Send this when it finishes, or stop it.')
+  if (session && isBusy(session)) return toast('Legan is still working. Send this when it finishes, or stop it.')
   if (!canStartWork()) return
-  const attach = (c.attach || []).filter((f): f is Exclude<ActivityAttachment, string> => typeof f === 'object' && !!f?.fileId)
-  const files = available('localRunner') ? attach.map(f => f.name) : attach.map(f => ({ fileId: f.fileId }))
-  if (!startWork({ issue: issueId, prompt: c.text, files, sources: workSources(getState(), issueId) })) return toast('Legan doesn’t have access here')
+  if (!startWork({ issue: issueId, prompt: c.text, files: filesOf(c.attach), sources: workSources(getState(), issueId) })) return toast('Legan doesn’t have access here')
   saveFeed(issueId, f => f.map(a => a.id === c.id ? { ...a, unsent: null } : a))
 }
 
@@ -654,8 +657,8 @@ function Activity({ issue, feed: saved, subscribed, onSub }: ActivityProps) {
     if (!/@legan\b/i.test(t)) return
     const ask = t.replace(/@legan\b/gi, '').replace(/\s+/g, ' ').trim() || t
     const session = sessionOfIssue(getState(), id)
-    if (session && isLive(latestRun(session))) return toast('Legan is still working. Ask again when it finishes, or stop it.')
-    if (canStartWork() && !startWork({ issue: id, prompt: ask, sources: workSources(getState(), id) })) toast('Legan doesn’t have access here')
+    if (session && isBusy(session)) return toast('Legan is still working. Ask again when it finishes, or stop it.')
+    if (canStartWork() && !startWork({ issue: id, prompt: ask, files: filesOf(files.value), sources: workSources(getState(), id) })) toast('Legan doesn’t have access here')
   }
   const sessions = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
   const threads = threadSessions(feed)

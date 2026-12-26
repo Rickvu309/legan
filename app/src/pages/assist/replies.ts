@@ -46,7 +46,7 @@ export const replyDraftKey = (id: string): DraftKey => `session:${id}`
 const unsentKey = (id: string): DraftKey => `session:${id}:unsent`
 const olderKey = (id: string, requestId: string): DraftKey => `session:${id}:kept-${requestId}:unsent`
 
-export const REPLY_REASON = { offline: 'You’re offline.', problem: 'Legan had a problem.', stopped: 'You stopped it.', unsure: 'Legan may already have this. If so, it’s stopped as soon as it shows up.' }
+export const REPLY_REASON = { offline: 'You’re offline.', problem: 'Legan had a problem.', stopped: 'You stopped it.', unsure: 'Legan may already have this. If so, it’s stopped as soon as it shows up.', text: 'Only text can be sent here. Remove what you added, then send it again.' }
 
 const REFUSED = { stopped: 'This work was stopped, so Legan didn’t start it again.', past: 'Legan is no longer waiting for this answer.' }
 
@@ -66,6 +66,8 @@ export function meetsNewQuestion({ runs }: Runs, reply: Reply | null): boolean {
   const meant = meantFor(reply)
   return meant ? last.id !== meant : !!last.startedAt && Date.parse(last.startedAt) > Date.parse(reply.at)
 }
+
+export const needsEdit = (session: Runs, reply: Reply | null): boolean => reply?.reason === 'text' || meetsNewQuestion(session, reply)
 
 const calls = new Map<string, ReplyCall>()
 
@@ -90,7 +92,7 @@ const setReply = (id: string, fn: (reply: Reply | undefined) => Reply | null | u
 
 const draftOf = (id: string): string => getState().composerDrafts?.[replyDraftKey(id)] ?? ''
 
-const keptReason = ({ reason }: Pick<Reply, 'reason'>): string | null => (reason === 'stopped' || reason === 'unsure' || reason === 'refused' ? reason : null)
+const keptReason = ({ reason }: Pick<Reply, 'reason'>): string | null => (reason === 'stopped' || reason === 'unsure' || reason === 'refused' || reason === 'text' ? reason : null)
 
 const toKeep = (reply: Reply): string => JSON.stringify({ requestId: reply.requestId, text: reply.text, quote: reply.quote ?? null, at: reply.at, with: reply.with, reason: keptReason(reply) })
 
@@ -175,7 +177,9 @@ function dropQuote(id: string, quote: Quote | null | undefined): void {
   if (sameQuote(quote, extrasOf(replyDraftKey(id)).quote)) keepExtras(replyDraftKey(id), { quote: null })
 }
 
-const SAYS_WHY: ReadonlySet<string> = new Set(['document_unsaved', 'file_not_found', 'factory_off', 'issue_private', 'document_over_limit', 'session_busy'])
+const TEXT_ONLY: ReadonlySet<string> = new Set(['build_takes_no_files', 'build_takes_no_sources', 'chat_takes_no_files'])
+
+const SAYS_WHY: ReadonlySet<string> = new Set([...TEXT_ONLY, 'document_unsaved', 'file_not_found', 'factory_off', 'issue_private', 'document_over_limit', 'session_busy'])
 
 function attempt(id: string, { requestId, text, quote = null, with: carried }: Asked, instead?: string): Promise<boolean> {
   const call = calls.get(requestId)
@@ -209,7 +213,7 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
       if (unsure) addStop(id, requestId)
       const refused = !stopped && error?.code === 'not_waiting'
       if (refused) calls.delete(requestId)
-      const reason = unsure ? 'unsure' : stopped ? 'stopped' : refused ? 'refused' : offline() || error?.network ? 'offline' : 'problem'
+      const reason = unsure ? 'unsure' : stopped ? 'stopped' : refused ? 'refused' : !stopped && TEXT_ONLY.has(error?.code ?? '') ? 'text' : offline() || error?.network ? 'offline' : 'problem'
       const note = !stopped && error && SAYS_WHY.has(error.code ?? '') ? error.message : null
       mine(p => ({ ...p, state: 'failed', reason, note }))
       if (getState().pendingReplies?.[id]?.requestId === requestId) {

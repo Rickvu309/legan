@@ -192,6 +192,31 @@ test('records of another project or another person can’t be read, changed or l
   assert.deepEqual(text((await t.readRequirement()).body), ['Nhắc khách hàng trước hạn nộp hồ sơ.'])
 })
 
+test('a record mentioned in an answer reaches the work as one mentioned in a message does, and one of another project or person is left out', async () => {
+  const t = await setupAgent()
+  await t.sync(t.person, { mutationId: 'project-two', collection: 'projects', id: 'two', op: 'put', data: { id: 'two', name: 'Two' } })
+  const near = await t.newRequirement(t.person, { requestId: 'near', title: 'Holiday calendar', body: [{ id: 'b1', type: 'p', text: 'Skip public holidays.' }] })
+  const far = await t.newRequirement(t.person, { requestId: 'far', project: 'two', title: 'Secret plan' })
+  const theirs = await t.newRequirement(await t.someone('binh@example.com'), { title: 'Not yours' })
+  const prompts = []
+  for (const way of ['answer', 'message']) {
+    const asked = await t.start({ sessionId: way })
+    assert.equal(await t.desk.report(asked, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }, { seq: 2, type: 'question', text: 'Which days?' }]), 200)
+    const said = { requestId: `said-${way}`, sources: [near.id, far.id, theirs.id] }
+    const sent = await t.call(t.person, 'POST', way === 'answer' ? `/runs/${asked.id}/answer` : '/runs', way === 'answer' ? { ...said, text: 'See the calendar' } : { ...said, sessionId: way, message: 'See the calendar', agent: 'claude', model: 'haiku', machineId: t.desk.machineId, projectId: 'portal', factory: { record: t.requirementId } })
+    assert.equal(sent.status, 200)
+    const [spec] = await t.desk.claim([], CLOSES)
+    assert.ok(spec)
+    assert.equal(await t.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', model: 'haiku' }, { seq: 2, type: 'done', text: 'Ready.', files: [] }]), 200)
+    prompts.push(spec.prompt)
+  }
+  const [answered = '', messaged] = prompts
+  assert.equal(answered, messaged)
+  assert.match(answered, new RegExp(`The person mentioned this record\\.\\n<record key="${near.key}" kind="requirement" title="Holiday calendar"[^>]*>[^<]*Skip public holidays\\.[^<]*</record>`))
+  assert.equal(answered.match(/Skip public holidays/g)?.length, 1)
+  assert.doesNotMatch(answered, /Secret plan|Not yours/)
+})
+
 test('a suggested work order can’t wait for one in another project', async () => {
   const t = await setupAgent()
   await t.sync(t.person, { mutationId: 'project-two', collection: 'projects', id: 'two', op: 'put', data: { id: 'two', name: 'Two' } })
