@@ -197,6 +197,32 @@ test('without the switch every build starts and stops by itself, and nothing is 
   assert.equal(await s.openHolds(), 0)
 })
 
+test('only the person whose builds wait can select Go on', async () => {
+  const s = await holding()
+  const { rest } = await s.limited(3)
+  const { id } = (await s.holdOf(rest[0]!))!
+  const other = await s.someone('binh@example.com', 'site')
+  assert.equal((await s.post(`/factory/holds/${id}/go-on`, {}, other)).status, 404)
+  assert.deepEqual([await s.openHolds(), await s.waits(rest), await s.claim()], [1, ['go_on', 'go_on'], []])
+})
+
+test('with an empty switch the holds are looked at once after the start, and never again', async () => {
+  const s = await holding({ on: false })
+  const { db } = s.platform
+  const { query, tx } = db
+  let asked = 0
+  const count = (sql: string) => { if (sql.includes('factory_holds')) asked++ }
+  db.query = (sql, params) => (count(sql), query.call(db, sql, params)) as never
+  db.tx = run => tx.call(db, inner => run({ ...inner, query: (sql, params) => (count(sql), inner.query(sql, params)) })) as never
+  await s.look()
+  assert.equal(asked, 1)
+  const { rest } = await s.limited(3, s.inMs(HOUR))
+  await s.look()
+  assert.deepEqual(ordersOf(await s.claim()), rest.slice(0, 1))
+  Object.assign(db, { query, tx })
+  assert.equal(asked, 1)
+})
+
 test('a hold ends when the switch is taken out, and holds nothing when it is put back', async () => {
   const s = await holding()
   const { rest } = await s.limited(3, s.inMs(HOUR))
