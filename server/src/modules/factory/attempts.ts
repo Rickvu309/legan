@@ -12,10 +12,11 @@ import type { Factory, Lane } from './context.ts'
 import { firstPart } from './firstPart.ts'
 import { publicTitle } from './githubText.ts'
 import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedback.ts'
+import { createJoined } from './joined.ts'
 import { unmergedOf, waitsText } from './line.ts'
 import { bodiesOf, buildPrompt, tooLong, type Earlier } from './prompt.ts'
 import { idIn } from './store.ts'
-import { requireOn } from './switch.ts'
+import { createSwitch, requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
 
 const MAX_ANSWER_REQUEST = 1_000_000
@@ -70,6 +71,7 @@ export type Starts = {
 }
 
 const CHANGED = 'work_order_changed'
+export const TRY_AGAIN: ReadonlySet<string> = new Set([CHANGED, 'document_not_ready'])
 
 const refusalOf = (error: unknown): HttpError => {
   if (error instanceof HttpError) return error
@@ -116,6 +118,8 @@ export function createStarts({ platform, records, files, documents, machines, ru
 
   const write = async (accountId: AccountId, id: string, anyway: boolean): Promise<Prepared['written']> => {
     const inputs = await platform.db.tx(async tx => {
+      await requireOn(createSwitch(records), tx, accountId)
+      await requireOn(buildGate, tx, accountId)
       const found = await orders.startAttempt(tx, accountId, id)
       return anyway || !(await unmergedOf({ records, store }, tx, accountId, found.order)).length ? found : null
     }).catch((error: unknown) => refusalOf(error) && null)
@@ -180,6 +184,8 @@ export function createStarts({ platform, records, files, documents, machines, ru
 }
 
 export function createAttempts({ requireAccount, platform, records, runs, store, orders, attempts, starts }: Factory): Lane {
+  const joined = createJoined()
+
   const follow = async (tx: Tx, accountId: AccountId, order: string, n: number): Promise<RunView | null> => {
     const { canceledAt } = await orders.lock(tx, accountId, order)
     const attempt = await factIn(records, tx, accountId, 'workAttempts', attemptId(order, n))
@@ -204,15 +210,16 @@ export function createAttempts({ requireAccount, platform, records, runs, store,
         const accountId = await requireAccount(c)
         const id = idIn(c)
         const input = startBody.parse(await c.req.json())
+        const key = `attempt:${id}:${input.requestId}`
         const begin = async () => {
           const prepared = await starts.prepare(accountId, id, input)
-          return store.once(accountId, `attempt:${id}:${input.requestId}`, tx => starts.start(tx, accountId, id, input, prepared))
+          return store.once(accountId, key, tx => starts.start(tx, accountId, id, input, prepared))
         }
         return c.json({
-          attempt: await begin().catch((error: unknown) => {
+          attempt: await joined(accountId, key, () => begin().catch((error: unknown) => {
             if (error instanceof HttpError && error.code === CHANGED) return begin()
             throw error
-          }),
+          })),
         })
       })
       app.get('/factory/attempts/:id', async c => {

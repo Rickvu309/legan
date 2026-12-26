@@ -3,19 +3,30 @@ import { test } from 'node:test'
 import { setImmediate, setTimeout as sleep } from 'node:timers/promises'
 import { createTurns, type TurnOptions } from './turns.ts'
 
+const END = { timeout: 10_000 }
+const MOST_LOOKS = 100_000
+
+function endingTurns<Name extends string>(limits: Parameters<typeof createTurns<Name>>[0]) {
+  let looks = 0
+  return createTurns<Name>(() => {
+    if (++looks > MOST_LOOKS) throw new Error('The lines never end.')
+    return limits()
+  })
+}
+
 type Line = 'results' | 'starts' | 'downloads' | 'background'
 type Options = Partial<TurnOptions<Line>>
 
 function turnsOf(waiting = 50) {
   const each = { waiting, waitingEach: 5, waitMs: 5_000 }
-  const turns = createTurns<Line>(() => ({ atOnce: 2, lines: { results: { waiting }, starts: { ...each, othersFirst: 2 }, downloads: { ...each, othersFirst: 4 }, background: { atOnce: 1 } } }))
+  const turns = endingTurns<Line>(() => ({ atOnce: 2, lines: { results: { waiting }, starts: { ...each, othersFirst: 2 }, downloads: { ...each, othersFirst: 4 }, background: { atOnce: 1 } } }))
   return <T>(work: () => Promise<T>, options: Options = {}) => turns(work, { line: 'downloads', account: 'a', ...options })
 }
 
 const why = (work: Promise<unknown>) => work.then(() => 'done', (error: Error) => error.message)
 const soon = (ms: number) => performance.now() + ms
 
-test('results come first, then starts, then downloads, each in the order it came, and work in the background goes last, one at a time', async () => {
+test('results come first, then starts, then downloads, each in the order it came, and work in the background goes last, one at a time', END, async () => {
   const turns = turnsOf()
   const order: string[] = []
   const gates = new Map<string, () => void>()
@@ -68,13 +79,14 @@ async function whileNeverEmpty(endless: Line[], work: (step: (times: number) => 
   }
   await work(step, add)
   isOver = true
-  while (running.length > 0) await step(1)
+  for (let left = 1_000; left > 0 && running.length > 0; left--) await step(1)
+  assert.equal(running.length, 0)
   assert.ok((await Promise.all(all)).every(each => each === 'done'))
 }
 
 const mostBetween = (order: string[], line: Line) => Math.max(...order.join(' ').split(line).map(between => between.split(' ').filter(Boolean).length))
 
-test('while results never stop, a download goes after four others and a start after two', async () => {
+test('while results never stop, a download goes after four others and a start after two', END, async () => {
   await whileNeverEmpty(['results', 'downloads'], async step => {
     assert.deepEqual(await step(10), ['results', 'results', 'results', 'results', 'downloads', 'results', 'results', 'results', 'results', 'downloads'])
   })
@@ -83,7 +95,7 @@ test('while results never stop, a download goes after four others and a start af
   })
 })
 
-test('while results, starts and downloads never stop, each line keeps its share', async () => {
+test('while results, starts and downloads never stop, each line keeps its share', END, async () => {
   await whileNeverEmpty(['results', 'starts', 'downloads'], async step => {
     const order = await step(200)
     assert.equal(mostBetween(order, 'downloads'), 4)
@@ -93,7 +105,7 @@ test('while results, starts and downloads never stop, each line keeps its share'
   })
 })
 
-test('turns are counted only while a download waits', async () => {
+test('turns are counted only while a download waits', END, async () => {
   await whileNeverEmpty(['results'], async (step, add) => {
     await step(9)
     const page = new AbortController()
@@ -108,7 +120,7 @@ test('turns are counted only while a download waits', async () => {
   })
 })
 
-test('one account holds a few places in a line, others still get theirs, and a place is free again when its wait ends', async () => {
+test('one account holds a few places in a line, others still get theirs, and a place is free again when its wait ends', END, async () => {
   const turns = turnsOf()
   for (const line of ['downloads', 'starts'] as const) {
     const gate = Promise.withResolvers<void>()
@@ -137,7 +149,7 @@ test('one account holds a few places in a line, others still get theirs, and a p
   }
 })
 
-test('work that waited its time, finds the line full, came after its time or has no reader left is turned away', async () => {
+test('work that waited its time, finds the line full, came after its time or has no reader left is turned away', END, async () => {
   const turns = turnsOf(2)
   const gate = Promise.withResolvers<void>()
   const held = [turns(() => gate.promise), turns(() => gate.promise)]
@@ -153,8 +165,8 @@ test('work that waited its time, finds the line full, came after its time or has
   assert.equal(await why(turns(async () => null, { until: soon(0) })), 'done')
 })
 
-test('one account with many entries does not hold up another, and each account keeps its order', async () => {
-  const turns = createTurns(() => ({ atOnce: 1, lines: { files: {} } }))
+test('one account with many entries does not hold up another, and each account keeps its order', END, async () => {
+  const turns = endingTurns(() => ({ atOnce: 1, lines: { files: {} } }))
   const order: string[] = []
   const gate = Promise.withResolvers<void>()
   const enter = (account: string, n: number) => turns(async () => void order.push(`${account}${n}`), { line: 'files', account })
@@ -165,8 +177,8 @@ test('one account with many entries does not hold up another, and each account k
   assert.deepEqual(order.filter(each => each.startsWith('a')), Array.from({ length: 100 }, (_, n) => `a${n}`))
 })
 
-test('an account that comes back again and again gets one turn for each turn of the others', async () => {
-  const turns = createTurns(() => ({ atOnce: 2, lines: { files: {} } }))
+test('an account that comes back again and again gets one turn for each turn of the others', END, async () => {
+  const turns = endingTurns(() => ({ atOnce: 2, lines: { files: {} } }))
   const order: string[] = []
   const reader = async (account: string, times: number) => {
     for (let n = 0; n < times; n++) await turns(async () => {
@@ -178,8 +190,8 @@ test('an account that comes back again and again gets one turn for each turn of 
   assert.ok(order.lastIndexOf('b') < 25 && order.lastIndexOf('c') < 25, order.join(''))
 })
 
-test('a line that is full in itself does not stop the lines after it', async () => {
-  const turns = createTurns(() => ({ atOnce: 2, lines: { first: { atOnce: 1 }, second: {} } }))
+test('a line that is full in itself does not stop the lines after it', END, async () => {
+  const turns = endingTurns(() => ({ atOnce: 2, lines: { first: { atOnce: 1 }, second: {} } }))
   const gate = Promise.withResolvers<void>()
   const held = [1, 2].map(() => turns(() => gate.promise, { line: 'first', account: 'a' }))
   assert.equal(await turns(async () => 'done', { line: 'second', account: 'a' }), 'done')

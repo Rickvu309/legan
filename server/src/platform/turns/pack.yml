@@ -1,5 +1,5 @@
 metadata:
-  purpose: Work that has to wait stands in line, where accounts take turns and no line keeps another one waiting without end.
+  purpose: Work that has to wait stands in line, where accounts take turns. Lines go in their order, one with a share also gets turns while those before it never stop, and work in the background goes last.
 layer: server-platform
 dependencies: []
 public: [turns.ts]
