@@ -1,0 +1,140 @@
+import { createHash } from 'node:crypto'
+import { HttpError, type AccountId, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
+import type { FitsWait, WorkSpec } from '../../../../shared/index.ts'
+import type { RunView } from '../runs/index.ts'
+import type { Factory, Lane } from './context.ts'
+import { keepFits, openResults, ownFits, sayWait } from './fits.ts'
+import { createSwitch } from './switch.ts'
+
+const LOOK_EVERY_MS = 60_000
+const AGAIN_MS = 5 * 60_000
+const LONGEST_MS = 6 * 60 * 60_000
+const MOST_MISSES = 8
+const MOST_RESULTS = 20
+
+type Row = { account_id: AccountId; repository: string; machine: string; due_at: Date | null; merges: number; asked: number; run: RunId | null; misses: number }
+type Place = Pick<Row, 'repository' | 'machine'>
+type Computer = Awaited<ReturnType<Factory['machines']['list']>>[number]
+
+const LIVE: ReadonlySet<RunView['state']> = new Set(['queued', 'running', 'stopping'])
+
+const NOT_ITS_FAULT: ReadonlySet<string> = new Set(['machine_paused', 'machine_revoked', 'machine_offline', 'factory_off', 'build_not_open'])
+
+const idOf = ({ machine, repository }: Place): string => `fits-${createHash('sha256').update(JSON.stringify([machine, repository])).digest('hex').slice(0, 24)}`
+
+const rowOf = async (tx: Tx, accountId: AccountId, { repository, machine }: Place): Promise<Row | null> =>
+  (await tx.query<Row>('select * from factory_compares where account_id = $1 and repository = $2 and machine = $3 for update', [accountId, repository, machine])).rows[0] ?? null
+
+const keep = (tx: Tx, row: Row, change: Partial<Pick<Row, 'due_at' | 'asked' | 'run' | 'misses'>>) => {
+  const { due_at: due, asked, run, misses } = { ...row, ...change }
+  return tx.query('update factory_compares set due_at = $4, asked = $5, run = $6, misses = $7 where account_id = $1 and repository = $2 and machine = $3', [row.account_id, row.repository, row.machine, due, asked, run, misses])
+}
+
+export function createCompares(factory: Factory): Lane {
+  const { platform, records, machines, runs, store, buildGate } = factory
+  const { db, clock, config, log } = platform
+  const off = createSwitch(records)
+  const later = (ms: number): Date => new Date(clock.now().getTime() + ms)
+
+  const resultsOn = async (tx: Tx, { account_id: accountId, repository, machine }: Row) =>
+    (await openResults({ records }, tx, accountId, repository)).filter(one => one.machine === machine)
+
+  const ask = (accountId: AccountId, place: Place, computer: Computer | undefined) => db.tx(async tx => {
+    await store.lock(tx, accountId)
+    const row = await rowOf(tx, accountId, place)
+    if (!row?.due_at || row.due_at > clock.now() || row.run) return
+    if ((await off(tx, accountId)) || (await buildGate(tx, accountId))) return
+    const open = await resultsOn(tx, row)
+    if (!computer) {
+      await sayWait({ store }, tx, accountId, open, 'machine_revoked')
+      await keep(tx, row, { due_at: null })
+      return
+    }
+    const known = open.filter(one => !one.moved)
+    await sayWait({ store }, tx, accountId, open.filter(one => one.moved), 'branch_moved')
+    await sayWait({ store }, tx, accountId, known.slice(MOST_RESULTS), 'too_many')
+    const asked = known.slice(0, MOST_RESULTS)
+    if (!asked.length) {
+      await keep(tx, row, { due_at: null })
+      return
+    }
+    const work: WorkSpec = { action: 'compare', order: null, key: null, attempt: null, repository: row.repository, results: asked.map(({ order, key, n, head }) => ({ order, key, attempt: n, commit: head })), quiet: true }
+    if (machines.tooOldFor(computer, work, [], [])) {
+      await sayWait({ store }, tx, accountId, asked, 'runner_outdated')
+      await keep(tx, row, { due_at: later(AGAIN_MS) })
+      return
+    }
+    const id = idOf(row)
+    const run = await runs.start(accountId, { sessionId: id, requestId: `${id}:${row.merges}:${row.misses}:${clock.now().getTime()}`, message: 'Compare the open results', machineId: row.machine as MachineId, work }, { tx })
+    await keep(tx, row, { run: run.id, asked: row.merges, due_at: null })
+  })
+
+  const missed = async (tx: Tx, row: Row, why: FitsWait): Promise<void> => {
+    const misses = row.misses + 1
+    const again = misses <= MOST_MISSES
+    if (why !== 'failed' || !again) await sayWait({ store }, tx, row.account_id, await resultsOn(tx, row), again ? why : 'failed')
+    await keep(tx, row, { run: null, misses, due_at: row.due_at ?? (again ? later(Math.min(AGAIN_MS * 2 ** (misses - 1), LONGEST_MS)) : null) })
+  }
+
+  const settle = (accountId: AccountId, runId: RunId) => db.tx(async tx => {
+    await store.lock(tx, accountId)
+    const row = (await tx.query<Row>('select * from factory_compares where account_id = $1 and run = $2 for update', [accountId, runId])).rows[0]
+    if (!row) return
+    const run = await runs.get(accountId, runId, { tx })
+    if (run && LIVE.has(run.state)) return
+    if (run?.state === 'failed' && !NOT_ITS_FAULT.has(run.reason ?? '')) return missed(tx, row, 'failed')
+    if (run?.state !== 'done' || !run.compared) {
+      await keep(tx, row, { run: null, due_at: row.due_at ?? later(AGAIN_MS) })
+      return
+    }
+    const answers = new Map(run.compared.map(one => [one.order, one]))
+    if (run.compared.every(({ fits }) => fits.answer === 'unknown' && fits.why === 'not_fetched')) return missed(tx, row, 'not_fetched')
+    for (const one of await resultsOn(tx, row)) {
+      const answer = answers.get(one.order)
+      if (answer?.attempt !== one.n || answer.commit !== one.head) continue
+      const { attempt, head, old } = ownFits(one)
+      await keepFits({ store }, tx, accountId, one.order, { attempt, head, main: answer.fits, ...(old && row.merges > row.asked && { old }) })
+    }
+    await keep(tx, row, { run: null, misses: 0 })
+  })
+
+  const lookAt = async (accountId: AccountId, rows: readonly Row[]): Promise<void> => {
+    const computers = new Map((await machines.list(accountId)).map(one => [String(one.id), one]))
+    for (const row of rows) {
+      if (platform.shutdown.aborted) return
+      try {
+        if (row.run) {
+          await settle(accountId, row.run)
+          continue
+        }
+        const computer = computers.get(row.machine)
+        if (computer && (computer.status !== 'online' || computer.pausedAt)) continue
+        await ask(accountId, row, computer)
+      } catch (error) {
+        if (!(error instanceof HttpError)) log.warn('factory.compare_not_asked', { accountId, error })
+        await db.query('update factory_compares set due_at = $4 where account_id = $1 and repository = $2 and machine = $3 and run is null and due_at is not null', [accountId, row.repository, row.machine, later(AGAIN_MS)])
+      }
+    }
+  }
+
+  let looking = false
+  platform.every(LOOK_EVERY_MS, async () => {
+    if (looking || platform.shutdown.aborted) return
+    looking = true
+    try {
+      const { rows } = await db.query<Row>('select * from factory_compares where account_id = any($1) and (run is not null or due_at <= $2) order by due_at, repository, machine', [[...config.factoryBuilders], clock.now()])
+      for (const [accountId, due] of Map.groupBy(rows, row => row.account_id)) await lookAt(accountId, due)
+    } catch (error) {
+      log.warn('factory.compares_failed', { error })
+    } finally {
+      looking = false
+    }
+  })
+
+  return {
+    async changed(accountId, run) {
+      if (run.work?.action === 'compare' && !LIVE.has(run.state)) await settle(accountId, run.id)
+    },
+    routes() {},
+  }
+}

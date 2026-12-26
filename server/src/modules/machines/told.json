@@ -310,6 +310,21 @@
       "why": "whether the build conflicts with the default branch"
     }
   },
+  "../runs/work.ts comparedResult": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "key": "the key of its work order",
+      "attempt": "its attempt and its commit",
+      "commit": "its attempt and its commit",
+      "fits": "whether it conflicts with the default branch"
+    }
+  },
+  "../runs/work.ts compared": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "results": "For each build the key of its work order"
+    }
+  },
   "../runs/work.ts changedLists": {
     "page": "your-computer/what-runs-where",
     "says": {

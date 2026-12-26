@@ -11,6 +11,7 @@ const WHY: Record<FitsUnknown, (machine: string) => string> = {
   too_slow: () => 'Comparing took too long.',
   history: machine => `The history that the two share isn’t all on ${machine}.`,
   failed: () => 'Git gave no clear answer.',
+  gone: machine => `The commit of this build is no longer on ${machine}.`,
 }
 
 const NONE: never[] = []

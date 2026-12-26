@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { CheckedCommit, PullRequest, RanCase, RanTests, SaidByNumber, SaidPlace, TestPlanItem, WithoutChange, WorkCheck, WorkEvidence, WorkFits, WorkSpec } from '../../../../shared/index.ts'
+import type { AskedResult, CheckedCommit, ComparedResult, PullRequest, RanCase, RanTests, SaidByNumber, SaidPlace, TestPlanItem, WithoutChange, WorkCheck, WorkEvidence, WorkFits, WorkSpec } from '../../../../shared/index.ts'
 
 export type BuildSpec = Extract<WorkSpec, { action: 'build' }>
 
@@ -7,13 +7,13 @@ type TestSpec = Extract<WorkSpec, { action: 'test' }>
 
 export type AgentSpec = BuildSpec | TestSpec
 
-const WITH_AGENT: Record<WorkSpec['action'], boolean> = { build: true, deliver: false, checks: false, test: true }
+const WITH_AGENT: Record<WorkSpec['action'], boolean> = { build: true, deliver: false, checks: false, test: true, compare: false }
 
 export const AGENT_ACTIONS: readonly string[] = Object.entries(WITH_AGENT).filter(([, on]) => on).map(([action]) => action)
 
 export const hasAgent = (work: WorkSpec | null | undefined): work is AgentSpec => !!work && WITH_AGENT[work.action]
 
-export type WorkResult = { evidence: WorkEvidence } | { pullRequest: PullRequest } | { checked: CheckedCommit } | { tested: true }
+export type WorkResult = { evidence: WorkEvidence } | { pullRequest: PullRequest } | { checked: CheckedCommit } | { tested: true } | { compared: ComparedResult[] }
 
 const commit = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
 const line = (max: number) => z.string().min(1).max(max)
@@ -55,7 +55,7 @@ const fitting = z.object({ answer: z.literal('yes'), branch: line(300), commit }
 
 const conflicting = z.object({ answer: z.literal('no'), branch: line(300), commit, files: z.array(line(600)).min(1).max(50), more: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER).optional() })
 
-const notCompared = z.object({ answer: z.literal('unknown'), branch: line(300), commit: commit.optional(), why: z.enum(['not_fetched', 'git_old', 'too_slow', 'history', 'failed']) })
+const notCompared = z.object({ answer: z.literal('unknown'), branch: line(300), commit: commit.optional(), why: z.enum(['not_fetched', 'git_old', 'too_slow', 'history', 'failed', 'gone']) })
 
 const fits = z.discriminatedUnion('answer', [fitting, conflicting, notCompared])
 
@@ -68,6 +68,21 @@ function comparedAt(found: z.output<typeof fits>, now: Date): WorkFits {
   }
   const { more, ...rest } = found
   return { ...rest, at, ...(more && { more }) }
+}
+
+const MOST_COMPARED = 20
+
+const comparedResult = z.object({ key: line(100), attempt: z.number().int().min(1), commit, fits })
+
+const compared = z.object({ results: z.array(comparedResult).min(1).max(MOST_COMPARED) })
+
+function comparedFor(asked: readonly AskedResult[], found: z.output<typeof compared>, now: Date): ComparedResult[] | null {
+  if (found.results.length !== asked.length) return null
+  const answers = asked.flatMap((one): ComparedResult[] => {
+    const own = found.results.filter(({ key, attempt, commit: head }) => key === one.key && attempt === one.attempt && head === one.commit)
+    return own[0] && own.length === 1 ? [{ ...one, fits: comparedAt(own[0].fits, now) }] : []
+  })
+  return answers.length === asked.length ? answers : null
 }
 
 const evidence = z.object({
@@ -113,6 +128,11 @@ export function workResult(work: WorkSpec, event: Record<string, unknown>, isUpl
     return found.success && [found.data.install, ...found.data.checks].every(item => !item?.log || isUploaded(item.log)) ? { checked: found.data } : null
   }
   if (work.action === 'test') return { tested: true }
+  if (work.action === 'compare') {
+    const found = compared.safeParse(event['compared'])
+    const answers = found.success ? comparedFor(work.results, found.data, now) : null
+    return answers && { compared: answers }
+  }
   const found = evidence.safeParse(event['evidence'])
   if (!found.success || found.data.repository !== work.repository || !isOwnBranch(work, found.data.branch)) return null
   const files = [found.data.patch, found.data.without?.log ?? null, ...found.data.checks.map(item => item.log)]

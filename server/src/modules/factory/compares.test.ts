@@ -1,0 +1,253 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { FitsUnknown, WorkDelivery, WorkSpec } from '../../../../shared/index.ts'
+import type { RunSpec } from '../machines/index.ts'
+import { COMPARES_FROM, oneBefore } from '../machines/testing/install.ts'
+import { HEAD, REPO } from './testing/builds.ts'
+import { pullRequest } from './testing/deliveries.ts'
+import { setupPresses } from './testing/presses.ts'
+
+type Compare = Extract<WorkSpec, { action: 'compare' }>
+
+const MAIN = 'c'.repeat(40)
+const MINUTE = 60_000
+
+const unknown = (why: FitsUnknown) => ({ answer: 'unknown', branch: 'main', why })
+
+const compareOf = (specs: RunSpec[]): { spec: RunSpec; work: Compare } | null => {
+  const found = specs.filter(one => one.work?.action === 'compare')
+  assert.ok(found.length <= 1)
+  return found[0] ? { spec: found[0], work: found[0].work as Compare } : null
+}
+
+async function bench(count = 1) {
+  const s = await setupPresses()
+  const { clock, db } = s.platform
+  const start = s.runs.start.bind(s.runs)
+  let made = 0
+  s.runs.start = async (...input) => {
+    const run = await start(...input)
+    if (run.work?.action === 'compare') made += 1
+    return run
+  }
+  const runsMade = () => made
+  const open = await s.review(count)
+  const first = open[0] ?? ''
+  const fitsOf = async (id = first) => (await s.orderOf(id)).data.fits ?? null
+  const handed = async (version = '9.0.0') => compareOf(await s.desk.claim([], { version }))
+  const round = async (version?: string) => {
+    await s.desk.claim([], { version: version ?? '9.0.0' })
+    await s.askGitHub()
+    return handed(version)
+  }
+  const later = async (minutes: number) => {
+    clock.advance(minutes * MINUTE)
+    return round()
+  }
+  const answer = ({ spec, work }: NonNullable<Awaited<ReturnType<typeof handed>>>, fits: object = { answer: 'yes', branch: 'main', commit: MAIN }) =>
+    s.desk.report(spec, [{ seq: 1, type: 'done', text: '', compared: { results: work.results.map(({ key, attempt, commit }) => ({ key, attempt, commit, fits })) } }])
+  const fail = ({ spec }: NonNullable<Awaited<ReturnType<typeof handed>>>, reason = 'timed_out') => s.desk.report(spec, [{ seq: 1, type: 'failed', error: 'It took too long.', reason }])
+  const merge = async () => s.see(await s.open(), 'merged')
+  const mergeAlso = async (id: string) => {
+    assert.equal((await s.decide(id, { decision: 'accepted', acceptUnproved: true, note: '' })).status, 200)
+    const { body } = await s.post<{ delivery: WorkDelivery }>(`/factory/attempts/${id}:1/deliver`)
+    const [run] = (await s.desk.claim()).filter(one => one.work?.action === 'deliver')
+    assert.ok(run?.work?.action === 'deliver')
+    await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Merged.', pullRequest: pullRequest({ branch: run.work.branch, state: 'merged', seenAt: clock.now().toISOString() }) }])
+    return body.delivery
+  }
+  const row = async () => (await db.query<{ due_at: Date | null; misses: number; run: string | null }>('select due_at, misses, run from factory_compares')).rows[0]
+  const minutesLeft = async () => {
+    const due = (await row())?.due_at
+    return due ? Math.round((due.getTime() - clock.now().getTime()) / MINUTE) : null
+  }
+  return { ...s, clock, first, results: open, fitsOf, handed, round, later, answer, fail, merge, mergeAlso, runsMade, row, minutesLeft }
+}
+
+test('after a merge the results that wait in the same repository are compared again, and the answer names its two commits', async () => {
+  const s = await bench(2)
+  assert.deepEqual([await s.fitsOf(), await s.round()], [null, null])
+  const updated = (await s.orderOf(s.first)).data.updatedAt
+  await s.merge()
+  const since = s.clock.now().toISOString()
+  for (const id of s.results) assert.deepEqual(await s.fitsOf(id), { attempt: `${id}:1`, head: HEAD, main: null, old: { since, merged: s.id } })
+  const out = await s.round()
+  assert.ok(out)
+  assert.deepEqual([out.work.repository, out.work.quiet, out.work.results.toSorted((a, b) => a.key.localeCompare(b.key))], [REPO, true, s.results.map((order, i) => ({ order, key: `WO-${i + 2}`, attempt: 1, commit: HEAD }))])
+  assert.equal(await s.answer(out, { answer: 'no', branch: 'main', commit: MAIN, files: ['src/a.ts'] }), 200)
+  for (const id of s.results) assert.deepEqual(await s.fitsOf(id), { attempt: `${id}:1`, head: HEAD, main: { answer: 'no', branch: 'main', commit: MAIN, files: ['src/a.ts'], at: s.clock.now().toISOString() } })
+  const { stage, updatedAt } = (await s.orderOf(s.first)).data
+  assert.deepEqual([stage, updatedAt], ['review', updated], 'the order keeps its stage and its place in a list')
+  assert.equal(await s.later(24 * 60), null)
+  assert.equal(s.runsMade(), 1)
+})
+
+test('an answer that was asked for before the last merge leaves the result marked as old, and it is asked again', async () => {
+  const s = await bench(2)
+  const [first = '', second = ''] = s.results
+  await s.merge()
+  const out = await s.round()
+  assert.ok(out)
+  await s.mergeAlso(second)
+  assert.equal(await s.answer(out), 200)
+  const fits = await s.fitsOf(first)
+  assert.deepEqual([fits?.main?.answer, fits?.old?.merged], ['yes', second])
+  assert.equal(await s.fitsOf(second), null, 'a merged result keeps no answer')
+  const again = await s.round()
+  assert.deepEqual(again?.work.results.map(one => one.order), [first])
+  assert.equal(await s.answer(again!), 200)
+  assert.equal((await s.fitsOf(first))?.old, undefined)
+})
+
+test('an answer about an attempt that was replaced meanwhile is dropped, and so is what was known about it', async () => {
+  const s = await bench()
+  await s.merge()
+  const out = await s.round()
+  assert.ok(out)
+  assert.equal((await s.decide(s.first)).status, 200)
+  assert.equal(await s.fitsOf(), null)
+  assert.equal(await s.answer(out), 200)
+  assert.equal(await s.fitsOf(), null)
+})
+
+test('a canceled result keeps no answer', async () => {
+  const s = await bench()
+  await s.merge()
+  assert.ok(await s.fitsOf())
+  assert.equal((await s.post(`/factory/work-orders/${s.first}/cancel`)).status, 200)
+  assert.deepEqual([await s.fitsOf(), await s.round(), await s.minutesLeft()], [null, null, null])
+})
+
+test('an accepted result that isn’t merged is still compared', async () => {
+  const s = await bench()
+  assert.equal((await s.decide(s.first, { decision: 'accepted', acceptUnproved: true, note: '' })).status, 200)
+  await s.merge()
+  assert.deepEqual((await s.round())?.work.results.map(one => one.order), [s.first])
+})
+
+test('several merges while the computer is off give one comparison when it is back', async () => {
+  const s = await bench(4)
+  await s.merge()
+  for (const id of s.results.slice(1)) await s.mergeAlso(id)
+  for (let i = 0; i < 60; i++) {
+    s.clock.advance(MINUTE)
+    await s.askGitHub()
+  }
+  assert.equal(s.runsMade(), 0)
+  const out = await s.round()
+  assert.ok(out)
+  assert.equal(await s.answer(out), 200)
+  assert.deepEqual([await s.round(), s.runsMade()], [null, 1])
+  assert.equal((await s.fitsOf())?.old, undefined)
+})
+
+test('a comparison that fails is asked again after 5, 10 and 20 minutes, and in the end waits for the next merge', async () => {
+  const s = await bench(2)
+  await s.merge()
+  const waits: (number | null)[] = []
+  let out = await s.round()
+  for (let i = 0; i < 9; i++) {
+    assert.ok(out, String(i))
+    await s.fail(out)
+    const left = await s.minutesLeft()
+    waits.push(left)
+    if (left !== null) {
+      assert.equal(await s.later(left - 1), null)
+      out = await s.later(1)
+    }
+  }
+  assert.deepEqual(waits, [5, 10, 20, 40, 80, 160, 320, 360, null])
+  assert.equal((await s.fitsOf())?.old?.why, 'failed')
+  await s.mergeAlso(s.results[1] ?? '')
+  assert.ok(await s.round())
+})
+
+test('while main can’t be read the old answer stays and says so, and the comparison is tried again', async () => {
+  const s = await bench()
+  await s.merge()
+  await s.answer((await s.round())!, unknown('not_fetched'))
+  const fits = await s.fitsOf()
+  assert.deepEqual([fits?.main, fits?.old?.why, await s.minutesLeft()], [null, 'not_fetched', 5])
+  await s.answer((await s.later(5))!)
+  const after = await s.fitsOf()
+  assert.deepEqual([after?.main?.answer, after?.old], ['yes', undefined])
+})
+
+test('a commit that is gone from the computer is said, and not asked for again', async () => {
+  const s = await bench()
+  await s.merge()
+  await s.answer((await s.round())!, unknown('gone'))
+  const fits = await s.fitsOf()
+  assert.deepEqual([fits?.main, fits?.old, await s.minutesLeft()], [unknown('gone'), undefined, null])
+})
+
+test('a computer with an older Legan gets no request, says why, and is asked once it is newer', async () => {
+  const s = await bench()
+  await s.merge()
+  assert.equal(await s.round(oneBefore(COMPARES_FROM)), null)
+  assert.deepEqual([s.runsMade(), (await s.fitsOf())?.old?.why], [0, 'runner_outdated'])
+  assert.ok(await s.later(5))
+})
+
+test('a removed computer gets no request, and the result says why', async () => {
+  const s = await bench()
+  await s.merge()
+  await s.settle(s.machines.revoke(s.person.accountId, s.desk.machineId))
+  await s.askGitHub()
+  assert.deepEqual([s.runsMade(), (await s.fitsOf())?.old?.why, await s.minutesLeft()], [0, 'machine_revoked', null])
+})
+
+test('nothing is asked while the Factory is off or builds are closed, and it goes on after', async () => {
+  const s = await bench()
+  await s.merge()
+  await s.turn(s.person, false)
+  assert.equal(await s.round(), null)
+  await s.turn(s.person, true)
+  s.mayBuild(s.person, false)
+  assert.equal(await s.round(), null)
+  assert.equal(s.runsMade(), 0)
+  s.mayBuild(s.person, true)
+  assert.ok(await s.round())
+})
+
+test('a result whose pull request got newer commits is not compared, and says so', async () => {
+  const s = await bench()
+  const [other] = await s.review(1)
+  assert.equal((await s.decide(s.first, { decision: 'accepted', acceptUnproved: true, note: '' })).status, 200)
+  await s.post(`/factory/attempts/${s.first}:1/deliver`)
+  const [run] = await s.desk.claim()
+  assert.ok(run?.work?.action === 'deliver')
+  await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: pullRequest({ branch: run.work.branch, head: 'f'.repeat(40), seenAt: s.clock.now().toISOString() }) }])
+  await s.merge()
+  const out = await s.round()
+  assert.deepEqual(out?.work.results.map(one => one.order), [other])
+  assert.equal((await s.fitsOf())?.old?.why, 'branch_moved')
+})
+
+test('only the 20 newest results of a computer are compared, and the others say so', async () => {
+  const s = await bench(21)
+  await s.merge()
+  const out = await s.round()
+  assert.equal(out?.work.results.length, 20)
+  const left = s.results.filter(id => !out?.work.results.some(one => one.order === id))
+  assert.equal(left.length, 1)
+  assert.equal((await s.fitsOf(left[0]))?.old?.why, 'too_many')
+})
+
+test('a conflict that a comparison finds stops neither Accept nor Deliver, and no agent and no pull request is told about it', async () => {
+  const s = await bench(2)
+  await s.merge()
+  const out = await s.round()
+  assert.ok(out)
+  await s.answer(out, { answer: 'no', branch: 'trunk-of-theirs', commit: MAIN, files: ['src/collides.ts'] })
+  const [first = '', second = ''] = s.results
+  assert.equal((await s.decide(first, { decision: 'accepted', acceptUnproved: true, note: '' })).status, 200)
+  const preview = await s.call(s.person, 'GET', `/factory/attempts/${first}:1/pull-request`)
+  assert.equal((await s.post(`/factory/attempts/${first}:1/deliver`)).status, 200)
+  assert.equal((await s.decide(second)).status, 200)
+  assert.equal((await s.post(`/factory/work-orders/${second}/attempts`, { pick: s.pick, anyway: true })).status, 200)
+  const runs = await s.desk.claim()
+  assert.deepEqual(runs.map(run => run.work?.action).toSorted(), ['build', 'deliver'])
+  const told = JSON.stringify([preview, runs.map(({ work, prompt }) => [work, prompt])])
+  for (const word of ['trunk-of-theirs', MAIN, 'collides']) assert.ok(!told.includes(word), word)
+})
