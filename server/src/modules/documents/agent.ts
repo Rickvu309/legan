@@ -483,7 +483,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       if (!read.ok) result = await invalid(tx, accountId, run, kind, null, null, read.problems, made.slot)
       else {
         const named = issue ? (issue.title?.trim() ?? '') : session?.title ?? ''
-        const title = written || named || (kind === 'deck' ? 'Untitled deck' : 'Untitled')
+        const title = records.fittedTitle(written || named || (kind === 'deck' ? 'Untitled deck' : 'Untitled'))
         const content = withoutTitle(read.content, title)
         const owner = issue?.assignee || issue?.creator || null
         const about = issue?.id ?? (run.issueId && (await records.closedIssues(accountId, [run.issueId], { tx })).has(run.issueId) ? run.issueId : null)

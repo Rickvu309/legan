@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { an, settleAll, texts } from './testing/chatting.ts'
 import { sendEmail } from './testing/support.ts'
+import { talking } from './testing/talking.ts'
 import { atWork } from './testing/working.ts'
 
 const LONG = `${'Sales plan for the first quarter of the year with all teams'.slice(0, 58)}😀😀 and more`
@@ -64,4 +65,30 @@ test('a message or a file name with half a sign still goes out', async t => {
   assert.match(s.telegramCalls.at(-1)?.raw.toString('utf8') ?? '', /name="caption"\r\n\r\nx{1023}\r\n/)
   assert.equal(await s.sender.send('half by mail', { ...telegram, channel: 'email', address: { to: 'an@khachhang.vn', subject: 'Hello', lastMessageId: null, references: [] } }, { ...outgoing, files: [] }, 'legan'), 'sent')
   assert.match(s.platform.mail.sent.at(-1)?.text ?? '', /^Half \ufffd of a sign/)
+})
+
+const words = `${'x'.repeat(499)}😀${' and more'.repeat(100)}`
+
+test('a mail with a long subject and a long Telegram message each become an issue with a short title and the whole text', async t => {
+  const { s, accountId, write } = await atWork(t, { thread: 'on' })
+  await sendEmail(s, Buffer.from(['From: An <an@khachhang.vn>', 'To: task@in.legan.app', `Subject: =?utf-8?B?${Buffer.from(words).toString('base64')}?=`, 'Message-ID: <long@khachhang.vn>', 'Authentication-Results: mx.cloudflare.net; dkim=pass header.d=khachhang.vn; dmarc=pass header.from=khachhang.vn', 'Content-Type: text/plain; charset=utf-8', '', 'Please read it.', ''].join('\r\n')))
+  await settleAll(s)
+  await write(`/new ${words}`)
+  await settleAll(s)
+  const made = (await s.records.list<string>(accountId, 'issues')).filter(one => one.id !== 'ABC-12')
+  assert.equal(made.length, 2)
+  for (const { data } of made) assert.ok(String(data?.['title']).length <= 80)
+  assert.deepEqual(made.map(({ data }) => String(data?.['description']).trim()).toSorted(), ['Please read it.', words].toSorted())
+})
+
+test('work that the Bot starts from a long message is an issue with a short title and the whole text', async t => {
+  const c = await talking(t)
+  await c.write(words)
+  const turn = await c.turn()
+  assert.match(await turn.use('start_work', { messages: turn.ids }), /^Noted\./)
+  await turn.done('I’ll write it.')
+  await c.settle()
+  const [made, ...others] = await c.items()
+  assert.deepEqual([others.length, made?.description], [0, words])
+  assert.ok(String(made?.title).length <= 80)
 })

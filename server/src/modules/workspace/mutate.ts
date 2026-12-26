@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import { whole, type AccountId, type Clock, type Db, type Queryable, type Tx } from '../../platform/index.ts'
+import { cut, whole, type AccountId, type Clock, type Db, type Queryable, type Tx } from '../../platform/index.ts'
 import type { Mutation, MutationResult, Origin, Outcome, Policy, RefusalReason, WorkspaceRecord } from './index.ts'
 import { fingerprint } from './fingerprint.ts'
 import { LIMITS } from './limits.ts'
@@ -68,6 +68,8 @@ const sameValue = (a: unknown, b: unknown) => isDeepStrictEqual(a ?? null, b ?? 
 
 const changedKeys = (current: Data | null, next: Data) => Object.keys(next).filter(key => !isDeepStrictEqual(current?.[key], next[key]))
 
+export const fittedTitle = <T>(title: T, stored?: unknown): T | string => (typeof title === 'string' && title.length > LIMITS.titleChars && title !== stored ? cut(title, LIMITS.titleChars) : title)
+
 function madeOverIn(m: Mutation): [string, (value: unknown) => boolean][] {
   const { from = {}, fromLong = {} } = m
   return [
@@ -103,11 +105,14 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
     for (const field of [...serverOwned, ...(live ? [] : rules?.undeletedFields ?? [])]) if (!(field in m.data) && known && field in known) next[field] = known[field]
   }
   if (browser && remembered) for (const [field, isSet] of Object.entries(marks)) if (next[field] === undefined && isSet(remembered)) next[field] = true
+  const titleField = rules?.titleField
+  const fitted = (field: string, value: unknown) => (field === titleField ? fittedTitle(value, remembered?.[field]) : value)
   if (live) for (const [field, madeOver] of madeOverIn(m)) {
     if (madeOver(next[field])) {
       if (current && field in current) next[field] = current[field]
-    } else if (!madeOver(current?.[field]) && !sameValue(current?.[field], next[field])) return { outcome: { status: 'conflict', record: record() } }
+    } else if (!madeOver(current?.[field]) && !sameValue(current?.[field], fitted(field, next[field]))) return { outcome: { status: 'conflict', record: record() } }
   }
+  if (titleField && titleField in next) next[titleField] = fitted(titleField, next[titleField])
   const changed = changedKeys(current, next)
   if (browser && changedKeys(known, next).some(key => serverOwned.includes(key) && !(key in marks && next[key] === true))) return { outcome: refused('server_owned') }
   const strict = rules?.strictFields ?? []
@@ -216,7 +221,7 @@ async function lockAccount(q: Queryable, accountId: AccountId) {
 const without = (data: unknown, fields: readonly string[]) => (isData(data) ? Object.fromEntries(Object.entries(data).filter(([key]) => !fields.includes(key))) : data)
 
 async function madeAgain(tx: Tx, accountId: AccountId, m: Mutation, policy: Policy | undefined): Promise<{ m: Mutation; erased: Data | null }> {
-  if (!policy?.marks && !policy?.undeleted) return { m, erased: null }
+  if (!policy?.marks && !policy?.undeleted && !policy?.titleField) return { m, erased: null }
   const last = (await readLastData(tx, accountId, m.collection, [m.id])).get(m.id) ?? null
   if (!policy.undeleted) return { m, erased: last }
   return { m: { ...m, data: without(m.data, policy.undeletedFields ?? []) as Data }, erased: { ...last, ...await policy.undeleted(tx, accountId, m.id, last ?? {}) } }

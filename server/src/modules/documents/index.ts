@@ -44,7 +44,7 @@ const requestId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,100}$/)
 const saveBody = z.object({
   requestId,
   baseRev: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  title: z.string().max(500).optional(),
+  title: z.string().optional(),
   body: z.unknown().optional(),
   slides: z.unknown().optional(),
   newVersion: z.boolean().optional(),
@@ -94,7 +94,7 @@ export const documents: Module<DocumentsHandle> = {
     const stored = use(files)
     const agentRuns = use(runs)
     const engine = use(decks)
-    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'], marks: { outside: records.isOutside }, rewrite: keepsOrigins(records) })
+    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', titleField: 'title', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'], marks: { outside: records.isOutside }, rewrite: keepsOrigins(records) })
     records.policy(VERSIONS_COLLECTION, { owner: 'documents', serverOwned: true })
     const behind = behindRun(records, agentRuns)
     const wroteOutside = judgeOf(platform, records, stored, agentRuns)
