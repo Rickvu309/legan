@@ -1,5 +1,7 @@
 import { join } from 'node:path'
+import { createLog } from '../../platform/index.ts'
 import { confined, createPool } from '../../platform/ownProcess/pool.ts'
+import { createTurns } from '../../platform/turns/turns.ts'
 import { READER_HEAP_MB, isExtracted, type Extracted, type FileKind } from './text.ts'
 
 export const EXTRACT_LIMITS = { ms: 15_000, memoryMb: 1_024, dataMb: 2_370, replyBytes: 24 * 1024 * 1024, concurrent: 2 }
@@ -26,11 +28,16 @@ function replyIn(body: Buffer): Extracted | null {
   }
 }
 
-const read = createPool({ args: READER_ARGS, home: READER_HOME, limits: EXTRACT_LIMITS, read: replyIn, once: true })
+const log = createLog()
+const read = createPool({ args: READER_ARGS, home: READER_HOME, limits: EXTRACT_LIMITS, read: replyIn, once: true, stays: () => log.warn('files.reader_stays') })
 
-export async function extract(kind: FileKind, bytes: Uint8Array, ms: number = EXTRACT_LIMITS.ms): Promise<Extracted> {
+export const inTurn = createTurns(() => ({ atOnce: EXTRACT_LIMITS.concurrent, lines: { files: {}, retries: { othersFirst: 4 } } }))
+type KeepPlace = Parameters<Parameters<typeof inTurn>[0]>[0]
+
+export async function extract(kind: FileKind, bytes: Uint8Array, ms: number = EXTRACT_LIMITS.ms, keepPlace: KeepPlace = () => undefined): Promise<Extracted> {
   if (kind === 'img' || kind === 'video') return { status: 'none', lines: [], truncated: false }
   if (UNSUPPORTED.has(kind) || !READABLE.has(kind)) return { status: 'unsupported', lines: [], truncated: false }
   const ran = await read(kind, bytes, ms)
+  if (ran.exited) keepPlace(ran.exited)
   return 'answer' in ran ? ran.answer : { status: 'failed', lines: [], truncated: false, reason: ran.ended.slice(0, 200) }
 }

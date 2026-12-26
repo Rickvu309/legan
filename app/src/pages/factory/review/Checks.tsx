@@ -75,7 +75,7 @@ export function Checks({ attempt, section, open: undecided }: { attempt: WorkAtt
       {undecided && <OnlineChecks attempt={attempt} />}
       {!undecided && evidence?.again && <p className="fac-rv-packages">The checks with the internet ran {whenText(evidence.again.at, { mid: true })}.</p>}
       {evidence?.touched && <Touched touched={evidence.touched} />}
-      {evidence?.fits && <Fits fits={evidence.fits} attempt={attempt} />}
+      <Fits attempt={attempt} />
     </section>
   )
 }
