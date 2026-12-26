@@ -77,6 +77,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     const docs = use(documents)
     const settleLater = (accountId: AccountId, { id: runId, files: left }: RunView) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId, converts: left.some(file => READ_BACK_FILES.includes(file.path)) }))
     const steps = createSteps({
+      conversation,
       platform, records, stored, work, kinds, computers: use(machines), onSettledLate: settleLater,
       onRefused: (tx, refused) => platform.outbox.add(tx, NOTICE_TOPIC, `${refused.inboundId}:refused`, { ...refused, refused: true, runId: null, busy: true, created: false } satisfies Notice),
     })
