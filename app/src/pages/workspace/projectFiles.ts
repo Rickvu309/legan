@@ -6,7 +6,7 @@ import type { AppState } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { api, newRequestId } from '../../lib/remote/index.ts'
 import { extractText } from './extract.ts'
-import { KINDS, fileNote, formatSize, kindOf } from '../../lib/files/files.ts'
+import { KINDS, MAX_FILE, fileNote, kindOf } from '../../lib/files/files.ts'
 
 type ProjectUpload = AppState['projectUploads'][number]
 
@@ -19,11 +19,9 @@ type UploadedRef = { id: string; name?: string; size?: number; text?: { status?:
 type Refusal = { name?: string; code?: string; message?: string; network?: boolean } | null | undefined
 
 const MB = 1024 * 1024
-export const MAX_BYTES = 50 * MB
-export const MAX_SIZE = formatSize(MAX_BYTES)
 
 export const UNSUPPORTED = 'This file type isn’t supported'
-export const TOO_LARGE = `Larger than ${MAX_SIZE}`
+export const TOO_LARGE = `Larger than ${MAX_FILE.size}`
 export const EMPTY_FILE = 'This file is empty'
 
 const pad = (n: number): string => String(n).padStart(2, '0')
@@ -93,7 +91,7 @@ const REFUSED: Record<string, string> = { file_too_large: TOO_LARGE, file_empty:
 export function uploadFiles(projectId: string, files: Iterable<File>): void {
   const items = [...files].map((f): UploadItem => {
     const kind = kindOf(f.name)
-    const error = !kind ? UNSUPPORTED : f.size > MAX_BYTES ? TOO_LARGE : !f.size ? EMPTY_FILE : null
+    const error = !kind ? UNSUPPORTED : f.size > MAX_FILE.bytes ? TOO_LARGE : !f.size ? EMPTY_FILE : null
     return { id: available('localFiles') ? uid('upload') : newRequestId('upload'), fileId: uid('f'), project: projectId, name: f.name, kind, size: f.size, progress: 0, error, source: f }
   })
   if (!items.length) return

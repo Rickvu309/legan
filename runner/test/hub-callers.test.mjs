@@ -466,7 +466,7 @@ test('a list that is broken at the start lets nobody in', POSIX, async t => {
 
 test('a hub that ends leaves the file of the hub that took over', POSIX, async t => {
   const { hub, store } = await setup(t)
-  const next = { pid: process.ppid, address: '127.0.0.1:1' }
+  const next = { pid: 2 ** 22 + 1, address: '127.0.0.1:1' }
   store.setLive(next)
   await hub.close()
   assert.deepEqual(store.live(), next)

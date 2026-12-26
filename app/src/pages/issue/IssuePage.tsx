@@ -364,6 +364,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
             onBlur={() => { const t = title.trim(); if (!t) setTitle(issue.title); else if (t !== issue.title) patch('issues', id, { title: t }) }} />
           <IssueSource issue={issue} />
           <IssueWeb issue={issue} project={project?.name ?? null} />
+          {actions.IssueResults && <actions.IssueResults issueId={id} />}
           {inline && (
             <PropertyList className="iss-inline">
               {properties}
@@ -803,7 +804,7 @@ function Event({ a }: { a: FeedItem }) {
   )
 }
 
-const deliveryIcon = (d: Delivery) => d.outcome === 'sent' ? sourceOf(d.channel).icon : d.outcome === 'not_sent' ? 'alertCircle' : 'help'
+const deliveryIcon = (d: Delivery) => d.outcome === 'sent' ? sourceOf(d.channel).icon : d.outcome === 'not_sent' ? 'alertCircle' : d.outcome === 'part' ? 'info' : 'help'
 
 function ReplyName({ name }: { name: string }) {
   const [ref, cut] = useCut()

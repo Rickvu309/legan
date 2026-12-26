@@ -252,6 +252,13 @@ test('unsaved work is counted once for each record, with unsent messages, open q
 })
 
 const NOTHING = { waiting: () => [] }
+
+test('a comment that wasn’t saved is named once for its issue, also beside one that waits', () => {
+  const said = (id: string, record: string) => ({ id, collection: 'activity', record, kind: 'refused', mine: { value: [{ id, kind: 'comment', text: 'words' }] }, theirs: null, said: { what: 'comment', why: 'long' } })
+  const state = { askedChanges: [said('a', 'ENG-1'), said('b', 'ENG-1'), said('c', 'ENG-2')] } as unknown as AppState
+  const client = { waiting: () => [{ collection: 'comments', id: 'ENG-1' }, { collection: 'deletedComments', id: 'ENG-1' }] }
+  assert.deepEqual(unsavedIn(state, client, null, false).map(x => [x.collection, x.id, x.stuck]), [['comments', 'ENG-1', true], ['deletedComments', 'ENG-1', false], ['comments', 'ENG-2', true]])
+})
 const countedIn = (state: object, sent?: readonly Unsaved[]) => unsavedIn(state as AppState, NOTHING, null, false, sent).map(x => `${x.collection}/${x.id}${x.stuck ? ' stuck' : ''}`)
 
 test('whatever was written or attached and not sent is asked about, once for each message, and a record only started is not', () => {

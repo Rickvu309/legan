@@ -12,12 +12,14 @@ import { legan } from '../home.mjs'
 import { bornAt, endLeft, hubLoop, hubServiceOf, isStill, recordOf, removeHub } from '../hub-service.mjs'
 import { hubStore, removeFiles } from '../hub-store.mjs'
 import { installer, startMadeUp, withoutItsStart } from './installer.mjs'
+import { ciOnly } from './real-processes.mjs'
 import { HOURS, ownClock, within } from './clock.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { WITH_ME } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'a hub runs on macOS and Linux' }
+const CI_ONLY = ciOnly(POSIX)
 const alive = pid => !!startOfLiving(pid)
 const SECRETS = { ANTHROPIC_API_KEY: 'sk-planted-in-the-terminal', LEGAN_CODE: 'planted-code' }
 
@@ -189,7 +191,7 @@ for (const system of ['linux', 'darwin']) {
   }
   const place = here => join(here.dir, 'person', system === 'linux' ? '.config/systemd/user/legan-hub.service' : 'Library/LaunchAgents/app.legan.hub.plist')
 
-  test(`the uninstaller on ${system} takes the hub service of its own Legan, with or without its file, and no other`, POSIX, async t => {
+  test(`the uninstaller on ${system} takes the hub service of its own Legan, with or without its file, and no other`, CI_ONLY, async t => {
     const here = computer(t, { platform: system, name })
     await here.make().start()
     const other = uninstall(here, { folder: join(here.dir, 'second') })
@@ -204,7 +206,7 @@ for (const system of ['linux', 'darwin']) {
     assert.equal(uninstall(computer(t, { platform: system })).calls, '')
   })
 
-  test(`the uninstaller on ${system} removes every key file of Legan and no other file`, POSIX, t => {
+  test(`the uninstaller on ${system} removes every key file of Legan and no other file`, CI_ONLY, t => {
     const files = ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.3456.tmp', 'accounts.json', 'accounts.signed-in', 'hub-use.json', 'hub-use.json.78.tmp']
     const others = ['accounts.key.old', 'accounts.key.a.1.tmp', 'accounts.shared-key.12.tmp.txt', 'accounts.notes.12.tmp', 'hub-use.json.a1.tmp', 'hub-use.json.12.tmp.txt', 'my-hub-use.json.12.tmp']
     for (const kept of [others, []]) {
@@ -217,7 +219,7 @@ for (const system of ['linux', 'darwin']) {
     }
   })
 
-  test(`an uninstaller on ${system} from before, which knows no shared key, leaves no key file either`, POSIX, t => {
+  test(`an uninstaller on ${system} from before, which knows no shared key, leaves no key file either`, CI_ONLY, t => {
     const here = computer(t, { platform: system, name })
     const current = join(here.home.home, 'runner/current')
     const runtime = join(here.home.home, 'runtime/node-v24.1.0-linux-x64')
@@ -232,7 +234,7 @@ for (const system of ['linux', 'darwin']) {
     assert.equal(existsSync(here.home.home), false, stderr)
   })
 
-  test(`the uninstaller on ${system} ends the hubs of its own Legan, and removes nothing while one still runs`, POSIX, async t => {
+  test(`the uninstaller on ${system} ends the hubs of its own Legan, and removes nothing while one still runs`, CI_ONLY, async t => {
     const here = computer(t, { platform: system, name })
     const cli = join(here.home.home, 'runner/current/cli.mjs')
     writeFileSync(cli, 'setInterval(() => {}, 1000)')
@@ -252,7 +254,9 @@ for (const system of ['linux', 'darwin']) {
     assert.equal(held.stdout, '')
     assert.deepEqual(['hub/accounts.json', 'hub/live.json', 'runner.json', 'runner/current/cli.mjs'].filter(file => !existsSync(join(here.home.home, file))), [])
     const signals = join(here.dir, 'signals')
-    const last = uninstall(here, { stop: `kill() { if [ "$1" = -0 ]; then builtin kill "$@"; else echo "$*" >> '${signals}'; builtin kill -9 ${hubs[0].pid} ${hubs[1].pid}; fi; }; legan_stop_hub` })
+    const [one, two] = hubs.map(({ pid }) => pid)
+    const bothGone = `local looks=0; while { legan_is_hub ${one} || legan_is_hub ${two}; } && [ "$looks" -lt 100 ]; do command sleep 0.05; looks=$((looks + 1)); done`
+    const last = uninstall(here, { stop: `kill() { if [ "$1" = -0 ]; then builtin kill "$@"; else echo "$*" >> '${signals}'; builtin kill -9 ${one} ${two}; ${bothGone}; fi; }; legan_stop_hub` })
     assert.equal(last.status, 0, last.stderr)
     assert.equal(readFileSync(signals, 'utf8'), `${hubs[0].pid}\n`)
     const again = uninstall(here, { stop: 'legan_uninstall' })
@@ -261,7 +265,7 @@ for (const system of ['linux', 'darwin']) {
     assert.deepEqual([hubs.some(({ pid }) => alive(pid)), existsSync(join(here.home.home, 'hub'))], [false, false])
   })
 
-  test(`the uninstaller on ${system} ends a hub of its own Legan however its folder is written, and no hub of another`, POSIX, async t => {
+  test(`the uninstaller on ${system} ends a hub of its own Legan however its folder is written, and no hub of another`, CI_ONLY, async t => {
     const here = computer(t, { platform: system, name })
     const own = here.home.home
     const link = join(here.dir, 'a link')
@@ -333,7 +337,7 @@ for (const system of ['linux', 'darwin']) {
   const LINE = file => `The background service of a hub on this login may belong to another Legan, so it stays as it is.${file ? ` If no other Legan uses it, delete its file: ${file}` : ''}\n`
   const byHand = text => text.replace(/^ExecStart=.*$/m, 'ExecStart=/bin/sh -c "exec node $HOME/runner/current/cli.mjs hub service"').replace(/<string>.*(?=\/runner\/current)/, '<string>~')
 
-  test(`the uninstaller on ${system} takes the hub service of its own Legan however its folder is written`, POSIX, async t => {
+  test(`the uninstaller on ${system} takes the hub service of its own Legan however its folder is written`, CI_ONLY, async t => {
     for (const [what, folder, options] of [
       ['a service through a link', 'a link', { loaded: 'a link', runs: 'a link' }],
       ['only its file, through a link', 'a link', {}],
@@ -348,7 +352,7 @@ for (const system of ['linux', 'darwin']) {
     }
   })
 
-  test(`the uninstaller on ${system} leaves the hub service of another Legan, and says so where it can’t tell`, POSIX, async t => {
+  test(`the uninstaller on ${system} leaves the hub service of another Legan, and says so where it can’t tell`, CI_ONLY, async t => {
     const second = `second ${name}`
     const others = [second]
     for (const [what, folder, options, unsure] of [
@@ -369,23 +373,23 @@ for (const system of ['linux', 'darwin']) {
     }
   })
 
-  test(`the uninstaller on ${system} reads the folder in a service file back only as Legan writes it`, POSIX, async t => {
+  test(`the uninstaller on ${system} reads the folder in a service file back only as Legan writes it`, CI_ONLY, async t => {
     const dir = computer(t, { platform: system }).dir
     const file = join(dir, 'service')
     for (const folder of ['/home/ada/.legan', '/a b', '/50%', '/50%%', '/a & b &amp; <c>', '/$HOME $$', '/a"b" "c', '/back\\slash\\\\ \\"', '/hub" "service', '/Dữ liệu']) {
       const here = computer(t, { platform: system, name: folder.slice(1).replaceAll('/', '-') })
       await here.make().start()
-      const { stdout, stderr } = uninstall(here, { stop: `legan_hub_folder '${place(here)}'` })
+      const { stdout, stderr } = uninstall(here, { stop: `legan_service_folder '${place(here)}'` })
       assert.equal(stdout, here.home.home, stderr)
     }
     const here = computer(t, { platform: system })
     for (const text of ['', 'ExecStart="/n" "/a%b/runner/current/cli.mjs" "hub" "service"\n', 'ExecStart="/n" "a/runner/current/cli.mjs" "hub" "service"\n', '    <string>/a & b/runner/current/cli.mjs</string>\n', '    <string>a/runner/current/cli.mjs</string>\n']) {
       writeFileSync(file, text)
-      assert.equal(uninstall(here, { stop: `legan_hub_folder '${file}'` }).stdout, '', text)
+      assert.equal(uninstall(here, { stop: `legan_service_folder '${file}'` }).stdout, '', text)
     }
   })
 
-  test(`the uninstaller on ${system} says so when it can’t reach systemd, and knows a hub only by its own two commands`, { skip: POSIX.skip || (system !== 'linux' && 'only systemd can be out of reach') }, async t => {
+  test(`the uninstaller on ${system} says so when it can’t reach systemd, and knows a hub only by its own two commands`, ciOnly({ skip: POSIX.skip || (system !== 'linux' && 'only systemd can be out of reach') }), async t => {
     const here = computer(t, { platform: system, name })
     await here.make().start()
     const cut = uninstall(here, { answers: 1 })
@@ -647,15 +651,18 @@ test('the wait is over as soon as the process has ended', { skip: process.platfo
   assert.match(readFileSync(`/proc/${pid}/stat`, 'utf8'), /\) Z /)
 })
 
-test('a loop waits as long as an earlier one can’t be ended', { skip: (process.platform !== 'linux' || !existsSync('/proc/2') || process.getuid() === 0) && 'needs a process of another user' }, async t => {
+test('a loop waits as long as an earlier one can’t be ended', POSIX, async t => {
   const { home, store } = computer(t)
-  const theirs = await recordOf(2)
+  const theirs = { pid: 99_999_999, started: 1000, start: 'made-up' }
   store.setLoop(theirs)
   const lines = []
-  const loop = hubLoop({ home, store, againMs: 10, endMs: 50, killMs: 50, log: line => lines.push(line) })
+  const asked = []
+  const endEarlier = async (...of) => { asked.push(of); return theirs }
+  const loop = hubLoop({ home, store, againMs: 10, endMs: 50, killMs: 60, endEarlier, log: line => lines.push(line) })
   await eventually(() => lines.length >= 2, 'two tries')
   assert.deepEqual(store.loop(), theirs)
-  assert.match(lines[0], /can’t be ended \(process 2\)/)
+  assert.deepEqual(asked.slice(0, 2), [[[theirs], 50, 60], [[theirs], 50, 60]])
+  assert.match(lines[0], /can’t be ended \(process 99999999\)/)
   process.emit('SIGTERM')
   assert.equal(await loop, 0)
 })

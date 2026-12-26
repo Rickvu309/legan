@@ -2,10 +2,9 @@ import PostalMime from 'postal-mime'
 import { headerFields, type ParsedEmail } from './email.ts'
 import { htmlToText } from './html.ts'
 import { mayHide } from './page.ts'
+import { withoutReplyPrefix } from '../text.ts'
 import { aboveQuote, hasOwnWords } from './words.ts'
 
-const REPLY = '(?:re|r|aw|antw|sv|vs|odp|ynt|atb|回复|回覆|答复|答覆|trả lời)'
-const REPLY_PREFIXES = new RegExp(`^(?:${REPLY}(?:\\[\\d+\\])?\\s*[:：]\\s*)+`, 'iu')
 const WORDS_ALIKE = 4
 const MAX_RAW_BYTES = 1024 * 1024
 const MAX_PAGE_CHARS = 256 * 1024
@@ -24,18 +23,17 @@ function repeats(text: string, original: string): boolean {
   return inFours(text).some(four => theirs.has(four))
 }
 
-const SEEN = /[\p{L}\p{N}]+|\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}/gu
+const SEEN = /\ue000?(?:[\p{L}\p{N}]+|\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator})/gu
 
 const seen = (text: string): string[] => text.normalize('NFKC').toLowerCase().match(SEEN) ?? []
+const PICTURED = '\ue000'
+const asPicture = (alt: string): string => alt.normalize('NFKC').replace(SEEN, `${PICTURED}$&`)
 
 function startsWith(page: string, own: string): boolean {
   const shown = seen(page)
-  const said = seen(own)
-  return said.length ? said.every((one, i) => shown[i] === one) : page.replace(/\s+/g, '').startsWith(own.replace(/\s+/g, ''))
+  const said = seen(own.replaceAll(PICTURED, '').replace(/\[([^[\]\n]*)\]/g, (_, inside: string) => `[${asPicture(inside)}]`))
+  return said.length ? said.every((one, i) => shown[i] === one || (one.startsWith(PICTURED) && shown[i] === one.slice(1))) : page.replace(/\s+/g, '').startsWith(own.replace(/\s+/g, ''))
 }
-
-const oneLine = (text: string): string => text.trim().replace(/\s+/g, ' ')
-const topic = (subject: string): string => oneLine(oneLine(subject).replace(REPLY_PREFIXES, ''))
 
 function sentByHand(raw: Uint8Array): boolean {
   return !headerFields(raw).some(({ name, value }) => /^(?:list-|x-auto|precedence$)/.test(name) || (name === 'return-path' && ['', '<>'].includes(value.trim())))
@@ -78,11 +76,11 @@ function sharedStart(text: string, own: string): number {
 export type Question = { subject: string; text: string }
 
 export async function answerLength(mail: ParsedEmail, raw: Uint8Array, text: string, asked: Question, domain: string): Promise<number> {
-  if (raw.byteLength > MAX_RAW_BYTES || Math.max(mail.text.length, text.length) > MAX_TEXT_CHARS || mail.automatic.length || !mail.inReplyTo.length || topic(mail.subject) !== topic(asked.subject) || !sentByHand(raw)) return 0
+  if (raw.byteLength > MAX_RAW_BYTES || Math.max(mail.text.length, text.length) > MAX_TEXT_CHARS || mail.automatic.length || !mail.inReplyTo.length || withoutReplyPrefix(mail.subject) !== withoutReplyPrefix(asked.subject) || !sentByHand(raw)) return 0
   const own = aboveQuote(mail.text.trimStart()).trimEnd()
   if (!hasOwnWords(own, mail.from?.name || null) || UNSEEN.test(own)) return 0
   if (own.toLowerCase().includes(`@${domain}`) || repeats(own, `${asked.subject}\n${asked.text}`)) return 0
   const page = await pageOf(raw)
-  if (!page || (page.html && (mayHide(page.html) || !startsWith(aboveQuote(htmlToText(page.html)), own)))) return 0
+  if (!page || (page.html && (mayHide(page.html) || !startsWith(aboveQuote(htmlToText(page.html, asPicture)), own)))) return 0
   return sharedStart(text, own)
 }

@@ -449,9 +449,16 @@ async function main() {
         const setup = spawnSync('bash', ['-ec', [...(fix.length ? ['sudo apt-get update -q', ...fix] : []), 'npm install --silent --no-audit --no-fund --prefix "$1" @anthropic-ai/claude-code@2.1.347 @openai/codex@0.177.3'].join('\n'), '-', tools], { encoding: 'utf8' })
         assert.equal(setup.status, 0, setup.stdout + setup.stderr)
       }
+      const lentCodex = () => {
+        if (process.platform !== 'linux') return join(tools, 'node_modules/.bin/codex')
+        const place = '/usr/local/lib/legan-check'
+        const copied = spawnSync('sudo', ['-n', 'bash', '-ec', 'rm -rf "$2"; mkdir -p "$2/node_modules"; cp -r "$1/node_modules/@openai" "$2/node_modules/"', '-', tools, place], { encoding: 'utf8' })
+        assert.equal(copied.status, 0, copied.stdout + copied.stderr)
+        return join(place, 'node_modules/@openai/codex/bin/codex.js')
+      }
       await step('a build with the real Claude Code and a stand-in model stays inside its folder', async () => {
         await installPrograms()
-        const env = { ...process.env, LEGAN_CLAUDE: join(tools, 'node_modules/.bin/claude'), LEGAN_CODEX: join(tools, 'node_modules/.bin/codex') }
+        const env = { ...process.env, LEGAN_CLAUDE: join(tools, 'node_modules/.bin/claude'), LEGAN_CODEX: join(tools, 'node_modules/.bin/codex'), LEGAN_LENT_CODEX: lentCodex() }
         const faults = [
           faultOf(join(import.meta.dirname, 'build-check.mjs'), 'The build check passed.', { args: ['--need-sandbox'], env }),
           faultOf(join(import.meta.dirname, 'escape-check.mjs'), 'The escape check passed.'),

@@ -13,6 +13,7 @@ const MAX_TEXT_CHARS = 200_000
 const MAX_SUBJECT_CHARS = 1000
 const MAX_ATTACHMENTS = 50
 const MAX_IDS = 50
+const HOW = { attachmentEncoding: 'arraybuffer', maxPartCount: 500, maxNestingDepth: 50 } as const
 
 export type Envelope = { from: string; to: string; rawSize: number }
 
@@ -114,6 +115,8 @@ export function automaticReasons(fields: readonly HeaderField[]): string[] {
   if (AUTO_PRECEDENCE.has(get('precedence'))) reasons.push('precedence')
   if (get('x-autoreply') || get('x-autorespond')) reasons.push('x-autoreply')
   if (get('list-id')) reasons.push('list-id')
+  if (get('content-type').split(';')[0]?.trim() === 'multipart/report') reasons.push('report')
+  if (get('return-path') === '<>') reasons.push('return-path')
   return reasons
 }
 
@@ -178,7 +181,7 @@ export function normalizeAddress(value: string): string | null {
 }
 
 export async function parseEmail(raw: Uint8Array, fields: readonly HeaderField[]): Promise<ParsedEmail> {
-  const email = await PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer', maxPartCount: 500, maxNestingDepth: 50 })
+  const email = await PostalMime.parse(raw, HOW)
   const mailbox = email.from && !email.from.group ? email.from : null
   const address = mailbox ? normalizeAddress(mailbox.address) : null
   const text = email.text?.trim() ? email.text : await longHtmlToText(email.html ?? '', MAX_TEXT_CHARS)
@@ -213,7 +216,7 @@ export type MailFiles = { files: { filename: string | null; body: Uint8Array }[]
 const MAX_FILES = 20
 
 export async function mailFiles(raw: Uint8Array): Promise<MailFiles> {
-  const mail = await PostalMime.parse(raw, { attachmentEncoding: 'arraybuffer' })
+  const mail = await PostalMime.parse(raw, HOW)
   const kept = mail.attachments.filter(a => !(a.disposition === 'inline' && a.contentId && !a.filename))
   return {
     files: kept.slice(0, MAX_FILES).map(({ filename, content }) => ({ filename, body: typeof content === 'string' ? Buffer.from(content) : new Uint8Array(content) })),

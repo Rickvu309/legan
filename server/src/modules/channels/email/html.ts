@@ -240,7 +240,7 @@ function pieceEnd(html: string, from: number, to: number): number {
   return cut < 0 ? end : end - 16 + cut
 }
 
-function* reading(html: string, enough: number): Generator<undefined, string, undefined> {
+function* reading(html: string, enough: number, picture = (alt: string): string => alt): Generator<undefined, string, undefined> {
   const page = new Page()
   const unclosed = new Set<string>()
   let quotesClose = true
@@ -297,7 +297,7 @@ function* reading(html: string, enough: number): Generator<undefined, string, un
       else page.open(target(attribute(source, 'href')))
     } else if (name === 'img') {
       const alt = attribute(source, 'alt').replace(LAYOUT, ' ')
-      if (alt) page.text(` [${alt.replace(/&/g, '&amp;')}] `)
+      if (alt) page.text(` [${picture(alt).replace(/&/g, '&amp;')}] `)
     } else if (name === 'td' || name === 'th') {
       if (!closes) page.cell()
     } else if (name === 'tr') page.row(!closes)
@@ -311,8 +311,8 @@ function* reading(html: string, enough: number): Generator<undefined, string, un
   return page.toString()
 }
 
-export function htmlToText(html: string): string {
-  const read = reading(html, Infinity)
+export function htmlToText(html: string, picture?: (alt: string) => string): string {
+  const read = reading(html, Infinity, picture)
   let step = read.next()
   while (!step.done) step = read.next()
   return step.value

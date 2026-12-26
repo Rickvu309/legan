@@ -1,11 +1,12 @@
 import { buffer } from 'node:stream/consumers'
 import { pipeline, Readable, Transform } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
+import type { MaxFileBytes } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, whole, type AccountId, type FileId, type Platform, type Row } from '../../platform/index.ts'
 import { extract, needsBytes } from './extract.ts'
 import { cleanName, detect, type FileKind, type TextLine, type TextStatus } from './text.ts'
 
-export const MAX_FILE_BYTES: number = 50 * 1024 * 1024
+export const MAX_FILE_BYTES: MaxFileBytes = 52_428_800
 const HEAD_BYTES = 4096
 const STALE_CLAIM_MS = 2 * 60_000
 const SETTLE_MS = 60_000
@@ -25,7 +26,7 @@ export type FileMeta = FileRef & { contentType: string; source: FileSource; outs
 
 export type FileText = { status: TextStatus; lines: TextLine[]; truncated: boolean }
 
-export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; outside?: boolean | null; idempotencyKey?: string }
+export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; outside?: boolean | null; idempotencyKey?: string | ((sha256: string) => string) }
 
 type FileRow = {
   id: FileId
@@ -131,7 +132,8 @@ export function fileStore(platform: Platform): FileFunctions {
   }
 
   async function put(accountId: AccountId, input: PutInput): Promise<FileMeta> {
-    const key = input.idempotencyKey
+    const given = input.idempotencyKey
+    let key = typeof given === 'function' ? undefined : given
     if (key !== undefined && (key.length === 0 || key.length > 200)) throw new HttpError(400, 'idempotency_key_invalid', 'The idempotency key must be 1 to 200 characters.')
     if (key !== undefined) {
       const first = await byKey(accountId, key, markOf(input))
@@ -179,6 +181,7 @@ export function fileStore(platform: Platform): FileFunctions {
       localBytes = raw
       stored = await files.put(target, raw)
     }
+    if (typeof given === 'function') key = given(stored.sha256)
     const refuse = async (status: number, code: string, message: string): Promise<never> => {
       await files.remove(target)
       throw new HttpError(status, code, message)

@@ -7,7 +7,6 @@ import { createDemoBackend } from './demo.ts'
 import { useLiveSignIn } from './live.ts'
 import type { CodeProps, SignInEnv, SignInFlow } from './live.ts'
 
-const GOOGLE_WAIT = 800
 const GOOGLE_EMAIL = 'tuan@kestrel.example'
 
 const demo = createDemoBackend()
@@ -28,6 +27,7 @@ function finish() {
 
 const env: SignInEnv = {
   auth: demo.auth,
+  methodKey: 'legan.demo.last-sign-in',
   location: () => ({ pathname: '/login', search: '', hash: '', origin: location.origin }),
   replaceAddress: () => {},
   leave: finish,
@@ -35,16 +35,6 @@ const env: SignInEnv = {
 }
 
 const spaced = (code: string): string => code.slice(0, 3) + ' ' + code.slice(3)
-
-function GoogleButton({ onDone }: { onDone: () => void }) {
-  const [busy, setBusy] = useState(false)
-  return (
-    <Button size="lg" loading={busy} onClick={() => {
-      setBusy(true)
-      setTimeout(onDone, GOOGLE_WAIT)
-    }}>{busy ? 'Connecting to Google…' : 'Continue with Google'}</Button>
-  )
-}
 
 function DemoInbox({ flow }: { flow: SignInFlow }) {
   const inbox = useSyncExternalStore(demo.subscribe, () => demo.state)
@@ -73,8 +63,12 @@ function DemoFlow({ newAccount }: { newAccount: boolean }) {
   useState(() => demo.startAs({ newAccount }))
   const flow = useLiveSignIn(env)
   const google = useStore(s => s.settings?.security?.google)
-  const extra = google && <GoogleButton onDone={() => flow.enter(demo.google(GOOGLE_EMAIL))} />
-  const props = flow.step === 'email' ? { ...flow.props, extra } : flow.props
+  const props = flow.step === 'email' ? {
+    ...flow.props,
+    signup: newAccount, switchHref: newAccount ? '#/login' : '#/signup',
+    ...(newAccount && { lastMethod: null }),
+    ...(google && { onGoogle: () => flow.verified(demo.google(GOOGLE_EMAIL), 'google') }),
+  } : flow.props
   return <AuthFlow step={flow.step} props={props} aside={flow.step === 'code' && <DemoInbox flow={flow} />} />
 }
 

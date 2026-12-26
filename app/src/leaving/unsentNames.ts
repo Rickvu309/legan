@@ -42,6 +42,7 @@ function nameOf({ collection, id }: Unsaved, state: Known): string | null {
     return project ? quoted(project.name) : 'A project'
   }
   if (collection === 'comments') return `A comment on ${id}`
+  if (collection === 'deletedComments') return `A deleted comment on ${id}`
   if (collection === 'messages') return 'A message to Legan'
   if (collection === 'unsent') return draftName(id, state)
   if (collection === 'stops') return 'A stop for a run'
@@ -51,7 +52,7 @@ function nameOf({ collection, id }: Unsaved, state: Known): string | null {
 }
 
 export function toTell(left: Unsaved[]): Unsaved[] {
-  const listed = new Set(left.filter(({ collection }) => ['issues', 'comments'].includes(collection)).map(({ id }) => id))
+  const listed = new Set(left.filter(({ collection }) => ['issues', 'comments', 'deletedComments'].includes(collection)).map(({ id }) => id))
   const told = left.filter(({ collection, id, history }) => collection !== 'storeOrder' && !(history && listed.has(id)))
   return told.length ? told : left
 }

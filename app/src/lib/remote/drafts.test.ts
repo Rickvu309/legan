@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { draftedOn, keepDrafts, moveOlder, readDrafts, storedDrafts } from './drafts.ts'
+import { VALID, draftedOn, hasAside, keepDrafts, moveOlder, readDrafts, storedDrafts } from './drafts.ts'
 import type { DraftStorage } from './drafts.ts'
 import { forgetDrafts } from './leave.ts'
+import { MOST_TEXT } from './stored.ts'
+import { putBack, putBackAlone } from './takeover.ts'
 import type { Data } from './records.ts'
 
 type State = { [key: string]: unknown; issueDrafts?: Data; composerDrafts?: Data }
@@ -323,4 +325,159 @@ test('on a full device the text stored before stays, and it is said that the new
   store.update({ composerDrafts: { work: 'Short' } })
   store.update({ composerDrafts: { work: 'x'.repeat(200) } })
   assert.deepEqual([saved(storage).composerDrafts, said], [{ work: 'Short' }, 1])
+})
+
+const ONE = 'legan.drafts.one.acct_1.composerDrafts.work'
+const ASIDE = 'legan.drafts.one.acct_1.aside.'
+const asides = (storage: ReturnType<typeof memoryStorage>) => Object.entries(storage.dump()).filter(([key]) => key.startsWith(ASIDE)).map(([, text]) => text)
+const CLOSED: Record<string, Record<string, string>> = {
+  'an own key that is not JSON': { [ONE]: 'Ask' },
+  'an own key with more in it': { [ONE]: '{"composerDrafts":{"work":"Ask"},"sheet":"x"}' },
+  'an own key with another kind of draft': { [ONE]: '{"composerDrafts":{"work":{"words":"Ask"}}}' },
+  'an own key without a list': { [ONE]: '{"composerDrafts":"Ask"}' },
+  'the value of the version before with another kind of draft': { [OLD]: '{"composerDrafts":{"work":{"words":"Ask"}},"issueDrafts":{}}' },
+}
+const UNKNOWN: Record<string, Record<string, string>> = {
+  'the value of the version before that is not JSON': { [OLD]: 'Ask' },
+  'the value of the version before with a list of an unknown kind': { [OLD]: '{"sheetDrafts":{"a":"Ask"}}' },
+  'an own key of an unknown kind': { 'legan.drafts.one.acct_1.sheetDrafts.a': '{"sheetDrafts":{"a":"Ask"}}' },
+}
+
+for (const [name, stored] of Object.entries({ ...CLOSED, ...UNKNOWN })) test(`${name} is not shown, and stays as it is through typing elsewhere, sending and three starts`, () => {
+  const storage = memoryStorage(stored)
+  for (let start = 0; start < 3; start++) {
+    const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
+    const stop = keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT })
+    moveOlder(storage, 'acct_1')
+    assert.deepEqual(store.getState(), { issueDrafts: {}, composerDrafts: {} })
+    store.update({ composerDrafts: { 'comment:ENG-1': 'Note' } })
+    store.update({ composerDrafts: {} })
+    stop()
+  }
+  moveOlder(storage, 'acct_1')
+  const [key, text] = Object.entries(stored)[0]!
+  assert.deepEqual([Object.keys(storage.dump()), JSON.stringify(storage.dump()[key]).includes('Ask')], [[key], true])
+  if (key === ONE) assert.equal(storage.dump()[key], text)
+})
+
+for (const [name, stored] of Object.entries(CLOSED)) test(`typing over ${name} keeps both: the new text in its place, the other one beside it until Log out`, () => {
+  const storage = memoryStorage({ ...stored, 'legan.drafts.one.acct_2.composerDrafts.work': 'Ask' })
+  const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
+  keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT })
+  store.update({ composerDrafts: { work: 'New' } })
+  store.update({ composerDrafts: { work: 'New text' } })
+  moveOlder(storage, 'acct_1')
+  assert.deepEqual([saved(storage).composerDrafts, asides(storage).length, asides(storage)[0]!.includes('Ask'), storage.getItem(OLD)], [{ work: 'New text' }, 1, true, null])
+  storage.setItem(ONE, 'Ask twice')
+  store.update({ composerDrafts: { work: 'New text again' } })
+  assert.deepEqual([saved(storage).composerDrafts, asides(storage).map(text => text.includes('Ask twice')).sort()], [{ work: 'New text again' }, [false, true]])
+  store.update({ composerDrafts: {} })
+  moveOlder(storage, 'acct_1')
+  assert.deepEqual([saved(storage).composerDrafts, asides(storage).length], [{}, 2])
+  forgetDrafts(storage, 'acct_1')
+  assert.deepEqual(Object.keys(storage.dump()).filter(key => key.startsWith('legan.drafts.')), ['legan.drafts.one.acct_2.composerDrafts.work'])
+})
+
+const LATER = '§'
+async function inOlderVersion<T>(work: () => T | Promise<T>): Promise<T> {
+  const { composerDrafts } = VALID
+  VALID.composerDrafts = value => composerDrafts(value) && !String(value).startsWith(LATER)
+  try {
+    return await work()
+  } finally {
+    VALID.composerDrafts = composerDrafts
+  }
+}
+const typeIn = (storage: DraftStorage, id: string, text: string) => {
+  const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
+  const stop = keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT })
+  const seen = store.getState().composerDrafts![id]
+  store.update(s => ({ composerDrafts: { ...s.composerDrafts, [id]: text } }))
+  stop()
+  return seen
+}
+
+test('a draft of a later version, typed over in this one, comes back joined with the new text in the later version, also when it happens twice', async () => {
+  const storage = memoryStorage()
+  typeIn(storage, 'work', `${LATER} First`)
+  assert.equal(await inOlderVersion(() => typeIn(storage, 'work', 'Second')), undefined)
+  await inOlderVersion(() => { putBack(storage, 'acct_1'); moveOlder(storage, 'acct_1') })
+  assert.deepEqual([saved(storage).composerDrafts, asides(storage).length], [{ work: 'Second' }, 1])
+  putBack(storage, 'acct_1')
+  assert.deepEqual([saved(storage).composerDrafts, asides(storage)], [{ work: `${LATER} First\n\nSecond` }, []])
+  assert.equal(await inOlderVersion(() => typeIn(storage, 'work', 'Third')), undefined)
+  putBack(storage, 'acct_1')
+  putBack(storage, 'acct_1')
+  assert.deepEqual([saved(storage).composerDrafts, asides(storage)], [{ work: `${LATER} First\n\nSecond\n\nThird` }, []])
+})
+
+test('what cannot be joined comes back once its place is free, and never over what lies there', async () => {
+  const storage = memoryStorage()
+  const id = 'factory:new:order'
+  typeIn(storage, id, `${LATER} {"title":"One"}`)
+  await inOlderVersion(() => typeIn(storage, id, '{"title":"Two"}'))
+  putBack(storage, 'acct_1')
+  assert.deepEqual([saved(storage).composerDrafts, asides(storage).length], [{ [id]: '{"title":"Two"}' }, 1])
+  typeIn(storage, id, '')
+  putBack(storage, 'acct_1')
+  assert.deepEqual([saved(storage).composerDrafts, asides(storage)], [{ [id]: `${LATER} {"title":"One"}` }, []])
+})
+
+test('text beside a draft comes back only while no other tab is open, for that one would write over it', async () => {
+  const storage = memoryStorage()
+  typeIn(storage, 'work', `${LATER} First`)
+  await inOlderVersion(() => typeIn(storage, 'work', 'Second'))
+  const held = [{ name: 'legan.place.acct_1.own' }, { name: 'legan.drafts.changes.acct_1.other' }]
+  const locks = { request: async (_: string, __: object, work: () => unknown) => work(), query: async () => ({ held }) }
+  await putBackAlone(storage, 'acct_1', 'own', locks)
+  assert.deepEqual([saved(storage).composerDrafts, hasAside(storage, 'acct_1')], [{ work: 'Second' }, true])
+  held.pop()
+  await putBackAlone(storage, 'acct_1', 'own', locks)
+  assert.deepEqual([saved(storage).composerDrafts, hasAside(storage, 'acct_1')], [{ work: `${LATER} First\n\nSecond` }, false])
+})
+
+test('one account keeps 2,000,000 characters of drafts and changes at most, what cannot be read included: then new text is refused, and nothing stored goes', () => {
+  assert.equal(MOST_TEXT, 2_000_000)
+  const big = { 'legan.drafts.changes.acct_1.7': 'x'.repeat(1_000_000), 'legan.drafts.one.acct_1.sheetDrafts.a': 'y'.repeat(999_000) }
+  const storage = memoryStorage({ ...big, 'legan.drafts.changes.acct_2.7': 'z'.repeat(1_000_000), 'legan.drafts.documents.acct_1': JSON.stringify({ d: 'w'.repeat(1_000_000) }) })
+  const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
+  let said = 0
+  let due: (() => void) | null = null
+  keepDrafts({ store, storage, account: 'acct_1', timers: { set: fn => { due = fn; return 1 }, clear: () => {} }, onFull: () => { said++ } })
+  const type = (work: string) => {
+    store.update({ composerDrafts: { work } })
+    due?.()
+  }
+  type('a'.repeat(700))
+  assert.deepEqual([String(saved(storage).composerDrafts['work']).length, said], [700, 0])
+  type('a'.repeat(900))
+  type('a'.repeat(950))
+  assert.deepEqual([String(saved(storage).composerDrafts['work']).length, said, store.getState().composerDrafts!['work']], [700, 1, 'a'.repeat(950)])
+  for (const [key, text] of Object.entries(big)) assert.ok(storage.getItem(key) === text, key)
+  type('a'.repeat(600))
+  assert.equal(String(saved(storage).composerDrafts['work']).length, 600)
+})
+
+test('at the 2,000,000 characters nothing stored goes, a draft on a deleted record included, and it is said once that new text is not kept', () => {
+  const deleted = { 'legan.drafts.one.acct_1.composerDrafts.comment:DELETED-1': JSON.stringify({ composerDrafts: { 'comment:DELETED-1': 'x'.repeat(1_000) } }) }
+  const storage = memoryStorage({ ...deleted, 'legan.drafts.changes.acct_1.7': 'y'.repeat(1_998_000) })
+  const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
+  let said = 0
+  keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT, useless: key => key === 'comment:DELETED-1', onFull: () => { said++ } })
+  const before = storage.dump()
+  for (const work of ['z'.repeat(1_000), 'z'.repeat(1_001)]) {
+    store.update(s => ({ composerDrafts: { ...s.composerDrafts, work } }))
+    assert.deepEqual([JSON.stringify(storage.dump()) === JSON.stringify(before), said], [true, 1])
+  }
+})
+
+test('on a full device typing over text that cannot be read leaves that text where it is', () => {
+  const text = JSON.stringify({ composerDrafts: { work: { words: 'x'.repeat(100) } } })
+  const storage = smallStorage(text.length + 40)
+  storage.setItem(ONE, text)
+  const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
+  let said = 0
+  keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT, onFull: () => { said++ } })
+  store.update({ composerDrafts: { work: 'New' } })
+  assert.deepEqual([own(storage as ReturnType<typeof memoryStorage>), storage.getItem(ONE), said], [[ONE], text, 1])
 })

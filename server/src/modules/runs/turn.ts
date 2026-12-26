@@ -21,6 +21,7 @@ export type ChatTurns = {
   waits(accountId: AccountId): Promise<TurnWait | null>
   queue(accountId: AccountId, turn: string): Promise<TurnWait | null>
   stop(accountId: AccountId, turn: string): Promise<void>
+  working(accountId?: AccountId): Promise<Array<{ accountId: AccountId; turn: string }>>
   run(accountId: AccountId, turn: string): Promise<RunId | null>
 }
 
@@ -33,8 +34,7 @@ const cleanIn = (value: unknown, clean: Clean): unknown =>
 
 const isWritten = ({ type, data }: StoredEvent): boolean => (type === 'text' || type === 'textDelta') && typeof data['text'] === 'string'
 
-export function cleanPage(page: readonly StoredEvent[], before: readonly StoredEvent[], clean: Clean | null): StoredEvent[] {
-  if (!clean) return []
+export function cleanPage(page: readonly StoredEvent[], before: readonly StoredEvent[], clean: Clean): StoredEvent[] {
   const last = page.findLast(isWritten)
   let text = ''
   let id: unknown = null

@@ -237,6 +237,7 @@
       "checks": "each check with its command, result and log",
       "touched": "the tests the build touched",
       "without": "how your tests did without the change",
+      "fits": "whether the build conflicts with the default branch",
       "packages": "which lists of packages changed"
     }
   },
@@ -279,6 +280,33 @@
       "result": "how your tests did without the change",
       "log": "how your tests did without the change",
       "note": "how your tests did without the change"
+    }
+  },
+  "../runs/work.ts fitting": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "answer": "whether the build conflicts with the default branch",
+      "branch": "that branch's name",
+      "commit": "its commit"
+    }
+  },
+  "../runs/work.ts conflicting": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "answer": "whether the build conflicts with the default branch",
+      "branch": "that branch's name",
+      "commit": "its commit",
+      "files": "the names of the files",
+      "more": "the names of the files"
+    }
+  },
+  "../runs/work.ts notCompared": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "answer": "whether the build conflicts with the default branch",
+      "branch": "that branch's name",
+      "commit": "its commit",
+      "why": "whether the build conflicts with the default branch"
     }
   },
   "../runs/work.ts changedLists": {

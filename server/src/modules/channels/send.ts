@@ -5,6 +5,7 @@ import type { FilesHandle } from '../files/index.ts'
 import type { Channels, Outgoing, SendKit, SendResult, Thread } from './channel.ts'
 import type { Queue } from './queue.ts'
 import { stillThere, wasClosed } from './store.ts'
+import { namesOf } from './text.ts'
 
 export type Sender = {
   send(key: string, thread: Thread<unknown>, outgoing: Outgoing, origin: 'legan' | 'outside', about?: string): Promise<SendResult>
@@ -19,7 +20,7 @@ async function bytesOf(stream: Readable): Promise<Uint8Array> {
   return Buffer.concat(parts)
 }
 
-const tooLarge = (names: string[]) => (names.length ? `\n\nToo large to attach here: ${names.join(', ')}. Open the work item in Legan to download ${names.length === 1 ? 'it' : 'them'}.` : '')
+const tooLarge = (names: string[]) => (names.length ? `\n\nToo large to attach here: ${namesOf(names)}. Open the work item in Legan to download ${names.length === 1 ? 'it' : 'them'}.` : '')
 
 type Kept<P> = P & { refused?: true; unsure?: true }
 

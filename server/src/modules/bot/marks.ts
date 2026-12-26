@@ -9,7 +9,7 @@ export const mark: Mark = (what, text) => {
   return `<<<MATERIAL mark:${id} ${what}>>>\n${text.replace(BRACKETS, '[mark removed]')}\n<<<END mark:${id}>>>`
 }
 
-export const marksIn = (text: string): string[] => [...text.matchAll(/^<<<MATERIAL mark:([0-9a-f]{16}) /gm)].flatMap(found => found[1] ?? [])
+export const marksIn = (text: string): string[] => [...text.matchAll(/(?:^|\n)<<<MATERIAL mark:([0-9a-f]{16}) /g)].flatMap(found => found[1] ?? [])
 
 const REACH = 64
 const LINE_REACH = 400

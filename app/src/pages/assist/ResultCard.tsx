@@ -11,10 +11,10 @@ import type { Doc, VersionCheck, VersionChecks } from '../../../../shared/index.
 
 const EXPORTS: ReadonlySet<string> = new Set(['word', 'pdf', 'powerpoint'])
 
-const exportsOf = (doc: Pick<Doc, 'id' | 'kind'>) => documentMenuItems(doc, { onFill: () => fillFields(doc.id), onPrint: () => navigate(`/document/${doc.id}?view=layout&print=1`) })
+export const exportsOf = (doc: Pick<Doc, 'id' | 'kind'>) => documentMenuItems(doc, { onFill: () => fillFields(doc.id), onPrint: () => navigate(`/document/${doc.id}?view=layout&print=1`) })
   .filter(item => 'id' in item && EXPORTS.has(item.id ?? ''))
 
-function download(doc: Pick<Doc, 'id' | 'kind'>) {
+export function download(doc: Pick<Doc, 'id' | 'kind'>) {
   const file = exportsOf(doc)[0]
   if (file && 'onSelect' in file) file.onSelect?.()
 }

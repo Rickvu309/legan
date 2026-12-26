@@ -345,10 +345,10 @@ test('a long day goes completely, also when the first try is cut off', async t =
   const day = { said: '', ...(await c.call('GET', '2026-12-20', '?zone=UTC')).body }
   assert.deepEqual([day.messages, day.facts, day.closedFacts], [254, 1, 1])
   assert.match(day.said, /^This deletes 254 messages \(my replies included\), 1 thing I remember and 1 thing I remembered before you corrected it from Sunday, 20 December 2026\. /)
-  c.handle.connect({ sent: { about: async () => [], forget: async (_tx, _accountId, keys) => { if (keys.includes('old:50')) throw new Error('cut off') } } })
+  c.handle.connect({ sent: { lock: async () => {}, about: async () => [], forget: async (_tx, _accountId, keys) => { if (keys.includes('old:50')) throw new Error('cut off') } } })
   assert.equal((await c.remove('2026-12-20')).status, 500)
   assert.equal((await c.call('GET', '2026-12-20')).body.messages, 254, 'the day goes whole or not at all')
-  c.handle.connect({ sent: { about: async () => [], forget: async () => {} } })
+  c.handle.connect({ sent: { lock: async () => {}, about: async () => [], forget: async () => {} } })
   assert.equal((await c.remove('2026-12-20')).body.messages, 254)
   assert.deepEqual([await c.texts(), (await c.db.query('select 1 from bot_facts')).rowCount], [[], 0])
 })

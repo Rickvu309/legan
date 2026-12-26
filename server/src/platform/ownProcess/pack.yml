@@ -1,0 +1,7 @@
+metadata:
+  purpose: Work on what people bring runs in a few processes of its own, which have no network, see no setting of the server, and end at a limit.
+layer: server-platform
+dependencies: []
+public: [offline.ts, pool.ts, serve.ts]
+enforce_public_types: true
+max_public_names: 4
