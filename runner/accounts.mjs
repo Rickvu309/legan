@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
 import { AGENTS, WITHOUT_OWN_SETTINGS, personalSettings, quiet } from './agents.mjs'
 import { Revoked, createApi } from './api.mjs'
-import { closeCodex, codexAsker, usesOwnProvider } from './codex-app.mjs'
+import { ADDRESS_QUESTIONS, codexAddress, settingsStamp } from './codex-address.mjs'
+import { closeCodex, codexAsker } from './codex-app.mjs'
 import { resolveCommand } from './launch.mjs'
 import { codexLimits, limitOf, windowsUsed } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
@@ -18,6 +19,7 @@ const LENT_TURN_MS = 45_000
 const KEY_MS = 5_000
 const KEY_AGAIN_MS = 30_000
 const LEFT_AGAIN_MS = 5 * 60_000
+const SETTINGS_AGAIN_MS = 60_000
 const OUT = { state: 'out' }
 const UNCLEAR = { state: 'unclear' }
 const UNASKED = { state: 'unclear' }
@@ -34,6 +36,7 @@ const METHODS = {
   other: { label: 'Another sign-in method' },
 }
 const KEYS = new Set(['api_key', 'api_key_helper'])
+const ACCOUNT_QUESTION = ['account/read', { refreshToken: false }]
 const CODEX_METHODS = { chatgpt: 'chatgpt', apiKey: 'api_key', amazonBedrock: 'third_party', gcp: 'third_party' }
 const CODEX_WORDS = [[/bedrock/i, 'third_party'], [/chatgpt/i, 'chatgpt'], [/api key/i, 'api_key']]
 const SIGN_IN = { claude: ['auth', 'login'], codex: ['login'] }
@@ -120,12 +123,13 @@ function ownSettingsDecide(method) {
   return Object.entries(own.env ?? {}).some(([name, value]) => PARTS_OF[method]?.test(name) && plain(value) !== plain(process.env[name]))
 }
 
-function signedIn(home, agent, { method, email, organization, plan, expiresAt }, { key = null, address = null } = {}) {
+function signedIn(home, agent, { method, email, organization, plan, expiresAt }, { key = null, address = null, sentTo } = {}) {
   const known = Object.hasOwn(METHODS, method) ? method : 'other'
   const { label, person } = METHODS[known]
   const masked = person ? maskEmail(email) : null
   const who = person && typeof email === 'string' && email.trim() && JSON.stringify([agent, email.trim().toLowerCase(), typeof organization === 'string' ? organization : null])
   const custom = !person && address?.carries(known) === true
+  const place = agent === 'codex' ? sentTo : address && known !== 'third_party' ? { host: address.host, custom } : null
   const shared = custom ? !address.here && JSON.stringify({ agent, address: address.full }) : who
   return {
     state: 'in',
@@ -133,7 +137,7 @@ function signedIn(home, agent, { method, email, organization, plan, expiresAt },
       agent, method: known, plan: person ? planOf(plan) : null, label: custom ? 'Custom address' : masked ?? label,
       fingerprint: who ? hmac(keyOf(home), who) : null,
       mark: key && shared ? hmac(key, shared) : null,
-      address: address && known !== 'third_party' ? { host: address.host, custom } : null,
+      ...(place !== undefined && { address: place }),
       expiresAt: dateOf(expiresAt),
     },
   }
@@ -147,22 +151,37 @@ async function readClaude(command, home, key, { build, times }) {
   return signedIn(home, 'claude', { method: status.authMethod, email: status.email, organization: status.orgId, plan: status.subscriptionType, expiresAt: status.loginExpiresAt }, { key, address: build ? claudeAddress({}) : claudeAddress() })
 }
 
+const addressIn = answers => { try { return codexAddress(answers) } catch { return undefined } }
+
 async function readCodex(command, home, key, { learnLeft, times }) {
-  if (process.env.CODEX_API_KEY) return signedIn(home, 'codex', { method: 'api_key' })
+  const ask = async (...questions) => {
+    const answers = await codexAsker(times)(command, home.tasks, ...questions, ...(learnLeft ? ADDRESS_QUESTIONS : []))
+    return answers && { answers, sentTo: learnLeft ? addressIn(answers.slice(questions.length)) : undefined }
+  }
+  if (process.env.CODEX_API_KEY) return signedIn(home, 'codex', { method: 'api_key' }, { sentTo: learnLeft ? (await ask())?.sentTo : undefined })
   const { failed, stdout, stderr } = await quiet(command, AGENTS.codex.signInCheck, home.tasks, READ_MS, times.signal)
   const said = stdout + stderr
-  if (failed) {
-    if (!/not logged in/i.test(said)) return UNCLEAR
-    const own = await usesOwnProvider(command, home.tasks, times)
-    return own === null ? UNASKED : own ? signedIn(home, 'codex', { method: 'own_provider' }) : OUT
-  }
-  const answers = await codexAsker(times)(command, home.tasks, ['account/read', { refreshToken: false }], ...(learnLeft ? [['account/rateLimits/read']] : []))
-  if (!answers) return UNASKED
-  const [answer, limits] = answers
+  if (failed && !/not logged in/i.test(said)) return UNCLEAR
+  const asked = await ask(ACCOUNT_QUESTION, ...(learnLeft && !failed ? [['account/rateLimits/read']] : []))
+  if (!asked) return UNASKED
+  const { answers: [answer, limits], sentTo } = asked
+  if (failed) return answer?.requiresOpenaiAuth === false ? signedIn(home, 'codex', { method: 'own_provider' }, { sentTo }) : OUT
   const { type, email, planType } = answer?.account ?? {}
   const method = Object.hasOwn(CODEX_METHODS, type ?? '') ? CODEX_METHODS[type] : CODEX_WORDS.find(([word]) => word.test(said))?.[1]
   if (!answer && !method) return UNCLEAR
-  return { ...signedIn(home, 'codex', { method, email, plan: planType }, { key }), ...(!answer && { methodOnly: true }), ...(answer && limits && { limits: codexLimits(limits) }) }
+  return { ...signedIn(home, 'codex', { method, email, plan: planType }, { key, sentTo }), ...(!answer && { methodOnly: true }), ...(answer && limits && { limits: codexLimits(limits) }) }
+}
+
+export const addressStamp = agent => (agent === 'codex' ? settingsStamp() : undefined)
+
+export async function addressNow(agent, { command, home, signal } = {}) {
+  if (agent !== 'codex' || !command) return undefined
+  try {
+    mkdirSync(home.tasks, { recursive: true })
+    return codexAddress(await codexAsker({ turnMs: LENT_TURN_MS, signal })(command, home.tasks, ...ADDRESS_QUESTIONS) ?? [])
+  } catch {
+    return undefined
+  }
 }
 
 const READERS = { claude: readClaude, codex: readCodex }
@@ -224,20 +243,24 @@ export function savedSharedKey(home) {
 }
 
 const renewed = (before, after) => after !== null && Date.parse(after) > Date.parse(before ?? 0)
-const sameSignIn = (a, b) => a.method === b.method && a.fingerprint === b.fingerprint && a.address?.host === b.address?.host && !renewed(a.expiresAt, b.expiresAt)
+const sameAddress = (a, b) => a === undefined || b === undefined || a?.host === b?.host
+const sameSignIn = (a, b) => a.method === b.method && a.fingerprint === b.fingerprint && sameAddress(a.address, b.address) && !renewed(a.expiresAt, b.expiresAt)
+const unaddressed = ({ address: _address, ...account }) => account
+const seenAt = (kept, { agent, address }) => (agent === 'codex' ? { ...unaddressed(kept), ...(address !== undefined && { address }) } : kept)
 
 const stillKnown = (kept, marked) => !kept?.cleared && !kept?.forgot && (kept?.named ?? 0) === marked
 
 export function follow(kept, seen, marked) {
-  if (seen.state === 'unclear') return kept
+  if (seen === UNASKED) return kept
+  if (seen.state === 'unclear') return kept?.account ? { ...kept, account: seenAt(kept.account, { agent: kept.account.agent }) } : kept
   const refused = kept?.refusedAt && Date.parse(kept.refusedAt) >= marked
   if (seen.state === 'out') return refused ? { ...kept, cleared: true } : { forgot: true }
   const known = seen.methodOnly && stillKnown(kept, marked) && kept?.account?.method === seen.account.method
-  const account = known ? kept.account : seen.account
+  const account = known ? seenAt(kept.account, seen.account) : seen.account
   const named = names(seen) ? marked : kept?.named
   const forgot = (kept?.cleared || kept?.forgot) && !names(seen)
   const stays = refused && !kept.cleared && sameSignIn(kept.account, account)
-  return { ...(stays ? { account: kept.account, refusedAt: kept.refusedAt } : { account }), ...(named && { named }), ...(forgot && { forgot }) }
+  return { ...(stays ? { account: seenAt(kept.account, account), refusedAt: kept.refusedAt } : { account }), ...(named && { named }), ...(forgot && { forgot }) }
 }
 
 const pastDate = ({ expiresAt }) => expiresAt !== null && Date.parse(expiresAt) <= Date.now()
@@ -310,9 +333,12 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   let askedKey = 0
   let kept = Object.fromEntries(Object.entries(readKept(home)).filter(([agent, k]) => Object.hasOwn(SIGN_IN, agent) && (k?.account ? Object.hasOwn(METHODS, k.account.method ?? '') : k?.forgot === true)))
   if (!key) kept = Object.fromEntries(Object.entries(kept).map(([agent, k]) => [agent, k.account ? { ...k, account: { ...k.account, mark: null } } : k]))
+  if (kept.codex?.account) kept.codex = { ...kept.codex, account: unaddressed(kept.codex.account) }
   let marked = markedAt(home)
   let checking = null
   let doubted = false
+  let settings = settingsStamp()
+  let settingsAt = -Infinity
   let settled = false
   const left = {}
 
@@ -365,6 +391,9 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     await learnKey()
     marked = markedAt(home)
     doubted = false
+    const stamp = settingsStamp()
+    if (stamp !== settings) settingsAt = clock()
+    settings = stamp
     const began = kept
     const found = await Promise.all(Object.keys(SIGN_IN).map(async agent => [agent, await (began[agent]?.account?.fingerprint ? readTwice : readAccount)(agent, { command: commands[agent], home, key, learnLeft: true })]))
     keep(Object.fromEntries(found.filter(([agent]) => kept[agent] === began[agent]).map(([agent, seen]) => [agent, follow(began[agent], seen, marked) ?? undefined])))
@@ -411,7 +440,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
         ? { reason: 'account_signed_out', error: `${name} is signed out on this computer, so this work did not start. To sign in again, run this there: ${ANYWHERE} account login ${agent}` }
         : { reason: 'account_changed', error: `${name} on this computer is signed in another way than the account this work was sent to, so it did not start. Nothing else was tried. Sign in there as before, or connect the new sign-in in Legan (Router), then try again.` }
     },
-    due: () => markedAt(home) !== marked || doubted || (!key && Date.now() - askedKey > KEY_AGAIN_MS),
+    due: () => markedAt(home) !== marked || doubted || (!key && Date.now() - askedKey > KEY_AGAIN_MS) || (clock() - settingsAt >= SETTINGS_AGAIN_MS && settingsStamp() !== settings),
     ended(agent, error) {
       const now = kept[agent]
       if (error === null) {
