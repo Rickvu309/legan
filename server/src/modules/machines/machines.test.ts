@@ -489,7 +489,8 @@ test('a poll is answered when the server can’t listen, and the next poll tries
 test('a computer says how long ago it looked, and a runner that never says so has no such time', async () => {
   const { handle, pair, poll, platform } = await setup()
   setPollHold(platform, 0)
-  const account = newId('acct')
+  const account = newId('acct', Date.parse('2026-12-26T07:20:00Z'))
+  assert.match(account, /MARK/)
   const { token, machineId } = await pair(account)
   const looked = async (more: object) => {
     assert.equal((await poll(token, { agents: [], running: [], ...more })).status, 200, JSON.stringify(more))
@@ -502,7 +503,10 @@ test('a computer says how long ago it looked, and a runner that never says so ha
   assert.equal(await looked({ looked: { mark: 8, agoMs: 0 } }), platform.clock.now().toISOString())
   platform.clock.advance(50)
   assert.equal(await looked({ looked: { mark: 9, agoMs: 0 } }), platform.clock.now().toISOString(), 'two looks 50 ms apart are two')
-  assert.doesNotMatch(JSON.stringify(await handle.get(account, machineId)), /mark/i)
+  const keysOf = (value: unknown): string[] => value && typeof value === 'object' ? Object.entries(value).flatMap(([key, inner]) => [key, ...keysOf(inner)]) : []
+  const names = keysOf(await handle.get(account, machineId))
+  assert.ok(names.includes('lookedAt'))
+  assert.deepEqual(names.filter(name => /mark/i.test(name)), [], 'the mark of a look is not given out')
   for (const bad of [{}, { looked: { mark: 9 } }, { looked: { mark: 9, agoMs: -1 } }, { looked: { mark: 'now', agoMs: 0 } }]) assert.equal(await looked(bad), null)
 })
 
@@ -732,6 +736,59 @@ test('a computer shows its runner version, and is behind when it is older than t
   assert.equal(isBehind('0.2.0', '0.10.0'), true)
   assert.equal(isBehind('1.0.0', '0.10.0'), false)
   assert.equal(isBehind('0.10.0', '0.10.0'), false)
+})
+
+test('a computer says which newer version it doesn’t take, and why, until it runs another one or a newer one is out', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  const shown = async () => {
+    const computer = await handle.get(account, machineId)
+    assert.ok(computer)
+    return [computer.runnerVersion, computer.updateAvailable, computer.notTaken]
+  }
+  const says = async (version: string | undefined, notTaken?: unknown) => {
+    assert.equal((await poll(token, { agents: [], running: [], ...(version && { version }), ...(notTaken !== undefined && { notTaken }) })).status, 200)
+    return shown()
+  }
+  const newest = LATEST_RUNNER_VERSION
+  assert.deepEqual(await says('0.0.2'), ['0.0.2', true, undefined], 'an older runner')
+  for (const why of ['went_back', 'not_started']) {
+    const fact = { version: newest, why }
+    for (const time of ['at first', 'after a restart']) assert.deepEqual(await says('0.0.2', fact), ['0.0.2', true, fact], time)
+    assert.deepEqual(await says('0.0.2'), ['0.0.2', true, undefined], 'a runner that doesn’t send it clears it')
+    await says('0.0.2', fact)
+    platform.clock.advance(60_000)
+    assert.equal((await handle.get(account, machineId))?.status, 'offline')
+    assert.deepEqual(await shown(), ['0.0.2', true, fact], 'offline')
+    for (const other of ['0.0.2', '0.0.1', 'words', `${newest} and more`, '', null, 7, [newest]]) assert.deepEqual(await says('0.0.2', { version: other, why }), ['0.0.2', true, undefined], JSON.stringify(other))
+    assert.deepEqual(await says(undefined, fact), [null, true, undefined])
+    assert.deepEqual(await says('0.0.2', { version: '0.0.3', why }), ['0.0.2', true, undefined], 'a newer version is out')
+    await says('0.0.2', fact)
+    assert.deepEqual(await says(newest), [newest, false, undefined], 'installed again')
+    assert.deepEqual(await says(newest, { version: '9999.0.0', why }), [newest, false, undefined], 'nothing newer to install')
+  }
+  await says('0.0.2', { version: newest, why: 'went_back' })
+  for (const other of [newest, null, 7, [], {}, { version: newest }, { version: newest, why: 'words' }]) {
+    assert.deepEqual(await says('0.0.2', other), ['0.0.2', true, undefined], JSON.stringify(other))
+    await says('0.0.2', { version: newest, why: 'went_back' })
+  }
+  assert.deepEqual(await says('0.0.2', { version: newest, why: 'not_started', more: 'words' }), ['0.0.2', true, { version: newest, why: 'not_started' }])
+})
+
+test('the account’s workspace shows which version a computer doesn’t take, and that it no longer says so', async () => {
+  const { app, platform, records, request, poll } = await setup()
+  setPollHold(platform, 0)
+  const browser = await testSignIn(app, platform)
+  const { code } = (await (await app.request('/api/machines/pairing', { method: 'POST', headers: browser.headers })).json()) as { code: string }
+  const { token } = (await (await request('POST', '/api/runner/pair', { body: { code, name: 'Quan laptop', os: 'Ubuntu 24.04' } })).json()) as { token: string }
+  const shown = async () => (await records.snapshot(browser.accountId)).records.find(record => record.collection === 'computers')?.data
+  const fact = { version: LATEST_RUNNER_VERSION, why: 'went_back' }
+  await poll(token, { agents: [], running: [], version: '0.0.2', notTaken: fact })
+  assert.deepEqual((await shown())?.['notTaken'], fact)
+  await poll(token, { agents: [], running: [], version: LATEST_RUNNER_VERSION })
+  assert.equal('notTaken' in ((await shown()) ?? {}), false)
 })
 
 test('the newest runner version the server knows is the one in runner/package.json', async () => {

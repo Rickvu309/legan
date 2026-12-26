@@ -98,7 +98,7 @@ type Named = { id: string; name: string; status?: Computer['status'] | undefined
 const lastSeen = ({ status, lastSeenAt }: Named, now: Date): string =>
   status === 'online' ? 'online' : lastSeenAt ? `last seen ${recentText(lastSeenAt, now) ?? whenText(lastSeenAt, { day: true, mid: true, now })}` : 'not connected yet'
 
-const programs = ({ agents = [] }: Named): string => AGENT_IDS.filter(id => agents.some(agent => agent.id === id)).map(id => AGENTS[id].label).join(' and ')
+const programs = ({ agents }: Named): string => Array.isArray(agents) ? AGENT_IDS.filter(id => agents.some(agent => agent.id === id)).map(id => AGENTS[id].label).join(' and ') : ''
 
 export function namesApart(all: readonly Named[], { now = new Date(), seen = true }: { now?: Date; seen?: boolean } = {}): Map<string, string> {
   const facts = [({ os }: Named) => os, ...(seen ? [(one: Named) => lastSeen(one, now)] : []), programs]

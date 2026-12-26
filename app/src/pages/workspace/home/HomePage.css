@@ -67,7 +67,7 @@
 .home-doc-table a:hover { text-decoration: underline; text-underline-offset: 2px; }
 .home-work li > * > span:nth-child(2) { min-width: 0; flex: 1; }
 .home-recent { width: calc(100% - 2 * var(--space-2) + 11px); margin-left: calc(var(--space-2) - 11px); table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: var(--text-xs); font-weight: var(--weight-normal); }
-.home-recent :is(th, td) { padding: 0 0 0 var(--space-1-5); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-recent :is(th, td) { padding: 0 0 0 var(--space-1-5); text-align: left; white-space: nowrap; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .home-recent :is(th, td):first-child { padding-left: 11px; }
 .home-recent :is(th, td):is(:nth-child(2), :nth-child(3)) { width: 126px; }
 .home-recent :is(th, td):nth-child(4) { width: 154px; }
@@ -82,7 +82,7 @@
 .home-recent .home-doc-name::after { content: ''; position: absolute; inset: 0; border-radius: var(--r-item); }
 .home-recent .home-doc-name:focus-visible { outline: none; }
 .home-recent .home-doc-name > .ico { min-width: 14px; color: var(--heading); }
-.home-recent :is(.home-doc-name, .home-author) > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.home-recent :is(.home-doc-name, .home-author) > span:last-child { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .home-content .home-recent .home-author { display: flex; color: var(--heading); }
 .home-content .home-updates li > a { display: grid; grid-template-columns: minmax(0, 1fr) 120px 26% 64px; row-gap: var(--space-1); padding-block: var(--space-3); }
 .home-content .home-factory li > a { grid-template-columns: minmax(0, 1fr) auto; }
@@ -93,7 +93,7 @@
 .home-resource-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--space-4); }
 .home-content .home-resource { padding-block: 0; }
 .home-resource > a { flex: 1; min-width: 0; padding-block: var(--space-2); }
-.home-resource-name, .home-resource small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-resource-name, .home-resource small { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .home-resource small { flex-shrink: 0; max-width: 40%; }
 @media (hover: hover) {
   .home-resource:not(:hover, :focus-within) .icon-btn:not([aria-expanded=true]) { opacity: 0; }
@@ -132,7 +132,7 @@
   .home-doc-table .dtable-td { padding-inline: var(--space-2); }
   .home-doc-table .dtable-td:first-child { padding-left: var(--space-7); }
   .home-doc-table .dtable-th:not(:first-child) { padding-inline: var(--space-2); }
-  .home-doc-table :is(.home-doc-name, .home-author) > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+  .home-doc-table :is(.home-doc-name, .home-author) > span:last-child { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 }
 .home-doc-filters { padding: var(--space-1) var(--space-3) var(--space-2); }
 

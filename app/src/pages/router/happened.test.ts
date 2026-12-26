@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import test from 'node:test'
 import type { AgentRun, RunChoice } from '../../../../shared/index.ts'
 import { happened } from './happened.ts'
@@ -51,4 +53,22 @@ test('a job’s tokens come last, after why it ran there', () => {
 test('a removed computer is said only once the computers are here', () => {
   assert.match(shown([run('a', 1, { machine: 'gone' })])[0]!.says, /on a computer you removed\./)
   assert.doesNotMatch(shown([run('a', 1, { machine: 'gone' })], { computers: undefined })[0]!.says, /removed/)
+})
+
+test('a waiting job of the Factory names this page, in the words the Task app has for the same reason', () => {
+  const { factoryAndTask, builds } = JSON.parse(readFileSync(join(import.meta.dirname, '../../../../server/src/modules/runs/testing/waitingReasons.json'), 'utf8')) as { factoryAndTask: [string, string][]; builds: string[] }
+  const waiting = (queuedReason: string, more: Partial<AgentRun>) => run('a', 1, { state: 'queued', machine: null, queuedReason, ...more })
+  const says = (queuedReason: string, more: Partial<AgentRun>) => shown([waiting(queuedReason, more)])[0]!.says
+  const work = { action: 'build', order: 'o', key: 'WO-3', attempt: 1 } as const
+  assert.ok(factoryAndTask.filter(([factory]) => factory.includes('Settings, Computers')).length > 9)
+  assert.ok(builds.some(text => text.includes('Settings, Computers')))
+  for (const more of [{ work }, { choice: choice({ kind: 'factory_chat' }) }, { work, choice: choice({ kind: 'build' }) }]) {
+    for (const [factory, task] of factoryAndTask) assert.equal(says(factory, more), task)
+    for (const text of builds) assert.doesNotMatch(says(text, more), /Settings/)
+  }
+  for (const [factory, task] of factoryAndTask) {
+    const { choice: _, ...withoutChoice } = waiting(factory, {})
+    assert.equal(shown([withoutChoice])[0]!.says, task)
+    assert.equal(says(task, { choice: choice() }), task)
+  }
 })
