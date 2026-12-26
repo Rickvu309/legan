@@ -1253,3 +1253,119 @@ test('when only the slides of a report and slides are deleted after a loss, the 
   assert.equal(await s.records.get(s.browser.accountId, 'documents', `deck-${run.id}`), null)
   assert.deepEqual((await commentsOf(run.id)).filter(entry => String(entry['text']).startsWith('Legan finished')).map(entry => entry['text']), [DROPPED.slides])
 })
+
+const GIVE_UP_MS = 5 * 60_000
+const savingOf = async (run: { id: string; sessionId: string }) => {
+  const view = await s.runs.get(s.browser.accountId, run.id as RunId)
+  const session = (await s.records.get(s.browser.accountId, 'agentSessions', run.sessionId))?.data as { runs: Record<string, unknown>[] } | undefined
+  const shown = session?.runs.find(({ id }) => id === run.id)
+  assert.deepEqual([shown?.['saving'] ?? false, shown?.['notKept'] ?? false], [view?.saving, view?.notKept])
+  return view?.saving ? 'saving' : view?.notKept ? 'not kept' : 'nothing'
+}
+const later = async (ms: number) => {
+  s.platform.clock.advance(ms)
+  await s.platform.outbox.drain()
+  for (let n = 0; n < 5; n++) await s.runs.sweep()
+}
+const whileUnsaved = async <T>(isRefused: (id: string) => boolean, work: () => Promise<T>): Promise<T> => {
+  const { mutate } = s.records
+  s.records.mutate = (async (...given: Parameters<typeof mutate>) => {
+    if (given[2].some(one => one.collection === 'documents' && isRefused(one.id))) throw new Error('The document can’t be saved.')
+    return mutate(...given)
+  }) as typeof mutate
+  try {
+    return await work()
+  } finally {
+    s.records.mutate = mutate
+  }
+}
+
+for (const kind of ['new slides', 'changed slides', 'a report'] as const) test(`${kind} are being saved from the end of the run, are not kept after five minutes, and say neither once they are saved`, async () => {
+  const sessionId = `ses-saving-${kind.replace(' ', '-')}`
+  const documentId = kind === 'changed slides' ? await twoSlides(sessionId) : null
+  const run = await s.start(kind === 'a report' ? 'Write the report' : 'Make slides', { sessionId, ...(documentId && { documentId }) })
+  const spec = await s.claim()
+  const sent = kind === 'a report' ? [await upload(spec, 'report.md', 'Nine and ten.\n', false)] : []
+  if (kind !== 'a report') await s.title(toolsOf(spec), 'Ten')
+  await whileUnsaved(() => true, async () => {
+    await s.report(spec, { type: 'done', text: 'Done.', files: sent })
+    assert.equal(await savingOf(run), 'saving')
+    await later(GIVE_UP_MS - 1000)
+    assert.equal(await savingOf(run), 'saving')
+    await later(1000)
+    assert.equal(await savingOf(run), 'not kept')
+  })
+  await later(10 * 60_000)
+  assert.equal(await savingOf(run), 'nothing')
+  assert.ok(await s.records.get(s.browser.accountId, 'documents', documentId ?? `${kind === 'a report' ? 'doc' : 'deck'}-${run.id}`))
+})
+
+test('slides beside a report are being saved until both are kept', async () => {
+  const run = await s.start('Write the report and make slides', { sessionId: 'ses-saving-both' })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Ten')
+  const fileId = await upload(spec, 'report.md', 'Nine and ten.\n', false)
+  await whileUnsaved(id => id === `deck-${run.id}`, async () => {
+    await s.report(spec, { type: 'done', text: 'Done.', files: [fileId] })
+    assert.deepEqual(await documentsIn(run.sessionId), [`doc-${run.id}`])
+    assert.equal(await savingOf(run), 'saving')
+  })
+  await later(60_000)
+  assert.deepEqual(await documentsIn(run.sessionId), [`doc-${run.id}`, `deck-${run.id}`])
+  assert.equal(await savingOf(run), 'nothing')
+})
+
+for (const [what, work] of [
+  ['opened the deck tools and changed nothing', async (spec: RunSpec) => void (await s.call(toolsOf(spec), 'airdesign_get_app_state'))],
+  ['never opened the deck tools', async () => {}],
+] as const) test(`a run that ${what} never says that it saves slides`, async () => {
+  const run = await s.start('Make slides', { sessionId: `ses-no-slides-${what.length}` })
+  const spec = await s.claim()
+  await work(spec)
+  await s.report(spec, { type: 'done', text: 'Done.', files: [] }, { delivered: false })
+  assert.equal(await savingOf(run), 'nothing')
+  await later(GIVE_UP_MS)
+  assert.equal(await savingOf(run), 'nothing')
+})
+
+test('slides of a run that was stopped, failed or lost are never said to be saving, and those of a lost run that finishes after all are', async () => {
+  for (const [how, event] of [['stopped', { type: 'stopped' }], ['failed', { type: 'failed', error: 'The agent crashed.' }], ['lost', null]] as const) {
+    const run = await s.start('Make slides', { sessionId: `ses-saving-${how}` })
+    const spec = await s.claim()
+    await s.title(toolsOf(spec), 'Ten')
+    await note(spec)
+    await whileUnsaved(() => true, async () => {
+      if (event) await s.report(spec, event)
+      else await loses()
+      assert.equal((await s.runs.get(s.browser.accountId, run.id as RunId))?.state, how)
+      assert.equal(await savingOf(run), 'nothing')
+      if (event) return
+      await s.report(spec, { type: 'done', text: 'Done.', files: [] })
+      assert.equal(await savingOf(run), 'saving')
+    })
+    await later(10 * 60_000)
+    assert.equal(await savingOf(run), 'nothing')
+  }
+})
+
+test('changed slides whose deck was deleted meanwhile say neither line once the person is told, also when they were already not kept', async () => {
+  for (const isLate of [false, true]) {
+    const one = await held('slides', `saving-gone-${isLate}`)
+    const run = await one.work()
+    const spec = await s.claim()
+    await one.change(spec)
+    await one.remove()
+    await s.report(spec, { type: 'done', text: 'Done.', files: [] }, { delivered: false })
+    assert.equal(await savingOf(run), 'saving')
+    if (isLate) {
+      s.platform.clock.advance(GIVE_UP_MS)
+      for (let n = 0; n < 5; n++) await s.runs.sweep()
+      assert.equal(await savingOf(run), 'not kept')
+    }
+    await s.platform.outbox.drain()
+    assert.equal(await savingOf(run), 'nothing')
+    assert.deepEqual((await commentsOf(run.id)).map(entry => entry['text']), [DROPPED.slides])
+    await later(GIVE_UP_MS)
+    assert.equal(await savingOf(run), 'nothing')
+  }
+})

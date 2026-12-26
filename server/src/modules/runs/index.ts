@@ -47,6 +47,7 @@ import {
   type Handed,
   type NamedFiles,
   type Written,
+  type HasMoreResults,
   type SlidesReady,
   type ToolCheck,
   type ToolsProvider,
@@ -111,7 +112,7 @@ export type RunsHandle = {
   latestForIssue(accountId: AccountId, issueId: string, options?: { tx?: Tx }): Promise<LatestRun | null>
   latest(accountId: AccountId, options?: { tx?: Tx }): Promise<SessionLatest[]>
   newestOn(accountId: AccountId, issueId: string): Promise<RunView | null>
-  keepResults(): void
+  keepResults(hasMore?: HasMoreResults): void
   resultsKept(accountId: AccountId, runId: RunId, result?: { noDocument: boolean }): Promise<void>
   explain: RunExplain
 }
@@ -267,7 +268,7 @@ export const runs: Module<RunsHandle> = {
       undeleted: async (tx, accountId, sessionId, last) => ({ ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], keeper: false, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -525,8 +526,8 @@ export const runs: Module<RunsHandle> = {
       latestForIssue,
       latest: (accountId, { tx } = {}) => latestRuns(tx ?? platform.db, accountId),
       newestOn: store.newestOn,
-      keepResults() {
-        rules.keeper = true
+      keepResults(hasMore = async () => false) {
+        rules.hasMoreResults = hasMore
       },
       resultsKept: (accountId, runId, result) => store.kept(accountId, runId, result),
       explain: store.explain,
