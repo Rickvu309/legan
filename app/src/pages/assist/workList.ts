@@ -94,14 +94,30 @@ export function threadDocumentId(session: Pick<AgentSession, 'document' | 'docum
 
 export const sessionName = (s: Pick<AgentSession, 'title' | 'activities'>, issue?: { title?: string } | null): string => s.title?.trim() || issue?.title || firstLine(askedText(s.activities.find(a => a.type === 'prompt')?.body)) || 'Untitled chat'
 
-function sessionItem(s: AgentSession, issues: readonly IssueRef[], agentRuns: AgentRuns, decks?: Decks | null, computers?: Computers): WorkItem {
+function lookupById<T extends { id: string }>(items: readonly T[]): (id: string) => T | undefined {
+  let searched = false
+  let index: Map<string, T> | undefined
+  return id => {
+    if (!searched) {
+      searched = true
+      return items.find(item => item.id === id)
+    }
+    if (!index) {
+      index = new Map()
+      for (const item of items) if (!index.has(item.id)) index.set(item.id, item)
+    }
+    return index.get(id)
+  }
+}
+
+function sessionItem(s: AgentSession, issueFor: (id: string) => IssueRef | undefined, agentRuns: AgentRuns, decks?: Decks | null, computers?: Computers): WorkItem {
   const run = latestRun(s)
   const live = isLive(run)
   const waiting = waitingOf(run, agentRuns)
   const checking = !waiting && checkingOn(run, agentRuns, computers)
   const named = threadDocumentId(s)
   const asked = s.activities.findLast(a => a.type === 'prompt')?.at
-  const issue = s.issue ? issues.find(i => i.id === s.issue) : null
+  const issue = s.issue ? issueFor(s.issue) : null
   const state = sessionState(s)
   const status = waiting || checking ? 'waiting' : sessionMark(s)
   const line = statusLine(s, waiting)
@@ -248,8 +264,9 @@ export function workList({
 }): WorkListResult {
   const q = query.trim().toLowerCase()
   const sort = sorter(ordering)
+  const issueFor = lookupById(issues)
   const all = [
-    ...(show === 'chat' ? [] : sessions.map(s => sessionItem(withConfirmation(withRerun(s, rerunning?.[s.id]), agentRuns), issues, agentRuns, decks, computers))),
+    ...(show === 'chat' ? [] : sessions.map(s => sessionItem(withConfirmation(withRerun(s, rerunning?.[s.id]), agentRuns), issueFor, agentRuns, decks, computers))),
     ...(show === 'chat' ? [] : Object.entries(pending ?? {}).filter(([id]) => !sessions.some(s => s.id === id)).map(([id, p]) => pendingItem(id, p, decks))),
     ...(show === 'action' ? [] : chats.map(chatItem)),
   ]
@@ -268,16 +285,21 @@ export function workList({
   }
   const pick = (name: string): WorkItem[] => nest(listed.filter(i => section(i) === name), everyone, sort)
 
-  const groups: WorkGroup[] = []
+  const projectFor = lookupById(projects)
+  const byProject = new Map<string, WorkGroup>()
   const loose: WorkItem[] = []
   for (const item of pick('open')) {
-    const project = grouping === 'project' && item.project && projects.find(p => p.id === item.project)
+    const project = grouping === 'project' && item.project && projectFor(item.project)
     if (!project) { loose.push(item); continue }
-    let group = groups.find(g => g.id === project.id)
-    if (!group) groups.push(group = { id: project.id, name: project.name, items: [] })
+    let group = byProject.get(project.id)
+    if (!group) {
+      group = { id: project.id, name: project.name, items: [] }
+      byProject.set(project.id, group)
+    }
     group.items.push(item)
   }
-  const names = projectNames(projects.filter(p => groups.some(g => g.id === p.id)), teams)
+  const groups = [...byProject.values()]
+  const names = projectNames(projects.filter(p => byProject.has(p.id)), teams)
   for (const group of groups) Object.assign(group, { base: group.name, suffix: null, hint: null }, names.get(group.id))
   return {
     groups,
@@ -291,7 +313,7 @@ export function workList({
 
 export function itemFor(state: ItemState, id: string): WorkItem | null {
   const session = state.agentSessions.find(s => s.id === id)
-  if (session) return sessionItem(withConfirmation(withRerun(session, state.rerunning?.[id]), state.agentRuns), state.issues, state.agentRuns, new Map((state.documents ?? []).filter(isDeck).map(d => [d.id, d])))
+  if (session) return sessionItem(withConfirmation(withRerun(session, state.rerunning?.[id]), state.agentRuns), lookupById(state.issues), state.agentRuns, new Map((state.documents ?? []).filter(isDeck).map(d => [d.id, d])))
   const chat = state.runs.find(r => r.id === id)
   return chat ? chatItem(chat) : null
 }
