@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import type { PullRequest, WorkDelivery, WorkEvidence, WorkReview } from '../../../../../shared/index.ts'
-import type { RunId } from '../../../platform/index.ts'
+import type { Platform, RunId } from '../../../platform/index.ts'
 import type { TestPlatformOptions } from '../../../platform/testing/index.ts'
 import { HEAD, REPO, evidence, setupBuilds } from './builds.ts'
 
@@ -10,10 +10,10 @@ export const pullRequest = (extra: Partial<PullRequest> = {}): PullRequest => ({
   url: 'https://github.com/Kestrel/client-portal/pull/7', number: 7, title: 'WO-1 Add the reminder job', branch: 'legan/wo-1-attempt-1', head: HEAD, state: 'open', seenAt: AT, ...extra,
 })
 
-type Options = { platform?: TestPlatformOptions; decision?: WorkReview['decision']; built?: Partial<WorkEvidence>; unproved?: WorkReview['unproved'] }
+type Options = { platform?: TestPlatformOptions; every?: Platform['every']; decision?: WorkReview['decision']; built?: Partial<WorkEvidence>; unproved?: WorkReview['unproved'] }
 
-export async function setupDeliveries({ decision = 'accepted', built = {}, unproved = [], platform = {} }: Options = {}) {
-  const s = await setupBuilds({}, platform)
+export async function setupDeliveries({ decision = 'accepted', built = {}, unproved = [], platform = {}, every }: Options = {}) {
+  const s = await setupBuilds({}, { ...platform, ...(every && { every }) })
   const attemptId = `${s.id}:1`
   const claimed = async () => {
     const [run, ...rest] = await s.desk.claim()
