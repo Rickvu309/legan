@@ -26,11 +26,11 @@ import { createStops } from './stops.ts'
 import { createTools } from './tools.ts'
 import { createUndo, type UndoWork } from './undo.ts'
 import { createTurns, type Outcome, type Pressed, type Thinking } from './turns.ts'
-import { createVoice, type Speak, type Voice } from './voice.ts'
+import { createVoice, type Partly, type Speak, type Voice } from './voice.ts'
 
 export type { Answered, EntryFile, NewCard, NewEntry }
 
-type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; stopWork: StopWork; takeWork: TakeWork; undoWork: UndoWork; over: Over; sent: Sent; typing(accountId: AccountId, channel: string): Promise<void>; tells: Tells; reach: Reach; begun: Begun; showChoice: ShowChoice }
+type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; partly: Partly; stopWork: StopWork; takeWork: TakeWork; undoWork: UndoWork; over: Over; sent: Sent; typing(accountId: AccountId, channel: string): Promise<void>; tells: Tells; reach: Reach; begun: Begun; showChoice: ShowChoice }
 
 type Route = 'command' | 'turn' | 'needs_claude' | 'work'
 
@@ -77,7 +77,7 @@ export const bot: Module<BotHandle> = {
     const readable = readNeeds({ ...listed, zone: async accountId => (await ownZone(db, accountId)) ?? every.zone(accountId) }, records, work)
     const parts: Partial<Parts> & Pick<Parts, 'needs'> = { needs: readable }
     const buttons = createButtons(platform, records, () => parts.showChoice ?? null)
-    const voice: Voice = createVoice(platform, records, () => parts.speak ?? null, () => notices.mayGo, () => stops, buttons, () => turns.closeUnsent)
+    const voice: Voice = createVoice(platform, records, () => parts.speak ?? null, () => parts.partly ?? null, () => notices.mayGo, () => stops, buttons, () => turns.closeUnsent)
     const stops = createStops(platform, voice, async accountId => (await parts.reach?.(accountId)) ?? {})
     const isOn = (accountId: AccountId) => parts.thinking !== undefined && (config.bot.thread === 'on' || (config.bot.thread === 'list' && config.bot.accounts.has(accountId)))
     const outside = { platform, voice, thinking: () => parts.thinking ?? null, needs: () => parts.needs }
@@ -121,7 +121,8 @@ export const bot: Module<BotHandle> = {
         lock: ERASE_LOCK,
         keeps: { bot_notice_start: 'when this server began to tell notices, one time for all accounts' },
         async stop(accountId) {
-          for (const turn of (await db.tx(tx => turns.close(tx, accountId))).turns) await parts.thinking?.stop(accountId, turn)
+          await db.tx(tx => turns.close(tx, accountId))
+          await turns.endStopped(accountId)
         },
       },
       async record(tx, accountId, entry) {

@@ -1,7 +1,7 @@
 metadata:
   purpose: One issue, its fields and new-issue creation.
 layer: feature
-public: [data.ts, demo.ts, index.tsx, issue.css]
+public: { runtime: [data.ts, demo.ts, index.tsx, issue.css], testing: [testing/unsent.ts] }
 dependencies:
   - app/src/pages/assist/kit
   - app/src/data

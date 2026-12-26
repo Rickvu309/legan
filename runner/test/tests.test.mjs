@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { readPlan } from '../tests.mjs'
 import { TOKENS, UNIX, builder, editOnly, plainly } from './builder.mjs'
 import { commit, run } from './git-fixture.mjs'
-import { eventually } from './harness.mjs'
+import { eventually, withEnv } from './harness.mjs'
 
 const files = { '.gitignore': 'deps/\n', 'src/sum.js': 'export const sum = (a, b) => a - b\n' }
 const FIXED = { 'src/sum.js': 'export const sum = (a, b) => a + b\n' }
@@ -52,6 +52,22 @@ test('a test job installs the packages of the commit the attempt started from, a
     assert.match(b.fileOf(results[0].log), /^MAIN\necho ATTEMPT > deps\/who$/m)
     assert.deepEqual(b.events(task, 'step').map(({ label }) => label).filter(label => label.includes('the packages') || label.includes('installed packages')).slice(0, 1), [packages])
   }
+})
+
+test('a tool folder that a test job leaves out is named in the log with the line of a build', UNIX, async t => {
+  const b = await testing(t)
+  const tools = join(b.dir, 'tools')
+  mkdirSync(join(tools, 'apart'), { recursive: true })
+  b.home.writeRepos(b.home.readRepos().map(saved => ({ ...saved, tools: [tools] })))
+  const closed = () => b.lines.splice(0).filter(line => line.includes('closed to')).map(line => line.slice(line.indexOf('left ')))
+  assert.equal((await b.testAll(['true'])).last.type, 'done')
+  assert.deepEqual(closed(), [])
+  withEnv(t, { CODEX_HOME: join(tools, 'apart') })
+  assert.equal((await b.testAll(['true'])).last.type, 'done')
+  const said = closed()
+  await b.last(b.order(`done('Nothing.')`))
+  assert.deepEqual([said.length, said], [1, closed()])
+  assert.ok(said[0].startsWith(`left ${tools} closed to ${b.key}`), said[0])
 })
 
 test('no command runs before the server has the plan', UNIX, async t => {

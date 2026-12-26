@@ -16,4 +16,6 @@ export const LIMITS = {
   markdownOpenHtmlPerParagraph: 100,
 } as const
 
-export const CONVERT_LIMITS = { ms: 15_000, heapMb: 512, concurrent: 2 } as const
+export const CONVERT_HEAP_MB = 512
+export const CONVERT_LIMITS = { ms: 15_000, memoryMb: 1_024, dataMb: 2_370, replyBytes: 40 * 1024 * 1024, concurrent: 2 }
+export const CONVERT_TURNS = { waitMs: 60_000, messageMs: 15_000, atStartMs: 10_000, waiting: 50, waitingEach: 5 }

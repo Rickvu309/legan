@@ -115,6 +115,15 @@ test('a wrong folder of one program stops only that program, and names the compu
   }
 })
 
+test('with Legan’s folder in a place that Codex always reads, Codex is refused and Claude Code and the checks go on', () => {
+  const desk = { runnerVersion: '9.0.0', agents: [CLAUDE, { ...CODEX, problem: 'codex_folder' }] }
+  const { block } = workAvailability(here(desk, { agent: 'codex' }))
+  assert.deepEqual([block?.reason, block?.about], ['computer_folder', 'account'])
+  assert.match(block?.text ?? '', /Use Claude Code, or give Legan another folder\. Settings, Computers says how\.$/)
+  assert.equal(reason(here(desk)), null)
+  assert.equal(checksBlock(computer(desk), REPO.key), null)
+})
+
 const onVersion = (version: string) => reason(here({ agents: [{ ...CLAUDE, version }] }))
 
 test('the oldest Claude Code that may build is accepted, and the one before it is not', () => {

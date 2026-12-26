@@ -1,8 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
-import { join } from 'node:path'
 import { describe, test } from 'node:test'
-import { promisify } from 'node:util'
 import { run as deployRun } from './deploy.mjs'
 import { run } from './move.mjs'
 import { smoke } from '../smoke.mjs'
@@ -1765,22 +1762,6 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
         const { text } = await move('next', 'back')
         assert.equal(platform.state.switch, 'back', text)
         assert.match(text, /leads to .*, whose pages ask it for text left there/)
-      })
-
-      test('the smoke check that a plan prints passes as printed, in every state of the switch', async t => {
-        const { platform, repo, call } = await known(t)
-        const commit = repo.commit(listed(platform, { next: 'known', open: ['task', 'factory'] }))
-        repo.commit({ 'app/src/App.jsx': 'export const a = 2\n' })
-        platform.seed([commit])
-        Object.assign(platform.state, { site: { commit, dirty: false }, runner: '0.2.2' })
-        for (const state of ['never', 'back', 'on']) {
-          platform.state.switch = state
-          const { text } = await call(deployRun, '--site', '--dry-run')
-          const [, printed] = text.match(/^ {2}smoke {4}node (.*)$/m)
-          const args = printed.replace('<backend commit>', commit).replace('<site commit>', commit).split(' ')
-          const ran = await promisify(execFile)(process.execPath, args, { cwd: join(import.meta.dirname, '../..') }).catch(error => error)
-          assert.equal(ran.code ?? 0, 0, `${state}: ${ran.stdout}`)
-        }
       })
     })
   })

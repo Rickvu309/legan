@@ -36,7 +36,7 @@ function mayAnswer(fields: readonly HeaderField[], parsed: ParsedEmail, domain: 
 
 async function ownerOf(tx: Tx, lookup: AccountLookup, address: string): Promise<AccountId | null> {
   const allowed = await tx.query<{ account_id: AccountId }>('select account_id from channels_email_senders where address = $1 and verified_at is not null', [address])
-  return allowed.rows[0]?.account_id ?? (await lookup.accountByEmail(address))?.id ?? null
+  return allowed.rows[0]?.account_id ?? (await lookup.accountByEmail(address, tx))?.id ?? null
 }
 
 function answerStranger(platform: Platform, address: string, now: Date): Effect {
@@ -86,7 +86,7 @@ async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelop
   const sender = await tx.query<{ account_id: AccountId }>('select account_id from channels_email_senders where address = $1 and verified_at is not null', [fromAddress])
   let accountId = sender.rows[0]?.account_id
   if (!accountId) {
-    const owner = await lookup.accountByEmail(fromAddress)
+    const owner = await lookup.accountByEmail(fromAddress, tx)
     if (owner && (await seedSigninAddress(tx, owner.id, owner.email, now))) accountId = owner.id
   }
   if (!accountId) {

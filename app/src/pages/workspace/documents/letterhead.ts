@@ -19,6 +19,8 @@ export function longVietnameseDate(value: string): string {
 
 const LEFT_SHARE = 0.42
 
+const placeAndDate = (place: string, date: string): string => [place.trim(), longVietnameseDate(date).trim()].filter(Boolean).join(', ')
+
 const aboutLine = (subject: string): string => (!subject.trim() || /^(?:v\/v|về việc)(?!\p{L})/iu.test(subject.trim()) ? subject.trim() : `V/v ${subject.trim()}`)
 
 export function letterhead(setup: PageSetup, { template, title, fields = {}, guidelines = [] }: {
@@ -45,14 +47,14 @@ export function letterhead(setup: PageSetup, { template, title, fields = {}, gui
           columns(LEFT_SHARE, [
             ...(f('parentOrg') ? [line(f('parentOrg'), { ...center, size: 13, caps: true })] : []),
             line(f('org'), { ...center, size: 13, bold: true, caps: true }),
-            line('', { rule: 0.4 }),
+            line('', f('parentOrg').trim() || f('org').trim() ? { rule: 0.4 } : {}),
             line(`Số: ${f('number')}`, { ...center, size: 13, before: 6 }),
             line(aboutLine(f('subject')), { ...center, size: 12, before: 6 }),
           ], [
             line('CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM', { ...center, size: 12, bold: true }),
             line('Độc lập - Tự do - Hạnh phúc', { ...center, size: 13, bold: true }),
             line('', { rule: 0.55 }),
-            line(`${f('place')}, ${longVietnameseDate(f('date'))}`, { ...center, size: 13, italic: true, before: 6 }),
+            line(placeAndDate(f('place'), f('date')), { ...center, size: 13, italic: true, before: 6 }),
           ]),
           ...(to.length > 1
             ? stack(line('Kính gửi:', { ...center, before: 12 }), ...to.map(name => line(`- ${name};`, center)))

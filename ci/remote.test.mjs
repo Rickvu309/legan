@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { main, readTask } from './remote.mjs'
 import { parseStep } from './verify/core/steps.mjs'
-import { machinesFor, publicSite, siteStepProblems, splitSteps } from './remote/site.mjs'
+import { machinesFor, publicSite, sitesOf, siteStepProblems, splitSteps } from './remote/site.mjs'
 import { REPEAT_CAP, copiesInput } from './remote/repeat.mjs'
 import { MOST_PARTS, TASKS, checkTask, describeTask, laneArgs, planOf, scratchRef, serverTestPath, shardOf, storyPattern } from './remote/tasks.mjs'
 import { MAX_SHARDS } from './stories.mjs'
@@ -169,9 +169,15 @@ test('plan writes the outputs the workflow reads, and a refusal writes the summa
   assert.equal(JSON.parse(readFileSync(join(scratch, 'out/summary.json'), 'utf8')).code, 2)
 })
 
+test('a site drive can open the next and the old addresses of an open app, and none of a closed one', () => {
+  const app = (key, open, more = {}) => ({ key, open, address: `https://${key}.legan.app`, oldAddresses: [], ...more })
+  const sites = sitesOf({ site: 'https://legan.app', products: [app('one', true, { nextAddress: 'https://next.legan.app', oldAddresses: ['https://old.legan.app'] }), app('two', false, { nextAddress: 'https://later.legan.app' })] })
+  assert.deepEqual(sites, ['https://design.legan.app', 'https://legan.app', 'https://one.legan.app', 'https://next.legan.app', 'https://old.legan.app', 'https://lab.legan.app'])
+})
+
 test('a site drive opens only the public Legan sites, signed out, and installs no server', () => {
-  for (const site of ['https://design.legan.app', 'design.legan.app', 'https://design.legan.app/', 'https://legan.app', 'https://task.legan.app', 'https://lab.legan.app']) assert.ok(publicSite(site), site)
-  for (const site of ['https://evil.example', 'http://design.legan.app', 'https://design.legan.app.evil.example', 'https://user@design.legan.app', 'https://design.legan.app/iframe.html', 'https://legan.app:8443', 'javascript:alert(1)']) assert.equal(publicSite(site), null, site)
+  for (const site of ['https://design.legan.app', 'design.legan.app', 'https://design.legan.app/', 'https://legan.app', 'https://task.legan.app', 'https://office.legan.app', 'office.legan.app', 'https://lab.legan.app']) assert.ok(publicSite(site), site)
+  for (const site of ['https://nowhere.legan.app', 'http://office.legan.app', 'https://office.legan.app.evil.example', 'https://evil.example', 'http://design.legan.app', 'https://design.legan.app.evil.example', 'https://user@design.legan.app', 'https://design.legan.app/iframe.html', 'https://legan.app:8443', 'javascript:alert(1)']) assert.equal(publicSite(site), null, site)
   const checked = checkTask({ task: 'drive', options: { site: 'design.legan.app', steps: ['open /iframe.html?id=pages--inbox&viewMode=story', 'shot inbox'] } })
   assert.deepEqual(checked.problems, [])
   assert.equal(checked.options.site, 'https://design.legan.app')

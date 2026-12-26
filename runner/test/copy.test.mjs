@@ -139,6 +139,31 @@ test('a name that points out of the copy or into Git’s own folder is never wri
   assert.deepEqual(filesOf([...bad, 'a/b.txt', '.gitignore'].map(line).join('\0')).files.map(file => file.path), ['a/b.txt', '.gitignore'])
 })
 
+test('a file name Legan can’t judge is left out of the copy and counted', () => {
+  const line = path => `100644 blob ${'a'.repeat(40)}       3\t${path}`
+  const name = (length, end) => 'a'.repeat(length - end.length) + end
+  const folder = 'f'.repeat(300)
+  const kept = [name(255, ''), name(255, '.txt'), name(255, '.key.pub'), `docs/${name(255, '.txt')}`, `${folder}/a.txt`]
+  const leftOut = [name(255, '.key'), name(255, '.key.bak'), ...['', '.txt', '.key', '.key.pub', '.env.example'].map(end => name(256, end)), `docs/${name(256, '.txt')}`, `${folder}/.env`, `.ssh/${folder}/a.txt`]
+  const seen = filesOf([...kept, ...leftOut].map(line).join('\0'))
+  assert.deepEqual(seen.files.map(file => file.path), kept)
+  assert.equal(seen.leftOut, leftOut.length)
+})
+
+test('a repository with too many files is refused before a file is judged', () => {
+  const line = path => `100644 blob ${'a'.repeat(40)}       3\t${path}`
+  const listed = ['a.txt', '.env', 'b.txt'].map(line).join('\0')
+  assert.deepEqual(filesOf(listed, 2), { tooMany: true })
+  assert.equal(filesOf(listed, 3).files.length, 2)
+})
+
+test('a file is judged by its own name', () => {
+  for (const folder of ['', 'docs/', 'tài liệu/', 'проект/']) {
+    for (const name of ['.env.production', 'secrets.yml', 'id_rsa', 'server.key', '.ssh/x']) assert.equal(secretInRepository(folder + name), true, folder + name)
+    for (const name of ['readme.md', 'id_rsa.pub']) assert.equal(secretInRepository(folder + name), false, folder + name)
+  }
+})
+
 test('the remote is asked once in five minutes, also when it doesn’t answer', async t => {
   t.mock.method(performance, 'now', () => now)
   let now = 1_000_000

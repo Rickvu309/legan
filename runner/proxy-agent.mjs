@@ -4,7 +4,7 @@ import { mkdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { buildSignInProblem } from './accounts.mjs'
-import { closedToCodex } from './reach.mjs'
+import { closedToCodex, leganHomes } from './reach.mjs'
 import { AGENTS, MODEL, agentFolderProblem, buildArgs, buildEnv, buildProblem, codexBuild, quiet } from './agents.mjs'
 import { keep, resolveCommand } from './launch.mjs'
 import { CheckTookTooLong, keepsToTheRequest } from './lent-check.mjs'
@@ -12,7 +12,7 @@ import { ProxyFailure } from './proxy-wire.mjs'
 import { MOST_BYTES, personalSkills, skillsInCopy, withoutSkills } from './skills.mjs'
 
 function lentProfile() {
-  const closed = closedToCodex([join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'packages')]).map(path => `${JSON.stringify(path)}="deny",`).join('')
+  const closed = closedToCodex([join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'packages')], { opensPlaces: false }).map(path => `${JSON.stringify(path)}="deny",`).join('')
   return [
     '-c', 'default_permissions="legan_proxy"',
     '-c', `permissions.legan_proxy.filesystem={":minimal"="read","~"="deny",${closed}":workspace_roots"={"."="write"}}`,
@@ -24,7 +24,7 @@ export const validModel = model => model === null || (typeof model === 'string' 
 
 export const lentArgs = ({ agent, model, folder, skills, more = [] }) => agent === 'codex'
   ? codexBuild({ model, folder, profile: lentProfile(), own: ['shell_environment_policy.inherit="core"', 'agents.enabled=false', 'features.multi_agent=false', ...(skills ? [skills] : []), ...more] })
-  : buildArgs({ agent, model, commands: false, alsoDeny: ['Read(~/**)', 'Edit(~/**)'] })
+  : buildArgs({ agent, model, commands: false, alsoDeny: ['Read(~/**)', 'Edit(~/**)', ...(process.platform === 'win32' ? [] : leganHomes().flatMap(home => [`Read(/${home}/**)`, `Edit(/${home}/**)`]))] })
 
 const unsafe = (message, options) => new ProxyFailure('sandbox_unavailable', message, options)
 

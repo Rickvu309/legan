@@ -5,14 +5,16 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Accounts } from './accounts.ts'
 import { withLink } from './text.ts'
-import type { Channels } from './channel.ts'
+import type { Channels, Outgoing } from './channel.ts'
 import { createSent } from './forget.ts'
 import { lookAtQuiet } from './late.ts'
 import type { Replies } from './reply.ts'
 import type { Sender } from './send.ts'
 import { isStep, type Steps } from './steps.ts'
-import { INBOUND_NOTIFY } from './store.ts'
+import { INBOUND_NOTIFY, wasClosed } from './store.ts'
 import { createUndo } from './undo.ts'
+
+type Spoken = Parameters<NonNullable<Parameters<BotHandle['connect']>[0]['speak']>>[0]
 
 type TakeWork = NonNullable<Parameters<BotHandle['connect']>[0]['takeWork']>
 
@@ -27,7 +29,7 @@ function keepingLines(markdown: string): string {
   }).join('\n')
 }
 
-export function joinConversation({ platform, conversation, channels, sender, steps, work, records, docs, accounts, replies }: { platform: Platform; conversation: BotHandle; channels: Channels; sender: Sender; steps: Pick<Steps, 'letGo'>; work: RunsHandle; records: WorkspaceHandle; docs: Pick<DocumentsHandle, 'blocks'>; accounts: Pick<Accounts, 'state'>; replies: Pick<Replies, 'tells'> }): void {
+export function joinConversation({ platform, conversation, channels, sender, steps, work, records, docs, accounts, replies }: { platform: Platform; conversation: BotHandle; channels: Channels; sender: Sender; steps: Pick<Steps, 'letGo'>; work: RunsHandle; records: WorkspaceHandle; docs: Pick<DocumentsHandle, 'blocks' | 'messageDeadline'>; accounts: Pick<Accounts, 'state'>; replies: Pick<Replies, 'tells'> }): void {
   const { config, db, clock, log } = platform
   const chats = channels.all().flatMap(([id, { adapter }]) => (adapter.chats ? [id] : []))
 
@@ -84,6 +86,12 @@ export function joinConversation({ platform, conversation, channels, sender, ste
   const begun = async (accountId: AccountId, key: string): Promise<boolean> =>
     (await db.query("select 1 from channels_sends where account_id = $1 and (key = $2 or starts_with(key, $2 || ':')) limit 1", [accountId, key])).rowCount > 0
 
+  async function outgoingOf({ channel, text, answer, notice, buttons, again, open, closed, isClosed }: Spoken): Promise<Outgoing> {
+    const { adapter } = channels.of(channel)
+    const read = answer && await docs.blocks(keepingLines(answer.markdown), [], docs.messageDeadline())
+    return { text: (open && !adapter.chats ? withLink(text, open) : text) + (again && !adapter.chats ? `\n\nTry it again: ${await again()}` : ''), files: [], ...(closed && { closed }), ...(isClosed && { isClosed }), ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) }
+  }
+
   conversation.connect({
     stopWork,
     takeWork,
@@ -112,7 +120,19 @@ export function joinConversation({ platform, conversation, channels, sender, ste
       }
     },
     begun,
-    async speak({ accountId, key, channel, text, replyTo, answer, itemId = null, notice, buttons, again, open, closed, isClosed }) {
+    async partly(spoken) {
+      const { accountId, key, channel, replyTo } = spoken
+      const { adapter } = channels.of(channel)
+      if (!adapter.chats || !(await begun(accountId, key))) return false
+      const address = await adapter.chatAddress(accountId, replyTo)
+      if (!address) return true
+      let missing = false
+      const isClosed = async () => (missing = true)
+      await adapter.send(key, { accountId, workItemId: null, channel, address }, await outgoingOf({ ...spoken, isClosed }))
+      return missing
+    },
+    async speak(spoken) {
+      const { accountId, key, channel, replyTo, itemId = null, notice, closed } = spoken
       const { adapter } = channels.of(channel)
       const address = notice ? await adapter.noticeAddress(accountId) : await adapter.chatAddress(accountId, replyTo)
       if (!address) {
@@ -121,13 +141,16 @@ export function joinConversation({ platform, conversation, channels, sender, ste
       }
       const before = closed && (await begun(accountId, key))
       if (before && adapter.chats) {
+        if (await wasClosed(db, key)) return
         await conversation.holdBack(db, accountId, key, 'lost_contact')
         return 'may_have_arrived'
       }
-      const read = answer && await docs.blocks(keepingLines(answer.markdown), [])
-      const result = await sender.sendRecorded(key, { accountId, workItemId: itemId, channel, address }, { text: (open && !adapter.chats ? withLink(text, open) : text) + (again && !adapter.chats ? `\n\nTry it again: ${await again()}` : ''), files: [], ...(closed && { closed }), ...(isClosed && { isClosed }), ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) })
+      const { isClosed } = spoken
+      let held = false
+      const outgoing = await outgoingOf({ ...spoken, ...(isClosed && { isClosed: async () => (held = await isClosed()) }) })
+      const result = await sender.sendRecorded(key, { accountId, workItemId: itemId, channel, address }, outgoing)
       log.info('channels.said', { key, result, accountId })
-      if (result === 'cut') return 'cut'
+      if (result === 'cut' || (held && result === 'unknown')) return 'cut'
       return before && result === 'unknown' ? 'may_have_arrived' : undefined
     },
   })
