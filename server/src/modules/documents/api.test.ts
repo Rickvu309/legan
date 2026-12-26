@@ -3058,7 +3058,7 @@ test('two companion documents that cannot be handed over end the search for more
   for (const id of ids.slice(1)) await s.runs.linkDocument(s.browser.accountId, 'ses-1', id)
   const before = converters().length
   await whileLimited({ replyBytes: 2_000 }, () => startWork(s, s.browser, { sessionId: 'ses-1', documentId: 'doc-1', message: 'Tóm tắt' }))
-  assert.equal(converters().length - before, 2, 'two tries and no more')
+  assert.equal(converters().length - before, 3, 'the report of the work, two tries and no more')
   const spec = await runner.claim()
   assert.deepEqual(spec.inputs.map(input => input.path), ['report.md'])
   assert.match(headOf(spec), /4 older documents of this work item were left out/)

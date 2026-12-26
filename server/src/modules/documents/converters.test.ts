@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
-import { execFile, type ChildProcess } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { subscribe } from 'node:diagnostics_channel'
-import { existsSync, readFileSync } from 'node:fs'
+import { subscribe, unsubscribe } from 'node:diagnostics_channel'
+import { once } from 'node:events'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
-import { CONVERTER_ARGS, ConvertError, exportFile, inTurn, readReport, writeReport } from './convert.ts'
+import { CONVERTER_ARGS, CONVERTER_HOME, ConvertError, exportFile, inTurn, readReport, writeReport } from './convert.ts'
 import { isReply, readReply, writeReply, type ConvertReply } from './convertFrame.ts'
 import { CONVERT_LIMITS } from './limits.ts'
 import type { DocumentBody } from './model.ts'
@@ -24,12 +24,12 @@ const endAll = async () => {
   await Promise.all(converters.filter(each => !ended(each)).map(each => new Promise(done => each.once('exit', done))))
 }
 
-async function withConverters<T>(inThread: string, work: () => Promise<T>, limits: Partial<typeof CONVERT_LIMITS> = {}): Promise<T> {
+async function withConverters<T>(inConverter: string, work: () => Promise<T>, limits: Partial<typeof CONVERT_LIMITS> = {}): Promise<T> {
   await endAll()
   const args = CONVERTER_ARGS as string[]
   const before = { ...CONVERT_LIMITS }
   Object.assign(CONVERT_LIMITS, limits)
-  args.unshift('--import', `data:text/javascript,${encodeURIComponent(`import { isMainThread, parentPort } from 'node:worker_threads'\nif (!isMainThread) { ${inThread} }`)}`)
+  args.unshift('--import', `data:text/javascript,${encodeURIComponent(inConverter)}`)
   try {
     return await work()
   } finally {
@@ -39,9 +39,18 @@ async function withConverters<T>(inThread: string, work: () => Promise<T>, limit
   }
 }
 
-test('all work runs in at most two processes, which are used again', async () => {
-  assert.deepEqual(await Promise.all(['a', 'b', 'c', 'd', 'e'].map(write)), ['a', 'b', 'c', 'd', 'e'])
-  assert.equal(converters.length, CONVERT_LIMITS.concurrent)
+const said = (inConverter: string) => withConverters(`${inConverter}
+const parse = JSON.parse; JSON.parse = text => ({ ...parse(text), bodies: [[{ type: 'p', id: 'b1', text: say() }]] })`, () => write('a'))
+
+test('each piece of work has a process of its own, two at a time', async () => {
+  const before = converters.length
+  let alive = 0
+  const count = () => { alive = Math.max(alive, converters.filter(each => !ended(each)).length) }
+  subscribe('child_process', count)
+  const done = await Promise.all(['a', 'b', 'c', 'd', 'e'].map(write)).finally(() => unsubscribe('child_process', count))
+  assert.deepEqual(done, ['a', 'b', 'c', 'd', 'e'])
+  assert.equal(converters.length - before, 5)
+  assert.equal(alive, CONVERT_LIMITS.concurrent)
 })
 
 test('a new process starts only after the one before it has ended', async () => {
@@ -60,30 +69,36 @@ test('a new process starts only after the one before it has ended', async () => 
   assert.equal(alive, CONVERT_LIMITS.concurrent)
 })
 
-test('a converter sees no variable of the server', { skip: !existsSync('/proc/self/environ') }, async () => {
-  await write('a')
-  const names = converters.filter(each => !ended(each)).flatMap(({ pid }) => readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').map(each => each.split('=')[0]).filter(Boolean))
-  assert.deepEqual(names, [])
+test('a converter sees no variable of the server', async () => {
+  assert.equal(await said(`const say = () => 'It has ' + Object.keys(process.env).length`), 'It has 0')
 })
 
 test('a converter reaches no network, no program, no database and no file outside its list', async () => {
   const ways = `{
-    read: async () => (await import('node:fs')).readFileSync(${JSON.stringify(join(import.meta.dirname, '../../main.ts'))}),
-    write: async () => (await import('node:fs')).writeFileSync(${JSON.stringify(join(import.meta.dirname, 'written.txt'))}, 'a'),
-    program: async () => (await import('node:child_process')).execFileSync('true'),
-    database: async () => import('node:sqlite'),
-    tcp: async () => (await import('node:net')).connect(9, '127.0.0.1'),
-    listen: async () => (await import('node:net')).createServer().listen(0, '127.0.0.1'),
-    fetch: async () => fetch('http://127.0.0.1:9'),
-    name: async () => (await import('node:dns')).promises.lookup('localhost'),
+    read: () => fs.readFileSync(${JSON.stringify(join(import.meta.dirname, '../../main.ts'))}),
+    write: () => fs.writeFileSync(${JSON.stringify(join(import.meta.dirname, 'written.txt'))}, 'a'),
+    program: () => execFileSync('true'),
+    database: () => process.getBuiltinModule('node:sqlite'),
+    tcp: () => net.connect(9, '127.0.0.1'),
+    listen: () => net.createServer().listen(0, '127.0.0.1'),
+    fetch: () => void fetch('http://127.0.0.1:9').catch(() => null),
+    name: () => void dns.promises.lookup('localhost').catch(() => null),
   }`
-  const code = `const post = parentPort.postMessage.bind(parentPort); parentPort.postMessage = async () => {
-    const said = []
-    for (const [way, open] of Object.entries(${ways})) said.push(way + ' ' + await open().then(() => 'reached', error => /no network/.test(error.message) || ['ERR_ACCESS_DENIED', 'ERR_UNKNOWN_BUILTIN_MODULE'].includes(error.code) ? 'refused' : 'tried ' + error.message))
-    post({ op: 'writeReports', texts: [said.join(',')] })
-  }`
-  const said = (await withConverters(code, () => write('a'))).split(',')
-  assert.deepEqual(said, ['read', 'write', 'program', 'database', 'tcp', 'listen', 'fetch', 'name'].map(way => `${way} refused`))
+  const tries = await said(`import { execFileSync } from 'node:child_process'
+import dns from 'node:dns'
+import fs from 'node:fs'
+import net from 'node:net'
+const tried = open => { try { open(); return 'reached' } catch (error) { return /^This process /.test(error.message) || error.code === 'ERR_ACCESS_DENIED' ? 'refused' : 'tried' } }
+const say = () => Object.entries(${ways}).map(([way, open]) => way + ' ' + tried(open)).join(',')`)
+  assert.deepEqual(tries.split(','), ['read', 'write', 'program', 'database', 'tcp', 'listen', 'fetch', 'name'].map(way => `${way} refused`))
+})
+
+const picturesInPdf = async () => (Buffer.from((await exportFile({ op: 'pdf', title: 'a', body: [{ type: 'p', id: 'b1', text: 'a' }], template: null, at: new Date(0).toISOString() })).bytes).toString('latin1').match(/\/Subtype \/Image/g) ?? []).length
+
+test('a PDF with a picture is drawn with the modules a converter has', async () => {
+  const drawing = `import ${JSON.stringify(import.meta.resolve('./drawnPicture.testkit.ts'))}`
+  assert.ok(await withConverters(drawing, picturesInPdf) > 0)
+  assert.equal(await picturesInPdf(), 0)
 })
 
 test('work that needs too long is ended and says so, and the next work is done', async () => {
@@ -100,13 +115,15 @@ test('work that needs too much memory is ended and says so, and the next work is
   assert.equal(await write('b'), 'b')
 })
 
-test('the system refuses memory over the limit of one converter, which says so and goes on', { skip: !isLinux }, async () => {
+test('the system refuses memory over the limit of one converter, which says so, and the next work is done in another', { skip: !isLinux }, async () => {
   const large = `const parse = JSON.parse; JSON.parse = text => { if (text.includes('large')) Buffer.alloc(${CONVERT_LIMITS.memoryMb} * 1024 * 1024); return parse(text) }`
   await withConverters(large, async () => {
-    assert.equal(await reasonOf(write('large')), 'over_limit')
-    const [first] = converters.filter(each => !ended(each))
+    const before = converters.length
+    await assert.rejects(write('large'), error => error instanceof ConvertError && error.reason === 'over_limit' && /allocation/i.test(error.detail))
+    const refused = converters[before]
+    assert.ok(refused && ended(refused))
     assert.equal(await write('b'), 'b')
-    assert.deepEqual(converters.filter(each => !ended(each)), [first])
+    assert.ok(converters.length > before + 1)
   }, { dataMb: 1_400 })
 })
 
@@ -147,11 +164,18 @@ process.exit(0)`
   assert.equal(stdout.trim(), 'a')
 })
 
+test('a converter whose own memory is full ends, the document counts as too large, and the next work is done', { skip: process.platform !== 'linux' }, async () => {
+  const fill = `const parse = JSON.parse; JSON.parse = text => { if (!text.includes('full')) return parse(text); const held = []; for (;;) held.push({ at: held.length }) }`
+  await withConverters(fill, async () => {
+    assert.deepEqual(await Promise.all([reasonOf(write('full')), write('b')]), ['over_limit', 'b'])
+  })
+})
+
 test('a converter ends when the server is gone', async () => {
-  await write('a')
-  for (const each of converters) each.stdin?.destroy()
-  await Promise.all(converters.filter(each => !ended(each)).map(each => new Promise(done => each.once('exit', done))))
-  assert.equal(await write('b'), 'b')
+  const converter = spawn(process.execPath, CONVERTER_ARGS, { ...CONVERTER_HOME, stdio: ['pipe', 'ignore', 'ignore', 'pipe'] })
+  converter.stdin?.end()
+  const [code, signal] = await once(converter, 'exit') as [number | null, string | null]
+  assert.deepEqual([code, signal], [null, 'SIGKILL'])
 })
 
 test('what goes in and what comes out are whole', async () => {
@@ -168,7 +192,7 @@ test('what goes in and what comes out are whole', async () => {
   assert.equal(Buffer.from(pdf.bytes.subarray(0, 4)).toString(), '%PDF')
   const replies: ConvertReply[] = [{ op: 'writeReports', texts: [text, ''] }, { op: 'readReport', result: read }, { op: 'file', file }, { op: 'failed', reason: 'lost', detail: 'gone' }]
   for (const reply of replies) assert.deepEqual(readReply(writeReply(reply)), reply)
-  for (const other of [null, {}, { 'watch:import': ['file:///convert-worker.ts'] }, { op: 'writeReports' }, { op: 'writeReports', texts: [1] }, { op: 'failed', reason: 'other', detail: '' }, { op: 'file', file: { fileName: 'a', contentType: 'b' } }]) assert.equal(isReply(other), false)
+  for (const other of [null, {}, { op: 'other' }, { op: 'writeReports' }, { op: 'writeReports', texts: [1] }, { op: 'failed', reason: 'other', detail: '' }, { op: 'file', file: { fileName: 'a', contentType: 'b' } }]) assert.equal(isReply(other), false)
 })
 
 const EVERY_BLOCK: DocumentBody = [

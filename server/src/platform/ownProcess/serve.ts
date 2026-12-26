@@ -3,13 +3,13 @@ import { createWriteStream } from 'node:fs'
 import { REPLY_FD, REPLY_HEAD_BYTES, REQUEST_HEAD_BYTES } from './frame.ts'
 import { loadOnly } from './limits.ts'
 
-type Served<T> = { modules?: readonly string[]; answer: (kind: string, bytes: Uint8Array) => Promise<T>; write: (answer: T) => Buffer }
+type Served<T> = { modules: readonly string[]; answer: (kind: string, bytes: Uint8Array) => Promise<T>; write: (answer: T) => Buffer }
 
 export function serve<T>({ modules, answer, write }: Served<T>): void {
   const reply = createWriteStream('', { fd: REPLY_FD })
   let chunks: Buffer[] = []
   let held = 0
-  if (modules) loadOnly(modules)
+  loadOnly(modules)
 
   async function reach(job: number, kind: string, bytes: Uint8Array) {
     const body = write(await answer(kind, bytes))
