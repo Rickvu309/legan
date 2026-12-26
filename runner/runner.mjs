@@ -1,4 +1,4 @@
-import { rmdirSync, statSync } from 'node:fs'
+import { rmSync, rmdirSync, statSync } from 'node:fs'
 import { mkdir, rm } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -992,6 +992,7 @@ export function createRunner({
       dispatch(run, { type: 'restarted' })
     }
     for (const [folder, { copy }] of Object.entries(state.folders)) if (copy && validFolder(folder)) removeCopy({ folder, cwd: join(home.tasks, folder) })
+    rmSync(home.ends, { recursive: true, force: true })
   }
 
   function revoke() {

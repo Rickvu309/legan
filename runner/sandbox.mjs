@@ -158,7 +158,7 @@ export function contained(command, { folder, temp, ownHome, reads = [], writes =
   const scratch = mac ? place.temp : '/tmp'
   const env = { ...openEnv(names), ...(mac && { ...toolHomes(), HOME: place.ownHome }), TMPDIR: scratch, XDG_CACHE_HOME: `${scratch}/cache`, npm_config_cache: `${scratch}/npm`, CI: 'true', ...given }
   return mac
-    ? { file: '/usr/bin/sandbox-exec', args: ['-p', macProfile(place), '/bin/sh', '-c', command], cwd: place.folder, env }
+    ? { file: '/usr/bin/sandbox-exec', args: ['-p', macProfile(place), '/bin/sh', '-c', command], cwd: place.folder, env, helped: true }
     : { file: 'bwrap', args: [...linuxArgs(place), '/bin/sh', '-c', command], cwd: place.folder, env }
 }
 
