@@ -25,6 +25,13 @@ const reaches = (file, seen = new Set()) => {
   return [...readFileSync(file, 'utf8').matchAll(/^import (?:[^'\n]*from )?'(\.[^']+)'/gm)].some(([, path]) => reaches(resolve(dirname(file), path), seen))
 }
 
+const withEnds = (files, end) => Object.fromEntries(Object.entries(files).map(([name, text]) => [name, text.replace(/\r?\n/g, end)]))
+const outsideCi = files => {
+  const found = withoutSwitch(withEnds(files, '\n'))
+  assert.deepEqual(withoutSwitch(withEnds(files, '\r\n')), found, 'the same with the line ends of Windows')
+  return found
+}
+
 test('every test file starts with folders of its own, and no program that the tests’ files serve does', () => {
   const runner = dirname(HERE)
   const all = readdirSync(runner, { recursive: true }).filter(path => /\.[cm]?js$/.test(path) && !path.includes('node_modules')).map(path => join(runner, path))
@@ -38,7 +45,7 @@ test('every test file starts with folders of its own, and no program that the te
 
 test('a test that starts the installer, or hands on a process it did not start, runs in CI only', () => {
   const files = Object.fromEntries(readdirSync(HERE).filter(name => name.endsWith('.mjs') && join(HERE, name) !== import.meta.filename).map(name => [name, readFileSync(join(HERE, name), 'utf8')]))
-  assert.deepEqual(withoutSwitch(files), [], 'give each of these ciOnly(…) from real-processes.mjs in the place of its options')
+  assert.deepEqual(outsideCi(files), [], 'give each of these ciOnly(…) from real-processes.mjs in the place of its options')
   const ends = 'await endLeft([left], 100)'
   const risky = {
     'process 2': `const left = await recordOf(2)\n  ${ends}`,
@@ -50,6 +57,8 @@ test('a test that starts the installer, or hands on a process it did not start, 
     'a function in a function': 'here.main([])',
     'a list of functions': 'ROUTES.one()',
     'a function of another file': 'elsewhere(t)',
+    'the text of the installer': "spawnSync('bash', ['-c', installer()])",
+    'a constant with that text': "spawnSync('bash', ['-c', WHOLE])",
     'text over several lines': 'const text = `a\n}\nb`\n  remove(here)',
   }
   const text = (body, options) => `const remove = here => {
@@ -59,6 +68,7 @@ function computer(t) {
   const main = args => startMadeUp(t, args, {})
   return { main }
 }
+const WHOLE = installer().trim()
 const ROUTES = {
   one: here => remove(here),
 }
@@ -73,11 +83,26 @@ test('another', async t => {
   await endLeft([{ pid: child.pid }, { pid: 2 ** 22 + 1 }, { pid: 99_999_999 }])
 })
 `
-  const found = (body, options) => withoutSwitch({ 'helper.mjs': 'export function elsewhere(t) {\n  return startMadeUp(t, [], {})\n}\n', 'one.test.mjs': text(body, options) })
+  const found = (body, options) => outsideCi({ 'helper.mjs': 'export function elsewhere(t) {\n  return startMadeUp(t, [], {})\n}\n', 'one.test.mjs': text(body, options) })
   for (const [what, body] of Object.entries(risky)) {
     assert.deepEqual([found(body, '{}').length, found(body, 'CI_ONLY'), found(body, 'ciOnly({ skip: false })')], [1, [], []], what)
   }
   assert.deepEqual(found('computer(t)', '{}'), [])
+  assert.deepEqual(found("computer(t)\n  assert.match(WHOLE, /ciOnly/)", '{}'), [])
+  const file = (code, name = 'one.test.mjs') => outsideCi({ 'helper.mjs': 'export function elsewhere(t) {\n  return startMadeUp(t, [], {})\n}\n', [name]: `${code}\n` })
+  const others = {
+    'it': "it('ends it', () => {\n  process.kill(1234)\n})",
+    'only': "test.only('ends it', () => {\n  process.kill(1234)\n})",
+    'before the tests': 'before(() => {\n  elsewhere()\n})',
+    'the top of the file': 'process.kill(1234)',
+    'a constant at the top': 'const { status } = elsewhere({})',
+    'a new name for it': "import { startMadeUp as start } from './installer.mjs'",
+    'a word in the name only': "test('it is ciOnly({})', {}, () => {\n  process.kill(1234)\n})",
+    'a word in the body only': "test('ends it', () => ciOnly({}) && process.kill(1234))",
+    'a name that is not set': "test('ends it', CI_ONLY, () => {\n  process.kill(1234)\n})",
+  }
+  for (const [what, code] of Object.entries(others)) assert.equal(file(code).length, 1, what)
+  assert.deepEqual(file("const remove = () => elsewhere({})\nfunction more() {\n  elsewhere({})\n}\nit('ends it', ciOnly({}), () => {\n  remove()\n})"), [])
 })
 
 test('the installer is refused where the tests of CI are left out', () => {

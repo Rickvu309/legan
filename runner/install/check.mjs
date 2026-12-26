@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util'
 import { fakeBackend } from '../test/fake-backend.mjs'
 import { sandboxState } from '../sandbox.mjs'
 import { fakeAgent, fakeClaude } from '../test/fake-agents.mjs'
+import { onlyInCi } from '../test/real-processes.mjs'
 import { buildInstall } from './build.mjs'
 
 const TYPES = { '.sh': 'text/plain; charset=utf-8', '.ps1': 'text/plain; charset=utf-8', '.json': 'application/json', '.mjs': 'text/javascript' }
@@ -530,4 +531,7 @@ async function main() {
   }
 }
 
-if (import.meta.main) await main()
+if (import.meta.main) {
+  onlyInCi('The install check')
+  await main()
+}
