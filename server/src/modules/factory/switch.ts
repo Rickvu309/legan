@@ -26,9 +26,10 @@ export async function switchedOnAt(records: WorkspaceHandle, accountId: AccountI
 
 const isOn = async (records: WorkspaceHandle, accountId: AccountId, options?: { tx: Tx }): Promise<boolean> => (await switchedOnAt(records, accountId, options)) !== null
 
-export async function onEverSince(records: WorkspaceHandle, tx: Tx, accountId: AccountId, since: number | null): Promise<number | null> {
-  const found = await switchSince(records, accountId, since, { tx })
-  return found?.always ? found.rev : null
+export async function onEverSince<T extends number | null>(records: WorkspaceHandle, tx: Tx, accountId: AccountId, revs: readonly T[]): Promise<(since: T) => number | null> {
+  const known = revs.flatMap(rev => rev ?? [])
+  const found = await switchSince(records, accountId, known.length ? Math.min(...known) : null, { tx })
+  return since => (found?.now && since !== null && since >= found.from && since <= found.rev ? found.rev : null)
 }
 
 export const createSwitch = (records: WorkspaceHandle): SwitchReader => async (tx, accountId) => ((await isOn(records, accountId, { tx })) ? null : OFF)

@@ -711,6 +711,31 @@ test('a look at the line reads whether the Factory stayed on, and none of the se
   assert.doesNotMatch(JSON.stringify(read), /-colors/)
 })
 
+test('one look at the history of the settings answers for every open press', async () => {
+  const s = await setupPresses()
+  const orders: string[] = []
+  for (let i = 0; i < 4; i++) orders.push(await s.add([s.id]))
+  for (const [i, id] of orders.entries()) {
+    if (i === 2) await s.turn(s.person, false)
+    await s.turn(s.person, true)
+    await s.pressAll([id])
+  }
+  const { db } = s.platform
+  const { tx } = db
+  let walks = 0
+  db.tx = run => tx.call(db, inner => run({ ...inner, query: ((sql: string, params?: unknown[]) => {
+    if (sql.includes('with recursive walk')) walks++
+    return inner.query(sql, params)
+  }) as typeof inner.query })) as ReturnType<typeof run>
+  try {
+    await s.look()
+  } finally {
+    db.tx = tx
+  }
+  assert.deepEqual([walks, (await ended(s)).filter(Boolean).length], [1, 2])
+  assert.deepEqual((await Promise.all(orders.map(s.why))).map(why => why?.kind), ['refused', 'refused', 'merge', 'merge'])
+})
+
 test('an account whose line can’t be read now keeps no other account waiting', async () => {
   const s = await setupPresses()
   const other = await s.someone('binh@example.com', 'site')
