@@ -68,7 +68,7 @@ A phase is a stretch of time, such as a release. On **Roadmap**, select **Phase*
 
 ### Dependencies
 
-Under **Dependencies**, choose what a work order is **Blocked by**, or what it is **Blocking**. A blocked one says **Waits for another work order**. If you select **Build** on its page, Legan asks once more, and **Build anyway** starts it. If you tick it in the list and select **Build**, it goes in line and starts when Legan sees that the other one is merged. After you merge it on GitHub, select **Check GitHub** on that one. See [Build several at once](/software-factory/build-a-work-order#build-several-at-once).
+Under **Dependencies**, choose what a work order is **Blocked by**, or what it is **Blocking**. A blocked one says **Waits for another work order**. If you select **Build** on its page, Legan asks once more, and **Build anyway** starts it. If you tick it in the list and select **Build**, it goes in line and starts by itself after the merge. See [Build several at once](/software-factory/build-a-work-order#build-several-at-once).
 
 <Callout tone="pending" title="Merge the first pull request before you build the next">
 A work order stops waiting when the other one's pull request is merged. Delivered isn't enough, because that only means the pull request was opened. A build starts from the repository's default branch, so the earlier work is only in it after you merge.

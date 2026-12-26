@@ -25,11 +25,11 @@ In **Work orders**, tick the ones you want and select **Build**, or press <Kbd>B
 
 Legan shows how many can start, and why the others can't. You choose one computer, account and model for all of them. If two work orders name the same file, Legan says so first, because their pull requests may conflict.
 
-After you press **Build**, you can close the page. A work order that waits for another one goes **In line**. It starts when Legan sees that the work before it is merged. After you merge it on GitHub, select **Check GitHub** on that work order.
+After you press **Build**, you can close the page. A work order that waits for another one goes **In line** and starts by itself.
 
 | The row says | What to do |
 | --- | --- |
-| **Waiting for WO-12 to be merged** | Merge that pull request on GitHub, then select **Check GitHub** on WO-12 |
+| **Waiting for WO-12 to be merged** | Merge that pull request. It starts soon after, if the computer that delivered WO-12 is online. If it doesn't start, select **Check GitHub** on WO-12 |
 | **The pull request of WO-12 was closed without a merge** | Select **Build anyway…** or **Take out of the line** in the row's menu |
 | **3 results wait for your review** | Review them. The line goes on when fewer results wait |
 | **Starts when a running build is reviewed** | Nothing yet. Review that build when it finishes |
@@ -49,7 +49,7 @@ The attempt shows what the agent does as it works. You can leave the page. The b
 
 | Legan says | What is happening |
 | --- | --- |
-| **In line** | It waits for a merge or for your review. After a merge, select **Check GitHub** on the merged work order |
+| **In line** | It waits for a merge or for your review, and starts by itself |
 | **Waiting for a computer** | The computer is busy or not online yet |
 | **Building** | The agent is working, or the checks are running |
 | **Needs your input** | The agent has a question |
