@@ -1112,6 +1112,27 @@ for (const router of [true, false]) {
   })
 }
 
+test('each message to the Bot takes the account that is set then, whatever the one before it used', async () => {
+  const s = await guestBench(true, SIGNED_IN)
+  const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
+  const setTo = (source: string) => s.set({ routes: { thread: { agent: 'claude', source, model: null } } })
+  const next = async (turn: string, uses: object | null = {}) => {
+    assert.equal(await turns.queue(s.person.accountId, turn), null)
+    const [given] = await s.beat(uses)
+    await s.finish(s.laptop, given!.id, given!.leaseToken)
+    return given!.hub?.join ?? given!.signIn?.mark
+  }
+  await setTo(MIRAS)
+  await s.beat()
+  assert.equal(await next('turn_1'), 'guest_anna')
+  await setTo(SHARED)
+  assert.equal(await next('turn_2'), MARK)
+  await setTo(MIRAS)
+  assert.equal(await next('turn_3'), 'guest_anna')
+  await s.beat(null)
+  assert.equal(await next('turn_4', null), MARK)
+})
+
 const ENDINGS: [string, object | null][] = [['its owner ended the access', { state: 'refused' }], ['the computer left', null], ['a new code brought another mark', { mark: 'guest_bo', name: 'Bo' }]]
 
 for (const [why, over] of ENDINGS) {
