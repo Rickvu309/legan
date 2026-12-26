@@ -5,6 +5,7 @@ import { hubPlaces, hubStandsIn, isHubSource, type HubPlace } from '../../lib/hu
 import { AGENT_IDS, chosenComputer, computersOf, modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { useStore, type AppState } from '../../lib/store.ts'
+import type { RunRecord } from './runModel.ts'
 
 type RunsAsk = Parameters<ReturnType<typeof api>['runs']['resolve']>[0]
 export type Resolve = (ask: RunsAsk) => Promise<SourceAnswer>
@@ -93,6 +94,12 @@ export function hubWhy(chosen: SourceAnswer['chosen'], places: readonly HubPlace
 }
 
 export const goesOnThroughHub = (chosen: Pick<NonNullable<SourceAnswer['chosen']>, 'source' | 'reason'> | null): boolean => chosen?.reason === 'continues' && isHubSource(chosen.source)
+
+export function useRunRecord(run: string | undefined): RunRecord {
+  const requestedModel = useStore(s => s.agentRuns?.find(r => r.id === run)?.requestedModel ?? null)
+  const source = useStore(s => s.agentRuns?.find(r => r.id === run)?.choice?.source ?? null)
+  return useMemo(() => ({ requestedModel, choice: { source } }), [requestedModel, source])
+}
 
 export function useWorkTarget(ask: RunsAsk) {
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
