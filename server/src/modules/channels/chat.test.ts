@@ -109,6 +109,17 @@ test('/stop also lets go of what waits on the work it stops, from Telegram and f
   for (const text of ['Make it shorter', 'Add a table', 'Use the new letterhead']) assert.ok(kept.includes(text), `${text} stays on the item`)
 })
 
+test('/stop stops everything, also what its list only counts', async t => {
+  const { s, accountId, write } = await atWork(t)
+  for (let i = 2; i <= 10; i++) await write(`/new Job ${i}`)
+  const states = async () => (await s.records.list<string>(accountId, 'agentRuns')).map(run => run.data?.['state'])
+  assert.deepEqual(new Set(await states()), new Set(['queued']))
+  s.telegramCalls.length = 0
+  await write('/stop')
+  assert.match(texts(s).find(text => text.startsWith('Stopped:')) ?? '', /^Stopped:(?:\n• ISS-\d+ Job \d+){8}\n• 2 more in Legan$/)
+  assert.deepEqual([(await states()).length, new Set(await states())], [10, new Set(['stopped'])])
+})
+
 test('/stop leaves work from mail running and lets go only of the Telegram message that waits on it', async t => {
   const { s, accountId, computer, write, mail, waiting, claim } = await atWork(t)
   await computer.finish(await claim(), 'The memo.')

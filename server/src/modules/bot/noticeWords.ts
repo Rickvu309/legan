@@ -2,11 +2,10 @@ import type { Need } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { Kind } from './controls.ts'
 import { localAt } from './day.ts'
-import { moreInLegan } from './needs.ts'
+import { MOST_SHOWN, moreInLegan } from './needs.ts'
 import { safeTitle } from './words.ts'
 
 const DAY_MS = 24 * 60 * 60_000
-const MOST_SHOWN = 8
 
 export type Told = { kind: Kind; need: Need; hidden: boolean }
 

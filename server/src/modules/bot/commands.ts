@@ -2,7 +2,7 @@ import type { AccountId, Platform, Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Pause } from './controls.ts'
 import { isClosedNow } from './hidden.ts'
-import { behindNeed, moreInLegan, nowText, type NeedsReader } from './needs.ts'
+import { behindNeed, MOST_SHOWN, moreInLegan, nowText, type NeedsReader } from './needs.ts'
 import type { Notices } from './notices.ts'
 import type { Dropped } from './steps.ts'
 import { wordsOf, type Thinking, type Turns } from './turns.ts'
@@ -17,14 +17,12 @@ export type StopWork = (accountId: AccountId) => Promise<{ stopped: Item[]; letG
 
 type Answer = { text: string; isOwn: boolean; quotes: string[]; behind: string[] }
 
-const MOST_LISTED = 20
-
 function listed(heading: string, said: readonly string[], items: readonly Item[]): string[] {
-  const hidden = items.filter(item => item.hidden).length
-  const named = [...said, ...items.filter(item => !item.hidden).map(lineOf)]
-  const more = named.length - MOST_LISTED
-  const lines = [...named.slice(0, MOST_LISTED), ...(hidden ? [moreInLegan(hidden)] : [])]
-  return lines.length ? [[heading, ...lines.map(line => `• ${line}`), ...(more > 0 ? [`and ${more} more`] : [])].join('\n')] : []
+  const shown = items.filter(item => !item.hidden)
+  const lines = [...said, ...shown.map(lineOf)]
+  const more = Math.max(0, lines.length - MOST_SHOWN) + items.length - shown.length
+  const all = [...lines.slice(0, MOST_SHOWN), ...(more ? [moreInLegan(more)] : [])]
+  return all.length ? [[heading, ...all.map(line => `• ${line}`)].join('\n')] : []
 }
 
 export function commandIn(text: string): Command | null {

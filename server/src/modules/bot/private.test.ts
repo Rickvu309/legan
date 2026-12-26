@@ -782,6 +782,24 @@ for (const closes of ['no', 'before /stop', 'before it is sent'] as const) test(
   assert.deepEqual((await c.db.query<{ state: string }>('select state from bot_steps')).rows, [{ state: 'dropped' }])
 })
 
+for (const [name, hidden] of [['none hidden', 0], ['two hidden', 2]] as const) test(`/stop counts quoted messages and issues together in its eight lines: ${name}`, async t => {
+  const c = await bench(t)
+  await c.item('OUT-1', 'Mail', { outside: true })
+  const sent: string[] = []
+  c.handle.connect({
+    speak: async said => void sent.push(said.text),
+    stopWork: async () => ({ stopped: [], letGo: [...Array.from({ length: hidden }, () => ({ id: null, title: '', hidden: true as const })), ...Array.from({ length: 8 }, (_, i) => ({ id: `ABC-${i + 1}`, title: 'Deck' }))] }),
+  })
+  const turn = await c.turn('Plan it')
+  await turn.use('find_work', { words: '' })
+  await turn.use('continue_work', { item: 'OUT-1', messages: [turn.message] })
+  await turn.reply('')
+  sent.length = 0
+  await c.write('/stop')
+  await c.platform.outbox.drain()
+  assert.deepEqual(sent, [['Your waiting messages won’t start:', '“Plan it”', ...Array.from({ length: 7 }, (_, i) => `ABC-${i + 1} Deck`), `${1 + hidden} more in Legan`].join('\n• ')])
+})
+
 test('what /now says stays in Legan when it could not be sent yet and an issue it names can’t be read any more', async t => {
   const c = await bench(t)
   await c.item('SHUT-1', 'Pay review', SHARED)

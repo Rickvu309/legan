@@ -19,7 +19,7 @@ const GROUPS: ReadonlyArray<{ heading: string; reasons: ReadonlyArray<Need['reas
   { heading: 'Working', reasons: ['working'] },
   { heading: 'Done lately', reasons: ['finished'] },
 ]
-const MOST_SHOWN = 8
+export const MOST_SHOWN = 8
 
 export type Records = Pick<WorkspaceHandle, 'list' | 'closedIssues'> & Parameters<typeof hiddenAmong>[0]
 
