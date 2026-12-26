@@ -681,7 +681,10 @@ test('a document and an older version of it export as PDF, with their own words,
   ])
   await s.newDocument(browser, 'doc-1', { title: 'Báo cáo quý 1', project: 'prj-1', body: [...BODY, { type: 'issue', id: 'r1', ref: 'MKT-9' }] })
   await s.newDocument(browser, 'deck-1', { kind: 'deck', title: 'Kế hoạch', body: [], slides: SLIDES })
-  await s.save(browser, 'doc-1', { requestId: 'save-1', baseRev: 1, body: TAB_A, newVersion: true })
+  await s.save(browser, 'doc-1', { requestId: 'save-1', baseRev: 1, body: TAB_B, newVersion: true })
+  s.platform.clock.advance(60_000)
+  await s.save(browser, 'doc-1', { requestId: 'save-2', baseRev: 2, body: TAB_A, newVersion: true })
+  s.platform.clock.advance(60_000)
 
   const res = await s.call(browser, 'GET', '/api/documents/doc-1/export?format=pdf')
   assert.deepEqual([res.status, res.headers.get('content-type'), res.headers.get('x-content-type-options')], [200, 'application/pdf', 'nosniff'])
@@ -697,6 +700,7 @@ test('a document and an older version of it export as PDF, with their own words,
   const was = first.text
   const saved = await s.platform.db.query<{ at: Date }>('select at from documents_versions where document_id = $1 and n = 1', ['doc-1'])
   assert.equal(first.info['CreationDate'], dated(saved.rows[0]?.at.toISOString()))
+  assert.equal(new Set([first.info['CreationDate'], newest.info['CreationDate'], dated(s.platform.clock.now().toISOString())]).size, 3, 'each version has the time of its own save')
   assert.match(was, /MKT-9 Ký hợp đồng thuê/)
   assert.doesNotMatch(was, /Tab A viết thêm|Chim Ưng/)
   assert.deepEqual((await s.documents.exportFor(browser.accountId, 'doc-1', 1, undefined, 'pdf'))?.bytes, older?.bytes)
