@@ -101,6 +101,28 @@ test('Privacy says what is stored when a job stops because of a hub', () => {
   assert.match(source, /<span data-when="hub"> If a job stops because of a hub, we store why, and when/)
 })
 
+test('Privacy says which test cases a chat in Factory has read', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const block = source.split('\n').find(line => line.includes('<strong>What the agent did.</strong>')) ?? ''
+  assert.match(block, /For each chat in Factory we also store which test cases the agent has read, also when it read their steps in a work order\./)
+})
+
+test('Privacy says what is stored about “Read your workspace” once the conversation opens', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const [held, open] = [false, true].map(conversation => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, conversation }, { draft: true })[0].html)
+  assert.doesNotMatch(held, /Read your workspace|read your workspace/)
+  for (const fact of [
+    /turn “Read your workspace” off, we store when, until you turn it on again\./,
+    /For each answer we store whether Legan could read your workspace for it\. That stays until your account is deleted, also if you delete the answer\./,
+  ]) assert.match(open, fact)
+})
+
+test('Privacy says which finished steps stay after an account is deleted, for the days the server keeps them', () => {
+  const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
+  const stays = source.slice(source.indexOf('<p>Some things stay after that:</p>')).split('</ul>')[0]
+  assert.match(stays, /deleted the original of a mail, for up to \{\{time:finishedStep\}\}\. Each has the id of the mail and a scrambled mark of its original, but no address and no text\./)
+})
+
 test('Privacy says how to delete a message once notices open, and the rest once the conversation opens', () => {
   const source = readFileSync(join(import.meta.dirname, '../src/privacy.html'), 'utf8')
   const shownWith = open => pagesFor([{ file: 'privacy.html', html: () => source }], { ...EVERYTHING, ...open }, { draft: true })[0].html
