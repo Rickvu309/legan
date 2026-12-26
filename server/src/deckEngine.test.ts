@@ -87,6 +87,23 @@ test('a chart that writes 6,8 stays a real chart, shows 6,8 to every reader, and
   assert.match(sheet, /<c r="C2" t="str"><f>[^<]*B2[^<]*<\/f><v>6,8<\/v><\/c>/)
 })
 
+test('a deck with many icons downloads with little memory', async () => {
+  const { held, run } = openDeck()
+  await run(`const names = ["star", "heart", "house", "users", "calendar", "truck", "bell", "camera", "cloud", "clock"]
+    for (const from of [0, 6]) {
+      const slide = insert({ kind: "slide" })
+      for (let row = 0; row < 6; row++) names.forEach((icon, i) => {
+        const side = 122 + (from + row + i) % 12
+        insert({ parent: slide, kind: "icon", icon, box: { x: i * 180, y: row * 180, w: side, h: side } })
+      })
+    }`)
+  await engine.pptx(await twoSlides())
+  const before = process.memoryUsage().rss
+  await engine.pptx(held.deck)
+  const grownMb = (process.memoryUsage().rss - before) / 2 ** 20
+  assert.ok(grownMb < 120, `the process grew by ${Math.round(grownMb)} MB`)
+})
+
 test('closing a deck names each bar chart that was drawn by hand, once', async () => {
   const { held, call, run } = openDeck()
   const { id, runId } = await run('const s = insert({ kind: "slide" }); [300, 420, 520].forEach((h, i) => insert({ parent: s, kind: "shape", shape: "rect", fill: "accent1", box: { x: 200 + i * 300, y: 900 - h, w: 160, h } }))')
