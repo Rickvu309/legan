@@ -197,14 +197,16 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     return leftOf(entry, itemOf(entry) ?? keepOf(mutationId, times.get(entry) ?? now(), { op, collection, id, data: data! }, beforeOf(entry)))
   }
 
-  function read(key: string): KeptChange[] {
+  function savedAt(key: string): (Data & { changes: unknown[] }) | null {
     try {
       const saved: unknown = JSON.parse(storage.getItem(key) ?? 'null')
-      return isData(saved) && saved['format'] === FORMAT && Array.isArray(saved['changes']) ? saved['changes'].filter(isKept) : []
+      return isData(saved) && saved['format'] === FORMAT && Array.isArray(saved['changes']) ? { ...saved, changes: saved['changes'] } : null
     } catch {
-      return []
+      return null
     }
   }
+
+  const read = (key: string): KeptChange[] => savedAt(key)?.changes.filter(isKept) ?? []
 
   function write(changes: KeptChange[]): boolean {
     const text = changes.length ? JSON.stringify({ format: FORMAT, changes }) : ''
@@ -537,10 +539,16 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
 
   function claim(key: string) {
     const text = storage.getItem(key)
-    if (stopped || text === null) return
-    const changes = read(key)
+    const saved = savedAt(key)
+    if (stopped || text === null || !saved) return
+    const changes = saved.changes.filter(isKept)
+    const unread = saved.changes.filter(change => !isKept(change))
+    if (!changes.length && unread.length) return
     if (changes.length) adopt(changes)
-    storage.removeItem(key)
+    try {
+      if (unread.length) storage.setItem(key, JSON.stringify({ ...saved, changes: unread }))
+      else storage.removeItem(key)
+    } catch {}
     if (save()) return
     try {
       storage.setItem(key, text)
@@ -570,7 +578,7 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
   function elsewhere(except: readonly string[] = []): boolean {
     for (let i = 0; i < storage.length; i++) {
       const key = storage.key(i)
-      if (key?.startsWith(prefix) && key !== mine && !except.includes(key.slice(prefix.length))) return true
+      if (key?.startsWith(prefix) && key !== mine && !except.includes(key.slice(prefix.length)) && read(key).length) return true
     }
     return false
   }

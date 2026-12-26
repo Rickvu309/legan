@@ -174,7 +174,7 @@ async function openPage(server: Server, browser: Browser, { account = 'acct_1', 
   const crash = () => { page.dead = true; browser.gone(page) }
   const close = () => { keeper?.save(); crash() }
   const find = (key: 'issues' | 'projects' | 'documents', id: string) => state[key].find(x => x.id === id)
-  return { client, keep, hear, collected: () => JSON.stringify(edits), questions: () => asks, answer: (id: string, use: boolean, record?: Parameters<Keeper['answer']>[2]) => keeper!.answer(id, use, record), store, net, late, posts, change, add, drop, say, tick, reread, crash, close, find, open: () => { for (const go of gate.splice(0)) go() }, state: () => state }
+  return { client, keep, elsewhere: (except?: string[]) => keeper!.elsewhere(except), hear, collected: () => JSON.stringify(edits), questions: () => asks, answer: (id: string, use: boolean, record?: Parameters<Keeper['answer']>[2]) => keeper!.answer(id, use, record), store, net, late, posts, change, add, drop, say, tick, reread, crash, close, find, open: () => { for (const go of gate.splice(0)) go() }, state: () => state }
 }
 
 type Page = Awaited<ReturnType<typeof openPage>>
@@ -2966,4 +2966,61 @@ test('a comment on a new project is saved right after the project', async () => 
   setOn(page, 'projects', 'p-2', 'comments', list => [{ id: 'c-one', text: 'one' }, ...list])
   await turn(30)
   assert.deepEqual([server.get('projects', 'p-2'), page.client.pendingCount()], [{ id: 'p-2', name: 'Made', comments: [{ id: 'c-one', text: 'one' }] }, 0])
+})
+
+const LEFT_KEY = 'legan.drafts.changes.acct_1.left'
+const NOW = Date.now()
+const theirsOf = (change: Data) => ({ id: 'left', turn: 0, at: NOW, op: 'patch', collection: 'issues', record: 'ISS-1', data: { title: 'From a later version' }, from: { title: 'Old title' }, ...change })
+const RESTING: Record<string, unknown> = {
+  'a change with a field of a later version': { format: 1, changes: [theirsOf({ sheet: 'Ask' })] },
+  'a change of an unknown kind': { format: 1, changes: [theirsOf({ op: 'move' })] },
+  'a question of an unknown kind': { format: 1, changes: [theirsOf({ ask: 'moved' })] },
+  'a change that another of an unknown kind follows': { format: 1, changes: [theirsOf({ follow: [theirsOf({ sheet: 'Ask' })] })] },
+  'changes in a later format': { format: 2, changes: [theirsOf({})] },
+  'changes that are not a list': { format: 1, changes: { left: theirsOf({}) } },
+  'text that is not JSON': null,
+}
+
+for (const [name, saved] of Object.entries(RESTING)) for (const locks of [true, false]) test(`${name} is not shown or sent and stays as it is under its own key through three pages${locks ? '' : ' without locks'}`, async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const text = saved === null ? 'Ask' : JSON.stringify(saved)
+  browser.storage.setItem(LEFT_KEY, text)
+  for (let n = 0; n < 3; n++) {
+    const page = await openPage(server, browser, { locks })
+    assert.equal(page.find('issues', 'ISS-1')?.['title'], 'Old title')
+    page.change('projects', 'p-1', { name: `Name ${n}` })
+    await turn()
+    page.close()
+    await turn()
+  }
+  const page = await openPage(server, browser, { locks })
+  await turn()
+  assert.deepEqual([browser.map.get(LEFT_KEY), page.posts, page.questions(), server.get('issues', 'ISS-1')?.['title'], server.get('projects', 'p-1')?.['name']], [text, [], [], 'Old title', 'Name 2'])
+  assert.equal(page.elsewhere(), false, 'text that cannot be read is counted by itself, not also as changes of another tab')
+  page.crash()
+})
+
+test('beside a change that cannot be read the others are sent, it stays alone under its key, and a version that knows it takes it over by itself', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const readable = { id: 'known', turn: 0, at: NOW, op: 'patch', collection: 'projects', record: 'p-1', data: { name: 'New name' }, from: { name: 'Old name' } }
+  browser.storage.setItem(LEFT_KEY, JSON.stringify({ format: 1, changes: [theirsOf({ sheet: 'x' }), readable] }))
+  const page = await openPage(server, browser)
+  await turn()
+  assert.deepEqual([server.get('projects', 'p-1')?.['name'], browser.map.get(LEFT_KEY)], ['New name', JSON.stringify({ format: 1, changes: [theirsOf({ sheet: 'x' })] })])
+  page.close()
+  browser.storage.setItem(LEFT_KEY, JSON.stringify({ format: 1, changes: [theirsOf({})] }))
+  const later = await openPage(server, browser)
+  await turn()
+  assert.deepEqual([server.get('issues', 'ISS-1')?.['title'], browser.map.has(LEFT_KEY)], ['From a later version', false])
+  later.crash()
+})
+
+test('changes of another tab that can be read are still counted as such, also beside one that cannot', async () => {
+  const browser = makeBrowser()
+  const page = await openPage(seeded(), browser)
+  browser.map.set(LEFT_KEY, JSON.stringify({ format: 1, changes: [theirsOf({ sheet: 'x' }), theirsOf({ id: 'two' })] }))
+  assert.deepEqual([page.elsewhere(), page.elsewhere(['left'])], [true, false])
+  page.crash()
 })

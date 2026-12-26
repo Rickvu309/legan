@@ -2,7 +2,7 @@ import type { AppState } from '../store.ts'
 import { OWN, PREFIX, keysOf } from './device.ts'
 import type { DeviceStorage } from './device.ts'
 import type { Data } from './records.ts'
-import { FORMAT, KEPT_PREFIX, LEFT_PREFIX, SLICES, VALID, documentPlaces, isData, isKept, keyOf, printOf, waitingAs } from './stored.ts'
+import { FORMAT, KEPT_PREFIX, LEFT_PREFIX, SLICES, VALID, documentPlaces, isData, isKept, isOwn, keyOf, printOf, waitingAs } from './stored.ts'
 import type { Slice } from './stored.ts'
 
 export type Unsaved = NonNullable<AppState['leaving']>['left'][number]
@@ -70,10 +70,8 @@ function storedOn(storage: DeviceStorage, account: string): Stored[] {
     const [store = '', owner] = key.slice(PREFIX.length).split('.')
     if (key.startsWith(one)) {
       const slice = SLICES.find(slice => key.startsWith(`${one}${slice}.`))
-      if (!slice || !isData(saved) || Object.keys(saved).some(name => name !== slice && name !== 'over')) {
-        drafts.delete(key)
-        whole(key)
-      } else {
+      if (!slice || !isOwn(saved, slice)) whole(key)
+      else {
         const id = key.slice(`${one}${slice}.`.length)
         const before = drafts.get(key)
         const map = saved[slice]
@@ -139,7 +137,8 @@ function drop(storage: DeviceStorage, account: string, [store, a = '', b = '']: 
     const next = { ...saved, [a]: without(saved[a], b) }
     put(storage, shared, next, isEmpty(next))
   }
-  storage.removeItem(keyOf(account, a as Slice, b))
+  const key = keyOf(account, a as Slice, b)
+  if (isOwn(parsed(storage.getItem(key) ?? '{}'), a as Slice)) storage.removeItem(key)
 }
 
 export function dropKept(storage: DeviceStorage, account: string, named: Named, counted: readonly Kept[]): void {
