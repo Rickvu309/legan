@@ -125,6 +125,15 @@ test('resendMail sends a per-message sender, reply headers and base64 attachment
   })
 })
 
+test('resendMail preserves the content ID of an image embedded in the HTML', async t => {
+  const { seen, url } = await listener(t, json(200, { id: 'x' }))
+  const html = '<img src="cid:envelope" alt="">'
+  const attachments = [{ filename: 'letter.png', content: new Uint8Array([1, 2, 3]), contentType: 'image/png', contentId: 'envelope' }]
+  await resendMail({ apiKey: new Secret('re_test_key'), from: 'hello@legan.app', url }).send({ ...message, html, attachments })
+  assert.equal(seen[0]?.body['html'], html)
+  assert.deepEqual(seen[0]?.body['attachments'], [{ filename: 'letter.png', content: 'AQID', content_type: 'image/png', content_id: 'envelope' }])
+})
+
 test('attachments over 40 MB after base64 are refused before anything is sent', async t => {
   const { seen, url } = await listener(t, json(200, { id: 'x' }))
   const big = new Uint8Array(31 * 1024 * 1024)
