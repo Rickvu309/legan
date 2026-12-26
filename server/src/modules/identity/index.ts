@@ -114,30 +114,22 @@ function escapeHtml(value: string): string {
 }
 
 function signInMail(to: string, code: string, link: string) {
-  const text = [
-    'Sign in to Legan',
-    '',
-    'Enter this code to sign in:',
-    '',
-    code,
-    '',
-    'Or open this link:',
-    link,
-    '',
-    'The code and the link work once and expire in 10 minutes.',
-    'If you did not try to sign in, you can ignore this email.',
-  ].join('\n')
+  const subject = 'Sign in to Legan'
+  const expiry = 'The code and link work once and expire in 10 minutes.'
+  const safety = 'Don’t share them. If you didn’t request this email, ignore it.'
+  const text = [subject, '', code, '', 'Or verify your email here:', link, '', expiry, safety].join('\n')
   const html = `<!doctype html>
-<html><body style="margin:0;padding:32px 16px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#1b1b1f">
-<div style="max-width:420px;margin:0 auto">
-<h1 style="font-size:20px;font-weight:600;margin:0 0 24px">Sign in to Legan</h1>
-<p style="font-size:15px;line-height:22px;margin:0 0 16px">Enter this code to sign in:</p>
-<p style="font-size:28px;font-weight:600;letter-spacing:6px;font-family:ui-monospace,Menlo,Consolas,monospace;margin:0 0 24px">${escapeHtml(code)}</p>
-<p style="font-size:15px;line-height:22px;margin:0 0 24px"><a href="${escapeHtml(link)}" style="display:inline-block;background:#1b1b1f;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:500">Sign in to Legan</a></p>
-<p style="font-size:13px;line-height:20px;color:#6b6b76;margin:0">The code and the link work once and expire in 10 minutes. If you did not try to sign in, you can ignore this email.</p>
+<html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:40px 16px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;color:#1b1b1b">
+<div style="max-width:400px;margin:0 auto;text-align:center">
+<p style="margin:0 0 32px;font-size:24px;font-weight:600;letter-spacing:-1px;color:#000000">Legan</p>
+<h1 style="margin:0;font-size:15px;line-height:22px;font-weight:400;color:#5c5c5e">Your verification code</h1>
+<p style="margin:10px 0 26px;font-size:34px;letter-spacing:5px;font-weight:600;font-variant-numeric:tabular-nums">${escapeHtml(code)}</p>
+<a href="${escapeHtml(link)}" style="display:inline-block;background:#0e4a2e;color:#ffffff;text-decoration:none;padding:14px 32px;border-radius:32px;font-size:15px;font-weight:500">Verify email</a>
+<p style="margin:28px 0 0;border-top:1px solid #e6e6e6;padding:20px 0 0;color:#5c5c5e;font-size:13px;line-height:20px">${expiry}<br>${safety}</p>
 </div>
 </body></html>`
-  return { to, subject: 'Sign in to Legan', text, html }
+  return { to, subject, text, html }
 }
 
 const sessionBody = (account: Account) => ({ account: { id: account.id, email: account.email }, workspace: account.workspace })
