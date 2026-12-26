@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { sendable } from '../compare.mjs'
 import { newestCommit } from '../newest.mjs'
 import { FIX, SLOW_BUILD, UNIX, builder, plainly } from './builder.mjs'
 import { commit, repository, run } from './git-fixture.mjs'
@@ -109,6 +110,17 @@ test('a comparison that names something else than results is refused, and so is 
   const refused = [[], [{ ...sound, commit: 'main' }], [{ ...sound, commit: '--upload-pack=x' }], [{ ...sound, key: '../x' }], [{ ...sound, attempt: 0 }], [null], Array.from({ length: 21 }, () => sound), 'WO-1']
   for (const results of refused) assert.equal((await b.last(b.ask(results))).type, 'failed', JSON.stringify(results))
   assert.equal((await b.last(b.ask([sound], { repository: 'git.example.com/acme/other' }))).reason, 'repo_missing')
+})
+
+test('an answer with more long names than one report holds names fewer files and counts the others', () => {
+  const answer = (names, more) => ({ key: 'WO-1', attempt: 1, commit: 'a'.repeat(40), fits: { branch: 'main', commit: 'b'.repeat(40), answer: 'no', files: names, ...(more && { more }) } })
+  const short = [answer(['a.ts', 'b.ts'], 3), { ...answer([]), fits: { branch: 'main', answer: 'unknown', why: 'gone' } }]
+  assert.deepEqual(sendable(short), short)
+  for (const letter of ['a', '漢', '\u0001']) {
+    const sent = sendable(Array.from({ length: 20 }, () => answer(Array.from({ length: 50 }, (_, n) => `${n}`.padEnd(300, letter)), 4)))
+    assert.ok(Buffer.byteLength(JSON.stringify(sent)) <= 200_000)
+    for (const { fits } of sent) assert.deepEqual([fits.files.length > 0, fits.files[0].startsWith('0'), fits.files.length + fits.more], [true, true, 54])
+  }
 })
 
 const LOCKED = [['a full clone', []], ['a shallow clone', ['--depth', '1']], ['a shallow clone of two commits', ['--depth', '2']]]

@@ -1,5 +1,5 @@
 import type { FitsWait, OrderFits, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
-import type { AccountId, Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type Tx } from '../../platform/index.ts'
 import type { Factory } from './context.ts'
 
 type Stores = Pick<Factory, 'platform' | 'records' | 'store'>
@@ -37,8 +37,13 @@ export async function openResults({ records }: Pick<Stores, 'records'>, tx: Tx, 
   }).toSorted((a, b) => (a.endedAt === b.endedAt ? 0 : a.endedAt < b.endedAt ? 1 : -1))
 }
 
-export const keepFits = async ({ store }: Pick<Stores, 'store'>, tx: Tx, accountId: AccountId, order: string, fits: OrderFits | null): Promise<unknown> =>
-  store.patch(tx, accountId, 'workOrders', order, { fits })
+export async function keepFits({ store }: Pick<Stores, 'store'>, tx: Tx, accountId: AccountId, order: string, fits: OrderFits | null): Promise<void> {
+  try {
+    await store.patch(tx, accountId, 'workOrders', order, { fits })
+  } catch (error) {
+    if (!(error instanceof HttpError && error.code === 'too_large')) throw error
+  }
+}
 
 export const ownFits = ({ attempt, head, fits }: OpenResult): OrderFits => (fits?.attempt === attempt && fits.head === head ? fits : { attempt, head, main: null })
 

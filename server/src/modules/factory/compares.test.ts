@@ -286,3 +286,16 @@ test('a comparison counts nowhere as a delivery: orders keep their stage, and ca
   await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: pullRequest({ branch: run.work.branch, seenAt: s.clock.now().toISOString() }) }])
   assert.equal(await s.stage(accepted), 'delivered')
 })
+
+test('a work order that has no room left for an answer never stops a merge from being recorded', async () => {
+  const s = await bench(2)
+  const [full = '', other = ''] = s.results
+  const { data } = await s.orderOf(full)
+  const outOfScope = 'x'.repeat(999_950 - Buffer.byteLength(JSON.stringify({ ...data, outOfScope: '' })))
+  const [kept] = await s.records.mutate(s.person.accountId, 'server:factory', [{ mutationId: 'factory:full', collection: 'workOrders', id: full, op: 'patch', data: { outOfScope } }])
+  assert.equal(kept?.status, 'applied')
+  await s.merge()
+  assert.equal((await s.orderOf(s.id)).data.stage, 'delivered')
+  assert.equal(await s.answer((await s.round())!), 200)
+  assert.deepEqual([await s.fitsOf(full), (await s.fitsOf(other))?.main?.answer, await s.minutesLeft()], [null, 'yes', null])
+})
