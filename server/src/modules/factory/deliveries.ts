@@ -86,7 +86,7 @@ export function createDeliveries(factory: Factory): Lane {
       attempt, review, redacted: evidence.redacted === true, branch: evidence.branch, base: evidence.base, head: evidence.head,
       title: pullRequestTitle({ key: order.data.key, title: attempt.title }),
       body: pullRequestBody({
-        order: { key: order.data.key, outOfScope: attempt.outOfScope }, attempt: attempt.n, head: evidence.head, files: evidence.files, feedback: keyed ? [] : attempt.feedback, blueprint, requirements,
+        order: { key: order.data.key, outOfScope: attempt.outOfScope }, attempt: attempt.n, head: evidence.head, files: evidence.files, moreFiles: evidence.left?.files ?? 0, feedback: keyed ? [] : attempt.feedback, blueprint, requirements,
         criteria: attempt.criteria, verdicts: review.criteria, checks: checksOf(attempt), unproved: review.unproved,
       }),
     }

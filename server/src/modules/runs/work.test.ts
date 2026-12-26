@@ -226,6 +226,26 @@ test('the package files a build changed are kept with it, and a list Legan canâ€
   }
 })
 
+test('what was left out of a result and which tests could not be read are kept, and a wrong value costs only its own field', async () => {
+  const s = await bench()
+  const known = { patchWhole: true as const, left: { files: 40, unseen: 2, touched: 7, packages: 1 }, unread: { files: ['a.test.js'], more: 3 } }
+  for (const [attempt, more, kept] of [
+    [1, known, known],
+    [2, { patchWhole: 'yes', left: { files: -1, touched: 7 }, unread: { files: [] } }, { patchWhole: undefined, left: { touched: 7 }, unread: undefined }],
+    [3, { left: 'many', unread: { files: ['a.test.js'], more: 'some' } }, { patchWhole: undefined, left: undefined, unread: { files: ['a.test.js'] } }],
+  ] as const) {
+    const run = await s.start(work(s.laptop.machineId, attempt))
+    const { leaseToken } = only(await s.claim(s.laptop.token))
+    const said = { criteria: [], decisions: [], differs: ['One.'], notRun: [], missing: [], alsoFound: [], short: attempt === 1 ? { texts: 2, places: 9 } : 'much' }
+    await s.report(s.laptop.token, run.id, leaseToken, [{ seq: 1, type: 'done', text: 'x', evidence: { ...evidence({ branch: branchOf(attempt) }), ...more }, said }])
+    const done = await s.runs.get(s.accountId, run.id)
+    assert.equal(done?.state, 'done', String(attempt))
+    const { patchWhole, left, unread } = done?.evidence ?? {}
+    assert.deepEqual({ patchWhole, left, unread }, kept, String(attempt))
+    assert.deepEqual([done?.said?.differs, done?.said?.short], [['One.'], attempt === 1 ? { texts: 2, places: 9 } : undefined])
+  }
+})
+
 test('what the computer measured beside the checks is kept, and one fact Legan canâ€™t read costs neither the build nor the others', async () => {
   const s = await bench()
   const [check] = evidence().checks

@@ -315,7 +315,10 @@
       "touched": "the tests the build touched",
       "without": "how your tests did without the change",
       "fits": "whether the build conflicts with the default branch",
-      "packages": "which lists of packages changed"
+      "packages": "which lists of packages changed",
+      "patchWhole": "if something was hidden or cut",
+      "left": "says how many are missing",
+      "unread": "which of them the runner couldn't read"
     }
   },
   "../runs/work.ts file": {
@@ -432,6 +435,29 @@
       "changed": "which lists of packages changed"
     }
   },
+  "../runs/work.ts leftOut": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "files": "says how many are missing",
+      "unseen": "says how many are missing",
+      "touched": "says how many are missing",
+      "packages": "says how many are missing"
+    }
+  },
+  "../runs/work.ts unreadTests": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "files": "which of them the runner couldn't read",
+      "more": "which of them the runner couldn't read"
+    }
+  },
+  "../runs/work.ts shortSaid": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "texts": "shortens it and says how much",
+      "places": "shortens it and says how much"
+    }
+  },
   "../runs/work.ts saidList": {
     "page": "your-computer/what-runs-where",
     "says": {
@@ -440,7 +466,8 @@
       "differs": "what differs from the blueprint",
       "notRun": "what it couldn't run",
       "missing": "what was missing on the computer",
-      "alsoFound": "what else it found"
+      "alsoFound": "what else it found",
+      "short": "shortens it and says how much"
     }
   },
   "../runs/work.ts saidCriterion": {

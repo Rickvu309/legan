@@ -53,7 +53,8 @@ function saidOf({ said }: RunView, asked: readonly Criterion[]): WorkSaid | null
     return criterion ? [{ id: criterion.id, ...rest }] : []
   })
   const list = { ...said, criteria }
-  return Object.values(list).some(lines => lines.length) ? list : null
+  const { short: _short, ...lists } = list
+  return Object.values(lists).some(lines => lines.length) ? list : null
 }
 
 const outcomeOf = (run: RunView, said: WorkSaid | null = null): Outcome => ({

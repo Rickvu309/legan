@@ -9,6 +9,7 @@ export type PullRequestFacts = {
   attempt: number
   head: string
   files: readonly ChangedFile[]
+  moreFiles?: number
   feedback: readonly WorkFeedback[]
   blueprint: TracedRevision
   requirements: TracedRevision[]
@@ -40,6 +41,8 @@ type PublicGap = Exclude<ReviewGap, { kind: 'redacted' }>
 
 const isPublic = (gap: ReviewGap): gap is PublicGap => gap.kind !== 'redacted'
 
+const countOf = ({ files, more = 0 }: { files: readonly string[]; more?: number }): number => files.length + more
+
 function gapText(gap: PublicGap): string {
   switch (gap.kind) {
     case 'evidence': return 'The attempt sent no evidence.'
@@ -47,7 +50,8 @@ function gapText(gap: PublicGap): string {
     case 'check': return `The check ${line(gap.name)} ${GAP_CHECK[gap.status]}.`
     case 'check_doubt': return `${line(gap.name)} passed, but its result needed a look.`
     case 'weak_tests': return 'The checks also passed without this change, so the new tests don’t show that it works.'
-    case 'unseen': return gap.files.length === 1 ? '1 changed file had no text to show in the review.' : `${gap.files.length} changed files had no text to show in the review.`
+    case 'unseen': return `${countOf(gap) === 1 ? '1 changed file' : `${countOf(gap)} changed files`} had no text to show in the review.`
+    case 'unread_tests': return `Legan couldn’t read ${countOf(gap) === 1 ? '1 changed test' : `${countOf(gap)} changed tests`} to see if any test was switched off.`
     case 'changes': return 'Part of the diff was missing when this was reviewed.'
     case 'criterion': return `${gap.verdict ? GAP_VERDICT[gap.verdict] : 'Not judged'}: ${line(gap.text)}`
   }
@@ -59,8 +63,8 @@ const CHANGE: Record<ChangedFile['change'], string> = { added: 'added', modified
 
 const fileLine = ({ path, from, change }: ChangedFile): string => `- ${change === 'renamed' && from ? `${line(from)} → ` : ''}${line(path)} (${CHANGE[change]})`
 
-function filesText(files: readonly ChangedFile[]): string {
-  const more = files.length - MAX_FILES
+function filesText(files: readonly ChangedFile[], left: number): string {
+  const more = Math.max(0, files.length - MAX_FILES) + left
   return [...files.slice(0, MAX_FILES).map(fileLine), ...(more > 0 ? [`- And ${more} more.`] : [])].join('\n')
 }
 
@@ -95,7 +99,7 @@ export const pullRequestTitle = ({ key, title }: { key: string; title: string })
 const section = (title: string, text: string): string[] => (text ? [`## ${title}\n\n${text}`] : [])
 
 export function pullRequestBody(facts: PullRequestFacts): string {
-  const { order, attempt, head, files, feedback, blueprint, requirements, criteria, verdicts, checks, unproved } = facts
+  const { order, attempt, head, files, moreFiles = 0, feedback, blueprint, requirements, criteria, verdicts, checks, unproved } = facts
   const verdictOf = new Map(verdicts.map(({ id, verdict }) => [id, VERDICT[verdict]]))
   const judged: Judged = ({ id }) => verdictOf.get(id) ?? 'Not judged'
   const said = unproved.filter(isPublic)
@@ -105,7 +109,7 @@ export function pullRequestBody(facts: PullRequestFacts): string {
   ]
   const after = [
     ...section('Out of scope', words(order.outOfScope)),
-    ...section('Files changed', filesText(files)),
+    ...section('Files changed', filesText(files, moreFiles)),
     ...section('Checks', checks.length ? checks.map(({ name, status }) => `- ${line(name)}: **${CHECK[status]}**`).join('\n') : 'No check is set up for this repository.'),
     ...section('Built from', [
       `- Work order \`${order.key}\`, attempt ${attempt}`,
