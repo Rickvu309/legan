@@ -13,7 +13,7 @@ export const PAGES = {
   task: {
     path: '/office',
     docs: 'https://docs.legan.app/get-started/quickstart',
-    shot: { name: 'pages--session-with-document-light.webp', caption: 'A request and its document', alt: 'A chat that asks for a Risks section in a land rights memo. Legan says that the memo is ready and names two missing documents. The memo is open beside the chat.', phoneShows: 'end' },
+    shot: { name: 'pages--session-with-document-light.webp', caption: 'A request and its document', alt: 'A chat that asks for a Risks section in a land rights memo. Legan answers that the section is in. The memo is open beside the chat, with its changes marked.', phoneShows: 'end' },
     needs: () => [COMPUTER, AGENT, FROM_OTHERS],
     notYet: () => [
       'Read your mailbox or calendar. It sees only what you send or forward.',
@@ -25,8 +25,8 @@ export const PAGES = {
     tasks: [
       {
         title: 'A forwarded email becomes a client memo',
-        steps: ['Forward the email to Legan, and say that you want a memo.', 'The email becomes an issue. Legan writes the memo on your computer and replies in the same thread.', 'A Word file you can check, edit and send.'],
-        proof: null,
+        steps: ['Forward the email to Legan. Open its issue and use the tool “Client memo from an email thread”.', 'Legan writes the memo on your computer, with a list of what to check before you send it.', 'A Word file, in the issue and in the reply to your email.'],
+        proof: { issue: 'LEG-447', date: '2026-12-26' },
       },
       {
         title: 'A long file becomes a one-page brief',
@@ -48,7 +48,7 @@ export const PAGES = {
       COMPUTER,
       'Claude Code for drafting. Builds run with Claude Code or Codex, signed in with your own account.',
       'A full clone of your Git repository on that computer.',
-      'On Linux, two small programs for the sandbox, bubblewrap and socat, so the agent can run your checks.',
+      'On Linux, two small programs for the sandbox, bubblewrap and socat, so the agent can run your checks. Ubuntu 24.04 needs one more step.',
       'For pull requests, a repository on github.com and GitHub’s command line signed in.',
     ],
     notYet: () => [
@@ -59,19 +59,19 @@ export const PAGES = {
     ],
     tasks: [
       {
-        title: 'An idea becomes an approved blueprint',
-        steps: ['Tell the agent what the software should do.', 'It suggests a requirement and a blueprint. You accept or reject each change.', 'A blueprint you approved, kept as one exact revision to build from.'],
-        proof: null,
+        title: 'A requirement becomes an approved blueprint',
+        steps: ['Write the requirement, and ask the agent for a blueprint.', 'It suggests one. You create it or reject it.', 'A blueprint you approved, kept as one exact revision to build from.'],
+        proof: { issue: 'LEG-447', date: '2026-12-26' },
       },
       {
-        title: 'A work order becomes a build with its checks',
-        steps: ['Open a work order and select Build.', 'The agent works in its own copy of your repository, on a computer you chose. Then your checks run.', 'The changes and the result of each check, ready for your review.'],
-        proof: null,
+        title: 'A work order becomes a build',
+        steps: ['Mark a work order as ready and select Build.', 'The agent works in its own copy of your repository, on a computer you chose.', 'The changes, with your criteria beside them, ready for your review.'],
+        proof: { issue: 'LEG-447', date: '2026-12-26' },
       },
       {
         title: 'A finished build becomes a pull request',
-        steps: ['Review the build and accept it.', 'Read what the pull request will say, then select Deliver.', 'One open pull request on GitHub. You decide whether to merge it.'],
-        proof: null,
+        steps: ['Review the build, accept it and select Deliver.', 'Your computer pushes the branch and opens the pull request.', 'One open pull request on GitHub. You decide whether to merge it.'],
+        proof: { issue: 'LEG-447', date: '2026-12-26' },
       },
     ],
   },
@@ -79,27 +79,27 @@ export const PAGES = {
     path: '/router',
     docs: 'https://docs.legan.app/get-started/connect-your-computer',
     shot: { name: 'pages-router--one-computer-light.webp', caption: 'One computer and two AI accounts', alt: 'Router with the line Ready for work, one computer that is online, and the Claude Code and Codex accounts on it.' },
-    needs: ({ on }) => [BOTH, on.HUB && 'Tailscale on the computer with the hub and on each computer that uses it.'],
+    needs: ({ on }) => [BOTH, `Tailscale on both computers, to build on one with the AI of the other${on.HUB ? ' or to use a hub' : ''}. Building is by invitation for now.`],
     notYet: () => [
       'Serve a team. Only you can use your accounts.',
       'Use a Google AI plan.',
-      'Move a job from one AI source to another by itself.',
+      'Move a job to another AI account by itself.',
     ],
     tasks: [
       {
         title: 'Connect a computer',
         steps: ['Run one command on it.', 'Legan checks its AI.', 'Then it takes work.'],
-        proof: null,
+        proof: { issue: 'LEG-447', date: '2026-12-26' },
       },
       {
         title: 'See who did a job, and why',
         steps: ['Open “What happened”.', 'Each job shows its account and computer.', 'It says why Legan used them.'],
-        proof: null,
+        proof: { issue: 'LEG-447', date: '2026-12-26' },
       },
       {
-        title: 'See why two computers can’t work together',
-        steps: ['Build on one with the AI of the other.', 'Legan names the problem.', 'The fix is beside it.'],
-        proof: null,
+        title: 'See whether two computers can work together',
+        steps: ['Open one in Router.', 'It says whether a build there can use the other’s accounts.', 'If not, it says why.'],
+        proof: { issue: 'LEG-447', date: '2026-12-26' },
       },
       {
         title: 'Use one hub from a second computer',
@@ -121,6 +121,11 @@ export const PAGES = {
       'Work in groups.',
     ],
     tasks: [
+      {
+        title: 'Send work by email',
+        steps: ['Email Legan what you need.', 'Your email becomes an issue, and Legan starts on it on your computer.', 'The answer comes back as a reply.'],
+        proof: { issue: 'LEG-447', date: '2026-12-26' },
+      },
       {
         title: 'Ask what is waiting for you',
         setting: 'BOT_THREAD',
