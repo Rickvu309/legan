@@ -190,7 +190,7 @@ const Editable = memo(function Editable({ b, className, ph, hint, label, reg, re
       contentEditable={readOnly ? 'false' : plain ? 'plaintext-only' : 'true'} suppressContentEditableWarning role="textbox"
       aria-multiline={plain ? 'true' : 'false'} aria-label={label} aria-readonly={readOnly || undefined} spellCheck={plain ? false : undefined}
       onInput={readOnly ? undefined : e => on.input(b, e.currentTarget, e.nativeEvent as InputEvent)}
-      onKeyDown={readOnly ? undefined : e => on.key(e, b, e.currentTarget)}
+      onKeyDown={readOnly ? undefined : e => { if (!e.nativeEvent.isComposing && e.keyCode !== 229) on.key(e, b, e.currentTarget) }}
       onPaste={readOnly ? undefined : e => on.paste(e, b)}
       onBlur={readOnly ? undefined : e => on.blur(b, e.currentTarget)} />
   )
