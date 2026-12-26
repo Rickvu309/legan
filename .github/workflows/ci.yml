@@ -350,9 +350,6 @@ jobs:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
           cache-scope: app-server-site
-      - if: hashFiles('site/bun.lock') != ''
-        run: bun install --frozen-lockfile --cwd site
-      - run: bun install --frozen-lockfile --cwd server
       - run: exec node ci/run.mjs site --only "$PART"
         env:
           PART: ${{ matrix.part }}
@@ -419,7 +416,6 @@ jobs:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
           cache-scope: app-server
-      - run: bun install --frozen-lockfile --cwd server
       - run: exec node ci/run.mjs journeys --only "$GROUP"
         env:
           GROUP: ${{ matrix.group }}
@@ -448,7 +444,6 @@ jobs:
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: app-server
-      - run: bun install --frozen-lockfile --cwd server
       - run: exec node ci/run.mjs factory --only "$GROUP"
         env:
           GROUP: ${{ matrix.group }}
@@ -502,7 +497,9 @@ jobs:
           - os: macos-latest
             part: build
           - os: macos-latest
-            part: rest
+            part: service
+          - os: macos-latest
+            part: sources
           - os: macos-latest
             part: tests-builds
           - os: macos-latest
@@ -512,12 +509,15 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+      - if: matrix.part == 'programs' || matrix.part == 'build'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version-file: .bun-version
           no-cache: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
-      - run: bun install --frozen-lockfile --cwd server
-      - run: |
+      - if: matrix.part == 'programs' || matrix.part == 'build'
+        run: bun install --frozen-lockfile --cwd server
+      - if: matrix.part == 'programs' || matrix.part == 'build'
+        run: |
           node server/src/modules/factory/testing/secondPrompt.ts > "$RUNNER_TEMP/second-prompt.json"
           echo "LEGAN_SECOND_PROMPT=$RUNNER_TEMP/second-prompt.json" >> "$GITHUB_ENV"
       - run: echo "LEGAN_CHECK_HOME=$HOME" >> "$GITHUB_ENV"

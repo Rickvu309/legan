@@ -75,6 +75,14 @@ test('the page shows none, one or three tasks, in their order, and the heading o
   }
 })
 
+test('Bot shows one example, work sent by email, until the conversation is on', () => {
+  const html = page('bot', { on: NOTHING_ON })
+  assert.equal(tasksOn(html), 1)
+  assert.ok(html.includes('<h3>Send work by email</h3>'))
+  const all = page('bot', { on: EVERY_SETTING, pages: proved('bot', 9) })
+  assert.equal(all.match(/<article>\s*<h3>([^<]+)<\/h3>/)[1], 'Send work by email')
+})
+
 test('a record needs a real issue and a real day', () => {
   for (const proof of [{}, true, { issue: 'soon', date: '2026-12-27' }, { issue: 'LEG-1' }, { issue: 'LEG-1', date: '2026-02-31' }]) {
     const pages = { ...PAGES, bot: { ...PAGES.bot, tasks: [{ ...PAGES.bot.tasks[0], proof }] } }
@@ -87,8 +95,8 @@ test('the hub and the conversation wait for their settings, also with a record',
   const on = key => page(key, { on: EVERY_SETTING, pages: proved(key, 9) })
   assert.equal(tasksOn(off('router')), 3)
   assert.equal(tasksOn(on('router')), 4)
-  assert.equal(tasksOn(off('bot')), 0)
-  assert.equal(tasksOn(on('bot')), 3)
+  assert.equal(tasksOn(off('bot')), 1)
+  assert.equal(tasksOn(on('bot')), 4)
   assert.doesNotMatch(main(off('bot')), /\bconversation\b|\bcards?\b|\bdelete/i)
   assert.doesNotMatch(main(on('bot')), /\bdelete/i)
   assert.equal(main(off('router')).match(/\bhub\b/gi).length, 1)
@@ -96,15 +104,14 @@ test('the hub and the conversation wait for their settings, also with a record',
   assert.ok(!on('router').includes('class="part"'))
 })
 
-test('Factory names the two programs its sandbox needs on Linux, and Router asks for Tailscale on both sides of a hub once hubs are on', () => {
+test('Factory names the two programs its sandbox needs on Linux, and Router asks for Tailscale on both computers, for a hub too once hubs are on', () => {
   const needs = (key, on) => page(key, { on }).match(/<h2[^>]*>What you need<\/h2>[\s\S]*?<\/ul>/)[0]
-  const sandbox = '<li>On Linux, two small programs for the sandbox, bubblewrap and socat, so the agent can run your checks.</li>'
-  const tailscale = '<li>Tailscale on the computer with the hub and on each computer that uses it.</li>'
+  const sandbox = '<li>On Linux, two small programs for the sandbox, bubblewrap and socat, so the agent can run your checks. Ubuntu 24.04 needs one more step.</li>'
+  const tailscale = on => `<li>Tailscale on both computers, to build on one with the AI of the other${on.HUB ? ' or to use a hub' : ''}. Building is by invitation for now.</li>`
   for (const on of [NOTHING_ON, EVERY_SETTING]) {
     assert.ok(needs('factory', on).includes(sandbox))
-    assert.equal(needs('router', on).includes(tailscale), on.HUB)
+    assert.ok(needs('router', on).includes(tailscale(on)))
   }
-  assert.doesNotMatch(page('router', { on: NOTHING_ON }), /Tailscale/)
 })
 
 test('a promise that is not true for everyone stops the build, wherever it stands', () => {

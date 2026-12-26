@@ -121,8 +121,9 @@ async function close(tx: Tx, accountId: AccountId, steps: readonly Step[], state
 
 export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>, records: Records, voice: Voice, takeWork: () => TakeWork | null, over: Over): Steps {
   async function openItem(tx: Tx, accountId: AccountId, id: string) {
-    const [issue, record] = await Promise.all([records.issue(accountId, id, { tx }), records.get(accountId, 'issues', id, { tx })])
+    const record = await records.get(accountId, 'issues', id, { tx })
     if (!record?.data || !records.leganMayRead(record.data)) return null
+    const issue = await records.issue(accountId, id, { tx })
     return issue && !ENDED.has(String(issue.status)) ? issue : null
   }
 
@@ -150,12 +151,15 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     }
   }
 
+  async function actionOf(tx: Tx, accountId: AccountId, step: Step): Promise<string> {
+    if (step.item_id === null) return `Start ${quoted(step)}`
+    const title = await titleOf(tx, accountId, step.item_id)
+    return `Add ${quoted(step)} to ${title === null ? 'its issue' : `${step.item_id} ${safeTitle(title)}`}`
+  }
+
   async function ask(tx: Tx, accountId: AccountId, place: Place, steps: readonly Step[]): Promise<void> {
-    const actions = await Promise.all(steps.map(async step => {
-      if (step.item_id === null) return `Start ${quoted(step)}`
-      const title = await titleOf(tx, accountId, step.item_id)
-      return `Add ${quoted(step)} to ${title === null ? 'its issue' : `${step.item_id} ${safeTitle(title)}`}`
-    }))
+    const actions: string[] = []
+    for (const step of steps) actions.push(await actionOf(tx, accountId, step))
     const items = steps.flatMap(step => step.item_id ?? [])
     await voice.say(tx, accountId, {
       key: `turn:${place.turnId}:steps`, channel: place.channel, belongsTo: place.belongsTo, quotes: steps.flatMap(step => step.entries), origin: items.length ? 'outside' : 'legan', ownOnly: !items.length, ...(items.length && { items }),

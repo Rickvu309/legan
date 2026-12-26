@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { main } from '../verify.mjs'
@@ -79,6 +79,25 @@ test('a cookie file gives the session value whether it holds the value, the pair
     writeFileSync(file, body)
     assert.equal(readCookieFile(file), 'abc123')
   }
+})
+
+test('the server of stack up --ref has its own packages, because its separate processes may read real paths only', t => {
+  const repo = mkdtempSync(join(tmpdir(), 'verify-ref-repo-'))
+  const into = mkdtempSync(join(tmpdir(), 'verify-ref-into-'))
+  t.after(() => [repo, into].forEach(d => rmSync(d, { recursive: true, force: true })))
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.test', ...args], { cwd: repo, encoding: 'utf8' }).trim()
+  git('init', '-q')
+  mkdirSync(join(repo, 'server'))
+  writeFileSync(join(repo, 'server', 'bun.lock'), '{"v":1}')
+  git('add', '-A')
+  git('commit', '-q', '-m', 'one')
+  mkdirSync(join(repo, 'server', 'node_modules', 'jszip'), { recursive: true })
+  writeFileSync(join(repo, 'server', 'node_modules', 'jszip', 'index.js'), 'zip')
+  const source = join(into, 'source')
+  assert.deepEqual(prepareSource({ repo, commit: git('rev-parse', 'HEAD'), into: source, install: () => assert.fail('nothing to install') }), { server: 'copied' })
+  const file = join(source, 'server', 'node_modules', 'jszip', 'index.js')
+  assert.equal(readFileSync(file, 'utf8'), 'zip')
+  assert.equal(realpathSync(file), join(realpathSync(source), 'server', 'node_modules', 'jszip', 'index.js'))
 })
 
 test('stack up --ref unpacks the commit, links packages whose lock matches and installs the rest', t => {
