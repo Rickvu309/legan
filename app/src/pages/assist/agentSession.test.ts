@@ -315,6 +315,13 @@ test('the status line follows the live step, then says how the session ended', (
   assert.equal(firstLine('\n- [Brief](doc:1) has `3` notes'), 'Brief has 3 notes')
 })
 
+test('previews skip empty lines and stop after the first nonblank line, even when markup removes it', () => {
+  assert.equal(firstLine(' \t\r\n\u00a0\n   ## **Viết** memo  \r\nmore\n'.repeat(100)), 'Viết memo')
+  assert.equal(firstLine('\n  >  \r\nsecond'), '')
+  assert.equal(firstLine('\u00a0\t\r\n '), '')
+  assert.equal(firstLine('  single line   '), 'single line')
+})
+
 test('a session is unread when Legan said something after the person last looked', () => {
   const later = '2026-12-16T09:05:00.000Z'
   let session = fold(addRun(memo(), 'r1', { ask: 'Viết memo', now: NOW }), 'r1', [{ type: 'started', sessionId: 's-1' }])
