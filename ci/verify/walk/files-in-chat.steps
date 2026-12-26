@@ -1,0 +1,19 @@
+sign-in
+{live} address office
+note runs with a real agent, after router.steps added the computer, in a workspace whose Bot is on
+note walk step 8: two files are sent together with one message to Bot, and the answer uses both
+go /bot
+drawn
+find region Conversation
+upload ci/verify/fixtures/acceptance/q1-targets.docx, ci/verify/fixtures/walk/opening-offer.pdf to Attach files
+see q1-targets.docx
+see opening-offer.pdf
+see-no Uploading…
+click textbox Message Legan
+type What is the revenue target in the Word file, and on which day does the offer in the PDF end?
+press Enter
+see-after What is the revenue target in the Word file = 420
+see-after What is the revenue target in the Word file = 31 March
+see-no Writing…
+see-no read this file
+shot files-in-chat
