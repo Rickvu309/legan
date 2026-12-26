@@ -11,7 +11,7 @@ import { COMPUTERS_PAGE, type Links } from './links.ts'
 import type { Notice } from './process.ts'
 import type { Sender } from './send.ts'
 import { isEnded, isStep, ITEM, NEXT_TOPIC, type NextStep, type Steps } from './steps.ts'
-import { channelsAsking, readThread, wasClosed, wentInPart } from './store.ts'
+import { channelsAsking, howItWent, readThread, wasClosed } from './store.ts'
 import { namesOf, oneLine, TELEGRAM_TEXT_LIMIT } from './text.ts'
 
 export const DOCUMENT_WAIT_ATTEMPTS = 6
@@ -323,7 +323,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
       const key = replyKey(runId, index ? t.channel : null)
       const first = await sender.send(key, t, { ...words, isClosed: isHidden }, 'outside')
       const [outgoing, result] = first === 'cut' ? [fixed, await sender.send(key, t, fixed, 'outside')] : [words, first]
-      const went = result === 'sent' && (await wentInPart(db, accountId, key)) ? 'part' : result
+      const went = result === 'sent' && (await howItWent(db, accountId, key)).how === 'part' ? 'part' : result
       if (went !== 'deleted' && went !== 'cut') await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', went, went === 'sent' && !(await wasClosed(db, key)) ? outgoing.files : [], also)
       log.info('channels.replied', { runId, workItemId, state: run.state, result, accountId })
     }
