@@ -1,8 +1,7 @@
 import { HttpError, type AccountId, type Clock, type Log, type Queryable } from '../../platform/index.ts'
-import type { DecksHandle } from '../decks/index.ts'
+import { DeckEngineError, type DecksHandle } from '../decks/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { ConvertError, exportFile, inTurn } from './convert.ts'
-import type { TurnOptions } from './convertTurns.ts'
+import { ConvertError, exportFile, inTurn, type ConvertTurn } from './convert.ts'
 import { BUSY, FAILED, LOST, NO_LETTERS, OVER_LIMIT, PDF_TYPE, TIMEOUT, fileNameFor, type ConvertReason, type ExportedFile } from './files.ts'
 import type { Block, DocumentBody } from './model.ts'
 import { DOCUMENTS_COLLECTION, type Store } from './store.ts'
@@ -57,7 +56,7 @@ async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: 
   return { body: titled, outside }
 }
 
-export type ExportFor = (accountId: AccountId, documentId: string, options?: { nameProject?: boolean; sharedOnly?: boolean; version?: number | null; format?: 'pdf' | undefined; turn?: TurnOptions }) => Promise<(ExportedFile & { outside: boolean }) | null>
+export type ExportFor = (accountId: AccountId, documentId: string, options?: { nameProject?: boolean; sharedOnly?: boolean; version?: number | null; format?: 'pdf' | undefined; turn?: ConvertTurn }) => Promise<(ExportedFile & { outside: boolean }) | null>
 
 const NOT_MADE = [503, 'file_not_made', 'The file could not be made. Try again.'] as const
 const REFUSED: Readonly<Record<Exclude<ConvertReason, typeof NO_LETTERS>, readonly [number, string, string]>> = {
@@ -76,6 +75,13 @@ function savedAt(value: unknown, now: Date): string {
   return (Number.isNaN(at.getTime()) ? now : at).toISOString()
 }
 
+const NO_PLACE = new Set(['no_slot', 'stopped'])
+
+function deckNotMade(error: unknown): ConvertError {
+  const why = error instanceof DeckEngineError ? error.reason : String(error).slice(0, 300)
+  return new ConvertError(NO_PLACE.has(why) ? BUSY : LOST, `deck engine: ${why}`)
+}
+
 export function createExporter(store: Store, records: WorkspaceHandle, decks: DecksHandle, clock: Clock, db: Queryable, log: Pick<Log, 'warn'>): ExportFor {
   return async (accountId, documentId, { nameProject = false, sharedOnly = false, version = null, format, turn } = {}) => {
     const open = async () => {
@@ -90,7 +96,8 @@ export function createExporter(store: Store, records: WorkspaceHandle, decks: De
 
     const deck = async ({ title, outside }: Opened, design: NonNullable<Opened['design']>) => {
       const kind = format ?? 'pptx'
-      return { fileName: fileNameFor(title, 'Untitled deck', kind), contentType: DECK_TYPES[kind], bytes: await decks.file(kind, design), outside }
+      const bytes = await decks.file(kind, design).catch((error: unknown) => { throw deckNotMade(error) })
+      return { fileName: fileNameFor(title, 'Untitled deck', kind), contentType: DECK_TYPES[kind], bytes, outside }
     }
 
     const converted = async ({ doc, kept, content, outside, title }: Opened) => {
@@ -110,13 +117,13 @@ export function createExporter(store: Store, records: WorkspaceHandle, decks: De
       return !now.content || (format && 'slides' in now.content) ? null : 'turn'
     }
 
-    const first = await needsTurn()
-    if (first !== 'turn') return first
     try {
+      const first = await needsTurn()
+      if (first !== 'turn') return first
       return await inTurn(async () => {
         const now = await open()
         return now && !now.design ? converted(now) : null
-      }, turn)
+      }, turn ?? { line: 'downloads', account: accountId })
     } catch (error) {
       if (!(error instanceof ConvertError)) throw error
       log.warn('documents.file_not_made', { accountId, documentId, reason: error.reason, ...(error.reason === LOST && { detail: error.detail }) })

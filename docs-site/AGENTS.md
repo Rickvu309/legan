@@ -164,6 +164,8 @@ Requests wait until the computer is back online.
 
 Always name the language. Shiki highlights at build time; the block gets a language label and a **Copy** button. Add a file name with `title="..."` and highlight lines with `{2,4-5}`. Languages: bash, sh, shell, zsh, powershell, bat, json, jsonc, js, jsx, ts, tsx, yaml, toml, ini, md, html, css, diff, python, sql, http, xml, text.
 
+On a phone, `text` lines wrap and every other language scrolls. Write `text nowrap` for a drawing or a table of values, where the line breaks carry the meaning.
+
 ````mdx
 ```bash
 curl -fsSL https://legan.app/install.sh | sh

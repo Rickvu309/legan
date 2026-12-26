@@ -200,7 +200,7 @@ export const Mixed: Story = {
   play: async context => {
     await openBuild('Build 3 of 5', 'Build 3 of 5 work orders')(context)
     const dialog = within(screen.getByRole('dialog'))
-    await waitFor(() => expect(dialog.getByText('2 start now. 1 waits in line. After a merge on GitHub, choose Check GitHub on the merged work order.')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('2 start now. 1 waits in line and starts without another press.')).toBeVisible())
     await waitFor(() => expect(dialog.getByText('WO-3: Waiting for WO-1 to be merged.')).toBeVisible())
     await expect(dialog.queryByText(/had another choice/)).toBeNull()
     await userEvent.click(dialog.getByRole('button', { name: 'Account: Choose account' }))
@@ -358,7 +358,7 @@ export const InLinePage: Story = {
   name: 'The page of a work order in line',
   play: async ({ canvasElement }) => {
     const next = within(await within(canvasElement).findByRole('region', { name: 'Next step' }))
-    await expect(next.getByText('In line. Waiting for WO-6 to be merged. After a merge on GitHub, choose Check GitHub on the merged work order.')).toBeVisible()
+    await expect(next.getByText('In line. Waiting for WO-6 to be merged.')).toBeVisible()
     await userEvent.click(next.getByRole('button', { name: 'Take out of the line' }))
     await waitFor(() => expect(screen.getByText('WO-1 is out of the line')).toBeVisible())
     await waitFor(() => expect(orderOf('WO-1').line).toBeNull())

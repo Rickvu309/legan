@@ -31,13 +31,12 @@ export function lineWords(why: LineReason, orders: Known): string {
   }
 }
 
-export const AFTER_MERGE = 'After a merge on GitHub, choose Check GitHub on the merged work order.'
-
-export const startWords = (start: number, waits: readonly LineReason[]): string => [
-  ...(start ? [`${start} ${start === 1 ? 'starts' : 'start'} now.`] : []),
-  `${waits.length} ${waits.length === 1 ? 'waits' : 'wait'} in line.`,
-  ...(waits.some(why => why.kind === 'merge') ? [AFTER_MERGE] : []),
-].join(' ')
+export function startWords(start: number, waits: readonly LineReason[]): string {
+  const one = waits.length === 1
+  const now = start ? `${start} ${start === 1 ? 'starts' : 'start'} now. ` : ''
+  const later = waits.some(why => why.kind === 'not_merged') ? '' : ` and ${one ? 'starts' : 'start'} without another press`
+  return `${now}${waits.length} ${one ? 'waits' : 'wait'} in line${later}.`
+}
 
 export const sentence = (words: string): string => /[.!?…]$/.test(words) ? words : `${words}.`
 

@@ -9,7 +9,7 @@
 .wob-lane .board-col-head { height: 44px; padding-inline-start: var(--space-3); }
 .wob-lane .board-col-cards { padding: var(--space-2) var(--space-2) var(--space-3); gap: var(--space-2); overscroll-behavior-y: contain; scroll-padding-block: var(--space-2); }
 .wob-lane .board-col-meta { padding-inline: var(--space-3); padding-bottom: 9px; }
-.wob-lane-dates { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wob-lane-dates { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .wob-lane-share { position: absolute; z-index: 1; top: 54px; left: var(--space-3); right: var(--space-3); height: 3px; border-radius: var(--r-pill); background: var(--current); overflow: hidden; }
 .wob-lane-share > span { display: block; height: 100%; border-radius: inherit; background: var(--accent-dot); transform-origin: left; }
 .wob-lane-cards { display: flex; flex: none; flex-direction: column; gap: var(--space-2); }
@@ -77,7 +77,7 @@
 .btn.wob-plain.wob-switch-tab[aria-pressed=true] { --plain: var(--pressed); --plain-ink: var(--heading); font-weight: var(--weight-medium); }
 .btn.wob-plain.wob-switch-tab[data-verdict=open][data-over] { --plain: var(--selected); box-shadow: inset 0 0 0 1px var(--accent-dot); }
 .btn.wob-plain.wob-switch-tab[data-verdict=refused] { opacity: .45; }
-.wob-switch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wob-switch-name { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .wob-switch-count { color: var(--caption); font-variant-numeric: tabular-nums; }
 @container wob-board (max-width: 560px) {
   .wob-switch { display: flex; }
@@ -92,5 +92,5 @@
 }
 @media (prefers-reduced-motion: reduce) { .wob-lane > .board-col, .wob-bar { transition: none; } }
 .wob-blocker { display: flex; gap: var(--space-1-5); min-width: 0; }
-.wob-blocker-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.wob-blocker-name { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .wob-blocker-key { flex: none; font-weight: var(--weight-regular); }

@@ -4,5 +4,6 @@ layer: platform
 public: [why.ts]
 dependencies:
   - app/src/lib
+  - app/src/lib/accounts
   - app/src/lib/hubs
 max_public_names: 5

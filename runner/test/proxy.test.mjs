@@ -22,6 +22,7 @@ import { hiddenText, lineHider } from '../proxy-hide.mjs'
 import { redact } from '../redact.mjs'
 import { createStreamParser } from '../stream-json.mjs'
 import { OWN_SIGN_INS, SAME_SIGN_INS, SIGN_IN_BY_SETTINGS, SIGN_IN_NAMES, fakeAgent, signInBelow, lentCodex as lentCheck } from './fake-agents.mjs'
+import { HOURS, ownClock, within } from './clock.mjs'
 import { alive, eventually, withEnv } from './harness.mjs'
 import { freePort } from './hub-provider.mjs'
 
@@ -209,7 +210,7 @@ test('the account computer learns what is left of its plan from a build that bor
 
 const CODEX = `const fs = require('node:fs')
 const args = process.argv.slice(2)
-${lentCheck()}if (args[0] === 'app-server') {
+${lentCheck()}if (args.includes('app-server')) {
   const at = Math.floor(Date.UTC(2030, 0, 1) / 1000)
   return require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
     const { id, method } = JSON.parse(line)
@@ -246,6 +247,17 @@ test('a Codex build on another computer’s account learns from that computer th
   assert.equal(readFileSync(join(repo, 'half.txt'), 'utf8'), 'half\n')
   rmSync(join(repo, 'half.txt'))
   assert.equal((await build('[good]')).limit, null, 'a run that finished asks nothing')
+})
+
+test('the log of the computer with the account names the skill folder that stops a build, and nothing sends the name', POSIX, async t => {
+  const { build, dir, lines, calls } = await lentCodex(t)
+  const folder = join(dir, '.agents/skills/made-up-name')
+  mkdirSync(join(dir, '.agents/skills'), { recursive: true })
+  symlinkSync(folder, folder)
+  const told = []
+  await assert.rejects(build('[same]'), error => { told.push(error.reason, error.message); return error.reason === 'sandbox_unavailable' })
+  assert.ok(lines.some(line => line === `proxy: the run ended (sandbox_unavailable): ELOOP at ${JSON.stringify(realpathSync(join(dir, '.agents/skills')) + '/made-up-name')}`), 'the log names it')
+  assert.doesNotMatch(JSON.stringify([told, calls]), /made-up-name/)
 })
 
 test('a long answer arrives whole through a slow reader', POSIX, async t => {
@@ -865,6 +877,32 @@ test('legan proxy on, off and status say what is true', POSIX, async t => {
   assert.match(said.at(-1), /The proxy is off/)
   assert.equal(await cmd('nonsense'), 64)
 })
+
+for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
+  test(`legan proxy on and off wait as long as they say, whatever the clock does (${name})`, POSIX, async t => {
+    const dir = mkdtempSync(join(tmpdir(), 'legan-px-clock-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const home = legan(join(dir, 'home'))
+    home.writeConfig({ token: 'x', server: 'http://localhost' })
+    const setClock = ownClock(t)
+    const proxy = proxySwitch(home)
+    const cmd = async (action, waitMs, after) => {
+      const said = []
+      setClock(0)
+      setTimeout(() => setClock(seconds), 100)
+      if (after) setTimeout(after, 800)
+      const from = performance.now()
+      const code = await within(10_000, proxyCommand(home, [action], line => said.push(line), { address: async () => '100.64.1.2', waitMs }), `proxy ${action}`)
+      return { code, said: said.join('\n'), took: performance.now() - from }
+    }
+    const on = await cmd('on', 5000, () => proxy.live({ pid: process.pid, address: '100.64.1.2:47810' }))
+    assert.deepEqual([on.code, /The proxy is on at 100\.64\.1\.2:47810/.test(on.said)], [0, true], on.said)
+    const held = await cmd('off', 600)
+    assert.deepEqual([held.code, held.took >= 600], [1, true], held.said)
+    const off = await cmd('off', 5000, () => proxy.live(null))
+    assert.deepEqual([off.code, /The proxy is off/.test(off.said)], [0, true], off.said)
+  })
+}
 
 test('the error output from the other computer is hidden', POSIX, async t => {
   const left = [...POSITIONS]
