@@ -1,0 +1,35 @@
+name: scratch pictures
+
+on:
+  push:
+    branches: ['remote/minhquanvu3902/leg-342-quickstarts/before']
+
+permissions:
+  contents: read
+
+jobs:
+  pictures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - uses: ./.github/actions/setup-app
+        with:
+          browser: true
+          playwright-version: 1.65.0
+          cache-scope: app
+      - run: bun install --frozen-lockfile --cwd docs-site
+      - run: node docs-site/scripts/shots.mjs pages--session-with-document --storybook "$RUNNER_TEMP/storybook"
+      - run: node docs-site/scripts/build.mjs
+      - run: node scratch-pages.mjs docs-site/dist pictures
+      - run: mkdir -p pictures/shots && cp docs-site/public/shots/pages--session-with-document-*.webp docs-site/public/shots/shots.json pictures/shots/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pictures
+          path: pictures
+          retention-days: 3
