@@ -9,7 +9,7 @@ import { SAY_TOPIC } from './telegram/say.ts'
 import { an, history, onTelegram, settleAll, texts } from './testing/chatting.ts'
 import { inThisOrder } from './testing/holding.ts'
 import { afterRestart, killed } from './testing/stopping.ts'
-import { BOT_TOKEN, fixture, linkBot, MODULES, OTHER_TOKEN, postUpdate, privateMessage, sendEmail, setup, signIn, TOKEN_KEY, type Setup } from './testing/support.ts'
+import { BOT_TOKEN, fixture, linkBot, MODULES, OTHER_TOKEN, postUpdate, privateMessage, sendEmail, setup, signIn, TOKEN_KEY, UNREADABLE, type Setup } from './testing/support.ts'
 
 const stuck = (s: Setup) => s.platform.db.query("update channels_inbound set attempts = $1 where status = 'accepted'", [MAX_CLAIM_ATTEMPTS])
 
@@ -126,6 +126,19 @@ for (const [name, topic] of topics) {
       assert.equal(texts(c.s).length, 1)
       assert.equal((await c.waiting()).includes(name), false)
       assert.equal((await c.entry())?.heldBack, heldBack)
+    })
+  }
+
+  for (const [how, answer] of Object.entries(UNREADABLE)) {
+    test(`${name}: a message is sent once and may not have arrived when Telegram takes it and its answer ${how}`, async t => {
+      const c = await queued(t, topic)
+      c.s.telegramAnswer.next = () => answer
+      await c.s.platform.outbox.drain()
+      await c.later()
+      await c.later()
+      assert.equal(texts(c.s).length, 1)
+      assert.equal((await c.waiting()).includes(name), false)
+      assert.equal((await c.entry())?.heldBack, 'lost_contact')
     })
   }
 
