@@ -136,7 +136,7 @@ drawn
 click button ~Account:
 click menuitem ~Log out
 find alertdialog 1 draft isn’t sent yet
-see A comment on VER-1 in Office
+see An unfinished comment on VER-1 in Office
 shot the-factory-names-text-at-the-old-address
 click button Stay logged in
 find-no alertdialog 1 draft isn’t sent yet
