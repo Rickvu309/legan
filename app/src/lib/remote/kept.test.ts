@@ -6,7 +6,7 @@ import { fingerprint } from './fingerprint.ts'
 import { forgetDrafts, sweepDrafts } from './leave.ts'
 import { OLD_MS, keepChanges } from './kept.ts'
 import { beforeItsIssue } from './newIssues.ts'
-import { passedTo } from '../access/access.ts'
+import { accessOf, passedTo } from '../access/access.ts'
 import type { Doc } from '../../../../shared/index.ts'
 import type { AppState } from '../store.ts'
 import type { Keeper, KeptLocks } from './kept.ts'
@@ -3261,7 +3261,54 @@ const access = (next: (list: Data[]) => Data[]) => (page: Page) => { setOn(page,
 const adds = (person: string) => access(list => [...list, { person, role: 'Can edit' }])
 const removes = (person: string) => access(list => list.filter(x => x['person'] !== person))
 const lowers = (person: string) => access(list => list.map(x => (x['person'] === person ? { ...x, role: 'Can view' } : x)))
+for (const [what, one, two, want] of [
+  ['two people given access', adds('cy'), adds('di'), { owner: 'Owner', ann: 'Can edit', bo: 'Can edit', cy: 'Can edit', di: 'Can edit' }],
+  ['one person given access and another’s taken away', adds('cy'), removes('ann'), { owner: 'Owner', bo: 'Can edit', cy: 'Can edit' }],
+  ['two people’s access taken away', removes('ann'), removes('bo'), { owner: 'Owner' }],
+  ['one person’s access taken away and another’s made smaller', removes('ann'), lowers('bo'), { owner: 'Owner', bo: 'Can view' }],
+  ['one person given access and another’s made smaller', adds('cy'), lowers('bo'), { owner: 'Owner', ann: 'Can edit', bo: 'Can view', cy: 'Can edit' }],
+] as const) for (const first of [0, 1]) test(`${what} on one document at the same time: both hold, the ${first ? 'second' : 'first'} one saved first`, async () => {
+  const server = seeded()
+  server.theirs('documents', 'd-1', { access: PEOPLE })
+  await bothChange(server, first, [one, two])
+  assert.deepEqual(Object.fromEntries((server.get('documents', 'd-1')!['access'] as Data[]).map(x => [x['person'], x['role']])), want)
+})
+
 const lists = (server: Server) => Object.fromEntries((server.get('documents', 'd-1')!['access'] as Data[]).map(x => [x['person'], x['role']]))
+const share = (next: (list: Data[]) => Data[], more: Data = { draft: false }) => (page: Page) => {
+  page.store.update({ session: { me: 'owner' } })
+  const doc = rowOn(page, 'documents', 'd-1')
+  page.change('documents', 'd-1', { access: next(accessOf(doc as unknown as Doc, 'owner') as unknown as Data[]), ...more })
+}
+
+const sharesWith = (person: string) => share(list => [...list, { person, role: 'Can edit' }])
+
+for (const first of [0, 1]) test(`a document shared for the first time on two pages at once keeps what both did, the ${first ? 'second' : 'first'} one saved first`, async () => {
+  const server = seeded()
+  server.theirs('documents', 'd-1', { owner: 'owner', draft: true })
+  await bothChange(server, first, [sharesWith('cy'), sharesWith('di')])
+  assert.deepEqual([lists(server), server.get('documents', 'd-1')?.['draft']], [{ owner: 'Owner', cy: 'Can edit', di: 'Can edit' }, false])
+})
+
+for (const first of [0, 1]) test(`a document opened to its list only while a person is taken off it is open to its list only and without that person, the ${first ? 'second' : 'first'} one saved first`, async () => {
+  const server = seeded()
+  server.theirs('documents', 'd-1', { owner: 'owner', visibility: 'Workspace', access: PEOPLE })
+  await bothChange(server, first, [share(list => list, { visibility: 'Restricted', draft: false }), removes('ann')])
+  assert.deepEqual([lists(server), server.get('documents', 'd-1')?.['visibility']], [{ owner: 'Owner', bo: 'Can edit' }, 'Restricted'])
+})
+
+test('a person taken off a document and given access again on one page has it, with the last role', async () => {
+  const server = seeded()
+  server.theirs('documents', 'd-1', { access: PEOPLE })
+  const page = await openPage(server, makeBrowser())
+  page.net.hold = true
+  for (const act of [removes('ann'), adds('ann'), lowers('bo'), access(list => list.map(x => (x['person'] === 'bo' ? { ...x, role: 'Can edit' } : x))), lowers('ann')]) act(page)
+  await turn(3)
+  server.theirs('documents', 'd-1', { access: [...PEOPLE, { person: 'cy', role: 'Can view' }] })
+  page.net.hold = false
+  await turn(30)
+  assert.deepEqual([lists(server), page.client.pendingCount()], [{ owner: 'Owner', ann: 'Can view', bo: 'Can edit', cy: 'Can view' }, 0])
+})
 
 test('a page that closes sends every change to who has a document', async () => {
   const server = seeded()
@@ -3283,6 +3330,29 @@ const passes = (person: string) => (page: Page) => {
 const owned = () => { const server = seeded(); server.theirs('documents', 'd-1', { owner: 'owner', access: PEOPLE }); return server }
 const lost = (page: Page) => page.client.unresolvedConflicts().map(({ mine, server }) => [mine.data?.['owner'], server?.data?.['owner']])
 
+for (const first of [0, 1]) test(`a document passed to two people at once belongs to the first one saved, and the other page is told, the ${first ? 'second' : 'first'} one saved first`, async () => {
+  const server = owned()
+  const pages = await bothChange(server, first, [passes('ann'), passes('bo')])
+  const [won, other] = first ? ['bo', 'ann'] : ['ann', 'bo']
+  assert.deepEqual([server.get('documents', 'd-1')?.['owner'], lists(server)], [won, { [won!]: 'Owner', [other!]: 'Can edit', owner: 'Can edit' }])
+  assert.deepEqual([lost(pages[first]!), lost(pages[1 - first]!)], [[], [[other, won]]])
+  assert.deepEqual([rowOn(pages[1 - first]!, 'documents', 'd-1')['owner'], rowOn(pages[1 - first]!, 'documents', 'd-1')['access']], [won, server.get('documents', 'd-1')!['access']])
+})
+
+for (const first of [0, 1]) test(`a document passed on while another person is given access has one owner and that person, the ${first ? 'second' : 'first'} one saved first`, async () => {
+  const server = owned()
+  const pages = await bothChange(server, first, [passes('ann'), adds('cy')])
+  assert.deepEqual([server.get('documents', 'd-1')?.['owner'], lists(server), pages.flatMap(lost)], ['ann', { ann: 'Owner', owner: 'Can edit', bo: 'Can edit', cy: 'Can edit' }, []])
+})
+
+for (const [what, act, roles] of [['taken off it', removes('ann'), {}], ['given a smaller role', lowers('ann'), { ann: 'Can view' }]] as const) for (const first of [0, 1]) test(`a document passed to a person who is ${what} meanwhile: ${first ? 'the change saved first holds and the other page is told' : 'the new owner saved first holds'}`, async () => {
+  const server = owned()
+  const pages = await bothChange(server, first, [passes('ann'), act])
+  assert.deepEqual([server.get('documents', 'd-1')?.['owner'], lists(server), pages.map(lost)], first
+    ? ['owner', { owner: 'Owner', bo: 'Can edit', ...roles }, [[['ann', 'owner']], []]]
+    : ['ann', { ann: 'Owner', owner: 'Can edit', bo: 'Can edit' }, [[], []]])
+})
+
 test('a document passed on twice on one page belongs to the last person, also when the page closes', async () => {
   for (const closes of [false, true]) {
     const server = owned()
@@ -3295,4 +3365,15 @@ test('a document passed on twice on one page belongs to the last person, also wh
     await turn(30)
     assert.deepEqual([server.get('documents', 'd-1')?.['owner'], lists(server), lost(page)], ['bo', { bo: 'Owner', ann: 'Can edit', owner: 'Can edit' }, []])
   }
+})
+
+const opensTo = (visibility: string) => share(list => list, { visibility, draft: false })
+for (const start of [{ visibility: 'Marketing', team: 'mkt' }, { visibility: 'Only you', draft: true }, { visibility: 'Marketing', access: PEOPLE }]) for (const first of [0, 1]) test(`a document from ${start.visibility}${start.access ? ', shared before,' : ''} opened to everyone on one page and to its list only on another is open to its list only, the ${first ? 'second' : 'first'} one saved first`, async () => {
+  const server = seeded()
+  server.theirs('documents', 'd-1', { owner: 'owner', ...start })
+  const pages = await bothChange(server, first, [opensTo('Workspace'), opensTo('Restricted')])
+  assert.deepEqual([server.get('documents', 'd-1')?.['visibility'], server.get('documents', 'd-1')?.['draft']], ['Restricted', false])
+  opensTo('Workspace')(pages[1 - first]!)
+  await turn(30)
+  assert.equal(server.get('documents', 'd-1')?.['visibility'], 'Workspace')
 })
