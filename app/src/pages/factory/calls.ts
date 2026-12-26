@@ -70,6 +70,7 @@ export const createCalls = (request: Request) => ({
   press: async (input: WithRequestId & PressAsk) => (await request<{ press: Pressed }>('POST', '/factory/presses', { json: kept(input) })).press,
   stopAll: (project: string, input: WithRequestId) => request<StoppedAll>('POST', `/factory/projects/${at(project)}/stop-all`, { json: kept(input) }),
   leaveLine: async (id: string, input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/leave-line`, { json: kept(input) })).workOrder,
+  goOn: async (hold: string, input: WithRequestId) => { await request('POST', `/factory/holds/${at(hold)}/go-on`, { json: kept(input) }) },
   attempt: async (id: string, options?: ReadOptions) => (await request<{ attempt: WorkAttemptContent }>('GET', `/factory/attempts/${at(id)}`, options)).attempt,
   pullRequestText: async (attemptId: string, options?: ReadOptions) => (await request<{ pullRequest: { title: string; body: string; branch: string; head: string; redacted: boolean; checkedAt?: string | null } }>('GET', `/factory/attempts/${at(attemptId)}/pull-request`, options)).pullRequest,
   deliverAttempt: async (attemptId: string, input: WithRequestId) => (await request<{ delivery: WorkDelivery }>('POST', `/factory/attempts/${at(attemptId)}/deliver`, { json: kept(input) })).delivery,

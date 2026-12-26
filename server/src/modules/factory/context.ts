@@ -3,6 +3,7 @@ import type { AccountId, Env, Platform } from '../../platform/index.ts'
 import type { Attempts, Starts } from './attempts.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
+import type { Holds } from './holds.ts'
 import type { MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
@@ -27,6 +28,7 @@ export type Factory = {
   attempts: Attempts
   buildGate: SwitchReader
   starts: Starts
+  holds: Holds
 }
 
 export type Lane = { routes(app: Hono<Env>): void; changed?(accountId: AccountId, run: RunView): Promise<void> }

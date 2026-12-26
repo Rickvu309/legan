@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { Hub } from '../../../../../shared/index.ts'
+import type { Hub, WorkHold } from '../../../../../shared/index.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
@@ -205,6 +205,33 @@ export const Queued: Story = {
   },
 }
 export const QueuedOnAPhone: Story = phone('queued')
+
+const held = (waits: WorkHold['waits'], resetsAt: string | null = null) => scene({ stage: 'queued', attempts: [attempt(1, 'queued', { hold: { id: 'hld_1', waits, resetsAt } })], steps: { 'run-1': { claimed: null, run: { queuedCause: 'plan_limit', queuedReason: 'Waiting for your plan to reset.' } } } })
+
+export const WaitsForThePlan: Story = {
+  ...held('reset', new Date(nowMs() + 3_600_000).toISOString()),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText(/^Waiting for your plan\. It resets (today|tomorrow), /)).toBeVisible()
+    await expect((await side(canvasElement)).getByText('Waiting for your plan to reset.')).toBeVisible()
+  },
+}
+export const WaitsWhileOneTries: Story = {
+  ...held('trial'),
+  play: async ({ canvasElement }) => {
+    await expect((await card(canvasElement, 1)).getByText('One build goes first, to see if your plan has room again.')).toBeVisible()
+  },
+}
+export const WaitsForGoOn: Story = {
+  ...held('go_on'),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('Your plan’s limit was reached. The waiting builds start when you select Go on.')).toBeVisible()
+    await userEvent.click(one.getByRole('button', { name: 'Go on' }))
+    await waitFor(() => expect(one.getByText('Waiting for Studio Mac to be free.')).toBeVisible())
+    await expect(one.queryByRole('button', { name: 'Go on' })).toBeNull()
+  },
+}
 
 export const Running: Story = {
   ...scene({ stage: 'running', attempts: [attempt(1, 'running', { target: THERE, startedAt: at(2, 10) })], steps: { 'run-1': { run: { claimedAt: new Date(nowMs() - 373_000).toISOString() } } } }),

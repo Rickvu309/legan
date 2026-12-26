@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import type { AgentRun, Blueprint, PullRequest, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { useStore } from '../../../lib/store.ts'
+import { heldWords, holdOf } from '../attempts/held.ts'
 import { waitingOn } from '../kit/change.ts'
 import { byPlace, planningOf } from '../kit/fields.ts'
 import { stageOf } from '../kit/marks.tsx'
@@ -17,6 +18,11 @@ const refOf = ({ id, key, title }: Pick<WorkOrder, 'id' | 'key' | 'title'>): Ord
 export const settled = (order: Pick<WorkOrder, 'stage'>): boolean => stageIs(order.stage, 'over')
 
 const IN_LINE = { words: 'In line', short: 'In line', tone: 'progress' } as const
+
+function queuedWords(attempt: WorkAttempt, run: AgentRun | undefined): string | null {
+  const hold = holdOf(attempt, run)
+  return hold ? heldWords(hold) : run?.queuedReason ?? null
+}
 
 export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blueprints, runs = [], every = orders }: Facts): OrderRow[] {
   const byId = new Map(orders.map(one => [one.id, one]))
@@ -40,7 +46,7 @@ export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blu
     const latest = order.latestAttempt ? attemptBy.get(order.latestAttempt) : undefined
     const state = latest?.state ?? null
     const { words, short, group, tone } = order.line ? { ...stageOf(order.stage), ...IN_LINE } : stageOf(order.stage, state)
-    const why = order.line ? lineWords(order.line.why, known) : (order.stage === 'queued' && latest && runBy.get(latest.run)?.queuedReason) || null
+    const why = order.line ? lineWords(order.line.why, known) : (order.stage === 'queued' && latest && queuedWords(latest, runBy.get(latest.run))) || null
     const under = parent ? byId.get(parent) : undefined
     const source = order.pins ? sources.get(order.pins.blueprint.id) : undefined
     const own = children.get(order.id) ?? []
