@@ -22,7 +22,7 @@ Legan splits the work between three places. The agent runs on your computer. Leg
 - **The agent's session history.** Claude Code and Codex keep their own history on your computer, in their own folders.
 - **Hidden files and very large files in the task folder.** Files and folders whose names start with a dot, and files over 50 MB, are not uploaded. Nor is anything past the first 200 files or more than four folders deep.
 - **The keys of a hub, and what you ask through it yourself.** Both stay on your network and with the providers you added through [a hub on your own network](/your-computer/hub). When Legan itself sends work through the hub, Legan keeps the request and the result, as for any other work.
-- **An answer that Legan couldn't store.** Its text, in `.legan/unsent`. On macOS and Linux, only you can read that folder.
+- **An answer that Legan couldn't store whole.** Its full text, in `.legan/unsent`. On macOS and Linux, only you can read that folder.
 - **The logs**, `.legan/runner.log` and, on a hub, `.legan/hub.log`.
 
 ## What Legan's server receives
@@ -43,8 +43,8 @@ From the runner:
 | An AI address of your own is saved on the computer | Only that there is one, until your workspace may use them. Then also its name, its host and model, which agent it works with, whether it has a key or is a local model, when you last changed it, and whether company settings block it. Never the key or the rest of the address |
 | That address is on your own network | Once your workspace may use it: whether it is on that computer or on another of your devices, and whether Tailscale opens it to the internet. When you select **Check address** in Legan, also what the check found, and that it is still running |
 | You share this computer's accounts with your other computers | Its Tailscale address and port, and its name in Tailscale if the runner sends one |
-| A build uses an AI account on the computer that builds | How Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires, the one-time permission Legan gave for the build, and a random id for the build |
-| A build uses an AI account on another of your computers | From the computer that builds, its own Tailscale address. From the computer with the account, the address the request came from, how Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires, and a random id for the build. Both also send back the one-time permission Legan gave for the build |
+| A build uses an AI account on the computer that builds | How Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires (or that the runner couldn't check one of them), the one-time permission Legan gave for the build, and a random id for the build |
+| A build uses an AI account on another of your computers | From the computer that builds, its own Tailscale address. From the computer with the account, the address the request came from, how Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires (or that the runner couldn't check one of them), and a random id for the build. Both also send back the one-time permission Legan gave for the build |
 | While the agent works | What the agent writes in reply, its plan, a line for each step, and the text of files as it writes them |
 | A step reads or writes a file | The file's name. For a file outside the task folder, only its name, not its folder |
 | A step searches or opens the web | The search words, or the address of the page |

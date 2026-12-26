@@ -283,6 +283,8 @@ export type WorkFailure =
   | 'source_managed'
   | 'account_signed_out'
   | 'account_changed'
+  | 'account_unasked'
+  | 'account_unnamed'
   | 'account_disconnected'
   | 'account_folder'
   | 'computer_folder'

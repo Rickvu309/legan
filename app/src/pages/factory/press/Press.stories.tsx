@@ -1,0 +1,659 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { Block, LineReason, WorkOrder, WorkOrdersView, WorkOrderStage } from '../../../../../shared/index.ts'
+import { ApiError } from '../../../lib/remote/index.ts'
+import { getRoute } from '../../../lib/router.ts'
+import { getState, patch, update } from '../../../lib/store.ts'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { factoryApi } from '../api.ts'
+import { answersAtOnce, slowAnswers } from '../attempts/samples.ts'
+import { DEMO_TARGET, fleet } from '../kit/fleet.ts'
+import { addOrder, startOver } from '../work-orders/samples.ts'
+import { DEFAULT_VIEW } from '../work-orders/view.ts'
+
+const meta = { title: 'Pages/Factory build several', id: 'pages-factory-press', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
+
+export default meta
+
+type Story = StoryObj<typeof meta>
+type Made = [stage: WorkOrderStage, extra?: Partial<WorkOrder>]
+
+const LIST = '/factory/invoices/work-orders'
+const TITLES = ['Export invoices as CSV', 'Show the total of each client', 'Mark a paid invoice', 'Send a copy to finance', 'Search invoices by number', 'Print an invoice', 'Sort by due date', 'Show late invoices first']
+const LONG = 'Kiểm thử việc xuất hóa đơn cùng nhân viên kế toán và mười hai khách hàng đầu tiên trước khi mở cho tất cả mọi người'
+const naming = (text: string): Block[] => [{ id: 'b1', type: 'p', text }]
+
+const fill = (made: Made[], view: Partial<WorkOrdersView> = {}) => () => {
+  startOver()
+  made.forEach(([stage, extra], i) => addOrder(stage, { target: stage === 'ready' ? DEMO_TARGET : null, title: TITLES[i] ?? `Invoice step ${i + 1}`, ...extra }))
+  update({ factoryViews: { workOrders: { invoices: { now: { ...DEFAULT_VIEW, ...view } } } } })
+}
+const list = (made: Made[], view?: Partial<WorkOrdersView>) => page(LIST, { setup: fill(made, view) })
+
+const waiting = (why: LineReason): Partial<WorkOrder> => ({ line: { press: 'prs-1', at: '2027-01-13T02:00:00.000Z', why } })
+const orderOf = (key: string) => getState().workOrders!.find(one => one.key === key)!
+const bar = async () => within(await screen.findByRole('toolbar', { name: 'Bulk actions' }))
+
+async function selectAll(canvasElement: HTMLElement) {
+  await userEvent.click(await within(canvasElement).findByRole('checkbox', { name: 'Select all' }))
+  return bar()
+}
+
+const openBuild = (label: string, title: string) => async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+  await userEvent.click((await selectAll(canvasElement)).getByRole('button', { name: label }))
+  await waitFor(() => expect(screen.getByRole('dialog', { name: title })).toBeVisible())
+}
+
+const dark = (story: Story, name: string): Story => ({ ...story, name, globals: { theme: 'dark' } })
+
+const READY: Made[] = [['ready'], ['ready'], ['ready']]
+const SOME: Made[] = [['ready'], ['ready'], ['ready', { blockedBy: ['wor-1'] }], ['draft'], ['delivered']]
+
+export const BarAll: Story = {
+  ...list(READY),
+  name: 'Bar, all can start',
+  play: async ({ canvasElement }) => {
+    const actions = await selectAll(canvasElement)
+    await waitFor(() => expect(actions.getByRole('button', { name: 'Build' })).toBeVisible())
+  },
+}
+export const BarAllDark = dark(BarAll, 'Bar, all can start, dark')
+
+export const BarSome: Story = {
+  ...list(SOME),
+  name: 'Bar, some can start',
+  play: async ({ canvasElement }) => {
+    const actions = await selectAll(canvasElement)
+    await waitFor(() => expect(actions.getByRole('button', { name: 'Build 3 of 5' })).toBeVisible())
+  },
+}
+export const BarSomeDark = dark(BarSome, 'Bar, some can start, dark')
+
+export const None: Story = {
+  ...list([['draft'], ['delivered']]),
+  name: 'None can start, and the dialog says why',
+  play: async context => {
+    await openBuild('Build 0 of 2', 'None of these can start')(context)
+    await expect(screen.getByText('WO-1 isn’t marked ready.')).toBeVisible()
+    await expect(screen.getByText('WO-2 is already delivered.')).toBeVisible()
+  },
+}
+export const NoneDark = dark(None, 'None can start, dark')
+
+export const NoHint: Story = {
+  ...list(READY),
+  name: 'The press starts three',
+  play: async context => {
+    await openBuild('Build', 'Build 3 work orders')(context)
+    const dialog = within(screen.getByRole('dialog'))
+    await expect(dialog.queryByText(/may conflict/)).toBeNull()
+    const build = dialog.getByRole('button', { name: 'Build 3' })
+    await waitFor(() => expect(build).not.toHaveAttribute('aria-disabled'))
+    await userEvent.click(build)
+    await waitFor(() => expect(screen.getByText('3 builds started')).toBeVisible())
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Bulk actions' })).toBeNull())
+    await expect(getState().workOrders!.every(one => one.attempts === 1)).toBe(true)
+  },
+}
+
+let presses = 0
+const countPresses = () => {
+  const all = factoryApi()
+  const before = all.press
+  presses = 0
+  all.press = async input => {
+    presses++
+    return before(input)
+  }
+  return () => {
+    all.press = before
+    answersAtOnce()
+  }
+}
+const checked = page(LIST, {
+  setup: () => {
+    fill(READY)()
+    const { computers, accounts } = fleet()
+    update({ computers: [...computers], agentAccounts: [...accounts] })
+  },
+  beforeEach: countPresses,
+})
+const later = () => new Promise(resolve => setTimeout(resolve, 300))
+
+async function pressWhileChecking(context: { canvasElement: HTMLElement }, status: 'online' | 'offline' = 'online') {
+  await openBuild('Build', 'Build 3 work orders')(context)
+  const build = screen.getByRole('button', { name: 'Build 3' })
+  await waitFor(() => expect(build).not.toHaveAttribute('aria-disabled'))
+  await later()
+  const arrive = slowAnswers()
+  update(s => ({ computers: s.computers!.map(one => ({ ...one, status, lastSeenAt: '2027-01-13T02:00:00.000Z' })) }))
+  await later()
+  await userEvent.dblClick(build)
+  await waitFor(() => expect(build, 'the press is waiting').toHaveAttribute('aria-busy', 'true'))
+  await expect(presses).toBe(0)
+  return arrive
+}
+const attemptsOf = () => getState().workOrders!.map(one => one.attempts)
+
+export const PressHeld: Story = {
+  ...checked,
+  name: 'A press while Legan checks the computers waits',
+  play: async context => { await pressWhileChecking(context) },
+}
+export const PressHeldDark = dark(PressHeld, 'A press while Legan checks the computers waits, dark')
+
+export const PressHeldThenStarts: Story = {
+  ...checked,
+  name: 'A press that waited starts each build once',
+  play: async context => {
+    const arrive = await pressWhileChecking(context)
+    arrive()
+    await waitFor(() => expect(screen.getByText('3 builds started')).toBeVisible())
+    await later()
+    await expect(presses).toBe(1)
+    await expect(attemptsOf()).toEqual([1, 1, 1])
+  },
+}
+
+export const PressHeldThenBlocked: Story = {
+  ...checked,
+  name: 'A press that waited says why nothing starts',
+  play: async context => {
+    const arrive = await pressWhileChecking(context, 'offline')
+    arrive()
+    const dialog = within(screen.getByRole('dialog', { name: 'Build 3 work orders' }))
+    await waitFor(() => expect(dialog.getByText(/has been offline since/, { selector: '.ft-why-says *' })).toBeVisible())
+    await later()
+    await expect(dialog.getByRole('button', { name: 'Build 3' })).toHaveAttribute('aria-disabled', 'true')
+    await expect(presses).toBe(0)
+    await expect(attemptsOf()).toEqual([0, 0, 0])
+  },
+}
+
+export const PressHeldThenClosed: Story = {
+  ...checked,
+  name: 'Closing the dialog drops a press that waits',
+  play: async context => {
+    const arrive = await pressWhileChecking(context)
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.getByText('The page changed, so nothing was built.')).toBeVisible())
+    arrive()
+    await later()
+    await expect(presses).toBe(0)
+    await expect(attemptsOf()).toEqual([0, 0, 0])
+  },
+}
+
+export const Hint: Story = {
+  ...list([['ready', { body: naming('Change src/export.ts.') }], ['ready', { body: naming('Add a column in src/export.ts.') }], ['ready']]),
+  name: 'Two name the same file',
+  play: async context => {
+    await openBuild('Build', 'Build 3 work orders')(context)
+    await expect(screen.getByText('WO-1 and WO-2 both name src/export.ts. Their pull requests may conflict.')).toBeVisible()
+  },
+}
+export const HintDark = dark(Hint, 'Two name the same file, dark')
+
+export const Mixed: Story = {
+  ...list([['ready', { target: { ...DEMO_TARGET, account: 'this-codex' } }], ['ready', { target: DEMO_TARGET }], ['ready', { blockedBy: ['wor-1'] }], ['draft'], ['delivered']]),
+  name: 'Some start, one waits, two can’t, and one had another choice',
+  play: async context => {
+    await openBuild('Build 3 of 5', 'Build 3 of 5 work orders')(context)
+    const dialog = within(screen.getByRole('dialog'))
+    await waitFor(() => expect(dialog.getByText('2 start now. 1 waits in line. After a merge on GitHub, choose Check GitHub on the merged work order.')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('WO-3: Waiting for WO-1 to be merged.')).toBeVisible())
+    await expect(dialog.queryByText(/had another choice/)).toBeNull()
+    await userEvent.click(dialog.getByRole('button', { name: 'Account: Choose account' }))
+    await userEvent.click(within(await screen.findByRole('menu', { name: 'Account' })).getByText(/^Claude Code/))
+    await waitFor(() => expect(dialog.getByText('1 of these had another choice. This build uses the one above.')).toBeVisible())
+    const build = dialog.getByRole('button', { name: 'Build 3' })
+    await waitFor(() => expect(build).not.toHaveAttribute('aria-disabled'))
+  },
+}
+export const MixedDark = dark(Mixed, 'Some start, one waits, two can’t, dark')
+
+export const WaitingKeepsChoice: Story = {
+  ...list([['ready'], ['ready', { target: null, blockedBy: ['wor-1'] }]]),
+  name: 'After the press the row says why it waits, and keeps the choice',
+  play: async context => {
+    await openBuild('Build', 'Build 2 work orders')(context)
+    const build = screen.getByRole('button', { name: 'Build 2' })
+    await waitFor(() => expect(build).not.toHaveAttribute('aria-disabled'))
+    await userEvent.click(build)
+    await waitFor(() => expect(screen.getByText('1 started, 1 in line')).toBeVisible())
+    await expect(await within(context.canvasElement).findByText('Waiting for WO-1 to be merged', { selector: '.ot-why > span' })).toBeVisible()
+    await waitFor(() => expect(orderOf('WO-2').target).toMatchObject({ machine: 'this' }))
+  },
+}
+
+export const ByKeyboard: Story = {
+  ...list(READY),
+  name: 'B opens Build while rows are selected, and not while typing',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('checkbox', { name: 'Select all' })
+    await userEvent.keyboard('b')
+    await expect(screen.queryByRole('dialog')).toBeNull()
+    await selectAll(canvasElement)
+    await userEvent.click(c.getByRole('searchbox', { name: 'Search work orders' }))
+    await userEvent.keyboard('b')
+    await expect(screen.queryByRole('dialog')).toBeNull()
+    await userEvent.clear(c.getByRole('searchbox', { name: 'Search work orders' }))
+    c.getByRole('searchbox', { name: 'Search work orders' }).blur()
+    await bar()
+    await userEvent.keyboard('b')
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Build 3 work orders' })).toBeVisible())
+  },
+}
+
+const FIFTY: Made[] = Array.from({ length: 50 }, (_, i) => ['ready', { title: `${LONG} ${i + 1}`, body: naming(`Change src/${'very-long-folder-name/'.repeat(4)}export-${i % 6}.ts.`), ...(i > 40 && { blockedBy: ['wor-1'] }) }])
+
+export const Fifty: Story = { ...list(FIFTY), name: '50 with long names', play: openBuild('Build', 'Build 50 work orders') }
+export const FiftyDark = dark(Fifty, '50 with long names, dark')
+
+const REASONS: Made[] = [
+  ['ready', { blockedBy: ['wor-6'], ...waiting({ kind: 'merge', orders: ['wor-6'] }) }],
+  ['ready', { title: LONG, blockedBy: ['wor-7'], ...waiting({ kind: 'not_merged', order: 'wor-7' }) }],
+  ['ready', waiting({ kind: 'reviews', count: 3 })],
+  ['ready', waiting({ kind: 'reviews', count: 0 })],
+  ['ready', waiting({ kind: 'refused', reason: 'machine_offline', text: 'Studio Mac is offline. Turn it on, or choose another computer.' })],
+  ['running'],
+  ['closed'],
+  ['queued'],
+]
+const queue = () => {
+  const [, , , , , , , last] = getState().workOrders!
+  const attempt = getState().workAttempts!.find(one => one.id === last!.latestAttempt)!
+  update(s => ({ agentRuns: [...(s.agentRuns ?? []).filter(one => one.id !== attempt.run), { ...s.agentRuns![0]!, id: attempt.run, state: 'queued', queuedReason: 'Studio Mac is busy with another build.' }] }))
+}
+const reasons = (view?: Partial<WorkOrdersView>) => page(LIST, { setup: () => { fill(REASONS, view)(); queue() } })
+
+export const Reasons: Story = {
+  ...reasons(),
+  name: 'Each reason on its row',
+  play: async ({ canvasElement }) => {
+    for (const words of ['Waiting for WO-6 to be merged', 'The pull request of WO-7 was closed without a merge', '3 results wait for your review', 'Starts when a running build is reviewed', 'Studio Mac is offline. Turn it on, or choose another computer.', 'Studio Mac is busy with another build.'])
+      await waitFor(() => expect(within(canvasElement).getByText(words, { selector: canvasElement.querySelector('.rtable.narrow') ? '.ot-why-under' : '.ot-why > span' })).toBeVisible())
+  },
+}
+export const ReasonsDark = dark(Reasons, 'Each reason on its row, dark')
+export const ReasonsBoard: Story = { ...reasons({ show: 'board' }), name: 'Each reason on its card' }
+export const ReasonsBoardDark = dark(ReasonsBoard, 'Each reason on its card, dark')
+export const ReasonsOnAPhone: Story = {
+  ...inFrame('pages-factory-press--reasons', 390, 'Work orders in line at 390 px'),
+  name: 'Each reason on a phone',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-press--reasons', (found: Document) => found.querySelector('[data-row]'))
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+    await waitFor(() => expect(within(doc.body).getByText('The pull request of WO-7 was closed without a merge', { selector: '.ot-why-under' })).toBeVisible())
+    await waitFor(() => {
+      const reasons = [...doc.querySelectorAll<HTMLElement>('.ot-why-under')]
+      expect(reasons).toHaveLength(6)
+      for (const reason of reasons) for (const [box, line] of [[reason, 0], [reason.closest<HTMLElement>('.rt-first')!, 1], [reason.closest<HTMLElement>('.rt-row')!, 1]] as const) {
+        expect(box.scrollHeight, reason.textContent).toBeLessThanOrEqual(box.clientHeight + line)
+        expect(reason.getBoundingClientRect().bottom, reason.textContent).toBeLessThanOrEqual(box.getBoundingClientRect().bottom)
+      }
+      const rows = [...doc.querySelectorAll('.rt-row')].map(one => one.getBoundingClientRect())
+      for (const [i, row] of rows.entries()) if (i) expect(row.top).toBeGreaterThanOrEqual(rows[i - 1]!.bottom - 1)
+    })
+  },
+}
+
+const insideName = (width: number): Story => ({
+  ...inFrame('pages-factory-press--reasons', width, `Work orders in line at ${width} px`),
+  name: `At ${width} px nothing leaves the Name cell, and the key is whole`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-press--reasons', (found: Document) => found.querySelector('.rtable:not(.narrow) .ot-why'))
+    await waitFor(() => {
+      const rows = [...doc.querySelectorAll('.rt-row')]
+      expect(rows).toHaveLength(REASONS.length)
+      expect(doc.querySelectorAll('.ot-why')).toHaveLength(6)
+      for (const row of rows) {
+        const key = row.querySelector<HTMLElement>('.ot-key')!
+        const said = key.textContent!
+        const stage = row.querySelector('.rt-first')!.nextElementSibling!.getBoundingClientRect().left
+        const title = row.querySelector('.rt-text')!.getBoundingClientRect()
+        const why = row.querySelector<HTMLElement>('.ot-why')
+        expect(key.getBoundingClientRect().right, `${said} ends before the stage`).toBeLessThanOrEqual(stage)
+        expect(key.scrollWidth, `${said} is whole`).toBeLessThanOrEqual(key.clientWidth)
+        expect(title.right, `${said} starts after the title`).toBeLessThanOrEqual(key.getBoundingClientRect().left)
+        if (!why) continue
+        const box = why.getBoundingClientRect()
+        expect(box.right, `the reason of ${said} ends before the stage`).toBeLessThanOrEqual(stage)
+        expect(box.right, `the reason of ${said} ends before its key`).toBeLessThanOrEqual(key.getBoundingClientRect().left)
+        expect(title.right, `the reason of ${said} starts after the title`).toBeLessThanOrEqual(box.left)
+        expect(box.width, `the reason of ${said} has room`).toBeGreaterThanOrEqual(80)
+        expect(title.width, `the title of ${said} has room`).toBeGreaterThanOrEqual(80)
+      }
+    })
+  },
+})
+
+export const ReasonsAt1440 = insideName(1440)
+export const ReasonsAt1024 = insideName(1024)
+
+const LONG_REASON = 'The build can’t start on Studio Mac, because its copy of the repository has work that was never saved. '.repeat(3).trim()
+
+export const ReasonReadInFull: Story = {
+  ...list([['ready', { title: LONG, ...waiting({ kind: 'refused', reason: 'repo_unclean', text: LONG_REASON }) }], ['ready', { title: LONG, ...waiting({ kind: 'refused', reason: 'repo_unclean', text: LONG_REASON }) }]]),
+  name: 'A reason that is cut is read in full by mouse and by keyboard',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('checkbox', { name: 'Select all' })
+    const reasonIn = (row: string) => canvasElement.querySelector<HTMLElement>(`[data-row="${row}"] .ot-why`)!
+    await waitFor(() => expect(reasonIn('wor-1')).toHaveAttribute('tabindex', '0'))
+    await expect(reasonIn('wor-2'), 'one row at a time is in the way of Tab').toHaveAttribute('tabindex', '-1')
+    await userEvent.hover(reasonIn('wor-2'))
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent(LONG_REASON)
+    await userEvent.unhover(reasonIn('wor-2'))
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    canvasElement.querySelector<HTMLElement>('[data-row="wor-1"]')!.focus()
+    for (let i = 0; i < 4 && document.activeElement !== reasonIn('wor-1'); i++) await userEvent.tab()
+    await expect(reasonIn('wor-1')).toHaveFocus()
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent(LONG_REASON)
+  },
+}
+
+export const InLinePage: Story = {
+  ...page('/work-order/WO-1', { setup: fill(REASONS) }),
+  name: 'The page of a work order in line',
+  play: async ({ canvasElement }) => {
+    const next = within(await within(canvasElement).findByRole('region', { name: 'Next step' }))
+    await expect(next.getByText('In line. Waiting for WO-6 to be merged. After a merge on GitHub, choose Check GitHub on the merged work order.')).toBeVisible()
+    await userEvent.click(next.getByRole('button', { name: 'Take out of the line' }))
+    await waitFor(() => expect(screen.getByText('WO-1 is out of the line')).toBeVisible())
+    await waitFor(() => expect(orderOf('WO-1').line).toBeNull())
+  },
+}
+export const InLinePageDark: Story = { ...page('/work-order/WO-1', { setup: fill(REASONS) }), name: 'The page of a work order in line, dark', globals: { theme: 'dark' } }
+
+const BOTH: Made[] = [['review'], ['review'], ['review'], ['running'], ['ready', { blockedBy: ['wor-4'], ...waiting({ kind: 'merge', orders: ['wor-4'] }) }]]
+
+export const AnywayBoth: Story = {
+  ...list(BOTH),
+  name: 'Build anyway on a row says both reasons first',
+  play: async ({ canvasElement }) => {
+    const row = await within(canvasElement).findByRole('row', { name: /WO-5/ })
+    await userEvent.pointer({ keys: '[MouseRight]', target: row })
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Build anyway…' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Build WO-5 now?' }))
+    await waitFor(() => expect(dialog.getByText('Waiting for WO-4 to be merged.')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('3 results wait for your review.')).toBeVisible())
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Build anyway' })).not.toHaveAttribute('aria-disabled'))
+  },
+}
+export const AnywayBothDark = dark(AnywayBoth, 'Build anyway on a row says both reasons first, dark')
+
+const FULL: Made[] = [['review'], ['review'], ['review'], ['ready'], ['ready']]
+const askReviews = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+  await openBuild('Build 2 of 5', 'Build 2 of 5 work orders')({ canvasElement })
+  const build = screen.getByRole('button', { name: 'Build 2' })
+  await waitFor(() => expect(build).not.toHaveAttribute('aria-disabled'))
+  await userEvent.click(build)
+  return within(await screen.findByRole('dialog', { name: '3 results wait for your review' }))
+}
+
+export const ReviewsWait: Story = {
+  ...list(FULL),
+  name: '3 results wait for your review',
+  play: async context => {
+    const dialog = await askReviews(context)
+    await waitFor(() => expect(dialog.getByText('Review them first, or build anyway.')).toBeVisible())
+    await expect(orderOf('WO-4').attempts).toBe(0)
+  },
+}
+export const ReviewsWaitDark = dark(ReviewsWait, '3 results wait for your review, dark')
+
+export const ReviewThem: Story = {
+  ...list(FULL),
+  name: 'Review them shows only those',
+  play: async context => {
+    await userEvent.click((await askReviews(context)).getByRole('button', { name: 'Review them' }))
+    await waitFor(() => expect(within(context.canvasElement).queryByRole('row', { name: /WO-4/ })).toBeNull())
+    await expect(within(context.canvasElement).getByRole('row', { name: /WO-1/ })).toBeVisible()
+    await expect(getRoute().path).toBe(LIST)
+  },
+}
+
+export const BuildOverReviews: Story = {
+  ...list(FULL),
+  name: 'Build anyway starts them',
+  play: async context => {
+    await userEvent.click((await askReviews(context)).getByRole('button', { name: 'Build anyway' }))
+    await waitFor(() => expect(screen.getByText('2 builds started')).toBeVisible())
+    await expect(orderOf('WO-4').attempts).toBe(1)
+  },
+}
+
+let letAnswer = () => {}
+const lostOnce = (call: 'press' | 'stopAll' | 'startAttempt', ids: string[], lost = 1) => () => {
+  const all = factoryApi() as unknown as Record<typeof call, (...args: never[]) => Promise<unknown>>
+  const before = all[call]
+  const answer = new Promise<void>(resolve => { letAnswer = resolve })
+  ids.length = 0
+  all[call] = async (...args) => {
+    const { requestId } = args.at(-1) as unknown as { requestId: string }
+    ids.push(requestId)
+    if (ids.length < lost) return before(...args)
+    if (ids.length === lost) {
+      await before(...args)
+      throw new ApiError({ code: 'network', message: '', status: 0 })
+    }
+    await answer
+    return before(...args)
+  }
+  return () => { all[call] = before }
+}
+const seeNoAnswer = () => waitFor(() => expect(screen.getByText(/^No answer from Legan yet/)).toBeVisible())
+const answerNow = () => {
+  window.dispatchEvent(new Event('online'))
+  letAnswer()
+}
+
+const pressIds: string[] = []
+const pressLost: Story['play'] = async context => {
+  await openBuild('Build', 'Build 3 work orders')(context)
+  const build = screen.getByRole('button', { name: 'Build 3' })
+  await waitFor(() => expect(build).not.toHaveAttribute('aria-disabled'))
+  await userEvent.click(build)
+}
+
+export const PressLost: Story = {
+  ...page(LIST, { setup: fill(READY), beforeEach: lostOnce('press', pressIds) }),
+  name: 'A lost answer asks again with the same id, and builds once',
+  play: async context => {
+    await pressLost!(context)
+    await waitFor(() => expect(screen.getByText('Build 0 of 3')).toBeInTheDocument())
+    await seeNoAnswer()
+    await expect(screen.getByRole('dialog', { name: 'Build 3 work orders' })).toBeVisible()
+    await expect(screen.queryByText('3 builds started')).toBeNull()
+    answerNow()
+    await waitFor(() => expect(screen.getByText('3 builds started')).toBeVisible())
+    await expect(pressIds).toHaveLength(2)
+    await expect(pressIds[0]).toBe(pressIds[1])
+    await expect(getState().workOrders!.map(one => one.attempts)).toEqual([1, 1, 1])
+  },
+}
+
+const anywayIds: string[] = []
+export const ReviewsWaitLost: Story = {
+  ...page(LIST, { setup: fill(FULL), beforeEach: lostOnce('press', anywayIds, 2) }),
+  name: 'Build anyway keeps its question until the answer comes',
+  play: async context => {
+    await userEvent.click((await askReviews(context)).getByRole('button', { name: 'Build anyway' }))
+    await waitFor(() => expect(orderOf('WO-4').attempts).toBe(1))
+    await seeNoAnswer()
+    await expect(screen.getByRole('dialog', { name: '3 results wait for your review' })).toBeVisible()
+    answerNow()
+    await waitFor(() => expect(screen.getByText('2 builds started')).toBeVisible())
+    await expect(anywayIds).toHaveLength(3)
+    await expect(anywayIds[1]).toBe(anywayIds[2])
+    await expect([orderOf('WO-4').attempts, orderOf('WO-5').attempts]).toEqual([1, 1])
+  },
+}
+
+const nowIds: string[] = []
+export const NowLost: Story = {
+  ...page('/work-order/WO-5', { setup: fill(BOTH), beforeEach: lostOnce('startAttempt', nowIds) }),
+  name: 'Build anyway for one work order keeps its reasons until the answer comes',
+  play: async ({ canvasElement }) => {
+    const next = within(await within(canvasElement).findByRole('region', { name: 'Next step' }))
+    await userEvent.click(next.getByRole('button', { name: 'Build anyway…' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Build WO-5 now?' }))
+    const build = dialog.getByRole('button', { name: 'Build anyway' })
+    await waitFor(() => expect(build).not.toHaveAttribute('aria-disabled'))
+    await userEvent.click(build)
+    await waitFor(() => expect(orderOf('WO-5').attempts).toBe(1))
+    await seeNoAnswer()
+    await expect(screen.getByRole('dialog', { name: 'Build WO-5 now?' })).toBeVisible()
+    await waitFor(() => expect(dialog.getByText('Waiting for WO-4 to be merged.')).toBeVisible())
+    answerNow()
+    await waitFor(() => expect(screen.getByText('1 build started')).toBeVisible())
+    await expect(nowIds).toHaveLength(2)
+    await expect(nowIds[0]).toBe(nowIds[1])
+    await expect(orderOf('WO-5').attempts).toBe(1)
+  },
+}
+
+const someIds: string[] = []
+const refuseThird = () => {
+  const all = factoryApi()
+  const before = all.press
+  all.press = async input => ({ ...await before({ ...input, orders: input.orders.slice(0, 2) }), refused: [{ order: 'wor-3', reason: 'machine_offline', text: 'Studio Mac is offline. Turn it on, or choose another computer.' }] })
+  const answered = lostOnce('press', someIds)()
+  return () => {
+    answered()
+    all.press = before
+  }
+}
+export const SomeRefusedLost: Story = {
+  ...page(LIST, { setup: fill(READY), beforeEach: refuseThird }),
+  name: 'After a lost answer the ones that didn’t start are still named',
+  play: async context => {
+    await pressLost!(context)
+    await waitFor(() => expect(screen.getByText('Build 1 of 3')).toBeInTheDocument())
+    await seeNoAnswer()
+    await expect(screen.getByRole('dialog', { name: 'Build 3 work orders' })).toBeVisible()
+    answerNow()
+    const dialog = within(await screen.findByRole('dialog', { name: '1 work order didn’t start' }))
+    await waitFor(() => expect(dialog.getByText('WO-3: Studio Mac is offline. Turn it on, or choose another computer.')).toBeVisible())
+    await waitFor(() => expect(screen.getByText('2 builds started')).toBeVisible())
+    await expect(someIds[0]).toBe(someIds[1])
+    await expect(attemptsOf()).toEqual([1, 1, 0])
+  },
+}
+
+let loseIt = () => {}
+const lostLater = (call: 'press' | 'stopAll') => () => {
+  const all = factoryApi() as unknown as Record<typeof call, (...args: never[]) => Promise<unknown>>
+  const before = all[call]
+  const held = new Promise<void>(resolve => { loseIt = resolve })
+  all[call] = async (...args) => {
+    await before(...args)
+    await held
+    throw new ApiError({ code: 'network', message: '', status: 0 })
+  }
+  return () => { all[call] = before }
+}
+const closeThenLose = async (role: 'dialog' | 'alertdialog', button: 'Cancel' | 'Close') => {
+  await userEvent.click(await within(screen.getByRole(role)).findByText(button, { selector: 'button' }))
+  await waitFor(() => expect(screen.queryByRole(role)).toBeNull())
+  loseIt()
+  await waitFor(() => expect(screen.getByText('The list shows what happened')).toBeVisible())
+  await expect(screen.queryByText(/Nothing changed/)).toBeNull()
+}
+
+export const ClosedThenLost: Story = {
+  ...page(LIST, { setup: fill(READY), beforeEach: lostLater('press') }),
+  name: 'Closed before the answer is lost, the list shows what happened',
+  play: async context => {
+    await pressLost!(context)
+    await waitFor(() => expect(attemptsOf()).toEqual([1, 1, 1]))
+    await closeThenLose('dialog', 'Cancel')
+  },
+}
+
+const never = (call: 'press' | 'stopAll') => () => {
+  const all = factoryApi() as unknown as Record<typeof call, () => Promise<unknown>>
+  const before = all[call]
+  all[call] = async () => { throw new ApiError({ code: 'network', message: '', status: 0 }) }
+  return () => { all[call] = before }
+}
+
+export const NoAnswer: Story = {
+  ...page(LIST, { setup: fill(READY), beforeEach: never('press') }),
+  name: 'No answer yet',
+  play: async context => {
+    await pressLost!(context)
+    await seeNoAnswer()
+  },
+}
+export const NoAnswerDark = dark(NoAnswer, 'No answer yet, dark')
+
+const BUSY: Made[] = [['running'], ['queued'], ['needs_input'], ['review'], ['ready', { blockedBy: ['wor-1'], ...waiting({ kind: 'merge', orders: ['wor-1'] }) }]]
+const askStop = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Work order list options' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Stop all…' }))
+  return within(await screen.findByRole('alertdialog', { name: 'Stop 3 builds?' }))
+}
+
+export const StopAll: Story = {
+  ...list(BUSY),
+  name: 'Stop all says how many stop',
+  play: async context => {
+    const dialog = await askStop(context)
+    await waitFor(() => expect(dialog.getByText(/1 more work order leaves the line\..*Results that are finished stay\./)).toBeVisible())
+  },
+}
+export const StopAllDark = dark(StopAll, 'Stop all says how many stop, dark')
+
+const stopIds: string[] = []
+export const StopLost: Story = {
+  ...page(LIST, { setup: fill(BUSY), beforeEach: lostOnce('stopAll', stopIds) }),
+  name: 'Stop all says stopped only after an answer',
+  play: async context => {
+    const dialog = await askStop(context)
+    await userEvent.click(dialog.getByRole('button', { name: 'Stop all' }))
+    await seeNoAnswer()
+    await expect(screen.queryByText(/ stopped/)).toBeNull()
+    answerNow()
+    await waitFor(() => expect(screen.getByText('3 stopped, 1 out of the line')).toBeVisible())
+    await expect(stopIds).toHaveLength(2)
+    await expect(stopIds[0]).toBe(stopIds[1])
+    await expect(orderOf('WO-4').stage).toBe('review')
+    await expect(orderOf('WO-5').line).toBeNull()
+  },
+}
+
+export const StopNoAnswer: Story = {
+  ...page(LIST, { setup: fill(BUSY), beforeEach: never('stopAll') }),
+  name: 'Stop all without an answer yet',
+  play: async context => {
+    const dialog = await askStop(context)
+    await userEvent.click(dialog.getByRole('button', { name: 'Stop all' }))
+    await waitFor(() => expect(dialog.getByText(/Some builds may still run until it answers\.$/)).toBeVisible())
+  },
+}
+export const StopNoAnswerDark = dark(StopNoAnswer, 'Stop all without an answer yet, dark')
+
+export const StopClosedThenLost: Story = {
+  ...page(LIST, { setup: fill(BUSY), beforeEach: lostLater('stopAll') }),
+  name: 'Stop all closed before the answer is lost, the list shows what happened',
+  play: async context => {
+    const dialog = await askStop(context)
+    await userEvent.click(dialog.getByRole('button', { name: 'Stop all' }))
+    await waitFor(() => expect(orderOf('WO-5').line).toBeNull())
+    await closeThenLose('alertdialog', 'Close')
+  },
+}
+
+export const NothingToStop: Story = {
+  ...list(READY),
+  name: 'Stop all is there only while something runs or waits',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('row', { name: /WO-1/ })
+    await expect(c.queryByRole('button', { name: 'Work order list options' })).toBeNull()
+    patch('workOrders', 'wor-1', waiting({ kind: 'reviews', count: 0 }))
+    await expect(await c.findByRole('button', { name: 'Work order list options' })).toBeVisible()
+  },
+}

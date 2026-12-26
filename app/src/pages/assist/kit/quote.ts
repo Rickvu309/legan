@@ -9,7 +9,7 @@ const safeLabel = (label: unknown) => String(label).replace(/\s+/g, ' ').replace
 export function withQuote(quote: Quote | null | undefined, message: string): string {
   if (!quote?.label) return message
   const text = quote.text && quote.text.trim() !== safeLabel(quote.label) ? quote.text : ''
-  const lines = text.split('\n').map(line => (line ? '> ' + line : '>'))
+  const lines = text.split(/\r\n?|\n/).map(line => (line ? '> ' + line : '>'))
   return [`> **${safeLabel(quote.label)}**`, ...(text ? lines : []), '', message].join('\n')
 }
 

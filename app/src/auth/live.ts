@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
 import { safeNext, slugFromName, slugShaped, workspaceAddress } from '../lib/address.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
 import { PRODUCT_AT } from './products.ts'
@@ -31,11 +30,28 @@ export type SignInEnv = {
   now: () => number
   shows?: () => string | null
   wasBehind?: () => boolean
+  methodKey?: string
 }
 
 export type SessionData = { account?: { email?: string | null } | null; workspace?: { slug?: string } | null; onward?: string } | null | undefined
 
-export type EmailProps = { email?: string; notice?: string; product?: string | undefined; error?: string; busy?: boolean; focus?: number; onEmailChange: (email: string) => void; onSubmit: () => void; extra?: ReactNode }
+type Method = 'email' | 'google'
+
+export type EmailProps = {
+  email?: string
+  notice?: string
+  product?: string | undefined
+  error?: string
+  busy?: boolean
+  focus?: number
+  signup?: boolean
+  switchHref?: string
+  lastMethod?: Method | null
+  onForget?: () => void
+  onGoogle?: () => void
+  onEmailChange: (email: string) => void
+  onSubmit: () => void
+}
 
 export type CodeProps = {
   email?: string
@@ -87,7 +103,7 @@ export type SignInFlow = {
   step: Step
   props: StepProps[Step]
   openLink: (token: string) => Promise<void>
-  enter: (answer: SessionData) => void
+  verified: (answer: SessionData, method: Method) => void
 }
 
 type SignIn = {
@@ -127,6 +143,7 @@ const SECOND_LOOK_MS = 2000
 const api = createAuthApi()
 const browser: SignInEnv = {
   auth: api,
+  methodKey: 'legan.last-sign-in',
   wasBehind: api.wasBehind,
   location: () => globalThis.location,
   replaceAddress: (path: string) => history.replaceState(null, '', path),
@@ -159,12 +176,45 @@ const START: SignIn = {
   accountEmail: '', name: '', slug: '', editing: false, nameError: '', slugError: '', workspaceBusy: false,
 }
 
+function readMethod(key?: string): Method | null {
+  try {
+    const value = key && localStorage.getItem(key)
+    if (value === 'email' || value === 'google') return value
+  } catch {}
+  return null
+}
+
+function useLastMethod(key?: string) {
+  const [method, setMethod] = useState(() => readMethod(key))
+  useEffect(() => {
+    const refresh = () => setMethod(readMethod(key))
+    window.addEventListener('storage', refresh)
+    window.addEventListener('pageshow', refresh)
+    return () => {
+      window.removeEventListener('storage', refresh)
+      window.removeEventListener('pageshow', refresh)
+    }
+  }, [key])
+  const remember = (value: Method | null) => {
+    if (!key) return
+    setMethod(value)
+    try {
+      if (value) localStorage.setItem(key, value)
+      else localStorage.removeItem(key)
+    } catch {}
+  }
+  return [method, remember] as const
+}
+
 export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
   const [state, setState] = useState<SignIn>(() => {
     const shows = env.shows?.()
     return shows === 'again' || shows === 'still-in' ? { ...START, step: shows } : START
   })
   const [notice] = useState(() => (state.step === 'email' && env.wasBehind?.() ? COPY.mayBeLeft : ''))
+  const { pathname, search } = env.location()
+  const signup = pathname === '/signup' || pathname === '/signup/'
+  const [lastMethod, remember] = useLastMethod(env.methodKey)
   const current = useRef(state)
   current.current = state
   const unlockAt = useRef(0)
@@ -209,6 +259,12 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     toWorkspace(answer?.account?.email || current.current.address)
   }
 
+  const verified = (answer: SessionData, method: Method): void => {
+    if (left.current) return
+    if (answer?.account) remember(method)
+    enter(answer)
+  }
+
   const linkUsed = async (asked?: string): Promise<void> => {
     const session = await env.auth.session()
     if (left.current) return
@@ -232,7 +288,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     set({ linkBusy: true, linkError: '' })
     const result = await env.auth.verify({ token: link.current })
     if (left.current) return
-    if (result.ok) return enter(result.data as SessionData)
+    if (result.ok) return verified(result.data as SessionData, 'email')
     if (result.code === 'auth_code_invalid') return linkUsed(current.current.linkEmail)
     set({ linkBusy: false, linkError: UNREACHABLE })
   }
@@ -270,6 +326,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
   }, [])
 
   const submitEmail = async (): Promise<void> => {
+    if (current.current.emailBusy) return
     const value = current.current.email.trim()
     const problem = emailProblem(value)
     if (problem) return refocus({ emailError: problem })
@@ -282,11 +339,11 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
   }
 
   const submitCode = async (code: string = codeDigits(current.current.code)): Promise<void> => {
-    if (current.current.codeBusy) return
+    if (current.current.codeBusy || current.current.resending) return
     if (code.length !== 6) return refocus({ codeError: COPY.codeShort })
     set({ codeBusy: true, status: '' })
     const result = await env.auth.verify({ email: current.current.address, code })
-    if (result.ok) return enter(result.data as SessionData)
+    if (result.ok) return verified(result.data as SessionData, 'email')
     refocus({ codeBusy: false, codeError: verifyMessage(result) })
   }
 
@@ -298,7 +355,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
 
   const resend = async (): Promise<void> => {
     const s = current.current
-    if (s.resending || s.wait > 0) return
+    if (s.resending || s.codeBusy || s.wait > 0) return
     set({ resending: true, status: '' })
     const result = await env.auth.start(s.address, goalIn(env.location().search))
     set({ resending: false })
@@ -340,6 +397,8 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
 
   const screen: StepProps = {
     email: {
+      signup, switchHref: (signup ? '/login' : '/signup') + search,
+      lastMethod: signup ? null : lastMethod, onForget: () => remember(null),
       email: state.email, notice, product: productAt(env.location()), error: state.emailError, busy: state.emailBusy, focus: state.focus,
       onEmailChange: (email: string) => set({ email, emailError: '' }),
       onSubmit: submitEmail,
@@ -363,5 +422,5 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     again: { onRetry: retry },
     'still-in': { href: '/logout' },
   }
-  return { step: state.step, props: screen[state.step], openLink, enter }
+  return { step: state.step, props: screen[state.step], openLink, verified }
 }

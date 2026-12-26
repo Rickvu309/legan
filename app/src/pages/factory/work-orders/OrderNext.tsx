@@ -1,6 +1,9 @@
 import type { WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { Button } from '../../../design-system/index.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
+import { LeaveLine } from '../press/LeaveButton.tsx'
+import { openPress } from '../press/PressDialog.tsx'
+import { AFTER_MERGE, sentence } from '../press/words.ts'
 import type { Edits } from '../kit/useEdits.ts'
 import { missingOf, missingParts } from './missing.ts'
 import { buildAnyway } from './OrderBlocked.tsx'
@@ -18,7 +21,8 @@ export function useNextStep(saved: WorkOrder, edits: Edits<'workOrders'>, attemp
   const review = slots.useReview(order, attempts, edits.saved)
   const delivery = slots.useDelivery(order, attempts, edits.saved)
   const both = order.stage === 'failed' && review && build ? { primary: <>{build.primary}{review.primary}</>, note: <><p>{review.note}</p>{build.note}</> } : null
-  return { step: ownStep(order, action, edits.edit) ?? delivery ?? both ?? review ?? build, buildAgain: build?.buildAgain }
+  const line = saved.line && row.why ? { primary: <><Button kind="primary" onClick={() => openPress({ project: saved.project, orders: [saved.id], now: true })}>Build anyway…</Button><LeaveLine order={saved} /></>, note: `In line. ${sentence(row.why)}${saved.line.why.kind === 'merge' ? ` ${AFTER_MERGE}` : ''}` } : null
+  return { step: ownStep(order, action, edits.edit) ?? line ?? delivery ?? both ?? review ?? build, buildAgain: build?.buildAgain }
 }
 
 function ownStep(order: WorkOrder, { busy, change }: ReturnType<typeof useOrderAction>, edit: Edits<'workOrders'>['edit']): Step | null {
