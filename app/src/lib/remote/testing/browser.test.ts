@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { registerHooks } from 'node:module'
+import { registerHooks, stripTypeScriptTypes } from 'node:module'
 import type { LoadFnOutput } from 'node:module'
 import { test } from 'node:test'
 import { setImmediate } from 'node:timers'
@@ -24,6 +24,7 @@ const owned = (code: string) => (owning.owners ? code.replace(/OWNERS(:.*)? = \[
 const pages = new Map<string, object>()
 const sharing = new Set<string>()
 const sources = new Map<string, LoadFnOutput>()
+const javascript = new Map<string, string>()
 const found = new Map<string, string>()
 Object.assign(globalThis, { leganPages: pages })
 let nextPage = 0
@@ -49,7 +50,15 @@ registerHooks({
     const file = sharing.has(page) ? url.split('?')[0]! : url
     const loaded = sources.get(file) ?? next(url, context)
     if (sharing.has(page)) sources.set(file, loaded)
-    return { ...loaded, source: `const globalThis = self.leganPages.get('${page}'), { ${SHADOWED.join(', ')} } = globalThis; ${url.includes('/owners.ts') ? owned(String(loaded.source)) : String(loaded.source)}`, shortCircuit: true }
+    let { format } = loaded
+    let source = String(loaded.source)
+    if (url.includes('/owners.ts')) source = owned(source)
+    if (format === 'module-typescript') {
+      if (!javascript.has(source)) javascript.set(source, stripTypeScriptTypes(source))
+      source = javascript.get(source)!
+      format = 'module'
+    }
+    return { ...loaded, format, source: `const globalThis = self.leganPages.get('${page}'), { ${SHADOWED.join(', ')} } = globalThis; ${source}`, shortCircuit: true }
   },
 })
 Object.assign(globalThis, { self: globalThis })
@@ -604,6 +613,8 @@ test('two pages of the test browser are two copies of the app on one device', as
   const [one, two] = [await browser.open(), await browser.open()]
   await browser.clock.run(3000)
   assert.ok(one.type('message', 'typed') && one.started && two.started)
+  assert.equal(one.draft('session:typed'), 'typed')
+  assert.equal(two.draft('session:typed'), undefined)
   await browser.clock.run(400)
   assert.match(browser.texts(), /typed/)
   assert.equal(browser.locks.held.length, 6)
