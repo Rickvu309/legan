@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { hash } from 'node:crypto'
-import { readFileSync, statSync } from 'node:fs'
+import { readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const summary = 'no file brings back the old seed persona, so the public repo names made-up people only'
@@ -71,13 +71,39 @@ const isFile = path => {
   }
 }
 
-export function check({ root, persona = OLD_PERSONA }) {
+function cleanFiles(root, persona) {
+  const dir = execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: root, encoding: 'utf8' }).trimEnd()
+  const path = join(dir, 'legan-persona.json')
+  const version = hash('sha256', JSON.stringify([process.version, process.versions.unicode, persona.longest, [...persona.digests], readFileSync(import.meta.filename, 'utf8')]))
+  const clean = new Set()
+  let previous = new Set()
+  try {
+    const saved = JSON.parse(readFileSync(path, 'utf8'))
+    if (saved.version === version && Array.isArray(saved.clean)) previous = new Set(saved.clean)
+  } catch {}
+  const save = () => {
+    const temp = `${path}.${process.pid}`
+    try {
+      writeFileSync(temp, JSON.stringify({ version, clean: [...clean] }), { mode: 0o600 })
+      renameSync(temp, path)
+    } catch {}
+  }
+  return { clean, previous, save }
+}
+
+export function check({ root, persona = OLD_PERSONA, reuse = process.env.LEGAN_REUSE_PERSONA === '1' && !process.env.CI }) {
   const allowed = new Set()
-  return execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' }).split('\0')
+  const cache = reuse ? cleanFiles(root, persona) : null
+  const problems = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' }).split('\0')
     .filter(file => file && !/(^|\/)node_modules(\/|$)/.test(file) && isFile(join(root, file)))
     .flatMap(file => {
       const bytes = readFileSync(join(root, file))
       if (bytes.includes(0)) return []
-      return linesIn(bytes.toString('utf8'), persona, allowed).map(line => `${file}:${line} names the old seed persona.`)
+      const key = cache && hash('sha256', bytes)
+      const lines = cache?.previous.has(key) ? [] : linesIn(bytes.toString('utf8'), persona, allowed)
+      if (!lines.length) cache?.clean.add(key)
+      return lines.map(line => `${file}:${line} names the old seed persona.`)
     })
+  cache?.save()
+  return problems
 }

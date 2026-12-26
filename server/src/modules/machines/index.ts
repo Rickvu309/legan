@@ -20,6 +20,7 @@ import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import { modelName } from './model-name.ts'
 import { createNetworks } from './network.ts'
 import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
+import { withMinimum } from './minimum.ts'
 import { pollBody, text, type Report } from './poll.ts'
 import { accountsKey } from './sources.ts'
 import { CHECK, createStore, LOOK, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
@@ -65,7 +66,7 @@ export type PollRequest = {
 type PollHandler = (poll: PollRequest) => Promise<RunnerCommand[]>
 
 export type MachinesHandle = {
-  requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId }>
+  requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId; os: string }>
   onPoll(handler: PollHandler): void
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
   get(accountId: AccountId, machineId: MachineId, q?: Queryable): Promise<Computer | null>
@@ -235,12 +236,13 @@ export const machines: Module<MachinesHandle> = {
       }
       const machine = await store.byToken(token)
       if (!machine) throw unauthorized()
-      return { machineId: machine.machineId, accountId: machine.accountId }
+      return { machineId: machine.machineId, accountId: machine.accountId, os: machine.os }
     }
 
     async function poll(c: Context<Env>) {
-      const { machineId, accountId } = await requireMachine(c)
-      const body = pollBody(platform.config.loopbackProxies).parse(await c.req.json())
+      const { machineId, accountId, os } = await requireMachine(c)
+      const told = pollBody(platform.config.loopbackProxies).parse(await c.req.json())
+      const body = { ...told, agents: told.agents.map(agent => withMinimum(agent, os)) }
       await listen()
       const hub = hubs.hold(machineId, accountId, body)
       const alive = await store.heartbeat(machineId, body).catch(error => {

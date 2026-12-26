@@ -597,13 +597,25 @@ describe('reading files', () => {
     const ref = await withoutReaders(() => store.put(account, LEASE))
     const press = () => Promise.all(Array.from({ length: 20 }, () => store.text(account, ref.id)))
     assert.deepEqual(new Set((await press()).map(text => text?.status)), new Set(['waiting']))
-    assert.deepEqual([opened, triesOf(ref.id)], [[], [1]])
+    assert.deepEqual([opened.length, triesOf(ref.id)], [1, [1]])
     const late = withClock()
     await withoutReaders(() => late.look(1))
     assert.deepEqual([late.opened.length, triesOf(ref.id)], [1, [1, 2]])
     pass(6)
     assert.deepEqual(new Set((await press()).map(text => text?.status)), new Set(['ok']))
-    assert.equal(opened.length, 1)
+    assert.equal(opened.length, 2)
+  })
+
+  test('a waiting file that is deleted is gone, and no look asks for it again', async () => {
+    const { store, look, opened } = withClock()
+    const account = newId('acct')
+    const ref = await withoutReaders(() => store.put(account, LEASE))
+    await store.remove(account, ref.id)
+    const before = opened.length
+    for (const minutes of [1, 5, 30, 120]) await look(minutes)
+    assert.deepEqual([opened.length - before, triesOf(ref.id)], [0, [1]])
+    assert.deepEqual([await store.meta(account, ref.id), await store.text(account, ref.id)], [null, null])
+    assert.equal((await platform.db.query('select 1 from files_files where id = $1', [ref.id])).rowCount, 0)
   })
 
   test('a file that storage does not give out right now waits like one whose reader could not be started', async () => {
@@ -620,11 +632,13 @@ describe('reading files', () => {
 
   test('a file that storage no longer has is failed at once', async () => {
     const missing = Object.assign(new Error('S3 GET answered 404 NoSuchKey'), { code: 'NoSuchKey' })
-    for (const error of [missing, null]) {
+    for (const later of [missing, null]) {
+      let error: Error | null = null
       const { store, look } = withClock(() => error)
       const account = newId('acct')
       const ref = await withoutReaders(() => store.put(account, LEASE))
-      if (!error) await platform.files.remove(`${account}/${ref.id}`)
+      error = later
+      if (!later) await platform.files.remove(`${account}/${ref.id}`)
       await look(1)
       assert.deepEqual([(await store.meta(account, ref.id))?.text.status, triesOf(ref.id)], ['failed', [1]])
     }
@@ -691,6 +705,7 @@ describe('reading files', () => {
     const [one, other] = [withClock(), withClock()]
     const account = newId('acct')
     const refs = await withoutReaders(() => Promise.all(Array.from({ length: 6 }, () => one.store.put(account, LEASE))))
+    one.opened.length = 0
     await Promise.all([one.look(1), other.look(1)])
     assert.deepEqual([...one.opened, ...other.opened].toSorted(), refs.map(ref => `${account}/${ref.id}`).toSorted())
     for (const ref of refs) assert.equal((await one.store.meta(account, ref.id))?.text.status, 'ok')
@@ -732,7 +747,7 @@ describe('reading files', () => {
     await platform.db.query('delete from files_files where account_id = $1', [many])
   })
 
-  test('put extracts text without re-opening the file from object storage', async () => {
+  test('put reads a file with text from the store once, and a picture not at all', async () => {
     let opens = 0
     const spyPlatform = {
       ...platform,
@@ -760,7 +775,7 @@ describe('reading files', () => {
     assert.equal(streamRes.text.status, 'ok')
     const imgRes = await spyFiles.put(account, { name: 'photo.png', body: Readable.from([fixture('photo.png')]), source: 'upload' })
     assert.equal(imgRes.text.status, 'none')
-    assert.equal(opens, 0)
+    assert.equal(opens, 2)
   })
 })
 
