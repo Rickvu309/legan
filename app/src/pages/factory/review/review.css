@@ -111,7 +111,7 @@
 .fac-rv-fits-at { color: var(--muted); }
 .fac-rv-touched li { display: flex; min-width: 0; align-items: baseline; justify-content: space-between; gap: 0 var(--space-3); min-height: 24px; font-size: var(--text-xs); line-height: 20px; color: var(--muted); }
 .fac-rv-touched li > span:last-child { flex: none; max-width: 50%; text-align: end; }
-.btn.fac-rv-path { justify-content: flex-start; max-width: 100%; min-width: 0; height: auto; min-height: 20px; padding: 0; border: 0; line-height: 20px; white-space: normal; text-align: start; }
+.btn.fac-rv-path { flex-wrap: wrap; justify-content: flex-start; max-width: 100%; min-width: 0; height: auto; min-height: 20px; padding: 0; border: 0; line-height: 20px; white-space: normal; text-align: start; }
 .btn.fac-rv-path:hover { background: none; }
 .btn.fac-rv-path:hover .fac-cg-path { text-decoration: underline; }
 .fac-rv-path .fac-cg-path { display: block; white-space: normal; overflow-wrap: anywhere; }

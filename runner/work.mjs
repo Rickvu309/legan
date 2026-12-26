@@ -4,7 +4,7 @@ import { basename, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { AGENTS, questionOf } from './agents.mjs'
 import { firstPart, lastPart } from './cut.mjs'
-import { newTests, rulesOf, touchedBy } from './facts.mjs'
+import { holds, namesOf, newTests, rulesOf, touchedBy } from './facts.mjs'
 import { trialMerges } from './fits.mjs'
 import { capture, runCheck } from './checks.mjs'
 import { branchOf, builtHere, fileReader, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
@@ -278,7 +278,8 @@ const SCRIPTS = /\b(?:npm|npx|pnpm|pnpx|yarn|bun|bunx)\b/
 
 function changedBy(command, files) {
   const scripts = SCRIPTS.test(command)
-  return files.map(({ path }) => path).filter(path => command.includes(path) || (scripts && basename(path) === 'package.json'))
+  const runs = name => command.includes(name) || holds(command, name) || (scripts && basename(name) === 'package.json')
+  return files.filter(file => namesOf(file).some(runs)).map(({ path, from }) => from ? `${path} (renamed from ${from})` : path)
 }
 
 const isShort = note => note.length <= MAX_NOTE
