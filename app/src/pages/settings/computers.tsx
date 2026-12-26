@@ -30,13 +30,17 @@ export function ComputerRows() {
   ))
 }
 
+export function ComputerState({ computer }: { computer: ComputerRecord }) {
+  const { tone, label } = computerMark(computer, useAccounts())
+  return <State tone={tone}>{label}</State>
+}
+
 function SeenRow({ computer, to }: { computer: ComputerRecord; to: string }) {
   const d = useDates()
-  const { tone, label } = computerMark(computer, useAccounts())
   const seen = computer.lastSeenAt ? `Last seen ${recentText(computer.lastSeenAt) ?? d.when(computer.lastSeenAt)}.` : 'Not connected yet.'
   return (
     <SettingsRow className="pc-row" data-part={`computer:${computer.id}`} to={to} label={computer.name} description={`${seen}${computer.pausedAt ? ' Paused for new work.' : isWindows(computer) ? ` ${ON_WINDOWS}.` : ''}`}>
-      <State tone={tone}>{label}</State><Go />
+      <ComputerState computer={computer} /><Go />
     </SettingsRow>
   )
 }
@@ -45,13 +49,12 @@ function ComputerRow({ computer, chosen, many, builds }: { computer: ComputerRec
   const d = useDates()
   const accounts = useStore(s => s.agentAccounts)
   const at = use(ComputersPlace)
-  const mark = computerMark(computer, useAccounts())
   const seen = recentText(computer.lastSeenAt) ?? d.when(computer.lastSeenAt)
   return (
     <SettingsRow className="pc-row" data-part={`computer:${computer.id}`} to={at.one(computer.id)} icon={<Icon name="computer" size={16} />}
       label={chosen && many ? <span className="pc-name"><span>{computer.name}</span><Badge size="sm">Default</Badge></span> : computer.name}
       description={computerLine(computer, { seen, builds, accounts })}>
-      <State tone={mark.tone}>{mark.label}</State><Go />
+      <ComputerState computer={computer} /><Go />
     </SettingsRow>
   )
 }
