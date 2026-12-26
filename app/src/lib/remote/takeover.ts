@@ -1,5 +1,6 @@
 import { LEFT_PREFIX, ASIDE, MOST_ASIDE, documentPlaces, readPlace } from './documents.ts'
 import { LEFT_MARK, ONE_WRITER, keysOf, whenAlone } from './device.ts'
+import { keptAt } from './doors.ts'
 import { TAKEN_PREFIX, VALID, readDraft, writeDraft } from './drafts.ts'
 import type { DraftStorage, DraftStore, Slice } from './drafts.ts'
 import { FORMAT, KEPT_PREFIX, SLICES, asideOf, isKept, isOwn, isUnread, putText } from './stored.ts'
@@ -91,10 +92,10 @@ type Frame = { opened: Promise<{ apart: boolean }>; isReady(): boolean; post(que
 
 const shared = new WeakMap<Document, Map<string, Frame>>()
 
-function loadKept(origin: string, document: Document, window: Window, gone: () => void): Frame {
+function loadKept(origin: string, isAgain: boolean, document: Document, window: Window, gone: () => void): Frame {
   const frame = document.createElement('iframe')
   frame.hidden = true
-  frame.src = `${origin}/kept`
+  frame.src = keptAt(origin, isAgain)
   const hears = new Set<Said>()
   let isReady = false
   let ready = (_said: { apart: boolean }) => {}
@@ -137,8 +138,8 @@ export function openKept(origin: string, { asker, document = globalThis.document
     frame.hears.add(hear)
     return frame.opened.then(({ apart }) => ({ frame, apart }))
   }
-  const load = () => {
-    const frame = loadKept(origin, document, window, () => { if (frames.get(origin) === frame) frames.delete(origin) })
+  const load = (isAgain = false) => {
+    const frame = loadKept(origin, isAgain, document, window, () => { if (frames.get(origin) === frame) frames.delete(origin) })
     if (!frames.has(origin)) frames.set(origin, frame)
     return join(frame)
   }
@@ -171,7 +172,7 @@ export function openKept(origin: string, { asker, document = globalThis.document
     mustAnswer() {
       if (isAgain || [...mine].some(frame => frame.isReady())) return
       isAgain = true
-      chosen = Promise.race([chosen, load()]).then(first => {
+      chosen = Promise.race([chosen, load(true)]).then(first => {
         for (const frame of mine) if (frame !== first.frame) leave(frame)
         return first
       })

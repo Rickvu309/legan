@@ -202,6 +202,7 @@ const EVERY_KIND = [
 ]
 const STATES = [undefined, 'on', 'split', 'back']
 const ALL = [SITE, TASK, FACTORY]
+const NAME_TAG = /<meta name="legan-kept" content="[0-9a-f]{16}">\n/
 const NAMES = new Map([[SITE, 'site'], [TASK, 'task'], [FACTORY, 'factory']])
 const nameOf = origin => new URL(origin).hostname.split('.')[0]
 const SESSIONS = ['none', 'live', 'dead']
@@ -319,7 +320,7 @@ test('split: every app page and the page that offers the apps say where each app
   const tag = `<meta name="legan-places" content="task=${TASK} factory=${FACTORY}">\n`
   for (const [page, body, others] of [[FACTORY + '/acme/factory', SHELL, `${SITE} ${TASK}`], [TASK + '/acme/issues', SHELL, SITE], [TASK + '/acme', SHELL, SITE], [SITE + '/acme', CHOOSE, `${TASK} ${FACTORY}`]]) {
     const res = await ask(page, { cookie: 'site-token', env: settings('split') })
-    assert.equal(await res.text(), body.replace('</head>', `<meta name="legan-other-address" content="${others}">\n${tag}</head>`), page)
+    assert.equal((await res.text()).replace(NAME_TAG, ''), body.replace('</head>', `<meta name="legan-other-address" content="${others}">\n${tag}</head>`), page)
     const framed = [...ALL.filter(origin => origin !== new URL(page).origin), ...CLOSED].join(' ')
     assert.equal(res.headers.get('content-security-policy'), `${APP_CSP}; frame-src 'self' ${framed}`, 'each page with a Log out asks every app first')
     assert.equal(res.headers.get('x-robots-tag'), 'noindex')
@@ -692,6 +693,99 @@ test('split: /kept answers our other addresses alone, and says where each app li
   }
 })
 
+const nameIn = html => /<meta name="legan-kept" content="([^"]*)">/.exec(html)?.[1]
+const nameAt = async (page, env) => nameIn(await (await ask(page, { cookie: 'site-token', env })).text())
+const keptFrom = (answer, change = {}) => ({ async fetch(input) {
+  return new URL(input instanceof Request ? input.url : input).pathname === '/assets/app/kept' ? answer() : ASSETS.fetch(input)
+}, ...change })
+const htmlOf = (text, headers = {}) => () => new Response(text, { headers: { 'content-type': 'text/html', ...headers } })
+const addressesIn = env => PRODUCTS.flatMap(product => [product.address, product.nextAddress, ...product.oldAddresses]).filter((origin, i, all) => origin && all.indexOf(origin) === i && addressOf(new URL(origin), env).linked)
+
+test('the copy of /kept is kept for an hour by its own name alone: every page that opens frames says the name, and it is the same at every address', async () => {
+  for (const list of [() => {}, officeOpens, readyList]) await withList(list, async () => {
+    for (const next of [undefined, 'on', 'back']) {
+      const env = settings('split', next && { NEXT_ADDRESS: next })
+      const name = await nameAt(SITE + '/acme?choose', env)
+      assert.match(name, /^[0-9a-f]{16}$/)
+      const main = addressOf(new URL(SITE), env).places.task
+      for (const page of [main + '/acme/issues', FACTORY + '/acme/factory']) assert.equal(await nameAt(page, env), name, page)
+      for (const origin of [SITE, ...addressesIn(env)]) {
+        const [plain, named] = [await ask(origin + '/kept', { env }), await ask(`${origin}/kept?v=${name}`, { env })]
+        assert.deepEqual([named.status, named.headers.get('cache-control'), plain.headers.get('cache-control')], [200, 'private, max-age=3600', 'no-store'], origin)
+        assert.equal(await named.text(), await plain.text())
+        const rest = res => [...res.headers].filter(([header]) => header !== 'cache-control')
+        assert.deepEqual(rest(named), rest(plain))
+        for (const wrong of ['', 'x', name.toUpperCase(), name.slice(1), name + '0', '0'.repeat(16)]) {
+          if (wrong !== name) assert.equal((await ask(`${origin}/kept?v=${wrong}`, { env })).headers.get('cache-control'), 'no-store', wrong)
+        }
+      }
+    }
+  })
+  for (const move of ['on', 'back']) {
+    const name = await nameAt((move === 'on' ? TASK : SITE) + '/acme/issues', settings(move))
+    for (const origin of [SITE, TASK]) assert.equal((await ask(`${origin}/kept?v=${name}`, { env: settings(move) })).headers.get('cache-control'), 'private, max-age=3600', move)
+  }
+  assert.equal(await nameAt(TASK + '/acme/issues', settings('off')), undefined)
+})
+
+test('the name of the copy is new whenever its page, a header or any address changes, and an old name gets the current page, never kept', async () => {
+  const page = SITE + '/acme?choose'
+  const split = settings('split')
+  const withFile = answer => ({ ...split, ASSETS: keptFrom(answer) })
+  const [first, router] = [await nameAt(page, split), products => (readyList(products), Object.assign(products.find(product => product.key === 'router'), { open: true, ready: undefined, icon: 'project' }))]
+  assert.equal(await nameAt(page, withFile(htmlOf(KEPT))), first)
+  assert.equal(await nameAt(page, withFile(htmlOf(KEPT, { 'cf-cache-status': 'HIT', etag: '"a"' }))), first, 'what the platform adds is no change')
+  const others = {
+    'the page': withFile(htmlOf(KEPT + '\n')),
+    'the script': withFile(htmlOf(KEPT.replace('kept.js', 'kept-page-2.js'))),
+    'a header': withFile(htmlOf(KEPT, { 'permissions-policy': 'camera=()' })),
+    'the state of the move': settings('on'),
+    'the next address': settings('split', { NEXT_ADDRESS: 'on' }),
+  }
+  const names = [first]
+  const changed = async (what, env) => {
+    const at = env.TASK_MOVE === 'on' ? TASK + '/acme/issues' : page
+    const name = await nameAt(at, env)
+    assert.ok(!names.includes(name), what)
+    names.push(name)
+    for (const origin of [SITE, FACTORY]) for (const old of names.slice(0, -1)) {
+      const [res, plain] = [await ask(`${origin}/kept?v=${old}`, { env }), await ask(origin + '/kept', { env })]
+      assert.deepEqual([res.headers.get('cache-control'), await res.text()], ['no-store', await plain.text()], what)
+    }
+  }
+  for (const [what, env] of Object.entries(others)) await changed(what, env)
+  for (const [what, list] of Object.entries({ 'two addresses are ready': readyList, 'one of them opens': router })) await withList(list, () => changed(what, split))
+  assert.equal(await nameAt(page, split), first, 'the same list again has the same name')
+  await withList(officeOpens, async () => assert.equal(await nameAt(page, split), names[5], 'the switch and the list that says the same give the same answers'))
+})
+
+test('a copy of /kept that is missing or broken is never kept, whatever is asked, and the page opens without a name', async () => {
+  const name = await nameAt(SITE + '/acme?choose', settings('split'))
+  const broken = { missing: () => new Response(NOT_FOUND, { status: 404, headers: { 'cache-control': 'public, max-age=3600' } }), 'a server error': () => new Response(KEPT, { status: 500 }), 'a part': () => new Response(KEPT, { status: 206 }), 'no answer': () => { throw new TypeError('assets') } }
+  for (const [what, answer] of Object.entries(broken)) {
+    const env = { ...settings('split'), ASSETS: keptFrom(answer) }
+    for (const page of [SITE + '/acme?choose', TASK + '/acme/issues', FACTORY + '/acme/factory']) {
+      const res = await ask(page, { cookie: 'site-token', env })
+      assert.deepEqual([res.status, nameIn(await res.text())], [200, undefined], `${page}, ${what}`)
+    }
+    if (what === 'no answer') continue
+    for (const path of ['/kept', `/kept?v=${name}`]) {
+      const res = await ask(SITE + path, { env })
+      assert.deepEqual([res.status, res.headers.get('cache-control')], [404, 'no-store'], what)
+    }
+  }
+  const off = await ask(`${SITE}/kept?v=${name}`, { env: settings('off') })
+  assert.deepEqual([off.status, off.headers.get('cache-control')], [404, 'no-store'])
+})
+
+test('no answer of /kept can be renewed without its text, because the list in it changes while its file stays', async () => {
+  const env = { ...settings('split'), ASSETS: keptFrom(htmlOf(KEPT, { etag: '"a"', 'last-modified': 'Thu, 01 Jan 2026 00:00:00 GMT' })) }
+  for (const path of ['/kept', `/kept?v=${await nameAt(SITE + '/acme?choose', env)}`]) {
+    const res = await ask(SITE + path, { env })
+    assert.deepEqual([res.status, res.headers.get('etag'), res.headers.get('last-modified')], [200, null, null])
+  }
+})
+
 test('an old page address goes to the same page at the new address at once, never stored, signed in or not, without asking the backend', async () => {
   for (const cookie of [undefined, 'site-token', 'dead']) {
     for (const method of ['GET', 'HEAD']) {
@@ -767,7 +861,9 @@ test('the app page names the other address and may frame it only where unsent te
     for (const path of ['/acme/inbox', '/app']) {
       const res = await ask(own + path, { env: settings(move) })
       const label = `${own}${path}, move ${move}`
-      assert.equal(await res.text(), other ? SHELL.replace('</head>', `<meta name="legan-other-address" content="${other}">\n</head>`) : SHELL, label)
+      const text = await res.text()
+      assert.equal(NAME_TAG.test(text), other !== null, label)
+      assert.equal(text.replace(NAME_TAG, ''), other ? SHELL.replace('</head>', `<meta name="legan-other-address" content="${other}">\n</head>`) : SHELL, label)
       assert.equal(res.headers.get('content-security-policy'), other ? `${APP_CSP}; frame-src 'self' ${other}` : APP_CSP, label)
       assert.match(res.headers.get('link'), /modulepreload/, label)
     }

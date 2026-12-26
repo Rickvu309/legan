@@ -207,7 +207,9 @@ A product that isn't the main app gets its own address in two releases, so that 
 | `"open": false, "ready": true` | Every page goes to the same page of Office | In Office |
 | `"open": true` | The product | At its address |
 
-A ready address answers `/api`, `/kept`, `/app/unsent`, `/version.json`, the install scripts and `/runner` itself. No page links to it. Office and the Factory ask it for unsent text one second after they start. That is one more request to the Worker for each ready address and page load.
+A ready address answers `/api`, `/kept`, `/app/unsent`, `/version.json`, the install scripts and `/runner` itself. No page links to it. Office and the Factory ask it for unsent text one second after they start. That is one more request to the Worker for each ready address, once an hour in each browser.
+
+A browser keeps its copy of `/kept` for an hour, under a name made from the page, its headers and the whole list of addresses. Every release or switch that changes one of them changes the name, so a page opened after it asks for the new copy. A page from before goes on with the old one. So an address that left the list can still be shown inside an older page of ours for up to an hour, plus the time that page stays open, whatever the switch says. Never give such an address or its domain to anyone else on the switch alone: keep it ours and on the Worker.
 
 1. Release the list with `"ready": true` and the domain in `site/wrangler.jsonc`: `node ci/ops.mjs deploy --dry-run`, then without `--dry-run`. The first deploy creates the domain and its certificate. It waits for the address like for the others, at most 10 minutes, then prints a note and goes on. So a green deploy doesn't prove that the address is up: step 2 does.
 2. Check with `node ci/ops.mjs status`. The line `Router, ready` must say that `router.legan.app` goes to `office.legan.app`, saves and never redirects `/api`. A computer that asked for the address too early can remember "not found" for 30 minutes.

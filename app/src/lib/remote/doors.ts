@@ -11,6 +11,13 @@ const listIn = (text: string): string[] => text.split(' ').filter(Boolean)
 const namedIn = (read: (name: string) => string): Addresses => ({ places: placesFrom(read('legan-places')) ?? {}, others: listIn(read('legan-other-address')), late: listIn(read('legan-late-address')) })
 export const tagged = () => namedIn(said)
 
+export function keptAt(origin: string, isAgain: boolean): string {
+  const { places, others, late } = tagged()
+  const name = said('legan-kept')
+  const isListed = [...Object.values(places), ...others, ...late].includes(origin)
+  return `${origin}/kept${!isAgain && isListed && /^[0-9a-f]{16}$/.test(name) ? `?v=${name}` : ''}`
+}
+
 export function doorsFrom(app: string, { places, others, late }: Addresses): Door[] {
   const doors = [
     ...Object.entries(places).map(([key, origin = '']): Door => ({ app: key, origin, ...(key === app && { here: app }) })),

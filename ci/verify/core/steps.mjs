@@ -28,7 +28,7 @@ export const GRAMMAR = [
   ['move open|ready|hide <product>', 'on such a stack, serve the site as a release does whose product list has that product open, ready or neither; the server and the built app stay as they are'],
   ['sign-in-here [email]', 'sign in again to that account, or to the last signed-in one, on the login page that is open, with the code from a new mail, stay where that leads and use the address of that page from now on'],
   ['session-expires', 'the browser loses its session at the address in use, as when it ran out; nothing else that it stores changes'],
-  ['kept-page held|answers', 'on a stack with two addresses, hold back every answer of /kept, or let it answer again, for text that comes along late'],
+  ['kept-page held|answers', 'on a stack with two addresses, forget the copies this browser holds and hold back every answer of /kept, or let it answer again, for text that comes along late'],
   ['mail-later [email]', 'let the limits on sign-in mail to that address, or to the signed-in one, pass, as an hour later'],
   [`signed-out ${AT}`, 'the browser holds no session for that address, and the server refuses the last one it held there'],
   [`asks-for-sign-in ${AT}`, 'the server answers 401 to that address, when this browser asks and with the last session it held there; a dead session cookie may still be in the browser, which signed-out does not allow'],

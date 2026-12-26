@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { readDrafts } from './drafts.ts'
 import { NAMES } from './owners.ts'
@@ -29,9 +30,12 @@ const LISTS: Record<string, List> = {
   'a third app is open and one is ready': { apps: { ...TWO, router: ROUTER }, old: [], ready: [BOT] },
 }
 
-function tagsAt(here: string, { apps, old, ready = [] }: List): Record<string, string> {
+const nameOf = (list: List) => createHash('sha256').update(JSON.stringify(list)).digest('hex').slice(0, 16)
+
+function tagsAt(here: string, list: List): Record<string, string> {
+  const { apps, old, ready = [] } = list
   const texts = [SITE, apps['task']!, ...old].filter(origin => origin !== here)
-  return { 'legan-places': Object.entries(apps).map(([key, origin]) => `${key}=${origin}`).join(' '), 'legan-other-address': texts.join(' '), 'legan-late-address': ready.join(' ') }
+  return { 'legan-places': Object.entries(apps).map(([key, origin]) => `${key}=${origin}`).join(' '), 'legan-other-address': texts.join(' '), 'legan-late-address': ready.join(' '), 'legan-kept': nameOf(list) }
 }
 
 async function open(browser: Browser, origin: string, list: List = { apps: FOUR, old: [] }): Promise<Page> {
@@ -480,4 +484,88 @@ for (const from of ['Task', 'the Factory', 'the choose page', 'the choose page, 
       assert.deepEqual([page.closed, page.leaving, browser.sessionsEnded, textsAt(browser, TASK)], [false, null, 0, { 'comment:ENG-7': 'And which colour' }])
     }
   }
+})
+
+const ROUTER_READY: List = { apps: { ...TWO, task: OFFICE }, old: [TASK], ready: [ROUTER] }
+const OPENED: List = { apps: { ...TWO, task: OFFICE, router: ROUTER }, old: [TASK] }
+const framesOf = (browser: Browser, origin: string) => browser.frames.filter(src => new URL(src).origin === origin).map(src => new URL(src).searchParams.get('v'))
+
+test('a tab asks for the copy its page names, a reload after a change asks for the new one, and nothing else is ever asked for by name', async () => {
+  const browser = new Browser()
+  const first = await open(browser, OFFICE, ROUTER_READY)
+  assert.deepEqual([...new Set(browser.frames)].sort(), [FACTORY, ROUTER, SITE, TASK].map(origin => `${origin}/kept?v=${nameOf(ROUTER_READY)}`).sort())
+  first.close()
+  browser.frames.length = 0
+  await open(browser, OFFICE, OPENED)
+  assert.ok(browser.frames.length)
+  assert.deepEqual([...new Set(browser.frames.map(src => new URL(src).searchParams.get('v')))], [nameOf(OPENED)])
+})
+
+for (const strange of ['', 'old', 'ABCDEF0123456789', '0123456789abcdef0', '0123456789abcde&x=1', '"><script>']) test(`with ${strange ? `the strange name ${strange}` : 'no name'} in the page every frame asks for the current page`, async () => {
+  const browser = new Browser()
+  browser.tags = { ...tagsAt(OFFICE, ROUTER_READY), 'legan-kept': strange }
+  await browser.open(OFFICE)
+  await browser.clock.run(4000)
+  const hub = await browser.openHub(SITE)
+  await browser.clock.run(1000)
+  assert.ok(hub.started)
+  assert.ok(browser.frames.length >= 4)
+  assert.deepEqual(browser.frames.filter(src => !src.endsWith('/kept')), [])
+})
+
+for (const from of ['an app', 'the choose page']) test(`the frame a logout from ${from} opens at a new address gets the current page, also when an older copy lies there`, async () => {
+  const browser = new Browser()
+  const before: List = { apps: { ...TWO, task: OFFICE }, old: [TASK] }
+  browser.tags = tagsAt(from === 'an app' ? OFFICE : SITE, before)
+  const page = from === 'an app' ? await browser.open(OFFICE) : await browser.openHub(SITE)
+  await browser.clock.run(4000)
+  browser.copiesOfKept.set(`${ROUTER}/kept?v=${nameOf(before)}`, { code: '', tags: {} })
+  browser.tags = tagsAt(page.origin, OPENED)
+  put(browser, ROUTER, { 'session:router': 'Unsent' })
+  const router = await open(browser, ROUTER, OPENED)
+  browser.tags = tagsAt(page.origin, OPENED)
+  void page.logOut()
+  await browser.clock.run(3000)
+  assert.deepEqual([...new Set(framesOf(browser, ROUTER))], [null])
+  assert.deepEqual(named(page), ['session:router Router'])
+  page.lose()
+  await browser.clock.run(4000)
+  assert.deepEqual([router.path?.split('?')[0], browser.left(ROUTER)], ['/login', []])
+})
+
+for (const isKept of [true, false]) test(`a frame that opens long after its page is as old as the page ${isKept ? 'when the browser still has the copy' : 'at most, and current when the browser has no copy'}, and a logout there still names and clears the text`, async () => {
+  const browser = new Browser()
+  if (isKept) (await open(browser, OFFICE, ROUTER_READY)).close()
+  browser.tags = tagsAt(OFFICE, ROUTER_READY)
+  const page = await browser.open(OFFICE)
+  browser.tags = tagsAt(OFFICE, OPENED)
+  await browser.clock.run(60_000)
+  const asked = framesOf(browser, ROUTER)
+  assert.equal(asked.at(-1), nameOf(ROUTER_READY))
+  assert.equal(browser.copiesOfKept.has(`${ROUTER}/kept?v=${nameOf(ROUTER_READY)}`), isKept)
+  put(browser, ROUTER, { 'session:router': 'Unsent' })
+  const router = await open(browser, ROUTER, OPENED)
+  browser.tags = tagsAt(OFFICE, OPENED)
+  void page.logOut()
+  await browser.clock.run(3000)
+  assert.deepEqual([page.leaving?.state, named(page)?.map(line => line.split(' ')[0])], ['asking', ['session:router']])
+  page.lose()
+  await browser.clock.run(4000)
+  assert.deepEqual([page.path, router.path?.split('?')[0], browser.left(ROUTER)], ['/logout', '/login', []])
+})
+
+test('a copy that never answers is not asked again by the logout: it opens the current page there', async () => {
+  const browser = new Browser()
+  browser.copiesOfKept.set(`${FACTORY}/kept?v=${nameOf(OPENED)}`, { code: '', tags: {} })
+  const page = await open(browser, OFFICE, OPENED)
+  put(browser, FACTORY, { 'factory:p': 'Unsent' })
+  const factory = await open(browser, FACTORY, OPENED)
+  browser.tags = tagsAt(OFFICE, OPENED)
+  void page.logOut()
+  await browser.clock.run(3000)
+  assert.deepEqual(framesOf(browser, FACTORY).slice(-1), [null])
+  assert.deepEqual(named(page), ['factory:p the Factory'])
+  page.lose()
+  await browser.clock.run(4000)
+  assert.deepEqual([factory.path?.split('?')[0], browser.left(FACTORY)], ['/login', []])
 })

@@ -31,10 +31,15 @@ function addressesFrom(env) {
     return { key: product.key, home: product.home, origin: here(origin), old: old.map(here), ahead: ahead.map(here), ready: isRest(product) ? ready : [], pages: product.pages }
   })
   const closed = PRODUCTS.filter(product => !product.open && !isReady(product)).map(product => here(product.address))
-  return { site, apps, ready, closed, main: apps.find(isRest) }
+  return { site, apps, ready, closed, all: [site, ...apps.map(app => app.origin), ...apps.flatMap(app => app.old), ...ready], main: apps.find(isRest) }
 }
 
 export const mainOrigin = env => addressesFrom(env)?.main.origin ?? null
+
+export function everyAddress(env) {
+  const known = addressesFrom(env)
+  return known ? [...known.all, ...known.apps.flatMap(app => app.ahead)].map(origin => addressOf(new URL(origin), env)) : []
+}
 
 export const notOpenYet = env => addressesFrom(env)?.closed ?? []
 
@@ -42,8 +47,7 @@ export function addressOf(url, env) {
   const known = addressesFrom(env)
   const alone = { hub: null, app: null, home: '', places: null }
   if (!known) return { serves: 'site', other: null, others: [], linked: false, textAt: null, lateAt: null, end: url.origin, ...alone }
-  const { site, apps, ready, main } = known
-  const all = [site, ...apps.map(app => app.origin), ...apps.flatMap(app => app.old), ...ready]
+  const { site, apps, ready, all, main } = known
   const own = [...all, ...apps.flatMap(app => app.ahead)].find(origin => url.host === new URL(origin).host)
   const app = apps.find(one => one.origin === own)
   const left = apps.find(one => [...one.old, ...one.ahead, ...one.ready].includes(own))
