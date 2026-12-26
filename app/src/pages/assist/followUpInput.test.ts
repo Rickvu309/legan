@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { followUpInput } from './followUpInput.ts'
+import { followUpInput, quotedFrom, withReplyAdded } from './followUpInput.ts'
 
 type FollowUp = Parameters<typeof followUpInput>[0]
 
@@ -26,4 +26,23 @@ test('a follow-up with nothing added sends neither field', () => {
 test('a follow-up that starts a ready-made tool names it with its template', () => {
   const input = followUpInput({ session, run, requestId: 'req-3', documentId: null, message: 'Proposal', machineId: 'mach-1', tool: { id: 'proposal', template: 'lease' } })
   assert.deepEqual(input.tool, { id: 'proposal', template: 'lease' })
+})
+
+test('quoted words travel with the run that wrote them, or with the document they stand in', () => {
+  const sent = (quote: FollowUp['quote']) => followUpInput({ session, run, requestId: 'req-4', documentId: null, message: 'Shorter', quote, machineId: 'mach-1' }).quote
+  assert.deepEqual(sent({ runId: 'run_1' }), { run: 'run_1' })
+  assert.deepEqual(sent({ documentId: 'doc-1' }), { document: 'doc-1' })
+  for (const quote of [null, undefined, {}]) {
+    assert.equal(sent(quote), undefined)
+    assert.deepEqual(quotedFrom(quote), {})
+  }
+})
+
+test('a quoted reply added to a first message keeps both quotes with their own words between them', () => {
+  const first = { requestId: 'req-5', message: '> **Prices**\n> Rice costs more.\n\nMake this shorter', quote: { document: 'doc-1' } }
+  const both = withReplyAdded(first, { text: 'And this one', quote: { label: 'Which month?', text: 'Which month?\nMay or June?', runId: 'run_1' } }, 'req-6')
+  assert.equal(both.message, '> **Prices**\n> Rice costs more.\n\nMake this shorter\n\n> **Which month?**\n> Which month?\n> May or June?\n\nAnd this one')
+  assert.equal(both.requestId, 'req-6')
+  const plain = withReplyAdded({ requestId: 'req-7', message: 'Count the pages' }, { text: 'And this one', quote: { label: 'Prices', text: 'Rice costs more.', documentId: 'doc-1' } }, 'req-8')
+  assert.deepEqual([plain.message, (plain as FollowUp['quote'] & { quote?: object }).quote], ['> **Prices**\n> Rice costs more.\n\nCount the pages\n\nAnd this one', { document: 'doc-1' }])
 })
