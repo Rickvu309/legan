@@ -6,6 +6,7 @@ import type { Data } from './records.ts'
 import { isData } from './records.ts'
 import { joined } from './stored.ts'
 import { openKept } from './takeover.ts'
+import type { Kept } from './takeover.ts'
 import { createTabs } from './tabs.ts'
 import type { TabChannel, TabLocks, Tabs } from './tabs.ts'
 
@@ -71,8 +72,8 @@ function locksThere(ask: Asks) {
 
 export function nextDoor({ app, here, origin, account, tab, session, named, took, old = false, open = openKept, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) }: NextDoorOptions) {
   const channel: TabChannel = { postMessage: message => void ask({ type: 'tell', message }).catch(() => {}), onmessage: null, close() {} }
-  let frame: ReturnType<typeof openKept> | null = null
-  const kept = () => (frame ??= open(origin, { say: ({ type, lock, message }) => (type === 'heard' ? channel.onmessage?.({ data: message } as MessageEvent) : door.hear(type, lock)) }))
+  let frame: Kept | null = null
+  const kept = () => (frame ??= open(origin, { asker: 'leaving', say: ({ type, lock, message }) => (type === 'heard' ? channel.onmessage?.({ data: message } as MessageEvent) : door.hear(type, lock)) }))
   const ask: Asks = question => kept().ask({ ...question, account })
   const door = locksThere(ask)
   const nothing = () => {}
@@ -132,6 +133,7 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
     },
     async begin() {
       answered = unread = behind = false
+      kept().mustAnswer()
       there = !!(await inTime(ask({ type: 'visit', tab })))
       if (there) await Promise.all([tabs.begin(), look()])
       else if (old) await look('list')

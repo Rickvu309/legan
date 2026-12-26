@@ -1,6 +1,7 @@
 import type { AccountId, Platform } from '../../../platform/index.ts'
 import type { BotHandle } from '../../bot/index.ts'
 import { telegramRef } from '../refs.ts'
+import { recordOnce } from '../store.ts'
 import type { Bots } from './bots.ts'
 import { TelegramError } from './telegram-api.ts'
 import { cannotUse, type Unsupported } from './telegram.ts'
@@ -35,7 +36,7 @@ export function answerInChat(platform: Platform, bots: Bots, conversation: BotHa
     const linked = bot.chatId === chatId
     const text = textOf(message.payload)
     const repliesTo = replyTo ? [telegramRef(botId, chatId, replyTo)] : []
-    if (linked) await conversation.record(platform.db, accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text, content: { files: [] }, ownOnly: true, repliesTo, at: platform.clock.now() })
+    if (linked && !(await recordOnce(platform, conversation, accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text, content: { files: [] }, ownOnly: true, repliesTo, at: platform.clock.now() }))) return
     try {
       const messageId = await bot.api.sendMessage(chatId, text, replyTo ?? null)
       if (linked) await conversation.sent(platform.db, accountId, key, telegramRef(botId, chatId, messageId))

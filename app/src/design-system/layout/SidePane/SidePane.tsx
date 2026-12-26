@@ -163,7 +163,7 @@ export function PaneSection({ label, icon, count, defaultOpen = true, action, ch
     <section ref={section} className="pane-section">
       <div ref={head} className="pane-section-head">
         <h3>
-          <Tooltip label={cut ? label : ''}>
+          <Tooltip whileExpanded label={cut ? label : ''}>
             <button type="button" aria-expanded={open} aria-controls={listId} onClick={toggle}>
               <span className="pane-section-name">
                 {icon && <Icon name={icon} size={14} />}

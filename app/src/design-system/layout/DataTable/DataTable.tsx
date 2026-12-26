@@ -1,7 +1,9 @@
-import type { ComponentPropsWithRef, CSSProperties, ElementType, KeyboardEvent, MouseEvent, ReactNode } from 'react'
+import { useRef, type ComponentPropsWithRef, type CSSProperties, type ElementType, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { isSurfaceClick } from '../../foundations/interaction.ts'
 import { Icon } from '../../icons/Icon.tsx'
 import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
+import { isCut, isPlainText } from '../../hooks/useCut.ts'
+import { Tooltip } from '../../overlays/Tooltip/Tooltip.tsx'
 import { ContextMenu } from '../../overlays/ContextMenu/ContextMenu.tsx'
 import type { MenuItem } from '../../overlays/Menu/Menu.tsx'
 import { GroupHead, type GroupHeadProps } from '../List/GroupHead.tsx'
@@ -90,6 +92,21 @@ export function ColumnHeader({ as: Tag = 'th', columnKey, sort, onSort, children
   )
 }
 
+interface CellTextProps {
+  children: ReactNode
+}
+
+function CellText({ children }: CellTextProps) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const tip = () => {
+    const cell = ref.current?.closest('td')
+    return cell && isCut(cell, ref.current!) ? children : ''
+  }
+  return <Tooltip label={tip} align="start"><span ref={ref}>{children}</span></Tooltip>
+}
+
+const cellOf = (value: ReactNode) => isPlainText(value) ? <CellText>{value}</CellText> : value
+
 export function DataTable<T extends object>({
   label, columns, rows = [], groups, rowKey = 'id', sort, onSort, onRowClick, rowActions,
   selectedIds, empty = 'No results', className = '', minWidth, stackOnNarrow = false, showActions = false,
@@ -117,7 +134,7 @@ export function DataTable<T extends object>({
     }
     const cells = (openMenu?: (event: MouseEvent<HTMLButtonElement>) => void, open?: boolean) => columns.map((c, index) => (
       <td key={c.key} data-label={stackOnNarrow && typeof c.label === 'string' ? c.label : undefined} className={'dtable-td' + (c.align === 'right' ? ' right' : '')}>
-        {c.render ? c.render(row, i) : (row as Record<string, ReactNode>)[c.key]}
+        {cellOf(c.render ? c.render(row, i) : (row as Record<string, ReactNode>)[c.key])}
         {openMenu && index === columns.length - 1 && (
           <IconButton className="dtable-more" size="sm" icon="more" label={'More for ' + ((row as { name?: string }).name || key)}
             aria-haspopup="menu" aria-expanded={open} onClick={openMenu} />
