@@ -398,7 +398,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
   const screen: StepProps = {
     email: {
       signup, switchHref: (signup ? '/login' : '/signup') + search,
-      lastMethod: signup ? null : lastMethod, onForget: () => remember(null),
+      lastMethod: signup ? null : lastMethod, onForget: () => { remember(null); refocus({}) },
       email: state.email, notice, product: productAt(env.location()), error: state.emailError, busy: state.emailBusy, focus: state.focus,
       onEmailChange: (email: string) => set({ email, emailError: '' }),
       onSubmit: submitEmail,

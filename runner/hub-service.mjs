@@ -250,7 +250,9 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
 
   async function canTurnOff() {
     if (mac || written() === null || await owner() === 'another' || await systemctl('show-environment')) return
-    throw new Error(`The hub runs as a service of systemd, and this terminal can’t reach it, so nothing was changed. Run this, then try again: export XDG_RUNTIME_DIR=/run/user/${uid}\nIf this computer has no systemd any more, delete ${manager.file} and try again.`)
+    const why = 'The hub runs as a service of systemd, and this terminal can’t reach it'
+    const then = `Run this, then try again: export XDG_RUNTIME_DIR=/run/user/${uid}\nIf this computer has no systemd any more, delete ${manager.file} and try again.`
+    throw Object.assign(new Error(`${why}, so nothing was changed. ${then}`), { kept: `${why}. ${then}` })
   }
 
   async function canTurnOn() {
@@ -262,7 +264,10 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
     const ours = await owner() === 'this'
     if (ours) await manager.stop()
     const stuck = await endEarlier([store.loop(), ...store.leftBehind()].filter(Boolean), endMs, killMs)
-    if (stuck) throw new Error(`The hub that runs on this computer can’t be ended (process ${stuck.pid}). Restart this computer, then try again.`)
+    if (stuck) {
+      const why = `The hub that runs on this computer can’t be ended (process ${stuck.pid}). Restart this computer, then try again.`
+      throw Object.assign(new Error(why), { kept: why })
+    }
     if (ours && !keep) await manager.forget()
   }
 
@@ -307,10 +312,11 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
   }
 }
 
-export async function removeHub(home, options) {
+export async function removeHub(home, { signal, ...options } = {}) {
   const store = hubStore(home)
   const had = store.exists()
   await hubServiceOf(home, store, options).remove()
+  signal?.throwIfAborted()
   removeFiles(home.home, /^(?:hub\.log(?:\.1)?|hub-use\.json(?:\.\d+\.tmp)?)$/)
   store.remove()
   return had
