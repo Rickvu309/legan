@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readDrafts } from './drafts.ts'
 import type { DraftStorage } from './drafts.ts'
-import { itemsOf } from './nextDoor.ts'
+import { itemsOf } from './onDevice.ts'
 import { Browser } from './testing/browser.test.ts'
 import type { Page } from './testing/browser.test.ts'
 

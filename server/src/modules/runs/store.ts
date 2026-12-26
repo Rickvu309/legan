@@ -795,7 +795,7 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
     }
     case 'done': {
       Object.assign(row, { result_text: str(event['text'], 200_000) ?? '', result_files: listed(event['files']), unchecked: event['unchecked'] === true, cost_usd: num(event['costUsd']), duration_ms: num(event['durationMs']) })
-      const result = row.work && workResult(row.work, event, id => files.has(id))
+      const result = row.work && workResult(row.work, event, id => files.has(id), now)
       if (result && !('tested' in result)) Object.assign(row, 'evidence' in result ? { evidence: result.evidence, said: row.work && saidBy(row.work, event) } : 'checked' in result ? { checked: result.checked } : { pull_request: result.pullRequest })
       return end('done')
     }
@@ -829,9 +829,9 @@ function withChoices(event: IncomingEvent): IncomingEvent {
   return { ...event, text, ...(listed.length > 1 && { choices: listed }) }
 }
 
-function readable(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>): IncomingEvent {
+function readable(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, now: Date): IncomingEvent {
   const isUploaded = (id: string) => files.has(id)
-  const unreadable = (row.work && event.type === 'done' && !workResult(row.work, event, isUploaded))
+  const unreadable = (row.work && event.type === 'done' && !workResult(row.work, event, isUploaded, now))
     || (event.type === 'testPlan' && !(row.work && plannedBy(row.work, row.tests, event)))
     || (event.type === 'testResult' && !ranBy(row.tests, event, isUploaded))
   const cost = num(event['costUsd']) !== null && { costUsd: event['costUsd'] }
@@ -1047,6 +1047,7 @@ export type Store = {
   turnWaits(accountId: AccountId): Promise<TurnWait | null>
   queueTurn(accountId: AccountId, turn: string): Promise<TurnWait | null>
   stopTurn(accountId: AccountId, turn: string): Promise<void>
+  workingTurns(accountId?: AccountId): Promise<Array<{ accountId: AccountId; turn: string }>>
   turnRun(accountId: AccountId, turn: string): Promise<RunId | null>
   onPoll(poll: PollRequest): Promise<RunnerCommand[]>
   report(machine: Machine, runId: RunId, leaseToken: string, events: IncomingEvent[]): Promise<{ stop?: true }>
@@ -1084,11 +1085,10 @@ async function saidBefore(tx: Tx, accountId: AccountId, input: QueueInput, witho
     if (!a.body?.trim() || a.signal) return []
     if (a.type === 'prompt') return [{ from: 'person', text: a.body, ...(a.quoted && { quoted: a.quoted }) }]
     if (a.runId && without.includes(a.runId)) return []
-    if (a.type === 'response' && a.runId && questions.has(a.runId)) {
-      const text = lastPart(a.body, MESSAGE_CHARS)
-      return [{ from: 'legan', text, ...(clean && !clean.has(a.runId) && { quoted: [[0, text.length]] }) }]
-    }
-    return a.type === 'response' || a.type === 'elicitation' ? [{ from: 'legan', text: a.body }] : []
+    const asks = a.type === 'elicitation'
+    if (!asks && a.type !== 'response') return []
+    const text = !asks && a.runId && questions.has(a.runId) ? lastPart(a.body, MESSAGE_CHARS) : a.body
+    return [{ from: 'legan', text, asks, ...(clean && !(a.runId && clean.has(a.runId)) && { quoted: [[0, text.length]] }) }]
   })
   const { quoted, answer } = input.quoted ? { quoted: input.quoted, answer: input.answer ?? undefined } : (activities[asked] ?? {})
   return { earlier, ...(quoted && { quoted }), ...(answer && { answer }) }
@@ -1793,7 +1793,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         files: (session && !input.retry ? explicit : inputs).map(f => f.path),
         earlierFiles: session ? [] : (await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: null, inputs, without })).map(f => f.path),
         message: input.message,
-        ...(held.mode === 'outside' && { quoted: said.quoted ?? [], answer: said.answer ?? null, outside: outsideIds }),
+        ...(outsideRules.on && { quoted: said.quoted ?? [], answer: said.answer ?? null }),
+        ...(held.mode === 'outside' && { outside: outsideIds }),
         resuming: session !== null,
         retry: input.retry,
         instructions,
@@ -2045,6 +2046,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and request_id = $2 and turn is not null for update`, [accountId, turn])
       if (row && LIVE.includes(row.state)) await stopRow(tx, row)
     })
+  }
+
+  async function workingTurns(accountId?: AccountId): Promise<Array<{ accountId: AccountId; turn: string }>> {
+    const { rows } = await db.query<{ accountId: AccountId; turn: string }>(`select account_id as "accountId", turn from runs_runs where turn is not null and state in ('queued', 'running') and ($1::text is null or account_id = $1)`, [accountId ?? null])
+    return rows
   }
 
   async function turnRun(accountId: AccountId, turn: string): Promise<RunId | null> {
@@ -2421,7 +2427,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       for (const given of heard) {
         if (closed) break
         if (ended) throw new HttpError(422, 'events_after_end', 'A batch may not carry events after the run ended.')
-        const event = readable(row, given, files)
+        const event = readable(row, given, files, now)
         fresh.push(event)
         const outcome = apply(row, event, files, now, aside)
         ended = outcome.ended
@@ -2903,6 +2909,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     turnWaits: async accountId => (await placeTurn(accountId)).waits,
     queueTurn,
     stopTurn,
+    workingTurns,
     turnRun,
     onPoll,
     report,

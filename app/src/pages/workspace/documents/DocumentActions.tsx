@@ -1,5 +1,5 @@
 import { useState, type ComponentProps } from 'react'
-import type { Block, Doc, DocAccess, DocReminder, Team } from '../../../../../shared/index.ts'
+import type { Block, Doc, DocReminder, Team } from '../../../../../shared/index.ts'
 import { Avatar, Button, Dialog, Input, Menu, copyWithToast, openDialog, registerIcons, toast, useHotkey } from '../../../design-system/index.ts'
 import { pageLink } from '../../../lib/pageLink.ts'
 import { navigate } from '../../../lib/router.ts'
@@ -11,9 +11,11 @@ import { firstRevision, timeNow, todayShort } from './documentDates.ts'
 import { deleteDocument } from './Doc.tsx'
 import { canShowHistory } from './DocumentSurface.tsx'
 import { openShareDialog } from './DocShare.tsx'
+import { passDocument } from './documentAccess.ts'
 import { duplicateDeck, isDeck, issuesBehind } from './deckModel.ts'
 import { toggleDocumentPin, toggleHomePin, toggleTeamPin } from './DocumentPins.tsx'
-import { canEditDocument, canLinkFromHome, documentLocationChange, documentTeam } from './documentState.ts'
+import { canEditDocument, canLinkFromHome, documentLocationChange, documentTeam, toPrivate } from './documentState.ts'
+import type { LocationChange } from './documentState.ts'
 import { available } from '../../../lib/available.ts'
 import { actions } from '../../../shell/actions.ts'
 import { workOf } from './documentMadeBy.ts'
@@ -28,9 +30,9 @@ type Place =
 
 type Places = Pick<AppState, 'projects' | 'teams' | 'workspace'>
 
-type Movable = Pick<Doc, 'project' | 'team' | 'visibility' | 'draft' | 'access'> & { id: string | null }
+type Movable = Pick<Doc, 'project' | 'team' | 'visibility' | 'draft'> & { id: string | null }
 
-type Mover = (changes: Partial<Doc>) => void
+type Mover = (changes: LocationChange) => void
 
 type Skip = 'team' | 'documents'
 
@@ -98,13 +100,9 @@ export function duplicateDocument(id: string): ReturnType<typeof toast> | void {
   toast('Document duplicated', { action: 'Open', onAction: () => navigate('/document/' + nid) })
 }
 
-export function setDocumentOwner(doc: Pick<Doc, 'id' | 'owner' | 'access'>, person: string) {
-  if (doc.owner === person) return
-  const access = (doc.access || [{ person: doc.owner, role: 'Owner' }])
-    .filter(entry => entry.person !== person)
-    .map((entry): DocAccess => entry.role === 'Owner' ? { ...entry, role: 'Can edit' } : entry)
-  patch('documents', doc.id, { owner: person, access: [{ person, role: 'Owner' }, ...access] })
-  toast('Owner changed to ' + (getState().people.find(p => p.id === person)?.name || 'someone else'))
+export function setDocumentOwner(id: string, person: string) {
+  if (!passDocument(id, person)) return
+  toast('Owner changed to ' + (getState().people.find(p => p.id === person)?.name || 'someone else'), { replaceKey: 'document-owner' })
 }
 
 export function documentPlace(doc: Pick<Doc, 'project' | 'team' | 'visibility' | 'draft'>, { projects, teams, workspace }: Places): Place {
@@ -122,7 +120,7 @@ export function moveItems(doc: Movable, place: Mover = changes => patch('documen
   const team = documentTeam(doc, projects)
   return [
     { id: 'private', label: 'Private documents', icon: 'shield', checked: where === 'private', searchText: 'Private documents only visible to you',
-      onSelect: () => place({ team: undefined, project: undefined, visibility: 'Restricted', draft: !doc.access }) },
+      onSelect: () => place(toPrivate) },
     { id: 'workspace', label: workspace.name, icon: 'building', checked: where === 'workspace',
       onSelect: () => place({ team: undefined, project: undefined, visibility: 'Workspace', draft: false }) },
     { header: 'Teams' },
@@ -134,11 +132,11 @@ export function moveItems(doc: Movable, place: Mover = changes => patch('documen
   ]
 }
 
-function ownerItems(doc: Pick<Doc, 'id' | 'owner' | 'access'>): MenuItem[] {
+function ownerItems(doc: Pick<Doc, 'id' | 'owner'>): MenuItem[] {
   const { people } = getState()
   return [
     { header: 'Owner' },
-    ...people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: doc.owner === p.id, onSelect: () => setDocumentOwner(doc, p.id) })),
+    ...people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: doc.owner === p.id, onSelect: () => setDocumentOwner(doc.id, p.id) })),
   ]
 }
 

@@ -7,7 +7,7 @@ import { createInterface } from 'node:readline'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
-import { CODEX_SYSTEM, closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, namedEnv, openNames, secretFiles, toolFolders } from './reach.mjs'
+import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, secretFiles, toolFolders } from './reach.mjs'
 import { NAMES_OF_A_SOURCE } from './source.mjs'
 import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
@@ -167,7 +167,7 @@ export function buildProblem({ agent, version, commands }) {
 
 const NO_SITES = ['WebFetch(domain:*)']
 
-function claudeSettings(commands, reads, alsoDeny, names, source) {
+function claudeSettings(commands, reads, alsoDeny, names, source, folder) {
   return {
     disableAllHooks: true,
     permissions: inFolder([], [...NO_SITES, ...alsoDeny]),
@@ -175,7 +175,7 @@ function claudeSettings(commands, reads, alsoDeny, names, source) {
       sandbox: {
         enabled: true, failIfUnavailable: true, autoAllowBashIfSandboxed: true, allowUnsandboxedCommands: false,
         enableWeakerNestedSandbox: false, enableWeakerNetworkIsolation: false, allowNestedUserNamespaces: false, allowAppleEvents: false,
-        filesystem: { disabled: false, allowRead: reads },
+        filesystem: { disabled: false, denyRead: leganHomes(), allowRead: [...new Set([...reads, folder])] },
         credentials: {
           preset: 'standard',
           files: secretFiles().map(path => ({ path, mode: 'deny' })),
@@ -190,8 +190,7 @@ function claudeSettings(commands, reads, alsoDeny, names, source) {
 const toml = value => typeof value === 'string' ? JSON.stringify(value) : `{${Object.entries(value).map(([key, inner]) => `${JSON.stringify(key)}=${toml(inner)}`).join(',')}}`
 
 function codexProfile(name, reads, own) {
-  const system = CODEX_SYSTEM.filter(path => existsSync(path))
-  const files = { ':minimal': 'read', ...Object.fromEntries([...system, ...reads].map(path => [path, 'read'])), ...own, ...Object.fromEntries(closedToCodex(reads).map(path => [path, 'deny'])) }
+  const files = { ':minimal': 'read', ...Object.fromEntries([...openedToCodex(), ...reads].map(path => [path, 'read'])), ...own, ...Object.fromEntries(closedToCodex(reads).map(path => [path, 'deny'])) }
   return settings([`default_permissions="${name}"`, `permissions.${name}.filesystem=${toml(files)}`, `permissions.${name}.network.enabled=false`])
 }
 
@@ -223,7 +222,7 @@ export function buildArgs({ agent, model, commands = false, reads = [], alsoDeny
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--permission-mode', 'acceptEdits', '--no-session-persistence',
     '--tools', [...EDIT_TOOLS, ...(commands ? ['Bash'] : [])].join(','), '--strict-mcp-config', ...WITHOUT_OWN_SETTINGS,
-    '--settings', settingsOf(claudeSettings(commands, reads, alsoDeny, open, source), source), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS + (packages ? withPackages(packages) : '') : WITHOUT_COMMANDS),
+    '--settings', settingsOf(claudeSettings(commands, reads, alsoDeny, open, source, folder), source), '--append-system-prompt', REPOSITORY_RULES + (commands ? WITH_COMMANDS + (packages ? withPackages(packages) : '') : WITHOUT_COMMANDS),
     '--model', model ?? AGENTS.claude.defaultModel,
   ]
 }
@@ -288,6 +287,8 @@ export function agentFolderProblem(agent, command = agent) {
   if (process.platform === 'win32') return null
   const found = folderProblem(agent)
   if (found) return found
+  const place = agent === 'codex' && leganInCodexPlace()
+  if (place) return { problem: 'codex_folder', error: `Legan's own folder on this computer is in ${place}, and Codex can always read that. Legan can't close it to Codex, so it starts no work with Codex here. Use Claude Code, or give Legan a folder outside ${place}: set LEGAN_HOME to it, then run a fresh command from Add computer in Legan (Router) in the same terminal. After that, remove the old computer in Legan (Router).` }
   const args = buildArgs({ agent, commands: true, folder: homedir(), reads: agent === 'codex' ? [...toolFolders(), ...installOf(command)] : toolFolders() })
   if (args.every(arg => Buffer.byteLength(arg) <= MOST_BYTES)) return null
   const [name, owner] = holdingWork(agent)

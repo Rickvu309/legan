@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fileNote, fileSubtitle, formatSize, previewText } from '../../lib/files/files.ts'
+import { fileNote, fileSubtitle, formatSize } from './files.ts'
+import { previewText } from './preview.ts'
 
 type Row = Parameters<typeof fileSubtitle>[0] & { name?: string }
 
