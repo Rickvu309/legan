@@ -739,6 +739,21 @@ test('the file a person downloads names its project, and the file handed to a re
   assert.doesNotMatch(handed, /Chim Ưng/)
 })
 
+test('the titles of linked issues do not change the language of a memo, so the file has the labels of the page', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const links = Array.from({ length: 6 }, (_, i) => ({ type: 'issue', id: `x${i}`, ref: `OPS-${i}` }))
+  await s.sync(browser, [
+    ...links.map(({ ref }) => ({ mutationId: ref, collection: 'issues', id: ref, op: 'put', data: { title: 'Gia hạn hợp đồng thuê văn phòng trước cuối tháng' } })),
+    { mutationId: 't-1', collection: 'documentTemplates', id: 'consulting-memo', op: 'put', data: { name: 'Client memo', layout: 'consulting-memo' } },
+  ])
+  await s.newDocument(browser, 'doc-1', { title: 'Open points', template: 'consulting-memo', body: [p('x', 'Please read these before we meet.'), ...links] })
+  const file = await everyPart(new Uint8Array(await (await s.call(browser, 'GET', '/api/documents/doc-1/export')).arrayBuffer()))
+  assert.match(file, />MEMO<[\s\S]*>To:<[\s\S]*Gia hạn hợp đồng/)
+  assert.match(file, /<w:lang w:val="en-US"/)
+  assert.doesNotMatch(file, /GHI NHỚ/)
+})
+
 const dated = (at: unknown) => `D:${new Date(String(at)).toISOString().replace(/\D/g, '').slice(0, 14)}Z`
 const pdfText = async (bytes: Uint8Array) => (await readPdf(bytes)).text
 

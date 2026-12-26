@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { faults } from './pr-body.mjs'
 import { blockOf, lineOf, replaceSection, shownPair } from './proof/body.mjs'
 import { AREAS, busyBoxes, compare, decode, describeDifference, encode, groupAreas } from './proof/png.mjs'
-import { areaBox, calloutsOf, capture, cardOf, controlsOf, markAll, markable, markedName, playStill, storyIds } from './proof/shoot.mjs'
+import { areaBox, calloutsOf, capture, cardOf, controlsOf, markAll, markable, markedName, playStill, reusableStorybook, storyIds } from './proof/shoot.mjs'
+import { restoreStorybook } from './proof/restore.mjs'
 import { SHEET, arrow, cropOf, place, shapeOf, sheetHtml, sheetPlan } from './proof/sheet.mjs'
 import { MAX_MARKS, checkTarget, checkTargets, labelOf, parseMark, parseTarget, slugOf, targetsOf } from './proof/targets.mjs'
 import { TASKS, checkTask, planOf } from './remote/tasks.mjs'
@@ -19,6 +20,63 @@ const image = (width, height, paint = () => [255, 255, 255, 255]) => {
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.set(paint(x, y), (y * width + x) * 4)
   return encode({ width, height, data })
 }
+
+test('proof accepts the main push artifact only for the exact merge base and a usable build', t => {
+  const base = 'a'.repeat(40)
+  const scratch = mkdtempSync(join(tmpdir(), 'legan-restore-'))
+  t.after(() => rmSync(scratch, { recursive: true, force: true }))
+  const args = { targets: [{ story: 'pages--current' }], repository: REPO, scratch }
+  const ci = { id: 42, head_sha: base, head_branch: 'main', event: 'push' }
+  const calls = []
+  const runCommand = (cmd, argv) => {
+    calls.push([cmd, ...argv])
+    if (cmd === 'git') return base
+    if (argv[0] === 'api') return JSON.stringify({ workflow_runs: [ci] })
+  }
+  const dir = restoreStorybook({ ...args, runCommand })
+  assert.equal(dir, join(scratch, base))
+  assert.deepEqual(calls, [
+    ['git', 'merge-base', 'origin/main', 'HEAD'],
+    ['gh', 'api', `repos/${REPO}/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${base}&per_page=1`],
+    ['gh', 'run', 'download', '42', '--repo', REPO, '--name', 'storybook', '--dir', dir],
+  ])
+  assert.equal(reusableStorybook(undefined, base), false)
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'index.json'), JSON.stringify({ v: 5, entries: { x: { id: 'x' } } }))
+  assert.equal(reusableStorybook(dir, base), false)
+  writeFileSync(join(dir, 'iframe.html'), '<html></html>')
+  assert.equal(reusableStorybook(dir, base), true)
+  assert.equal(reusableStorybook(dir, 'b'.repeat(40)), false)
+  writeFileSync(join(dir, 'index.json'), '{')
+  assert.equal(reusableStorybook(dir, base), false)
+})
+
+test('proof falls back for routes, drives, mismatched runs and missing artifacts', () => {
+  const base = 'a'.repeat(40)
+  const story = { story: 'pages--current' }
+  const ci = { id: 42, head_sha: base, head_branch: 'main', event: 'push' }
+  let calls = 0, downloads = 0
+  const restore = (targets, candidate) => restoreStorybook({
+    targets, repository: REPO, scratch: tmpdir(),
+    runCommand(cmd, args) {
+      calls++
+      if (cmd === 'git') return base
+      if (args[0] === 'api') return JSON.stringify({ workflow_runs: [candidate] })
+      downloads++
+      throw new Error('expired')
+    },
+  })
+  assert.equal(restore([{ steps: ['shot home'] }], ci), undefined)
+  assert.equal(restore([story, { route: '/inbox' }], ci), undefined)
+  assert.equal(calls, 0)
+  for (const change of [{ head_sha: 'b'.repeat(40) }, { head_branch: 'other' }, { event: 'pull_request' }, { id: null }]) {
+    assert.equal(restore([story], { ...ci, ...change }), undefined)
+  }
+  assert.equal(restore([story], null), undefined)
+  assert.equal(downloads, 0)
+  assert.equal(restore([story], ci), undefined)
+  assert.equal(downloads, 1)
+})
 
 test('proof skips a story absent on one side but opens it on the side that has it', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-proof-index-'))

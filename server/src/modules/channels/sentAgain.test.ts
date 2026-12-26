@@ -12,7 +12,7 @@ const NEW = fixture('1-new-request.eml')
 const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
 const FIXED = 'Work on one of your issues is done. Open Legan to see it.'
 const LATER = 11 * 60_000
-const REFUSED = new MailError(422, 'validation_error')
+const REFUSED = new MailError(429, 'daily_quota_exceeded')
 
 type Try = { text: string; key: string; files: string[]; id: string }
 

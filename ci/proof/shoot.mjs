@@ -325,6 +325,22 @@ export async function playStill(rest, shootAgain) {
   })
 }
 
+export function reusableStorybook(storybook, base) {
+  return Boolean(storybook && basename(storybook) === base && existsSync(join(storybook, 'iframe.html')) && storyIds(storybook))
+}
+
+async function buildBefore({ needs, base, root, scratch, storybook }) {
+  if (needs.stories && !needs.routes && reusableStorybook(storybook, base)) {
+    console.log(`Reusing the Storybook build from main at ${base}`)
+    return { storybook }
+  }
+  const tree = join(scratch, 'base')
+  await must('git worktree add', 'git', ['worktree', 'add', '--detach', tree, base], { cwd: root })
+  if (existsSync(join(tree, 'app/bun.lock'))) await must('bun install of the base', 'bun', ['install', '--frozen-lockfile', '--cwd', join(tree, 'app')], { cwd: root })
+  else await must('npm ci of the base', 'npm', ['ci', '--prefix', join(tree, 'app')], { cwd: root })
+  return buildSide(join(tree, 'app'), { ...needs, out: join(scratch, 'before') })
+}
+
 export async function shoot({ targets, root, out }) {
   mkdirSync(out, { recursive: true })
   const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' }).stdout.trim()
@@ -337,13 +353,9 @@ export async function shoot({ targets, root, out }) {
   const shot = []
   if (pages.length) {
     const scratch = mkdtempSync(join(tmpdir(), 'legan-proof-'))
-    const tree = join(scratch, 'base')
     const needs = { stories: pages.some(p => p.target.story), routes: pages.some(p => p.target.route) }
-    await must('git worktree add', 'git', ['worktree', 'add', '--detach', tree, base], { cwd: root })
-    if (existsSync(join(tree, 'app/bun.lock'))) await must('bun install of the base', 'bun', ['install', '--frozen-lockfile', '--cwd', join(tree, 'app')], { cwd: root })
-    else await must('npm ci of the base', 'npm', ['ci', '--prefix', join(tree, 'app')], { cwd: root })
     const sides = {
-      before: await buildSide(join(tree, 'app'), { ...needs, out: join(scratch, 'before') }),
+      before: await buildBefore({ needs, base, root, scratch, storybook: process.env.PROOF_BASE_STORYBOOK }),
       after: await buildSide(join(root, 'app'), { ...needs, out: join(scratch, 'after') }),
     }
     shot.push(...await playStill(await shootPages(pages, sides, out), again => shootPages(again, sides, out)))

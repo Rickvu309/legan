@@ -1292,7 +1292,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (key && record.rev > known) markDirty(key)
       return
     }
-    const before = !streaming && issuesCurrent && !pending.length && !held.size && change.collection === 'issues' ? server.get(k)?.data : null
+    const before = issuesCurrent && !pending.length && !held.size && change.collection === 'issues' ? server.get(k)?.data : null
     if (!setServer(record)) return
     saveCache()
     if (record.deleted) {
