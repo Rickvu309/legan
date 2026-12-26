@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 const root = resolve(import.meta.dirname, '../..')
 export const UI_TEST_DIR = 'ci/verify/core'
 export const UI_TEST_FILES = `${UI_TEST_DIR}/*.ui-test.mjs`
+export const UI_SLOW = '^server new and wait run settled look only at what this drive made'
 
 export function uiTestTitles(at = root) {
   const dir = join(at, UI_TEST_DIR)
