@@ -59,7 +59,8 @@ export function createSendKit(platform: Platform, stored: FilesHandle, queue: Qu
       })
     },
     async refused(key) {
-      await db.query(`update channels_sends set payload = payload || '{"refused": true}' where key = $1 and status = 'sending' and text_deleted_at is null and not payload ? 'unsure'`, [key])
+      const { rowCount } = await db.query(`update channels_sends set payload = payload || '{"refused": true}' where key = $1 and status = 'sending' and text_deleted_at is null and not payload ? 'unsure'`, [key])
+      return rowCount > 0
     },
     wasClosed: key => wasClosed(db, key),
     async onlyArrived(accountId, key) {

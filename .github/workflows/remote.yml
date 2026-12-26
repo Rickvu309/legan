@@ -33,6 +33,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: remote-${{ github.ref }}-${{ inputs.task }}
@@ -69,6 +70,11 @@ jobs:
           node-version-file: .node-version
       - id: plan
         run: node ci/remote.mjs plan
+      - if: inputs.task == 'proof'
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node ci/proof/restore.mjs
       - uses: ./.github/actions/setup-app
         with:
           browser: ${{ steps.plan.outputs.browser }}
@@ -88,7 +94,9 @@ jobs:
           for dir in $INSTALL; do
             if [ -f "$dir/bun.lock" ]; then bun install --frozen-lockfile --cwd "$dir"; fi
           done
-      - run: node ci/remote.mjs run
+      - env:
+          PROOF_BASE_STORYBOOK: ${{ steps.base.outputs.storybook }}
+        run: node ci/remote.mjs run
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

@@ -30,7 +30,8 @@ export type AccountLookup = Pick<IdentityHandle, 'account' | 'accountByEmail'>
 export async function seedSigninAddress(tx: Queryable, accountId: AccountId, address: string, now: Date): Promise<boolean> {
   const normal = normalizeAddress(address)
   const first = await tx.query('insert into channels_accounts (account_id, seeded_at) values ($1, $2) on conflict do nothing', [accountId, now])
-  if (!first.rowCount || !normal) return false
+  if (!normal) return false
+  if (!first.rowCount) return (await tx.query('select 1 from channels_email_senders where account_id = $1 and address = $2 and verified_at is not null', [accountId, normal])).rowCount > 0
   const taken = await tx.query('select 1 from channels_email_senders where address = $1 and verified_at is not null', [normal])
   if (taken.rowCount) return false
   await tx.query(
