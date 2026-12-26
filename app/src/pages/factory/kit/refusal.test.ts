@@ -53,7 +53,7 @@ test('edits that wait to be saved are still tried again later', () => {
 })
 
 test('a text that didn’t load says so, or what the server said', () => {
-  assert.equal(loadProblem(new ApiError({ code: 'network', message: '', status: 0 })), 'Couldn’t load this. Try again.')
-  assert.equal(loadProblem(new ApiError({ code: 'internal', message: 'Broken', status: 500 })), 'Couldn’t load this. Try again.')
+  assert.equal(loadProblem(new ApiError({ code: 'network', message: '', status: 0 })), 'Couldn’t load this.')
+  assert.equal(loadProblem(new ApiError({ code: 'internal', message: 'Broken', status: 500 })), 'Couldn’t load this.')
   assert.equal(loadProblem(new ApiError({ code: 'not_found', message: 'Nothing is here.', status: 404 })), 'Nothing is here.')
 })
