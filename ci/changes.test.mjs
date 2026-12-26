@@ -16,6 +16,7 @@ const everything = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'c
 const appEverything = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'cli', 'site', 'journeys'], stories: 'all' }
 const appAffected = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'cli', 'site', 'journeys'], stories: 'affected' }
 const app = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'site', 'journeys'], stories: 'affected' }
+const serverTests = { lanes: ['server', 'runner'], stories: null }
 const server = { lanes: ['server', 'runner', 'image', 'journeys'], stories: null }
 const factory = { lanes: ['server', 'runner', 'image', 'journeys', 'factory'], stories: null }
 const buildCode = { lanes: ['server', 'runner', 'image', 'journeys', 'factory', 'install'], stories: null }
@@ -71,13 +72,38 @@ test('each row selects its lanes', () => {
     ['app/index.html', appAffected], ['app/login.html', appAffected], ['app/src/areas.js', appAffected],
     ['app/src/auth/Auth.jsx', appAffected], ['app/scripts/flows/Home.stories.jsx', appAffected],
     ['app/scripts/check-ui.mjs', appEverything], ['app/scripts/check-stories.mjs', appEverything],
-    ['server/src/platform/config.ts', { lanes: ['server', 'runner', 'site', 'image', 'journeys'], stories: null }], ['server/src/platform/config.test.ts', server],
-    ['server/src/main.ts', server], ['server/src/modules/documents/index.ts', server], ['server/src/modules/runs/migrations/001_runs.sql', factory], ['server/src/modules/factory/stage.ts', buildCode], ['server/src/modules/factory/attempts.test.ts', factory], ['server/src/modules/factory/testing/builds.ts', factory], ['server/src/modules/factory/pack.yml', factory], ['server/src/modules/machines/store.ts', factory], ['server/src/modules/factoryish/x.ts', server],
+    ['server/src/platform/config.ts', { lanes: ['server', 'runner', 'site', 'image', 'journeys'], stories: null }], ['server/src/platform/config.test.ts', serverTests],
+    ['server/src/main.ts', server], ['server/src/modules/documents/index.ts', server], ['server/src/modules/runs/migrations/001_runs.sql', factory], ['server/src/modules/factory/stage.ts', buildCode], ['server/src/modules/factory/attempts.test.ts', serverTests], ['server/src/modules/factory/testing/builds.ts', factory], ['server/src/modules/factory/pack.yml', factory], ['server/src/modules/machines/store.ts', factory], ['server/src/modules/factoryish/x.ts', server],
     ['shared/factory.ts', { lanes: ['static', 'cli-unit', 'server', 'runner', 'image', 'factory', 'install'], stories: null }], ['server/Dockerfile', server], ['runner/src/poll.ts', runner],
     ['.railway/railway.ts', image], ['.railway/package.json', image], ['.railway/pg-backup.sh', image],
     ['site/src/worker.ts', site],
     ['docs-site/content/docs/index.mdx', docsSite], ['docs-site/src/page/Shell.tsx', docsSite], ['docs-site/AGENTS.md', docsSite],
   ]) assertSelects([path], want)
+})
+
+test('test files keep their own lanes and other changed files keep all of theirs', () => {
+  const appTest = 'app/src/design-system/Tag.test.ts'
+  const serverTest = 'server/src/modules/factory/attempts.test.ts'
+  const ciTest = 'ci/stories.test.mjs'
+  assertSelects([appTest], staticOnly)
+  assertSelects([ciTest], staticOnly)
+  assertSelects([serverTest, 'server/src/ownership.test.ts'], serverTests)
+  assertSelects([appTest, serverTest, ciTest], { lanes: ['static', 'server', 'runner'], stories: null })
+  assertSelects([appTest, 'app/src/design-system/Tag.tsx'], withDocs(appAffected))
+  assertSelects([serverTest, 'server/src/modules/factory/stage.ts'], buildCode)
+  assertSelects([serverTest, 'server/src/modules/factory/testing/builds.ts'], factory)
+  assertSelects([serverTest, 'server/src/main.ts'], server)
+  assertSelects([ciTest, 'ci/run.mjs'], everything)
+  assertSelects(['ci/verify/core/drive.ui-test.mjs'], everything)
+  assert.deepEqual(landedLanes([appTest, serverTest, ciTest]), everything.lanes)
+})
+
+test('the site stack runs the developer command tests alongside the static checks', () => {
+  const commands = { lanes: ['static', 'site'], stories: null }
+  for (const path of ['ci/dev.mjs', 'ci/dev/core/vite.mjs', 'ci/dev/land.test.mjs', 'ci/dev/find/answer.mjs']) {
+    assertSelects([path], commands)
+    assertSelects([path, 'server/src/main.ts'], { lanes: ['static', 'server', 'runner', 'site', 'image', 'journeys'], stories: null })
+  }
 })
 
 test('the runner lane runs whenever the server lane does, and without it only for the page of the app that a runner test reads', () => {

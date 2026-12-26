@@ -74,7 +74,7 @@ export function failureOf(attempt: Attempt): Failure | null {
   if (!reason) return unknown
   const address = isAddress(target.account) && atAddress(attempt, error?.trim() ?? '')
   if (address) return { ...address, about: target.accountMachine }
-  const throughHub = hubEnding({ reason, hub: isHubSource(target.account) ? target.accountLabel : null, agent: target.agent, computer: names.computer, limit, kind: 'build' })
+  const throughHub = hubEnding({ reason, source: target.account, label: target.accountLabel, agent: target.agent, computer: names.computer, limit, kind: 'build' })
   if (throughHub) return { title: throughHub.title, text: [resets(limit?.resetsAt), throughHub.text].filter(Boolean).join(' '), about }
   if (reason === 'plan_limit') return { ...atLimit(limit ?? {}, error?.trim() ?? ''), about }
   if (reason === 'machine_revoked' && target.accountMachine !== target.machine) return { ...unknown, title: 'A computer this build used was removed from Legan' }
