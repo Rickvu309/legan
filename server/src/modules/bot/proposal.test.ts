@@ -732,6 +732,43 @@ test('what work was agreed to stands while the proposal and the answer to it are
   assert.deepEqual([await standing(other.accountId, { agreed: true, keys }), await standing(other.accountId, { agreed: false, keys })], [false, true], 'rows of another account are not seen')
 })
 
+for (const [what, statement] of [
+  ['its list names', "update bot_entries set content = jsonb_set(content, '{behind}', '[\"PAY-1\"]') where kind = 'question'"],
+  ['only its text names', "update bot_entries set text = text || ' as in PAY-1', content = jsonb_set(content, '{behind}', '[]') where kind = 'question'"],
+] as const) test(`what work was agreed to stands while Legan may read the issue that ${what}`, async t => {
+  const c = await proposing(t)
+  await c.item('PAY-1', false)
+  const agreed = async (change?: string) => {
+    await c.propose()
+    if (change) await c.db.query(change)
+    const yes = await c.turn('Yes')
+    assert.match(await yes.start(), /goes with it/)
+    await yes.reply('All right.')
+    return { agreed: true, keys: c.taken.at(-1) ?? [] }
+  }
+  const plain = await agreed()
+  const named = await agreed(`${statement} and seq = (select max(seq) from bot_entries where kind = 'question')`)
+  const asked: string[][] = []
+  const { closedRefs } = c.records
+  c.records.closedRefs = (accountId, refs, options) => {
+    asked.push(refs.map(({ id }) => id))
+    return closedRefs(accountId, refs, options)
+  }
+  const standing = async (...works: Parameters<typeof c.handle.standing>[2]) => {
+    asked.length = 0
+    return [await c.db.tx(tx => c.handle.standing(tx, c.accountId, works)), asked.length]
+  }
+  const mark = (importedPrivate: boolean) => c.records.mutate(c.accountId, 'browser', [{ mutationId: `mark-${importedPrivate}`, op: 'patch', collection: 'issues', id: 'PAY-1', data: { importedPrivate } }])
+  assert.deepEqual(await standing(named, plain), [true, 1], 'one question for all of them')
+  await mark(true)
+  assert.deepEqual(await standing(plain, named), [false, 1])
+  assert.deepEqual(await standing(plain), [true, 1], 'other work keeps its own answer')
+  assert.deepEqual(await standing(named, { agreed: true, keys: ['none'] }), [false, 0], 'nothing more is asked once one doesn’t stand')
+  assert.deepEqual(await standing({ agreed: false, keys: ['none'] }), [true, 0], 'nothing is asked without a proposal')
+  await mark(false)
+  assert.deepEqual(await standing(named, plain), [true, 1])
+})
+
 const turnOff = async (c: Setup) => assert.equal((await c.app.request('/api/bot/notices', { method: 'PATCH', headers: { ...c.headers, 'content-type': 'application/json' }, body: JSON.stringify({ mayRead: false }) })).status, 200)
 
 test('what Legan proposed before reading was turned off goes with no work that is asked for later, and stays with work asked for before', async t => {

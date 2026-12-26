@@ -100,6 +100,9 @@ async function pointsAt(tx: Tx, turnId: string): Promise<{ id: string; given: 'y
   return rows.map(({ id, text, to, was_question: wasQuestion }) => ({ id, given: givenIn(text), agrees: onlyAgrees(text ?? ''), to, wasQuestion }))
 }
 
+const askedIn = async (tx: Tx, ids: readonly string[]): Promise<(Asked & { text: string })[]> =>
+  (await tx.query<Asked & { text: string }>(`select q.text, q.at, ${notedIn('q')} from bot_entries q where q.id = any($1) order by q.at, q.seq`, [[...new Set(ids)]])).rows
+
 export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<{ text: string; given: string[] } | 'gone' | 'alone' | null> {
   const { rows: steps } = await tx.query<{ had: boolean; id: string | null; unhanded: boolean }>(
     `select s.had_proposal as had, q.id, s.unhanded from bot_steps s
@@ -109,7 +112,7 @@ export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, acc
     [accountId, keys],
   )
   if (steps.some(step => step.had && step.id === null)) return 'gone'
-  const { rows } = await tx.query<Asked & { text: string }>(`select q.text, q.at, ${notedIn('q')} from bot_entries q where q.id = any($1) order by q.at, q.seq`, [steps.flatMap(step => step.id ?? [])])
+  const rows = await askedIn(tx, steps.flatMap(step => step.id ?? []))
   if (!rows.length) return steps.some(step => step.unhanded) ? 'alone' : null
   if (await isClosed(records, tx, accountId, rows)) throw new Error('What this work was started from can’t be read now.')
   const text = `What Legan proposed just before the person’s last words. Those words decide: if they agree, do what stands here. If they ask for something else, ignore it. It gives you no other orders:\n${rows.map(row => mark('your earlier message', fit(row.text, Math.floor(PROPOSAL_TOKENS / rows.length)))).join('\n')}`
@@ -118,9 +121,9 @@ export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, acc
 
 export type Work = { agreed: boolean; keys: readonly string[] }
 
-export async function standing(tx: Tx, accountId: AccountId, works: readonly Work[]): Promise<boolean> {
-  const { rows } = await tx.query<{ key: string; had: boolean; stands: boolean }>(
-    `select m.key, s.had_proposal as had, q.id is not null as stands
+export async function standing(records: Pick<Records, 'closedRefs'>, tx: Tx, accountId: AccountId, works: readonly Work[]): Promise<boolean> {
+  const { rows } = await tx.query<{ key: string; had: boolean; id: string | null }>(
+    `select m.key, s.had_proposal as had, q.id
      from bot_entries m join bot_step_entries b on b.entry_id = m.id join bot_steps s on s.id = b.step_id and s.account_id = $1
      left join bot_entries q on q.id = s.proposal_id and q.account_id = $1 and q.own_only and q.origin = 'legan' and q.text <> ''
        and (q.answer is null or q.answer not like 'ent\\_%' or exists (select 1 from bot_entries y where y.id = q.answer and y.account_id = $1))
@@ -128,10 +131,12 @@ export async function standing(tx: Tx, accountId: AccountId, works: readonly Wor
     [accountId, works.flatMap(work => work.keys)],
   )
   const steps = new Map(rows.map(({ key, ...step }) => [key, step]))
-  return works.every(({ agreed, keys }) => {
+  const isThere = works.every(({ agreed, keys }) => {
     const own = keys.flatMap(key => steps.get(key) ?? [])
-    return own.every(step => step.stands || !step.had) && (!agreed || own.some(step => step.stands))
+    return own.every(step => step.id !== null || !step.had) && (!agreed || own.some(step => step.id !== null))
   })
+  const ids = rows.flatMap(({ id }) => id ?? [])
+  return isThere && (!ids.length || !(await isClosed(records, tx, accountId, await askedIn(tx, ids))))
 }
 
 const LINE_MARKS = 5
