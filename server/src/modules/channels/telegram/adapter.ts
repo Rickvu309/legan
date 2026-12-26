@@ -1,4 +1,4 @@
-import { cut, HttpError, takesUpTo, type AccountId, type FileId } from '../../../platform/index.ts'
+import { cut, HttpError, takesUpTo, type AccountId, type FileId, type Queryable } from '../../../platform/index.ts'
 import { readCapped } from '../body.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, placeByNewest, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Outgoing, type SendResult } from '../channel.ts'
 import { matchesHash } from '../crypto.ts'
@@ -40,8 +40,8 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
   adapter({ id, platform, bots, kit, stored, newestInChat, conversation }: ChannelDeps) {
     const { db, log } = platform
 
-    async function workOfOwn({ accountId, payload }: Claim<TelegramPayload>, messageIds: readonly number[]): Promise<string | null> {
-      const { rows } = await db.query<{ item: string | null }>(
+    async function workOfOwn({ accountId, payload }: Claim<TelegramPayload>, messageIds: readonly number[], q: Queryable = db): Promise<string | null> {
+      const { rows } = await q.query<{ item: string | null }>(
         `select coalesce(work_item_id, waits_for) as item from channels_inbound
          where account_id = $1 and channel = $2 and payload->>'botId' = $3 and payload->>'chatId' = $4 and payload->>'messageId' = any($5) order by seq desc limit 1`,
         [accountId, id, String(payload.botId), String(payload.chatId), messageIds.map(String)],
@@ -133,12 +133,12 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
         }
       },
 
-      async continues(claim, message) {
-        const together = await sentTogether(db, conversation, claim, Boolean(message.bare))
+      async continues(claim, message, tx) {
+        const together = await sentTogether(tx ?? db, conversation, claim, Boolean(message.bare))
         if (together || claim.kind === 'new' || claim.kind === 'step') return together ?? NEW_REQUEST
-        const newest = await newestInChat(claim.accountId, id, message.thread.chatId)
+        const newest = await newestInChat(claim.accountId, id, message.thread.chatId, tx)
         const repliedTo = [claim.payload, ...claim.album].flatMap(repliedIn)
-        if (repliedTo.length) return { continues: await workOfOwn(claim, repliedTo), instead: newest?.id ?? null }
+        if (repliedTo.length) return { continues: await workOfOwn(claim, repliedTo, tx), instead: newest?.id ?? null }
         return placeByNewest(newest, Boolean(message.text && !message.bare && !claim.payload.viaBot))
       },
 

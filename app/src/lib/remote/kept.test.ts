@@ -6,6 +6,8 @@ import { fingerprint } from './fingerprint.ts'
 import { forgetDrafts, sweepDrafts } from './leave.ts'
 import { OLD_MS, keepChanges } from './kept.ts'
 import { beforeItsIssue } from './newIssues.ts'
+import { passedTo } from '../access/access.ts'
+import type { Doc } from '../../../../shared/index.ts'
 import type { AppState } from '../store.ts'
 import type { Keeper, KeptLocks } from './kept.ts'
 import type { Data } from './records.ts'
@@ -2611,6 +2613,30 @@ test('an edit that was saved and then deleted by somebody else is not told, nor 
   assert.deepEqual([page.questions(), page.client.pendingCount()], [[], 0])
 })
 
+const saidAs = (id: string, what: string, why: string, text: string) => ({ id: `m-1:${id}`, turn: 0, at: clock, op: 'put', collection: 'activity', record: 'ISS-1', data: { value: [{ id, kind: 'comment', text }] }, from: {}, said: { what, why }, ask: 'refused' })
+
+test('a comment and an edit that weren’t saved are told with their words when the version before wrote them back beside a title of its own, and stay as they are until dismissed', async () => {
+  const server = zeroSaid()
+  const browser = makeBrowser()
+  const [comment, edit] = [saidAs('c1', 'comment', 'long', 'My words'), saidAs('zero', 'edit', 'other', 'My edit')]
+  const title = { id: 'm-2', turn: 0, at: clock, op: 'patch', collection: 'issues', record: 'ISS-1', data: { title: 'Title of the version before' }, from: { title: 'Old title' } }
+  browser.map.set('legan.drafts.changes.acct_1.before', JSON.stringify({ format: 1, changes: [comment, edit, title] }))
+  const kept = () => browser.keep().flatMap(([, text]) => (JSON.parse(text!) as { changes: Data[] }).changes)
+  for (let visit = 0; visit < 2; visit++) {
+    const page = await openPage(server, browser)
+    await turn(30)
+    assert.deepEqual(toldOf(page).map(told => told.slice(0, 4)), [['refused', 'comment', 'long', 'My words'], ['refused', 'edit', 'other', 'My edit']])
+    page.close()
+    assert.deepEqual(kept(), [comment, edit])
+  }
+  assert.deepEqual([server.get('issues', 'ISS-1')?.['title'], saidOn(server, 'ISS-1')], ['Title of the version before', ['zero']])
+  const page = await openPage(server, browser)
+  await turn(30)
+  page.answer(page.questions()[0]!.id, false)
+  page.close()
+  assert.deepEqual(kept(), [edit])
+})
+
 test('an edit turned down is told each time, also after the person dismissed the first', async () => {
   const server = zeroSaid()
   const page = await openPage(server, makeBrowser())
@@ -3228,4 +3254,45 @@ test('a write that is refused because the account logged out is not said to be a
   page.tick()
   assert.equal(page.saidFull(), 0)
   page.crash()
+})
+
+const PEOPLE = [{ person: 'owner', role: 'Owner' }, { person: 'ann', role: 'Can edit' }, { person: 'bo', role: 'Can edit' }]
+const access = (next: (list: Data[]) => Data[]) => (page: Page) => { setOn(page, 'documents', 'd-1', 'access', next) }
+const adds = (person: string) => access(list => [...list, { person, role: 'Can edit' }])
+const removes = (person: string) => access(list => list.filter(x => x['person'] !== person))
+const lowers = (person: string) => access(list => list.map(x => (x['person'] === person ? { ...x, role: 'Can view' } : x)))
+const lists = (server: Server) => Object.fromEntries((server.get('documents', 'd-1')!['access'] as Data[]).map(x => [x['person'], x['role']]))
+
+test('a page that closes sends every change to who has a document', async () => {
+  const server = seeded()
+  server.theirs('documents', 'd-1', { access: PEOPLE })
+  const page = await openPage(server, makeBrowser())
+  page.net.fates.push('cut')
+  page.change('issues', 'ISS-1', { title: 'New' })
+  await turn(3)
+  for (const act of [removes('ann'), adds('cy'), lowers('bo')]) act(page)
+  void page.client.closing()
+  await turn(10)
+  assert.deepEqual(lists(server), { owner: 'Owner', bo: 'Can view', cy: 'Can edit' })
+})
+
+const passes = (person: string) => (page: Page) => {
+  page.store.update({ session: { me: 'owner' } })
+  page.change('documents', 'd-1', { ...passedTo(rowOn(page, 'documents', 'd-1') as unknown as Doc, person, 'owner') })
+}
+const owned = () => { const server = seeded(); server.theirs('documents', 'd-1', { owner: 'owner', access: PEOPLE }); return server }
+const lost = (page: Page) => page.client.unresolvedConflicts().map(({ mine, server }) => [mine.data?.['owner'], server?.data?.['owner']])
+
+test('a document passed on twice on one page belongs to the last person, also when the page closes', async () => {
+  for (const closes of [false, true]) {
+    const server = owned()
+    const page = await openPage(server, makeBrowser())
+    if (closes) page.net.fates.push('cut')
+    page.change('issues', 'ISS-1', { title: 'New' })
+    await turn(3)
+    for (const person of ['ann', 'bo']) passes(person)(page)
+    if (closes) void page.client.closing()
+    await turn(30)
+    assert.deepEqual([server.get('documents', 'd-1')?.['owner'], lists(server), lost(page)], ['bo', { bo: 'Owner', ann: 'Can edit', owner: 'Can edit' }, []])
+  }
 })

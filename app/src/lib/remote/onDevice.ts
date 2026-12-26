@@ -11,7 +11,7 @@ type Stored = { parts: string[]; value: unknown }
 export type Kept = { parts: string[]; place: string; value: string; items: Unsaved[]; unread: boolean }
 
 const UNREAD = 'unread'
-const STORES = ['one', 'changes', 'documents']
+export const STORES = ['one', 'changes', 'documents']
 
 const parsed = (text: string | null): unknown => {
   try {
