@@ -6,6 +6,7 @@ import { ApiError } from '../../lib/remote/index.ts'
 import { getRoute } from '../../lib/router.ts'
 import { getState, update, type AppState } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
+import { cut } from './cutText.ts'
 import { hubCalls } from './hubCalls.ts'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-hub', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -106,6 +107,8 @@ export const Full: Story = {
   ...shows([FULL]),
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Hub on Desktop')
+    await expect(within(canvasElement).getByText('The hub’s log')).toBeVisible()
+    await expect(within(canvasElement).getByText('The log on Desktop names the computer or the teammate, the account and the result of each request to a model, never the prompt or a key. While the hub is on, it removes lines older than 30 days once a day.')).toBeVisible()
     await expect(await rows(canvasElement, 'Computers')).toEqual([
       'LaptopLast used 2 hours ago.Uses this hubStop using', 'StudioLast used 21 hours ago.Uses this hubStop using', 'TravelRuns Windows. Legan can’t send its work through a hub yet.',
     ])
@@ -429,7 +432,7 @@ export const SignInCommandsFolded: Story = {
     await expect(ai.queryByText('No account found')).toBeNull()
     await userEvent.click(ai.getByRole('button', { name: 'Hide commands' }))
     await expect(ai.getByText('No account found')).toBeVisible()
-    update({ hubs: [{ ...STUDIO_HUB, on: false }] })
+    update({ hubs: [] })
     await waitFor(() => expect(ai.getAllByText(/account login claude/)).toHaveLength(2))
     await expect(ai.queryByRole('button', { name: 'Sign-in commands' })).toBeNull()
     update({ hubs: [STUDIO_HUB] })
@@ -599,7 +602,6 @@ export const WorkOffOnAPhone: Story = phone('pages-router-hub--work-hub-off', 'W
 export const WorkLongNamesOnAPhone: Story = phone('pages-router-hub--work-long-names', 'What goes where with a long hub name on a phone', /is offline\. New work/)
 export const OffOnAPhone: Story = phone('pages-router-hub--off', 'A hub that is off on a phone', /Turn the hub back on/)
 
-const cut = (doc: ParentNode) => [...doc.querySelectorAll('.s-page :is(.setlist-text, .setlist-label, .setlist-note, .setlist-page-desc, .setlist-page-title, .btn)')].filter(box => box.scrollWidth > box.clientWidth + 1).map(box => box.textContent)
 const whole = async (canvasElement: HTMLElement, name: RegExp) => {
   await within(canvasElement).findByRole('heading', { level: 1, name })
   await waitFor(() => expect(cut(canvasElement)).toEqual([]))

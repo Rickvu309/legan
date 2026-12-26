@@ -65,7 +65,7 @@ test('a look that has to wait for its own account holds up nobody else, and is d
       await holding.query("select 1 from channels_inbound where id = 'forward-1' for update")
       if (tries === 1) await db.tx(tx => lookAtQuiet(s.platform, tx, accountId))
       const from = performance.now()
-      await db.tx(tx => outbox.add(tx, 'test.send', `send-${tries}`, {}))
+      await db.tx(tx => outbox.add(tx, 'test.send', `send-${tries}`, { order: 'none' }))
       await outbox.drain()
       assert.equal(sent.length, tries)
       assert.ok(sent.at(-1)! - from < 1000, `the send took ${Math.round(sent.at(-1)! - from)} ms`)

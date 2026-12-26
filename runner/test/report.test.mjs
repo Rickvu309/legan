@@ -6,9 +6,10 @@ import { test } from 'node:test'
 import { main } from '../cli.mjs'
 import { legan } from '../home.mjs'
 import { bornAt } from '../hub-service.mjs'
+import { hubUse } from '../hub-join.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { sendHubUsage } from '../hub-usage-send.mjs'
-import { hubCount, pairing, pollReport, repository, unnamed } from '../report.mjs'
+import { hubCount, hubUsed, pairing, pollReport, repository, unnamed } from '../report.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { fakeBackend } from './fake-backend.mjs'
 import { eventually, setup, withEnv } from './harness.mjs'
@@ -22,18 +23,29 @@ const unstored = value => assert.doesNotMatch(JSON.stringify(value), /qzqz/i)
 
 const COUNT = { ledger: 'ledger-one', names: { c1: 'Desk' }, days: [{ day: '2027-01-02', totals: [{ caller: 'c1', account: 'a1', model: 'big-model', kind: 'chat', fresh: 1, cached: 2, written: 3, output: 4, requests: 5, notCounted: 0 }] }] }
 
+const { caller: _caller, account: _account, ...OWN_TOTAL } = COUNT.days[0].totals[0]
+const USED = { mark: 'guest_2', name: 'Mira', ledger: 'ledger-one', days: [{ day: '2027-01-02', totals: [OWN_TOTAL] }] }
+
 const leaves = (value, path = []) => value && typeof value === 'object' ? Object.entries(value).flatMap(([key, item]) => leaves(item, [...path, key])) : [[path, value]]
 const swapped = (value, [key, ...rest], put) => Object.assign(Array.isArray(value) ? [...value] : { ...value }, { [key]: rest.length ? swapped(value[key], rest, put) : put(value[key]) })
 const at = (value, path) => path.reduce((inner, key) => inner?.[key], value)
 
 test('no field of a report holds a stored value', () => {
-  for (const [form, whole] of [[pollReport, REPORT], [pairing, { name: 'Desk', os: 'Linux' }], [hubCount, COUNT]]) {
+  for (const [form, whole] of [[pollReport, REPORT], [pairing, { name: 'Desk', os: 'Linux' }], [hubCount, COUNT], [hubUsed, USED]]) {
     assert.deepEqual(form(whole, [STORED]), whole)
     const texts = leaves(whole).filter(([, value]) => typeof value === 'string')
     for (const [path] of texts) for (const put of [() => STORED, value => `${value}${STORED}`, value => `${STORED}${value}`, value => `${value} ${STORED} ${value}`]) unstored(form(swapped(whole, path, put), [STORED]) ?? null)
     unstored(hubCount({ ...COUNT, names: { [STORED]: 'Desk' } }, [STORED]))
     for (const [path, value] of leaves(whole)) for (const put of [{ [STORED]: STORED }, [STORED]]) unstored(form(swapped(whole, path, () => put), [STORED]) ?? null, value)
   }
+})
+
+test('a limit that doesn’t fit is left out, so it never looks like no limit', () => {
+  const guest = ['hub', 'state', 'guests', 0]
+  const sent = (path, value) => at(pollReport(swapped(REPORT, [...guest, ...path], () => value), []), guest)
+  for (const [path, value] of [[['limit', 'tokens', 'max'], 'many'], [['limit', 'tokens'], 'many'], [['limit', 'requests'], '2'], [['limit'], 'none']]) assert.equal('limit' in sent(path, value), false, path.join('.'))
+  assert.equal(sent(['limit'], null).limit, null)
+  assert.equal('used' in sent(['used', 'tokens'], '7'), false)
 })
 
 test('a field that report.mjs does not name is not sent', () => {
@@ -54,8 +66,9 @@ test('every form says where a field is that it does not name, and never what the
   const extra = (value, path) => swapped(value, [...path, 'madeUp'], () => STORED)
   for (const [form, whole, path, said] of [
     [pollReport, REPORT, [], 'madeUp'], [pollReport, REPORT, ['agents', 0], 'agents[].madeUp'], [pollReport, REPORT, ['accounts', 0, 'address'], 'accounts[].address.madeUp'], [pollReport, REPORT, ['proxy'], 'proxy.madeUp'],
-    [pollReport, REPORT, ['repos', 0, 'checks', 0], 'repos[].checks[].madeUp'], [pollReport, REPORT, ['hub', 'state', 'callers', 0], 'hub.state.callers[].madeUp'],
-    [repository, REPORT.repos[0], ['checks', 0], 'checks[].madeUp'], [pairing, { name: 'Desk', os: 'Linux' }, [], 'madeUp'], [hubCount, COUNT, ['days', 0, 'totals', 0], 'days[].totals[].madeUp'],
+    [pollReport, REPORT, ['repos', 0, 'checks', 0], 'repos[].checks[].madeUp'], [pollReport, REPORT, ['hub', 'state', 'callers', 0], 'hub.state.callers[].madeUp'], [pollReport, REPORT, ['hub', 'state', 'guests', 0], 'hub.state.guests[].madeUp'], [pollReport, REPORT, ['hub', 'uses'], 'hub.uses.madeUp'],
+    ...[['used'], ['limit'], ['limit', 'tokens']].map(inner => [pollReport, REPORT, ['hub', 'state', 'guests', 0, ...inner], `hub.state.guests[].${inner.join('.')}.madeUp`]), [pollReport, REPORT, ['hub', 'uses', 'limited'], 'hub.uses.limited.madeUp'],
+    [repository, REPORT.repos[0], ['checks', 0], 'checks[].madeUp'], [pairing, { name: 'Desk', os: 'Linux' }, [], 'madeUp'], [hubCount, COUNT, ['days', 0, 'totals', 0], 'days[].totals[].madeUp'], [hubUsed, USED, ['days', 0, 'totals', 0], 'days[].totals[].madeUp'],
   ]) {
     assert.deepEqual(heardBy(form, whole), [])
     assert.deepEqual(heardBy(form, extra(whole, path)), [said])
@@ -100,12 +113,14 @@ test('a field with a strict form goes out exactly, or is left out', () => {
     [['agents', 0, 'model'], null], [['agents', 0, 'problem']], [['agents', 0, 'settings']], [['agents', 0, 'models', 1]],
     [['accounts', 0, 'plan'], null], [['accounts', 0, 'label']], [['accounts', 0, 'fingerprint'], null], [['accounts', 0, 'mark'], null], [['accounts', 0, 'address', 'host']], [['accounts', 0, 'expiresAt'], null],
     [['sources', 0, 'model'], null], [['sources', 0, 'problem'], null], [['repos', 0, 'defaultBranch'], null], [['repos', 0, 'host']], [['repos', 0, 'tests', 0]], [['repos', 0, 'env', 0]],
-    [['hub', 'rev'], null], [['hub', 'state', 'version'], null], [['hub', 'state', 'callers', 0, 'lastUsedAt'], null], [['hub', 'state', 'callers', 0, 'refused'], null], [['network', 'keyExpiresAt'], null], [['network', 'mark'], null], [['version']], [['running', 0]], [['left', 0, 'resetsAt'], null],
+    [['hub', 'rev'], null], [['hub', 'state', 'version'], null], [['hub', 'state', 'callers', 0, 'lastUsedAt'], null], [['hub', 'state', 'callers', 0, 'refused'], null], [['hub', 'state', 'guests', 0, 'lastUsedAt'], null], [['hub', 'uses', 'forms', 0]], [['network', 'keyExpiresAt'], null], [['network', 'mark'], null], [['version']], [['running', 0]], [['left', 0, 'resetsAt'], null],
   ]) for (const value of [STORED, `x${STORED.toUpperCase()}`, 'two words\n']) assert.equal(left(path, value), otherwise, `${path.join('.')} with ${value}`)
-  for (const path of [['agents', 0, 'id'], ['agents', 0, 'version'], ['accounts', 0, 'agent'], ['sources', 0, 'id'], ['sources', 0, 'host'], ['repos', 0, 'key'], ['hub', 'state', 'accounts', 0, 'id'], ['hub', 'state', 'callers', 0, 'join'], ['left', 0, 'agent'], ['left', 0, 'window']]) {
+  for (const path of [['agents', 0, 'id'], ['agents', 0, 'version'], ['accounts', 0, 'agent'], ['sources', 0, 'id'], ['sources', 0, 'host'], ['repos', 0, 'key'], ['hub', 'state', 'accounts', 0, 'id'], ['hub', 'state', 'callers', 0, 'join'], ['hub', 'state', 'guests', 0, 'id'], ['left', 0, 'agent'], ['left', 0, 'window']]) {
     assert.deepEqual(at(pollReport(swapped(REPORT, path, () => STORED), [STORED]), path.slice(0, -2)), [], path.join('.'))
   }
   assert.equal(left(['proxy', 'address'], STORED), undefined)
+  for (const name of ['mark', 'state']) assert.equal(Object.hasOwn(pollReport(swapped(REPORT, ['hub', 'uses', name], () => STORED), [STORED]).hub, 'uses'), false)
+  assert.equal(pollReport({ ...REPORT, hub: { rev: 'r1', uses: null } }, []).hub.uses, null)
   assert.equal(pollReport(swapped(REPORT, ['network', 'tailscale'], () => STORED), [STORED]).network, undefined)
   const unknown = { tailscale: 'missing', keyExpiresAt: null, blocksIncoming: null, mark: null, sharing: false }
   assert.deepEqual(pollReport({ ...REPORT, network: unknown }, [STORED]).network, unknown)
@@ -157,12 +172,15 @@ if (process.argv[2] === 'debug') { console.log(JSON.stringify({ models: [{ slug:
   const store = hubStore(home)
   store.saveAccounts([{ id: 'a1', kind: 'key', label: `label ${STORED}`, form: 'anthropic', address: 'https://provider.example', key: 'made-up-provider-key', models: null, on: true }])
   store.saveJoined([{ id: 'join_1', name: `caller ${STORED}`, hash: 'c'.repeat(64), device: { id: 'n3', user: '7' } }])
+  store.saveGuests([{ id: 'guest_1', name: `guest ${STORED}`, computer: STORED, hash: 'd'.repeat(64), device: { id: 'n4', user: '8' }, invite: 'invite_1' }])
+  hubUse(home).save({ join: 'guest_2', by: 'code', name: `owner ${STORED}`, address: '127.0.0.1:9', device: { id: 'n5', user: '9' }, key: 'made-up-key-of-a-guest' })
   store.setLive({ pid: process.pid, started: await bornAt(process.pid), address: '127.0.0.1:5000' })
   const { lines } = start({ managed: () => null })
   const machine = () => backend.machines.get(config.machineId)
-  await eventually(() => machine().accounts && machine().repos?.[0].problem && machine().hub?.state && machine().sources && machine().looked && machine().agents.some(({ models }) => models), 'a full report')
+  await eventually(() => machine().accounts && machine().repos?.[0].problem && machine().hub?.state && machine().hub.uses && machine().sources && machine().looked && machine().agents.some(({ models }) => models), 'a full report')
   const { agents, accounts, repos, hub, sources, running, version, github, proxy } = machine()
   unstored({ agents, accounts, repos, hub, sources, running, version, github, proxy, lines })
+  assert.deepEqual([hub.state.guests, hub.uses], [[{ id: 'guest_1', name: `guest ${MARK}`, computer: MARK, lastUsedAt: null, by: 'code', limit: null, used: null, reached: false, change: null }], { mark: 'guest_2', name: `owner ${MARK}`, state: 'silent' }])
   assert.deepEqual(agents.find(({ id }) => id === 'codex').models, ['gpt-made-up'])
   assert.deepEqual([repos[0].name, repos[0].defaultBranch, hub.state.accounts[0].label, sources[0].name, sources[0].model], [`name ${MARK}`, null, `label ${MARK}`, `made ${MARK}`, null])
 })

@@ -15,6 +15,7 @@ import { legan } from '../home.mjs'
 import { hiddenBy, newAccount, readAddress, readKey, readLabel, readModels } from '../hub-accounts.mjs'
 import { GUIDE, createAsk, hubCommand, hubService } from '../hub-command.mjs'
 import { newKey } from '../hub-callers.mjs'
+import { newInvitation } from '../hub-invite.mjs'
 import { bornAt, hubServiceOf, isStill, recordOf } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { secretFiles } from '../reach.mjs'
@@ -207,17 +208,17 @@ test('a key and a local model are added, listed, switched off and removed, and e
   const here = await desk(t)
   const [paid, local] = [await standInProvider(t, (_, res) => res.end('{"from":"paid"}')), await standInProvider(t, (_, res) => res.end('{"from":"local"}'))]
   assert.equal((await here.run(['on'])).code, 0)
-  const added = await here.run(['add', 'key'], answers('Paid', '1', `${paid.address}/v1/`, '', KEY))
+  const added = await here.run(['add', 'key'], answers('Paid', '1', '', `${paid.address}/v1/`, '', KEY))
   assert.equal(added.code, 0, added.said)
   assert.match(added.said, /Added “Paid”.*every model.*Anthropic’s form/)
   assert.ok(!added.said.includes(KEY))
-  assert.equal((await here.run(['add', 'local'], answers('Home model', '2', local.address, 'qwen3:30b'))).code, 0)
+  assert.equal((await here.run(['add', 'local'], answers('Home model', '2', 'yes', local.address, 'qwen3:30b'))).code, 0)
   const [first, second] = here.store.accounts()
   assert.deepEqual([first.kind, first.form, first.address, first.key, first.models, first.on], ['key', 'anthropic', paid.address, KEY, null, true])
   assert.deepEqual([second.kind, second.form, second.address, second.key, second.models], ['local', 'responses', local.address, null, ['qwen3:30b']])
 
   const { said } = await here.run(['list'])
-  assert.match(said, /Paid  \(key, on\)\n.*Anthropic’s form, every model\n  Home model  \(local model, on\)\n.*Responses form, qwen3:30b/)
+  assert.match(said, /Paid  \(key, on\)\n.*Anthropic’s form, every model\n  Home model  \(local model, on\)\n.*Responses form and OpenAI’s chat form, qwen3:30b/)
   assert.ok(!said.includes(KEY))
 
   const key = keyOf((await here.run(['allow', 'desk'])).said)
@@ -241,14 +242,14 @@ test('a key and a local model are added, listed, switched off and removed, and e
 test('a local model is added only with its name, for both forms, and a key may still serve every model', POSIX, async t => {
   const here = await desk(t)
   for (const form of ['1', '2']) {
-    const unnamed = await here.run(['add', 'local'], answers('Home', form, 'http://localhost:1', ' , '))
+    const unnamed = await here.run(['add', 'local'], answers('Home', form, '', 'http://localhost:1', ' , '))
     assert.equal(unnamed.code, 1)
     assert.match(unnamed.said, /Type the name of the model/)
-    assert.equal((await here.run(['add', 'local'], answers(`Home ${form}`, form, 'http://localhost:1', 'org/qwen3:30b, small'))).code, 0)
+    assert.equal((await here.run(['add', 'local'], answers(`Home ${form}`, form, '', 'http://localhost:1', 'org/qwen3:30b, small'))).code, 0)
   }
-  const unknown = await here.run(['add', 'local'], answers('Home', '1', 'http://localhost:1', '@cf/x'))
+  const unknown = await here.run(['add', 'local'], answers('Home', '1', '', 'http://localhost:1', '@cf/x'))
   assert.deepEqual([unknown.code, unknown.said.includes('That isn’t a model name that Legan can use.')], [1, true])
-  assert.equal((await here.run(['add', 'key'], answers('Paid', '1', '', '', KEY))).code, 0)
+  assert.equal((await here.run(['add', 'key'], answers('Paid', '1', '', '', '', KEY))).code, 0)
   assert.deepEqual(here.store.accounts().map(one => one.models), [['org/qwen3:30b', 'small'], ['org/qwen3:30b', 'small'], null])
 })
 
@@ -259,7 +260,7 @@ test('in a terminal the name of a local model is asked for until there is one', 
   let shown = ''
   output.on('data', chunk => { shown += chunk })
   const adding = hubCommand(here.home, ['add', 'local'], line => { shown += `${line}\n` }, { input, output, network: here.network })
-  for (const [question, typed] of [['Name for this account:', 'Home'], ['1 or 2:', '1'], ['11434:', 'http://localhost:1'], ['Name of the model', ''], ['writes it', 'qwen3:30b']]) {
+  for (const [question, typed] of [['Name for this account:', 'Home'], ['1, 2 or 3:', '1'], ['chat form too', ''], ['11434:', 'http://localhost:1'], ['Name of the model', ''], ['writes it', 'qwen3:30b']]) {
     await eventually(() => shown.includes(question), question)
     input.write(`${typed}\r`)
   }
@@ -273,16 +274,16 @@ test('a key never comes from the command or the environment, and a wrong answer 
   assert.equal(typed.code, 1)
   assert.match(typed.said, /Nothing was added/)
   assert.ok(!typed.said.includes(KEY))
-  const kept = await here.cli(['add', 'key'], { ...answers('Paid', '1', '', ''), extra: { ANTHROPIC_API_KEY: KEY, OPENAI_API_KEY: KEY, LEGAN_HUB_KEY: KEY } })
+  const kept = await here.cli(['add', 'key'], { ...answers('Paid', '1', '', '', ''), extra: { ANTHROPIC_API_KEY: KEY, OPENAI_API_KEY: KEY, LEGAN_HUB_KEY: KEY } })
   assert.equal(kept.code, 1)
   assert.match(kept.said, /Nothing was changed/)
-  const wrong = await here.run(['add', 'local'], answers('Far', '1', 'http://api.example.com', 'any'))
+  const wrong = await here.run(['add', 'local'], answers('Far', '1', '', 'http://api.example.com', 'any'))
   assert.equal(wrong.code, 1)
   assert.match(wrong.said, /not encrypted/)
   assert.deepEqual(here.store.accounts(), [])
   here.store.saveAccounts([])
   writeFileSync(join(here.store.folder, 'accounts.json'), `{"accounts":[{"key":"${KEY}"`)
-  const broken = await here.run(['add', 'local'], answers('Near', '1', 'http://localhost:1', 'any'))
+  const broken = await here.run(['add', 'local'], answers('Near', '1', '', 'http://localhost:1', 'any'))
   assert.equal(broken.code, 1)
   assert.ok(!broken.said.includes('sk-'), broken.said)
   assert.match(readFileSync(join(here.store.folder, 'accounts.json'), 'utf8'), /sk-planted/)
@@ -323,6 +324,69 @@ test('two terminals that turn the hub on at once keep one port', POSIX, async t 
   assert.equal(new Set(ports).size, 1)
 })
 
+test('a hub whose start the computer doesn’t say isn’t written down or started, and the person hears why', POSIX, async t => {
+  const here = await desk(t)
+  const myRecord = async () => { throw new Error('no start') }
+  const said = []
+  const service = { canTurnOn: () => assert.fail('nothing is changed'), start: () => assert.fail('nothing is started') }
+  assert.equal(await within(5000, hubCommand(here.home, ['on'], line => said.push(line), { network: here.network, service, myRecord }), 'on'), 1)
+  assert.match(said.join('\n'), /^This computer doesn’t say when a program on it started.* Nothing was changed\. Restart this computer, then run: .*hub on$/)
+  assert.equal(here.store.settings().on, false)
+
+  here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
+  const earlier = { pid: 99_999_999, started: 1000, start: 'made-up', address: null, before: [] }
+  here.store.setLive(earlier)
+  const lines = []
+  assert.equal(await within(5000, hubService({ home: here.home, store: here.store, network: here.network, log: line => lines.push(line), myRecord }), 'the hub'), 1)
+  assert.deepEqual([lines.length, /doesn’t say when this hub started/.test(lines[0])], [1, true], lines.join('\n'))
+  assert.deepEqual(here.store.live(), earlier)
+})
+
+async function turnedOn(t, { address = `127.0.0.1:${20_000 + randomInt(10_000)}`, current = () => true, record, againMs = 100 } = {}) {
+  const here = await desk(t)
+  here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
+  here.store.setLive({ ...record ?? await recordOf(process.pid), address })
+  let starts = 0
+  const service = { canTurnOn() {}, current, start() { starts++ }, lasts: () => '' }
+  const [said, asked] = [[], []]
+  const [input, output] = [new PassThrough(), new PassThrough()]
+  output.on('data', chunk => asked.push(String(chunk)))
+  const code = await within(15_000, hubCommand(here.home, ['on'], line => said.push(line), { input, output, network: here.network, service, startMs: 300, againMs }), 'on')
+  return { code, starts, said: said.join('\n'), asked: () => asked.join(''), log: join(here.home.home, 'hub.log') }
+}
+
+async function door(t, host = '127.0.0.1') {
+  const server = createServer()
+  await new Promise(ok => server.listen(0, host, ok))
+  t.after(() => server.close())
+  return server
+}
+
+test('a hub that is started again says which look found it missing', POSIX, async t => {
+  const gone = await turnedOn(t, { record: { pid: 99_999_999, started: 1000, start: 'made-up' } })
+  assert.deepEqual([gone.starts, /it isn’t running\. Legan starts it again/.test(gone.said)], [1, true], gone.said)
+  await sleep(50)
+  assert.deepEqual([gone.said.includes(`isn’t listening yet. The reason is in ${gone.log}. Check it again`), gone.said.includes('[object'), gone.asked()], [true, false, ''], gone.said)
+  const silent = await turnedOn(t)
+  assert.deepEqual([silent.starts, /it doesn’t answer\. Legan starts it again/.test(silent.said)], [1, true], silent.said)
+  const { port } = (await door(t)).address()
+  const changed = await turnedOn(t, { address: `127.0.0.1:${port}`, current: () => false })
+  assert.deepEqual([changed.starts, /background service of the hub has stopped or changed\. Legan starts it again/.test(changed.said)], [1, true], changed.said)
+})
+
+test('a hub that runs is not started again because one look failed', POSIX, async t => {
+  const late = await door(t)
+  const { port } = late.address()
+  await new Promise(ok => late.close(ok))
+  const opens = setTimeout(() => late.listen(port, '127.0.0.1'), 700)
+  t.after(() => clearTimeout(opens))
+  const slow = await turnedOn(t, { address: `127.0.0.1:${port}`, againMs: 10_000 })
+  assert.deepEqual([slow.code, slow.starts, slow.said.startsWith('The hub is already on')], [0, 0, true], slow.said)
+  let asked = 0
+  const twice = await turnedOn(t, { address: `127.0.0.1:${port}`, current: () => ++asked > 1 })
+  assert.deepEqual([twice.code, twice.starts, twice.said.startsWith('The hub is already on')], [0, 0, true], twice.said)
+})
+
 test('turning the hub on twice is one hub, and a file left by a crash fools nobody', POSIX, async t => {
   const here = await desk(t)
   const [one, two] = await Promise.all([here.cli(['on']), here.cli(['on'])])
@@ -361,7 +425,7 @@ test('pairing with another account stops a running hub first, lets an open answe
   const here = await desk(t)
   const held = Promise.withResolvers()
   const provider = await standInProvider(t, async (_, res) => { await held.promise; res.end('{"done":true}') })
-  await here.run(['add', 'local'], answers('Home', '1', provider.address, 'any'))
+  await here.run(['add', 'local'], answers('Home', '1', '', provider.address, 'any'))
   assert.equal((await here.run(['on'])).code, 0)
   const key = keyOf((await here.run(['allow', 'desk'])).said)
   const { pid } = here.store.live()
@@ -385,6 +449,109 @@ test('pairing with another account stops a running hub first, lets an open answe
   assert.match(said, /deleted the hub on this computer/)
   assert.deepEqual(['hub', 'hub.log'].filter(name => existsSync(join(here.home.home, name))), [])
   await assert.rejects(ask(port, message(key)))
+})
+
+async function pairingHeld(t, prepare = () => {}) {
+  const here = await desk(t)
+  const held = Promise.withResolvers()
+  t.after(() => held.resolve())
+  const provider = await standInProvider(t, async (_, res) => { await held.promise; res.end('{"done":true}') })
+  await here.run(['add', 'local'], answers('Home', '1', '', provider.address, 'any'))
+  assert.equal((await here.run(['on'])).code, 0)
+  const key = keyOf((await here.run(['allow', 'desk'])).said)
+  const open = ask(here.port(), message(key))
+  await eventually(() => provider.requests.length === 1, 'the open request')
+  here.backend.behave({ sameAccount: false })
+  prepare(here)
+  const before = here.home.readConfig()
+  const answer = here.backend.holdForget()
+  t.after(answer)
+  const child = spawn(process.execPath, [CLI, 'pair', here.backend.pairingCode(), '--server', here.backend.url, '--name', 'Again'], { env: { ...process.env, ...here.env } })
+  let said = ''
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { said += chunk })
+  t.after(() => child.kill('SIGKILL'))
+  const ended = once(child, 'exit')
+  const closed = once(child, 'close')
+  await eventually(() => /up to 30 seconds/.test(said), 'the words about open answers')
+  return {
+    here, child, answer, finish: held.resolve,
+    said: () => said,
+    asked: () => eventually(() => here.backend.log.some(({ route }) => route === 'DELETE /api/runner/me'), 'the new connection to be taken back', undefined, { during: ended }),
+    end: async () => { await within(3 * WIDE, closed, 'the end of the pairing'); return ended },
+    async nothingDeleted() {
+      assert.deepEqual(here.home.readConfig(), before)
+      assert.equal(here.store.accounts().length, 1)
+      held.resolve()
+      assert.deepEqual(JSON.parse((await open).body), { done: true })
+    },
+  }
+}
+const goneFromAll = ({ backend }) => assert.deepEqual([...backend.machines.values()].map(({ revoked }) => revoked), [true, true])
+
+for (const ending of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  test(`pairing that the person ends (${ending}), once or more often, leaves no computer in the new account, and deletes nothing`, POSIX, async t => {
+    const { here, child, answer, said, asked, end, nothingDeleted } = await pairingHeld(t)
+    child.kill(ending)
+    await asked()
+    for (const again of [ending, ending, 'SIGINT']) {
+      child.kill(again)
+      await sleep(50)
+    }
+    answer()
+    assert.deepEqual(await end(), [1, null], said())
+    assert.match(said(), /Stopped\. This computer is not connected to the new account\. Everything is still on this computer, but the Legan account it was connected to before no longer lists it\./)
+    assert.doesNotMatch(said(), /may already list|Connected this computer/)
+    goneFromAll(here)
+    await nothingDeleted()
+  })
+}
+
+test('pairing that the person ends keeps the hub’s teammates, their limits and open codes as they were, also when the hub has stopped by then', POSIX, async t => {
+  const LISTS = ['guests.json', 'limits.json', 'invites.json', 'forgotten.json', 'callers.json']
+  const lists = ({ store }) => LISTS.map(name => readFileSync(join(store.folder, name), 'utf8'))
+  let were, pid
+  const { here, child, answer, finish, asked, end, nothingDeleted } = await pairingHeld(t, here => {
+    here.store.saveGuests([{ id: 'guest_1', name: 'Bo', hash: 'c'.repeat(64), device: { id: 'n3', user: '8' }, invite: 'invite_1' }])
+    here.store.saveInvitations([newInvitation({ name: 'An', address: '100.64.0.1:4200' }).invitation])
+    here.store.saveLimit('guest_1', { tokens: { max: 1000, per: 'day' }, requests: 2 })
+    here.store.mark(['guest_2'])
+    were = lists(here)
+    pid = here.store.live().pid
+  })
+  child.kill('SIGINT')
+  await asked()
+  finish()
+  await eventually(() => !alive(pid), 'the hub to stop')
+  await sleep(300)
+  answer()
+  assert.deepEqual(await end(), [1, null])
+  assert.deepEqual(lists(here), were)
+  await nothingDeleted()
+})
+
+test('pairing that ends with its terminal takes the new connection back too', POSIX, async t => {
+  const { here, child, answer, asked, end, nothingDeleted } = await pairingHeld(t)
+  child.stdout.destroy()
+  child.stderr.destroy()
+  child.kill('SIGHUP')
+  await asked()
+  child.kill('SIGHUP')
+  await sleep(50)
+  answer()
+  assert.deepEqual(await end(), [1, null])
+  goneFromAll(here)
+  await nothingDeleted()
+})
+
+test('pairing that the person ends waits a short time for Legan, and says when the computer may still be listed', POSIX, async t => {
+  const { child, said, asked, end, nothingDeleted } = await pairingHeld(t)
+  child.kill('SIGINT')
+  await asked()
+  const from = performance.now()
+  assert.deepEqual(await end(), [1, null], said())
+  assert.ok(performance.now() - from < 20_000)
+  assert.match(said(), /Stopped\. This computer is not connected to the new account\..*\nLegan may already list this computer in the new account\. Remove it there \(Router\)\./)
+  await nothingDeleted()
 })
 
 test('a number and a port that others have now are not a hub', CI_ONLY, async t => {
@@ -503,7 +670,7 @@ describe('one hub at a time, side by side', { concurrency: 2 }, () => {
       here.env.NODE_OPTIONS += ` ${clockIn(clock)}`
       const held = Promise.withResolvers()
       const provider = await standInProvider(t, async (_, res) => { await held.promise; res.end('{"done":true}') })
-      await here.run(['add', 'local'], answers('Home', '1', provider.address, 'any'))
+      await here.run(['add', 'local'], answers('Home', '1', '', provider.address, 'any'))
       assert.equal((await here.cli(['on'])).code, 0)
       const key = keyOf((await here.cli(['allow', 'desk'])).said)
       const left = here.store.live()
@@ -540,7 +707,7 @@ for (const [name, seconds] of [['ahead', HOURS], ['back', -HOURS]]) {
     const here = await desk(t)
     const setClock = ownClock(t)
     const provider = await standInProvider(t, async (_, res) => { await sleep(1500); res.end('{"done":true}') })
-    await here.run(['add', 'local'], answers('Home', '1', provider.address, 'any'))
+    await here.run(['add', 'local'], answers('Home', '1', '', provider.address, 'any'))
     assert.equal((await here.run(['on'])).code, 0)
     const key = keyOf((await here.run(['allow', 'desk'])).said)
     const open = ask(here.port(), message(key))
@@ -642,7 +809,7 @@ test('off lets an open answer finish, and takes no new request', POSIX, async t 
     res.end('last')
   })
   await here.run(['on'])
-  await here.run(['add', 'local'], answers('Slow', '1', provider.address, 'any'))
+  await here.run(['add', 'local'], answers('Slow', '1', '', provider.address, 'any'))
   const key = keyOf((await here.run(['allow', 'desk'])).said)
   const { pid } = here.store.live()
   const { path, headers, body } = message(key)
@@ -682,7 +849,7 @@ async function updating(t, times) {
     res.end('last')
   })
   here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
-  await here.run(['add', 'local'], answers('Slow', '1', provider.address, 'any'))
+  await here.run(['add', 'local'], answers('Slow', '1', '', provider.address, 'any'))
   const { key, hash } = newKey()
   here.store.saveCallers([{ id: 'c1', name: 'desk', hash, device: { id: 'n1', user: '1' }, addedAt: '' }])
   const lines = []
@@ -786,7 +953,7 @@ test('no key leaves the hub: not in a log, an answer, the output, a process or a
   const said = []
   const run = async (...args) => { const answer = await here.cli(...args); assert.equal(answer.code, 0, args[0].join(' ')); said.push(answer.said) }
   await run(['on'])
-  await run(['add', 'key'], answers('Paid', '1', provider.address, '', KEY))
+  await run(['add', 'key'], answers('Paid', '1', '', provider.address, '', KEY))
   const allowed = await here.cli(['allow', 'desk'])
   const key = keyOf(allowed.said)
   said.push(allowed.said.replace(key, ''))

@@ -4,14 +4,14 @@ import type { AgentId, LocalAgentCheck } from '../../../../shared/index.ts'
 import { engine } from './agentTransport.ts'
 import type { EngineInfo, WorkerAgent } from './agentPreview.ts'
 import { AGENTS, computerOf, setComputer } from './computer.ts'
-import { olderThan } from './minimum.ts'
+import { olderThan, oldestOf } from './minimum.ts'
 
 type LocalInfo = Extract<EngineInfo, { kind: 'local' }>
 
-function agentState(a: WorkerAgent | undefined): LocalAgentCheck {
+function agentState(a: WorkerAgent | undefined, os: string | null): LocalAgentCheck {
   const model = a?.model ?? null
   if (!a?.available) return { version: null, state: 'missing', model }
-  return { version: a.version!, state: a.problem ?? (olderThan(a.version!, AGENTS[a.id as AgentId].min) ? 'outdated' : 'ready'), model }
+  return { version: a.version!, state: a.problem ?? (olderThan(a.version!, oldestOf(a.id as AgentId, os)) ? 'outdated' : 'ready'), model }
 }
 
 function adopt(info: LocalInfo): void {
@@ -19,7 +19,7 @@ function adopt(info: LocalInfo): void {
   setComputer({
     ...(first && { models: {} }),
     local: true, status: 'online', name: info.computer.name, os: info.computer.os, worker: info.worker,
-    agents: Object.fromEntries(Object.keys(AGENTS).map(id => [id, agentState(info.agents.find(a => a.id === id))])),
+    agents: Object.fromEntries(Object.keys(AGENTS).map(id => [id, agentState(info.agents.find(a => a.id === id), info.computer.os)])),
   })
 }
 

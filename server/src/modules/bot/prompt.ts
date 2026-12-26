@@ -49,16 +49,19 @@ export const rulesOf = (questionPrefix: string, mayRead: boolean): string => [
 
 const NOTICED: Readonly<Record<Kind, string>> = { needs_you: 'waited for the person', finished: 'was finished', failed: 'failed and stopped', due: 'was due' }
 
-const cardLine = ({ item, state, title, ...links }: Card): string => workLine([item, safeTitle(state), safeTitle(title)], links)
+const readable = (card: Card): Card => ({ ...card, state: safeTitle(card.state), title: safeTitle(card.title) })
+
+const cardLine = ({ item, state, title, ...links }: Card): string => workLine([item, state, title], links)
 
 const bareLine = ({ item, state, title }: Card): string => cardLine({ item, state, title })
 
 const indent = (text: string): string => text.trim().split('\n').map(line => `  ${line}`).join('\n')
 
-function newestThatFit(parts: readonly string[], cap: number): string[] {
+function newestThatFit(list: readonly Past[], write: (past: Past) => string, cap: number): string[] {
   const kept: string[] = []
   let left = cap
-  for (const part of parts.toReversed()) {
+  for (const past of list.toReversed()) {
+    const part = write(past)
     left -= tokens(part) + 1
     if (left < 0) break
     kept.unshift(part)
@@ -81,13 +84,16 @@ export function buildTurnPrompt(context: TurnContext, mark: Mark): { prompt: str
   const own = (said: Own, most: number) => `Person, ${when(said.at)}, message ${said.id}:\n${indent(fit(said.text, most))}`
   const shown = (past: Past, most: number): string => {
     if (past.is === 'own') return own(past, most)
-    if (past.is === 'card') return mark(`work, ${when(past.at)}${past.notice ? `, your notice that it ${NOTICED[past.notice]}` : ''}`, cardLine(past))
+    if (past.is === 'card') return mark(`work, ${when(past.at)}${past.notice ? `, your notice that it ${NOTICED[past.notice]}` : ''}`, cardLine(readable(past)))
     if (past.is === 'named') {
-      const named = (line: (card: Card) => string) => ['Its words are left out, because they came from someone else.', ...(past.work.length ? ['The work it named, in its order:'] : []), ...past.work.map((card, i) => `${i + 1}. ${'gone' in card ? `${card.item} | no longer here` : line(card)}`)].join('\n')
+      const work = past.work.map(card => ('gone' in card ? card : readable(card)))
+      const named = (line: (card: Card) => string) => ['Its words are left out, because they came from someone else.', ...(past.work.length ? ['The work it named, in its order:'] : []), ...work.map((card, i) => `${i + 1}. ${'gone' in card ? `${card.item} | no longer here` : line(card)}`)].join('\n')
       const whole = named(cardLine)
       return mark(`your message, ${when(past.at)}`, tokens(whole) <= most ? whole : fit(named(bareLine), most))
     }
-    const names = past.work?.length ? [cardLine, bareLine].map(line => `\n\nThe work it names:\n${past.work!.map(line).join('\n')}`).find(work => tokens(work) <= most / 2) ?? '' : ''
+    const work: Card[] = []
+    for (const card of past.work ?? []) if (tokens(work.map(bareLine).join('\n')) <= most / 2) work.push(readable(card))
+    const names = work.length ? [cardLine, bareLine].map(line => `\n\nThe work it names:\n${work.map(line).join('\n')}`).find(named => tokens(named) <= most / 2) ?? '' : ''
     return mark(`your message, ${when(past.at)}`, fit(past.text, most - tokens(names)) + names)
   }
   const mostAnswered = Math.floor(CAPS.recent / SMALLEST_MESSAGE)
@@ -118,13 +124,13 @@ export function buildTurnPrompt(context: TurnContext, mark: Mark): { prompt: str
   }
   const answering = answered.map(said => words.get(said.id))
   const open = stillOpen.map(said => words.get(said.id))
-  const recent = newestThatFit(context.recent.map(past => shown(past, CAPS.recent / 4)), left)
+  const recent = newestThatFit(context.recent, past => shown(past, CAPS.recent / 4), left)
   const isNamed = (past: RepliedTo) => past.is === 'named'
   const visible = [...context.recent.slice(context.recent.length - recent.length), ...firstReplies.keys()]
   const agreed = noYes(visible.some(past => past.is === 'named' && past.work.some(card => !('gone' in card))))
   const noYesAbove = recent.length > 0 && (!context.mayRead || context.recent.some(isNamed))
   const noYesHere = !noYesAbove && (!context.mayRead || [...firstReplies.keys()].some(isNamed))
-  const found = newestThatFit(context.found.map(past => shown(past, CAPS.found / 4)), CAPS.found)
+  const found = newestThatFit(context.found, past => shown(past, CAPS.found / 4), CAPS.found)
   const now = context.now && nowWithin(context.now.needs, CAPS.now - SMALLEST_MESSAGE)
   const older = context.answering.length - answered.length
   const prompt = [

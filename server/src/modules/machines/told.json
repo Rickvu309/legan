@@ -49,6 +49,28 @@
       "result": "what the check found"
     }
   },
+  "connections.ts startBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "check": "Which two computers it was between"
+    }
+  },
+  "connections.ts redeemBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "ticket": "one-time proofs that it reached the right computer",
+      "mark": "one-time proofs that it reached the right computer"
+    }
+  },
+  "connections.ts answerBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "check": "Which two computers it was between",
+      "result": "what it found",
+      "word": "one-time proofs that it reached the right computer",
+      "mark": "one-time proofs that it reached the right computer"
+    }
+  },
   "poll.ts agentSchema": {
     "page": "your-computer/what-runs-where",
     "says": {
@@ -140,7 +162,8 @@
       "address": "The hub's Tailscale address and port",
       "version": "its version of Legan",
       "accounts": "The name and the form of each account",
-      "callers": "For each computer that joined through Legan"
+      "callers": "For each computer that joined through Legan",
+      "guests": "For each teammate"
     }
   },
   "hubs.ts accountSchema": {
@@ -161,6 +184,20 @@
       "refused": "whether the hub let it in"
     }
   },
+  "hubs.ts guestSchema": {
+    "page": "your-computer/hub",
+    "says": {
+      "id": "a random mark that the hub made for them",
+      "name": "the name you wrote for them",
+      "computer": "their computer's name in Tailscale",
+      "lastUsedAt": "when they last used the hub",
+      "by": "whether they joined with a code or you let them in with a command",
+      "limit": "the limit you set for them",
+      "used": "how many tokens of it they have used and when it starts again",
+      "reached": "whether it is reached",
+      "change": "the mark of the last change of it that you made in Legan"
+    }
+  },
   "grants.ts openBody": {
     "page": "your-computer/what-runs-where",
     "says": {
@@ -174,7 +211,8 @@
       "grant": "the one-time permission Legan gave for the build",
       "session": "a random id for the build",
       "address": "From the computer that builds, its own Tailscale address",
-      "signedIn": "how Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires"
+      "signedIn": "how Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires",
+      "unasked": "that the runner couldn't check one of them"
     }
   },
   "grants.ts sessionBody": {
@@ -213,13 +251,51 @@
       "caller": "by computer, account, model and kind of work",
       "account": "by computer, account, model and kind of work",
       "model": "by computer, account, model and kind of work",
-      "kind": "by computer, account, model and kind of work",
+      "kind": "by computer, account, model and kind of work"
+    }
+  },
+  "hub-usage.ts counts": {
+    "page": "your-computer/hub",
+    "says": {
       "fresh": "the tokens and the number of requests",
       "cached": "the tokens and the number of requests",
       "written": "the tokens and the number of requests",
       "output": "the tokens and the number of requests",
       "requests": "the tokens and the number of requests",
       "notCounted": "the tokens and the number of requests"
+    }
+  },
+  "hub-uses.ts useSchema": {
+    "page": "your-computer/hub",
+    "says": {
+      "mark": "the mark that the hub gave it",
+      "name": "the name of the hub's owner",
+      "state": "whether the hub answers",
+      "forms": "the forms and kinds of accounts it offers you",
+      "limited": "when your limit there starts again, if it is reached"
+    }
+  },
+  "hub-uses.ts formSchema": {
+    "page": "your-computer/hub",
+    "says": {
+      "form": "the forms and kinds of accounts it offers you",
+      "kind": "the forms and kinds of accounts it offers you"
+    }
+  },
+  "hub-uses.ts usedBody": {
+    "page": "your-computer/hub",
+    "says": {
+      "mark": "the mark that the hub gave it",
+      "name": "the name of the hub's owner",
+      "ledger": "your own token counts of each day",
+      "days": "your own token counts of each day"
+    }
+  },
+  "hub-uses.ts total": {
+    "page": "your-computer/hub",
+    "says": {
+      "model": "by model and kind of work",
+      "kind": "by model and kind of work"
     }
   },
   "../runs/work.ts evidence": {
@@ -307,6 +383,46 @@
       "branch": "that branch's name",
       "commit": "its commit",
       "why": "whether the build conflicts with the default branch"
+    }
+  },
+  "../runs/work.ts pairFitting": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "answer": "whether it conflicts with another open build on the same computer",
+      "key": "the key of that one's work order"
+    }
+  },
+  "../runs/work.ts pairConflicting": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "answer": "whether it conflicts with another open build on the same computer",
+      "key": "the key of that one's work order",
+      "files": "up to five names of the files",
+      "more": "how many more there are"
+    }
+  },
+  "../runs/work.ts pairNotCompared": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "answer": "whether it conflicts with another open build on the same computer",
+      "key": "the key of that one's work order",
+      "why": "why Git couldn't tell"
+    }
+  },
+  "../runs/work.ts comparedResult": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "key": "the key of its work order",
+      "attempt": "its attempt and its commit",
+      "commit": "its attempt and its commit",
+      "fits": "whether it conflicts with the default branch",
+      "others": "whether it conflicts with another open build on the same computer"
+    }
+  },
+  "../runs/work.ts compared": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "results": "For each build the key of its work order"
     }
   },
   "../runs/work.ts changedLists": {

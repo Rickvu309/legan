@@ -25,6 +25,7 @@ import { ReviewBar, ReviewOffer } from './changes/ReviewBar.tsx'
 import { ReviewText } from './changes/ReviewText.tsx'
 import { useReview } from './changes/useReview.ts'
 import type { DocKind } from '../kit/spec.ts'
+import { DocsAbove } from './DocsAbove.tsx'
 import { FormatBar, type Bar } from './FormatBar.tsx'
 import { LinkedBeside, Relations, type RelationGroup } from './Relations.tsx'
 import { rememberOpen } from './tree/lastOpen.ts'
@@ -100,7 +101,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
   const toggle = (next: PaneId) => setPane(now => now === next ? null : next)
   const paneButton = (next: PaneId, icon: string, label: string, count = 0) => (
     <IconButton icon={icon} label={label} pressed={pane === next} className={count ? 'doc-counted' : ''} onClick={() => toggle(next)}>
-      {count > 0 && <span className="doc-count" aria-hidden="true">{count > 99 ? '99+' : count}</span>}
+      {count > 0 && <span className="doc-count" aria-hidden="true">{count}</span>}
     </IconButton>
   )
 
@@ -132,7 +133,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
       <Crumbs
         items={[
           project ? { label: plural, ...(drawer && { to: listPath(kind, project.id) }) } : { label: 'Factory', to: FACTORY_START },
-          ...(above.length ? [{ label: '…', tooltip: above.map(one => one.title).join(' › ') }] : []),
+          ...(above.length && parent ? [{ label: <DocsAbove kind={kind} above={above} below={parent.title || parent.key} /> }] : []),
           ...(parent ? [{ label: parent.title, to: recordPath(kind, parent.key) }] : []),
           { label: <RecordCrumb record={record} /> },
         ]}

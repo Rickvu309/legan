@@ -9,7 +9,7 @@ type FreshInfo = Parameters<typeof fresh>[1]
 
 type WorkspaceEntry = { id: string; name: string; initials: string; color?: string }
 
-type Quote = { label: string; text: string }
+type Quote = { label: string; text: string; runId?: string | undefined; documentId?: string | undefined }
 
 type AgentContext = {
   type?: string

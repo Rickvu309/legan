@@ -10,6 +10,7 @@ import test, { after } from 'node:test'
 import { buildInstall } from '../install/build.mjs'
 import { quotedByBash } from '../launcher.mjs'
 import { WITH_ME } from './hub-provider.mjs'
+import { BESIDE_A_HUB, BESIDE_THE_LOGS, HUB_FILES, HUB_LOGS, TEMP } from './hub-files.mjs'
 import { installer, onlyFunctions, onlyMadeUp, startMadeUp, withoutItsStart } from './installer.mjs'
 import { ciOnly } from './real-processes.mjs'
 
@@ -209,20 +210,19 @@ test('run with sudo or as root on a Mac, it says to leave sudo out', CI_ONLY, t 
   }
 })
 
-const TEMP = '.123.tmp'
 const NODE = 'node-v24.9.0-linux-x64'
 const RUN = 'a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6'
 const ID = '0b9f1c1e-2a3b-4c5d-8e9f-0123456789ab'
 const TOP = ['runner.json', 'runner-state.json', 'repos.json', 'accounts.json', 'accounts.key', 'accounts.shared-key', 'hub-use.json'].flatMap(name => [name, name + TEMP])
 const OWN = [
-  ...TOP, 'accounts.signed-in', 'runner.lock', 'runner.lock.started', 'runner.log', 'runner.log.1', 'runner-errors.log', 'downloads', 'disconnected', 'background.pid', 'linger', 'command', 'proxy.json', 'proxy-live.json', 'proxy-check', 'hub.log', 'hub.log.1',
+  ...TOP, 'accounts.signed-in', 'runner.lock', 'runner.lock.started', 'runner.log', 'runner.log.1', 'runner-errors.log', 'downloads', 'disconnected', 'background.pid', 'linger', 'command', 'proxy.json', 'proxy-live.json', 'proxy-check', ...HUB_LOGS,
   'bin/legan', `bin/legan${TEMP}`, 'bin/legan-setup', 'runtime/node-v24.1.0-linux-x64/bin/node', 'runner/0.1.0/cli.mjs', 'runner/0.2.0/test/a.mjs', 'runner/0.3.0.part/cli.mjs', 'runner/failures',
   `runner-runs/${RUN}.jsonl`, `runner-runs/${RUN}.jsonl${TEMP}`, 'sources/list.json', `sources/list.json${TEMP}`, 'sources/run-a1B2c3/key', 'sources/run-a1B2c3/settings.json', 'sources/run-a1B2c3/agent', `proxy-sessions/${ID}.json`, 'hub-sessions/12-0123456789abcdef/settings.json', '.setup.a1B2c3/node.tar.gz',
-  ...['hub', 'accounts', 'callers', 'joined', 'forgotten', 'live', 'background', 'seen', 'usage-sent', 'usage/ledger', 'usage/days/2026-12-24'].flatMap(name => [`hub/${name}.json`, `hub/${name}.json${TEMP}`]), 'hub/errors.log', 'hub/usage/records/2026-12-24.jsonl',
+  ...HUB_FILES.map(name => `hub/${name}`),
 ]
 const OTHERS = [
   'letter.txt', 'my-runner.json', 'old.hub.log', 'sources/walk-a1B2c3/key', 'sources/run-photo/key', 'sources/run-holiday/key', 'runner.txt', 'runner-notes.tmp', 'accounts.json.old', '.setup.notes/a.txt', '.profile', 'node.txt', 'bin/tool', 'bin/legan-tool', 'runtime/notes.txt', 'runtime/node-v24/bin/node', 'runtime/python/a', 'runner/notes.txt', 'runner/shoes/a', 'runner/1.0/a', 'runner/1.2.3-mine/a', 'runner/.hidden',
-  'runner-runs/morning.jsonl', 'sources/book.txt', 'sources/run-notes/a', 'sources/run-mixed0/key', 'sources/run-mixed0/notes.txt', 'sources/run-photos/key.txt', 'sources/list.json.old', 'proxy-sessions/list.json', 'hub-sessions/12-friends/a', 'hub/notes.txt', 'hub/accounts.json.old', 'hub/photos/hub.json', 'hub/usage/notes.txt', 'hub/usage/days/plan.json', 'hub/usage/records/song.jsonl', 'tasks/list.txt', 'work/letter.txt', 'unsent/draft.txt',
+  'runner-runs/morning.jsonl', 'sources/book.txt', 'sources/run-notes/a', 'sources/run-mixed0/key', 'sources/run-mixed0/notes.txt', 'sources/run-photos/key.txt', 'sources/list.json.old', 'proxy-sessions/list.json', 'hub-sessions/12-friends/a', ...BESIDE_THE_LOGS, ...BESIDE_A_HUB.map(name => `hub/${name}`), 'tasks/list.txt', 'work/letter.txt', 'unsent/draft.txt',
 ]
 const put = (folder, names) => { for (const name of names) { mkdirSync(dirname(join(folder, name)), { recursive: true }); writeFileSync(join(folder, name), name) } }
 const walk = folder => readdirSync(folder, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? walk(join(folder, entry.name)) : [join(folder, entry.name)])
@@ -431,14 +431,14 @@ test('an uninstall leaves folders of the same names that are not Legan’s, and 
   assert.doesNotMatch(first.output, /The hub|The AI addresses/)
   assert.deepEqual(filesIn(here.home).filter(name => !name.startsWith('.legan')), names.toSorted())
   const linked = computer(t)
-  put(linked.dir, ['far/list.json', 'far/legan', 'keys/hub.json', 'keys/accounts.json', 'keys/notes.txt'])
+  put(linked.dir, ['far/list.json', 'far/legan', ...[...HUB_FILES, ...BESIDE_A_HUB].map(name => `keys/${name}`)])
   for (const name of ['sources', 'node', 'bin']) symlinkSync(join(linked.dir, 'far'), join(linked.legan, name))
   symlinkSync(join(linked.dir, 'keys'), join(linked.legan, 'hub'))
   mkdirSync(join(linked.legan, 'runner'))
   symlinkSync(join(linked.dir, 'far'), join(linked.legan, 'runner/current'))
   const second = linked.main(['--uninstall'])
   assert.equal(second.status, 0, second.output)
-  assert.deepEqual([filesIn(linked.legan), filesIn(join(linked.dir, 'far')), filesIn(join(linked.dir, 'keys'))], [['bin', 'hub', 'node', 'runner/current', 'sources'], ['legan', 'list.json'], ['notes.txt']])
+  assert.deepEqual([filesIn(linked.legan), filesIn(join(linked.dir, 'far')), filesIn(join(linked.dir, 'keys'))], [['bin', 'hub', 'node', 'runner/current', 'sources'], ['legan', 'list.json'], BESIDE_A_HUB.toSorted()])
   assert.match(second.output, /The hub on this computer is gone too/)
 })
 

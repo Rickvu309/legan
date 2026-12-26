@@ -2,8 +2,9 @@ import { useRef, type ComponentProps, type ReactElement, type ReactNode } from '
 import type { WorkTarget } from '../../../../../shared/index.ts'
 import { Button, Icon, Menu, ModelLogo, PropertySection, usePopover } from '../../../design-system/index.ts'
 import { isAddress } from '../../../lib/accounts/accounts.ts'
+import { beforePick } from '../../../lib/firstPick/firstPick.ts'
 import { AGENTS } from '../../../lib/agent/computer.ts'
-import { CopyCommand, copyCommand } from '../kit/CopyCommand.tsx'
+import { CommandText, CopyCommand, copyCommand } from '../kit/CopyCommand.tsx'
 import { capital, isHubSource } from '../../../lib/hubs/hubs.ts'
 import { useFleet } from '../kit/fleet.ts'
 import { OrderProp as PropertyRow } from '../work-orders/OrderProp.tsx'
@@ -14,6 +15,7 @@ import './target.css'
 type Entries = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, readonly unknown[]>
 
 const SEARCH_FROM = 9
+const HOW_TO_FIX = { submenuWidth: 280, submenuProps: { className: 'ft-menu' } }
 const CANT_CHECK = 'Can’t run your checks there. It can still edit files.'
 
 const Two = ({ name, line, blocked }: { name: string; line: string; blocked: boolean }) => (
@@ -22,7 +24,7 @@ const Two = ({ name, line, blocked }: { name: string; line: string; blocked: boo
 
 const fixEntries = (target: Target, { fix: { text, command, action } }: Blocked, machine: string | null): Entries => [
   ...(text ? [{ header: text }] : []),
-  ...(command ? [{ id: 'copy', label: <code>{command}</code>, ariaLabel: `Copy ${command}`, icon: 'copy', onSelect: () => copyCommand(command) }] : []),
+  ...(command ? [{ id: 'copy', label: <CommandText command={command} />, ariaLabel: `Copy ${command}`, icon: 'copy', onSelect: () => copyCommand(command) }] : []),
   ...(action ? [{ id: 'act', label: action.label, icon: 'arrowRight', onSelect: () => target.act(action.does, machine, action.at) }] : []),
 ]
 
@@ -35,7 +37,7 @@ function computerEntries(target: Target): Entries {
   const entry = ({ computer: c, blocked, warning }: ComputerOption) => ({
     id: c.id, searchText: c.name, icon: 'computer', radio: true, checked: target.choice.machine === c.id,
     label: <Two name={c.name} line={blocked?.short ?? (c.commands === false ? CANT_CHECK : warning) ?? c.os} blocked={!!blocked} />,
-    ...(blocked ? { submenu: fixEntries(target, blocked, c.id), submenuWidth: 280 } : { onSelect: () => target.pick({ machine: c.id }) }),
+    ...(blocked ? { submenu: fixEntries(target, blocked, c.id), ...HOW_TO_FIX } : { onSelect: () => target.pick({ machine: c.id }) }),
   })
   return [...grouped(computerOptions(target.facts, target.repository), entry), { separator: true }, { id: 'add', label: 'Add computer…', icon: 'computerAdd', onSelect: () => target.act('add_computer') }]
 }
@@ -44,10 +46,10 @@ function accountEntries(target: Target): Entries {
   const builder = target.state.computer?.computer
   const entry = ({ account: a, computer: home, blocked, address, through }: AccountOption) => ({
     id: a.id, searchText: `${accountName(a)} ${a.label} ${home?.name ?? ''}`, iconNode: <ModelLogo agent={a.agent} />, radio: true, checked: target.choice.account === a.id,
-    label: <Two name={address?.name ?? accountName(a)} blocked={!!blocked} line={blocked?.short ?? (address ? address.pays ?? '' : builder && home && home.id !== builder.id ? `On ${home.name}. The files go there over Tailscale.` : `On ${home?.name ?? 'a computer'}${through?.pays ? `. ${through.pays}` : ''}`)} />,
-    ...(blocked ? { submenu: fixEntries(target, blocked, a.machine), submenuWidth: 280 } : { onSelect: () => target.pick({ account: a.id }) }),
+    label: <Two name={address?.name ?? accountName(a)} blocked={!!blocked} line={blocked?.short ?? (address ? address.pays ?? '' : builder && home && home.id !== builder.id ? `On ${home.name}. The files go there over Tailscale.` : `On ${home?.name ?? 'a computer'}${through?.cost ? `. ${through.cost}` : ''}`)} />,
+    ...(blocked ? { submenu: fixEntries(target, blocked, a.machine), ...HOW_TO_FIX } : { onSelect: () => beforePick(through, () => target.pick({ account: a.id })) }),
   })
-  const all = [...accountOptions(target.facts, target.choice.machine), ...addressOptions(target.facts, target.choice.machine)]
+  const all = [...accountOptions(target.facts, target.choice.machine, target.choice.account), ...addressOptions(target.facts, target.choice.machine)]
   if (!all.length) return [{ header: 'No Claude Code or Codex account is connected yet.' }, { id: 'open', label: 'Open Computers', icon: 'arrowRight', onSelect: () => target.act('open_computers', null) }]
   return grouped(all, entry)
 }
@@ -93,11 +95,11 @@ function ModelRow({ target, fixed }: { target: Target; fixed: boolean }) {
   if (!account) return null
   const options = modelOptions(account)
   const value = options.find(m => m.value === target.choice.model)?.name ?? target.choice.model
-  if (fixed) return <PropertyRow icon="asModel" label="Model">{value}</PropertyRow>
+  if (fixed) return <PropertyRow className="ft-model" icon="asModel" label="Model">{value}</PropertyRow>
   return (
     <>
-      <PropertyRow ref={menu.ref} icon="asModel" label="Model" chevron aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>{value}</PropertyRow>
-      {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} width={229} label="Model" items={options.map(m => ({
+      <PropertyRow ref={menu.ref} className="ft-model" icon="asModel" label="Model" chevron aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>{value}</PropertyRow>
+      {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} width={229} className="ft-menu" label="Model" items={options.map(m => ({
         id: m.value ?? 'default', label: m.name, iconNode: <ModelLogo {...(m.value && { model: m.value })} agent={account.account.agent} />, radio: true, checked: target.choice.model === m.value, onSelect: () => target.pick({ model: m.value }),
       }))} />}
     </>
@@ -125,7 +127,7 @@ export function BuiltWith({ target: { machineName, account, accountLabel, accoun
     <PropertySection title="Built with">
       <PropertyRow icon="computer" label="Computer">{machineName}</PropertyRow>
       <PropertyRow icon={<ModelLogo agent={agent} />} label="Account">{accountMachine === machine ? name : `${name} on ${accountMachineName}`}</PropertyRow>
-      {model && <PropertyRow icon="asModel" label="Model">{model}</PropertyRow>}
+      {model && <PropertyRow className="ft-model" icon="asModel" label="Model">{model}</PropertyRow>}
     </PropertySection>
   )
 }

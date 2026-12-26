@@ -1,0 +1,20 @@
+{live} note setup: only when the home page is open on the live site; the session file holds no session, because the page is read signed out
+{local} note setup: needs a stack started with --open-pages while site/scripts/published.mjs holds the new home page
+note walk step 1: signed out, the home page names both products with their stage, and gives Router and Bot a line each
+open /
+find heading Leave the legwork to Legan.
+find heading ~Legan Office
+find heading ~Legan Factory
+see Beta
+see Router
+see Bot
+shot home
+shot office-with-its-stage of heading ~Legan Office and link ~Read about Office
+shot factory-with-its-stage of heading ~Legan Factory and link ~Read about Factory
+shot router-and-bot of region Also part of Legan
+find link ~Get started
+note every link on this page is opened by hand in the recording; this file only checks the words
+click link ~Get started
+url /login
+find textbox Email address
+shot home-leads-to-sign-in
