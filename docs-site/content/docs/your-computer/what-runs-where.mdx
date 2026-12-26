@@ -76,11 +76,11 @@ Legan also stores a scrambled mark of your AI account, to tell that two of your 
 
 If you signed in with your Claude or ChatGPT account, the runner also sends what the tool last said about your plan's limits: the name of each limit, such as five-hour or weekly, how much of it is used, when it resets, and when the tool said so. It sends none of this for a key, a token, or an address you set with its own key.
 
-If Claude Code on the computer sends its requests to an address you set, the runner sends the name of that server, such as `ai.example.net`, and a mark of the address. It never sends the rest of the address, because that can hold a key.
+If Claude Code or Codex on the computer sends its requests to another address, set by you or your company, and the runner can tell which one, the runner sends the name of that server, such as `ai.example.net` or `localhost:11434`. For Claude Code, it can also send a mark of the address. It never sends the rest of the address, because that can hold a key.
 
 What the runner sends about your accounts never includes your password, tokens, keys or full email address. A file the agent hands in as a result is sent as it is.
 
-The runner checks about every ten minutes, when you select **Check again** in the Factory, and right after you sign in with `~/.legan/bin/legan account login claude` or `~/.legan/bin/legan account login codex`.
+The runner checks about every ten minutes, when you select **Check again** in the Factory, and right after you sign in with `~/.legan/bin/legan account login claude` or `~/.legan/bin/legan account login codex`. It also asks Codex again soon after one of its settings files changes. To see that, it compares only the time and size of these files, and sends neither.
 
 ## What goes to Anthropic or OpenAI
 

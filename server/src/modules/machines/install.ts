@@ -1,4 +1,4 @@
-export const LATEST_RUNNER_VERSION = '0.2.181'
+export const LATEST_RUNNER_VERSION = '0.2.193'
 
 export const TRIES_CHECKS_FROM = '0.2.86'
 
@@ -15,6 +15,7 @@ export const MARKS_FROM = '0.2.41'
 export const HUB_JOBS_FROM = '0.2.82'
 export const HUB_GUESTS_FROM = '0.2.178'
 export const SAYS_UNSURE_FROM = '0.2.167'
+export const CODEX_ADDRESS_FROM = '0.2.193'
 export const SOURCES_FROM = '0.2.59'
 export const CONNECT_FROM = '0.2.181'
 

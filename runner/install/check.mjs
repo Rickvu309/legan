@@ -3,7 +3,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { tmpdir } from 'node:os'
+import { tmpdir, userInfo } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fakeBackend } from '../test/fake-backend.mjs'
@@ -493,6 +493,18 @@ async function main() {
         console.log(check.stdout + check.stderr)
         assert.equal(check.status, 0, 'a real program followed company settings that Legan does not see')
         assert.equal(check.stdout.match(/^pass /gm)?.length, process.platform === 'darwin' ? 8 : 2, 'every place was looked at')
+      })
+      if (process.platform === 'linux') await step('three versions of the real Codex say where they send their requests, without a network', async () => {
+        const versions = ['0.139.0', '0.177.3', '0.180.0']
+        const programs = versions.map(version => join(work, `codex-${version}`))
+        const setup = spawnSync('bash', ['-ec', 'for at in "$@"; do npm install --silent --no-audit --no-fund --prefix "$at" "@openai/codex@${at##*-}"; done', '-', ...programs], { encoding: 'utf8' })
+        assert.equal(setup.status, 0, setup.stdout + setup.stderr)
+        const given = versions.map((version, i) => `${version}=${join(programs[i], 'node_modules/.bin/codex')}`)
+        const env = ['GITHUB_ACTIONS', 'RUNNER_ENVIRONMENT', 'HOME', 'TMPDIR'].flatMap(name => process.env[name] ? [`${name}=${process.env[name]}`] : [])
+        const check = spawnSync('sudo', ['-n', 'unshare', '--net', '--', 'sudo', '-n', '-u', userInfo().username, 'env', ...env, `PATH=${dirname(process.execPath)}:${process.env.PATH}`, process.execPath, join(import.meta.dirname, 'address-check.mjs'), ...given], { encoding: 'utf8', timeout: 300000, killSignal: 'SIGKILL' })
+        console.log(check.stdout + check.stderr)
+        assert.equal(check.status, 0, 'a real Codex answered in a way Legan reads wrongly')
+        for (const version of versions) assert.ok(check.stdout.includes(`Every place was looked at with Codex ${version}.`), version)
       })
       await step('a build’s commands don’t see the hub’s door', async () => {
         const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', join(import.meta.dirname, '../test/hub-sandbox.test.mjs')], { encoding: 'utf8', env: { ...process.env, LEGAN_REAL_CLAUDE: join(work, 'tools/node_modules/.bin/claude') } })

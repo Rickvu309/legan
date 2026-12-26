@@ -6,6 +6,7 @@ import type { AgentAccount, AgentAccountState, ComputerAgent, DetectedAccount, W
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import type { RunSpec } from './index.ts'
 import { freshness, OFFLINE_AFTER_MS } from './freshness.ts'
+import { CODEX_ADDRESS_FROM, isBehind } from './install.ts'
 import type { MachineRef, Part, PartContext } from './parts.ts'
 import { reportedTime } from './reported-time.ts'
 import { addressSchema, CUSTOM_ADDRESS, OWN_PROVIDER, markSchema, sharedBy, sourceKey, type SignInFacts } from './sources.ts'
@@ -16,7 +17,7 @@ const CHECKED_EVERY_MS = 5 * 60_000
 
 type SignInId = Id<'agac'>
 type Detected = DetectedAccount & { agent: 'claude' | 'codex' }
-type SignIn = Pick<DetectedAccount, 'method' | 'fingerprint' | 'mark' | 'address'>
+type SignIn = Pick<DetectedAccount, 'agent' | 'method' | 'fingerprint' | 'mark' | 'address'>
 type Choice = 'on' | 'off' | 'asks'
 
 export type AccountNow = { machine: MachineId; owner: AccountId; agent: Detected['agent']; state: AgentAccountState; refusal: WorkFailure | null; expiresAt: string | null } & Pick<SignIn, 'method' | 'fingerprint'>
@@ -82,6 +83,12 @@ function reportedAccounts(agents: readonly ComputerAgent[], accounts: readonly D
   return [...accounts, ...unreported]
 }
 
+function withoutUnreadAddress(account: Detected, version: string | null): Detected {
+  if (account.agent !== 'codex' || !isBehind(version, CODEX_ADDRESS_FROM)) return account
+  const { address: _unread, ...rest } = account
+  return rest
+}
+
 const agree = (before: string | null | undefined, now: string | null | undefined) => !before || !now || before === now
 const customHost = ({ address }: SignIn) => (address?.custom ? address.host : null)
 
@@ -97,8 +104,9 @@ const expectsOf = (facts: SignIn): RunSpec['signIn'] => {
   return { method, fingerprint, mark, ...(address !== undefined && { address: customHost(facts) }) }
 }
 
+const addressTells = ({ agent, fingerprint }: SignIn) => agent === 'claude' && !fingerprint
 const saysLess = (now: SignIn, before: SignIn) =>
-  (now.method === UNREAD && before.method !== UNREAD) || (!now.fingerprint && !!before.fingerprint) || (!now.mark && !!before.mark) || (now.address === undefined && before.address !== undefined)
+  (now.method === UNREAD && before.method !== UNREAD) || (!now.fingerprint && !!before.fingerprint) || (!now.mark && !!before.mark) || (now.address === undefined && before.address !== undefined && addressTells(before))
 
 type Standing<S> = { choice: Choice; connected: S | null }
 
@@ -259,7 +267,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       if (!report.accounts) return
       const now = clock.now()
       const { rows: before } = await tx.query<Pick<Row, 'agent' | 'detected'>>('select agent, detected from machines_accounts where machine_id = $1', [machine.machineId])
-      const found = reportedAccounts(report.agents, report.accounts, new Map(before.map(row => [row.agent, row.detected])))
+      const found = reportedAccounts(report.agents, report.accounts.map(account => withoutUnreadAddress(account, report.version ?? null)), new Map(before.map(row => [row.agent, row.detected])))
       for (const detected of found) {
         await tx.query(
           'insert into machines_accounts (id, account_id, machine_id, agent, checked_at) values ($1, $2, $3, $4, $5) on conflict (machine_id, agent) do nothing',

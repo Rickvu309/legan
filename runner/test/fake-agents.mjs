@@ -267,16 +267,22 @@ if (process.argv[2] === 'debug') {
 const planted = ${JSON.stringify(join(dir, 'codex.account.json'))}
 const limits = ${JSON.stringify(join(dir, 'codex.limits.json'))}
 const quiet = ${JSON.stringify(join(dir, 'codex.silences'))}
+const config = ${JSON.stringify(join(dir, 'codex.config.json'))}
 if (process.argv.includes('app-server')) {
   const silences = Number(fs.existsSync(quiet) && fs.readFileSync(quiet, 'utf8'))
   if (silences > 0) { fs.writeFileSync(quiet, String(silences - 1)); process.exit(2) }
-  if (!fs.existsSync(planted) && !fs.existsSync(limits)) process.exit(2)
+  if (!fs.existsSync(planted) && !fs.existsSync(limits) && !fs.existsSync(config)) process.exit(2)
   const { stderr, ...result } = fs.existsSync(planted) ? JSON.parse(fs.readFileSync(planted, 'utf8')) : {}
   if (stderr) console.error(stderr)
   require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
     const { id, method, params } = JSON.parse(line)
     if (method === 'initialize') console.log(JSON.stringify({ id, result: { userAgent: 'codex' } }))
     if (method === 'account/read') console.log(JSON.stringify({ id, result: params.refreshToken === false ? result : null }))
+    if (method === 'config/read' || method === 'configRequirements/read') {
+      const { requirements = null, layers = [], ...read } = fs.existsSync(config) ? JSON.parse(fs.readFileSync(config, 'utf8')) ?? {} : { config: {} }
+      if (!read.config) return console.log(JSON.stringify({ id, error: { code: -32600, message: 'Invalid request: unknown variant' } }))
+      console.log(JSON.stringify({ id, result: method === 'config/read' ? { ...read, origins: {}, ...(params.includeLayers && { layers }) } : { requirements } }))
+    }
     if (method === 'account/rateLimits/read') {
       fs.appendFileSync(limits + '.asked', '1')
       if (!fs.existsSync(limits)) return console.log(JSON.stringify({ id, error: { code: -32600, message: 'codex account authentication required to read rate limits' } }))

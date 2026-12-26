@@ -8,6 +8,7 @@ import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { accountState, followSignIn, readableAccounts, sameSignIn, UNREAD } from './accounts.ts'
 import { machines, setPollHold, type MachinesHandle } from './index.ts'
+import { CODEX_ADDRESS_FROM, oneBefore } from './testing/install.ts'
 
 const A = 'a'.repeat(64)
 const B = 'b'.repeat(64)
@@ -41,8 +42,8 @@ async function setup(t: TestContext) {
     return (await res.json()) as { token: string; machineId: MachineId }
   }
   const { token, machineId } = await pair(browser.accountId)
-  const poll = async (accounts?: unknown, by = token, agents: unknown[] = []) => {
-    const res = await app.request('/api/runner/poll', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${by}` }, body: JSON.stringify({ agents, running: [], ...(accounts !== undefined && { accounts }) }) })
+  const poll = async (accounts?: unknown, by = token, agents: unknown[] = [], version?: string) => {
+    const res = await app.request('/api/runner/poll', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${by}` }, body: JSON.stringify({ agents, running: [], version, ...(accounts !== undefined && { accounts }) }) })
     assert.equal(res.status, 200)
     await res.text()
   }
@@ -404,6 +405,48 @@ test('after an update the same sign-in says more about itself, stays on and keep
   assert.deepEqual(await now(), [1, null, A, 'Custom address'], 'a report that says less takes nothing away')
   await ctx.poll([through('ai.example.org', B)])
   assert.deepEqual(await now(), [1, 'account_changed', A, 'Custom address'])
+})
+
+const codex = (over: Partial<DetectedAccount> = {}) => claude({ agent: 'codex', method: 'chatgpt', plan: 'plus', mark: null, ...over })
+const elsewhere = { host: 'ai.example.net', custom: false }
+
+test('that Codex sends its requests to OpenAI is believed only from a runner that reads it', async t => {
+  const ctx = await setup(t)
+  const addressAfter = async (account: DetectedAccount, version?: string) => {
+    await ctx.poll([account], undefined, [], version)
+    const [row] = (await ctx.shown()).filter(a => a.agent === account.agent)
+    return row && 'address' in row ? row.address : 'not known'
+  }
+  for (const version of [undefined, '0.2.41', oneBefore(CODEX_ADDRESS_FROM)]) assert.equal(await addressAfter(codex({ address: null }), version), 'not known', version)
+  assert.equal(await addressAfter(codex({ address: null }), CODEX_ADDRESS_FROM), null)
+  assert.deepEqual(await addressAfter(codex({ address: elsewhere }), CODEX_ADDRESS_FROM), elsewhere)
+  assert.equal(await addressAfter(codex(), CODEX_ADDRESS_FROM), 'not known')
+  assert.equal(await addressAfter(claude({ address: null }), oneBefore(CODEX_ADDRESS_FROM)), null, 'Claude Code was read before')
+})
+
+test('a connected Codex account stays connected when the runner is updated and first says an address', async t => {
+  for (const [method, fingerprint] of [['chatgpt', A], ['api_key', null], ['own_provider', null]] as const) for (const address of [elsewhere, null]) {
+    const ctx = await setup(t)
+    const account = codex({ method, fingerprint })
+    await ctx.poll([{ ...account, address: null }], undefined, [], oneBefore(CODEX_ADDRESS_FROM))
+    const [before] = await ctx.signIns()
+    await ctx.poll([{ ...account, address }], undefined, [], CODEX_ADDRESS_FROM)
+    const [after] = await ctx.signIns()
+    assert.deepEqual([(await ctx.only()).state, after?.version, after?.refusal, after?.label], ['ready', before?.version, null, before?.label], `${method} to ${address?.host}`)
+    assert.deepEqual(ctx.ended, [])
+  }
+})
+
+test('an account that comes back is on again, also when its address is not known then', async t => {
+  for (const [first, other] of [[codex({ address: null }), codex({ address: null, fingerprint: B })], [codex({ method: 'api_key', fingerprint: null, address: elsewhere }), codex({ address: elsewhere })], [claude({ address: null }), claude({ address: null, fingerprint: B })]] as const) {
+    const ctx = await setup(t)
+    const { address: _address, ...unread } = first
+    await ctx.poll([first], undefined, [], CODEX_ADDRESS_FROM)
+    await ctx.poll([other], undefined, [], CODEX_ADDRESS_FROM)
+    assert.equal((await ctx.only()).state, 'changed')
+    await ctx.poll([unread], undefined, [], CODEX_ADDRESS_FROM)
+    assert.equal((await ctx.only()).state, 'ready', `${first.agent} by ${first.method}`)
+  }
 })
 
 test('a computer whose runner sends no mark and no address works as before, and its account is a source on that computer only', async t => {
