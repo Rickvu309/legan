@@ -8,6 +8,20 @@ export const storyTabs = String(tabsFor(availableParallelism()))
 
 export const keepBuilt = path => path.startsWith('/assets/') ? { 'cache-control': 'max-age=31536000, immutable' } : {}
 
+const START_EMPTY = `if (window === top) {
+  localStorage.clear()
+  sessionStorage.clear()
+}`
+
+export async function openStory(send, url) {
+  const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: START_EMPTY })
+  try {
+    return await send('Page.navigate', { url })
+  } finally {
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+  }
+}
+
 export async function checkInTabs({ lane, tabs, entries, check, send }) {
   let next = 0
   let cleared = 0
