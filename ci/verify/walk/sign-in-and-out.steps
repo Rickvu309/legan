@@ -23,6 +23,9 @@ note walk step 2: one sign-in at legan.app, then the page to choose, then the ap
 url {site}/
 find link ~Office
 find link ~Factory
+find link ~Router
+find link ~Bot
+find button ~Account:
 shot choose
 click link ~Office
 url {office}/
