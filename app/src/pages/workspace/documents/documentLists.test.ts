@@ -21,6 +21,24 @@ test('only published workspace documents enter workspace recents and only availa
   assert.deepEqual(ids(documents.filter(canLinkFromHome)), ['intro', 'manual', 'report', 'invoices'])
 })
 
+test('team home uses the first matching project team or falls back to the document team in list order', () => {
+  const base = { title: 'Report', owner: 'a', team: 'fin' }
+  const documents: Doc[] = [
+    { ...base, id: 'direct' },
+    { ...base, id: 'moved', project: 'launch' },
+    { ...base, id: 'missing', project: 'removed' },
+    { ...base, id: 'sample', project: 'launch', sample: true },
+    { ...base, id: 'unassigned', project: 'other' },
+    { ...base, id: 'shared', project: 'launch', owner: 'b', access: [{ person: 'a', role: 'Can view' }] },
+    ...state.documents,
+  ]
+  const projects = [...state.projects, { id: 'launch', team: 'fin' }, { id: 'other', team: '' }]
+  const list = (team: string) => ids(documentsForTab({ ...state, documents, projects }, 'team', team))
+  assert.deepEqual(list('mkt'), ['moved', 'shared', 'report'])
+  assert.deepEqual(list('fin'), ['direct', 'missing', 'unassigned'])
+  assert.deepEqual(ids(documentsForTab({ ...state, documents, projects: [] }, 'team', 'fin')), ['direct', 'moved', 'missing', 'unassigned', 'shared'])
+})
+
 test('a team pin survives moving between projects on the same team and clears on exit', () => {
   const doc = { ...documents[2], team: 'mkt', pinnedToTeam: 'mkt', pinned: true }
   const move = (changes: Partial<Doc>) => ({ ...doc, ...documentLocationChange(doc, changes, state.projects) })

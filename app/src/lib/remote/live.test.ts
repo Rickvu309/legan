@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { createLive, followedRun } from './live.ts'
 import type { Live, LiveFollower, LivePage, LiveRunRecord } from './live.ts'
 import type { FollowOptions, RunEvent } from './follow.ts'
-import { foldEvents, liveView } from './liveView.ts'
+import { foldEvents, foldMore, liveView, startFold } from './liveView.ts'
 import type { LiveActivity, LiveSession } from './liveView.ts'
 
 type TestPage = EventTarget & LivePage & { turn(state: DocumentVisibilityState): void }
@@ -238,6 +238,32 @@ test('a new event changes only the activity it is about, and every step of the w
     before = now
   }
   assert.equal(before.length, 4)
+})
+
+test('catching up on a page of tool steps agrees with receiving each event separately and keeps the earlier snapshot intact', () => {
+  const steps = Array.from({ length: 250 }, (_, i) => ({ type: 'step', id: 's' + i, tool: 'Read', label: 'Read file ' + i }))
+  const ends = steps.map(({ id }, i) => ({ type: 'stepDone', id, ok: i % 4 !== 0, label: 'Checked ' + i, detail: '40 lines' }))
+  const [early, ...rest] = ends.toReversed()
+  const page = [{ type: 'started' }, early!, ...steps, ...steps.slice(0, 10), { type: 'textDelta', id: 't', text: 'Reading.' }, ...rest, early!, { type: 'done', text: 'Finished.' }]
+    .map((event, i) => ({ ...event, seq: i + 1, at: at(i) }))
+  const first = foldMore(startFold(RUN), RUN, page.slice(0, 500))
+  const before = structuredClone(first)
+  const full = foldMore(first, RUN, page.slice(500))
+  const expected = page.reduce((fold, event) => foldMore(fold, RUN, [event]), startFold(RUN))
+  assert.deepEqual(full, expected)
+  assert.deepEqual(first, before)
+  assert.equal(full.activities[100], first.activities[100])
+  assert.equal(foldMore(full, RUN, page), full)
+})
+
+test('a page of repeated starts does nothing and repeated activity ids still receive every matching completion', () => {
+  const starts = Array.from({ length: 40 }, (_, i) => ({ type: 'step', id: 's' + i, tool: 'Read', label: 'Reading', seq: i + 1, at: at(i) }))
+  const started = foldMore(startFold(RUN), RUN, starts)
+  assert.equal(foldMore(started, RUN, starts), started)
+  const collision = foldMore(started, RUN, [{ seq: 41, at: at(41), type: 'text', id: 's0', text: 'Same id.' }])
+  const ends = starts.map((event, i) => ({ ...event, seq: 42 + i, type: 'stepDone', ok: true }))
+  const expected = ends.reduce((fold, event) => foldMore(fold, RUN, [event]), collision)
+  assert.deepEqual(foldMore(collision, RUN, ends), expected)
 })
 
 const ABOVE = 'I would cut two parts:\n\n1. The history\n2. The annex'

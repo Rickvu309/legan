@@ -1,6 +1,8 @@
 import { isSurfaceClick } from '../../foundations/interaction.ts'
-import { forwardRef, type CSSProperties, type ForwardedRef, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react'
+import { forwardRef, useRef, type CSSProperties, type ForwardedRef, type HTMLAttributes, type MouseEvent, type ReactNode, type Ref } from 'react'
 import { useDesignSystem } from '../../provider/DesignSystemProvider.tsx'
+import { isCut } from '../../hooks/useCut.ts'
+import { Tooltip } from '../../overlays/Tooltip/Tooltip.tsx'
 import { Checkbox } from '../../components/forms/Checkbox/Checkbox.tsx'
 import './Row.css'
 
@@ -32,9 +34,13 @@ export const Row = forwardRef(function Row({
   const classes = ['row', selected && 'selected', selecting && 'selecting', focused && 'focused', faded && 'faded',
     depth > 0 && 'row-child', last && 'last', className]
   const rowStyle: RowStyle = { '--row-depth': depth, ...style }
+  const text = useRef<HTMLElement>(null)
   const open = (event: MouseEvent<HTMLDivElement>) => {
     if (isSurfaceClick(event)) onOpen?.(event)
   }
+  const heading = href ? <a ref={text as Ref<HTMLAnchorElement>} className="title" href={href}>{title}</a> : onOpen
+    ? <button ref={text as Ref<HTMLButtonElement>} type="button" className="title" onClick={onOpen}>{title}</button>
+    : <span ref={text} className="title">{title}</span>
   return (
     <div {...props} ref={ref} className={classes.filter(Boolean).join(' ')} onClick={open} inert={faded || undefined}
       style={rowStyle} data-selected={selected || undefined}>
@@ -42,9 +48,7 @@ export const Row = forwardRef(function Row({
         <Checkbox className="row-check" label={selectLabel || 'Select ' + title} checked={selected} onChange={onSelect} />
       )}
       {leading}
-      {href ? <a className="title" href={href}>{title}</a> : onOpen
-        ? <button type="button" className="title" onClick={onOpen}>{title}</button>
-        : <span className="title">{title}</span>}
+      {typeof title === 'string' ? <Tooltip align="start" label={() => text.current && isCut(text.current) ? title : ''}>{heading}</Tooltip> : heading}
       {trailing}
     </div>
   )

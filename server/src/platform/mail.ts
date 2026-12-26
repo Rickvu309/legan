@@ -37,16 +37,27 @@ export const unconfiguredMail: Mail = {
 
 export type ResendMailOptions = { apiKey: Secret<string>; from: string; domainKeys?: Record<string, Secret<string>>; url?: string; timeoutMs?: number }
 
+const NEVER_TAKEN: Readonly<Record<string, readonly number[]>> = {
+  validation_error: [400, 422],
+  missing_required_field: [422],
+  invalid_attachment: [422],
+  invalid_idempotent_request: [409],
+}
+const FIELD_OF_ONE_MAIL = /([`'"])(?:to|cc|bcc|subject|html|text|attachments)\1/
+const NAMES_ITS_FIELD: ReadonlySet<string> = new Set(['validation_error', 'missing_required_field'])
+
 export class MailError extends Error {
   readonly status: number | null
   readonly reason: string
   readonly definite: boolean
-  constructor(status: number | null, reason: string, definite: boolean = status !== null && status >= 400 && status < 500 && status !== 408 && status !== 409) {
+  readonly lasting: boolean
+  constructor(status: number | null, reason: string, definite: boolean = status !== null && status >= 400 && status < 500 && status !== 408 && status !== 409, lasting: boolean = false) {
     super(status === null ? `Resend did not answer: ${reason}.` : `Resend refused the email with ${status} ${reason}.`)
     this.name = 'MailError'
     this.status = status
     this.reason = reason
     this.definite = definite
+    this.lasting = lasting
   }
 }
 
@@ -64,7 +75,7 @@ export function resendMail({ apiKey, from, domainKeys = {}, url = 'https://api.r
       const headers: Record<string, string> = { authorization: `Bearer ${key.reveal()}`, 'content-type': 'application/json' }
       if (message.idempotencyKey) headers['idempotency-key'] = message.idempotencyKey
       const attachmentBytes = (message.attachments ?? []).reduce((sum, a) => sum + Math.ceil(a.content.byteLength / 3) * 4, 0)
-      if (attachmentBytes > MAX_MAIL_ATTACHMENT_BYTES) throw new MailError(null, 'the attachments are over 40 MB after encoding', true)
+      if (attachmentBytes > MAX_MAIL_ATTACHMENT_BYTES) throw new MailError(null, 'the attachments are over 40 MB after encoding', true, true)
       const payload = {
         from: sender,
         to: [message.to],
@@ -94,8 +105,10 @@ export function resendMail({ apiKey, from, domainKeys = {}, url = 'https://api.r
         await response.body?.cancel()
         return
       }
-      const answer = (await response.json().catch(() => null)) as { name?: unknown } | null
-      throw new MailError(response.status, typeof answer?.name === 'string' ? answer.name : 'unknown_error')
+      const answer = (await response.json().catch(() => null)) as { name?: unknown; message?: unknown } | null
+      const reason = typeof answer?.name === 'string' ? answer.name : 'unknown_error'
+      const isLasting = Object.hasOwn(NEVER_TAKEN, reason) && NEVER_TAKEN[reason]?.includes(response.status) === true && (!NAMES_ITS_FIELD.has(reason) || FIELD_OF_ONE_MAIL.test(String(answer?.message)))
+      throw new MailError(response.status, reason, undefined, isLasting)
     },
   }
 }
