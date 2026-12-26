@@ -384,3 +384,132 @@ test('two hubs that save at the same moment both stay in the totals', async t =>
   assert.deepEqual((await w.totals())[DAY].map(({ caller }) => caller).sort(), ['c1', 'c2'])
   assert.deepEqual(readdirSync(join(w.folder, '..', 'days')), [`${DAY}.json`])
 })
+
+const done = (caller, more = {}) => ({ start: new Date(NOON), caller, account: 'a1', model: 'm', kind: null, fresh: 1, cached: 0, written: 0, output: 0, counted: true, result: 'done', ...more })
+const line = ({ start, ...row }) => `${JSON.stringify({ at: start.toISOString(), day: DAY, ...row })}\n`
+const requestsOf = async w => Object.fromEntries(Object.entries(Object.groupBy((await w.totals())[DAY], ({ caller }) => caller)).map(([caller, all]) => [caller, all.reduce((sum, { requests }) => sum + requests, 0)]))
+const ENOUGH = 40
+
+async function besideAWriter(t) {
+  const w = await world(t)
+  const writes = { count: 0, rounds: 0, on: true, during: null }
+  const move = async (from, to) => {
+    if (to.includes(DAY) && writes.on) {
+      await writes.during?.()
+      if (++writes.rounds >= ENOUGH) writes.on = false
+      appendFileSync(w.file(), line(done('c2')))
+      writes.count++
+    }
+    await rename(from, to)
+  }
+  const usage = createUsage({ home: w.home, log: text => w.lines.push(text), now: () => new Date(NOON), saveMs: 5, move })
+  await usage.start()
+  return { w, writes, usage }
+}
+
+test('a hub closes after a few rounds beside a hub that never pauses, and the next start has every count', async t => {
+  const { w, writes, usage } = await besideAWriter(t)
+  usage.add(done('c1'))
+  await eventually(() => writes.rounds)
+  const before = writes.rounds
+  await usage.close()
+  const rounds = writes.rounds - before
+  assert.ok(rounds < 10, `${rounds} rounds`)
+  await sleep(50)
+  assert.equal(writes.rounds, before + rounds)
+  assert.deepEqual(await requestsOf(w), { c1: 1, ...(writes.count > 1 && { c2: writes.count - 1 }) })
+  const next = createUsage({ home: w.home, log: text => w.lines.push(text), now: () => new Date(NOON) })
+  await next.start()
+  assert.deepEqual(await requestsOf(w), { c1: 1, c2: writes.count })
+  assert.equal(await next.spent(['c1', 'c2'], { from: DAY, to: DAY }), 1 + writes.count)
+  await next.close()
+  assert.deepEqual(w.lines, [])
+})
+
+test('a hub beside one that never pauses tries a day again later, and has every count once there is a pause', async t => {
+  const { w, writes, usage } = await besideAWriter(t)
+  usage.add(done('c1'))
+  await eventually(() => writes.rounds >= 7)
+  writes.on = false
+  await eventually(async () => (await requestsOf(w)).c2 === writes.count)
+  assert.deepEqual(await requestsOf(w), { c1: 1, c2: writes.count })
+  await usage.close()
+})
+
+test('a finished answer is on disk while the totals of the day are still being saved', async t => {
+  const { w, writes, usage } = await besideAWriter(t)
+  const seen = []
+  writes.during = async () => {
+    if (seen.length === 3) return
+    const model = `during-${seen.length}`
+    usage.add(done('c1', { model }))
+    seen.push(await eventually(() => w.rows().some(row => row.model === model)).then(() => true, () => false))
+  }
+  usage.add(done('c1'))
+  await eventually(() => seen.length === 3)
+  writes.on = false
+  await usage.close()
+  assert.deepEqual(seen, [true, true, true])
+  assert.deepEqual(await requestsOf(w), { c1: 4, c2: writes.count })
+})
+
+test('an answer that ends in the middle of a save is in the totals of the next one', async t => {
+  const w = await world(t)
+  let times = 0
+  const move = async (from, to) => {
+    if (to.includes(DAY) && ++times === 1) {
+      usage.add(done('c1'))
+      await eventually(() => w.rows().length === 2)
+    }
+    await rename(from, to)
+  }
+  const usage = createUsage({ home: w.home, log: text => w.lines.push(text), now: () => new Date(NOON), saveMs: 5, move })
+  await usage.start()
+  usage.add(done('c1'))
+  await eventually(() => times)
+  await usage.close()
+  assert.deepEqual(await requestsOf(w), { c1: 2 })
+})
+
+test('answers that end while a long day is read are counted once, in the totals and towards the limit', async t => {
+  const w = await world(t)
+  mkdirSync(w.folder, { recursive: true })
+  appendFileSync(join(w.folder, '..', 'ledger.json'), '{"ledger":"made-up-ledger"}')
+  const long = 5000
+  appendFileSync(w.file(), line(done('c1')).repeat(long))
+  let rounds = 0
+  const move = async (from, to) => {
+    if (to.includes(DAY)) rounds++
+    await rename(from, to)
+  }
+  const usage = createUsage({ home: w.home, log: text => w.lines.push(text), now: () => new Date(NOON), saveMs: 1, move })
+  const span = { from: DAY, to: DAY }
+  let added = 0
+  let others = 0
+  const start = { rounds: 0 }
+  const add = () => {
+    usage.add(done('c1', added % 2 ? { id: usage.begin({ ...done('c1'), guess: 0 }) } : {}))
+    added++
+  }
+  const started = usage.start().finally(() => { start.rounds = rounds })
+  while (!start.rounds) {
+    add()
+    await new Promise(setImmediate)
+  }
+  await started
+  assert.equal(start.rounds, 1)
+  assert.equal(await usage.spent(['c1'], span), long + added)
+  for (let turn = 0; turn < 300; turn++) {
+    add()
+    if (turn % 10 === 0) {
+      appendFileSync(w.file(), line(done('c2')))
+      others++
+    }
+    const now = added
+    assert.equal(await usage.spent(['c1'], span), long + now)
+    if (turn % 3 === 0) await sleep(1)
+  }
+  await usage.close()
+  assert.deepEqual(await requestsOf(w), { c1: long + added, c2: others })
+  assert.deepEqual(w.lines, [])
+})
