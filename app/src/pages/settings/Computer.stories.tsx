@@ -267,9 +267,20 @@ export const ComputerNoCommands: Story = {
   },
 }
 
+const CODEX_STOPPED: Computer['agents'] = [{ id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'sandbox' }]
 export const ComputerCodexSandbox: Story = {
-  ...shows({ os: 'Ubuntu 24.04', name: 'Build box', commands: true, agents: [{ id: 'codex', name: 'Codex', version: '0.99.0', model: null, problem: 'sandbox' }] }),
-  name: 'One computer, only Codex can’t start its sandbox',
+  ...shows({ os: 'Ubuntu 24.04', name: 'Build box', commands: true, agents: CODEX_STOPPED }),
+  name: 'One computer, commands run and only Codex can’t start its sandbox',
+  play: async ({ canvasElement }) => {
+    const run = await region(canvasElement, 'What it can run')
+    await expect(run.getByText(/^Commands already run in a safety sandbox there\./)).toHaveTextContent('run ~/.legan/bin/legan status on that computer.')
+    await expect(run.queryByText(/apparmor|bubblewrap|Check again/i)).toBeNull()
+  },
+}
+
+export const ComputerCodexSandboxNoRepositories: Story = {
+  ...shows({ os: 'Ubuntu 24.04', name: 'Build box', commands: null, repos: [], agents: CODEX_STOPPED }),
+  name: 'One computer without repositories, only Codex can’t start its sandbox',
   play: async ({ canvasElement }) => {
     const run = await region(canvasElement, 'What it can run')
     await expect(run.getAllByText('Install bubblewrap and Ubuntu’s rules')).toHaveLength(1)
@@ -281,7 +292,7 @@ export const ComputerCodexSandbox: Story = {
 
 const DEBIAN = { os: 'Debian GNU/Linux 12 (bookworm)', name: 'Build box' }
 export const ComputerCodexSandboxDebian: Story = {
-  ...shows({ ...DEBIAN, commands: true, agents: [{ id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'sandbox' }] }),
+  ...shows({ ...DEBIAN, commands: true, agents: CODEX_STOPPED }),
   name: 'One computer with Debian, only Codex can’t start its sandbox',
   play: async ({ canvasElement }) => {
     const run = await region(canvasElement, 'What it can run')

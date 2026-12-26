@@ -7,7 +7,7 @@ import { navigate } from '../../lib/router.ts'
 import { recentText } from '../../lib/when.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { AGENTS, AGENT_IDS, chosenComputer, setComputer } from '../../lib/agent/computer.ts'
-import { addRepository, agentSandboxSteps, buildSteps, leganCommand } from '../../lib/agent/fixes.ts'
+import { addRepository, buildSteps, codexSteps, leganCommand } from '../../lib/agent/fixes.ts'
 import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, Select, SettingsCard, SettingsRow, SettingsSection, Toggle, toast } from '../../design-system/index.ts'
 import { Page, confirmDialog } from './kit.tsx'
 import { useDates } from './dates.ts'
@@ -135,7 +135,12 @@ function SandboxFix({ computer, codexOnly = false }: { computer: Computer; codex
       <div className="main"><div className="b">Its safety sandbox can’t start. <a className="pc-link" href={SANDBOX_HELP} target="_blank" rel="noreferrer">Fix the sandbox</a> on that computer, then restart Legan there.</div></div>
     </div>
   )
-  const steps = codexOnly ? agentSandboxSteps(computer.os, 'codex') : buildSteps(computer.os)
+  const steps = codexOnly ? codexSteps(computer) : buildSteps(computer.os)
+  if (!steps.length) return (
+    <div className="pc-fix pc-steps">
+      <div className="main"><div className="b">Commands already run in a safety sandbox there. To see what Legan says about Codex, run <code>{leganCommand('status', computer.os)}</code> on that computer.</div></div>
+    </div>
+  )
   return (
     <ol className="pc-fix pc-steps">
       {steps.map((step, i) => (
