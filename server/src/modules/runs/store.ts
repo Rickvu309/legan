@@ -1593,16 +1593,20 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return new Map((await stored.origins(accountId, ids)).map(origin => [origin.id, origin]))
   }
 
-  async function withText(accountId: AccountId, inputs: RunFile[]): Promise<RunFile[]> {
+  async function withText(accountId: AccountId, inputs: RunFile[]): Promise<{ inputs: RunFile[]; damaged: string[]; cutShort: string[] }> {
     const taken = new Set(inputs.map(f => f.path))
     const added: RunFile[] = []
     const sent: RunFile[] = []
+    const damaged: string[] = []
+    const cutShort: string[] = []
     for (const input of inputs) {
       const copy = input.path.endsWith('.txt') && taken.has(input.path.slice(0, -4))
       const meta = await stored.meta(accountId, input.fileId)
       const { text: _was, sha256: _sha, size: _size, ...file } = input
       const bytes = meta ? { sha256: meta.sha256, size: meta.size } : {}
       sent.push(meta && !copy ? { ...file, ...bytes, text: meta.text.status } : { ...file, ...bytes })
+      if (meta?.text.damaged) damaged.push(input.path)
+      if (meta?.text.truncated) cutShort.push(input.path)
       const path = `${input.path}.txt`
       if (copy || taken.has(path)) continue
       if (!meta || !READ_AS_TEXT.has(meta.kind) || meta.text.status !== 'ok') continue
@@ -1613,7 +1617,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       taken.add(path)
       added.push({ fileId: ref.id, path, sha256: ref.sha256, size: ref.size })
     }
-    return [...sent, ...added]
+    return { inputs: [...sent, ...added], damaged, cutShort }
   }
 
   type Earlier = Awaited<ReturnType<typeof sessionContext>>['earlier']
@@ -1818,7 +1822,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const hadFiles = isFresh && (await attachedBefore(accountId, input.sessionId, without))
     const news = [told, added?.note].filter(text => text && !heard(earlier).includes(text))
     const note = [isFresh && FRESH_NOTE + (hadFiles ? FILES_NOTE : ''), ...news].filter(Boolean).join('\n\n') || null
-    const inputs = await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }) => file)])
+    const { inputs, damaged, cutShort } = await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }) => file)])
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const handed = await handedTo(accountId, [id])
     const noted = await records.withOrigins(accountId, [input.issueId, input.documentId, ...gathered.given, ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string'))
@@ -1878,6 +1882,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         files: (session && !input.retry ? explicit : inputs).map(f => f.path),
         earlierFiles: session ? [] : (await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: null, inputs, without })).map(f => f.path),
         notReadNow: inputs.filter(f => f.text === 'waiting' || f.text === 'unread').map(f => f.path),
+        damaged,
+        cutShort,
         message: input.message,
         ...(outsideRules.on && { quoted: said.quoted ?? [], answer: said.answer ?? null }),
         ...(held.mode === 'outside' && { outside: outsideIds }),

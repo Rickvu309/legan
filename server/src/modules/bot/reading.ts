@@ -151,17 +151,19 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
       const opened = await open(accountId, id)
       if (!opened) return null
       let { text: words, outside } = opened
+      let isDamaged = false
       if (file !== null) {
         const read = opened.files.some(one => one.id === file) ? await files.text(accountId, file as FileId) : null
         if (!read) return null
         const none = read.status === 'waiting' ? 'Legan could not read this file right now. It will try again.' : 'No text could be read from this file.'
         words = read.lines.map(line => line.text).join('\n') || none
         if (read.truncated) words += '\n[The end of this file could not be kept.]'
+        isDamaged = !!read.damaged
         outside = true
       }
       const part = whole(words.slice(from, from + PART_CHARS))
       const next = from + part.length
-      return { text: [mark(`${id}${file === null ? '' : ` ${file}`}`, part), next < words.length && `[Cut here, after ${next} of ${words.length} characters. Ask again with from ${next} for more.]`].filter(Boolean).join('\n'), outside, ownOnly: !outside && !opened.files.length, given: opened.given }
+      return { text: [isDamaged && '[A part of this file could not be read, so this text is not complete.]', mark(`${id}${file === null ? '' : ` ${file}`}`, part), next < words.length && `[Cut here, after ${next} of ${words.length} characters. Ask again with from ${next} for more.]`].filter(Boolean).join('\n'), outside, ownOnly: !outside && !opened.files.length, given: opened.given }
     },
 
     async named(tx, accountId, said) {

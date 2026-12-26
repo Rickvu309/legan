@@ -73,3 +73,49 @@ test('a sound file without text has no text', async () => {
   for (const xml of sound) assert.deepEqual(await word(xml), NO_TEXT, xml)
   assert.deepEqual(await slides(slide(''), slide('<a:p><a:endParaRPr/></a:p>')), NO_TEXT)
 })
+
+test('a damaged file with text keeps the text that was read, and is marked', async () => {
+  const kept = { status: 'ok', lines: [{ text: 'first' }], truncated: false, damaged: true }
+  assert.deepEqual(await word(`<w:document><w:body>${FIRST}<w:p><w:t>words`), kept)
+  assert.deepEqual(await slides('<p:sld><a:p><a:t>words', slide('<a:p><a:t>second</a:t></a:p>')), { status: 'ok', lines: [{ text: 'second', slide: 2 }], truncated: false, damaged: true })
+})
+
+test('a sound Word file is never marked, whatever stands in it', async () => {
+  const sound = {
+    'a sign in an attribute': '<w:p w:a="a < b" w:b=\'<w:t>\'><w:t>words</w:t></w:p>',
+    'a text box': '<w:p><w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wps:txbx><w:txbxContent><w:p><w:r><w:t>words</w:t></w:r></w:p></w:txbxContent></wps:txbx></w:drawing></mc:Choice><mc:Fallback><w:pict/></mc:Fallback></mc:AlternateContent></w:r></w:p>',
+    'tracked changes': '<w:p><w:ins w:id="1"><w:r><w:t>words</w:t></w:r></w:ins><w:del w:id="2"><w:r><w:delText xml:space="preserve"> old</w:delText></w:r></w:del></w:p>',
+    'an equation': '<w:p><m:oMath><m:r><m:t>x&lt;y</m:t></m:r></m:oMath><w:r><w:t>words</w:t></w:r></w:p>',
+    'a field and a comment': '<w:p><w:commentRangeStart w:id="0"/><w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> PAGE </w:instrText></w:r><w:r><w:t>words</w:t></w:r><w:commentRangeEnd w:id="0"/></w:p>',
+    'a content control': '<w:sdt><w:sdtPr><w:alias w:val="Name"/></w:sdtPr><w:sdtContent><w:p><w:r><w:t>words</w:t></w:r></w:p></w:sdtContent></w:sdt>',
+    'a table in a table': '<w:tbl><w:tr><w:tc><w:tbl><w:tr><w:tc><w:p><w:t>words</w:t></w:p></w:tc></w:tr></w:tbl><w:p/></w:tc></w:tr></w:tbl>',
+    'an empty text': '<w:p><w:r><w:t/></w:r><w:r><w:t>words</w:t></w:r></w:p>\n  <w:sectPr/>\n',
+  }
+  for (const [what, xml] of Object.entries(sound)) {
+    const read = await word(body(xml))
+    assert.deepEqual([read.status, read.damaged, read.lines.map(line => line.text).join(' ').trim()], ['ok', undefined, 'words'], what)
+  }
+})
+
+const RELS = 'ppt/_rels/presentation.xml.rels'
+const shown = (text: string, more = '') => `<p:sld${more}><a:p><a:t>${text}</a:t></a:p></p:sld>`
+const link = (id: string, target: string, more = '') => `<Relationship Id="${id}" Target="${target}"${more}/>`
+
+async function deck(links: string, held: Record<string, string>, ids = ['r1', 'r2'], named = (id: string) => `r:id="${id}"`) {
+  const list = ids.map(id => `<p:sldId id="256" ${named(id)}/>`).join('')
+  return finish(pptxLines(await filed({ 'ppt/presentation.xml': `<p:presentation><p:sldIdLst>${list}</p:sldIdLst></p:presentation>`, [RELS]: `<Relationships>${links}</Relationships>`, ...held })))
+}
+
+test('a deck with a hidden slide, a linked part or a slide that is not listed is not marked', async () => {
+  const held = { 'ppt/slides/slide1.xml': shown('one'), 'ppt/slides/slide2.xml': shown('two', ' show="0"'), 'ppt/slides/slide3.xml': shown('three') }
+  const links = link('r1', 'slides/slide1.xml') + link('r2', '/ppt/slides/slide2.xml') + link('r3', 'https://example.com/deck.pptx', ' TargetMode="External"') + link('r4', 'media/none.png')
+  const both = { status: 'ok', lines: [{ text: 'one', slide: 1 }, { text: 'two', slide: 2 }], truncated: false }
+  assert.deepEqual(await deck(links, held), both)
+  assert.deepEqual(await deck(links, held, ['r1', 'r2', 'r3']), both)
+  const { 'ppt/slides/slide3.xml': _unlisted, ...listed } = held
+  assert.deepEqual(await deck(links, listed, ['r1', 'r2'], id => `rel:id="${id}"`), both)
+})
+
+test('a file that is damaged and cut has both marks', async () => {
+  assert.deepEqual(await finish([[{ text: 'one' }, { damaged: true }], [LAST_PAGE]]), { status: 'ok', lines: [{ text: 'one' }], truncated: true, damaged: true })
+})

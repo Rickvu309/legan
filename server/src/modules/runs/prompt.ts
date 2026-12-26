@@ -22,6 +22,8 @@ export type PromptInput = {
   files: string[]
   earlierFiles: string[]
   notReadNow?: readonly string[]
+  damaged?: readonly string[]
+  cutShort?: readonly string[]
   message: string
   quoted?: readonly Span[]
   answer?: Span | null
@@ -69,14 +71,19 @@ const COPIES = 'Each file ending in .txt next to a Word, PowerPoint, Excel or PD
 
 const HAS_TEXT_COPY = /\.(docx|pptx|xlsx|pdf)$/i
 
-function filesLine({ files, earlierFiles: earlier, notReadNow = [] }: PromptInput, resuming: boolean): string {
+function filesLine({ files, earlierFiles: earlier, notReadNow = [], damaged = [], cutShort = [] }: PromptInput, resuming: boolean): string {
   const all = new Set([...files, ...earlier])
   const without = notReadNow.filter(f => HAS_TEXT_COPY.test(f) && files.includes(f) && !all.has(`${f}.txt`))
+  const copied = (names: readonly string[]) => names.filter(f => HAS_TEXT_COPY.test(f) && files.includes(f) && all.has(`${f}.txt`)).join(', ')
+  const partly = copied(damaged)
+  const early = copied(cutShort)
   return [
     files.length ? `The files for this request are in this folder: ${files.join(', ')}.` : !resuming && 'The person gave you no files for this request.',
     earlier.length > 0 && `Files from earlier in this conversation are in this folder too: ${earlier.join(', ')}.`,
     [...all].some(f => TEXT_COPY.test(f) && all.has(f.slice(0, -4))) && COPIES,
     without.length > 0 && `Legan could not read the text of these files right now, so they have no text copy: ${without.join(', ')}. Nothing is known to be wrong with them. Open them yourself.`,
+    partly && `Legan could not read a part of these files, so their text copies are not complete: ${partly}. Open the file itself for the missing part, and say so in your answer if you cannot get it.`,
+    early && `Legan kept only the start of the text of these files, so their text copies end early: ${early}. Open the file itself for the rest.`,
   ].filter(Boolean).join('\n')
 }
 

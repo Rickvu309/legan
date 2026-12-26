@@ -63,6 +63,14 @@ test('a file without text and without a mark says that no text was found', () =>
   }
 })
 
+test('a file with a part that could not be read says so in the row and the preview, with what else is left out', () => {
+  assert.deepEqual(fileNote({ kind: 'docx', text: 'ok', lineCount: 3, damaged: true }), { tone: 'pending', text: 'Part of this file couldn’t be read' })
+  assert.equal(fileNote({ kind: 'docx', text: 'ok', lineCount: 3, truncated: true, damaged: true })?.text, 'Part of this file couldn’t be read')
+  assert.deepEqual(previewText({ kind: 'docx', status: 'ok', lines: ['a'], damaged: true }), { lines: ['a'], note: 'Part of this file couldn’t be read. Legan works with the rest.' })
+  assert.equal(previewText({ kind: 'docx', status: 'ok', lines: ['a'], truncated: true, damaged: true }).note, 'Part of this file couldn’t be read. Legan works with the rest. Legan reads only the first 1 lines of this file.')
+  assert.equal(fileNote({ kind: 'docx', text: 'ok', lineCount: 3, truncated: false }), null)
+})
+
 test('a file still being read says so in its row', () => {
   assert.deepEqual(fileNote({ kind: 'docx', reading: true }), { tone: 'pending', text: 'Reading the text…' })
 })

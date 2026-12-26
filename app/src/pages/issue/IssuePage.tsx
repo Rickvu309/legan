@@ -205,7 +205,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
 
   const attachRef = useRef<HTMLInputElement>(null)
   const descUploads = useUploads({ onReady: f => {
-    patch('issues', id, x => ({ files: [...(x.files || []), { fileId: f.fileId, name: f.name, size: f.size, text: f.text, lineCount: f.lineCount, truncated: f.truncated }] }))
+    patch('issues', id, x => ({ files: [...(x.files || []), { fileId: f.fileId, name: f.name, size: f.size, text: f.text, lineCount: f.lineCount, truncated: f.truncated, ...(f.damaged && { damaged: f.damaged }) }] }))
     logActivity(id, `attached ${f.name}`)
   } })
   const removeFile = (file: IssueFile) => {
