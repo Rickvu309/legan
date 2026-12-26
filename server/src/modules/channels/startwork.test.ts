@@ -36,6 +36,26 @@ test('a step starts work once, when the answer ends, from the person’s own wor
   assert.match((await c.entries()).find(entry => entry.text?.startsWith('Write a memo'))?.itemId ?? '', /^ISS-1$/)
 })
 
+test('a task that a message names has that name in its issue, its receipt, /now and its result', async t => {
+  const c = await talking(t)
+  const asked = 'Start a new task called Plan the summer party. Ask An for the list.'
+  await c.write(asked)
+  const turn = await c.turn()
+  assert.match(await turn.use('start_work', { messages: turn.ids }), /^Noted\./)
+  await turn.done()
+  assert.match((await c.settle())[1] ?? '', /new task, ISS-1 \(Plan the summer party\)/)
+  assert.deepEqual(await c.items(), [{ id: 'ISS-1', title: 'Plan the summer party', description: asked, outside: false }])
+  const [run] = await c.work()
+  assert.ok(run)
+  await c.write('/now')
+  assert.match((await c.settle()).join('\n'), /ISS-1 Plan the summer party/)
+  await c.computer.fail(run, 'No room.')
+  assert.match((await c.settle()).join('\n'), /ISS-1 \(Plan the summer party\)/)
+  await c.write('/new Tạo việc mới tên là “Mua vé máy bay”')
+  assert.match((await c.settle()).join('\n'), /ISS-2 \(Mua vé máy bay\)/)
+  assert.deepEqual((await c.items()).map(item => [item.title, item.description])[1], ['Mua vé máy bay', 'Tạo việc mới tên là “Mua vé máy bay”'])
+})
+
 test('Legan knows its own receipt while its issue can be read', async t => {
   const c = await talking(t)
   await c.write('/new Write a memo on VAT')

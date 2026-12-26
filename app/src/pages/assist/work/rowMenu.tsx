@@ -47,7 +47,7 @@ export function workItemMenu(item: WorkRow, { header = false, archived = false }
   if (!record) return []
   const kind = kindOf(s, item.id)
   const live = kind === 'session' ? isLive(latestRun(record as AgentSession)) : !!(record as AgentChat).busy
-  const answer = kind === 'session' ? (record as AgentSession).activities.findLast(a => a.type === 'response' && !a.signal)?.body : (record as AgentChat).messages?.findLast(m => m.role !== 'user')?.text
+  const answer = kind === 'session' ? (record as AgentSession).activities.findLast(a => a.type === 'response' && !a.signal && !a.about)?.body : (record as AgentChat).messages?.findLast(m => m.role !== 'user')?.text
   const documentId = 'document' in record ? record.document : undefined
   const projects = s.projects.filter(p => canAssign(s, p.team))
   const names = projectNames(projects, s.teams)

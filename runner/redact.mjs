@@ -4,10 +4,12 @@ import { pathToFileURL } from 'node:url'
 import { firstPart, lastPart } from './cut.mjs'
 
 const MARK = '[redacted]'
+const HUB_KEY = /lg[ghj]_[A-Za-z0-9_-]{43}|lgi_[A-Za-z0-9_-]{43,}/g
+const HUB_KEY_LENGTH = 47
 const SHAPES = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:(?:\r?\n|\\n)[ +-]?(?:[A-Za-z0-9+/=]{1,76}|(?:Proc-Type|DEK-Info): [\w,.-]{1,80})?(?=\r?\n|\\n|"|$))*(?:(?:\r?\n|\\n)[ +-]?-----END [A-Z ]*PRIVATE KEY-----)?/g,
   /\bsk-[A-Za-z0-9_-]{16,}/g,
-  /lg[ghj]_[A-Za-z0-9_-]{43}/g,
+  HUB_KEY,
   /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}/g,
   /\bgh[pousr]_[A-Za-z0-9]{20,}/g,
   /\bgithub_pat_[A-Za-z0-9_]{20,}/g,
@@ -20,7 +22,8 @@ const SHAPES = [
   /\blin_(?:api|oauth)_[A-Za-z0-9]{20,}/g,
 ]
 const EDGE = String.raw`(?<!\w(?<!\\[nrt]|(?:\x1b|\\u001b|\\x1b)\[[\d;]{0,20}m))`
-const WHOLE = SHAPES.map(({ source, flags }) => new RegExp(source.replace(/^\\b/, EDGE), flags))
+const HUB_KEYS = `(?:lg[ghj]_[A-Za-z0-9_-]{0,42}?(?=${HUB_KEY.source}))*(?:${HUB_KEY.source})`
+const WHOLE = SHAPES.map(shape => new RegExp(shape === HUB_KEY ? HUB_KEYS : shape.source.replace(/^\\b/, EDGE), shape.flags))
 const SIGNED = /(?<![\w-])(?=[\w-]+\.[\w-]{8}[\w-]*\.[\w-]{8})([\w-]*?)\beyJ[\w-]{8}[\w-]*\.[\w-]+\.[\w-]+/g
 const BEARER = /(authorization\W{1,8})?\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{16,})/gi
 const WORDS = /^(?:[A-Za-z][a-z]{0,17}|[A-Z]{2,18})(?:[-/.]+(?:[A-Za-z][a-z]{0,17}|[A-Z]{2,18}))*[-/.]*$/
@@ -56,17 +59,34 @@ function growing([token, ...rest]) {
   return token === '\\b' ? `${rest.length ? EDGE : token}${next}` : `${token}(?:$|${next})`
 }
 
+const formOf = (found, eats) => eats.findIndex((_, form) => found?.[form + 1] !== undefined)
+
+const keysInside = (begun, eats) => (text, at, last) => {
+  let waits = false
+  for (let from = Math.max(0, at - HUB_KEY_LENGTH + 1); from < at; from++) {
+    begun.lastIndex = from
+    const found = begun.exec(text)
+    const form = formOf(found, eats)
+    if (form < 0) waits ||= !!found && !last
+    else if (eats[form]) return { ...eats[form](text, begun.lastIndex, last), eat: eats[form] }
+    else at = begun.lastIndex
+  }
+  return { to: at, done: !waits }
+}
+
 function shapeStep(shape, at) {
   const whole = WHOLE[at + 1]
-  const tokens = shape.source.match(/\(\?:[^)]*\)|\[[^\]]*\](?:\{\d+,?\})?|\\.|./g)
-  const part = new RegExp(growing(tokens), 'g')
-  const eat = tokens.at(-1).endsWith(',}') ? run(tokens.at(-1).replace(/\{\d+,\}$/, '')) : null
+  const forms = shape.source.split(/\|(?=lg)/).map(form => form.match(/\(\?:[^)]*\)|\[[^\]]*\](?:\{\d+,?\})?|\\.|./g))
+  const part = new RegExp(forms.map(growing).join('|'), 'g')
+  const eats = forms.map(tokens => tokens.at(-1).endsWith(',}') ? run(tokens.at(-1).replace(/\{\d+,\}$/, '')) : null)
+  const inside = shape === HUB_KEY ? keysInside(new RegExp(part, 'y'), eats) : null
   return (text, at, last) => {
     const pattern = last ? whole : part
     pattern.lastIndex = at
     const found = pattern.exec(text)
     if (!found) return null
-    return last || found[1] !== undefined ? { from: found.index, to: pattern.lastIndex, shown: MARK, eat } : { hold: found.index }
+    const form = formOf(found, eats)
+    return last || form >= 0 ? { from: found.index, to: pattern.lastIndex, shown: MARK, eat: eats[form] ?? inside } : { hold: found.index }
   }
 }
 
@@ -217,11 +237,11 @@ function feed(state, piece, last) {
   if (!last && state.text.length - state.at < state.wait) return ''
   let { text, at } = state
   let out = ''
-  const skip = to => { text = text.slice(Math.max(0, to - 1)); at = Math.min(to, 1) }
+  const skip = to => { text = text.slice(Math.max(0, to - SEEN_BEFORE)); at = Math.min(to, SEEN_BEFORE) }
   for (;;) {
     const eaten = state.eat?.(text, at, last)
     if (eaten) skip(eaten.to)
-    if (eaten?.done) state.eat = null
+    if (eaten) state.eat = eaten.done ? null : eaten.eat ?? state.eat
     const found = eaten?.done === false ? { hold: at } : state.step(text, at, last)
     const stop = found ? found.hold ?? found.from : text.length
     out += text.slice(at, stop)

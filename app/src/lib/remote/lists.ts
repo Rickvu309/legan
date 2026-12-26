@@ -60,6 +60,45 @@ function commented(now: unknown, from: unknown, to: unknown): unknown {
   return changedList(here!, listChange(before!, after!)).toReversed()
 }
 
+const NEWEST_FIRST = ['comments', 'activity']
+const LISTS = ['labels', 'files', 'links', 'resources', 'milestones', 'projects', 'fields', 'value']
+
+const WORDS = ['name', 'label', 'placeholder', 'text']
+
+function nameOf(field: string, item: unknown): string {
+  if (!isData(item)) return JSON.stringify(item)
+  const id = item['id'] ?? item['fileId']
+  return JSON.stringify(id === undefined ? Object.entries(item).toSorted(([x], [y]) => x.localeCompare(y)) : field === 'value' ? [item['kind'], id] : [id])
+}
+
+function named(field: string, list: unknown): Map<string, unknown> {
+  const out = new Map<string, unknown>()
+  for (const item of Array.isArray(list) ? (list as unknown[]) : []) {
+    const name = nameOf(field, item)
+    let n = 0
+    while (out.has(`${name} ${n}`)) n++
+    out.set(`${name} ${n}`, item)
+  }
+  return out
+}
+
+function listAfter(field: string, now: unknown, from: unknown, to: unknown): unknown {
+  if (!Array.isArray(to) || same(now ?? [], from ?? [])) return to
+  const [there, was, is] = [named(field, now), named(field, from), named(field, to)]
+  const reworded = (list: Map<string, unknown>, name: string): boolean => {
+    const [item, start] = [list.get(name), was.get(name)]
+    return isData(item) && isData(start) && WORDS.some(word => !same(item[word], start[word]))
+  }
+  const kept = [...there.keys()].filter(name => is.has(name) || !was.has(name) || reworded(there, name))
+  const added = [...is.keys()].filter(name => !there.has(name) && (!was.has(name) || reworded(is, name)))
+  const lead = [...is.keys()].findIndex(name => was.has(name))
+  const first = new Set([...is.keys()].slice(0, Math.max(lead, 0)))
+  return [...added.filter(name => first.has(name)), ...kept, ...added.filter(name => !first.has(name))].map(name => {
+    const [item, start, end] = [there.get(name), was.get(name), is.get(name)]
+    return isData(item) && isData(start) && isData(end) ? changedEntry(item as Entry, start as Entry, end as Entry) : item ?? end
+  })
+}
+
 function changedEntry(now: Entry, from: Entry, to: Entry): Entry {
   const next = { ...now }
   for (const field of new Set([...Object.keys(from), ...Object.keys(to)])) {
@@ -68,7 +107,8 @@ function changedEntry(now: Entry, from: Entry, to: Entry): Entry {
     if (field === 'replies') next[field] = changedList(repliesOf(now), listChange(repliesOf(from), repliesOf(to)))
     else if (field === 'reactions') next[field] = reacted(now[field], from[field], to[field])
     else if (field === 'visibility') next[field] = visibilityAfter(now[field], from[field], to[field])
-    else if (field === 'comments') next[field] = commented(now[field], from[field], to[field])
+    else if (LISTS.includes(field)) next[field] = listAfter(field, now[field], from[field], to[field])
+    else if (NEWEST_FIRST.includes(field)) next[field] = commented(now[field], from[field], to[field])
     else if (to[field] === undefined) delete next[field]
     else next[field] = to[field]
   }

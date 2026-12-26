@@ -21,7 +21,17 @@ export function readTask(env, journeys = journeyNames()) {
   }
   const checked = checkTask({ task: env.REMOTE_TASK, options, journeys })
   if (checked.options?.site && checked.options.steps) checked.problems.push(...siteStepProblems(checked.options.steps, parseStep))
-  if (env.REMOTE_COPIES !== undefined && !copiesOf(env.REMOTE_COPIES)) checked.problems.push(`REMOTE_COPIES must be the list 1 to n with n at most ${REPEAT_CAP}, as node ci/dev.mjs remote --repeat n sends it.`)
+  const total = copiesOf(env.REMOTE_COPIES)
+  if (!total) checked.problems.push(`REMOTE_COPIES must be the list 1 to n with n at most ${REPEAT_CAP}.`)
+  if (checked.options?.machines) {
+    const copy = Number(env.REMOTE_COPY)
+    if (total !== checked.options.machines || !Number.isInteger(copy) || copy < 1 || copy > total) {
+      checked.problems.push('The job number and matrix must match --machines.')
+    } else {
+      delete checked.options.machines
+      checked.options.shard = `${copy}/${total}`
+    }
+  }
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim()
   if (env.REMOTE_SHA && !/^[0-9a-f]{40}$/.test(env.REMOTE_SHA)) checked.problems.push('REMOTE_SHA is not a full commit id.')
   else if (env.REMOTE_SHA && head && env.REMOTE_SHA !== head) checked.problems.push(`The scratch ref moved: it holds ${head.slice(0, 7)}, and the run was asked for ${env.REMOTE_SHA.slice(0, 7)}. Run node ci/dev.mjs remote again.`)
@@ -140,6 +150,12 @@ export function summaryMarkdown({ label, sha, code, seconds, problems = [] }) {
   ].join('\n')
 }
 
+export function setupFor(install) {
+  const scope = install.includes('site') ? 'app-server-site' : install.includes('server') ? 'app-server' : 'app'
+  const extra = install.filter(dir => dir !== 'server' && dir !== 'site')
+  return { scope, extra }
+}
+
 export async function main(mode, env = process.env) {
   if (!['plan', 'run'].includes(mode)) {
     console.error(USAGE)
@@ -162,7 +178,8 @@ export async function main(mode, env = process.env) {
   if (mode === 'plan') {
     const plan = planOf(checked)
     console.log(`task ${plan.label}; browser ${plan.browser}; installs ${plan.install.join(' ') || 'nothing more'}`)
-    if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `browser=${plan.browser}\ninstall=${plan.install.join(' ')}\n`)
+    const { scope, extra } = setupFor(plan.install)
+    if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `browser=${plan.browser}\nscope=${scope}\ninstall=${extra.join(' ')}\n`)
     return 0
   }
   const started = Date.now()

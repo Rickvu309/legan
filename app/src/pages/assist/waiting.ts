@@ -24,6 +24,7 @@ const LABEL: Partial<Record<string, (name: string) => string>> = {
   sign_in: name => `Waiting for a ${name} account`,
   source_gone: name => `Waiting for its ${name} account`,
   hub_off: () => 'Waiting for the hub',
+  hub_limit: () => 'Waiting for your limit to start again',
   computer_full: () => 'Waiting for its turn',
 }
 
