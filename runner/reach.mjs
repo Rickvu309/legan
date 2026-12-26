@@ -179,6 +179,8 @@ export function secretFiles() {
   return [...SECRET_PATHS.map(path => `~/${path}`), ...moved.flatMap(path => closing(path, workOf(), homedir())), ...leganHomes().flatMap(filesOf)]
 }
 
+export const workClosedIn = () => secretFiles().find(place => holds(landing(place.replace(/^~(?=\/)/, homedir())), landing(join(ownHome(), 'work')))) ?? null
+
 const within = (places, opened, inReach = () => true) => {
   const found = [...new Set(places.map(place => real(place) ?? place).filter(place => everyBuildReads(place) || opened.some(open => holds(open, place))).filter(inReach))]
   return found.filter(place => !found.some(other => other !== place && holds(other, place)))
