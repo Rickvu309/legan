@@ -395,7 +395,7 @@ async function main() {
       for (const name of ['accounts.key', 'accounts.shared-key', 'accounts.key.12.tmp', 'accounts.shared-key.12.tmp', 'hub-use.json.12.tmp']) writeFileSync(join(legan, name), 'made-up')
       mkdirSync(join(legan, 'unsent'))
       writeFileSync(join(legan, 'unsent/run_1.txt'), 'made-up')
-      const result = await run('bash', [join(legan, 'bin/legan-setup'), '--uninstall'], { ...env, LEGAN_HOME: `${legan}/` })
+      const result = await run('bash', [join(legan, 'bin/legan'), 'uninstall'], env)
       assert.deepEqual(await ended, [0, null], 'a runner that ends late wrote its hub files')
       assert.equal(result.status, 0, result.output)
       assert.equal(existsSync(join(bin, 'legan')), false, 'the link goes with it')
