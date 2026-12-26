@@ -1,0 +1,149 @@
+---
+title: Factory quickstart
+description: Plan a small change to your own repository up to a work order marked ready, then build it and open a pull request.
+icon: automations
+---
+
+The Factory takes a change to your software from an idea to a pull request. This page does it once, with a change that fits almost any repository: a section in the README about running the tests.
+
+In part one you plan the change. That is open to everyone. In part two an agent builds it on your computer.
+
+## Before you start
+
+You need:
+
+- A Mac or a Linux computer.
+- A Git repository on that computer: a full clone with a remote, and with your name and email set in Git. For part two it has to be on github.com.
+- An email address you can open now.
+
+This page uses a JavaScript project that installs with `npm ci` and tests with `npm test`. If yours has other commands, use those.
+
+## Part one: plan it
+
+<Steps>
+<Step title="Open the Factory">
+Go to [factory.legan.app](https://factory.legan.app) and sign in with the code from your email. A new account then names a workspace and selects **Create workspace**.
+
+If the page says **Factory is off**, turn on **Enable Factory**. The sidebar of the Factory appears.
+</Step>
+<Step title="Create a project">
+Select **New project**. Type a **Project name**, such as the name of your repository, and select **Create project**. The project opens on its **Home**.
+</Step>
+<Step title="Connect your computer">
+If this computer is already connected to Legan, for example from the Office quickstart, go on with the next step.
+
+In the sidebar, select **Settings**, then **Computers**, then **Add computer**. Choose **macOS / Linux**, select the command to copy it, and run it in Terminal. When the window shows your computer as **Connected**, select **Done**.
+</Step>
+<Step title="Add your repository">
+In Terminal, go to the repository's folder and run this:
+
+```bash
+~/.legan/bin/legan repo add . --install "npm ci" --check "npm test"
+```
+
+It answers with "Legan may now build work in" and the name of your repository. This changes nothing in the repository. In part two, a build gets the newest commits of your default branch and adds a branch of its own there. Your files and the branch you are on stay as they are.
+</Step>
+<Step title="Write the requirement">
+Go back to the list of parts with the arrow beside **Settings**. Select **Requirements**, then **Add a feature**. A new page opens. It saves as you type.
+
+Give it the title `New contributors can run the tests`. Below it, write:
+
+```text
+A new contributor can install the project and run its tests from the README.
+```
+
+Under **Acceptance criteria**, add these two. Paste them together, or type each one and press <Kbd>Enter</Kbd>.
+
+```text
+The README has a section called Run the tests
+The section has the commands that install the packages and run the tests
+```
+
+<Screenshot story="pages--factory-requirement" alt="A requirement with its text, its acceptance criteria and the blueprint made from it." />
+</Step>
+<Step title="Write the blueprint">
+On the requirement, select **New blueprint**. The title is filled in. As the description, write:
+
+```text
+Add one section to the README, after the introduction.
+Take the commands from the project's own package file. Change nothing else.
+```
+
+Select **Create blueprint**. The requirement now has a button **Open BP-1**. Select it.
+</Step>
+<Step title="Approve it">
+Read the blueprint once more, then select **Approve**. The page says **Approved revision 1**. That exact text is what the work will be built from.
+
+<Screenshot story="pages-factory--blueprint-approved" alt="An approved blueprint with its text, its requirement and its work orders." />
+</Step>
+<Step title="Make the work order">
+Select **New work order**. The title and the two criteria are filled in. Where it asks **What should the agent build?**, write `Add the section to the README as the blueprint says.`
+
+Check that your repository's name stands below the text. If it says **Repository**, select it and choose yours. Then select **Create work order**.
+</Step>
+<Step title="Mark it ready">
+Open **Work orders** in the sidebar and select `WO-1`. If the page lists something under **Before it's ready**, select that line and fill it in. Then select **Mark ready**.
+
+The work order now says **Ready**. Nothing is built yet.
+</Step>
+</Steps>
+
+You now have a plan that says what should change, how, and how you will know it worked.
+
+## Part two: build it
+
+<Product of="factory" show="note" /> Until it's open for you, **Build** stays grey and says "Building isn't open for your account yet." Your work order stays as it is.
+
+Three more things have to be on the computer: Claude Code or Codex, signed in with your own account, the safety sandbox, and GitHub's command line `gh`, signed in. [Get a computer ready](/software-factory/get-a-computer-ready) has the commands. This tells you what is still missing:
+
+```bash
+~/.legan/bin/legan status
+```
+
+<Steps>
+<Step title="Build it">
+On the work order, select **Build**. It says **Building**, and you see what the agent does. You can leave the page. When the agent is done and your tests have run, it says **Ready for review**.
+
+<Screenshot story="pages-attempts--running" alt="A work order while it builds, with Stop and the running attempt below its text." />
+</Step>
+<Step title="Review it">
+Select **Review attempt 1**. The changed file is on the right, with the new section in it. On the left, mark each criterion **Met**, **Not met** or **Unclear**. **Tests and checks** shows how your tests ended.
+
+<Screenshot story="pages-factory-proof--full" alt="A review with the criteria on the left and the changed files on the right." />
+</Step>
+<Step title="Accept it">
+Select **Accept**. If a criterion isn't met or a check didn't pass, Legan lists that first. Select **Accept anyway** only if you're fine with it.
+
+The work is now **Accepted, not delivered**. It's still only on your computer.
+</Step>
+<Step title="Open the pull request">
+Select **Go to deliver**, then **Deliver**. When the work order says **Delivered**, select **Open pull request**.
+
+GitHub shows an open pull request with your new section. Legan never merges it. That's up to you and your team.
+
+<Screenshot story="pages-factory-delivery--delivered" alt="A delivered work order with the button Open pull request." />
+</Step>
+</Steps>
+
+## If something goes wrong
+
+<Accordion title="The list of repositories is empty">
+Run the `repo add` command in the repository's folder again and read its answer. It says what is wrong, such as a clone without a remote.
+</Accordion>
+
+<Accordion title="Mark ready is grey">
+The list under **Before it's ready** names what is missing. Select a line to fill it in.
+</Accordion>
+
+<Accordion title="The build failed">
+The work order says why. [When a build fails](/software-factory/when-a-build-fails) has the fix for each message. Then select **Build again**.
+</Accordion>
+
+## See also
+
+<Cards>
+<Card title="Software factory" href="/software-factory" icon="automations">All the pieces and how they connect.</Card>
+<Card title="Work with the agent" href="/software-factory/work-with-the-agent" icon="agent">Have the agent draft the requirement and the blueprint.</Card>
+<Card title="Get a computer ready" href="/software-factory/get-a-computer-ready" icon="computer">More checks, the sandbox and accounts.</Card>
+<Card title="Review and accept" href="/software-factory/review-and-accept" icon="railReviews">Read what a build proves.</Card>
+</Cards>
