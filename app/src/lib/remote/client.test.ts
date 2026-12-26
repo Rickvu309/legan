@@ -554,38 +554,133 @@ test('a local edit still waiting to be sent survives a remote change to the same
   assert.deepEqual(server.records.get('projects/p').data, { id: 'p', name: 'Mine', lead: 'y' })
 })
 
-test('a replay publishes once before ready, keeps pending edits and resumes at the last applied change', async () => {
+async function catchingUp() {
+  const server = fakeServer()
+  const EventSource = heldReady(server)
+  EventSource.hold = true
+  const clock = fakeLater()
+  const { client, store } = open({ ...server, EventSource }, fakeStore(base()), { defaults: () => ({}), later: clock.later })
+  await client.start()
+  const add = (id: string, name: string) => server.mutate([{ mutationId: id, op: 'put', collection: 'projects', id, data: { id, name } }])
+  return { client, store, server, EventSource, clock, add }
+}
+
+test('missed changes publish together before live, and the next live edit appears without a timer', async () => {
+  const { client, store, EventSource, clock, add, server } = await catchingUp()
+  const before = store.updates.length
+  add('p', 'First')
+  await tick()
+  add('q', 'Next')
+  await tick()
+  server.mutate([{ mutationId: 'edit', op: 'patch', collection: 'projects', id: 'p', data: { name: 'Renamed' } }])
+  await tick()
+  assert.equal(client.cursor, 0)
+  assert.equal(client.copy('projects', 'p'), null)
+  const live: Row[][] = []
+  client.onStatus(status => { if (status === 'live') live.push(store.getState().projects) })
+  EventSource.release()
+  await tick()
+  assert.deepEqual(live, [[{ id: 'p', name: 'Renamed' }, { id: 'q', name: 'Next' }]])
+  assert.equal(store.updates.slice(before).filter(patch => patch.projects).length, 1)
+  assert.equal(client.cursor, 3)
+  add('r', 'Live')
+  await tick()
+  assert.equal(clock.live(), 0)
+  assert.equal(store.getState().projects.at(-1)?.name, 'Live')
+  client.stop()
+})
+
+test('a delayed ready cannot hold changes beyond the first timer or a full batch', async () => {
+  const { client, store, clock, add } = await catchingUp()
+  add('p', 'First')
+  await tick()
+  await clock.elapse(16)
+  add('q', 'Next')
+  await tick()
+  assert.equal(client.cursor, 0)
+  await clock.elapse(16)
+  assert.equal(client.cursor, 2)
+  for (let i = 0; i < 100; i++) add(String(i), 'More')
+  await tick()
+  assert.equal(client.cursor, 102)
+  add('big', 'x'.repeat(65_536))
+  await tick()
+  assert.equal(store.getState().projects.at(-1)?.name?.length, 65_536)
+  assert.equal(clock.live(), 0)
+  assert.equal(client.status, 'connecting')
+  client.stop()
+})
+
+test('document changes and removals still apply immediately, after any earlier replay entries', async () => {
+  const { client, store, server, clock, add } = await catchingUp()
+  add('p', 'First')
+  await tick()
+  server.mutate([{ mutationId: 'doc', op: 'put', collection: 'documents', id: 'd', data: { id: 'd', title: 'Plan' } }])
+  await tick()
+  assert.equal(clock.live(), 0)
+  assert.equal(store.getState().documents[0]?.title, 'Plan')
+  assert.equal(store.getState().projects[0]?.name, 'First')
+  add('q', 'Next')
+  await tick()
+  server.mutate([{ mutationId: 'gone', op: 'delete', collection: 'projects', id: 'q' }])
+  await tick()
+  assert.equal(clock.live(), 0)
+  assert.equal(client.cursor, 4)
+  assert.deepEqual(store.getState().projects, [{ id: 'p', name: 'First' }])
+  client.stop()
+})
+
+test('a dropped replay resumes from the last applied change, and resync and stop leave no stale callbacks', async () => {
+  const { client, store, server, EventSource, clock, add } = await catchingUp()
+  add('p', 'First')
+  await tick()
+  EventSource.opened.at(-1)!.fail()
+  await tick()
+  const second = EventSource.opened.at(-1)!
+  assert.equal(second.after, 1)
+  assert.equal(store.getState().projects[0]?.name, 'First')
+  assert.equal(clock.live(), 0)
+  add('q', 'Next')
+  await tick()
+  server.reset()
+  second.emit('resync', {})
+  await tick()
+  await clock.elapse(100)
+  assert.deepEqual(store.getState().projects, [])
+  assert.equal(client.cursor, 0)
+  add('r', 'Last')
+  await tick()
+  assert.equal(clock.live(), 1)
+  client.stop()
+  assert.equal(clock.live(), 0)
+  await clock.elapse(100)
+  assert.equal(client.cursor, 0)
+  assert.deepEqual(store.getState().projects, [])
+})
+
+test('an edit made during replay stays visible and new changes bypass the timer while it is pending', async () => {
   const server = fakeServer()
   server.mutate([{ mutationId: 'seed', op: 'put', collection: 'projects', id: 'p', data: { id: 'p', name: 'First' } }])
   const EventSource = heldReady(server)
   EventSource.hold = true
+  const clock = fakeLater()
   const gate = Promise.withResolvers<void>()
   const fetch: Fetch = async (url, init) => {
     if (url.endsWith('/sync/mutations')) await gate.promise
     return server.fetch(url, init)
   }
-  const { client, store } = open({ EventSource, fetch }, fakeStore(base()), { defaults: () => ({}) })
+  const { client, store } = open({ EventSource, fetch }, fakeStore(base()), { defaults: () => ({}), later: clock.later })
   await client.start()
-  const first = EventSource.opened.at(-1)!
-  assert.equal(new URL(first.url, 'http://x').searchParams.get('replay'), '1')
-  server.sources.delete(first)
+  server.mutate([{ mutationId: 'edit', op: 'patch', collection: 'projects', id: 'p', data: { lead: 'New lead' } }])
+  await tick()
+  assert.equal(client.cursor, 1)
   store.update({ projects: [{ id: 'p', name: 'Local' }] })
   assert.equal(client.pendingCount(), 1)
-  const before = store.updates.length
-  server.mutate([
-    { mutationId: 'edit', op: 'patch', collection: 'projects', id: 'p', data: { lead: 'New lead' } },
-    { mutationId: 'add', op: 'put', collection: 'projects', id: 'q', data: { id: 'q', name: 'Second' } },
-    { mutationId: 'rename', op: 'patch', collection: 'projects', id: 'q', data: { name: 'Renamed' } },
-  ])
-  first.emit('replay', server.log.slice(1))
+  server.mutate([{ mutationId: 'other', op: 'put', collection: 'projects', id: 'q', data: { id: 'q', name: 'Next' } }])
   await tick()
-  assert.equal(store.updates.slice(before).filter(patch => patch.projects).length, 1)
-  assert.deepEqual(store.getState().projects, [{ id: 'p', name: 'Local', lead: 'New lead' }, { id: 'q', name: 'Renamed' }])
-  assert.equal(client.status, 'connecting')
-  assert.equal(client.cursor, 4)
-  first.fail()
-  await tick()
-  assert.equal(EventSource.opened.at(-1)!.after, 4)
+  assert.deepEqual(store.getState().projects, [{ id: 'p', name: 'Local', lead: 'New lead' }, { id: 'q', name: 'Next' }])
+  assert.equal(client.cursor, 3)
+  assert.equal(clock.live(), 0)
   EventSource.release()
   gate.resolve()
   await settled(client)

@@ -134,6 +134,9 @@ const CACHE_DELAY = 1500
 const MAX_TIMER = 2 ** 31 - 1
 const SILENT_MS = 45_000
 const WATCH_MS = 5_000
+const REPLAY_MS = 32
+const REPLAY_CHANGES = 100
+const REPLAY_CHARS = 64 * 1024
 
 function everyInterval(fn: () => void, ms: number): () => void {
   const timer = setInterval(fn, ms)
@@ -188,6 +191,9 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let sending = false
   let source: StreamSource | null = null
   let streaming = false
+  const replay: StreamChange[] = []
+  let replayChars = 0
+  let cancelReplay: (() => void) | null = null
   let heardAt = 0
   let unwatch: (() => void) | null = null
   let streamFailures = 0
@@ -1333,10 +1339,20 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     }
   }
 
+  function drainReplay() {
+    cancelReplay?.()
+    cancelReplay = null
+    replayChars = 0
+    for (const change of replay.splice(0)) {
+      if (stopped) return
+      apply(change)
+    }
+  }
+
   function connect() {
     if (stopped) return
     if (transport !== 'offline') setStatus('connecting')
-    const es = new EventSource(`${base}/sync/stream?after=${cursor}&replay=1`, { withCredentials: true })
+    const es = new EventSource(`${base}/sync/stream?after=${cursor}`, { withCredentials: true })
     source = es
     streaming = false
     for (const entry of undone.values()) entry.pings = 0
@@ -1351,24 +1367,34 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     es.addEventListener('change', event => {
       if (source !== es) return
       heard()
-      apply(JSON.parse(event.data) as StreamChange)
-    })
-    es.addEventListener('replay', event => {
-      heard()
-      for (const change of JSON.parse(event.data) as StreamChange[]) {
-        if (source !== es) return
-        apply(change)
+      const change = JSON.parse(event.data) as StreamChange
+      if (streaming) return apply(change)
+      if (change.deleted || STRICT[change.collection] || pending.length || held.size) {
+        if (replay.length) drainReplay()
+        return apply(change)
       }
+      replay.push(change)
+      replayChars += event.data.length
+      if (replay.length >= REPLAY_CHANGES || replayChars >= REPLAY_CHARS) drainReplay()
+      else cancelReplay ??= later(drainReplay, REPLAY_MS)
     })
-    es.addEventListener('ready', () => {
+    const ready = () => {
       if (source !== es) return
-      heard()
       copyChecked()
       streaming = true
       streamFailures = 0
       if (transport !== 'offline') setStatus('live')
+    }
+    es.addEventListener('ready', () => {
+      if (source !== es) return
+      heard()
+      if (replay.length) drainReplay()
+      if (rebuildQueued) queueMicrotask(ready)
+      else ready()
     })
     es.addEventListener('resync', () => {
+      if (source !== es) return
+      drainReplay()
       es.close()
       source = null
       streaming = false
@@ -1380,6 +1406,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   function dropStream(es: StreamSource) {
     if (source !== es) return
+    drainReplay()
     es.close()
     source = null
     streaming = false
@@ -1496,6 +1523,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       clearTimeout(derivedTimer)
       if (cacheTimer) clearTimeout(cacheTimer)
       cacheTimer = null
+      drainReplay()
       source?.close()
       source = null
       streaming = false

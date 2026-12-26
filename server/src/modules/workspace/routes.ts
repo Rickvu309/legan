@@ -105,7 +105,7 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
     const lastEventId = c.req.header('last-event-id')
     const after = lastEventId !== undefined && lastEventId !== '' ? cursor(lastEventId) : cursor(c.req.query('after'))
     const { ended, close } = await connection(c)
-    const body = changeStream(ws, accountId, after, { shutdown: platform.shutdown, request: AbortSignal.any([c.req.raw.signal, ended]), closed: close }, c.get('log'), c.req.query('replay') === '1')
+    const body = changeStream(ws, accountId, after, { shutdown: platform.shutdown, request: AbortSignal.any([c.req.raw.signal, ended]), closed: close }, c.get('log'))
     return new Response(body, { status: 200, headers: STREAM_HEADERS })
   })
 }
