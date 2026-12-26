@@ -139,6 +139,9 @@ type Outcome =
   | { outcome: 'invalid'; document: string | null; problems: string[] }
   | { outcome: 'ignored'; why: string }
 
+const DROPPED = { outcome: 'ignored', why: 'deleted' } as const
+const wasDropped = (result: Outcome | null): boolean => result?.outcome === 'ignored' && result.why === DROPPED.why
+
 const quote = (title: string) => `“${title}”`
 const noun = (kind: DocumentKind) => (kind === 'deck' ? 'deck' : 'document')
 const called = (kind: DocumentKind) => (kind === 'deck' ? 'the slides' : 'the document')
@@ -387,6 +390,21 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     await runs.linkDocument(accountId, run.sessionId, documentId, { tx, behind: run.unchecked || newer, live: async id => (await liveDoc(accountId, id, { tx })) !== null })
   }
 
+  const tellDropped = async (tx: Tx, accountId: AccountId, run: RunView, kind: DocumentKind, files: ActivityEntry['attach'], slot: Slot): Promise<void> => {
+    const finished = run.state === 'done'
+    const [draftKey, draftSlot] = kind === 'deck' ? [`run:${run.id}:draft-deck`, 'draftDeck' as const] : [`run:${run.id}:draft`, 'draft' as const]
+    const id = outcomeActivityId(run.id, draftSlot)
+    const again = wasDropped(await store.remembered<Outcome>(tx, accountId, draftKey))
+    if (again) await records.mutate(accountId, 'server:documents', [], { tx })
+    const told = again ? ((await records.get<string>(accountId, ACTIVITY_COLLECTION, id, { tx }))?.data as ActivityEntry | null | undefined) : null
+    const drafts = (told?.attach ?? []).filter(draft => !files.some(({ fileId }) => fileId === draft.fileId))
+    const attached = files.length && drafts.length ? ' The file and its earlier draft are attached.' : files.length || drafts.length ? ` The ${finished && files.length ? 'file' : 'draft'} is attached.` : ''
+    const text = `${finished ? `Legan finished, but the ${noun(kind)} was deleted while it worked` : `The ${noun(kind)} was deleted while Legan worked`}, so its changes were not applied.${attached}`
+    const attach = [...files, ...drafts.map(draft => (files.length ? { ...draft, name: `draft of ${draft.name}` } : draft))]
+    if (told) await records.addActivity(accountId, 'server:documents', { mutationId: `documents:${run.id}:told${SLOT_SUFFIX[slot]}`, id, replaces: true, entry: { ...told, text, attach } }, { tx })
+    else await activity(tx, accountId, run, text, { attach }, slot)
+  }
+
   const toExisting = async (accountId: AccountId, run: RunView, documentId: string, was: DocumentKind, key = `run:${run.id}`, slot: Slot = 'first'): Promise<Outcome> => {
     const before = await store.read(accountId, documentId)
     const kind = before?.kind ?? was
@@ -405,9 +423,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       let result: Outcome
       if (!read.ok) result = await invalid(tx, accountId, run, kind, doc?.title ?? null, documentId, read.problems, slot)
       else if (!doc) {
-        const attach = fileId ? attachOf(run, FILE_FOR[kind]) : []
-        await activity(tx, accountId, run, `Legan finished, but the ${noun(kind)} was deleted while it worked, so its changes were not applied.${attach.length ? ' The file is attached.' : ''}`, { attach }, slot)
-        result = { outcome: 'ignored', why: 'deleted' }
+        await tellDropped(tx, accountId, run, kind, fileId ? attachOf(run, FILE_FOR[kind]) : [], slot)
+        result = DROPPED
       } else {
         const baseRev = base ? Number(base.base_rev) : null
         const own = base ? null : await store.versions.latest(tx, accountId, documentId, { applied: true })
@@ -703,13 +720,12 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       const own = !handed || handed.document_id === `doc-${runId}` || handed.creates === 'deck'
       if (run && ((made && rootFile(run, made)) || (own && slides && (slides.complete || !run.unchecked)))) return null
     }
-    const [first, second] = await Promise.all([
-      records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(runId)),
-      records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(runId, 'second')),
-    ])
+    const taken = async (slot: Slot, key: string) =>
+      (await records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(runId, slot))) ?? (wasDropped(await store.remembered<Outcome>(db, accountId, key)) ? { data: null } : null)
+    const [first, second] = await Promise.all([taken('first', `run:${runId}`), taken('second', `run:${runId}:new`)])
     if (!first) return (await yetToTake(accountId, runId)) ? null : { document: null, applied: false, results: [] }
-    const resultOf = async (taken: NonNullable<typeof first>, file: string | null): Promise<AgentResult> => {
-      const entry: Record<string, unknown> | null = taken.data
+    const resultOf = async (told: NonNullable<typeof first>, file: string | null): Promise<AgentResult> => {
+      const entry: Record<string, unknown> | null = told.data
       const document = entry?.['document']
       if (typeof document !== 'string') return { document: null, version: null, applied: false, file, checks: null }
       const version = entry?.['version']
