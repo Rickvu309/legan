@@ -632,6 +632,14 @@ test('a list of named or due issues reads only the matching live rows of that ac
   assert.deepEqual(await read(['due', 'named', 'gone', 'undated', 'other']), ['due', 'earlier', 'named', 'undated'])
 })
 
+test('the versions of a collection are counted up to a limit, with those of deleted records and without other accounts and collections', async () => {
+  const [a, other] = [account(), account()]
+  await ws.mutate(a, 'browser', [put('documents', 'd-1', { title: 'One' }), put('documents', 'd-2', { title: 'Two' }), put('projects', 'p-1', { name: 'Alpha' })])
+  await ws.mutate(a, 'browser', [put('documents', 'd-1', { title: 'Again' }), del('documents', 'd-2')])
+  await ws.mutate(other, 'browser', [put('documents', 'd-3', { title: 'Theirs' })])
+  assert.deepEqual([await ws.versions(a, 'documents', 10), await ws.versions(a, 'documents', 3), await ws.versions(a, 'issues', 10)], [4, 3, 0])
+})
+
 test('a server module may write only the collections it owns, with mutation ids in its own namespace', async () => {
   const a = account()
   ws.policy('ownedByRuns', { owner: 'runs' })

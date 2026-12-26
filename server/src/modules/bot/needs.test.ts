@@ -37,7 +37,7 @@ test('a line reads well when the title is empty or ends a sentence', () => {
 test('what is behind a row is also read from its run, when neither the row nor its chat names it', async () => {
   const records = { list: async () => [] } as Partial<Records> as Records
   const behind = await behindNeeds(records, { latest: async () => [{ id: 'run-1', issueId: 'ABC-12', documentId: 'doc-1' }] as never }, 'acct_1' as AccountId, [row('a', { session: 'ses-1', run: 'run-1' }), row('b', {})])
-  assert.deepEqual([behind('a'), behind('b')], [{ issues: ['ABC-12'], documents: ['doc-1'], runs: ['run-1'] }, { issues: [], documents: [] }])
+  assert.deepEqual([behind('a'), behind('b')], [{ issues: ['ABC-12'], documents: ['doc-1'], runs: ['run-1'], chat: { session: 'ses-1', project: 'portal' } }, { issues: [], documents: [] }])
 })
 
 const others = (bullet: string) => [`Needs you\n${bullet} ABC-2 Send the bill: Try again\n${bullet} ABC-3 Pay the rent: Finish it\n${bullet} ABC-4 Q4 deck: Answer Legan`, `Working\n${bullet} ABC-5 Plan: Working`]
