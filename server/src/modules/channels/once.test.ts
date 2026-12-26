@@ -4,9 +4,10 @@ import { MailError, Secret, startModules, type AccountId, type MailMessage } fro
 import { countAccount, eraseAccount, outboxMessages, testPlatform } from '../../platform/testing/index.ts'
 import { MAX_CLAIM_ATTEMPTS } from './queue.ts'
 import { TELL_TOPIC } from './tell.ts'
-import { sendOnce } from './telegram/once.ts'
+import { giveUp, sendOnce } from './telegram/once.ts'
 import { SAY_TOPIC } from './telegram/say.ts'
 import { an, history, onTelegram, settleAll, texts } from './testing/chatting.ts'
+import { inThisOrder } from './testing/holding.ts'
 import { afterRestart, killed } from './testing/stopping.ts'
 import { BOT_TOKEN, fixture, linkBot, MODULES, OTHER_TOKEN, postUpdate, privateMessage, sendEmail, setup, signIn, TOKEN_KEY, type Setup } from './testing/support.ts'
 
@@ -33,6 +34,11 @@ const TOPICS = {
 
 const topics = Object.entries(TOPICS)
 
+const LEAVES = {
+  disconnected: (s: Setup, accountId: AccountId) => s.handle.disconnectTelegram(accountId),
+  replaced: (s: Setup, accountId: AccountId) => s.handle.connectTelegram(accountId, OTHER_TOKEN),
+}
+
 async function queued(t: TestContext, topic: (typeof topics)[number][1]) {
   const s = await setup(t)
   const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
@@ -42,12 +48,17 @@ async function queued(t: TestContext, topic: (typeof topics)[number][1]) {
   const entry = async () => (await history(s, headers)).find(one => one.author === 'legan' && one.text?.startsWith(topic.starts))
   const rows = async () => (await s.platform.db.query<{ status: string; deleted: boolean }>('select status, text_deleted_at is not null as deleted from channels_sends where account_id = $1', [accountId])).rows
   const waiting = async () => (await outboxMessages(s.platform)).filter(one => !one.delivered).map(one => one.topic)
+  const keyOf = async () => {
+    const { rows: keys } = await s.platform.db.query<{ key: string }>('select key from channels_sends where account_id = $1 and starts_with(key, $2)', [accountId, topic === TOPICS[SAY_TOPIC] ? 'channels:say:' : 'channels:tell:'])
+    assert.ok(keys[0])
+    return keys[0].key
+  }
   const later = async () => {
     s.platform.clock.advance(120_000)
     await s.platform.outbox.drain()
   }
   const remove = async (path: string) => (await s.app.request(`/api/bot/entries${path}`, { method: 'DELETE', headers })).status
-  return { s, accountId, headers, entry, rows, waiting, later, remove }
+  return { s, accountId, headers, entry, rows, keyOf, waiting, later, remove }
 }
 
 const answers = (status: number, more: object = {}) => ({ status, body: { ok: false, error_code: status, description: 'No', ...more } })
@@ -147,13 +158,60 @@ for (const [name, topic] of topics) {
   test(`${name}: a second server that gives a message up after it arrived does not call it lost`, async t => {
     const c = await queued(t, topic)
     await c.s.platform.outbox.drain()
-    const { rows } = await c.s.platform.db.query<{ key: string }>('select key from channels_sends where account_id = $1 and starts_with(key, $2)', [c.accountId, name === SAY_TOPIC ? 'channels:say:' : 'channels:tell:'])
-    const key = rows[0]?.key
-    assert.ok(key)
+    const key = await c.keyOf()
     const kit = { intent: async <P>(_said: string, _part: string, _thread: unknown, payload: P) => ({ status: 'sending' as const, payload }), refused: async () => {} }
     await sendOnce({ platform: c.s.platform, kit, conversation: c.s.conversation }, { accountId: c.accountId, key, botId: 1, chatId: an.id }, async () => assert.fail('it was sent again'))
     assert.equal((await c.entry())?.heldBack, null)
   })
+
+  test(`${name}: a message that arrives while another server gives it up is not called lost`, async t => {
+    const c = await queued(t, topic)
+    c.s.telegramAnswer.next = () => answers(500)
+    await c.s.platform.outbox.drain()
+    const { platform, conversation } = c.s
+    const key = await c.keyOf()
+    await inThisOrder(platform, async tx => {
+      await conversation.sent(tx, c.accountId, key, 'telegram:1:1:1')
+      await conversation.holdBack(tx, c.accountId, key, null)
+      await tx.query("update channels_sends set status = 'sent' where key = $1", [key])
+    }, [() => giveUp({ platform, conversation }, { accountId: c.accountId, key }, 'lost_contact')])
+    assert.equal((await c.entry())?.heldBack, null)
+  })
+
+  for (const [how, leave] of Object.entries(LEAVES)) {
+    test(`${name}: a refused message whose bot is ${how} before the next try was not sent, and the conversation says so`, async t => {
+      const c = await queued(t, topic)
+      c.s.telegramAnswer.next = () => BUSY
+      await c.s.platform.outbox.drain()
+      await leave(c.s, c.accountId)
+      await c.later()
+      assert.equal(texts(c.s).length, 1)
+      assert.equal((await c.entry())?.heldBack, 'not_connected')
+    })
+
+    for (const [moment, heldBack] of [['during', 'lost_contact'], ['after', null]] as const) {
+      test(`${name}: when the server is stopped ${moment} the send and the bot is ${how}, the conversation says ${heldBack ? 'that it may not have arrived' : 'nothing about it'}`, async t => {
+        const c = await queued(t, topic)
+        await killed(t, c.s, moment)
+        await leave(c.s, c.accountId)
+        await afterRestart(t, c.s)
+        assert.equal(texts(c.s).length, 1)
+        assert.equal((await c.waiting()).includes(name), false)
+        const entry = await c.entry()
+        assert.ok(entry)
+        assert.equal(entry.heldBack, heldBack)
+      })
+    }
+
+    test(`${name}: a message without a certain answer keeps its words when the bot is ${how}`, async t => {
+      const c = await queued(t, topic)
+      c.s.telegramAnswer.next = () => answers(500)
+      await c.s.platform.outbox.drain()
+      await leave(c.s, c.accountId)
+      await c.later()
+      assert.equal((await c.entry())?.heldBack, 'lost_contact')
+    })
+  }
 
   test(`${name}: a message waiting for its next try reaches nobody who linked the bot in between`, async t => {
     const c = await queued(t, topic)
@@ -169,7 +227,7 @@ for (const [name, topic] of topics) {
     const sent = c.s.telegramCalls.filter(call => call.method === 'sendMessage')
     assert.deepEqual(sent.map(call => [call.body['chat_id'], String(call.body['text']).startsWith('Linked.')]), [[7000000002, true]])
     assert.deepEqual((await history(c.s, other.headers)).map(entry => entry.text?.startsWith('Linked.')), [true])
-    assert.deepEqual(await history(c.s, c.headers), mine)
+    assert.deepEqual(await history(c.s, c.headers), mine.map(entry => (entry.text?.startsWith(topic.starts) ? { ...entry, heldBack: 'not_connected' } : entry)))
   })
 
   test(`${name}: a message deleted while it waits for its next try is not sent and does not come back`, async t => {
@@ -226,6 +284,73 @@ test('nothing is kept about a chat that is not linked, and its answer is tried a
   await s.platform.outbox.drain()
   assert.deepEqual(texts(s).map(text => text.startsWith('This bot is private.')), [true, true])
   assert.deepEqual(await kept(), before)
+})
+
+test('nothing is written about a chat that was never linked when the bot is disconnected before the next try', async t => {
+  const s = await setup(t)
+  const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
+  await onTelegram(s, accountId)
+  s.telegramCalls.length = 0
+  const kept = async () => [(await s.platform.db.query('select key from channels_sends')).rows, await history(s, headers)]
+  const before = await kept()
+  await postUpdate(s, privateMessage({ id: 7000000009, username: 'la' }, { text: 'Hello?' }))
+  s.telegramAnswer.next = () => BUSY
+  await s.platform.outbox.drain()
+  await s.handle.disconnectTelegram(accountId)
+  s.platform.clock.advance(120_000)
+  await s.platform.outbox.drain()
+  assert.equal(texts(s).length, 1)
+  assert.deepEqual(await kept(), before)
+})
+
+const STOPPED = new Error('the database went away')
+
+for (const [what, heldBack, fails] of [
+  ['the fault comes before the arrival is written', 'lost_contact', async () => { throw STOPPED }],
+  ['the arrival is written', null, async (write: () => Promise<unknown>) => { await write(); throw STOPPED }],
+] as const) {
+  test(`${SAY_TOPIC}: a fault of the server at the last try is not called a refusal: ${what}`, async t => {
+    const c = await queued(t, TOPICS[SAY_TOPIC])
+    for (let i = 0; i < 4; i++) {
+      c.s.telegramAnswer.next = () => BUSY
+      await c.later()
+    }
+    const { db } = c.s.platform
+    const { tx } = db
+    c.s.telegramAnswer.next = () => {
+      c.s.telegramAnswer.next = null
+      db.tx = (run => {
+        db.tx = tx
+        return fails(() => tx.call(db, run))
+      }) as typeof db.tx
+      return null
+    }
+    await c.later()
+    await c.later()
+    assert.equal(texts(c.s).length, 5)
+    assert.equal((await c.entry())?.heldBack, heldBack)
+  })
+}
+
+test(`${SAY_TOPIC}: when Telegram refuses the last try too, the conversation says it was not sent`, async t => {
+  const c = await queued(t, TOPICS[SAY_TOPIC])
+  for (let i = 0; i < 6; i++) {
+    c.s.telegramAnswer.next = () => BUSY
+    await c.later()
+  }
+  assert.equal(texts(c.s).length, 5)
+  assert.equal((await c.entry())?.heldBack, 'refused')
+})
+
+test(`${SAY_TOPIC}: when Telegram cannot be reached at the last try, the conversation says the message may not have arrived`, async t => {
+  const c = await queued(t, TOPICS[SAY_TOPIC])
+  c.s.platform.config.channels.telegramApiUrl = 'http://127.0.0.1:2'
+  for (let i = 0; i < 4; i++) await c.later()
+  assert.ok((await c.waiting()).includes(SAY_TOPIC), 'it is tried again until the last try')
+  await c.later()
+  assert.equal(texts(c.s).length, 0)
+  assert.equal((await c.waiting()).includes(SAY_TOPIC), false)
+  assert.equal((await c.entry())?.heldBack, 'lost_contact')
 })
 
 test('channels.tell by mail is tried again with the same words and key until it is accepted, and keeps no send', async t => {

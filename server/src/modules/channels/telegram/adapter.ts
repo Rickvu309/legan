@@ -7,7 +7,7 @@ import { telegramMessageIn } from '../refs.ts'
 import { howItWent } from '../store.ts'
 import { pagesOf, type Page } from './drawing.ts'
 import { telegramHeard } from './heard.ts'
-import { sendOnce } from './once.ts'
+import { giveUp, sendOnce } from './once.ts'
 import { takePress } from './press.ts'
 import { receiveTelegram, type TelegramPayload } from './receive.ts'
 import type { OwnBot } from './bots.ts'
@@ -153,7 +153,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
 
       async tell({ accountId, payload, key }, text) {
         const bot = await bots.own(accountId)
-        if (!bot || bot.botId !== payload.botId || payload.chatId === null || bot.chatId !== payload.chatId) return
+        if (!bot || bot.botId !== payload.botId || payload.chatId === null || bot.chatId !== payload.chatId) return giveUp({ platform, conversation }, { accountId, key }, 'not_connected')
         const { chatId, messageId } = payload
         try {
           await sendOnce({ platform, kit, conversation }, { accountId, key, botId: bot.botId, chatId }, () => bot.api.sendMessage(chatId, text, messageId))
