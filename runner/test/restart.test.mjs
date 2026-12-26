@@ -7,12 +7,14 @@ import { homedir, tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import test, { describe } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { buildInstall } from '../install/build.mjs'
 import { legan } from '../home.mjs'
 import { quotedByBash } from '../launcher.mjs'
 import { errorLine, redact } from '../redact.mjs'
 import { restarts, within } from '../restart.mjs'
 import { createUpdater, goBack } from '../update.mjs'
+import { HOURS, ownClock } from './clock.mjs'
 import { calls } from './fake-agents.mjs'
 import { alive, eventually, NO_TAILSCALE, pidIn, setup, WIDE } from './harness.mjs'
 import { startMadeUp } from './installer.mjs'
@@ -456,7 +458,7 @@ test('the runner counts how long its polls went well, from the first good one af
   const ctx = await setup(t, { backend: { newest: '9.0.0' } })
   let now = 0
   let answered = 0
-  const { runner } = ctx.start({ clock: () => now, onNewest: () => { answered++ } })
+  const { runner } = ctx.start({ steady: () => now, onNewest: () => { answered++ } })
   const noted = () => { const from = answered; return eventually(() => answered > from, 'an answer that the runner has noted') }
   assert.equal(runner.wellFor(), 0)
   await noted()
@@ -503,4 +505,23 @@ test('a very long error is one short line within a moment, and the cut leaves no
       assert.doesNotMatch(line, /Lan|srv|Work|Pham|hub|lan|example|192|168|device|secret/, `${said} cut after ${into}`)
     }
   }
+})
+
+test('the ten good minutes of a new version are measured with a clock that does not jump', async t => {
+  const ctx = await setup(t, { backend: { newest: '9.0.0' } })
+  const setClock = ownClock(t)
+  let answered = 0
+  let later = 0
+  const { runner } = ctx.start({ clock: () => Date.now(), steady: () => performance.now() + later, onNewest: () => { answered++ } })
+  await eventually(() => answered > 0, 'the first good poll')
+  restarts(ctx.home, '1.0.0').switched('1.1.0')
+  restarts(ctx.home, '1.1.0').forgetOnce(runner, { everyMs: 5 })
+  setClock(HOURS)
+  const from = answered
+  await eventually(() => answered > from + 1, 'the polls after the jump')
+  await sleep(50)
+  assert.ok(runner.wellFor() < 10 * 60 * 1000)
+  assert.equal(existsSync(failures(ctx)), true, 'the new version is still on trial')
+  later = 10 * 60 * 1000
+  await eventually(() => !existsSync(failures(ctx)), 'the trial time to end')
 })
