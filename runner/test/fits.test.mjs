@@ -1,5 +1,6 @@
+import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -67,10 +68,10 @@ function marker(dir) {
 }
 
 function livingIn(t, home) {
-  const own = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME }
+  const own = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME }
   const set = env => { for (const [key, value] of Object.entries(env)) if (value === undefined) delete process.env[key]; else process.env[key] = value }
   t.after(() => set(own))
-  set({ HOME: home, XDG_CONFIG_HOME: join(home, '.config') })
+  set({ HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, '.config') })
 }
 
 test('two results that change the same lines collide, and the file is named', async t => {
@@ -227,6 +228,11 @@ test('no program that the repository or the person’s settings name is started'
   assert.deepEqual(await ask(branches.one, { two: branches.two }), [{ name: 'two', fits: false, files: ['a'] }])
   assert.equal(started(), '')
   assert.deepEqual(everything(folder), before)
+  const own = spawnSync('git', ['config', '--global', 'merge.default'], { cwd: dir, encoding: 'utf8' })
+  assert.equal(own.stdout.trim(), 'planted', `plain Git reads the person’s settings ${own.stderr}`)
+  mkdirSync(join(dir, 'bare'))
+  given(join(dir, 'bare'), ['init', '-q'])
+  assert.match(given(join(dir, 'bare'), ['check-attr', 'merge', 'a']), /planted$/, 'and the person’s attributes')
   for (const [renormalize, program] of [['true', 'process'], ['false', 'merge']]) {
     assert.throws(() => execFileSync('git', ['-c', `merge.renormalize=${renormalize}`, 'merge-tree', '--write-tree', 'one', 'two'], { cwd: folder, stdio: 'ignore' }))
     assert.ok(started().split('\n').includes(program), `plain Git starts the planted ${program}`)

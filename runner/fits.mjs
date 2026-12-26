@@ -1,5 +1,5 @@
 import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { devNull, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { git } from './git.mjs'
 
@@ -8,7 +8,7 @@ const LOWEST = [2, 38]
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const FAILED = /^(?:error|fatal): /m
 const NO_FETCH = { GIT_NO_LAZY_FETCH: '1' }
-const ALONE = { ...NO_FETCH, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1' }
+const ALONE = { ...NO_FETCH, GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1' }
 
 const isCommit = value => typeof value === 'string' && COMMIT.test(value)
 
@@ -74,6 +74,7 @@ export async function trialMerges(folder, { result, against, signal, temp = tmpd
   const limits = { ...LIMITS, ...given }
   const end = Date.now() + limits.all
   let room
+  const nothing = () => join(room, 'nothing')
 
   async function ask(args, { most = limits.all, ...options } = {}) {
     const left = Math.min(most, end - Date.now())
@@ -83,7 +84,7 @@ export async function trialMerges(folder, { result, against, signal, temp = tmpd
     if (said.timedOut) throw new Unknown('too_slow')
     return said
   }
-  const apart = (args, options) => ask(args, { cwd: room, env: { ...ALONE, GIT_DIR: room }, ...options })
+  const apart = (args, options) => ask(args, { cwd: room, env: { ...ALONE, GIT_CONFIG_GLOBAL: nothing(), GIT_DIR: room }, ...options })
   const has = async commit => (await apart(['cat-file', '-e', `${commit}^{commit}`])).ok
 
   async function prepare() {
@@ -95,6 +96,7 @@ export async function trialMerges(folder, { result, against, signal, temp = tmpd
       return stdout.replace(/\r?\n$/, '')
     }))
     room = await mkdtemp(join(temp, 'legan-fits-'))
+    await writeFile(nothing(), '')
     if (!(await apart(['init', '-q', '--bare', '--template=', `--object-format=${format}`])).ok) throw new Unknown('failed')
     await writeFile(join(room, 'objects/info/alternates'), `${objects}\n`)
     await copyFile(shallow, join(room, 'shallow')).catch(error => { if (error.code !== 'ENOENT') throw error })
@@ -104,7 +106,7 @@ export async function trialMerges(folder, { result, against, signal, temp = tmpd
   async function compare(commit) {
     if (!isCommit(commit)) throw new Unknown('failed')
     if (!await has(commit)) throw new Unknown('history')
-    const said = await apart(['-c', `core.attributesFile=${devNull}`, 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', result, commit], { most: limits.each, encoding: 'latin1' })
+    const said = await apart(['-c', `core.attributesFile=${nothing()}`, 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', result, commit], { most: limits.each, encoding: 'latin1' })
     return answerOf(said, [result, commit], limits, hide)
   }
 
