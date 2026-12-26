@@ -140,6 +140,26 @@ test('the shapes Legan draws itself fill their box and keep their PowerPoint nam
   for (const [i, numbers] of paths.entries()) assert.ok(Math.max(...numbers) >= 239 && Math.max(...numbers) <= 241, `${names[i]} reaches ${Math.max(...numbers)}`)
 })
 
+test('PowerPoint shares repeated icons and clears the drawing surface between different icons', async () => {
+  const exportIcons = async (icons: [string, number][]) => {
+    const { held, run } = openDeck()
+    await run(`${JSON.stringify(icons)}.forEach(([icon, size], i) => insert({ parent: "s:3", kind: "icon", icon, box: { x: 80 + i * 180, y: 240, w: size, h: size } }))`)
+    const zip = await JSZip.loadAsync(await engine.pptx(held.deck))
+    const xml = await zip.file('ppt/slides/slide1.xml')?.async('string')
+    assert.equal(xml?.match(/<p:pic>/g)?.length, icons.length)
+    const media = zip.file(/^ppt\/media\/.*\.(png|svg)$/)
+    return Promise.all(media.map(file => file.async('base64')))
+  }
+  const star: [string, number] = ['star', 64]
+  const arrow: [string, number] = ['arrow-right', 64]
+  const small: [string, number] = ['star', 32]
+  const together = await exportIcons([star, arrow, star, small])
+  const separate = []
+  for (const icon of [star, arrow, small]) separate.push(...await exportIcons([icon]))
+  assert.equal(together.length, 6)
+  assert.deepEqual(together.sort(), separate.sort())
+})
+
 test('what is not a deck is refused', () => {
   const deck = engine.start('x')
   for (const bad of [null, {}, { format: 'other', fold: deck.fold }, { format: 'airdesign-1', fold: { nodes: 'x' } }]) assert.equal(engine.check(bad), null)

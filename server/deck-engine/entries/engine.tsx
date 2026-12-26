@@ -4,7 +4,7 @@ import { newDeckTheme } from '@airdesign/taste'
 import { loadSubsetter, writePdf } from '@airdesign/pdf'
 import { SlidePaint } from '@airdesign/render'
 import { loadIcon, paintedIcon } from '@airdesign/render/icon-nodes'
-import { createCanvas, loadImage } from '@napi-rs/canvas'
+import { type Canvas, createCanvas, loadImage } from '@napi-rs/canvas'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -148,16 +148,32 @@ function svgOf(node: doom.Resolved): string | null {
   return svg === undefined ? null : svg.includes('xmlns=') ? svg : svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"')
 }
 
-async function iconPicture(svg: string, box: { w: number; h: number }): Promise<Picture> {
-  const scale = Math.min(ICON_SCALE, ICON_LIMIT / Math.max(box.w, box.h, 1))
-  const [w, h] = [Math.max(1, Math.round(box.w * scale)), Math.max(1, Math.round(box.h * scale))]
-  const canvas = createCanvas(w, h)
-  canvas.getContext('2d').drawImage(await loadImage(Buffer.from(svg)), 0, 0, w, h)
-  return { bytes: new Uint8Array(canvas.toBuffer('image/png')), type: 'png', w, h, svg: new TextEncoder().encode(svg) }
+function iconRenderer() {
+  const rendered = new Map<string, Promise<Picture>>()
+  let canvas: Canvas | undefined
+  const draw = async (svg: string, w: number, h: number): Promise<Picture> => {
+    const image = await loadImage(Buffer.from(svg))
+    if (!canvas || canvas.width !== w || canvas.height !== h) canvas = createCanvas(w, h)
+    const context = canvas.getContext('2d')
+    context.clearRect(0, 0, w, h)
+    context.drawImage(image, 0, 0, w, h)
+    return { bytes: new Uint8Array(canvas.toBuffer('image/png')), type: 'png', w, h, svg: new TextEncoder().encode(svg) }
+  }
+  return (svg: string, box: { w: number; h: number }): Promise<Picture> => {
+    const scale = Math.min(ICON_SCALE, ICON_LIMIT / Math.max(box.w, box.h, 1))
+    const [w, h] = [Math.max(1, Math.round(box.w * scale)), Math.max(1, Math.round(box.h * scale))]
+    const key = `${w}x${h}:${svg}`
+    const held = rendered.get(key)
+    if (held) return held
+    const picture = draw(svg, w, h)
+    rendered.set(key, picture)
+    return picture
+  }
 }
 
 async function picturesOf(slides: readonly Slide[]): Promise<Map<string, Picture>> {
   const pictures = new Map<string, Picture>()
+  const iconPicture = iconRenderer()
   const fills = (paints: readonly doom.ResolvedPaint[]) => {
     for (const paint of paints) {
       const bytes = paint.kind === 'image' ? doom.embeddedPng(paint.asset) : null
