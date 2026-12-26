@@ -93,6 +93,24 @@ test('the ideas follow what the project lacks', () => {
   assert.equal(starters(facts({ requirements: [unplanned] }))[0]?.label, `Plan ${unplanned.title}`)
 })
 
+test('ideas skip requirements covered by a draft and choose the first written one left', () => {
+  const [first, second, bare] = demo.requirements as [Requirement, Requirement, Requirement]
+  const draft = { ...demo.blueprints[0]!, approved: null, requirements: [first.id, second.id, first.id] }
+  const next = { ...first, id: 'other', key: 'REQ-9', title: 'Next' }
+  const requirements = [bare, first, second, next, { ...next, id: 'more', key: 'REQ-10', title: 'Later' }]
+  assert.deepEqual(starters(facts({ requirements, blueprints: [draft], orders: [] })).map(one => one.label), ['Plan Next', `Write criteria for ${bare.title}`])
+})
+
+test('ideas skip pinned and edited blueprints before the first approved one without an order', () => {
+  const [approved, edited] = demo.blueprints as [Blueprint, Blueprint]
+  const next = { ...approved, id: 'new', key: 'BP-3' }
+  const blueprints = [approved, edited, next, { ...next, id: 'later', key: 'BP-4' }]
+  const orders: WorkOrder[] = [{ ...order, id: 'draft', pins: null, stage: 'draft' }, { ...order, stage: 'canceled' }]
+  const ideas = starters(facts({ blueprints, orders }))
+  assert.match(ideas[0]!.prompt, /^Split BP-3, /)
+  assert.deepEqual(ideas.slice(1).map(one => one.label), [`Write criteria for ${demo.requirements[2]!.title}`, 'What is holding us up?'])
+})
+
 test('one line says what waits and what is being built', () => {
   assert.equal(summary(0, 0), 'Nothing needs you right now.')
   assert.equal(summary(1, 2), '1 thing needs you, and 2 work orders are being built.')
