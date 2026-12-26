@@ -4,7 +4,7 @@ import type { Hub, WorkHold } from '../../../../../shared/index.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
 import { navigate } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
-import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
 import { nowMs } from '../kit/clock.ts'
 import { editRecord } from '../kit/useEdits.ts'
@@ -209,11 +209,27 @@ export const QueuedOnAPhone: Story = phone('queued')
 const held = (waits: WorkHold['waits'], resetsAt: string | null = null) => scene({ stage: 'queued', attempts: [attempt(1, 'queued', { hold: { id: 'hld_1', waits, resetsAt } })], steps: { 'run-1': { claimed: null, run: { queuedCause: 'plan_limit', queuedReason: 'Waiting for your plan to reset.' } } } })
 
 export const WaitsForThePlan: Story = {
-  ...held('reset', new Date(nowMs() + 3_600_000).toISOString()),
+  ...held('reset', new Date(Date.now() + 3_600_000).toISOString()),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
     await expect(one.getByText(/^Waiting for your plan\. It resets (today|tomorrow), /)).toBeVisible()
-    await expect((await side(canvasElement)).getByText('Waiting for your plan to reset.')).toBeVisible()
+    await expect((await side(canvasElement)).getByText('Waiting for your plan.')).toBeVisible()
+  },
+}
+export const WaitsForThePlanOnAPhone: Story = {
+  ...phone('waits-for-the-plan'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-attempts--waits-for-the-plan', (found: Document) => found.querySelector('.fac-at-quiet button'))
+    const button = within(await within(doc.body).findByRole('article', { name: 'Attempt 1' })).getByRole('button', { name: 'Go on' })
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+    const quiet = button.closest<HTMLElement>('.fac-at-quiet')!
+    const { left, right } = quiet.getBoundingClientRect()
+    for (const one of quiet.children) {
+      const box = one.getBoundingClientRect()
+      expect(box.left, one.textContent!).toBeGreaterThanOrEqual(left)
+      expect(box.right, one.textContent!).toBeLessThanOrEqual(right)
+      expect(one.scrollWidth, one.textContent!).toBeLessThanOrEqual(one.clientWidth + 1)
+    }
   },
 }
 export const WaitsWhileOneTries: Story = {
@@ -230,6 +246,23 @@ export const WaitsForGoOn: Story = {
     await userEvent.click(one.getByRole('button', { name: 'Go on' }))
     await waitFor(() => expect(one.getByText('Waiting for Studio Mac to be free.')).toBeVisible())
     await expect(one.queryByRole('button', { name: 'Go on' })).toBeNull()
+  },
+}
+export const GoOnRefused: Story = {
+  ...held('go_on'),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    const words = 'Your plan’s limit was reached. The waiting builds start when you select Go on.'
+    standIn.reachable = false
+    await userEvent.click(await one.findByRole('button', { name: 'Go on' }))
+    await waitFor(() => expect(screen.getByText('No answer from Legan')).toBeVisible())
+    await expect(screen.queryByText('The waiting builds can start')).toBeNull()
+    await expect(one.getByText(words)).toBeVisible()
+    await expect(attempts()[0]!.hold).toMatchObject({ id: 'hld_1', waits: 'go_on' })
+    standIn.reachable = true
+    await userEvent.click(one.getByRole('button', { name: 'Go on' }))
+    await waitFor(() => expect(one.queryByText(words)).toBeNull())
+    await expect(one.getByText('Waiting for Studio Mac to be free.')).toBeVisible()
   },
 }
 
