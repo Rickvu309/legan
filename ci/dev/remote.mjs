@@ -300,10 +300,11 @@ async function repeatOutcome(tools, record, verdict, seconds) {
   }
 }
 
-async function download({ gh, root }, id, only = []) {
+async function download({ gh, root }, { id, task }, only = []) {
   const dir = join(root, '.legan', 'remote', String(id))
   rmSync(dir, { recursive: true, force: true })
-  const r = await gh('run', 'download', String(id), '--dir', dir, ...only.flatMap(name => ['-n', name]))
+  const filter = only.length ? only.flatMap(name => ['-n', name]) : STORY_TASKS.includes(task) ? ['--pattern', 'remote-*'] : []
+  const r = await gh('run', 'download', String(id), '--dir', dir, ...filter)
   if (!r.ok) return { dir: null, names: [], note: /no (valid )?artifacts?( matches)?/i.test(r.stderr) ? 'the run kept no files' : `could not download its files: ${firstLine(r.stderr)}` }
   const names = existsSync(dir) ? readdirSync(dir) : []
   const report = names.map(name => join(dir, name, 'report.md')).find(existsSync)
@@ -372,7 +373,7 @@ async function follow(t, io, values, record) {
       const repeat = record.copies > 1 ? await repeatOutcome(t, record, verdict, seconds) : null
       if (repeat) Object.assign(result, { code: repeat.code, verdict: repeat.verdict, failures: repeat.failures, tally: repeat.tally })
       else if (verdict.code) result.failures = await failedJobs(t, record.id)
-      const files = repeat && !repeat.artifacts.length ? { dir: null, names: [], note: 'every copy passed, so no files were kept' } : await download(t, record.id, repeat?.artifacts)
+      const files = repeat && !repeat.artifacts.length ? { dir: null, names: [], note: 'every copy passed, so no files were kept' } : await download(t, record, repeat?.artifacts)
       result.files = files.dir
       result.fileNames = files.names
       result.fileNote = files.note
