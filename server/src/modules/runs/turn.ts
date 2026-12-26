@@ -21,6 +21,7 @@ export type ChatTurns = {
   waits(accountId: AccountId): Promise<TurnWait | null>
   queue(accountId: AccountId, turn: string): Promise<TurnWait | null>
   stop(accountId: AccountId, turn: string): Promise<void>
+  working(accountId?: AccountId): Promise<Array<{ accountId: AccountId; turn: string }>>
   run(accountId: AccountId, turn: string): Promise<RunId | null>
 }
 

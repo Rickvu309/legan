@@ -23,6 +23,7 @@ const DAY = 24 * HOUR
 export const WAIT = { quiet: SECOND, longest: 5 * SECOND, item: SECOND } as const
 const TYPING_AGAIN_MS = 4 * SECOND
 const EXPIRE_EVERY_MS = 60_000
+const END_AGAIN_MS = SECOND
 const LOOK_AGAIN_MS = 5 * SECOND
 const ITEM_AGAIN_MS = SECOND / 4
 const NOW_FRESH_MS = 60 * SECOND
@@ -36,6 +37,7 @@ export type Thinking = {
   waits(accountId: AccountId): Promise<Wait | null>
   queue(accountId: AccountId, turnId: string): Promise<Wait | null>
   stop(accountId: AccountId, turnId: string): Promise<void>
+  working(accountId?: AccountId): Promise<Array<{ accountId: AccountId; turn: string }>>
 }
 
 type Waiting = { id: string; account_id: AccountId; channel: string; first_at: Date; now: { zone: string | null; needs: Need[] } | null; now_at: Date | null }
@@ -57,6 +59,7 @@ export type Turns = {
   close(tx: Tx, accountId: AccountId): Promise<{ turns: string[]; dropped: Dropped[] }>
   answering(accountId: AccountId): Promise<{ turn: string; running: boolean } | null>
   stop(tx: Tx, accountId: AccountId, turnId: string): Promise<boolean>
+  endStopped(accountId: AccountId): Promise<void>
   lock(tx: Tx, accountId: AccountId): Promise<void>
   without(tx: Tx, accountId: AccountId, entryIds: readonly string[]): Promise<string[]>
   closeAsked(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<void>
@@ -214,6 +217,33 @@ export function createTurns({ platform, records, work, documents, names, steps, 
     await steps.expire()
   }
 
+  type StoppedTurn = { turnId: string; accountId: AccountId }
+
+  async function stoppedAtWork(accountId?: AccountId): Promise<StoppedTurn[]> {
+    const working = (await thinking()?.working(accountId)) ?? []
+    if (!working.length) return []
+    return (await db.query<StoppedTurn>(`select id as "turnId", account_id as "accountId" from bot_turns where id = any($1) and state = 'stopped'`, [working.map(({ turn }) => turn)])).rows
+  }
+
+  async function endWork({ turnId, accountId }: StoppedTurn): Promise<void> {
+    await thinking()?.stop(accountId, turnId)
+    log.info('bot.stopped_turn_ended', { turnId, accountId })
+  }
+
+  const notEnded = (error: unknown, turn?: StoppedTurn) => log.warn('bot.end_stopped_failed', { ...turn, error })
+
+  let endedAt = 0
+
+  async function endStoppedAgain(now: Date): Promise<void> {
+    if (now.getTime() - endedAt < END_AGAIN_MS) return
+    endedAt = now.getTime()
+    try {
+      for (const turn of await stoppedAtWork()) await endWork(turn).catch((error: unknown) => notEnded(error, turn))
+    } catch (error) {
+      notEnded(error)
+    }
+  }
+
   let typedAt = 0
 
   async function typeOn(now: Date): Promise<void> {
@@ -336,6 +366,7 @@ export function createTurns({ platform, records, work, documents, names, steps, 
       const mind = thinking()
       if (!mind) return 0
       const now = clock.now()
+      await endStoppedAgain(now)
       await typeOn(now)
       const { rows } = await db.query<Waiting>(
         `update bot_turns set look_at = $2 where id in (
@@ -438,11 +469,15 @@ export function createTurns({ platform, records, work, documents, names, steps, 
     async stop(tx, accountId, turnId) {
       const { rows } = await tx.query<{ channel: string }>("select channel from bot_turns where id = $1 and account_id = $2 and state in ('waiting', 'running') and held_by is null for update", [turnId, accountId])
       const turn = rows[0]
-      if (!turn) return false
+      if (!turn) return (await tx.query("select 1 from bot_turns where id = $1 and account_id = $2 and state = 'stopped'", [turnId, accountId])).rowCount > 0
       await end(tx, turnId, 'stopped')
       await steps.drop(tx, accountId, turnId)
       await sayOf(tx, { id: turnId, account_id: accountId, channel: turn.channel }, 'stopped', 'This answer was stopped.')
       return true
+    },
+
+    async endStopped(accountId) {
+      for (const turn of await stoppedAtWork(accountId)) await endWork(turn)
     },
 
     lock: lockTurns,

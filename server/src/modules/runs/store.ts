@@ -1047,6 +1047,7 @@ export type Store = {
   turnWaits(accountId: AccountId): Promise<TurnWait | null>
   queueTurn(accountId: AccountId, turn: string): Promise<TurnWait | null>
   stopTurn(accountId: AccountId, turn: string): Promise<void>
+  workingTurns(accountId?: AccountId): Promise<Array<{ accountId: AccountId; turn: string }>>
   turnRun(accountId: AccountId, turn: string): Promise<RunId | null>
   onPoll(poll: PollRequest): Promise<RunnerCommand[]>
   report(machine: Machine, runId: RunId, leaseToken: string, events: IncomingEvent[]): Promise<{ stop?: true }>
@@ -2047,6 +2048,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     })
   }
 
+  async function workingTurns(accountId?: AccountId): Promise<Array<{ accountId: AccountId; turn: string }>> {
+    const { rows } = await db.query<{ accountId: AccountId; turn: string }>(`select account_id as "accountId", turn from runs_runs where turn is not null and state in ('queued', 'running') and ($1::text is null or account_id = $1)`, [accountId ?? null])
+    return rows
+  }
+
   async function turnRun(accountId: AccountId, turn: string): Promise<RunId | null> {
     const { rows } = await db.query<{ id: RunId }>("select id from runs_runs where account_id = $1 and request_id = $2 and turn is not null and state = any($3)", [accountId, turn, LIVE])
     return rows[0]?.id ?? null
@@ -2903,6 +2909,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     turnWaits: async accountId => (await placeTurn(accountId)).waits,
     queueTurn,
     stopTurn,
+    workingTurns,
     turnRun,
     onPoll,
     report,
