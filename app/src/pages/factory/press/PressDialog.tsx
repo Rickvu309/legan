@@ -86,7 +86,8 @@ export function PressDialog({ project, orders: ids, now = false, onPressed, onCl
   const target = { ...own, act }
   const { choice, state: { computer, account, blocked } } = target
   const has = computer?.computer.repos
-  const split = useKept(whoCanStart(rows, other => other === repository || !has || has.some(one => one.key === other) ? null : `${computer.computer.name} doesn’t have ${repositoryName(other)} added`), state)
+  const computerName = computer?.computer.name
+  const split = useKept(useMemo(() => whoCanStart(rows, other => other === repository || !has || has.some(one => one.key === other) ? null : `${computerName} doesn’t have ${repositoryName(other)} added`), [rows, repository, has, computerName]), state)
   const known = useMemo(() => byId(every), [every])
   const waits = split.can.flatMap(({ key, order }) => {
     const why = waitOf(order, known, deliveries)
