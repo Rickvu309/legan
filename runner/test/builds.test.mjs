@@ -749,6 +749,7 @@ test('commands and checks see the variables on Legan’s list and the ones the o
   const codex = buildArgs({ agent: 'codex', model: null, commands: true, names: ['SHOP_HOST'] })
   const only = JSON.parse(codex.find(arg => arg.startsWith('shell_environment_policy.include_only=')).split('=')[1])
   assert.deepEqual(Object.keys(planted).filter(name => only.includes(name)), open)
+  assert.ok(only.includes('GIT_CONFIG_GLOBAL'), 'Git gets the setting that replaces the person’s own')
 })
 
 test('a build needs a sign-in that works without the person’s own settings, and says so before anything is installed', UNIX, async t => {

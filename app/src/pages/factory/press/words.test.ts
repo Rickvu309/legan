@@ -10,12 +10,13 @@ const other = (id: string, more: Partial<WorkOrder> = {}) => [id, { key: `WO-${i
 const orders = new Map([other('12'), other('13'), other('14', { canceledAt: 'x' }), other('15', { archivedAt: 'x' })])
 const says = (why: LineReason) => lineWords(why, orders)
 
-test('the dialog says what waits in line, and what to do after a merge', () => {
+test('the dialog says what waits in line, and promises a start only when no blocker ended without a merge', () => {
   const merge: LineReason = { kind: 'merge', orders: ['12'] }
-  const after = 'After a merge on GitHub, choose Check GitHub on the merged work order.'
-  assert.equal(startWords(1, [merge]), `1 starts now. 1 waits in line. ${after}`)
-  assert.equal(startWords(0, [merge, merge]), `2 wait in line. ${after}`)
-  assert.equal(startWords(2, [{ kind: 'not_merged', order: '12' }]), '2 start now. 1 waits in line.')
+  const over: LineReason = { kind: 'not_merged', order: '12' }
+  assert.equal(startWords(1, [merge]), '1 starts now. 1 waits in line and starts without another press.')
+  assert.equal(startWords(0, [merge, merge]), '2 wait in line and start without another press.')
+  assert.equal(startWords(0, [over]), '1 waits in line.')
+  assert.equal(startWords(2, [merge, over, merge]), '2 start now. 3 wait in line.')
 })
 
 test('a waiting row says why in one sentence', () => {

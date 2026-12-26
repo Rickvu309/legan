@@ -44,7 +44,7 @@ function target(href: string): string {
   return (url.hostname.endsWith('.safelinks.protection.outlook.com') && url.searchParams.get('url')) || href
 }
 
-const address = (value: string): string => value.toLowerCase().replace(/^(mailto:|https?:\/\/)/, '').replace(/\/$/, '')
+export const address = (value: string): string => value.toLowerCase().replace(/^(mailto:|https?:\/\/)/, '').replace(/\/$/, '')
 
 type List = { next: number | null }
 
@@ -72,6 +72,11 @@ class Page {
   private lists: List[] = []
   private link: { href: string; text: string } | null = null
   private preformatted = 0
+  private readonly linked: (address: string) => string
+
+  constructor(linked: (address: string) => string) {
+    this.linked = linked
+  }
 
   isLongerThan(length: number): boolean {
     return this.linesLength + this.lineLength > length + 1
@@ -203,7 +208,7 @@ class Page {
     if (address(text) === address(link.href)) return
     const { space } = this
     this.space = true
-    this.write(`(${link.href})`)
+    this.write(`(${this.linked(link.href)})`)
     this.space = space
   }
 
@@ -240,8 +245,12 @@ function pieceEnd(html: string, from: number, to: number): number {
   return cut < 0 ? end : end - 16 + cut
 }
 
-function* reading(html: string, enough: number, picture = (alt: string): string => alt): Generator<undefined, string, undefined> {
-  const page = new Page()
+const same = (text: string): string => text
+
+export type Marks = { picture: (alt: string) => string; address: (address: string) => string }
+
+function* reading(html: string, enough: number, { picture, address: linked }: Marks = { picture: same, address: same }): Generator<undefined, string, undefined> {
+  const page = new Page(linked)
   const unclosed = new Set<string>()
   let quotesClose = true
   let at = 0
@@ -311,8 +320,8 @@ function* reading(html: string, enough: number, picture = (alt: string): string 
   return page.toString()
 }
 
-export function htmlToText(html: string, picture?: (alt: string) => string): string {
-  const read = reading(html, Infinity, picture)
+export function htmlToText(html: string, marks?: Marks): string {
+  const read = reading(html, Infinity, marks)
   let step = read.next()
   while (!step.done) step = read.next()
   return step.value
