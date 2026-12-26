@@ -1,11 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { Button, Collection, EmptyState, Icon, IconButton, Input } from '../../design-system/index.ts'
+import { Button, Collection, EmptyState, Icon, IconButton, Input, keepFound } from '../../design-system/index.ts'
 import { getRoute, hrefTo, navigate } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { askInAgents } from './AgentPanel.tsx'
 import { highlightParts } from './match.ts'
-import { searchElsewhere, searchProject, several, type ProjectHit } from './records.ts'
+import { hitWords, searchElsewhere, searchProject, several, type ProjectHit } from './records.ts'
 
 const ALL = 'all'
 const PAUSE = 150
@@ -40,7 +40,7 @@ export function ProjectResults({ project, query }: { project: string; query: { q
     : [{ label: 'Recently updated', hits: ofKind(recent).slice(0, RECENT) }]).filter(group => group.hits.length)
   const all = groups.flatMap(group => group.hits)
   const [drawn, setDrawn] = useState(DRAWN)
-  const rows = all.slice(0, drawn)
+  const rows = keepFound(all.slice(0, drawn).map(hit => ({ ...hit, label: hit.record.title, keywords: hitWords(hit) })), term)
   const count = (of: string) => {
     if (!term) return {}
     const found = here.filter(hit => of === ALL || hit.record.kind === of).length
@@ -68,7 +68,7 @@ export function ProjectResults({ project, query }: { project: string; query: { q
       setActive(at => Math.max(0, Math.min(rows.length - 1, at + step)))
     } else if (event.key === 'Enter') {
       event.preventDefault()
-      const hit = rows[Math.max(active, 0)]
+      const hit = rows[active] ?? rows.find(row => row.starts)
       if (hit && typed === term) navigate(hit.record.to)
     } else if (event.key === 'Escape') {
       event.preventDefault()
