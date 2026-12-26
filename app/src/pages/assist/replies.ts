@@ -119,7 +119,7 @@ function dropQuote(id: string, quote: Quote | null | undefined): void {
   if (quote && held?.text === quote.text && held.label === quote.label) keepExtras(replyDraftKey(id), { quote: null })
 }
 
-const SAYS_WHY: ReadonlySet<string> = new Set(['document_unsaved', 'file_not_found', 'factory_off', 'issue_private'])
+const SAYS_WHY: ReadonlySet<string> = new Set(['document_unsaved', 'file_not_found', 'factory_off', 'issue_private', 'document_over_limit'])
 
 function attempt(id: string, { requestId, text, quote = null, with: carried }: Asked): Promise<boolean> {
   const call = calls.get(requestId)

@@ -6,9 +6,9 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { REPLY_FD, REPLY_HEAD_BYTES, REQUEST_HEAD_BYTES } from './frame.ts'
 
-type PoolLimits = { ms: number; memoryMb: number; replyBytes: number; concurrent: number }
+type PoolLimits = { ms: number; memoryMb: number; replyBytes: number; concurrent: number; dataMb?: number }
 type Program<T> = { args: readonly string[]; home: { cwd: string; env: Record<string, string> }; limits: PoolLimits; read: (body: Buffer) => T | null }
-export type Ran<T> = { answer: T } | { ended: string }
+export type Ran<T> = { answer: T } | { ended: string; lastMb: number }
 type Run<T> = (kind: string, bytes: Uint8Array, ms?: number) => Promise<Ran<T>>
 
 const IDLE_MS = 30_000
@@ -23,6 +23,7 @@ type Worker<T> = {
   output: Socket
   idleTimer: NodeJS.Timeout | undefined
   active: { job: number; timer: NodeJS.Timeout; resolve: (ran: Ran<T>) => void; chunks: Buffer[]; held: number } | null
+  lastMb: number
   dead: boolean
 }
 
@@ -39,6 +40,15 @@ async function memoryMb(pid: number): Promise<number> {
   return Number(/RssAnon:\s+(\d+)/.exec(status)?.[1] ?? 0) / 1024
 }
 
+const UNDER_LIMIT = 'ulimit -d "$0" 2>/dev/null; unset PWD OLDPWD SHLVL _; exec "$@"'
+
+const NOT_FOUND_BY_SHELL: ReadonlySet<number | null> = new Set([126, 127])
+
+function commandOf(args: readonly string[], dataMb: number | undefined): [string, readonly string[]] {
+  if (dataMb === undefined || process.platform !== 'linux') return [process.execPath, args]
+  return ['/bin/sh', ['-c', UNDER_LIMIT, String(dataMb * 1024), process.execPath, ...args]]
+}
+
 function hold({ process: child, input, output }: Pick<Worker<unknown>, 'process' | 'input' | 'output'>, awake: boolean) {
   for (const each of [child, input, output]) {
     if (awake) each.ref()
@@ -52,8 +62,7 @@ export function createPool<T>({ args, home, limits, read }: Program<T>): Run<T> 
   let total = 0
   let jobs = 0
 
-  function end(worker: Worker<T>, reason: string) {
-    if (worker.active) finish(worker, { ended: reason }, false)
+  function retire(worker: Worker<T>) {
     if (worker.dead) return
     worker.dead = true
     clearTimeout(worker.idleTimer)
@@ -62,14 +71,19 @@ export function createPool<T>({ args, home, limits, read }: Program<T>): Run<T> 
     worker.process.kill('SIGKILL')
   }
 
+  function end(worker: Worker<T>, reason: string) {
+    if (worker.active) finish(worker, { ended: reason, lastMb: worker.lastMb }, false)
+    retire(worker)
+  }
+
   function finish(worker: Worker<T>, ran: Ran<T>, keep: boolean) {
     const active = worker.active
     if (!active) return
     worker.active = null
     clearTimeout(active.timer)
     active.resolve(ran)
-    if (!keep) {
-      end(worker, '')
+    if (!keep || worker.dead) {
+      retire(worker)
       return
     }
     const next = queue.shift()
@@ -95,12 +109,13 @@ export function createPool<T>({ args, home, limits, read }: Program<T>): Run<T> 
     if (size > limits.replyBytes) return end(worker, 'too_long')
     if (active.held < REPLY_HEAD_BYTES + size) return
     const answer = active.held === REPLY_HEAD_BYTES + size ? read(Buffer.concat(active.chunks).subarray(REPLY_HEAD_BYTES)) : null
-    finish(worker, answer === null ? { ended: 'unreadable_reply' } : { answer }, answer !== null)
+    finish(worker, answer === null ? { ended: 'unreadable_reply', lastMb: worker.lastMb } : { answer }, answer !== null)
   }
 
   function start(): ChildProcess | null {
     try {
-      const child = spawn(process.execPath, args, { ...home, stdio: ['pipe', 'ignore', 'ignore', 'pipe'] })
+      const [command, given] = commandOf(args, limits.dataMb)
+      const child = spawn(command, given, { ...home, stdio: ['pipe', 'ignore', 'ignore', 'pipe'] })
       child.on('error', () => null)
       if (child.pid) return child
       for (const each of child.stdio ?? []) each?.destroy()
@@ -116,18 +131,23 @@ export function createPool<T>({ args, home, limits, read }: Program<T>): Run<T> 
     total++
     const input = child.stdin as Socket
     const output = child.stdio[REPLY_FD] as Socket
-    const worker: Worker<T> = { process: child, input, output, idleTimer: undefined, active: null, dead: false }
+    const worker: Worker<T> = { process: child, input, output, idleTimer: undefined, active: null, lastMb: 0, dead: false }
+    const look = async (pid: number) => {
+      const mb = await memoryMb(pid)
+      worker.lastMb = Math.max(worker.lastMb, mb)
+      if (mb > limits.memoryMb) end(worker, 'memory')
+    }
     const watch = setInterval(() => {
-      if (child.pid) void memoryMb(child.pid).then(mb => mb > limits.memoryMb && end(worker, 'memory'))
+      if (child.pid) void look(child.pid)
     }, MEMORY_CHECK_MS)
     watch.unref()
     if (child.pid) writeFile(`/proc/${child.pid}/oom_score_adj`, '1000').catch(() => null)
-    input.on('error', () => end(worker, 'gone'))
-    output.on('error', () => end(worker, 'gone'))
+    input.on('error', () => retire(worker))
+    output.on('error', () => retire(worker))
     output.on('data', (chunk: Buffer) => take(worker, chunk))
     child.on('error', error => end(worker, error.message))
     child.on('exit', (code, signal) => {
-      end(worker, `exit_${code ?? signal}`)
+      end(worker, NOT_FOUND_BY_SHELL.has(code) ? 'not_started' : `exit_${code ?? signal}`)
       clearInterval(watch)
       total--
       pump()
@@ -138,6 +158,7 @@ export function createPool<T>({ args, home, limits, read }: Program<T>): Run<T> 
   function dispatch(worker: Worker<T>, { kind, bytes, ms, resolve: done }: Job<T>) {
     clearTimeout(worker.idleTimer)
     hold(worker, true)
+    worker.lastMb = 0
     const job = (jobs = (jobs + 1) % MAX_JOB)
     worker.active = { job, timer: setTimeout(() => end(worker, 'timeout'), ms), resolve: done, chunks: [], held: 0 }
     const text = Buffer.from(kind)
@@ -157,7 +178,7 @@ export function createPool<T>({ args, home, limits, read }: Program<T>): Run<T> 
       const next = queue.shift()
       if (!next) return
       if (worker) dispatch(worker, next)
-      else next.resolve({ ended: 'not_started' })
+      else next.resolve({ ended: 'not_started', lastMb: 0 })
     }
   }
 
