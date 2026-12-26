@@ -23,6 +23,6 @@ find button Sign up with email
 shot home-leads-to-sign-up
 click link Log in
 url /login
-find heading ~to Legan
+find heading Log in to Legan
 find button Continue with email
 shot sign-in-page

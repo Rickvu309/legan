@@ -59,8 +59,8 @@ click menuitem ~Log out
 url {site}/login
 find textbox Email address
 find button Continue with email
-{local} see Last used
-{live} note the mark "Last used" is only there after a sign-in on this page, and the walk's sign-in was made before, so the picture shows the page without it
+find heading Log in to Legan
+see-no Last used
 shot sign-in-page-after-log-out
 signed-out office
 signed-out site
