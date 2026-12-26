@@ -340,8 +340,11 @@ export function updateIssue(repo, { dryRun, call = ghCall, now = new Date(), log
   const issue = listIssue(repo, { call })
   const before = dataOf(issue?.body)
   const runs = newRuns(repo, before, now, { call, log })
-  const body = renderWithinLimit(forgetOldRuns(merge(before, runs, now), now))
+  const merged = forgetOldRuns(merge(before, runs, now), now)
+  const body = renderWithinLimit(merged)
   log(`${runs.length} new ci run${runs.length === 1 ? '' : 's'} with a shaky entry.`)
+  const dropped = Object.keys(merged.entries).length - Object.keys(dataOf(body).entries).length
+  if (dropped) log(`${dropped} test${dropped === 1 ? '' : 's'} not seen for the longest left the list, to keep it under GitHub's limit.`)
   if (dryRun) return log(body)
   if (issue?.state === 'open' && issue.body === body) return log(`Issue #${issue.number} is up to date.`)
   const file = join(mkdtempSync(join(tmpdir(), 'shaky-body-')), 'body.md')

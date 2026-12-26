@@ -345,6 +345,15 @@ test('a list too long even without its times drops the tests not seen for the lo
   assert.ok(kept.length > 100 && kept.length < 900, String(kept.length))
   assert.deepEqual(kept, Object.keys(data.entries).slice(0, kept.length))
   assert.match(body, new RegExp(`^${kept.length - 20} more, with fewer times, are only in the data below`, 'm'))
+  const dropsOf = issue => {
+    const said = []
+    const { call, calls } = fakeGitHub({ issueBody: oldBody(issue), artifacts: [] })
+    updateIssue('o/r', { call, now: AT_667, log: line => said.push(line) })
+    return [said.filter(line => line.includes('left the list')), Object.keys(dataOf(patchOf(calls).body).entries).length]
+  }
+  const [said, left] = dropsOf(manyTests(600, () => 3))
+  assert.deepEqual(said, [`${600 - left} tests not seen for the longest left the list, to keep it under GitHub's limit.`])
+  assert.deepEqual(dropsOf(manyTests(120, () => 3)), [[], 120], 'hidden rows are not dropped tests')
 })
 
 test('a test known from the old list is still known from the new one, also when its last sighting was a pull request’s own', () => {
@@ -363,6 +372,10 @@ test('runs that a long outage left unread are read afterwards, and runs older th
   const at = day => new Date(AT_667.getTime() + day * 86_400_000)
   const kept = renderWithinLimit(forgetOldRuns({ entries: {}, seen: { 1: at(-5).toISOString(), 2: at(-1).toISOString() } }, AT_667))
   assert.deepEqual(Object.keys(dataOf(kept).seen), ['2'])
+  const days = [-5, -4, -3, -2.5, -2, -1.5, -1, 0]
+  const marked = dataOf(renderWithinLimit(forgetOldRuns({ entries: {}, seen: Object.fromEntries(days.map((day, i) => [10 + i, at(day).toISOString()])) }, AT_667)))
+  assert.equal(marked.before, '2026-12-16T00:00:00.000Z')
+  assert.deepEqual(Object.keys(marked.seen), days.flatMap((day, i) => at(day) >= new Date(marked.before) ? [String(10 + i)] : []), 'every run after the date is still remembered, or it would be counted twice')
   const artifacts = [[1, -5], [2, -1], [3, 1], [4, 9]].map(([id, day]) => ({ id, expired: false, created_at: at(day).toISOString() }))
   const { call, calls } = fakeGitHub({ issueBody: kept, artifacts })
   updateIssue('o/r', { call, now: at(10), log() {} })
