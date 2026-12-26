@@ -225,7 +225,7 @@ export const LeftOut: Story = {
     const checks = await section(canvasElement)
     await expect(checks.getByRole('region', { name: 'Tests and checks in this change' })).toHaveTextContent('And 4,996 more, not listed here.')
     await expect(checks.getByRole('region', { name: 'Tests to look at yourself' })).toHaveTextContent('And 12 more, not listed here.')
-    await expect(checks.getByText(/^This build changed package\.json, and 31 more files not listed here\./)).toBeVisible()
+    await expect(checks.getByText(/^This build changed package\.json and 31 more package files\./)).toBeVisible()
     await expect(c.getByRole('region', { name: 'Report' })).toHaveTextContent('This list was too long for Legan: 3 texts are shortened, and 210 files aren’t listed.')
     await expect(within(c.getByRole('listitem', { name: /^Criterion 2\./ })).getByText('No files are listed here, because the list was too long.')).toBeVisible()
     await expect(await c.findByRole('button', { name: new RegExp(`^${TEST}`) }), 'a file that only the diff names is shown').toBeInTheDocument()

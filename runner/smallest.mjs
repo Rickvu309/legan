@@ -26,9 +26,9 @@ const failed = (event, error) => ({ type: 'failed', error, ...spent(event) })
 
 const names = (said, place) => said?.startsWith('Legan couldn’t store ') && said.includes(place)
 const isShort = ({ type, text }, place) => type === 'done' && text?.startsWith(ANSWER_KEPT) && names(text, place)
-const isShortened = ({ text }, place) => {
+const isShortened = ({ text, evidence }, place) => {
   const last = text?.slice(text.lastIndexOf('\n') + 1)
-  return [SHORTENED, RESULT_SHORTENED].some(start => last?.startsWith(start)) && last.includes(place)
+  return (!!evidence && last === RESULT_SHORTENED) || (!!last?.startsWith(SHORTENED) && last.includes(place))
 }
 const isJob = event => JOB_RESULTS.some(name => event[name] !== undefined)
 const holdsNothing = event => !event.text?.trim() && !event.files?.length && !isJob(event)
@@ -195,14 +195,12 @@ export function shortened(event, where, limit = EVENT_BYTES) {
   const tooLong = typeof event.text === 'string' && event.text.length > limit
   if (!tooLong && bytesOf(event) <= limit) return null
   const { computer, place } = where()
-  const at = `is still on ${named(computer)}, in ${place}.`
-  const says = `${SHORTENED} The whole text ${at}`
-  const about = `${RESULT_SHORTENED} The whole result ${at}`
+  const says = `${SHORTENED} The whole text is still on ${named(computer)}, in ${place}.`
   const text = event.text ?? ''
   const answer = Math.min(bytesOf(text), LEAST_ANSWER)
-  const short = event.evidence ? withShorterResult({ ...event, text: `\n\n${about}` }, limit - answer) : event
+  const short = event.evidence ? withShorterResult({ ...event, text: `\n\n${RESULT_SHORTENED}` }, limit - answer) : event
   const roomWith = words => limit - bytesOf({ ...short, text: `\n\n${words}` })
-  if (event.evidence && bytesOf(text) - 2 <= roomWith(about)) return { ...short, text: [text, about].filter(Boolean).join('\n\n') }
+  if (event.evidence && bytesOf(text) - 2 <= roomWith(RESULT_SHORTENED)) return { ...short, text: [text, RESULT_SHORTENED].filter(Boolean).join('\n\n') }
   const room = roomWith(says)
   return room < 0 ? null : { ...short, text: [closedStart(text, room), says].filter(Boolean).join('\n\n') }
 }
