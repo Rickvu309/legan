@@ -70,7 +70,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => P
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: QuoteSource | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[] }
+export type AnswerInput = { text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[] }
 export type RerunInput = { requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
 
 export type RunsHandle = {
@@ -206,9 +206,10 @@ const about = {
   projectId: recordId.nullish(),
   ...carried,
 }
-const resolveBody = z.object({ kind: z.enum(['chat', 'document', 'message', 'thread', 'factory_chat', 'build', 'test']), sessionId: recordId.nullish(), repository: z.string().max(300).nullish(), pick, ...about })
+const quoteSource = z.object({ run: z.string().max(200).nullish(), document: recordId.nullish() }).nullish().catch(null).transform((from): QuoteSource => ({ run: from?.run ?? null, document: from?.document ?? null }))
+const quote = z.unknown().optional().transform(from => (Array.isArray(from) && from.length > 0 ? from : [from])).pipe(z.array(quoteSource).max(50))
+const resolveBody = z.object({ quote: quote.optional(), kind: z.enum(['chat', 'document', 'message', 'thread', 'factory_chat', 'build', 'test']), sessionId: recordId.nullish(), repository: z.string().max(300).nullish(), pick, ...about })
 
-const quote = z.object({ run: z.string().max(200).nullish(), document: recordId.nullish() }).nullish().catch(null).transform((from): QuoteSource => ({ run: from?.run ?? null, document: from?.document ?? null }))
 const startBody = z.object({
   requestId,
   insteadOf: z.array(requestId).max(100).optional(),
@@ -439,6 +440,7 @@ export const runs: Module<RunsHandle> = {
         machineId: run.requestedMachineId,
         sources: run.sources,
         inputs: await store.ownFiles(accountId, run.id),
+        quote: await store.quoteOf(accountId, run.id),
         retry: run.state !== 'done',
         previous: run.id,
         repeats: run.id,

@@ -11,6 +11,7 @@ import type { AppState } from '../../lib/store.ts'
 import { elsewhereNow } from './pendingWork.ts'
 import { holdWhileSending } from './sendLock.ts'
 import { extrasOf, keepExtras } from './keptExtras.ts'
+import type { QuotedFrom } from './followUpInput.ts'
 import { markSent, unmarkSent } from './sentAgain.ts'
 import { putBackFiles } from './keptUploads.ts'
 import { newTrip } from './saveBeforeRun.ts'
@@ -20,7 +21,7 @@ type PendingReply = NonNullable<AppState['pendingReplies']>[string]
 
 type Quote = NonNullable<PendingReply['quote']>
 
-type Carried = { tool?: { id: string; template?: string } | undefined; touched?: Touched | undefined; files?: { fileId: string; name?: string }[] | undefined; sources?: string[] | undefined; documentId?: string | null | undefined; answers?: string | undefined; past?: string | undefined }
+type Carried = { quoted?: QuotedFrom[] | undefined; tool?: { id: string; template?: string } | undefined; touched?: Touched | undefined; files?: { fileId: string; name?: string }[] | undefined; sources?: string[] | undefined; documentId?: string | null | undefined; answers?: string | undefined; past?: string | undefined }
 
 type Reply = PendingReply & { with?: Carried | undefined }
 
@@ -198,7 +199,10 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
     calls.delete(instead)
     dropOlder(id, instead)
   }
-  if (draftOf(id).trim() === text) saveDraft(replyDraftKey(id), '')
+  if (draftOf(id).trim() === text) {
+    saveDraft(replyDraftKey(id), '')
+    keepExtras(replyDraftKey(id), { quoted: undefined })
+  }
   const mine = (change: (p: Reply) => Reply) => setReply(id, p => (p?.requestId === requestId ? change(p) : p))
   const outcome = new Promise(resolve => resolve(call?.(trip))).then(
     (run): Outcome => {
@@ -262,15 +266,19 @@ export function discardReply(id: string, requestId: string): void {
   dropReply(id, requestId)
 }
 
+export const sentAgainWith = ({ requestId, reason, with: carried }: Reply) => ({ ...(reason === 'refused' ? { documentId: carried?.documentId, sources: carried?.sources, files: carried?.files, past: carried?.answers, instead: requestId } : { requestId, ...carried }), quoted: carried?.quoted ?? [] })
+
 export function editReply(id: string, requestId: string): void {
   const reply = unsentReply(id, requestId)
   if (!reply) return
   const box = replyDraftKey(id)
-  const { quote: held, sources } = extrasOf(box)
-  const words = reply.quote && held && !sameQuote(reply.quote, held) ? withQuote(reply.quote, reply.text) : reply.text
+  const { quote: held, quoted: heldFrom = [], sources } = extrasOf(box)
+  const joins = !!reply.quote && !!held && !sameQuote(reply.quote, held)
+  const words = joins ? withQuote(reply.quote, reply.text) : reply.text
+  const quoted = [...(joins && reply.quote ? [reply.quote] : []), ...(reply.with?.quoted ?? []), ...heldFrom].map(({ runId, documentId }) => ({ runId, documentId }))
   const standing = draftOf(id)
   saveDraft(box, standing.trim() ? `${words}\n\n${standing}` : words)
-  if (reply.quote && !held) keepExtras(box, { quote: reply.quote })
+  keepExtras(box, { ...(reply.quote && !held && { quote: reply.quote }), quoted: quoted.length > 0 ? quoted : undefined })
   if (reply.with?.sources?.length) keepExtras(box, { sources: [...new Set([...reply.with.sources, ...sources])] })
   if (reply.with?.files?.length) putBackFiles(box, reply.with.files.map(({ fileId, name }) => ({ fileId, name: name ?? 'File', size: 0, text: 'ok', lineCount: null, truncated: false })))
   dropReply(id, requestId)

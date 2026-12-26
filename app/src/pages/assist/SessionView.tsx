@@ -20,6 +20,7 @@ import { readLine } from './readWords.ts'
 import { pendingRerun, withRerun } from './rerun.ts'
 import { useDraft } from './drafts.ts'
 import { keepExtras, useKeptExtras } from './keptExtras.ts'
+import { quotedFrom } from './followUpInput.ts'
 import { AccountLine } from './AccountLine.tsx'
 import { SendElsewhere, useElsewhere } from './SendElsewhere.tsx'
 import { useWorkTarget } from './workTarget.ts'
@@ -28,7 +29,7 @@ import { useSources } from './Sources.tsx'
 import { QuoteChip } from './kit/QuotedText.tsx'
 import { WorkFiles } from './workFiles.tsx'
 import { failedFiles } from './work/sendReason.ts'
-import { REPLY_REASON, discardReply, editReply, focusReply, holdReplyBox, keyOf, needsEdit, replyDraftKey, replyInFlight, retryReply, unsentReply, usePendingReplies, useReplySending, whyRefused, withReply } from './replies.ts'
+import { REPLY_REASON, discardReply, editReply, focusReply, holdReplyBox, keyOf, needsEdit, replyDraftKey, replyInFlight, retryReply, sentAgainWith, unsentReply, usePendingReplies, useReplySending, whyRefused, withReply } from './replies.ts'
 import { runDocuments, sessionDocumentIds, unversionedDocuments, useSessionDocuments } from './sessionDocuments.ts'
 import { ResultCard } from './ResultCard.tsx'
 import { DraftCard } from './DraftCard.tsx'
@@ -199,8 +200,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
     const busy = isLive(latestRun(current.current)) || replyInFlight(current.current, getState().pendingReplies?.[stored.id])
     if (busy) return void toast('Legan is still working. Send this once it’s done.')
     if (retryReply(stored.id, requestId)) return
-    const how = reply.reason === 'refused' ? { documentId: reply.with?.documentId, sources: reply.with?.sources, files: reply.with?.files, past: reply.with?.answers, instead: requestId } : { requestId, ...reply.with }
-    followUp(stored.id, reply.text, { quote: reply.quote, ...how })
+    followUp(stored.id, reply.text, { quote: reply.quote, ...sentAgainWith(reply) })
   }, [stored.id, replyBox])
   const discard = useCallback((requestId: string) => discardReply(stored.id, requestId), [stored.id])
   const refused = useStore(s => s.refusedRuns?.[session.id] ?? null)
@@ -832,8 +832,8 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
   const attach = useReplySources(session)
   const { sources = [], onSourcesChange = () => {}, uploads } = attach.pill
   const { chips } = useSources(sources, onSourcesChange)
-  const { quote } = useKeptExtras(draft) as { quote: { label: string; text: string; runId?: string; documentId?: string } | null }
-  const { uses } = useWorkTarget({ kind: 'chat', sessionId: session.id, documentId: quote?.documentId, sources, files: uploads?.ready })
+  const { quote, quoted } = useKeptExtras(draft)
+  const { uses } = useWorkTarget({ kind: 'chat', sessionId: session.id, documentId: quote?.documentId, sources, files: uploads?.ready, ...quotedFrom(quote, quoted) })
   const reason = failedFiles(uploads?.files ?? []) ?? (uploads?.uploading ? 'Your files are still uploading.' : null)
   const send = (body?: string) => {
     if (reason) return

@@ -31,6 +31,7 @@ import { useWaiting } from '../../lib/waiting/waiting.ts'
 import { lower } from './work/sendReason.ts'
 import { useReplySources } from './replySources.ts'
 import { keepExtras, useKeptExtras } from './keptExtras.ts'
+import { quotedFrom } from './followUpInput.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import { RecordLinks } from './kit/RecordText.tsx'
 import { actions } from '../../shell/actions.ts'
@@ -380,7 +381,7 @@ export function AgentPanel({ path }: { path: string }) {
 
 const NO_RUNS: Pick<Session, 'runs'> = { runs: [] }
 
-type RunAbout = Pick<Parameters<typeof useWorkTarget>[0], 'documentId' | 'projectId' | 'sources' | 'files'> & { kind: 'chat' | 'document' | 'factory_chat' }
+type RunAbout = Pick<Parameters<typeof useWorkTarget>[0], 'documentId' | 'projectId' | 'sources' | 'files' | 'quote'> & { kind: 'chat' | 'document' | 'factory_chat' }
 
 function useRunChoice(session: Session | null, issueId: string | null | undefined, { kind, ...about }: RunAbout) {
   const claudeOnly = kind === 'factory_chat'
@@ -539,8 +540,11 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const remote = !available('localRunner')
   const session = useSessionOrPending(sessionId)
   const attach = useReplySources(session)
+  const kept = useKeptExtras(replyDraftKey(sessionId ?? ''))
+  const [pageQuote, setPageQuote] = useState<Quote | null>(null)
+  const quote = st.quote ?? pageQuote ?? (sessionId ? kept.quote : null)
   const runChoice = useRunChoice(session, context.issue, {
-    kind: place ? 'factory_chat' : st.document && !dropped ? 'document' : 'chat', documentId: dropped ? null : st.document, projectId: context.project,
+    kind: place ? 'factory_chat' : st.document && !dropped ? 'document' : 'chat', documentId: dropped ? null : st.document, projectId: context.project, ...quotedFrom(quote, sessionId ? kept.quoted : undefined),
     ...(session ? { sources: attach.pill.sources, files: attach.pill.uploads?.ready } : { sources, files: (context.files as { fileId?: string }[] | undefined)?.flatMap(({ fileId }) => (fileId ? [{ fileId }] : [])) }),
   })
   const live = !!session && isLive(latestRun(session))
@@ -558,9 +562,6 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   }, (live: string, busy: boolean) => patchRun(chatId.current!, { live, busy }))
   const input = useRef<HTMLTextAreaElement>(null)
   const footer = useRef<HTMLDivElement>(null)
-  const kept = useKeptExtras(replyDraftKey(sessionId ?? ''))
-  const [pageQuote, setPageQuote] = useState<Quote | null>(null)
-  const quote = st.quote ?? pageQuote ?? (sessionId ? kept.quote : null)
   const setQuote = (next: Quote | null) => {
     if (onOpen) setPageQuote(next)
     else update(s => ({ agentPanel: s.agentPanel && { ...s.agentPanel, quote: next } }))
