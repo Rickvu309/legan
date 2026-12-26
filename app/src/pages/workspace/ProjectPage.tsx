@@ -76,7 +76,7 @@ function MilestoneList({ p, adding, setAdding }: MilestoneProps) {
             onClick={() => set(ms.map(x => (x.id === m.id ? { ...x, done: !x.done, count: !x.done ? x.total : x.count } : x)))}>
             <Diamond done={m.done} />
           </button>
-          <span className="ws-mname">{m.name}</span>
+          <PillTip name={m.name}>{ref => <span ref={ref} className="ws-mname">{m.name}</span>}</PillTip>
           <span className="ws-mcount">{m.total ? `${Math.round(m.count / m.total * 100)}% of ${m.total}` : ''}</span>
           <DateButton className="ws-mdate" value={m.date} onChange={v => set(ms.map(x => (x.id === m.id ? { ...x, date: v } : x)))} label={`Date for ${m.name}`}>{m.date || 'No date'}</DateButton>
           {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
@@ -195,10 +195,11 @@ function ProgressInspector({ p, linked }: ProgressProps) {
         {groups.map(([k, g]) => {
           const person = by === 'assignees' ? people.find(x => x.id === k) : undefined
           const label = by === 'labels' ? labels.find(l => l.id === k) : undefined
+          const name = person?.name || label?.name || (by === 'assignees' ? 'No assignee' : 'No label')
           return (
             <div key={k} className="ws-pgroup">
               {by === 'assignees' ? (person ? <Avatar person={person} size={16} /> : <Icon name="person" />) : <i className="ws-ldot" style={{ background: label?.color }} />}
-              <span className="ws-pgroup-name">{person?.name || label?.name || (by === 'assignees' ? 'No assignee' : 'No label')}</span>
+              <PillTip name={name}>{ref => <span ref={ref} className="ws-pgroup-name">{name}</span>}</PillTip>
               <ProgressRing done={g.done} total={g.total} size="sm" />
             </div>
           )
@@ -354,7 +355,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
           </div>
           <PropRow label="Teams" icon={teamIcon(team) || 'teamClient'} items={pick.teams} {...teamsMenu} empty="Add team">{team?.name}</PropRow>
           <PropRow label="Initiatives" icon="initiatives" items={pick.initiatives} width={240} empty="Add initiative">{ini?.name}</PropRow>
-          <PropRow label="Labels" icon="tag" items={pick.labels} {...labelsMenu} empty="Add label">
+          <PropRow label="Labels" icon="tag" items={pick.labels} {...labelsMenu} empty="Add label" tip={plabels.map(l => l.name).join(', ')}>
             {plabels.length ? plabels.map(l => <span key={l.id} className="ws-plabel"><i className="ws-ldot" style={{ background: l.color }} />{l.name}</span>) : null}
           </PropRow>
         </PropertyList>

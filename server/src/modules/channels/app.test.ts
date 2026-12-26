@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { BotEntry, BotState } from '../../../../shared/index.ts'
+import type { AccountId, FileId, InboundId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
+import { app as onPage } from './app/adapter.ts'
+import type { ChannelDeps } from './channel.ts'
 import { onTelegram, settleAll, an, texts } from './testing/chatting.ts'
 import { fixture, postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 
@@ -391,4 +394,121 @@ test('a task that a message on the page names has that name, and its text is the
   assert.equal(await c.send('/now'), 201)
   await c.settle()
   assert.match((await c.history()).at(-1)?.text ?? '', /ISS-1 Plan the summer party/)
+})
+
+const ASKED = 'Look at the memo. Say what you would cut and ask me'
+const AGREED = 'Yes, do exactly that.'
+
+async function agreeing(t: TestContext) {
+  const c = await talking(t)
+  const noted = async (written: readonly string[], tool = 'start_work', more: object = {}) => {
+    const turn = await c.turn()
+    const messages = await Promise.all(written.map(async text => (await c.find(text)).id))
+    const said = await turn.use(tool, { ...more, messages })
+    assert.equal((await c.computer.events(turn.run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'All right.', files: [] }])).status, 200)
+    return said
+  }
+  const propose = async () => {
+    assert.equal(await c.send(ASKED), 201)
+    await (await c.turn()).done('I would cut the history.\nLEGAN_ASKS: Is that fine?')
+  }
+  const agree = async (tool?: string, more?: object) => {
+    await propose()
+    assert.equal(await c.send(AGREED), 201)
+    assert.match(await noted([ASKED, AGREED], tool, more), /what you proposed goes with it/)
+  }
+  const issues = async () => (await c.s.records.list<string>(c.accountId, 'issues')).map(({ data }) => [data?.['title'], data?.['description'], data?.['outside']])
+  const given = async () => {
+    const [run] = await c.work()
+    assert.ok(run)
+    return { run, proposals: run.prompt.split('I would cut the history.').length - 1, inputs: (await c.s.runs.get(c.accountId, run.id))?.inputs.map(input => input.path) }
+  }
+  return { ...c, noted, propose, agree, issues, given }
+}
+
+for (const tries of ['at once', 'when it is taken up a second time', 'and again when that work failed'] as const) test(`work that a person agrees to on the page gets every message of its step and the proposal, ${tries}`, async t => {
+  const c = await agreeing(t)
+  await c.agree()
+  if (tries === 'when it is taken up a second time') {
+    c.clock.advance(2100)
+    await c.s.platform.outbox.drain()
+    c.clock.advance(2100)
+    assert.ok(await c.s.handle.claimNextInbound())
+    c.clock.advance(61_000)
+  }
+  await c.settle()
+  assert.deepEqual(await c.issues(), [['Look at the memo', `${ASKED}\n\n${AGREED}`, false]])
+  const first = await c.given()
+  assert.deepEqual([first.proposals, first.inputs, first.run.mode, first.run.web], [1, [], 'work', true])
+  assert.ok(first.run.prompt.includes(ASKED) && first.run.prompt.includes(AGREED))
+  if (tries !== 'and again when that work failed') return
+  await c.computer.fail(first.run, 'Out of credit')
+  await c.settle()
+  assert.ok((await c.call('POST', `/runs/${first.run.id}/rerun`, { requestId: 'again-1' })).ok)
+  const second = await c.given()
+  assert.deepEqual([second.proposals, second.inputs, second.run.mode, second.run.web], [1, [], 'work', true])
+  assert.ok(second.run.prompt.includes(ASKED) && second.run.prompt.includes(AGREED))
+})
+
+test('a step that goes on with an item puts every one of its messages there, in the order they were written', async t => {
+  const c = await agreeing(t)
+  await c.start('Write a memo')
+  const [memo] = await c.work()
+  assert.ok(memo)
+  await c.finish(memo, 'Done.')
+  await c.agree('continue_work', { item: 'ISS-1' })
+  await c.settle()
+  assert.deepEqual((await c.s.records.list<string>(c.accountId, 'activity')).flatMap(({ data }) => (data?.['kind'] === 'comment' && data['source'] ? [data['text']] : [])), [`${ASKED}\n\n${AGREED}`])
+  const { run, proposals } = await c.given()
+  assert.equal(proposals, 1)
+  assert.ok(run.prompt.includes(`${ASKED}\n\n${AGREED}`))
+})
+
+test('the most and longest messages that one step takes all reach its work whole', async t => {
+  const c = await agreeing(t)
+  const longest = [1, 2, 3, 4, 5].map(n => `${n} ${'ế'.repeat(19_998)}`)
+  for (const text of longest) assert.equal(await c.send(text), 201)
+  assert.match(await c.noted(longest), /^Noted/)
+  await c.settle()
+  assert.equal((await c.issues())[0]?.[1], longest.join('\n\n'))
+  assert.equal((await c.work()).length, 1)
+})
+
+for (const gone of [ASKED, AGREED]) test(`a message that is deleted before its step is taken up is not in the work: “${gone}”`, async t => {
+  const c = await agreeing(t)
+  await c.agree()
+  assert.equal((await c.call('DELETE', `/bot/entries/${(await c.find(gone)).id}`)).status, 200)
+  await c.settle()
+  const left = gone === ASKED ? AGREED : ASKED
+  for (const [, description] of await c.issues()) assert.equal(description, left)
+  for (const run of await c.work()) assert.equal(run.prompt.includes(gone), false)
+  assert.equal(JSON.stringify(await c.inbound()).includes(gone), false)
+})
+
+test('a file that comes with the first message or with the yes is given to its work, which counts as outside', async t => {
+  for (const withFile of [ASKED, AGREED]) {
+    const c = await agreeing(t)
+    const file = await c.s.files.put(c.accountId, { name: 'Guests.csv', body: Buffer.from('An'), source: 'upload' })
+    if (withFile === AGREED) await c.propose()
+    assert.equal(await c.send(withFile, { files: [file.id] }), 201)
+    await c.settle()
+    assert.deepEqual(await c.issues(), [[withFile === ASKED ? 'Look at the memo' : 'Yes, do exactly that', withFile, true]])
+    assert.deepEqual((await c.given()).inputs, ['inputs/Guests.csv'])
+  }
+})
+
+const textFile = (n: number) => ({ fileId: `file_${n}` as FileId, name: `${n}.txt` })
+
+test('messages of one step are read together: their words in order, all their files, and outside when one has a file', async () => {
+  const { read } = onPage.adapter({ id: 'app' } as ChannelDeps)
+  const said = (text: string, ...files: ReturnType<typeof textFile>[]) => ({ id: text, text, files })
+  const together = async (payload: object, ...album: object[]) => {
+    const { message } = await read({ id: 'in_1' as InboundId, accountId: 'acc_1' as AccountId, channel: 'app', kind: 'step', continuesItemId: null, mutationId: 'm', receivedAt: new Date(0), payload, album, claimToken: 't', attempt: 1 })
+    return [message.text, message.attachments, message.origin]
+  }
+  assert.deepEqual(await together(said('One'), said('Two')), ['One\n\nTwo', [], 'own'])
+  assert.deepEqual(await together(said('One', textFile(1)), said('Two')), ['One\n\nTwo', [textFile(1)], 'outside'])
+  assert.deepEqual(await together(said('One'), said('', textFile(1), textFile(2)), said('Three', textFile(3))), ['One\n\nThree', [textFile(1), textFile(2), textFile(3)], 'outside'])
+  assert.deepEqual(await together(said('One'), {}), ['One', [], 'own'])
+  assert.deepEqual(await together({}, said('Two')), ['Two', [], 'own'])
 })

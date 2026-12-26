@@ -14,7 +14,7 @@
 .issue-row.row-child { padding-left: var(--space-9); }
 .issue-row.row-child > .issue-lead { margin-inline-start: calc(var(--row-depth) * var(--row-indent)); }
 .issue-meta { margin-left: var(--space-3); flex: none; }
-.issue-row > .title:has(> .issue-parent) { display: flex; align-items: center; gap: var(--space-0-5); }
+.issue-row .title:has(> .issue-parent) { display: flex; align-items: center; gap: var(--space-0-5); }
 .issue-title { flex: 0 1 auto; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .issue-parent { flex: 0 1000 auto; min-width: 0; display: inline-flex; align-items: center; gap: var(--space-0-5); color: var(--muted); }
 .issue-parent > .ico { flex: none; color: var(--muted); }

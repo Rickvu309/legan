@@ -8,6 +8,7 @@ click textbox Message Legan
 type Make the memo about the delivery dates for the spring order shorter
 press Enter
 agree on page
+note after a yes, the work is done or it asks something new. A question that repeats what was proposed is a fault: when the wait below is red at a question, read that question before anything else
 wait run settled done
 server issues has once Delivery dates for the spring order
 server new issues has no Make the memo
@@ -17,6 +18,7 @@ click textbox Message Legan
 type What is waiting for me?
 press Enter
 see-after What is waiting for me? = spring order
+see-after What is waiting for me? = check
 see-no Writing…
 shot what-is-waiting
 go /workspace
@@ -54,7 +56,7 @@ click textbox Message Legan
 type Start a new task called “Handbook on returned cups”: write a handbook with twenty chapters of a full page each. It is only for me
 press Enter
 agree on page
-server issues has once Handbook on returned cups
+server issues has once "title":"Handbook on returned cups"
 go /router
 drawn
 find region What happened

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { readDrafts } from './drafts.ts'
 import type { DraftStorage } from './drafts.ts'
 import { itemsOf } from './onDevice.ts'
-import { Browser } from './testing/browser.test.ts'
+import { Browser, KEPT_WITH_ONE_MEMORY } from './testing/browser.test.ts'
 import type { Page } from './testing/browser.test.ts'
 
 const TASK = 'https://task.legan.test'
@@ -296,4 +296,97 @@ test('changes on an item that the browser kept are counted, because they do not 
 test('a kept edit and a kept reply are named as a comment, and a kept reaction as a reaction', () => {
   const kept = (from: object, to: object, value: object[] = []) => itemsOf(() => [], ['changes', 'tab', 'm-1'], { collection: 'activity', record: 'ENG-1', data: { value }, from: {}, ask: 'refused', changed: [{ id: 'c', from: { id: 'c', ...from }, to: { id: 'c', ...to } }] }).map(({ collection, id }) => `${collection} ${id}`)
   assert.deepEqual([kept({ text: 'a' }, { text: 'b' }, [{ id: 'c', kind: 'comment', text: 'b' }]), kept({ replies: [] }, { replies: [{ id: 'r', text: 'r' }] }, [{ id: 'r', text: 'r' }]), kept({ reactions: { up: [] } }, { reactions: { up: ['me'] } })], [['comments ENG-1'], ['comments ENG-1'], ['reactions ENG-1']])
+})
+
+const OLD_TAB = { name: 'legan.drafts.changes.acct_1.old', mode: 'exclusive', page: null as never, free() {}, stolen() {} }
+
+async function besideAnOldTab(prepare: (browser: Browser) => void = () => {}): Promise<{ browser: Browser; page: Page; frames: () => number }> {
+  const browser = split()
+  browser.tags = { ...browser.tags, 'legan-other-address': TASK }
+  put(browser, TASK, 'First', TEXT[FACTORY]!)
+  browser.at(TASK).locks.held.push(OLD_TAB)
+  prepare(browser)
+  const [page] = await open(browser, FACTORY) as [Page]
+  return { browser, page, frames: () => page.frames.filter(frame => frame.origin === TASK).length }
+}
+
+for (const [name, code, count] of [['the page of this release', null, 1], ['a page that does not keep them apart', KEPT_WITH_ONE_MEMORY, 2]] as const) {
+  test(`text typed on in an old tab after the handover stays through a logout that is called off, with ${name}`, async () => {
+    const { browser, page, frames } = await besideAnOldTab(browser => { if (code) browser.keptCode = code })
+    assert.equal(page.shows('First'), true)
+    put(browser, TASK, 'First and more', TEXT[FACTORY]!)
+    void page.logOut()
+    await browser.clock.run(1500)
+    assert.equal(page.leaving?.state, 'asking')
+    page.stay()
+    await browser.clock.run(1000)
+    browser.at(TASK).locks.held = browser.at(TASK).locks.held.filter(lock => lock !== OLD_TAB)
+    await browser.clock.run(10_000)
+    assert.deepEqual([textsAt(browser, TASK), frames()], [{ [TEXT[FACTORY]!]: 'First and more' }, count])
+  })
+
+  test(`text the handover took leaves the old address once the old tab is closed, also after a logout that is called off, with ${name}`, async () => {
+    const { browser, page } = await besideAnOldTab(browser => { if (code) browser.keptCode = code })
+    void page.logOut()
+    await browser.clock.run(1500)
+    page.stay()
+    await browser.clock.run(1000)
+    browser.at(TASK).locks.held = browser.at(TASK).locks.held.filter(lock => lock !== OLD_TAB)
+    await browser.clock.run(10_000)
+    assert.deepEqual([page.shows('First'), JSON.stringify(textsAt(browser, TASK) ?? {})], [true, '{}'])
+  })
+}
+
+test('a logout while the handover still waits at the other address takes no longer than with a frame of its own', async () => {
+  const took = async (code: string | null) => {
+    const { browser, page, frames } = await besideAnOldTab(browser => { if (code) browser.keptCode = code })
+    const from = browser.clock.now
+    void page.logOut()
+    await browser.clock.run(5000, () => page.leaving?.state === 'asking')
+    const asked = browser.clock.now - from
+    page.lose()
+    await browser.clock.run(9000, () => page.path !== null)
+    return { ms: [asked, browser.clock.now - from], path: page.path, frames: frames() }
+  }
+  const [one, two] = [await took(null), await took(KEPT_WITH_ONE_MEMORY)]
+  assert.deepEqual([one.path, one.frames, two.frames], ['/logout', 1, 2])
+  assert.ok(one.ms.every((ms, i) => ms <= two.ms[i]!), `${one.ms} and ${two.ms}`)
+})
+
+test('a frame that did not load at the start is loaded again by a logout, which names the text there and deletes nothing without a yes', async () => {
+  const { browser, page, frames } = await besideAnOldTab(browser => { browser.blocked = TASK })
+  assert.deepEqual([page.shows('First'), frames()], [false, 0])
+  browser.blocked = false
+  void page.logOut()
+  await browser.clock.run(1500)
+  assert.deepEqual([page.leaving?.state, named(page)?.length, frames()], ['asking', 1, 1])
+  page.stay()
+  await browser.clock.run(10_000)
+  assert.equal(textsAt(browser, TASK)?.[TEXT[FACTORY]!], 'First')
+})
+
+test('text typed on in an old tab stays when Log out is pressed before the handover has confirmed the text it took', async () => {
+  let early = 0
+  for (const typedAt of [0, 100, 300]) for (const pressedAfter of [0, 50, 200, 600]) {
+    const browser = split()
+    browser.tags = { ...browser.tags, 'legan-other-address': TASK }
+    put(browser, TASK, 'First', TEXT[FACTORY]!)
+    browser.at(TASK).locks.held.push(OLD_TAB)
+    const page = await browser.open(FACTORY)
+    await browser.clock.run(4000, () => page.started)
+    assert.equal(page.shows('First'), true)
+    await browser.clock.run(typedAt)
+    put(browser, TASK, 'First and more', TEXT[FACTORY]!)
+    await browser.clock.run(pressedAfter)
+    if (typedAt + pressedAfter < 400) early++
+    void page.logOut()
+    await browser.clock.run(2500)
+    assert.equal(page.leaving?.state, 'asking')
+    page.stay()
+    await browser.clock.run(1000)
+    browser.at(TASK).locks.held = browser.at(TASK).locks.held.filter(lock => lock !== OLD_TAB)
+    await browser.clock.run(10_000)
+    assert.equal(textsAt(browser, TASK)?.[TEXT[FACTORY]!], 'First and more', `typed after ${typedAt} ms, pressed ${pressedAfter} ms later`)
+  }
+  assert.ok(early > 5)
 })
