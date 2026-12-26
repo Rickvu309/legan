@@ -24,7 +24,7 @@ export type IdentityHandle = {
   connection(c: Context<Env>): Promise<Connection>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
   account(accountId: AccountId): Promise<Account | null>
-  accountByEmail(email: string): Promise<Account | null>
+  accountByEmail(email: string, q?: Queryable): Promise<Account | null>
   onWorkspaceCreated(fill: (tx: Tx, accountId: AccountId) => Promise<void>): void
   accountIds(options: { after?: AccountId; limit: number }): Promise<AccountId[]>
 }
@@ -548,10 +548,10 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     return toAccount((await db.query<AccountRow>(`${accountSelect} where a.id = $1`, [accountId])).rows[0])
   }
 
-  async function accountWithEmail(address: string): Promise<Account | null> {
+  async function accountWithEmail(address: string, q: Queryable = db): Promise<Account | null> {
     const parsed = email.safeParse(address)
     if (!parsed.success) return null
-    return toAccount((await db.query<AccountRow>(`${accountSelect} where a.email = $1`, [parsed.data])).rows[0])
+    return toAccount((await q.query<AccountRow>(`${accountSelect} where a.email = $1`, [parsed.data])).rows[0])
   }
 
   return {
