@@ -4,8 +4,8 @@ import { Avatar, HealthBadge, StatusIcon, STATUSES, PRIORITIES, type FilterBar }
 import { available } from '../../lib/available.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import { HEALTH, PROJECT_STATUS, ProjectStatusIcon } from '../workspace/common.tsx'
-import { valueLabel, FILTER_FIELDS, REVIEW_STATES, DUE_OPTIONS } from './model.ts'
-import { filterCounts, type ReviewIndex } from './issueFilters.ts'
+import { filterCounts } from './issueFilters.ts'
+import { type applyFilters, valueLabel, FILTER_FIELDS, REVIEW_STATES, DUE_OPTIONS } from './model.ts'
 
 type BarProps = ComponentProps<typeof FilterBar>
 type AvailableFilter = NonNullable<BarProps['availableFilters']>[number]
@@ -15,6 +15,7 @@ type ProjectOption = Option & { value: string }
 type ProjectField = { id: string; label: string; icon: string; options: ProjectOption[] }
 type NamedField = { separator?: boolean | undefined; id?: string | undefined; label?: string | undefined; icon?: string | undefined; options?: readonly Pick<Option, 'value' | 'label'>[] | undefined }
 type Ctx = Parameters<typeof valueLabel>[2]
+type ReviewIndex = Parameters<typeof applyFilters>[2]
 type Named = { id: string; name: string }
 
 const REVIEW_FIELDS = ['prepared', 'review']
@@ -40,11 +41,9 @@ export function barFiltersOf(filters: readonly IssueFilter[], ctx: Ctx): BarFilt
 const person = (id: string, name: string): ProjectOption => ({ value: id, label: name, iconNode: <Avatar id={id} size={16} /> })
 const dot = (color: string) => <span className="il-fdot" style={{ background: color }} />
 
-export function issueFilterFields(filters: readonly IssueFilter[], ctx: Ctx, base: Issue[], index: ReviewIndex | undefined): AvailableFilter[] {
-  const fields = FILTER_FIELDS.filter(field => available('reviews') || !REVIEW_FIELDS.includes(field.id!))
-  const counts = filterCounts(base, fields.flatMap(field => field.separator ? [] : [field.id]), index)
-  const selectedTeams = filters.find(f => f.field === 'team')?.values
-  const teams = (ctx.teams ?? []).filter(t => counts.get('team')?.has(t.id) || selectedTeams?.includes(t.id))
+export function issueFilterFields(filters: readonly IssueFilter[], ctx: Ctx, base: Issue[], index: ReviewIndex): AvailableFilter[] {
+  const used = new Set([...base.map(i => i.team), ...(filters.find(f => f.field === 'team')?.values ?? [])])
+  const teams = (ctx.teams ?? []).filter(t => used.has(t.id))
   const people = ctx.people.map(p => person(p.id, p.name))
   const reviewIcons: Record<string, ReactNode> = {
     waiting: <Avatar id="mv" size={18} />, ready: <StatusIcon status="in-review" />,
@@ -62,11 +61,13 @@ export function issueFilterFields(filters: readonly IssueFilter[], ctx: Ctx, bas
     project: [...ctx.projects.map(p => ({ value: p.id, label: p.name, icon: 'project' })), { value: 'none', label: 'No project', icon: 'project' }],
     due: DUE_OPTIONS.map(d => ({ value: d.id, label: d.label, icon: 'calendar' })),
   }
+  const fields = FILTER_FIELDS.filter(field => available('reviews') || !REVIEW_FIELDS.includes(field.id!)).filter(field => field.id !== 'team' || teams.length > 1)
+  const counts = filterCounts(base, fields.flatMap(field => field.separator ? [] : [field.id]), index)
   const counted = (field: string, value: string | number) => {
     const n = counts.get(field)?.get(value)
     return n ? `${n} ${n === 1 ? 'issue' : 'issues'}` : undefined
   }
-  return fields.filter(field => field.id !== 'team' || teams.length > 1).map((field): AvailableFilter => {
+  return fields.map((field): AvailableFilter => {
     if (field.separator) return field
     const checked: readonly unknown[] = filters.find(f => f.field === field.id)?.values || []
     return {

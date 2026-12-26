@@ -2,10 +2,11 @@ import type { Issue, IssueFilter } from '../../../../shared/index.ts'
 import { todayDay, todayISO, weekEnd, type reviewIndex } from '../../lib/issueFields.ts'
 
 export type ReviewIndex = ReturnType<typeof reviewIndex>
-type ReviewEntry = ReturnType<ReviewIndex['get']>
+type ReviewEntry = ReviewIndex extends Map<string, infer E> ? E : never
 type Bounds = ReturnType<typeof dueBounds>
 
-export const isClosed = (i: Pick<Issue, 'status'>): boolean => i.status === 'done' || i.status === 'canceled'
+const CLOSED = ['done', 'canceled']
+export const isClosed = (i: Pick<Issue, 'status'>): boolean => CLOSED.includes(i.status)
 
 export function dueBounds() {
   const today = todayDay()
@@ -19,33 +20,24 @@ export function dueBucket(i: Pick<Issue, 'dueSort' | 'status'>, bounds: Bounds =
   return 'later'
 }
 
-function filterValues(field: string, i: Issue, review: ReviewEntry, bounds: Bounds): string | string[] | null | undefined {
-  switch (field) {
-    case 'team': return i.team ?? null
-    case 'status': return i.status ?? null
-    case 'priority': return i.priority || 'none'
-    case 'owner': return i.assignee ?? 'none'
-    case 'prepared': return review?.by ?? (i.draft ? 'legan' : i.assignee) ?? null
-    case 'creator': return i.creator ?? null
-    case 'review': return review ? [...review.states] : []
-    case 'labels': return i.labels || []
-    case 'project': return i.project ?? 'none'
-    case 'due': {
-      const bucket = dueBucket(i, bounds)
-      const value = bucket === 'earlier' ? 'overdue' : bucket
-      return i.dueSort != null && i.dueSort >= bounds.monthStart && i.dueSort <= bounds.monthEnd ? [value, 'month'] : value
-    }
-    default: return undefined
+function valuesMatch(f: IssueFilter, i: Issue, review: ReviewEntry | undefined, bounds: Bounds): boolean {
+  const v: readonly unknown[] = f.values
+  const states: ReadonlySet<string> | undefined = review?.states
+  switch (f.field) {
+    case 'team': return v.includes(i.team)
+    case 'status': return v.includes(i.status)
+    case 'priority': return v.includes(i.priority || 'none')
+    case 'owner': return v.includes(i.assignee ?? 'none')
+    case 'prepared': return v.includes(review?.by ?? (i.draft ? 'legan' : i.assignee))
+    case 'creator': return v.includes(i.creator)
+    case 'review': return f.values.some(r => states?.has(r))
+    case 'labels': return (i.labels || []).some(l => v.includes(l))
+    case 'project': return v.includes(i.project ?? 'none')
+    case 'due': { const b = dueBucket(i, bounds); return v.includes(b === 'earlier' ? 'overdue' : b) || (v.includes('month') && i.dueSort != null && i.dueSort >= bounds.monthStart && i.dueSort <= bounds.monthEnd) }
+    case 'text': return v.every(t => (i.id + ' ' + i.title).toLowerCase().includes(String(t).toLowerCase()))
+    default: return true
   }
 }
-
-function valuesMatch(f: IssueFilter, i: Issue, review: ReviewEntry, bounds: Bounds): boolean {
-  if (f.field === 'text') return f.values.every(t => (i.id + ' ' + i.title).toLowerCase().includes(String(t).toLowerCase()))
-  const values = filterValues(f.field, i, review, bounds)
-  if (Array.isArray(values)) return values.some(value => f.values.includes(value))
-  return values === undefined || (values !== null && f.values.includes(values))
-}
-
 export function applyFilters(issues: Issue[], filters: readonly IssueFilter[], index?: ReviewIndex): Issue[] {
   if (!filters.length) return issues
   const bounds = dueBounds()
@@ -55,15 +47,27 @@ export function applyFilters(issues: Issue[], filters: readonly IssueFilter[], i
 export function filterCounts(issues: readonly Issue[], fields: readonly string[], index?: ReviewIndex) {
   const bounds = dueBounds()
   const counts = new Map(fields.map(field => [field, new Map<string | number, number>()]))
+  const add = (field: string, value: string | null) => {
+    const options = counts.get(field)
+    if (options && value != null) options.set(value, (options.get(value) ?? 0) + 1)
+  }
+  const showReviews = counts.has('prepared') || counts.has('review')
   for (const issue of issues) {
-    const review = index?.get(issue.id)
-    for (const [field, options] of counts) {
-      const values = filterValues(field, issue, review, bounds)
-      if (values == null) continue
-      if (Array.isArray(values)) {
-        const distinct = field === 'labels' && values.length > 1 ? new Set(values) : values
-        for (const value of distinct) options.set(value, (options.get(value) ?? 0) + 1)
-      } else options.set(values, (options.get(values) ?? 0) + 1)
+    add('team', issue.team)
+    add('status', issue.status)
+    add('priority', issue.priority || 'none')
+    add('owner', issue.assignee ?? 'none')
+    add('creator', issue.creator)
+    add('project', issue.project ?? 'none')
+    const labels = issue.labels || []
+    for (const label of labels.length > 1 ? new Set(labels) : labels) add('labels', label)
+    const due = dueBucket(issue, bounds)
+    add('due', due === 'earlier' ? 'overdue' : due)
+    if (issue.dueSort != null && issue.dueSort >= bounds.monthStart && issue.dueSort <= bounds.monthEnd) add('due', 'month')
+    if (showReviews) {
+      const review = index?.get(issue.id)
+      add('prepared', review?.by ?? (issue.draft ? 'legan' : issue.assignee))
+      if (review) for (const state of review.states) add('review', state)
     }
   }
   return counts

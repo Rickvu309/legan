@@ -48,3 +48,35 @@ test('active filters narrow results while option counts still describe the full 
   assert.deepEqual(applyFilters(issues, active), [issue])
   assert.equal(filterCounts(issues, ['labels']).get('labels')?.get('b'), 3)
 })
+
+test('menu totals agree with independent single-option filters across date boundaries and missing reviews', () => {
+  const { weekEnd } = dueBounds()
+  const days = [null, monthStart - 1, monthStart, today - 1, today, weekEnd, weekEnd + 1, monthEnd, monthEnd + 1]
+  const rows = days.flatMap(dueSort => ['todo', 'done', 'canceled'].flatMap(status =>
+    issues.map(one => ({ ...one, dueSort, status }))))
+  const options = {
+    team: ['a', 'b'], status: ['todo', 'done', 'canceled'], priority: ['high', 'none'],
+    owner: ['me', 'none'], prepared: ['you', 'legan', 'me', 'none'], creator: ['you', 'legan'],
+    review: ['waiting', 'ready', 'input', 'drafting', 'approved'], labels: ['a', 'b'],
+    project: ['p', 'none'], due: ['week', 'month', 'overdue', 'later', 'none'],
+  }
+  for (const index of [undefined, reviews]) {
+    const counts = filterCounts(rows, Object.keys(options), index)
+    for (const [field, values] of Object.entries(options)) {
+      for (const value of [...values, 'missing']) {
+        const expected = applyFilters(rows, [{ field, values: [value] }], index).length
+        assert.equal(counts.get(field)?.get(value) ?? 0, expected, field + ' ' + value)
+      }
+    }
+  }
+})
+
+test('hidden review fields do not read the index and visible fields share one lookup per issue', () => {
+  const index = new Map(reviews)
+  let reads = 0
+  index.get = id => { reads++; return reviews.get(id) }
+  filterCounts(issues, ['labels', 'due', 'status'], index)
+  assert.equal(reads, 0)
+  filterCounts(issues, ['prepared', 'review', 'labels'], index)
+  assert.equal(reads, issues.length)
+})
