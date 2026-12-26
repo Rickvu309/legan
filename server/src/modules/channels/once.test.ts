@@ -286,6 +286,18 @@ test('nothing is kept about a chat that is not linked, and its answer is tried a
   assert.deepEqual(await kept(), before)
 })
 
+for (const [how, leave] of Object.entries(LEAVES)) {
+  test(`${TELL_TOPIC}: a message whose bot is ${how} before the first try was not sent, and the conversation says so`, async t => {
+    const c = await queued(t, TOPICS[TELL_TOPIC])
+    const before = await c.rows()
+    await leave(c.s, c.accountId)
+    await c.s.platform.outbox.drain()
+    assert.equal(texts(c.s).length, 0)
+    assert.deepEqual(await c.rows(), before, 'no send was begun')
+    assert.equal((await c.entry())?.heldBack, 'not_connected')
+  })
+}
+
 test('nothing is written about a chat that was never linked when the bot is disconnected before the next try', async t => {
   const s = await setup(t)
   const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
