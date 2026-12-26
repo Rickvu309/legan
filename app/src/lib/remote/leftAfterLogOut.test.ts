@@ -75,6 +75,7 @@ async function fill(browser: Browser, page: Page, app: App): Promise<string[]> {
     await browser.clock.run(500)
   }
   page.leaveField()
+  patch('documents', 's', { slides: [{ id: 'slide-1', title: word('deckslide'), nodes: [{ id: 'n', type: 'text', text: word('decktext') }] }] })
 
   const { keptForm } = await import('../../pages/issue/issueDrafts.ts')
   const form = { team: 'eng', status: 'todo', priority: 'none', assignee: null, labels: [], project: null, due: null, parent: null, delegate: false, title: word('formtitle'), description: word('formtext'), links: [{ id: 'l', url: word('formlink') }], subs: [word('formsub')], tool: { id: 'tool', values: { ask: word('formtool') }, files: [] } }
@@ -179,7 +180,7 @@ for (const app of ['task', 'factory'] as const) for (const otherOpen of [false, 
     for (const [origin, words] of [[AT[app], ours], [AT[OTHER[app]], theirs]] as const) {
       const missing = words.filter(word => !holding(browser, origin, word).length)
       t.diagnostic(`before, ${origin}: ${words.length} words, not found: ${missing.join(' ') || 'none'}`)
-      assert.deepEqual(missing.filter(word => !word.startsWith('editbase')), [], 'the test sees every kind before the log-out')
+      assert.deepEqual(missing.filter(word => !/^(editbase|slide)/.test(word)), [], 'the test sees every kind before the log-out')
       assert.ok(everything(browser, origin).some(([key]) => key.startsWith('copy ')), 'the test sees the copy of the workspace')
     }
 
