@@ -22,12 +22,20 @@ export async function openStory(send, url) {
   }
 }
 
+const LEFT = `(async () => [
+  ...Object.keys(localStorage).map(k => 'local:' + k), ...Object.keys(sessionStorage).map(k => 'session:' + k),
+  ...(await indexedDB.databases()).map(d => 'idb:' + d.name), ...(await caches.keys()).map(k => 'cache:' + k),
+].join(' '))()`
+
 export async function checkInTabs({ lane, tabs, entries, check, send }) {
   let next = 0
   let cleared = 0
   await Promise.all(tabs.map(async tab => {
     for (let opened = 1; next < entries.length; opened++) {
-      await check(tab, entries[next++])
+      const entry = entries[next++]
+      await check(tab, entry)
+      const { result } = await send(tab, 'Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: LEFT })
+      if (result?.value) console.log(`\nLEFT ${lane} ${entry.id} ${result.value}`)
       if (opened % CLEAR_EVERY) continue
       await send(tab, 'HeapProfiler.collectGarbage')
       cleared++

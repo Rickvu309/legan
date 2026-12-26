@@ -368,7 +368,7 @@ try {
   const pooled = stories.filter(s => !SEQUENTIAL.has(s.id))
   const tabs = []
   for (let i = 0; i < Math.max(1, Math.min(concurrency, pooled.length)); i++) tabs.push(await openTab())
-  await checkInTabs({ lane: 'parity', tabs, entries: pooled, check: checkStory, send: (tab, method) => tab.page(method) })
+  await checkInTabs({ lane: 'parity', tabs, entries: pooled, check: checkStory, send: (tab, method, params) => tab.page(method, params) })
   for (const s of stories.filter(s => SEQUENTIAL.has(s.id))) await checkStory(tabs[0], s)
 } finally {
   await shutdown()

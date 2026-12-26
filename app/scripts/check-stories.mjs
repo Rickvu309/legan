@@ -626,7 +626,7 @@ const browser = await launchCdp()
 try {
   const tabs = []
   for (let i = 0; i < Math.max(1, Math.min(concurrency, pooled.length)); i++) tabs.push(await browser.openTab())
-  await checkInTabs({ lane: a11y ? 'a11y' : 'stories', tabs, entries: pooled, check: runEntry, send: (tab, method) => tab.send(method) })
+  await checkInTabs({ lane: a11y ? 'a11y' : 'stories', tabs, entries: pooled, check: runEntry, send: (tab, method, params) => tab.send(method, params) })
   for (const entry of ordered.filter(e => SEQUENTIAL.has(e.id))) await runEntry(tabs[0], entry)
 } finally {
   await browser.close()
