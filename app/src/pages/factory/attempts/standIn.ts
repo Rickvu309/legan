@@ -2,6 +2,7 @@ import type { AgentRun, WorkAttempt, WorkAttemptContent, WorkOrder } from '../..
 import { promptActivity } from '../../../lib/agent/agentSession.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
 import { getState, insert, patch, uid, update } from '../../../lib/store.ts'
+import { changeOf } from '../kit/change.ts'
 import { nowISO } from '../kit/clock.ts'
 import { fleet } from '../kit/fleet.ts'
 import { stageIs } from '../kit/stages.ts'
@@ -46,7 +47,15 @@ function playBuild({ id, order, run, repository, checks, n }: WorkAttempt): void
   }, STARTS_AFTER_MS + BUILDS_FOR_MS)
 }
 
-export function startAttempt(order: WorkOrder, { machine, account, model }: Target, unsent?: string): WorkAttempt {
+const unmergedOf = ({ blockedBy = [] }: WorkOrder): string[] => {
+  const { workOrders = [], workDeliveries = [] } = getState()
+  return blockedBy.filter(id => {
+    const one = workOrders.find(other => other.id === id)
+    return !one || changeOf(one, workDeliveries).state !== 'merged'
+  })
+}
+
+export function startAttempt(order: WorkOrder, { machine, account, model }: Target, unsent?: string, anyway?: true): WorkAttempt {
   const { computers, accounts: agentAccounts, demo } = fleet()
   const { workReviews = [], workAttempts = [] } = getState()
   const builder = computers.find(one => one.id === machine)
@@ -54,6 +63,8 @@ export function startAttempt(order: WorkOrder, { machine, account, model }: Targ
   const home = computers.find(one => one.id === signedIn?.machine)
   if (!stageIs(order.stage, 'starts')) throw refused('work_order_building', `${order.key} is already being built.`)
   if (!builder || !signedIn || !home || !order.pins || !order.repository) throw refused('machine_revoked', 'The computer or the account you chose isn’t here any more.')
+  const unmerged = unmergedOf(order)
+  if (unmerged.length && !anyway) throw refused('work_order_waits', `${order.key} waits for ${unmerged.map(id => getState().workOrders?.find(one => one.id === id)?.key ?? 'a deleted work order').join(' and ')} to be merged.`)
   const n = order.attempts + 1
   const earlier = workAttempts.filter(one => one.order === order.id)
   const reviews = workReviews.filter(one => one.order === order.id && one.decision === 'changes_requested')
@@ -66,7 +77,7 @@ export function startAttempt(order: WorkOrder, { machine, account, model }: Targ
     repository: order.repository, builtOn: last ? { attempt: last.n, how: last.evidence?.head && last.target.machine === machine ? 'commit' : 'summary' } : null,
     feedback: reviews.map(review => ({ attempt: earlier.find(one => one.id === review.attempt)?.n ?? 0, note: review.note, unmet: review.criteria.flatMap(({ id, verdict }) => verdict === 'unmet' ? [order.criteria.find(one => one.id === id)?.text ?? id] : []) })),
     ...(unsent && { answers: [{ attempt: order.attempts, question: getState().agentRuns?.find(one => one.id === earlier.at(-1)?.run)?.question ?? '', answer: unsent, withNextBuild: true as const }] }),
-    ...listed, evidence: null, summary: null, error: null, reason: null, review: null, startedAt: run.createdAt, endedAt: null,
+    ...(unmerged.length && { startedBefore: unmerged }), ...listed, evidence: null, summary: null, error: null, reason: null, review: null, startedAt: run.createdAt, endedAt: null,
   }
   bodies.set(attempt.id, order.body)
   update(s => ({ agentRuns: [...(s.agentRuns ?? []), run] }))

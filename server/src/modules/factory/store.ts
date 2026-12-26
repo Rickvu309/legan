@@ -30,7 +30,7 @@ export type NewDraft<C extends DraftCollection> = Omit<DataOf<C>, OwnFields>
 
 export type FactoryStore = {
   lock(tx: Tx, accountId: AccountId): Promise<void>
-  once<T>(accountId: AccountId, key: string, make: (tx: Tx) => Promise<T>): Promise<T>
+  once<T>(accountId: AccountId, key: string, make: (tx: Tx) => Promise<T>, options?: { whileOff?: boolean }): Promise<T>
   hasProject(tx: Tx, accountId: AccountId, project: string): Promise<boolean>
   requireProject(tx: Tx, accountId: AccountId, project: string): Promise<void>
   create<K extends DraftKind>(tx: Tx, accountId: AccountId, kind: K, data: NewDraft<CollectionOf<K>>): Promise<Draft<CollectionOf<K>>>
@@ -85,14 +85,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle): Facto
       await tx.query(`select pg_advisory_xact_lock(hashtextextended('factory:' || $1, 0))`, [accountId])
     },
 
-    async once(accountId, key, make) {
+    async once(accountId, key, make, { whileOff = false } = {}) {
       const first = await remembered<Awaited<ReturnType<typeof make>>>(db, accountId, key)
       if (first) return first.response
       return db.tx(async tx => {
         await store.lock(tx, accountId)
         const again = await remembered<Awaited<ReturnType<typeof make>>>(tx, accountId, key)
         if (again) return again.response
-        await requireOn(off, tx, accountId)
+        if (!whileOff) await requireOn(off, tx, accountId)
         const response = whole(await make(tx))
         await tx.query('insert into factory_requests (account_id, key, response, created_at) values ($1, $2, $3, $4)', [accountId, key, JSON.stringify(response), clock.now()])
         return response

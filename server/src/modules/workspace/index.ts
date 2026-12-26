@@ -4,7 +4,7 @@ import { identity } from '../identity/index.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, applyMutations, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
 import { applyInParts } from './parts.ts'
-import { readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readValue, type Link, type Ref, UNKNOWN_ORIGIN } from './read.ts'
+import { readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readTrueSince, readValue, type Link, type Ref, UNKNOWN_ORIGIN } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, issueCreated, issueDocumentSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
@@ -92,6 +92,7 @@ export type WorkspaceHandle = {
   madeAgainAt(accountId: AccountId, issueIds: readonly string[], options?: Reading): Promise<ReadonlyMap<string, Date>>
   known(accountId: AccountId, ids: readonly string[]): Promise<string[]>
   past(accountId: AccountId, collection: string, id: string, fields: readonly string[], options?: Options & { upTo?: number | null }): Promise<Readonly<Record<string, unknown>>[]>
+  trueSince(accountId: AccountId, collection: string, id: string, path: readonly string[], since: number | null, options?: Options): Promise<{ rev: number; now: boolean; from: number } | null>
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
   markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
   unmarkInPlace(tx: Tx, accountId: AccountId, collection: string, clean: () => Promise<readonly string[]>): Promise<void>
@@ -151,6 +152,7 @@ export const workspace: Module<WorkspaceHandle> = {
       madeAgainAt: async (accountId, issueIds, { tx } = {}) => new Map((await readMadeAgain(tx ?? platform.db, accountId, issueIds)).toSorted((a, b) => a.seq - b.seq).map(({ id, at }) => [id, at])),
       known: (accountId, ids) => readKnown(platform.db, accountId, ids),
       past: (accountId, collection, id, fields, { tx, upTo } = {}) => readPast(tx ?? platform.db, accountId, collection, id, fields, upTo),
+      trueSince: (accountId, collection, id, path, since, { tx } = {}) => readTrueSince(tx ?? platform.db, accountId, collection, id, path, since),
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),
       markInPlace,
       unmarkInPlace,
