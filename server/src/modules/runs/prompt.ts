@@ -80,6 +80,8 @@ function filesLine({ files, earlierFiles: earlier, notReadNow = [] }: PromptInpu
   ].filter(Boolean).join('\n')
 }
 
+const VERSIONS = 'The version that stands after an id is Legan’s own mark for exactly that text. Different texts always have different versions, and that is no sign that something is wrong. Never mention these marks to the person, and never write an id like “doc-1a2b” to them: the title is enough. The number of a work item, like ISS-1, is fine.'
+
 type Piece = { id: string; title: string; state: 'new' | 'changed' | 'held'; label: string; body: string; wrap: ((text: string) => string) | null }
 
 const versioned = (held: readonly string[], outside: PromptInput['outside']) => (id: string, title: string, lines: string[]): Piece => {
@@ -149,6 +151,7 @@ function contextParts({ issue, project, sources, leftOut = 0, attached, held, re
   const aboutText = about && unread(about) && [about.label, text(project?.description)].filter(Boolean).join('\n')
   const [toUse, items, ofProject] = [keep(documents), keep(issues), keep(notes)]
   return {
+    versions: [work, about, ...toUse, ...items, ...ofProject].some(p => p && unread(p)),
     work: workText,
     project: [
       aboutText,
@@ -220,9 +223,9 @@ export const agreedBefore = ({ words, asked }: { words: string; asked: { questio
 export const PROMPT_BREAK = '\n\n---\n\n'
 
 export function buildPrompt(input: PromptInput): string {
-  const { work, project, sources } = contextParts(input)
+  const { versions, work, project, sources } = contextParts(input)
   const followUp = input.resuming && !input.retry
-  const head = [...rules(input), input.instructions?.trim(), filesLine(input, followUp), input.retry && RETRY].filter(Boolean).join('\n')
+  const head = [...rules(input), input.instructions?.trim(), filesLine(input, followUp), versions && VERSIONS, input.retry && RETRY].filter(Boolean).join('\n')
   const request = [
     work,
     !followUp && input.document && `Document: ${input.outside?.has(input.document.id) ? cleaned(input.document.title) : input.document.title} (${input.document.kind === 'deck' ? 'a slide deck' : 'a document'} in Legan, id ${input.document.id})`,
