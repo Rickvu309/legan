@@ -88,11 +88,11 @@ function fold(session: LiveSession, live: LiveSnapshot): LiveSession {
   if (!run || run.id !== live.runId || !isLive(run)) return session
   const folded = live.folded ?? foldEvents(run.id, live.events)
   const byId = new Map(folded.activities.map(a => [a.id, a]))
-  const stored = session.activities.filter(a => a.runId === run.id && a.type !== 'prompt' && !a.action?.folded)
+  const stored = session.activities.filter(a => a.runId === run.id && a.type !== 'prompt' && !a.about && !a.action?.folded)
   if (stored.some(a => behind(a, byId.get(a.id)))) return session
   return {
     ...session,
-    activities: [...session.activities.filter(a => a.runId !== run.id || a.type === 'prompt'), ...withoutMarkers(folded.activities, !live.events.some(event => ENDS.has(String(event['type']))))],
+    activities: [...session.activities.filter(a => a.runId !== run.id || a.type === 'prompt'), ...withoutMarkers(folded.activities, !live.events.some(event => ENDS.has(String(event['type'])))), ...session.activities.filter(a => a.runId === run.id && a.about)],
     ...(folded.plan !== undefined && { plan: folded.plan }),
   }
 }
