@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { addressNow, addressStamp, follow, readAccount, watchAccounts } from '../accounts.mjs'
 import { codexAddress, settingsStamp } from '../codex-address.mjs'
+import { look, OWN_CASES } from '../install/address-check.mjs'
+import { UNIX } from './builder.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { setup, withEnv } from './harness.mjs'
 
@@ -212,6 +214,30 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   assert.deepEqual([account.address, readFileSync(started, 'utf8')], [null, '1'])
   const { account: beforeWork } = await readAccount('codex', { command, home: ctx.home })
   assert.equal('address' in beforeWork, false)
+})
+
+test('the check of the real Codex reads each made-up setting as it should, here with a stand-in', UNIX, async t => {
+  const ctx = await setup(t)
+  const program = fakeAgent(ctx.dir, 'reading-codex', `const text = require('node:fs').readFileSync(process.env.CODEX_HOME + '/config.toml', 'utf8')
+const flag = process.argv.find(arg => arg.startsWith('openai_base_url'))
+const value = (from, name) => new RegExp('(?:^|\\\\n)' + name + ' = "([^"]*)"').exec(from)?.[1]
+const settings = from => {
+  const id = /\\[model_providers\\.(.+)\\]/.exec(from)?.[1]
+  return JSON.parse(JSON.stringify({ model_provider: value(from, 'model_provider'), openai_base_url: value(from, 'openai_base_url'), ...(id && { model_providers: { [id]: { base_url: value(from, 'base_url') } } }) }))
+}
+const user = settings(text)
+if (user.model_provider === 'gone') process.exit(1)
+const flags = flag ? settings(flag) : {}
+const answers = { 'config/read': { config: { ...user, ...flags }, layers: [{ name: { type: 'sessionFlags' }, config: flags }, { name: { type: 'user' }, config: user }] }, 'configRequirements/read': { requirements: null } }
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method } = JSON.parse(line)
+  if (id) console.log(JSON.stringify({ id, result: answers[method] ?? {} }))
+})`)
+  const found = await Promise.all(OWN_CASES.map((one, i) => look({ ...one, program, folder: join(ctx.dir, `case-${i}`) })))
+  assert.deepEqual(found.filter(({ right }) => !right), [])
+  assert.ok(found.every(({ line }) => !line.includes('PLANTED')))
+  const wrong = await look({ ...OWN_CASES[3], wanted: null, program, folder: join(ctx.dir, 'wrong') })
+  assert.deepEqual([wrong.right, wrong.line.startsWith('FAIL')], [false, true])
 })
 
 test('another place can ask where Codex sends its requests now, and an answer that fails is not known', async t => {
