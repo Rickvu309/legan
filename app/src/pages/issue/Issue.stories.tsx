@@ -162,6 +162,43 @@ export const IssueFromChannels: Story = {
   },
 }
 
+const WHY_FILE = 'deck.json'
+const WHY_TEXT = `Legan saved slides, but could change only “${TITLE}” here. To change “Slides for the Northwind partner briefing in January”, open it in Legan and ask there. The file is attached.`
+const withResultNotTaken = () => {
+  const to = channelRequest()
+  const file = { fileId: 'file_story_why', name: WHY_FILE }
+  update(s => ({
+    agentSessions: s.agentSessions.map(x => x.id === SESSION ? { ...x, activities: [...x.activities, { id: BUDGET + '-document-new', runId: BUDGET, at: at(9, 24, 3), type: 'response', about: 'result', body: WHY_TEXT, attach: [file] }] } : x),
+    activity: { ...s.activity, [ID]: [...s.activity[ID]!, { id: `act-${BUDGET}-document-new`, kind: 'comment', who: 'legan', text: WHY_TEXT, at: at(9, 24, 3), replies: [], attach: [{ ...file, path: WHY_FILE }], session: SESSION, run: BUDGET }] },
+  }))
+  return to
+}
+
+const RESULT_NOT_TAKEN = 'pages--issue-result-not-taken'
+
+export const IssueResultNotTaken: Story = { ...page('/issue', { setup: withResultNotTaken }), name: 'A work item says why a result did not change its document, with the file' }
+
+const resultNotTakenAt = (width: number): Story => ({
+  ...inFrame(RESULT_NOT_TAKEN, width, 'Why a result was not taken at ' + width + 'px'),
+  name: 'A work item says once why a result did not change its document, with the file, at ' + width + 'px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, RESULT_NOT_TAKEN, (found: Document) => !!found.querySelector('li.ses-card .ses-response .ses-file-list a'))
+    const chips = doc.querySelectorAll<HTMLAnchorElement>('li.ses-card .ses-response .ses-file-list a')
+    await expect(chips).toHaveLength(1)
+    const chip = chips[0]!
+    await expect(chip).toHaveTextContent(WHY_FILE)
+    await expect(chip.getAttribute('href')).toMatch(/\/files\/file_story_why$/)
+    const why = chip.closest<HTMLElement>('.ses-response')!
+    await expect(why).toHaveTextContent(WHY_TEXT)
+    await expect(doc.body.textContent.split('Legan saved slides, but could change only')).toHaveLength(2)
+    await expect(box(chip).right).toBeLessThanOrEqual(box(why).right + 1)
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+})
+
+export const IssueResultNotTakenAt1280 = resultNotTakenAt(1280)
+export const IssueResultNotTakenAt390 = resultNotTakenAt(390)
+
 export const IssueFromMailWithoutTeam: Story = {
   ...page('/issue', { setup: () => {
     const to = channelRequest()
