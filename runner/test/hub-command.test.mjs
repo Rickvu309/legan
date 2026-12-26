@@ -341,6 +341,34 @@ test('a hub whose start the computer doesn’t say isn’t written down or start
   assert.deepEqual(here.store.live(), earlier)
 })
 
+async function turnedOn(t, { address = `127.0.0.1:${20_000 + randomInt(10_000)}`, current = () => true, record, againMs = 100 } = {}) {
+  const here = await desk(t)
+  here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
+  here.store.setLive({ ...record ?? await recordOf(process.pid), address })
+  let starts = 0
+  const service = { canTurnOn() {}, current, start() { starts++ }, lasts: () => '' }
+  const said = []
+  const code = await within(15_000, hubCommand(here.home, ['on'], line => said.push(line), { network: here.network, service, startMs: 300, againMs }), 'on')
+  return { code, starts, said: said.join('\n') }
+}
+
+async function door(t, host = '127.0.0.1') {
+  const server = createServer()
+  await new Promise(ok => server.listen(0, host, ok))
+  t.after(() => server.close())
+  return server
+}
+
+test('a hub that is started again says which look found it missing', POSIX, async t => {
+  const gone = await turnedOn(t, { record: { pid: 99_999_999, started: 1000, start: 'made-up' } })
+  assert.deepEqual([gone.starts, /it isn’t running\. Legan starts it again/.test(gone.said)], [1, true], gone.said)
+  const silent = await turnedOn(t)
+  assert.deepEqual([silent.starts, /it doesn’t answer\. Legan starts it again/.test(silent.said)], [1, true], silent.said)
+  const { port } = (await door(t)).address()
+  const changed = await turnedOn(t, { address: `127.0.0.1:${port}`, current: () => false })
+  assert.deepEqual([changed.starts, /background service of the hub has stopped or changed\. Legan starts it again/.test(changed.said)], [1, true], changed.said)
+})
+
 test('turning the hub on twice is one hub, and a file left by a crash fools nobody', POSIX, async t => {
   const here = await desk(t)
   const [one, two] = await Promise.all([here.cli(['on']), here.cli(['on'])])

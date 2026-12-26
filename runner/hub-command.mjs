@@ -245,11 +245,22 @@ export async function hubCommand(home, argv, print, options = {}) {
     return `The hub is turned on, but it isn’t listening yet. The reason is in ${join(home.home, 'hub.log')}. Check it again with: ${command('status')}`
   }
 
-  async function on() {
-    const already = await living(store)
+  async function look() {
     const { on: wanted, port } = store.settings()
-    if (already && wanted && port && (!already.address || await reaches(already.address))) {
-      if (!await service.current()) await service.start()
+    if (!wanted || !port) return { runs: false }
+    const live = await living(store)
+    if (!live) return { runs: false, why: 'The hub is turned on, but it isn’t running. Legan starts it again.' }
+    if (live.address && !await reaches(live.address)) return { runs: false, why: 'The hub is running, but it doesn’t answer. Legan starts it again.' }
+    return { runs: true }
+  }
+
+  async function on() {
+    const { runs, why } = await look()
+    if (runs) {
+      if (!await service.current()) {
+        print('The background service of the hub has stopped or changed. Legan starts it again.')
+        await service.start()
+      }
       if (!await network.address()) return no(await waits())
       const live = await listens()
       if (!live) return 1
@@ -272,6 +283,7 @@ export async function hubCommand(home, argv, print, options = {}) {
     await service.canTurnOn()
     const free = store.settings().port ?? await freePort(own)
     store.saveSettings({ on: true, port: store.settings().port ?? free })
+    if (why) print(why)
     await service.start()
     const live = await listens()
     if (!live) return 1
