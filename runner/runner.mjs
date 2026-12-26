@@ -224,7 +224,7 @@ export function createRunner({
     if (!short) return event
     try {
       keepAnswer(run, event)
-      log(`run ${run.id}: the answer was too long for Legan, so it goes out shortened. The whole text is in ${home.unsent.place(run.id)}.`)
+      log(`run ${run.id}: the ${event.evidence ? 'result' : 'answer'} was too long for Legan, so it goes out shortened. ${event.evidence ? 'A longer version' : 'The whole text'} is in ${home.unsent.place(run.id)}.`)
       return short
     } catch (error) {
       log(`run ${run.id}: couldn’t keep the whole answer, so it isn’t shortened: ${error.message}`)

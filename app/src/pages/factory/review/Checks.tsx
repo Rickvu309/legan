@@ -61,7 +61,11 @@ function Unread({ files, more = 0 }: NonNullable<WorkEvidence['unread']>) {
   )
 }
 
-const listed = (names: readonly string[]): string => new Intl.ListFormat('en-US').format(names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more files`] : names)
+function listed(names: readonly string[], left = 0): string {
+  const shown = names.length > 3 ? names.slice(0, 2) : names
+  const more = names.length - shown.length + left
+  return new Intl.ListFormat('en-US').format(more ? [...shown, plural(more, 'more package file', 'more package files')] : shown)
+}
 
 export function Checks({ attempt, section, open: undecided }: { attempt: WorkAttempt; section: Ref<HTMLElement>; open: boolean }) {
   const { evidence, target: { machine: id, machineName: machine } } = attempt
@@ -75,7 +79,7 @@ export function Checks({ attempt, section, open: undecided }: { attempt: WorkAtt
   return (
     <section ref={section} tabIndex={-1} className="fac-rv-checks" aria-label="Tests and checks">
       <Head title="Tests and checks" {...(all.length > 0 && { who: `Measured on ${machine}` })} />
-      {all.length > 0 && changed.length > 0 && <p className="fac-rv-packages">This build changed <VisibleText text={listed(changed)} />{evidence?.left?.packages ? `, and ${plural(evidence.left.packages, 'more file', 'more files')} not listed here` : ''}. {evidence?.again?.install?.status === 'passed' ? 'The packages were installed again for these checks.' : 'The packages are from before the build.'}</p>}
+      {all.length > 0 && changed.length > 0 && <p className="fac-rv-packages">This build changed <VisibleText text={listed(changed, evidence?.left?.packages)} />. {evidence?.again?.install?.status === 'passed' ? 'The packages were installed again for these checks.' : 'The packages are from before the build.'}</p>}
       {!all.length && (evidence
         ? <div className="fac-rv-untested"><p>This repository has no checks on {machine}, so nothing was tested.</p><p>Add one there, with your own commands. {CLEAN_COPY} <code>{addRepository(computer)}</code></p></div>
         : <div className="fac-rv-untested"><p>Legan didn’t get the result of this build.</p></div>)}

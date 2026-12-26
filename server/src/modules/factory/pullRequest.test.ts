@@ -205,3 +205,12 @@ test('files that were left out of the list are counted with the ones that don’
   assert.match(pullRequestBody(facts({ files: files.slice(0, 2), moreFiles: 7 })), /1\.ts \(added\)\n- And 7 more\./)
   assert.doesNotMatch(pullRequestBody(facts({ files: files.slice(0, 50) })), /And .* more/)
 })
+
+test('a pull request counts as many changed files of a long result as the page does', () => {
+  for (const [listed, left, total] of [[2, 0, 2], [50, 7, 57], [600, 4400, 5000], [3, 4997, 5000]] as const) {
+    const files = Array.from({ length: listed }, (_, i) => ({ path: `src/${i}.ts`, change: 'modified' as const, added: 1, removed: 0 }))
+    const lines = pullRequestBody(facts({ files, moreFiles: left })).split('## Files changed\n\n')[1]!.split('\n\n')[0]!.split('\n')
+    const more = Number(/^- And (\d+) more\.$/.exec(lines.at(-1)!)?.[1] ?? 0)
+    assert.equal(lines.length - (more ? 1 : 0) + more, total)
+  }
+})
