@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { READER_ARGS, READER_HOME } from './extract.ts'
-import { REQUEST_HEAD_BYTES } from './text.ts'
 
+const REQUEST_HEAD_BYTES = 12
 const OUTSIDE = join(import.meta.dirname, '../../main.ts')
 const WRITTEN = join(tmpdir(), `legan-reader-${process.pid}.txt`)
 
