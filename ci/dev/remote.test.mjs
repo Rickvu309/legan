@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
-import { UNREACHABLE, findRun, run, taskFromArgs, verdictOf } from './remote.mjs'
+import { UNREACHABLE, WHOLE_LANE_PARTS, findRun, run, storyMachines, taskFromArgs, verdictOf } from './remote.mjs'
 
 const fixtures = join(import.meta.dirname, '../failing-lines')
 const scratch = mkdtempSync(join(tmpdir(), 'legan-remote-cmd-test-'))
@@ -196,6 +196,56 @@ test('a site drive over two runners pushes one scratch branch per part, so neith
   assert.ok(r.lines.includes('[2/2] files   .legan/remote/62/ (remote-drive)'))
   assert.ok(r.lines.includes('fetch   gh run download 61 --dir .legan/remote/61   (kept 7 days)'))
   assert.match(r.lines.at(-1), /^Green: 2 pictures from 2 runners in \d+s, in the evidence folders above\.$/)
+})
+
+test('a whole story lane is split into parts, each on its own runner and scratch branch, and one verdict counts them', async () => {
+  const parts = WHOLE_LANE_PARTS.parity
+  const ids = Array.from({ length: parts }, (_, at) => 300 + at)
+  const s = setup([
+    ...ids.map((id, at) => at === parts - 1 ? DISPATCH(id) : { ...DISPATCH(id), once: true }),
+    { args: 'api repos/{owner}/{repo}/actions/runs/302/jobs', stdout: JSON.stringify({ jobs: [] }) },
+    ...ids.map(id => RUN(id, 'completed', id === 302 ? 'failure' : 'success')),
+    NO_FILES,
+  ])
+  const r = await s.remote(['parity'])
+  assert.equal(r.code, 1, r.text)
+  const sent = s.ghCalls().filter(c => c.includes('POST'))
+  assert.equal(sent.length, parts)
+  assert.ok(sent[0].includes(`ref=remote/feat/remote/parity-1of${parts}`))
+  assert.ok(sent[0].includes(`inputs[options]={"shard":"1/${parts}"}`))
+  assert.ok(sent.at(-1).includes(`inputs[options]={"shard":"${parts}/${parts}"}`))
+  assert.equal(new Set(sent.map(c => c.find(a => a.startsWith('ref=')))).size, parts, 'one scratch branch per part, so no part cancels another')
+  assert.ok(r.lines.includes(`remote  parity: ${parts} parts side by side, each on its own runner`))
+  assert.ok(r.lines.some(line => line.startsWith('[3/') && line.includes(`Red: remote parity --shard 3/${parts}`)), r.text)
+  assert.match(r.lines.at(-1), new RegExp(`^Red: remote parity on [0-9a-f]{7}, ${parts} parts side by side in \\d+s: ${parts - 1} of ${parts} passed; part 3 did not\\. Run one part again: node ci/dev\\.mjs remote parity --shard 3/${parts}\\.$`))
+  for (let k = 1; k <= parts; k++) assert.equal(s.remoteRef(`remote/feat/remote/parity-${k}of${parts}`), '', 'every scratch branch is deleted at the end')
+})
+
+test('--machines sets the parts of a story check, also for a wide --only, and 1 keeps it on one runner', async () => {
+  const s = setup([{ ...DISPATCH(61), once: true }, DISPATCH(62), RUN(61, 'completed', 'success'), RUN(62, 'completed', 'success'), NO_FILES])
+  const r = await s.remote(['stories', '--only', '^pages-', '--machines', '2', '--json'])
+  assert.equal(r.code, 0, r.text)
+  const sent = s.ghCalls().filter(c => c.includes('POST'))
+  assert.deepEqual(sent.map(c => c.find(a => a.startsWith('inputs[options]='))), ['inputs[options]={"only":"^pages-","shard":"1/2"}', 'inputs[options]={"only":"^pages-","shard":"2/2"}'])
+  const result = JSON.parse(r.lines.at(-1))
+  assert.deepEqual([result.code, result.parts, result.passed, result.runs.length], [0, 2, 2, 2])
+  assert.match(result.verdict, /^Green: remote stories --only \^pages- on [0-9a-f]{7}, 2 parts side by side in \d+s: 2 of 2 passed\.$/)
+  assert.deepEqual(taskFromArgs(['stories'], { machines: '1' }), { task: 'stories', options: {} })
+  assert.equal(taskFromArgs(['stories'], {}).parts.length, WHOLE_LANE_PARTS.stories)
+  assert.equal(taskFromArgs(['a11y'], {}).parts.length, WHOLE_LANE_PARTS.a11y)
+})
+
+test('a story check that names its stories, one part or a repeat stays on one runner, and --machines is refused where it has no meaning', () => {
+  assert.equal(storyMachines('stories', { only: '^components-button--' }), 1)
+  assert.equal(storyMachines('stories', { shard: '2/14' }), 1)
+  assert.equal(storyMachines('stories', { repeat: '5' }), 1)
+  assert.deepEqual(taskFromArgs(['stories'], { only: '^components-button--' }), { task: 'stories', options: { only: '^components-button--' } })
+  assert.throws(() => taskFromArgs(['stories'], { machines: '0' }), /--machines is a whole number from 1 to 14\./)
+  assert.throws(() => taskFromArgs(['stories'], { machines: '15' }), /--machines is a whole number from 1 to 14\./)
+  assert.throws(() => taskFromArgs(['stories'], { machines: '3', shard: '1/3' }), /--shard runs one part and --machines runs every part/)
+  assert.throws(() => taskFromArgs(['stories'], { machines: '3', repeat: '2' }), /--repeat runs copies of one check on one runner each/)
+  assert.throws(() => taskFromArgs(['site'], { machines: '3' }), /--machines spreads stories, a11y, parity or a drive --site over runners; site runs on one\./)
+  assert.throws(() => taskFromArgs(['drive', 'sign-in'], { machines: '3' }), /a stack drive runs on one\./)
 })
 
 const JOB = (run, copy, conclusion, job = 800 + copy) => ({ name: `remote ui copy ${copy}`, conclusion, html_url: `https://github.com/o/r/actions/runs/${run}/job/${job}`, started_at: '2026-12-18T10:00:00Z', completed_at: `2026-12-18T10:0${copy}:00Z` })

@@ -6,6 +6,7 @@ import { join, relative } from 'node:path'
 import { parseArgs } from 'node:util'
 import { LANE_TASKS, LIMITS, STORY_TASKS, WORKFLOW } from '../remote/lanes.mjs'
 import { TASKS, checkTask, describeTask, scratchRef } from '../remote/tasks.mjs'
+import { MAX_SHARDS } from '../stories.mjs'
 import { AUTO_MACHINES, PAGES_PER_MACHINE, PUBLIC_SITES, machinesFor, siteStepProblems, splitSteps } from '../remote/site.mjs'
 import { REPEAT_RULE, copiesInput, groupFailures, repeatOf, repeatTask, tallyLine, tallyOf } from '../remote/repeat.mjs'
 import { noUiTest, uiTestsNamed } from '../remote/ui-tests.mjs'
@@ -24,6 +25,8 @@ const USUAL_OF = 5
 const PRUNE_AFTER_MS = 24 * 60 * 60 * 1000
 const PRUNE_STEP_MS = 1000
 const AGE_UNITS = { m: 60000, h: 3600000, d: 86400000 }
+export const WHOLE_LANE_PARTS = Object.fromEntries(STORY_TASKS.map(task => [task, MAX_SHARDS[task] ?? LIMITS.shards]))
+const MOST_STORY_PARTS = Math.max(LIMITS.shards, ...Object.values(MAX_SHARDS))
 
 export const USAGE = `Usage:
   node ci/dev.mjs remote <task> [options] [--repeat <n>] [--include-dirty] [--no-wait] [--json]
@@ -33,7 +36,10 @@ export const USAGE = `Usage:
 Tasks, each run on a GitHub runner by .github/workflows/${WORKFLOW} with the setup the ci workflow uses:
   ${LANE_TASKS.filter(t => !STORY_TASKS.includes(t) && t !== 'server').join(' | ')}      one lane of node ci/run.mjs
   ui --only <test name pattern>           only the ci/verify/core/*.ui-test.mjs tests so named, such as the film tests
-  stories | a11y | parity [--only <story id pattern>] [--shard k/n]   builds Storybook, then checks the stories
+  stories | a11y | parity [--only <story id pattern>] [--shard k/n] [--machines <n>]   builds Storybook, then checks the stories.
+                                          With no --only and no --shard it is the whole lane, so it is split into parts that run side by side,
+                                          each on its own runner: ${STORY_TASKS.map(task => `${task} ${WHOLE_LANE_PARTS[task]}`).join(', ')}. --machines <n> sets the number of parts,
+                                          also for a wide --only; --machines 1 keeps it on one runner
   server [<server test file>...]          the server lane, or only these test files (src/.../x.test.ts)
   journey <name>                          node ci/verify.mjs journey on a fresh stack: ${journeyNames().join(', ')}
                                           or one group of them in sequence, as CI runs them: ${Object.keys(GROUPS).join(', ')}
@@ -124,7 +130,7 @@ export function taskFromArgs(positionals, values) {
   else if (task === 'journey') options.journey = rest.length === 1 ? rest[0] : undefined
   else if (task === 'drive') options.steps = rest
   else if (rest.length) throw new Stop(2, `${task} takes no ${rest.length === 1 ? 'argument' : 'arguments'} ${rest.join(' ')}.\n${USAGE}`)
-  if (values.machines !== undefined && values.site === undefined) throw new Stop(2, `--machines spreads a drive --site over runners; a stack drive runs on one.\n${USAGE}`)
+  if (values.machines !== undefined && values.site === undefined && !STORY_TASKS.includes(task)) throw new Stop(2, `--machines spreads ${STORY_TASKS.join(', ')} or a drive --site over runners; ${task === 'drive' ? 'a stack drive' : task} runs on one.\n${USAGE}`)
   if (values.site !== undefined && values.repeat !== undefined) throw new Stop(2, `--repeat goes with one test, story, journey or stack drive, not a drive --site.\n${USAGE}`)
   if (values.site !== undefined) {
     if (task !== 'drive') throw new Stop(2, `--site goes with drive, not ${task}.\n${USAGE}`)
@@ -134,7 +140,18 @@ export function taskFromArgs(positionals, values) {
   if (task === 'journey' && options.journey === undefined) throw new Stop(2, `Name one journey: node ci/dev.mjs remote journey <name>. Journeys: ${journeyNames().join(', ')}.`)
   const checked = checkTask({ task, options, journeys: journeyNames() })
   if (checked.problems.length) throw new Stop(2, `Refused before pushing anything: ${checked.problems.join(' ')}`)
-  return { task, options: checked.options }
+  const machines = STORY_TASKS.includes(task) ? storyMachines(task, values) : 1
+  if (machines === 1) return { task, options: checked.options }
+  return { task, options: checked.options, parts: Array.from({ length: machines }, (_, at) => ({ ...checked.options, shard: `${at + 1}/${machines}` })) }
+}
+
+export function storyMachines(task, values) {
+  if (values.machines === undefined) return values.only === undefined && values.shard === undefined && values.repeat === undefined ? WHOLE_LANE_PARTS[task] : 1
+  const machines = Number(values.machines)
+  if (!Number.isInteger(machines) || machines < 1 || machines > MOST_STORY_PARTS) throw new Stop(2, `--machines is a whole number from 1 to ${MOST_STORY_PARTS}.`)
+  if (machines > 1 && values.shard !== undefined) throw new Stop(2, `--shard runs one part and --machines runs every part, so they do not go together.\n${USAGE}`)
+  if (machines > 1 && values.repeat !== undefined) throw new Stop(2, `--repeat runs copies of one check on one runner each, so it does not go with --machines above 1.\n${USAGE}`)
+  return machines
 }
 
 function siteParts(steps, values) {
@@ -460,9 +477,42 @@ async function startSite(target, values, io) {
   return code
 }
 
+const listedParts = parts => parts.length === 1 ? `part ${parts[0]}` : `parts ${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
+
+async function startParts(target, values, io) {
+  const total = target.parts.length
+  const label = describeTask(target)
+  const begun = Date.now()
+  if (!values.json) io.out(`remote  ${label}: ${total} parts side by side, each on its own runner`)
+  const settled = await Promise.allSettled(target.parts.map((options, at) => {
+    const tag = `[${at + 1}/${total}] `
+    const tagged = { ...io, out: line => io.out(`${tag}${line}`), err: line => io.err(`${tag}${line}`) }
+    return runRemote({ task: target.task, options, part: `${at + 1}of${total}` }, values, tagged).then(result => ({ result, tagged }))
+  }))
+  const seconds = Math.round((Date.now() - begun) / 1000)
+  const results = settled.map(one => one.status === 'fulfilled' ? one.value.result : { code: one.reason instanceof Stop ? one.reason.code : 1, error: one.reason.message })
+  const code = Math.max(...results.map(result => result.code ?? 0))
+  const red = results.flatMap((result, at) => result.code ? [at + 1] : [])
+  const sha = String(results.find(result => result.sha)?.sha ?? '').slice(0, 7)
+  const verdict = values['no-wait']
+    ? `Started ${results.filter(result => result.url).length} of ${total} parts of remote ${label}.`
+    : `${code === 0 ? 'Green' : 'Red'}: remote ${label}${sha ? ` on ${sha}` : ''}, ${total} parts side by side in ${duration(seconds)}: ${total - red.length} of ${total} passed${red.length ? `; ${listedParts(red)} did not. Run one part again: node ci/dev.mjs remote ${label} --shard ${red[0]}/${total}` : ''}.`
+  if (values.json) {
+    io.out(JSON.stringify({ code, seconds, parts: total, passed: total - red.length, verdict, runs: results.map(({ root, ...result }) => result) }))
+    return code
+  }
+  settled.forEach((one, at) => {
+    if (one.status === 'rejected') io.err(`[${at + 1}/${total}] ${one.reason.message}`)
+    else if (!one.value.result.started) report(one.value.tagged, values, one.value.result)
+  })
+  if (values['no-wait']) io.out(`Started ${results.filter(result => result.url).map(result => result.url).join(' ')}\nRead each later: node ci/dev.mjs remote --status --wait --run <id>`)
+  io.out(verdict)
+  return code
+}
+
 async function start(positionals, values, io) {
   const target = taskFromArgs(positionals, values)
-  if (target.parts) return startSite(target, values, io)
+  if (target.parts) return target.options.site ? startSite(target, values, io) : startParts(target, values, io)
   const result = await runRemote(target, values, io)
   if (result.started) {
     if (values.json) io.out(JSON.stringify(result))
