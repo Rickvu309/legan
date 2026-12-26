@@ -4,6 +4,8 @@ import test from 'node:test'
 import { getState, update } from '../../lib/store.ts'
 import { saveDraft } from '../../lib/drafts.ts'
 import { runAfter } from './saveBeforeRun.ts'
+import { quotedFrom } from './followUpInput.ts'
+import { extrasOf, keepExtras } from './keptExtras.ts'
 import { discardReply, haltReply, keyOf, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, unsentReply, withReply } from './replies.ts'
 
 const ID = 'ses_reply'
@@ -278,4 +280,19 @@ test('stopping a reply that has left waits for the run it started', async () => 
   assert.equal(reply()!.state, 'stopping')
   answer!({ id: 'run_9' })
   assert.deepEqual(await halted, { sent: true, run: { id: 'run_9' } })
+})
+
+test('a quoted reply keeps the run that wrote the words when it is sent again and when it is kept as unsent text', async () => {
+  reset('Make this shorter')
+  const quote = { label: 'Twelve pages', text: 'Twelve pages', runId: 'run_7' }
+  keepExtras(KEY, { quote })
+  assert.deepEqual(extrasOf(KEY).quote, quote)
+  let fail = true
+  const sent: unknown[] = []
+  const call = () => { sent.push(quotedFrom(reply()!.quote)); return fail ? Promise.reject(new Error('down')) : Promise.resolve({}) }
+  assert.equal(await sendReply(ID, { requestId: 'req_run', text: 'Make this shorter', quote }, call), false)
+  assert.deepEqual(quotedFrom(unsentReply(ID)!.quote), { quote: { run: 'run_7' } })
+  fail = false
+  assert.equal(await retryReply(ID), true)
+  assert.deepEqual(sent, [{ quote: { run: 'run_7' } }, { quote: { run: 'run_7' } }])
 })

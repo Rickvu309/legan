@@ -291,6 +291,8 @@ jobs:
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'runner')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      LEGAN_REAL_PROCESS_TESTS: '1'
     strategy:
       fail-fast: false
       matrix:
@@ -300,7 +302,7 @@ jobs:
       - id: content
         run: |
           trees=$(git rev-parse HEAD:runner HEAD:shared/router.ts HEAD:app/src/pages/factory/review/OnlineChecks.tsx HEAD:server/src/modules/runs/index.ts HEAD:.node-version HEAD:.bun-version HEAD:ci/runner-tests.mjs)
-          echo "hash=$(sha256sum <<< "$trees" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "hash=$(sha256sum <<< "$trees real-processes=$LEGAN_REAL_PROCESS_TESTS" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - id: passed
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
@@ -348,9 +350,6 @@ jobs:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
           cache-scope: app-server-site
-      - if: hashFiles('site/bun.lock') != ''
-        run: bun install --frozen-lockfile --cwd site
-      - run: bun install --frozen-lockfile --cwd server
       - run: exec node ci/run.mjs site --only "$PART"
         env:
           PART: ${{ matrix.part }}
@@ -417,7 +416,6 @@ jobs:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
           cache-scope: app-server
-      - run: bun install --frozen-lockfile --cwd server
       - run: exec node ci/run.mjs journeys --only "$GROUP"
         env:
           GROUP: ${{ matrix.group }}
@@ -446,7 +444,6 @@ jobs:
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: app-server
-      - run: bun install --frozen-lockfile --cwd server
       - run: exec node ci/run.mjs factory --only "$GROUP"
         env:
           GROUP: ${{ matrix.group }}
@@ -489,6 +486,8 @@ jobs:
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'install')
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    env:
+      LEGAN_REAL_PROCESS_TESTS: '1'
     strategy:
       fail-fast: false
       matrix:
@@ -498,7 +497,9 @@ jobs:
           - os: macos-latest
             part: build
           - os: macos-latest
-            part: rest
+            part: service
+          - os: macos-latest
+            part: sources
           - os: macos-latest
             part: tests-builds
           - os: macos-latest

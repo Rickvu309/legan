@@ -2,7 +2,7 @@ import type { OrderGroup } from './arrange.ts'
 import { slotsOf, type OrderFacts } from './arrange.ts'
 import { dropOn, editOrder } from './changes.ts'
 import { move, neighborOf, reorder, type Mover } from './dragMoves.ts'
-import { assigneeItems, labelItems, orderMenu, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
+import { assigneeItems, labelItems, lineItems, orderMenu, phaseItems, priorityItems, stageItems, typeItems, type MenuItem } from './menus.tsx'
 import type { OrderRow } from './row.ts'
 import './orders-icons.ts'
 
@@ -34,6 +34,7 @@ export function cardMenu(at: MenuFor): MenuItem[] {
     { id: 'open', label: 'Open', icon: 'expand', onSelect: () => onOpen(row.key) },
     ...(pull ? [{ id: 'pull', label: `Open pull request #${pull.number}`, icon: 'openOut', onSelect: () => { window.open(pull.url, '_blank', 'noopener') } }] : []),
     { separator: true },
+    ...lineItems(row),
     ...(to.length ? [{ id: 'move', label: 'Move to', icon: 'arrowRight', submenu: to, submenuSearch: to.length >= SEARCH_FROM }] : []),
     { id: 'up', label: 'Move up', icon: 'chevronUp', shortcut: '⌥↑', disabled: up === undefined, onSelect: step(up) },
     { id: 'down', label: 'Move down', icon: 'chevronDown', shortcut: '⌥↓', disabled: down === undefined, onSelect: step(down) },

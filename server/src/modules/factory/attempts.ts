@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { HttpError, takesUpTo, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import type { Block, Criterion, WorkAttempt, WorkAttemptContent, WorkOrder, WorkReview, WorkSaid, WorkTarget } from '../../../../shared/index.ts'
@@ -11,9 +12,11 @@ import type { Factory, Lane } from './context.ts'
 import { firstPart } from './firstPart.ts'
 import { publicTitle } from './githubText.ts'
 import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedback.ts'
-import { buildPrompt, tooLong, type Earlier } from './prompt.ts'
+import { createJoined } from './joined.ts'
+import { unmergedOf, waitsText } from './line.ts'
+import { bodiesOf, buildPrompt, tooLong, type Earlier } from './prompt.ts'
 import { idIn } from './store.ts'
-import { requireOn } from './switch.ts'
+import { createSwitch, requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
 
 const MAX_ANSWER_REQUEST = 1_000_000
@@ -21,7 +24,7 @@ const MAX_SUMMARY = 20_000
 const MAX_INPUT_BYTES = 600_000
 export const LISTS_FROM = [0, 2, 120] as const
 
-const startBody = z.object({ requestId, pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: modelName.nullish(), answer: z.string().trim().max(100_000).optional() })
+const startBody = z.object({ requestId, pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: modelName.nullish(), answer: z.string().trim().max(100_000).optional(), anyway: z.literal(true).optional() })
 
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value))
 
@@ -57,7 +60,25 @@ const outcomeOf = (run: RunView, said: WorkSaid | null = null): Outcome => ({
   run: run.id, state: run.state, evidence: run.evidence, summary: run.text === null ? null : firstPart(run.text, MAX_SUMMARY), error: run.error, reason: run.reason, limit: run.limit, endedAt: run.endedAt, ...(said && { said }),
 })
 
-export function createAttempts({ requireAccount, platform, records, files, documents, machines, runs, store, orders, attempts, buildGate }: Factory): Lane {
+export type StartAsk = Omit<z.output<typeof startBody>, 'requestId'>
+
+type Written = { bodies: Block[][]; texts: string[] }
+export type Prepared = { logs: ReadonlyMap<string, string>; written: Written | HttpError | null }
+
+export type Starts = {
+  prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway'>): Promise<Prepared>
+  start(tx: Tx, accountId: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined): Promise<WorkAttempt>
+}
+
+const CHANGED = 'work_order_changed'
+export const TRY_AGAIN: ReadonlySet<string> = new Set([CHANGED, 'document_not_ready'])
+
+const refusalOf = (error: unknown): HttpError => {
+  if (error instanceof HttpError) return error
+  throw error
+}
+
+export function createStarts({ platform, records, files, documents, machines, runs, store, orders, buildGate }: Omit<Factory, 'starts'>): Starts {
   const lastReviewed = async (tx: Tx, accountId: AccountId, order: WorkOrder): Promise<{ attempt: WorkAttempt; review: WorkReview; gone: boolean } | null> => {
     const failure = order.latestDelivery ? (await records.get(accountId, 'workDeliveries', order.latestDelivery, { tx }))?.data : null
     let gone = failure?.reason === 'commit_missing'
@@ -95,10 +116,30 @@ export function createAttempts({ requireAccount, platform, records, files, docum
     return last ? readLogs(files, accountId, last.attempt) : new Map()
   }
 
-  const start = async (tx: Tx, accountId: AccountId, id: string, asked: z.output<typeof startBody>, logs: ReadonlyMap<string, string>): Promise<WorkAttempt> => {
+  const write = async (accountId: AccountId, id: string, anyway: boolean): Promise<Prepared['written']> => {
+    const inputs = await platform.db.tx(async tx => {
+      await requireOn(createSwitch(records), tx, accountId)
+      await requireOn(buildGate, tx, accountId)
+      const found = await orders.startAttempt(tx, accountId, id)
+      return anyway || !(await unmergedOf({ records, store }, tx, accountId, found.order)).length ? found : null
+    }).catch((error: unknown) => refusalOf(error) && null)
+    if (!inputs) return null
+    const bodies = bodiesOf(inputs)
+    const [body = 0, , blueprint = 0, ...requirements] = bodies.map(bytesOf)
+    return documents.markdown(accountId, bodies).then(texts => ({ bodies, texts }), (error: unknown) => {
+      const refusal = refusalOf(error)
+      return refusal.status === 422 ? tooLong(inputs.order.key, { body, blueprint, requirements: requirements.reduce((sum, one) => sum + one, 0) }) : refusal
+    })
+  }
+
+  const prepare: Starts['prepare'] = async (accountId, id, { anyway = false } = {}) => ({ logs: await earlierLogs(accountId, id), written: await write(accountId, id, anyway) })
+
+  const start: Starts['start'] = async (tx, accountId, id, asked, prepared) => {
     const inputs = await orders.startAttempt(tx, accountId, id)
     await requireOn(buildGate, tx, accountId)
     const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs
+    const unmerged = await unmergedOf({ records, store }, tx, accountId, order)
+    if (unmerged.length && !asked.anyway) throw new HttpError(409, 'work_order_waits', waitsText(order.key, unmerged))
     const pick = runs.readPick(asked.pick)
     const session = `wo-${id}`
     const { chosen, refused } = await runs.resolve(accountId, { kind: 'build', repository, pick, sessionId: session }, { tx })
@@ -114,11 +155,14 @@ export function createAttempts({ requireAccount, platform, records, files, docum
     const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
     const { asked: feedback, open } = await feedbackFor(records, tx, accountId, id)
     const answers = answersToPass(await answersFor(tx, accountId, id, n - 1, asked.answer))
-    const earlier = await earlierFor(tx, accountId, order, target, logs)
+    const earlier = await earlierFor(tx, accountId, order, target, prepared?.logs ?? new Map())
     const from = earlier?.head ?? null
-    const prompt = await buildPrompt(
+    const written = prepared?.written
+    if (written instanceof HttpError) throw written
+    if (!prepared || !written || !isDeepStrictEqual(bodiesOf(inputs), written.bodies)) throw new HttpError(409, CHANGED, `${order.key} changed just now. Build it again.`)
+    const prompt = buildPrompt(
       { inputs, checks, feedback: open, answers, guidance: await keptGuidance(records, tx, accountId, order.project), earlier, questionPrefix: runs.questionPrefix, list: atLeast(computer?.data?.runnerVersion ?? null, LISTS_FROM) },
-      blocks => documents.markdown(blocks),
+      written.texts,
     )
     const run = await runs.start(accountId, {
       sessionId: session, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt,
@@ -127,6 +171,7 @@ export function createAttempts({ requireAccount, platform, records, files, docum
     }, { tx })
     const attempt: WorkAttempt = {
       id: attemptId(id, n), order: id, project: order.project, n, session, title, outOfScope, criteria, pins, target, repository, checks: checks.map(({ name, command }) => ({ name, command })), feedback, answers,
+      ...(unmerged.length && { startedBefore: unmerged.map(one => one.id) }),
       builtOn: earlier && { attempt: earlier.attempt, how: from ? 'commit' : 'summary' }, review: null, startedAt: run.createdAt, ...outcomeOf(run),
     }
     if (bytesOf(attempt) > MAX_INPUT_BYTES) throw tooLong(order.key, { criteria: bytesOf(criteria), feedback: bytesOf(feedback) })
@@ -134,6 +179,12 @@ export function createAttempts({ requireAccount, platform, records, files, docum
     await orders.record(tx, accountId, { attempt })
     return attempt
   }
+
+  return { prepare, start }
+}
+
+export function createAttempts({ requireAccount, platform, records, runs, store, orders, attempts, starts }: Factory): Lane {
+  const joined = createJoined()
 
   const follow = async (tx: Tx, accountId: AccountId, order: string, n: number): Promise<RunView | null> => {
     const { canceledAt } = await orders.lock(tx, accountId, order)
@@ -159,8 +210,17 @@ export function createAttempts({ requireAccount, platform, records, files, docum
         const accountId = await requireAccount(c)
         const id = idIn(c)
         const input = startBody.parse(await c.req.json())
-        const logs = await earlierLogs(accountId, id)
-        return c.json({ attempt: await store.once(accountId, `attempt:${id}:${input.requestId}`, tx => start(tx, accountId, id, input, logs)) })
+        const key = `attempt:${id}:${input.requestId}`
+        const begin = async () => {
+          const prepared = await starts.prepare(accountId, id, input)
+          return store.once(accountId, key, tx => starts.start(tx, accountId, id, input, prepared))
+        }
+        return c.json({
+          attempt: await joined(accountId, key, () => begin().catch((error: unknown) => {
+            if (error instanceof HttpError && error.code === CHANGED) return begin()
+            throw error
+          })),
+        })
       })
       app.get('/factory/attempts/:id', async c => {
         const accountId = await requireAccount(c)

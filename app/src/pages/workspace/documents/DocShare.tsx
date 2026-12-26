@@ -1,10 +1,12 @@
 import { useState, type ComponentProps } from 'react'
-import type { Doc, DocAccess, Person } from '../../../../../shared/index.ts'
+import type { DocAccess, Person } from '../../../../../shared/index.ts'
 import { Avatar, Button, Dialog, Icon, Input, Popover, WorkspaceAvatar, copyWithToast, openDialog, toast } from '../../../design-system/index.ts'
-import { patch, useStore } from '../../../lib/store.ts'
+import { useStore } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
+import { accessOf } from '../../../lib/access/access.ts'
 import { PickButton } from '../kit/pick.tsx'
 import { docUrl, documentPlace, moveItems } from './DocumentActions.tsx'
+import { added, shareDocument, withRole } from './documentAccess.ts'
 import { documentRole, documentTeam } from './documentState.ts'
 import './DocShare.css'
 
@@ -18,7 +20,6 @@ type PopoverProps = { id: string; anchor: ComponentProps<typeof Popover>['anchor
 
 type DialogProps = { id: string; onClose: () => void }
 
-export const accessOf = (d: Pick<Doc, 'access' | 'owner'>, me: string): DocAccess[] => d.access || [{ person: d.owner, role: 'Owner' }, ...(d.owner !== me ? [{ person: me, role: 'Can edit' }] satisfies DocAccess[] : [])]
 const short = (role: string) => role === 'Can view' ? 'View' : role === 'Can edit' ? 'Edit' : role
 
 function ShareBody({ id }: BodyProps) {
@@ -32,7 +33,6 @@ function ShareBody({ id }: BodyProps) {
   const [active, setActive] = useState(0)
   if (!doc) return null
   const access = accessOf(doc, me)
-  const setAccess = (next: DocAccess[]) => patch('documents', id, { access: next, draft: false })
   const has = (p: Person) => access.some(a => a.person === p.id)
   const query = q.trim().toLowerCase()
   const matches = query ? people.filter(p => !has(p) && (p.name.toLowerCase().includes(query) || p.email?.toLowerCase().includes(query))) : []
@@ -40,21 +40,21 @@ function ShareBody({ id }: BodyProps) {
   const options: Option[] = [...matches.map(p => ({ person: p })), ...(asEmail ? [{ email: q.trim() }] : [])]
   const add = (o: Option | undefined) => {
     if (!o) return
-    setAccess([...access, o.person ? { person: o.person.id, role: 'Can edit' } : { email: o.email, role: 'Can view' }])
+    if (!shareDocument(id, list => added(list, o.person ? { person: o.person.id, role: 'Can edit' } : { email: o.email, role: 'Can view' }))) return
     toast(`Shared with ${o.person ? o.person.name : o.email}`)
     setQ('')
     setActive(0)
   }
   const roleItems = (a: DocAccess): MenuItem[] => [
-    { id: 'edit', label: 'Can edit', checked: a.role === 'Can edit', onSelect: () => setAccess(access.map(x => (x === a ? { ...x, role: 'Can edit' } : x))) },
-    { id: 'view', label: 'Can view', checked: a.role === 'Can view', onSelect: () => setAccess(access.map(x => (x === a ? { ...x, role: 'Can view' } : x))) },
+    { id: 'edit', label: 'Can edit', checked: a.role === 'Can edit', onSelect: () => shareDocument(id, list => withRole(list, a, 'Can edit')) },
+    { id: 'view', label: 'Can view', checked: a.role === 'Can view', onSelect: () => shareDocument(id, list => withRole(list, a, 'Can view')) },
     { separator: true },
-    { id: 'rm', label: 'Remove access', onSelect: () => setAccess(access.filter(x => x !== a)) },
+    { id: 'rm', label: 'Remove access', onSelect: () => shareDocument(id, list => withRole(list, a, null)) },
   ]
   const general = documentRole(doc, '\u0000') || 'No access'
   const team = teams.find(t => t.id === documentTeam(doc, projects))
   const everyone = doc.visibility !== 'Workspace' && team && !doc.access ? team.name : workspace.name
-  const setGeneral = (restricted: boolean) => patch('documents', id, { visibility: restricted ? 'Restricted' : 'Workspace', access, draft: false })
+  const setGeneral = (restricted: boolean) => shareDocument(id, list => list, { visibility: restricted ? 'Restricted' : 'Workspace' })
   const place = documentPlace(doc, { projects, teams, workspace })
   const shareable = available('members')
   return (

@@ -12,6 +12,7 @@ import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
 import { createHubs } from './hubs.ts'
+import { createHubUses } from './hub-uses.ts'
 import { createHubUsage } from './hub-usage.ts'
 import { isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { createLeft } from './left.ts'
@@ -20,6 +21,7 @@ import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
 import { modelName } from './model-name.ts'
 import { createNetworks } from './network.ts'
 import { neverOn, type ChangeHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
+import { withMinimum } from './minimum.ts'
 import { pollBody, text, type Report } from './poll.ts'
 import { accountsKey } from './sources.ts'
 import { CHECK, createStore, isToken, LOOK, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
@@ -65,7 +67,7 @@ export type PollRequest = {
 type PollHandler = (poll: PollRequest) => Promise<RunnerCommand[]>
 
 export type MachinesHandle = {
-  requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId }>
+  requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId; os: string }>
   onPoll(handler: PollHandler): void
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
   get(accountId: AccountId, machineId: MachineId, q?: Queryable): Promise<Computer | null>
@@ -130,6 +132,7 @@ export const machines: Module<MachinesHandle> = {
     records.policy('agentAccounts', { owner: 'machines', serverOwned: true })
     records.policy('hubs', { owner: 'machines', serverOwned: true })
     records.policy('aiSources', { owner: 'machines', serverOwned: true })
+    records.policy('hubUses', { owner: 'machines', serverOwned: true })
     const mirror = createMirror(platform, records)
     const changeHandlers: ChangeHandler[] = []
     const replacedHandlers: NonNullable<Part['replaced']>[] = []
@@ -147,9 +150,9 @@ export const machines: Module<MachinesHandle> = {
     const ownSources = createOwnSources(context)
     const permits = createGrants(context, signIns.now)
     const hubs = createHubs(context)
-    const hubPlaces = createHubPlaces(hubs.open)
+    const hubPlaces = createHubPlaces(hubs.open, platform.clock)
     const addressing = createAddressing(context, ownSources.inUse)
-    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), signIns.part, ownSources.part, createLeft(context), permits.part, createNetworks(context, hubs.open, ownSources.inUse), addressing.part]
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), createHubUses(context, hubs), signIns.part, ownSources.part, createLeft(context), permits.part, createNetworks(context, hubs.open, ownSources.inUse), addressing.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await ownSources.sweep())
     const store = createStore(
       platform,
@@ -235,12 +238,13 @@ export const machines: Module<MachinesHandle> = {
       }
       const machine = await store.byToken(token)
       if (!machine) throw unauthorized()
-      return { machineId: machine.machineId, accountId: machine.accountId }
+      return { machineId: machine.machineId, accountId: machine.accountId, os: machine.os }
     }
 
     async function poll(c: Context<Env>) {
-      const { machineId, accountId } = await requireMachine(c)
-      const body = pollBody(platform.config.loopbackProxies).parse(await c.req.json())
+      const { machineId, accountId, os } = await requireMachine(c)
+      const told = pollBody(platform.config.loopbackProxies).parse(await c.req.json())
+      const body = { ...told, agents: told.agents.map(agent => withMinimum(agent, os)) }
       await listen()
       const hub = hubs.hold(machineId, accountId, body)
       const alive = await store.heartbeat(machineId, body).catch(error => {

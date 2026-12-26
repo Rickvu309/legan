@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { devNull, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { buildArgs, localAgent } from '../agents.mjs'
@@ -61,7 +61,7 @@ ${lentCodex()}fs.writeFileSync(${JSON.stringify(said)}, JSON.stringify(process.a
   const started = () => {
     const args = JSON.parse(readFileSync(said, 'utf8'))
     rmSync(said)
-    const own = /^(?:default_permissions|permissions\.\w+\.filesystem|shell_environment_policy\.|developer_instructions)/
+    const own = /^(?:default_permissions|permissions\.\w+\.filesystem|shell_environment_policy\.(?:inherit|include_only)|developer_instructions)/
     const limits = args.filter((arg, at) => ![own, ofLent].some(one => one.test(arg === '-c' ? args[at + 1] : arg)))
     return { only: args.filter(arg => ofLent.test(arg)), limits: limits.map(arg => arg.replace(/^permissions\.\w+\./, 'permissions.')).sort() }
   }
@@ -74,7 +74,7 @@ ${lentCodex()}fs.writeFileSync(${JSON.stringify(said)}, JSON.stringify(process.a
   const { only, limits } = started()
   assert.deepEqual(only.sort(), ['agents.enabled=false', 'features.multi_agent=false', 'skills.config=[]'])
   assert.deepEqual(limits, local)
-  for (const wanted of ['web_search="disabled"', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]', 'skills.include_instructions=false', `projects={${JSON.stringify(work)}={"trust_level"="untrusted"}}`]) assert.ok(local.includes(wanted), wanted)
+  for (const wanted of ['web_search="disabled"', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]', 'skills.include_instructions=false', `shell_environment_policy.set.GIT_CONFIG_GLOBAL=${JSON.stringify(devNull)}`, `projects={${JSON.stringify(work)}={"trust_level"="untrusted"}}`]) assert.ok(local.includes(wanted), wanted)
 })
 
 test('every folder that the sandbox or Codex opens by itself counts as one that builds can read', LINUX, () => {

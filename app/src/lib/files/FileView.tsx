@@ -3,7 +3,8 @@ import type { ComponentProps, ReactNode } from 'react'
 import { Button, ContextMenu, Dialog, Icon, ResourceLink, openDialog, registerIcons } from '../../design-system/index.ts'
 import { available } from '../available.ts'
 import { api } from '../remote/index.ts'
-import { KINDS, fileNote, fileSubtitle, formatSize, kindOf, previewText } from './files.ts'
+import { KINDS, fileNote, fileSubtitle, formatSize, kindOf } from './files.ts'
+import { previewText } from './preview.ts'
 
 type FileKind = NonNullable<ReturnType<typeof kindOf>>
 
@@ -63,13 +64,12 @@ export function downloadFile({ fileId, name }: { fileId?: FileId; name: string }
   link.remove()
 }
 
-function useFileText(fileId: FileId, localLines: string[] | undefined, text: string | undefined): TextRead {
-  const stored = !!fileHref(fileId)
+function useStoredText(fileId: FileId): TextRead | null {
   const [read, setRead] = useState<TextRead | null>(null)
   useEffect(() => {
-    if (!stored) return undefined
+    if (!fileId) return undefined
     const controller = new AbortController()
-    api().files.text(fileId!, { signal: controller.signal }).then(
+    api().files.text(fileId, { signal: controller.signal }).then(
       answer => {
         const t = answer as { status: string; lines?: { text: string }[]; truncated?: boolean }
         setRead({ status: t.status, lines: (t.lines || []).map(l => l.text), truncated: !!t.truncated })
@@ -77,7 +77,13 @@ function useFileText(fileId: FileId, localLines: string[] | undefined, text: str
       (error: unknown) => (error as Error | null)?.name !== 'AbortError' && setRead({ status: 'error', lines: [] }),
     )
     return () => controller.abort()
-  }, [stored, fileId])
+  }, [fileId])
+  return read
+}
+
+function useFileText(fileId: FileId, localLines: string[] | undefined, text: string | undefined): TextRead {
+  const stored = !!fileHref(fileId)
+  const read = useStoredText(stored ? fileId : null)
   if (!stored) return { status: text === 'failed' || text === 'unsupported' ? text : 'ok', lines: localLines || [] }
   return read ?? { status: 'loading', lines: [] }
 }
@@ -112,7 +118,15 @@ export function FilePreview({ fileId, name, size, kind = kindOf(name), text, not
 
 export const openFilePreview = (props: Omit<FilePreviewProps, 'onClose'>) => openDialog(close => <FilePreview {...props} onClose={close} />)
 
-export function FileRow({ file, used = false, onOpen, onRemove, items = [], removeLabel = 'Delete file', variant = 'pill', className = '' }: FileRowProps) {
+function useCurrent(file: ShownFile): ShownFile {
+  const isWaiting = file.text === 'waiting'
+  const read = useStoredText(isWaiting ? file.fileId : null)
+  if (!isWaiting || !read || read.status === 'error') return file
+  return { ...file, text: read.status, lineCount: read.lines.length, truncated: read.truncated }
+}
+
+export function FileRow({ file: given, used = false, onOpen, onRemove, items = [], removeLabel = 'Delete file', variant = 'pill', className = '' }: FileRowProps) {
+  const file = useCurrent(given)
   const note = fileNote(file)
   const size = formatSize(file.size)
   const subtitle = note ? <>{size}{size && <span className="file-row-sep">, </span>}<span className={`reslink-dot is-${note.tone}`} aria-hidden="true" />{note.text}</> : fileSubtitle(file, { used })

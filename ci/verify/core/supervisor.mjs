@@ -10,12 +10,17 @@ import { adoptSlot, stoppedBy, stopWhenIdle } from '../../../app/scripts/heavy-s
 import { cleanEnv } from '../../acceptance/clean-env.mjs'
 import { agentCalls, mailbox, SECRETS } from '../../acceptance/local.mjs'
 import { changeRemote, CHECKS, makeBench, pullRequests } from '../factory/bench.mjs'
+import { logsWith, standInModel } from '../factory/hub.mjs'
 import { setMode, TOOLS } from '../factory/state.mjs'
+import { legan } from '../../../runner/home.mjs'
+import { hubStore } from '../../../runner/hub-store.mjs'
+import { readTotals } from '../../../runner/hub-usage.mjs'
 import { startLegan } from './legan.mjs'
 import { assetsFrom, buildFailure } from './site.mjs'
 import { head, repo, scratchDir, scratchRoot, statePath, evidenceDir, touch } from './runs.mjs'
 import { proof } from './stack-control.mjs'
 import { prepareSource } from './source.mjs'
+import { botMessageWith, inChat, telegramWords } from './telegram-words.mjs'
 import { stackStory } from './stack-story.mjs'
 
 const [run, optionsJson] = process.argv.slice(2)
@@ -57,6 +62,7 @@ async function buildSite() {
     }
     if (!existsSync(join(code, 'site/dist/assets/app/index.html'))) throw new Error('site/dist has no app build; launch without --no-build')
     cpSync(join(code, 'site/dist'), dist, { recursive: true })
+    if (options.openPages) cpSync(join(code, 'site/dist-open'), dist, { recursive: true })
   })
   return dist
 }
@@ -109,6 +115,7 @@ async function main() {
   const stops = []
   const runners = []
   const seconds = []
+  let stopHub = () => {}
   let stopping = false
   const stopAll = async signal => {
     if (stopping) return
@@ -116,6 +123,7 @@ async function main() {
     const by = signal === 'SIGTERM' && stoppedBy()
     say(`stopping on ${signal}${by ? `: ${by}` : ''}`)
     for (const child of [...runners, ...seconds]) if (alive(child)) child.kill('SIGTERM')
+    stopHub()
     for (const call of agentCalls(join(work, 'agent-calls.jsonl'))) {
       try {
         process.kill(call.pid, 'SIGKILL')
@@ -139,7 +147,7 @@ async function main() {
   const dist = await buildSite()
   const source = options.ref ? { root: code, worker: (await import(pathToFileURL(join(code, 'site/worker/index.js')).href)).default } : {}
   const listed = { builder: newAccountIds(), bot: newAccountIds() }
-  const { pg, telegram, site, server } = await startLegan({ ...source, builders: listed.builder.join(','), bots: listed.bot.join(','), work, stops, assets: assetsFrom(dist), sitePort: options.port, twoAddresses: options.twoAddresses, say })
+  const { pg, telegram, site, server } = await startLegan({ ...source, builders: listed.builder.join(','), bots: listed.bot.join(','), work, stops, assets: assetsFrom(dist), sitePort: options.port, twoAddresses: options.twoAddresses, switches: options.switches, say })
   const mail = mailbox(server.mailLog)
   const bench = makeBench(join(work, 'bench'))
   const computer = bench.computers.build
@@ -149,12 +157,14 @@ async function main() {
   let updateId = 880_000
 
   let second = null
-  const runnerCli = (args, logName, { env = { ...computer.env, LEGAN_HOME: join(work, 'runner-home'), ACCEPTANCE_AGENT_CALLS: calls }, into = runners } = {}) => {
+  let model = null
+  const runnerCli = (args, logName, { env = { ...computer.env, LEGAN_HOME: join(work, 'runner-home'), ACCEPTANCE_AGENT_CALLS: calls }, into = runners, input = null, at = computer } = {}) => {
     const log = createWriteStream(join(work, logName), { flags: 'a' })
     const child = spawn(process.execPath, [join(code, 'runner/cli.mjs'), ...args], {
-      env: { ...cleanEnv(process.env, { real: !!options.claude }), ...env, ACCEPTANCE_REAL_CLAUDE: options.claude ?? '', ACCEPTANCE_REAL_MODEL: options.claude ? options.model ?? 'haiku' : '' },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...cleanEnv(process.env, { real: !!options.claude }), ...(options.claude ? {} : { HOME: at.home, CLAUDE_CONFIG_DIR: join(at.home, '.claude') }), ...env, ACCEPTANCE_REAL_CLAUDE: options.claude ?? '', ACCEPTANCE_REAL_MODEL: options.claude ? options.model ?? 'haiku' : '' },
+      stdio: [input === null ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     })
+    if (input !== null) child.stdin.end(input)
     child.stdout.pipe(log, { end: false })
     child.stderr.pipe(log, { end: false })
     into.push(child)
@@ -266,10 +276,10 @@ async function main() {
     },
     'POST /second': async ({ action, code, name }) => {
       const into = seconds
-      const options = { env: bench.computers.account.env, into }
-      const run = async args => {
+      const options = { env: bench.computers.account.env, into, at: bench.computers.account }
+      const run = async (args, input = null) => {
         const said = []
-        const child = runnerCli(args, 'second.log', options)
+        const child = runnerCli(args, 'second.log', { ...options, input })
         child.stdout.on('data', chunk => said.push(chunk))
         const [exit] = await once(child, 'close')
         return exit === 0 ? { said: said.join('').trim() } : { error: `legan ${args[0]} on the second computer exited ${exit}: ${said.join('')}` }
@@ -287,6 +297,25 @@ async function main() {
       }
       if (!second) return { error: 'no second computer was connected yet; connect-second-computer first' }
       if (action === 'proxy-on' || action === 'proxy-off') return run(['proxy', action.slice(6)])
+      if (action === 'hub-on') {
+        const on = await run(['hub', 'on'])
+        const store = hubStore(legan(bench.computers.account.env.LEGAN_HOME))
+        if (on.error || store.accounts().length) return on
+        if (!model) {
+          model = await standInModel(`made-up-${randomBytes(18).toString('hex')}`)
+          stops.push(() => model.close())
+        }
+        stopHub = () => {
+          for (const running of [store.loop(), store.live()]) {
+            try {
+              process.kill(running.pid, 'SIGTERM')
+            } catch {}
+          }
+        }
+        const added = await run(['hub', 'add', 'key'], `Stand-in provider\n1\n${model.address}\n\n${model.key}\n`)
+        return added.error ? added : on
+      }
+      if (action === 'hub-off') return run(['hub', 'off'])
       if (action === 'sign-in') return run(['account', 'login', 'claude'])
       if (action === 'start') {
         if (!alive(second)) second = runnerCli(['start'], 'second.log', options)
@@ -299,9 +328,15 @@ async function main() {
       return { stopped: true }
     },
     'GET /agents-ran': async () => {
-      const count = file => agentCalls(file).filter(call => call.work).length
-      return { here: count(calls), there: count(bench.computers.account.calls) }
+      const count = (file, counts) => agentCalls(file).filter(counts).length
+      const both = counts => ({ here: count(calls, counts), there: count(bench.computers.account.calls, counts) })
+      return { ...both(call => call.work), jobs: both(call => call.marker && !call.ended) }
     },
+    'GET /hub': async () => {
+      const totals = await readTotals(legan(bench.computers.account.env.LEGAN_HOME))
+      return { asked: model?.asked() ?? 0, saved: Object.values(totals?.days ?? {}).flat().reduce((sum, { requests }) => sum + requests, 0) }
+    },
+    'GET /hub-key': async () => (model ? { key: model.key, withKey: model.withKey(), logs: logsWith(work, model.key) } : { error: 'the hub has no key yet; second-computer hub-on first' }),
     'GET /pull-requests': async () => pullRequests(computer.home),
     'POST /stand-in': async ({ tool, mode, second: there }) => {
       setMode(there ? bench.computers.account.home : computer.home, tool, mode)
@@ -315,19 +350,23 @@ async function main() {
       return exit === 0 ? { key: bench.key } : { error: `legan repo ${action} exited ${exit}: ${said.join('')}` }
     },
     'POST /remote': async ({ action, branch }) => ({ action, head: changeRemote(bench.dir, action, branch) }),
-    'GET /telegram': async () => ({ bot: SECRETS.botName, user: bot.user, sent: telegram.calls.filter(c => c.method.startsWith('send')).map(c => ({ at: new Date(c.at).toISOString(), method: c.method, chat: c.body.chat_id, text: String(c.body.text ?? c.body.caption ?? c.body.filename ?? '').slice(0, 200) })) }),
+    'GET /telegram': async () => ({ bot: SECRETS.botName, user: bot.user, sent: inChat(telegram.calls, bot.user).filter(c => c.method.startsWith('send')).map(c => ({ at: new Date(c.at).toISOString(), method: c.method, chat: c.body.chat_id, text: telegramWords(c.body) })) }),
     'POST /telegram/link': async ({ words, after = 0 }) => {
-      const hit = telegram.calls.slice(after).filter(call => call.method === 'sendMessage' && leganLinks(call.body).length && String(call.body.text).includes(words)).at(-1)
+      const hit = inChat(telegram.calls.slice(after), bot.user).filter(call => call.method === 'sendMessage' && leganLinks(call.body).length && String(call.body.text).includes(words)).at(-1)
       return hit ? { subject: String(hit.body.text).slice(0, 60), links: leganLinks(hit.body), seen: telegram.calls.length } : { waiting: true }
     },
     'POST /telegram/token': async () => {
       bot = newBot()
       return { token: bot.token }
     },
-    'POST /telegram/say': async ({ text }) => {
+    'POST /telegram/say': async ({ text, replyTo = null }) => {
       const hook = telegram.webhooks.get(bot.token)
       if (!hook) return { error: 'no bot is connected yet; connect it in Settings first' }
-      const update = { update_id: ++updateId, message: { message_id: updateId, date: Math.floor(Date.now() / 1000), from: { id: bot.user, is_bot: false, first_name: 'Verify', username: 'verify_owner' }, chat: { id: bot.user, type: 'private' }, text } }
+      const replied = replyTo === null ? null : botMessageWith(inChat(telegram.calls, bot.user), replyTo)
+      if (replyTo !== null && !replied) return { waiting: true }
+      const heardAt = inChat(telegram.calls, bot.user).findLast(call => call.method.startsWith('send'))?.at
+      if (heardAt) await sleep(Math.max(0, new Date(heardAt).getTime() + 1200 - Date.now()))
+      const update = { update_id: ++updateId, message: { message_id: updateId, date: Math.floor(Date.now() / 1000), from: { id: bot.user, is_bot: false, first_name: 'Verify', username: 'verify_owner' }, chat: { id: bot.user, type: 'private' }, text, ...(replied && { reply_to_message: { message_id: replied.result.message_id, from: { id: Number(bot.token.split(':')[0]), is_bot: true, first_name: 'Acceptance' } } }) } }
       const res = await fetch(`${server.url}${new URL(hook.url).pathname}`, { method: 'POST', headers: { 'x-legan-edge': SECRETS.edge, 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': hook.secret }, body: JSON.stringify(update) })
       return { status: res.status, body: await res.json().catch(() => null) }
     },

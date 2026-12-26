@@ -1,3 +1,4 @@
+import { firstPart } from './cut.mjs'
 import { redact } from './redact.mjs'
 
 const OPENING = /^[ \t>*-]*`{3,}[ \t]*legan(?![\w-]).*$/gim
@@ -58,7 +59,7 @@ function reader(secrets) {
   const plain = value => typeof value === 'string' ? redact(value, secrets).replace(UNSEEN, ' ').trim().toWellFormed() : ''
   const words = value => {
     const text = plain(value)
-    return text.length <= MAX_TEXT ? text : `${text.slice(0, MAX_TEXT - 1).toWellFormed().replace(/\uFFFD$/, '')}…`
+    return text.length <= MAX_TEXT ? text : `${firstPart(text, MAX_TEXT - 1)}…`
   }
   const place = value => {
     const text = plain(value).replace(/^(?:\.\/)+/, '')

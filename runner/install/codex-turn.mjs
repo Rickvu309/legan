@@ -1,10 +1,31 @@
 const textOf = output => typeof output === 'string' ? output : (output ?? []).map(({ text = '' }) => text).join('')
 
+function partOf(output) {
+  const [, head, said] = /^((?:[^\n]*\n)*?)Output:(?:\n([^]*))?$/.exec(textOf(output)) ?? [null, '', textOf(output)]
+  return { head: head || '', said: said ?? '', open: /^Process running with session ID (\d+)$/m.exec(head)?.[1], code: /^Process exited with code (-?\d+)$/m.exec(head)?.[1] }
+}
+
+export function codexAnswers(input = [], limit = 12) {
+  const answers = new Map()
+  let last = null
+  for (const { type, call_id, output } of input) {
+    if (!type.endsWith('_call_output')) continue
+    const [id, again] = call_id.split('-again-')
+    const { said, open, code } = partOf(output)
+    last = { id, said: (again ? answers.get(id)?.said ?? '' : '') + said, again: Number(again ?? 0), open, code }
+    answers.set(id, last)
+  }
+  const id = last?.open && last.again < limit ? `${last.id}-again-${last.again + 1}` : null
+  return { answers, more: id && { type: 'function_call', id: `fc_${id}`, call_id: id, name: 'write_stdin', arguments: JSON.stringify({ session_id: Number(last.open), chars: '' }) } }
+}
+
+export function endOf({ said, again, open, code }, hidden = {}) {
+  const words = Object.entries(hidden).reduce((text, [what, name]) => text.replaceAll(what, name), said).replace(/\s+/g, ' ').trim().slice(-100)
+  return [open ? 'still running' : code && `code ${code}`, again && `asked again ${again} times`, `its end: ${words || 'nothing'}`].filter(Boolean).join(', ')
+}
+
 export function codexTurn(input = [], shell) {
-  const parts = input.filter(({ type }) => type === 'function_call_output').map(({ output }) => {
-    const [, head, said] = /^((?:[^\n]*\n)*?)Output:(?:\n([^]*))?$/.exec(textOf(output)) ?? [null, '', textOf(output)]
-    return { head: head || '', said: said ?? '', open: /^Process running with session ID (\d+)$/m.exec(head)?.[1] }
-  })
+  const parts = input.filter(({ type }) => type === 'function_call_output').map(({ output }) => partOf(output))
   const open = parts.at(-1)?.open
   const call = (name, words) => ({ type: 'function_call', id: `f${parts.length + 1}`, call_id: `c${parts.length + 1}`, name, arguments: JSON.stringify(words) })
   return {
@@ -56,6 +77,8 @@ export function builtSaid({ status, error, stderr }) {
   const lines = [...(stderr ?? '').matchAll(/:(\d+):\d+: (?:fatal )?error:/g)].map(([, line]) => line)
   return `code ${error?.code ?? status}, ${lines.length} errors${lines.length ? `, the first on line ${lines[0]}` : ''}`
 }
+
+export const faultLines = names => names.map(name => `  failed | ${name.replace(/\s+/g, ' ').trim().slice(0, 240)}`)
 
 export const keyLooks = found => found.map((one, at) => [one === false, `a command cannot open account key file ${at + 1}`])
 

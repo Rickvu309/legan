@@ -11,7 +11,7 @@ import { NOUN, withOpen, type OpenRecord, type Place, type Suggestions } from '.
 export type ToolDesk = {
   change<T>(make: (tx: Tx, place: Place) => Promise<T>): Promise<T>
   suggestions: Suggestions
-  documents: Pick<DocumentsHandle, 'markdown' | 'blocks'>
+  documents: { markdown(body: Block[]): Promise<string>; blocks(text: string, previous: Block[]): ReturnType<DocumentsHandle['blocks']> }
   find(tx: Tx, words: string, kind: FactoryRecordKind | null): Promise<string>
   byKey(tx: Tx, key: string): Promise<OpenRecord | null>
   show(tx: Tx, record: OpenRecord): Promise<() => Promise<string>>

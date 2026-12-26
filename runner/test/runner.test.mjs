@@ -6,6 +6,7 @@ import { createApi } from '../api.mjs'
 import { withModels } from '../agents.mjs'
 import { closeCodex, openCodex } from '../codex-app.mjs'
 import { repo } from '../repos.mjs'
+import { plainly } from './builder.mjs'
 import { calls, fakeAgent, fakeOldClaude, saying } from './fake-agents.mjs'
 import { repository } from './git-fixture.mjs'
 import { alive, eventually, gated, hasPid, pidIn, setup, sleep, types, WIDE, withEnv } from './harness.mjs'
@@ -64,7 +65,9 @@ test('a file Claude Code is still writing shows up as a step while the agent wor
 })
 
 test('a server that does not say it takes live pieces never gets one, and the run ends done', async t => {
-  const { backend, start } = await setup(t)
+  const { backend, home, start } = await setup(t)
+  const reads = t.mock.method(home, 'readConfig')
+  const places = t.mock.method(home.unsent, 'place')
   start()
   const run = backend.queueRun({ prompt: '[streamed] write the report', folder: 'stream-old' })
   await backend.settled(run.id)
@@ -73,6 +76,8 @@ test('a server that does not say it takes live pieces never gets one, and the ru
   const live = backend.queueRun({ prompt: '[streamed] write the report', folder: 'stream-new', streams: ['textDelta', 'writeDelta'] })
   await backend.settled(live.id)
   assert.deepEqual(types(backend.events(live.id)), ['started', 'step', 'writeDelta', 'stepDone', 'textDelta', 'text', 'done'])
+  assert.equal(reads.mock.callCount(), 0)
+  assert.equal(places.mock.callCount(), 0)
 })
 
 test('a Codex run stays in its folder, has its own place for temporary files and names the model it was given', async t => {
@@ -295,7 +300,7 @@ test('when it is time for the next look before one has ended, that look still en
 
 for (const fault of ['LEGAN_FAKE_NO_SANDBOX', 'LEGAN_FAKE_OPEN_SANDBOX']) test(`a Codex that can’t be held inside its folder is reported as not usable, and the runner never starts it (${fault})`, async t => {
   fakeEnv(t, fault, '1')
-  const { backend, start, dir } = await setup(t)
+  const { backend, start, dir } = await setup(t, { sandbox: { ...plainly, problem: async () => 'Builds need another tool.' } })
   start()
   await backend.until(() => [...backend.machines.values()][0].agents?.length, WIDE, 'the agents')
   const codex = [...backend.machines.values()][0].agents.find(a => a.id === 'codex')
@@ -305,6 +310,17 @@ for (const fault of ['LEGAN_FAKE_NO_SANDBOX', 'LEGAN_FAKE_OPEN_SANDBOX']) test(`
   await backend.settled(run.id)
   assert.equal(backend.events(run.id).at(-1).type, 'failed')
   assert.match(backend.events(run.id).at(-1).error, /safety sandbox can't start on this computer, so Legan won't run it here\. Update Codex there, or use Claude Code\.$/)
+  assert.deepEqual(calls(dir, 'codex'), [])
+})
+
+test('a computer that lets no sandbox start says so, and names what helps there', async t => {
+  withEnv(t, { LEGAN_FAKE_NO_SANDBOX: '1' })
+  const { backend, start, dir } = await setup(t, { sandbox: { ...plainly, codexProblem: async () => 'This computer stops it. See the repair.' } })
+  start()
+  await backend.until(() => [...backend.machines.values()][0].agents?.length, WIDE, 'the agents')
+  const run = backend.queueRun({ agent: 'codex', prompt: 'Gia hạn', folder: 'issue-stopped' })
+  await backend.settled(run.id)
+  assert.equal(backend.events(run.id).at(-1).error, "Codex's safety sandbox can't start on this computer, so Legan won't run it here. This computer stops it. See the repair. Until then, use Claude Code.")
   assert.deepEqual(calls(dir, 'codex'), [])
 })
 

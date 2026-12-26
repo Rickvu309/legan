@@ -263,21 +263,56 @@ export const ComputerNoCommands: Story = {
     await expect(run.getByText('This computer can edit files but can’t run commands. Checks are reported as not run, and Codex can’t build here.')).toBeVisible()
     await expect(run.getByText('sudo apt install bubblewrap socat')).toBeVisible()
     await expect(run.getByText('Allow bubblewrap in AppArmor')).toBeVisible()
+    await expect(run.queryByText('Check again')).toBeNull()
   },
 }
 
+const CODEX_STOPPED: Computer['agents'] = [{ id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'sandbox' }]
 export const ComputerCodexSandbox: Story = {
-  ...shows({ os: 'Ubuntu 24.04', name: 'Build box', commands: true, agents: [{ id: 'codex', name: 'Codex', version: '0.99.0', model: null, problem: 'sandbox' }] }),
-  name: 'One computer, only Codex can’t start its sandbox',
+  ...shows({ os: 'Ubuntu 24.04', name: 'Build box', commands: true, agents: CODEX_STOPPED }),
+  name: 'One computer, commands run and only Codex can’t start its sandbox',
   play: async ({ canvasElement }) => {
     const run = await region(canvasElement, 'What it can run')
-    await expect(run.getAllByText('Install bubblewrap and socat')).toHaveLength(1)
-    await expect(run.getByText('Allow bubblewrap in AppArmor')).toBeVisible()
+    await expect(run.getByText(/^Commands already run in a safety sandbox there\./)).toHaveTextContent('run ~/.legan/bin/legan status on that computer.')
+    await expect(run.queryByText(/apparmor|bubblewrap|Check again/i)).toBeNull()
   },
 }
 
-const wrongFolder = (name: string, claude: string, codex: string | undefined, says: RegExp, times: number): Story => ({
-  ...shows({ os: 'Ubuntu 24.04', name: 'Build box', commands: true, agents: [{ ...STUDIO.agents[0]!, problem: claude }, { ...STUDIO.agents[1]!, ...(codex && { problem: codex }) }] }),
+export const ComputerCodexSandboxNoRepositories: Story = {
+  ...shows({ os: 'Ubuntu 24.04', name: 'Build box', commands: null, repos: [], agents: CODEX_STOPPED }),
+  name: 'One computer without repositories, only Codex can’t start its sandbox',
+  play: async ({ canvasElement }) => {
+    const run = await region(canvasElement, 'What it can run')
+    await expect(run.getAllByText('Install bubblewrap and Ubuntu’s rules')).toHaveLength(1)
+    await expect(run.getByText('Load Ubuntu’s rule for bubblewrap')).toBeVisible()
+    await expect(run.queryByText('Allow bubblewrap in AppArmor')).toBeNull()
+    await expect(run.queryByText('Check again')).toBeNull()
+  },
+}
+
+const DEBIAN = { os: 'Debian GNU/Linux 12 (bookworm)', name: 'Build box' }
+export const ComputerCodexSandboxDebian: Story = {
+  ...shows({ ...DEBIAN, commands: true, agents: CODEX_STOPPED }),
+  name: 'One computer with Debian, only Codex can’t start its sandbox',
+  play: async ({ canvasElement }) => {
+    const run = await region(canvasElement, 'What it can run')
+    await expect(run.getByText('sudo apt install bubblewrap')).toBeVisible()
+    await expect(run.queryByText(/Ubuntu|AppArmor/)).toBeNull()
+  },
+}
+
+export const ComputerNoCommandsDebian: Story = {
+  ...shows({ ...DEBIAN, commands: false }),
+  name: 'One computer with Debian, it can’t run commands',
+  play: async ({ canvasElement }) => {
+    const run = await region(canvasElement, 'What it can run')
+    await expect(run.getByText('sudo apt install bubblewrap socat')).toBeVisible()
+    await expect(run.queryByText(/Ubuntu|AppArmor/)).toBeNull()
+  },
+}
+
+const wrongFolder = (name: string, claude: string | undefined, codex: string | undefined, says: RegExp, times: number): Story => ({
+  ...shows({ os: 'Ubuntu 24.04', name: 'Build box', commands: true, agents: [{ ...STUDIO.agents[0]!, ...(claude && { problem: claude }) }, { ...STUDIO.agents[1]!, ...(codex && { problem: codex }) }] }),
   name,
   play: async ({ canvasElement }) => {
     const run = await region(canvasElement, 'What it can run')
@@ -287,6 +322,7 @@ const wrongFolder = (name: string, claude: string, codex: string | undefined, sa
 export const ComputerWrongOwnFolder: Story = wrongFolder('One computer, Claude Code uses a wrong folder', 'own_folder', undefined, /^CLAUDE_CONFIG_DIR on that computer is set to your home folder/, 1)
 export const ComputerWrongLeganFolder: Story = wrongFolder('One computer, Legan uses a wrong folder', 'legan_folder', 'legan_folder', /^LEGAN_HOME on that computer is set to your home folder/, 2)
 export const ComputerWrongSystemFolder: Story = wrongFolder('One computer, a folder setting names a system folder', 'system_folder', 'system_folder', /^A folder setting on that computer/, 2)
+export const ComputerWrongCodexFolder: Story = wrongFolder('One computer, Legan’s folder is where Codex always reads', undefined, 'codex_folder', /^Legan’s own folder on that computer is in a system folder .* run a fresh command from Add computer in the same terminal\. After that, remove the old computer here\.$/, 1)
 
 export const ComputerWindows: Story = {
   ...shows({ os: 'Windows 11', name: 'Front desk', repos: [], commands: false, proxy: null }),

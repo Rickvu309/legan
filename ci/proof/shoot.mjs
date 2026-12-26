@@ -66,7 +66,18 @@ async function settle(page) {
   await page.quiet(5000).catch(() => {})
 }
 
-async function capture(page, target, { storybook, demo }, file) {
+export function storyIds(dir) {
+  try {
+    const { v, entries } = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8'))
+    if (v !== 5 || !entries || typeof entries !== 'object' || Array.isArray(entries)) return null
+    const ids = Object.keys(entries)
+    if (ids.length && ids.every(id => entries[id]?.id === id)) return new Set(ids)
+  } catch {}
+  return null
+}
+
+export async function capture(page, target, { storybook, demo, ids }, file) {
+  if (target.story && ids && !ids.has(target.story)) throw new Error(`story ${target.story}: missing from the Storybook index`)
   let played = null
   await page.cdp.send('Emulation.setDeviceMetricsOverride', { width: target.width, height: HEIGHT, deviceScaleFactor: SCALE, mobile: false })
   await page.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: target.theme }] })
@@ -96,6 +107,7 @@ async function shootPages(targets, sides, out) {
       const server = await serve(built.storybook)
       servers.push(server)
       where[side].storybook = server.origin
+      where[side].ids = storyIds(built.storybook)
     }
   }
   const page = await openBrowser({ width: 1440, height: HEIGHT, scale: SCALE })

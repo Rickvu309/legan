@@ -6,6 +6,7 @@ import { useStore } from '../../../lib/store.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { SpecMark, StageMark, stageOf } from '../kit/marks.tsx'
 import { RefRow } from '../kit/RecordPage.tsx'
+import { useShortList } from '../kit/ShortList.tsx'
 import { setThemeStatus } from './actions.ts'
 import type { Chain, Step } from './progress.ts'
 
@@ -16,14 +17,17 @@ export function OrderRow({ order }: { order: WorkOrder }) {
 
 const MOST_ORDERS = 5
 
-export const ChainRows = ({ chain: { requirements, blueprints, orders } }: { chain: Chain }) => (
-  <>
-    {requirements.map(one => <RefRow key={one.id} kind="requirement" record={one} end="Requirement" />)}
-    {blueprints.map(one => <RefRow key={one.id} kind="blueprint" record={one} mark={<SpecMark state={one.approved ? 'approved' : 'draft'} />} end={one.approved ? 'Blueprint, approved' : 'Blueprint, not approved'} />)}
-    {orders.slice(0, MOST_ORDERS).map(one => <OrderRow key={one.id} order={one} />)}
-    {orders.length > MOST_ORDERS && <p className="fb-quiet">And {orders.length - MOST_ORDERS} more.</p>}
-  </>
-)
+export function ChainRows({ chain: { requirements, blueprints, orders } }: { chain: Chain }) {
+  const { shown, more } = useShortList(orders, { first: MOST_ORDERS })
+  return (
+    <>
+      {requirements.map(one => <RefRow key={one.id} kind="requirement" record={one} end="Requirement" />)}
+      {blueprints.map(one => <RefRow key={one.id} kind="blueprint" record={one} mark={<SpecMark state={one.approved ? 'approved' : 'draft'} />} end={one.approved ? 'Blueprint, approved' : 'Blueprint, not approved'} />)}
+      {shown.map(one => <OrderRow key={one.id} order={one} />)}
+      {more}
+    </>
+  )
+}
 
 type NextProps = { theme: FeedbackTheme; step: Step; onWrite: () => void }
 

@@ -64,15 +64,17 @@
     return `${text.length}.${a >>> 0}.${b >>> 0}`
   }
 
+  const isOwn = (saved, slice) => isData(saved) && Object.keys(saved).every(name => name === slice || name === 'over') && (saved[slice] === undefined || isData(saved[slice]))
+
   function draftsOf(account) {
-    const all = new Map(Object.entries(olderOf(account)).flatMap(([slice, drafts]) => (isData(drafts) ? Object.entries(drafts).map(([key, value]) => [ownKey(account, slice, key), { parts: ['drafts', slice, key], value }]) : [])))
+    const all = new Map(Object.entries(olderOf(account)).flatMap(([slice, drafts]) => (SLICES.includes(slice) && isData(drafts) ? Object.entries(drafts).map(([key, value]) => [ownKey(account, slice, key), { parts: ['drafts', slice, key], value }]) : [])))
     for (const name of Object.keys(localStorage)) for (const slice of SLICES) {
       const prefix = ownKey(account, slice, '')
       if (!name.startsWith(prefix)) continue
       const saved = parsed(name)
       const key = name.slice(prefix.length)
       const older = all.get(name)
-      if (!isData(saved) || (older && saved.over !== printOf(older.value))) continue
+      if (!isOwn(saved, slice) || (older && saved.over !== printOf(older.value))) continue
       const value = saved[slice]?.[key]
       if (value === undefined) all.delete(name)
       else all.set(name, { parts: ['drafts', slice, key], value })
@@ -104,23 +106,41 @@
   const EMPTY = /^(?:null|"\s*"|"\[\]")$/
   const changesIn = saved => (isData(saved) && saved.format === 1 && Array.isArray(saved.changes) ? saved.changes : null)
 
-  function unread(account) {
+  const STORES = ['one', 'changes', 'documents']
+
+  function unreadable(account) {
     const one = ownKey(account, '', '').slice(0, -1)
     const documents = `${PREFIX}documents.${account}`
-    return Object.keys(localStorage).filter(name => name.startsWith(PREFIX)).some(name => {
+    const part = (name, value, rest) => ({ place: placeOf(['unread', name, ...(rest === undefined ? [] : [rest])]), print: printOf(value) })
+    return Object.keys(localStorage).filter(name => name.startsWith(PREFIX)).flatMap(name => {
       const saved = parsed(name)
-      if (name === PREFIX + account) return !isData(saved) || Object.entries(saved).some(([slice, drafts]) => !SLICES.includes(slice) || !isData(drafts))
+      const whole = [part(name, localStorage.getItem(name))]
+      if (name === PREFIX + account) return isData(saved) ? Object.entries(saved).filter(([slice, drafts]) => !SLICES.includes(slice) || !isData(drafts)).map(([slice, drafts]) => part(name, drafts, slice)) : whole
       if (name.startsWith(one)) {
         const slice = SLICES.find(slice => name.startsWith(ownKey(account, slice, '')))
-        return !slice || !isData(saved) || Object.keys(saved).some(key => key !== slice && key !== 'over')
+        return !slice || !isOwn(saved, slice) ? whole : []
       }
-      if (name === documents || name.startsWith(`${documents}.`)) return !isData(saved)
-      if (name.startsWith(`${PREFIX}changes.${account}.`)) return changesIn(saved)?.every(change => typeof change?.id === 'string') !== true
-      return name.slice(PREFIX.length).split('.').includes(account)
+      if (name === documents || name.startsWith(`${documents}.`)) return isData(saved) ? [] : whole
+      if (name.startsWith(`${PREFIX}changes.${account}.`)) return changesIn(saved)?.filter(change => typeof change?.id !== 'string').map(change => part(name, change, printOf(change))) ?? whole
+      const [store, owner] = name.slice(PREFIX.length).split('.')
+      return owner === account && !STORES.includes(store) ? whole : []
     })
   }
 
-  const isLeft = account => unread(account) || listed(account, []).some(({ value }) => !EMPTY.test(value))
+  const isBeyond = account => Object.keys(localStorage).some(name => {
+    if (!name.startsWith(PREFIX) || name === PREFIX + account) return false
+    const parts = name.slice(PREFIX.length).split('.')
+    return !STORES.includes(parts[0]) && parts[1] !== account && parts.includes(account)
+  })
+
+  const tellUnread = account => {
+    const found = unreadable(account)
+    for (const { place, print } of found) handed.set(`${account}\n${place}`, print)
+    const beyond = isBeyond(account)
+    return found.length || beyond ? { unread: true, unreadable: found, beyond } : {}
+  }
+
+  const isLeft = account => unreadable(account).length > 0 || listed(account, []).some(({ value }) => !EMPTY.test(value))
 
   const heldBack = (account, open, wanted) => (open?.length === 0 || !wanted(['documents']) ? [] : [...new Set([
     ...documentsOf(account).map(({ parts }) => `held:document:${parts[1].split('\n')[0]}`),
@@ -131,13 +151,26 @@
 
   function drop(account, place) {
     const [store, a, b] = JSON.parse(place)
+    if (store === 'unread') {
+      const saved = parsed(a)
+      if (b === undefined) localStorage.removeItem(a)
+      else if (a === PREFIX + account) {
+        delete saved[b]
+        put(a, saved, Object.values(saved).every(drafts => isData(drafts) && !Object.keys(drafts).length))
+      } else {
+        const changes = saved.changes.filter(change => printOf(change) !== b)
+        put(a, { ...saved, changes }, !changes.length)
+      }
+      return
+    }
     if (store === 'drafts') {
       const saved = olderOf(account)
       if (saved[a]?.[b] !== undefined) {
         delete saved[a][b]
         put(PREFIX + account, saved, Object.values(saved).every(drafts => isData(drafts) && !Object.keys(drafts).length))
       }
-      localStorage.removeItem(ownKey(account, a, b))
+      const own = ownKey(account, a, b)
+      if (localStorage.getItem(own) !== null && isOwn(parsed(own), a)) localStorage.removeItem(own)
     } else if (store === 'documents') {
       const name = `${PREFIX}documents.${account}${b ? `.${b}` : ''}`
       const saved = parsed(name)
@@ -179,8 +212,10 @@
     return done
   }) : work())
 
+  const nowThere = account => new Map([...listed(account, []).map(({ place, value }) => [place, value]), ...unreadable(account).map(({ place, print }) => [place, print])])
+
   function remove(account, places) {
-    const now = new Map(listed(account, []).map(({ place, value }) => [place, value]))
+    const now = nowThere(account)
     const gone = places.filter(place => handed.has(`${account}\n${place}`) && handed.get(`${account}\n${place}`) === now.get(place))
     for (const place of gone) drop(account, place)
     for (const name of gone.length ? Object.keys(localStorage) : []) {
@@ -287,10 +322,10 @@
     async all({ account }) {
       const drafts = listed(account, [])
       for (const { place, value } of drafts) handed.set(`${account}\n${place}`, value)
-      return { drafts, ...(unread(account) && { unread: true }) }
+      return { drafts, ...tellUnread(account) }
     },
     async mark({ account, on, places = [] }) {
-      const unnamed = unread(account) || listed(account, []).some(({ place, value }) => !places.includes(place) || handed.get(`${account}\n${place}`) !== value)
+      const unnamed = [...nowThere(account)].some(([place, value]) => !places.includes(place) || handed.get(`${account}\n${place}`) !== value)
       if (on === true && !unnamed) localStorage.setItem(LEFT + account, String(Date.now()))
       else if (on !== true && (on === false || unnamed)) localStorage.removeItem(LEFT + account)
       return { left: localStorage.getItem(LEFT + account) === null && isLeft(account) }
@@ -313,7 +348,7 @@
       const wanted = belongsTo(app)
       const drafts = listed(account, open, wanted)
       for (const { place, value } of drafts) handed.set(`${account}\n${place}`, value)
-      return { drafts, held: heldBack(account, open, wanted), ...(unread(account) && { unread: true }) }
+      return { drafts, held: heldBack(account, open, wanted), ...tellUnread(account) }
     },
     async confirm({ account, places }) {
       const gone = await removeQuietly(account, places)
@@ -325,7 +360,7 @@
     async forget({ account, places }) {
       localStorage.removeItem(CHOICE + account)
       if (!APPS) localStorage.setItem(LEFT + account, '1')
-      const gone = await writing(() => remove(account, places ?? [...handed.keys()].filter(key => key.startsWith(`${account}\n`)).map(key => key.slice(account.length + 1))))
+      const gone = await writing(() => remove(account, places ?? [...handed.keys()].filter(key => key.startsWith(`${account}\n`)).map(key => key.slice(account.length + 1)).filter(place => JSON.parse(place)[0] !== 'unread')))
       if (!APP_LIVES_HERE || (await locksOf(account))?.length === 0) await forgetWorkspace().catch(() => {})
       return { gone, left: isLeft(account) }
     },

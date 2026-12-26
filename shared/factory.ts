@@ -110,6 +110,14 @@ export type OrderSource = { attempt: string; finding: number }
 
 export type KnownCases = { cases: string[]; how: 'included' | 'read' }
 
+export type LineReason =
+  | { kind: 'merge'; orders: string[] }
+  | { kind: 'not_merged'; order: string }
+  | { kind: 'reviews'; count: number }
+  | { kind: 'refused'; reason: string; text: string }
+
+export type WorkLine = { press: string; at: string; why: LineReason }
+
 export type WorkOrder = FactoryRecord & Planning & {
   outOfScope: string
   criteria: Criterion[]
@@ -125,6 +133,8 @@ export type WorkOrder = FactoryRecord & Planning & {
   latestDelivery: string | null
   from?: OrderSource | null
   tests?: KnownCases
+  line?: WorkLine | null
+  fits?: OrderFits | null
 }
 
 export type CheckStatus = 'passed' | 'failed' | 'timed_out' | 'not_run'
@@ -157,6 +167,28 @@ export type WorkSaid = { criteria: SaidCriterion[]; decisions: SaidDecision[]; d
 
 export type SaidByNumber = Omit<WorkSaid, 'criteria'> & { criteria: (Omit<SaidCriterion, 'id'> & { n: number })[] }
 
+export type FitsUnknown = 'not_fetched' | 'git_old' | 'too_slow' | 'history' | 'failed' | 'gone'
+
+export type WorkFits = { branch: string } & (
+  | { answer: 'yes'; commit: string; at: string }
+  | { answer: 'no'; commit: string; at: string; files: string[]; more?: number }
+  | { answer: 'unknown'; why: FitsUnknown; commit?: string; at?: string }
+)
+
+export type AskedResult = { order: string; key: string; attempt: number; commit: string; with?: string[] }
+
+export type PairFits = { answer: 'yes' } | { answer: 'no'; files: string[]; more?: number } | { answer: 'unknown'; why: FitsUnknown }
+
+export type ComparedPair = PairFits & { key: string; at: string }
+
+export type OtherFits = PairFits & { order: string; attempt: string; head: string; at: string }
+
+export type ComparedResult = AskedResult & { fits: WorkFits; others?: ComparedPair[] }
+
+export type FitsWait = 'runner_outdated' | 'machine_revoked' | 'too_many' | 'branch_moved' | 'not_fetched' | 'failed'
+
+export type OrderFits = { attempt: string; head: string; main: WorkFits | null; old?: { since: string; merged: string; why?: FitsWait }; others?: OtherFits[]; wait?: FitsWait }
+
 export type ChangedFile = {
   path: string
   from?: string
@@ -178,6 +210,7 @@ export type WorkEvidence = {
   checks: WorkCheck[]
   touched?: TouchedFile[]
   without?: WithoutChange
+  fits?: WorkFits
   packages?: { changed: string[] }
   again?: { at: string; install: WorkCheck | null }
 }
@@ -225,6 +258,7 @@ export type WorkSpec =
     title: string
     body: string
     pullRequest: number | null
+    quiet?: true
   }
   | {
     action: 'checks'
@@ -249,6 +283,15 @@ export type WorkSpec =
     account: string
     proxy: WorkProxy | null
   }
+  | {
+    action: 'compare'
+    order: null
+    key: null
+    attempt: null
+    repository: string
+    results: AskedResult[]
+    quiet: true
+  }
 
 export type WorkProxy = { machine: string; address: string | null; grant: string }
 
@@ -265,10 +308,13 @@ export type WorkFailure =
   | 'source_managed'
   | 'account_signed_out'
   | 'account_changed'
+  | 'account_unasked'
+  | 'account_unnamed'
   | 'account_disconnected'
   | 'account_folder'
   | 'computer_folder'
   | 'hub_off'
+  | 'hub_limit'
   | 'hub_left'
   | 'hub_refused'
   | 'hub_no_account'
@@ -325,6 +371,7 @@ export type WorkAttempt = {
   checks: { name: string; command: string }[]
   feedback: WorkFeedback[]
   answers?: WorkAnswer[]
+  startedBefore?: string[]
   builtOn: WorkBuiltOn | null
   evidence: WorkEvidence | null
   said?: WorkSaid
@@ -416,6 +463,7 @@ export type WorkDelivery = {
   reason: WorkFailure | string | null
   startedAt: string
   endedAt: string | null
+  unseen?: { at: string; reason: WorkFailure | string; error: string }
 }
 
 export type CheckedCommit = { commit: string; install: WorkCheck | null; checks: WorkCheck[] }
