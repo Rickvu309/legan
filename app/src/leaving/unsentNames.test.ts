@@ -23,6 +23,10 @@ test('a Factory record that is not in the store any more is still named', () => 
   assert.deepEqual([named('factory:comment:blueprint:b-9'), named('factory:edit:blueprints:b-9')], ['A comment on a Factory record', 'An edit to a Factory record'])
 })
 
+test('a test result that could not be sent is still called a test result', () => {
+  assert.equal(named('factory:result-unsent:run:case:tsr_1'), 'A test result')
+})
+
 test('records, messages and tabs keep their names, and the rest has none', () => {
   assert.deepEqual([named('d', 'documents'), named('ENG-1', 'issues'), named('p', 'projects'), named('s', 'messages'), named('s', 'stops'), named('other', 'tabs'), named('x', 'other-address')],
     ['“Lease”', 'ENG-1 Order cups', '“Untitled”', 'A message to Legan', 'A stop for a run', 'Changes in another tab', null])
