@@ -1,4 +1,5 @@
 import { HttpError, type AccountId, type FileId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import type { BotHandle } from '../bot/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import { modelName, type MachineChange, type MachineRef, type MachinesHandle } from '../machines/index.ts'
 import type { RunsHandle, RunView, StartInput } from '../runs/index.ts'
@@ -74,7 +75,7 @@ type Begun = Started & { refused?: string; causes?: string[] }
 
 type Refused = { accountId: AccountId; workItemId: string; inboundId: string }
 
-type Deps = { platform: Platform; records: WorkspaceHandle; stored: Pick<FilesHandle, 'meta'>; work: RunsHandle; kinds: Channels; computers: Pick<MachinesHandle, 'get' | 'onChange'>; onSettledLate: (accountId: AccountId, run: RunView) => Promise<void>; onRefused: (tx: Tx, refused: Refused) => Promise<void> }
+type Deps = { platform: Platform; conversation: Pick<BotHandle, 'agreedDocuments'>; records: WorkspaceHandle; stored: Pick<FilesHandle, 'meta'>; work: RunsHandle; kinds: Channels; computers: Pick<MachinesHandle, 'get' | 'onChange'>; onSettledLate: (accountId: AccountId, run: RunView) => Promise<void>; onRefused: (tx: Tx, refused: Refused) => Promise<void> }
 
 export type Steps = ReturnType<typeof createSteps>
 
@@ -92,7 +93,7 @@ async function sentWith(tx: Tx, inboundId: string): Promise<ReadonlySet<string>>
   return new Set(rows.map(row => row.id))
 }
 
-export function createSteps({ platform, records, stored, work, kinds, computers, onSettledLate, onRefused }: Deps) {
+export function createSteps({ platform, conversation, records, stored, work, kinds, computers, onSettledLate, onRefused }: Deps) {
   const { db, clock, log, outbox } = platform
 
   computers.onChange(async (tx: Tx, { accountId, machineId }: MachineRef, change: MachineChange) => {
@@ -228,10 +229,11 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
     const startedFrom = await addressOf(last)
     let run: RunView | null = null
     const held = await whenHeld(accountId)
+    const sources = await conversation.agreedDocuments(accountId, ids)
     try {
       if (latest?.runId && latest.state === 'waiting_input') {
         try {
-          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, quoted, answer: await answered(accountId, latest.runId, mails), requestId: key, whenHeld: held, startedFrom, inputs })
+          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, quoted, answer: await answered(accountId, latest.runId, mails), requestId: key, whenHeld: held, startedFrom, inputs, sources })
         } catch (error) {
           if (!(error instanceof HttpError) || error.status !== 409) throw error
         }
@@ -246,6 +248,7 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
         quoted,
         whenHeld: held,
         kind: 'message',
+        sources,
         startedFrom,
         inputs,
       })

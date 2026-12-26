@@ -23,7 +23,7 @@ import { createNotices, type Begun, type Reach, type Tells } from './notices.ts'
 import { createReader } from './reading.ts'
 import { createRemoving, type Sent } from './removing.ts'
 import { searchRoute } from './searching.ts'
-import { createSteps, proposed, standing, type Over, type TakeWork } from './steps.ts'
+import { agreedDocuments, createSteps, proposed, standing, type Over, type TakeWork } from './steps.ts'
 import { createStops } from './stops.ts'
 import { createTools } from './tools.ts'
 import { createUndo, type UndoWork } from './undo.ts'
@@ -62,6 +62,7 @@ export type BotHandle = {
   ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
   proposed(tx: Tx, accountId: AccountId, keys: readonly string[]): ReturnType<typeof proposed>
   standing: typeof standing
+  agreedDocuments(accountId: AccountId, keys: readonly string[]): Promise<string[]>
 }
 
 const LOOK_EVERY_MS = 250
@@ -187,6 +188,7 @@ export const bot: Module<BotHandle> = {
       ended: turns.ended,
       proposed: (tx, accountId, keys) => proposed(records, tx, accountId, keys),
       standing,
+      agreedDocuments: (accountId, keys) => agreedDocuments(records, db, accountId, keys),
       routes(app) {
         tools.routes(app)
         facts.routes(app, signedIn.requireAccount, isOn)

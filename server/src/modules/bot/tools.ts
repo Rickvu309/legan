@@ -56,10 +56,10 @@ export async function findMessages(db: Queryable, turn: Pick<Turn, 'id' | 'accou
 
 export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'chatTools'>, records: Pick<WorkspaceHandle, 'withOrigins'>, reader: Reader, steps: Pick<Steps, 'propose'>, facts: Pick<Facts, 'save'>): { routes(app: Hono<Env>): void } {
   async function shown(turn: Turn, reading: Promise<Shown>, readsWords = false): Promise<string> {
-    const { text, outside, ownOnly = !outside, given = [] } = await reading
+    const { text, outside, ownOnly = !outside, given = [], opened = [] } = await reading
     const behind = await records.withOrigins(turn.account_id, given)
     await db.tx(async (tx: Tx) => {
-      const { rowCount } = await tx.query("update bot_turns set has_read = true, outside = outside or $3, outside_read = outside_read or ($3 and $4), own_only = own_only and $5, behind = case when behind is not null then array(select distinct unnest(behind || $6::text[])) end, marks = marks || $7::text[] where id = $1 and tools_hash = $2 and state = 'running'", [turn.id, turn.hash, outside, readsWords, ownOnly, behind, marksIn(text)])
+      const { rowCount } = await tx.query("update bot_turns set has_read = true, outside = outside or $3, outside_read = outside_read or ($3 and $4), own_only = own_only and $5, behind = case when behind is not null then array(select distinct unnest(behind || $6::text[])) end, marks = marks || $7::text[], opened = opened || array(select id from unnest($8::text[]) as id where id <> all(opened)) where id = $1 and tools_hash = $2 and state = 'running'", [turn.id, turn.hash, outside, readsWords, ownOnly, behind, marksIn(text), opened])
       if (!rowCount) throw closed()
       const { rows } = await tx.query<{ on: boolean }>('insert into bot_people (account_id, last_read_at) values ($1, $2) on conflict (account_id) do update set last_read_at = excluded.last_read_at returning may_read as on', [turn.account_id, clock.now()])
       if (!rows[0]?.on) throw new ToolRefused('The person has just turned reading off.')
