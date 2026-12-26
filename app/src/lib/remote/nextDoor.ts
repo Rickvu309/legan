@@ -126,6 +126,7 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
   return {
     at: origin,
     warm: () => void kept(),
+    cameBack: () => void ask({ type: 'came-back' }).catch(() => {}),
     onChange(fn: () => void) {
       listeners.add(fn)
       const off = tabs.onChange(fn)
