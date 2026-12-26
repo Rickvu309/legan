@@ -139,6 +139,26 @@ export const CommandMenuToSearch: Story = {
   },
 }
 export const MarketingBoard: Story = { ...page('/team/mkt/issues?view=board'), name: 'Board' }
+export const BoardRelationships: Story = {
+  ...page('/team/mkt/issues?view=board&tab=active', { setup: () => {
+    const card: IssueRecord = { id: 'ADV-2', title: 'Publish', team: 'mkt', status: 'todo', parent: 'ADV-1', priority: 'none', assignee: null, creator: 'mv', labels: ['report', 'missing', 'brief'] }
+    const parent = { ...card, id: 'ADV-1', parent: null, status: 'done', title: 'Quarterly report' }
+    update({ issues: [
+      parent, card, { ...parent, title: 'Later duplicate' },
+      { ...parent, id: 'ADV-3', parent: card.id, title: 'Proofread' },
+      { ...parent, id: 'ADV-4', parent: card.id, title: 'Schedule', status: 'backlog' },
+    ] })
+  } }),
+  name: 'Board cards include parents and progress outside the active tab',
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('article')
+    await expect(card.querySelector('.board-card-parent')).toHaveTextContent('Quarterly report')
+    await expect(card.querySelector('.board-card-chips')).toHaveTextContent(/Report.*Brief/)
+    await expect(within(card).getByRole('progressbar', { name: '1 of 2 done' })).toBeVisible()
+    update(s => ({ issues: s.issues.map(i => i.id === 'ADV-4' ? { ...i, status: 'done' } : i) }))
+    await within(card).findByRole('progressbar', { name: '2 of 2 done' })
+  },
+}
 export const BoardCardProperties: Story = {
   ...page('/team/mkt/issues?view=board'),
   name: 'Board cards, empty properties hidden',

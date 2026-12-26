@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { firstPart } from './cut.mjs'
 import { git, gitSaid } from './git.mjs'
 import { everyBuildReads, holds, installOf, mayOpen, nameProblem, real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
@@ -188,6 +189,10 @@ const shownRepo = ({ key, name, defaultBranch, host, install, env, checks, tests
   key, name, defaultBranch, host, ...(install && { install }), ...(env?.length && { env }), checks: checks.map(({ name: label, command, online }) => ({ name: label, command, online: online === true })), ...(tests?.length && { tests }),
 })
 
+export const hidesAddress = (repo, secrets) => !repository(shownRepo(repo), secrets) && !!repository(shownRepo(repo), [])
+
+const notShown = () => `Not shown in Legan: its address holds a key that is saved on this computer. If that key is only a placeholder, add the AI address again under the same name, with another key, or with none if its program needs none. Then run ${leganHere()} restart.`
+
 function toShow(home, log) {
   const secrets = home.secrets()
   const repos = home.readRepos()
@@ -256,8 +261,9 @@ async function add(home, target, { asked, install, name, tests, tools, env }, pr
   if (patterns && (patterns.length > MAX_TESTS || patterns.some(pattern => pattern.length > MAX_PATTERN || /[\p{Cc}]/u.test(pattern)))) throw new Error(`A repository can have at most ${MAX_TESTS} test patterns, each on one line and at most ${MAX_PATTERN} characters.`)
   const found = await inspect(folder)
   const before = known.find(({ key }) => key === found.key)
+  const shownName = redact(name ?? '', secrets).trim()
   const given = {
-    name: redact(name ?? '', secrets).trim().slice(0, MAX_REPO_NAME) || null, install: install?.trim(),
+    name: shownName.length > MAX_REPO_NAME ? `${firstPart(shownName, MAX_REPO_NAME - 1).trimEnd()}…` : shownName || null, install: install?.trim(),
     checks: commands.length ? commands.map(command => checkOf({ command, online: wanted.get(command) }, secrets)) : null, tests: patterns, tools: tools ? toolsOf(tools) : null, env: env ? namesOf(env) : null,
   }
   const kept = SAVED.map(option => [option, given[option] ?? before?.[option]]).filter(([, value]) => value?.length)
@@ -266,7 +272,8 @@ async function add(home, target, { asked, install, name, tests, tools, env }, pr
   const misplaced = await placeProblem(repo, others) ?? readIn(await placesOf(repo), others.flatMap(openedFor))
   if (misplaced) throw new Error(misplaced)
   home.writeRepos([...others, repo].sort((a, b) => a.key.localeCompare(b.key)))
-  print(`Legan may now build work in ${repo.key}, from its ${repo.defaultBranch} branch. Your files in ${repo.path} are never changed.`)
+  if (hidesAddress(repo, secrets)) print(`This repository is saved on this computer. ${notShown()}`)
+  else print(`Legan may now build work in ${repo.key}, from its ${repo.defaultBranch} branch. Your files in ${repo.path} are never changed.`)
   if (repo.host === 'other') print('Legan opens pull requests only on github.com. Work you accept here stays on its own branch in this folder.')
   if (repo.install) print(`Before the agent starts it runs, with the internet: ${repo.install}`)
   if (repo.checks.length) for (const line of [`After each build it runs these checks${given.checks ? '' : ', as before'}:`, ...checkLines(repo.checks)]) print(line)
@@ -290,10 +297,13 @@ function remove(home, named, print) {
 
 async function list(home, print) {
   const repos = home.readRepos()
+  const secrets = home.secrets()
   if (!repos.length) print(`Legan can’t build in any repository on this computer. Add one with: ${leganHere()} repo add <folder>`)
   const problems = await Promise.all(repos.map(repo => problemOf(repo, repos)))
-  for (const [index, { key, path, install, checks, tests = [], tools = [], env = [] }] of repos.entries()) {
+  for (const [index, repo] of repos.entries()) {
+    const { key, path, install, checks, tests = [], tools = [], env = [] } = repo
     print(`${key} in ${path.replace(homedir(), '~')}`)
+    if (hidesAddress(repo, secrets)) print(`  ${notShown()}`)
     if (problems[index]) print(`  Not usable: ${problems[index]}`)
     if (install) print(`  Installs with ${install}  (with the internet)`)
     for (const line of checks.length ? checkLines(checks) : ['  no checks']) print(line)

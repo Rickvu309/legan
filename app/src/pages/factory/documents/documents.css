@@ -4,9 +4,10 @@
 .fac-doc-end { display: inline-flex; align-items: center; flex: none; gap: var(--space-4); font: var(--type-caption); color: var(--muted); white-space: nowrap; }
 .fac-doc-private, .fac-doc-who { display: inline-flex; align-items: center; gap: var(--space-1-5); }
 .fac-doc-who { width: 132px; min-width: 0; }
-.fac-doc-who > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.fac-doc-who > span:last-child { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .fac-doc-when { min-width: 64px; text-align: end; font-variant-numeric: tabular-nums; }
 .fac-doc-files { margin-top: var(--space-4); }
+.fac-doc-files > .btn { margin: var(--space-1) calc(var(--panel-gutter) + var(--space-3)); }
 .fac-doc-file { display: flex; align-items: center; gap: var(--space-4); min-height: var(--row-height); margin-inline: var(--panel-gutter); padding-inline: var(--space-3) var(--space-5); border-radius: var(--r-item); }
 .fac-doc-file .file-row { flex: 1; }
 .fac-doc-file .reslink-main { height: auto; }
@@ -26,7 +27,7 @@
 .fac-doc-drop > .ico, .fac-doc-drop > .btn { flex: none; }
 .fac-doc-drop p { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; text-wrap: pretty; }
 .fac-doc-upload { display: flex; align-items: center; gap: var(--space-2); min-height: 40px; padding-inline: var(--space-5); font-size: var(--text-sm); }
-.fac-doc-upload-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--heading); }
+.fac-doc-upload-name { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--heading); }
 .fac-doc-upload-note { flex: 1 1 auto; color: var(--muted); }
 .fac-doc-upload-note.is-error { color: var(--error-text); }
 @media (max-width: 480px) {

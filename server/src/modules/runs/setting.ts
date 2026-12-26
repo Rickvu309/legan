@@ -15,10 +15,10 @@ export function defaultAgent(settings: unknown, only?: AgentId): { agent: AgentI
   return { agent: chosen, model: modelName.nullable().catch(null).parse(part(part(settings, 'models'), chosen) ?? null) }
 }
 
-export function settingFor(kind: WorkKind, settings: unknown, outside = false): SourceSetting {
+export function settingFor(kind: WorkKind, settings: unknown, outside = false, ended: (source: string | null) => boolean = () => false): SourceSetting {
   const set = route.safeParse(part(part(settings, 'routes'), SET_BY[kind] ?? kind))
   const only = CLAUDE_ONLY.has(kind) ? 'claude' : undefined
-  const found = set.success && (!only || set.data.agent === only) ? set.data : { ...defaultAgent(settings, only), source: null }
+  const found = set.success && (!only || set.data.agent === only) && !ended(set.data.source) ? set.data : { ...defaultAgent(settings, only), source: null }
   return outside && found.source === null && found.agent !== 'claude' ? { ...defaultAgent(settings, 'claude'), source: null } : found
 }
 

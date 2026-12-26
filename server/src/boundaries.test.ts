@@ -32,6 +32,7 @@ const FILE_URLS_OUTSIDE_PACK: Record<string, string> = {
   'server/src/platform/config.ts': 'server/package.json',
   'server/src/runnerRefusal.test.ts': 'runner/api.mjs',
   'server/src/modules/runs/real-runner.test.ts': 'runner/cli.mjs',
+  'server/src/modules/runs/hub-guest-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/documents/real-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/accounts-runner.test.ts': 'runner/cli.mjs',
   'server/src/modules/machines/network-runner.test.ts': 'runner/cli.mjs',
@@ -166,7 +167,7 @@ function forbidProxy<T extends object>(cap: string, allow: Record<string, unknow
 test('module start() performs no I/O', () => {
   const noIoPlatform = {
     ...platform,
-    outbox: forbidProxy<typeof platform.outbox>('outbox', { on() {} }),
+    outbox: forbidProxy<typeof platform.outbox>('outbox', { on() {}, atMost() {} }),
     db: forbidProxy<typeof platform.db>('db'),
     mail: forbidProxy<typeof platform.mail>('mail'),
     files: forbidProxy<typeof platform.files>('files'),

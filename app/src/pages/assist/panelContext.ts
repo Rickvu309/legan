@@ -1,3 +1,4 @@
+import { quotedFrom, type QuotedFrom } from './followUpInput.ts'
 import type { Touched } from './pick.ts'
 import type { AgentId } from '../../../../shared/index.ts'
 
@@ -7,6 +8,7 @@ type Suggestion = { icon: string; label: string; prompt: string }
 type PanelFile = { fileId?: string | null }
 type PanelWork<F> = {
   prompt: string
+  quote?: QuotedFrom | null | undefined
   issue?: string | null
   document?: string | null
   project?: string | null
@@ -67,9 +69,10 @@ export const suggestionsFor = (context: Context): readonly Suggestion[] => {
   return (kind === null ? undefined : SUGGESTIONS[kind]) ?? []
 }
 
-export function panelWork<F extends PanelFile>({ prompt, issue = null, document = null, project = null, sources = [], files = [], agent, model = null, touched = null, factory = null }: PanelWork<F>) {
+export function panelWork<F extends PanelFile>({ prompt, quote, issue = null, document = null, project = null, sources = [], files = [], agent, model = null, touched = null, factory = null }: PanelWork<F>) {
   return {
     prompt,
+    ...quotedFrom(quote),
     ...(factory && { factory }),
     ...(agent && { agent, model: model ?? null }),
     ...(touched && { touched }),

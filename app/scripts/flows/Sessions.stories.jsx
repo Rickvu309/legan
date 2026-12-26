@@ -28,7 +28,7 @@ export const CancelEmail = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.type(await c.findByRole('textbox', { name: 'Email address' }), 'demo@example.com{Enter}')
-    await userEvent.click(await c.findByRole('button', { name: 'Use a different email' }, { timeout: 3000 }))
+    await userEvent.click(await c.findByRole('button', { name: 'Change email' }, { timeout: 3000 }))
     await signIn(c)
     await expect(await c.findByRole('checkbox', { name: 'Select ADV-1' })).toBeVisible()
   },

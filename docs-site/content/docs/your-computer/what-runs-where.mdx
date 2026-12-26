@@ -12,7 +12,7 @@ Legan splits the work between three places. The agent runs on your computer. Leg
 | --- | --- | --- |
 | **The runner** | Your computer | Takes work from Legan, starts the agent, and sends the result back |
 | **Claude Code or Codex** | Your computer | Does the work in the task's folder, using its model |
-| **The model** | Anthropic or OpenAI, unless you set another address in Claude Code or Codex, or Legan sends the work through your own hub | Reads what the agent sends it and writes the answer |
+| **The model** | Anthropic or OpenAI, unless you set another address in Claude Code or Codex, or Legan sends the work through your own hub or a teammate's | Reads what the agent sends it and writes the answer |
 | **Legan's server** | Legan | Keeps your issues, documents and files, and hands work to your computer |
 
 ## What stays on your computer
@@ -22,7 +22,7 @@ Legan splits the work between three places. The agent runs on your computer. Leg
 - **The agent's session history.** Claude Code and Codex keep their own history on your computer, in their own folders.
 - **Hidden files and very large files in the task folder.** Files and folders whose names start with a dot, and files over 50 MB, are not uploaded. Nor is anything past the first 200 files or more than four folders deep.
 - **The keys of a hub, and what you ask through it yourself.** Both stay on your network and with the providers you added through [a hub on your own network](/your-computer/hub). When Legan itself sends work through the hub, Legan keeps the request and the result, as for any other work.
-- **An answer that Legan couldn't store.** Its text, in `.legan/unsent`. On macOS and Linux, only you can read that folder.
+- **An answer that Legan couldn't store whole.** Its full text, in `.legan/unsent`. On macOS and Linux, only you can read that folder.
 - **The logs**, `.legan/runner.log` and, on a hub, `.legan/hub.log`.
 
 ## What Legan's server receives
@@ -43,14 +43,15 @@ From the runner:
 | An AI address of your own is saved on the computer | Only that there is one, until your workspace may use them. Then also its name, its host and model, which agent it works with, whether it has a key or is a local model, when you last changed it, and whether company settings block it. Never the key or the rest of the address |
 | That address is on your own network | Once your workspace may use it: whether it is on that computer or on another of your devices, and whether Tailscale opens it to the internet. When you select **Check address** in Legan, also what the check found, and that it is still running |
 | You share this computer's accounts with your other computers | Its Tailscale address and port, and its name in Tailscale if the runner sends one |
-| A build uses an AI account on the computer that builds | How Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires, the one-time permission Legan gave for the build, and a random id for the build |
-| A build uses an AI account on another of your computers | From the computer that builds, its own Tailscale address. From the computer with the account, the address the request came from, how Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires, and a random id for the build. Both also send back the one-time permission Legan gave for the build |
+| A build uses an AI account on the computer that builds | How Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires (or that the runner couldn't check one of them), the one-time permission Legan gave for the build, and a random id for the build |
+| A build uses an AI account on another of your computers | From the computer that builds, its own Tailscale address. From the computer with the account, the address the request came from, how Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires (or that the runner couldn't check one of them), and a random id for the build. Both also send back the one-time permission Legan gave for the build |
 | While the agent works | What the agent writes in reply, its plan, a line for each step, and the text of files as it writes them |
 | A step reads or writes a file | The file's name. For a file outside the task folder, only its name, not its folder |
 | A step searches or opens the web | The search words, or the address of the page |
 | You run `legan hub on` | The computer asks Legan whether your workspace may have a hub |
-| Your hub is on | The hub's Tailscale address, the names of its accounts, and which computers joined it through Legan. [The full list](/your-computer/hub#what-legans-server-receives) |
+| Your hub is on | The hub's Tailscale address, the names of its accounts, which computers joined it through Legan, and which teammates use it. [The full list](/your-computer/hub#what-legans-server-receives) |
 | A computer joins your hub through Legan | Its own Tailscale address, a fingerprint of its key for the hub, and whether it joined or why not |
+| This computer uses a teammate's hub | The name of the hub's owner, whether it answers, what it offers you, and your own token counts. [The full list](/your-computer/hub#what-legans-server-receives) |
 | Your hub has done requests | The token counts of each day, by computer, account, model and kind of work, with the names of those computers and accounts. [More about it](/your-computer/hub#what-legans-server-receives) |
 | The work ends | Every new or changed file in the task folder, the final answer, the question for you or what went wrong, and the cost, time or token count the agent reports. If a limit of your AI plan stopped the work, also which limit and when it resets, if the tool says so. Files are sent as they are |
 | A chat in the Factory reads your repository | The commit it could read and how many files were left out, or why it had no code. Not the files themselves, but the answer can quote them |
@@ -59,6 +60,7 @@ From the runner:
 | A build ends | The agent's own list, if it wrote one: for each criterion, whether it thinks it's done and which files it names, what it chose, why and instead of what, what differs from the blueprint, what it couldn't run, what was missing on the computer, and what else it found. For each file it names, the runner adds whether that file is in the repository after the build or among the changed files. Keys and tokens of known shapes are hidden first. That doesn't catch every secret, such as an ordinary password |
 | You try the checks of a repository with no build, or run the online checks after one | The commit they ran on, and each check with its command, result and log. For the install command, its result and, if it failed, the end of what it printed. Keys and tokens of known shapes are hidden first. That doesn't catch every secret, such as an ordinary password |
 | An agent tests a build | The commands it chose, one for each test case, with what it expects or why it chose none. Legan's server saves them before the first one runs. Then for each command its exit code, how long it took and what it printed, or why it couldn't run. Keys and tokens of known shapes are hidden first. That doesn't catch every secret, such as an ordinary password. |
+| Legan compares your open builds again, because another one was merged or a new one is ready for review | For each build the key of its work order, its attempt and its commit, and whether it conflicts with the default branch, with that branch's name, its commit and the names of the files, or why Git couldn't tell. Also whether it conflicts with another open build on the same computer, with the key of that one's work order, up to five names of the files and how many more there are, or why Git couldn't tell. Keys and tokens of known shapes are hidden in the names first |
 | You deliver a build, or Legan looks at its pull request again | The pull request's address, number, title, branch, newest commit and state, and when the runner looked |
 
 These make up what you see live on the issue in Legan, and the files you review and export.
@@ -83,7 +85,7 @@ The runner checks about every ten minutes, when you select **Check again** in th
 
 Claude Code and Codex talk to their own model. They send it your request, the files they read, and the web pages they open, as they always do when you use them yourself. This goes from your computer straight to Anthropic or OpenAI, under your own account and their terms.
 
-If you set another address in Claude Code or Codex, such as a gateway or [a hub on your own network](/your-computer/hub), or Legan sends your work through your hub, the requests go to that address first. Whoever runs it can read them.
+If you set another address in Claude Code or Codex, such as a gateway or [a hub on your own network](/your-computer/hub), or Legan sends your work through your hub or a teammate's, the requests go to that address first. Whoever runs it can read them.
 
 Either way, they do not pass through Legan's server.
 

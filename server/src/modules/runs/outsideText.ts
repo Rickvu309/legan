@@ -70,6 +70,31 @@ export function outsideBlock(text: string, max: number = Infinity, id: string = 
 
 export type Span = [from: number, to: number]
 
+const isQuoteHeader = (line: string): boolean => {
+  const label = /^> \*\*(.+)\*\*$/s.exec(line)?.[1]
+  return !!label && !label.includes('**')
+}
+
+export function quoteSpans(text: string, alone = false): Span[] {
+  const spans: Span[] = []
+  let at = 0
+  let free = true
+  let open: Span | null = null
+  let own = false
+  for (const line of text.split('\n')) {
+    const end = at + line.length
+    if (open && (line === '>' || line.startsWith('> '))) open[1] = end
+    else if (free && isQuoteHeader(line)) spans.push(open = [at, end])
+    else {
+      open = null
+      own ||= !!line.trim()
+    }
+    free = !line.trim()
+    at = end + 1
+  }
+  return own || alone ? spans : []
+}
+
 export function withoutEdges(text: string): { message: string; shift: (span: Span) => Span } {
   const message = text.trim()
   const before = text.length - text.trimStart().length

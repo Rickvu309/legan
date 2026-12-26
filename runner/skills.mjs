@@ -6,10 +6,13 @@ const DEEPEST = 8
 const MOST_FOLDERS = 20_000
 const MOST_IN_COPY = 5000
 const MOST_LINKS = 40
+const LOOK_MS = 30_000
 const IN_FOLDER = ['.agents/skills', '.codex/skills']
 export const MOST_BYTES = 120_000
 const NO_FOLDER = new Set(['ENOENT', 'ENOTDIR'])
 const UNREADABLE = '\u{FFFD}'
+
+export class LookTookTooLong extends Error {}
 
 const unlessNone = error => { if (NO_FOLDER.has(error.code)) return null; throw error }
 
@@ -22,13 +25,15 @@ const roots = (work, { home, codexHome }) => [
   ...above(dirname(work)).flatMap(folder => IN_FOLDER.map(name => join(folder, name))),
 ]
 
-async function skillFiles(folders, most) {
+async function skillFiles(folders, most, signal) {
   const files = new Set()
   const seen = new Set()
   let level = folders
   for (let depth = 0; level.length && depth <= DEEPEST; depth++) {
     const next = []
     for (const path of level) {
+      signal.throwIfAborted()
+      at = path
       const folder = named(await realpath(named(path)).catch(unlessNone))
       if (!folder || seen.has(folder)) continue
       const entries = await readdir(folder, { withFileTypes: true }).catch(error => { if (error.code === 'ENOTDIR') return null; throw error })
@@ -36,7 +41,10 @@ async function skillFiles(folders, most) {
       if (seen.add(folder).size > most) throw new Error('too many folders')
       for (const entry of entries) {
         const inside = join(folder, entry.name)
-        if (entry.name.toLowerCase() === 'skill.md') for (const file of [inside, await realpath(inside).catch(unlessNone)]) if (file) files.add(file)
+        if (entry.name.toLowerCase() === 'skill.md') {
+          at = inside
+          for (const file of [inside, await realpath(inside).catch(unlessNone)]) if (file) files.add(file)
+        }
         if ((entry.isDirectory() || entry.isSymbolicLink()) && !entry.name.startsWith('.')) next.push(inside)
       }
     }
@@ -47,8 +55,33 @@ async function skillFiles(folders, most) {
 
 const person = () => ({ home: homedir(), codexHome: process.env.CODEX_HOME || join(homedir(), '.codex') })
 
-export async function personalSkills(work, { whose = person(), most = MOST_FOLDERS } = {}) {
-  return [...await skillFiles(roots(await realpath(work), whose), most)].toSorted()
+let before = Promise.resolve()
+let at = null
+
+export async function personalSkills(work, { whose = person(), most = MOST_FOLDERS, signal, lookMs = LOOK_MS } = {}) {
+  signal?.throwIfAborted()
+  const ending = new AbortController()
+  const end = why => ending.abort(why)
+  const stop = () => end(signal.reason)
+  const ended = new Promise((_, no) => { ending.signal.addEventListener('abort', () => no(ending.signal.reason), { once: true }) })
+  const look = before.then(async () => {
+    ending.signal.throwIfAborted()
+    at = work
+    try {
+      return [...await skillFiles(roots(await realpath(work), whose), most, ending.signal)].toSorted()
+    } catch (error) {
+      throw new Error(`${error.code ?? error.message} at ${JSON.stringify(at)}`, { cause: error })
+    }
+  })
+  before = look.catch(() => {})
+  const limit = setTimeout(() => end(new LookTookTooLong(`no answer in ${lookMs / 1000} seconds from ${JSON.stringify(at)}`)), lookMs)
+  signal?.addEventListener('abort', stop, { once: true })
+  try {
+    return await Promise.race([look, ended])
+  } finally {
+    clearTimeout(limit)
+    signal?.removeEventListener('abort', stop)
+  }
 }
 
 const OUT = 'out'

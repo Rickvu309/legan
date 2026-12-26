@@ -1,4 +1,4 @@
-import type { InboundId, Platform, Tx } from '../../platform/index.ts'
+import type { AccountId, InboundId, Platform, Tx } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { Channels } from './channel.ts'
 import { noticeKey, replyKey, tellKey, waitingKey } from './keys.ts'
@@ -12,7 +12,7 @@ export async function clearInbound(tx: Tx, outbox: Platform['outbox'], row: { id
     await lockRawFile(tx, row.raw_file_key)
     const shared = await tx.query('select 1 from channels_inbound where raw_file_key = $1 and id <> $2 limit 1', [row.raw_file_key, row.id])
     if (!shared.rowCount) {
-      await outbox.add(tx, RAW_FILE_TOPIC, row.id, { key: row.raw_file_key } satisfies RawFile)
+      await outbox.add(tx, RAW_FILE_TOPIC, row.id, { order: 'none', key: row.raw_file_key, inboundId: row.id } satisfies RawFile & { order: 'none' })
       file = row.raw_file_key
     }
   }
@@ -23,7 +23,7 @@ export async function clearInbound(tx: Tx, outbox: Platform['outbox'], row: { id
   return { file }
 }
 
-export const removeRawFile = ({ db, files }: Pick<Platform, 'db' | 'files'>, { key }: RawFile): Promise<boolean> =>
+export const removeRawFile = ({ db, files }: Pick<Platform, 'db' | 'files'>, { key }: Pick<RawFile, 'key'>): Promise<boolean> =>
   db.tx(async tx => {
     await lockRawFile(tx, key)
     if ((await tx.query('select 1 from channels_inbound where raw_file_key = $1 limit 1', [key])).rowCount) return false
@@ -31,22 +31,26 @@ export const removeRawFile = ({ db, files }: Pick<Platform, 'db' | 'files'>, { k
     return true
   })
 
+export async function removeWaitingFiles(platform: Pick<Platform, 'db' | 'files' | 'outbox'>, accountId: AccountId): Promise<void> {
+  const waiting = await platform.outbox.waiting<RawFile>([RAW_FILE_TOPIC])
+  const { rows } = await platform.db.query<{ id: string }>('select id from channels_inbound where account_id = $1 and id = any($2)', [accountId, waiting.map(file => file.inboundId)])
+  const own = new Set(rows.map(row => row.id))
+  for (const file of waiting) if (own.has(file.inboundId)) await removeRawFile(platform, file)
+}
+
 const TOGETHER = '(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null))'
 const ONE_MESSAGE = "(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null and kind is distinct from 'step'))"
+
+async function lockInbound(tx: Tx, accountId: AccountId, which: readonly string[] | null): Promise<void> {
+  await tx.query(`select 1 from channels_inbound where account_id = $1 and ($2::text[] is null or ${TOGETHER}) order by seq for update`, [accountId, which])
+}
 
 const forgetting = ({ clock, outbox }: Pick<Platform, 'clock' | 'outbox'>): Sent['forget'] => async (tx, accountId, keys) => {
   const now = clock.now()
   const which = keys === 'all' ? null : keys
-  await tx.query(`select 1 from channels_inbound where account_id = $1 and ($2::text[] is null or ${TOGETHER}) order by seq for update`, [accountId, which])
-  if (which) {
-    await tx.query(
-      `update channels_inbound set joined_to = null where account_id = $1 and status = 'accepted' and joined_to in (
-         select id from channels_inbound where account_id = $1 and ${ONE_MESSAGE} and (claimed_until is null or claimed_until <= $3))`,
-      [accountId, which, now],
-    )
-  }
+  await lockInbound(tx, accountId, which)
   const { rows } = await tx.query<{ id: InboundId; raw_file_key: string | null }>(
-    `update channels_inbound set waits_for = null, step = null, claim_token = null, claimed_until = null,
+    `update channels_inbound set waits_for = null, step = null, claim_token = null,
        status = case when status = 'accepted' then 'processed' else status end, processed_at = case when status = 'accepted' then $3 else processed_at end
      where account_id = $1 and status <> 'held' and (text_deleted_at is null or waits_for is not null)
        and ($2::text[] is null or ${ONE_MESSAGE})
@@ -55,7 +59,7 @@ const forgetting = ({ clock, outbox }: Pick<Platform, 'clock' | 'outbox'>): Sent
   )
   for (const row of rows) await clearInbound(tx, outbox, row, now)
   await tx.query(
-    `update channels_sends set payload = '{}', text_deleted_at = $3 where account_id = $1 and text_deleted_at is null and ($2::text[] is null or key = any($2) or regexp_replace(key, '(:[0-9]+)+$', '') = any($2))`,
+    `update channels_sends set payload = '{}', text_deleted_at = $3 where account_id = $1 and text_deleted_at is null and ($2::text[] is null or key = any($2) or said = any($2) or (said is null and (regexp_replace(key, ':[0-9]+$', '') = any($2) or regexp_replace(key, ':[0-9]+:[0-9]+$', '') = any($2))))`,
     [accountId, which, now],
   )
 }
@@ -69,5 +73,6 @@ export const createSent = (platform: Pick<Platform, 'clock' | 'outbox'>, channel
       ...runs.flatMap(run => [waitingKey(run), replyKey(run), ...channels.all().map(([channel]) => replyKey(run, channel))]),
     ]
   },
+  lock: (tx, accountId) => lockInbound(tx, accountId, null),
   forget: forgetting(platform),
 })

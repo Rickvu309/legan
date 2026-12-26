@@ -5,6 +5,8 @@ import { join, relative, sep } from 'node:path'
 import { openBrowser } from './browser.mjs'
 import { createDriver } from './driver.mjs'
 import { startEvidence } from './evidence.mjs'
+import { createRequestCount, requestLines } from './public-requests.mjs'
+import { PLACES } from './steps.mjs'
 import { evidenceDir, evidenceRoot, ownsPid, readAccount, readState, saveAccount, scratchDir } from './runs.mjs'
 
 export function newDriveDir(root) {
@@ -38,10 +40,19 @@ export function localTarget(run, { fresh = false, keepAccount = true } = {}) {
   }
 }
 
-export function liveTarget({ site, cookieFile, slug }) {
+export function appsOf(named = []) {
+  if (!named.length) return null
+  return Object.fromEntries(named.map(one => {
+    const [, name, origin] = /^([a-z]+)=(https?:\/\/.+)$/.exec(one) ?? []
+    if (!name || name === 'site' || !PLACES.includes(name)) throw setupError(new Error(`--app "${one}" reads as <name>=<origin>, with a name of ${PLACES.filter(place => place !== 'site').join(', ')}`))
+    return [name, new URL(origin).origin]
+  }))
+}
+
+export function liveTarget({ site, cookieFile, slug, apps = null }) {
   if (!cookieFile || !slug) throw Object.assign(new Error('live driving needs --cookie-file <path> and --slug <workspace>'), { code: 2 })
   return {
-    run: null, live: true, site: new URL(site).origin, control: null, commit: null,
+    run: null, live: true, site: new URL(site).origin, apps, control: null, commit: null,
     root: join(evidenceRoot, `live-${new Date().toISOString().slice(0, 10)}`),
     cookieFile, account: { slug, session: readCookieFile(cookieFile) },
     save: () => {},
@@ -58,7 +69,7 @@ export async function withDriver(target, { dir, timeout = 8000, note, open = ope
   let driver = null
   try {
     if (account.session) await page.setSession(target.site, account.session)
-    driver = createDriver({ page, site: target.site, apps: target.apps ?? null, dir, downloads: downloadsFor(target, dir), account, control: target.control, live: target.live, scratch: target.run ? scratchDir(target.run) : null, agent: target.agent ?? null, cookieFile: target.cookieFile ?? null, saveAccount: target.save, timeout, note: note ?? (line => appendFileSync(join(dir, '..', 'proof.md'), `- ${line}\n`)) })
+    driver = createDriver({ page, site: target.site, apps: target.apps ?? null, dir, downloads: downloadsFor(target, dir), account, control: target.control, live: target.live, scratch: target.run ? scratchDir(target.run) : null, agent: target.agent ?? null, model: target.model ?? null, cookieFile: target.cookieFile ?? null, saveAccount: target.save, timeout, note: note ?? (line => appendFileSync(join(dir, '..', 'proof.md'), `- ${line}\n`)) })
     return await use({ page, driver })
   } finally {
     await driver?.restore().catch(() => {})
@@ -73,8 +84,11 @@ export async function driveSteps(target, steps, { dir, timeout, note, say = () =
   const evidence = await startEvidence(dir, { run: target.run, site: target.site, live: target.live, base, account: target.account })
   return withDriver(target, { dir, timeout, note, open }, async ({ page, driver }) => {
     const results = []
+    const count = page.requestCount ?? createRequestCount()
+    const unwatch = count.watchProcess()
     for (const [index, step] of steps.entries()) {
       const started = Date.now()
+      if (step.verb === 'note') count.note(step.line)
       page.log.calls.length = page.log.errors.length = page.log.failed.length = 0
       try {
         const out = await driver.run(step)
@@ -91,10 +105,13 @@ export async function driveSteps(target, steps, { dir, timeout, note, say = () =
         break
       }
     }
+    unwatch()
+    const requests = count.sums([target.site, ...Object.values(target.apps ?? {})])
+    for (const line of requestLines(requests, steps.some(step => step.verb === 'note' && step.line.startsWith('walk step ')))) say(line)
     writeFileSync(join(dir, 'steps.json'), JSON.stringify(results, null, 2) + '\n')
     await evidence.finish(results, { planned: steps.map(step => step.said) })
     const passed = results.length === steps.length && results.every(r => r.ok)
-    return { passed, results, dir }
+    return { passed, results, dir, requests }
   })
 }
 
