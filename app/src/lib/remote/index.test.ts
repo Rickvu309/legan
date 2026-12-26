@@ -880,6 +880,8 @@ test('without a connection the logout says whether everything that waits is kept
   said('written')
   assert.equal(await press(), false)
   said('edited')
+  assert.equal(await press(), false)
+  update(s => ({ documents: s.documents.filter(({ id }) => id !== 'e') }))
   assert.equal(await press(), true)
   assert.deepEqual(page.left, [])
   through = true

@@ -210,6 +210,7 @@ test('--machines dispatches a single suite across one matrix and follows the wor
   assert.ok(posts[0].includes('inputs[copies]=[1,2]'))
   assert.ok(posts[0].includes('inputs[options]={"only":"^pages-","machines":2}'))
   const result = JSON.parse(r.text)
+  assert.deepEqual(s.ghCalls().find(c => c[0] === 'run').slice(-2), ['--pattern', 'remote-*'])
   assert.equal(result.label, 'stories --only ^pages- --machines 2')
   assert.equal(result.copies, undefined)
   assert.equal(result.tally, undefined)
