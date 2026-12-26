@@ -554,8 +554,8 @@ const lostLater = (call: 'press' | 'stopAll') => () => {
   }
   return () => { all[call] = before }
 }
-const closeThenLose = async (role: 'dialog' | 'alertdialog') => {
-  await userEvent.click(within(screen.getByRole(role)).getByRole('button', { name: /^(Cancel|Close)$/ }))
+const closeThenLose = async (role: 'dialog' | 'alertdialog', button: 'Cancel' | 'Close') => {
+  await userEvent.click(await within(screen.getByRole(role)).findByText(button, { selector: 'button' }))
   await waitFor(() => expect(screen.queryByRole(role)).toBeNull())
   loseIt()
   await waitFor(() => expect(screen.getByText('The list shows what happened')).toBeVisible())
@@ -568,7 +568,7 @@ export const ClosedThenLost: Story = {
   play: async context => {
     await pressLost!(context)
     await waitFor(() => expect(attemptsOf()).toEqual([1, 1, 1]))
-    await closeThenLose('dialog')
+    await closeThenLose('dialog', 'Cancel')
   },
 }
 
@@ -642,7 +642,7 @@ export const StopClosedThenLost: Story = {
     const dialog = await askStop(context)
     await userEvent.click(dialog.getByRole('button', { name: 'Stop all' }))
     await waitFor(() => expect(orderOf('WO-5').line).toBeNull())
-    await closeThenLose('alertdialog')
+    await closeThenLose('alertdialog', 'Close')
   },
 }
 
