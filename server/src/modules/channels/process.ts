@@ -211,7 +211,7 @@ export function createProcessor({ platform, records, stored, work, queue, channe
     if (repeat) return finishRepeat(claim, repeat)
     const attached = await storeAttachments(claim, m)
     const { itemId, joined, instead, created, bare, quiet } = await oneAtATime(chatId === null ? null : `${claim.accountId}:${chatId}`, () => place(claim, m, continued, attached))
-    const { run, busy, blockedBy, isPrivate, alone } = bare ? NOT_STARTED : await steps.startWith(claim.accountId, itemId, claim.id)
+    const { run, busy, blockedBy, isPrivate, alone } = bare ? NOT_STARTED : await steps.startWith(claim.accountId, itemId, claim.id, claim.attempt)
     const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, joined, instead, came: cameAs(m), ...((bare || alone) && { bare: true, quiet: quiet || alone === true }), ...(isPrivate && { isPrivate }) }
     await finish(claim, notice, notes)
     log.info('channels.processed', { inboundId: claim.id, workItemId: itemId, created, busy, runId: run?.id ?? null, accountId: claim.accountId })

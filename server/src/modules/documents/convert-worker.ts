@@ -1,5 +1,7 @@
+import '../../platform/ownProcess/offline.ts'
 import { parentPort } from 'node:worker_threads'
-import type { ConvertJob, ConvertReply } from './convert.ts'
+import { isPastMemory, type ConvertJob, type ConvertReply } from './convertFrame.ts'
+import { FAILED, LOST } from './files.ts'
 
 process.stdout.write = (() => true) as typeof process.stdout.write
 process.stderr.write = (() => true) as typeof process.stderr.write
@@ -34,6 +36,14 @@ function send(reply: ConvertReply) {
   parentPort?.postMessage(reply)
 }
 
-parentPort?.on('message', (job: ConvertJob) => {
-  run(job).then(send, (error: unknown) => send({ op: 'failed', reason: error instanceof Error ? error.message.slice(0, 200) : 'unknown' }))
+function fail(error: unknown) {
+  const detail = error instanceof Error ? error.message.slice(0, 200) : 'unknown'
+  const code = error instanceof Error && 'code' in error ? error.code : null
+  if (isPastMemory(detail, code)) setImmediate(() => { throw error })
+  else if (code === 'ERR_ACCESS_DENIED') send({ op: 'failed', reason: LOST, detail: 'not_started' })
+  else send({ op: 'failed', reason: FAILED, detail })
+}
+
+parentPort?.on('message', ({ kind }: { kind: string }) => {
+  Promise.resolve().then(() => run(JSON.parse(kind) as ConvertJob)).then(send, fail)
 })

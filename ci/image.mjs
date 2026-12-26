@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { isDeepStrictEqual } from 'node:util'
 import { startSite } from './local-site.mjs'
 import { smoke } from './smoke.mjs'
 
@@ -135,6 +136,13 @@ async function main() {
     assert.deepEqual(result, { picture: true, missed: null, title: 'Doanh thu tăng đều', chart: [158.5, 176.4], pptx: 'PK\u0003\u0004', pdf: '%PDF' })
     assert.equal(closed?.reason, 'closed')
     return `a slide with a chart, seen, as PowerPoint and PDF, ${closed.peakMb} MB at most`
+  })
+
+  await step('documents converter', () => {
+    const made = docker(['exec', '-i', '--user', 'node', app, 'node', '--input-type=module', '-'], { input: readFileSync(join(import.meta.dirname, 'image-convert.mjs'), 'utf8'), allowFail: true })
+    const expected = { blocks: 3, word: 'PK\u0003\u0004', powerpoint: 'PK\u0003\u0004', isLimited: true }
+    if (made.code !== 0 || !isDeepStrictEqual(jsonLines(made.out).at(-1), expected)) throw new Error('the files were not made under the limit')
+    return 'a Word file and a PowerPoint file made under the limit'
   })
 
   await step('smoke through the Worker', async () => {

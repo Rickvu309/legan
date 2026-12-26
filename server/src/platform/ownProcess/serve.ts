@@ -3,7 +3,7 @@ import { createWriteStream } from 'node:fs'
 import { Worker } from 'node:worker_threads'
 import { REPLY_FD, REPLY_HEAD_BYTES, REQUEST_HEAD_BYTES } from './frame.ts'
 
-type Served<T> = { thread: URL; heapMb: number; isAnswer: (message: unknown) => message is T; failed: (reason: string) => T; write: (answer: T) => Buffer }
+type Served<T> = { thread: URL; heapMb: number; isAnswer: (message: unknown) => message is T; failed: (reason: string, code: string | null) => T; write: (answer: T) => Buffer }
 
 export function serve<T>({ thread, heapMb, isAnswer, failed, write }: Served<T>): void {
   const reply = createWriteStream('', { fd: REPLY_FD })
@@ -26,15 +26,15 @@ export function serve<T>({ thread, heapMb, isAnswer, failed, write }: Served<T>)
   function started(): Worker {
     if (worker) return worker
     const made = new Worker(thread, { resourceLimits: { maxOldGenerationSizeMb: heapMb } })
-    const end = (reason: string) => {
+    const end = (reason: string, code: string | null = null) => {
       if (worker !== made) return
       worker = null
-      send(failed(reason.slice(0, 200)))
+      send(failed(reason.slice(0, 200), code))
     }
     made.on('message', (message: unknown) => {
       if (isAnswer(message)) send(message)
     })
-    made.on('error', error => end(error.message))
+    made.on('error', error => end(error.message, 'code' in error && typeof error.code === 'string' ? error.code : null))
     made.on('exit', code => end(`exit_${code}`))
     worker = made
     return made

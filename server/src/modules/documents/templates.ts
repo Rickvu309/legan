@@ -2,6 +2,7 @@ import type { AccountId, Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { ConvertError, writeReport } from './convert.ts'
 import { pageFormat, type DocxTemplate } from './docxLayout.ts'
+import { CONVERT_TURNS } from './limits.ts'
 import { parseDocumentBody, type DocumentBody } from './model.ts'
 import type { DocState } from './store.ts'
 import type { VersionContent } from './versions.ts'
@@ -94,7 +95,7 @@ export const hasTemplate = async (records: WorkspaceHandle, accountId: AccountId
 async function outlineOf(blocks: unknown): Promise<string | null> {
   const body = parseDocumentBody(blocks)
   if (!body.ok) return null
-  const outline = await writeReport(body.value).then(text => text.trim(), (error: unknown) => {
+  const outline = await writeReport(body.value, { waitMs: CONVERT_TURNS.atStartMs }).then(text => text.trim(), (error: unknown) => {
     if (error instanceof ConvertError) return ''
     throw error
   })
