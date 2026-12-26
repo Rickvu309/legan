@@ -1369,3 +1369,30 @@ test('changed slides whose deck was deleted meanwhile say neither line once the 
     assert.equal(await savingOf(run), 'nothing')
   }
 })
+
+test('a tool whose slides are being saved, or were not kept, never says that no document came; one that changed no slides says only that', async () => {
+  const noDocument = async (run: { id: string; sessionId: string }) => {
+    const session = (await s.records.get(s.browser.accountId, 'agentSessions', run.sessionId))?.data as { runs: Record<string, unknown>[] } | undefined
+    return [session?.runs.find(({ id }) => id === run.id)?.['noDocument'] ?? false, (await s.documents.agentOutcome(s.browser.accountId, run.id))?.noDocument ?? false]
+  }
+  const run = await s.start('Make slides', { sessionId: 'ses-tool-saving', tool: { id: 'board-deck' } })
+  const spec = await s.claim()
+  await s.title(toolsOf(spec), 'Ten')
+  await whileUnsaved(() => true, async () => {
+    await s.report(spec, { type: 'done', text: 'Done.', files: [] })
+    assert.deepEqual([await savingOf(run), await noDocument(run)], ['saving', [false, false]])
+    await later(GIVE_UP_MS)
+    assert.deepEqual([await savingOf(run), await noDocument(run)], ['not kept', [false, false]])
+  })
+  await later(10 * 60_000)
+  assert.ok(await s.documentOf(run.id))
+  assert.deepEqual([await savingOf(run), await noDocument(run)], ['nothing', [false, false]])
+
+  const looked = await s.start('Make slides', { sessionId: 'ses-tool-looked', tool: { id: 'board-deck' } })
+  const other = await s.claim()
+  await s.call(toolsOf(other), 'airdesign_get_app_state')
+  await s.report(other, { type: 'done', text: 'Done.', files: [] }, { delivered: false })
+  assert.equal(await savingOf(looked), 'nothing')
+  await s.platform.outbox.drain()
+  assert.deepEqual([await savingOf(looked), await noDocument(looked)], ['nothing', [true, true]])
+})
