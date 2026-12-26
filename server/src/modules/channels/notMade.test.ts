@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { HttpError, type AccountId } from '../../platform/index.ts'
+import { HttpError, type AccountId, type Outbox, type Platform } from '../../platform/index.ts'
 import { DeckEngineError, decks, type DeckFile } from '../decks/index.ts'
 import { documents } from '../documents/index.ts'
 import { an, texts } from './testing/chatting.ts'
@@ -11,12 +11,12 @@ const DECK = JSON.stringify({ slides: [{ layout: 'title', title: 'Lease plan' }]
 
 const refuses = (code: string) => () => new HttpError(code.startsWith('document') ? 422 : 503, code, 'internal words')
 
-async function answering(t: TestContext, refusal: (accountId: AccountId, documentId: string, tries: number) => Error | null) {
+async function answering(t: TestContext, refusal: (accountId: AccountId, documentId: string, tries: number) => Error | null, given: (platform: Platform) => Platform = platform => platform) {
   const asked: string[] = []
   const deadlines: (number | undefined)[] = []
   const { start } = documents
-  t.mock.method(documents, 'start', (...args: Parameters<typeof start>) => {
-    const made = start(...args)
+  t.mock.method(documents, 'start', (platform: Platform, use: Parameters<typeof start>[1]) => {
+    const made = start(given(platform), use)
     const { exportFor } = made
     made.exportFor = async (accountId, documentId, version, until) => {
       asked.push(documentId)
@@ -90,6 +90,82 @@ for (const [code, tries, seconds] of [['files_busy', 20, 30], ['file_not_made', 
     assert.equal(c.asked.length, tries)
   })
 }
+
+for (const [code, other, tries] of [['files_busy', 'file_not_made', 20], ['file_not_made', 'files_busy', 6]] as const) {
+  test(`tries that ended with ${other} do not count towards the ${tries} of ${code}`, async t => {
+    const c = await answering(t, (_account, _document, asked) => refuses(asked <= 4 ? other : code)())
+    await c.computer.finish(c.spec, 'Done.', [{ path: 'report.md', content: REPORT }])
+    for (let pass = 0; pass < 4 + tries - 1; pass++) await c.passes(600)
+    assert.deepEqual([c.asked.length, c.mails().length], [4 + tries - 1, 0])
+    await c.passes(600)
+    assert.deepEqual(c.mails().map(([, names]) => names), [['report.md']])
+    assert.equal(c.asked.length, 4 + tries)
+  })
+}
+
+async function whileTaking(t: TestContext, ends: (tries: number) => Error | null) {
+  let taken = 0
+  const c = await answering(t, () => null, platform => {
+    const { outbox } = platform
+    const on: Outbox['on'] = (topic, handler) => outbox.on(topic, topic !== 'runs.settled.documents' ? handler : async message => {
+      const error = ends(++taken)
+      if (error) throw error
+      await handler(message as Parameters<typeof handler>[0])
+    })
+    return { ...platform, outbox: { ...outbox, on } }
+  })
+  return { ...c, taken: () => taken }
+}
+
+const isBusy = () => Object.assign(new Error('report.md waits for its turn'), { retryAfterMs: 5_000 })
+
+test('a reply that came first waits for its document without holding it up, and carries it', async t => {
+  const c = await whileTaking(t, () => null)
+  const { db, outbox } = c.s.platform
+  await db.tx(tx => outbox.add(tx, 'runs.settled.channels', `${c.spec.id}:first`, { runId: c.spec.id, accountId: c.accountId }))
+  await c.computer.finish(c.spec, 'Done.', [{ path: 'report.md', content: REPORT }])
+  await outbox.drain()
+  assert.equal(c.taken(), 1)
+  assert.deepEqual(await outbox.tries('runs.settled.channels', `${c.spec.id}:first`), { failures: 0, waits: 0 })
+  await c.passes(2)
+  assert.deepEqual(c.mails().map(([, names]) => names), [['Lease review.docx']])
+})
+
+test('a reply still carries its file when its document waited more than six times for a turn, also with a failure in between', async t => {
+  const c = await whileTaking(t, tries => (tries === 3 ? new Error('the connection failed') : tries <= 12 ? isBusy() : null))
+  await c.computer.finish(c.spec, 'Done.', [{ path: 'report.md', content: REPORT }])
+  await c.passes(15, 11)
+  assert.deepEqual([c.taken(), c.mails().length], [11, 0])
+  await c.passes(15, 3)
+  assert.deepEqual(c.mails().map(([, names]) => names), [['Lease review.docx']])
+})
+
+test('a reply whose document waits on and on goes out five minutes after the run ended with what there is, and the document is made later without a second mail', async t => {
+  let isWaiting = true
+  const c = await whileTaking(t, () => (isWaiting ? isBusy() : null))
+  const madeDocument = async () => (await c.s.records.get(c.accountId, 'issues', 'ISS-1'))?.data?.['document']
+  await c.computer.finish(c.spec, 'Done.', [{ path: 'report.md', content: REPORT }])
+  await c.passes(15, 19)
+  assert.equal(c.mails().length, 0)
+  await c.passes(15)
+  const sent = c.mails()
+  assert.deepEqual(sent.map(([text, names]) => [text.includes('was not ready'), names]), [[true, ['report.md']]])
+  assert.notEqual(await madeDocument(), `doc-${c.spec.id}`)
+  isWaiting = false
+  await c.passes(15)
+  assert.equal(await madeDocument(), `doc-${c.spec.id}`)
+  await c.passes(600, 2)
+  assert.deepEqual(c.mails(), sent)
+})
+
+test('a reply whose document failed six times goes out with what there is', async t => {
+  const c = await whileTaking(t, tries => (tries % 2 ? new Error('the connection failed') : isBusy()))
+  await c.computer.finish(c.spec, 'Done.', [{ path: 'report.md', content: REPORT }])
+  await c.passes(5, 20)
+  assert.deepEqual([c.taken(), c.mails().length], [10, 0])
+  await c.passes(5, 2)
+  assert.deepEqual(c.mails().map(([text, names]) => [text.includes('was not ready'), names]), [[true, ['report.md']]])
+})
 
 test('of two results the one that can be made comes as a file, and the line is about the other', async t => {
   const c = await answering(t, (_account, documentId, tries) => (documentId.startsWith('doc-') && tries > 1 ? refuses('document_too_large')() : null))

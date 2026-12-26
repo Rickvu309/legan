@@ -68,9 +68,9 @@ function Card({ issue, parent, kids, project, labels, props, focused, selected, 
   const asking = useNeedsInput(issue.id)
   const chips = [
     props.priority && issue.priority && issue.priority !== 'none' && <Chip key="p" as="button" className="il-bchip-sq" aria-label="Priority" aria-description={priorityLabel(issue.priority || 'none')} onClick={prop('priority')}><PriorityIcon priority={issue.priority || 'none'} /></Chip>,
-    project && <Chip key="pr" as="button" onClick={prop('project')}><Icon name="project" className="il-bproj" /><span>{project.name}</span></Chip>,
+    project && <Chip key="pr" as="button" icon="project" className="il-bproj" onClick={prop('project')}>{project.name}</Chip>,
     kids.length > 0 && <ProgressRing key="k" done={done} total={kids.length} size="sm" pill />,
-    ...myLabels.map(l => <Chip key={'l' + l.id} as="button" dot={l.color} onClick={prop('labels')}><span>{l.name}</span></Chip>),
+    ...myLabels.map(l => <Chip key={'l' + l.id} as="button" dot={l.color} onClick={prop('labels')}>{l.name}</Chip>),
     props.labels && issue.draft && <Chip key="d" icon="draftDoc">Draft</Chip>,
     asking && <NeedsInput key="ask" />,
   ].filter(Boolean)

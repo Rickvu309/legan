@@ -20,7 +20,7 @@ import { createOutbox } from '../outbox.ts'
 
 export { fixedClock, type FixedClock } from '../clock.ts'
 export { memoryMail, type MemoryMail } from '../mail.ts'
-export { inThisOrder } from './holding.ts'
+export { inThisOrder, untilWaiting } from './holding.ts'
 export { assertLinearWork } from './work.ts'
 export { countAccount, eraseAccount, keptTables, ownsAddress, type EraseOptions } from '../erase.ts'
 
@@ -376,6 +376,6 @@ export async function testApp(modules: readonly Module[], options: TestPlatformO
     throw error
   }
 }
-export { holdBack, isOutboxClaim, outboxMessages } from './outbox.ts'
+export { cutOff, holdBack, isOutboxClaim, outboxMessages, outboxTries } from './outbox.ts'
 export { outboxState } from './pipeline-state.ts'
 export { secondIn } from './secondIn.ts'

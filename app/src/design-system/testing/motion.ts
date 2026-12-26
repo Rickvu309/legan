@@ -105,6 +105,13 @@ export async function expectNoEntranceOnLoad(canvas: Element): Promise<void> {
   await expect([...new Set([...running, ...oneShotStyles(canvas)])]).toEqual([])
 }
 
+export function watchEntrances(root: Element) {
+  const entered: Element[] = []
+  const note = (e: Event) => { if ((e as AnimationEvent).animationName === 'enter') entered.push(e.target as Element) }
+  root.addEventListener('animationstart', note)
+  return { entered, stop: () => root.removeEventListener('animationstart', note) }
+}
+
 export async function expectNoReplay(el: Element, change: () => unknown): Promise<void> {
   const before = new Set(el.getAnimations({ subtree: true }))
   await change()
