@@ -17,6 +17,9 @@ const appEverything = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit',
 const appAffected = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'cli', 'site', 'journeys'], stories: 'affected' }
 const app = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'site', 'journeys'], stories: 'affected' }
 const server = { lanes: ['server', 'runner', 'image', 'journeys'], stories: null }
+const serverTests = { lanes: ['server', 'runner'], stories: null }
+const runnerTests = { lanes: ['static', 'runner', 'install', 'windows'], stories: null }
+const journeySteps = { lanes: ['static', 'journeys'], stories: null }
 const factory = { lanes: ['server', 'runner', 'image', 'journeys', 'factory'], stories: null }
 const buildCode = { lanes: ['server', 'runner', 'image', 'journeys', 'factory', 'install'], stories: null }
 const runner = { lanes: ['server', 'runner', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null }
@@ -71,8 +74,8 @@ test('each row selects its lanes', () => {
     ['app/index.html', appAffected], ['app/login.html', appAffected], ['app/src/areas.js', appAffected],
     ['app/src/auth/Auth.jsx', appAffected], ['app/scripts/flows/Home.stories.jsx', appAffected],
     ['app/scripts/check-ui.mjs', appEverything], ['app/scripts/check-stories.mjs', appEverything],
-    ['server/src/platform/config.ts', { lanes: ['server', 'runner', 'site', 'image', 'journeys'], stories: null }], ['server/src/platform/config.test.ts', server],
-    ['server/src/main.ts', server], ['server/src/modules/documents/index.ts', server], ['server/src/modules/runs/migrations/001_runs.sql', factory], ['server/src/modules/factory/stage.ts', buildCode], ['server/src/modules/factory/attempts.test.ts', factory], ['server/src/modules/factory/testing/builds.ts', factory], ['server/src/modules/factory/pack.yml', factory], ['server/src/modules/machines/store.ts', factory], ['server/src/modules/factoryish/x.ts', server],
+    ['server/src/platform/config.ts', { lanes: ['server', 'runner', 'site', 'image', 'journeys'], stories: null }], ['server/src/platform/config.test.ts', serverTests],
+    ['server/src/main.ts', server], ['server/src/modules/documents/index.ts', server], ['server/src/modules/runs/migrations/001_runs.sql', factory], ['server/src/modules/factory/stage.ts', buildCode], ['server/src/modules/factory/attempts.test.ts', serverTests], ['server/src/modules/factory/testing/builds.ts', factory], ['server/src/modules/factory/pack.yml', factory], ['server/src/modules/machines/store.ts', factory], ['server/src/modules/factoryish/x.ts', server],
     ['shared/factory.ts', { lanes: ['static', 'cli-unit', 'server', 'runner', 'image', 'factory', 'install'], stories: null }], ['server/Dockerfile', server], ['runner/src/poll.ts', runner],
     ['.railway/railway.ts', image], ['.railway/package.json', image], ['.railway/pg-backup.sh', image],
     ['site/src/worker.ts', site],
@@ -84,8 +87,38 @@ test('the runner lane runs whenever the server lane does, and without it only fo
   const page = 'app/src/pages/factory/review/OnlineChecks.tsx'
   for (const path of execFileSync('git', ['ls-files'], { cwd: join(import.meta.dirname, '..'), encoding: 'utf8', maxBuffer: 2 ** 26 }).trim().split('\n')) {
     const { lanes } = changes([path])
-    assert.equal(lanes.includes('runner'), lanes.includes('server') || path === page, path)
+    assert.equal(lanes.includes('runner'), lanes.includes('server') || path === page || /^runner\/test\/[^/]+\.test\.mjs$/.test(path), path)
   }
+})
+
+test('a test file alone starts only the lanes that run it', () => {
+  for (const path of ['server/src/main.test.ts', 'server/src/platform/config.test.ts', 'server/src/modules/runs/states.test.ts', 'server/src/modules/factory/attempts.test.ts', 'server/src/modules/channels/email/large.test.ts']) assertSelects([path], serverTests)
+  for (const path of ['runner/test/poll.test.mjs', 'runner/test/builds.test.mjs']) assertSelects([path], runnerTests)
+  for (const path of ['ci/changes.test.mjs', 'ci/nx/plugin.test.mjs', 'ci/dev/land.test.mjs', 'ci/ops/release/lock.test.mjs', 'ci/verify/core/steps.test.mjs', 'ci/checks/lanes.test.mjs']) assertSelects([path], staticOnly)
+  for (const path of ['ci/verify/journeys/sign-in.steps', 'ci/verify/journeys/move-split.steps']) assertSelects([path], journeySteps)
+  assertSelects(['ci/smoke.test.mjs'], smoke)
+  assertSelects(['server/src/modules/runs/states.test.ts', 'runner/test/poll.test.mjs', 'ci/title.test.mjs'], { lanes: ['static', 'server', 'runner', 'install', 'windows'], stories: null })
+})
+
+test('what a test file needs beside it still starts the lanes of its folder', () => {
+  for (const path of ['server/src/modules/factory/testing/builds.ts', 'server/src/modules/runs/states.ts']) assert.ok(changes([path]).lanes.includes('journeys'), path)
+  assertSelects(['server/src/modules/machines/store.test.ts', 'server/src/modules/machines/store.ts'], factory)
+  for (const path of ['runner/test/whole-report.mjs', 'runner/test/helpers.mjs', 'runner/install/check.test.mjs', 'runner/cli.mjs']) assert.ok(changes([path]).lanes.includes('journeys'), path)
+  for (const path of ['ci/verify/journeys/sign-in.mjs', 'ci/verify/core/steps.mjs', 'ci/verify/live/check.steps', 'ci/changes.mjs']) assert.equal(assertSelects([path], everything), `${path} matches the ci row`)
+  assert.match(changes(['ci/changes.test.mjs', 'ci/changes.mjs']).reason, /ci\/changes\.mjs matches the ci row/)
+})
+
+test('no file that a wider lane runs names a test file, and the server image leaves its tests out', () => {
+  const ROOT = join(import.meta.dirname, '..')
+  const named = /['"`][\w./-]*[\w-]+\.test\.(?:ts|mjs)['"`]/
+  const lanes = ['ci/changes.mjs', 'ci/tests.mjs', 'ci/static-lane.mjs', 'ci/run.mjs', 'ci/runner-tests.mjs', 'ci/quick.mjs']
+  const files = globSync(['server/src/**/*.ts', 'server/scripts/*.mjs', 'site/scripts/*.mjs', 'site/src/**/*.{js,ts}', 'ci/**/*.mjs', 'app/scripts/*.mjs'], { cwd: ROOT, exclude: path => path.includes('node_modules') })
+    .filter(file => !/\.test\.(ts|mjs)$/.test(file) && !lanes.includes(file))
+  for (const file of files) {
+    const found = readFileSync(join(ROOT, file), 'utf8').split('\n').find(line => named.test(line))
+    assert.equal(found, undefined, `${file} names a test file: ${found}`)
+  }
+  assert.match(readFileSync(join(ROOT, 'server/.dockerignore'), 'utf8'), /^src\/\*\*\/\*\.test\.ts$/m)
 })
 
 test('the workspace address rule the Worker shares with identity also runs the site lane', () => {

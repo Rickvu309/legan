@@ -60,6 +60,7 @@ const ROWS = [
     match: p => p === 'server/src/modules/runs/promptReads.json' || p === 'server/src/modules/documents/promptReads.json',
     selects: { lanes: ['static', 'server', 'runner', 'image', 'journeys', 'factory'], stories: null },
   },
+  { name: 'server tests', match: p => /^server\/src\/.+\.test\.ts$/.test(p), selects: { lanes: ['server', 'runner'], stories: null } },
   { name: 'build code', match: p => /^server\/src\/modules\/factory\/(?!testing\/)(?!.*\.test\.ts$).*\.ts$/.test(p), selects: { lanes: ['server', 'runner', 'image', 'journeys', 'factory', 'install'], stories: null } },
   { name: 'build permissions', match: p => p === 'server/src/modules/machines/grants.ts', selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null } },
   {
@@ -73,6 +74,7 @@ const ROWS = [
   { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'runner', 'image', 'journeys'], stories: null } },
   { name: 'factory types', match: p => p === 'shared/factory.ts', selects: { lanes: ['static', 'cli-unit', 'server', 'runner', 'image', 'factory', 'install'], stories: null } },
   { name: 'shared types', match: p => p.startsWith('shared/'), selects: { lanes: ['static', 'cli-unit', 'server', 'runner', 'image'], stories: null } },
+  { name: 'runner tests', match: p => /^runner\/test\/[^/]+\.test\.mjs$/.test(p), selects: { lanes: ['static', 'runner', 'install', 'windows'], stories: null } },
   {
     name: 'the fields of a runner’s report',
     match: p => p === 'runner/report.mjs' || p === 'runner/test/whole-report.mjs',
@@ -107,6 +109,8 @@ const ROWS = [
     match: p => p === 'ci/smoke.mjs' || p === 'ci/smoke.test.mjs' || p === 'ci/local-site.mjs',
     selects: { lanes: ['static', 'image'], stories: null },
   },
+  { name: 'journey steps', match: p => /^ci\/verify\/journeys\/[^/]+\.steps$/.test(p), selects: { lanes: ['static', 'journeys'], stories: null } },
+  { name: 'ci tests', match: p => /^ci\/.+\.test\.mjs$/.test(p), selects: { lanes: ['static'], stories: null } },
   { name: 'ci', match: p => p.startsWith('ci/'), selects: everything },
   { name: 'Storybook config', match: p => p.startsWith('app/.storybook/'), selects: appEverything },
   { name: 'docs', match: p => p.endsWith('.md') && !p.startsWith('app/src/'), selects: nothing },
