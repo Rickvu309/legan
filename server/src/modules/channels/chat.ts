@@ -119,6 +119,10 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     const { rows } = await tx.query<{ id: string }>('select id from channels_inbound where account_id = $1 and (run_id = $2 or step = $3)', [accountId, runId, requestId])
     return rows.length ? conversation.proposed(tx, accountId, rows.map(row => row.id)) : null
   })
+  work.standing(async (tx, accountId, runs) => {
+    const { rows } = await tx.query<{ id: string; run_id: string }>('select id, run_id from channels_inbound where account_id = $1 and run_id = any($2)', [accountId, runs.map(run => run.id)])
+    return conversation.standing(tx, accountId, runs.map(({ id, agreed }) => ({ agreed, keys: rows.flatMap(row => (row.run_id === id ? [row.id] : [])) })))
+  })
 
   const sent = createSent(platform, channels)
 
