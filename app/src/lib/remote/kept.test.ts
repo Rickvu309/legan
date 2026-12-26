@@ -3180,6 +3180,44 @@ for (const between of ['nothing', 'an edit by someone else'] as const) test(`a l
   for (const page of pages) page.crash()
 })
 
+const WAITS: Record<string, { does: (page: Page) => void; stored: number; asks?: true }> = {
+  'a changed title': { does: p => p.change('issues', 'ISS-1', { title: 'New' }), stored: 1 },
+  'a new work item with its comment': { does: p => { p.add('issues', { id: 'ISS-2', title: 'Made', status: 'backlog' }); p.say('ISS-2', 'Said on it') }, stored: 2 },
+  'a comment': { does: p => mineSays(p, 'c1', 'My words'), stored: 1 },
+  'a deleted comment': { does: p => p.store.update({ activity: { ...p.state().activity, 'ISS-1': [] } }), stored: 1 },
+  'a project’s name': { does: p => p.change('projects', 'p-1', { name: 'New name' }), stored: 1 },
+  'a new project': { does: p => p.add('projects', { id: 'p-2', name: 'Made' }), stored: 1 },
+  'a document’s title': { does: p => p.change('documents', 'd-1', { title: 'New doc' }), stored: 1 },
+  'a new document': { does: p => p.add('documents', { id: 'd-2', title: 'Made', body: ['b'] }), stored: 1 },
+  'a change in question': { does: () => {}, stored: 1, asks: true },
+}
+for (const [what, { does, stored, asks }] of Object.entries(WAITS)) test(`on a full device ${what} that is stored stays as it is when another change finds no room, also after a reload`, async () => {
+  const server = zeroSaid()
+  const browser = makeBrowser()
+  if (asks) browser.map.set('legan.drafts.changes.acct_1.left', JSON.stringify({ format: 1, changes: [{ id: 'q-1', turn: 0, at: clock, op: 'patch', collection: 'issues', record: 'ISS-1', data: { title: 'Mine' }, from: { title: 'Older' }, ask: 'changed' }] }))
+  const kept = () => browser.keep().flatMap(([, text]) => (JSON.parse(text!) as { changes: Data[] }).changes)
+  let page = await openPage(server, browser)
+  page.net.hold = true
+  does(page)
+  await turn(5)
+  page.tick()
+  const before = kept()
+  assert.deepEqual([before.length, page.questions().length], [stored, asks ? 1 : 0])
+  for (const reloads of [false, true]) {
+    if (reloads) {
+      page.close()
+      page = await openPage(server, browser, { hold: true })
+    }
+    roomFor(browser, 0)
+    page.change('issues', 'ISS-1', { status: 'done' })
+    page.change('projects', 'p-1', { status: 'done' })
+    await turn(5)
+    page.tick()
+    assert.deepEqual([kept(), page.saidFull()], [before, 1])
+  }
+  page.crash()
+})
+
 test('a write that is refused because the account logged out is not said to be a full device', async () => {
   const browser = makeBrowser()
   const page = await openPage(seeded(), browser)
