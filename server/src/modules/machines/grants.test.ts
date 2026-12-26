@@ -6,6 +6,7 @@ import { newId, type AccountId, type MachineId, type Module, type RunId } from '
 import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import { UNREAD } from './accounts.ts'
 import { machines, setPollHold, type MachinesHandle } from './index.ts'
 import * as install from './install.ts'
 import { LENDS_CODEX_FROM, oneBefore } from './testing/install.ts'
@@ -264,6 +265,35 @@ for (const [name, version] of [['knows the two reasons', install.SAYS_UNSURE_FRO
     denied(await redeem(grant, { signedIn: signedIn({ method: 'api_key', fingerprint: null }) }), 'account_changed', /Someone else/)
     denied(await redeem(grant, { signedIn: [], unasked: ['codex'] }), 'account_signed_out', /signed out/)
     assert.equal((await redeem(grant, { unasked: ['codex'] })).status, 200)
+  })
+}
+
+for (const [agent, name, method] of [['claude', 'Claude Code', 'claude.ai'], ['codex', 'Codex', 'chatgpt']] as const) {
+  test(`a ${name} account Legan has not read yet is lent while its sign-in is there and has not expired`, async t => {
+    const { platform, owner, pair, poll, connect, granted, open, redeem } = await setup(t)
+    const studio = await pair(owner.accountId, 'Studio')
+    const seen = async (version?: string) => {
+      assert.equal((await poll(studio, { ...(version && { version }), agents: [{ id: agent, name, version: '9.0.0', model: null }], accounts: [], proxy: { address: HOLDER, name: null } })).status, 200)
+    }
+    await seen(install.SAYS_UNSURE_FROM)
+    const account = await connect(studio, claude({ agent, method: UNREAD, label: 'Account Legan can’t read', fingerprint: null }))
+    const opened = async () => {
+      const { grant } = await granted({ account })
+      assert.equal((await open(grant)).status, 200)
+      return grant
+    }
+    const there = (expiresAt: string | null = null, fingerprint: string | null = A) => ({ signedIn: [{ agent, method, fingerprint, expiresAt }] })
+    const at = (ms: number) => new Date(platform.clock.now().getTime() + ms).toISOString()
+    const out = new RegExp(`^The ${name} account on Studio is signed out\\. Sign in again on that computer`)
+    const expired = new RegExp(`^The ${name} account on Studio has expired\\. Sign in again on that computer`)
+    const other = agent === 'claude' ? 'codex' : 'claude'
+
+    const grant = await opened()
+    denied(await redeem(grant, there(at(0)), studio), 'account_expired', expired)
+    denied(await redeem(grant, { signedIn: [] }, studio), 'account_signed_out', out)
+    denied(await redeem(grant, { signedIn: [], unasked: [other] }, studio), 'account_signed_out', out)
+    assert.equal((await redeem(grant, there(at(60_000)), studio)).status, 200)
+    for (const passes of [there(), there(null, null), { signedIn: [], unasked: [agent] }]) assert.equal((await redeem(await opened(), passes, studio)).status, 200, JSON.stringify(passes))
   })
 }
 

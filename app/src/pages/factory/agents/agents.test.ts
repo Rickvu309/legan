@@ -33,3 +33,26 @@ test('a build’s session leads to its work order, and a chat’s does not', () 
   assert.equal(buildOf(facts(), 'wo-wor-9')?.order.key, 'WO-9')
   assert.equal(buildOf(facts(), 'ask'), null)
 })
+
+test('looking up a build scans sessions once and keeps the order’s full attempt history', () => {
+  const orders = workOrders.slice(0, 3)
+  const order = orders[2]!
+  const first = { ...workAttempts[0]!, order: order.id }
+  const retry = { ...first, id: 'retry', session: 'retry', n: 2 }
+  let reads = 0
+  const attempts = [first, { ...first, id: 'other', order: orders[1]!.id, session: 'other' }, retry].map(attempt => ({
+    ...attempt,
+    get session() {
+      reads++
+      return attempt.session
+    },
+  }))
+  const build = buildOf({ orders, attempts }, 'retry')
+  assert.equal(build?.order, order)
+  assert.deepEqual(build?.attempts, [attempts[0], attempts[2]])
+  assert.ok(reads <= attempts.length)
+  reads = 0
+  assert.equal(buildOf({ orders, attempts }, 'chat'), null)
+  assert.ok(reads <= attempts.length)
+  assert.equal(buildOf({ orders: [], attempts }, 'retry'), null)
+})

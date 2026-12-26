@@ -256,9 +256,22 @@ export const Delivered: Story = {
     const card = await section(canvasElement)
     await expect(within(card).getAllByRole('link').map(link => link.textContent)).toEqual([`WO-1 ${TITLE} #128`, 'REQ-1 revision 2', 'BP-1 revision 2', 'WO-1', 'Attempt 2', '#128'])
     await expect(card).not.toHaveTextContent(/merged|deployed|live/i)
+    await expect(within(card).getByText(/^Last checked .+ by Studio Mac$/)).toBeVisible()
     await expect(canvas.queryByRole('button', { name: /^Deliver/ })).toBeNull()
     await userEvent.click(within(card).getByRole('button', { name: 'Check GitHub' }))
     await waitFor(() => expect(within(card).getByText(/Seen just now/)).toBeInTheDocument())
+  },
+}
+
+export const CannotCheck: Story = {
+  ...at({ stage: 'delivered', delivery: { state: 'delivered', pullRequest: pullRequest({ seenAt: ago(300) }), endedAt: ago(400), unseen: { at: ago(30), reason: 'gh_signed_out', error: 'gh is signed out of GitHub on this computer.' } } }),
+  name: 'Delivered, and the computer can no longer ask GitHub: why, and what to do',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Legan can’t check this pull request now')).toBeVisible()
+    await expect(canvas.getByText('GitHub’s command line is signed out on Studio Mac. Sign in there, then choose Check GitHub.')).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Copy gh auth login' })).toBeVisible()
+    await expect(within(await section(canvasElement)).getByRole('button', { name: 'Check GitHub' })).toBeEnabled()
   },
 }
 

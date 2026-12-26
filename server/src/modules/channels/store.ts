@@ -48,8 +48,26 @@ export const stillThere = async (tx: Tx, inboundId: string): Promise<boolean> =>
 export const wasClosed = async (q: Queryable, key: string): Promise<boolean> =>
   (await q.query("select 1 from channels_sends where key in ($1, $1 || ':0') and payload ? 'closed'", [key])).rowCount > 0
 
-export const wentInPart = async (q: Queryable, accountId: string, key: string): Promise<boolean> =>
-  (await q.query<{ part: boolean | null }>("select bool_and(payload ? 'more') as part from channels_sends where account_id = $1 and starts_with(key, $2 || ':') and regexp_replace(key, '(:[0-9]+)+$', '') = $2", [accountId, key])).rows[0]?.part === true
+export const partOf = (message: string): string =>
+  `starts_with(key, ${message} || ':') and (said = ${message} or (said is null and substr(key, length(${message}) + 2) ~ '^[0-9]+(:[0-9]+)*$'))`
+
+export type Went = { how: 'nothing' | 'part' | 'whole'; isUnsure: boolean }
+
+const comesNext = (at: readonly number[], before: readonly number[]): boolean => {
+  const level = at.findIndex((n, i) => n !== before[i])
+  return level >= 0 && at.slice(level).every((n, i) => n === (i ? 0 : (before[level] ?? -1) + 1))
+}
+
+export async function howItWent(q: Queryable, accountId: string, key: string): Promise<Went> {
+  const { rows } = await q.query<{ at: number[]; more: boolean; isUnsure: boolean }>(
+    `select string_to_array(substr(key, length($2) + 2), ':')::int[] as at, payload ? 'more' as more, status = 'sending' as "isUnsure"
+     from channels_sends where account_id = $1 and ${partOf('$2')} and text_deleted_at is null order by at`,
+    [accountId, key],
+  )
+  const end = rows.findIndex(row => !row.more)
+  const isWhole = end >= 0 && rows.slice(0, end + 1).every((row, i) => comesNext(row.at, rows[i - 1]?.at ?? []))
+  return { how: !rows.length ? 'nothing' : isWhole ? 'whole' : 'part', isUnsure: rows.some(row => row.isUnsure) }
+}
 
 export const lockRawFile = (tx: Tx, key: string) => tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [key])
 

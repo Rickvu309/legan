@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { BlockList, isIP } from 'node:net'
 import { MODEL } from './agents.mjs'
+import { formsOf } from './hub-store.mjs'
 import { SHORTEST_KEY } from './source.mjs'
 import { onTailnet } from './tailscale.mjs'
 
 export const FORMS = {
   anthropic: { words: 'Anthropic’s form', program: 'Claude Code', address: 'https://api.anthropic.com' },
   responses: { words: 'OpenAI’s Responses form', program: 'Codex', address: 'https://api.openai.com' },
+  chat: { words: 'OpenAI’s chat form', program: 'many other tools', address: 'https://api.openai.com' },
 }
 
 const near = new BlockList()
@@ -18,20 +20,40 @@ near.addAddress('::1', 'ipv6')
 near.addSubnet('fc00::', 7, 'ipv6')
 const onNearby = host => host === 'localhost' || onTailnet(host) || (isIP(host) !== 0 && near.check(host, isIP(host) === 6 ? 'ipv6' : 'ipv4'))
 
-const PLACE = /(?:\/v1(?:\/(?:messages|responses|models))?)?\/*$/
+const PLACE = /(?:\/v1(?:\/(?:messages|responses|models|chat\/completions))?)?\/*$/
 const same = (a, b) => a.toLowerCase() === b.toLowerCase()
 
+function readName(text) {
+  const name = text.trim()
+  if (!name) throw new Error('Type a name.')
+  if (name.length > 60) throw new Error('Use at most 60 characters for the name.')
+  if (/\p{Cc}/u.test(name)) throw new Error('Type the name on one line, without tabs.')
+  if (/\p{Cf}/u.test(name)) throw new Error('This name contains an invisible character, such as the one that joins some emoji or letters. Legan can’t keep it. Choose a name without it.')
+  return name
+}
+
 export function readLabel(text, accounts) {
-  const label = text.trim()
-  if (!label || label.length > 60 || /[\p{Cc}\p{Cf}]/u.test(label)) throw new Error('Give it a name of 1 to 60 characters, on one line.')
+  const label = readName(text)
   if (accounts.some(account => same(account.label, label))) throw new Error(`This hub already has an account named “${label}”. Choose another name.`)
   return label
 }
 
 export function readForm(text) {
-  const form = { 1: 'anthropic', 2: 'responses', anthropic: 'anthropic', responses: 'responses' }[text.trim().toLowerCase()]
-  if (!form) throw new Error('Type 1 or 2.')
+  const form = { 1: 'anthropic', 2: 'responses', 3: 'chat', anthropic: 'anthropic', responses: 'responses', chat: 'chat' }[text.trim().toLowerCase()]
+  if (!form) throw new Error('Type 1, 2 or 3.')
   return form
+}
+
+export function readYes(text) {
+  const yes = { y: true, yes: true, n: false, no: false, '': false }[text.trim().toLowerCase()]
+  if (yes === undefined) throw new Error('Type yes or no.')
+  return yes
+}
+
+export function readPerson(text, taken = []) {
+  const name = readName(text)
+  if (taken.some(one => same(one, name))) throw new Error(`This hub already has a computer or an open invitation named “${name}”. Choose another name, such as “${name} 2”.`)
+  return name
 }
 
 export function readAddress(text, { hub = null } = {}) {
@@ -67,7 +89,7 @@ export function readKey(text) {
   return key
 }
 
-export const newAccount = ({ kind, label, form, address, models, key = null }) => ({ id: randomUUID(), kind, label, form, address, key, models, on: true, addedAt: new Date().toISOString() })
+export const newAccount = ({ kind, label, form, also = false, address, models, key = null }) => ({ id: randomUUID(), kind, label, form, ...(also && { also: ['chat'] }), address, key, models, on: true, addedAt: new Date().toISOString() })
 
 export function named(accounts, name) {
   const found = accounts.find(account => same(account.label, name.trim())) ?? accounts.find(account => account.id === name.trim())
@@ -75,10 +97,12 @@ export function named(accounts, name) {
   return found
 }
 
+export const wordsOf = account => formsOf(account).map(form => FORMS[form]?.words ?? form).join(' and ')
+
 export const switched = (accounts, { id }, on) => accounts.map(account => account.id === id ? { ...account, on } : account)
 export const without = (accounts, { id }) => accounts.filter(account => account.id !== id)
 
 export function hiddenBy(accounts, { id, form, models }) {
   const before = accounts.slice(0, accounts.findIndex(account => account.id === id))
-  return before.find(account => account.on && account.form === form && (!account.models || models?.every(model => account.models.includes(model)))) ?? null
+  return before.find(account => account.on && formsOf(account).includes(form) && (!account.models || models?.every(model => account.models.includes(model)))) ?? null
 }

@@ -11,7 +11,7 @@ import { eventually, setup, types } from './harness.mjs'
 
 const PLACE = '~/.legan/unsent/run_1.txt'
 const SAYS = `This answer was too long for Legan, so it is shortened here. The whole text is still on “Desk”, in ${PLACE}.`
-const at = { computer: 'Desk', place: PLACE }
+const where = () => ({ computer: 'Desk', place: PLACE })
 const bytes = value => Buffer.byteLength(JSON.stringify(value))
 const LONG = 'Một câu dài. '.repeat(30_000).trim()
 const COST = { costUsd: 0.25, durationMs: 900 }
@@ -71,8 +71,8 @@ test('at the limit an answer stays as it is, and one byte more shortens it', () 
   for (const letter of ['a', 'ế', '語', '👩‍🚀', '"']) {
     const event = { seq: 3, type: 'done', text: letter.repeat(2000), files: ['fil_1'], ...COST, tokens: TOKENS }
     const limit = bytes(event)
-    assert.equal(shortened(event, { ...at, limit }), null)
-    const short = shortened(event, { ...at, limit: limit - 1 })
+    assert.equal(shortened(event, where, limit), null)
+    const short = shortened(event, where, limit - 1)
     assert.ok(bytes(short) < limit)
     assert.deepEqual({ ...short, text: event.text }, event)
     const [head, says] = short.text.split('\n\n')
@@ -80,15 +80,29 @@ test('at the limit an answer stays as it is, and one byte more shortens it', () 
     assert.equal(head, letter.repeat(head.length / letter.length), `no half ${letter}`)
     assert.ok(limit - 1 - bytes(short) < bytes(letter), 'nothing more would fit')
   }
-  assert.equal(shortened({ type: 'done', text: 'a'.repeat(EVENT_BYTES) }, at).text.endsWith(SAYS), true)
-  assert.equal(shortened({ type: 'question', text: 'a'.repeat(EVENT_BYTES) }, at), null)
+  assert.equal(shortened({ type: 'done', text: 'a'.repeat(EVENT_BYTES) }, where).text.endsWith(SAYS), true)
+  assert.equal(shortened({ type: 'question', text: 'a'.repeat(EVENT_BYTES) }, where), null)
+})
+
+test('mixed text stops at the last whole character whose JSON bytes fit', () => {
+  const pieces = ['a', '"', '\\', '\r\n', '\0', 'ế', 'e\u0301', '👩🏽‍🚀', '🇻🇳', '\ud800', '!', '\udc00', 'x' + '\u0301'.repeat(2000), 'z']
+  const event = { seq: 3, type: 'done', text: pieces.join('') + 'a'.repeat(8000), ...COST }
+  const shown = head => [head.trimEnd(), SAYS].filter(Boolean).join('\n\n')
+  let head = ''
+  for (const piece of pieces) {
+    const next = head + piece
+    const limit = bytes({ ...event, text: [next, SAYS].join('\n\n') })
+    assert.equal(shortened(event, where, limit - 1).text, shown(head))
+    assert.equal(shortened(event, where, limit).text, shown(next))
+    head = next
+  }
 })
 
 const lines = (n, word = 'const a = 1') => `${word}\n`.repeat(n)
 const cutIn = text => {
   const event = { seq: 3, type: 'done', text }
   const limit = 3000
-  const short = shortened(event, { ...at, limit })
+  const short = shortened(event, where, limit)
   assert.ok(bytes(short) <= limit, 'the closing line counts toward the limit')
   assert.ok(short.text.endsWith(`\n\n${SAYS}`))
   return short.text.slice(0, -SAYS.length - 2)
@@ -125,16 +139,16 @@ test('wherever the cut falls among fences, the shortened answer fits', () => {
   const text = ['Words.', '```js', 'a "quoted" line', '```', '~~~~~', '```', 'ế 語 👩‍🚀', '~~~~~', '\t````md', '```', '\t````', '```a```'].join('\n').repeat(8)
   const event = { seq: 3, type: 'done', text }
   for (let limit = bytes({ ...event, text: SAYS }) + 4; limit < bytes(event); limit++) {
-    const short = shortened(event, { ...at, limit })
+    const short = shortened(event, where, limit)
     assert.ok(bytes(short) <= limit && short.text.endsWith(SAYS), `at ${limit}`)
   }
 })
 
 test('evidence that is over the limit by itself is never cut: the result goes on as it was', () => {
   const event = { seq: 3, type: 'done', text: LONG, evidence: { files: [{ path: 'x'.repeat(EVENT_BYTES) }] }, files: [] }
-  assert.equal(shortened(event, at), null)
-  assert.match(smaller(event, at).error, /^Legan couldn’t store the result of this work, so it doesn’t count as done\./)
-  assert.equal(shortened({ ...event, text: undefined }, at), null)
+  assert.equal(shortened(event, where), null)
+  assert.match(smaller(event, where()).error, /^Legan couldn’t store the result of this work, so it doesn’t count as done\./)
+  assert.equal(shortened({ ...event, text: undefined }, where), null)
 })
 
 test('a stored value is hidden before the answer is cut', async t => {
@@ -188,6 +202,6 @@ test('a shortened answer that is refused for another reason leaves the whole tex
   assert.equal(last.type, 'failed')
   assert.match(last.error, /^Legan couldn’t store the answer\. The whole text is still on “test-computer”, in /)
   assert.equal(kept(home, run), `${LONG}\n`)
-  const short = shortened({ type: 'done', text: LONG }, at)
+  const short = shortened({ type: 'done', text: LONG }, where)
   assert.deepEqual([holdsAnswer(short, PLACE), holdsAnswer({ type: 'done', text: `${SAYS} And more.\nLast line.` }, PLACE)], [false, true])
 })

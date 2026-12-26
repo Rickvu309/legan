@@ -34,7 +34,7 @@ export function OrderProperties({ order, row, rows, edit, show = 'all' }: Proper
   const rest = show !== 'chips'
   return (
     <PropertySection title="Properties" className="wo-props">
-      {chips && <Picked label="Assignee" icon={person ? <Avatar id={person.id} size={18} /> : 'person'} placeholder="No assignee" search items={() => assigneeItems(people, me, assignee, id => edit({ assignee: id }))}>{person?.name}</Picked>}
+      {chips && <Picked label="Assignee" icon={person ? <span aria-hidden="true"><Avatar id={person.id} size={18} /></span> : 'person'} placeholder="No assignee" search items={() => assigneeItems(people, me, assignee, id => edit({ assignee: id }))}>{person?.name}</Picked>}
       {rest && <ParentRow order={order} rows={rows} />}
       {rest && <Picked label="Phase" icon="calendar" placeholder="No phase" search={phases.length > 8} width={280} items={() => phaseItems(phases, order.project, phase, id => edit({ phase: id }))}>{phases.find(one => one.id === phase)?.name}</Picked>}
       {chips && <Picked label="Stage" className="wo-stage-row" width={280} items={() => stageItems(row)}><OrderStage row={row} mark /></Picked>}

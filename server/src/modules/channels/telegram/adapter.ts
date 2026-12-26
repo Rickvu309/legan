@@ -4,6 +4,7 @@ import { defineChannel, NEW_REQUEST, NO_THREAD, placeByNewest, type Attachment, 
 import { matchesHash } from '../crypto.ts'
 import { chunks, TELEGRAM_CAPTION_LIMIT, TELEGRAM_TEXT_LIMIT, titleFrom, withLink } from '../text.ts'
 import { telegramMessageIn, telegramRef } from '../refs.ts'
+import { howItWent } from '../store.ts'
 import { pagesOf, type Page } from './drawing.ts'
 import { telegramHeard } from './heard.ts'
 import { takePress } from './press.ts'
@@ -169,6 +170,12 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
           log.warn('channels.telegram_reply_unconfigured', { workItemId: thread.workItemId })
           return 'skipped'
         }
+        let over = !outgoing.closed && (await kit.wasClosed(key))
+        const before = over ? null : await howItWent(db, thread.accountId, key)
+        if (before?.how === 'whole') {
+          if (outgoing.closed) await kit.onlyArrived(thread.accountId, key)
+          return before.isUnsure ? 'unknown' : 'sent'
+        }
         const { fit, left } = await kit.fitFiles(thread.accountId, outgoing.files, TELEGRAM_UPLOAD_LIMIT, true)
         const pages = outgoing.drawn && !left.length ? pagesOf(outgoing.drawn, outgoing.text) : null
         const parts: TelegramPart[] = [
@@ -183,7 +190,6 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
           return opened && bot.api.sendDocument(chatId, { name: part.name, bytes: await kit.bytesOf(opened.stream) }, part.caption, thread.address.personMessageId)
         }
 
-        let over = !outgoing.closed && (await kit.wasClosed(key))
         const isOver = async (): Promise<boolean> => (over ||= !outgoing.closed && !!(await outgoing.isClosed?.()))
 
         const deliver = async (partKey: string, part: TelegramPart): Promise<SendResult> => {

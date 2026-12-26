@@ -118,7 +118,7 @@ const REFUSED = {
   'a key with something added': [keys => ({ key: `${keys.laptop}a` })],
   'two keys': [keys => ({ headers: { 'x-api-key': keys.laptop, authorization: `Bearer ${WRONG}` } })],
   'the key of another device': [keys => ({ key: keys.mini }), LAPTOP, 'other_device', 'c2'],
-  'a device Tailscale doesn’t know': [{}, null, 'unknown_device'],
+  'a device Tailscale doesn’t know': [{}, null, 'unknown_device', 'c1', 503],
   'a caller behind a subnet router': [{}, { ...LAPTOP, Addresses: ['100.64.0.9/32'], AllowedIPs: ['100.64.0.9/32', '127.0.0.0/24'], PrimaryRoutes: ['127.0.0.0/24'] }, 'subnet_router'],
   'the subnet router itself': [{}, { ...LAPTOP, AllowedIPs: [...LAPTOP.AllowedIPs, '192.168.7.0/24'] }, 'subnet_router'],
   'an address the device doesn’t hold': [{}, { ...LAPTOP, Addresses: ['100.64.0.9/32'], AllowedIPs: ['100.64.0.9/32'] }, 'not_its_address'],
@@ -129,13 +129,13 @@ const REFUSED = {
   'a web page': [{ headers: { origin: 'http://example.com' } }, LAPTOP, 'browser'],
 }
 
-for (const [what, [how, device = LAPTOP, reason, id = 'c1']] of Object.entries(REFUSED)) {
+for (const [what, [how, device = LAPTOP, reason, id = 'c1', status = 401]] of Object.entries(REFUSED)) {
   test(`${what} is refused, and the caller learns nothing`, POSIX, async t => {
     const { hub, keys, provider, tailscale, store, lines } = await setup(t)
     tailscale.device(HERE, device)
     const answer = await ask(hub.address(), { key: keys.laptop, ...(typeof how === 'function' ? how(keys) : how) })
     const { date: _, ...headers } = answer.headers
-    assert.deepEqual({ status: answer.status, body: answer.body, headers }, { status: 401, body: '', headers: { connection: 'close', 'content-length': '0' } })
+    assert.deepEqual({ status: answer.status, body: answer.body, headers }, { status, body: '', headers: { connection: 'close', 'content-length': '0' } })
     assert.equal(provider.requests.length, 0)
     const named = lines.filter(line => /refused (Laptop|Mini): /.test(line))
     if (!reason) {
@@ -297,14 +297,14 @@ const asksOf = tailscale => tailscale.calls().filter(line => line.startsWith('wh
 test('a device Tailscale doesn’t know is asked about once for a while', POSIX, async t => {
   const { hub, keys, tailscale } = await setup(t, { fresh: { askMs: 60_000, keepMs: 60_000 } })
   tailscale.device(HERE, null)
-  for (const key of [keys.laptop, WRONG, undefined, keys.laptop]) assert.equal((await ask(hub.address(), { key })).status, 401)
+  for (const [key, status] of [[keys.laptop, 503], [WRONG, 401], [undefined, 401], [keys.laptop, 503]]) assert.equal((await ask(hub.address(), { key })).status, status)
   assert.equal(asksOf(tailscale), 1)
 })
 
 test('a device that Tailscale comes to know is let in after that while', POSIX, async t => {
   const { hub, keys, tailscale } = await setup(t, { fresh: { askMs: 50, keepMs: 60_000 } })
   tailscale.device(HERE, null)
-  assert.equal((await ask(hub.address(), { key: keys.laptop })).status, 401)
+  assert.equal((await ask(hub.address(), { key: keys.laptop })).status, 503)
   tailscale.device(HERE, LAPTOP)
   await eventually(async () => (await ask(hub.address(), { key: keys.laptop })).status === 200, 'the device to be known')
 })
@@ -417,7 +417,7 @@ test('no key of a caller is in a file or a log line, and the files are the owner
   await ask(hub.address(), { key: WRONG })
   await eventually(() => store.seen().c1?.at && store.seen().c2?.refused, 'both callers to be seen')
   const names = readdirSync(store.folder).filter(name => name !== 'usage')
-  assert.deepEqual(names.sort(), ['accounts.json', 'callers.json', 'hub.json', 'live.json', 'seen.json'])
+  assert.deepEqual(names.map(name => name.replace(/^(lists\.lock)\.\d+$/, '$1')).sort(), ['accounts.json', 'callers.json', 'hub.json', 'lists.lock', 'live.json', 'seen.json'])
   const text = [...names.map(name => readFileSync(join(store.folder, name), 'utf8')), ...lines].join('\n')
   assert.ok(text.includes(hashOf(keys.laptop)))
   for (const key of [keys.laptop, keys.mini, WRONG]) assert.ok(!text.includes(key.slice(4)))

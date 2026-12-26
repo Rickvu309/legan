@@ -230,7 +230,7 @@ test('a signed-out Codex whose sandbox can’t start gets no work, also with a s
 
 test('a Codex that is too old says so when its work goes to a source, and not that its sandbox can’t start', UNIX, async t => {
   const c = await computer(t, { version: '0.138.0' })
-  const error = 'Codex 0.138.0 is too old to be kept inside the folder of its work. Update it to 0.139.0 or newer on this computer.'
+  const error = `Codex 0.138.0 is too old to be kept inside the folder of its work. Update it to ${process.platform === 'darwin' ? '0.156.0' : '0.139.0'} or newer on this computer.`
   for (const [kind, reason] of [['document', undefined], ['build', 'agent_outdated']]) {
     const last = (await c.ask(kind)).at(-1)
     assert.deepEqual([last.type, last.error, last.reason], ['failed', error, reason], kind)

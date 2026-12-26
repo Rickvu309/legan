@@ -1,4 +1,5 @@
 import type { AgentRun, AiKind, ComputerReason, RunChoice, SourceReason } from '../../../../shared/index.ts'
+import { namesApart } from '../accounts/accounts.ts'
 import { AGENT_NAME } from '../agent/agentSession.ts'
 import { hubStandsIn, isHubSource, throughHub } from '../hubs/hubs.ts'
 
@@ -63,8 +64,8 @@ export function whyOf({ agent, choice, work }: Pick<AgentRun, 'agent' | 'choice'
   return { what, why: [account, because].filter(Boolean).join(' ') }
 }
 
-export function placeOf(machine: string | null | undefined, { synced, list }: { synced: boolean; list: readonly { id: string; name: string }[] }): Place {
+export function placeOf(machine: string | null | undefined, { synced, list }: { synced: boolean; list: Parameters<typeof namesApart>[0] }): Place {
   if (!machine || !synced) return null
-  const found = list.find(one => one.id === machine)
-  return found ? { name: found.name } : 'removed'
+  const name = namesApart(list, { seen: false }).get(machine)
+  return name === undefined ? 'removed' : { name }
 }

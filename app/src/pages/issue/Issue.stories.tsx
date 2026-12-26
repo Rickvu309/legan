@@ -162,6 +162,29 @@ export const IssueFromChannels: Story = {
   },
 }
 
+export const IssueFromMailWithoutTeam: Story = {
+  ...page('/issue', { setup: () => {
+    const to = channelRequest()
+    update(s => ({ issues: s.issues.map(i => i.id === ID ? { ...i, team: null } : i) }))
+    return to
+  } }),
+  name: 'Request from email in no team',
+  play: async () => {
+    const row = await screen.findByRole('button', { name: 'Team: No team' })
+    await waitFor(() => expect(row).toBeVisible())
+  },
+}
+
+export const IssueFromMailWithTeam: Story = {
+  ...page('/issue', { setup: channelRequest }),
+  name: 'Request from email in a team',
+  play: async () => {
+    const team = getState().teams.find(t => t.id === getState().issues.find(i => i.id === ID)?.team)!
+    const row = await screen.findByRole('button', { name: `Team: ${team.name}` })
+    await waitFor(() => expect(row).toBeVisible())
+  },
+}
+
 const openMenuOf = async (name: string) => {
   await userEvent.click(await screen.findByRole('button', { name }))
   const menu = await screen.findByRole('menu')
@@ -929,6 +952,54 @@ export const IssueOneFile: Story = {
     const row = await fileRow('broken.docx')
     expect(row.hasAttribute('aria-label')).toBe(false)
     await expect(row).toHaveAccessibleName(`broken.docx ${fileSubtitle(ISSUE_FILES[1]!)}`)
+  },
+}
+
+const WAITING_FILES = [
+  { fileId: 'file_story_waits', name: 'lease.pdf', size: 524288, text: 'waiting', lineCount: 0, truncated: false },
+  { fileId: 'file_story_gave_up', name: 'market-plan.docx', size: 18432, text: 'waiting', lineCount: 0, truncated: false },
+  { fileId: 'file_story_read_since', name: 'opening-hours.txt', size: 2048, text: 'waiting', lineCount: 0, truncated: false },
+  { fileId: 'file_story_unread', name: 'orders.csv', size: 40960, text: 'unread', lineCount: 0, truncated: false },
+]
+const WAITS = 'Legan can’t read this file right now and will try again'
+const GAVE_UP = 'Legan couldn’t read this file. Upload it again later'
+const readNow = { status: 'ok', lines: [{ text: 'Open from 9 to 5' }], truncated: false }
+const nowSaid = new Map<string, Record<string, unknown>>()
+const askedFor = new Set<string>()
+
+const answerForFiles = () => {
+  const stored = api().files
+  const { text } = stored
+  nowSaid.clear()
+  askedFor.clear()
+  nowSaid.set('file_story_waits', { status: 'waiting', lines: [], truncated: false })
+  nowSaid.set('file_story_gave_up', { status: 'unread', lines: [], truncated: false })
+  nowSaid.set('file_story_read_since', readNow)
+  stored.text = async fileId => {
+    askedFor.add(fileId)
+    return nowSaid.get(fileId) ?? { status: 'failed', lines: [], truncated: false }
+  }
+  return () => { stored.text = text }
+}
+
+export const IssueFilesWaiting: Story = {
+  ...page('/issue/ADV-1', { setup: withIssueFiles(WAITING_FILES), beforeEach: answerForFiles }),
+  name: 'Files Legan could not read right now, on a work item',
+  play: async () => {
+    const says = (name: string, words: string) => waitFor(async () => expect(await fileRow(name)).toHaveAccessibleName(expect.stringContaining(words)))
+    const saysNothing = (name: string) => waitFor(async () => expect(await fileRow(name)).not.toHaveAccessibleName(/Legan|read/))
+    await says('lease.pdf', WAITS)
+    await says('market-plan.docx', GAVE_UP)
+    await saysNothing('opening-hours.txt')
+    await says('orders.csv', GAVE_UP)
+    await expect([...askedFor].toSorted()).toEqual(['file_story_gave_up', 'file_story_read_since', 'file_story_waits'])
+    nowSaid.set('file_story_waits', readNow)
+    await says('lease.pdf', WAITS)
+    navigate('/issues')
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^lease\.pdf/ })).toBeNull())
+    navigate('/issue/ADV-1')
+    await saysNothing('lease.pdf')
+    await says('orders.csv', GAVE_UP)
   },
 }
 

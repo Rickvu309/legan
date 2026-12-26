@@ -71,7 +71,7 @@ async function ask(command, args, cwd, { turnMs = TURN_MS, answerMs = ANSWER_MS,
 
 export const codexAsker = times => async (command, cwd, ...questions) => {
   const answers = []
-  const asked = await ask(command, ['app-server'], cwd, times, child => new Promise(ok => {
+  const asked = await ask(command, ['-c', 'features.plugins=false', 'app-server'], cwd, times, child => new Promise(ok => {
     const say = message => child.stdin.write(`${JSON.stringify(message)}\n`)
     let waiting = questions.length
     child.once('error', ok)
