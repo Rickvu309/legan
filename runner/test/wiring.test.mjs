@@ -27,7 +27,7 @@ process.stdin.on('data', d => prompt += d).on('end', () => {
   out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', utilization: 0.7 } })
   if (prompt.includes('[wait]')) return setInterval(() => {}, 1000)
   const go = prompt.split('[until ')[1]?.split(']')[0]
-  while (go && !fs.existsSync(go)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+  while (go && !fs.existsSync(go) && process.kill(${process.pid}, 0)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
   if (prompt.includes('[refused]')) return out({ type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate. API Error: 401 OAuth token has expired.' })
   fs.writeFileSync('src/sum.js', 'export const sum = (a, b) => a + b\\n')
   out({ type: 'result', subtype: 'success', is_error: false, result: 'Fixed sum.' })
@@ -206,7 +206,7 @@ test('an update waits for a delivery and goes ahead right after it', UNIX, async
   ctx.home.writeRepos([hub.repo])
   const go = join(ctx.dir, 'go')
   const gh = fakeAgent(ctx.dir, 'slow-gh', `const fs = require('node:fs')
-while (!fs.existsSync(${JSON.stringify(go)})) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+while (!fs.existsSync(${JSON.stringify(go)}) && process.kill(${process.pid}, 0)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
 process.exit(require('node:child_process').spawnSync(${JSON.stringify(hub.gh)}, process.argv.slice(2), { stdio: 'inherit' }).status)`)
   const { runner } = ctx.start({ commands: { claude: join(ctx.dir, 'none'), codex: join(ctx.dir, 'none'), gh } })
   const run = ctx.backend.queueRun({ agent: null, prompt: null, folder: 'wo-1', work: hub.work })
