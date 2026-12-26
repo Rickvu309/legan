@@ -9,6 +9,7 @@ import { bodySize, takes } from './bodySize.ts'
 import type { Config, Secret } from './config.ts'
 import { newId } from './ids.ts'
 import { startModules, type Env, type Module, type Platform } from './module.ts'
+import { runnerHostGuard } from './runnerHost.ts'
 
 export type ErrorBody = { error: { code: string; message: string } }
 
@@ -57,8 +58,8 @@ function edgeGuard(secret: Secret<string> | null): MiddlewareHandler<Env> {
   if (!secret) return (_c, next) => next()
   const want = digest(secret.reveal())
   return async (c, next) => {
-    if (c.req.path === '/api/health') return next()
-    if (!timingSafeEqual(digest(c.req.header('x-legan-edge') ?? ''), want)) return fail(c, 404, 'not_found', 'Nothing is here.')
+    if (c.req.path === '/api/health' || c.get('atRunnerHost')) return next()
+    if (!timingSafeEqual(digest(c.req.header('x-legan-edge') ?? ''), want)) return nothing(c)
     return next()
   }
 }
@@ -67,6 +68,8 @@ function fail(c: Context<Env>, status: number, code: string, message: string) {
   const body: ErrorBody = { error: { code, message } }
   return c.json(body, status as 400)
 }
+
+const nothing = (c: Context<Env>) => fail(c, 404, 'not_found', 'Nothing is here.')
 
 const SSE_TYPE = /^\s*text\/event-stream(?:[;\s]|$)/i
 const NO_TRANSFORM = /(?:^|,)\s*no-transform\s*(?:,|$)/i
@@ -151,8 +154,10 @@ export function createApp(modules: readonly Module[], platform: Platform): Hono<
     c.header('x-request-id', requestId)
     if (c.req.path.startsWith(RUNNER_PATHS)) c.header('x-legan-answer', '1')
     if (platform.shutdown.aborted) c.header('connection', 'close')
+    if (c.get('atRunnerHost') === 'refused') return
     log.info('http.request', { method: c.req.method, path: c.req.path, status: c.res.status, ms: Math.round(performance.now() - start) })
   })
+  app.use(runnerHostGuard(platform, handles, { nothing }))
   app.use(edgeGuard(platform.config.edgeSecret))
   app.use(browserMutationGuard(platform.config))
   app.use(bodySize(() => new HttpError(413, 'too_large', 'This request is too large.'), () => platform.clock.now().getTime()))
@@ -167,7 +172,7 @@ export function createApp(modules: readonly Module[], platform: Platform): Hono<
   for (const handle of handles) handle.routes?.(api)
   app.route('/api', api)
 
-  app.notFound(c => fail(c, 404, 'not_found', 'Nothing is here.'))
+  app.notFound(nothing)
   app.onError((error, c) => {
     if (error instanceof HttpError) return fail(c, error.status, error.code, error.message)
     if (error instanceof ZodError) {

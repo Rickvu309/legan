@@ -43,6 +43,7 @@ function newCode(): string {
 const newerNotTaken = ({ version, notTaken }: Report): string | null => version && notTaken && isBehind(version, notTaken.version) ? JSON.stringify(notTaken) : null
 
 const newToken = (): string => TOKEN_PREFIX + randomBytes(32).toString('base64url')
+export const isToken = (value: string): boolean => value.startsWith(TOKEN_PREFIX) && /^[\w-]{43}$/.test(value.slice(TOKEN_PREFIX.length))
 
 export type Store = {
   createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
