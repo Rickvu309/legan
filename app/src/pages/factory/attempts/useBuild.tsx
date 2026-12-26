@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import type { WorkAttempt, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import { Button, toast } from '../../../design-system/index.ts'
+import { ApiError } from '../../../lib/remote/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { factoryApi } from '../api.ts'
@@ -10,6 +11,7 @@ import { NOT_OPEN } from '../target/notOpen.ts'
 import { CheckSetup } from '../target/ReadyDialog.tsx'
 import { TryOffer } from '../target/Tries.tsx'
 import { useTarget } from '../target/useTarget.ts'
+import { askAnyway } from '../work-orders/OrderBlocked.tsx'
 import type { Before, Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../work-orders/useOrderAction.ts'
 import { CHECKING, useHold } from './hold.ts'
@@ -60,11 +62,15 @@ export function useBuild(order: WorkOrder, attempts: readonly WorkAttempt[], sav
     if (!target.ready || !machine || !account) return void toast(blocked?.says ?? CHECKING, { tone: 'error' })
     const source = target.touched && shown?.account.source
     const answer = unsentAnswer(latest)
-    before(() => send(`build:${order.id}:${n}`, async requestId => {
+    const build = (anyway?: true): void => send(`build:${order.id}:${n}`, async requestId => {
       await saved()
-      await factoryApi().startAttempt(order.id, { requestId, machine, account, model, ...(source && { pick: { source, machine, model } }), ...(answer && { answer }) })
+      await factoryApi().startAttempt(order.id, { requestId, machine, account, model, ...(source && { pick: { source, machine, model } }), ...(answer && { answer }), ...(anyway && { anyway }) })
       if (latest && answer) dropAnswer(latest.id, answer)
-    }, error => toast(refusalOf(error), { tone: 'error' })))
+    }, error => {
+      if (error instanceof ApiError && error.code === 'work_order_waits') return askAnyway(order.key, error.message, () => build(true))
+      toast(refusalOf(error), { tone: 'error' })
+    })
+    before(build)
   }
   const { held, press: wait } = useHold(JSON.stringify([order.id, n, stage, order.repository, machine, account, model]), target.checking, () => {
     if (blocked && mayBuild && !shut) refuse(blocked.says)
