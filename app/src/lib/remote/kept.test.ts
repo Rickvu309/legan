@@ -2613,6 +2613,30 @@ test('an edit that was saved and then deleted by somebody else is not told, nor 
   assert.deepEqual([page.questions(), page.client.pendingCount()], [[], 0])
 })
 
+const saidAs = (id: string, what: string, why: string, text: string) => ({ id: `m-1:${id}`, turn: 0, at: clock, op: 'put', collection: 'activity', record: 'ISS-1', data: { value: [{ id, kind: 'comment', text }] }, from: {}, said: { what, why }, ask: 'refused' })
+
+test('a comment and an edit that weren’t saved are told with their words when the version before wrote them back beside a title of its own, and stay as they are until dismissed', async () => {
+  const server = zeroSaid()
+  const browser = makeBrowser()
+  const [comment, edit] = [saidAs('c1', 'comment', 'long', 'My words'), saidAs('zero', 'edit', 'other', 'My edit')]
+  const title = { id: 'm-2', turn: 0, at: clock, op: 'patch', collection: 'issues', record: 'ISS-1', data: { title: 'Title of the version before' }, from: { title: 'Old title' } }
+  browser.map.set('legan.drafts.changes.acct_1.before', JSON.stringify({ format: 1, changes: [comment, edit, title] }))
+  const kept = () => browser.keep().flatMap(([, text]) => (JSON.parse(text!) as { changes: Data[] }).changes)
+  for (let visit = 0; visit < 2; visit++) {
+    const page = await openPage(server, browser)
+    await turn(30)
+    assert.deepEqual(toldOf(page).map(told => told.slice(0, 4)), [['refused', 'comment', 'long', 'My words'], ['refused', 'edit', 'other', 'My edit']])
+    page.close()
+    assert.deepEqual(kept(), [comment, edit])
+  }
+  assert.deepEqual([server.get('issues', 'ISS-1')?.['title'], saidOn(server, 'ISS-1')], ['Title of the version before', ['zero']])
+  const page = await openPage(server, browser)
+  await turn(30)
+  page.answer(page.questions()[0]!.id, false)
+  page.close()
+  assert.deepEqual(kept(), [edit])
+})
+
 test('an edit turned down is told each time, also after the person dismissed the first', async () => {
   const server = zeroSaid()
   const page = await openPage(server, makeBrowser())
