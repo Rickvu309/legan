@@ -105,8 +105,10 @@ test('another', async t => {
   assert.deepEqual(file("const remove = () => elsewhere({})\nfunction more() {\n  elsewhere({})\n}\nit('ends it', ciOnly({}), () => {\n  remove()\n})"), [])
 })
 
-test('the installer is refused where the tests of CI are left out', () => {
-  const { status, stderr } = started(`const { startMadeUp } = await import(${JSON.stringify(new URL('installer.mjs', import.meta.url).href)})\nstartMadeUp('/', [], { PATH: '' })`, { [SWITCH]: '' })
+test('the installer is refused where the tests of CI are left out', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-refused-'))
+  t.after(() => rmSync(dir, REMOVE))
+  const { status, stderr } = started(`const { startMadeUp } = await import(${JSON.stringify(new URL('installer.mjs', import.meta.url).href)})\nstartMadeUp(${JSON.stringify(dir)}, [], { PATH: '' })`, { [SWITCH]: '' })
   assert.equal(status, 1)
   assert.match(stderr, new RegExp(`the installer runs in CI only, with ${SWITCH}=1`))
 })
