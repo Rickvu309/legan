@@ -12,7 +12,7 @@ import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, Select, Settings
 import { Page, confirmDialog } from './kit.tsx'
 import { useDates } from './dates.ts'
 import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
-import { namesApart } from '../../lib/accounts/accounts.ts'
+import { namesApart, readyWithoutSignIn, useAccounts } from '../../lib/accounts/accounts.ts'
 import { installedView } from '../../lib/accounts/accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
 import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
@@ -115,14 +115,15 @@ const DETAIL_ICON = 16
 function AgentRow({ computer, id, builds }: { computer: Computer; id: AgentId; builds: boolean }) {
   const account = useStore(s => s.agentAccounts?.find(a => a.machine === computer.id && a.agent === id))
   const online = computer.status === 'online'
+  const [through] = readyWithoutSignIn(useAccounts(), { machine: computer.id, agent: id })
   const problem = problemOf(computer, id)
   const { says } = use(ComputersPlace)
   const windows = isWindows(computer)
   const installed = installedView(computer, id, account ?? null, { builds: builds || windows, buildsHere: !windows, ready: windows ? () => '' : says?.ready })
   return (
     <SettingsRow className="pc-detail" data-part={problem?.endsWith('_folder') ? `folder:${id}` : undefined} icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
-      description={problem ? readiness(computer, id).text : installed.note}>
-      {problem
+      description={problem ? readiness(computer, id, through).text : installed.note}>
+      {problem && through ? <State tone="review">Ready</State> : problem
         ? <State tone={online ? 'pending' : 'neutral'}>{problemWords(problem)}</State>
         : <State tone={installed.tone}>{installed.state}</State>}
     </SettingsRow>

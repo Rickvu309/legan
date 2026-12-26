@@ -84,6 +84,17 @@ export const AccountOnAHub: Story = {
   },
 }
 
+export const AccountHubPicksModel: Story = {
+  ...page('/workbench', { setup: () => setup([], { computers: [{ ...STUDIO, agents: [{ ...STUDIO.agents[0]!, model: 'sonnet', problem: 'signed_out' }] }], hubs: [HUB] }) }),
+  decorators: ruled(async () => ({ chosen: { ...goesTo(OWN).chosen!, source: 'claude/hub/mach_desk', label: 'the hub on Desktop', account: null }, waiting: null, refused: null })),
+  name: 'Model before sending, a hub picks it, so the box names the program and no model',
+  play: async ({ canvasElement }) => {
+    const c = await code(canvasElement)
+    await waitFor(() => expect(c.getByRole('button', { name: 'Model: Claude Code' })).toBeVisible())
+    await expect(c.queryByRole('button', { name: /Sonnet/ })).toBeNull()
+  },
+}
+
 const LAPTOP = { ...STUDIO, id: 'mach_laptop', name: 'Laptop', agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null, problem: 'signed_out' }] } as Computer
 const PAID: Hub = { ...HUB, accounts: [{ id: 'key', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }], callers: [{ ...HUB.callers[0]!, join: 'join-laptop', machine: LAPTOP.id, name: LAPTOP.name }] }
 const stoodIn: Resolve = async ({ pick }) => pick?.machine !== LAPTOP.id ? goesTo(OWN)
@@ -163,6 +174,17 @@ export const AccountGoesOnThroughHub: Story = {
     await expect(await chat.findByText('Two clauses changed: the notice period and the deposit.')).toBeVisible()
     await waitFor(() => expect(c.getByText('Uses the hub on Desktop')).toBeVisible())
     await expect(c.queryByText(/so this runs through/)).toBeNull()
+  },
+}
+
+export const AccountGoesOnNamesNoModel: Story = {
+  ...page('/workbench', { setup: chatThroughHub }),
+  decorators: ruled(GOES_ON),
+  name: 'Model before sending, a chat that goes on through a hub names none, because the hub picks it',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByText('Uses the hub on Desktop')).toBeVisible())
+    await expect(c.getByRole('button', { name: 'Model: Default' })).toBeVisible()
   },
 }
 

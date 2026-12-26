@@ -1,7 +1,7 @@
 import { createContext, type ComponentProps } from 'react'
 import type { actions } from '../../shell/actions.ts'
 import type { AgentAccount, Computer, MachineRepository } from '../../../../shared/index.ts'
-import type { Account } from '../../lib/accounts/accounts.ts'
+import { readyWithoutSignIn, type Account } from '../../lib/accounts/accounts.ts'
 import { AGENTS, AGENT_IDS, isWindows } from '../../lib/agent/computer.ts'
 
 type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
@@ -31,7 +31,7 @@ type Mark = { tone: 'review' | 'pending' | 'neutral'; label: string }
 export function computerMark(computer: Computer, list: readonly Account[]): Mark {
   if (computer.status !== 'online') return { tone: 'neutral', label: 'Offline' }
   if (computer.pausedAt) return { tone: 'neutral', label: 'Paused' }
-  if (!readyIds(computer).length && !list.some(({ own }) => own?.readyOn.includes(computer.id))) {
+  if (!readyIds(computer).length && !readyWithoutSignIn(list, { machine: computer.id }).length) {
     const holdsReady = AGENT_IDS.every(id => NO_FAULT.has(problemOf(computer, id)!)) && list.some(({ own, hub, stops }) => own?.heldBy === computer.id && (own.readyOn.length || (hub?.guest && !stops)))
     return holdsReady ? { tone: 'neutral', label: 'Online' } : { tone: 'pending', label: 'Not ready' }
   }
@@ -40,10 +40,11 @@ export function computerMark(computer: Computer, list: readonly Account[]): Mark
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
-function agentWords(computer: Computer): string {
-  const ready = readyIds(computer).map(id => AGENTS[id].label)
+function agentWords(computer: Computer, list: readonly Account[]): string {
+  const works = AGENT_IDS.filter(id => !problemOf(computer, id) || readyWithoutSignIn(list, { machine: computer.id, agent: id }).length)
+  const ready = works.map(id => AGENTS[id].label)
   const rest = AGENT_IDS.flatMap(id => {
-    const problem = problemOf(computer, id)
+    const problem = works.includes(id) ? null : problemOf(computer, id)
     return problem ? [`${AGENTS[id].label} ${problemWords(problem).toLowerCase()}`] : []
   })
   return [...(ready.length ? [`${ready.join(' and ')} ready`] : []), ...rest].join(', ')
@@ -59,12 +60,12 @@ function buildWords(computer: Computer, accounts: readonly AgentAccount[]): stri
   ].join(', ')
 }
 
-export function computerLine(computer: Computer, { seen, builds, accounts = [] }: { seen: string; builds: boolean; accounts?: readonly AgentAccount[] | undefined }): string {
+export function computerLine(computer: Computer, { seen, builds, accounts = [], list = [] }: { seen: string; builds: boolean; accounts?: readonly AgentAccount[] | undefined; list?: readonly Account[] }): string {
   if (!computer.lastSeenAt) return 'Not connected yet'
   if (computer.status !== 'online') return computer.pausedAt ? `Paused. Last seen ${seen}.` : `Last seen ${seen}. Wake it, or start Legan on it again.`
   if (computer.pausedAt) return 'Paused. Running work finishes. Nothing new starts here.'
   if (isWindows(computer)) return `${computer.os}. ${ON_WINDOWS}.`
-  if (!builds || !readyIds(computer).length) return `${computer.os}, ${agentWords(computer)}`
+  if (!builds || !readyIds(computer).length) return `${computer.os}, ${agentWords(computer, list)}`
   return `${computer.os}, ${buildWords(computer, accounts)}`
 }
 

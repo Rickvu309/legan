@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, AgentAccountState, AgentId, Computer } from '../../../../shared/index.ts'
-import { accountView, connectRefusal, disconnectRefusal, installedView, noAccountView, sourcesOf, keyExpired } from './accountStates.ts'
+import { accountRefusal, accountView, installedView, noAccountView, sourcesOf, keyExpired } from './accountStates.ts'
 
 const BOTH: AgentId[] = ['claude', 'codex']
 const computer: Computer = {
@@ -126,11 +126,11 @@ test('with no account at all, the computer says what to do next', () => {
 })
 
 test('a refusal says what happened, where, and what to do, never a code', () => {
-  assert.match(connectRefusal({ code: 'account_moved', message: 'x' }, 'Studio Mac'), /sign-in on Studio Mac changed/)
-  assert.match(connectRefusal({ code: 'computer_offline', message: 'x' }, 'Studio Mac'), /Studio Mac is offline\. Wake it/)
-  assert.match(connectRefusal({ code: 'network', network: true }, 'Studio Mac'), /can’t be reached/)
-  assert.equal(connectRefusal({ code: 'http_500', message: 'http_500' }, 'Studio Mac'), 'Legan couldn’t connect this account. Try again.')
-  assert.equal(disconnectRefusal({ code: 'http_500', message: 'http_500' }), 'Legan couldn’t disconnect this account. Try again.')
+  assert.match(accountRefusal.connect({ code: 'account_moved', message: 'x' }, 'Studio Mac'), /sign-in on Studio Mac changed/)
+  assert.match(accountRefusal.connect({ code: 'computer_offline', message: 'x' }, 'Studio Mac'), /Studio Mac is offline\. Wake it/)
+  assert.match(accountRefusal.connect({ code: 'network', network: true }, 'Studio Mac'), /can’t be reached/)
+  assert.equal(accountRefusal.connect({ code: 'http_500', message: 'http_500' }, 'Studio Mac'), 'Legan couldn’t connect this account. Try again.')
+  assert.equal(accountRefusal.disconnect({ code: 'http_500', message: 'http_500' }), 'Legan couldn’t disconnect this account. Try again.')
 })
 
 const LAPTOP: Computer = { id: 'laptop', name: 'Laptop', os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-24T03:00:00.000Z', runnerVersion: '0.3.0', updateAvailable: false, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }] }
@@ -233,4 +233,12 @@ test('an expired key asks for a new key, and only a person’s sign-in asks to s
   assert.deepEqual([person!.signIn, person!.lines.length], [true, 1])
   assert.equal(keyExpired([held('a', { method: 'api_key', state: 'expired' })], LAPTOP, 'claude'), true)
   assert.equal(keyExpired([held('a', { state: 'expired' })], LAPTOP, 'claude'), false)
+})
+
+test('an account that is signed out says that its program can work without it, where it can', () => {
+  const lines = (state: AgentAccount['state'], through: string | null) => accountView(computer, 'claude', { ...account, state }, through).lines.at(-1)
+  for (const state of ['signed_out', 'expired'] as const) {
+    assert.equal(lines(state, 'the hub on Desktop'), 'Claude Code can use the hub on Desktop, and needs no sign-in for it. To use this account again, sign in on Studio Mac.')
+    assert.equal(lines(state, null), 'Sign in again on Studio Mac. Legan never asks for the password here.')
+  }
 })
