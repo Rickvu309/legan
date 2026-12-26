@@ -38,6 +38,17 @@ export function computerMark(computer: Computer, list: readonly Account[]): Mark
   return { tone: isWindows(computer) ? 'neutral' : 'review', label: 'Online' }
 }
 
+const NOT_TAKEN = {
+  went_back: { title: 'Back on an earlier version', says: (left: string, now: string) => `Runner ${left} didn’t stay running here, so this computer went back to ${now}.` },
+  not_started: { title: 'The new version didn’t start', says: (left: string, now: string) => `Runner ${left} didn’t start when this computer tried it, so it stays on ${now}.` },
+}
+
+export function notTakenWords({ notTaken, runnerVersion }: Partial<Pick<Computer, 'notTaken' | 'runnerVersion'>>): { title: string; says: string } | null {
+  if (!notTaken || !runnerVersion) return null
+  const { title, says } = NOT_TAKEN[notTaken.why]
+  return { title, says: says(notTaken.version, runnerVersion) }
+}
+
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 function agentWords(computer: Computer): string {

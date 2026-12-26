@@ -8,6 +8,14 @@ const LEAVE_MS = 10_000
 const TRIES = 3
 
 export const isVersion = text => typeof text === 'string' && /^\d+\.\d+\.\d+$/.test(text)
+
+export function newer(a, b) {
+  const x = a.split('.').map(Number)
+  const y = b.split('.').map(Number)
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]
+  return false
+}
+
 const whole = number => Math.max(0, Math.trunc(Number(number))) || 0
 
 export function restarts(home, version) {
@@ -51,6 +59,12 @@ export function restarts(home, version) {
       return skip
     },
     skipped: () => read().skip,
+    notTaken() {
+      const { to, from, skip } = read()
+      if (!isVersion(version) || !skip || !newer(skip, version)) return null
+      if (skip === to) return from === version ? { version: skip, why: 'went_back' } : null
+      return to && newer(to, skip) ? null : { version: skip, why: 'not_started' }
+    },
     skip: () => write({ ...read(), skip: version }),
     noWayBack: () => write({ ...read(), from: undefined }),
     forgetOnce(runner, { wellMs = WELL_MS, everyMs = 60_000 } = {}) {
