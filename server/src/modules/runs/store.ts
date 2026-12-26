@@ -181,6 +181,7 @@ type RunRow = {
   ended_at: Date | null
   saving_since: Date | null
   not_kept_at: Date | null
+  no_document: boolean
   streamed: boolean
   confirmed_at: Date | null
   offered_at: Date | null
@@ -659,7 +660,7 @@ function recordData(row: RunRow): Stored<AgentRun> {
   }
 }
 
-type SessionRun = { id: RunId; requestId?: string; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; limit?: PlanLimit; costUsd?: number; durationMs?: number; interrupted?: true; agentDurationMs?: number; saving?: true; notKept?: true; unchecked?: true; continued?: true; startedFrom?: string; read?: RunRead }
+type SessionRun = { id: RunId; requestId?: string; state: RunState; startedAt: string; claimedAt?: string; lostAt?: string; endedAt?: string; agent: Agent; model?: string; sessionId?: string; error?: string; reason?: string; limit?: PlanLimit; costUsd?: number; durationMs?: number; interrupted?: true; agentDurationMs?: number; saving?: true; notKept?: true; noDocument?: true; unchecked?: true; continued?: true; startedFrom?: string; read?: RunRead }
 
 function sessionRun(row: RunRow): SessionRun {
   const v = view(row)
@@ -683,6 +684,7 @@ function sessionRun(row: RunRow): SessionRun {
     ...(v.agentDurationMs !== null && { agentDurationMs: v.agentDurationMs }),
     ...(v.saving && { saving: true as const }),
     ...(v.notKept && { notKept: true as const }),
+    ...(row.no_document && { noDocument: true as const }),
     ...(v.unchecked && { unchecked: true as const }),
     ...(row.continued && { continued: true as const }),
     ...(v.startedFrom && { startedFrom: v.startedFrom }),
@@ -692,11 +694,11 @@ function sessionRun(row: RunRow): SessionRun {
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, plan_limit, result_files, cost_usd, tokens, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, checked, compared, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats, without, read, tests, late, agreed, agreed_from`
+  question, result_text, error, reason, plan_limit, result_files, cost_usd, tokens, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, no_document, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, checked, compared, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats, without, read, tests, late, agreed, agreed_from`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'tokens', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'continued', 'sign_in', 'model', 'source', 'source_label', 'source_reason', 'computer_reason', 'bound', 'read', 'tests', 'late', 'agreed', 'agreed_from',
+  'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'tokens', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'no_document', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'continued', 'sign_in', 'model', 'source', 'source_label', 'source_reason', 'computer_reason', 'bound', 'read', 'tests', 'late', 'agreed', 'agreed_from',
 ] as const
 
 const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'bound', 'plan_limit', 'read', 'tokens', 'tests', 'late'])
@@ -1084,7 +1086,7 @@ export type Store = {
   sweepSaving(): Promise<number>
   sweepStreamed(): Promise<number>
   repairSessions(): Promise<number>
-  kept(accountId: AccountId, runId: RunId): Promise<void>
+  kept(accountId: AccountId, runId: RunId, result?: { noDocument: boolean }): Promise<void>
   explain: RunExplain
   computerChanged(tx: Tx, machine: MachineRef, change: MachineChange): Promise<void>
   computerReplaced(tx: Tx, before: MachineRef, after: MachineRef): Promise<void>
@@ -1139,15 +1141,25 @@ export async function storedSession(tx: Tx, accountId: AccountId, sessionId: str
   return { ...(Buffer.byteLength(JSON.stringify(whole)) > STORED_BYTES ? inShort(row.activities, row.runs) : whole), sessionId: row.agent_session_id }
 }
 
-export async function linkedSince(tx: Tx, records: Pick<WorkspaceHandle, 'get'>, written: readonly Written[], accountId: AccountId, sessionId: string, last: Readonly<Record<string, unknown>>): Promise<{ document?: string; documents?: string[] }> {
+export async function linkedSince(tx: Tx, records: Pick<WorkspaceHandle, 'get' | 'list'>, written: readonly Written[], accountId: AccountId, sessionId: string, last: Readonly<Record<string, unknown>>): Promise<{ document?: string; documents?: string[] }> {
   const { rows } = await tx.query<{ id: RunId }>('select id from runs_runs where account_id = $1 and session_id = $2 and turn is null order by n', [accountId, sessionId])
   const runIds = rows.map(({ id }) => id)
   const live: string[] = []
-  for (const provider of written) for (const id of await provider(tx, accountId, runIds)) if ((await records.get(accountId, 'documents', id, { tx }))?.data) live.push(id)
-  const before = documentsOf(last)
-  const missed = live.filter(id => !before.includes(id))
+  for (const provider of written) {
+    const ids = await provider(tx, accountId, runIds)
+    if (ids.length <= 1) {
+      const [id] = ids
+      if (id !== undefined && (await records.get(accountId, 'documents', id, { tx }))?.data) live.push(id)
+      continue
+    }
+    const documents = await records.list(accountId, 'documents', { ids, fields: [], tx })
+    const found = new Set(documents.filter(record => record.data).map(record => record.id))
+    for (const id of ids) if (found.has(id)) live.push(id)
+  }
+  const before = new Set(documentsOf(last))
+  const missed = live.filter(id => !before.has(id))
   const newest = live.at(-1)
-  return missed.length ? { documents: [...before, ...missed], ...(newest && missed.includes(newest) && { document: newest }) } : {}
+  return missed.length ? { documents: [...before, ...missed], ...(newest && !before.has(newest) && { document: newest }) } : {}
 }
 
 const inShort = (activities: readonly Activity[], runs: readonly SessionRun[]) => ({ activities: fitSession(activities, SESSION_BYTES / 10), runs: runs.slice(-RUNS_WHEN_SHORT), plan: null })
@@ -2933,16 +2945,18 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     )
   }
 
-  async function kept(accountId: AccountId, runId: RunId): Promise<void> {
+  async function kept(accountId: AccountId, runId: RunId, { noDocument } = { noDocument: false }): Promise<void> {
     await db.tx(async tx => {
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2 for update`, [accountId, runId])
-      if (!row || (!row.saving_since && !row.not_kept_at)) return
+      if (!row) return
+      const waiting = row.saving_since !== null || row.not_kept_at !== null
+      if (!waiting && (!noDocument || row.no_document)) return
       const since = row.saving_since ?? row.ended_at ?? row.not_kept_at
       const waited = since ? clock.now().getTime() - since.getTime() : null
       const late = row.not_kept_at !== null
-      Object.assign(row, { saving_since: null, not_kept_at: null })
+      Object.assign(row, { saving_since: null, not_kept_at: null, no_document: noDocument })
       await show(tx, row, true)
-      logFor(row).info('runs.results_kept', { waitedMs: waited, ...(late && { late }) })
+      if (waiting) logFor(row).info('runs.results_kept', { waitedMs: waited, ...(late && { late }) })
     })
   }
 

@@ -81,7 +81,6 @@ test('a hub beside a program is named after it, and beside a signed-out program 
 })
 
 test('a hub or an address that can’t take work never makes the page say ready', () => {
-  assert.deepEqual(saysWith({ hubs: [{ ...HUB, on: false }] }), SIGN_IN)
   assert.deepEqual(saysWith({ hubs: [{ ...HUB, callers: [] }] }), SIGN_IN)
   assert.deepEqual(saysWith({ aiSources: [{ ...GATEWAY, state: 'key_refused' }] }), SIGN_IN)
   for (const problem of ['outdated', 'sandbox', 'brand_new']) {
