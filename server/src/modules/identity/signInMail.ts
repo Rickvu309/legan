@@ -25,13 +25,7 @@ export function signInMail(to: string, code: string, link: string): MailMessage 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-@media screen and (min-width:641px) and (pointer:fine) {
-  .legan-hint { display:none !important }
-  .legan-desktop { display:inline !important }
-}
 @media screen and (max-width:640px), (pointer:coarse) {
-  .legan-hint { display:none !important }
-  .legan-touch { display:inline !important }
   .legan-code { font-size:42px !important; letter-spacing:5px !important; padding-left:5px !important }
 }
 </style>
@@ -46,11 +40,6 @@ export function signInMail(to: string, code: string, link: string): MailMessage 
 <tr><td align="center">
 <h1 style="margin:0 0 11px;font-size:18px;line-height:25px;font-weight:500;letter-spacing:-0.5px">${title}</h1>
 <span class="legan-code" dir="ltr" style="display:inline-block;font-size:46px;line-height:56px;font-weight:600;letter-spacing:6px;padding-left:6px;font-variant-numeric:tabular-nums;white-space:nowrap;-webkit-user-select:all;user-select:all">${escapeHtml(code)}</span>
-<p style="margin:7px 0 0;color:#616a65;font-size:13px;line-height:19px">
-<span class="legan-hint">Select the code to copy it</span>
-<span class="legan-desktop" style="display:none;mso-hide:all">Double-click to select</span>
-<span class="legan-touch" style="display:none;mso-hide:all">Press and hold, then tap Copy</span>
-</p>
 </td></tr>
 <tr><td align="center" style="padding:28px 0">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
