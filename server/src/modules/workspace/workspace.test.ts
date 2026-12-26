@@ -615,6 +615,23 @@ test('get and list read one record or one collection of live records, for one ac
   assert.deepEqual(await ws.list(a, 'nothing'), [])
 })
 
+test('a list of named or due issues reads only the matching live rows of that account, once each', async () => {
+  const a = account()
+  const today = '2026-01-03'
+  await ws.mutate(a, 'browser', [
+    put('issues', 'due', { dueDate: today }), put('issues', 'earlier', { dueDate: '2026-01-02' }),
+    put('issues', 'future', { dueDate: '2026-01-04' }), put('issues', 'named', { dueDate: '2026-01-04' }),
+    put('issues', 'undated', {}), put('issues', 'none', { dueDate: null }), put('issues', 'gone', { dueDate: today }),
+    del('issues', 'gone'), put('projects', 'project', { dueDate: today }),
+  ])
+  await ws.mutate(account(), 'browser', [put('issues', 'other', { dueDate: today })])
+  const read = async (ids: string[]) => (await ws.issueCandidates(a, { ids, dueBy: today, fields: ['title'] })).map(row => row.id)
+  assert.deepEqual(await ws.list(a, 'issues', { ids: [] }), [])
+  assert.deepEqual((await ws.list(a, 'issues', { ids: ['named'] })).map(row => row.id), ['named'])
+  assert.deepEqual(await read([]), ['due', 'earlier'])
+  assert.deepEqual(await read(['due', 'named', 'gone', 'undated', 'other']), ['due', 'earlier', 'named', 'undated'])
+})
+
 test('a server module may write only the collections it owns, with mutation ids in its own namespace', async () => {
   const a = account()
   ws.policy('ownedByRuns', { owner: 'runs' })
@@ -1120,6 +1137,25 @@ test('a value stayed true from the last change that made it something else, and 
   assert.deepEqual(await Promise.all([1, 8, 300].map(async rev => (await since(rev))?.from)), [8, 8, 300])
   await platform.db.query(`delete from workspace_changes where account_id = $1 and collection = 'choices' and id = 's-1' and rev = 100`, [a])
   assert.equal((await since(8))?.from, 100)
+})
+
+test('whether a value stayed true through one revision needs only the current record', async () => {
+  const a = account()
+  const asked: string[] = []
+  const tx = { query: (sql: string, params?: unknown[]) => {
+    asked.push(sql)
+    return platform.db.query(sql, params)
+  } } as unknown as Tx
+  const since = (rev: number) => ws.trueSince(a, 'choices', 's-1', ['value', 'on'], rev, { tx })
+  await ws.mutate(a, 'browser', [choice(true), choice(true)])
+  assert.deepEqual(await since(1), { rev: 2, now: true, from: 1 })
+  assert.equal(asked.length, 1)
+  assert.match(asked[0]!, /workspace_records/)
+  await ws.mutate(a, 'browser', [choice(false), choice(true)])
+  assert.deepEqual(await since(2), { rev: 4, now: true, from: 3 })
+  assert.ok(asked.some(sql => sql.includes('workspace_changes')))
+  await platform.db.query(`delete from workspace_changes where account_id = $1 and rev = 3`, [a])
+  assert.deepEqual(await since(2), { rev: 4, now: true, from: 3 })
 })
 
 type PlanNode = { 'Relation Name'?: string; 'Actual Rows'?: number; 'Actual Loops'?: number; 'Rows Removed by Filter'?: number; Plans?: PlanNode[] }

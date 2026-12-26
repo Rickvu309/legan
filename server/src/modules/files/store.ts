@@ -1,19 +1,18 @@
-import { buffer } from 'node:stream/consumers'
-import { pipeline, Readable, Transform } from 'node:stream'
+import { addAbortSignal, pipeline, Readable, Transform } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { MaxFileBytes } from '../../../../shared/index.ts'
-import { HttpError, newId, parseId, whole, type AccountId, type FileId, type Platform, type Row } from '../../platform/index.ts'
-import { NOT_STARTED, extract, needsBytes } from './extract.ts'
+import { HttpError, newId, parseId, whole, type AccountId, type FileId, type Platform, type Row, type Tx } from '../../platform/index.ts'
+import { NOT_STARTED, extract, inTurn, needsBytes } from './extract.ts'
 import { cleanName, detect, type Extracted, type FileKind, type TextLine, type TextStatus } from './text.ts'
 
 export const MAX_FILE_BYTES: MaxFileBytes = 52_428_800
 const HEAD_BYTES = 4096
-const STALE_CLAIM_MS = 2 * 60_000
-const SETTLE_MS = 60_000
 const MINUTE = 60_000
+const STALE_CLAIM_MS = MINUTE
 const PAUSES_MS = [MINUTE, 5 * MINUTE, 30 * MINUTE, 120 * MINUTE]
 const AT_ONCE = 100
 export const WAITING_EVERY_MS: number = MINUTE
+export const STORE_LIMITS = { ms: 20_000 }
 
 export type FileSource = 'upload' | 'run' | 'channel' | 'export'
 
@@ -45,12 +44,13 @@ type FileRow = {
   text_status: Exclude<TextStatus, 'waiting'> | 'pending'
   text_tries: number
   text_next_at: Date | null
+  text_claimed_at: Date | null
   text_line_count: number
   text_truncated: boolean
   created_at: Date
 }
 
-const COLUMNS = 'id, account_id, name, kind, content_type, size, sha256, source, outside, text_status, text_tries, text_next_at, text_line_count, text_truncated, created_at'
+const COLUMNS = 'id, account_id, name, kind, content_type, size, sha256, source, outside, text_status, text_tries, text_next_at, text_claimed_at, text_line_count, text_truncated, created_at'
 
 const GONE = new Set<unknown>(['ENOENT', 'NoSuchKey'])
 const isGone = (error: unknown) => error instanceof Error && 'code' in error && GONE.has(error.code)
@@ -87,9 +87,15 @@ export type FileFunctions = {
   put(accountId: AccountId, input: PutInput): Promise<FileMeta>
   meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
   origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
+  present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
   text(accountId: AccountId, fileId: FileId): Promise<FileText | null>
   remove(accountId: AccountId, fileId: FileId): Promise<void>
+}
+
+async function present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>> {
+  if (!fileIds.length) return new Set()
+  return new Set((await tx.query<{ id: FileId }>('select id from files_files where account_id = $1 and id = any($2)', [accountId, fileIds])).rows.map(({ id }) => id))
 }
 
 export function fileStore(platform: Platform): FileFunctions & { readWaiting(): Promise<void> } {
@@ -101,7 +107,11 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
 
   const waits = (row: FileRow) => row.text_next_at !== null && row.text_next_at > clock.now()
 
-  async function readLater(row: FileRow, reason: string): Promise<FileRow> {
+  const reading = new Map<FileId, Promise<FileRow | null>>()
+
+  const staleBefore = () => new Date(clock.now().getTime() - STALE_CLAIM_MS)
+
+  async function readLater(row: FileRow, reason: string): Promise<FileRow | null> {
     const pause = PAUSES_MS[row.text_tries]
     const tries = row.text_tries + 1
     const nextAt = pause === undefined ? null : new Date(clock.now().getTime() + pause)
@@ -111,20 +121,22 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
        where account_id = $1 and id = $2 and text_status = 'pending' returning ${COLUMNS}`,
       [row.account_id, row.id, nextAt ? 'pending' : 'unread', nextAt, tries],
     )
-    return saved ?? (await find(row.account_id, row.id)) ?? row
+    return saved ?? find(row.account_id, row.id)
   }
 
-  async function extractAndSave(row: FileRow, localBytes?: Uint8Array): Promise<FileRow> {
-    let bytes = localBytes ?? new Uint8Array(0)
-    let result: Extracted | null = null
-    try {
-      if (!localBytes && needsBytes(row.kind)) bytes = await buffer(files.open(storeKey(row)))
-    } catch (error) {
-      if (!isGone(error)) return readLater(row, reasonOf(error))
-      result = failed(error)
+  async function bytesOf(row: FileRow): Promise<Uint8Array> {
+    const bytes = new Uint8Array(Number(row.size))
+    let filled = 0
+    for await (const chunk of addAbortSignal(AbortSignal.timeout(STORE_LIMITS.ms), files.open(storeKey(row))) as AsyncIterable<Uint8Array>) {
+      if (filled + chunk.length > bytes.length) throw new Error('The stored file is longer than it was.')
+      bytes.set(chunk, filled)
+      filled += chunk.length
     }
-    result ??= whole(await extract(row.kind, bytes).catch(failed))
-    if (result.reason === NOT_STARTED) return readLater(row, NOT_STARTED)
+    if (filled < bytes.length) throw new Error('The stored file is shorter than it was.')
+    return bytes
+  }
+
+  async function save(row: FileRow, result: Extracted): Promise<FileRow | null> {
     if (result.status === 'failed') log.warn('files.extract_failed', { accountId: row.account_id, fileId: row.id, kind: row.kind, reason: result.reason ?? 'unknown' })
     let saved: FileRow | null
     try {
@@ -136,27 +148,51 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     } catch (error) {
       return readLater(row, reasonOf(error))
     }
-    return saved ?? (await find(row.account_id, row.id)) ?? row
+    return saved ?? find(row.account_id, row.id)
   }
 
-  function claim({ account_id: accountId, id }: Pick<FileRow, 'account_id' | 'id'>, isLate: boolean): Promise<FileRow | null> {
-    const now = clock.now()
+  function claim({ account_id: accountId, id }: Pick<FileRow, 'account_id' | 'id'>): Promise<FileRow | null> {
     return one(
       `update files_files set text_claimed_at = $3 where account_id = $1 and id = $2 and text_status = 'pending' and (text_next_at is null or text_next_at <= $3)
-       and (text_claimed_at is null or text_claimed_at < $4 or $5) returning ${COLUMNS}`,
-      [accountId, id, now, new Date(now.getTime() - STALE_CLAIM_MS), isLate],
+       and (text_claimed_at is null or text_claimed_at < $4) returning ${COLUMNS}`,
+      [accountId, id, clock.now(), staleBefore()],
     )
   }
 
-  async function settled(row: FileRow): Promise<FileRow> {
-    const deadline = Date.now() + SETTLE_MS
-    for (let current: FileRow | null = row; current; current = await find(row.account_id, row.id)) {
-      if (current.text_status !== 'pending' || waits(current)) return current
-      const claimed = await claim(current, Date.now() > deadline)
-      if (claimed) return extractAndSave(claimed)
-      await sleep(100)
+  const readInTurn = (asked: Pick<FileRow, 'account_id' | 'id'>, line: 'files' | 'retries', end = Infinity): Promise<'taken' | FileRow | null> => inTurn(async keepPlace => {
+    const row = Date.now() > end ? null : await claim(asked)
+    if (!row) return 'taken'
+    let bytes: Uint8Array = new Uint8Array(0)
+    try {
+      if (needsBytes(row.kind)) bytes = await bytesOf(row)
+    } catch (error) {
+      return isGone(error) ? save(row, failed(error)) : readLater(row, reasonOf(error))
     }
-    throw new Error(`File ${row.id} disappeared while its text was read`)
+    const result = await extract(row.kind, bytes, undefined, keepPlace).then(whole).catch(failed)
+    return result.reason === NOT_STARTED ? readLater(row, NOT_STARTED) : save(row, result)
+  }, { line, account: asked.account_id })
+
+  async function readText(row: FileRow): Promise<FileRow | null> {
+    if (!needsBytes(row.kind)) return save(row, await extract(row.kind, new Uint8Array(0)))
+    for (;;) {
+      const read = await readInTurn(row, 'files')
+      if (read !== 'taken') return read
+      for (;;) {
+        const current = await find(row.account_id, row.id)
+        if (current?.text_status !== 'pending' || waits(current)) return current
+        if (!current.text_claimed_at || current.text_claimed_at < staleBefore()) break
+        await sleep(100)
+      }
+    }
+  }
+
+  function settled(row: FileRow): Promise<FileRow | null> {
+    if (row.text_status !== 'pending' || waits(row)) return Promise.resolve(row)
+    const joined = reading.get(row.id)
+    if (joined) return joined
+    const read = readText(row).finally(() => reading.delete(row.id))
+    reading.set(row.id, read)
+    return read
   }
 
   let isLooking = false
@@ -173,15 +209,17 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
          ) due order by place, text_next_at, id limit ${AT_ONCE}`,
         [clock.now()],
       )
-      for (const row of rows) {
-        if (Date.now() > end) return
-        try {
-          const claimed = await claim(row, false)
-          if (claimed) await extractAndSave(claimed)
-        } catch (error) {
-          log.warn('files.read_waiting_failed', { accountId: row.account_id, fileId: row.id, error })
+      const readInOrder = async (own: typeof rows) => {
+        for (const row of own) {
+          if (Date.now() > end) return
+          try {
+            await readInTurn(row, 'retries', end)
+          } catch (error) {
+            log.warn('files.read_waiting_failed', { accountId: row.account_id, fileId: row.id, error })
+          }
         }
       }
+      await Promise.all([...Map.groupBy(rows, row => row.account_id).values()].map(readInOrder))
     } finally {
       isLooking = false
     }
@@ -193,7 +231,8 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
        where account_id = $1 and idempotency_key = $2 returning ${COLUMNS}`,
       [accountId, key, mark],
     )
-    return row ? toMeta(await settled(row)) : null
+    const read = row && (await settled(row))
+    return read && toMeta(read)
   }
 
   async function put(accountId: AccountId, input: PutInput): Promise<FileMeta> {
@@ -211,39 +250,24 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     const id = newId('file')
     const target = storeKey({ account_id: accountId, id })
     let head: Uint8Array = Buffer.alloc(0)
-    let localBytes: Uint8Array | undefined
     let stored
     if (input.body instanceof Readable) {
       let headBuf = Buffer.alloc(0)
       let size = 0
-      let chunks: Buffer[] | null = []
-      let decided = false
       const limit = new Transform({
         transform(chunk: Buffer, _encoding, done) {
           size += chunk.length
-          if (size > MAX_FILE_BYTES) {
-            chunks = null
-            return done(new HttpError(413, 'file_too_large', 'The file is larger than 50 MB.'))
-          }
-          if (headBuf.length < HEAD_BYTES) {
-            headBuf = Buffer.concat([headBuf, chunk.subarray(0, HEAD_BYTES - headBuf.length)])
-            if (headBuf.length >= HEAD_BYTES && !decided) {
-              decided = true
-              if (!needsBytes(detect(headBuf, name).kind)) chunks = null
-            }
-          }
-          if (chunks) chunks.push(chunk)
+          if (size > MAX_FILE_BYTES) return done(new HttpError(413, 'file_too_large', 'The file is larger than 50 MB.'))
+          if (headBuf.length < HEAD_BYTES) headBuf = Buffer.concat([headBuf, chunk.subarray(0, HEAD_BYTES - headBuf.length)])
           done(null, chunk)
         },
       })
       stored = await files.put(target, pipeline(input.body, limit, () => {}))
       head = headBuf
-      if (chunks) localBytes = Buffer.concat(chunks)
     } else {
       if (input.body.byteLength > MAX_FILE_BYTES) throw new HttpError(413, 'file_too_large', 'The file is larger than 50 MB.')
       const raw = Buffer.from(input.body.buffer, input.body.byteOffset, input.body.byteLength)
       head = raw.subarray(0, HEAD_BYTES)
-      localBytes = raw
       stored = await files.put(target, raw)
     }
     if (typeof given === 'function') key = given(stored.sha256)
@@ -255,8 +279,8 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     const { kind, contentType } = detect(head, name)
     if (input.source === 'upload' && kind === 'other') await refuse(415, 'file_type_unsupported', 'Legan takes Word, PowerPoint, Excel, PDF, text, Markdown, CSV, image and video files.')
     const row = await one(
-      `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, outside, idempotency_key, text_claimed_at, created_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
+      `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, outside, idempotency_key, created_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        on conflict (account_id, idempotency_key) do nothing returning ${COLUMNS}`,
       [id, accountId, name, kind, contentType, stored.size, stored.sha256, input.source, markOf(input), key ?? null, clock.now()],
     )
@@ -266,13 +290,14 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
       if (!first) throw new Error('A file with this idempotency key vanished')
       return first
     }
-    return toMeta(await extractAndSave(row, localBytes))
+    return toMeta((await settled(row)) ?? { ...row, text_status: 'failed' })
   }
 
   async function meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null> {
     const id = parseId('file', fileId)
     const row = id ? await find(accountId, id) : null
-    return row ? toMeta(await settled(row)) : null
+    const read = row && (await settled(row))
+    return read && toMeta(read)
   }
 
   async function origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]> {
@@ -297,5 +322,5 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     if (gone.rowCount) await files.remove(`${accountId}/${fileId}`)
   }
 
-  return { put, meta, origins, open, text, remove, readWaiting }
+  return { put, meta, origins, present, open, text, remove, readWaiting }
 }

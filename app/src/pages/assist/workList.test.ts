@@ -38,6 +38,17 @@ test('open sessions group under their project, the rest follow, and only work ma
   assert.equal(list.live, 1)
 })
 
+test('groups follow activity while visible projects with the same name keep their creation order for numbering', () => {
+  const projects = ['hidden', 'first', 'second'].map(id => ({ id, name: 'Tax alert' }))
+  const sessions = [
+    prompted('a', 2, { project: 'first' }), prompted('b', 3, { project: 'second' }),
+    prompted('c', 1, { project: 'second' }), prompted('d', 4, { project: 'first', parent: 'b' }),
+  ]
+  const list = workList({ projects, sessions })
+  assert.deepEqual(list.groups.map(g => [g.name, ids(g.items)]), [['Tax alert (2)', ['b', 'c']], ['Tax alert', ['a']]])
+  assert.deepEqual(ids(list.groups[0]!.items[0]!.children), ['d'])
+})
+
 test('a session started from another nests under it; without its parent it stays at the top', () => {
   const list = workList({ projects, sessions: [asking('parent'), asking('child', { parent: 'parent' }), asking('orphan', { parent: 'gone' })] })
   assert.deepEqual(ids(list.loose), ['parent', 'orphan'])
@@ -121,6 +132,21 @@ test('archived work, and done work past the auto-archive time, show only in the 
 test('a session on an issue carries the issue status', () => {
   const list = workList({ sessions: [asking('a', { issue: 'ADV-1' })], issues: [{ id: 'ADV-1', status: 'in-progress' }] })
   assert.equal(list.loose[0]!.issueStatus, 'in-progress')
+})
+
+test('repeated issue and project ids use the first match and missing links leave a loose row', async () => {
+  const { itemFor } = await import('./workList.ts')
+  const sessions = [
+    base('missing', { title: '', project: 'gone', issue: 'gone' }),
+    base('linked', { title: '', project: 'q1', issue: 'ADV-1' }),
+  ]
+  const issues = [{ id: 'ADV-1', title: 'Brief', status: 'todo' }, { id: 'ADV-1', title: 'Other', status: 'done' }] as const
+  const list = workList({ sessions, issues, projects: [...projects, { id: 'q1', name: 'Other' }] })
+  assert.deepEqual(list.loose.map(i => [i.id, i.title, i.issueStatus]), [['missing', 'Untitled chat', null]])
+  assert.deepEqual(list.groups.map(g => g.name), ['Tax alert'])
+  const row = list.groups[0]!.items[0]!
+  assert.deepEqual([row.title, row.issueStatus], ['Brief', 'todo'])
+  assert.deepEqual(row, itemFor({ agentSessions: sessions, issues, runs: [] }, 'linked'))
 })
 
 test('a session started without a title is named by its issue, then its first request, and can be found by that name', () => {

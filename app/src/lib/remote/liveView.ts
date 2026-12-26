@@ -23,8 +23,47 @@ export interface FoldedEvents {
 
 export const startFold = (runId: string): Folding => ({ sessionId: null, activities: [], plan: undefined, runs: [{ id: runId, state: 'running' }] })
 
-export const foldMore = (folded: Folding, runId: string, events: readonly RunEvent[]): Folding =>
+const foldEach = (folded: Folding, runId: string, events: readonly RunEvent[]): Folding =>
   events.reduce((next, event) => applyEvent(next, runId, event as RunEvent & AgentEvent, event.at), folded)
+
+const MIN_STEPS = 16
+const isStep = (event: RunEvent) => (event['type'] === 'step' || event['type'] === 'stepDone') && typeof event['id'] === 'string'
+
+function foldSteps(folded: Folding, runId: string, events: readonly RunEvent[]): Folding {
+  if (folded.runs.find(run => run.id === runId)?.state !== 'running') return folded
+  const byId = new Map<string, LiveActivity>()
+  for (const activity of folded.activities) byId.set(activity.id, activity)
+  if (byId.size !== folded.activities.length) return foldEach(folded, runId, events)
+  const empty = { ...folded, activities: [] }
+  let changed = false
+  for (const event of events) {
+    const previous = byId.get(`${runId}:${event['id']}`)
+    const target = previous ? { ...folded, activities: [previous] } : empty
+    const result = applyEvent(target, runId, event as RunEvent & AgentEvent, event.at)
+    if (result === target) continue
+    changed = true
+    const [activity] = result.activities
+    if (activity) byId.set(activity.id, activity)
+  }
+  return changed ? { ...folded, activities: [...byId.values()] } : folded
+}
+
+export function foldMore(folded: Folding, runId: string, events: readonly RunEvent[]): Folding {
+  if (events.length < MIN_STEPS) return foldEach(folded, runId, events)
+  let next = folded
+  let pending = 0
+  for (let from = 0; from < events.length;) {
+    let to = from
+    while (to < events.length && isStep(events[to]!)) to++
+    if (to - from >= MIN_STEPS) {
+      if (from > pending) next = foldEach(next, runId, events.slice(pending, from))
+      next = foldSteps(next, runId, events.slice(from, to))
+      pending = to
+    }
+    from = to + 1
+  }
+  return pending < events.length ? foldEach(next, runId, events.slice(pending)) : next
+}
 
 export function foldEvents(runId: string, events: readonly RunEvent[]): FoldedEvents {
   const { activities, plan } = foldMore(startFold(runId), runId, events)
@@ -88,11 +127,11 @@ function fold(session: LiveSession, live: LiveSnapshot): LiveSession {
   if (!run || run.id !== live.runId || !isLive(run)) return session
   const folded = live.folded ?? foldEvents(run.id, live.events)
   const byId = new Map(folded.activities.map(a => [a.id, a]))
-  const stored = session.activities.filter(a => a.runId === run.id && a.type !== 'prompt' && !a.action?.folded)
+  const stored = session.activities.filter(a => a.runId === run.id && a.type !== 'prompt' && !a.about && !a.action?.folded)
   if (stored.some(a => behind(a, byId.get(a.id)))) return session
   return {
     ...session,
-    activities: [...session.activities.filter(a => a.runId !== run.id || a.type === 'prompt'), ...withoutMarkers(folded.activities, !live.events.some(event => ENDS.has(String(event['type']))))],
+    activities: [...session.activities.filter(a => a.runId !== run.id || a.type === 'prompt'), ...withoutMarkers(folded.activities, !live.events.some(event => ENDS.has(String(event['type'])))), ...session.activities.filter(a => a.runId === run.id && a.about)],
     ...(folded.plan !== undefined && { plan: folded.plan }),
   }
 }

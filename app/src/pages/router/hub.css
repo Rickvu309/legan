@@ -2,3 +2,12 @@
 .hub-tokens :is(.dtable-th, .dtable-td):last-child { padding-right: var(--space-2); }
 .hub-tokens.dtable.stackable { --table-label-width: 90px; }
 .hub-tokens.stackable .dtable-table .dtable-row .dtable-td { gap: var(--space-1); }
+.hub-limit { position: relative; padding-inline: var(--space-4); background: var(--pressed); }
+.hub-limit .setlist-control { gap: var(--space-2); }
+.hub-limit .hub-limit-tokens { width: 200px; }
+.hub-limit .hub-limit-requests { width: 120px; }
+:is(.hub-guest, .hub-save) .setlist-control { flex-wrap: wrap; }
+@container settings-card (max-width: 400px) {
+  .hub-limit .hub-limit-tokens { flex: 1; width: auto; min-width: 0; }
+  .pc-row:is(.hub-guest, .hub-save) .setlist-control > :last-child { margin-inline-start: 0; }
+}

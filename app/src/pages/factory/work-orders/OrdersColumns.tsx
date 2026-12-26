@@ -66,10 +66,10 @@ function Fold({ id, folds }: { id: string; folds: Folds }) {
 
 const needsYou = ({ order: { line }, stage }: OrderRow): boolean => line ? line.why.kind === 'not_merged' || line.why.kind === 'refused' : asksYou(stage)
 
-function Why({ children }: { children: string }) {
+function Why({ icon, children }: { icon?: string; children: string }) {
   const [text, cut] = useCut<HTMLSpanElement>()
   const stop = useRowStop()
-  return <Tooltip label={cut ? children : ''}><span className="ot-why" tabIndex={cut ? stop ? 0 : -1 : undefined}><Icon name="clock" size={14} /><span ref={text}>{children}</span></span></Tooltip>
+  return <Tooltip label={cut ? children : ''}><span className="ot-why" tabIndex={cut ? stop ? 0 : -1 : undefined}>{icon && <Icon name={icon} size={14} />}<span ref={text}>{children}</span></span></Tooltip>
 }
 
 function NameCell({ row, folds }: { row: OrderRow; folds: Folds }) {
@@ -85,12 +85,12 @@ function NameCell({ row, folds }: { row: OrderRow; folds: Folds }) {
             {blockers.length > 0 && <Tooltip label={<>Blocked by {blockers.join(', ')}</>}><span className="ot-blocked"><Icon name="woBlocked" size={14} /><span className="sr-only">Blocked by {blockers.join(', ')}</span></span></Tooltip>}
             {row.pull && <Tooltip label={`Pull request ${pullWords(row.pull)}`}><span className="ot-mark"><PullMark pull={row.pull} /><span className="sr-only">Pull request {pullWords(row.pull)}</span></span></Tooltip>}
           </span>
-          {row.why && <Why>{row.why}</Why>}
+          {row.why ? <Why icon="clock">{row.why}</Why> : row.conflict && <Why>{row.conflict}</Why>}
           <span className="ot-key">{row.key}</span>
         </span>
       )}>{row.name || 'Untitled'}</CellText>
       {alone && <span className="ot-stage-under">{row.short === row.words ? row.words : <><span aria-hidden="true">{row.short}</span><span className="sr-only">{row.words}</span></>}</span>}
-      {row.why && <span className="ot-why-under">{row.why}</span>}
+      {(row.why ?? row.conflict) && <span className="ot-why-under">{row.why ?? row.conflict}</span>}
     </>
   )
 }
@@ -126,7 +126,7 @@ export function useOrderColumns(project: string, facts: OrderFacts, group: WorkO
     const names = new Map(people.map(one => [one.id, one.name]))
     const phaseNames = new Map(phases.map(one => [one.id, one.name]))
     const columns: RecordTableColumn<OrderRow>[] = [
-      { key: 'name', label: 'Name', sortable: true, minWidth: 160, fit: row => [row.name || 'Untitled', (row.why ? 220 : 0) + 52 + 24 * [needsYou(row), folds.count(row.id) > 0, folds.count(row.id) > 0, row.waitsFor.length > 0, !!row.pull].filter(Boolean).length], render: row => <NameCell row={row} folds={folds} /> },
+      { key: 'name', label: 'Name', sortable: true, minWidth: 160, fit: row => [row.name || 'Untitled', (row.why ?? row.conflict ? 220 : 0) + 52 + 24 * [needsYou(row), folds.count(row.id) > 0, folds.count(row.id) > 0, row.waitsFor.length > 0, !!row.pull].filter(Boolean).length], render: row => <NameCell row={row} folds={folds} /> },
       { key: 'stage', label: 'Stage', sortable: true, width: 'var(--ot-stage, clamp(118px, 36cqi, 140px))', minWidth: 104, foldBelow: 330, render: row => <StageCell row={row} />, menu: row => menu('Stage', 0, () => stageItems(row)) },
       {
         key: 'priority', label: 'Priority', sortable: true, width: 80, minWidth: 72, foldBelow: 812,

@@ -8,6 +8,7 @@ import { lateEdits } from './lateEdits.ts'
 import { byKey, type DraftCollection, type DraftOf } from './kinds.ts'
 import { tooLong } from './limits.ts'
 import { nowISO } from './clock.ts'
+import { NotSent } from './refusal.ts'
 
 const CANNOT_SAVE = new Set(['starting', 'offline', 'signed-out', 'stopped'])
 
@@ -66,7 +67,7 @@ export const editRecord = (collection: DraftCollection, id: string, fields: Fiel
 export async function recordSaved(collection: DraftCollection, id: string): Promise<void> {
   const state = await edits.saved(collection, id)
   if (state === 'saved') return
-  if (state === 'waiting') throw new ApiError({ code: 'network', message: '', status: 0 })
+  if (state === 'waiting') throw new NotSent()
   throw new ApiError({ code: 'not_saved', message: 'Nothing happened, because your last edits aren’t saved. Save them first, then try again.', status: 409 })
 }
 
