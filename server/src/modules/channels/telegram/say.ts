@@ -1,8 +1,10 @@
 import type { AccountId, Platform } from '../../../platform/index.ts'
 import type { BotHandle } from '../../bot/index.ts'
+import type { SendKit } from '../channel.ts'
 import { telegramRef } from '../refs.ts'
-import { recordOnce } from '../store.ts'
+import { recordOnce, sendBegan } from '../store.ts'
 import type { Bots } from './bots.ts'
+import { sendOnce } from './once.ts'
 import { TelegramError } from './telegram-api.ts'
 import { cannotUse, type Unsupported } from './telegram.ts'
 
@@ -27,7 +29,7 @@ const textOf = ({ what, conversation }: Say): string => {
   return what in SAY ? SAY[what as keyof typeof SAY] : cannotUse(what as Unsupported)
 }
 
-export function answerInChat(platform: Platform, bots: Bots, conversation: BotHandle): void {
+export function answerInChat(platform: Platform, bots: Bots, conversation: BotHandle, kit: SendKit): void {
   platform.outbox.on<Say>(SAY_TOPIC, async message => {
     const { accountId, botId, chatId, what, replyTo } = message.payload
     const bot = await bots.own(accountId)
@@ -38,8 +40,9 @@ export function answerInChat(platform: Platform, bots: Bots, conversation: BotHa
     const repliesTo = replyTo ? [telegramRef(botId, chatId, replyTo)] : []
     if (linked && !(await recordOnce(platform, conversation, accountId, { key, channel: 'telegram', kind: 'message', author: 'legan', origin: 'legan', text, content: { files: [] }, ownOnly: true, repliesTo, at: platform.clock.now() }))) return
     try {
-      const messageId = await bot.api.sendMessage(chatId, text, replyTo ?? null)
-      if (linked) await conversation.sent(platform.db, accountId, key, telegramRef(botId, chatId, messageId))
+      const send = () => bot.api.sendMessage(chatId, text, replyTo ?? null)
+      if (linked || (await sendBegan(platform.db, key))) await sendOnce({ platform, kit, conversation }, { accountId, key, botId, chatId }, send)
+      else await send()
     } catch (error) {
       const final = error instanceof TelegramError && error.definite && error.status !== null && error.status !== 429
       const isOver = error instanceof TelegramError && error.retryAfterMs !== null ? message.waits + 1 >= MAX_SAY_WAITS : message.attempt >= MAX_SAY_ATTEMPTS
