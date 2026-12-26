@@ -34,11 +34,11 @@ function finish(delivery: WorkDelivery, attempt: WorkAttempt): void {
   patch('workOrders', delivery.order, { stage: 'delivered' })
 }
 
-type PullRequestText = { title: string; body: string; branch: string; head: string; redacted: boolean }
+type PullRequestText = { title: string; body: string; branch: string; head: string; redacted: boolean; checkedAt: string | null }
 
 export function pullRequestText(id: string): PullRequestText {
   const attempt = attemptById(id)
-  return { title: titleOf(attempt), body: textOf(attempt), branch: attempt.evidence?.branch ?? '', head: attempt.evidence?.head ?? '', redacted: holdsKey(attempt) }
+  return { title: titleOf(attempt), body: textOf(attempt), branch: attempt.evidence?.branch ?? '', head: attempt.evidence?.head ?? '', redacted: holdsKey(attempt), checkedAt: getState().workDeliveries?.find(one => one.attempt === id)?.pullRequest?.seenAt ?? null }
 }
 
 export function deliver(id: string): WorkDelivery {

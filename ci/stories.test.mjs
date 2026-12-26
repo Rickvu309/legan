@@ -260,7 +260,7 @@ test('shards follow the estimated story checks, and lanes with nothing to check 
 
 test('the a11y count follows how wide the check reads', () => {
   const tag = 'app/src/design-system/Tag.stories.tsx', button = 'app/src/design-system/Button.stories.tsx', page = 'app/src/pages/Page.stories.tsx'
-  withTree({ [tag]: "const ROW = { title: 'Send the reminder' }\nexport default { title: 'Atoms/Data display/Tag' }\nexport const Playground = {}\nexport const Tones = {}\nexport const Dark = {}" }, root => {
+  withTree({ [tag]: "const ROW = { title: 'Send the reminder' }\nexport default { title: 'Molecules/Data display/Tag' }\nexport const Playground = {}\nexport const Tones = {}\nexport const Dark = {}" }, root => {
     const count = width => [tag, button, page].map(file => estimate(root, [file], false, width).a11y)
     assert.deepEqual(count('playground'), [1, 1, 2])
     assert.deepEqual(count('factory'), [3, 1, 2])
@@ -364,7 +364,7 @@ test('run.mjs changed --json drops a story lane with nothing to check and sizes 
   const run = () => JSON.parse(execFileSync(process.execPath, [join(root, 'ci/run.mjs'), 'changed', '--json'], { cwd: tmpdir(), env, encoding: 'utf8' }))
   try {
     mkdirSync(join(root, 'ci'))
-    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'static-lane.mjs', 'site-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'products.mjs']) cpSync(join(import.meta.dirname, file), join(root, 'ci', file))
+    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'parse.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'static-lane.mjs', 'site-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'products.mjs']) cpSync(join(import.meta.dirname, file), join(root, 'ci', file))
     cpSync(join(import.meta.dirname, 'remote'), join(root, 'ci/remote'), { recursive: true })
     cpSync(join(import.meta.dirname, 'proof'), join(root, 'ci/proof'), { recursive: true })
     for (const file of ['annotate.mjs', 'roles.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(root, 'ci/verify/core', file))

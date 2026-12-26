@@ -6,6 +6,7 @@ import { HttpError, newId, type AccountId, type Env, type MachineId, type RunId,
 import { UNREAD, type AccountNow } from './accounts.ts'
 import { LEGAN, tooOldToLend } from './availability.ts'
 import { freshness } from './freshness.ts'
+import { isBehind, SAYS_UNSURE_FROM } from './install.ts'
 import type { Part, PartContext } from './parts.ts'
 
 const START_WITHIN_MS = 2 * 60_000
@@ -54,6 +55,7 @@ const redeemBody = z.object({
     .array(z.object({ agent: z.enum(['claude', 'codex']), method: z.string().max(40), fingerprint: z.string().max(100).nullable(), expiresAt: z.string().max(40).nullable().optional() }))
     .max(10)
     .optional(),
+  unasked: z.array(z.enum(['claude', 'codex'])).max(10).optional(),
 })
 const sessionBody = z.object({ session })
 
@@ -76,6 +78,8 @@ function accountRefusal(account: AccountNow | null, holder: Side, moment: Moment
     account_changed: `Someone else is signed in to ${agent} on ${holder.name} now. Connect that account in Legan, or sign in with the earlier one.`,
     account_expired: `${which} has expired. Sign in again on that computer, then run the work order again.`,
     account_signed_out: `${which} is signed out. Sign in again on that computer, then run the work order again.`,
+    account_unasked: `Legan couldn’t check which account ${agent} on ${holder.name} uses, so this build did not start. Run the work order again.`,
+    account_unnamed: `${agent} on ${holder.name} didn’t say which account it uses, so this build did not start. Run the work order again. If it happens again, sign in again on that computer.`,
   }
   const reason = account ? account.refusal : 'account_disconnected'
   if (!reason || reason === 'machine_offline') return null
@@ -165,13 +169,17 @@ export function createGrants({ platform, requireMachine, mayBuild }: PartContext
       if (!again && clock.now().getTime() - row.opened_at.getTime() >= START_WITHIN_MS) return refusal('grant_refused', 'The run didn’t start within two minutes, so its permission ran out. Run the work order again.')
       const found = await standing(tx, row, 'redeem')
       if (found.refusal) return found.refusal
-      const { account, holder } = found
+      const { account, holder, caller } = found
       if (!body.signedIn) return { value: { ok: true } }
       const present = body.signedIn.find(s => s.agent === account.agent)
       const words = (reason: WorkFailure) => accountRefusal({ ...account, refusal: reason }, holder, 'redeem')
-      const problem = account.method === UNREAD ? null
-        : !present ? words('account_signed_out')
-        : present.method !== account.method || present.fingerprint !== account.fingerprint ? words('account_changed')
+      const unsure = (reason: WorkFailure, before: WorkFailure) => words(isBehind(caller.version, SAYS_UNSURE_FROM) ? before : reason)
+      const unread = account.method === UNREAD
+      const saysUnasked = !isBehind(holder.version, SAYS_UNSURE_FROM)
+      const problem = !present && body.unasked?.includes(account.agent) ? unread ? null : unsure('account_unasked', 'account_signed_out')
+        : !present ? unread && !saysUnasked ? null : words('account_signed_out')
+        : !unread && present.method === account.method && account.fingerprint && !present.fingerprint ? unsure('account_unnamed', 'account_changed')
+        : !unread && (present.method !== account.method || present.fingerprint !== account.fingerprint) ? words('account_changed')
         : present.expiresAt && !(Date.parse(present.expiresAt) > clock.now().getTime()) ? words('account_expired')
         : null
       if (problem) return problem

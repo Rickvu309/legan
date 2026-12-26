@@ -5,7 +5,6 @@ import { readableAccounts } from './accounts.ts'
 import { readableLeft } from './left.ts'
 import { modelName } from './model-name.ts'
 import { readableSources } from './own-sources.ts'
-import { withMinimum } from './minimum.ts'
 import { readableNetwork } from './network.ts'
 
 export const MAX_REPOS = 100
@@ -26,7 +25,7 @@ const agentSchema = z.object({
   problem: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).transform(word => word in {} ? 'unknown' : word).optional(),
   settings: z.literal('too_wide').optional().catch(undefined),
   models: z.array(modelName).max(50).optional().catch(undefined),
-}).transform(({ models, settings, ...agent }) => withMinimum({ ...agent, ...(settings && { settings }), ...(models?.length && { models }) }))
+}).transform(({ models, settings, ...agent }) => ({ ...agent, ...(settings && { settings }), ...(models?.length && { models }) }))
 
 const repoKey = z.string().max(200).regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?(\/[\w~-][\w.~-]*)+$/i)
 

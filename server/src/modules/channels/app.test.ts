@@ -382,3 +382,13 @@ test('a deleted day is in no table, its item stays with a card, and work that ha
   assert.deepEqual((await c.work()).filter(run => /Add a page/.test(run.prompt.split('---').at(-1) ?? '')), [], 'what waited does not start')
   assert.ok((await c.history()).some(entry => entry.text?.includes('The memo is ready.')))
 })
+
+test('a task that a message on the page names has that name, and its text is the message', async t => {
+  const c = await talking(t)
+  const asked = 'Start a new task called Plan the summer party'
+  await c.start(asked)
+  assert.deepEqual((await c.s.records.list(c.accountId, 'issues')).map(({ data }) => [data?.title, data?.description]), [['Plan the summer party', asked]])
+  assert.equal(await c.send('/now'), 201)
+  await c.settle()
+  assert.match((await c.history()).at(-1)?.text ?? '', /ISS-1 Plan the summer party/)
+})

@@ -1,0 +1,23 @@
+Subject: FW: Delivery dates for the spring order
+
+________________________________
+From: Client Office <office@client.example>
+Sent: Monday, December 14, 2026 9:12 AM
+To: Verify Owner <owner@verify-legan.test>
+Subject: Delivery dates for the spring order
+
+Hello,
+
+This is where we stand on the spring order. We need the first 400 cups before we open on 9 March.
+
+Item | Quantity | Date
+Ly giấy 12oz | 400 | 6 March 2027
+Paper lids | 400 | 20 March 2027
+
+The lids come two weeks after the cups. Can you ship both on 6 March?
+If not, we want 5 percent off the lids.
+
+Please send your answer to our finance director by Friday.
+
+Client Office
+The last line of the client's mail.
