@@ -1,6 +1,6 @@
 import type { Data } from '../records.ts'
 
-type Mutation = { mutationId: string; op: 'put' | 'patch' | 'delete'; collection: string; id: string; baseRev?: number; data?: Data }
+type Mutation = { mutationId: string; op: 'put' | 'patch' | 'delete'; collection: string; id: string; baseRev?: number; data?: Data; from?: Data }
 
 type Row = { data: Data | null; rev: number; deleted: boolean }
 
@@ -38,6 +38,7 @@ export function standInSync({ account = { id: 'acct_story', email: 'mai@example.
   const saves: { id: string; baseRev: number }[] = []
   let seq = 0
   let refusal: string | null = null
+  let first: { field: string; write: () => void } | null = null
 
   for (const r of records) rows.set(`${r.collection}/${r.id}`, { data: r.data, rev: 1, deleted: false })
 
@@ -52,6 +53,7 @@ export function standInSync({ account = { id: 'acct_story', email: 'mai@example.
     if (m.op === 'patch' && !live) return { status: 'refused', reason: row ? 'deleted' : 'not_found' }
     const data = m.op === 'delete' ? null : m.op === 'patch' ? { ...row!.data, ...m.data } : m.data!
     if (live && m.op !== 'delete' && m.baseRev === undefined && (STRICT[m.collection] ?? []).some(f => !same(row.data![f], data![f]))) return { status: 'conflict', record: record() }
+    if (live && data && Object.entries(m.from ?? {}).some(([f, from]) => !same(row.data![f] ?? null, from) && !same(row.data![f] ?? null, data[f] ?? null) && !same(data[f] ?? null, from))) return { status: 'conflict', record: record() }
     const next: Row = { data, rev: rev + 1, deleted: m.op === 'delete' }
     rows.set(k, next)
     const change: ChangeOut = { seq: ++seq, collection: m.collection, id: m.id, op: m.op, data, rev: next.rev, deleted: next.deleted, origin: 'browser', mutationId: m.mutationId }
@@ -60,6 +62,11 @@ export function standInSync({ account = { id: 'acct_story', email: 'mai@example.
   }
 
   function mutate(mutations: Mutation[]): Result[] {
+    const faster = first && mutations.some(m => first!.field in (m.data ?? {})) ? first : null
+    if (faster) {
+      first = null
+      faster.write()
+    }
     const results = mutations.map((m): Result => {
       if (done.has(m.mutationId)) return { mutationId: m.mutationId, status: 'duplicate', first: done.get(m.mutationId) }
       const outcome: Outcome = refusal && m.data?.['title'] ? { status: 'refused', reason: refusal } : apply(m)
@@ -153,6 +160,7 @@ export function standInSync({ account = { id: 'acct_story', email: 'mai@example.
     saves,
     record: (collection: string, id: string) => rows.get(`${collection}/${id}`) ?? null,
     write: (collection: string, id: string, data: Data) => mutate([{ mutationId: `other-${seq + 1}`, op: 'patch', collection, id, baseRev: rows.get(`${collection}/${id}`)?.rev ?? 0, data }])[0],
+    firstWrite: (field: string, write: () => void) => { first = { field, write } },
     refuseTitles: (reason: string | null) => { refusal = reason },
     restore: () => { globalThis.fetch = real },
   }
