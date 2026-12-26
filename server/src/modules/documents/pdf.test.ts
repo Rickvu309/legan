@@ -181,6 +181,13 @@ test('a document too large for a PDF is refused early', async () => {
   await refused(Array.from({ length: 60 }, (_, i) => p(String(i), 'Bên cho thuê giao kho đúng hạn. '.repeat(3_000))))
 })
 
+test('line and paragraph separators from pasted text end a line and stop no PDF', async () => {
+  const { text, items } = await drawn({ title: 'Tên\u2028dài', body: [p('1', 'Một\u2028Hai\u2029Ba'), { type: 'table', id: 't', rows: [['A', 'B'], ['Bốn\u2028Năm', 'C']] }] })
+  const at = (said: string) => items.flat().find(item => item.str.includes(said))?.transform[5] ?? NaN
+  for (const [above, below] of [['Một', 'Hai'], ['Hai', 'Ba'], ['Bốn', 'Năm']] as const) assert.ok(at(above) > at(below), `${above} is above ${below}`)
+  assert.ok(!/[\u2028\u2029□]/.test(text))
+})
+
 const lineOf = (said: string, space: string) => `<w:p><w:pPr><w:spacing ${space} w:line="240" w:lineRule="auto"/></w:pPr><w:r><w:t>${said}</w:t></w:r></w:p>`
 const spaced = (after: number, before: number, between = '') => {
   return `${lineOf('Trên', `w:before="0" w:after="${after}"`)}${between}${lineOf('Dưới', `w:before="${before}" w:after="0"`)}`

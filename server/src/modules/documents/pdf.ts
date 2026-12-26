@@ -20,7 +20,8 @@ type Room = { left: number; width: number }
 
 type Pdf = InstanceType<typeof PDFDocument>
 
-const WORD = /\t|\n|[ \u2002-\u200a]+|[^\t\n \u2002-\u200a]+/g
+const LINE_END = /^[\n\u2028\u2029]$/
+const WORD = /[\t\n\u2028\u2029]|[ \u2002-\u200a]+|[^\t\n\u2028\u2029 \u2002-\u200a]+/g
 const PARTS = /.+?[-–—](?=[\p{L}\p{N}])|.+$/gsu
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0)
 const signsOf = (text: string) => Array.from(new Intl.Segmenter('vi').segment(text), s => s.segment)
@@ -106,7 +107,7 @@ function linesOf(paragraph: Paragraph, width: number, fonts: Fonts, page: number
   for (const piece of paragraph.pieces) {
     const { letters, href } = piece
     for (const [text] of (piece.page ? String(page) : piece.text).matchAll(WORD)) {
-      if (text === '\n') { settle(); waiting.forEach(put); end(false, letters) }
+      if (LINE_END.test(text)) { settle(); waiting.forEach(put); end(false, letters) }
       else if (text === '\t') { settle(); tab(letters) }
       else if (/^[ \u2002-\u200a]/.test(text)) {
         settle()
