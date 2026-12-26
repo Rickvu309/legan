@@ -19,6 +19,7 @@ export type Net = (path: string, method: string, page: Page) => { before?: numbe
 const ACCOUNT = 'acct_1'
 const HOME = 'https://legan.test'
 const KEPT = readFileSync(new URL('../../../../../site/src/kept.js', import.meta.url), 'utf8')
+export const KEPT_WITH_ONE_MEMORY = KEPT.replace(', apart: true', '').replace("memoryOf(ask.asker ?? '')", "memoryOf('')").replace(' look: looks,', '')
 export const owning: { owners: [string, string[]][] | null } = { owners: null }
 const owned = (code: string) => (owning.owners ? code.replace(/OWNERS(:.*)? = \[[^]*?\]\n(?=\n| )/, (_, type = '') => `OWNERS${type} = ${JSON.stringify(owning.owners)}\n`) : code)
 const pages = new Map<string, object>()
@@ -167,6 +168,7 @@ export class Browser {
   allowed = new Set<string>()
   net: Net = () => null
   keptPage: string | null = null
+  keptCode = KEPT
   answerKept({ page = null, ...how }: { page?: string | null; before?: number; fail?: 'refused' | 'cut' }) {
     this.keptPage = page
     const { net } = this
@@ -440,12 +442,13 @@ export class Page {
     kept.tags = { 'legan-places': this.browser.tags['legan-places'] ?? '', 'legan-other-address': this.origin }
     this.frames.push(kept)
     const parent = { postMessage: (data: unknown) => { const copy = structuredClone(data); this.soon(() => this.fire('message', { source: frame['contentWindow'], origin, data: copy })) } }
+    frame['remove'] = () => kept.close()
     frame['contentWindow'] = { postMessage: (data: unknown) => { const copy = structuredClone(data); kept.soon(() => kept.fire('message', { source: parent, origin: this.origin, data: copy })) } }
     const window = kept.window() as Json
     const { storage } = kept.device
     const names = ['document', 'location', 'navigator', 'indexedDB', 'setTimeout', 'clearTimeout', 'Date', 'BroadcastChannel', 'addEventListener']
     const localStorage = new Proxy(window['localStorage'] as object, { ownKeys: () => [...storage.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) })
-    vm.runInNewContext(`var window = globalThis;${owned(KEPT)}`, { ...Object.fromEntries(names.map(name => [name, window[name]])), localStorage, parent, AbortController, URL })
+    vm.runInNewContext(`var window = globalThis;${owned(this.browser.keptCode)}`, { ...Object.fromEntries(names.map(name => [name, window[name]])), localStorage, parent, AbortController, URL })
   }
   private fetch(url: string, init: RequestInit): Promise<unknown> {
     const { browser } = this
