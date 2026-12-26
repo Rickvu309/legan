@@ -19,6 +19,7 @@ import { fileHolding, isTree, packTree, patchInto, receiveTree } from '../proxy-
 import { LIMITS, TIMES, createWire } from '../proxy-wire.mjs'
 import { onTailnet, splitAddress, tailnetOf, tailscaleAddress } from '../tailscale.mjs'
 import { hiddenText, lineHider } from '../proxy-hide.mjs'
+import { SHARED_ON_MAC } from '../reach.mjs'
 import { redact } from '../redact.mjs'
 import { createStreamParser } from '../stream-json.mjs'
 import { OWN_SIGN_INS, SAME_SIGN_INS, SIGN_IN_BY_SETTINGS, SIGN_IN_NAMES, fakeAgent, signInBelow, lentCodex as lentCheck } from './fake-agents.mjs'
@@ -221,6 +222,10 @@ ${lentCheck()}if (args.includes('app-server')) {
 let prompt = ''
 process.stdin.on('data', d => prompt += d).on('end', () => {
   fs.writeFileSync('half.txt', 'half\\n')
+  if (prompt.includes('[temp]')) {
+    fs.writeFileSync(process.env.TMPDIR + '/made', 'made')
+    fs.writeFileSync('half.txt', require('node:path').relative(process.cwd(), process.env.TMPDIR))
+  }
   const out = m => console.log(JSON.stringify(m))
   if (prompt.includes('[good]')) return out({ type: 'turn.completed', usage: {} })
   out({ type: 'error', message: 'Reconnecting... 1/5' })
@@ -258,6 +263,24 @@ test('the log of the computer with the account names the skill folder that stops
   await assert.rejects(build('[same]'), error => { told.push(error.reason, error.message); return error.reason === 'sandbox_unavailable' })
   assert.ok(lines.some(line => line === `proxy: the run ended (sandbox_unavailable): ELOOP at ${JSON.stringify(realpathSync(join(dir, '.agents/skills')) + '/made-up-name')}`), 'the log names it')
   assert.doesNotMatch(JSON.stringify([told, calls]), /made-up-name/)
+})
+
+test('on a Mac the temp folder of a lent Codex lies beside its copy, stays out of the changes and goes with the run', POSIX, async t => {
+  const { build, repo, dir } = await lentCodex(t)
+  const [real, usual] = [process.platform, [...SHARED_ON_MAC]]
+  const shared = ['one', 'two'].map(name => join(dir, 'shared', name))
+  for (const folder of shared) mkdirSync(folder, { recursive: true })
+  t.after(() => {
+    Object.defineProperty(process, 'platform', { value: real })
+    SHARED_ON_MAC.splice(0, SHARED_ON_MAC.length, ...usual)
+  })
+  SHARED_ON_MAC.splice(0, SHARED_ON_MAC.length, ...shared)
+  Object.defineProperty(process, 'platform', { value: 'darwin' })
+  assert.equal((await build('[good][temp]')).code, 0)
+  assert.equal(readFileSync(join(repo, 'half.txt'), 'utf8'), '../tmp')
+  assert.equal(git(repo, 'status', '--porcelain'), '?? half.txt\n')
+  await eventually(() => readdirSync(join(dir, 'scratch')).length === 0, 'the folder of the run to go')
+  for (const folder of shared) assert.deepEqual(readdirSync(folder), [])
 })
 
 test('a long answer arrives whole through a slow reader', POSIX, async t => {
@@ -488,6 +511,7 @@ test('Codex runs nothing when its profile can’t be shown to hold', POSIX, asyn
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const ran = join(dir, 'ran')
   const leaky = fakeAgent(dir, 'codex', `const fs = require('node:fs')
+if (process.argv[2] === 'sandbox' && process.argv.at(-1).endsWith('/made-up')) { process.stdout.write('looked'); process.exit(0) }
 if (process.argv[2] === 'sandbox') { process.stdout.write(fs.readFileSync(process.argv.at(-1))); process.exit(0) }
 ${lentCheck()}
 fs.writeFileSync(${JSON.stringify(ran)}, '')`)
