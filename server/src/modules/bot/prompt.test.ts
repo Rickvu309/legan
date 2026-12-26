@@ -83,6 +83,30 @@ test('when the words of an earlier answer are left out, Legan is told to ask for
   assert.doesNotMatch(promptOf(context({ recent: [{ is: 'legan', at, text: 'Cut two parts?' }] }), mark), /whose words are left out/)
 })
 
+const ways = (past: Past): Partial<TurnContext>[] => [{ recent: [past] }, { replies: new Map([['ent_1', past]]) }]
+
+test('the sentence to write is offered only with work that is listed under the left-out answer', () => {
+  const offer = /one full sentence\. Offer them such a sentence, for example “Continue” with the id of the work and no words of its title\. Take only an id that comes right after the number of a line in the list under that message, and none that is no longer here\. If it lists no such work, just ask\. A question/
+  const card = { item: 'VER-2', state: 'todo', title: 'Client memo' }
+  const gone = { item: 'VER-3', gone: true as const }
+  const named = (...work: Array<typeof card | typeof gone>): Past => ({ is: 'named', at, work })
+  for (const more of [...ways(named(card)), ...ways(named(gone, card))]) {
+    const prompt = promptOf(context(more), mark)
+    assert.match(prompt, offer)
+    assert.match(prompt, /\n\d\. VER-2 \| todo \| Client memo\n/)
+    assert.doesNotMatch(outsideBlocks(prompt), /VER-/)
+  }
+  for (const more of [...ways(named()), ...ways(named(gone)), { recent: [named(), { is: 'card' as const, at, ...card }] }]) {
+    const prompt = promptOf(context(more), mark)
+    assert.match(prompt, /one full sentence\. A question/)
+    assert.doesNotMatch(prompt, /Offer them/)
+  }
+  const long = Array.from({ length: 30 }, (_, n) => own(n + 2, 'x'.repeat(4000)))
+  const pushedOut = promptOf(context({ mayRead: false, recent: [named(card), ...long] }), mark)
+  assert.doesNotMatch(pushedOut, /VER-2|Offer them/)
+  assert.match(pushedOut, /one full sentence\. A question/)
+})
+
 test('what a reply answers never takes room from the person’s own words, and fits the cap with them', () => {
   const to: Past = { is: 'legan', at, text: 'ABC-1 waits. '.repeat(1000) }
   const words = 'x'.repeat(11_500)
