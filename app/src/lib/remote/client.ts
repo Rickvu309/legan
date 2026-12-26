@@ -208,6 +208,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let cacheTimer: ReturnType<typeof setTimeout> | null = null
   let derivedTimer: ReturnType<typeof setTimeout> | undefined
   let derivedAt: number | null = null
+  const derivedInputs = new Map<Derived['from'], unknown>()
+  let derivedChecked = 0
 
   const wait = sleep ?? ((ms: number) => new Promise(resolve => setTimeout(resolve, ms)))
   const pause = (ms: number): Timer => {
@@ -448,8 +450,13 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   function scheduleDerived() {
     const state = store.getState()
+    const rules = Object.values(DERIVED)
+    const time = Date.now()
+    if (time >= derivedChecked && (derivedAt === null || time < derivedAt) && rules.every(({ from }) => derivedInputs.has(from) && derivedInputs.get(from) === state[from])) return
+    derivedChecked = time
     let soonest: number | null = null
-    for (const rule of Object.values(DERIVED)) {
+    for (const rule of rules) {
+      derivedInputs.set(rule.from, state[rule.from])
       const at = rule.next?.((state[rule.from] ?? []) as DerivedInput)
       if (at != null && (soonest === null || at < soonest)) soonest = at
     }
@@ -459,6 +466,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (soonest === null) return
     derivedTimer = setTimeout(() => {
       derivedAt = null
+      derivedInputs.clear()
       if (stopped) return
       refreshDerived()
       scheduleDerived()

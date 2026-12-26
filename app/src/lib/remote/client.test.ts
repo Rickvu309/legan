@@ -1573,6 +1573,29 @@ test('a snoozed Inbox row leaves the unread count until its wake time, then coun
   client.stop()
 })
 
+test('unrelated local changes leave the Inbox alone and both snoozed rows still wake up', async t => {
+  const now = Date.parse('2026-12-18T09:00:00.000Z')
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now })
+  const server = fakeServer()
+  const at = (delay: number) => new Date(now + delay).toISOString()
+  seedRecords(server, [notice('one', at(-100), { snoozed: at(1000) }), notice('two', at(-200), { snoozed: at(2000) })])
+  const { client, store } = open(server, fakeStore({ ...base(), inbox: [], inboxUnread: 0 }), { defaults: () => ({}) })
+  t.after(() => client.stop())
+  await client.start()
+  let reads = 0
+  store.update(s => ({ inbox: s.inbox.map(row => ({ ...row, get snoozed() { reads++; return row.snoozed } })) }))
+  assert.ok(reads > 0)
+  reads = 0
+  store.update({ route: '/another' })
+  assert.equal(reads, 0)
+  assert.equal(store.getState().inboxUnread, 0)
+  t.mock.timers.tick(1050)
+  assert.equal(store.getState().inboxUnread, 1)
+  t.mock.timers.tick(1000)
+  assert.equal(store.getState().inboxUnread, 2)
+  assert.deepEqual(server.calls.mutations, [])
+})
+
 function statusesOf(store: Store) {
   return store.updates.filter(u => 'remote' in u).map(u => u.remote!.status)
 }
