@@ -147,3 +147,12 @@ test('the steps for the safety sandbox fit the system: Ubuntu gets both commands
     assert.match(sandboxSteps({ os })[0]!.text, /with your system’s package manager\.$/)
   }
 })
+
+test('a computer that another person’s hub lets in is online without the green mark, as work goes there only by choice', () => {
+  const here = { ...mac, agents: [{ ...claude, problem: 'signed_out' }] }
+  const mark = (state: 'answers' | 'silent' | 'refused') => {
+    const { tone, label } = computerMark(here, accountsOf({ computers: [here], hubUses: [{ id: here.id, machine: here.id, mark: 'guest_1', name: 'Mira', state, limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }] }))
+    return `${tone} ${label}`
+  }
+  assert.deepEqual([mark('answers'), mark('silent'), mark('refused')], ['neutral Online', 'pending Not ready', 'pending Not ready'])
+})

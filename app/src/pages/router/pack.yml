@@ -9,5 +9,6 @@ dependencies:
   - app/src/lib/docs
   - app/src/lib/hubs
   - app/src/lib/remote
+  - app/src/lib/timePassed
   - app/src/lib/why
   - app/src/shell

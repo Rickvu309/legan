@@ -39,7 +39,7 @@ import { LateAnswer } from './LateAnswer.tsx'
 import { SentWith } from './SentWith.tsx'
 import { Markdown } from './kit/Markdown.tsx'
 import { QuietSteps, RecordLinks } from './kit/RecordText.tsx'
-import { hubEnding, isHubSource } from '../../lib/hubs/hubs.ts'
+import { hubEnding } from '../../lib/hubs/hubs.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { useReveal } from './useReveal.ts'
 import { toolSteps } from './toolSummary.ts'
@@ -394,9 +394,9 @@ function useHubEnd(run: Run, a: Shown | null | undefined, sendsOn: boolean) {
     const record = s.agentRuns?.find(r => r.id === run.id)
     const session = record && s.agentSessions.find(one => one.id === record.session)
     const about = (field: 'issue' | 'document') => session?.[field] ?? record?.[field]
-    return JSON.stringify({ issue: about('issue'), document: about('document'), kind: record?.choice?.kind, hub: isHubSource(record?.choice?.source) ? record?.choice?.label ?? null : null, computer: computersOf(s).list.find(c => c.id === record?.machine)?.name })
+    return JSON.stringify({ issue: about('issue'), document: about('document'), kind: record?.choice?.kind, source: record?.choice?.source, label: record?.choice?.label, computer: computersOf(s).list.find(c => c.id === record?.machine)?.name })
   })
-  const known = JSON.parse(facts) as Pick<Parameters<typeof hubEnding>[0], 'issue' | 'document' | 'kind' | 'hub' | 'computer'>
+  const known = JSON.parse(facts) as Pick<Parameters<typeof hubEnding>[0], 'issue' | 'document' | 'kind' | 'source' | 'label' | 'computer'>
   const said = hubEnding({ ...known, sendsOn, reason: a?.reason ?? run.reason, agent: run.agent, limit: run.limit })
   return said && { title: said.title, body: said.text, resets: (a?.reason ?? run.reason) === 'plan_limit' ? resetLine(run.limit) : null }
 }

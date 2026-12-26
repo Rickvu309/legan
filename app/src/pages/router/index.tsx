@@ -14,12 +14,13 @@ import { recentText, whenText } from '../../lib/when.ts'
 import { happened, type Past } from './happened.ts'
 import { headlineOf } from './headline.ts'
 import { HubHome, HubPage } from './hub.tsx'
+import { UsedHubPage } from './hubUsed.tsx'
 import { thisWeek } from './hubTokens.ts'
 import { Tokens, useHubWeek } from './hubUsage.tsx'
 import { crumbLabel, removalText } from './hubFacts.ts'
 import { JOB_GROUPINGS, JOB_WORDS } from './jobTokens.ts'
 import { jobsOn, runningNow, type Job } from './jobs.ts'
-import { MODELS, ROUTER, computerPath, hubPath, movedTo } from './moved.ts'
+import { MODELS, ROUTER, computerPath, hubPath, movedTo, usedHubPath } from './moved.ts'
 
 type Route = { params: Record<string, string>; path: string }
 
@@ -76,7 +77,7 @@ function useNewestEnd(): string {
 function Work() {
   const current = thisWeek()
   const now = useHubWeek('', current, 'jobs', useNewestEnd())
-  const hub = useStore(s => !!s.hubs?.length)
+  const hub = useStore(s => !!(s.hubs?.length || s.hubUses?.length))
   return (
     <>
       <WhatHappened since={now.answer?.week?.since ?? null} />
@@ -109,7 +110,7 @@ const AT: ComputersAt = {
   defaults: { title: 'Models', description: 'Choose the model each program uses for new work.' },
   defaultOnHome: true,
   jobs: (id, around) => <Jobs id={id} around={around} />,
-  leaves: id => removalText(id, getState().hubs ?? NONE),
+  leaves: id => removalText(id, getState().hubs ?? NONE, getState().hubUses ?? NONE),
 }
 const COMPUTERS_AT: ComputersAt = { ...AT, part: 'computers' }
 const AI_AT: ComputersAt = { ...AT, part: 'ai' }
@@ -146,15 +147,18 @@ function Router({ params, path }: Route) {
   const { id } = params
   const synced = useStore(s => computersOf(s).synced)
   const name = useStore(s => s.computers?.find(computer => computer.id === id)?.name)
+  const owner = useStore(s => s.hubUses?.find(use => use.machine === id)?.name)
   const hub = !!id && path === hubPath(id)
+  const used = !!id && path === usedHubPath(id)
   useHotkey('escape', () => navigate(ROUTER), { enabled: path !== ROUTER })
   const { Computers: Parts } = actions
   if (!Parts) return <Panel title="Router" aria-busy="true" />
   let title: ReactNode = 'Router'
-  if (path !== ROUTER) title = <Crumbs items={[{ label: 'Router', to: ROUTER }, { label: hub ? crumbLabel(name) : id ? name ?? 'Computer' : 'Models and permissions' }]} />
+  if (path !== ROUTER) title = <Crumbs items={[{ label: 'Router', to: ROUTER }, { label: hub ? crumbLabel(name) : used ? crumbLabel(owner, 'of') : id ? name ?? 'Computer' : 'Models and permissions' }]} />
   return (
     <Panel key={path} title={title} bodyClassName="s-panel">
       {hub ? <HubPage id={id} />
+        : used ? <UsedHubPage id={id} />
         : id ? <Parts at={AT} id={id} />
         : !synced ? <Parts at={AT} id={null} />
           : path === MODELS ? <Parts at={MODELS_AT} id={null} />
@@ -174,6 +178,7 @@ export const routes = [
   { path: '/router/models', area: 'router', Component: Router },
   { path: '/router/computer/:id', area: 'router', Component: Router },
   { path: '/router/hub/:id', area: 'router', Component: Router },
+  { path: '/router/used-hub/:id', area: 'router', Component: Router },
   { path: '/settings/agents/computer', area: 'router', Component: Moved },
   { path: '/settings/computer', area: 'router', Component: Moved },
   { path: '/settings/computer/:id', area: 'router', Component: Moved },

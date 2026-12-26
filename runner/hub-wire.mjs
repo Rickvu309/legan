@@ -20,11 +20,13 @@ const ROUTES = new Map([
   ['POST /v1/messages/count_tokens', 'anthropic'],
   ['POST /v1/responses', 'responses'],
   ['POST /v1/responses/compact', 'responses'],
+  ['POST /v1/chat/completions', 'chat'],
   ['GET /v1/models', null],
 ])
 
 const PER_CONNECTION = new Set(['connection', 'keep-alive', 'te', 'trailer', 'transfer-encoding', 'upgrade'])
 const NOT_SENT = new Set(['host', 'content-length', 'expect', 'accept-encoding', 'x-api-key', 'authorization', 'cookie', 'forwarded', 'x-real-ip', 'chatgpt-account-id'])
+const OF_THE_OWNER = /organi[sz]ation|project|workspace/
 const NOT_SENT_FAMILIES = /^(?:x-forwarded|tailscale|x-legan)-/
 
 const KINDS = { 403: 'permission_error', 404: 'not_found_error', 408: 'invalid_request_error', 413: 'request_too_large', 429: 'rate_limit_error' }
@@ -43,7 +45,7 @@ export function routeOf({ method, url, headers }) {
   return form === undefined ? null : { form: form ?? formOf(headers), path }
 }
 
-async function readBody(req, limit, idleMs = TIMES.idleMs) {
+async function readBody(req, limit, idleMs = TIMES.idleMs, take = () => {}) {
   if (Number(req.headers['content-length']) > limit) throw new TooLarge()
   if (req.destroyed) throw new Left()
   const pieces = []
@@ -57,6 +59,7 @@ async function readBody(req, limit, idleMs = TIMES.idleMs) {
       size += piece.length
       if (size > limit) return settle.no(new TooLarge())
       pieces.push(piece)
+      take(piece)
     },
     end: () => settle.ok(),
     close: () => settle.no(new Left()),
@@ -83,10 +86,10 @@ export function newServer(welcome) {
   return server
 }
 
-export async function readPrompt(req, res, limit, idleMs) {
+export async function readPrompt(req, res, limit, idleMs, take) {
   try {
     if (/^100-continue$/i.test(req.headers.expect) && !(Number(req.headers['content-length']) > limit)) res.writeContinue()
-    return { body: await readBody(req, limit, idleMs) }
+    return { body: await readBody(req, limit, idleMs, take) }
   } catch (error) {
     if (error instanceof TooLarge) return { status: 413, message: `The request is larger than the ${Math.floor(limit / 1024 / 1024)} MB the hub takes.` }
     if (error instanceof Stalled) return { status: 408, message: 'The request stopped arriving at the hub.' }
@@ -131,14 +134,14 @@ function passed(headers, drop) {
   return Object.fromEntries(Object.entries(headers).filter(([name]) => !PER_CONNECTION.has(name) && !name.startsWith('proxy-') && !named.has(name) && !drop(name)))
 }
 
-function keyHeaders({ form, key }, host) {
+function keyHeaders({ key }, form, host) {
   if (!key) return {}
   const bearer = { authorization: `Bearer ${key}` }
-  if (form === 'responses') return bearer
+  if (form !== 'anthropic') return bearer
   return { 'x-api-key': key, ...(host !== 'api.anthropic.com' && bearer) }
 }
 
-function ask({ req, body, route, search, account, connectMs }) {
+function ask({ req, body, route, search, account, connectMs, guest }) {
   const base = new URL(account.address)
   const secure = base.protocol === 'https:'
   const far = (secure ? secureRequest : plainRequest)({
@@ -147,10 +150,10 @@ function ask({ req, body, route, search, account, connectMs }) {
     method: req.method,
     path: `${base.pathname.replace(/\/$/, '')}${route.path}${search}`,
     headers: {
-      ...passed(req.headers, name => NOT_SENT.has(name) || NOT_SENT_FAMILIES.test(name)),
+      ...passed(req.headers, name => NOT_SENT.has(name) || NOT_SENT_FAMILIES.test(name) || (guest && OF_THE_OWNER.test(name))),
       'accept-encoding': 'identity',
       ...((body.length || req.method === 'POST') && { 'content-length': body.length }),
-      ...keyHeaders(account, base.hostname),
+      ...keyHeaders(account, route.form, base.hostname),
       ...account.headers,
     },
   })
@@ -197,15 +200,26 @@ const without = key => async function* (pieces) {
   yield Buffer.from(held, 'latin1')
 }
 
-function ofProvider(answer, { label }) {
-  if (!answer) return { status: 502, outcome: 'unreachable', message: `The hub got no answer from the account ${label}. Check on the hub that its address is right and that it is running.` }
+const FOR_GUESTS = {
+  unreachable: 'The hub got no answer from an account. Ask the hub’s owner to check it.',
+  refused: 'An account on the hub was refused by its provider. Ask the hub’s owner to check it.',
+  elsewhere: 'An account on the hub can’t be used now. Ask the hub’s owner to check its address.',
+}
+
+function ofProvider(answer, account, guest) {
+  const said = wordsFor(answer, account)
+  return said && guest ? { ...said, message: FOR_GUESTS[said.why] } : said
+}
+
+function wordsFor(answer, { label }) {
+  if (!answer) return { why: 'unreachable', status: 502, outcome: 'unreachable', message: `The hub got no answer from the account ${label}. Check on the hub that its address is right and that it is running.` }
   const { statusCode: status } = answer
-  if (status === 401 || status === 403) return { status: 403, outcome: 'refused', message: `The account ${label} on the hub was refused by its provider.`, headers: { [OWN]: 'account_refused' } }
-  if (status >= 300 && status < 400) return { status: 502, outcome: 'refused', message: `The account ${label} on the hub points to an address that sends requests elsewhere, and the hub doesn’t follow. Check its address on the hub.` }
+  if (status === 401 || status === 403) return { why: 'refused', status: 403, outcome: 'refused', message: `The account ${label} on the hub was refused by its provider.`, headers: { [OWN]: 'account_refused' } }
+  if (status >= 300 && status < 400) return { why: 'elsewhere', status: 502, outcome: 'refused', message: `The account ${label} on the hub points to an address that sends requests elsewhere, and the hub doesn’t follow. Check its address on the hub.` }
   return null
 }
 
-export async function forward({ req, res, prompt, route, search = '', account, connectMs = TIMES.connectMs, judge = ofProvider, again = () => false, count = null, heard = null }) {
+export async function forward({ req, res, prompt, route, search = '', account, connectMs = TIMES.connectMs, judge = ofProvider, again = () => false, count = null, heard = null, guest = false }) {
   const { label, key } = account
   const fail = async ({ status, outcome, message, headers = {} }) => {
     for (const [name, value] of Object.entries(headers)) res.setHeader(name, value)
@@ -224,7 +238,7 @@ export async function forward({ req, res, prompt, route, search = '', account, c
   const until = performance.now() + connectMs
   async function reach() {
     while (true) {
-      const asked = ask({ req, body: prompt.body, route, search, account, connectMs: until - performance.now() })
+      const asked = ask({ req, body: prompt.body, route, search, account, connectMs: until - performance.now(), guest })
       far = asked.far
       try {
         return await asked.answered
@@ -242,16 +256,16 @@ export async function forward({ req, res, prompt, route, search = '', account, c
       answer = await reach()
     } catch {
       if (ended) return { status: 499, outcome: ended }
-      return await fail(judge(null, account))
+      return await fail(judge(null, account, guest))
     }
     answer.once('error', () => { ended ??= 'cut' })
     heard?.()
     const status = answer.statusCode
-    const refused = judge(answer, account)
+    const refused = judge(answer, account, guest)
     if (refused) return await fail(refused)
     const cleaned = key && status >= 400
-    if (cleaned && (answer.headers['content-encoding'] ?? 'identity') !== 'identity') return await fail({ status, outcome: 'refused', message: `The provider of the account ${label} on the hub answered with the error ${status}.` })
-    const headers = passed(answer.headers, name => name === 'set-cookie' || name.startsWith('x-legan-') || (cleaned && name === 'content-length'))
+    if (cleaned && (answer.headers['content-encoding'] ?? 'identity') !== 'identity') return await fail({ status, outcome: 'refused', message: `The provider of ${guest ? 'an account' : `the account ${label}`} on the hub answered with the error ${status}.` })
+    const headers = passed(answer.headers, name => name === 'set-cookie' || name.startsWith('x-legan-') || (guest && OF_THE_OWNER.test(name)) || (cleaned && name === 'content-length'))
     if (key) for (const [name, value] of Object.entries(headers)) headers[name] = String(value).replaceAll(key, MARK)
     res.writeHead(status, headers)
     res.flushHeaders()

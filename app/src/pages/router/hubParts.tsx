@@ -1,0 +1,22 @@
+import { Badge, CodeBlock, Icon, SettingsCard, SettingsRow } from '../../design-system/index.ts'
+import { leganCommand } from '../../lib/agent/fixes.ts'
+import { hrefTo } from '../../lib/router.ts'
+import { useStore } from '../../lib/store.ts'
+import { kindsUsing, type Mark } from './hubFacts.ts'
+import { ROUTER } from './moved.ts'
+
+export const State = ({ tone, label, live = false }: Mark & { live?: boolean }) => <span className="pc-state" role={live ? 'status' : undefined}><Badge dot tone={tone} />{label}</span>
+
+export const Command = ({ name, args }: { name: string; args: string }) => <div className="pc-terminal"><CodeBlock filename={name} code={leganCommand(`hub ${args}`)} showCopy /></div>
+
+export const BackToRouter = () => <a className="s-backlink" href={hrefTo(ROUTER)}><Icon name="back" style={{ width: 'var(--space-4)', height: 'var(--space-4)' }} />Router</a>
+
+export function UsedFor({ source, none }: { source: string; none?: string }) {
+  const kinds = useStore(s => kindsUsing(source, s.computer?.routes))
+  const says = kinds ? `Set to use this hub: ${kinds}.` : none
+  return says && (
+    <SettingsCard flush>
+      <SettingsRow className="pc-row" to={ROUTER} label="What goes where" description={says}><Icon name="chevronRight" /></SettingsRow>
+    </SettingsCard>
+  )
+}

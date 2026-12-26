@@ -314,6 +314,7 @@ export type WorkFailure =
   | 'account_folder'
   | 'computer_folder'
   | 'hub_off'
+  | 'hub_limit'
   | 'hub_left'
   | 'hub_refused'
   | 'hub_no_account'
