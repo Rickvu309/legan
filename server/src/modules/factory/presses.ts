@@ -115,7 +115,12 @@ export function createOrderPresses(factory: Factory): Lane {
   const press = async (tx: Tx, accountId: AccountId, input: z.output<typeof pressBody>, pick: SourcePick | null, prepared: ReadonlyMap<string, Prepared>): Promise<Pressed> => {
     const switchRev = await switchedOnAt(records, accountId, { tx })
     await allow(tx, accountId, input)
-    if (input.orders.length > 1) await runs.holdSessions(tx, accountId, input.orders.map(sessionOfOrder))
+    if (input.orders.length > 1) {
+      await runs.holdBuilds(tx, accountId, input.orders.map(sessionOfOrder), async () => {
+        const found = await records.list(accountId, 'workOrders', { tx, ids: input.orders, fields: ['repository'] })
+        return found.map(({ id, data }) => ({ sessionId: sessionOfOrder(id), repository: data?.repository ?? '', pick }))
+      })
+    }
     const now = clock.now()
     const pressed: Pressed = { id: newId('prs', now.getTime()), started: [], waiting: [], refused: [] }
     const waiting: Waiting[] = []

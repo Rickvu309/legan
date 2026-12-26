@@ -53,6 +53,7 @@ import {
   type Written,
   type HasMoreResults,
   type SlidesReady,
+  type BuildAsk,
   type ToolCheck,
   type ToolsProvider,
   type WorkAttemptRef,
@@ -86,7 +87,7 @@ export type RunsHandle = {
   rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: { asked: RunId; runs: RunId[] }) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
-  holdSessions(tx: Tx, accountId: AccountId, sessionIds: readonly string[]): Promise<void>
+  holdBuilds(tx: Tx, accountId: AccountId, sessionIds: readonly string[], builds: () => Promise<readonly BuildAsk[]>): Promise<void>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
   buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   answersOf(tx: Tx, accountId: AccountId, order: string): Promise<WorkAnswer[]>
@@ -514,7 +515,7 @@ export const runs: Module<RunsHandle> = {
       rerun,
       stop: (accountId, runId) => store.stop(accountId, runId),
       stopTogether: store.stopTogether,
-      holdSessions: store.holdSessions,
+      holdBuilds: store.holdBuilds,
       going: store.going,
       get: (accountId, runId, options = {}) => store.find(accountId, runId, options.tx),
       erase: {

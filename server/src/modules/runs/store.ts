@@ -906,7 +906,7 @@ const lockSessions = async (tx: Tx, accountId: AccountId, sessionIds: readonly s
   const { rows } = await tx.query<{ id: string }>('select distinct id from unnest($1::text[]) id order by id', [sessionIds])
   for (const { id } of rows) await lockSession(tx, accountId, id)
 }
-const earlierOf = (row: RunRow): Before => ({ source: row.source, agent: row.agent, model: row.model, machine: row.claimed_by ?? row.machine_id })
+const earlierOf = (row: Pick<RunRow, 'source' | 'agent' | 'model' | 'claimed_by' | 'machine_id'>): Before => ({ source: row.source, agent: row.agent, model: row.model, machine: row.claimed_by ?? row.machine_id })
 const latestOf = (tx: Queryable, accountId: AccountId, sessionId: string, lock = false) => one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1${lock ? ' for update' : ''}`, [accountId, sessionId])
 
 const stillAsks = async (q: Queryable, row: RunRow): Promise<boolean> => row.state === 'waiting_input' && (await latestOf(q, row.account_id, row.session_id))?.id === row.id
@@ -1101,6 +1101,7 @@ function leftByFailed(input: Pick<QueueInput, 'previous' | 'chosen' | 'startedBy
 type About = Pick<QueueInput, 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'repeats' | 'quote' | 'factory' | 'chat'>
 
 export type ResolveAsk = Pick<Asked, 'kind' | 'pick' | 'repository' | 'machine'> & { sessionId?: string | null; quote?: readonly QuoteSource[] | undefined } & Partial<Pick<About, 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs'>>
+export type BuildAsk = { sessionId: string; repository: string; pick: SourcePick | null }
 export type Resolve = {
   (accountId: AccountId, ask: ResolveAsk): Promise<SourceAnswer>
   (accountId: AccountId, ask: ResolveAsk & { kind: 'build' | 'test' }, options: { tx: Tx }): Promise<SourceAnswer>
@@ -1126,7 +1127,7 @@ export type Store = {
   quoteOf(accountId: AccountId, runId: RunId): Promise<QuoteSource[] | null>
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
-  holdSessions(tx: Tx, accountId: AccountId, sessionIds: readonly string[]): Promise<void>
+  holdBuilds(tx: Tx, accountId: AccountId, sessionIds: readonly string[], builds: () => Promise<readonly BuildAsk[]>): Promise<void>
   unfinished(accountId: AccountId): Promise<RunId[]>
   move(accountId: AccountId, runId: RunId, pick: SourcePick, ifWaiting?: boolean): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
@@ -1449,6 +1450,7 @@ function mayChat(computers: readonly Computer[], machineId: string | null, input
 }
 
 const QUEUE_TRIES = 3
+const MOST_LOOKS = 3
 
 type Found = Record<string, unknown> | null
 
@@ -2296,14 +2298,52 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     })
   }
 
-  async function holdSessions(tx: Tx, accountId: AccountId, sessionIds: readonly string[]): Promise<void> {
-    await machines.holdAll(tx, accountId)
+  async function computersFor(tx: Tx, accountId: AccountId, builds: readonly BuildAsk[]): Promise<string[]> {
+    const signIns = await machines.signIns(tx, accountId)
+    const known = platform.config.router ? await chooserFacts(tx, accountId, await machines.list(accountId, tx), await settingsOf(accountId, tx)) : null
+    const sessionIds = builds.map(({ sessionId }) => sessionId)
+    const lost = await tx.query<{ machine: string }>(`select distinct claimed_by as machine from runs_runs where account_id = $1 and session_id = any($2) and state = 'lost' and lease_hash is not null and claimed_by is not null`, [accountId, sessionIds])
+    const { rows } = await tx.query<Pick<RunRow, 'session_id' | 'source' | 'agent' | 'model' | 'claimed_by' | 'machine_id'>>(
+      `select distinct on (session_id) session_id, source, agent, model, claimed_by, machine_id
+       from runs_runs where account_id = $1 and session_id = any($2) and work->>'action' = 'build' order by session_id, n desc`,
+      [accountId, sessionIds],
+    )
+    const used = builds.flatMap(({ sessionId, repository, pick }) => {
+      const latest = rows.find(row => row.session_id === sessionId)
+      const answer = known && answerFor({ kind: 'build', pick, repository, starter: accountId, modes: false, outside: false, earlier: latest ? earlierOf(latest) : null }, known)
+      const at = answer?.chosen ?? answer?.refused
+      const account = at?.account ?? pick?.source
+      return [at?.machine, pick?.machine, account && machines.behind(account, signIns)]
+    })
+    return [...new Set([...lost.rows.map(({ machine }) => machine), ...used])].filter(id => typeof id === 'string')
+  }
+
+  async function holdBuilds(tx: Tx, accountId: AccountId, sessionIds: readonly string[], builds: () => Promise<readonly BuildAsk[]>): Promise<void> {
+    await tx.query('savepoint runs_builds')
+    let ids = await computersFor(tx, accountId, await builds())
+    for (let round = 1; ; round++) {
+      const isLast = round > MOST_LOOKS
+      await holdAt(tx, accountId, isLast ? null : ids, sessionIds)
+      const now = isLast ? [] : await computersFor(tx, accountId, await builds())
+      if (now.every(id => ids.includes(id))) {
+        await tx.query('release savepoint runs_builds')
+        if (round > 1) platform.log.info('runs.builds_held_again', { accountId, rounds: round })
+        return
+      }
+      await tx.query('rollback to savepoint runs_builds')
+      ids = [...new Set([...ids, ...now])]
+    }
+  }
+
+  async function holdAt(tx: Tx, accountId: AccountId, machineIds: readonly string[] | null, sessionIds: readonly string[]): Promise<void> {
+    await machines.holdAll(tx, accountId, machineIds)
     await lockSessions(tx, accountId, sessionIds)
     await tx.query(
       `select id from runs_runs r where account_id = $1 and session_id = any($2)
          and (state = 'lost' or not exists (select 1 from runs_runs later where later.account_id = r.account_id and later.session_id = r.session_id and later.n > r.n)) order by n for update`,
       [accountId, sessionIds],
     )
+    await records.mutate(accountId, ORIGIN, [], { tx })
   }
 
   const going = async (accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]> => (await goingOf(db, accountId, runIds)).map(({ asked }) => asked)
@@ -3466,7 +3506,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     unfinished,
     stop,
     stopTogether,
-    holdSessions,
+    holdBuilds,
     going,
     turnWaits: async accountId => (await placeTurn(accountId)).waits,
     queueTurn,

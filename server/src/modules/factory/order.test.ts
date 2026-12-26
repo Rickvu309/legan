@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { isHeld } from '../machines/testing/locks.ts'
 import { LOCK_ORDER } from '../runs/testing/locks.ts'
 import { pullRequest } from './testing/deliveries.ts'
 import { setupPresses } from './testing/presses.ts'
@@ -99,3 +100,25 @@ for (const [name, setup] of [
     assert.deepEqual(all[0]?.locks, all[0]?.sorted)
   })
 }
+
+test('a press of several builds holds the computer they use while each of them starts, and leaves another one free', async () => {
+  const s = await setupPresses()
+  const other = await s.computer(s.person, 'Other')
+  const orders = [await s.add(), await s.add()]
+  const { db } = s.platform
+  const { tx } = db
+  const held: boolean[][] = []
+  db.tx = run => tx.call(db, inner => run({
+    ...inner,
+    query: async (sql, params) => {
+      if (sql === 'savepoint factory_press') held.push([await isHeld(db, 'computer', s.desk.machineId), await isHeld(db, 'computer', other.machineId)])
+      return inner.query(sql, params)
+    },
+  })) as ReturnType<typeof run>
+  try {
+    assert.deepEqual((await s.pressAll(orders)).body.press.started, orders)
+  } finally {
+    db.tx = tx
+  }
+  assert.deepEqual(held, [[true, false], [true, false]])
+})
