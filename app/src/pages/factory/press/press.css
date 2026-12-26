@@ -1,0 +1,9 @@
+.press .dialog-body { display: flex; flex-direction: column; gap: var(--space-3); font-size: var(--text-sm); line-height: 20px; color: var(--body); overflow-wrap: anywhere; }
+.press .dialog-body p { margin: 0; text-wrap: pretty; }
+.press-part h3 { margin: 0; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
+.press-part ul { margin: var(--space-1) 0 0; padding: 0; list-style: none; }
+.press-part li + li { margin-top: var(--space-1); }
+.press .dialog-body > .press-note { color: var(--muted); }
+.press .dialog-body > .press-error { color: var(--error-text); }
+.press .ft-why:not(:has(*:not(:empty))) { display: none; }
+.press .proplist-head { padding-inline: 0; }
