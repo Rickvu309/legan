@@ -41,13 +41,14 @@ type AuthPageProps = {
   children: ReactNode
 }
 
-function Help({ forget }: Pick<AuthPageProps, 'forget'>) {
+function Help({ step, forget }: Pick<AuthPageProps, 'step' | 'forget'>) {
   const id = useId()
+  if (step !== 'code' && !forget) return null
   return (
     <>
       <Button kind="ghost" size="sm" popoverTarget={id}>Help</Button>
       <div id={id} popover="auto" className="auth-help">
-        <Text as="p" size="md">Check your spam folder or resend the code. Only the latest email works, for 10 minutes.</Text>
+        <Text as="p" size="md">{step === 'code' ? COPY.codeHelp : COPY.remembers}</Text>
         {forget && <Button kind="ghost" popoverTarget={id} popoverTargetAction="hide" onClick={forget}>Forget last sign-in method</Button>}
       </div>
     </>
@@ -66,7 +67,7 @@ export function AuthPage({ step, home, legal, aside, children, forget }: AuthPag
       </main>
       {aside}
       <footer className="auth-links">
-        <Help forget={forget} />
+        <Help step={step} forget={forget} />
         {legal && <LegalLinks />}
       </footer>
       <Horizon />
@@ -103,7 +104,7 @@ export function EmailStep({
 }: EmailProps) {
   const ref = useFocus(focus)
   const emailLabel = signup ? 'Sign up with email' : 'Continue with email'
-  const recent = !signup && !busy && lastMethod
+  const recent = !signup && !busy && onGoogle && lastMethod
   return (
     <>
       <Head title={signup ? COPY.signupTitle : COPY.emailTitle} lead={notice || (product && COPY.emailLead(product))} />
