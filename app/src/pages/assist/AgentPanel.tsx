@@ -656,7 +656,9 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   }, [])
 
   const about = place && { record: dropped ? null : place.record }
-  const mentioned = (q: string) => factory?.mentioned(q, getState()) ?? []
+  const asking = session && latestRun(session)
+  const answersBuild = asking?.state === 'waiting_input' && !!agentRuns?.find(r => r.id === asking.id)?.work
+  const mentioned = (q: string) => (answersBuild ? [] : factory?.mentioned(q, getState()) ?? [])
   const startSession = (q: string): void | ReturnType<typeof toast> => {
     if (session) {
       const sent = attach.sent()

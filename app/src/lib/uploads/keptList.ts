@@ -139,12 +139,17 @@ export function useKeptUploads(draft: DraftKey): Omit<Uploads, 'clear'> & { clea
   return { ...uploads, remove, clear: sent => clearFiles(key, files, sent), moveTo }
 }
 
-export function putBackFiles(draft: DraftKey, files: readonly IssueFile[]): void {
-  changeFiles(filesKey(draft), list => [
-    ...files.filter(file => !list.some(f => f.fileId === file.fileId)).map((file): Upload => ({ ...file, key: file.fileId, state: 'ready', progress: 0 })),
-    ...list,
-  ])
+export function putBackFiles(draft: DraftKey, files: readonly IssueFile[]): () => void {
+  let added: Upload[] = []
+  changeFiles(filesKey(draft), list => {
+    added = files.filter(file => !list.some(f => f.fileId === file.fileId)).map((file): Upload => ({ ...file, key: file.fileId, state: 'ready', progress: 0 }))
+    return [...added, ...list]
+  })
   for (const file of files) takenAway.back(file.fileId)
+  return () => {
+    changeFiles(filesKey(draft), list => list.filter(file => !added.some(({ key }) => key === file.key)))
+    takenAway.say(added)
+  }
 }
 
 export const savedFiles = (saved: string): IssueFile[] => shown(saved, progress).filter(f => f.state === 'ready') as unknown as IssueFile[]

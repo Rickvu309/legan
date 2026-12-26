@@ -30,6 +30,7 @@ type PropRowProps = Omit<ComponentProps<typeof PickMenu>, 'pick'> & {
   label: string
   icon?: ComponentProps<typeof PropertyRow>['icon']
   empty?: string
+  tip?: string
   children?: ReactNode
   hotkey?: string
   numberKeys?: boolean
@@ -116,13 +117,13 @@ export function InspectorCard({ title, action, children, className = '' }: Inspe
   )
 }
 
-export function PropRow({ label, icon, items, empty, children, hotkey, numberKeys, ...menu }: PropRowProps) {
+export function PropRow({ label, icon, items, empty, tip, children, hotkey, numberKeys, ...menu }: PropRowProps) {
   const pick = usePick(items, { hotkey, numberKeys })
   return (
     <div className="ws-prow">
       <span className="ws-pk">{label}</span>
       <div className="ws-pv" ref={pick.ref as RefObject<HTMLElement | null> as RefObject<HTMLDivElement | null>}>
-        <PropertyRow icon={icon} label={label} placeholder={empty} onClick={pick.toggle} aria-haspopup="menu" aria-expanded={pick.open}>{children}</PropertyRow>
+        <PropertyRow icon={icon} label={label} placeholder={empty} tip={tip} onClick={pick.toggle} aria-haspopup="menu" aria-expanded={pick.open}>{children}</PropertyRow>
       </div>
       <PickMenu pick={pick} items={items} {...menu} />
     </div>

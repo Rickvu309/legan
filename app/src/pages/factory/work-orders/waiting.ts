@@ -1,4 +1,9 @@
-import type { BlockerRef } from './row.ts'
+import { stageIs } from '../kit/stages.ts'
+import type { BlockerRef, OrderRow } from './row.ts'
+
+type Waits = Pick<OrderRow, 'stage' | 'waitsFor'> & { order: Pick<OrderRow['order'], 'line'> }
+
+export const blockersOf = ({ stage, order, waitsFor }: Waits): readonly BlockerRef[] => stageIs(stage, 'over') || order.line ? [] : waitsFor
 
 export function waitingWords({ pull }: Pick<BlockerRef, 'pull'>): string | null {
   if (!pull) return null

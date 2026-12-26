@@ -5,7 +5,7 @@ import { Icon } from '../../icons/Icon.tsx'
 import { ToggleMark } from '../../components/forms/Toggle/Toggle.tsx'
 import { Popover, type PopoverAnchor } from '../Popover/Popover.tsx'
 import { findItems, firstMatch, isNamed, startingWith } from './menu/search.ts'
-import { titleWhenCut } from '../titleWhenCut.ts'
+import { CutText } from '../Tooltip/Tooltip.tsx'
 import './Menu.css'
 
 export type MenuShortcut = string | string[]
@@ -276,9 +276,9 @@ export function Menu({
             onMouseDown={e => { e.preventDefault(); if (inline) focus() }} onClick={() => choose(i)}>
             {checkboxes && it.checked != null && <span className="menu-checkbox" data-on={it.checked || undefined}>{it.checked && <Icon name="check" size={10} />}</span>}
             {it.iconNode ?? (it.icon && <Icon name={it.icon} />)}
-            {typeof it.label === 'string' ? <span className={'menu-item-label' + (oneLine ? '' : ' wraps')} onMouseEnter={titleWhenCut}>{it.label}</span> : <span className="menu-item-label">{it.label}</span>}
+            {typeof it.label === 'string' ? <CutText className={'menu-item-label' + (oneLine ? '' : ' wraps')}>{it.label}</CutText> : <span className="menu-item-label">{it.label}</span>}
             <span className="trail">
-              {typeof it.trail === 'string' && it.trail ? <span className="menu-trail-text" onMouseEnter={titleWhenCut}>{it.trail}</span> : it.trail}
+              {typeof it.trail === 'string' && it.trail ? <CutText className="menu-trail-text">{it.trail}</CutText> : it.trail}
               {it.switch ? <ToggleMark on={it.checked} /> : it.checked && !checkboxes && <Icon name="check" size={16} className="menu-check" />}
               {it.shortcut && <Keys keys={it.shortcut} kind="plain" />}
               {it.submenu && <Icon name="caretRight" />}
