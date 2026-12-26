@@ -5,7 +5,7 @@ import { subscribe } from 'node:diagnostics_channel'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { setTimeout as sleep } from 'node:timers/promises'
+import { setImmediate, setTimeout as sleep } from 'node:timers/promises'
 import { CONVERTER_ARGS, ConvertError, exportFile, inTurn, readReport, writeReport } from './convert.ts'
 import { isReply, readReply, writeReply, type ConvertReply } from './convertFrame.ts'
 import { createTurns, type TurnLine, type TurnOptions } from './convertTurns.ts'
@@ -72,7 +72,7 @@ test('a converter reaches no network, no program, no database and no file outsid
     program: async () => (await import('node:child_process')).execFileSync('true'),
     database: async () => import('node:sqlite'),
     tcp: async () => (await import('node:net')).connect(9, '127.0.0.1'),
-    listen: async () => (await import('node:net')).createServer().listen(0),
+    listen: async () => (await import('node:net')).createServer().listen(0, '127.0.0.1'),
     fetch: async () => fetch('http://127.0.0.1:9'),
     name: async () => (await import('node:dns')).promises.lookup('localhost'),
   }`
@@ -175,6 +175,69 @@ test('results come first, then starts, then downloads, each in the order it came
   await over('download 3')
   await over('quiet 2')
   await Promise.all(work)
+})
+
+async function whileNeverEmpty(endless: TurnLine[], work: (step: (times: number) => Promise<string[]>, add: (line: TurnLine, options?: TurnOptions) => Promise<string>) => Promise<void>) {
+  const turns = turnsOf()
+  const order: string[] = []
+  const running: (() => void)[] = []
+  let isOver = false
+  const add = (line: TurnLine, options: TurnOptions = {}): Promise<string> => why(turns(() => new Promise<void>(done => {
+    order.push(line)
+    running.push(done)
+    if (endless.includes(line) && !isOver) all.push(add(line))
+  }), { ...options, line }))
+  const all = [add('downloads'), add('downloads')]
+  await setImmediate()
+  all.push(...endless.flatMap(line => [add(line), add(line)]))
+  const step = async (times: number) => {
+    const from = order.length
+    for (let time = 0; time < times; time++) {
+      running.shift()?.()
+      await setImmediate()
+    }
+    return order.slice(from)
+  }
+  await work(step, add)
+  isOver = true
+  while (running.length > 0) await step(1)
+  assert.ok((await Promise.all(all)).every(each => each === 'done'))
+}
+
+const mostBetween = (order: string[], line: TurnLine) => Math.max(...order.join(' ').split(line).map(between => between.split(' ').filter(Boolean).length))
+
+test('while results never stop, a download goes after four others and a start after two', async () => {
+  await whileNeverEmpty(['results', 'downloads'], async step => {
+    assert.deepEqual(await step(10), ['results', 'results', 'results', 'results', 'downloads', 'results', 'results', 'results', 'results', 'downloads'])
+  })
+  await whileNeverEmpty(['results', 'starts'], async step => {
+    assert.deepEqual(await step(6), ['results', 'results', 'starts', 'results', 'results', 'starts'])
+  })
+})
+
+test('while results, starts and downloads never stop, each line keeps its share', async () => {
+  await whileNeverEmpty(['results', 'starts', 'downloads'], async step => {
+    const order = await step(200)
+    assert.equal(mostBetween(order, 'downloads'), 4)
+    assert.equal(mostBetween(order, 'starts'), 3)
+    assert.equal(mostBetween(order, 'results'), 2)
+    assert.ok(order.filter(line => line === 'results').length >= 90)
+  })
+})
+
+test('turns are counted only while a download waits', async () => {
+  await whileNeverEmpty(['results'], async (step, add) => {
+    await step(9)
+    const page = new AbortController()
+    const left = add('downloads', { signal: page.signal })
+    assert.deepEqual(await step(3), ['results', 'results', 'results'])
+    page.abort()
+    assert.equal(await left, 'left')
+    const waits = add('downloads')
+    assert.deepEqual(await step(6), ['results', 'results', 'results', 'results', 'downloads', 'results'])
+    await step(2)
+    assert.equal(await waits, 'done')
+  })
 })
 
 test('one account holds a few places in a line, others still get theirs, and a place is free again when its wait ends', async () => {

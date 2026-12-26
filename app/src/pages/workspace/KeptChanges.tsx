@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
-import { Button, Dialog, SettingsCard, SettingsRow, openDialog, priorityLabel, statusLabel, toast } from '../../design-system/index.ts'
+import { Button, Dialog, SettingsCard, SettingsRow, copyWithToast, openDialog, priorityLabel, statusLabel, toast } from '../../design-system/index.ts'
 import { issueIdSource } from '../../lib/issueFields.ts'
 import { remote } from '../../lib/remote/index.ts'
 import { getState, uid, update, useStore } from '../../lib/store.ts'
@@ -60,9 +60,21 @@ const NOT_SAVED: Record<string, Record<string, (id: string) => string>> = {
 }
 const NOT_CREATED: Record<string, string> = { issues: 'New issue wasn’t saved', projects: 'New project wasn’t saved', documents: 'New document wasn’t saved' }
 
+const WHY = {
+  long: 'The comments on this issue are too long to add more.',
+  deleted: 'The comment was deleted before your edit was saved.',
+  other: 'Legan couldn’t save this.',
+}
+
+function wordsOf(ask: Ask): { text: string; files: string } {
+  const [entry] = (ask.mine['value'] ?? []) as { text?: string; files?: string }[]
+  return { text: entry?.text ?? '', files: entry?.files ?? '' }
+}
+
 function notice(asks: Ask[]): string {
   const [ask] = asks
   if (!ask || asks.length > 1) return `${asks.length} changes weren’t saved`
+  if (ask.said) return ask.said.what === 'edit' ? 'Your edit wasn’t saved' : 'Your comment wasn’t saved'
   if (ask.kind === 'taken') return NOT_CREATED[ask.collection] ?? 'Your change wasn’t saved'
   const [field, ...others] = fieldsOf(ask)
   if (others.length) return 'Your changes weren’t saved'
@@ -84,6 +96,10 @@ function staysIn({ stays }: Ask): string {
 }
 
 function details(ask: Ask): string {
+  if (ask.said) {
+    const { text, files } = wordsOf(ask)
+    return [WHY[ask.said.why], text || files ? `Yours was ${ended(excerpt(text || files, ''))}` : ''].filter(Boolean).join(' ')
+  }
   if (ask.kind === 'taken' && ask.collection === 'issues') return [ask.theirs ? `Another issue already uses ${ask.record}.` : `${ask.record} was already used.`, staysIn(ask)].filter(Boolean).join(' ')
   if (ask.kind === 'taken') return 'Another item already uses its address.'
   if (ask.kind === 'gone') return 'Deleted before your change was saved.'
@@ -95,6 +111,7 @@ function details(ask: Ask): string {
 }
 
 function labelOf(ask: Ask): string {
+  if (ask.said) return `Comment on ${ask.record}`
   if (!newer(ask)) return ask.kind === 'taken' ? quoted(ask.mine['title'] ?? ask.mine['name']) : nameOf(ask)
   const field = fieldsOf(ask)[0]
   if (field && !['title', 'name'].includes(field)) return `${FIELDS[field]} of ${nameOf(ask)}`
@@ -140,7 +157,10 @@ function Review({ close }: { close: () => void }) {
             )
             return (
               <SettingsRow key={ask.id} label={label} description={details(ask)} control={ask.kind === 'gone' || ask.kind === 'refused'
-                ? choice('Dismiss', false)
+                ? <>
+                    {ask.said && wordsOf(ask).text && <Button size="sm" kind="ghost" aria-label={`Copy text: ${label}`} onClick={() => copyWithToast(wordsOf(ask).text, 'Comment copied')}>Copy text</Button>}
+                    {choice('Dismiss', false)}
+                  </>
                 : <>
                     {choice(ask.kind === 'taken' ? 'Discard' : 'Keep current', false, true)}
                     {choice(ask.kind === 'taken' ? 'Create as new' : 'Use mine', true)}
