@@ -5,7 +5,7 @@ import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { update } from '../../lib/store.ts'
 import { page, pageParameters } from '../StoryPage.tsx'
 
-const meta = { title: 'Pages/Router, a hub that doesn’t answer', id: 'pages-router-hub-silent', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
+const meta = { title: 'Pages/Router', id: 'pages-router-hub-silent', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
 export default meta
 
