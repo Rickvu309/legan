@@ -1,6 +1,7 @@
 const load = name => import(new URL(`src/modules/documents/${name}.ts`, `file://${process.cwd()}/`))
 const { CONVERTER_ARGS, exportFile, readReport, writeReport } = await load('convert')
 const { CONVERT_LIMITS } = await load('limits')
+CONVERT_LIMITS.spareMs = 0
 
 const at = new Date(0).toISOString()
 const body = [{ type: 'h', id: 'b1', level: 1, text: 'Doanh thu' }, { type: 'p', id: 'b2', text: 'Tăng đều.' }, { type: 'table', id: 'b3', rows: [['Quý', 'Số'], ['Q1', '12']] }]

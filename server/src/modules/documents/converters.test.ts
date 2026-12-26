@@ -3,6 +3,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import { once } from 'node:events'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -49,8 +50,112 @@ test('each piece of work has a process of its own, two at a time', async () => {
   subscribe('child_process', count)
   const done = await Promise.all(['a', 'b', 'c', 'd', 'e'].map(write)).finally(() => unsubscribe('child_process', count))
   assert.deepEqual(done, ['a', 'b', 'c', 'd', 'e'])
-  assert.equal(converters.length - before, 5)
+  assert.equal(converters.length - before, 6, 'one for each document and one that waits for the next')
   assert.equal(alive, CONVERT_LIMITS.concurrent)
+  assert.equal(converters.filter(each => !ended(each)).length, 1)
+})
+
+const living = () => converters.filter(each => !ended(each))
+
+test('one converter waits for the next document, takes only that one, and is started like every other', async () => {
+  await endAll()
+  assert.equal(await write('a'), 'a')
+  const [first, waits] = converters.slice(-2)
+  assert.ok(first && waits && ended(first))
+  assert.deepEqual(living(), [waits])
+  assert.deepEqual(waits.spawnargs, first.spawnargs)
+  assert.equal(await write('b'), 'b')
+  assert.ok(ended(waits))
+  assert.equal(living().length, 1)
+  assert.notEqual(living()[0], waits)
+})
+
+test('a converter that ended while it waited costs a new start and no document', async () => {
+  assert.equal(await write('a'), 'a')
+  const [waits] = living()
+  assert.ok(waits)
+  waits.kill('SIGKILL')
+  assert.equal(await write('b'), 'b')
+  const [next] = living()
+  assert.ok(next)
+  next.kill('SIGKILL')
+  await once(next, 'exit')
+  assert.equal(await write('c'), 'c')
+})
+
+const killAtStart = (message: unknown) => process.nextTick(() => (message as { process: ChildProcess }).process.kill('SIGKILL'))
+
+test('a document whose waiting converter was killed is tried in one new process, and in no third', async () => {
+  assert.equal(await write('a'), 'a')
+  const [waits] = living()
+  assert.ok(waits)
+  const before = converters.length
+  waits.kill('SIGKILL')
+  subscribe('child_process', killAtStart)
+  assert.equal(await reasonOf(write('b')).finally(() => unsubscribe('child_process', killAtStart)), 'lost')
+  assert.equal(converters.length - before, 1)
+  assert.equal(await write('c'), 'c')
+})
+
+test('a converter that waits for nothing ends by itself, and none waits after a document that was not made', async () => {
+  await withConverters('', async () => {
+    assert.equal(await write('a'), 'a')
+    const [waits] = living()
+    assert.ok(waits)
+    await once(waits, 'exit')
+    assert.deepEqual(living(), [])
+  }, { spareMs: 300 })
+  await withConverters('', async () => {
+    assert.equal(await reasonOf(write('long '.repeat(1_000))), 'over_limit')
+    assert.deepEqual(living(), [])
+  }, { replyBytes: 2_000 })
+})
+
+test('a converter that waits holds no place in the line', async () => {
+  assert.equal(await write('a'), 'a')
+  assert.equal(living().length, 1)
+  const gate = Promise.withResolvers<void>()
+  let begun = 0
+  const held = Array.from({ length: CONVERT_LIMITS.concurrent }, () => inTurn(() => {
+    begun++
+    return gate.promise
+  }, TURN))
+  await sleep(0)
+  assert.deepEqual([begun, living().length], [CONVERT_LIMITS.concurrent, 1])
+  gate.resolve()
+  await Promise.all(held)
+})
+
+const serverThat = (does: string) => ['--input-type=module', '--eval', `import { subscribe } from 'node:diagnostics_channel'
+import { writeReport } from ${JSON.stringify(new URL('./convert.ts', import.meta.url).href)}
+let waits
+subscribe('child_process', message => { waits = message.process })
+const write = async text => (await writeReport([{ type: 'p', id: 'b1', text }], ${JSON.stringify(TURN)})).trim()
+${does}`]
+
+test('a converter that ended while it waited is no word in the log', async () => {
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, serverThat(`const first = await write('a')
+waits.kill('SIGKILL')
+console.log(first, await write('b'))`), { timeout: 20_000 })
+  assert.deepEqual([stdout, stderr], ['a b\n', ''])
+})
+
+test('a converter that waits ends with the server, and does not keep it from ending', { skip: process.platform !== 'linux' }, async () => {
+  for (const isKilled of [false, true]) {
+    const server = spawn(process.execPath, serverThat(`await write('a')
+console.log(waits.pid)
+${isKilled ? 'setInterval(() => undefined, 1_000)' : ''}`), { stdio: ['ignore', 'pipe', 'inherit'], timeout: 20_000 })
+    const gone = once(server, 'exit')
+    const [pid] = await once(server.stdout, 'data')
+    const isThere = () => readFile(`/proc/${String(pid).trim()}/cmdline`, 'utf8').then(line => line.includes('convert-process.ts'), () => false)
+    if (isKilled) {
+      assert.equal(await isThere(), true)
+      server.kill('SIGKILL')
+    }
+    assert.deepEqual(await gone, isKilled ? [null, 'SIGKILL'] : [0, null])
+    for (const until = performance.now() + 5_000; performance.now() < until && await isThere();) await sleep(20)
+    assert.equal(await isThere(), false)
+  }
 })
 
 test('a new process starts only after the one before it has ended', async () => {

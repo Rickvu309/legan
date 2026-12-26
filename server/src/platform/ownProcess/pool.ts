@@ -6,7 +6,7 @@ import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { REPLY_FD, REPLY_HEAD_BYTES, REQUEST_HEAD_BYTES } from './frame.ts'
 
-type PoolLimits = { ms: number; memoryMb: number; replyBytes: number; dataMb?: number }
+type PoolLimits = { ms: number; memoryMb: number; replyBytes: number; dataMb?: number; spareMs?: number }
 type Program<T> = { args: readonly string[]; home: { cwd: string; env: Record<string, string> }; limits: PoolLimits; read: (body: Buffer) => T | null; stays: () => void }
 type End<T> = { answer: T } | { ended: string; lastMb: number }
 export type Ran<T> = End<T> & { exited?: Promise<void> }
@@ -16,6 +16,7 @@ const MEMORY_CHECK_MS = 200
 const EXIT_MS = 5_000
 const THREADS_OF_NODE = 4
 const MAX_JOB = 2 ** 32
+const GONE_BEFORE_ITS_JOB: ReadonlySet<string> = new Set(['not_started', 'exit_SIGKILL'])
 const HERE = import.meta.dirname
 
 type Job<T> = { kind: string; bytes: Uint8Array; ms: number; resolve: (ran: Ran<T>) => void }
@@ -51,12 +52,45 @@ function commandOf(args: readonly string[], dataMb: number | undefined, seconds:
   return ['/bin/sh', ['-c', UNDER_LIMIT, String(dataMb * 1024), String(seconds), process.execPath, ...args]]
 }
 
+function hold({ process: child, input, output }: Pick<Worker<unknown>, 'process' | 'input' | 'output'>, awake: boolean) {
+  for (const each of [child, input, output]) {
+    if (awake) each.ref()
+    else each.unref()
+  }
+}
+
 export function createPool<T>({ args, home, limits, read, stays }: Program<T>): Run<T> {
   let jobs = 0
+  let spare: Worker<T> | null = null
+  let spareTimer: NodeJS.Timeout | undefined
+
+  function keepSpare() {
+    if (!limits.spareMs || spare) return
+    const worker = startWorker()
+    if (!worker) return
+    spare = worker
+    hold(worker, false)
+    spareTimer = setTimeout(() => retire(worker), limits.spareMs)
+    spareTimer.unref()
+  }
+
+  function takeSpare(): Worker<T> | null {
+    const worker = spare
+    if (!worker) return null
+    leaveSpare()
+    hold(worker, true)
+    return worker
+  }
+
+  function leaveSpare() {
+    spare = null
+    clearTimeout(spareTimer)
+  }
 
   function retire(worker: Worker<T>) {
     if (worker.dead) return
     worker.dead = true
+    if (worker === spare) leaveSpare()
     worker.process.kill('SIGKILL')
   }
 
@@ -72,6 +106,7 @@ export function createPool<T>({ args, home, limits, read, stays }: Program<T>): 
     clearTimeout(active.timer)
     retire(worker)
     const { exited } = worker
+    if ('answer' in ran) void exited.then(keepSpare)
     const answer = () => active.resolve({ ...ran, exited })
     const late = setTimeout(() => {
       stays()
@@ -137,6 +172,8 @@ export function createPool<T>({ args, home, limits, read, stays }: Program<T>): 
     return worker
   }
 
+  const runIn = (worker: Worker<T>, job: Omit<Job<T>, 'resolve'>) => new Promise<Ran<T>>(done => dispatch(worker, { ...job, resolve: done }))
+
   function dispatch(worker: Worker<T>, { kind, bytes, ms, resolve: done }: Job<T>) {
     const job = (jobs = (jobs + 1) % MAX_JOB)
     worker.active = { job, timer: setTimeout(() => end(worker, 'timeout'), ms), resolve: done, chunks: [], held: 0 }
@@ -149,9 +186,12 @@ export function createPool<T>({ args, home, limits, read, stays }: Program<T>): 
     worker.input.write(bytes)
   }
 
-  return (kind, bytes, ms = limits.ms) => new Promise(done => {
+  return async (kind, bytes, ms = limits.ms) => {
+    const job = { kind, bytes, ms }
+    const waiting = takeSpare()
+    const ran = waiting && (await runIn(waiting, job))
+    if (ran && !('ended' in ran && GONE_BEFORE_ITS_JOB.has(ran.ended))) return ran
     const worker = startWorker()
-    if (worker) dispatch(worker, { kind, bytes, ms, resolve: done })
-    else done({ ended: 'not_started', lastMb: 0 })
-  })
+    return worker ? runIn(worker, job) : { ended: 'not_started', lastMb: 0 }
+  }
 }
