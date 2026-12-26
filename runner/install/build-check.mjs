@@ -105,12 +105,14 @@ createInterface({ input: process.stdin }).on('line', line => {
   function standIn() {
     let turn = 0
     let probes = null
+    let answer = 'Fixed the sum.'
     const offered = []
     const results = new Map()
     const asked = []
     const signedWith = new Set()
-    const next = commands => {
+    const next = (commands, said = 'Fixed the sum.') => {
       turn = 0
+      answer = said
       probes = commands
       results.clear()
     }
@@ -145,7 +147,7 @@ createInterface({ input: process.stdin }).on('line', line => {
       const wanted = typeof asks === 'function' ? asks() : asks
       const probe = typeof wanted === 'string' ? ['Bash', { command: wanted, description: 'Work' }] : wanted
       const block = probe ? { type: 'tool_use', id: `toolu_${turn}_${Date.now()}`, name: probe[0], input: {} } : { type: 'text', text: '' }
-      const delta = probe ? { type: 'input_json_delta', partial_json: JSON.stringify(probe[1]) } : { type: 'text_delta', text: 'Fixed the sum.' }
+      const delta = probe ? { type: 'input_json_delta', partial_json: JSON.stringify(probe[1]) } : { type: 'text_delta', text: answer }
       const message = { id: `msg_${turn}`, type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } }
       const events = [
         ['message_start', { message }], ['content_block_start', { index: 0, content_block: block }], ['content_block_delta', { index: 0, delta }], ['content_block_stop', { index: 0 }],
@@ -400,6 +402,25 @@ int main(int count, char **given) {
       expect([...model.results.values()][0]?.includes('a + b'), 'the second attempt starts from the files of the first')
       expect(second.base === evidence.base && /\+.*a \+ b/.test(patch) && patch.includes('+sum adds two numbers.'), 'its patch holds the work of both attempts')
       expect(second.checks[0]?.status === 'passed', 'the real check passed on the second attempt too')
+    }
+    if (!blocked && model && values.agent === 'claude' && evidence.head) {
+      const chosen = [`"${process.execPath}" test.mjs`, "cat src/sum.js && grep -q 'a - b' src/sum.js", 'legan-no-such-program']
+      const cases = ['passes', 'fails', 'is blocked']
+      model.next([], ['```legan', JSON.stringify({ commands: chosen.map((command, i) => ({ n: i + 1, command, expected: 'It holds.' })) }), '```'].join('\n'))
+      model.offered.length = 0
+      const tested = backend.queueRun({
+        agent: 'claude', model: values.model, folder: 'test-1', prompt: 'Choose one command for each test case.',
+        work: { action: 'test', order: 'wo1', key: 'WO-1', attempt: 1, testRun: 'run1', repository: source.key, commit: evidence.head, cases, account: 'acc', proxy: null },
+      })
+      await backend.settled(tested.id, 300000)
+      const told = backend.events(tested.id)
+      const results = told.filter(({ type }) => type === 'testResult').map(({ result }) => ({ ...result, printed: fileOf(result.log).trim() }))
+      const endings = results.map(({ exitCode, blocked: why }) => why ? 'Blocked' : exitCode === 0 ? 'Passed' : 'Failed')
+      console.log(`Tested with the sandbox on, a test run by the real Claude Code: ${told.at(-1).type} ${told.at(-1).error ?? ''}| ${results.map(({ exitCode, blocked: why, printed }, at) => `${endings[at]}, exit code ${exitCode}: ${why ?? printed.split('\n').slice(-1)[0].slice(0, 120)}`).join(' | ')}`)
+      expect(told.at(-1).type === 'done' && told.find(({ type }) => type === 'testPlan')?.plan.map(({ command }) => command).join('\n') === chosen.join('\n'), 'the real Claude Code chooses the commands of a test run, and they are the saved list')
+      expect(model.offered.length > 0 && !model.offered.some(({ name }) => name === 'Bash'), 'the agent of a test run is offered no way to run a command itself')
+      expect(endings.join() === 'Passed,Failed,Blocked', 'one test case passes, one fails and one is blocked')
+      expect(results[0]?.printed.includes('sum works') && results[1]?.printed.includes('a + b') && /couldn’t be started/.test(results[2]?.blocked), 'the pass and the failure keep what they printed, and the blocked one says why')
     }
     if (!blocked && model && values.agent === 'claude') {
       const { ANTHROPIC_BASE_URL, ANTHROPIC_API_KEY } = process.env
