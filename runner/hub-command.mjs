@@ -139,7 +139,7 @@ function newVersion(home, own) {
   return current && current !== own && dirname(current) === dirname(own) && existsSync(join(current, 'cli.mjs')) ? basename(current) : null
 }
 
-export async function hubService({ home, store, network, log, finishMs = FINISH_MS, lookMs = LOOK_MS, patienceMs = PATIENCE_MS, endMs, killMs, own = real(import.meta.dirname) }) {
+export async function hubService({ home, store, network, log, finishMs = FINISH_MS, lookMs = LOOK_MS, patienceMs = PATIENCE_MS, endMs, killMs, own = real(import.meta.dirname), myRecord = () => recordOf(process.pid) }) {
   const settings = store.settings()
   if (!settings.on) { log('The hub is off.'); return 0 }
   const hub = createHub({ home, network, log })
@@ -176,7 +176,12 @@ export async function hubService({ home, store, network, log, finishMs = FINISH_
   }
   let moving = false
   try {
-    const me = { ...await recordOf(process.pid), address: null }
+    const record = await myRecord().catch(() => null)
+    if (!record) {
+      log('This computer doesn’t say when this hub started, so a later one couldn’t recognise it. This one doesn’t start.')
+      return 1
+    }
+    const me = { ...record, address: null }
     const left = store.leftBehind()
     store.setLive({ ...me, before: left.filter(({ pid }) => alive(pid)) })
     const stuck = await endLeft(left, endMs, killMs)
@@ -199,7 +204,7 @@ export async function hubService({ home, store, network, log, finishMs = FINISH_
 }
 
 export async function hubCommand(home, argv, print, options = {}) {
-  const { platform = process.platform, input, output, log = print, startMs = START_MS, finishMs = FINISH_MS } = options
+  const { platform = process.platform, input, output, log = print, startMs = START_MS, finishMs = FINISH_MS, myRecord = () => recordOf(process.pid) } = options
   const [action, ...rest] = argv
   const command = line => `${leganHere()} hub ${line}`
   const config = home.readConfig()
@@ -263,6 +268,7 @@ export async function hubCommand(home, argv, print, options = {}) {
     if (answer?.hub !== true) return no('A hub is not open for this workspace yet.')
     const own = await network.address()
     if (!own) return no('A hub needs Tailscale, and Tailscale isn’t running or signed in on this computer. Start it, then turn on the hub.')
+    if (!await myRecord().catch(() => null)) return no(`This computer doesn’t say when a program on it started, so Legan couldn’t tell this hub from a later one. Nothing was changed. Restart this computer, then run: ${command('on')}`)
     await service.canTurnOn()
     const free = store.settings().port ?? await freePort(own)
     store.saveSettings({ on: true, port: store.settings().port ?? free })

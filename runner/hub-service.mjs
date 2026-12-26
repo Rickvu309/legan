@@ -24,6 +24,8 @@ const AGAIN_MS = 5000
 const CLOCK_SLIP = 2
 const TICKS = 100
 const PS_MS = 2000
+const START_TRIES = 5
+const START_TRY_MS = 200
 const LINKED = join('runner', 'current', 'cli.mjs')
 
 const ps = pid => new Promise(ok => {
@@ -46,7 +48,13 @@ export async function bornAt(pid) {
   return Number.isNaN(at) ? null : at / 1000
 }
 
-export const recordOf = async pid => ({ pid, started: await bornAt(pid), start: startOfLiving(pid) })
+export async function recordOf(pid) {
+  for (let left = START_TRIES; ; await sleep(START_TRY_MS)) {
+    const record = { pid, started: await bornAt(pid), start: startOfLiving(pid) }
+    if (record.start !== undefined || record.started !== null) return record
+    if (--left === 0) throw new Error('This computer doesn’t say when a program on it started.')
+  }
+}
 
 export async function foundAgain({ pid, started, start, ...rest } = {}) {
   if (!Number.isInteger(pid) || pid <= 1 || !alive(pid)) return null

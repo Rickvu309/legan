@@ -323,6 +323,24 @@ test('two terminals that turn the hub on at once keep one port', POSIX, async t 
   assert.equal(new Set(ports).size, 1)
 })
 
+test('a hub whose start the computer doesn’t say isn’t written down or started, and the person hears why', POSIX, async t => {
+  const here = await desk(t)
+  const myRecord = async () => { throw new Error('no start') }
+  const said = []
+  const service = { canTurnOn: () => assert.fail('nothing is changed'), start: () => assert.fail('nothing is started') }
+  assert.equal(await within(5000, hubCommand(here.home, ['on'], line => said.push(line), { network: here.network, service, myRecord }), 'on'), 1)
+  assert.match(said.join('\n'), /^This computer doesn’t say when a program on it started.* Nothing was changed\. Restart this computer, then run: .*hub on$/)
+  assert.equal(here.store.settings().on, false)
+
+  here.store.saveSettings({ on: true, port: 20_000 + randomInt(10_000) })
+  const earlier = { pid: 99_999_999, started: 1000, start: 'made-up', address: null, before: [] }
+  here.store.setLive(earlier)
+  const lines = []
+  assert.equal(await within(5000, hubService({ home: here.home, store: here.store, network: here.network, log: line => lines.push(line), myRecord }), 'the hub'), 1)
+  assert.deepEqual([lines.length, /doesn’t say when this hub started/.test(lines[0])], [1, true], lines.join('\n'))
+  assert.deepEqual(here.store.live(), earlier)
+})
+
 test('turning the hub on twice is one hub, and a file left by a crash fools nobody', POSIX, async t => {
   const here = await desk(t)
   const [one, two] = await Promise.all([here.cli(['on']), here.cli(['on'])])
