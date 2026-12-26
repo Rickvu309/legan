@@ -139,8 +139,8 @@ function signedIn(home, agent, { method, email, organization, plan, expiresAt },
   }
 }
 
-async function readClaude(command, home, key, { build }) {
-  const { stdout } = await quiet(command, [...(build ? WITHOUT_OWN_SETTINGS : []), ...AGENTS.claude.signInCheck], home.tasks, READ_MS)
+async function readClaude(command, home, key, { build, times }) {
+  const { stdout } = await quiet(command, [...(build ? WITHOUT_OWN_SETTINGS : []), ...AGENTS.claude.signInCheck], home.tasks, READ_MS, times.signal)
   const status = parsed(stdout)
   if (typeof status?.loggedIn !== 'boolean') return UNCLEAR
   if (!status.loggedIn) return OUT
@@ -149,7 +149,7 @@ async function readClaude(command, home, key, { build }) {
 
 async function readCodex(command, home, key, { learnLeft, times }) {
   if (process.env.CODEX_API_KEY) return signedIn(home, 'codex', { method: 'api_key' })
-  const { failed, stdout, stderr } = await quiet(command, AGENTS.codex.signInCheck, home.tasks, READ_MS)
+  const { failed, stdout, stderr } = await quiet(command, AGENTS.codex.signInCheck, home.tasks, READ_MS, times.signal)
   const said = stdout + stderr
   if (failed) {
     if (!/not logged in/i.test(said)) return UNCLEAR
@@ -176,7 +176,7 @@ const names = ({ state, account }) => state === 'out' || (state === 'in' && (!ME
 
 async function readTwice(agent, where) {
   const first = await readAccount(agent, where)
-  if (names(first) || first === UNASKED) return first
+  if (names(first) || first === UNASKED || where.signal?.aborted) return first
   const second = await readAccount(agent, { ...where, turnMs: READ_MS })
   return second.state === 'unclear' ? first : second
 }

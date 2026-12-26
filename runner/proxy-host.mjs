@@ -82,7 +82,7 @@ export function createProxyHost({
   function hangUp(socket) {
     const left = new AbortController()
     const leave = () => left.abort()
-    const look = () => { if (socket.readableLength === 0) socket.read(0) }
+    const look = () => { if (socket.readableLength) leave(); else socket.read(0) }
     socket.once('end', leave).once('close', leave).on('readable', look)
     return { signal: left.signal, off: () => socket.off('end', leave).off('close', leave).off('readable', look) }
   }
@@ -112,7 +112,7 @@ export function createProxyHost({
       welcomed = true
       allowedRun = await askLegan(async () => {
         here = await signedIn(caller.signal)
-        if (caller.signal.aborted) throw cut('The computer that asked hung up before the run started.')
+        if (caller.signal.aborted) throw cut('The computer that asked didn’t wait until the run started.')
         return api.grants.redeem({ grant, session, address: from, ...saidOf(here) })
       }, caller.signal, true)
     } catch (error) {

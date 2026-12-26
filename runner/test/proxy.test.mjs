@@ -596,20 +596,41 @@ test('a computer that hangs up while the sign-in is being checked leaves nobody 
     const late = setTimeout(ok, 5000, [])
     signal?.addEventListener('abort', () => { clearTimeout(late); ok([]) })
   }) } })
-  for (const leave of ['end', 'destroy']) {
+  for (const leave of ['end', 'destroy', 'write early']) {
     asked = null
     const socket = dial(splitAddress(host.reported().address))
     socket.on('error', () => {}).resume()
     socket.write(`GET /run HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\nx-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\n\r\n`)
     await eventually(() => host.working() === 1 && asked, 'the sign-in check')
     const began = performance.now()
-    socket[leave]()
+    if (leave === 'write early') socket.end('early')
+    else socket[leave]()
     await eventually(() => host.working() === 0, 'the wait to end')
     assert.ok(performance.now() - began < 1500, leave)
     assert.equal(asked.aborted, true)
   }
-  assert.deepEqual(calls.map(c => c.name), ['check', 'check'])
-  assert.match(lines.at(-1), /hung up/)
+  assert.deepEqual(calls.map(c => c.name), ['check', 'check', 'check'])
+  assert.match(lines.at(-1), /didn’t wait until the run started/)
+})
+
+test('a computer that hangs up while Legan answers gets no run, and Legan hears that it is over', POSIX, async t => {
+  let asked = null
+  let answer = null
+  const { host, calls, lines } = await setup(t, {
+    host: { signedIn: async signal => { asked = signal; return [{ agent: 'claude', method: 'claude.ai', fingerprint: 'f1' }] } },
+    legan: { redeem: () => new Promise(ok => { answer = () => ok({ agent: 'claude', proof: PROOF }) }) },
+  })
+  let heard = ''
+  const socket = dial(splitAddress(host.reported().address))
+  socket.on('error', () => {}).on('data', chunk => { heard += chunk })
+  socket.write(`GET /run HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\nx-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\n\r\n`)
+  await eventually(() => answer, 'the question to Legan')
+  socket.end()
+  await eventually(() => asked.aborted, 'the end of the call')
+  answer()
+  await eventually(() => host.working() === 0 && calls.at(-1).name === 'finish', 'the end of the run')
+  assert.deepEqual(calls.map(c => c.name), ['check', 'redeem', 'finish'])
+  assert.deepEqual([heard, lines.filter(line => /a run started/.test(line))], ['', []])
 })
 
 test('only an answer in Legan’s own words is a yes', async t => {
