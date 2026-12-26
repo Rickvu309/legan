@@ -375,13 +375,14 @@ export async function startRemote({
     if (status === 'stopped') tabs?.stop()
   })
 
+  let counted: import('./onDevice.ts').Kept[] = []
   const out = async (late = false) => {
     if (wiped) return
     wiped = true
     tabs?.over()
     started.stop()
     saver?.stop()
-    await Promise.all([late ? Promise.all([leavePart().then(m => m.forgetDrafts(storage, account.id)), cleared()]).catch(() => {}) : clear(m => m.forgetDrafts(storage, account.id)), askThere(there => there.forget(account.id, storage)), ...nextDoors.map(door => door.forget())])
+    await Promise.all([late ? Promise.all([leavePart().then(m => m.forgetDrafts(storage, account.id)), cleared()]).catch(() => {}) : clear(m => m.forgetDrafts(storage, account.id, counted)), askThere(there => there.forget(account.id, storage)), ...nextDoors.map(door => door.forget())])
     heardSignedOut = null
     goTo(late ? LOGIN : LOGOUT)
   }
@@ -480,7 +481,8 @@ export async function startRemote({
     },
     unsaved: () => {
       flushDrafts()
-      const onDevice = [...(opened?.left(nextDoors.filter(door => door.answers()).map(door => new URL(door.at).host)) ?? []), ...(saver?.leftIds() ?? []).map(id => ({ collection: 'documents', id, stuck: true })), ...(keeper?.elsewhere(own.answered()) ? [{ collection: 'tabs', id: 'other', stuck: true }] : [])]
+      counted = m.unreadHere(storage, account.id, own.answered())
+      const onDevice = [...counted.flatMap(({ items }) => items), ...(opened?.left(nextDoors.filter(door => door.answers()).map(door => new URL(door.at).host)) ?? []), ...(saver?.leftIds() ?? []).map(id => ({ collection: 'documents', id, stuck: true })), ...(keeper?.elsewhere(own.answered()) ? [{ collection: 'tabs', id: 'other', stuck: true }] : [])]
       return m.together(mine(m, true), onDevice, tabs.left())
     },
     online: () => currentSaveState().online,

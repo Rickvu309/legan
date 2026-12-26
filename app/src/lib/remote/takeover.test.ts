@@ -1002,3 +1002,40 @@ test('a draft that only another tab stored does not make this one ask again at e
   stop()
   assert.equal(other.freed(store.getState()), false)
 })
+
+const LATER: Record<string, string> = { [`legan.drafts.sheets.${ME}.7`]: 'Words of a later version', [`legan.drafts.sheets.${OTHER}.7`]: 'Words of someone else' }
+
+test('the frame tells our own page which text cannot be read by its key and a fingerprint, never its words, for the account asked about only', async () => {
+  const kept = keptPage(storageOf(LATER), { held: ['legan.drafts.changes.acc-1.open'] })
+  const answer = await kept.ask({ type: 'list', account: ME }) as { unread: boolean; unreadable: { place: string; print: string }[] }
+  assert.deepEqual([answer.unread, answer.unreadable.map(({ place }) => place)], [true, [JSON.stringify(['unread', `legan.drafts.sheets.${ME}.7`])]])
+  assert.match(answer.unreadable[0]!.print, /^[\d.]+$/)
+  assert.doesNotMatch(JSON.stringify(kept.said), /Words of|acc-10/)
+})
+
+test('a page outside our addresses gets neither the key nor the fingerprint', async () => {
+  const kept = keptPage(storageOf(LATER))
+  const before = kept.said.length
+  await kept.send({ type: 'list', account: ME, id: 'x' }, { origin: 'https://elsewhere.test' })
+  await kept.send({ type: 'forget', account: ME, id: 'x' }, { source: {} })
+  assert.equal(kept.said.length, before)
+})
+
+test('text that cannot be read goes only when the page names it: not for a page from before, not after it changed, not for another account', async () => {
+  const [mine, theirs] = Object.keys(LATER) as [string, string]
+  const place = JSON.stringify(['unread', mine])
+  const box = storageOf(LATER)
+  const kept = keptPage(box)
+  await kept.ask({ type: 'forget', account: ME, places: [place] })
+  assert.notEqual(box.getItem(mine), null, 'never handed over')
+  await kept.ask({ type: 'list', account: ME })
+  await kept.ask({ type: 'forget', account: ME })
+  await kept.ask({ type: 'forget', account: ME, places: [] })
+  await kept.ask({ type: 'forget', account: ME, places: [JSON.stringify(['unread', theirs])] })
+  assert.deepEqual([box.getItem(mine), box.getItem(theirs)], Object.values(LATER))
+  box.setItem(mine, 'Words that came after')
+  assert.deepEqual(await kept.ask({ type: 'forget', account: ME, places: [place] }), { gone: [], left: true })
+  await kept.ask({ type: 'list', account: ME })
+  assert.deepEqual(await kept.ask({ type: 'forget', account: ME, places: [place] }), { gone: [place], left: false })
+  assert.deepEqual([box.getItem(mine), box.getItem(theirs)], [null, LATER[theirs]])
+})
