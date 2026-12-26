@@ -60,6 +60,13 @@ test('file names, numbers and joined sentences are not addresses', () => {
   for (const text of ['Check memo.docx and Q4.final.xlsx', 'Xong.Tôi gửi ở TP.HCM', '3.500.000đ at 10.30 on 14.02.2027, clause 1.2.3.4', 'e.g. a.m. U.S. v1.2.3', '完成。下一步', 'Note: this ends… Then more', 'AT&T; 50% <b>now</b>']) assert.equal(clean(text), text)
 })
 
+test('a file name shows unless its ending is also one of an address', () => {
+  for (const name of ['index.tsx', 'data.yml', 'server.log', 'clip.mp4', 'setup.exe', 'sheet.numbers', 'Q4.final.xlsx']) assert.equal(safeTitle(`Check ${name}, please`), `Check ${name}, please`)
+  for (const name of ['report.md', 'main.py', 'run.sh', 'archive.zip', 'main.rs', 'clip.mov', 'Main.java']) assert.equal(safeTitle(`Check ${name}, please`), 'Check [link], please')
+  for (const address of ['evil.com.log', 'evil.com.Go', 'evil.log.com', 'evil.<b>log</b>.com', 'evil.log/x', 'https://evil.log', 'an@evil.log', 'evil.log:80', 'evil.log?a']) assert.equal(safeTitle(`Open ${address}`), 'Open [link]', address)
+  assert.equal(clean('Finish it.Go on'), 'Finish it.Go on')
+})
+
 test('a hostile text of any shape is done quickly', () => {
   const shapes = { dots: 'a.', joined: 'à.', at: 'a@', open: '[', link: '[x](', scheme: 'a:', tag: '<b>', cut: '<a', entity: '&#46;a', address: 'evil.example ' }
   for (const [name, shape] of Object.entries(shapes)) {

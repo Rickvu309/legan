@@ -70,7 +70,7 @@ export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, '
     if (went === 'cut') await tell(asked, true)
   }
 
-  outbox.on<Asked>(SAY_TOPIC, ({ payload }) => tell(payload))
+  outbox.on<Asked>(SAY_TOPIC, ({ payload }) => tell(payload), ({ markdown }) => (markdown ? ['chat'] : []))
 
   return {
     async say(tx, accountId, { key, channel, text, belongsTo = null, answers = [], quotes = [], items, origin = 'legan', behind: madeFrom = items ?? (origin === 'legan' ? [] : null), given, ownOnly = false, unasked = false, told, question, markdown = false, notice }) {

@@ -6,7 +6,7 @@
   max-width: 30cqi;
   margin-right: var(--space-2);
   white-space: nowrap;
-  overflow: hidden;
+  overflow: var(--shorten);
   text-overflow: ellipsis;
 }
 .issue-row .issue-key::after { content: var(--issue-key-sizer, none); display: block; height: 0; padding-right: 3px; overflow: hidden; visibility: hidden; white-space: pre; }
@@ -15,10 +15,10 @@
 .issue-row.row-child > .issue-lead { margin-inline-start: calc(var(--row-depth) * var(--row-indent)); }
 .issue-meta { margin-left: var(--space-3); flex: none; }
 .issue-row > .title:has(> .issue-parent) { display: flex; align-items: center; gap: var(--space-0-5); }
-.issue-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.issue-title { flex: 0 1 auto; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .issue-parent { flex: 0 1000 auto; min-width: 0; display: inline-flex; align-items: center; gap: var(--space-0-5); color: var(--muted); }
 .issue-parent > .ico { flex: none; color: var(--muted); }
-.issue-parent > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.issue-parent > span { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .issue-tags { display: flex; align-items: center; gap: var(--space-1); border-radius: var(--r-pill); }
 button.issue-tags:hover .chip { background: var(--hover-control); color: var(--heading); }
 .issue-owner { margin-left: var(--space-1); border-radius: 50%; }
@@ -28,7 +28,7 @@ button.issue-owner:hover { box-shadow: 0 0 0 3px var(--hover-control); }
 button.issue-due:hover .date { color: var(--heading); }
 .issue-note { margin-left: var(--space-6); font: var(--type-caption); color: var(--muted); white-space: nowrap; }
 @container issue-row (max-width: 780px) {
-  .issue-row > .title { flex: 1 3 auto; }
+  .issue-row .title { flex: 1 3 auto; }
   .issue-meta { flex: 0 1 auto; min-width: 0; }
   .issue-meta > :not(.issue-tags) { flex: none; }
   .issue-tags { flex: 0 1 auto; min-width: 0; overflow: hidden; }

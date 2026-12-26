@@ -250,7 +250,7 @@ test('a document of a private issue is not found, opened or named until the issu
   const notes = await turn.use('read_work', { id: 'doc-4' })
   assert.match(notes, /Own notes[\s\S]*Mine/, 'a link in the text does not hide a document')
   assert.doesNotMatch(notes, /Salary/)
-  const reader = createReader({ db: c.db, records: c.records, documents: { unjudged: async () => [], markdown: async () => '' }, decks: { outline: async () => [] }, files: c.files, work: c.runs })
+  const reader = createReader({ db: c.db, records: c.records, documents: { unjudged: async () => [], markdown: async () => [''] }, decks: { outline: async () => [] }, files: c.files, work: c.runs })
   const named = (text: string) => c.db.tx(tx => reader.named(tx, c.accountId, text))
   assert.deepEqual(await named('See doc-1 and doc-9.'), ['doc-1'])
 
@@ -684,11 +684,11 @@ test('work in “Now” goes by what it was given, before the question and after
   const [next] = await c.poll()
   assert.match(next?.prompt ?? '', /Raise in ses-lunch[\s\S]*1 more in Legan/)
   assert.doesNotMatch(next?.prompt ?? '', /ses-pay|about nine/)
-  assert.equal(nowText(await read()), 'Done lately\n• Raise in ses-lunch: Answer Legan\n\n1 more in Legan')
+  assert.equal(nowText(await read()), 'To check\n• Raise in ses-lunch: Answer Legan\n\n1 more in Legan')
   await c.remove('issues', 'SHUT-1')
   c.at(1000)
   await c.item('SHUT-1', 'Lunch')
-  assert.equal(nowText(await read()), 'Done lately\n• Raise in ses-lunch: Answer Legan\n\n1 more in Legan', 'its number belongs to another issue now')
+  assert.equal(nowText(await read()), 'To check\n• Raise in ses-lunch: Answer Legan\n\n1 more in Legan', 'its number belongs to another issue now')
 })
 
 for (const asks of ['in its own words', 'before it adds to an issue'] as const) for (const closes of [false, true]) test(`a question Legan asks ${asks} that could not be sent yet is ${closes ? 'closed and starts nothing when what stands behind it can’t be read any more' : 'sent when it can go'}`, async t => {

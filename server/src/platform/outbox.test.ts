@@ -4,6 +4,7 @@ import { promisify } from 'node:util'
 import { test } from 'node:test'
 import days from './days.json' with { type: 'json' }
 import { createOutbox as openOutbox, migrate, type Outbox, type OutboxMessage } from './index.ts'
+import type { Need } from './outbox.ts'
 import { testPlatform } from './testing/index.ts'
 
 const run = promisify(execFile)
@@ -683,4 +684,172 @@ test('a failed message is not put off by a renewal once its handler has ended', 
   await answered()
   clock.advance(2000)
   assert.equal(await one.drain(), 1)
+})
+
+async function needing(t: test.TestContext, limits: Partial<Record<Need, number>> = {}) {
+  const { platform, logs, pass } = await twoServers(t)
+  const { db, clock, log } = platform
+  let looks = 0
+  const query: typeof db.query = (sql, params) => {
+    if (sql.includes('row_number()')) looks++
+    return db.query(sql, params)
+  }
+  const one = createOutbox({ db: { ...db, query }, clock, log })
+  const seen: string[] = []
+  const open = new Map<string, () => void>()
+  let most = 0
+  for (const [need, places] of Object.entries(limits)) one.atMost(need as Need, places)
+  const work = async ({ key }: { key: string }) => {
+    seen.push(key)
+    most = Math.max(most, open.size + 1)
+    await new Promise<void>(resolve => void open.set(key, resolve))
+  }
+  one.on<{ converts?: boolean }>('report', work, ({ converts }) => (converts === false ? [] : ['converter']))
+  one.on<{ markdown?: boolean }>('chat', work, ({ markdown }) => (markdown === false ? [] : ['chat']))
+  one.on('line', work, () => ['converter', 'line'])
+  one.on('note', async ({ key }) => void seen.push(key))
+  const add = (topic: 'report' | 'chat' | 'line' | 'note', key: string, account = key, more: object = {}) => db.tx(tx => one.add(tx, topic, key, { accountId: `acct_${account}`, ...more }))
+  let running: Promise<number> | undefined
+  const go = async () => {
+    const drained = one.drain()
+    running ??= drained
+    await answered()
+    return seen.splice(0)
+  }
+  const end = async (...keys: string[]) => {
+    for (const key of keys) {
+      const finish = open.get(key)
+      assert.ok(finish, `${key} is in hand`)
+      open.delete(key)
+      finish()
+    }
+    await answered()
+    return seen.splice(0)
+  }
+  const endAll = async () => {
+    for (let n = 0; n < 200 && open.size; n++) for (const key of open.keys()) await end(key)
+    return running
+  }
+  t.after(endAll)
+  return { platform, logs, go, end, endAll, add, pass, looks: () => looks, inHand: () => [...open.keys()], most: () => most }
+}
+
+for (const [atOnce, held] of [[2, 2], [9, 3]] as const) {
+  test(`reports with a limit of ${atOnce} take at most ${held} of the four places, and what needs nothing goes past them`, async t => {
+    const s = await needing(t, { converter: atOnce })
+    for (let n = 0; n < 10; n++) await s.add('report', `report-${n}`)
+    await s.add('note', 'note')
+    await s.add('report', 'plain', 'plain', { converts: false })
+    const first = await s.go()
+    await s.end('plain')
+    await s.add('note', 'later')
+    const second = await s.go()
+    const sent = await s.endAll()
+    assert.deepEqual(first, [...Array.from({ length: held }, (_, n) => `report-${n}`), 'note', 'plain'])
+    assert.deepEqual(second, ['later'])
+    assert.equal(sent, 13)
+    assert.equal(s.most(), held + 1)
+  })
+}
+
+test('with two reports at work, formatted chat answers of three others go one after another, and what needs nothing goes at once', async t => {
+  const s = await needing(t, { converter: 2 })
+  for (const key of ['report-1', 'report-2', 'report-3']) await s.add('report', key)
+  for (const key of ['chat-1', 'chat-2', 'chat-3']) await s.add('chat', key)
+  assert.deepEqual(await s.go(), ['report-1', 'report-2', 'chat-1'])
+  await s.add('note', 'note-1')
+  assert.deepEqual(await s.go(), ['note-1'])
+  assert.deepEqual(await s.end('chat-1'), ['chat-2'])
+  await s.add('note', 'note-2')
+  assert.deepEqual(await s.go(), ['note-2'])
+  assert.deepEqual(await s.end('chat-2'), ['chat-3'])
+  assert.deepEqual(await s.end('report-1'), ['report-3'])
+  assert.equal(await s.endAll(), 8)
+})
+
+test('with no report at work, three formatted chat answers go side by side, and the fourth place stays for what needs nothing', async t => {
+  const s = await needing(t, { converter: 2 })
+  for (const key of ['chat-1', 'chat-2', 'chat-3', 'chat-4']) await s.add('chat', key)
+  await s.add('chat', 'plain', 'plain', { markdown: false })
+  assert.deepEqual(await s.go(), ['chat-1', 'chat-2', 'chat-3', 'plain'])
+  assert.deepEqual(await s.end('plain'), [])
+  assert.deepEqual(await s.end('chat-2'), ['chat-4'])
+  assert.equal(await s.endAll(), 5)
+})
+
+test('one long line is at work at a time and counts with the reports, so a report still starts at once', async t => {
+  const s = await needing(t, { converter: 2, line: 1 })
+  await s.add('line', 'line-1')
+  await s.add('line', 'line-2')
+  assert.deepEqual(await s.go(), ['line-1'])
+  await s.add('report', 'report-1')
+  await s.add('report', 'report-2')
+  await s.add('chat', 'chat')
+  assert.deepEqual(await s.go(), ['report-1', 'chat'])
+  assert.deepEqual(await s.end('line-1'), ['line-2'])
+  assert.deepEqual(await s.end('report-1'), ['report-2'])
+  assert.equal(await s.endAll(), 5)
+})
+
+test('accounts whose reports wait keep their place in the round, also those that chat meanwhile', async t => {
+  const s = await needing(t, { converter: 1 })
+  for (const n of [1, 2]) for (const account of ['a', 'b', 'c']) await s.add('report', `${account}${n}`, account)
+  assert.deepEqual(await s.go(), ['a1'])
+  const order = ['a1', 'b1', 'c1', 'a2', 'b2', 'c2']
+  for (const [n, key] of order.entries()) {
+    const others = ['b', 'c', 'x'].filter(account => account !== key[0])
+    for (const account of others) await s.add('note', `note-${account}-${n}`, account)
+    assert.deepEqual((await s.go()).toSorted(), others.map(account => `note-${account}-${n}`).toSorted())
+    assert.deepEqual(await s.end(key), order.slice(n + 1, n + 2))
+  }
+  assert.equal(await s.endAll(), 20)
+})
+
+test('an account with reports and other messages takes no more turns than one with other messages only', async t => {
+  const s = await needing(t)
+  for (const n of [1, 2, 3]) await s.add('chat', `busy-${n}`, `busy-${n}`, { markdown: false })
+  await s.go()
+  for (const n of [1, 2, 3, 4]) {
+    if (n % 2) await s.add('report', `both-${n}`, 'both')
+    else await s.add('chat', `both-${n}`, 'both', { markdown: false })
+    await s.add('chat', `plain-${n}`, 'plain', { markdown: false })
+  }
+  const order = [...(await s.go())]
+  for (let n = 0; n < 7; n++) order.push(...(await s.end(order.at(-1) ?? '')))
+  assert.deepEqual(order, ['both-1', 'plain-1', 'both-2', 'plain-2', 'both-3', 'plain-3', 'both-4', 'plain-4'])
+  assert.equal(await s.endAll(), 11)
+})
+
+test('a message that waits for a place holds back later ones of its account and topic, and no others', async t => {
+  const s = await needing(t)
+  for (const key of ['report-1', 'report-2', 'report-3']) await s.add('report', key)
+  await s.go()
+  await s.add('chat', 'formatted', 'asks')
+  await s.add('chat', 'stopped', 'asks', { markdown: false })
+  await s.add('note', 'note-1', 'asks')
+  await s.add('note', 'note-2', 'asks')
+  await s.add('chat', 'elsewhere', 'other', { markdown: false })
+  assert.deepEqual(await s.go(), ['elsewhere'])
+  assert.deepEqual(await s.end('elsewhere'), ['note-1', 'note-2'])
+  assert.deepEqual(await s.end('report-1'), ['formatted'])
+  assert.deepEqual(await s.end('formatted'), ['stopped'])
+  assert.equal(await s.endAll(), 8)
+})
+
+test('waiting for a place is no try: it raises no count, holds no lease, writes no line, and does not search again and again', async t => {
+  const s = await needing(t, { converter: 1 })
+  await s.add('report', 'at-work')
+  for (let n = 0; n < 5; n++) await s.add('report', `waits-${n}`)
+  await s.go()
+  const rows = async () => (await s.platform.db.query("select key, attempts, waits, claims, next_attempt_at as due, last_error from platform_outbox where key like 'waits-%' order by id")).rows
+  const before = await rows()
+  const searched = s.looks()
+  await new Promise(resolve => setTimeout(resolve, 1000))
+  assert.equal(s.looks(), searched)
+  await s.pass(40)
+  assert.deepEqual(await rows(), before)
+  assert.ok(before.every(row => row['attempts'] === 0 && row['waits'] === 0 && row['claims'] === 0))
+  assert.deepEqual(s.logs.filter(line => String(line['event']).startsWith('outbox.')), [])
+  assert.equal(await s.endAll(), 6)
+  assert.ok(s.looks() <= searched + 8, `${s.looks() - searched} more searches for five messages`)
 })

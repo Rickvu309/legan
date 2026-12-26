@@ -10,13 +10,16 @@ import { createSent } from './forget.ts'
 import { lookAtQuiet } from './late.ts'
 import type { Replies } from './reply.ts'
 import type { Sender } from './send.ts'
-import { isStep, type Steps } from './steps.ts'
-import { INBOUND_NOTIFY, wasClosed } from './store.ts'
+import { ENDED_BY, isStep, type Steps } from './steps.ts'
+import { howItWent, INBOUND_NOTIFY, partOf, wasClosed } from './store.ts'
 import { createUndo } from './undo.ts'
 
 type Spoken = Parameters<NonNullable<Parameters<BotHandle['connect']>[0]['speak']>>[0]
 
 type TakeWork = NonNullable<Parameters<BotHandle['connect']>[0]['takeWork']>
+
+const IS_LEAVING = "status = 'processed' and claimed_until is not null and run_id is null"
+const LAST_SEQ = '9223372036854775807'
 
 type Item = { id: string | null; title: string; key?: string; hidden?: true }
 
@@ -49,31 +52,64 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     return true
   }
 
-  async function stopWork(accountId: AccountId, command: string): Promise<{ stopped: Item[]; letGo: Item[] }> {
+  async function goingBefore(accountId: AccountId, before: string, command: string): Promise<{ runs: RunId[]; items: string[] }> {
     const { rows } = await db.query<{ run_id: RunId; work_item_id: string; isStopped: boolean }>(
-      `select r.run_id, r.work_item_id, r.stopped_by is not distinct from $3 as "isStopped" from channels_runs r
+      `select r.run_id, r.work_item_id, r.stopped_by is not distinct from $4 as "isStopped" from channels_runs r
        where r.account_id = $1 and r.work_item_id is not null
-         and exists (select 1 from channels_inbound i where i.run_id = r.run_id and i.channel = any($2))
+         and exists (select 1 from channels_inbound i where i.run_id = r.run_id and i.channel = any($2) and i.seq < $3)
        order by r.created_at desc`,
-      [accountId, chats, command],
+      [accountId, chats, before, command],
     )
     const active = new Set(await work.going(accountId, rows.map(row => row.run_id)))
-    const items = [...new Set(rows.flatMap(row => (active.has(row.run_id) || row.isStopped ? [row.work_item_id] : [])))]
-    const { rows: unstarted } = await db.query<{ id: string; item: string | null; payload: unknown; channel: string }>(
-      "update channels_inbound set status = 'processed', processed_at = $2 where account_id = $1 and kind = 'step' and status = 'accepted' and claim_token is null returning id, continues_item_id as item, payload, channel",
-      [accountId, clock.now()],
+    return { runs: [...active], items: [...new Set(rows.flatMap(row => (active.has(row.run_id) || row.isStopped ? [row.work_item_id] : [])))] }
+  }
+
+  async function endWaiting(accountId: AccountId, before: string, command: string): Promise<void> {
+    await db.query(
+      `with ended as (
+         update channels_inbound set outcome = ${ENDED_BY('$5')}, waits_for = null, step = null,
+           status = case when claimed_until > $2 then status else 'processed' end, processed_at = case when claimed_until > $2 then processed_at else $2 end
+         where account_id = $1 and channel = any($3) and run_id is null and seq < $4
+           and (status = 'accepted' and (joined_to is null or joined_to in (select id from channels_inbound where account_id = $1 and ${IS_LEAVING}))
+             or ${IS_LEAVING} and claimed_until > $2)
+         returning id, coalesce(claimed_until > $2, false) as "isTaken")
+       update channels_inbound set status = 'processed', processed_at = $2
+       where account_id = $1 and status = 'accepted' and joined_to in (select id from ended where not "isTaken")`,
+      [accountId, clock.now(), chats, before, command],
     )
-    const released = await steps.letGo(accountId, { items, channels: chats })
+  }
+
+  async function endedBy(accountId: AccountId, command: string): Promise<Array<{ key: string; item: string | null; title: string }>> {
+    const { rows } = await db.query<{ id: string; album: string | null; item: string | null; payload: unknown; channel: string }>(
+      `select id, case when kind <> 'step' then album end as album, coalesce(work_item_id, continues_item_id, outcome->>'waitedFor') as item, payload, channel
+       from channels_inbound where account_id = $1 and outcome->>'stopped' = $2 and text_deleted_at is null order by seq`,
+      [accountId, command],
+    )
+    return [...Map.groupBy(rows, row => row.album ?? row.id).values()].flatMap(([first, ...rest]) => {
+      if (!first) return []
+      const { adapter, descriptor } = channels.of(first.channel)
+      const title = [first, ...rest].map(row => adapter.about(row.payload)).find(Boolean) ?? `Request from ${descriptor.label}`
+      return [{ key: first.id, item: first.item, title }]
+    })
+  }
+
+  async function stopWork(accountId: AccountId, command: string): Promise<{ stopped: Item[]; letGo: Item[] }> {
+    const { rows } = await db.query<{ seq: string }>('select seq from channels_inbound where account_id = $1 and id = $2', [accountId, command])
+    const before = rows[0]?.seq ?? LAST_SEQ
+    await endWaiting(accountId, before, command)
+    await steps.letGo(accountId, { items: (await goingBefore(accountId, before, command)).items, channels: chats, before, command })
+    const { runs, items } = await goingBefore(accountId, before, command)
     await db.tx(tx => lookAtQuiet(platform, tx, accountId))
     await db.tx(async tx => {
-      const ended = await work.stopTogether(tx, accountId, [...active], () => true)
-      await tx.query('update channels_runs set stopped_by = $3 where account_id = $1 and run_id = any($2) and stopped_by is null', [accountId, ended.map(({ asked }) => asked), command])
+      const together = await work.stopTogether(tx, accountId, runs, () => true)
+      await tx.query('update channels_runs set stopped_by = $3 where account_id = $1 and run_id = any($2) and stopped_by is null', [accountId, together.map(({ asked }) => asked), command])
     })
+    const ended = await endedBy(accountId, command)
     return {
       stopped: await Promise.all(items.map(id => named(accountId, id))),
       letGo: [
-        ...unstarted.flatMap(({ id: key, item, payload, channel }) => (item === null ? [{ id: null, title: channels.of(channel).adapter.about(payload) ?? '', key }] : [])),
-        ...(await Promise.all([...new Set([...released, ...unstarted.flatMap(({ item }) => item ?? [])])].filter(id => !items.includes(id)).map(id => named(accountId, id)))),
+        ...ended.flatMap(({ key, item, title }) => (item === null ? [{ id: null, title, key }] : [])),
+        ...(await Promise.all([...new Set(ended.toReversed().flatMap(({ item }) => item ?? []))].filter(id => !items.includes(id)).map(id => named(accountId, id)))),
       ],
     }
   }
@@ -87,11 +123,11 @@ export function joinConversation({ platform, conversation, channels, sender, ste
   const sent = createSent(platform, channels)
 
   const begun = async (accountId: AccountId, key: string): Promise<boolean> =>
-    (await db.query("select 1 from channels_sends where account_id = $1 and (key = $2 or starts_with(key, $2 || ':')) limit 1", [accountId, key])).rowCount > 0
+    (await db.query(`select 1 from channels_sends where account_id = $1 and (key = $2 or ${partOf('$2')}) limit 1`, [accountId, key])).rowCount > 0
 
-  async function outgoingOf({ channel, text, answer, notice, buttons, again, open, closed, isClosed }: Spoken): Promise<Outgoing> {
+  async function outgoingOf({ accountId, channel, text, answer, notice, buttons, again, open, closed, isClosed }: Spoken): Promise<Outgoing> {
     const { adapter } = channels.of(channel)
-    const read = answer && await docs.blocks(keepingLines(answer.markdown), [], docs.messageDeadline())
+    const read = answer && await docs.blocks(accountId, keepingLines(answer.markdown), [], docs.messageDeadline())
     return { text: (open && !adapter.chats ? withLink(text, open) : text) + (again && !adapter.chats ? `\n\nTry it again: ${await again()}` : ''), files: [], ...(closed && { closed }), ...(isClosed && { isClosed }), ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) }
   }
 
@@ -124,16 +160,8 @@ export function joinConversation({ platform, conversation, channels, sender, ste
       }
     },
     begun,
-    async partly(spoken) {
-      const { accountId, key, channel, replyTo } = spoken
-      const { adapter } = channels.of(channel)
-      if (!adapter.chats || !(await begun(accountId, key))) return false
-      const address = await adapter.chatAddress(accountId, replyTo)
-      if (!address) return true
-      let missing = false
-      const isClosed = async () => (missing = true)
-      await adapter.send(key, { accountId, workItemId: null, channel, address }, await outgoingOf({ ...spoken, isClosed }))
-      return missing
+    async partly({ accountId, key, channel }) {
+      return channels.of(channel).adapter.chats && (await howItWent(db, accountId, key)).how === 'part'
     },
     async speak(spoken) {
       const { accountId, key, channel, replyTo, itemId = null, notice, closed } = spoken

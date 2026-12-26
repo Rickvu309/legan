@@ -170,7 +170,7 @@ export async function proxyCommand(home, [action], print, { address, waitMs = 15
   address ??= paired ? tailnetOf(config.server).address : tailscaleAddress
   if (action === 'off') {
     turned.turn(false)
-    for (const end = Date.now() + waitMs; turned.listening() && Date.now() < end;) await sleep(100)
+    for (const end = performance.now() + waitMs; turned.listening() && performance.now() < end;) await sleep(100)
     print(turned.listening()
       ? `The proxy takes no new runs, but one that was using an account on this computer is still ending. Check it with: ${leganHere()} proxy status`
       : 'The proxy is off. Your other computers can’t use the accounts on this one, and any run that was using them has ended.')
@@ -186,7 +186,7 @@ export async function proxyCommand(home, [action], print, { address, waitMs = 15
       return 1
     }
     turned.turn(true)
-    for (const end = Date.now() + waitMs; !turned.listening() && Date.now() < end;) await sleep(250)
+    for (const end = performance.now() + waitMs; !turned.listening() && performance.now() < end;) await sleep(250)
     print(turned.listening()
       ? `The proxy is on at ${turned.listening()}. Only your own computers can use it, and only for a run that Legan allowed. Your sign-ins stay on this computer.`
       : `The proxy is turned on. It starts with the runner, which isn’t running now. Start it with: ${leganHere()} start`)
