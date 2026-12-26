@@ -20,6 +20,8 @@ export type MayGo = (accountId: AccountId, key: string, channel: string, told: r
 
 export type Partly = (spoken: Spoken) => Promise<boolean>
 
+export type DropRest = (accountId: AccountId, key: string) => Promise<void>
+
 export type Speak = (spoken: Spoken) => Promise<'may_have_arrived' | 'cut' | void>
 
 type Say = { key: string; channel: string; text: string; markdown?: boolean; belongsTo?: string | null; answers?: string[]; quotes?: string[]; items?: string[]; behind?: string[] | null; given?: string[]; origin?: 'legan' | 'outside'; ownOnly?: boolean; unasked?: boolean; told?: Waiting[]; question?: { reason: string; answers: Choice[] | null; expiresAt: Date }; notice?: About }
@@ -30,7 +32,7 @@ type Asked = { accountId: AccountId; key: string; markdown?: boolean; unasked?: 
 
 type CloseUnsent = (tx: Tx, accountId: AccountId, question: string) => Promise<void>
 
-export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, 'closedRefs' | 'withOrigins' | 'unknownOrigin'>, speak: () => Speak | null, partly: () => Partly | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>, buttons: Pick<Buttons, 'add'>, closeUnsent: () => CloseUnsent): Voice {
+export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, 'closedRefs' | 'withOrigins' | 'unknownOrigin'>, speak: () => Speak | null, partly: () => Partly | null, dropRest: () => DropRest | null, mayGo: () => MayGo, stops: () => Pick<Stops, 'add'>, buttons: Pick<Buttons, 'add'>, closeUnsent: () => CloseUnsent): Voice {
   const { db, clock, outbox, config } = platform
 
   const tell = async (asked: Asked, cut = false): Promise<void> => {
@@ -50,6 +52,7 @@ export function createVoice(platform: Platform, records: Pick<WorkspaceHandle, '
     const quoted = entry.quoted.length > 1 ? entry.quoted.map(text => `“${firstWords(text)}”`) : []
     const spoken: Spoken = { accountId, key, channel: entry.channel, text: [quoted.join('\n'), entry.text].filter(Boolean).join('\n\n'), origin: entry.origin, replyTo: entry.refs ?? [], answer: markdown ? { quoted, markdown: entry.text } : null }
     if (!unasked && (cut || entry.held || (await isClosed()))) {
+      await dropRest()?.(accountId, key)
       const asks = entry.kind === 'question'
       const isPart = asks && !!(await partly()?.(spoken))
       if (entry.tried && !entry.held && !isPart) return

@@ -30,11 +30,11 @@ import { createStops } from './stops.ts'
 import { createTools } from './tools.ts'
 import { createUndo, type UndoWork } from './undo.ts'
 import { createTurns, type Outcome, type Pressed, type Thinking } from './turns.ts'
-import { createVoice, type Partly, type Speak, type Voice } from './voice.ts'
+import { createVoice, type DropRest, type Partly, type Speak, type Voice } from './voice.ts'
 
 export type { Answered, EntryFile, NewCard, NewEntry }
 
-type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; partly: Partly; stopWork: StopWork; takeWork: TakeWork; undoWork: UndoWork; over: Over; sent: Sent; typing(accountId: AccountId, channel: string): Promise<void>; tells: Tells; reach: Reach; begun: Begun; showChoice: ShowChoice }
+type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; partly: Partly; dropRest: DropRest; stopWork: StopWork; takeWork: TakeWork; undoWork: UndoWork; over: Over; sent: Sent; typing(accountId: AccountId, channel: string): Promise<void>; tells: Tells; reach: Reach; begun: Begun; showChoice: ShowChoice }
 
 type Route = 'command' | 'turn' | 'question' | 'needs_claude' | 'work'
 
@@ -95,7 +95,7 @@ export const bot: Module<BotHandle> = {
     }
     const showChoice: ShowChoice = async asked => parts.showChoice?.({ ...asked, text: (await shown(asked.accountId, [asked.text]))(asked.text) })
     const buttons = createButtons(platform, records, () => (parts.showChoice ? showChoice : null))
-    const voice: Voice = createVoice(platform, records, () => (parts.speak ? speak : null), () => parts.partly ?? null, () => notices.mayGo, () => stops, buttons, () => turns.closeUnsent)
+    const voice: Voice = createVoice(platform, records, () => (parts.speak ? speak : null), () => parts.partly ?? null, () => parts.dropRest ?? null, () => notices.mayGo, () => stops, buttons, () => turns.closeUnsent)
     const stops = createStops(platform, voice, async accountId => (await parts.reach?.(accountId)) ?? {})
     const isOn = (accountId: AccountId) => parts.thinking !== undefined && (config.bot.thread === 'on' || (config.bot.thread === 'list' && config.bot.accounts.has(accountId)))
     const outside = { platform, voice, thinking: () => parts.thinking ?? null, needs: () => parts.needs }

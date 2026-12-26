@@ -4,6 +4,7 @@ import { defineChannel, NEW_REQUEST, NO_THREAD, placeByNewest, type Attachment, 
 import { matchesHash } from '../crypto.ts'
 import { chunks, TELEGRAM_CAPTION_LIMIT, TELEGRAM_TEXT_LIMIT, titleFrom, withLink } from '../text.ts'
 import { telegramMessageIn } from '../refs.ts'
+import { dropRest, firstCut } from '../firstCut.ts'
 import { howItWent } from '../store.ts'
 import { pagesOf, type Page } from './drawing.ts'
 import { telegramHeard } from './heard.ts'
@@ -32,10 +33,10 @@ const buttonsOf = async (bot: OwnBot, { open, buttons }: Pick<Outgoing, 'open' |
   ...((bot.takesPresses && (await buttons?.())) || []),
 ]
 
-type TelegramPart = ({ kind: 'text'; text: string; closed?: true } | ({ kind: 'blocks' } & Page) | { kind: 'file'; fileId: FileId; name: string; caption: string }) & { more?: true }
+type TelegramPart = ({ kind: 'text'; text: string; closed?: true } | ({ kind: 'blocks' } & Page) | { kind: 'file'; fileId: FileId; name: string; caption: string }) & { more?: true; whole?: readonly TelegramPart[] }
 
-const inOrder = (key: string, parts: readonly TelegramPart[], more?: true): Array<[string, TelegramPart]> =>
-  parts.map((part, n) => [`${key}:${n}`, { ...part, ...((more || n < parts.length - 1) && { more: true }) }])
+const inOrder = (key: string, parts: readonly TelegramPart[], { more, whole }: Pick<TelegramPart, 'more' | 'whole'> = {}): Array<[string, TelegramPart]> =>
+  parts.map((part, n) => [`${key}:${n}`, { ...part, ...((more || n < parts.length - 1) && { more: true, ...(n === 0 && whole && { whole }) }) }])
 
 export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
   descriptor: TELEGRAM,
@@ -172,20 +173,26 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
         const chatId = thread.address.chatId
         if (!bot || chatId === null || bot.chatId !== chatId) {
           log.warn('channels.telegram_reply_unconfigured', { workItemId: thread.workItemId })
+          await dropRest(db, thread.accountId, key)
           return 'skipped'
         }
         let over = !outgoing.closed && (await kit.wasClosed(key))
         const before = over ? null : await howItWent(db, thread.accountId, key)
         if (before?.how === 'whole') {
+          await dropRest(db, thread.accountId, key)
           if (outgoing.closed) await kit.onlyArrived(thread.accountId, key)
           return before.isUnsure ? 'unknown' : 'sent'
         }
-        const { fit, left } = await kit.fitFiles(thread.accountId, outgoing.files, TELEGRAM_UPLOAD_LIMIT, true)
-        const pages = outgoing.drawn && !left.length ? pagesOf(outgoing.drawn, outgoing.text) : null
-        const parts: TelegramPart[] = [
-          ...(pages?.map(page => ({ kind: 'blocks' as const, ...page })) ?? chunks((outgoing.open && !canOpen(outgoing.open) ? withLink(kit.textWith(outgoing, fit), outgoing.open) : kit.textWith(outgoing, fit)) + kit.tooLarge(left)).map(text => ({ kind: 'text' as const, text, ...(outgoing.closed && { closed: outgoing.closed }) }))),
-          ...fit.map(file => ({ kind: 'file' as const, fileId: file.fileId, name: file.name, caption: cut(file.name, TELEGRAM_CAPTION_LIMIT) })),
-        ]
+        const cutNow = async (): Promise<TelegramPart[]> => {
+          const { fit, left } = await kit.fitFiles(thread.accountId, outgoing.files, TELEGRAM_UPLOAD_LIMIT, true)
+          const pages = outgoing.drawn && !left.length ? pagesOf(outgoing.drawn, outgoing.text) : null
+          return [
+            ...(pages?.map(page => ({ kind: 'blocks' as const, ...page })) ?? chunks((outgoing.open && !canOpen(outgoing.open) ? withLink(kit.textWith(outgoing, fit), outgoing.open) : kit.textWith(outgoing, fit)) + kit.tooLarge(left)).map(text => ({ kind: 'text' as const, text, ...(outgoing.closed && { closed: outgoing.closed }) }))),
+            ...fit.map(file => ({ kind: 'file' as const, fileId: file.fileId, name: file.name, caption: cut(file.name, TELEGRAM_CAPTION_LIMIT) })),
+          ]
+        }
+        const parts = (before?.how === 'part' && !outgoing.closed && (await firstCut<TelegramPart>(db, thread.accountId, key))) || (await cutNow())
+        const whole = outgoing.closed ? {} : { whole: parts }
 
         const post = async (part: TelegramPart, under: readonly MessageButton[]): Promise<number | null> => {
           if (part.kind === 'text') return bot.api.sendMessage(chatId, part.text, thread.address.personMessageId, under)
@@ -233,7 +240,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
           let result: SendResult = 'sent'
           for (const [partKey, part] of all) {
             let sent = await deliver(partKey, part)
-            if (sent === 'refused' && part.kind === 'blocks') sent = await deliverAll(inOrder(partKey, chunks(part.text).map(text => ({ kind: 'text', text })), part.more))
+            if (sent === 'refused' && part.kind === 'blocks') sent = await deliverAll(inOrder(partKey, chunks(part.text).map(text => ({ kind: 'text', text })), { ...(part.more && { more: part.more }), ...(partKey === `${key}:0` && whole) }))
             if (sent === 'cut' && result === 'unknown') return result
             if (sent === 'refused' || sent === 'deleted' || sent === 'cut') return sent
             if (sent === 'unknown') result = 'unknown'
@@ -241,7 +248,8 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
           return result
         }
 
-        const result = await deliverAll(inOrder(key, parts))
+        const result = await deliverAll(inOrder(key, parts, whole))
+        await dropRest(db, thread.accountId, key)
         if (outgoing.closed || over) await kit.onlyArrived(thread.accountId, key)
         if (result === 'refused' || result === 'deleted' || result === 'cut') return result
         log.info('channels.telegram_sent', { workItemId: thread.workItemId, parts: parts.length })

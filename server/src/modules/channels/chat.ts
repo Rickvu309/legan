@@ -11,6 +11,7 @@ import { lookAtQuiet } from './late.ts'
 import type { Replies } from './reply.ts'
 import type { Sender } from './send.ts'
 import { ENDED_BY, isStep, startedBy, type Steps } from './steps.ts'
+import { dropRest } from './firstCut.ts'
 import { howItWent, INBOUND_NOTIFY, partOf, wasClosed } from './store.ts'
 import { createUndo } from './undo.ts'
 
@@ -172,11 +173,13 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     async partly({ accountId, key, channel }) {
       return channels.of(channel).adapter.chats && (await howItWent(db, accountId, key)).how === 'part'
     },
+    dropRest: (accountId, key) => dropRest(db, accountId, key),
     async speak(spoken) {
       const { accountId, key, channel, replyTo, itemId = null, notice, closed } = spoken
       const { adapter } = channels.of(channel)
       const address = notice ? await adapter.noticeAddress(accountId) : await adapter.chatAddress(accountId, replyTo)
       if (!address) {
+        await dropRest(db, accountId, key)
         if (notice) await conversation.holdBack(db, accountId, key, 'not_connected')
         return
       }

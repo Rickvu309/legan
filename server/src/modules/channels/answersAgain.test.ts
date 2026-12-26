@@ -96,7 +96,8 @@ async function talking(t: TestContext) {
     await one.use('continue_work', { item: 'PAY-1', messages: one.ids })
     await one.done('')
   }
-  return { s, accountId, computer, write, turn, calls, said, later, answers, shut, last, isOpen, sayAgain, stopAfterTheFixedWords, answer, askToAdd, settle: () => settleAll(s) }
+  const keepsRest = async () => (await s.platform.db.query("select 1 from channels_sends where account_id = $1 and payload ? 'whole'", [accountId])).rowCount > 0
+  return { s, accountId, computer, keepsRest, write, turn, calls, said, later, answers, shut, last, isOpen, sayAgain, stopAfterTheFixedWords, answer, askToAdd, settle: () => settleAll(s) }
 }
 
 test('an answer that was refused and is tried again follows its issue’s state', async t => {
@@ -211,10 +212,10 @@ for (const first of ['arrived', 'may have arrived'] as const) test(`no other wor
   }
   await c.answer(`It is nine. ${'More of it. '.repeat(700)}`)
   await c.settle()
-  assert.equal(c.calls().length, 2)
+  assert.deepEqual([c.calls().length, await c.keepsRest()], [2, true])
   await c.shut()
   await c.later()
-  assert.equal(c.calls().length, 2)
+  assert.deepEqual([c.calls().length, await c.keepsRest()], [2, false])
   assert.equal((await c.last()).heldBack, first === 'arrived' ? null : 'lost_contact')
 })
 
