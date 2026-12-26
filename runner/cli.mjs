@@ -81,18 +81,19 @@ async function pair(home, code, { server, name }) {
     const said = pairing({ name: name || await computerName(), os: await systemName() }, home.secrets(), unnamed(line => fileLog(home)(line)))
     name = said.name
     const { token, machineId, sameAccount } = await api.pair({ code: code.trim().toUpperCase(), ...said, previousToken })
+    const gone = previousToken && sameAccount === false
     let cleared = null
     try {
       if (sameAccount !== true) cleared = await startEmpty(home)
     } catch (error) {
-      print(`This computer is not connected to the new account, because Legan couldn’t clear what it had before. ${error.message}\nAfter that, copy a fresh command from Legan (Router) and run it.`)
+      print(`This computer is not connected to the new account, because Legan couldn’t clear what it had before.${stillHere(error.kept, gone)} ${error.kept ?? error.message}\nAfter that, copy a fresh command from Legan (Router) and run it.`)
       await createApi({ server: api.origin, token }).forget().catch(() => print('Legan may already list this computer in the new account. Remove it there (Router).'))
       return 1
     }
     home.writeConfig({ server: api.origin, machineId, name, token })
     rmSync(home.disconnected, { force: true })
     print(`Connected this computer to ${api.origin} as “${name}”. Its key is saved in ${join(home.home, 'runner.json')}, readable only by you.`)
-    if (previousToken && sameAccount === false) print('The Legan account it was connected to before no longer lists it.')
+    if (gone) print('The Legan account it was connected to before no longer lists it.')
     if (cleared) print(cleared)
     if (previous?.token && !previousToken) await retire(previous)
     return 0
@@ -102,6 +103,12 @@ async function pair(home, code, { server, name }) {
     else print(`Couldn't connect this computer: ${error.message} Check the internet connection, then run the command again.`)
     return 1
   }
+}
+
+function stillHere(kept, gone) {
+  const lost = gone ? 'the Legan account it was connected to before no longer lists it.' : ''
+  if (kept) return ` Everything is still on this computer${lost ? `, but ${lost}` : '.'}`
+  return lost && ` ${lost[0].toUpperCase()}${lost.slice(1)}`
 }
 
 async function startEmpty(home) {
