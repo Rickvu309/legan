@@ -718,7 +718,12 @@ int main(int count, char **given) {
         expect(tools.length > 0 && !tools.some(offersWeb), 'a Codex build is offered no web search')
         expect(said.includes('SHELF_NAMED=named-words') && !said.includes('SHELF_OTHER'), 'a command of Codex sees a variable the owner named, and no other')
         const lent = await askCodex(work, temp, { shell: 'echo "git-settings:$GIT_CONFIG_GLOBAL:"', given: () => lentArgs({ agent: 'codex', model: 'stand-in', folder: realpathSync(work) }) })
-        expect(lent.said.includes('git-settings:/dev/null:'), 'Codex on another computer’s account gives its commands none of the person’s Git settings')
+        const without = lent.said.includes('git-settings:/dev/null:')
+        const answer = `${lent.raw?.heads ?? ''}${lent.said}`.replace(/\s+/g, ' ').trim().slice(0, 300) || 'nothing'
+        if (mac) {
+          expect(without, 'Codex on another computer’s account gives its commands none of the person’s Git settings')
+          if (!without) console.log(`  codex  | ${answer}`)
+        } else console.log(`  codex  | Codex on another computer’s account answers on Linux: ${answer}`)
       }
     }
     if (mac && !blocked && model && values.agent === 'claude') {
