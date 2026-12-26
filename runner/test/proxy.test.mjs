@@ -176,6 +176,15 @@ test('the account computer chooses the command line, and only a model name comes
   await assert.rejects(run('[same]', { model: '--dangerously-skip-permissions' }), refused('proxy_cut', /model that isn’t valid/))
 })
 
+test('an account that nobody could check is named apart from the sign-ins, and both new refusals reach the building computer', POSIX, async t => {
+  for (const [reason, message] of [['account_unasked', 'Legan couldn’t check it.'], ['account_unnamed', 'Codex named nobody.'], ['account_changed', 'Someone else is signed in.']]) {
+    const { run, calls } = await setup(t, { host: { signedIn: async () => [{ agent: 'claude', method: 'claude.ai', fingerprint: 'f1' }, { agent: 'codex', unasked: true }] }, legan: { redeem: () => { throw new Refused(403, reason, message) } } })
+    await assert.rejects(run('[same]'), refused(reason, new RegExp(message)))
+    const { signedIn, unasked } = calls.find(({ name, body }) => name === 'redeem' && body.signedIn).body
+    assert.deepEqual([signedIn, unasked], [[{ agent: 'claude', method: 'claude.ai', fingerprint: 'f1' }], ['codex']])
+  }
+})
+
 test('an agent that fails still returns its exit code and what it changed', POSIX, async t => {
   const { run, repo } = await setup(t)
   assert.equal((await run('[fail]')).code, 3)
@@ -200,7 +209,7 @@ test('the account computer learns what is left of its plan from a build that bor
 
 const CODEX = `const fs = require('node:fs')
 const args = process.argv.slice(2)
-${lentCheck()}if (args[0] === 'app-server') {
+${lentCheck()}if (args.includes('app-server')) {
   const at = Math.floor(Date.UTC(2030, 0, 1) / 1000)
   return require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
     const { id, method } = JSON.parse(line)
@@ -237,6 +246,17 @@ test('a Codex build on another computer’s account learns from that computer th
   assert.equal(readFileSync(join(repo, 'half.txt'), 'utf8'), 'half\n')
   rmSync(join(repo, 'half.txt'))
   assert.equal((await build('[good]')).limit, null, 'a run that finished asks nothing')
+})
+
+test('the log of the computer with the account names the skill folder that stops a build, and nothing sends the name', POSIX, async t => {
+  const { build, dir, lines, calls } = await lentCodex(t)
+  const folder = join(dir, '.agents/skills/made-up-name')
+  mkdirSync(join(dir, '.agents/skills'), { recursive: true })
+  symlinkSync(folder, folder)
+  const told = []
+  await assert.rejects(build('[same]'), error => { told.push(error.reason, error.message); return error.reason === 'sandbox_unavailable' })
+  assert.ok(lines.some(line => line === `proxy: the run ended (sandbox_unavailable): ELOOP at ${JSON.stringify(realpathSync(join(dir, '.agents/skills')) + '/made-up-name')}`), 'the log names it')
+  assert.doesNotMatch(JSON.stringify([told, calls]), /made-up-name/)
 })
 
 test('a long answer arrives whole through a slow reader', POSIX, async t => {
@@ -578,6 +598,50 @@ test('nobody can start a program here, or be locked out, before Legan has answer
   down = false
   await run('[same]')
   assert.equal(started, 1)
+})
+
+test('a computer that hangs up while the sign-in is being checked leaves nobody waiting, and nothing is opened for it', POSIX, async t => {
+  let asked = null
+  const { host, calls, lines } = await setup(t, { host: { signedIn: signal => new Promise(ok => {
+    asked = signal
+    const late = setTimeout(ok, 5000, [])
+    signal?.addEventListener('abort', () => { clearTimeout(late); ok([]) })
+  }) } })
+  for (const leave of ['end', 'destroy', 'write early']) {
+    asked = null
+    const socket = dial(splitAddress(host.reported().address))
+    socket.on('error', () => {}).resume()
+    socket.write(`GET /run HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\nx-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\n\r\n`)
+    await eventually(() => host.working() === 1 && asked, 'the sign-in check')
+    const began = performance.now()
+    if (leave === 'write early') socket.end('early')
+    else socket[leave]()
+    await eventually(() => host.working() === 0, 'the wait to end')
+    assert.ok(performance.now() - began < 1500, leave)
+    assert.equal(asked.aborted, true)
+  }
+  assert.deepEqual(calls.map(c => c.name), ['check', 'check', 'check'])
+  assert.match(lines.at(-1), /didn’t wait until the run started/)
+})
+
+test('a computer that hangs up while Legan answers gets no run, and Legan hears that it is over', POSIX, async t => {
+  let asked = null
+  let answer = null
+  const { host, calls, lines } = await setup(t, {
+    host: { signedIn: async signal => { asked = signal; return [{ agent: 'claude', method: 'claude.ai', fingerprint: 'f1' }] } },
+    legan: { redeem: () => new Promise(ok => { answer = () => ok({ agent: 'claude', proof: PROOF }) }) },
+  })
+  let heard = ''
+  const socket = dial(splitAddress(host.reported().address))
+  socket.on('error', () => {}).on('data', chunk => { heard += chunk })
+  socket.write(`GET /run HTTP/1.1\r\nhost: x\r\nconnection: Upgrade\r\nupgrade: legan-proxy\r\nx-legan-proxy: 1\r\nauthorization: Bearer ${GRANT}\r\n\r\n`)
+  await eventually(() => answer, 'the question to Legan')
+  socket.end()
+  await eventually(() => asked.aborted, 'the end of the call')
+  answer()
+  await eventually(() => host.working() === 0 && calls.at(-1).name === 'finish', 'the end of the run')
+  assert.deepEqual(calls.map(c => c.name), ['check', 'redeem', 'finish'])
+  assert.deepEqual([heard, lines.filter(line => /a run started/.test(line))], ['', []])
 })
 
 test('only an answer in Legan’s own words is a yes', async t => {

@@ -2,13 +2,12 @@ import type { WorkOrder } from '../../../../../shared/index.ts'
 import { Avatar, Button, ProgressRing, Tooltip, usePopover } from '../../../design-system/index.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { recordPath } from '../kit/kinds.ts'
-import { StageMark } from '../kit/marks.tsx'
 import { Section } from '../kit/RecordPage.tsx'
 import { linkOrder } from './changes.ts'
 import { openNewWorkOrder } from './NewWorkOrder.tsx'
 import { OrderLink } from './OrderLink.tsx'
 import { linkItems, OrderPicker } from './OrderPicker.tsx'
-import { OrderStage } from './OrderStage.tsx'
+import { OrderStage, RowMark } from './OrderStage.tsx'
 import { canBeParent } from './relations.ts'
 import type { OrderRow } from './row.ts'
 import { settled } from './rows.ts'
@@ -40,7 +39,7 @@ export function OrderChildren({ order, rows }: { order: WorkOrder; rows: readonl
           {children.map(row => {
             const name = people.find(one => one.id === row.assignee)?.name
             return (
-              <OrderLink key={row.id} to={recordPath('workOrder', row.key)} name={row.name} meta={row.key} icon={<StageMark stage={row.stage} latestAttempt={row.state} />}
+              <OrderLink key={row.id} to={recordPath('workOrder', row.key)} name={row.name} meta={row.key} icon={<RowMark row={row} />}
                 end={<><OrderStage row={row} />{row.assignee && name && <Tooltip label={name}><span className="wo-link-who"><Avatar id={row.assignee} size={18} /><span className="sr-only">{name}</span></span></Tooltip>}</>} />
             )
           })}

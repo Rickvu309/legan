@@ -1,8 +1,10 @@
 import type { AppState } from '../store.ts'
 import { ownerOf } from './drafts.ts'
 import { NAMES, REST } from './owners.ts'
+import { itemsOrOne, tabOf, unnamed } from './onDevice.ts'
 import type { Data } from './records.ts'
 import { isData } from './records.ts'
+import { joined } from './stored.ts'
 import { openKept } from './takeover.ts'
 import { createTabs } from './tabs.ts'
 import type { TabChannel, TabLocks, Tabs } from './tabs.ts'
@@ -19,7 +21,6 @@ export type NextDoorOptions = {
   session(): Promise<'over' | 'alive' | 'unknown'>
   named(stored: Pick<AppState, 'composerDrafts'>): Unsaved[]
   took(place: string, text: string): Promise<boolean>
-  read?: (parts: readonly string[], value: unknown) => Unsaved[] | null
   old?: boolean
   open?: typeof openKept
   pause?: (ms: number) => Promise<unknown>
@@ -36,15 +37,6 @@ export function labelled(item: Unsaved, app: string, here?: string): Unsaved {
   const byKey = item.collection === 'unsent' ? ownerOf(item.id) : REST
   const owner = byKey === REST ? app : byKey
   return owner === here ? item : { ...item, app: owner, where: NAMES[owner] ?? owner }
-}
-
-export function itemsOf(named: NextDoorOptions['named'], parts: readonly string[], value: unknown): Unsaved[] {
-  const [store, a = '', b = ''] = parts
-  if (store === 'documents') return [{ collection: 'documents', id: a.split('\n')[0]!, stuck: true }]
-  if (store === 'changes') return [isData(value) ? { collection: String(value['collection']), id: String(value['record']), stuck: true } : { collection: 'tabs', id: 'other', stuck: true }]
-  if (a === 'issueDrafts' || b.startsWith('factory:new:')) return [{ collection: 'started', id: b, stuck: true }]
-  const composerDrafts = { [b]: String(value) }
-  return named({ composerDrafts })
 }
 
 function locksThere(ask: Asks) {
@@ -77,7 +69,7 @@ function locksThere(ask: Asks) {
   return { locks, hear: (type: unknown, lock: unknown) => asked.get(String(lock))?.[type === 'locked' ? 'granted' : 'lost']() }
 }
 
-export function nextDoor({ app, here, origin, account, tab, session, named, took, read = (parts, value) => itemsOf(named, parts, value), old = false, open = openKept, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) }: NextDoorOptions) {
+export function nextDoor({ app, here, origin, account, tab, session, named, took, old = false, open = openKept, pause = ms => new Promise(resolve => setTimeout(resolve, ms)) }: NextDoorOptions) {
   const channel: TabChannel = { postMessage: message => void ask({ type: 'tell', message }).catch(() => {}), onmessage: null, close() {} }
   let frame: ReturnType<typeof openKept> | null = null
   const kept = () => (frame ??= open(origin, { say: ({ type, lock, message }) => (type === 'heard' ? channel.onmessage?.({ data: message } as MessageEvent) : door.hear(type, lock)) }))
@@ -99,15 +91,18 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
     const answer = await inTime(ask({ type }))
     if (!isData(answer) || !Array.isArray(answer['drafts'])) return
     answered = true
-    unread = answer['unread'] === true
+    const unreadable = Array.isArray(answer['unreadable']) ? answer['unreadable'].filter(isData) : null
+    unread = answer['unread'] === true && (!unreadable || answer['beyond'] === true)
     const found: Stored[] = []
     for (const item of answer['drafts']) {
       if (!isData(item)) continue
       const [place, text] = [String(item['place']), String(item['value'])]
-      const parts = JSON.parse(place) as string[]
-      const items = await took(place, text) ? [] : read(parts, JSON.parse(text))
-      if (items) found.push({ place, tab: parts[0] === 'drafts' ? null : parts[0] === 'changes' ? parts[1]! : parts[2] ?? '', items })
-      else unread = true
+      const items = await took(place, text) ? [] : itemsOrOne(named, place, JSON.parse(text)).items
+      found.push({ place, tab: tabOf(account, JSON.parse(place) as string[]), items })
+    }
+    for (const item of unreadable ?? []) {
+      const [place, print] = [String(item['place']), String(item['print'])]
+      found.push({ place, tab: tabOf(account, JSON.parse(place) as string[]), items: [unnamed(place, print)] })
     }
     stored = found
     for (const fn of listeners) fn()
@@ -115,7 +110,8 @@ export function nextDoor({ app, here, origin, account, tab, session, named, took
 
   function split(): { left: Unsaved[]; places: string[] } {
     const told = tabs.left()
-    const all = new Map(told.map(item => [keyOf(item), item]))
+    const all = new Map<string, Unsaved>()
+    for (const item of told) all.set(keyOf(item), joined(item, all.get(keyOf(item))))
     const places: string[] = []
     for (const { place, tab: owner, items } of stored) {
       const speaks = owner !== null && tabs.speaks(owner)

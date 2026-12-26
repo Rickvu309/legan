@@ -44,7 +44,7 @@ type ModelSession = NonNullable<Parameters<typeof runModel>[0]['session']>
 
 type ThreadSession = Parameters<typeof threadDocumentId>[0]
 
-type Quote = { label: string; text: string; documentId?: string }
+type Quote = { label: string; text: string; runId?: string | undefined; documentId?: string | undefined }
 
 type Pane = Partial<Parameters<typeof paneHref>[1]>
 
@@ -214,10 +214,9 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   useHotkey('escape', () => (pane.expanded ? pane.setExpanded(false) : closePane()), { enabled: pane.open })
   useHotkey('shift+r', () => openRename(session.id))
   const send = () => {
-    const asked = quote && { label: quote.label, text: quote.text }
-    if (followUp(session.id, text, { documentId: quote?.documentId ?? pane.document ?? undefined, quote: asked, ...attach.sent() })) {
+    if (followUp(session.id, text, { documentId: quote?.documentId ?? pane.document ?? undefined, quote, ...attach.sent() })) {
       attach.clear()
-      if (asked) setQuote(null)
+      if (quote) setQuote(null)
       follow.toEnd()
     }
   }
@@ -258,7 +257,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
           <div ref={column} className="as-sess-col as-ses-col">
             {stamp && <div className="as-stamp">{stamp}</div>}
             <SessionActivities session={session} showRequest openDocument={pane.document} onOpenDocument={id => pane.show(id)}
-              onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body! }); reply.current?.focus() }} />
+              onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); reply.current?.focus() }} />
             <SessionFiles session={session} />
             <SlideSteps session={session} onCount={setSlideSteps} />
           </div>

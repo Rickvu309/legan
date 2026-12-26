@@ -38,7 +38,9 @@ export const closedNames = (added, env = process.env) => {
   return Object.keys(namedEnv(env)).filter(name => !open.has(name))
 }
 
-export const CODEX_SYSTEM = ['/usr', '/opt', '/nix']
+export const MAC_PERL = '/System/Library/Perl'
+export const CODEX_SYSTEM = ['/usr', '/opt', '/nix', MAC_PERL]
+export const CODEX_ALWAYS = ['/usr', '/etc', '/bin', '/sbin', '/lib', '/lib64', '/nix/store', '/run/current-system/sw']
 export const SYSTEM = [...CODEX_SYSTEM, '/bin', '/sbin', '/lib', '/lib32', '/lib64', '/etc']
 export const HIDDEN_ON_MAC = ['/Users', '/Volumes', '/private/tmp', '/private/var/tmp', '/private/var/folders', '/private/var/root']
 
@@ -50,7 +52,7 @@ export const everyBuildReads = path => process.platform === 'darwin' ? !HIDDEN_O
 
 const ownHome = () => resolve(process.env.LEGAN_HOME || join(homedir(), '.legan'))
 const both = paths => [...new Set(paths.flatMap(path => [path, real(path)]).filter(Boolean))]
-const leganHomes = () => both([ownHome(), join(homedir(), '.legan')])
+export const leganHomes = () => both([ownHome(), join(homedir(), '.legan')])
 const signIns = () => both([...SECRET_PATHS.map(name => join(homedir(), name)), ...[process.env.CLAUDE_CONFIG_DIR, process.env.CODEX_HOME].filter(Boolean).map(path => resolve(path))])
 export const closedPlaces = () => [...signIns(), ...leganHomes()]
 
@@ -82,7 +84,9 @@ const SECRET_INSIDE = [
   ...SECRET_PATHS.filter(path => !ORDINARY.has(path)), '.env', '.envs', '.secrets', '.password-store', '.htpasswd', '.dockercfg', '.dockerconfigjson', '_netrc', '.s3cfg', '.boto', '.my.cnf',
   ...['gh', 'hub', 'gcloud', 'doctl', 'rclone', 'op', 'stripe'].map(name => `.config/${name}`),
 ].map(path => `/${path.toLowerCase()}/`)
-const BACKUP = /(?:~|#| copy| \(\d+\)|[._-](?:bak|backup|old|orig|original|save|saved|copy|swp|swo|tmp|enc|\d{1,14}))+$/
+const BACKUP_BACKWARDS = /^(?:~|#|ypoc |\)\d+\( |(?:kab|pukcab|dlo|giro|lanigiro|evas|devas|ypoc|pws|ows|pmt|cne|\d{1,14})[._-])+/
+const withoutBackup = name => name.slice(0, name.length - (BACKUP_BACKWARDS.exec(name.split('').toReversed().join(''))?.[0].length ?? 0))
+const plainName = name => withoutBackup(name.replace(/^#/, ''))
 const KEY_FILE = /^(?:.*\.(?:pem|key|p8|p12|pfx|jks|jceks|bks|keystore|keytab|ppk|kdb|kdbx|agekey|ovpn)(?:\.txt)?|id_(?:rsa|dsa|ecdsa|ed25519)(?:[._-].*)?)$/
 const DATA = String.raw`\.(?:json|ya?ml|toml|ini|xml|properties|cfg|conf|csv|txt)`
 const SETTINGS_FILE = [
@@ -97,14 +101,21 @@ const EXAMPLE = new RegExp(String.raw`^(?:example|sample|template)\.(?:env|tfvar
 
 const spelled = name => [name, name.replace(/([a-z0-9])([A-Z])/g, '$1-$2')].map(one => one.toLowerCase())
 
-export function secretInRepository(path) {
-  const lower = path.toLowerCase()
-  const at = lower.lastIndexOf('/') + 1
-  const name = lower.slice(at).replace(/^#/, '').replace(BACKUP, '')
-  if (SECRET_INSIDE.some(secret => `/${lower.slice(0, at)}${name}/`.includes(secret))) return true
-  if (KEY_FILE.test(name) && !name.endsWith('.pub')) return true
-  const spellings = spelled(path.slice(at)).map(one => one.replace(/^#/, '').replace(BACKUP, ''))
+const settingsIn = file => {
+  const spellings = spelled(file).map(plainName)
   return spellings.some(one => SETTINGS_FILE.some(kind => kind.test(one))) && !spellings.some(one => EXAMPLE.test(one))
+}
+
+const LONGEST_NAME = 255
+export function secretInRepository(path) {
+  const at = path.lastIndexOf('/') + 1
+  if (path.length - at > LONGEST_NAME) return true
+  const lower = path.toLowerCase()
+  const lowerAt = lower.lastIndexOf('/') + 1
+  const name = plainName(lower.slice(lowerAt))
+  if (SECRET_INSIDE.some(secret => `/${lower.slice(0, lowerAt)}${name}/`.includes(secret))) return true
+  if (KEY_FILE.test(name) && !name.endsWith('.pub')) return true
+  return [...new Set([at, lowerAt])].some(start => settingsIn(path.slice(start)))
 }
 
 const KEEPS = [['LEGAN_HOME', null, 'Legan'], ['CLAUDE_CONFIG_DIR', 'claude', 'Claude Code'], ['CODEX_HOME', 'codex', 'Codex']]
@@ -152,7 +163,26 @@ const within = (places, opened) => {
   return found.filter(place => !found.some(other => other !== place && holds(other, place)))
 }
 export const closedWithin = (opened = []) => within(closedPlaces(), opened)
-export function closedToCodex(reads) {
+const alwaysAround = path => CODEX_ALWAYS.find(place => holds(real(place) ?? place, path))
+export const leganInCodexPlace = () => process.platform === 'linux' ? leganHomes().map(alwaysAround).find(Boolean) ?? null : null
+
+function besideLegan(folder, top = folder) {
+  return entries(folder).flatMap(name => {
+    const path = join(folder, name)
+    const at = real(path)
+    if (!at || leganHomes().some(home => holds(home, at))) return []
+    const around = leganHomes().some(home => holds(at, home))
+    if (at !== path) return holds(top, at) && !around ? [path] : []
+    return around ? besideLegan(path, top) : [path]
+  })
+}
+export const openedToCodex = () => CODEX_SYSTEM.filter(path => existsSync(path)).flatMap(place => {
+  const at = real(place)
+  return process.platform === 'linux' && !alwaysAround(at) && leganHomes().some(home => holds(at, home)) ? besideLegan(at) : [place]
+})
+
+export function closedToCodex(reads, { opensPlaces = true } = {}) {
   const opened = reads.map(real).filter(Boolean)
-  return within([...signIns(), ...leganHomes().flatMap(filesOf)], opened).flatMap(place => closing(place, [...opened, ...workOf()]))
+  const own = within(leganHomes(), opened).filter(home => !opensPlaces || process.platform !== 'linux' || alwaysAround(home) || opened.some(open => holds(open, home)))
+  return [...new Set([...within(signIns(), opened).flatMap(place => closing(place, [...opened, ...leganHomes()])), ...own])]
 }

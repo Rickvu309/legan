@@ -1,22 +1,27 @@
 import { useMemo } from 'react'
-import type { Blueprint, PullRequest, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentRun, Blueprint, PullRequest, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { useStore } from '../../../lib/store.ts'
-import { changeOf, waitingOn } from '../kit/change.ts'
+import { waitingOn } from '../kit/change.ts'
 import { byPlace, planningOf } from '../kit/fields.ts'
 import { stageOf } from '../kit/marks.tsx'
+import { lineWords } from '../press/words.ts'
 import { stageIs } from '../kit/stages.ts'
 import { useRecords } from '../kit/useEdits.ts'
 import type { OrderRef, OrderRow } from './row.ts'
 
-type Facts = { attempts: readonly WorkAttempt[]; deliveries: readonly WorkDelivery[]; blueprints: readonly Blueprint[] }
+type Facts = { attempts: readonly WorkAttempt[]; deliveries: readonly WorkDelivery[]; blueprints: readonly Blueprint[]; runs?: readonly AgentRun[]; every?: readonly WorkOrder[] }
 
 const refOf = ({ id, key, title }: Pick<WorkOrder, 'id' | 'key' | 'title'>): OrderRef => ({ id, key, name: title })
 
 export const settled = (order: Pick<WorkOrder, 'stage'>): boolean => stageIs(order.stage, 'over')
 
-export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blueprints }: Facts): OrderRow[] {
+const IN_LINE = { words: 'In line', short: 'In line', tone: 'progress' } as const
+
+export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blueprints, runs = [], every = orders }: Facts): OrderRow[] {
   const byId = new Map(orders.map(one => [one.id, one]))
-  const stateBy = new Map(attempts.map(one => [one.id, one.state]))
+  const attemptBy = new Map(attempts.map(one => [one.id, one]))
+  const runBy = new Map(runs.map(one => [one.id, one]))
+  const known = new Map(every.map(one => [one.id, one]))
   const pulls = new Map<string, PullRequest>()
   for (const one of deliveries.toSorted((a, b) => a.n - b.n)) if (one.pullRequest) pulls.set(one.order, one.pullRequest)
   const sources = new Map(blueprints.map(one => [one.id, one]))
@@ -29,14 +34,16 @@ export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blu
   }
   return orders.map(order => {
     const { parent, blockedBy, ...planning } = planningOf(order)
-    const state = (order.latestAttempt && stateBy.get(order.latestAttempt)) || null
-    const { words, short, group, tone } = stageOf(order.stage, state)
+    const latest = order.latestAttempt ? attemptBy.get(order.latestAttempt) : undefined
+    const state = latest?.state ?? null
+    const { words, short, group, tone } = order.line ? { ...stageOf(order.stage), ...IN_LINE } : stageOf(order.stage, state)
+    const why = order.line ? lineWords(order.line.why, known) : (order.stage === 'queued' && latest && runBy.get(latest.run)?.queuedReason) || null
     const under = parent ? byId.get(parent) : undefined
     const source = order.pins ? sources.get(order.pins.blueprint.id) : undefined
     const own = children.get(order.id) ?? []
     return {
       ...planning,
-      id: order.id, key: order.key, name: order.title, order, stage: order.stage, state, words, short: short ?? words, group, tone,
+      id: order.id, key: order.key, name: order.title, order, stage: order.stage, state, words, short: short ?? words, group, tone, why,
       parent: under ? refOf(under) : null,
       blueprint: source ? refOf(source) : null,
       requirements: order.pins?.requirements.map(pin => pin.id) ?? [],
@@ -57,5 +64,7 @@ export function useOrderRows(project: string): OrderRow[] {
   const attempts = useStore(s => s.workAttempts) ?? NONE
   const deliveries = useStore(s => s.workDeliveries) ?? NONE
   const blueprints = useStore(s => s.blueprints) ?? NONE
-  return useMemo(() => rowsOf(orders, { attempts, deliveries, blueprints }), [orders, attempts, deliveries, blueprints])
+  const runs = useStore(s => s.agentRuns) ?? NONE
+  const every = useStore(s => s.workOrders) ?? NONE
+  return useMemo(() => rowsOf(orders, { attempts, deliveries, blueprints, runs, every }), [orders, attempts, deliveries, blueprints, runs, every])
 }

@@ -130,6 +130,31 @@ test('a yes counts for what the question named, and what turns up after it is sa
   assert.equal(ended, 1)
 })
 
+test('only history that waits stays only history until anything else waits on the same item', () => {
+  const [history, more]: Unsaved[] = [{ collection: 'activity', id: 'ENG-1', stuck: false, history: true }, { collection: 'activity', id: 'ENG-1', stuck: false }] as const
+  for (const waiting of [[history, more], [more, history]]) assert.deepEqual(unsavedIn({} as AppState, { waiting: () => waiting }, null, false), [more])
+  for (const [own, elsewhere] of [[history, more], [more, history]] as const) assert.deepEqual(together([own], [], [elsewhere]), [more])
+  assert.deepEqual(together([history], [], [history]), [history])
+})
+
+test('a yes to losing a history line is no yes to a reply written on the same item since, and the other way round it is', async () => {
+  const waits = (history: boolean): Unsaved => ({ collection: 'activity', id: 'ENG-1', stuck: true, ...(history && { history: true }) })
+  for (const [asked, later, ends] of [[true, false, 0], [true, true, 1], [false, true, 1], [false, false, 1]] as const) {
+    let left = [waits(asked)]
+    let ended = 0
+    const leave = createLeave({
+      flush: async () => {}, unsaved: () => left, online: () => true, watch: () => () => {}, show: () => {}, later: () => () => {},
+      end: async () => { ended++; return true },
+      close: async () => { left = [waits(later)] },
+    })
+    void leave.press()
+    await turn()
+    void leave.lose()
+    await turn()
+    assert.equal(ended, ends, `${asked} then ${later}`)
+  }
+})
+
 test('what another tab says about its own work goes over what this tab reads on the device', () => {
   const going = { collection: 'messages', id: 'ses-1', stuck: false }
   const stored = { ...going, stuck: true }
@@ -227,6 +252,13 @@ test('unsaved work is counted once for each record, with unsent messages, open q
 })
 
 const NOTHING = { waiting: () => [] }
+
+test('a comment that wasn’t saved is named once for its issue, also beside one that waits', () => {
+  const said = (id: string, record: string) => ({ id, collection: 'activity', record, kind: 'refused', mine: { value: [{ id, kind: 'comment', text: 'words' }] }, theirs: null, said: { what: 'comment', why: 'long' } })
+  const state = { askedChanges: [said('a', 'ENG-1'), said('b', 'ENG-1'), said('c', 'ENG-2')] } as unknown as AppState
+  const client = { waiting: () => [{ collection: 'comments', id: 'ENG-1' }, { collection: 'deletedComments', id: 'ENG-1' }] }
+  assert.deepEqual(unsavedIn(state, client, null, false).map(x => [x.collection, x.id, x.stuck]), [['comments', 'ENG-1', true], ['deletedComments', 'ENG-1', false], ['comments', 'ENG-2', true]])
+})
 const countedIn = (state: object, sent?: readonly Unsaved[]) => unsavedIn(state as AppState, NOTHING, null, false, sent).map(x => `${x.collection}/${x.id}${x.stuck ? ' stuck' : ''}`)
 
 test('whatever was written or attached and not sent is asked about, once for each message, and a record only started is not', () => {

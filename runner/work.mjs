@@ -3,7 +3,9 @@ import { devNull, homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { AGENTS, questionOf } from './agents.mjs'
+import { firstPart, lastPart } from './cut.mjs'
 import { newTests, rulesOf, touchedBy } from './facts.mjs'
+import { trialMerges } from './fits.mjs'
 import { capture, runCheck } from './checks.mjs'
 import { branchOf, builtHere, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
 import { createEnding, limitFields } from './limits.mjs'
@@ -20,6 +22,8 @@ import { ANYWHERE } from './command.mjs'
 export const HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 export const KEY = /^[a-z][a-z0-9]{0,15}-\d{1,9}$/i
 const FETCH_MS = 5 * 60 * 1000
+const COMPARE_FETCH_MS = 30_000
+const COMPARE_MS = 30_000
 const MAX_PATCH = 5 * 1024 * 1024
 const MAX_LISTED = 120 * 1024
 const MAX_COPIES = 50
@@ -89,6 +93,15 @@ async function fetchBase(repo, signal, log) {
       : `This computer couldn't get the latest ${repo.defaultBranch} branch of ${repo.key}. Its remote can't be reached, or Git here isn't signed in to an account that can read it. Check that git fetch works in its folder, then try again.`)
   }
   return must(['rev-parse', '--verify', `${tracking}^{commit}`], { cwd: repo.path, signal }, `Couldn't read the ${repo.defaultBranch} branch`)
+}
+
+function newestBase(repo, signal, log, ms) {
+  const limited = AbortSignal.any([signal, AbortSignal.timeout(ms)])
+  const ended = new Promise((_, no) => { limited.addEventListener('abort', () => no(limited.reason), { once: true }) })
+  return Promise.race([ended, alone(repo.path, () => {
+    limited.throwIfAborted()
+    return fetchBase(repo, limited, log)
+  })])
 }
 
 async function startingPoint(repo, from, signal, log) {
@@ -254,15 +267,15 @@ function changedBy(command, files) {
   return files.map(({ path }) => path).filter(path => command.includes(path) || (scripts && basename(path) === 'package.json'))
 }
 
-const fits = note => note.length <= MAX_NOTE
+const isShort = note => note.length <= MAX_NOTE
 export function shortened(note, secrets) {
   const hidden = redact(note, secrets)
-  return fits(hidden) ? hidden : `${hidden.slice(0, MAX_NOTE - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
+  return isShort(hidden) ? hidden : `${firstPart(hidden, MAX_NOTE - 1)}…`
 }
 
 function onlineNote(repo, command) {
   const note = `This check needs the internet, and checks run without it. To allow it, run on that computer: ${allowOnline(repo, command)}`
-  return fits(note) ? note : `This check needs the internet, and checks run without it. To allow it, add ${repo.key} again on that computer, with --online-check in front of this check. To see the checks it has now, run there: ${ANYWHERE} repo list`
+  return isShort(note) ? note : `This check needs the internet, and checks run without it. To allow it, add ${repo.key} again on that computer, with --online-check in front of this check. To see the checks it has now, run there: ${ANYWHERE} repo list`
 }
 
 const reportOf = text => splitReport(text).report
@@ -351,7 +364,7 @@ const sandboxOf = ({ code, temp, ownHome, reads }, { home, repo }, online) => ({
 
 export const notSaved = code => `Its log could not be saved on the computer (${code}).`
 
-const shownEnd = text => text.length <= MAX_SHOWN ? text : `…${text.slice(-MAX_SHOWN).replace(/^[^\n]*\n/, '\n').replace(/^[\uDC00-\uDFFF]/, '')}`
+const shownEnd = text => text.length <= MAX_SHOWN ? text : `…${lastPart(text, MAX_SHOWN).replace(/^[^\n]*\n/, '\n')}`
 
 const endOf = log => shownEnd(readFileSync(log, 'utf8').trim()) || 'It printed nothing.'
 
@@ -424,7 +437,7 @@ export async function packagesFor(job, base, place, kept, context) {
   return kept
 }
 
-function openedTools({ key, tools = [] }, log) {
+export function openedTools({ key, tools = [] }, log) {
   for (const folder of tools) if (real(folder) && !mayOpen(folder)) log(`left ${folder} closed to ${key}: it holds, or is inside, Legan's own folder or your saved sign-ins. Add the repository again with another --tools folder.`)
   return toolFolders(tools)
 }
@@ -458,7 +471,7 @@ export async function build(job, context) {
 
     onDone()
     saved = await step(context, 'save', 'Saving the changes', () => commit(repo, job, place, { base, start }, wanted))
-    if (!saved) throw new WorkError('no_changes', `${AGENTS[agent].name} finished without changing a file.${report ? ` It said: ${redact(report, secrets).slice(0, 1000)}` : ''}`, cost)
+    if (!saved) throw new WorkError('no_changes', `${AGENTS[agent].name} finished without changing a file.${report ? ` It said: ${firstPart(redact(report, secrets), 1000)}` : ''}`, cost)
     log(`saved ${job.key}, attempt ${job.attempt}, as ${saved.branch} (${saved.head.slice(0, 10)})`)
     const { action, order, key, attempt, repository } = job
     const built = { job: { action, order, key, attempt, repository }, base, ...saved, text: report, ...(said && { said }), ...cost }
@@ -655,7 +668,7 @@ function joined(ran, place, secrets) {
   const file = join(place.dir, 'out/without-the-change.log')
   const texts = ran.map(({ command, status, exitCode, log }) => {
     const text = log ? readFileSync(log, 'utf8') : '[Its log could not be saved on the computer]'
-    return `$ ${redact(command, secrets)}\n${text.length > MAX_LOG ? `[The start is left out]\n${text.slice(-MAX_LOG)}` : text}\n[${status === 'passed' ? 'Passed' : status === 'failed' ? `Failed with code ${exitCode}` : 'Did not finish'}]\n`
+    return `$ ${redact(command, secrets)}\n${text.length > MAX_LOG ? `[The start is left out]\n${lastPart(text, MAX_LOG)}` : text}\n[${status === 'passed' ? 'Passed' : status === 'failed' ? `Failed with code ${exitCode}` : 'Did not finish'}]\n`
   })
   writeFileSync(file, texts.join('\n'), { mode: 0o600 })
   return file
@@ -701,6 +714,21 @@ async function placed(said, files, { mine }, { head }, { signal, log }) {
   }
 }
 
+async function comparedWithBase(head, { dir }, { repo, signal, secrets, log, compareFetchMs = COMPARE_FETCH_MS }) {
+  const branch = redact(repo.defaultBranch, secrets)
+  let commit
+  try {
+    commit = await newestBase(repo, signal, log, compareFetchMs)
+  } catch {
+    signal.throwIfAborted()
+    log("couldn't compare with the default branch: not_fetched")
+    return { branch, answer: 'unknown', why: 'not_fetched' }
+  }
+  const [{ fits, files, more, unknown }] = await trialMerges(repo.path, { result: head, against: [{ name: branch, commit }], signal, temp: dir, limits: { all: COMPARE_MS }, hide: name => redact(name, secrets) })
+  if (unknown) log(`couldn't compare with the default branch: ${unknown}`)
+  return { branch, commit, ...(unknown ? { answer: 'unknown', why: unknown } : fits ? { answer: 'yes' } : { answer: 'no', files, ...(more && { more }) }) }
+}
+
 async function checked({ job: _job, text, said, costUsd, tokens, restarts = 0, ...saved }, place, packages, context) {
   const { repo, blocked, send, secrets = [] } = context
   const skipped = whyNoChecks(blocked, restarts)
@@ -708,8 +736,9 @@ async function checked({ job: _job, text, said, costUsd, tokens, restarts = 0, .
   const { files, patch, patchTruncated, redacted } = await evidenceOf(place, saved.base, saved.head, secrets)
   doubt(checks, files)
   const { touched, without } = await factsOf(files, checks, saved, place, packages, { ...context, restarts })
+  const fits = await step(context, 'fits', 'Comparing with the default branch', () => comparedWithBase(saved.head, place, { ...context, secrets }), ({ answer }) => answer !== 'unknown')
   const changed = repo.install ? packageLists(files).slice(0, MAX_PACKAGE_LISTS) : []
-  const evidence = { repository: repo.key, ...saved, files, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, checks: await withLogs(checks, secrets, send), touched, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }) }
+  const evidence = { repository: repo.key, ...saved, files, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, checks: await withLogs(checks, secrets, send), touched, fits, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }) }
   const list = said && await placed(said, files, place, saved, context)
   return { type: 'done', text, files: [], evidence, ...list, ...spentOf({ costUsd, tokens }) }
 }

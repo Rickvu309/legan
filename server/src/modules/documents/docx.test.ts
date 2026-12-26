@@ -304,6 +304,12 @@ test('links and bold text inside a table cell reach the Word file, and a link ne
   assert.deepEqual(edited.links, [undefined, 'https://nguon.vn/1', undefined, 'https://nguon.vn/3'])
 })
 
+test('a document that names the mark of a table in its text keeps that text and its tables', async () => {
+  const mark = '<legan:rows n="0"/>'
+  const { xml } = await exported('Bảng', [{ id: 'p', type: 'p', text: mark }, { id: 't', type: 'table', rows: [['Kho'], [mark]] }])
+  assert.deepEqual(paragraphs(xml).map(textOf).filter(Boolean), ['Bảng', ...Array.from([mark, 'Kho', mark], text => text.replace(/[<>"]/g, sign => ({ '<': '&lt;', '>': '&gt;', '"': '&quot;' })[sign] ?? ''))])
+})
+
 const regionRow = (label: string) => [label, '36', '186,9', '25,5%', '2,6%', '4.786', '37', '14,4%', '47%']
 
 const monthRows = (n: number) => [['Tháng', 'Số'], ...Array.from({ length: n }, (_, i) => [`T${i}`, String(i)])]
@@ -397,6 +403,29 @@ test('a công văn puts V/v before its subject once, and prints no label for cop
     assert.doesNotMatch(text, /Nơi nhận/)
   }
   assert.match(await letter('Gia hạn', 'Lưu: VT.'), /Nơi nhận:- Lưu: VT\./)
+})
+
+const congVanHead = async (fields: Record<string, string>) => {
+  const { xml } = await templated('Đề xuất', [{ id: 'p', type: 'p', text: 'Nội dung.' }], { layout: 'cong-van', format: pageFormat(CONG_VAN_FORMAT), guidelines: [], fields })
+  return (/<w:tbl>[\s\S]*?<\/w:tbl>/.exec(xml)?.[0] ?? '').match(/<w:p>[\s\S]*?<\/w:p>/g) ?? []
+}
+
+test('a công văn joins place and date with a comma only when it has both, draws no line under a missing organisation, and keeps the height of its head', async () => {
+  const org = 'Công ty Kestrel'
+  for (const [place, date, printed] of [
+    ['Cần Thơ', '04/01/2027', 'Cần Thơ, ngày 04 tháng 01 năm 2027'], ['Cần Thơ', '', 'Cần Thơ'], ['', '04/01/2027', 'ngày 04 tháng 01 năm 2027'], ['', '', ''], [' ', ' ', ''],
+  ] as const) {
+    const head = await congVanHead({ org, place, date })
+    assert.equal(head.length, 8)
+    const last = head.at(-1) ?? ''
+    assert.equal(allText(last), printed)
+    if (!printed) assert.match(last, /<w:pPr>[\s\S]*<w:rPr>[\s\S]*<w:sz w:val="26"\/>[\s\S]*<\/w:pPr>/)
+  }
+  for (const [fields, lines] of [[{ org }, 2], [{ parentOrg: org }, 2], [{}, 1], [{ org: ' ' }, 1]] as const) {
+    const left = await congVanHead(fields)
+    assert.equal(left.length, 'parentOrg' in fields ? 9 : 8)
+    assert.equal(left.filter(p => p.includes('<w:pBdr>')).length, lines, JSON.stringify(fields))
+  }
 })
 
 test('a template with a broken page format falls back to a plain A4 page, and a custom layout prints the title above the body', async () => {

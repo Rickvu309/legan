@@ -439,7 +439,7 @@ test('a save that meets an open file is tried again, and one that never gets thr
 
 test('a day that another process is saving at the same moment is left alone', async t => {
   const { home, usage, open, lines } = folder(t)
-  for (const theirs of ['', `.${process.ppid}`]) mkdirSync(join(usage, 'days', `2026-12-24.json${theirs}.tmp`), { recursive: true })
+  for (const theirs of ['', `.${2 ** 22 + 1}`]) mkdirSync(join(usage, 'days', `2026-12-24.json${theirs}.tmp`), { recursive: true })
   const store = await open()
   store.add(record())
   await store.close()

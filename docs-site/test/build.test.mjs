@@ -47,6 +47,13 @@ test('the build renders every page as a full document', async () => {
   assert.equal(addresses[0], 'legan.appSign-in, and a page to choose a product.')
   const { commit, dirty, ...rest } = JSON.parse(readFileSync(join(dist, 'version.json'), 'utf8'))
   assert.deepEqual([commit, typeof dirty, rest], [execFileSync('git', ['rev-parse', 'HEAD'], { cwd: import.meta.dirname, encoding: 'utf8' }).trim(), 'boolean', {}])
+  for (const page of tree.pages) {
+    const levels = [...readFileSync(join(dist, page.url, 'index.html'), 'utf8').matchAll(/<h([1-6])\b/g)].map(([, level]) => Number(level))
+    assert.ok(levels.every((level, i) => level <= (levels[i - 1] ?? 0) + 1), `${page.url} skips a heading level: ${levels}`)
+  }
+  const script = readFileSync(join(dist, home.match(/src="(\/assets\/docs\.[^"]+\.js)"/)[1]), 'utf8')
+  assert.ok(script.includes('scrollMarginTop'), 'the page script marks the section with the design system’s function')
+  assert.doesNotMatch(script, /\bimport\s*["{*\w]|react\.dev|createElement\(["']/, 'the page script starts without React')
   const styles = readdirSync(join(dist, 'assets')).filter(name => name.endsWith('.css')).map(name => readFileSync(join(dist, 'assets', name), 'utf8')).join('')
   for (const part of ['.badge.sm', '.docs-body a:is(:not([class]),.mdx-link-external)']) assert.ok(styles.includes(part), `no style for ${part}`)
   const site = tree.pages.map(page => readFileSync(join(dist, page.url, 'index.html'), 'utf8')).join('\n')
@@ -69,6 +76,7 @@ test('the kitchen sink renders every content kit part', () => {
   for (const tone of ['neutral', 'accent', 'pending', 'error']) assert.ok(html.includes(`callout tone-${tone}`), tone)
   assert.equal(html.match(/<li class="step mdx-step">/g)?.length, 3)
   assert.equal(html.match(/<a class="cards-item[^"]* mdx-card"/g)?.length, 4)
+  assert.equal(html.match(/<span class="cards-title"><span>[^<]+<\/span><span class="ico cards-arrow"/g)?.length, 4, 'the arrow is the card’s own')
   assert.ok(html.includes('mdx-card" href="https://docs.anthropic.com/en/docs/claude-code" target="_blank" rel="noreferrer">'))
   assert.equal(html.match(/role="tablist"/g)?.length, 2)
   assert.equal(html.match(/role="tabpanel"/g)?.length, 6)

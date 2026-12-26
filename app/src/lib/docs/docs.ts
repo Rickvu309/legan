@@ -7,6 +7,7 @@ export const DOCS = {
   email: '/channels/email',
   telegram: '/channels/telegram',
   templates: '/product/templates',
+  splitDocument: '/product/documents-and-decks#split-a-document-that-is-too-large',
 } as const
 
 export type DocsPage = keyof typeof DOCS

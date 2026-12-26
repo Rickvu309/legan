@@ -3,13 +3,16 @@ import days from './days.json' with { type: 'json' }
 import type { Db, Tx } from './db.ts'
 import type { Log } from './log.ts'
 
-export type OutboxMessage<T = unknown> = { topic: string; key: string; payload: T; attempt: number }
+export type OutboxMessage<T = unknown> = { topic: string; key: string; payload: T; attempt: number; waits: number }
+type OrderedBy = { accountId: string; address?: never; order?: never } | { address: string; accountId?: never; order?: never } | { order: 'none'; accountId?: never; address?: never }
+type OutboxPayload = OrderedBy & Record<string, unknown>
 export type OutboxHandler<T = unknown> = (message: OutboxMessage<T>) => Promise<void>
 
 export type Outbox = {
-  add(tx: Tx, topic: string, key: string, payload: unknown): Promise<void>
+  add(tx: Tx, topic: string, key: string, payload: OutboxPayload): Promise<void>
   on<T>(topic: string, handler: OutboxHandler<T>): void
   waiting<T>(topics: readonly string[]): Promise<T[]>
+  tries(topic: string, key: string): Promise<{ failures: number; waits: number } | null>
   forget(topic: string, before: Date): Promise<number>
   drain(): Promise<number>
   start(): void
@@ -21,8 +24,21 @@ export type OutboxOptions = { db: Db; clock: Clock; log: Log; leaseMs?: number; 
 const HOUR = 60 * 60_000
 const DAY = 24 * HOUR
 const CLEAR_BATCH = 500
+const PLACES = 4
+const LOOK_AHEAD = 1000
+const LOOK_AHEAD_PER_GROUP = 100
+const SEARCH_AGAIN_MS = 1000
+const RENEWALS_PER_LEASE = 3
+const LONG_IN_HAND_MS = 5 * 60_000
+const LEAST_NOT_DUE_MS = 1000
 
-type Claimed = { id: string; topic: string; key: string; payload: unknown; attempts: number }
+const GROUP = "coalesce(payload->>'accountId', payload->>'address', id::text)"
+const IN_HAND = 'delivered_at is null and attempts > 0 and last_error is null'
+
+type Due = { id: string; group: string }
+type Claimed = { id: string; topic: string; key: string; payload: unknown; attempts: number; claims: number; waits: number }
+
+const claimOf = (row: Claimed) => [row.id, row.attempts, row.claims]
 
 const named = (key: string): string => (/^[\w.:-]+$/.test(key) ? key : '[hidden]')
 
@@ -31,47 +47,191 @@ function toldToWait(error: unknown): number | null {
   return typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms : null
 }
 
+function notDueFor(error: unknown): number | null {
+  const ms = error instanceof Error && 'notDueMs' in error ? error.notDueMs : null
+  return typeof ms === 'number' && Number.isFinite(ms) ? Math.max(ms, LEAST_NOT_DUE_MS) : null
+}
+
 export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000 }: OutboxOptions): Outbox {
   const handlers = new Map<string, OutboxHandler>()
+  const inHand = new Map<string, Promise<void>>()
   let running: Promise<number> | null = null
+  let wake: (() => void) | null = null
   let again = false
   let started = false
+  let stopping = false
   let timer: NodeJS.Timeout | undefined
   let clearedAt = -Infinity
 
+  const isOpen = () => !stopping
+  const isAsked = () => again
+
   const at = (ms: number) => new Date(clock.now().getTime() + ms)
+
+  const mine = 'id = $1 and attempts = $2 and claims = $3 and delivered_at is null'
+
+  function keep(row: Claimed): () => Promise<void> {
+    const since = clock.now().getTime()
+    let isLong = false
+    let renewing: Promise<void> = Promise.resolve()
+    const renew = async () => {
+      try {
+        await db.query(`update platform_outbox set next_attempt_at = $4 where ${mine}`, [...claimOf(row), at(leaseMs)])
+      } catch (error) {
+        log.warn('outbox.renew_failed', { topic: row.topic, outboxId: row.id, error })
+      }
+    }
+    const renewal = setInterval(() => {
+      const heldMs = clock.now().getTime() - since
+      if (!isLong && heldMs >= LONG_IN_HAND_MS) {
+        isLong = true
+        log.warn('outbox.long_in_hand', { topic: row.topic, outboxId: row.id, heldMs })
+      }
+      renewing = renewing.then(renew)
+    }, leaseMs / RENEWALS_PER_LEASE)
+    renewal.unref()
+    return () => {
+      clearInterval(renewal)
+      return renewing
+    }
+  }
+
+  async function deliver(row: Claimed, handler: OutboxHandler): Promise<boolean> {
+    const letGo = keep(row)
+    let failed: { error: unknown } | null = null
+    try {
+      await handler({ topic: row.topic, key: row.key, payload: row.payload, attempt: row.attempts, waits: row.waits })
+    } catch (error) {
+      failed = { error }
+    }
+    await letGo()
+    if (!failed) {
+      const { rowCount } = await db.query(`update platform_outbox set delivered_at = $4, last_error = null where ${mine}`, [...claimOf(row), clock.now()])
+      return rowCount === 1
+    }
+    const { error } = failed
+    const message = error instanceof Error ? error.message : String(error)
+    const notDueMs = notDueFor(error)
+    if (notDueMs !== null) {
+      await db.query(`update platform_outbox set attempts = attempts - 1, next_attempt_at = $4, last_error = $5 where ${mine}`, [...claimOf(row), at(notDueMs), message])
+      return false
+    }
+    const waitMs = toldToWait(error)
+    const retryMs = waitMs ?? Math.min(1000 * 2 ** row.attempts, 10 * 60_000)
+    await db.query(`update platform_outbox set attempts = attempts - $6, waits = waits + $6, next_attempt_at = $4, last_error = $5 where ${mine}`, [...claimOf(row), at(retryMs), message, waitMs === null ? 0 : 1])
+    log.warn('outbox.handler_failed', { topic: row.topic, outboxId: row.id, outboxKey: named(row.key), attempt: row.attempts, waits: row.waits, isWait: waitMs !== null, retryMs, error })
+    return false
+  }
+
+  async function look(topics: string[]): Promise<Due[]> {
+    const { rows } = await db.query<Due>(
+      `select id, "group" from (
+         select id, ${GROUP} as "group", row_number() over (partition by ${GROUP} order by id) as place from platform_outbox
+         where delivered_at is null and next_attempt_at <= $1 and topic = any($2)) due
+       where place <= $3 and "group" not in (select ${GROUP} from platform_outbox where ${IN_HAND} and next_attempt_at > $1)
+       order by place, id limit $4`,
+      [clock.now(), topics, LOOK_AHEAD_PER_GROUP, LOOK_AHEAD],
+    )
+    return rows
+  }
+
+  function claim({ id, group }: Due): Promise<Claimed | undefined> {
+    return db.tx(async tx => {
+      await tx.query("select pg_advisory_xact_lock(hashtextextended('outbox:' || $1, 0))", [group])
+      const { rows } = await tx.query<Claimed>(
+        `update platform_outbox set attempts = attempts + 1, claims = claims + 1, next_attempt_at = $3, last_error = null
+         where id = $1 and delivered_at is null and next_attempt_at <= $2
+           and not exists (select 1 from platform_outbox where ${IN_HAND} and next_attempt_at > $2 and ${GROUP} = $4)
+         returning id, topic, key, payload, attempts, claims, waits`,
+        [id, clock.now(), at(leaseMs), group],
+      )
+      return rows[0]
+    })
+  }
 
   async function deliverDue(): Promise<number> {
     const topics = [...handlers.keys()]
-    if (!topics.length) return 0
+    let failed: { error: unknown } | null = null
     let delivered = 0
-    for (;;) {
-      const { rows } = await db.query<Claimed>(
-        `update platform_outbox set attempts = attempts + 1, next_attempt_at = $2
-         where id in (
-           select id from platform_outbox
-           where delivered_at is null and next_attempt_at <= $1 and topic = any($3)
-           order by id limit 20 for update skip locked)
-         returning id, topic, key, payload, attempts`,
-        [clock.now(), at(leaseMs), topics],
-      )
-      if (!rows.length) return delivered
-      rows.sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : BigInt(a.id) > BigInt(b.id) ? 1 : 0))
-      for (const row of rows) {
-        const handler = handlers.get(row.topic)
-        if (!handler) continue
-        try {
-          await handler({ topic: row.topic, key: row.key, payload: row.payload, attempt: row.attempts })
-          await db.query('update platform_outbox set delivered_at = $2, last_error = null where id = $1', [row.id, clock.now()])
-          delivered++
-        } catch (error) {
-          const retryMs = toldToWait(error) ?? Math.min(1000 * 2 ** row.attempts, 10 * 60_000)
-          const message = error instanceof Error ? error.message : String(error)
-          await db.query('update platform_outbox set next_attempt_at = $2, last_error = $3 where id = $1', [row.id, at(retryMs), message])
-          log.warn('outbox.handler_failed', { topic: row.topic, outboxId: row.id, outboxKey: named(row.key), attempt: row.attempts, retryMs, error })
-        }
+    let due: Array<Due & { seenAt: number }> = []
+    const turns = new Map<string, number>()
+    let turn = 0
+    let lookedAt = -Infinity
+    let isSearched = false
+    let isWoken = false
+    let woken = Promise.withResolvers<void>()
+
+    again = false
+    wake = () => {
+      isWoken = true
+      woken.resolve()
+    }
+
+    const fail = (error: unknown, others: number) => {
+      failed ??= { error }
+      if (others) log.warn('outbox.step_failed', { inHand: others, error })
+    }
+
+    const take = (row: Claimed, group: string) => {
+      const handler = handlers.get(row.topic)
+      const work = (handler ? deliver(row, handler) : Promise.resolve(false))
+        .then(isDelivered => void (delivered += Number(isDelivered)), (error: unknown) => fail(error, inHand.size - 1))
+        .finally(() => {
+          inHand.delete(group)
+          if (!due.some(one => one.group === group)) isSearched = false
+          wake?.()
+        })
+      inHand.set(group, work)
+      turns.set(group, ++turn)
+    }
+
+    const turnOf = ({ group }: Due) => turns.get(group) ?? 0
+    const free = () => due.reduce<Due | undefined>((next, one) => (inHand.has(one.group) || (next && turnOf(next) <= turnOf(one)) ? next : one), undefined)
+
+    async function search(): Promise<void> {
+      const held = new Set(inHand.keys())
+      const seenAt = clock.now().getTime()
+      again = false
+      isSearched = true
+      lookedAt = seenAt
+      const found = await look(topics)
+      const groups = new Set(found.map(({ group }) => group))
+      due = [...due.filter(({ group }) => held.has(group) && !groups.has(group)), ...found.map(one => ({ ...one, seenAt }))]
+      const listed = new Set(due.map(({ group }) => group))
+      for (const group of turns.keys()) if (!listed.has(group) && !inHand.has(group)) turns.delete(group)
+      for (const group of listed) if (!turns.has(group)) turns.set(group, ++turn)
+    }
+
+    async function fill(): Promise<void> {
+      while (inHand.size < PLACES && isOpen()) {
+        const now = clock.now().getTime()
+        const fresh = due.filter(({ seenAt }) => now - seenAt < leaseMs / 2)
+        if (fresh.length < due.length) isSearched = false
+        due = fresh
+        if (again ? !free() || now - lookedAt >= SEARCH_AGAIN_MS : !free() && !isSearched) await search()
+        const next = free()
+        if (!next) return
+        const { id, group } = next
+        const row = await claim(next)
+        due = due.filter(one => (row ? one.id !== id : one.group !== group))
+        if (row) take(row, group)
+        else isSearched = false
       }
     }
+
+    while (topics.length) {
+      isWoken = false
+      woken = Promise.withResolvers<void>()
+      await fill().catch((error: unknown) => {
+        isSearched = false
+        fail(error, inHand.size)
+      })
+      if (isWoken) continue
+      if (!inHand.size) break
+      await woken.promise
+    }
+    if (failed) throw (failed as { error: unknown }).error
+    return delivered
   }
 
   async function clearDelivered(): Promise<void> {
@@ -90,21 +250,21 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
 
   async function loop(): Promise<number> {
     let total = 0
-    do {
-      again = false
-      total += await deliverDue()
-    } while (again)
-    await clearDelivered().catch((error: unknown) => log.warn('outbox.clear_failed', { error }))
+    do total += await deliverDue()
+    while (isAsked() && isOpen())
+    if (isOpen()) await clearDelivered().catch((error: unknown) => log.warn('outbox.clear_failed', { error }))
     return total
   }
 
   function drain(): Promise<number> {
     if (running) {
       again = true
+      wake?.()
       return running
     }
     running = loop().finally(() => {
       running = null
+      if (isAsked()) kick()
     })
     return running
   }
@@ -118,7 +278,7 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
       await tx.query(
         `insert into platform_outbox (topic, key, payload, created_at, next_attempt_at)
          values ($1, $2, $3, $4, $4) on conflict (topic, key) do nothing`,
-        [topic, key, JSON.stringify(payload ?? null), clock.now()],
+        [topic, key, JSON.stringify(payload), clock.now()],
       )
       tx.afterCommit(kick)
     },
@@ -129,6 +289,10 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
     async waiting<T>(topics: readonly string[]) {
       const { rows } = await db.query<{ payload: T }>('select payload from platform_outbox where delivered_at is null and topic = any($1)', [topics])
       return rows.map(row => row.payload)
+    },
+    async tries(topic, key) {
+      const { rows } = await db.query<{ failures: number; waits: number }>('select attempts as failures, waits from platform_outbox where topic = $1 and key = $2 and delivered_at is null', [topic, key])
+      return rows[0] ?? null
     },
     async forget(topic, before) {
       const { rowCount } = await db.query('delete from platform_outbox where topic = $1 and delivered_at < $2', [topic, before])
@@ -145,7 +309,9 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
     async stop() {
       started = false
       clearInterval(timer)
+      stopping = true
       await running?.catch(() => 0)
+      stopping = false
     },
   }
 }

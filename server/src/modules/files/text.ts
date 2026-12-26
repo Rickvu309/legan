@@ -6,9 +6,6 @@ export type TextLine = { text: string; page?: number; slide?: number; sheet?: st
 export type Extracted = { status: TextStatus; lines: TextLine[]; truncated: boolean; reason?: string }
 
 export const READER_HEAP_MB = 512
-export const REPLY_FD = 3
-export const REQUEST_HEAD_BYTES = 12
-export const REPLY_HEAD_BYTES = 8
 export const TEXT_LIMITS = { chars: 2_000_000, lines: 100_000 }
 export const HELD_CHARS: number = 2 * TEXT_LIMITS.chars
 export type Cut = { cut: string | null }
