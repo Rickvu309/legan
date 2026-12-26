@@ -1,11 +1,12 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent } from 'react'
-import { Badge, Button, DesignSystemProvider, Icon, Inline, Kbd, LeganLogo, SettingsCard, SettingsRow, Spinner, Stack, Text, useHotkey } from '../design-system/signin.ts'
+import { Badge, Button, DesignSystemProvider, Icon, Inline, Kbd, LeganLogo, Popover, Spinner, Stack, Text, useHotkey, usePopover } from '../design-system/signin.ts'
 import { docsUrl } from '../lib/docs/docs.ts'
 import { readPlaces } from '../lib/places/places.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
-import { APPS, factorySettings, type AppLink } from './apps.ts'
+import { CHOICES, factorySettings, type AppLink } from './apps.ts'
 import { keepLastApp, readLastApp } from './lastApp.ts'
 import { straightTo } from './straightTo.ts'
+import { ProductArt } from './ProductArt.tsx'
 import './choose.css'
 
 type Leave = ReturnType<typeof createAuthApi>['leaving']
@@ -15,8 +16,8 @@ type Known = ComponentProps<typeof LeavingDialog>['known']
 type SignOut = Pick<ReturnType<typeof createAuthApi>, 'signOut' | 'behind'>
 type Answer = Awaited<ReturnType<ReturnType<typeof createAuthApi>['session']>>
 type Workspace = { slug: string; name: string }
-type Session = { account: { id: string }; workspace: Workspace | null }
-type Ready = { account: string; workspace: Workspace; last: string | null }
+type Session = { account: { id: string; email?: string }; workspace: Workspace | null }
+type Ready = { account: string; email: string | undefined; workspace: Workspace; last: string | null }
 type Access = { enabled: boolean; mayEnable: boolean; mayBuild: boolean }
 
 export type ChooseEnv = SignOut & {
@@ -91,7 +92,7 @@ function useChoose(env: ChooseEnv, apps: readonly AppLink[]) {
         if (target && target !== '/' + workspace.slug) return env.leave(target)
       }
       if (workspace.slug !== env.slug()) env.show(path(workspace.slug))
-      setReady({ account, workspace, last })
+      setReady({ account, email: session.account.email, workspace, last })
     }
     void open().catch(() => { if (live) setFailed(true) })
     return () => {
@@ -142,7 +143,7 @@ const focusIfFree = (element: HTMLElement | null | undefined) => {
   if (document.activeElement === document.body) element?.focus()
 }
 
-export function Choose({ env = browser, apps = APPS }: { env?: ChooseEnv; apps?: readonly AppLink[] }) {
+export function Choose({ env = browser, apps = CHOICES }: { env?: ChooseEnv; apps?: readonly AppLink[] }) {
   const { ready, factory, failed, tries, retry } = useChoose(env, apps)
   const { leaving, names, stuck, press, answer } = useLogOut(env, ready?.account)
   useHotkey('escape', env.back, { enabled: env.fromMenu() && !leaving })
@@ -150,11 +151,9 @@ export function Choose({ env = browser, apps = APPS }: { env?: ChooseEnv; apps?:
     <DesignSystemProvider>
       <main className="choose" data-chosen-from={ready?.workspace.slug}>
         <div className="choose-col">
-          <LeganLogo size={48} />
-          <Stack gap={2} className="choose-head" align="center">
-            <h1>Choose a product</h1>
-            {ready && <Text as="h2" size="md" weight="regular" tone="muted"><bdi>{ready.workspace.name}</bdi></Text>}
-          </Stack>
+          <h1 aria-label="Choose a product" className="choose-brand">
+            <LeganLogo size={44} color="currentColor" />Legan
+          </h1>
           <div className="choose-list">
             {ready ? <AppLinks ready={ready} apps={apps} factory={factory} /> : failed ? <Failed again={tries > 0} retry={retry} /> : (
               <Inline gap={2} role="status">
@@ -164,14 +163,36 @@ export function Choose({ env = browser, apps = APPS }: { env?: ChooseEnv; apps?:
             )}
           </div>
           {stuck && <Text as="p" role="alert" size="md" weight="regular">Logging out didn’t work. Try again.</Text>}
-          <Inline as="footer" gap={1}>
-            <Button kind="ghost" size="lg" href={docsUrl('home')}>Help</Button>
-            <Button kind="ghost" size="lg" onClick={() => void press()}>Log out</Button>
-          </Inline>
+          <Account ready={ready} onLogOut={() => void press()} />
         </div>
         {leaving && <Suspense><LeavingDialog leaving={leaving} {...(names && { known: names })} onStay={() => answer('stay')} onLose={() => answer('lose')} /></Suspense>}
       </main>
     </DesignSystemProvider>
+  )
+}
+
+function Account({ ready, onLogOut }: { ready: Ready | null; onLogOut: () => void }) {
+  const menu = usePopover()
+  const name = ready?.workspace.name ?? 'Account'
+  return (
+    <footer className="choose-footer">
+      <h2 aria-label={name}>
+        <Button ref={menu.ref} className="choose-account" kind="ghost" size="lg" onClick={menu.toggle}
+          aria-haspopup="dialog" aria-expanded={menu.open} aria-label={ready ? 'Account: ' + name : name}>
+          {ready && <span className="choose-avatar" aria-hidden="true">{Array.from(name)[0]?.toUpperCase()}</span>}
+          <bdi>{name}</bdi>
+          <Icon name="chevronRight" size={12} />
+        </Button>
+      </h2>
+      {menu.open && <Popover anchor={menu.anchor} align="center" onClose={menu.close} label="Account" className="choose-panel">
+        {ready && <Stack className="choose-identity" gap={1}>
+          <Text size="md" weight="medium" tone="heading"><bdi>{name}</bdi></Text>
+          {ready.email && <Text weight="regular" tone="muted"><bdi>{ready.email}</bdi></Text>}
+        </Stack>}
+        <Button kind="ghost" size="lg" href={docsUrl('home')}>Help</Button>
+        <Button kind="ghost" size="lg" onClick={() => { menu.close(); onLogOut() }}>Log out</Button>
+      </Popover>}
+    </footer>
   )
 }
 
@@ -210,37 +231,41 @@ function AppLinks({ ready, apps, factory }: { ready: Ready; apps: readonly AppLi
     const from = links.findIndex(link => link === document.activeElement)
     if (!step || from < 0) return
     event.preventDefault()
-    links[(from + step + links.length) % links.length]?.focus()
+    const vertical = event.key === 'ArrowDown' || event.key === 'ArrowUp'
+    const column = links.filter(link => link.offsetLeft === links[from]!.offsetLeft)
+    const group = vertical && column.length > 1 ? column : links
+    group[(group.indexOf(links[from]!) + step + group.length) % group.length]?.focus()
   }
 
-  const main = apps.filter(app => !app.minor)
-  const minor = apps.filter(app => app.minor)
-  const row = (app: AppLink, key: number) => {
-    if (app.id === 'factory' && !factory.enabled) return <FactoryOff key={app.id} icon={app.icon} workspace={name} href={factory.mayEnable ? factorySettings(slug) : null} />
-    const keep = () => keepLastApp(account, { app: app.id, slug })
-    return (
-      <SettingsRow key={app.id} compact={app.minor} href={app.href(slug)} data-app={app.id} aria-keyshortcuts={String(key)}
-        onClick={keep}
-        onAuxClick={event => { if (event.button === 1) keep() }}
-        icon={<Icon name={app.icon} size={app.minor ? 16 : 20} />}
-        label={<><Text size={app.minor ? 'sm' : 'lg'} weight="medium" tone="heading">{app.name}</Text>{app.minor && <Badge size="sm">{app.stage}</Badge>}</>}
-        description={<Text size={app.minor ? 'xs' : 'sm'} weight="regular" tone="muted">{app.id === 'factory' && !factory.mayBuild ? 'Building isn’t open for your account yet.' : app.text}</Text>}
-        control={<><Kbd aria-hidden="true">{String(key)}</Kbd><Icon name="chevronRight" size={14} /></>} />
-    )
-  }
   return (
     <nav ref={list} aria-label="Products" onKeyDown={onKeyDown}>
-      {main.length > 0 && <SettingsCard flush>{main.map((app, i) => row(app, i + 1))}</SettingsCard>}
-      {minor.length > 0 && <div className="choose-minor">{minor.map((app, i) => row(app, main.length + i + 1))}</div>}
+      {apps.map((app, index) => {
+        const off = app.id === 'factory' && !factory.enabled
+        const title = off ? 'Factory is off' : app.name
+        const description = off
+          ? factory.mayEnable ? 'Turn it on in workspace settings' : `Ask someone who manages ${name} to turn it on.`
+          : app.id === 'factory' && !factory.mayBuild ? 'Building isn’t open for your account yet.' : app.text
+        const body = (
+          <>
+            <ProductArt id={app.id} icon={app.icon} />
+            <span className="choose-copy">
+              <span className="choose-name">{title}{app.minor && <Badge size="sm">{app.stage}</Badge>}</span>
+              <span className="choose-description">{description}</span>
+            </span>
+          </>
+        )
+        if (off && !factory.mayEnable) return <div className="choose-option" key={app.id}>{body}</div>
+        const keep = () => { if (!off) keepLastApp(account, { app: app.id, slug }) }
+        return (
+          <a className="choose-option" key={app.id} href={off ? factorySettings(slug) : app.href(slug)}
+            data-app={off ? undefined : app.id} aria-keyshortcuts={off ? undefined : String(index + 1)}
+            onClick={keep} onAuxClick={event => { if (event.button === 1) keep() }}>
+            {body}
+            {!off && <Kbd aria-hidden="true">{String(index + 1)}</Kbd>}
+            <Icon name="arrowRight" size={16} />
+          </a>
+        )
+      })}
     </nav>
-  )
-}
-
-function FactoryOff({ icon, workspace, href }: { icon: string; workspace: string; href: string | null }) {
-  return (
-    <SettingsRow {...(href && { href, control: <Icon name="arrowRight" /> })}
-      icon={<Icon name={icon} size={20} />}
-      label={<Text size="lg" weight="medium" tone="heading">Factory is off</Text>}
-      description={<Text size="sm" weight="regular" tone={href ? 'accent' : 'muted'}>{href ? 'Turn it on in workspace settings' : `Ask someone who manages ${workspace} to turn it on.`}</Text>} />
   )
 }
