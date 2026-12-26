@@ -726,6 +726,37 @@ test('export returns DOCX and PPTX with an encoded Vietnamese file name, the pla
 
 const everyPart = async (bytes: Uint8Array) => (await Promise.all(Object.values((await JSZip.loadAsync(bytes)).files).map(f => f.async('string')))).join('\n')
 
+test('export reads linked titles once per collection and checks privacy even for deleted links', async t => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.sync(browser, [
+    { mutationId: 'i-1', collection: 'issues', id: 'SHUT-1', op: 'put', data: { title: 'Secret', importedPrivate: true, source: { kind: 'mail' } } },
+    { mutationId: 'i-2', collection: 'issues', id: 'GONE-1', op: 'put', data: { title: 'Former secret', importedPrivate: true } },
+    { mutationId: 'i-3', collection: 'issues', id: 'GONE-1', op: 'delete' },
+  ])
+  await s.newDocument(browser, 'SHUT-1', { title: 'Public memo', body: BODY })
+  await s.newDocument(browser, 'doc-1', { title: 'Index', body: [
+    { type: 'issue', id: 'a', ref: 'SHUT-1' },
+    { type: 'doc', id: 'b', ref: 'SHUT-1' },
+    { type: 'doc', id: 'c', ref: 'missing' },
+    { type: 'issue', id: 'd', ref: 'GONE-1' },
+    { type: 'doc', id: 'e', ref: 'SHUT-1' },
+  ] })
+  const reads = t.mock.method(s.records, 'list')
+  const file = await s.documents.exportFor(browser.accountId, 'doc-1')
+  assert.ok(file)
+  assert.deepEqual(reads.mock.calls.map(({ arguments: [, collection, options] }) => [collection, options?.ids]), [
+    ['issues', ['SHUT-1', 'GONE-1']],
+    ['documents', ['SHUT-1', 'missing']],
+  ])
+  const xml = await everyPart(file.bytes)
+  assert.match(xml, /A private issue in Legan[\s\S]*Public memo[\s\S]*missing[\s\S]*A private issue in Legan[\s\S]*Public memo/)
+  assert.doesNotMatch(xml, /SHUT-1|GONE-1|Secret/)
+  assert.equal(file.outside, false)
+  await s.sync(browser, [{ mutationId: 'i-4', collection: 'issues', id: 'SHUT-1', op: 'patch', data: { importedPrivate: false } }])
+  assert.equal((await s.documents.exportFor(browser.accountId, 'doc-1'))?.outside, true)
+})
+
 test('the file a person downloads names its project, and the file handed to a reply channel never does', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
