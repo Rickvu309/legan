@@ -14,6 +14,7 @@ const FILES: Record<string, { kind: ResultItem['kind']; said: string }> = {
   'report.md': { kind: 'document', said: 'the document' },
   'deck.json': { kind: 'deck', said: 'the deck' },
 }
+export const WORKING_FILES: ReadonlySet<string> = new Set([...Object.keys(FILES), 'template.json'])
 const RESULT_FILE = / (report\.md|deck\.json)$/
 const CHECKS_FILE = / checks\.json$/
 const TEMPLATE_FILE = / template\.json$/
