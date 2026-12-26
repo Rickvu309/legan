@@ -542,6 +542,36 @@ export const SomeRefusedLost: Story = {
   },
 }
 
+let loseIt = () => {}
+const lostLater = (call: 'press' | 'stopAll') => () => {
+  const all = factoryApi() as unknown as Record<typeof call, (...args: never[]) => Promise<unknown>>
+  const before = all[call]
+  const held = new Promise<void>(resolve => { loseIt = resolve })
+  all[call] = async (...args) => {
+    await before(...args)
+    await held
+    throw new ApiError({ code: 'network', message: '', status: 0 })
+  }
+  return () => { all[call] = before }
+}
+const closeThenLose = async (role: 'dialog' | 'alertdialog') => {
+  await userEvent.click(within(screen.getByRole(role)).getByRole('button', { name: /^(Cancel|Close)$/ }))
+  await waitFor(() => expect(screen.queryByRole(role)).toBeNull())
+  loseIt()
+  await waitFor(() => expect(screen.getByText('The list shows what happened')).toBeVisible())
+  await expect(screen.queryByText(/Nothing changed/)).toBeNull()
+}
+
+export const ClosedThenLost: Story = {
+  ...page(LIST, { setup: fill(READY), beforeEach: lostLater('press') }),
+  name: 'Closed before the answer is lost, the list shows what happened',
+  play: async context => {
+    await pressLost!(context)
+    await waitFor(() => expect(attemptsOf()).toEqual([1, 1, 1]))
+    await closeThenLose('dialog')
+  },
+}
+
 const never = (call: 'press' | 'stopAll') => () => {
   const all = factoryApi() as unknown as Record<typeof call, () => Promise<unknown>>
   const before = all[call]
@@ -604,6 +634,17 @@ export const StopNoAnswer: Story = {
   },
 }
 export const StopNoAnswerDark = dark(StopNoAnswer, 'Stop all without an answer yet, dark')
+
+export const StopClosedThenLost: Story = {
+  ...page(LIST, { setup: fill(BUSY), beforeEach: lostLater('stopAll') }),
+  name: 'Stop all closed before the answer is lost, the list shows what happened',
+  play: async context => {
+    const dialog = await askStop(context)
+    await userEvent.click(dialog.getByRole('button', { name: 'Stop all' }))
+    await waitFor(() => expect(orderOf('WO-5').line).toBeNull())
+    await closeThenLose('alertdialog')
+  },
+}
 
 export const NothingToStop: Story = {
   ...list(READY),
