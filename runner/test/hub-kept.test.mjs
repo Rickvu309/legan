@@ -1,0 +1,296 @@
+import './made-up-homes.mjs'
+import assert from 'node:assert/strict'
+import { execFileSync, fork } from 'node:child_process'
+import { once } from 'node:events'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
+import { rename } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { legan } from '../home.mjs'
+import { createUsage, readTotals, usedOf } from '../hub-usage.mjs'
+import { eventually, sleep } from './harness.mjs'
+import { ask, begin, bytesOf, standInProvider } from './hub-provider.mjs'
+
+const HUB = fileURLToPath(new URL('./hub-process.mjs', import.meta.url))
+const DAY = '2026-12-24'
+const NOON = `${DAY}T12:00:00`
+const LINUX = { skip: process.platform !== 'linux' && 'only Linux has a device that is always full' }
+const POSIX = { skip: process.platform === 'win32' }
+const PROMPT = JSON.stringify({ model: 'm-asked', stream: true, messages: [{ role: 'user', content: 'planted words '.repeat(40) }] })
+const event = ({ type, ...more }) => `event: ${type}\ndata: ${JSON.stringify({ type, ...more })}\n\n`
+const FIRST = event({ type: 'message_start', message: { model: 'm-answered', usage: { input_tokens: 12, output_tokens: 1 } } }) + event({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'One moment. ' } })
+const LAST = event({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 3 } }) + event({ type: 'message_stop' })
+const names = { caller: 'c1', account: 'a1', kind: null }
+const COUNTED = { ...names, model: 'm-answered', fresh: 12, cached: 0, written: 0, output: 3, requests: 1, notCounted: 0 }
+const NOT_COUNTED = { ...names, model: 'm-asked', fresh: 0, cached: 0, written: 0, output: 0, requests: 1, notCounted: 1 }
+
+async function world(t, options = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-hub-kept-'))
+  const home = legan(join(dir, 'home'))
+  const children = []
+  const lines = []
+  const open = []
+  const provider = await standInProvider(t, (_, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' }).write(FIRST)
+    open.push(() => res.end(LAST))
+  })
+  t.after(async () => {
+    for (const child of children) await kill(child)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  async function kill(child) {
+    if (child.exitCode !== null || child.signalCode) return
+    child.kill('SIGKILL')
+    await once(child, 'exit')
+  }
+
+  function start(more = {}) {
+    const child = fork(HUB, [JSON.stringify({ home: home.home, address: provider.address, at: NOON, ...options, ...more })])
+    children.push(child)
+    return new Promise(ok => child.on('message', ({ port, line }) => line ? lines.push(line) : ok({
+      port,
+      kill: () => kill(child),
+      close: () => { child.send('close'); return once(child, 'exit') },
+      async answering() {
+        const { req, answered } = begin(port, { headers: { 'anthropic-version': '2023-06-01' } })
+        req.end(PROMPT)
+        const res = await answered
+        await once(res, 'readable')
+        return { end: bytesOf(res).then(() => 'whole', () => 'cut') }
+      },
+    })))
+  }
+
+  const folder = join(home.home, 'hub', 'usage', 'records')
+  const file = (day = DAY) => join(folder, `${day}.jsonl`)
+  return {
+    home, provider, folder, file, lines, start,
+    end: () => open.shift()(),
+    rows: day => existsSync(file(day)) ? readFileSync(file(day), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [],
+    totals: async () => (await readTotals(home))?.days ?? {},
+    used: limit => usedOf(home, { guest: 'c1', limit }, { now: new Date(NOON) }),
+  }
+}
+
+const begun = rows => rows.filter(row => 'begun' in row)
+const written = w => eventually(() => begun(w.rows()).length)
+
+test('an answer that was running when the hub was killed is one request that isn’t counted, however often the hub is killed', async t => {
+  const w = await world(t)
+  const hub = await w.start()
+  const answer = await hub.answering()
+  await sleep(300)
+  await hub.kill()
+  assert.equal(await answer.end, 'cut')
+  for (let times = 0; times < 3; times++) {
+    await (await w.start()).kill()
+    assert.deepEqual(await w.totals(), { [DAY]: [NOT_COUNTED] })
+  }
+})
+
+test('a finished answer is on disk at once, before the totals are saved', async t => {
+  const w = await world(t, { usage: { saveMs: 60_000 } })
+  const hub = await w.start()
+  const answer = await hub.answering()
+  w.end()
+  assert.equal(await answer.end, 'whole')
+  await sleep(300)
+  await hub.kill()
+  await (await w.start()).kill()
+  assert.deepEqual(await w.totals(), { [DAY]: [COUNTED] })
+})
+
+test('an answer that ends keeps its count and one request, whether or not its beginning was written', async t => {
+  const w = await world(t)
+  const hub = await w.start()
+  const long = await hub.answering()
+  await written(w)
+  w.end()
+  await long.end
+  w.provider.answer = (_, res) => res.end(FIRST + LAST)
+  await ask(hub.port, { headers: { 'anthropic-version': '2023-06-01' }, body: PROMPT })
+  await hub.close()
+  const twice = { [DAY]: [{ ...COUNTED, fresh: 24, output: 6, requests: 2 }] }
+  assert.deepEqual(await w.totals(), twice)
+  await (await w.start()).kill()
+  assert.deepEqual(await w.totals(), twice)
+})
+
+test('for a person with a limit of tokens, an answer that was lost counts with an estimate, also in what they are shown', async t => {
+  const limit = { tokens: { max: 100, per: 'day' }, requests: null }
+  const w = await world(t, { limit })
+  const hub = await w.start()
+  const answer = await hub.answering()
+  await sleep(300)
+  assert.equal((await w.used(limit)).tokens, 0)
+  await hub.kill()
+  await answer.end
+  const next = await w.start()
+  const { tokens, reached } = await w.used(limit)
+  assert.ok(tokens > 100 && tokens < 200, `${tokens}`)
+  assert.equal(reached, true)
+  const refused = await ask(next.port, { headers: { 'anthropic-version': '2023-06-01' }, body: PROMPT })
+  assert.equal(refused.status, 429)
+  await next.kill()
+  await (await w.start()).kill()
+  assert.equal((await w.used(limit)).tokens, tokens)
+  assert.deepEqual(await w.totals(), { [DAY]: [NOT_COUNTED] })
+})
+
+test('the hub that takes over leaves the open answers of the one before it alone', async t => {
+  const w = await world(t, { usage: { againMs: 50 } })
+  const before = await w.start()
+  const answer = await before.answering()
+  await written(w)
+  const after = await w.start()
+  await sleep(400)
+  assert.deepEqual(await w.totals(), {})
+  w.end()
+  assert.equal(await answer.end, 'whole')
+  await before.close()
+  await sleep(200)
+  await after.close()
+  await (await w.start()).kill()
+  assert.deepEqual(await w.totals(), { [DAY]: [COUNTED] })
+})
+
+test('an answer of the hub before is counted as lost while the next one runs, once that hub has been killed', async t => {
+  const limit = { tokens: { max: 100, per: 'day' }, requests: null }
+  const w = await world(t, { limit, usage: { againMs: 50 } })
+  const before = await w.start()
+  const answer = await before.answering()
+  await written(w)
+  const [after] = await Promise.all([w.start(), w.start()])
+  await sleep(200)
+  assert.deepEqual(await w.totals(), {})
+  await before.kill()
+  await answer.end
+  await eventually(async () => (await w.totals())[DAY])
+  await sleep(300)
+  assert.equal((await ask(after.port, { headers: { 'anthropic-version': '2023-06-01' }, body: PROMPT })).status, 429)
+  assert.deepEqual(await w.totals(), { [DAY]: [NOT_COUNTED] })
+})
+
+test('an answer over midnight belongs to the day it began', async t => {
+  const w = await world(t, { at: `${DAY}T23:59:50` })
+  const hub = await w.start()
+  const answer = await hub.answering()
+  await sleep(300)
+  await hub.kill()
+  await answer.end
+  await (await w.start({ at: '2026-12-25T00:01:00' })).kill()
+  assert.deepEqual(await w.totals(), { [DAY]: [NOT_COUNTED] })
+})
+
+test('the line of an answer that began holds names and numbers only, and older runners skip it', async t => {
+  const w = await world(t, { limit: { tokens: { max: 1e9, per: 'day' }, requests: null } })
+  const hub = await w.start()
+  const answer = await hub.answering()
+  await written(w)
+  const [row, ...more] = w.rows()
+  assert.deepEqual(more, [])
+  assert.deepEqual(Object.keys(row).sort(), ['account', 'at', 'begun', 'by', 'caller', 'day', 'guess', 'kind', 'model'])
+  assert.deepEqual([row.caller, row.account, row.model, row.kind, row.day], ['c1', 'a1', 'm-asked', null, DAY])
+  assert.ok(Object.keys(row.by).every(key => ['pid', 'started', 'start'].includes(key)))
+  assert.notEqual(typeof row.counted, 'boolean')
+  assert.ok(!JSON.stringify(row).includes('planted'))
+  await hub.kill()
+  await answer.end
+})
+
+test('nothing counts twice when the hub is killed between two writes', async t => {
+  const w = await world(t)
+  const gone = fork(HUB, ['{"home":"","address":""}'], { stdio: 'ignore', execArgv: ['--check'] })
+  const { pid } = gone
+  await once(gone, 'exit')
+  const row = (begun, more) => ({ begun, at: new Date(NOON).toISOString(), day: DAY, ...names, model: 'm-asked', by: { pid, started: 1, start: null }, ...more })
+  const ended = (id, more) => ({ id, at: new Date(NOON).toISOString(), day: DAY, ...names, model: 'm-answered', fresh: 12, cached: 0, written: 0, output: 3, counted: true, result: 'done', ...more })
+  const lost = id => ended(id, { model: 'm-asked', fresh: 0, output: 0, counted: false, result: 'lost' })
+  const all = [row('one'), ended('one'), row('two'), lost('two'), row('three'), lost('three'), lost('three'), row('four'), lost('four'), ended('four'), row('five')]
+  mkdirSync(w.folder, { recursive: true })
+  appendFileSync(join(w.folder, '..', 'ledger.json'), '{"ledger":"made-up-ledger"}')
+  appendFileSync(w.file(), all.map(one => `${JSON.stringify(one)}\n`).join('') + JSON.stringify(row('torn')).slice(0, 60))
+  const expected = { [DAY]: [COUNTED, { ...NOT_COUNTED, requests: 4, notCounted: 4 }] }
+  for (let times = 0; times < 2; times++) {
+    await (await w.start()).kill()
+    assert.deepEqual(await w.totals(), expected)
+    assert.equal((await w.used({ tokens: { max: 100, per: 'day' } })).tokens, 15)
+  }
+})
+
+test('an answer that ends while the next hub starts keeps its count', async t => {
+  const w = await world(t)
+  const hub = await w.start()
+  const answer = await hub.answering()
+  await written(w)
+  const still = async () => {
+    w.end()
+    await answer.end
+    await hub.close()
+    return false
+  }
+  const next = createUsage({ home: w.home, log: line => w.lines.push(line), now: () => new Date(NOON), still })
+  await next.start()
+  await next.close()
+  assert.deepEqual(await w.totals(), { [DAY]: [COUNTED] })
+  assert.deepEqual(w.rows().filter(({ result }) => result === 'lost'), [])
+})
+
+test('a full disk stops the counting as before, and the answer still arrives whole', LINUX, async t => {
+  const limit = { tokens: { max: 1e9, per: 'day' }, requests: null }
+  const w = await world(t, { limit })
+  const hub = await w.start()
+  mkdirSync(w.folder, { recursive: true })
+  symlinkSync('/dev/full', w.file())
+  const answer = await hub.answering()
+  w.end()
+  assert.equal(await answer.end, 'whole')
+  await eventually(() => w.lines.some(line => line.includes('ENOSPC')))
+  assert.equal((await ask(hub.port, { headers: { 'anthropic-version': '2023-06-01' }, body: PROMPT })).status, 503)
+  assert.equal(await w.used(limit), null)
+  await hub.kill()
+  rmSync(w.file())
+  const next = await w.start()
+  assert.equal((await w.used(limit)).tokens, 0)
+  assert.equal(w.lines.filter(line => line.includes('ENOSPC')).length, 1)
+  await next.kill()
+})
+
+test('an answer doesn’t wait for a disk that hangs', POSIX, async t => {
+  const w = await world(t)
+  const hub = await w.start()
+  mkdirSync(w.folder, { recursive: true })
+  execFileSync('mkfifo', [w.file()])
+  for (let times = 0; times < 3; times++) {
+    const answer = await hub.answering()
+    w.end()
+    assert.equal(await answer.end, 'whole')
+  }
+  await hub.kill()
+})
+
+test('two hubs that save at the same moment both stay in the totals', async t => {
+  const w = await world(t)
+  let held = null
+  const move = async (from, to) => {
+    if (to.includes(DAY) && !held) await new Promise(ok => { held = ok })
+    await rename(from, to)
+  }
+  const slow = createUsage({ home: w.home, log: line => w.lines.push(line), now: () => new Date(NOON), saveMs: 5, move })
+  await slow.start()
+  const quick = await w.start()
+  slow.add({ start: new Date(NOON), caller: 'c2', account: 'a1', model: 'm', kind: null, fresh: 1, cached: 0, written: 0, output: 0, counted: true, result: 'done' })
+  await eventually(() => held)
+  const answer = await quick.answering()
+  w.end()
+  await answer.end
+  await quick.close()
+  assert.deepEqual((await w.totals())[DAY].map(({ caller }) => caller).sort(), ['c1', 'c2'])
+  held()
+  await slow.close()
+  assert.deepEqual((await w.totals())[DAY].map(({ caller }) => caller).sort(), ['c1', 'c2'])
+  assert.deepEqual(readdirSync(join(w.folder, '..', 'days')), [`${DAY}.json`])
+})
