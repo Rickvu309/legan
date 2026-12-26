@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { ChildProcess, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { devNull, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -127,6 +127,27 @@ test('Git data that builds can read is refused: of a linked worktree, linked obj
   for (const path of all) assert.equal((await add(path)).code, 0, path)
   likeSystem(t, system)
   for (const path of all) await refused([path], STORE)
+})
+
+test('a report looks up each Git store once and the next report notices a move into a tool folder', UNIX, async t => {
+  const { dir, home, folder, add } = place(t)
+  const tools = folder('tools')
+  const first = repository(dir, 'first')
+  const second = repository(dir, 'second')
+  for (const { folder: path } of [first, second]) assert.equal((await add(path, '--tools', tools)).code, 0)
+
+  const spawn = t.mock.method(ChildProcess.prototype, 'spawn')
+  const lookups = () => spawn.mock.calls.filter(({ arguments: [options] }) => options.args.includes('count-objects')).length
+  assert.deepEqual((await reportRepos(home)).map(repo => repo.problem), [undefined, undefined])
+  assert.equal(lookups(), 2)
+
+  const moved = join(tools, 'second')
+  renameSync(second.folder, moved)
+  symlinkSync(moved, second.folder)
+  const problems = Object.fromEntries((await reportRepos(home)).map(repo => [repo.key, repo.problem]))
+  assert.match(problems[first.key], /could read git\.example\.com\/acme\/second/)
+  assert.match(problems[second.key], FOLDER)
+  assert.equal(lookups(), 4)
 })
 
 test('a repository in a folder opened with --tools is refused, whichever of the two comes first', UNIX, async t => {
