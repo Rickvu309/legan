@@ -3,6 +3,7 @@ import { connect } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { MODEL } from './agents.mjs'
 import { createHubCheck } from './hub-callers.mjs'
+import { byCode, hubNamed, starting } from './hub-guest.mjs'
 import { hubUse } from './hub-join.mjs'
 import { OWN, askLife, askModel, formOf, forward, newServer, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
 import { LIMITS } from './hub.mjs'
@@ -10,6 +11,7 @@ import { plain } from './proxy-wire.mjs'
 import { splitAddress, withPort } from './tailscale.mjs'
 
 const AGAIN_MS = 250
+const TELL_MS = 5000
 const BEARER = /^Bearer +(\S+)$/i
 
 const opens = ({ host, port }, connectMs) => new Promise(ok => {
@@ -95,9 +97,23 @@ function labelIn(value, secrets) {
   }
 }
 
-function restOf(headers, secrets) {
+function untilOf(headers) {
   const at = new Date(headers['x-legan-until'])
-  const until = Number.isNaN(at.getTime()) ? null : at
+  return Number.isNaN(at.getTime()) ? null : at
+}
+
+const limitOf = (headers, hub) => {
+  const until = untilOf(headers)
+  return {
+    reason: 'plan_limit',
+    message: `You have used the tokens that the owner of ${hub} allows you${until ? `, until ${clock(until)}` : ''}. If you need more, ask them.`,
+    until: until?.toISOString() ?? null,
+    account: null,
+  }
+}
+
+function restOf(headers, secrets) {
+  const until = untilOf(headers)
   return {
     reason: 'plan_limit',
     message: `Every account on the hub that you may use rests${until ? ` until ${clock(until)}` : ''}.`,
@@ -106,40 +122,56 @@ function restOf(headers, secrets) {
   }
 }
 
-export async function openNear({ home, join, kind, session = false, network, limits, log = () => {} }) {
-  const { askMs, body: maxBody, connectMs, idleMs, lingerMs, lostMs, modelMs, signMs, silentMs } = { ...LIMITS, ...limits }
+export async function openNear({ home, join, kind, session = false, network, limits, onLimit = async () => {}, log = () => {} }) {
+  const { askMs, body: maxBody, connectMs, idleMs, lingerMs, lostMs, modelMs, signMs, silentMs, tellMs } = { tellMs: TELL_MS, ...LIMITS, ...limits }
   const isHub = createHubCheck(network, { silentMs })
   const use = hubUse(home)
-  const hubName = use.read()?.name ?? 'your other computer'
+  const of = use.read()
+  const hubName = of?.name ?? 'your other computer'
+  const hub = hubNamed({ name: byCode(of) ? of.name : hubName }, byCode(of))
+  const left = { reason: 'hub_left', message: `This computer no longer uses ${hub}.` }
   const key = `lgj_${randomBytes(32).toString('base64url')}`
   const keyBytes = Buffer.from(key)
   const { promise: ended, resolve: tell } = Promise.withResolvers()
   const facts = {
-    off: { reason: 'hub_off', message: `The hub on ${hubName} doesn’t answer.` },
-    refused: { reason: 'hub_refused', message: `The hub on ${hubName} turned this computer away.` },
-    left: { reason: 'hub_left', message: `This computer no longer uses the hub on ${hubName}.` },
-    noAccount: { reason: 'hub_no_account', message: `No account on the hub on ${hubName} answers this kind of request or this model.` },
-    accountRefused: { reason: 'hub_account_refused', message: `The provider refused the account that the hub on ${hubName} used.` },
+    off: { reason: 'hub_off', message: `${starting(hub)} doesn’t answer.` },
+    refused: byCode(of) ? left : { reason: 'hub_refused', message: `The hub on ${hubName} turned this computer away.` },
+    left,
+    noAccount: { reason: 'hub_no_account', message: `No account on ${hub} answers this kind of request or this model.` },
+    accountRefused: { reason: 'hub_account_refused', message: `The provider refused the account that ${hub} used.` },
   }
   let over = null
   let noted = null
   let closing = null
+  let passing = null
 
   const answerOf = (status, { message }) => ({ status, outcome: 'refused', message, headers: { 'x-should-retry': 'false' } })
 
-  function end(fact) {
-    over ??= fact
-    tell(over)
+  async function pass() {
+    const { promise: late, resolve } = Promise.withResolvers()
+    const timer = setTimeout(resolve, tellMs)
+    await Promise.race([late, (async () => onLimit())().catch(error => log(`hub: a reached limit was not passed on: ${plain(error.code ?? error.name)}`))])
+    clearTimeout(timer)
+  }
+
+  function end(fact, { first } = {}) {
+    if (!over) {
+      over = fact
+      passing = first?.()
+    }
+    if (passing) void passing.then(() => tell(over))
+    else tell(over)
     return answerOf(402, over)
   }
 
-  const pause = fact => (session && !over ? answerOf(503, fact) : end(fact))
+  const pause = (fact, then) => (session && !over ? answerOf(503, fact) : end(fact, then))
 
   function ofHub(answer) {
     if (!answer) return pause(facts.off)
     const { statusCode: status, headers } = answer
     if (status === 401) return end(facts.refused)
     if (status === 429 && headers[OWN] === 'all_rest') return pause(restOf(headers, home.secrets()))
+    if (status === 429 && headers[OWN] === 'person_limit') return pause(limitOf(headers, hub), { first: pass })
     if (status !== 403) {
       noted = null
       return null
@@ -191,7 +223,8 @@ export async function openNear({ home, join, kind, session = false, network, lim
     .some(given => given.length === keyBytes.length && timingSafeEqual(given, keyBytes))
 
   async function serve(req, res) {
-    const route = routeOf(req)
+    const known = routeOf(req)
+    const route = known?.form === 'chat' ? null : known
     const no = ({ status, message, headers = {} }) => {
       for (const [name, value] of Object.entries(headers)) res.setHeader(name, value)
       return refuse(res, route?.form ?? formOf(req.headers), status, message, lingerMs)
@@ -239,9 +272,12 @@ export async function openNear({ home, join, kind, session = false, network, lim
     close() {
       closing ??= new Promise(ok => {
         watch.stop()
-        server.close(() => ok())
+        server.close(async () => {
+          await passing
+          tell(noted)
+          ok()
+        })
         server.closeAllConnections()
-        tell(noted)
       })
       return closing
     },

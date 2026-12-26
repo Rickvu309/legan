@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import type { AiSource, Hub, WorkOrder } from '../../../../../shared/index.ts'
+import type { AiSource, WorkOrder } from '../../../../../shared/index.ts'
+import { hubPlaces } from '../../../lib/hubs/hubs.ts'
 import { remote } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
+import { useTimePassed } from '../../../lib/timePassed/useTimePassed.ts'
 import { actions } from '../../../shell/actions.ts'
 import { serverCalls } from '../api.ts'
 import { computersPath } from '../frame/paths.ts'
@@ -11,7 +13,7 @@ import { recordPath } from '../kit/kinds.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { createAsks } from './asks.ts'
 import { standIn } from './standIn.ts'
-import { hubAccounts, lastTarget, picked, readTarget, usualChoice, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
+import { endedPick, hubAccounts, lastTarget, picked, readTarget, usualChoice, type Choice, type Facts, type FixAction, type TargetState } from './target.ts'
 
 async function answerOf(repository: string | null, session: string | null) {
   const [answer, usual] = await Promise.all([serverCalls().targets(repository), serverCalls().usualTarget(repository, session)])
@@ -24,7 +26,6 @@ const asks = createAsks(about => {
 })
 
 const NO_ADDRESSES: AiSource[] = []
-const NO_HUBS: Hub[] = []
 
 type TargetFacts = Facts & { checking: boolean; retry: () => void }
 
@@ -32,7 +33,10 @@ export function useTargetFacts(repository: string | null, session: string | null
   const about = JSON.stringify([repository, session])
   const { computers, accounts: signIns } = useFleet()
   const addresses = useStore(s => s.aiSources) ?? NO_ADDRESSES
-  const hubs = useStore(s => s.hubs) ?? NO_HUBS
+  const held = useStore(s => s.hubs)
+  const uses = useStore(s => s.hubUses)
+  const now = useTimePassed(uses?.map(({ limited }) => limited?.until) ?? [])
+  const hubs = useMemo(() => hubPlaces(held, uses, computers, now), [held, uses, computers, now])
   const accounts = useMemo(() => hubs.length ? [...signIns, ...hubAccounts(hubs, computers)] : signIns, [hubs, signIns, computers])
   const setting = useStore(s => s.computer)
   const key = useMemo(() => JSON.stringify([computers, accounts, addresses, hubs, setting?.machine, setting?.agent, setting?.models, setting?.routes]), [computers, accounts, addresses, hubs, setting])
@@ -99,7 +103,9 @@ export function useTarget(order: Pick<WorkOrder, 'id' | 'key' | 'project' | 'rep
     const draft = views.get(order.id)?.draft
     setView(order.id, draft ? { draft, opened: null } : null)
   }, [order.id])
-  const wanted = view.draft ?? order.target
+  const asked = view.draft ?? order.target
+  const heard = useStore(s => !!s.hubUses)
+  const wanted = heard && endedPick(asked, facts.hubs ?? []) ? null : asked
   const choice = wanted ?? usualChoice(facts, order.repository, last)
   const state = readTarget(facts, order.repository, choice)
   const open = (opened: Opened) => setView(order.id, { draft: views.get(order.id)?.draft ?? null, opened })

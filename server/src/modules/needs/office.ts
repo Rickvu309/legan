@@ -27,6 +27,7 @@ const GET_GOING: Record<Exclude<QueuedCause, 'computer_full'>, string> = {
   sign_in: 'Get its AI account ready',
   source_gone: 'Sign in to its AI account again',
   hub_off: 'Turn on the hub',
+  hub_limit: 'Wait for your limit on the hub',
   still_held: 'Stop it and send it again',
 }
 
