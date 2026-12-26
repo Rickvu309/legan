@@ -12,7 +12,7 @@ const args = process.argv.slice(2)
 async function answer(entry, fallback, code = 0) {
   await sleep((entry?.ms ?? 0) / speed)
   if (entry?.stdout ?? fallback) console.log(entry?.stdout ?? fallback)
-  process.exit(code)
+  process.exitCode = code
 }
 
 if (args.includes('--version')) await answer(probe.version, agent === 'codex' ? 'codex-cli 0.177.3' : '2.1.347 (Claude Code)')
@@ -47,5 +47,5 @@ async function replay() {
   if (wait > 1) await sleep(wait)
   const exitAt = now()
   if (logFile) writeFileSync(logFile, JSON.stringify({ start: performance.timeOrigin, stdinEnd, promptBytes: Buffer.byteLength(prompt), emitted, exitAt, pid: process.pid }))
-  process.exit(timeline.exitCode ?? 0)
+  process.exitCode = timeline.exitCode ?? 0
 }
