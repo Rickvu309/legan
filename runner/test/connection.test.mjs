@@ -18,7 +18,7 @@ import { proxySwitch } from '../proxy-switch.mjs'
 import { ping, tailnetOf } from '../tailscale.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { eventually } from './harness.mjs'
-import { standInProvider } from './hub-provider.mjs'
+import { HUBS_SAY, standInProvider } from './hub-provider.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'computers lend and hubs run on macOS and Linux' }
 const LINUX = { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address' }
@@ -318,6 +318,13 @@ test('the key stays here when another device has the address, and another progra
   save(same)
   assert.equal((await same.check({ way: 'hub', join: 'join_1' })).result, 'stranger')
   assert.equal(heard.length, 1)
+})
+
+test('a hub that is installed today is known by the words it says', POSIX, async t => {
+  const own = caller(t)
+  const address = await answering(t, http((req, res) => res.writeHead(404).end(JSON.stringify({ error: { message: HUBS_SAY } }))))
+  hubUse(own.home).save({ join: 'join_1', name: 'Desktop', address, device: { id: 'nLAPTOP', user: '7' }, key: newKey().key })
+  assert.equal((await own.check({ way: 'hub', join: 'join_1' })).result, 'reachable')
 })
 
 test('a check writes nothing into the home folder of the holder', POSIX, async t => {

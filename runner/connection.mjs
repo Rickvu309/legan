@@ -3,6 +3,7 @@ import { request } from 'node:http'
 import { isIP } from 'node:net'
 import { brokenRule } from './hub-callers.mjs'
 import { hubUse } from './hub-join.mjs'
+import { NOT_A_PATH } from './hub-wire.mjs'
 import { readJson } from './proxy-wire.mjs'
 import { plainAddress, splitAddress } from './tailscale.mjs'
 
@@ -10,7 +11,6 @@ const TIMES = { connectMs: 4000, answerMs: 8000 }
 const MAX_ANSWER = 512
 const WORD = /^[A-Za-z0-9_-]{43}$/
 const HUB_PATH = '/legan-check'
-const HUB_KNOWS_ME = 'The hub doesn’t answer this address.'
 
 export const markOf = (ticket, address) => createHmac('sha256', ticket).update(plainAddress(address)).digest('hex')
 
@@ -90,7 +90,7 @@ export function createConnections({ home, network, api, times }) {
     if (result) return { result }
     if (status === 401 && body === '') return { result: 'key' }
     const message = readJson(body ?? '').error?.message
-    if (status === 404 && message === HUB_KNOWS_ME) return { result: 'reachable' }
+    if (status === 404 && message === NOT_A_PATH) return { result: 'reachable' }
     return { result: [429, 503].includes(status) && (body === '' || typeof message === 'string') ? 'unsure' : 'stranger' }
   }
 

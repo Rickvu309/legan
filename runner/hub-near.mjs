@@ -5,7 +5,7 @@ import { MODEL } from './agents.mjs'
 import { createHubCheck } from './hub-callers.mjs'
 import { byCode, hubNamed, starting } from './hub-guest.mjs'
 import { hubUse } from './hub-join.mjs'
-import { OWN, askLife, askModel, formOf, forward, newServer, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
+import { NOT_A_PATH, OWN, askLife, askModel, formOf, forward, newServer, readPrompt, refuse, routeOf, searchOf } from './hub-wire.mjs'
 import { LIMITS } from './hub.mjs'
 import { plain } from './proxy-wire.mjs'
 import { splitAddress, withPort } from './tailscale.mjs'
@@ -230,7 +230,7 @@ export async function openNear({ home, join, kind, session = false, network, lim
       return refuse(res, route?.form ?? formOf(req.headers), status, message, lingerMs)
     }
     if (!holdsKey(req) || req.headers.host !== new URL(address).host) return no({ status: 401 })
-    if (!route) return no({ status: 404, message: 'The hub doesn’t answer this address.' })
+    if (!route) return no({ status: 404, message: NOT_A_PATH })
     if (over) return no(end(over))
     const prompt = await readPrompt(req, res, maxBody, idleMs)
     if (prompt.status === 499) return
