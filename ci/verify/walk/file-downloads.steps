@@ -1,0 +1,37 @@
+sign-in
+{live} address office
+note walk step 9: a document opens and is downloaded as a Word file
+go /documents
+drawn
+click button New document
+click menuitem ~New document
+url /document/
+drawn
+click textbox Title
+type Opening hours for March
+click textbox Text
+type The shop opens at seven from 9 March.
+server documents has opens at seven from 9 March
+downloads
+click button Document options
+click menuitem Download
+click menuitem Download as Word
+see-download docx
+shot document-after-download
+note walk step 9: a deck opens and is downloaded as a PowerPoint file
+go /documents
+drawn
+click button New document
+click menuitem ~New deck
+click menuitem Blank
+url /document/
+drawn
+click textbox Slide title
+type Opening week in March
+server documents has Opening week in March
+downloads
+click button Document options
+click menuitem Download
+click menuitem Download as PowerPoint
+see-download pptx
+shot deck-after-download
