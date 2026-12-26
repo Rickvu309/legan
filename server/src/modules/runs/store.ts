@@ -1155,13 +1155,17 @@ export async function storedSession(tx: Tx, accountId: AccountId, sessionId: str
   return { ...(Buffer.byteLength(JSON.stringify(whole)) > STORED_BYTES ? inShort(row.activities, row.runs) : whole), sessionId: row.agent_session_id }
 }
 
-export async function linkedSince(tx: Tx, records: Pick<WorkspaceHandle, 'list'>, written: readonly Written[], accountId: AccountId, sessionId: string, last: Readonly<Record<string, unknown>>): Promise<{ document?: string; documents?: string[] }> {
+export async function linkedSince(tx: Tx, records: Pick<WorkspaceHandle, 'get' | 'list'>, written: readonly Written[], accountId: AccountId, sessionId: string, last: Readonly<Record<string, unknown>>): Promise<{ document?: string; documents?: string[] }> {
   const { rows } = await tx.query<{ id: RunId }>('select id from runs_runs where account_id = $1 and session_id = $2 and turn is null order by n', [accountId, sessionId])
   const runIds = rows.map(({ id }) => id)
   const live: string[] = []
   for (const provider of written) {
     const ids = await provider(tx, accountId, runIds)
-    if (!ids.length) continue
+    if (ids.length <= 1) {
+      const [id] = ids
+      if (id !== undefined && (await records.get(accountId, 'documents', id, { tx }))?.data) live.push(id)
+      continue
+    }
     const documents = await records.list(accountId, 'documents', { ids, fields: [], tx })
     const found = new Set(documents.filter(record => record.data).map(record => record.id))
     for (const id of ids) if (found.has(id)) live.push(id)

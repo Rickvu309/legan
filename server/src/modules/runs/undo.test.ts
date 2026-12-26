@@ -54,15 +54,19 @@ test('Undo checks live documents in batches and restores them in the order they 
   const held = (await s.chat())!
   await s.remove()
   const first = ['z', 'gone', 'old', 'a', 'z']
-  const second = ['b', 'theirs', 'missing']
+  const second = ['theirs', 'missing']
   s.runs.written(async () => first)
   s.runs.written(async () => [])
+  s.runs.written(async () => ['b'])
   s.runs.written(async () => second)
+  const get = t.mock.method(s.records, 'get')
   const list = t.mock.method(s.records, 'list')
   assert.deepEqual(await s.undo(held), ['applied', 'applied'])
   const back = (await s.chat())!
   assert.deepEqual(back.documents, ['old', 'z', 'a', 'z', 'b'])
   assert.equal(back.document, 'b')
+  assert.deepEqual(get.mock.calls.map(call => call.arguments[2]), ['b'])
+  assert.ok(get.mock.calls[0]?.arguments[3]?.tx)
   assert.deepEqual(list.mock.calls.map(call => call.arguments[2]?.ids), [first, second])
   for (const { arguments: [, collection, options] } of list.mock.calls) {
     assert.equal(collection, 'documents')
