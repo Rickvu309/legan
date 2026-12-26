@@ -100,6 +100,8 @@ type Timer = { promise: Promise<unknown>; cancel: () => void }
 
 type DerivedInput = Parameters<Derived['value']>[0]
 
+type IssueEdit = { before: Data; after: Data }
+
 type Ended = MutationAnswer | typeof STOPPED | typeof SIGNED_OUT
 
 export type EnqueueOptions = { quiet?: boolean; baseRev?: number; prior?: Data | undefined; shown?: Data | null | undefined }
@@ -195,6 +197,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let unsubscribe: (() => void) | null = null
   let dirty = new Set<SyncedKey>()
   let rebuildQueued = false
+  let issuesCurrent = false
+  let issueEdit: IssueEdit | undefined
   let prefetched = snapshot
   const outlives = new Set<string>()
   const deletedHere = new Set<string>()
@@ -278,6 +282,11 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     store.update({ issueNumbers: numbers })
   }
 
+  function invalidateIssues() {
+    issuesCurrent = false
+    issueEdit = undefined
+  }
+
   function setServer(record: ServerRecord) {
     const k = rk(record.collection, record.id)
     const current = server.get(k)
@@ -286,6 +295,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const numbered = record.deleted && record.collection === 'issues' && /^(.+)-(\d+)$/.exec(record.id)
     if (numbered) raiseNumbers({ [numbered[1]!]: Number(numbered[2]) })
     const key = keyOf(record.collection, record.id)
+    if (key === 'issues') invalidateIssues()
     if (key) index(key, k)
     learn(k, record)
     return true
@@ -381,13 +391,29 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return assemble(key, entries, store.getState()[key])
   }
 
+  function updatedIssues(current: unknown) {
+    if (!issueEdit || pending.length || held.size || current !== shadow['issues'] || !Array.isArray(current)) return null
+    const { before, after } = issueEdit
+    const rows = current as Data[]
+    const at = rows.indexOf(before)
+    if (at < 0 || rows.some((row, i) => i !== at && String(row['id']) === before['id'])) return null
+    if (same(before, after)) return rows
+    const next = rows.slice()
+    next[at] = after
+    return next
+  }
+
   function rebuild(keys: Iterable<SyncedKey>) {
     const state = store.getState()
     const next: Data = {}
     let any = false
     for (const key of keys) {
-      const value = valueOf(key)
       const current = state[key]
+      const value = (key === 'issues' && updatedIssues(current)) || valueOf(key)
+      if (key === 'issues') {
+        issuesCurrent = !pending.length && !held.size
+        issueEdit = undefined
+      }
       const unchanged = SYNCED[key] === 'records'
         ? Array.isArray(current) && current.length === (value as unknown[]).length && current.every((x, i) => x === (value as unknown[])[i])
         : SYNCED[key] === 'map'
@@ -451,8 +477,9 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     }
   }
 
-  function markDirty(key: SyncedKey) {
+  function markDirty(key: SyncedKey, edit?: IssueEdit) {
     dirty.add(key)
+    issueEdit = rebuildQueued ? undefined : edit
     if (rebuildQueued) return
     rebuildQueued = true
     queueMicrotask(() => {
@@ -754,6 +781,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     let queued = false
     for (const key of syncedKeys()) {
       if (state[key] === shadow[key]) continue
+      if (key === 'issues') invalidateIssues()
       if (!(key in state) && !(key in shadow)) continue
       let previous: ReturnType<typeof project> | null = null
       for (const raw of changes(key, shadow[key], state[key])) {
@@ -1264,6 +1292,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (key && record.rev > known) markDirty(key)
       return
     }
+    const before = issuesCurrent && !pending.length && !held.size && change.collection === 'issues' ? server.get(k)?.data : null
     if (!setServer(record)) return
     saveCache()
     if (record.deleted) {
@@ -1271,7 +1300,9 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       drop(k)
     }
     const key = keyOf(change.collection, change.id)
-    if (key) markDirty(key)
+    if (!key) return
+    if (before && record.data && !record.deleted && typeof record.id === 'string' && before['id'] === record.id && record.data['id'] === record.id) markDirty(key, { before, after: record.data })
+    else markDirty(key)
   }
 
   function copyChecked() {
@@ -1283,6 +1314,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   }
 
   function fill(records: ServerRecord[], seq: number, whole = false) {
+    invalidateIssues()
     complete = whole
     server.clear()
     echoed.clear()
