@@ -31,7 +31,7 @@ export function issueDefaults<O extends Options>(state: AppState, { path, query 
 }
 
 const freshId = (name: string, taken: readonly { id: string }[], word: string): string => {
-  const base = slugText(name) || word
+  const base = slugText(name).slice(0, 100).replace(/-$/, '') || word
   let id = base, n = 2
   while (taken.some(r => r.id === id)) id = base + '-' + n++
   return id

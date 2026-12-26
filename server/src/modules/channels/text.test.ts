@@ -104,6 +104,19 @@ test('the words of a reply stay as the person wrote them, also when they look li
   for (const reply of replies) for (const form of ['NFC', 'NFD']) assert.equal(stripQuoted(reply.normalize(form)), reply.normalize(form))
 })
 
+const LEGAN_ADDRESS = 'Legan <task@in.legan.app>'
+const QUOTE_HEADERS = [`Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 ${LEGAN_ADDRESS} đã viết:`, `Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 ${LEGAN_ADDRESS}\nđã viết:`, 'Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 Legan\n<task@in.legan.app> đã viết:', `Vào 15 thg 12, 2026, lúc 13:40, ${LEGAN_ADDRESS} đã viết:`, 'Vào CN, 6 thg 12, 2026 lúc 9:05 Nguyễn Thị Ánh Tuyết <tuyet@khachhang.vn> đã viết:']
+
+test('only the quote goes, and what stands above, between and below stays in order', () => {
+  for (const header of QUOTE_HEADERS) for (const form of ['NFC', 'NFD']) for (const eol of ['\n', '\r\n']) for (const gap of ['\n', '\n\n']) {
+    const of = (...parts: string[]) => stripQuoted(parts.join('').normalize(form).replaceAll('\n', eol)).normalize('NFC')
+    assert.equal(of('Hello\n\n', header, gap, '> Which year?\n>\n> For whom?'), 'Hello', header)
+    assert.equal(of(header, gap, '> Which year?\n\nFor 2026'), 'For 2026', header)
+    assert.equal(of('Hello\n\n', header, gap, '> Which year?\n2026\n> For whom?\nFor the board'), 'Hello\n\n2026\nFor the board', header)
+    assert.equal(of('On Monday I wrote:\n\n', header, gap, '> Which year?\n\nFor 2026'), 'On Monday I wrote:\n\nFor 2026', header)
+  }
+})
+
 const NAMED: Record<string, readonly string[]> = {
   'Plan the summer party': [
     'Start a new task called Plan the summer party',
@@ -140,6 +153,13 @@ const NAMED: Record<string, readonly string[]> = {
     'Add a task “Plan the summer party” — one page',
     'Can you add a task “Plan the summer party”?',
     'Add a task: “Plan the summer party”. One page.',
+    'Add a task:\nPlan the summer party',
+    'Add a task: \r\n\r\n  Plan the  summer party.\r\nAsk An for the list',
+    'Please create an issue:\n\nPlan the summer party. One page.',
+    'Start a new task called:\n“Plan the summer party”',
+    'Can you add a task:\n- Plan the summer party',
+    'Add a task:\n🎉\nPlan the summer party',
+    'Add a task:\nPlan the summer party\n- ask An\n- book a room',
   ],
   'Mua vé máy bay': [
     'Tạo việc mới tên là Mua vé máy bay',
@@ -151,6 +171,9 @@ const NAMED: Record<string, readonly string[]> = {
     'Thêm công việc “Mua vé máy bay”',
     'Thêm công việc “Mua vé máy bay” nhé',
     'Tạo task: “Mua vé máy bay” giúp mình',
+    'Tạo việc mới:\nMua vé máy bay',
+    'Thêm công việc giúp mình:\n\nMua vé máy bay\nĐi thứ Sáu',
+    'Tạo việc mới tên là:\nMua vé máy bay'.normalize('NFD'),
     'Thêm việc tên “Mua vé máy bay” giúp mình',
     'Tạo giúp mình một việc mới có tên là "Mua vé máy bay" nhé',
     'Làm ơn tạo việc mới gọi là Mua vé máy bay',
@@ -237,12 +260,34 @@ const AS_BEFORE = [
   'Đừng tạo việc mới tên là Mua vé',
 ]
 
+const FIRST_LINE_AS_BEFORE = [
+  'Add a task:\n- Call the bank\n- Book a room',
+  'Add a task:\n• Call the bank\n\n• Book a room',
+  'Add a task:\n– Call the bank\n– Book a room',
+  'Add a task:\n1. Call the bank\n2. Book a room',
+  'Add a task:\nCall the bank,\nBook a room',
+  'Add a task:\nFor An:\nCall the bank',
+  'Add a task:\nthis',
+  'Add a task:\n...\n🎉',
+  'Add a task:\n“Save” button is missing',
+  'Add a task\nPlan the party',
+  'Add tasks:\nPlan the party',
+  'Add a task for An:\nCall the bank',
+  'What is a task called:\nPlan the party',
+  'Tạo việc mới:\n- Mua vé\n- Đặt phòng',
+  'Bắt đầu công việc mới:\nLời khuyên cho ngày đầu',
+]
+
 test('a message that names its task gives the task that name', () => {
   for (const [name, messages] of Object.entries(NAMED)) for (const message of messages) assert.equal(title(message), name, message)
 })
 
 test('a message that only looks as if it names a task has its first sentence as the title', () => {
   for (const message of AS_BEFORE) assert.equal(title(message), titleFrom(message.split('. ')[0] ?? '', '', FALLBACK).replace(/(?<!\.)\.$/, ''), message)
+})
+
+test('a message whose next lines are a list, or don’t name the task, has its first line as the title', () => {
+  for (const message of FIRST_LINE_AS_BEFORE) assert.equal(title(message), message.split('\n')[0], message)
 })
 
 test('the name of a task is shortened like any title, and a mail keeps its subject', () => {
@@ -255,6 +300,8 @@ test('the name of a task is shortened like any title, and a mail keeps its subje
 test('a task is named from the start of a message only, however long the message is', () => {
   assert.equal(title(`Start a task called ${'very '.repeat(80)}long`), title('very '.repeat(80)))
   assert.equal(title(`Start a task called “${'very '.repeat(80)}long”`), 'Start a task called…')
+  assert.equal(title(`Add a task:${'\n'.repeat(5000)}Plan the ${'very '.repeat(80)}long`), title(`Plan the ${'very '.repeat(80)}`))
+  assert.equal(title(`Add a task:\n- ${'Call the bank '.repeat(40)}\n- Book a room`), 'Add a task:')
   const [first, more] = ['Start a task called Plan the party. ', 'please can you “ ” \' : called '.repeat(30_000)]
   assert.equal(title(first + more), 'Plan the party')
 })

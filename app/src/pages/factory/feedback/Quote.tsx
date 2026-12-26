@@ -8,6 +8,6 @@ export const whoOf = (from: string) => ({ name: from || 'No name', initials: (fr
 export const Quote = ({ item }: { item: Feedback }) => (
   <span className="fb-quote">
     <span className="fb-quote-who"><Avatar person={whoOf(item.from)} size={18} /><span className="fb-quote-name">{item.from || 'No name'}</span><span className="type-id">{item.key}</span><span>{dayText(item.receivedAt)}</span></span>
-    <span className="fb-quote-text">{quoteOf(item)}</span>
+    <span className="fb-quote-text" dir="auto">{quoteOf(item)}</span>
   </span>
 )

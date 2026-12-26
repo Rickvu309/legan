@@ -5,7 +5,7 @@ import type { AccountId } from '../../platform/index.ts'
 import { holdBack } from '../../platform/testing/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { DOCUMENT_WAIT_ATTEMPTS } from './reply.ts'
-import { fixture, runner, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
+import { fixture, neverSaves, runner, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
 const REPORT = '# Báo cáo rà soát hợp đồng\n\nHợp đồng có ba điểm cần sửa.\n'
@@ -103,9 +103,26 @@ test('when documents never takes the run, the reply goes after the bound with th
 
   assert.equal(s.platform.mail.sent.length, 1)
   assert.deepEqual(names(s), ['report.md'])
-  assert.match(s.platform.mail.sent[0]?.text ?? '', /The Word or PowerPoint file was not ready, so Legan’s working file is attached instead/)
+  assert.equal(s.platform.mail.sent[0]?.text, 'Đã rà soát.\n\nLegan could not make the Word or PowerPoint file yet, so its working file is attached instead.\n\nAttached: report.md.')
   assert.ok(s.platform.logs.some(l => l['event'] === 'channels.document_not_ready'))
 })
+
+for (const { path, content } of [{ path: 'report.md', content: REPORT }, { path: 'deck.json', content: DECK }]) {
+  test(`when ${path} can never be saved as a document, the one reply has the working file and sends nobody to a document that is not there`, async t => {
+    const s = await setup(t)
+    const { accountId, computer, spec } = await started(s)
+    neverSaves(s, 'documents')
+    await computer.finish(spec, 'Đã rà soát.', [{ path, content }])
+    await drainUntilSent(s)
+    for (let i = 0; i < 10; i++) {
+      s.platform.clock.advance(10 * 60_000)
+      await s.platform.outbox.drain()
+    }
+
+    assert.deepEqual(await s.records.list(accountId, 'documents'), [])
+    assert.deepEqual(s.platform.mail.sent.map(m => [m.text, m.attachments?.map(a => a.filename)]), [[`Đã rà soát.\n\nLegan could not make the Word or PowerPoint file yet, so its working file is attached instead.\n\nAttached: ${path}.`, [path]]])
+  })
+}
 
 test('when the linked document was edited while the agent worked, the reply keeps the working file and says why', async t => {
   const s = await setup(t)
@@ -131,9 +148,9 @@ test('when the linked document was edited while the agent worked, the reply keep
   assert.match(s.platform.mail.sent[0]?.text ?? '', /was edited while Legan worked, so Legan’s version was not applied/)
 })
 
-async function secondRun(s: Setup, accountId: AccountId, computer: Awaited<ReturnType<typeof started>>['computer']) {
+async function secondRun(s: Setup, accountId: AccountId, computer: Awaited<ReturnType<typeof started>>['computer'], { mail, more } = { mail: 'CAF9z8y7x6', more: '' }) {
   const address = await s.handle.replyAddress(accountId, 'ISS-1')
-  await sendEmail(s, fixture('2-reply.eml').replace('task+w-7kq2xz9mpa@in.legan.app', address), { to: address })
+  await sendEmail(s, fixture('2-reply.eml').replace('task+w-7kq2xz9mpa@in.legan.app', address).replace('CAF9z8y7x6', mail).replace('On Tue, ', `${more}On Tue, `), { to: address })
   await s.handle.processNext()
   await s.platform.outbox.drain()
   const [second] = await computer.claim()
@@ -161,6 +178,23 @@ test('a run that edits the report and makes a deck replies with the Word file an
   await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'runs.settled.channels', `${second.id}:again`, { runId: second.id, accountId }))
   await s.platform.outbox.drain()
   assert.equal(s.platform.mail.sent.length, 1)
+})
+
+test('slides that Legan could not put into the deck go back as their file, at once and with no word about an edit', async t => {
+  const s = await setup(t)
+  const { accountId, computer, spec } = await started(s)
+  await computer.finish(spec, 'Bản một.', [{ path: 'report.md', content: REPORT }])
+  await drainUntilSent(s)
+  const second = await secondRun(s, accountId, computer)
+  await computer.finish(second, 'Đã làm slide.', [{ path: 'deck.json', content: DECK }])
+  await drainUntilSent(s)
+  const third = await secondRun(s, accountId, computer, { mail: 'third', more: 'Slide 2.\n\n' })
+  await computer.finish(third, 'Đã sửa slide.', [{ path: 'deck.json', content: DECK }])
+  await s.platform.outbox.drain()
+  await drainUntilSent(s)
+  assert.deepEqual(names(s), ['deck.json'])
+  assert.equal(s.platform.mail.sent[0]?.text, 'Đã sửa slide.\n\nAttached: deck.json.')
+  assert.ok(!s.platform.logs.some(l => l['event'] === 'channels.document_not_ready'))
 })
 
 test('when the report was edited while Legan worked, the reply keeps report.md, still carries the new deck, and says why', async t => {

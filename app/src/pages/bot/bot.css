@@ -98,7 +98,7 @@
 .bot-now-title {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  overflow: var(--shorten);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
