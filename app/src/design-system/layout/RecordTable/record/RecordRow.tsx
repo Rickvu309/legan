@@ -18,6 +18,9 @@ export interface CellTextProps {
 const RowStop = createContext(false)
 export const useRowStop = (): boolean => useContext(RowStop)
 
+const RowAlone = createContext(false)
+export const useRowAlone = (): boolean => useContext(RowAlone)
+
 function isCut(text: HTMLElement) {
   const range = document.createRange()
   range.selectNodeContents(text)
@@ -109,7 +112,7 @@ function RecordRowInner<T extends object>({ item, top, columns, handlers, intera
       onKeyDown={event => {
         if (event.target === event.currentTarget && event.key === 'Enter' && !event.metaKey && !event.ctrlKey) handlers.current.open?.(row, event as KeyboardEvent<HTMLTableRowElement>)
       }}>
-      {(openMenu, menuOpen) => <RowStop value={stop}>{cells(openMenu, menuOpen)}</RowStop>}
+      {(openMenu, menuOpen) => <RowStop value={stop}><RowAlone value={columns.length === 1}>{cells(openMenu, menuOpen)}</RowAlone></RowStop>}
     </ContextMenu>
   )
 }
