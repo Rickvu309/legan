@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream'
 import { BorderStyle, Table, TableLayoutType, TableRow, WidthType } from 'docx'
 import type JSZip from 'jszip'
 import { clean } from './docxLayout.ts'
@@ -143,7 +144,8 @@ export function createTables() {
     const marks = around.filter((_, i) => i % 2)
     const texts = around.filter((_, i) => i % 2 === 0)
     if (marks.join() !== all.map(t => t.mark).join() || texts.some(text => text.includes(`<${MARK}`)) || all.some(t => !t.text)) throw new Error('The tables of the document did not find their places.')
-    zip.file(PART, Buffer.concat(texts.flatMap((text, i) => [Buffer.from(text), ...(all[i]?.text ?? [])])), { createFolders: false })
+    const chunks = texts.flatMap((text, i) => [Buffer.from(text), ...(all[i]?.text ?? [])])
+    zip.file(PART, Readable.from(chunks), { createFolders: false })
     for (const filled of all) filled.text = null
   }
 
