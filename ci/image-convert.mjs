@@ -19,7 +19,8 @@ const limitOf = name => new RegExp(`Max ${name}\\s+(\\S+)\\s+(\\S+)`).exec(limit
 const data = CONVERT_LIMITS.dataMb * 1024 * 1024
 const isLimited = limitOf('data size') === `${data} ${data}` && limitOf('core file size') === '1 1'
 const word = await exportFile({ op: 'docx', title: 'Doanh thu', body, template: null, at })
+const pdf = await exportFile({ op: 'pdf', title: 'Doanh thu', body, template: null, at })
 const deck = await exportFile({ op: 'pptx', title: 'Doanh thu', slides: [{ id: 's1', layout: 'chart', title: 'Doanh thu', body: '', notes: '', source: '', chart: { label: 'Q', unit: '%', series: [{ label: 'Q1', value: 12 }] } }], at })
 
-console.log(JSON.stringify({ blocks: read.ok && read.value.length, word: kind(word), powerpoint: kind(deck), isLimited }))
+console.log(JSON.stringify({ blocks: read.ok && read.value.length, word: kind(word), powerpoint: kind(deck), pdf: kind(pdf), isLimited }))
 process.exit(0)

@@ -2597,19 +2597,52 @@ async function oneDocument() {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
   await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
-  const download = async (init: RequestInit = {}): Promise<Response> => s.app.request('/api/documents/doc-1/export', { headers: browser.headers, ...init })
+  const download = async ({ as = '', ...init }: RequestInit & { as?: '' | '?format=pdf' } = {}): Promise<Response> => s.app.request(`/api/documents/doc-1/export${as}`, { headers: browser.headers, ...init })
   return { ...s, browser, download }
 }
 
-test('a download that cannot be made says why, and the same document comes out once it can', async () => {
-  const s = await oneDocument()
-  for (const [limits, status, code] of [[TOO_LARGE, 422, 'document_too_large'], [TOO_SLOW, 422, 'document_too_slow'], ...(isLinux ? [[NOT_STARTING, 503, 'file_not_made'] as const] : [])] as const) {
-    const res = await whileLimited(limits, () => s.download())
-    assert.equal(res.status, status)
-    assert.equal(((await res.json()) as { error: { code: string } }).error.code, code)
-  }
-  assert.equal((await s.download()).status, 200)
-})
+for (const as of ['', '?format=pdf'] as const) {
+  const kind = as ? 'PDF' : 'Word'
+
+  test(`a ${kind} download that cannot be made says why, and the same document comes out once it can`, async () => {
+    const s = await oneDocument()
+    for (const [limits, status, code] of [[TOO_LARGE, 422, 'document_too_large'], [TOO_SLOW, 422, 'document_too_slow'], ...(isLinux ? [[NOT_STARTING, 503, 'file_not_made'] as const] : [])] as const) {
+      const res = await whileLimited(limits, () => s.download({ as }))
+      assert.equal(res.status, status)
+      assert.equal(((await res.json()) as { error: { code: string } }).error.code, code)
+    }
+    assert.equal((await s.download({ as })).status, 200)
+  })
+
+  test(`a ${kind} download waits for a turn, with what the document holds when its turn comes`, async () => {
+    const s = await oneDocument()
+    let waiting: Promise<Response> | undefined
+    await whileTaken(async () => {
+      waiting = s.download({ as })
+      await sleep(100)
+      await s.save(s.browser, 'doc-1', { requestId: 'later', baseRev: 1, body: TAB_A })
+    })
+    const res = await waiting
+    assert.equal(res?.status, 200)
+    assert.match(await (as ? pdfText : everyPart)(new Uint8Array(await res.arrayBuffer())), /Tab A viết thêm/)
+  })
+
+  test(`a document deleted while its ${kind} download waits does not come out, and a download nobody waits for is dropped`, async () => {
+    const s = await oneDocument()
+    const page = new AbortController()
+    let waiting: Promise<Response> | undefined
+    await whileTaken(async () => {
+      const left = s.download({ as, signal: page.signal })
+      await sleep(100)
+      page.abort()
+      assert.notEqual((await left).status, 200)
+      waiting = s.download({ as })
+      await sleep(100)
+      await s.sync(s.browser, [{ mutationId: 'gone', collection: 'documents', id: 'doc-1', op: 'delete' }])
+    })
+    assert.equal((await waiting)?.status, 404)
+  })
+}
 
 const isBusy = (error: unknown) => error instanceof HttpError && error.code === 'files_busy' && error.status === 503
 
@@ -2637,35 +2670,6 @@ test('the files of one message wait for one time together, and a file after it i
     })
     assert.equal((await file(until))?.fileName, 'Báo cáo.docx')
   })
-})
-
-test('a download waits for a turn, with what the document holds when its turn comes', async () => {
-  const s = await oneDocument()
-  let waiting: Promise<Response> | undefined
-  await whileTaken(async () => {
-    waiting = s.download()
-    await sleep(100)
-    await s.save(s.browser, 'doc-1', { requestId: 'later', baseRev: 1, body: TAB_A })
-  })
-  const res = await waiting
-  assert.equal(res?.status, 200)
-  assert.match(await everyPart(new Uint8Array(await res.arrayBuffer())), /Tab A viết thêm/)
-})
-
-test('a document deleted while its download waits does not come out, and a download nobody waits for is dropped', async () => {
-  const s = await oneDocument()
-  const page = new AbortController()
-  let waiting: Promise<Response> | undefined
-  await whileTaken(async () => {
-    const left = s.download({ signal: page.signal })
-    await sleep(100)
-    page.abort()
-    assert.notEqual((await left).status, 200)
-    waiting = s.download()
-    await sleep(100)
-    await s.sync(s.browser, [{ mutationId: 'gone', collection: 'documents', id: 'doc-1', op: 'delete' }])
-  })
-  assert.equal((await waiting)?.status, 404)
 })
 
 async function finishedRun() {
