@@ -48,8 +48,9 @@ export type NewIssue = {
   parent: string | null
   subscribed: boolean
   createdAt: string
-  source: MessageSource & { message: string; at: string }
+  source?: MessageSource & { message: string; at: string }
   outside: boolean
+  importedPrivate?: true
 }
 
 export type Write<T> = { mutationId: string; id: string } & T

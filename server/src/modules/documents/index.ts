@@ -16,6 +16,7 @@ import { ConvertError, messageDeadline, readReport, writeReport } from './conver
 import { BUSY, LOST } from './files.ts'
 import { CONVERT_LIMITS } from './limits.ts'
 import type { DocumentBody } from './model.ts'
+import { createProposals } from './proposals.ts'
 import { createSamples } from './samples.ts'
 import { checkTool, toolsFor } from './tools.ts'
 import { nameOf } from './templates.ts'
@@ -45,6 +46,7 @@ export type DocumentsHandle = {
 
 const MAX_SAVE_BODY = 2_000_000
 const MAX_ASK_BODY = 1_000_000
+const MAX_VERSION = 2_147_483_647
 
 const recordId = z.string().regex(/^(?!\s)\P{Cc}{1,128}$/u)
 const requestId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,100}$/)
@@ -56,6 +58,7 @@ const saveBody = z.object({
   slides: z.unknown().optional(),
   newVersion: z.boolean().optional(),
 })
+const answerBody = z.object({ decision: z.enum(['accept', 'decline', 'reopen']), person: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/) })
 const restoreBody = z.object({ requestId })
 const askBody = z.object({
   requestId,
@@ -76,7 +79,7 @@ function documentParam(c: Context<Env>): string {
 
 function versionParam(c: Context<Env>): number {
   const n = Number(c.req.param('n'))
-  if (!Number.isSafeInteger(n) || n < 1) throw notFound()
+  if (!Number.isInteger(n) || n < 1 || n > MAX_VERSION) throw notFound()
   return n
 }
 
@@ -118,6 +121,7 @@ export const documents: Module<DocumentsHandle> = {
       date: ((await dayOf?.(accountId)) ?? '').split('-').toReversed().join('/'),
     })
     const work = createAgentWork(platform, store, records, stored, agentRuns, engine, behind, known)
+    const proposals = createProposals(platform, store, records, agentRuns, wroteOutside, behind)
     const editSlides = createSlideEdits(platform.db, store, engine)
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[1] } }) => ({ rev: doc.rev, ...(await engine.paint(`doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
     const exportFor = createExporter(store, records, engine, platform.clock, platform.db, platform.log)
@@ -185,6 +189,11 @@ export const documents: Module<DocumentsHandle> = {
           const n = versionParam(c)
           const body = restoreBody.parse(await c.req.json())
           return c.json(await store.restore(accountId, id, n, accountId, body.requestId))
+        })
+        app.post('/documents/:id/versions/:n/proposals/:proposal', async c => {
+          const accountId = await accounts.requireAccount(c)
+          const given = answerBody.parse(await c.req.json())
+          return c.json({ proposal: await proposals.answer(accountId, documentParam(c), versionParam(c), c.req.param('proposal'), given) })
         })
         app.post('/documents/:id/ask', takesUpTo(MAX_ASK_BODY), async c => {
           const accountId = await accounts.requireAccount(c)
