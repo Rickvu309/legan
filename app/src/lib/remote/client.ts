@@ -529,7 +529,11 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return fields.some(f => JOINED[collection]?.includes(f)) && fields.every(f => JOINED[collection]!.includes(f) || ALONGSIDE[collection]?.includes(f))
   }
 
-  const startOf = ({ collection }: Change, shown: Data): Data => (collection === 'documents' ? { ...shown, access: accessOf(shown as Pick<Doc, 'access' | 'owner'>, (store.getState()['session'] as { me: string } | undefined)?.me ?? '') } : shown)
+  function startOf({ collection, data }: Change, shown: Data): Data {
+    if (collection !== 'documents') return shown
+    const me = (store.getState()['session'] as { me: string } | undefined)?.me ?? ''
+    return { ...shown, access: accessOf(shown as Pick<Doc, 'access' | 'owner' | 'visibility' | 'draft'>, me, !!data && 'owner' in data) }
+  }
 
   function hold(key: SyncedKey, change: Change): { change: Change | null; fields: Data | null; base?: Data } {
     const strict = STRICT[change.collection]

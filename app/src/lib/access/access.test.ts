@@ -25,3 +25,18 @@ for (const [what, roles, want] of [
 ] satisfies [string, Roles | undefined, Roles][]) test(`a document passed on: ${what}`, () => {
   assert.deepEqual(passedTo({ owner: 'me', ...(roles && { access: listOf(roles) }) }, 'a', 'me'), { owner: 'a', access: listOf(want) })
 })
+
+for (const [what, place] of [
+  ['is a draft', { visibility: 'Workspace', draft: true }],
+  ['a team has', { visibility: 'Marketing' }],
+  ['is restricted', { visibility: 'Restricted' }],
+  ['only its owner has', { visibility: 'Only you' }],
+  ['names no visibility', {}],
+  ['has a visibility nobody knows', { visibility: 'Partners' }],
+] satisfies [string, { visibility?: string; draft?: boolean }][]) test(`a document nobody has shared yet that ${what}, passed on, lists only the two owners`, () => {
+  assert.deepEqual(passedTo({ owner: 'o', ...place }, 'a', 'me'), { owner: 'a', access: listOf({ a: O, o: E }) })
+})
+
+test('the owner who passes on a restricted document can edit it', () => {
+  assert.deepEqual(passedTo({ owner: 'me', visibility: 'Restricted' }, 'a', 'me'), { owner: 'a', access: listOf({ a: O, me: E }) })
+})
