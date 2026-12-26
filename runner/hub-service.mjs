@@ -270,6 +270,7 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
     canTurnOn,
     canTurnOff,
     async current() {
+      found = null
       const name = await kind()
       if (name === 'detached') return true
       if (name === 'background') return isStill(store.loop() ?? undefined)

@@ -21,6 +21,7 @@ import { UPDATE_EXIT } from './update.mjs'
 export const GUIDE = 'https://docs.legan.app/your-computer/hub'
 const FINISH_MS = 30_000
 const START_MS = 15_000
+const AGAIN_MS = 5000
 const LOOK_MS = 500
 const PATIENCE_MS = 6 * 60 * 60 * 1000
 const MOST_MARKS = 500
@@ -204,7 +205,7 @@ export async function hubService({ home, store, network, log, finishMs = FINISH_
 }
 
 export async function hubCommand(home, argv, print, options = {}) {
-  const { platform = process.platform, input, output, log = print, startMs = START_MS, finishMs = FINISH_MS, myRecord = () => recordOf(process.pid) } = options
+  const { platform = process.platform, input, output, log = print, startMs = START_MS, finishMs = FINISH_MS, againMs = AGAIN_MS, myRecord = () => recordOf(process.pid) } = options
   const [action, ...rest] = argv
   const command = line => `${leganHere()} hub ${line}`
   const config = home.readConfig()
@@ -248,16 +249,24 @@ export async function hubCommand(home, argv, print, options = {}) {
   async function look() {
     const { on: wanted, port } = store.settings()
     if (!wanted || !port) return { runs: false }
-    const live = await living(store)
-    if (!live) return { runs: false, why: 'The hub is turned on, but it isn’t running. Legan starts it again.' }
-    if (live.address && !await reaches(live.address)) return { runs: false, why: 'The hub is running, but it doesn’t answer. Legan starts it again.' }
-    return { runs: true }
+    for (const end = performance.now() + againMs; ; await sleep(againMs / 20)) {
+      const live = await living(store)
+      if (!live) return { runs: false, why: 'The hub is turned on, but it isn’t running. Legan starts it again.' }
+      if (!live.address || await reaches(live.address)) return { runs: true }
+      if (performance.now() >= end) return { runs: false, why: 'The hub is running, but it doesn’t answer. Legan starts it again.' }
+    }
+  }
+
+  async function serves() {
+    if (await service.current()) return true
+    await sleep(againMs / 5)
+    return service.current()
   }
 
   async function on() {
     const { runs, why } = await look()
     if (runs) {
-      if (!await service.current()) {
+      if (!await serves()) {
         print('The background service of the hub has stopped or changed. Legan starts it again.')
         await service.start()
       }

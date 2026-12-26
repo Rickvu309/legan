@@ -90,6 +90,16 @@ for (const [platform, file, started, stopped] of [
   })
 }
 
+test('one time that systemd doesn’t answer doesn’t make a running service look like none', POSIX, async t => {
+  const here = computer(t)
+  await here.make().start()
+  let silent = 1
+  const run = async (command, args) => args.includes('show-environment') && silent-- > 0 ? { failed: true, stdout: '' } : here.options.run(command, args)
+  const service = hubServiceOf(here.home, here.store, { ...here.options, env: { PATH: `${join(here.dir, 'tools')}:/usr/bin` }, run })
+  assert.equal(await service.current(), false)
+  assert.equal(await service.current(), true)
+})
+
 test('a home folder with odd characters is written the way each service file asks', POSIX, async t => {
   const name = 'a $c 100% <d> & e'
   const linux = computer(t, { name })

@@ -369,6 +369,19 @@ test('a hub that is started again says which look found it missing', POSIX, asyn
   assert.deepEqual([changed.starts, /background service of the hub has stopped or changed\. Legan starts it again/.test(changed.said)], [1, true], changed.said)
 })
 
+test('a hub that runs is not started again because one look failed', POSIX, async t => {
+  const late = await door(t)
+  const { port } = late.address()
+  await new Promise(ok => late.close(ok))
+  const opens = setTimeout(() => late.listen(port, '127.0.0.1'), 700)
+  t.after(() => clearTimeout(opens))
+  const slow = await turnedOn(t, { address: `127.0.0.1:${port}`, againMs: 10_000 })
+  assert.deepEqual([slow.code, slow.starts, slow.said.startsWith('The hub is already on')], [0, 0, true], slow.said)
+  let asked = 0
+  const twice = await turnedOn(t, { address: `127.0.0.1:${port}`, current: () => ++asked > 1 })
+  assert.deepEqual([twice.code, twice.starts, twice.said.startsWith('The hub is already on')], [0, 0, true], twice.said)
+})
+
 test('turning the hub on twice is one hub, and a file left by a crash fools nobody', POSIX, async t => {
   const here = await desk(t)
   const [one, two] = await Promise.all([here.cli(['on']), here.cli(['on'])])
