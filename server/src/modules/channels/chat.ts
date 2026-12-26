@@ -125,9 +125,9 @@ export function joinConversation({ platform, conversation, channels, sender, ste
   const begun = async (accountId: AccountId, key: string): Promise<boolean> =>
     (await db.query("select 1 from channels_sends where account_id = $1 and (key = $2 or starts_with(key, $2 || ':')) limit 1", [accountId, key])).rowCount > 0
 
-  async function outgoingOf({ channel, text, answer, notice, buttons, again, open, closed, isClosed }: Spoken): Promise<Outgoing> {
+  async function outgoingOf({ accountId, channel, text, answer, notice, buttons, again, open, closed, isClosed }: Spoken): Promise<Outgoing> {
     const { adapter } = channels.of(channel)
-    const read = answer && await docs.blocks(keepingLines(answer.markdown), [], docs.messageDeadline())
+    const read = answer && await docs.blocks(accountId, keepingLines(answer.markdown), [], docs.messageDeadline())
     return { text: (open && !adapter.chats ? withLink(text, open) : text) + (again && !adapter.chats ? `\n\nTry it again: ${await again()}` : ''), files: [], ...(closed && { closed }), ...(isClosed && { isClosed }), ...(open && adapter.chats && { open }), ...(read?.ok && { drawn: { quoted: answer?.quoted ?? [], blocks: read.body } }), ...(notice && !adapter.chats && { notice: { subject: notice.subject, stop: await notice.stop() } }), ...(buttons && { buttons }) }
   }
 

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { HttpError, newId, parseId, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { LineReason, SourcePick, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
+import type { Prepared } from './attempts.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { LOOK_TOPIC, reviewLimitOf, unmergedOf, waitOf, type LookAsked } from './line.ts'
@@ -81,7 +82,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
     throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')
   }
 
-  const press = async (tx: Tx, accountId: AccountId, input: z.output<typeof pressBody>, pick: SourcePick | null, logs: ReadonlyMap<string, ReadonlyMap<string, string>>): Promise<Pressed> => {
+  const press = async (tx: Tx, accountId: AccountId, input: z.output<typeof pressBody>, pick: SourcePick | null, prepared: ReadonlyMap<string, Prepared>): Promise<Pressed> => {
     const switchRev = await switchedOnAt(records, accountId, { tx })
     await store.requireProject(tx, accountId, input.project)
     for (const id of input.orders) if ((await store.require(accountId, 'workOrders', id, tx)).data.project !== input.project) throw notFound()
@@ -96,7 +97,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
         const { order, repository } = await orders.startAttempt(tx, accountId, id)
         const why = waitOf(await unmergedOf({ records, store }, tx, accountId, order))
         if (!why) {
-          await starts.start(tx, accountId, id, asStart(pick), logs.get(id) ?? new Map())
+          await starts.start(tx, accountId, id, asStart(pick), prepared.get(id))
           return null
         }
         const own = await keptPick(tx, accountId, order, repository, pick)
@@ -152,12 +153,12 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
       return !!order && !why
     })
     if (!free) return
-    const logs = await starts.earlierLogs(accountId, id)
+    const prepared = await starts.prepare(accountId, id)
     try {
       await store.once(accountId, `line:${pressId}:${id}`, async tx => {
         const order = await inLineOf(tx, accountId, pressId, id)
         if (!order || await heldBy(tx, accountId, order)) throw new NoLongerFree()
-        const attempt = await starts.start(tx, accountId, id, asStart(pick), logs)
+        const attempt = await starts.start(tx, accountId, id, asStart(pick), prepared)
         if ((await onEverSince(records, tx, accountId, [switchRev]))(switchRev) === null) throw new NoLongerFree()
         return attempt.id
       })
@@ -258,9 +259,9 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
         const accountId = await requireAccount(c)
         const input = pressBody.parse(await c.req.json())
         const pick = runs.readPick(input.pick)
-        const logs = new Map<string, ReadonlyMap<string, string>>()
-        for (const id of input.orders) logs.set(id, await starts.earlierLogs(accountId, id))
-        return c.json({ press: await store.once(accountId, `order-press:${input.requestId}`, tx => press(tx, accountId, input, pick, logs)) })
+        const prepared = new Map<string, Prepared>()
+        for (const id of input.orders) prepared.set(id, await starts.prepare(accountId, id))
+        return c.json({ press: await store.once(accountId, `order-press:${input.requestId}`, tx => press(tx, accountId, input, pick, prepared)) })
       })
 
       app.post('/factory/projects/:id/stop-all', async c => {

@@ -1,0 +1,7 @@
+metadata:
+  purpose: Work that has to wait stands in line, where accounts take turns and no line keeps another one waiting without end.
+layer: server-platform
+dependencies: []
+public: [turns.ts]
+enforce_public_types: true
+max_public_names: 2

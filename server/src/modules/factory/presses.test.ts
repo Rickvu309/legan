@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { intervals, startModules, type ModuleHandle } from '../../platform/index.ts'
+import { HttpError, intervals, startModules, type ModuleHandle } from '../../platform/index.ts'
 import { countAccount, eraseAccount, testPlatform } from '../../platform/testing/index.ts'
 import { reviewLimitOf } from './line.ts'
 import { setup, withFactory } from './testing/bench.ts'
@@ -56,6 +56,28 @@ test('one press starts what waits on nothing, puts the rest in line, and says wh
   assert.deepEqual([line?.press, line?.why], [body.press.id, mergeOf(free)])
   assert.deepEqual([(await s.orderOf(free)).data.line ?? null, (await s.orderOf(draft)).data.line ?? null], [null, null])
   assert.equal((await s.desk.claim()).length, 1)
+})
+
+test('a press starts the orders whose texts are ready, and says of each other one what is wrong with its texts', async () => {
+  const s = await setupPresses()
+  const [free, long, changed, waits] = [await s.add(), await s.add(), await s.add(), await s.add([s.id])]
+  const { markdown } = s.documents
+  let written = 0
+  s.documents.markdown = async (accountId, bodies) => {
+    written++
+    if (written === 2) throw new HttpError(422, 'document_over_limit', 'Too large.')
+    const texts = await markdown(accountId, bodies)
+    if (written === 3) await s.sync(s.person, { mutationId: 'edit', collection: 'workOrders', id: changed, op: 'patch', data: { body: [{ id: 'b1', type: 'p', text: 'Newer words.' }] } })
+    return texts
+  }
+  const { body } = await s.pressAll([free, long, changed, waits])
+  assert.deepEqual([body.press.started, body.press.waiting, written], [[free], [waits], 3])
+  assert.deepEqual(body.press.refused.map(({ order, reason, text }) => [order, reason, text]), [
+    [long, 'too_much_text', 'WO-3 is too long for one build. Its text is the longest part. Shorten it, or split the work order.'],
+    [changed, 'work_order_changed', 'WO-4 changed just now. Build it again.'],
+  ])
+  s.documents.markdown = markdown
+  assert.deepEqual((await s.pressAll([long, changed])).body.press.started, [long, changed])
 })
 
 test('after the last merge a waiting order starts by itself, once, with the pick of its press', async () => {

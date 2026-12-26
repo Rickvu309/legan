@@ -1,8 +1,7 @@
 import { HttpError, type AccountId, type Clock, type Log, type Queryable } from '../../platform/index.ts'
 import { DeckEngineError, type DecksHandle } from '../decks/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { ConvertError, exportFile, inTurn } from './convert.ts'
-import type { TurnOptions } from './convertTurns.ts'
+import { ConvertError, exportFile, inTurn, type ConvertTurn } from './convert.ts'
 import { BUSY, FAILED, LOST, NO_LETTERS, OVER_LIMIT, PDF_TYPE, TIMEOUT, fileNameFor, type ConvertReason, type ExportedFile } from './files.ts'
 import type { Block, DocumentBody } from './model.ts'
 import { DOCUMENTS_COLLECTION, type Store } from './store.ts'
@@ -57,7 +56,7 @@ async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: 
   return { body: titled, outside }
 }
 
-export type ExportFor = (accountId: AccountId, documentId: string, options?: { nameProject?: boolean; sharedOnly?: boolean; version?: number | null; format?: 'pdf' | undefined; turn?: TurnOptions }) => Promise<(ExportedFile & { outside: boolean }) | null>
+export type ExportFor = (accountId: AccountId, documentId: string, options?: { nameProject?: boolean; sharedOnly?: boolean; version?: number | null; format?: 'pdf' | undefined; turn?: ConvertTurn }) => Promise<(ExportedFile & { outside: boolean }) | null>
 
 const NOT_MADE = [503, 'file_not_made', 'The file could not be made. Try again.'] as const
 const REFUSED: Readonly<Record<Exclude<ConvertReason, typeof NO_LETTERS>, readonly [number, string, string]>> = {
@@ -124,7 +123,7 @@ export function createExporter(store: Store, records: WorkspaceHandle, decks: De
       return await inTurn(async () => {
         const now = await open()
         return now && !now.design ? converted(now) : null
-      }, turn)
+      }, turn ?? { line: 'downloads', account: accountId })
     } catch (error) {
       if (!(error instanceof ConvertError)) throw error
       log.warn('documents.file_not_made', { accountId, documentId, reason: error.reason, ...(error.reason === LOST && { detail: error.detail }) })

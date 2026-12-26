@@ -206,7 +206,7 @@ test('a document counts as someone else’s until every version of it is judged,
   const reader = createReader({
     records: { isOutside: (data: Record<string, unknown>) => data['outside'] === true, closedIssues: async () => new Set<string>(), closedDocuments: async () => new Map<string, string[]>(), list: async (_account: AccountId, collection: string) => (collection === 'documents' ? [{ id: 'd-1', data: { title: 'Memo', body: [], outside: marked } }] : []) } as unknown as ReaderDeps['records'],
     documents: {
-      markdown: async () => 'Terms',
+      markdown: async () => ['Terms'],
       async unjudged() {
         const answer = judged ? [] : ['d-1']
         judged = true

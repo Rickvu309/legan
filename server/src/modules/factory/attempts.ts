@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { isDeepStrictEqual } from 'node:util'
 import { z } from 'zod'
 import { HttpError, takesUpTo, type AccountId, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import type { Block, Criterion, WorkAttempt, WorkAttemptContent, WorkOrder, WorkReview, WorkSaid, WorkTarget } from '../../../../shared/index.ts'
@@ -12,7 +13,7 @@ import { firstPart } from './firstPart.ts'
 import { publicTitle } from './githubText.ts'
 import { factIn, feedbackFor, keptGuidance, readLogs, resultsOf } from './feedback.ts'
 import { unmergedOf, waitsText } from './line.ts'
-import { buildPrompt, tooLong, type Earlier } from './prompt.ts'
+import { bodiesOf, buildPrompt, tooLong, type Earlier } from './prompt.ts'
 import { idIn } from './store.ts'
 import { requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
@@ -60,9 +61,19 @@ const outcomeOf = (run: RunView, said: WorkSaid | null = null): Outcome => ({
 
 export type StartAsk = Omit<z.output<typeof startBody>, 'requestId'>
 
+type Written = { bodies: Block[][]; texts: string[] }
+export type Prepared = { logs: ReadonlyMap<string, string>; written: Written | HttpError | null }
+
 export type Starts = {
-  earlierLogs(accountId: AccountId, id: string): Promise<ReadonlyMap<string, string>>
-  start(tx: Tx, accountId: AccountId, id: string, asked: StartAsk, logs: ReadonlyMap<string, string>): Promise<WorkAttempt>
+  prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway'>): Promise<Prepared>
+  start(tx: Tx, accountId: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined): Promise<WorkAttempt>
+}
+
+const CHANGED = 'work_order_changed'
+
+const refusalOf = (error: unknown): HttpError => {
+  if (error instanceof HttpError) return error
+  throw error
 }
 
 export function createStarts({ platform, records, files, documents, machines, runs, store, orders, buildGate }: Omit<Factory, 'starts'>): Starts {
@@ -103,7 +114,23 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return last ? readLogs(files, accountId, last.attempt) : new Map()
   }
 
-  const start = async (tx: Tx, accountId: AccountId, id: string, asked: StartAsk, logs: ReadonlyMap<string, string>): Promise<WorkAttempt> => {
+  const write = async (accountId: AccountId, id: string, anyway: boolean): Promise<Prepared['written']> => {
+    const inputs = await platform.db.tx(async tx => {
+      const found = await orders.startAttempt(tx, accountId, id)
+      return anyway || !(await unmergedOf({ records, store }, tx, accountId, found.order)).length ? found : null
+    }).catch((error: unknown) => refusalOf(error) && null)
+    if (!inputs) return null
+    const bodies = bodiesOf(inputs)
+    const [body = 0, , blueprint = 0, ...requirements] = bodies.map(bytesOf)
+    return documents.markdown(accountId, bodies).then(texts => ({ bodies, texts }), (error: unknown) => {
+      const refusal = refusalOf(error)
+      return refusal.status === 422 ? tooLong(inputs.order.key, { body, blueprint, requirements: requirements.reduce((sum, one) => sum + one, 0) }) : refusal
+    })
+  }
+
+  const prepare: Starts['prepare'] = async (accountId, id, { anyway = false } = {}) => ({ logs: await earlierLogs(accountId, id), written: await write(accountId, id, anyway) })
+
+  const start: Starts['start'] = async (tx, accountId, id, asked, prepared) => {
     const inputs = await orders.startAttempt(tx, accountId, id)
     await requireOn(buildGate, tx, accountId)
     const { order, n, repository, title, body, outOfScope, criteria, pins } = inputs
@@ -124,11 +151,14 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const checks = computer?.data?.repos?.find(repo => repo.key === repository)?.checks ?? []
     const { asked: feedback, open } = await feedbackFor(records, tx, accountId, id)
     const answers = answersToPass(await answersFor(tx, accountId, id, n - 1, asked.answer))
-    const earlier = await earlierFor(tx, accountId, order, target, logs)
+    const earlier = await earlierFor(tx, accountId, order, target, prepared?.logs ?? new Map())
     const from = earlier?.head ?? null
-    const prompt = await buildPrompt(
+    const written = prepared?.written
+    if (written instanceof HttpError) throw written
+    if (!prepared || !written || !isDeepStrictEqual(bodiesOf(inputs), written.bodies)) throw new HttpError(409, CHANGED, `${order.key} changed just now. Build it again.`)
+    const prompt = buildPrompt(
       { inputs, checks, feedback: open, answers, guidance: await keptGuidance(records, tx, accountId, order.project), earlier, questionPrefix: runs.questionPrefix, list: atLeast(computer?.data?.runnerVersion ?? null, LISTS_FROM) },
-      blocks => documents.markdown(blocks),
+      written.texts,
     )
     const run = await runs.start(accountId, {
       sessionId: session, requestId: `attempt:${attemptId(id, n)}`, projectId: order.project, title: firstPart(`${order.key} ${title}`, 200), message: `Attempt ${n}`, prompt,
@@ -146,7 +176,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return attempt
   }
 
-  return { earlierLogs, start }
+  return { prepare, start }
 }
 
 export function createAttempts({ requireAccount, platform, records, runs, store, orders, attempts, starts }: Factory): Lane {
@@ -174,8 +204,16 @@ export function createAttempts({ requireAccount, platform, records, runs, store,
         const accountId = await requireAccount(c)
         const id = idIn(c)
         const input = startBody.parse(await c.req.json())
-        const logs = await starts.earlierLogs(accountId, id)
-        return c.json({ attempt: await store.once(accountId, `attempt:${id}:${input.requestId}`, tx => starts.start(tx, accountId, id, input, logs)) })
+        const begin = async () => {
+          const prepared = await starts.prepare(accountId, id, input)
+          return store.once(accountId, `attempt:${id}:${input.requestId}`, tx => starts.start(tx, accountId, id, input, prepared))
+        }
+        return c.json({
+          attempt: await begin().catch((error: unknown) => {
+            if (error instanceof HttpError && error.code === CHANGED) return begin()
+            throw error
+          }),
+        })
       })
       app.get('/factory/attempts/:id', async c => {
         const accountId = await requireAccount(c)
