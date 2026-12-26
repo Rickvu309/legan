@@ -9,7 +9,7 @@ import { HomeSidebar, WorkspaceFrame } from '../../shell/Shell.tsx'
 import { frameReady, inFrame, pageParameters } from '../StoryPage.tsx'
 import { Bot } from './Bot.tsx'
 import type { Source } from './conversation.ts'
-import { entry, issueOf, NOW, scripted, sessionOf } from './testing/day.ts'
+import { entry, facts, issueOf, NOW, scripted, sessionOf } from './testing/day.ts'
 
 const FILE_NAME = 'Bien_ban_hop_khach_hang_quy_4_ban_cuoi_da_duyet_2026_v12.pdf'
 const ADDRESS = 'bartholomew.fitzgerald@northwindindustriesholdings.example.com'
@@ -135,3 +135,31 @@ export const ButtonsPhone: Story = {
     }
   },
 }
+
+const VIETNAMESE = 'Khách hàng luôn muốn nhận biên bản họp đã duyệt trước 9 giờ sáng thứ Hai, kèm bản dịch tiếng Anh.'
+
+export const Correcting: Story = {
+  ...show(() => ({
+    ...scripted({ work: [], entries: [] }),
+    facts: () => Promise.resolve(facts({
+      facts: [{ id: 'fact-2', text: FILE_NAME, savedAt: at(9, 5).toISOString() }, { id: 'fact-1', text: VIETNAMESE, savedAt: at(9, 0).toISOString() }],
+      closed: [{ id: 'fact-0', text: `${ADDRESS} 🙏🏽`, savedAt: at(8, 0).toISOString(), closedAt: at(9, 0).toISOString(), replacedBy: 'fact-1' }],
+    })),
+  })),
+  name: 'Correcting a file name, beside a Vietnamese note with an older version',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Bot settings' }))
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Older version' }))
+    await userEvent.click(within(canvasElement).getByRole('button', { name: `Correct “${FILE_NAME}”` }))
+    const field = within(canvasElement).getByRole('textbox', { name: 'What to remember' })
+    await userEvent.type(field, ` ${VIETNAMESE}`)
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Save' }))
+    const alert = await within(canvasElement).findByRole('alert')
+    alert.scrollIntoView({ block: 'center' })
+    await expect(field).toHaveValue(`${FILE_NAME} ${VIETNAMESE}`)
+    await expect(field.scrollHeight, 'the whole text shows').toBeLessThanOrEqual(field.clientHeight + 1)
+    const card = field.closest('.setlist-card')!
+    for (const text of canvasElement.querySelectorAll('.bot-fact .setlist-label, .bot-fact-older li')) await staysInside(text, card, text.textContent)
+  },
+}
+export const CorrectingPhone = onSmallPhone('correcting', 'Correcting a long note on a small phone', '.bot-fact-older li', '.bot-fact', 'the older version')
