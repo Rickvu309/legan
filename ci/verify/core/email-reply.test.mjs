@@ -10,7 +10,7 @@ async function controlThat(answers) {
     let text = ''
     req.on('data', chunk => (text += chunk))
     req.on('end', () => {
-      asked.push({ route: `${req.method} ${req.url}`, body: JSON.parse(text) })
+      asked.push({ route: `${req.method} ${req.url}`, body: text ? JSON.parse(text) : null })
       res.setHeader('content-type', 'application/json')
       res.end(JSON.stringify(answers.length > 1 ? answers.shift() : answers[0]))
     })
@@ -50,4 +50,14 @@ test('email-reply still fails at once on any other answer of the stack', async (
   await assert.rejects(driver.run(parseStep('email-reply Yes')), /the stack is going down/)
   await control.close()
   assert.equal(control.asked.length, 1)
+})
+
+test('telegram-sent no and once count what the bot sent so far, and don’t wait', async t => {
+  const control = await controlThat([{ sent: [{ method: 'sendMessage', text: 'Stopped:\n• VER-2' }, { method: 'sendMessage', text: 'Remembered.' }] }])
+  t.after(() => control.close())
+  const driver = driverOn(control, { sleep: async () => assert.fail('it waited') })
+  assert.equal((await driver.run(parseStep('telegram-sent once Stopped:'))).picked, '1 of 2 messages hold it')
+  assert.equal((await driver.run(parseStep('telegram-sent no was stopped.'))).picked, '0 of 2 messages hold it')
+  await assert.rejects(driver.run(parseStep('telegram-sent no Stopped:')), /sent 1 messages holding "Stopped:", not 0/)
+  await assert.rejects(driver.run(parseStep('telegram-sent once was stopped.')), /sent 0 messages holding "was stopped\.", not 1/)
 })

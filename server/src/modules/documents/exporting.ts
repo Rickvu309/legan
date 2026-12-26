@@ -1,6 +1,6 @@
 import { HttpError, type AccountId, type Clock, type Log, type Queryable } from '../../platform/index.ts'
 import { DeckEngineError, type DecksHandle } from '../decks/index.ts'
-import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { ConvertError, exportFile, inTurn, type ConvertTurn } from './convert.ts'
 import { documentLanguage } from './documentLanguage.ts'
 import { BUSY, FAILED, LOST, NO_LETTERS, OVER_LIMIT, PDF_TYPE, TIMEOUT, fileNameFor, type ConvertReason, type ExportedFile } from './files.ts'
@@ -21,38 +21,50 @@ async function projectName(accountId: AccountId, records: WorkspaceHandle, id: u
   return typeof name === 'string' ? name.trim() || null : null
 }
 
+async function linkedRecords(accountId: AccountId, records: WorkspaceHandle, collection: string, ids: readonly string[]): Promise<WorkspaceRecord[]> {
+  const first = ids[0]
+  if (first === undefined) return []
+  if (ids.length > 1) return records.list(accountId, collection, { ids, fields: ['title', 'source', 'outside'] })
+  const record = await records.get(accountId, collection, first)
+  return record ? [record] : []
+}
+
 async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: DocumentBody, sharedOnly: boolean): Promise<{ body: DocumentBody; outside: boolean }> {
-  const refs = new Map<string, { collection: typeof ISSUES | typeof DOCUMENTS_COLLECTION; ref: string }>()
+  const issueRefs = new Set<string>()
+  const docRefs = new Set<string>()
   for (const block of body) {
-    if (block.type === 'issue') refs.set(`${ISSUES}\n${block.ref}`, { collection: ISSUES, ref: block.ref })
-    else if (block.type === 'doc') refs.set(`${DOCUMENTS_COLLECTION}\n${block.ref}`, { collection: DOCUMENTS_COLLECTION, ref: block.ref })
+    if (block.type === 'issue') issueRefs.add(block.ref)
+    else if (block.type === 'doc') docRefs.add(block.ref)
   }
-  const titles = new Map<string, string>()
+  if (!issueRefs.size && !docRefs.size) return { body, outside: false }
+  const issueIds = [...issueRefs]
+  const docIds = [...docRefs]
+  const [issues, docs] = await Promise.all([
+    linkedRecords(accountId, records, ISSUES, issueIds),
+    linkedRecords(accountId, records, DOCUMENTS_COLLECTION, docIds),
+  ])
+  const closedIssues = sharedOnly ? await records.closedIssues(accountId, issueIds, { onlyKnown: true }) : null
+  const closedDocs = sharedOnly ? await records.closedDocuments(accountId, docIds) : null
   let outside = false
-  const linked = await Promise.all(
-    [...refs.entries()].map(async ([key, { collection, ref }]) => ({ key, collection, ref, record: await records.get(accountId, collection, ref) })),
-  )
-  const refsTo = (wanted: string) => linked.filter(({ collection }) => collection === wanted).map(({ ref }) => ref)
-  const closed = { [ISSUES]: sharedOnly ? await records.closedIssues(accountId, refsTo(ISSUES), { onlyKnown: true }) : null, [DOCUMENTS_COLLECTION]: sharedOnly ? await records.closedDocuments(accountId, refsTo(DOCUMENTS_COLLECTION)) : null }
-  const hidden = new Set(linked.filter(({ collection, ref }) => closed[collection]?.has(ref)).map(({ key }) => key))
-  for (const { key, record } of linked) {
-    if (hidden.has(key)) continue
-    const title = record && !record.deleted && typeof record.data?.['title'] === 'string' ? record.data['title'].trim() : ''
-    titles.set(key, title)
-    if (title && record?.data && records.isOutside(record.data)) outside = true
+  const titlesOf = (linked: WorkspaceRecord[], closed: { has(id: string): boolean } | null) => {
+    const titles = new Map<string, string>()
+    for (const { id, data, deleted } of linked) {
+      if (deleted || closed?.has(id) || typeof data?.['title'] !== 'string') continue
+      const title = data['title'].trim()
+      if (!title) continue
+      titles.set(id, title)
+      if (records.isOutside(data)) outside = true
+    }
+    return titles
   }
+  const issueTitles = titlesOf(issues, closedIssues)
+  const docTitles = titlesOf(docs, closedDocs)
   const titled = body.map((block): Block => {
-    if (block.type === 'issue') {
-      if (hidden.has(`${ISSUES}\n${block.ref}`)) return { type: 'p', id: block.id, text: PRIVATE_ISSUE }
-      const title = titles.get(`${ISSUES}\n${block.ref}`) ?? ''
-      return { type: 'p', id: block.id, text: title ? `${block.ref} ${title}` : block.ref }
-    }
-    if (block.type === 'doc') {
-      if (hidden.has(`${DOCUMENTS_COLLECTION}\n${block.ref}`)) return { type: 'p', id: block.id, text: PRIVATE_DOCUMENT }
-      const title = titles.get(`${DOCUMENTS_COLLECTION}\n${block.ref}`) ?? ''
-      return { type: 'p', id: block.id, text: title || block.ref }
-    }
-    return block
+    if (block.type !== 'issue' && block.type !== 'doc') return block
+    const issue = block.type === 'issue'
+    if ((issue ? closedIssues : closedDocs)?.has(block.ref)) return { type: 'p', id: block.id, text: issue ? PRIVATE_ISSUE : PRIVATE_DOCUMENT }
+    const title = (issue ? issueTitles : docTitles).get(block.ref)
+    return { type: 'p', id: block.id, text: issue && title ? `${block.ref} ${title}` : title || block.ref }
   })
   return { body: titled, outside }
 }

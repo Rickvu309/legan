@@ -212,6 +212,70 @@ test('an answer with no document goes out at once with nothing about a file, and
   assert.match(mails(s)[0]?.text ?? '', /^Written\.\n\nAttached: Lease\.docx\.\n\nOpen ISS-1 in Legan: \S+$/)
 })
 
+const NO_DOCUMENT = 'Legan didn’t change or add a document.'
+
+for (const channel of ['email', 'telegram'] as const) test(`by ${channel}, a tool that ends with only an answer says once that no document came, and a question or a plain request never does`, async t => {
+  const { s, accountId, computer, start, clear } = await item(t, channel)
+  const said = () => (channel === 'email' ? mails(s).map(m => m.text) : chat(s)).map(text => text.replace(/ISS-\d+ in Legan: https?:\S+/, 'URL'))
+  await computer.ask(await start({ id: 'client-memo' }), 'Which date?')
+  await work(s)
+  assert.ok(!said().some(text => text.includes(NO_DOCUMENT)))
+  await say(s, accountId, channel, '6 March')
+  await work(s)
+  clear()
+  const [spec] = await computer.claim()
+  assert.ok(spec)
+  await computer.finish(spec, 'The memo is saved.')
+  await work(s)
+  assert.deepEqual(said(), [`The memo is saved.\n\n${NO_DOCUMENT}\n\nOpen URL`])
+  assert.ok(!s.platform.logs.some(l => l['event'] === 'outbox.handler_failed' || l['event'] === 'channels.document_not_ready'))
+  clear()
+  await say(s, accountId, channel, 'Who signs it?')
+  await work(s)
+  clear()
+  const [next] = await computer.claim()
+  assert.ok(next)
+  await computer.finish(next, 'Mai signs it.')
+  await work(s)
+  assert.deepEqual(said(), ['Mai signs it.\n\nOpen URL'])
+})
+
+for (const channel of ['email', 'telegram'] as const) for (const kind of ['a tool whose check did not finish', 'a tool on a private issue'] as const) test(`by ${channel}, ${kind} ends with only an answer and the reply does not say that no document came`, async t => {
+  const { s, accountId, computer, start, clear } = await item(t, channel)
+  await computer.ask(await start({ id: 'client-memo' }), 'Which date?')
+  await work(s)
+  await say(s, accountId, channel, '6 March')
+  await work(s)
+  clear()
+  const [spec] = await computer.claim()
+  assert.ok(spec)
+  const isPrivate = kind === 'a tool on a private issue'
+  if (isPrivate) await s.records.mutate(accountId, 'browser', [{ mutationId: 'shut', collection: 'issues', id: 'ISS-1', op: 'patch', data: { importedPrivate: true } }])
+  const res = await computer.events(spec, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'The memo is saved.', ...(!isPrivate && { unchecked: true }), files: [] }])
+  assert.equal(res.status, 200)
+  await work(s)
+  const run = await s.runs.get(accountId, spec.id as RunView['id'])
+  assert.deepEqual([run?.state, run?.unchecked, run?.tool?.id], ['done', !isPrivate, 'client-memo'])
+  const said = (channel === 'email' ? mails(s).map(m => m.text) : chat(s)).map(text => text.replace(/https?:\S+/, 'URL'))
+  assert.deepEqual(said, [isPrivate
+    ? 'Work on one of your issues is done. Open Legan to see it.\n\nOpen Legan: URL'
+    : 'The memo is saved.\n\nLegan did not finish checking the report against your files, so look it over before you use it.\n\nOpen ISS-1 in Legan: URL'])
+})
+
+test('a reply to a tool asked for before documents took the slides never says that no document came', async t => {
+  const { s, accountId, computer, start } = await item(t, 'email')
+  const spec = await start({ id: 'board-deck' })
+  await slides(s, spec, 'Lease')
+  await s.platform.db.tx(tx => s.platform.outbox.add(tx, 'runs.settled.channels', `${spec.id}:first`, { runId: spec.id, accountId }))
+  await computer.finish(spec, 'The slides are ready.')
+  for (let i = 0; i <= DOCUMENT_WAIT_ATTEMPTS; i++) {
+    await work(s)
+    s.platform.clock.advance(10 * 60_000)
+  }
+  assert.deepEqual(mails(s).map(m => m.attachments?.map(a => a.filename)), [['Lease.pptx']])
+  assert.doesNotMatch(mails(s)[0]?.text ?? '', /didn’t change or add/)
+})
+
 test('a check that did not run is said once, also when the report was cut off before its own check', async t => {
   const { s, computer, start } = await item(t, 'email')
   await make(s, computer, await start({ id: 'client-memo' }), 'client-memo', null)

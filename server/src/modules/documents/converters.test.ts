@@ -92,6 +92,24 @@ test('work that needs too long is ended and says so, and the next work is done',
   assert.equal(await write('b'), 'b')
 })
 
+const isLinux = process.platform === 'linux'
+
+test('work that needs too much memory is ended and says so, and the next work is done', { skip: !isLinux }, async () => {
+  const swell = 'const held = Array.from({ length: 40 }, () => Buffer.alloc(10_000_000, 1)); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5_000); held.length = 0'
+  assert.equal(await withConverters(swell, () => reasonOf(write('a')), { memoryMb: 200 }), 'over_limit')
+  assert.equal(await write('b'), 'b')
+})
+
+test('the system refuses memory over the limit of one converter, which says so and goes on', { skip: !isLinux }, async () => {
+  const large = `const parse = JSON.parse; JSON.parse = text => { if (text.includes('large')) Buffer.alloc(${CONVERT_LIMITS.memoryMb} * 1024 * 1024); return parse(text) }`
+  await withConverters(large, async () => {
+    assert.equal(await reasonOf(write('large')), 'over_limit')
+    const [first] = converters.filter(each => !ended(each))
+    assert.equal(await write('b'), 'b')
+    assert.deepEqual(converters.filter(each => !ended(each)), [first])
+  }, { dataMb: 1_400 })
+})
+
 test('an answer over the limit is not taken in, and the next work is done', async () => {
   await withConverters('', async () => {
     assert.equal(await reasonOf(write('long '.repeat(1_000))), 'over_limit')
