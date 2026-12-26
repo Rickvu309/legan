@@ -209,6 +209,16 @@ test('an answer refused because its issue is private keeps its text and says to 
   assert.deepEqual([reply()!.state, reply()!.text, reply()!.note], ['failed', 'Use 2025', why])
 })
 
+test('a reply refused because its document is too large says what the server said, and a code nobody knows says nothing', async () => {
+  const why = 'This document is too large for Legan to work on. Split it into two documents.'
+  reset('Use the plan')
+  await sendReply(ID, { requestId: 'req_large', text: 'Use the plan' }, failing(Object.assign(new Error(why), { status: 422, code: 'document_over_limit' })))
+  assert.deepEqual([reply()!.state, reply()!.text, reply()!.note], ['failed', 'Use the plan', why])
+  reset('Use the plan')
+  await sendReply(ID, { requestId: 'req_new_code', text: 'Use the plan' }, failing(Object.assign(new Error('internal words'), { status: 422, code: 'some_new_code' })))
+  assert.deepEqual([reply()!.state, reply()!.note], ['failed', null])
+})
+
 test('a failed reply outlives the store and comes back as a failed reply with its text', async () => {
   reset('Move it to Jan 19')
   await sendReply(ID, { requestId: 'req_k1', text: 'Move it to Jan 19' }, failing(new Error('down')))

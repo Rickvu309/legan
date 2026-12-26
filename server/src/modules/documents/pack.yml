@@ -2,6 +2,7 @@ layer: server-documents
 dependencies:
   - server/src/platform#runtime
   - server/src/platform#testing
+  - server/src/platform/ownProcess
   - server/src/modules/identity
   - server/src/modules/workspace
   - server/src/modules/files
