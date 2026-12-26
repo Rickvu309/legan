@@ -137,6 +137,28 @@ export const DownloadMenu: Story = {
   },
 }
 
+const refused = (code: string, line: string, button: string | null): Story => {
+  const id = 'refused-' + code.replaceAll('_', '-')
+  return {
+    ...deckPage(id, {
+      [`/documents/${id}/slides`]: () => ({ body: paintedSample }),
+      [`/documents/${id}/export`]: () => ({ status: button === 'How to split it' ? 422 : 503, body: { error: { code, message: 'internal words' } } }),
+    }),
+    play: async ({ canvasElement }) => {
+      await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Download' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as PowerPoint' }))
+      const told = (await screen.findByText(line)).closest<HTMLElement>('.toast')!
+      await expect(told).toBeVisible()
+      await expect(within(told).queryAllByRole('button').map(each => each.textContent).filter(Boolean)).toEqual(button ? [button] : [])
+    },
+  }
+}
+
+export const DownloadTooLarge = refused('document_too_large', 'Too large to download', 'How to split it')
+export const DownloadTooSlow = refused('document_too_slow', 'Took too long to make', 'How to split it')
+export const DownloadNotMade = refused('file_not_made', 'Couldn’t make the file', 'Try again')
+export const DownloadBusy = refused('files_busy', 'Busy. Try again in a minute.', null)
+
 const before = { ...paintedSample, rev: 1, slides: paintedSample.slides.slice(0, 3) }
 
 export const History: Story = {

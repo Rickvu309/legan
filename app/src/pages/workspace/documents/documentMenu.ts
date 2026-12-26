@@ -5,7 +5,7 @@ import { copyWithToast, toast } from '../../../design-system/index.ts'
 import { getState } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
 import { api, flushDocument, remote } from '../../../lib/remote/index.ts'
-import { fileTitle, saveFile } from './saveFile.ts'
+import { downloadRefusal, fileTitle, saveFile, type Failure } from './saveFile.ts'
 import { isDeck } from './deckModel.ts'
 import { keptHere } from './anySlide.ts'
 import { settleOpenEdits } from './openEdits.ts'
@@ -15,8 +15,6 @@ import { docUrl } from './DocumentActions.tsx'
 import { canShowHistory } from './DocumentSurface.tsx'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
-
-type Failure = { network?: boolean; message?: string } | null | undefined
 
 type ExportOptions = {
   flush?: (() => void) | undefined
@@ -45,8 +43,8 @@ export async function downloadDocument(id: string, { onFill, format }: { onFill?
     const file = await api().documents.export(id, undefined, format && '?format=' + format)
     saveFile(file.blob, file.name || fileTitle(getState().documents.find(d => d.id === id)?.title) + (format ? '.pdf' : deck ? '.pptx' : '.docx'))
   } catch (caught) {
-    const error = caught as Failure
-    toast(error?.network ? error.message : `Could not download this ${deck ? 'deck' : 'document'}. Try again.`, { tone: 'error' })
+    const { message, ...button } = downloadRefusal(caught as Failure, deck ? 'deck' : 'document', () => downloadDocument(id, { onFill, format }))
+    toast(message, { tone: 'error', ...button })
   }
 }
 
