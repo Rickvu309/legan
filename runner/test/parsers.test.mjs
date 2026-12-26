@@ -153,21 +153,46 @@ test('a server that does not list the live pieces gets the same steps and final 
   }
 })
 
-test('a build that needs only the step keeps no copy of the file as it is written', () => {
+function sendLargeWrite(parse) {
   setFlagsFromString('--expose-gc')
   const collect = runInNewContext('gc')
-  const parse = createStreamParser({ cwd: FIXTURE_CWD })
-  const [step] = stream(write(), json(0, '{"file_path":"note.md","content":"')).flatMap(parse)
-  assert.equal(step.label, 'Writing note.md')
-  const [piece] = stream(json(0, 'a'.repeat(256)))
+  const chunk = 'a'.repeat(256)
+  const [piece] = stream(json(0, chunk))
   collect()
   const before = process.memoryUsage().heapUsed
-  for (let i = 0; i < 1024; i++) parse(piece)
+  for (let i = 0; i < 1024; i++) assert.deepEqual(parse(piece), [])
   collect()
   const held = process.memoryUsage().heapUsed - before
   assert.ok(held < 2 * 1024 * 1024, `kept ${held} bytes`)
+  return chunk.repeat(1024)
+}
+
+test('a build that needs only the step keeps no copy of the file as it is written', () => {
+  const parse = createStreamParser({ cwd: FIXTURE_CWD })
+  const [step] = stream(write(), json(0, '{"file_path":"note.md","content":"')).flatMap(parse)
+  assert.equal(step.label, 'Writing note.md')
+  sendLargeWrite(parse)
   const done = JSON.stringify({ type: 'result', subtype: 'success', result: 'Done.' })
   assert.deepEqual(parse(done).map(e => [e.type, e.ok]), [['stepDone', false], ['done', undefined]])
+})
+
+test('a live write keeps the chunks that precede the file name and emits them once after the step', () => {
+  const parse = createStreamParser({ cwd: FIXTURE_CWD, streams: ['writeDelta'], now: () => 0 })
+  assert.deepEqual(stream(write(), json(0, '{"content":"')).flatMap(parse), [])
+  const expected = sendLargeWrite(parse)
+  const events = stream(json(0, '","file_path":"note.md"}'), { type: 'content_block_stop', index: 0 }).flatMap(parse)
+  assert.deepEqual(events.map(e => e.type), ['step', 'writeDelta'])
+  assert.equal(events[0].label, 'Writing note.md')
+  assert.equal(events[1].text, expected)
+})
+
+test('a build without live writes reads a late file name across a split escape even when the input ends badly', () => {
+  const chunks = ['{"content":"', 'body', '","file_path":"n\\u00', '6f', 'te', '.md","other":', 'broken']
+  for (const streams of [[], ['textDelta']]) {
+    const parse = createStreamParser({ cwd: FIXTURE_CWD, streams })
+    const events = stream(write(), ...chunks.map(chunk => json(0, chunk)), { type: 'content_block_stop', index: 0 }).flatMap(parse)
+    assert.deepEqual(events.map(e => [e.type, e.label]), [['step', 'Writing note.md']])
+  }
 })
 
 test('a server may take live pieces of a reply or a file independently', () => {

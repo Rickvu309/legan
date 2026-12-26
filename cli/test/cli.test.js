@@ -182,6 +182,11 @@ test('reads TypeScript parts and page entries: declared prop types, typed story 
   const stack = (await jsonHere(root, 'show', 'Stack', '--props')).props
   assert.deepEqual(['gap', 'padding'].map(name => stack.find(p => p.name === name)?.type), ['SpaceStep', 'SpaceStep'])
   assert.equal(shown.title, 'Atoms/Brand/Legan logo')
+  assert.ok(Array.isArray(shown.usages))
+  const fields = run(root, 'show', 'LeganLogo', '--props', '--usages')
+  assert.equal(fields.status, 0, fields.stderr)
+  assert.match(fields.stdout, /label/)
+  assert.doesNotMatch(fields.stdout, /src\/pages/)
   assert.deepEqual(shown.props.map(p => [p.name, p.type, p.required]), [['size', 'number', false], ['color', 'string', false], ['label', "'mark' | 'word'", true]])
   const route = json(root, 'routes').find(r => r.area === 'workspace')
   assert.equal(route.entry, 'index.tsx')
