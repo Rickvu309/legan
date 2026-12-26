@@ -1621,6 +1621,51 @@ test('each input records whether Legan could read its text when the run was sent
   assert.deepEqual(spec?.inputs.map(i => Object.keys(i).toSorted()), expected.map(() => ['fileId', 'path', 'sha256', 'size']))
 })
 
+const waitingFile = async (s: Setup, accountId: AccountId) => {
+  const node = process.execPath
+  process.execPath = '/nowhere/node'
+  return s.files.put(accountId, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' }).finally(() => { process.execPath = node })
+}
+const NOT_READ = /could not read the text of these files right now, so they have no text copy: inputs\/report\.docx\./
+
+test('a run that starts while a file still waits to be read gets the file, and the agent reads that Legan could not read it right now', async () => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const docx = await waitingFile(s, accountId)
+  const run = await s.start(accountId, { sessionId: 'ses-waits', inputs: [{ fileId: docx.id, path: 'inputs/report.docx' }] })
+  assert.deepEqual(run.inputs.map(i => [i.path, i.text]), [['inputs/report.docx', 'waiting']])
+  const [spec] = await s.claim(token)
+  assert.match(spec?.prompt ?? '', NOT_READ)
+  assert.deepEqual(spec?.inputs.map(i => Object.keys(i).toSorted()), [['fileId', 'path', 'sha256', 'size']])
+})
+
+test('a file that is read while a run starts goes along with its text copy or is named as not read, and never both', async () => {
+  const s = await setup()
+  const { meta } = s.files
+  const alone = [['inputs/report.docx'], true]
+  const withCopy = [['inputs/report.docx', 'inputs/report.docx.txt'], false]
+  for (const [readAfter, expected] of [[1, withCopy], [2, alone]] as const) {
+    const accountId = newAccount()
+    const { token } = await s.pair(accountId)
+    const docx = await waitingFile(s, accountId)
+    let looks = 0
+    s.files.meta = async (account, id) => {
+      const was = await meta(account, id)
+      if (id === docx.id && ++looks === readAfter) {
+        assert.equal(was?.text.status, 'waiting')
+        s.platform.clock.advance(60_000)
+        assert.equal((await s.files.text(account, id))?.status, 'ok')
+      }
+      return was
+    }
+    await s.start(accountId, { sessionId: `ses-${readAfter}`, inputs: [{ fileId: docx.id, path: 'inputs/report.docx' }] }).finally(() => { s.files.meta = meta })
+    assert.ok(looks >= readAfter)
+    const [spec] = await s.claim(token)
+    assert.deepEqual([spec?.inputs.map(i => i.path), NOT_READ.test(spec?.prompt ?? '')], expected, `read after look ${readAfter}`)
+  }
+})
+
 const shape = (record: Record<string, unknown> | null | undefined) => [record?.['sources'], record?.['inputs']]
 
 test('the synced run record carries the sources and inputs its run view has, through a rerun and an answer', async () => {

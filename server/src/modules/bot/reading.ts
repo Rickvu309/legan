@@ -154,7 +154,8 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
       if (file !== null) {
         const read = opened.files.some(one => one.id === file) ? await files.text(accountId, file as FileId) : null
         if (!read) return null
-        words = read.lines.map(line => line.text).join('\n') || 'No text could be read from this file.'
+        const none = read.status === 'waiting' ? 'Legan could not read this file right now. It will try again.' : 'No text could be read from this file.'
+        words = read.lines.map(line => line.text).join('\n') || none
         if (read.truncated) words += '\n[The end of this file could not be kept.]'
         outside = true
       }

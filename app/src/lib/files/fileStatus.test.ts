@@ -18,6 +18,17 @@ test('a file Legan cannot read says so and is never marked used by Legan', () =>
   }
 })
 
+test('a file Legan could not read right now says so, in the row and the preview, and nothing sends the person to repair it', () => {
+  for (const [text, tone] of [['waiting', 'pending'], ['unread', 'error']] as const) {
+    const note = fileNote({ kind: 'docx', text })
+    assert.equal(note?.tone, tone)
+    for (const words of [note?.text ?? '', previewText({ kind: 'docx', status: text }).note ?? '']) {
+      assert.match(words, /right now/)
+      assert.doesNotMatch(words, /save it again|DOCX|No text/i)
+    }
+  }
+})
+
 test('a readable file keeps used by Legan and has no warning', () => {
   assert.equal(fileNote({ kind: 'docx', text: 'ok' }), null)
   assert.equal(fileNote({ kind: 'docx' }), null)
