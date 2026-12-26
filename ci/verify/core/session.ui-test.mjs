@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
+import { join } from 'node:path'
+import { addressesOf, nameOf, readList } from '../../products.mjs'
 import { openBrowser } from './browser.mjs'
 import { cookieHeader, FAMILY_COOKIE, familyTag, SESSION_COOKIE } from './session.mjs'
 
@@ -22,7 +24,8 @@ test('a stored session is sent with the tag of its family to each address it was
     server.closeAllConnections()
     server.close()
   })
-  const apps = ['legan.localhost', 'task.legan.localhost', 'factory.legan.localhost']
+  const named = readList(join(import.meta.dirname, '../../..')).products.flatMap(addressesOf).map(nameOf)
+  const apps = ['legan.localhost', ...new Set(['task', 'factory', 'office', ...named].map(name => `${name}.legan.localhost`))]
   for (const name of apps) await page.setSession(at(name), TOKEN)
   for (const name of [...apps, 'docs.legan.localhost']) await page.go(at(name) + '/')
   const both = parts(cookieHeader(TOKEN))
