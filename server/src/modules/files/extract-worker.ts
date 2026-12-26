@@ -1,4 +1,4 @@
-import './offline.ts'
+import '../../platform/ownProcess/offline.ts'
 import { parentPort } from 'node:worker_threads'
 import { decodePlain, finish, linesOf, type Extracted, type FileKind, type TextLine } from './text.ts'
 

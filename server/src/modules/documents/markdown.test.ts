@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Worker } from 'node:worker_threads'
 import { assertLinearWork } from '../../platform/testing/index.ts'
 import { ConvertError, exportFile, readReport, writeReport } from './convert.ts'
 import { blocksToMarkdown, markdownToBlocks } from './markdown.ts'
@@ -372,14 +371,8 @@ test('a stored body is validated with named, located problems', () => {
   if (!second.ok) assert.deepEqual(second.problems.map(p => p.message), ['block 2: id "a" is already used by block 1', 'block 3: row 2 has 1 cells, but the first row has 2'])
 })
 
-test('a message Node posts from a new worker is not taken as the converted report', async () => {
-  let posted = 0
-  process.once('worker', (worker: Worker) => {
-    worker.emit('message', { 'watch:import': ['file:///convert-worker.ts'] })
-    posted++
-  })
+test('a report is written and read again, and becomes a Word file and a deck', async () => {
   const text = await writeReport([{ type: 'p', id: 'p1', text: 'First line' }])
-  assert.equal(posted, 1)
   assert.match(text, /First line/)
   const read = await readReport(text, [], 'agent')
   assert.ok(read.ok)
@@ -394,7 +387,8 @@ test('a message Node posts from a new worker is not taken as the converted repor
 test('a job the worker cannot convert is reported as failed, and the next job still runs', async () => {
   await assert.rejects(writeReport(null as unknown as DocumentBody), (error: unknown) => {
     assert.ok(error instanceof ConvertError)
-    assert.doesNotMatch(error.reason, /^(timeout|exit_|unexpected_reply)/)
+    assert.equal(error.reason, 'failed')
+    assert.notEqual(error.detail, 'unexpected_reply')
     return true
   })
   assert.match(await writeReport([{ type: 'p', id: 'p1', text: 'Next' }]), /Next/)

@@ -46,6 +46,13 @@ test('every linked docs page exists in the docs build', t => {
     return
   }
   const pages = docsPages()
-  const missing = [...new Set([...Object.values(DOCS), ...siteLinks().map(pathOf)])].filter(path => !pages.has(path))
+  const missing = [...new Set([...Object.values(DOCS), ...siteLinks().map(pathOf)])].filter(path => !pages.has(path.split('#')[0]!))
   assert.deepEqual(missing, [], `No docs page for ${missing.join(', ')}. Restore the page or update app/src/lib/docs/docs.ts`)
+})
+
+test('a link to a part of a docs page goes to a heading that is there', () => {
+  for (const [path, part] of Object.values(DOCS).map(path => path.split('#')).filter(([, part]) => part)) {
+    const headings = [...readFileSync(join(content, 'docs', path + '.mdx'), 'utf8').matchAll(/^#+ (.+)$/gm)].map(([, title]) => title!.toLowerCase().replaceAll(' ', '-'))
+    assert.ok(headings.includes(part!), `${path} has no heading for #${part}`)
+  }
 })
