@@ -25,7 +25,7 @@ a.reslink-main:active, button.reslink-main:active { background: var(--press); }
   .reslink:is(.is-plain, .is-block) .reslink-main { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-1-5); row-gap: 2px; align-items: start; align-content: start; align-self: flex-start; height: auto; }
   .reslink:is(.is-plain, .is-block) .reslink-main:has(> .reslink-dot) { grid-template-columns: auto minmax(0, 1fr) auto; }
   .reslink:is(.is-plain, .is-block) .reslink-title { white-space: normal; overflow-wrap: anywhere; }
-  .reslink:is(.is-plain, .is-block) .reslink-main > .reslink-sub { grid-column: 2; max-width: none; font-size: var(--text-xs); line-height: 16px; }
+  .reslink:is(.is-plain, .is-block) .reslink-main > .reslink-sub { grid-column: 2; max-width: none; white-space: normal; overflow-wrap: anywhere; font-size: var(--text-xs); line-height: 16px; }
   .reslink:is(.is-plain, .is-block) .reslink-main > .reslink-dot { grid-column: 3; grid-row: 1; }
   .reslink:is(.is-plain, .is-block) .reslink-remove { align-self: flex-start; }
   .reslink.is-plain .reslink-main { padding-block: var(--space-1-5); }
