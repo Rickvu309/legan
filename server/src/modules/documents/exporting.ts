@@ -2,6 +2,7 @@ import { HttpError, type AccountId, type Clock, type Log, type Queryable } from 
 import { DeckEngineError, type DecksHandle } from '../decks/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { ConvertError, exportFile, inTurn, type ConvertTurn } from './convert.ts'
+import { documentLanguage } from './documentLanguage.ts'
 import { BUSY, FAILED, LOST, NO_LETTERS, OVER_LIMIT, PDF_TYPE, TIMEOUT, fileNameFor, type ConvertReason, type ExportedFile } from './files.ts'
 import type { Block, DocumentBody } from './model.ts'
 import { DOCUMENTS_COLLECTION, type Store } from './store.ts'
@@ -117,7 +118,9 @@ export function createExporter(store: Store, records: WorkspaceHandle, decks: De
       const at = clock.now().toISOString()
       if ('slides' in content) return format ? null : { ...(await exportFile({ op: 'pptx', title, slides: content.slides, at }, keepPlace)), outside }
       const titled = await withTitles(accountId, records, content.body, sharedOnly)
-      const document = { title, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body: titled.body, template: await exportTemplate(records, accountId, doc) }
+      const template = await exportTemplate(records, accountId, doc)
+      const language = documentLanguage({ title, body: content.body, layout: template?.layout, fields: template?.fields })
+      const document = { title, language, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body: titled.body, template }
       const file = await exportFile(format ? { op: 'pdf', ...document, at: savedAt(kept?.at ?? doc.data['updatedAt'], clock.now()) } : { op: 'docx', ...document, at }, keepPlace)
       return { ...file, outside: outside || titled.outside }
     }
