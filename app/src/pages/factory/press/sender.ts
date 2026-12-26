@@ -36,7 +36,10 @@ export async function sendUntilAnswered<T extends object>(call: (requestId: stri
   let step: 'saving' | 'asking' = save ? 'saving' : 'asking'
   for (let tries = 0; ; tries++) {
     try {
-      if (step === 'saving') await save?.()
+      if (step === 'saving') {
+        await save?.()
+        signal.throwIfAborted()
+      }
       step = 'asking'
       const answer: T | null | undefined = await call(requestId)
       if (answer) return answer

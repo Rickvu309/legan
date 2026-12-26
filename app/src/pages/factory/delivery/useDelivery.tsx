@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { AgentRun, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, toast } from '../../../design-system/index.ts'
 import { api, newRequestId, remote } from '../../../lib/remote/index.ts'
@@ -7,8 +7,9 @@ import { useStore } from '../../../lib/store.ts'
 import { onGitHub, repositoryName } from '../kit/repository.ts'
 import { stageIs } from '../kit/stages.ts'
 import type { Step } from '../work-orders/slots.ts'
-import { refusalOf } from '../work-orders/useOrderAction.ts'
+import { refusalOf } from '../kit/refusal.ts'
 import { factoryApi } from '../api.ts'
+import { createAskIds, deliveryState } from './askIds.ts'
 import { branchPlace, failureWords, waitingWords } from './words.ts'
 import { whenText } from '../kit/clock.ts'
 
@@ -24,17 +25,16 @@ export function useDelivering(order: WorkOrder, attempts: readonly WorkAttempt[]
 
 const ARRIVES_WITHIN_MS = 4000
 
-export function useAsk(done: unknown) {
+export function useAsk(prefix: string, done: unknown) {
   const [busy, setBusy] = useState(false)
-  const request = useRef<string | null>(null)
+  const [ids] = useState(() => createAskIds(() => newRequestId(prefix)))
   useEffect(() => setBusy(false), [done])
-  const ask = async <T,>(prefix: string, send: (input: { requestId: string }) => Promise<T>): Promise<T | null> => {
+  const ask = async <T,>(send: (input: { requestId: string }) => Promise<T>): Promise<T | null> => {
     if (busy) return null
     setBusy(true)
-    request.current ??= newRequestId(prefix)
     try {
-      const answer = await send({ requestId: request.current })
-      request.current = null
+      const answer = await send({ requestId: ids.idFor(done) })
+      ids.answered()
       setTimeout(() => setBusy(false), ARRIVES_WITHIN_MS)
       return answer
     } catch (error) {
@@ -53,15 +53,15 @@ const stopDelivery = async (run: string): Promise<void> => {
 export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], saved: () => Promise<void>): Step | null {
   const time = useTime()
   const found = useDelivering(order, attempts)
-  const { busy, ask } = useAsk(order.stage)
-  const stopping = useAsk(order.stage)
+  const { busy, ask } = useAsk('deliver', deliveryState(order))
+  const stopping = useAsk('stop', deliveryState(order))
   if (!found || order.stage === 'closed') return null
   const { attempt, delivery, run } = found
   const { machineName } = attempt.target
   if (!onGitHub(attempt.repository)) return { primary: null, note: branchPlace(attempt.evidence?.branch, machineName) }
   if (delivery?.pullRequest?.lost) return null
   const deliver = (words: string) => (
-    <Button kind="primary" loading={busy} onClick={() => void ask('deliver', input => saved().then(() => factoryApi().deliverAttempt(attempt.id, input)))}>{words}</Button>
+    <Button kind="primary" loading={busy} onClick={() => void ask(input => saved().then(() => factoryApi().deliverAttempt(attempt.id, input)))}>{words}</Button>
   )
   if (order.stage === 'accepted') {
     return { primary: deliver('Deliver'), note: `Opens a pull request in ${repositoryName(attempt.repository)} from attempt ${attempt.n}. Legan doesn’t merge it.` }
@@ -81,7 +81,7 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
   const waiting = waitingWords(run, machineName, 'The delivery starts when it’s back.')
   return {
     primary: waiting
-      ? <Button loading={stopping.busy} onClick={() => void stopping.ask('stop', () => stopDelivery(run!.id))}>Stop delivery</Button>
+      ? <Button loading={stopping.busy} onClick={() => void stopping.ask(() => stopDelivery(run!.id))}>Stop delivery</Button>
       : <Button kind="primary" loading>Delivering</Button>,
     note: <span role="status">{waiting ?? `Pushing the branch from ${machineName} and opening the pull request.`}</span>,
   }

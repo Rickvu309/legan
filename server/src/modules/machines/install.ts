@@ -1,4 +1,4 @@
-export const LATEST_RUNNER_VERSION = '0.2.181'
+export const LATEST_RUNNER_VERSION = '0.2.184'
 
 export const TRIES_CHECKS_FROM = '0.2.86'
 

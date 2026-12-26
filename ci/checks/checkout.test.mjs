@@ -48,9 +48,11 @@ test('a list this check cannot read fails instead of passing', t => {
   for (const [paths, cone] of [[['ci/*'], false], [['ci'], true]]) assert.match(problems(t, { '.github/workflows/watch.yml': workflow(paths, 'node ci/watch.mjs', cone), 'ci/watch.mjs': '' })[0], /reads only a plain list/)
 })
 
-test('the four jobs of red-main.yml and description.yml are read, each with the script it runs', () => {
+test('the sparse jobs are read with the scripts they run', () => {
   const jobs = Object.fromEntries(partialJobs(join(import.meta.dirname, '../..')).map(({ job, scripts }) => [job, scripts]))
   for (const name of ['settle', 'report', 'culprit']) assert.deepEqual(jobs[`red-main.yml ${name}`], ['ci/culprit.mjs'])
   assert.deepEqual(jobs['red-main.yml rerun'], ['ci/not-yours.mjs'])
+  assert.deepEqual(jobs['ci.yml title'], ['ci/title.mjs'])
+  assert.deepEqual(jobs['ci.yml pr-body'], ['ci/pr-body.mjs'])
   assert.deepEqual(jobs['description.yml recheck'], ['ci/recheck.mjs'])
 })
