@@ -11,6 +11,7 @@ import { PRODUCTS } from '../products.js'
 import worker from '../worker/index.js'
 import { nodeHeaders } from './node-headers.mjs'
 import { PUBLISHED } from './published.mjs'
+import { unusedFiles } from './unused.mjs'
 
 const GROUPS = ['public', 'app']
 const group = process.argv[2]
@@ -101,22 +102,28 @@ const lab = createServer(async (req, res) => {
 })
 await new Promise(ok => lab.listen(0, '127.0.0.1', ok))
 
-const OPEN_ASSETS = {
-  async fetch(input) {
-    const path = decodeURIComponent(new URL(input instanceof Request ? input.url : input).pathname)
-    const found = [path === '/' ? '/index.html' : path, path + '.html'].map(name => join(site, 'dist-open', normalize(name))).find(file => existsSync(file) && extname(file))
-    return new Response(readFileSync(found ?? join(site, 'dist-open/404.html')), { status: found ? 200 : 404, headers: { 'content-type': types[found ? extname(found) : '.html'] ?? 'application/octet-stream' } })
-  },
+async function serveBuild(folder) {
+  const files = {
+    async fetch(input) {
+      const path = decodeURIComponent(new URL(input instanceof Request ? input.url : input).pathname)
+      const found = [path === '/' ? '/index.html' : path, path + '.html'].map(name => join(site, folder, normalize(name))).find(file => existsSync(file) && extname(file))
+      return new Response(readFileSync(found ?? join(site, folder, '404.html')), { status: found ? 200 : 404, headers: { 'content-type': types[found ? extname(found) : '.html'] ?? 'application/octet-stream' } })
+    },
+  }
+  const serving = createServer(async (req, res) => {
+    const url = new URL(req.url, `http://${req.headers.host}`)
+    if (fontDelay && url.pathname.endsWith('.woff2')) await new Promise(ok => setTimeout(ok, fontDelay))
+    const response = await worker.fetch(new Request(url, { method: req.method, headers: req.headers }), { ASSETS: files })
+    res.writeHead(response.status, nodeHeaders(response))
+    res.end(Buffer.from(await response.arrayBuffer()))
+  })
+  await new Promise(ok => serving.listen(0, '127.0.0.1', ok))
+  return serving
 }
-const open = createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host}`)
-  if (fontDelay && url.pathname.endsWith('.woff2')) await new Promise(ok => setTimeout(ok, fontDelay))
-  const response = await worker.fetch(new Request(url, { method: req.method, headers: req.headers }), { ASSETS: OPEN_ASSETS })
-  res.writeHead(response.status, nodeHeaders(response))
-  res.end(Buffer.from(await response.arrayBuffer()))
-})
-await new Promise(ok => open.listen(0, '127.0.0.1', ok))
+const open = await serveBuild('dist-open')
+const former = await serveBuild('dist-former')
 const openOrigin = `http://localhost:${open.address().port}`
+const formerOrigin = `http://localhost:${former.address().port}`
 
 const backend = await startBackend()
 
@@ -125,10 +132,8 @@ const fail = (where, message) => failures.push(`${where}: ${message}`)
 
 const cdp = await launch()
 try {
-  const landing = [...WIDTHS.map(width => [`landing-${width}`, () => checkLanding(width)]),
-    ...WIDTHS.map(width => [`landing-late-font-${width}`, () => checkLateFont(width)]),
-    ['reduced-motion', checkReducedMotion]]
-  const publicChecks = [...(PUBLISHED.home ? [] : landing),
+  const publicChecks = [...WIDTHS.flatMap(width => [[`landing-${width}`, () => checkLanding(width)], [`landing-late-font-${width}`, () => checkLateFont(width, formerOrigin, 'the former page ')]]),
+    ['reduced-motion', checkReducedMotion],
     ...WIDTHS.flatMap(width => [[`home-${width}`, () => checkHome(width)], [`home-late-font-${width}`, () => checkLateFont(width, openOrigin, 'with every page published, ')]]),
     ...[390, 1440].map(width => [`home-demos-${width}`, () => checkHomeDemos(width)]), ['home-switches-reduced-motion', () => checkHomeSwitches('the switches of the new home page with reduced motion', 390, 'reduce')],
     ...[320, 390, 1440, 1920].map(width => [`home-contrast-${width}`, () => checkHomeContrast(width)]),
@@ -152,6 +157,7 @@ try {
   server.close()
   lab.close()
   open.close()
+  former.close()
   backend.close()
 }
 
@@ -162,8 +168,8 @@ if (failures.length) {
 console.log(`Site checks passed${group ? ` for the ${group} group` : ` at ${WIDTHS.join(', ')} px`}.`)
 
 async function checkLanding(width) {
-  const where = `/ at ${width}px`
-  await cdp.open(origin + '/', { width, height: 900 })
+  const where = `the former page / at ${width}px`
+  await cdp.open(formerOrigin + '/', { width, height: 900 })
   const shift = await cdp.evaluate(SHIFT_ON_LOAD)
   if (shift.total > 0.001) fail(where, shiftMessage(shift))
   const result = await cdp.evaluate(`(() => {
@@ -186,7 +192,7 @@ async function checkLanding(width) {
   if (width === 390 || width === 1440) {
     await axe(where)
     if (width === 1440) {
-      await checkLinks(where, origin)
+      await checkLinks(where, formerOrigin)
       await checkAutoplay(where)
     }
     await checkDemos(where)
@@ -248,7 +254,8 @@ async function checkHomeDemos(width) {
   await expect(where, 'an edit does not show', `document.getElementById('summary').innerText.includes(${JSON.stringify(typed.trim())}) && document.querySelector('.history [role="status"]').textContent === 'Edited by you'`)
   await cdp.press('.edit')
   await cdp.press('.export')
-  if (await until(where, "document.querySelector('.export [role=\"status\"]').textContent === 'Exported'", 10000)) {
+  if (await until(where, "document.querySelector('.toolbar > [role=\"status\"]').textContent === 'Downloaded'", 10000)) {
+    if (!await cdp.evaluate(hasFocus('.export'))) fail(where, 'the download takes the focus away from its button')
     const bytes = await cdp.evaluate("window.saved.arrayBuffer().then(b => { let text = ''; for (const byte of new Uint8Array(b)) text += String.fromCharCode(byte); return btoa(text) })")
     if (!textInZip(Buffer.from(bytes, 'base64'), 'word/document.xml').includes(typed.trim())) fail(where, 'the Word file does not hold the edited text')
   }
@@ -406,11 +413,12 @@ async function checkHeld() {
   }
   const unknown = await answer(origin, '/pricing')
   const [live, checked] = await Promise.all([origin, openOrigin].map(from => answer(from, '/sitemap.xml')))
-  const [front, home, now] = await Promise.all([answer(openOrigin, '/'), answer(openOrigin, '/home'), answer(origin, '/home')])
+  const [front, home, now, shipped] = await Promise.all([answer(openOrigin, '/'), answer(openOrigin, '/home'), answer(origin, '/home'), answer(origin, '/')])
   if (home.status !== 200 || home.body !== front.body) fail('/home with every page published', 'is not the page at /')
   if (!front.body.includes('<link rel="canonical" href="https://legan.app/">')) fail('/home with every page published', 'does not name / as its address')
-  if (PUBLISHED.home ? now.status !== 200 : now.status !== 404 || now.body !== unknown.body) fail('/home', `answers ${now.status} while published.mjs says home: ${PUBLISHED.home}`)
+  if (PUBLISHED.home ? now.status !== 200 || now.body !== shipped.body : now.status !== 404 || now.body !== unknown.body) fail('/home', `answers ${now.status} while published.mjs says home: ${PUBLISHED.home}`)
   if (live.body.includes('/home') || checked.body.includes('/home')) fail('/sitemap.xml', 'names /home, which is the page at /')
+  for (const file of unusedFiles(dist)) fail(`site/dist/${file}`, 'ships, but no published page uses it')
   for (const path of ['/privacy', '/terms']) {
     const { status, body } = await answer(origin, path)
     if (PUBLISHED.legal ? status !== 200 : status !== 404 || body !== unknown.body) fail(path, `answers ${status} while published.mjs says legal: ${PUBLISHED.legal}`)
@@ -443,7 +451,7 @@ async function checkReading(from, name, paths, width) {
   }
 }
 
-async function checkLateFont(width, from = origin, name = '') {
+async function checkLateFont(width, from, name) {
   const where = `${name}/ at ${width}px with the font ${LATE_FONT}ms late`
   await withLateFont(async () => {
     await cdp.open(from + '/', { width, height: 900 })
@@ -555,8 +563,8 @@ async function checkDemos(where) {
 }
 
 async function checkReducedMotion() {
-  const where = '/ with reduced motion'
-  await cdp.open(origin + '/', { width: 390, height: 900 }, [{ name: 'prefers-reduced-motion', value: 'reduce' }])
+  const where = 'the former page / with reduced motion'
+  await cdp.open(formerOrigin + '/', { width: 390, height: 900 }, [{ name: 'prefers-reduced-motion', value: 'reduce' }])
   const running = await cdp.evaluate(`document.getAnimations()
     .filter(a => a.timeline instanceof DocumentTimeline && a.playState === 'running')
     .map(a => a.animationName || a.constructor.name)`)

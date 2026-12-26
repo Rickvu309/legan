@@ -30,7 +30,7 @@ const KEPT = '<!doctype html><script src="/assets/app/kept.js"></script>'
 const ASSETS = {
   async fetch(input) {
     const { pathname } = new URL(input instanceof Request ? input.url : input)
-    const page = { '/': LANDING, '/assets/app/': SHELL, '/assets/app/login': LOGIN, '/assets/app/choose': CHOOSE, '/assets/app/unsent': UNSENT, '/404': NOT_FOUND, '/assets/app/kept': KEPT }[pathname]
+    const page = { '/': LANDING, '/home': 'the home page', '/assets/app/': SHELL, '/assets/app/login': LOGIN, '/assets/app/choose': CHOOSE, '/assets/app/unsent': UNSENT, '/404': NOT_FOUND, '/assets/app/kept': KEPT }[pathname]
     if (page) return new Response(page, { headers: { 'content-type': 'text/html' } })
     if (/\.[a-z0-9]+$/.test(pathname) && !pathname.includes('missing')) return new Response('file ' + pathname)
     return new Response(NOT_FOUND, { status: 404, headers: { 'content-type': 'text/html' } })
@@ -711,6 +711,16 @@ test('the new address serves the app alone: none of the landing page, and no rob
     const robots = await ask(SITE + '/robots.txt', { env: settings(move) })
     assert.equal(robots.status, 200)
     assert.equal(robots.headers.get('x-robots-tag'), null)
+  }
+})
+
+test('/home shows the home page to everybody, signed in too, before and after each app has its own address', async () => {
+  for (const env of [settings(undefined), settings('on'), settings('split')]) {
+    for (const cookie of [undefined, 'site-token', 'dead']) {
+      const res = await ask(SITE + '/home', { cookie, env })
+      assert.equal(res.status, 200)
+      assert.equal(await res.text(), 'the home page')
+    }
   }
 })
 

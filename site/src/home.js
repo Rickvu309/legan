@@ -89,12 +89,13 @@ highlight.addEventListener('click', () => {
   highlight.setAttribute('aria-pressed', highlight.getAttribute('aria-pressed') !== 'true')
 })
 
-const exportStatus = download.querySelector('[role="status"]')
+const exportDone = [download.querySelector('.export__done'), editor.querySelector('.announcement')]
+const sayDone = text => exportDone.forEach(place => { place.textContent = text })
 let resetExport
 download.addEventListener('click', async () => {
+  if (download.hasAttribute('aria-busy')) return
   const title = editor.querySelector('h4').textContent
   const paragraphs = draft().innerText.split(/\n+/).map(line => line.trim()).filter(Boolean)
-  download.disabled = true
   download.setAttribute('aria-busy', 'true')
   try {
     const { saveWord } = await import('../../app/src/pages/workspace/documents/documentWord.ts')
@@ -104,15 +105,14 @@ download.addEventListener('click', async () => {
     })
     clearTimeout(resetExport)
     download.classList.add('confirmed')
-    exportStatus.textContent = 'Exported'
+    sayDone('Downloaded')
     resetExport = setTimeout(() => {
       download.classList.remove('confirmed')
-      exportStatus.textContent = ''
+      sayDone('')
     }, 1800)
   } catch {
-    status.textContent = 'Export failed. Try again.'
+    status.textContent = 'Download failed. Try again.'
   } finally {
-    download.disabled = false
     download.removeAttribute('aria-busy')
   }
 })

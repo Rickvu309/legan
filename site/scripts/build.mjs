@@ -6,7 +6,7 @@ import { buildInstall } from '../../runner/install/build.mjs'
 import { SITE } from '../products.js'
 import { homePage } from './home.mjs'
 import { appDir, appFont, buildCss, buildPage, hashOf, landingFont, legalLinks, openDist, readImages, sitemap, src, writeShared } from './pages.mjs'
-import { EVERYTHING, markGaps, pagesFor, PUBLISHED, withLegalTag } from './published.mjs'
+import { EVERYTHING, FORMER, markGaps, pagesFor, PUBLISHED, withLegalTag } from './published.mjs'
 import { readTimes } from './times.mjs'
 
 const NAV = ['<a href="#what-legan-can-do">Product</a>', '<a href="#private-by-design">Privacy</a>', ''].join('\n      ')
@@ -76,6 +76,7 @@ async function writeSite(name, published, options) {
 const { dist, installer } = await writeSite('dist', PUBLISHED)
 console.log(`Built the installer for runner ${installer.version}`)
 await writeSite('dist-open', EVERYTHING, { draft: true })
+await writeSite('dist-former', FORMER)
 
 const appOut = join(dist, 'assets/app')
 const app = spawnSync(vite, ['build', '--mode', 'product', '--outDir', appOut, '--emptyOutDir', '--logLevel', 'warn'], { cwd: appDir, stdio: 'inherit' })
