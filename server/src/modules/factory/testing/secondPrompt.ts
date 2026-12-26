@@ -11,4 +11,4 @@ const second: BuildPrompt = {
   earlier: { attempt: 1, accepted: false, summary: 'Fixed the sum.', criteria: [], verdicts: [], unpassed: [], head: 'a'.repeat(40) },
 }
 
-if (import.meta.main) process.stdout.write(JSON.stringify({ note, prompt: buildPrompt(second, []) }))
+if (import.meta.main) process.stdout.write(JSON.stringify({ note, prompt: buildPrompt(second, ['', '', '']) }))

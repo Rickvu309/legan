@@ -74,6 +74,13 @@ test('each text of a build stands in its own section', () => {
   assert.deepEqual([...prompt.matchAll(/<requirement [^>]*key="REQ-(\d+)"[^>]*>\nwords (\d+)\n/g)].map(([, key, words]) => Number(words) - Number(key)), Array.from({ length: 50 }, () => 2))
 })
 
+test('a build whose texts are not all there gets no prompt', () => {
+  const texts = ['words', 'own words', 'design', 'first need', 'second need']
+  for (let count = 0; count < texts.length; count++) assert.throws(() => promptOf([], texts.slice(0, count), 'Make it fast', 2), { message: `The prompt of WO-1 needs 5 texts and got ${count}.` })
+  assert.throws(() => promptOf([], [...texts, 'one more'], 'Make it fast', 2), { message: 'The prompt of WO-1 needs 5 texts and got 6.' })
+  assert.match(promptOf([], ['', '', '', '', ''], 'Make it fast', 2), /REQ-2/)
+})
+
 test('the feedback a quote came from is a link in Legan', async () => {
   const markdown = await realMarkdown()
   const body = quotedBody([], [{ key: 'FB-7', title: 'Slow', body: [{ id: 'w1', type: 'p', text: 'It is slow.' }] }], 'FB-7')

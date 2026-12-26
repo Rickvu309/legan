@@ -151,13 +151,15 @@ const lengthOf = (texts: readonly string[]): number => texts.reduce((sum, text) 
 export const bodiesOf = ({ body, blueprint, requirements }: BuildPrompt['inputs']): Block[][] =>
   [body, body.filter(block => block.type !== 'quote'), blueprint.body, ...requirements.map(item => item.body)].map(keepQuotesClosed)
 
-export function buildPrompt({ inputs, checks, feedback, answers, guidance, earlier, questionPrefix, list }: BuildPrompt, [words = '', ownWords = '', designed = '', ...needed]: readonly string[]): string {
+export function buildPrompt({ inputs, checks, feedback, answers, guidance, earlier, questionPrefix, list }: BuildPrompt, texts: readonly string[]): string {
   const { order, n, title, outOfScope, criteria, blueprint, requirements } = inputs
-  const spec = (tag: string, { key, n: revision, title: name, criteria: own }: SpecRevisionContent, text = '') =>
+  const [words, ownWords, designed, ...needed] = texts
+  if (words === undefined || ownWords === undefined || designed === undefined || needed.length !== requirements.length) throw new Error(`The prompt of ${order.key} needs ${requirements.length + 3} texts and got ${texts.length}.`)
+  const spec = (tag: string, { key, n: revision, title: name, criteria: own }: SpecRevisionContent, text: string) =>
     section(tag, { key, revision, title: name }, [text.trim(), own.length ? `Acceptance criteria of ${key}:\n${listed(own.map(item => item.text))}` : ''].filter(Boolean).join('\n\n'))
   const listedCriteria = numbered(criteria.map(item => item.text))
   const design = spec('blueprint', blueprint, designed)
-  const reasons = requirements.map((item, i) => spec('requirement', item, needed[i]))
+  const reasons = needed.map((text, i) => spec('requirement', requirements[i]!, text))
   const requests = feedback.map(item => section('feedback', { attempt: item.attempt }, feedbackText(item)))
   const parts = [
     rules(questionPrefix, checks.length > 0, list ? listRules(n > 1) : '', answers.some(({ question }) => question) || (earlier !== null && !earlier.head)),
