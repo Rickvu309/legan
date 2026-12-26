@@ -12,7 +12,7 @@ export async function clearInbound(tx: Tx, outbox: Platform['outbox'], row: { id
     await lockRawFile(tx, row.raw_file_key)
     const shared = await tx.query('select 1 from channels_inbound where raw_file_key = $1 and id <> $2 limit 1', [row.raw_file_key, row.id])
     if (!shared.rowCount) {
-      await outbox.add(tx, RAW_FILE_TOPIC, row.id, { key: row.raw_file_key, inboundId: row.id } satisfies RawFile)
+      await outbox.add(tx, RAW_FILE_TOPIC, row.id, { order: 'none', key: row.raw_file_key, inboundId: row.id } satisfies RawFile & { order: 'none' })
       file = row.raw_file_key
     }
   }
