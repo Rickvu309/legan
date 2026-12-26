@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { checkout, fails, failsAsync, json, jsonAsync, repo, run, runAsync } from './checkout.js'
 import { jsonHere, lanes } from './here.js'
+import { createParser, findProductUsages } from '../introspect.js'
 
 test('help and version work outside Legan, invalid commands exit nonzero', () => {
   assert.match(run(tmpdir(), '--help').stdout, /LeganDsCli/)
@@ -201,4 +202,30 @@ test('the audit knows an icon that a second file spreads into icons, and reports
   writeFileSync(join(pages, 'AuditIcons.tsx'), `import { Icon } from '../design-system/index.ts'\n\nexport const AuditIcons = () => <><Icon name="movedGlyph" /><Icon name="nowhereGlyph" /></>\n`)
   const { stdout } = await runAsync(root, 'audit', 'app/src/pages/AuditIcons.tsx')
   assert.deepEqual([...stdout.matchAll(/Unknown icon "(\w+)"/g)].map(match => match[1]), ['nowhereGlyph'])
+})
+
+test('product examples stop at the requested import and keep aliases and escaped names', t => {
+  const app = mkdtempSync(join(tmpdir(), 'legan-usages-'))
+  t.after(() => rmSync(app, { recursive: true, force: true }))
+  const pages = join(app, 'src/pages')
+  mkdirSync(pages, { recursive: true })
+  const parse = createParser(join(repo, 'app'))
+  const parsed = []
+  const track = (source, file) => {
+    parsed.push(file)
+    return parse(source, file)
+  }
+  for (const [file, code] of Object.entries({
+    'a.ts': "import { Other } from '../design-system'",
+    'b.ts': "import { Button as Go } from '../design-system'",
+    'c.ts': "import { B\\u0075tton } from '../design-system/index.ts'",
+    'd.ts': "import { Button } from '../design-system'",
+  })) writeFileSync(join(pages, file), code)
+  assert.deepEqual(findProductUsages(app, ['Button'], track, 2), [
+    { file: 'src/pages/b.ts', line: 1, imports: ['Button'] },
+    { file: 'src/pages/c.ts', line: 1, imports: ['Button'] },
+  ])
+  assert.deepEqual(parsed, [join(pages, 'b.ts'), join(pages, 'c.ts')])
+  assert.deepEqual(findProductUsages(app, ['Button'], track, 0), [])
+  assert.equal(parsed.length, 2)
 })

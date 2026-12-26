@@ -656,6 +656,8 @@ export function matchesIntent(part, intent) {
 export function findProductUsages(app, targetExports, parse, limit = 3) {
   const pagesDir = join(app, 'src/pages')
   const wanted = new Set(targetExports)
+  if (!wanted.size || limit === 0) return []
+  const names = [...wanted]
   const files = walkFiles(pagesDir)
     .filter(f => CODE.test(f) && !STORY.test(f))
     .sort()
@@ -663,6 +665,7 @@ export function findProductUsages(app, targetExports, parse, limit = 3) {
   for (const file of files) {
     const source = read(file)
     if (!source.includes('design-system')) continue
+    if (!source.includes('\\') && !names.some(name => source.includes(name))) continue
     let program
     try { program = parse(source, file) } catch { continue }
     for (const node of program.body) {
@@ -679,6 +682,7 @@ export function findProductUsages(app, targetExports, parse, limit = 3) {
           line: node.loc.start.line,
           imports: imported,
         })
+        if (usages.length === limit) return usages
       }
     }
   }
@@ -777,7 +781,7 @@ export function introspectPart(app, part, requestedName) {
     ? [requestedExport]
     : part.exports
   const usages = findProductUsages(app, prioritizedExports, parse, 3)
-  const fallbackUsages = usages.length ? usages : findProductUsages(app, part.exports, parse, 3)
+  const fallbackUsages = usages.length || prioritizedExports.length === part.exports.length ? usages : findProductUsages(app, part.exports, parse, 3)
 
   return {
     title: part.title,
