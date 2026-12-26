@@ -1,4 +1,5 @@
 import type { LineReason, WorkOrder } from '../../../../../shared/index.ts'
+import { ApiError } from '../../../lib/remote/index.ts'
 import { stageIs } from '../kit/stages.ts'
 import { missingOf } from '../work-orders/missing.ts'
 import type { OrderRow } from '../work-orders/row.ts'
@@ -89,3 +90,7 @@ export function stoppedWords({ stopped, removed }: { stopped: readonly string[];
   if (stopped.length) return `${count(stopped.length, 'build')} stopped`
   return removed.length ? `${removed.length} out of the line` : 'Nothing was running'
 }
+
+const refused = (error: unknown): error is ApiError => error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.message !== error.code
+
+export const notLeftWords = (error: unknown): string => refused(error) ? error.message : 'No answer from Legan. Look at the list before you try again.'
