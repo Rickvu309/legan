@@ -12,6 +12,7 @@ import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type
 import { runs, type RunsHandle } from '../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { needs, type NeedsHandle } from './index.ts'
+import { officeNeeds, readKnown } from './office.ts'
 
 let handles: { machines: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle; needs: NeedsHandle } | undefined
 const probe: Module = {
@@ -48,7 +49,7 @@ async function person() {
   const { code } = await h.machines.createPairingCode(accountId)
   const { token } = (await (await send('POST', '/api/runner/pair', { code, name: 'Laptop', os: 'Ubuntu' })).json()) as { token: string }
   const claim = async (): Promise<RunSpec> => {
-    const { commands } = (await (await send('POST', '/api/runner/poll', { agents: [CLAUDE], running: [], version: LATEST_RUNNER_VERSION }, token)).json()) as { commands: RunnerCommand[] }
+    const { commands } = (await (await send('POST', '/api/runner/poll', { agents: [CLAUDE], running: [], version: LATEST_RUNNER_VERSION, closes: true }, token)).json()) as { commands: RunnerCommand[] }
     const spec = commands.flatMap(one => (one.type === 'run' ? [one.run] : []))[0]
     if (!spec) throw new Error('nothing claimed')
     return spec
@@ -204,6 +205,54 @@ test('work that ended because its private issue was deleted gives no row, and ca
   assert.deepEqual((await p.list()).map(one => [one.id, one.step]), [[`failed:${waits.id}`, 'Start it again']])
 })
 
+const inPortal = (id: string) => ({ title: `Issue ${id}`, status: 'todo', project: 'portal' })
+
+for (const factoryOn of [false, true]) test(`work that ended or asks leaves with its deleted issue and comes back with it, the Factory ${factoryOn ? 'on' : 'off'}`, async () => {
+  const p = await person()
+  await p.write('storeValues', 'settings', settingsOf('Asia/Ho_Chi_Minh', factoryOn))
+  await p.write('projects', 'portal', { name: 'Client portal' })
+  const about = { 'DEL-1': ASKS, 'DEL-2': FAILS, 'DEL-3': DONE }
+  for (const [id, event] of Object.entries(about)) {
+    await p.write('issues', id, inPortal(id))
+    await p.ends(`ses-${id}`, event, { issueId: id, projectId: 'portal' })
+  }
+  const rows = await p.list()
+  assert.deepEqual(rows.map(one => one.issue).toSorted(), Object.keys(about))
+  for (const id of Object.keys(about)) await p.write('issues', id, {}, 'delete')
+  assert.equal((await h.records.list(p.accountId, 'agentSessions')).length, 3)
+  assert.deepEqual(await p.list(), [])
+  for (const id of Object.keys(about)) await p.write('issues', id, inPortal(id))
+  assert.deepEqual(await p.list(), rows)
+})
+
+for (const factoryOn of [false, true]) test(`work of a project that ended or asks stays while its issue exists and is not due, the Factory ${factoryOn ? 'on' : 'off'}`, async () => {
+  const p = await person()
+  await p.write('storeValues', 'settings', settingsOf('Asia/Ho_Chi_Minh', factoryOn))
+  await p.write('projects', 'portal', { name: 'Client portal' })
+  for (const [id, dueDate] of [['LIVE-1', undefined], ['LIVE-2', '2099-01-01'], ['LIVE-3', undefined], ['LIVE-4', '2099-01-01']] as const) await p.write('issues', id, { ...inPortal(id), dueDate })
+  const rows = [
+    `finished:${await p.ends('ses-done', DONE, { projectId: 'portal', issueId: 'LIVE-1' })}`,
+    `failed:${await p.ends('ses-fails', FAILS, { projectId: 'portal', issueId: 'LIVE-2' })}`,
+    `waiting:${await p.ends('ses-asks', ASKS, { projectId: 'portal', issueId: 'LIVE-3' })}`,
+  ]
+  const ofFactory = `waiting:${await p.ends('ses-factory', ASKS, { projectId: 'portal', issueId: 'LIVE-4', factory: { record: null } })}`
+  const expected = (factoryOn ? [...rows, ofFactory] : rows).toSorted()
+  assert.deepEqual(await p.ids(), expected)
+  assert.deepEqual((await h.needs.list(p.accountId)).map(one => one.id).toSorted(), expected)
+})
+
+test('work on an issue that Legan never had stays, and so does work that still runs when its issue is deleted', async () => {
+  const p = await person()
+  const asks = await p.ends('ses-unlisted', ASKS, { issueId: 'NEW-1' })
+  await p.write('issues', 'DEL-9', { title: 'Going', status: 'todo' })
+  const going = await p.start('ses-going', { issueId: 'DEL-9' })
+  const spec = await p.claim()
+  await p.write('issues', 'DEL-9', {}, 'delete')
+  assert.deepEqual(await p.ids(), [`waiting:${asks}`, `working:${going.id}`].toSorted())
+  await p.report(spec, DONE)
+  assert.deepEqual(await p.ids(), [`waiting:${asks}`])
+})
+
 test('a queued run no computer can take waits for the person, under another id than a question of the same run', async () => {
   const p = await person()
   platform.clock.advance(120_000)
@@ -243,6 +292,29 @@ test('a due date of today gives its row at 00:30 in Ho Chi Minh City, and not at
   assert.deepEqual([row?.id, row?.since, rest.length], [`due:ADV-1:${day}`, new Date(midnight).toISOString(), 0])
   await p.write('issues', 'ADV-1', { dueDate: '2099-01-01' }, 'patch')
   assert.deepEqual(await p.list(), [])
+})
+
+test('Office needs match a full issue read across local midnight, including runs on closed and undated issues', async () => {
+  const p = await person()
+  const tomorrow = new Date(platform.clock.now().getTime() + 86_400_000).toISOString().slice(0, 10)
+  await p.write('issues', 'ADV-1', { title: 'Later', status: 'todo', dueDate: '2099-01-01' })
+  await p.write('issues', 'ADV-2', { title: 'Bad date', dueDate: '2020-13-01' })
+  await p.write('issues', 'ADV-3', { title: 'Not a date', dueDate: 123 })
+  await p.write('issues', 'ADV-4', { title: 'Undated', dueDate: null })
+  await p.write('issues', 'ADV-5', { title: 'Closed', dueDate: '2099-01-01' })
+  await p.write('issues', 'ADV-6', { title: 'Local day', dueDate: tomorrow })
+  await p.ends('ses-later', ASKS, { issueId: 'ADV-1' })
+  await p.ends('ses-undated', DONE, { issueId: 'ADV-4' })
+  await p.ends('ses-closed', ASKS, { issueId: 'ADV-5' })
+  await p.write('issues', 'ADV-5', { status: 'done' }, 'patch')
+  platform.clock.advance(Date.parse(tomorrow) - 6 * 3_600_000 - platform.clock.now().getTime())
+  const everyIssue: WorkspaceHandle = { ...h.records, issueCandidates: (id, { fields }) => h.records.list(id, 'issues', { fields }) }
+  const rowsOf = async (records: WorkspaceHandle, zone: string | null) => officeNeeds(await readKnown(records, h.runs, platform.clock, p.accountId, zone))
+  for (const zone of [null, 'UTC']) {
+    const rows = await rowsOf(h.records, zone)
+    assert.deepEqual(rows, await rowsOf(everyIssue, zone))
+    assert.deepEqual(rows.map(row => row.title).toSorted(), zone ? ['Later', 'Undated'] : ['Later', 'Local day', 'Undated'])
+  }
 })
 
 test('Factory chats, deleted chats and other people’s work give no Office row', async () => {
