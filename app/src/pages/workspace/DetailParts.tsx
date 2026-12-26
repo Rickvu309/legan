@@ -1,6 +1,6 @@
 import { useState, type ComponentProps, type ComponentType, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import type { Project, Update } from '../../../../shared/index.ts'
-import { Avatar, Icon, IconButton, Menu, PropertyRow, Textarea, usePopover } from '../../design-system/index.ts'
+import { Avatar, Field, Icon, IconButton, Menu, PropertyRow, Textarea, usePopover } from '../../design-system/index.ts'
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { Health, PROJECT_COLORS } from './common.tsx'
 import { PickMenu, usePick } from './kit/pick.tsx'
@@ -17,6 +17,7 @@ type EditableProps = {
   multiline?: boolean
   label?: string
   required?: boolean
+  problemOf?: (value: string, stored: string) => string | null
 }
 
 type LatestCardProps = { u: Update; onOpen?: () => void; health?: boolean }
@@ -46,17 +47,25 @@ type DescriptionChanges = { descriptionBody: unknown[]; description: string }
 
 type DescriptionEditorProps = { record: Pick<Project, 'id' | 'description' | 'descriptionBody'>; onChange: (changes: DescriptionChanges) => void }
 
-export function Editable({ value, onChange, className, placeholder, multiline, label, required }: EditableProps) {
+export function Editable({ value, onChange, className, placeholder, multiline, label, required, problemOf }: EditableProps) {
+  const [held, setHeld] = useState<string | null>(null)
+  const problem = held === null ? null : problemOf?.(held, value)
+  const text = held ?? value
+  const edit = (next: string) => {
+    const refused = !!problemOf?.(next, value)
+    setHeld(refused ? next : null)
+    if (!refused) onChange(next)
+  }
   return (
-    <Textarea bare autoSize rows={1} className={className} placeholder={placeholder} aria-label={label} value={value}
-      onChange={e => onChange(multiline ? e.target.value : e.target.value.replace(/\n/g, ' '))}
+    <Field {...(problem && { error: problem })}><Textarea bare autoSize rows={1} className={className} placeholder={placeholder} aria-label={label} value={text}
+      onChange={e => edit(multiline ? e.target.value : e.target.value.replace(/\n/g, ' '))}
       onKeyDown={e => {
         if (!multiline && e.key === 'Enter' && !e.nativeEvent.isComposing) {
           e.preventDefault()
           e.currentTarget.blur()
         }
       }}
-      onBlur={() => { if (required && !value.trim()) onChange('Untitled') }} />
+      onBlur={() => { if (required && !text.trim()) onChange('Untitled') }} /></Field>
   )
 }
 

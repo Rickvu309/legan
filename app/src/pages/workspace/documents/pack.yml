@@ -33,6 +33,7 @@ dependencies:
   - app/src/lib/access
   - app/src/lib/docs
   - app/src/lib/remote
+  - app/src/lib/titles
   - app/src/shell
   - app/src/shell/wait
   - app/src/pages/workspace/kit

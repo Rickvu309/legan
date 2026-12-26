@@ -9,6 +9,7 @@ dependencies:
   - app/src/lib/accounts
   - app/src/lib/docs
   - app/src/lib/remote
+  - app/src/lib/titles
   - app/src/lib/why
   - app/src/shell
 max_public_names: 7

@@ -1,0 +1,7 @@
+metadata:
+  purpose: The one length limit for the title of a document, an issue, a project or a chat, as a cut for the titles Legan writes and as a line for the fields a person types in.
+layer: platform
+public: [titles.ts]
+dependencies:
+  - app/src/lib
+max_public_names: 2
