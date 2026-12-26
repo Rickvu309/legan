@@ -618,12 +618,12 @@ int main(int count, char **given) {
             ['legan_build', code, { reads: [join(objects, 'a')] }, () => buildArgs({ agent: 'codex', model: null, commands: true, folder: code, reads: [objects, ...installOf(codex)] })],
             ['legan_document', task, {}, () => codexArgs({ task, reads: installOf(codex) })],
             ['legan_document', task, { writes: false }, () => codexArgs({ task, reads: installOf(codex), closed: true })],
-            ['legan_proxy', lent, {}, () => lentArgs({ agent: 'codex', model: null, folder: lent })],
+            ['legan_proxy', lent, {}, () => lentArgs({ agent: 'codex', model: null, folder: lent }), process.env.LEGAN_LENT_CODEX || codex],
           ]
-          for (const [profile, place, more, given] of kinds) say(await looks(place, {
+          for (const [profile, place, more, given, program = codex] of kinds) say(await looks(place, {
             ...more, start(command) {
               const settings = given().flatMap((arg, i, args) => arg === '-c' && /^(?:default_)?permissions/.test(args[i + 1]) ? ['-c', args[i + 1]] : [])
-              return inShell(codex, ['sandbox', ...settings, '-P', profile, '-C', place, '--', '/bin/sh', '-c', command], place, { ...process.env, TMPDIR: place === code ? temp : process.env.TMPDIR ?? tmpdir() })
+              return inShell(program, ['sandbox', ...settings, '-P', profile, '-C', place, '--', '/bin/sh', '-c', command], place, { ...process.env, TMPDIR: place === code ? temp : process.env.TMPDIR ?? tmpdir() })
             },
           }))
         }
