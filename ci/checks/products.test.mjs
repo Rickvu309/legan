@@ -33,6 +33,7 @@ function setup(t) {
     for (const [file, render] of Object.entries(PARTS)) write(file, render(now, readFileSync(join(REPO, file), 'utf8')))
   }
   publish(list())
+  for (const { docs } of list().products) write(`docs-site/content/docs${docs}${docs === '/software-factory' ? '/index' : ''}.mdx`, 'A page.')
   return { write, remove: file => rmSync(join(root, file)), publish, problems: () => check({ root }) }
 }
 
@@ -74,6 +75,15 @@ test('the next address of a product is written by hand nowhere, and no public pa
   write('server/src/links.ts', "export const at = 'https://desk.legan.app'\n")
   write('docs-site/content/docs/desk.mdx', 'Open [Desk](https://desk.legan.app).')
   assert.deepEqual(problems(), ['server/src/links.ts writes desk.legan.app by hand.', 'docs-site/content/docs/desk.mdx names desk.legan.app, which is not open.'])
+})
+
+test('the docs page a product names on the sign-in page has to exist', t => {
+  const { publish, problems } = setup(t)
+  const now = list()
+  product(now, 'bot').docs = '/channels/gone'
+  publish(now)
+  assert.deepEqual(problems(), [`${LIST}: bot: its docs page /channels/gone is not in docs-site/content/docs.`])
+  for (const docs of [undefined, '', 'channels/telegram', 'https://a.test/x', '/a b', '/']) assert.match(problemsIn({ ...now, products: now.products.map(one => (one.key === 'bot' ? { ...one, docs } : one)) }).join(), /bot: docs is not the path/)
 })
 
 test('a list that is not whole says what is wrong', () => {
@@ -138,12 +148,12 @@ test('the site copy gives the full line only when its setting is on for everyone
 test('the sign-in page knows an open product by every address it has or had, and never one that is not open', () => {
   const now = list()
   Object.assign(product(now, 'task'), { address: 'https://office.legan.app', oldAddresses: ['https://task.legan.app'] })
-  assert.match(COPIES['app/src/auth/products.ts'](now), /\[\n  \["office","Office"\],\n  \["task","Office"\],\n  \["factory","Factory"\],\n\]\)/)
+  assert.match(COPIES['app/src/auth/products.ts'](now), /\[\n  \["office",\{"name":"Office","docs":"[^"]+"\}\],\n  \["task",\{"name":"Office",.*\],\n  \["factory",\{"name":"Factory",.*\],\n\]\)/)
 })
 
 test('a new open product is on the choose page with its own words, from the list alone', () => {
   const now = list()
-  now.products.push({ key: 'crm', name: 'CRM', icon: 'project', line: 'Keep customers.', address: 'https://crm.legan.app', open: true, pages: ['customers'], home: '/customers', drafts: ['customer'], oldAddresses: [], stage: 'Beta' })
+  now.products.push({ key: 'crm', name: 'CRM', icon: 'project', line: 'Keep customers.', address: 'https://crm.legan.app', open: true, pages: ['customers'], home: '/customers', docs: '/product/customers', drafts: ['customer'], oldAddresses: [], stage: 'Beta' })
   assert.deepEqual(problemsIn(now), [])
   const choose = COPIES['app/src/choose/products.ts'](now)
   assert.ok(choose.includes('{"key":"crm","name":"CRM","icon":"project","line":"Keep customers.","home":"/customers","stage":"Beta","minor":false}'))

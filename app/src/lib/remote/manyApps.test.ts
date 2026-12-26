@@ -333,6 +333,59 @@ for (const end of ['close', 'crash', 'log out'] as const) for (const ms of [0, 3
   assert.ok(!again.shows('From'), 'sent text came back')
 })
 
+const BOT_OPEN: List = { apps: { ...TWO, task: OFFICE, bot: BOT }, old: [TASK], ready: [ROUTER] }
+
+test('a half-written message to Bot: the one from Office and the one at bot. are joined there, an open Office tab from before keeps its next one until Bot starts again, and after a way back Office has both', async t => {
+  t.after(() => { owning.owners = null })
+  owning.owners = [FACTORY_WORDS]
+  const browser = new Browser()
+  const old = await open(browser, OFFICE, READY)
+  old.set('bot', 'Typed in Office')
+  await browser.clock.run(3000)
+  owning.owners = [FACTORY_WORDS, ['bot', ['bot']]]
+  put(browser, BOT, { bot: 'Typed at Bot' })
+  const bot = await open(browser, BOT, BOT_OPEN)
+  await browser.clock.run(12_000)
+  assert.equal(bot.draft('bot'), 'Typed at Bot\n\nTyped in Office')
+  bot.close()
+  old.set('bot', 'Typed in Office. Then more')
+  await browser.clock.run(3000)
+  assert.equal(textsAt(browser, OFFICE)?.['bot'], 'Typed in Office. Then more')
+  old.close()
+  const again = await open(browser, BOT, BOT_OPEN)
+  await browser.clock.run(12_000)
+  for (const text of ['Typed at Bot', 'Typed in Office. Then more']) assert.ok(again.draft('bot')?.includes(text), again.draft('bot'))
+  again.close()
+  assert.equal(textsAt(browser, OFFICE)?.['bot'], undefined)
+  owning.owners = [FACTORY_WORDS]
+  const back = await open(browser, OFFICE, READY)
+  await browser.clock.run(8000)
+  for (const text of ['Typed at Bot', 'Typed in Office. Then more']) assert.ok(back.draft('bot')?.includes(text), back.draft('bot'))
+  void back.logOut()
+  await browser.clock.run(3000)
+  back.lose()
+  await browser.clock.run(5000)
+  assert.deepEqual([browser.left(OFFICE), browser.left(BOT)], [[], []])
+})
+
+test('a half-written message to Bot and its files, typed only in Office, both come to Bot, and a logout at Bot names them there and clears them at both addresses', async t => {
+  t.after(() => { owning.owners = null })
+  owning.owners = [FACTORY_WORDS, ['bot', ['bot']]]
+  const browser = new Browser()
+  const files = JSON.stringify([{ key: 'one', name: 'Beans.pdf', size: 12, state: 'ready', fileId: 'file_1' }])
+  put(browser, OFFICE, { bot: 'Typed in Office', 'bot:files:unsent': files })
+  const bot = await open(browser, BOT, BOT_OPEN)
+  await browser.clock.run(12_000)
+  assert.deepEqual([bot.draft('bot'), bot.draft('bot:files:unsent')], ['Typed in Office', files])
+  assert.deepEqual(textsAt(browser, OFFICE) ?? {}, {})
+  void bot.logOut()
+  await browser.clock.run(3000)
+  assert.ok(named(bot)?.includes('bot here'), String(named(bot)))
+  bot.lose()
+  await browser.clock.run(5000)
+  assert.deepEqual([bot.closed, browser.left(BOT), browser.left(OFFICE)], [true, [], []])
+})
+
 test('text that arrives late never replaces or joins what the person has begun in the same box, and is there again at the next start', async t => {
   t.after(() => { owning.owners = null })
   for (const ms of [0, 200, 950, 1000, 1050]) {

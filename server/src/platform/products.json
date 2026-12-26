@@ -22,6 +22,7 @@
       "open": true,
       "pages": "*",
       "home": "",
+      "docs": "/get-started/quickstart",
       "drafts": "*",
       "oldAddresses": ["https://task.legan.app"],
       "stage": "Beta"
@@ -36,6 +37,7 @@
       "open": true,
       "pages": ["factory", "requirement", "blueprint", "work-order", "test-case", "test-run", "feedback", "theme"],
       "home": "/factory",
+      "docs": "/software-factory",
       "drafts": ["factory", "factory-chat", "attempt"],
       "oldAddresses": [],
       "stage": "Beta",
@@ -54,6 +56,7 @@
       "ready": true,
       "pages": ["router"],
       "home": "/router",
+      "docs": "/your-computer/what-runs-where",
       "drafts": [],
       "oldAddresses": [],
       "stage": "Beta",
@@ -75,7 +78,8 @@
       "ready": true,
       "pages": ["bot"],
       "home": "/bot",
-      "drafts": [],
+      "docs": "/channels/telegram",
+      "drafts": ["bot"],
       "oldAddresses": [],
       "stage": "Beta"
     }

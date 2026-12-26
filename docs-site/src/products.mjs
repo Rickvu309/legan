@@ -16,6 +16,7 @@ export const PRODUCTS = [
     "open": true,
     "pages": "*",
     "home": "",
+    "docs": "/get-started/quickstart",
     "drafts": "*",
     "oldAddresses": [
       "https://task.legan.app"
@@ -44,6 +45,7 @@ export const PRODUCTS = [
       "theme"
     ],
     "home": "/factory",
+    "docs": "/software-factory",
     "drafts": [
       "factory",
       "factory-chat",
@@ -70,6 +72,7 @@ export const PRODUCTS = [
       "router"
     ],
     "home": "/router",
+    "docs": "/your-computer/what-runs-where",
     "drafts": [],
     "oldAddresses": [],
     "stage": "Beta",
@@ -100,7 +103,10 @@ export const PRODUCTS = [
       "bot"
     ],
     "home": "/bot",
-    "drafts": [],
+    "docs": "/channels/telegram",
+    "drafts": [
+      "bot"
+    ],
     "oldAddresses": [],
     "stage": "Beta",
     "nextAddress": null,

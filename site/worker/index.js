@@ -273,7 +273,7 @@ async function kept(request, env, url, at) {
 async function landing(request, env, url, at) {
   if (!hasSession(request)) return withHeaders(await env.ASSETS.fetch(new URL('/', url)), PUBLIC_LANDING)
   const session = await lookup(request, env, url)
-  if (session?.workspace) return redirect(url, homeOf(at, session.workspace.slug))
+  if (session?.workspace) return redirect(url, homeOf(at, session.workspace.slug) + (at.serves === 'hub' && url.searchParams.has('choose') ? '?choose' : ''))
   if (session) return redirect(url, '/login')
   return withHeaders(await env.ASSETS.fetch(new URL('/', url)), PRIVATE_PAGE)
 }
