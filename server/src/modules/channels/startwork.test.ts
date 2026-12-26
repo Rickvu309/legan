@@ -975,7 +975,7 @@ test('a button of a bot that was connected before by another account does nothin
 
 test('a yes whose saving gets no answer is not called undone, and a second press starts nothing twice', async t => {
   const c = await withButtons(t)
-  const lost = answerLost(t, c.platform, /update bot_entries set answer/)
+  const lost = answerLost(t, c.platform, /set answer = /)
   assert.equal(await c.press(c.yes), UNSURE)
   assert.equal(lost(), 1)
   assert.equal(await c.press(c.yes), CLOSED)

@@ -296,7 +296,7 @@ test('a press on a notice by another person, in another chat, on another message
 test('a press whose saving gets no answer is not called undone, and a second press changes nothing twice', async t => {
   const c = await told(t)
   const { again, less, message } = await c.fails()
-  const lost = answerLost(t, c.s.platform, /content - 'retry'|update bot_notice_told set less/)
+  const lost = answerLost(t, c.s.platform, /content - 'retry'|set less = /)
   assert.equal(await c.press(less, { on: message }), UNSURE)
   assert.equal(await c.press(less, { on: message }), '“Failed” notices now come only in the morning message.')
   assert.equal((await c.kinds())['failed'], 'morning')
