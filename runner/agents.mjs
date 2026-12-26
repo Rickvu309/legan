@@ -8,7 +8,7 @@ import { firstPart } from './cut.mjs'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
-import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, secretFiles, tempForRuns, toolFolders } from './reach.mjs'
+import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, secretFiles, tempForRuns, toolFolders, workClosedIn } from './reach.mjs'
 import { NAMES_OF_A_SOURCE } from './source.mjs'
 import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
@@ -161,6 +161,8 @@ export function runProblem({ agent, version, cwd, grants, chat = false }) {
 
 export const WITHOUT_OWN_SETTINGS = ['--setting-sources', '']
 
+const givesFolder = place => `give Legan a folder outside ${place}: set LEGAN_HOME to it, then run a fresh command from Add computer in Legan (Router) in the same terminal. After that, remove the old computer in Legan (Router).`
+
 export function buildProblem({ agent, version, commands }) {
   const refused = (error, reason = 'sandbox_unavailable') => ({ error, reason })
   const { name } = AGENTS[agent]
@@ -168,7 +170,8 @@ export function buildProblem({ agent, version, commands }) {
   if (agent === 'codex' && !commands) return refused(`${name} works only through commands, and the safety sandbox for them can't start on this computer. Use Claude Code here, or fix the sandbox.`)
   const oldest = agent === 'codex' ? oldestOf(agent) : OLDEST_BUILDER
   if (!version || newer(oldest, version)) return refused(`${name} ${version ?? ''} is too old to be kept inside the build folder. Update it to ${oldest} or newer on this computer.`.replace('  ', ' '), 'agent_outdated')
-  return null
+  const place = agent === 'claude' && commands ? workClosedIn() : null
+  return place && refused(`Legan's own folder on this computer is in ${place}, where sign-ins are kept. Legan keeps that closed to ${name}, so a build with it can't read its own work. Use Codex, or ${givesFolder(place)}`, 'computer_folder')
 }
 
 const NO_SITES = ['WebFetch(domain:*)']
@@ -296,7 +299,7 @@ export function agentFolderProblem(agent, command = agent) {
   const found = folderProblem(agent)
   if (found) return found
   const place = agent === 'codex' && leganInCodexPlace()
-  if (place) return { problem: 'codex_folder', error: `Legan's own folder on this computer is in ${place}, and Codex can always read that. Legan can't close it to Codex, so it starts no work with Codex here. Use Claude Code, or give Legan a folder outside ${place}: set LEGAN_HOME to it, then run a fresh command from Add computer in Legan (Router) in the same terminal. After that, remove the old computer in Legan (Router).` }
+  if (place) return { problem: 'codex_folder', error: `Legan's own folder on this computer is in ${place}, and Codex can always read that. Legan can't close it to Codex, so it starts no work with Codex here. Use Claude Code, or ${givesFolder(place)}` }
   const args = buildArgs({ agent, commands: true, folder: homedir(), reads: agent === 'codex' ? [...toolFolders(), ...installOf(command)] : toolFolders() })
   if (args.every(arg => Buffer.byteLength(arg) <= MOST_BYTES)) return null
   const [name, owner] = holdingWork(agent)
