@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { env, threadCpuUsage } from 'node:process'
 import { dirname, join } from 'node:path'
 import type { ChangedFile } from '../../../../../../shared/index.ts'
-import { buildEntries, FILE_ROWS } from './entries.ts'
+import { allShown, buildEntries, FILE_ROWS, totalOf } from './entries.ts'
 import { parsePatch, visibleParts, visibleText, type PatchFile, squeezed } from './parse.ts'
 
 type Repo = { write: (path: string, content: string | Uint8Array) => void; path: (name: string) => string; commit: () => void; diff: (...flags: string[]) => string }
@@ -175,6 +175,17 @@ test('the reported files decide the list, and the diff can only add a warning', 
   assert.match(entries[0]!.notes[0]!, /reported \+5 −2, but this diff has \+1 −1/)
   assert.match(entries[1]!.notes[0]!, /no text for this file/)
   assert.match(entries[2]!.notes[0]!, /didn’t list this file/)
+})
+
+test('the review says that all changes are shown only when every changed file is there', () => {
+  const patch = parsePatch(simple('a.txt') + simple('b.txt'))
+  const shown = (left: number, listed = ['a.txt']) => {
+    const files = listed.map(path => changed(path))
+    const entries = buildEntries(files, patch, left)
+    const total = totalOf(entries, files, left)
+    return [total, allShown(patch, entries, total)]
+  }
+  assert.deepEqual([shown(1), shown(2), shown(0, ['a.txt', 'b.txt'])], [[2, true], [3, false], [2, true]])
 })
 
 test('files that were left out of the list come from the diff, without a warning', () => {
