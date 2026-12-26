@@ -175,6 +175,11 @@ export function createApi({ server, token, log = () => {} }) {
       beat: json => grant('beat', json, fine),
       finish: json => grant('finish', json, nothing),
     },
+    connections: {
+      start: json => send('POST', '/api/runner/connections/start', answer => word(answer?.way), { json }),
+      redeem: json => send('POST', '/api/runner/connections/redeem', answer => word(answer?.word), { json }),
+      answer: json => send('POST', '/api/runner/connections/answer', nothing, { json }),
+    },
     hub: {
       wanted: () => send('GET', '/api/runner/hub', answer => word(answer?.rev)),
       offer: json => send('POST', '/api/runner/hub/offer', answer => word(answer?.state), { json }),

@@ -157,7 +157,7 @@ test('the example rows that Home and the server agree on also run the static lan
 })
 
 test('the chart values and page text rules the export shares with the app run both the server and the app lanes', () => {
-  for (const path of ['chartValues.json', 'docxText.ts'].flatMap(f => ['server/src/modules/documents/' + f, 'app/src/pages/workspace/documents/' + f])) {
+  for (const path of ['chartValues.json', 'docxText.ts', 'documentLanguage.ts'].flatMap(f => ['server/src/modules/documents/' + f, 'app/src/pages/workspace/documents/' + f])) {
     assertSelects([path], { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'server', 'runner', 'site', 'image', 'journeys'], stories: 'affected' })
   }
   assertSelects(['server/src/modules/documents/chartValues.ts'], server)

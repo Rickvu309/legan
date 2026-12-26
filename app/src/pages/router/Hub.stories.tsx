@@ -287,6 +287,16 @@ export const Refused: Story = {
   },
 }
 
+export const RefusedSameName: Story = {
+  ...shows([hubOn('desktop', [refused('laptop', 'hub', 'other_user'), refused('studio', 'hub', 'not_found')])], { computers: [computer('desktop', 'MacBook Pro'), computer('laptop', 'MacBook Pro'), computer('studio', 'MacBook Pro')] }),
+  name: 'Refused, when the computers have the same name as the hub’s computer',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('MacBook Pro and MacBook Pro (the hub) use different Tailscale accounts. Sign in to both with the same one, then try again.')).toBeVisible()
+    await expect(c.getByText('Tailscale on MacBook Pro (the hub) doesn’t know MacBook Pro. Sign in to both with the same Tailscale account, then try again.')).toBeVisible()
+  },
+}
+
 export const TryAgain: Story = {
   ...shows([hubOn('desktop', [caller('laptop', { refusal: { by: 'hub', reason: 'other_device' } })])], { calls: {
     use: async machine => { asked.push(`use ${machine}`); put([caller(machine, { join: 'join-new', state: 'asked' })]); return 'join-new' },
@@ -432,7 +442,7 @@ export const SignInCommandsFolded: Story = {
     await expect(ai.queryByText('No account found')).toBeNull()
     await userEvent.click(ai.getByRole('button', { name: 'Hide commands' }))
     await expect(ai.getByText('No account found')).toBeVisible()
-    update({ hubs: [{ ...STUDIO_HUB, on: false }] })
+    update({ hubs: [] })
     await waitFor(() => expect(ai.getAllByText(/account login claude/)).toHaveLength(2))
     await expect(ai.queryByRole('button', { name: 'Sign-in commands' })).toBeNull()
     update({ hubs: [STUDIO_HUB] })
@@ -597,6 +607,7 @@ export const FullOnAPhone: Story = phone('pages-router-hub--full', 'The hub on a
 export const OnlyForYourTerminalOnAPhone: Story = phone('pages-router-hub--only-for-your-terminal', 'A hub with only an OpenAI key on a phone', /No account for Claude Code/)
 export const TokensOnAPhone: Story = phone('pages-router-hub--tokens-by-account', 'Tokens on a phone', /Last year’s key/)
 export const RefusedOnAPhone: Story = phone('pages-router-hub--refused', 'Refused computers on a phone', /Refused/)
+export const RefusedSameNameOnAPhone: Story = phone('pages-router-hub--refused-same-name', 'Refused computers with the same name on a phone', /MacBook Pro \(the hub\)/)
 export const LongNamesOnAPhone: Story = phone('pages-router-hub--long-names', 'A hub with long names on a phone', /Use this hub.*What the numbers mean/s)
 export const WorkOffOnAPhone: Story = phone('pages-router-hub--work-hub-off', 'What goes where with a hub that is off on a phone', /The hub on Desktop is off/)
 export const WorkLongNamesOnAPhone: Story = phone('pages-router-hub--work-long-names', 'What goes where with a long hub name on a phone', /is offline\. New work/)
