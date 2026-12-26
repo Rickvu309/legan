@@ -1,9 +1,9 @@
-import type { FitsUnknown, WorkAttempt, WorkFits } from '../../../../../shared/index.ts'
+import type { FitsUnknown, WorkAttempt } from '../../../../../shared/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { whenText } from '../kit/clock.ts'
 import { onGitHub } from '../kit/repository.ts'
 import { VisibleText } from './changes/parts.tsx'
-import { mergedSince, mergedWords } from './mergedSince.ts'
+import { fitsNow } from './fitsNow.ts'
 
 const WHY: Record<FitsUnknown, (machine: string) => string> = {
   not_fetched: machine => `${machine} couldn’t get the newest commits of that branch.`,
@@ -18,10 +18,13 @@ const NONE: never[] = []
 
 const Name = ({ text }: { text: string }) => <code><bdi><VisibleText text={text} /></bdi></code>
 
-export function Fits({ fits, attempt }: { fits: WorkFits; attempt: Pick<WorkAttempt, 'id' | 'order' | 'repository' | 'target'> }) {
+export function Fits({ attempt }: { attempt: WorkAttempt }) {
   const orders = useStore(s => s.workOrders) ?? NONE
   const deliveries = useStore(s => s.workDeliveries) ?? NONE
-  const merged = mergedSince(attempt, fits, { orders, deliveries })
+  const computer = useStore(s => s.computers?.find(one => one.id === attempt.target.machine))
+  const now = fitsNow(attempt, orders.find(one => one.id === attempt.order), { orders, deliveries }, computer)
+  if (!now) return null
+  const { fits, note } = now
   const branch = <Name text={fits.branch} />
   return (
     <div className="fac-rv-fits" role="group" aria-label="Conflicts with the default branch">
@@ -35,7 +38,7 @@ export function Fits({ fits, attempt }: { fits: WorkFits; attempt: Pick<WorkAtte
       )}
       {fits.answer === 'unknown' && <p>Legan doesn’t know whether this conflicts with {branch}. {WHY[fits.why](attempt.target.machineName)}</p>}
       {fits.answer !== 'unknown' && <p className="fac-rv-fits-at">{fits.answer === 'yes' && 'Changes in different files can still affect each other. '}Compared {whenText(fits.at, { mid: true })}, with <code>{fits.commit.slice(0, 7)}</code>.</p>}
-      {merged.length > 0 && <p>{mergedWords(merged)}</p>}
+      {note && <p>{note}</p>}
     </div>
   )
 }

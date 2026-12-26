@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, within } from 'storybook/test'
-import type { WorkDelivery, WorkFits, WorkOrder } from '../../../../../shared/index.ts'
+import type { OrderFits, WorkDelivery, WorkFits, WorkOrder } from '../../../../../shared/index.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { update } from '../../../lib/store.ts'
 import { standIn } from '../api.ts'
@@ -111,6 +111,42 @@ export const ManyMergedSince: Story = {
   name: 'Four results were merged after the comparison',
   play: async ({ canvasElement }) => {
     await expect(await answer(canvasElement)).toHaveTextContent('Legan saw WO-914, WO-913, and 2 more merged after this comparison, so it may be out of date.')
+  },
+}
+
+const again = (fits: Partial<OrderFits>) => ({
+  ...page('/work-order/WO-7/review', {
+    setup: () => {
+      const built = attempt(1, { evidence: textOnly({ fits: { answer: 'yes', ...compared } }) })
+      const path = showReview({ attempts: [built], order: { fits: { attempt: built.id, head: built.evidence?.head ?? '', main: null, ...fits } } })
+      const { order, delivery } = merged(912, '01:40')
+      update(s => ({ workOrders: [...(s.workOrders ?? []).filter(one => one.key !== order.key), order], workDeliveries: [delivery] }))
+      return path
+    },
+    beforeEach: () => void Object.assign(standIn, { reachable: true, waitMs: 0 }),
+  }),
+})
+
+export const WillCompareAgain: Story = {
+  ...again({ old: { since: at('01:40'), merged: 'wor-merged-912' } }),
+  name: 'A merge made the answer old',
+  play: async ({ canvasElement }) => {
+    const said = await answer(canvasElement)
+    await expect(said).toHaveTextContent('Git finds no conflicting lines with main.')
+    await expect(said).toHaveTextContent('WO-912 was merged after this comparison.')
+    await expect(within(canvasElement).getByRole('button', { name: 'Accept' })).toBeEnabled()
+  },
+}
+
+export const ComparedAgain: Story = {
+  ...again({ main: { answer: 'no', branch: 'main', commit: '9f8e7d6c5b4a39281706f5e4d3c2b1a098765432', at: at('01:45'), files: ['server/schedule.ts'] } }),
+  name: 'Compared again after a merge, one file conflicts',
+  play: async ({ canvasElement }) => {
+    const said = await answer(canvasElement)
+    await expect(within(said).getAllByRole('listitem').map(item => item.textContent)).toEqual(['server/schedule.ts'])
+    await expect(said).toHaveTextContent('with 9f8e7d6.')
+    await expect(said).not.toHaveTextContent('WO-912')
+    await expect(within(canvasElement).getByRole('button', { name: 'Accept' })).toBeEnabled()
   },
 }
 
