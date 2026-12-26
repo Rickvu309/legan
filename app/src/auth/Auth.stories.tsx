@@ -30,10 +30,11 @@ export const LogInEmail: Story = {
   ...screen('email', {}, 'Email'),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    await expect(canvas.getByText('Leave the legwork')).toBeVisible()
+    await expect(canvas.getByRole('heading', { name: COPY.emailTitle })).toBeVisible()
+    await expect(canvas.getByRole('link', { name: 'Sign up' })).toHaveAttribute('href', '/signup')
     const mark = within(canvas.getByRole('link', { name: 'Legan home' })).getByRole('img', { name: 'Legan' })
     const token = document.createElement('i')
-    token.style.color = 'var(--mark)'
+    token.style.color = 'light-dark(var(--on-bright), var(--on-fill))'
     canvasElement.append(token)
     const brand = getComputedStyle(token).color
     token.remove()
@@ -173,7 +174,7 @@ const cameFrom = (product: string, at: { search: string; origin: string }): Stor
   render: () => <Login env={{ ...pressedEnv, location: () => ({ pathname: '/login', hash: '', ...at }) }} />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await waitFor(() => expect(c.getByRole('heading', { name: 'Log in to Legan' })).toBeVisible())
+    await waitFor(() => expect(c.getByRole('heading', { name: COPY.emailTitle })).toBeVisible())
     await expect(c.getByText(`You’ll continue to ${product}.`)).toBeVisible()
   },
 })
@@ -186,7 +187,7 @@ const toNoProduct = (name: string, search: string): Story => ({
   render: () => <Login env={{ ...pressedEnv, location: () => ({ pathname: '/login', search, hash: '', origin: 'https://legan.app' }) }} />,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await waitFor(() => expect(c.getByRole('heading', { name: 'Log in to Legan' })).toBeVisible())
+    await waitFor(() => expect(c.getByRole('heading', { name: COPY.emailTitle })).toBeVisible())
     await expect(c.queryByText(/You’ll continue to/)).toBeNull()
   },
 })
@@ -415,6 +416,22 @@ export const LogInOtherTabLater: Story = {
   },
 }
 const plainEnv: SignInEnv = { ...pressedEnv, auth: { ...pressedEnv.auth, session: async () => unreached }, location: () => ({ pathname: '/login', search: '', hash: '', origin: location.origin }) }
+export const SignUp: Story = {
+  name: 'Sign up on the way to Office',
+  render: () => <Login env={{ ...plainEnv, location: () => ({ ...plainEnv.location(), pathname: '/signup', search: '?app=task&next=%2Fapp%2Finbox' }) }} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getByRole('heading', { name: COPY.signupTitle })).toBeVisible()
+    await expect(c.getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/login?app=task&next=%2Fapp%2Finbox')
+    await expect(c.getByRole('button', { name: 'Sign up with email' })).toBeVisible()
+    await expect(c.queryByText('Last used')).toBeNull()
+  },
+}
+export const SignUpDark = { ...SignUp, ...dark, name: 'Sign up on the way to Office, dark' }
+
+export const LogInLastUsed = screen('email', { lastMethod: 'email' }, 'Last used, email')
+export const LogInLastUsedDark = { ...LogInLastUsed, ...dark, name: 'Last used, email, dark' }
+
 const tagged = () => {
   const tag = document.createElement('meta')
   tag.name = 'legan-legal'
@@ -422,7 +439,7 @@ const tagged = () => {
   document.head.append(tag)
   return () => tag.remove()
 }
-const formEnd = (canvasElement: HTMLElement) => canvasElement.querySelector('.auth-col')!.lastElementChild!
+const footer = (canvasElement: HTMLElement) => within(canvasElement).getByRole('contentinfo')
 export const LogInLegalLinks: Story = {
   name: 'Privacy and Terms are open',
   beforeEach: tagged,
@@ -437,9 +454,9 @@ export const LogInLegalLinks: Story = {
       await expect(link).toHaveAttribute('href', href)
       await expect(link).toHaveAttribute('target', '_blank')
       await expect(link).toHaveAttribute('rel', 'noreferrer')
-      await expect(formEnd(canvasElement)).toContainElement(link)
+      await expect(footer(canvasElement)).toContainElement(link)
     }
-    await expect(formEnd(canvasElement)).not.toContainElement(email)
+    await expect(footer(canvasElement)).not.toContainElement(email)
   },
 }
 export const LogInLegalLinksDark = { ...LogInLegalLinks, ...dark, name: 'Privacy and Terms are open, dark' }
@@ -450,7 +467,7 @@ export const LogInLegalLinksHeld: Story = {
     const c = within(canvasElement)
     const email = await c.findByRole('textbox', { name: 'Email address' })
     await expect(c.queryByRole('link', { name: /Privacy|Terms/ })).toBeNull()
-    await expect(formEnd(canvasElement)).toContainElement(email)
+    await expect(footer(canvasElement)).not.toContainElement(email)
   },
 }
 const behindEnv: SignInEnv = { ...plainEnv, location: () => ({ pathname: '/login', search: '?here', hash: '', origin: location.origin }), wasBehind: () => true }
