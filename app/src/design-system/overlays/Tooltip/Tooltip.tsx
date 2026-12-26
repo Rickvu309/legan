@@ -135,7 +135,7 @@ export function Tooltip({ tap, label, keys, children, side = 'bottom', align = '
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
       hide()
-      if (!tip.keyboard && hasOpenLayer()) return
+      if (!tip.keyboard && hasOpenLayer() || tip.target.closest('[data-escape-passes]')) return
       e.preventDefault()
       e.stopPropagation()
     }
