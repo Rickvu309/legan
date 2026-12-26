@@ -27,6 +27,31 @@ find link ~Router
 find link ~Bot
 find button ~Account:
 shot choose
+click button ~Account:
+find dialog Account
+find link Help
+find button Log out
+shot account-menu
+press Escape
+find-no dialog Account
+click link ~Router
+url {office}/
+url /router
+drawn
+find button ~Workspace menu
+shot router-open
+click button ~Workspace menu
+click menuitem ~Switch product
+url {site}/
+click link ~Bot
+url {office}/
+url /bot
+drawn
+find textbox Message Legan
+shot bot-open
+click button ~Workspace menu
+click menuitem ~Switch product
+url {site}/
 click link ~Office
 url {office}/
 drawn

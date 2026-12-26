@@ -1,0 +1,42 @@
+sign-in
+{live} address office
+note setup: one computer with an account
+{local} go /router
+{local} drawn
+{local} click button Add computer
+{local} find dialog Add computer
+{local} connect-computer
+{local} see Claude Code is ready
+{local} click button Done
+note walk step 4: notes of a meeting become a record, with an issue proposed for the one next step in them
+go /issues
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Meeting about the opening day
+click button Create issue
+find-no dialog New issue
+server new issues has once Meeting about the opening day
+click button Meeting about the opening day
+url /issue/
+drawn
+click button Use a tool
+click menuitem ~Meeting record from notes
+find group Meeting record from notes
+in group Meeting record from notes: fill textbox Meeting notes = {stand-in:meeting} We open on 6 March, that is decided. Linh calls the builder about the shelves by 20 January. That is the only next step.
+in group Meeting record from notes: fill textbox Meeting date = 12 January
+in group Meeting record from notes: click button Start
+wait run settled done
+note walk step 4: the person declines the proposed issue, takes that back, and no issue is made by itself
+find region Proposed issues
+shot proposed-issue of region Proposed issues
+in region Proposed issues: click button ~Decline:
+see Proposal declined
+find-no region Proposed issues
+shot proposal-declined
+click button Undo
+find region Proposed issues
+in region Proposed issues: find button ~Accept:
+in region Proposed issues: find button ~Decline:
+server new issues has no builder
+shot proposal-back of region Proposed issues
