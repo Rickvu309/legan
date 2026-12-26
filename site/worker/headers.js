@@ -24,7 +24,7 @@ export const APP_HEADERS = {
 export const appHeadersFraming = other => ({ ...APP_HEADERS, 'content-security-policy': `${APP_CSP}; frame-src 'self' ${other}` })
 
 export const keptHeaders = others => ({
-  'content-security-policy': `default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors ${others}`,
+  'content-security-policy': `default-src 'none'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors ${others}`,
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
   'x-robots-tag': 'noindex',

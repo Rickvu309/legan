@@ -701,7 +701,7 @@ test('/kept can be framed by our other addresses alone, names them, runs its one
       const res = await ask(own + '/kept', { cookie: 'site-token', env: settings(move) })
       assert.equal(res.status, 200)
       assert.equal(await res.text(), KEPT.replace('<script', `<meta name="legan-other-address" content="${others}">\n<script`))
-      assert.equal(res.headers.get('content-security-policy'), `default-src 'none'; script-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors ${others}`)
+      assert.equal(res.headers.get('content-security-policy'), `default-src 'none'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors ${others}`)
       assert.equal(res.headers.get('x-frame-options'), null)
       assert.equal(res.headers.get('cache-control'), 'no-store')
       assert.equal(res.headers.get('x-robots-tag'), 'noindex')

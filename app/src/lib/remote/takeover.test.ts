@@ -76,10 +76,10 @@ function seenLate(box: Storage, ms: number) {
   }
 }
 
-const PAGE_GLOBALS = ['window', 'globalThis', 'document', 'localStorage', 'location', 'setTimeout', 'navigator', 'indexedDB', 'parent', 'Date', 'addEventListener']
+const PAGE_GLOBALS = ['window', 'globalThis', 'document', 'localStorage', 'location', 'setTimeout', 'navigator', 'indexedDB', 'parent', 'Date', 'addEventListener', 'fetch', 'AbortSignal']
 const openPage = vm.compileFunction(page, PAGE_GLOBALS, { parsingContext: vm.createContext({}) })
 
-function keptPage(storage: Storage, { held = [], from = NEW, at = OLD, locks = true, tags = {}, request }: { held?: string[]; from?: string; at?: string; locks?: boolean; tags?: Record<string, string>; request?: Request } = {}) {
+function keptPage(storage: Storage, { held = [], from = NEW, at = OLD, locks = true, tags = {}, request, fetch }: { held?: string[]; from?: string; at?: string; locks?: boolean; tags?: Record<string, string>; request?: Request; fetch?: (url: string, init: RequestInit) => Promise<unknown> } = {}) {
   let hear: (event: unknown) => Promise<void> = async () => {}
   let wrote: (event: unknown) => void = () => {}
   let now = 0
@@ -91,7 +91,7 @@ function keptPage(storage: Storage, { held = [], from = NEW, at = OLD, locks = t
   const db = { transaction: () => { const work: Saved = { objectStore: () => ({ clear: () => globalThis.setImmediate(() => { cleared++; (work['oncomplete'] as () => void)() }) }) }; return work }, close() {} }
   const indexedDB = { open: () => { const asked: Saved = { result: db }; queueMicrotask(() => (asked['onsuccess'] as () => void)()); return asked } }
   const document = { querySelector: (selector: string) => { const content = tags[/name="([^"]+)"/.exec(selector)![1]!]; return content ? { content } : null } }
-  const context = { document, localStorage: storage, location: { host: url.host, protocol: url.protocol }, setTimeout: (fn: () => void, ms = 0) => { if (ms < 1000) setTimeout(fn, ms); else later.push(fn) }, navigator: locks ? { locks: { query: async () => ({ held: held.map(name => ({ name })) }), request } } : {}, indexedDB, parent, Date: { now: () => now }, addEventListener: (type: string, fn: typeof hear) => { if (type === 'storage') wrote = fn; else hear = fn } }
+  const context = { document, fetch, AbortSignal, localStorage: storage, location: { host: url.host, protocol: url.protocol }, setTimeout: (fn: () => void, ms = 0) => { if (ms < 1000) setTimeout(fn, ms); else later.push(fn) }, navigator: locks ? { locks: { query: async () => ({ held: held.map(name => ({ name })) }), request } } : {}, indexedDB, parent, Date: { now: () => now }, addEventListener: (type: string, fn: typeof hear) => { if (type === 'storage') wrote = fn; else hear = fn } }
   openPage(...PAGE_GLOBALS.map(name => (name === 'window' || name === 'globalThis' ? context : context[name as keyof typeof context])))
   now = 1e6
   const pass = async (ms: number) => {
@@ -1203,4 +1203,58 @@ test('a change from another address is never written over changes of a later ver
   const old = storageOf({ [key]: JSON.stringify({ format: 1, changes: [change] }) })
   await take(here, keptPage(old))
   assert.deepEqual([here.getItem(key), old.getItem(key) !== null], [later, true])
+})
+
+const ROUTER = 'https://router.legan.test'
+const LEFT_AT = '1800000000000'
+const signedIn = (id: string, status = 200) => async () => ({ status, json: async () => ({ account: { id } }) })
+const ROUTER_LIVES: Record<string, string> = { 'legan-places': `task=${NEW} router=${ROUTER}`, 'legan-other-address': NEW }
+
+async function cameBack({ mark = LEFT_AT, tags = ROUTER_LIVES, meanwhile = () => {}, answer = signedIn(ME), ...page }: { mark?: string; tags?: Record<string, string>; meanwhile?: (box: Storage, held: string[]) => void; answer?: () => Promise<unknown>; held?: string[]; locks?: boolean; from?: string } = {}) {
+  const box = storageOf({ [`legan.left.${ME}`]: mark, 'legan.left.acct_other': LEFT_AT, [`legan.drafts.${ME}`]: '{"composerDrafts":{"work":"Typed"}}' })
+  const before = JSON.stringify(Object.entries(box).filter(([key]) => key !== `legan.left.${ME}`))
+  const held = page.held ?? []
+  const asked: unknown[][] = []
+  const fetch = async (url: string, { signal, ...init }: RequestInit) => {
+    asked.push([url, init, signal instanceof AbortSignal])
+    meanwhile(box, held)
+    return answer()
+  }
+  const kept = keptPage(box, { at: ROUTER, tags, fetch, ...page, held })
+  const said = await kept.send({ type: 'came-back', account: ME, id: '1', asker: 'leaving' })
+  assert.equal(JSON.stringify(Object.entries(box).filter(([key]) => key !== `legan.left.${ME}`)), before, 'nothing else there changes')
+  return { mark: box.getItem(`legan.left.${ME}`), asked, said }
+}
+
+test('/kept takes the mark of a logout away only after its own address says that this account is signed in there, and asks that one question without a word about it', async () => {
+  const { mark, asked, said } = await cameBack()
+  assert.equal(mark, null)
+  assert.deepEqual(asked, [['/api/auth/session', { credentials: 'same-origin', cache: 'no-store' }, true]])
+  assert.deepEqual(said, [{ type: 'answer', id: '1', answer: {} }], 'the page that asked learns nothing about the session')
+})
+
+for (const [name, how] of Object.entries({
+  'another account is signed in there': { answer: signedIn('acct_other') },
+  'the session has ended there': { answer: signedIn(ME, 401) },
+  'the server is down': { answer: signedIn(ME, 503) },
+  'the server does not answer': { answer: async () => { throw new TypeError('Failed to fetch') } },
+  'the answer names nobody': { answer: async () => ({ status: 200, json: async () => null }) },
+  'the answer is no text of ours': { answer: async () => ({ status: 200, json: async () => { throw new SyntaxError('<') } }) },
+  'a logout begins while it asks': { meanwhile: (_: Storage, held: string[]) => void held.push(`legan.leaving.${ME}`) },
+  'another logout marks it while it asks': { meanwhile: (box: Storage) => box.setItem(`legan.left.${ME}`, '1800000009999') },
+} satisfies Record<string, Parameters<typeof cameBack>[0]>)) test(`/kept leaves the mark of a logout alone when ${name}`, async () => {
+  const { mark, asked } = await cameBack(how)
+  assert.deepEqual([mark !== null, asked.length], [true, 1])
+})
+
+for (const [name, how] of Object.entries({
+  'a logout is running in a tab': { held: [`legan.leaving.${ME}`] },
+  'the browser cannot say whether one is running': { locks: false },
+  'no app lives there': { tags: { ...ROUTER_LIVES, 'legan-places': `task=${NEW}` } },
+  'the mark says the text is gone already': { mark: 'done' },
+  'the mark is the one of an address without apps': { mark: '1' },
+  'a page that is not ours asks': { from: 'https://evil.example' },
+} satisfies Record<string, Parameters<typeof cameBack>[0]>)) test(`/kept asks nobody and leaves the mark of a logout alone when ${name}`, async () => {
+  const { mark, asked } = await cameBack(how)
+  assert.deepEqual([mark !== null, asked], [true, []])
 })
