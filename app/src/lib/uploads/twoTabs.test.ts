@@ -189,6 +189,84 @@ for (const gap of [1, 50, 4000]) test(`files kept until they are sent do not com
   assert.deepEqual([shown(two), await reloaded(browser)], [['new ready'], ['new ready']])
 })
 
+const OTHER: Draft = 'session:ses-1'
+
+async function inTwoBoxes() {
+  const browser = new Browser()
+  const settle = () => browser.clock.run(SETTLED)
+  const one = await open(browser)
+  for (const draft of [DRAFT, OTHER]) one.putBackFiles(draft, [file('report')])
+  await settle()
+  const two = await open(browser)
+  const boxes = (tab: Tab) => [shown(tab), shown(tab, OTHER)]
+  const both = [['report ready'], ['report ready']]
+  assert.deepEqual([boxes(one), boxes(two)], [both, both])
+  return { browser, one, two, settle, boxes }
+}
+
+for (const [what, act] of [['sent', send], ['removed', (tab: Tab, draft: Draft) => remove(tab, 'file-report', draft)]] as const) for (const [from, stays] of [[DRAFT, OTHER], [OTHER, DRAFT]] as const) {
+  test(`a stored file in two boxes that is ${what} from ${from} stays in ${stays} in every tab, also after a file is attached there`, async () => {
+    const { browser, one, two, settle } = await inTwoBoxes()
+    act(one, from)
+    const three = await open(browser)
+    await settle()
+    for (const tab of [one, two, three]) assert.deepEqual([shown(tab, from), shown(tab, stays)], [[], ['report ready']])
+    attach(two, 'new', stays)
+    await settle()
+    for (const page of browser.pages) page.close()
+    const later = await open(browser)
+    assert.deepEqual([shown(later, from), shown(later, stays)], [[], ['new ready', 'report ready']])
+  })
+}
+
+test('a stored file that is sent from both of its boxes leaves both, and one put back in one box comes back only there', async () => {
+  const { browser, one, two, settle, boxes } = await inTwoBoxes()
+  for (const draft of [DRAFT, OTHER]) send(one, draft)
+  const three = await open(browser)
+  assert.deepEqual([boxes(two), boxes(three)], [[[], []], [[], []]])
+  two.putBackFiles(OTHER, [file('report')])
+  await settle()
+  assert.deepEqual(boxes(two), [[], ['report ready']])
+})
+
+test('a file kept in a box until it is sent leaves only that box in every tab when it is sent', async () => {
+  const { browser, all: [one], settle } = await tabs(1)
+  one!.putBackFiles(DRAFT, [file('report')])
+  const sent = one!.putBackFiles(OTHER, [file('report')])
+  await settle()
+  const two = await open(browser)
+  sent()
+  await settle()
+  for (const tab of [one!, two]) assert.deepEqual([shown(tab), shown(tab, OTHER)], [['report ready'], []])
+})
+
+test('beside a tab whose messages name no box, a file it sent leaves every box here, and it hears what is sent here', async () => {
+  const { browser, one, two, settle, boxes } = await inTwoBoxes()
+  const Channel = (one.page['window']() as { BroadcastChannel: typeof BroadcastChannel }).BroadcastChannel
+  const older = new Channel('legan.files')
+  const heard: { who: string; keys: string[] }[] = []
+  older.onmessage = ({ data }: MessageEvent<{ who: string; keys: string[] }>) => { heard.push(data) }
+  send(two)
+  await settle()
+  assert.deepEqual(heard.map(({ keys }) => keys), [['file-report']])
+  assert.deepEqual(boxes(one), [[], ['report ready']])
+  older.postMessage({ who: heard[0]!.who, keys: ['file-report'] })
+  await settle()
+  assert.deepEqual(boxes(two), [[], []])
+  assert.ok(browser.pages.length)
+})
+
+test('a file sent from a new issue after it changed its team leaves the tab that still shows the earlier team', async () => {
+  const { browser, one, two, settle } = await bothShow('report', 'issue:eng')
+  one.moveFiles(one.filesKey('issue:eng'), one.filesKey('issue:ops'))
+  await settle()
+  send(one, 'issue:ops')
+  await settle()
+  attach(two, 'new', 'issue:eng')
+  await settle()
+  assert.deepEqual([shown(two, 'issue:eng'), await reloaded(browser, 'issue:eng')], [['new ready'], ['new ready']])
+})
+
 test('a file put back is not taken away again by a tab that starts', async () => {
   const { browser, one, settle } = await bothShow('report')
   for (let time = 0; time < 2; time++) {
