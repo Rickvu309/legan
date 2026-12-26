@@ -1232,6 +1232,42 @@ test('a document that is deleted before it can be saved is told in the one comme
   assert.deepEqual(attached((await commentsOf(run.id))[0]), sent.map(fileId => [fileId, 'report.md']))
 })
 
+for (const kind of ['slides', 'text'] as const) {
+  test(`an answer the person writes while the result takes over the comment about ${kind} not saved stays`, async () => {
+    const one = await held(kind, `${kind}-unsaved-answer`)
+    const run = await one.work()
+    const spec = await s.claim()
+    const sent = await one.change(spec)
+    await whileNothingSaves(async () => {
+      await s.report(spec, { type: 'done', text: 'Done.', files: sent })
+      await tries(TRIES_UNTIL_TOLD)
+    })
+    await one.remove()
+    const id = await commentOf(run.id)
+    const replies = [{ id: 'r-1', who: 'me', text: 'What was in it?', time: 'now' }]
+    const { get } = s.records
+    let answer: Promise<void> | null = null
+    s.records.get = (async (...given: Parameters<typeof get>) => {
+      const found = await get(...given)
+      const tx = given[3]?.tx
+      if (given[2] !== id || !tx || answer) return found
+      let isWritten = false
+      answer = writeAll({ op: 'patch', collection: 'activity', id, data: { replies } }).finally(() => { isWritten = true })
+      const isWaiting = async () => (await tx.query('select 1 from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))')).rowCount > 0
+      for (let isOver = false; !isOver; isOver = isWritten || (await isWaiting())) await new Promise(resolve => setTimeout(resolve, 5))
+      return found
+    }) as typeof get
+    try {
+      await tries(1)
+    } finally {
+      s.records.get = get
+    }
+    assert.ok(answer, 'the result did not read the comment')
+    await answer
+    assert.deepEqual((await commentsOf(run.id)).map(entry => [entry['text'], entry['replies']]), [[DROPPED[kind], replies]])
+  })
+}
+
 test('a deleted document that was already told gets no second comment when the later result can’t be saved', async () => {
   const one = await held('text', 'unsaved-told')
   const run = await one.work()
