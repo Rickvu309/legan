@@ -75,6 +75,21 @@ export const ConflictsAt390: Story = {
   },
 }
 
+export const BlockedOnlyWhileOpen: Story = {
+  ...showing({}, () => {
+    for (const id of ['wor-4', 'wor-6', 'wor-9']) patch('workOrders', id, { blockedBy: ['wor-10'] })
+  }),
+  name: 'A delivered or canceled work order is not blocked, an open one is',
+  play: async ({ canvasElement }) => {
+    const rowOf = async (key: string) => (await within(canvasElement).findByText(key, { selector: '.ot-key' })).closest('[role="row"]')
+    await expect(await rowOf('WO-9')).toHaveTextContent('Blocked by Sign a client in with a link that lasts one day WO-10')
+    await expect(await rowOf('WO-4')).toHaveTextContent('Delivered')
+    await expect(await rowOf('WO-4')).not.toHaveTextContent('Blocked by')
+    await expect(await rowOf('WO-6')).toHaveTextContent('Canceled')
+    await expect(await rowOf('WO-6')).not.toHaveTextContent('Blocked by')
+  },
+}
+
 export const TableDark: Story = { ...showing({}), name: 'Table, dark', globals: { theme: 'dark' } }
 
 export const EditInTheRow: Story = {

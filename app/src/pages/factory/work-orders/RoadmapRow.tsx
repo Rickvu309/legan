@@ -2,10 +2,11 @@ import { memo, type CSSProperties } from 'react'
 import { ActionMenu, Button, ContextMenu, Icon, Tag, Tooltip } from '../../../design-system/index.ts'
 import { spanText } from '../phases/phases.ts'
 import type { OrderGroup } from './arrange.ts'
-import { BlockedTag, blockedWords, blockersOf } from './BoardOrderCard.tsx'
+import { BlockedTag, blockedWords } from './BoardOrderCard.tsx'
 import type { MenuItem } from './menus.tsx'
 import { RowMark } from './OrderStage.tsx'
 import type { OrderRow } from './row.ts'
+import { blockersOf } from './waiting.ts'
 
 export type Side = 'before' | 'after' | null
 export type Span = { left: number; width: number }
