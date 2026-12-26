@@ -1,8 +1,8 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -36,4 +36,18 @@ test('the replay server answers the runner’s machine check with the configured
   const response = await fetch(url, { headers: { authorization: `Bearer ${backend.token}` } })
   assert.equal(response.status, 200)
   assert.equal((await response.json()).machineId, backend.machineId)
+})
+
+test('the recorded agent simulates only the local write in the runner’s sandbox check', t => {
+  const root = mkdtempSync(join(tmpdir(), 'legan-probe-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const cwd = join(root, 'task')
+  mkdirSync(cwd)
+  const probe = path => spawnSync(process.execPath, [join(import.meta.dirname, '../bench/fake-agent.mjs'), 'sandbox', `echo legan> "${path}"`], { cwd }).status
+  const inside = join(cwd, 'inside.txt')
+  const outside = join(root, 'inside.txt')
+  assert.equal(probe(inside), 0)
+  assert.ok(existsSync(inside))
+  assert.equal(probe(outside), 1)
+  assert.ok(!existsSync(outside))
 })
