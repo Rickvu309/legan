@@ -1,5 +1,6 @@
 import type { AppState } from '../store.ts'
 import { OWN, PREFIX, keysOf } from './device.ts'
+import type { EntryEdit } from './lists.ts'
 import type { Data } from './records.ts'
 
 export const isData = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -151,17 +152,19 @@ export type AskKind = AskedChange['kind']
 
 export type Unsaid = NonNullable<AskedChange['said']>
 
-export type KeptChange = { id: string; turn: number; at: number; op: 'put' | 'patch'; collection: string; record: string; data: Data; from: Data; own?: Data[]; ask?: AskKind; rev?: number; follow?: KeptChange[]; gone?: string[]; said?: Unsaid }
+export type KeptChange = { id: string; turn: number; at: number; op: 'put' | 'patch'; collection: string; record: string; data: Data; from: Data; own?: Data[]; ask?: AskKind; rev?: number; follow?: KeptChange[]; gone?: string[]; changed?: EntryEdit[]; said?: Unsaid; apart?: Record<string, string> }
 
-export const FIELDS: Record<keyof KeptChange, true> = { id: true, turn: true, at: true, op: true, collection: true, record: true, data: true, from: true, own: true, ask: true, rev: true, follow: true, gone: true, said: true }
+export const FIELDS: Record<keyof KeptChange, true> = { id: true, turn: true, at: true, op: true, collection: true, record: true, data: true, from: true, own: true, ask: true, rev: true, follow: true, gone: true, changed: true, said: true, apart: true }
 export const OPS: Record<KeptChange['op'], true> = { put: true, patch: true }
 export const ASKS: Record<AskKind, true> = { changed: true, taken: true, gone: true, refused: true, old: true }
-export const SAID: { [F in keyof Unsaid]: Record<Unsaid[F], true> } = { what: { comment: true, edit: true }, why: { long: true, deleted: true, other: true } }
+export const SAID: { [F in keyof Unsaid]: Record<Unsaid[F], true> } = { what: { comment: true, edit: true }, why: { long: true, deleted: true, edited: true, other: true } }
+
+const isEdit = (edit: unknown): boolean => isData(edit) && typeof edit['id'] === 'string' && isData(edit['from']) && isData(edit['to'])
 
 const isSaid = (said: unknown): boolean => isData(said) && Object.keys(said).every(name => Object.hasOwn(SAID, name)) && Object.entries(SAID).every(([name, known]) => Object.hasOwn(known, String(said[name])))
 
 export function isKept(value: unknown): value is KeptChange {
-  return isData(value) && Object.keys(value).every(name => Object.hasOwn(FIELDS, name)) && (value['ask'] === undefined || Object.hasOwn(ASKS, String(value['ask']))) && (value['said'] === undefined || isSaid(value['said'])) && (value['follow'] === undefined || (Array.isArray(value['follow']) && value['follow'].every(isKept))) && typeof value['id'] === 'string' && typeof value['record'] === 'string' && typeof value['collection'] === 'string' && Number.isSafeInteger(value['turn']) && typeof value['at'] === 'number' && Object.hasOwn(OPS, String(value['op'])) && isData(value['data']) && isData(value['from'])
+  return isData(value) && Object.keys(value).every(name => Object.hasOwn(FIELDS, name)) && (value['ask'] === undefined || Object.hasOwn(ASKS, String(value['ask']))) && (value['said'] === undefined || isSaid(value['said'])) && (value['follow'] === undefined || (Array.isArray(value['follow']) && value['follow'].every(isKept))) && (value['changed'] === undefined || (Array.isArray(value['changed']) && value['changed'].every(isEdit))) && (value['apart'] === undefined || (isData(value['apart']) && Object.values(value['apart']).every(id => typeof id === 'string'))) && typeof value['id'] === 'string' && typeof value['record'] === 'string' && typeof value['collection'] === 'string' && Number.isSafeInteger(value['turn']) && typeof value['at'] === 'number' && Object.hasOwn(OPS, String(value['op'])) && isData(value['data']) && isData(value['from'])
 }
 
 export function same(a: unknown, b: unknown): boolean {
@@ -185,14 +188,17 @@ export function joined({ history, ...item }: Unsaved, before?: Unsaved): Unsaved
   return { ...item, stuck: item.stuck || !!before?.stuck, ...(history && (!before || before.history) && { history }) }
 }
 
-export function waitingAs(collection: string, id: string, data: unknown, before?: unknown, gone: unknown = []): Waits[] {
+export function waitingAs(collection: string, id: string, data: unknown, before?: unknown, gone: unknown = [], changed: unknown = []): Waits[] {
   const lines = collection === 'activity' ? linesOf(data) : null
   if (!lines) return [{ collection, id }]
   const known = new Map(linesOf(before)?.map(line => [line['id'], line]))
   const says = lines.some(line => line['kind'] === 'comment' && !known.has(line['id']))
   const cut = Array.isArray(gone) && gone.length > 0
-  const comments = [...(says ? [{ collection: 'comments', id }] : []), ...(cut ? [{ collection: 'deletedComments', id }] : [])]
-  const changed = before === undefined ? !comments.length : lines.filter(line => same(line, known.get(line['id']))).length < known.size
-  if (changed) return [...comments, { collection, id }]
-  return comments.length ? comments : [{ collection, id, history: true }]
+  const edits = Array.isArray(changed) ? changed.filter(isData).map(({ from, to }) => (field: string) => !same(isData(from) ? from[field] : undefined, isData(to) ? to[field] : undefined)) : []
+  const writes = edits.filter(differs => differs('text') || differs('replies'))
+  const reacts = edits.filter(differs => !writes.includes(differs) && differs('reactions'))
+  const names = [...(says || writes.length ? [{ collection: 'comments', id }] : []), ...(cut ? [{ collection: 'deletedComments', id }] : []), ...(reacts.length ? [{ collection: 'reactions', id }] : [])]
+  const more = before === undefined ? !names.length : writes.length + reacts.length < edits.length || lines.filter(line => same(line, known.get(line['id']))).length < known.size
+  if (more) return [...names, { collection, id }]
+  return names.length ? names : [{ collection, id, history: true }]
 }

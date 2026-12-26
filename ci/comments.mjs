@@ -2,16 +2,15 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, extname, join } from 'node:path'
-import { readSyntax } from './parse.mjs'
+import { commentSpans } from './parse.mjs'
 
 const require = createRequire(join(import.meta.dirname, '../app/package.json'))
 const postcss = require('postcss')
 const tokenize = require('postcss/lib/tokenize')
 
 const lineAt = (src, offset) => src.slice(0, offset).split('\n').length
-const parsed = (file, src) => readSyntax(file, src, ({ comments }) => comments
-  .filter(c => !(c.start === 0 && src.startsWith('#!')))
-  .map(c => ({ line: lineAt(src, c.start), text: src.slice(c.start, c.end) })))
+const parsed = (file, src) => commentSpans(file, src)
+  .map(c => ({ line: lineAt(src, c.start), text: src.slice(c.start, c.end) }))
 const css = (file, src) => {
   const tokens = tokenize(new postcss.Input(src, { from: file }))
   const found = []

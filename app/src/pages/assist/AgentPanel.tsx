@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { ActionMenu, Callout, DURATION, EASE, Input, Button, Dialog, Icon, IconButton, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useEdgeResize, usePopover, useToastClearance } from '../../design-system/index.ts'
+import { ActionMenu, Callout, DURATION, EASE, Input, Button, Dialog, Field, Icon, IconButton, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useArrived, useEdgeResize, usePopover, useToastClearance } from '../../design-system/index.ts'
 import { getState, patch, remove, uid, update, useStore } from '../../lib/store.ts'
 import { getRoute, match, navigate } from '../../lib/router.ts'
 import { agentDocument, canAssign } from './access.ts'
+import { titleTooLong } from '../../lib/titles/titles.ts'
 import { canAgentRead } from '../../lib/issueFields.ts'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.tsx'
 import { useFollow } from './kit/follow.tsx'
@@ -27,6 +28,8 @@ import { modelsOf } from '../../lib/agent/computer.ts'
 import { AccountLine, usesText } from './AccountLine.tsx'
 import { useWorkTarget } from './workTarget.ts'
 import { documentRun } from '../workspace/documents/index.ts'
+import { useWaiting } from '../../lib/waiting/waiting.ts'
+import { lower } from './work/sendReason.ts'
 import { useReplySources } from './replySources.ts'
 import { keepExtras, useKeptExtras } from './keptExtras.ts'
 import { documentMark } from '../../lib/documentMark.ts'
@@ -411,10 +414,11 @@ const agentTrigger = () => [...document.querySelectorAll<HTMLElement>('.as-agent
 
 export function RenameChat({ title, onSave, close, heading = 'Rename chat' }: RenameChatProps) {
   const [v, setV] = useState(title)
-  const save = () => { if (!v.trim()) return; onSave(v.trim()); close() }
+  const problem = titleTooLong(v, title, 'name')
+  const save = () => { if (!v.trim() || problem) return; onSave(v.trim()); close() }
   return (
-    <Dialog title={heading} onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={!v.trim()} onClick={save}>Save</Button></>}>
-      <div className="dialog-body"><Input autoFocus value={v} onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); save() } }} aria-label={heading === 'Rename chat' ? 'Chat name' : 'Session name'} /></div>
+    <Dialog title={heading} onClose={close} width={440} footer={<><Button kind="ghost" onClick={close}>Cancel</Button><Button kind="primary" disabled={!v.trim() || !!problem} onClick={save}>Save</Button></>}>
+      <div className="dialog-body"><Field {...(problem && { error: problem })}><Input autoFocus value={v} onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); save() } }} aria-label={heading === 'Rename chat' ? 'Chat name' : 'Session name'} /></Field></div>
     </Dialog>
   )
 }
@@ -530,6 +534,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
     files: chat?.files || st.files as string[] | undefined, connection: chat?.connection || st.connection,
   }
   const messages = chat?.messages || []
+  const arrived = useArrived(chatId.current && !chat ? null : messages.map(m => m.id))
   const box = useDrawerPosition()
   const defaultModel = useStore(s => s.agentModel)
   const model = chat?.model || defaultModel || MODELS[0]
@@ -571,7 +576,9 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   }, [st.quoteKey])
   useToastClearance(footer)
   const historyMenu = usePopover<HTMLButtonElement>()
-  const holder = useStore(s => !dropped && st.document ? documentRun(s, st.document)?.id ?? null : null)
+  const holding = useStore(s => !dropped && st.document ? documentRun(s, st.document) : null)
+  const holder = holding?.id ?? null
+  const holderWaits = useWaiting(holding)
   const started = !!chat || !!session
   const title = session ? sessionName(session as Parameters<typeof sessionName>[0], issue) : chat?.title || st.title || 'New chat'
   const shown = session ?? chat
@@ -649,7 +656,9 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   }, [])
 
   const about = place && { record: dropped ? null : place.record }
-  const mentioned = (q: string) => factory?.mentioned(q, getState()) ?? []
+  const asking = session && latestRun(session)
+  const answersBuild = asking?.state === 'waiting_input' && !!agentRuns?.find(r => r.id === asking.id)?.work
+  const mentioned = (q: string) => (answersBuild ? [] : factory?.mentioned(q, getState()) ?? [])
   const startSession = (q: string): void | ReturnType<typeof toast> => {
     if (session) {
       const sent = attach.sent()
@@ -697,12 +706,12 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       {session && (
         <RecordLinks value={place && factory ? factory.link : null}>
         <div className="ap-session">
-          <SessionActivities session={session} onChoose={choice => { followUp(session.id, choice, { factory: about }) }} onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); input.current?.focus({ preventScroll: true }) }} />
+          <SessionActivities session={session} onChoose={choice => { followUp(session.id, choice, { factory: about }) }} onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); input.current?.focus({ preventScroll: true }) }} replyBox={input} />
           <SessionFiles session={session} />
         </div>
         </RecordLinks>
       )}
-      {chat && <Thread messages={messages} stream={conv.stream} onTask={(t, i) => { if (startTask(t, i, chat)) closeAgentPanel() }} onEdit={m => { setText(m.text); input.current?.focus() }} onReply={() => input.current?.focus()} />}
+      {chat && <Thread messages={messages} stream={conv.stream} arrived={arrived} onTask={(t, i) => { if (startTask(t, i, chat)) closeAgentPanel() }} onEdit={m => { setText(m.text); input.current?.focus() }} onReply={() => input.current?.focus()} />}
     </div>
   )
   const foot = (
@@ -721,7 +730,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       )}
       {!session && holder && toldHeld && (
         <p className="ap-held" role="status">
-          <span>Legan is still working on this document.</span>
+          <span>{holderWaits ? `Legan is ${lower(holderWaits.label)}.` : 'Legan is still working on this document.'}</span>
           <Button size="sm" kind="ghost" onClick={() => showChat({ session: holder, issue: st.issue, document: st.document, team: st.team, project: st.project })}>Open its chat</Button>
         </p>
       )}

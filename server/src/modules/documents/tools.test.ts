@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, test, type TestContext } from 'node:test'
 import JSZip from 'jszip'
-import type { ProposedIssue } from '../../../../shared/index.ts'
+import type { ProposedIssue, SessionActivity, SessionRun } from '../../../../shared/index.ts'
 import type { Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
@@ -10,8 +10,9 @@ import { identity, testSignIn, type IdentityHandle } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
+import { inTurn } from './convert.ts'
 import { documents, type DocumentsHandle } from './index.ts'
-import { LIMITS } from './limits.ts'
+import { CONVERT_LIMITS, CONVERT_TURNS, LIMITS } from './limits.ts'
 import { TOOLS, toolsFor } from './tools.ts'
 import type { VersionSummary } from './versions.ts'
 
@@ -92,17 +93,22 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
     assert.equal(res.status, 200, await res.clone().text())
     await platform.outbox.drain()
   }
+  const send = async (spec: RunSpec, path: string, text: string, draft = false) => {
+    const form = new FormData()
+    for (const [name, value] of Object.entries({ leaseToken: spec.leaseToken, path, ...(draft && { draft: '1' }) })) form.set(name, value)
+    form.set('file', new Blob([text]), path)
+    const res = await app.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers: auth, body: form })
+    assert.equal(res.status, 200, await res.clone().text())
+    return ((await res.json()) as { fileId: string }).fileId
+  }
+  const lose = async () => {
+    platform.clock.advance(61_000)
+    await h.runs.sweep()
+    await platform.outbox.drain()
+  }
   const finish = async (spec: RunSpec, saved: Record<string, string>) => {
     const ids: string[] = []
-    for (const [path, text] of Object.entries(saved)) {
-      const form = new FormData()
-      form.set('leaseToken', spec.leaseToken)
-      form.set('path', path)
-      form.set('file', new Blob([text]), path)
-      const res = await app.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers: auth, body: form })
-      assert.equal(res.status, 200, await res.clone().text())
-      ids.push(((await res.json()) as { fileId: string }).fileId)
-    }
+    for (const [path, text] of Object.entries(saved)) ids.push(await send(spec, path, text))
     await report(spec, { type: 'done', text: 'Done.', files: ids })
   }
   const upload = (name: string, content: string | Uint8Array) => h.files.put(browser.accountId, { name, body: typeof content === 'string' ? new TextEncoder().encode(content) : content, source: 'upload' })
@@ -124,13 +130,19 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
     })
     return res.text()
   }
+  const sessionOf = async (id: string) => (await h.records.get<string>(browser.accountId, 'agentSessions', id))?.data as { runs: SessionRun[]; activities: SessionActivity[] } | undefined
+  const settleAgain = async (runId: string) => {
+    await platform.db.tx(tx => platform.outbox.add(tx, 'runs.settled.documents', `${runId}:again`, { runId, accountId: browser.accountId, state: 'done' }))
+    await platform.outbox.drain()
+  }
+  const rememberDraft = (runId: string) => platform.db.query("insert into documents_requests (account_id, key, response, created_at) values ($1, $2, '{}', $3)", [browser.accountId, `run:${runId}:draft`, platform.clock.now()])
   const count = async () => (await h.records.list(browser.accountId, 'agentRuns')).length
   await put('documentGuidelines', 'answer-first', { name: 'Answer first', text: 'State the conclusion first.' })
   await put('documentTemplates', 'consulting-memo', MEMO_TEMPLATE)
   await put('documentTemplates', 'dt-offer', OFFER)
   await put('documentTemplates', 'cong-van', CONG_VAN)
   const closed = async (id: string) => (await h.records.closedIssues(browser.accountId, [id])).has(id)
-  return { app, accountId: browser.accountId, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', dayFrom: h.documents.dayFrom, close: () => platform.close() }
+  return { app, runs: h.runs, accountId: browser.accountId, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', dayFrom: h.documents.dayFrom, close: () => platform.close(), sessionOf, settleAgain, rememberDraft, send, lose }
 }
 
 const s = await setup()
@@ -947,6 +959,52 @@ test('a version not judged yet is judged when its proposal is accepted', async t
   }
 })
 
+const whileNoTurnIsFree = async (accountId: string, work: () => Promise<void>): Promise<void> => {
+  const gate = Promise.withResolvers<void>()
+  const held = Array.from({ length: CONVERT_LIMITS.concurrent + CONVERT_TURNS.waitingEach }, () => inTurn(() => gate.promise, { line: 'downloads', account: accountId }))
+  try {
+    await work()
+  } finally {
+    gate.resolve()
+    await Promise.all(held)
+  }
+}
+
+const judgedByItsText = async (t: TestContext) => {
+  const on = await fresh(t)
+  const earlier = await record(on, 'OPS-1', { checks: [] })
+  on.platform.clock.advance(60_000)
+  const { spec } = await record(on, 'OPS-1', { checks: [] }, { source: { document: earlier.id } })
+  const given = spec.inputs.find(input => input.path.startsWith('reference/'))
+  assert.ok(given)
+  on.platform.clock.advance(60_000)
+  await on.put('issues', 'OPS-20', { ...PLACE, title: 'Site meeting', status: 'todo' })
+  const run = await on.runs.start(on.accountId, { sessionId: 'ses-judged', agent: 'claude', tool: { id: 'meeting-record' }, message: 'Meeting notes: Linh calls the builder.', issueId: 'OPS-20', inputs: [{ fileId: given.fileId, path: given.path }] })
+  await on.finish(await on.claim(run.id), { 'report.md': '# Second record\n\nLinh calls the builder.\n', 'checks.json': JSON.stringify({ checks: [], issues: [STEP] }) })
+  const id = `doc-${run.id}`
+  await on.platform.db.query('update documents_versions set outside = null where document_id = $1', [id])
+  return { on, id }
+}
+
+test('a proposal is declined and opened again while no conversion turn is free', async t => {
+  const { on, id } = await judgedByItsText(t)
+  await whileNoTurnIsFree(on.accountId, async () => {
+    assert.deepEqual(await decided(await decide(on, id, 'p1', 'decline')), { kind: 'declined' })
+    assert.equal(await decided(await decide(on, id, 'p1', 'reopen')), null)
+  })
+})
+
+test('an accept that gets no conversion turn creates nothing, and accepting again works', async t => {
+  const { on, id } = await judgedByItsText(t)
+  const before = (await on.comments()).length
+  await whileNoTurnIsFree(on.accountId, async () => refused(await decide(on, id, 'p1', 'accept'), 503, 'document_not_ready', /Try again/))
+  assert.deepEqual((await on.issues()).map(issue => issue.id), ['OPS-1', 'OPS-20'])
+  assert.deepEqual((await proposed(on, id))?.map(proposal => proposal.decision), [null])
+  assert.equal((await on.comments()).length, before)
+  assert.deepEqual(await decided(await decide(on, id, 'p1', 'accept')), { kind: 'accepted', issue: 'OPS-21' })
+  assert.equal((await on.issues()).find(issue => issue.id === 'OPS-21')?.data?.['outside'] === true, false)
+})
+
 const acceptedIn = async (on: typeof s, id: string, proposal = 'p1') => {
   const accepted = await decided(await decide(on, id, proposal, 'accept'))
   assert.ok(accepted?.kind === 'accepted')
@@ -1073,4 +1131,127 @@ test('the proposals go into no file and no result list, and an edited document k
   assert.equal((await on.post(`/api/documents/${id}/save`, { requestId: 'by-hand', baseRev: 1, body: [{ type: 'p', id: 'h1', text: 'By hand.' }] })).status, 200)
   assert.deepEqual((await on.versionsOf(id)).map(version => version.proposals?.length ?? null), [null, 1])
   assert.deepEqual(await decided(await decide(on, id, 'p1', 'accept')), { kind: 'accepted', issue: 'OPS-2' })
+})
+
+const ended = await setup()
+after(() => ended.close())
+
+const lineOf = async (runId: string) => {
+  const run = await ended.seen(runId)
+  const session = await ended.sessionOf(run?.sessionId ?? '')
+  return [session?.runs.find(one => one.id === runId)?.noDocument ?? false, (await ended.outcome(runId))?.noDocument ?? false]
+}
+
+for (const tool of [{ id: 'client-memo' }, { id: 'one-page-brief' }, { id: 'proposal', template: 'dt-offer' }, { id: 'board-deck' }]) {
+  test(`${tool.id} that ends with only an answer is marked as without a document, once and for good`, async () => {
+    const spec = await ended.claim((await ended.start(tool, 'Reader: Finance director')).id)
+    assert.deepEqual(await lineOf(spec.id), [false, false])
+    await ended.finish(spec, {})
+    assert.deepEqual(await lineOf(spec.id), [true, true])
+    assert.equal(await ended.documentOf(`doc-${spec.id}`) ?? await ended.documentOf(`deck-${spec.id}`), null)
+    await ended.settleAgain(spec.id)
+    assert.deepEqual(await lineOf(spec.id), [true, true])
+  })
+}
+
+test('a list of checks with no document beside it still leaves the job without a document', async () => {
+  const spec = await ended.claim((await ended.start({ id: 'client-memo' }, 'Reader: Finance director')).id)
+  await ended.finish(spec, { 'checks.json': JSON.stringify({ checks: [] }) })
+  assert.deepEqual(await lineOf(spec.id), [true, true])
+})
+
+test('a tool that saved a document, slides, slides built through the deck tools, one it could not read or another file has no such mark', async () => {
+  const cases: [Record<string, unknown>, Record<string, string>][] = [
+    [{ id: 'client-memo' }, { 'report.md': '# Harbor Point\n\nText.\n' }],
+    [{ id: 'board-deck' }, { 'deck.json': JSON.stringify({ slides: [{ layout: 'title', title: 'Harbor Point' }] }) }],
+    [{ id: 'board-deck' }, { 'deck.json': 'not slides' }],
+    [{ id: 'client-memo' }, { 'notes.txt': 'Notes' }],
+  ]
+  for (const [tool, saved] of cases) {
+    const spec = await ended.claim((await ended.start(tool, 'Decisions: Budget')).id)
+    await ended.finish(spec, saved)
+    assert.deepEqual(await lineOf(spec.id), [false, false], Object.keys(saved).join())
+  }
+  const spec = await ended.claim((await ended.start({ id: 'board-deck' }, 'Decisions: Budget')).id)
+  const deck = /\\?"deck\\?":\s*\\?"([^"\\]+)/.exec(await ended.deckCall(spec, 'airdesign_get_app_state'))?.[1]
+  await ended.deckCall(spec, 'airdesign_execute', { deck, script: 'update({ target: "s:4", text: "Harbor Point" })' })
+  await ended.finish(spec, {})
+  assert.ok(await ended.documentOf(`deck-${spec.id}`))
+  await ended.settleAgain(spec.id)
+  assert.deepEqual(await lineOf(spec.id), [false, false])
+})
+
+test('slides that were only looked at are not a result', async () => {
+  const spec = await ended.claim((await ended.start({ id: 'board-deck' }, 'Decisions: Budget')).id)
+  await ended.deckCall(spec, 'airdesign_get_app_state')
+  await ended.finish(spec, {})
+  assert.deepEqual(await lineOf(spec.id), [true, true])
+})
+
+test('a tool that asks back, fails or is stopped has no such mark', async () => {
+  for (const [state, event] of [['waiting_input', { type: 'question', text: 'Which date?' }], ['failed', { type: 'failed', error: 'It broke.' }], ['stopped', { type: 'stopped' }]] as const) {
+    const spec = await ended.claim((await ended.start({ id: 'client-memo' }, 'Reader: Finance director')).id)
+    await ended.report(spec, event)
+    assert.equal((await ended.seen(spec.id))?.state, state)
+    assert.deepEqual(await lineOf(spec.id), [false, false], state)
+  }
+})
+
+test('a plain question has no such mark, in a first message or in a chat that holds a document, also right after a tool', async () => {
+  const first = await ended.claim((await ended.start(undefined, 'What is a lift?')).id)
+  await ended.finish(first, {})
+  assert.deepEqual(await lineOf(first.id), [false, false])
+  const written = await ended.start({ id: 'client-memo' }, 'Reader: Finance director')
+  await ended.finish(await ended.claim(written.id), { 'report.md': '# Harbor Point\n\nText.\n' })
+  const asked = await ended.claim((await ended.start(undefined, 'Who signs it?', { sessionId: written.sessionId })).id)
+  assert.ok(asked.inputs.some(input => input.path === 'report.md'), 'the question was given the document')
+  await ended.finish(asked, {})
+  assert.deepEqual([await lineOf(asked.id), await lineOf(written.id)], [[false, false], [false, false]])
+})
+
+test('a tool whose draft was kept while its computer was away has no such mark when it ends with only an answer', async () => {
+  const spec = await ended.claim((await ended.start({ id: 'client-memo' }, 'Reader: Finance director')).id)
+  await ended.rememberDraft(spec.id)
+  await ended.finish(spec, {})
+  assert.deepEqual(await lineOf(spec.id), [false, false])
+})
+
+for (const [ending, saved, comments] of [['a file', { 'report.md': '# Harbor Point\n\nThe whole text.\n' }, 1], ['only an answer', {}, 0]] as const) {
+  test(`when the kept draft of a tool was deleted and the result comes later with ${ending}, nothing says that there is no document`, async t => {
+    const on = await fresh(t)
+    await on.put('issues', 'OPS-1', { title: 'Harbor Point' })
+    const spec = await on.claim((await on.start({ id: 'client-memo' }, 'Reader: Finance director', { issueId: 'OPS-1' })).id)
+    await on.send(spec, 'report.md', '# Harbor Point\n\nA draft.\n', true)
+    await on.lose()
+    assert.equal((await on.seen(spec.id))?.state, 'lost')
+    assert.ok(await on.documentOf(`doc-${spec.id}`))
+    await on.put('documents', `doc-${spec.id}`, null)
+    const before = await on.comments()
+    await on.finish(spec, saved)
+    const run = await on.seen(spec.id)
+    assert.equal(run?.state, 'done')
+    const told = (await on.comments()).slice(before.length).map(entry => String(entry['text']))
+    assert.equal(told.filter(text => /deleted while/.test(text)).length, comments, JSON.stringify(told))
+    assert.doesNotMatch(JSON.stringify(await on.comments()), /didn’t change or add a document/)
+    const session = await on.sessionOf(run?.sessionId ?? '')
+    assert.deepEqual([session?.runs.find(one => one.id === spec.id)?.noDocument, (await on.outcome(spec.id))?.noDocument], [undefined, undefined])
+  })
+}
+
+test('in a conversation without a work item, the sentence that says why a document did not appear or was not changed stands alone', async t => {
+  const on = await fresh(t)
+  const unread = await on.claim((await on.start({ id: 'board-deck' }, 'Decisions: Budget')).id)
+  await on.finish(unread, { 'deck.json': JSON.stringify({ slides: [{ layout: 'twoColumn' }] }) })
+  const deleted = await on.claim((await on.start({ id: 'client-memo' }, 'Reader: Finance director')).id)
+  await on.send(deleted, 'report.md', '# Harbor Point\n\nA draft.\n', true)
+  await on.lose()
+  await on.put('documents', `doc-${deleted.id}`, null)
+  await on.finish(deleted, { 'report.md': '# Harbor Point\n\nThe whole text.\n' })
+  for (const [spec, why] of [[unread, /^Legan’s deck was not created, because deck\.json has a problem:/], [deleted, /^Legan finished, but the document was deleted while it worked/]] as const) {
+    const session = await on.sessionOf((await on.seen(spec.id))?.sessionId ?? '')
+    const said = session?.activities.filter(entry => entry.runId === spec.id && entry.about === 'result').map(entry => entry.body ?? '') ?? []
+    assert.equal(said.length, 1, JSON.stringify(said))
+    assert.match(said[0]!, why)
+    assert.deepEqual([session?.runs.find(one => one.id === spec.id)?.noDocument, (await on.outcome(spec.id))?.noDocument], [undefined, undefined])
+  }
 })

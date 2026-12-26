@@ -176,6 +176,19 @@ test('files put back after a send that failed come back under the same key, also
   assert.deepEqual(await reloaded(browser), ['report ready'])
 })
 
+for (const gap of [1, 50, 4000]) test(`files kept until they are sent do not come back through the other tab when it attaches another file ${gap} ms later`, async () => {
+  const { browser, all: [one], settle } = await tabs(1)
+  const sent = one!.putBackFiles(DRAFT, [file('report')])
+  await settle()
+  const two = await open(browser)
+  assert.deepEqual(shown(two), ['report ready'])
+  sent()
+  await browser.clock.run(gap)
+  attach(two, 'new')
+  await settle()
+  assert.deepEqual([shown(two), await reloaded(browser)], [['new ready'], ['new ready']])
+})
+
 test('a file put back is not taken away again by a tab that starts', async () => {
   const { browser, one, settle } = await bothShow('report')
   for (let time = 0; time < 2; time++) {

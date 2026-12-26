@@ -18,7 +18,7 @@ const OWNED_PATHS: Record<string, readonly string[]> = {
   identity: ['/auth'],
   workspace: ['/issues', '/sync'],
   files: ['/files'],
-  machines: ['/machines', '/runner/accounts', '/runner/checks', '/runner/grants', '/runner/hub', '/runner/me', '/runner/pair', '/runner/poll'],
+  machines: ['/machines', '/runner/accounts', '/runner/checks', '/runner/connections', '/runner/grants', '/runner/hub', '/runner/me', '/runner/pair', '/runner/poll'],
   runs: ['/runs', '/runner/runs'],
   decks: ['/decks'],
   documents: ['/documents'],

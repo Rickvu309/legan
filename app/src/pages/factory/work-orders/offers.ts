@@ -15,7 +15,7 @@ export function offersOf(blueprint: Pick<Blueprint, 'approved'> | undefined, rev
   return [...offers.values()]
 }
 
-export function withOffers(own: readonly Criterion[], before: readonly Offer[], now: readonly Offer[]): Criterion[] {
+export function withOffers(own: readonly Criterion[], before: readonly Offer[], now: readonly Offer[], only?: readonly string[]): Criterion[] {
   const kept = own.filter(one => !before.some(offer => offer.id === one.id && offer.text === one.text))
-  return [...now.filter(offer => !kept.some(one => one.id === offer.id)).map(({ id, text }) => ({ id, text })), ...kept]
+  return [...now.filter(offer => (!only || only.includes(offer.id)) && !kept.some(one => one.id === offer.id)).map(({ id, text }) => ({ id, text })), ...kept]
 }

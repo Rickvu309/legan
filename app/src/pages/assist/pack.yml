@@ -14,7 +14,9 @@ dependencies:
   - app/src/lib/places
   - app/src/lib/remote
   - app/src/lib/why
+  - app/src/lib/titles
   - app/src/lib/uploads
+  - app/src/lib/waiting
   - app/src/shell
   - app/src/pages/settings
   - app/src/pages/workspace/documents

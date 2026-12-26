@@ -199,7 +199,8 @@ async function main() {
       return print(matches, table(matches.map(p => [p.title, p.exports.join(', '), p.description || ''])))
     }
     case 'show': {
-      const part = await showPart(app, arg)
+      const details = values.json || !(values.code || values.source || values.props)
+      const part = await showPart(app, arg, { details })
       return print(part, formatShow(part, values))
     }
     case 'tokens': {

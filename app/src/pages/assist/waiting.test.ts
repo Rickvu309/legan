@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkingOn, computerList, runFacts, runLine, waitingForComputer, waitingOf } from './waiting.ts'
+import { checkingOn, computerList, runLine, waitingForComputer } from './waiting.ts'
 
 const listState = (fields: object) => fields as Parameters<typeof computerList>[0]
 
@@ -39,29 +39,9 @@ test('a Work row says only whom it waits for, so the row reads whole', () => {
   assert.equal(waitingForComputer('its computer', { short: true }), 'Waiting for its computer')
 })
 
-test('the run facts keep their reference while a run only counts events, and change with each field a row or thread reads', () => {
-  const run = { id: 'r', machine: 'm-quay', requestedMachine: 'm-quay', queuedCause: null, queuedReason: null, events: 1 }
-  const other = { ...run, id: 'other' }
-  const first = runFacts({ agentRuns: [run, other] })
-  assert.equal(runFacts({ agentRuns: [{ ...run, events: 2 }, other] }), first)
-  const changes = [{ machine: 'b' }, { requestedMachine: 'b' }, { queuedCause: 'all_offline' as const }, { queuedReason: 'No computer is online.' }, { unconfirmed: true as const }, { id: 'r2' }]
-  for (const change of changes) {
-    const was = runFacts({ agentRuns: [run, other] })
-    const now = runFacts({ agentRuns: [{ ...run, ...change }, other] })
-    assert.notEqual(now, was)
-    assert.deepEqual({ ...now[0] }, { id: 'r', machine: 'm-quay', requestedMachine: 'm-quay', queuedCause: null, queuedReason: null, ...change })
-  }
-  assert.notEqual(runFacts({ agentRuns: [run, other] }), runFacts({ agentRuns: [run] }))
-})
-
 test('the line about the step going on names it in plain words, without JSON beside it', () => {
   const now = (label: string, detail: string) => runLine({ state: 'running' }, { tool: 'Write', label, detail, state: 'active' }, null, null)
   assert.deepEqual(now('Writing checks.json', '12 lines'), { text: 'Writing the points to check', detail: null, moving: true })
   assert.deepEqual(now('Ran a command', 'echo \'{ "checks": [] }\' > checks.json'), { text: 'Ran a command', detail: null, moving: true })
   assert.deepEqual(now('Writing brief.md', '12 lines'), { text: 'Writing brief.md', detail: '12 lines', moving: true })
-})
-
-test('work that waits at a limit on a teammate’s hub says what it waits for', () => {
-  const reason = 'Your limit on Mira’s hub is reached.'
-  assert.deepEqual(waitingOf({ id: 'r', state: 'queued', agent: 'claude' }, [{ id: 'r', queuedCause: 'hub_limit', queuedReason: reason }]), { cause: 'hub_limit', label: 'Waiting for your limit to start again', reason })
 })

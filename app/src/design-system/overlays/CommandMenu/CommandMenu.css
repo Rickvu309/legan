@@ -22,6 +22,7 @@
 .cmdm-label.has-lines mark { border-radius: var(--r-xs); background: var(--accent-tint); color: var(--accent-text); }
 .cmdm-item.active .has-lines > :is(.txt, small) { color: var(--muted); }
 .cmdm-item:has(> .has-lines) { height: 50px; }
+.cmdm-item:has(> .has-lines > small) { height: 66px; }
 .cmdm-hint { color: var(--muted); }
 .cmdm-caret { color: var(--caption); }
 

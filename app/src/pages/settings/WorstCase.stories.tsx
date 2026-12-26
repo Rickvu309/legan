@@ -47,8 +47,10 @@ const openAdd = async (canvasElement: HTMLElement) => {
   return screen.findByRole('dialog', { name: 'Add computer' })
 }
 const canBeRead = async (label: HTMLElement) => {
+  if (label.scrollWidth <= label.clientWidth && label.scrollHeight <= label.clientHeight) return true
   await userEvent.hover(label)
-  return (label.scrollWidth <= label.clientWidth && label.scrollHeight <= label.clientHeight) || label.title === label.textContent
+  await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(label.textContent), { timeout: 3000 })
+  return true
 }
 
 export const AccountKeepsItsName: Story = {
@@ -80,7 +82,9 @@ export const ComputersToDisconnectCanBeRead: Story = {
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Disconnect account' }))
     for (const { name } of [FIRST, SECOND]) {
       const item = await screen.findByRole('menuitem', { name })
-      await expect(await canBeRead(item.querySelector<HTMLElement>('.menu-item-label')!), `${name} is whole, or shows whole on hover`).toBe(true)
+      const label = item.querySelector<HTMLElement>('.menu-item-label')!
+      await expect(await canBeRead(label), `${name} is whole, or shows whole on hover`).toBe(true)
+      await userEvent.unhover(label)
     }
     await userEvent.click(screen.getByRole('menuitem', { name: SECOND.name }))
     const title = within(await screen.findByRole('alertdialog')).getByText(`Disconnect Claude Code on ${SECOND.name}?`)

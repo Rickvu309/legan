@@ -29,32 +29,35 @@ const ASK = 'Put the prices next to each item.'
 const STOPPED = 'Not sent. You stopped it.'
 const now = () => new Date().toISOString()
 
-let server: { starts: Input[]; stops: string[]; answer: () => Promise<unknown>; saves: (() => void)[]; uploads: (() => void)[]; refusing: boolean; stopFails: boolean }
+let server: { starts: Input[]; answers: { run: string; text: string; files?: { fileId: string }[] }[]; refusal: { status: number; code: string; message?: string }; stops: string[]; answer: () => Promise<unknown>; saves: (() => void)[]; uploads: (() => void)[]; refusing: boolean; stopFails: boolean }
 
-function openChat(issue: string | null = null) {
+type RunState = AgentSession['runs'][number]['state']
+
+function openChat(issue: string | null = null, state: RunState = 'done') {
   update(s => ({
     session: { ...s.session, signedIn: true },
     computer: { ...demoComputer(), ...s.computer, status: 'online' as const },
     documents: [{ id: DOC, title: 'Stock note', team: null, owner: s.session.me, body: [{ id: 'b1', type: 'p', text: 'Shelf seven.' }] } as unknown as Doc, ...s.documents],
     agentSessions: [{
       id: ID, issue, document: DOC, documents: [DOC], project: null, title: 'Count the weekly stock', creator: s.session.me, createdAt: now(), seenAt: now(), agent: 'claude', sessionId: ID, plan: null,
-      runs: [{ id: ID + '-r1', state: 'done', startedAt: now(), endedAt: now(), agent: 'claude', model: 'sonnet' }],
-      activities: [{ id: ID + '-ask', runId: ID + '-r1', at: now(), type: 'prompt', body: 'Count the weekly stock.' }, { id: ID + '-end', runId: ID + '-r1', at: now(), type: 'response', body: 'Shelf seven is empty.' }],
+      runs: [{ id: ID + '-r1', state, startedAt: now(), endedAt: now(), agent: 'claude', model: 'sonnet' }],
+      activities: [{ id: ID + '-ask', runId: ID + '-r1', at: now(), type: 'prompt', body: 'Count the weekly stock.' }, { id: ID + '-end', runId: ID + '-r1', at: now(), ...(state === 'done' ? { type: 'response', body: 'Shelf seven is empty.' } : { type: 'elicitation', body: 'Which shelves should I count?' }) }],
     } satisfies AgentSession, ...s.agentSessions],
   }))
 }
 
-const replyStory = (name: string, play: Story['play'], to = '/workbench/' + ID): Story => ({
-  ...page('/workbench', { setup: () => { openChat(to.startsWith('/issue/') ? to.slice(7) : null); return to } }),
+const replyStory = (name: string, play: Story['play'], to = '/workbench/' + ID, state: RunState = 'done'): Story => ({
+  ...page('/workbench', { setup: () => { openChat(to.startsWith('/issue/') ? to.slice(7) : null, state); return to } }),
   name,
   beforeEach: () => {
-    server = { starts: [], stops: [], answer: async () => ({ id: ID + '-r2', state: 'queued' }), saves: [], uploads: [], refusing: false, stopFails: false }
+    server = { starts: [], answers: [], refusal: { status: 409, code: 'not_waiting' }, stops: [], answer: async () => ({ id: ID + '-r2', state: 'queued' }), saves: [], uploads: [], refusing: false, stopFails: false }
     localStorage.removeItem('legan.drafts.sent')
     scriptLocks(null)
     scriptFiles(async fileId => fileId === 'file-prices.txt')
     scriptSaves(() => new Promise(resolve => { server.saves.push(() => resolve({ status: 'saved' })) }))
     scriptRuns({
       start: (input: Input) => { server.starts.push(input); return server.answer() },
+      answer: async (run: string, { text, files }: { text: string; files?: { fileId: string }[] }) => { server.answers.push({ run, text, ...(files && { files }) }); throw Object.assign(new Error('This run is not waiting for an answer.'), server.refusal) },
       stop: async (id: string) => { server.stops.push(id); if (server.stopFails) throw new Error('down'); return { id, state: 'stopped' } },
     } as unknown as Scripted)
     const files = api().files
@@ -70,12 +73,12 @@ const replyStory = (name: string, play: Story['play'], to = '/workbench/' + ID):
   play,
 })
 
-function reloadPage() {
+function reloadPage(state: RunState = 'done') {
   const { composerDrafts } = getState()
   forgetProgress()
   reset()
   update({ composerDrafts: { ...composerDrafts } })
-  openChat()
+  openChat(null, state)
 }
 
 const chat = (canvasElement: HTMLElement) => within(canvasElement.querySelector<HTMLElement>('.as-session')!)
@@ -329,3 +332,210 @@ export const UnsentReplyOnItem = replyStory('Unsent reply sent from the work ite
   await expect(server.starts[0]).toMatchObject({ files: [{ fileId: 'file-stock.csv' }], message: '> **Shelves**\n> Shelf seven.\n\n' + ASK })
   await waitFor(() => expect(reply.queryByText('stock.csv')).toBeNull())
 }, '/issue/ADV-1')
+
+const WAS_STOPPED = 'Not sent. This work was stopped, so Legan didn’t start it again.'
+const NOT_WAITING = 'Not sent. Legan is no longer waiting for this answer.'
+const setRuns = (state: RunState, more: { id: string; state: RunState }[] = []) => update(s => ({ agentSessions: s.agentSessions.map(x => (x.id === ID ? {
+  ...x,
+  runs: [{ ...x.runs[0]!, state }, ...more.map(run => ({ ...run, startedAt: now(), agent: 'claude' as const }))],
+} : x)) }))
+
+const askedStory = (name: string, play: Story['play']) => replyStory(name, play, undefined, 'waiting_input')
+
+async function answerRefused(canvasElement: HTMLElement) {
+  await userEvent.type(await box(canvasElement), ASK)
+  await userEvent.keyboard('{Enter}')
+  await waitFor(() => expect(server.saves).toHaveLength(1))
+  server.saves[0]!()
+  await waitFor(() => expect(server.answers).toEqual([{ run: ID + '-r1', text: ASK }]))
+  return bubble(canvasElement)
+}
+
+const says = async (canvasElement: HTMLElement, words: string) => {
+  const kept = within(await bubble(canvasElement))
+  await waitFor(() => expect(kept.getByText(words)).toBeVisible())
+  return kept
+}
+const refusedWith = async (canvasElement: HTMLElement, words: string) => {
+  const kept = await says(canvasElement, words)
+  await expect(kept.queryByRole('button', { name: 'Try again' })).toBeNull()
+  await expect(kept.getByRole('button', { name: 'Discard' })).toBeVisible()
+  return kept.getByRole('button', { name: 'Send as new message' })
+}
+const savedBy = async (count: number) => {
+  await waitFor(() => expect(server.saves).toHaveLength(count))
+  server.saves[count - 1]!()
+}
+
+const withFile = async (canvasElement: HTMLElement) => {
+  await attach(canvasElement, 'stock.csv')
+  await waitFor(() => expect(chip(canvasElement, 'stock.csv')).not.toHaveTextContent('Uploading'))
+  await userEvent.type(await box(canvasElement), ASK + '{Enter}')
+  await savedBy(1)
+  await waitFor(() => expect(server.answers).toEqual([{ run: ID + '-r1', text: ASK, files: [{ fileId: 'file-stock.csv' }] }]))
+  const kept = await bubble(canvasElement)
+  await waitFor(() => expect(within(kept).getByText('stock.csv')).toBeVisible())
+  await expect(chips(canvasElement)).toHaveLength(0)
+}
+
+export const ReplyWithFileRefused = askedStory('Reply with a file that comes too late is sent as a new message with its file', async ({ canvasElement }) => {
+  await withFile(canvasElement)
+  await userEvent.click(await refusedWith(canvasElement, NOT_WAITING))
+  await savedBy(2)
+  await waitFor(() => expect(server.starts).toHaveLength(1))
+  await expect(server.starts[0]).toMatchObject({ message: ASK, files: [{ fileId: 'file-stock.csv' }] })
+})
+
+const TEXT_ONLY = 'A build can’t read files with an answer. Write the answer as text.'
+
+export const ReplyTakesTextOnly = askedStory('Reply with a file where only text can be sent says why, and goes back into the box with its file', async ({ canvasElement }) => {
+  server.refusal = { status: 422, code: 'build_takes_no_files', message: TEXT_ONLY }
+  await withFile(canvasElement)
+  await says(canvasElement, `Not sent. ${TEXT_ONLY}`)
+  reloadPage('waiting_input')
+  const kept = await says(canvasElement, 'Not sent. Only text can be sent here. Remove what you added, then send it again.')
+  await userEvent.click(kept.getByRole('button', { name: 'Edit reply' }))
+  await waitFor(() => expect(chip(canvasElement, 'stock.csv')).toBeVisible())
+  await expect(await box(canvasElement)).toHaveValue(ASK)
+  await expect(server.answers).toHaveLength(1)
+})
+
+export const ReplyAfterStop = askedStory('Reply that comes after a stop says so, and its words are sent as a new message', async ({ canvasElement }) => {
+  await answerRefused(canvasElement)
+  setRuns('stopped')
+  await refusedWith(canvasElement, WAS_STOPPED)
+  const { requestId } = getState().pendingReplies![ID]!
+
+  reloadPage('stopped')
+  server.answer = lost
+  await userEvent.click(await refusedWith(canvasElement, WAS_STOPPED))
+  await savedBy(2)
+  await says(canvasElement, 'Not sent. You’re offline.')
+  await expect(server.starts[0]).toMatchObject({ message: ASK, documentId: DOC })
+  await expect(server.starts[0]!.requestId).not.toBe(requestId)
+
+  reloadPage('stopped')
+  server.answer = async () => ({ id: ID + '-r2', state: 'queued' })
+  const kept = await says(canvasElement, 'Not sent.')
+  await userEvent.click(kept.getByRole('button', { name: 'Try again' }))
+  await savedBy(3)
+  await waitFor(() => expect(server.starts).toHaveLength(2))
+  await expect(server.starts[1]).toEqual(server.starts[0])
+  await expect(server.answers).toHaveLength(1)
+  await waitFor(() => expect(getState().composerDrafts[`session:${ID}:unsent`]).toBeUndefined())
+})
+
+export const ReplyOnOldPage = askedStory('Reply from a page that is out of date is sent as a new message, not as the same answer', async ({ canvasElement }) => {
+  await answerRefused(canvasElement)
+  server.answer = lost
+  await userEvent.click(await refusedWith(canvasElement, NOT_WAITING))
+  await savedBy(2)
+  await says(canvasElement, 'Not sent. You’re offline.')
+
+  reloadPage('waiting_input')
+  server.answer = async () => ({ id: ID + '-r2', state: 'queued' })
+  await userEvent.click((await says(canvasElement, 'Not sent.')).getByRole('button', { name: 'Try again' }))
+  await savedBy(3)
+  await waitFor(() => expect(server.starts).toHaveLength(2))
+  await expect(server.starts[1]).toMatchObject({ message: ASK, documentId: DOC })
+  await expect(server.answers).toHaveLength(1)
+})
+
+export const ReplyAnsweredElsewhere = askedStory('Reply to a question answered elsewhere never says that the work was stopped, and keeps its words while Legan works', async ({ canvasElement }) => {
+  await answerRefused(canvasElement)
+  setRuns('waiting_input', [{ id: ID + '-r2', state: 'running' }])
+  await userEvent.click(await refusedWith(canvasElement, NOT_WAITING))
+  await screen.findByText('Legan is still working. Send this once it’s done.')
+  await expect(server.starts).toHaveLength(0)
+  setRuns('waiting_input', [{ id: ID + '-r2', state: 'done' }])
+  await userEvent.click(await refusedWith(canvasElement, NOT_WAITING))
+  await savedBy(2)
+  await waitFor(() => expect(server.starts).toHaveLength(1))
+  await expect(server.starts[0]!.message).toBe(ASK)
+})
+
+export const ReplyMeetsNewQuestion = askedStory('Reply to an old question is put back into the box when Legan asks something new, also after a reload', async ({ canvasElement }) => {
+  await answerRefused(canvasElement)
+  const asksAgain = () => setRuns('stopped', [{ id: ID + '-r2', state: 'waiting_input' }])
+  asksAgain()
+  const edit = async () => {
+    const kept = await says(canvasElement, NOT_WAITING)
+    for (const name of ['Try again', 'Send as new message']) await expect(kept.queryByRole('button', { name })).toBeNull()
+    return kept.getByRole('button', { name: 'Edit reply' })
+  }
+  await edit()
+  reloadPage('stopped')
+  asksAgain()
+  const button = await edit()
+  await userEvent.type(await box(canvasElement), 'Only this week.')
+  await userEvent.click(button)
+  const field = await box(canvasElement)
+  await waitFor(() => expect(field).toHaveValue(ASK + '\n\nOnly this week.'))
+  await expect(field).toHaveFocus()
+  await expect(within(canvasElement).queryByRole('button', { name: 'Edit reply' })).toBeNull()
+  await expect([server.starts.length, server.answers.length, server.saves.length]).toEqual([0, 1, 1])
+})
+
+export const ReplyAfterStopStill = askedStory('Reply that comes after a stop, still', async ({ canvasElement }) => {
+  await answerRefused(canvasElement)
+  setRuns('stopped')
+  await refusedWith(canvasElement, WAS_STOPPED)
+})
+export const ReplyAfterStopStillDark: Story = { ...ReplyAfterStopStill, name: 'Reply that comes after a stop, still, dark', globals: { theme: 'dark' } }
+
+export const ReplyOnOldPageStill = askedStory('Reply from a page that is out of date, still', async ({ canvasElement }) => {
+  await answerRefused(canvasElement)
+  await refusedWith(canvasElement, NOT_WAITING)
+})
+
+export const ReplyMeetsNewQuestionStill = askedStory('Reply to an old question while Legan asks something new, still', async ({ canvasElement }) => {
+  await answerRefused(canvasElement)
+  setRuns('stopped', [{ id: ID + '-r2', state: 'waiting_input' }])
+  update(s => ({ agentSessions: s.agentSessions.map(x => (x.id === ID ? { ...x, activities: [...x.activities, { id: ID + '-r2-end', runId: ID + '-r2', at: now(), type: 'elicitation' as const, body: 'Should I leave out the empty shelves?' }] } : x)) }))
+  await says(canvasElement, NOT_WAITING)
+})
+
+const NEXT = 'Leave out shelf nine.'
+const bubbleOf = async (canvasElement: HTMLElement, text: string) => (await within(canvasElement).findByText(text, { selector: '.as-bubble, .as-bubble *' })).closest<HTMLElement>('.ses-prompt')!
+const unsentWords = (canvasElement: HTMLElement) => [...canvasElement.querySelectorAll<HTMLElement>('.ses-prompt')].filter(el => within(el).queryByRole('button', { name: 'Discard' })).map(el => el.querySelector('.as-bubble')!.textContent.trim())
+
+async function twoUnsent(canvasElement: HTMLElement) {
+  server.answer = lost
+  for (const [n, text] of [ASK, NEXT].entries()) {
+    await userEvent.type(await box(canvasElement), text)
+    await userEvent.keyboard('{Enter}')
+    await savedBy(n + 1)
+    await within(await bubbleOf(canvasElement, text)).findByText('Not sent. You’re offline.')
+  }
+  await waitFor(() => expect(unsentWords(canvasElement)).toEqual([ASK, NEXT]))
+}
+
+export const TwoRepliesNotSent = replyStory('Replies that weren’t sent all stay in the order they were written, and each is sent again or discarded alone', async ({ canvasElement }) => {
+  await twoUnsent(canvasElement)
+  const [first, second] = server.starts
+  reloadPage()
+  await waitFor(() => expect(unsentWords(canvasElement)).toEqual([ASK, NEXT]))
+
+  await userEvent.click(within(await bubbleOf(canvasElement, ASK)).getByRole('button', { name: 'Try again' }))
+  await savedBy(3)
+  await within(await bubbleOf(canvasElement, ASK)).findByText('Not sent. You’re offline.')
+  await waitFor(() => expect(unsentWords(canvasElement)).toEqual([ASK, NEXT]))
+  await expect(server.starts[2]!.requestId).toBe(first!.requestId)
+
+  server.answer = async () => ({ id: ID + '-r2', state: 'queued' })
+  await userEvent.click(within(await bubbleOf(canvasElement, NEXT)).getByRole('button', { name: 'Try again' }))
+  await savedBy(4)
+  await waitFor(() => expect(server.starts).toHaveLength(4))
+  await expect(server.starts[3]!.requestId).toBe(second!.requestId)
+  await waitFor(() => expect(unsentWords(canvasElement)).toEqual([ASK]))
+
+  reloadPage()
+  await waitFor(() => expect(unsentWords(canvasElement)).toEqual([ASK]))
+  await userEvent.click(within(await bubbleOf(canvasElement, ASK)).getByRole('button', { name: 'Discard' }))
+  await waitFor(() => expect(unsentWords(canvasElement)).toEqual([]))
+  await expect(Object.keys(getState().composerDrafts).filter(key => key.startsWith(`session:${ID}`))).toEqual([])
+  await expect(server.starts).toHaveLength(4)
+})
+
+export const TwoRepliesNotSentStill = replyStory('Replies that weren’t sent all stay, still', async ({ canvasElement }) => { await twoUnsent(canvasElement) })
+export const TwoRepliesNotSentStillDark: Story = { ...TwoRepliesNotSentStill, name: 'Replies that weren’t sent all stay, still, dark', globals: { theme: 'dark' } }
