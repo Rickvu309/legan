@@ -939,7 +939,7 @@ const WAITING_FILES = [
   { fileId: 'file_story_unread', name: 'orders.csv', size: 40960, text: 'unread', lineCount: 0, truncated: false },
 ]
 const WAITS = 'Legan can’t read this file right now and will try again'
-const GAVE_UP = 'Legan couldn’t read this file right now. Upload it again later'
+const GAVE_UP = 'Legan couldn’t read this file. Upload it again later'
 const readNow = { status: 'ok', lines: [{ text: 'Open from 9 to 5' }], truncated: false }
 const nowSaid = new Map<string, Record<string, unknown>>()
 const askedFor = new Set<string>()

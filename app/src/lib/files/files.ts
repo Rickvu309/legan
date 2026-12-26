@@ -43,7 +43,7 @@ export function fileNote({ kind, text, lineCount, truncated, reading }: NoteInpu
   if (reading) return { tone: 'pending', text: 'Reading the text…' }
   if (text === 'failed') return { tone: 'error', text: 'Couldn’t read the text. Open it and save it again as DOCX or PDF' }
   if (text === 'waiting') return { tone: 'pending', text: 'Legan can’t read this file right now and will try again' }
-  if (text === 'unread') return { tone: 'error', text: 'Legan couldn’t read this file right now. Upload it again later' }
+  if (text === 'unread') return { tone: 'error', text: 'Legan couldn’t read this file. Upload it again later' }
   if (text === 'unsupported') return { tone: 'error', text: 'Legan can’t read this kind of file. Save it as DOCX, XLSX, PPTX or PDF' }
   if (text === 'none' && kind !== 'img') return { tone: 'pending', text: 'No text found, so Legan sees only its name' }
   if (truncated) return { tone: 'pending', text: lineCount ? `Legan reads only the first ${count(lineCount)} lines` : 'Legan reads only the start of this file' }

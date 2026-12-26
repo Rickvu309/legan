@@ -18,12 +18,12 @@ test('a file Legan cannot read says so and is never marked used by Legan', () =>
   }
 })
 
-test('a file Legan could not read right now says so, in the row and the preview, and nothing sends the person to repair it', () => {
-  for (const [text, tone] of [['waiting', 'pending'], ['unread', 'error']] as const) {
+test('a file Legan could not read says whether Legan tries again or to upload it later, in the row and the preview, and nothing sends the person to repair it', () => {
+  for (const [text, tone, next] of [['waiting', 'pending', /will try again/], ['unread', 'error', /Upload it again later/]] as const) {
     const note = fileNote({ kind: 'docx', text })
     assert.equal(note?.tone, tone)
     for (const words of [note?.text ?? '', previewText({ kind: 'docx', status: text }).note ?? '']) {
-      assert.match(words, /right now/)
+      assert.match(words, next)
       assert.doesNotMatch(words, /save it again|DOCX|No text/i)
     }
   }
