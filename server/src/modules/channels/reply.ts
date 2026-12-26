@@ -1,5 +1,5 @@
 import type { VersionChecks } from '../../../../shared/index.ts'
-import { HttpError, cut, type AccountId, type FileId, type Platform } from '../../platform/index.ts'
+import { HttpError, shortened, type AccountId, type FileId, type Platform } from '../../platform/index.ts'
 import { READ_BACK_FILES, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Agent, RunsHandle, RunView } from '../runs/index.ts'
@@ -12,7 +12,7 @@ import type { Notice } from './process.ts'
 import type { Sender } from './send.ts'
 import { isEnded, isStep, ITEM, NEXT_TOPIC, type NextStep, type Steps } from './steps.ts'
 import { channelsAsking, readThread, wasClosed, wentInPart } from './store.ts'
-import { TELEGRAM_TEXT_LIMIT } from './text.ts'
+import { namesOf, oneLine, TELEGRAM_TEXT_LIMIT } from './text.ts'
 
 export const DOCUMENT_WAIT_ATTEMPTS = 6
 
@@ -73,8 +73,6 @@ export function deliveryText(d: Delivery, said: Descriptor): string {
   return `Could not send ${named} ${said.via} because ${said.label} is not connected to Legan.`
 }
 
-const short = (text: string, max: number) => (text.length > max ? cut(text, max - 1).trimEnd() + '…' : text)
-
 const fileOf = (f: RunView['files'][number]): ReplyFile => ({ fileId: f.fileId as FileId, name: f.path.split('/').at(-1) ?? f.path })
 
 type Result = { files: ReplyFile[]; note: string; renamed: Array<[string, string]>; checks?: VersionChecks | null }
@@ -93,7 +91,7 @@ const NOTICE_ROOM = 300
 const notApplied = (attached: boolean) =>
   `\n\nThe document was edited while Legan worked, so Legan’s version was not applied. ${attached ? 'Its working file is attached, and the work item has both versions.' : 'The work item has both versions.'}`
 
-const attached = (files: readonly ReplyFile[]) => (files.length ? `\n\nAttached: ${files.map(f => f.name).join(', ')}.` : '')
+const attached = (files: readonly ReplyFile[]) => (files.length ? `\n\nAttached: ${namesOf(files.map(f => f.name))}.` : '')
 
 const LEAST_ABOVE = 200
 
@@ -130,7 +128,7 @@ function compose(run: RunView, item: string, waiting: number, result: Result | n
     return { text: `${ended}, but the file was already written. ${UNCHECKED}${result.note}${later}${attached(result.files)}${open}`, files: result.files }
   }
   if (run.state === 'stopped') return { text: `The work on ${item} was stopped. ${again} to start it again.${later}${open}`, files: [] }
-  const why = run.error?.trim() ? `: ${short(run.error.trim(), 300)}` : '.'
+  const why = run.error?.trim() ? `: ${shortened(run.error.trim(), 300)}` : '.'
   return { text: `Legan could not finish ${item}${atLimit(run)}${why}\n\n${again} to try again, or open ${item} in Legan.${later}${open}`, files: [] }
 }
 
@@ -255,8 +253,8 @@ export function createReplies({ platform, records, work, sender, steps, channels
   }
 
   async function label(accountId: AccountId, workItemId: string): Promise<string> {
-    const title = (await records.issue(accountId, workItemId))?.title ?? ''
-    return title ? `${workItemId} (${short(title, 60)})` : workItemId
+    const title = oneLine((await records.issue(accountId, workItemId))?.title ?? '')
+    return title ? `${workItemId} (${shortened(title, 60)})` : workItemId
   }
 
   async function opener({ accountId, repliesByMessage }: { accountId: AccountId; repliesByMessage: boolean }, workItemId: string): Promise<string> {
@@ -279,7 +277,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
   }
 
   async function settled(accountId: AccountId, runId: string, attempt: number): Promise<void> {
-    const { rows } = await db.query<{ work_item_id: string }>('select work_item_id from channels_runs where run_id = $1 and account_id = $2', [runId, accountId])
+    const { rows } = await db.query<{ work_item_id: string; stopped_by: string | null }>('select work_item_id, stopped_by from channels_runs where run_id = $1 and account_id = $2', [runId, accountId])
     const run = await work.get(accountId, runId as RunView['id'])
     if (!run || !['done', 'failed', 'stopped', 'waiting_input'].includes(run.state)) return
     if (!rows[0] && isStep(run.requestId)) return
@@ -290,7 +288,8 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const held = starts && isEnded((await records.issue(accountId, workItemId))?.status) ? 0 : starting
     if (messages && starts) await db.tx(tx => platform.outbox.add(tx, NEXT_TOPIC, runId, { accountId, workItemId } satisfies NextStep))
     const asking = rows[0] ? await channelsAsking(db, runId) : run.state === 'done' ? await following(accountId, workItemId) : []
-    const to = await threads(accountId, workItemId, asking)
+    const isListed = run.state === 'stopped' && !run.unchecked && !held && !!rows[0]?.stopped_by
+    const to = (await threads(accountId, workItemId, asking)).filter(t => !(isListed && t.chats))
     if (!to.length) return
     const isHidden = async () => (await isPrivate(accountId, workItemId)) || (await work.closedRuns(accountId, [runId])).size > 0
     const read = async () => ({

@@ -4,5 +4,5 @@ public:
   runtime: [index.ts, whole.ts]
   testing: [testing/index.ts]
 enforce_public_types: true
-max_public_names: 62
+max_public_names: 63
 owns_tables: [platform_outbox, platform_migrations]

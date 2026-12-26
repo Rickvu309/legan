@@ -3,17 +3,17 @@ import { test } from 'node:test'
 import { testSignIn } from '../identity/index.ts'
 import { MARK, OTHER, account, bench } from './testing/router.ts'
 import { newAccount, setup } from './testing/setup.ts'
-import { turnOutcome, type TurnOutcome } from './turn.ts'
+import { turnOutcome, type Clean, type TurnOutcome } from './turn.ts'
 
 const NEW_LEGAN = { version: '1.0.0' }
 
-async function withTurns(begin: (turn: string) => Promise<string | null>) {
+async function withTurns(begin: (turn: string) => Promise<string | null>, cleaner?: () => Promise<Clean | null>) {
   const s = await setup()
   const { accountId, headers } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   await s.poll(token, [], undefined, NEW_LEGAN)
   const ended: Array<[string, TurnOutcome]> = []
-  const turns = s.runs.chatTurns({ begin: (_tx, _account, turn) => begin(turn), ended: async (_tx, _account, turn, outcome) => ended.push([turn, outcome]) > 0 })
+  const turns = s.runs.chatTurns({ begin: (_tx, _account, turn) => begin(turn), ended: async (_tx, _account, turn, outcome) => ended.push([turn, outcome]) > 0, ...(cleaner && { cleaner }) })
   const take = async () => (await s.poll(token, [], undefined, NEW_LEGAN)).flatMap(command => (command.type === 'run' ? [command.run] : []))
   return { s, accountId, headers, token, turns, take, ended }
 }
@@ -167,4 +167,24 @@ for (const router of [true, false]) test(`with ${router ? 'the rule on' : 'ROUTE
   assert.deepEqual(ended.map(({ state }) => state), ['done', 'failed'])
   assert.deepEqual((await s.platform.db.query("select state, prompt, error from runs_runs where turn = 'turn_2'")).rows, [{ state: 'failed', prompt: '', error: null }])
   assert.equal((await s.platform.db.query('select 1 from runs_events')).rowCount, 0)
+})
+
+test('a page of a turn stays open until its answer begins, and closes once the turn is over', async () => {
+  let clean: Clean | null = null
+  const { s, accountId, token, turns, take } = await withTurns(async () => 'Answer this', async () => clean)
+  await turns.queue(accountId, 'turn_1')
+  const id = await turns.run(accountId, 'turn_1')
+  assert.ok(id)
+  const page = async () => {
+    const read = await s.runs.events(accountId, id)
+    return [read?.events.map(event => event.type), read?.live]
+  }
+  assert.deepEqual(await page(), [[], true])
+  clean = text => text
+  const [run] = await take()
+  assert.ok(run)
+  await s.report(token, run.id, run.leaseToken, [{ seq: 1, type: 'started' }])
+  assert.deepEqual(await page(), [['started'], true])
+  clean = null
+  assert.deepEqual(await page(), [[], false])
 })
