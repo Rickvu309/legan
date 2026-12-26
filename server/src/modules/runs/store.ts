@@ -13,6 +13,7 @@ import { lineUp, type InLine, type Job } from './line.ts'
 import { LIVE, UPDATE_COMMANDS, foldMore, inLeganWords, shownFold, startFold, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
 import { MESSAGE_CHARS, PROMPT_BREAK, QUESTION_PREFIX, buildPrompt, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
+import { quoteSpans } from './outsideText.ts'
 import { CHAT_NOTE, NOT_HELD, cleanRuns, heldReach, isOutsideFile, leftOutNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
 import { heardFiles, heardRead, readElsewhere, readRules, reads, repositoryOf } from './read.ts'
 import { shortReason } from './reason.ts'
@@ -98,6 +99,8 @@ export type EventPage = { events: RunEvent[]; lastSeq: number; more: boolean; li
 
 export type Program = { agent: Agent; model: string | null }
 
+export type QuoteSource = { run: string | null; document: string | null }
+
 export type StartInput = {
   sessionId: string
   requestId?: string | null
@@ -108,6 +111,7 @@ export type StartInput = {
   title?: string | null
   message?: string | null
   quoted?: Array<[from: number, to: number]>
+  quote?: QuoteSource | null
   kind?: WorkKind
   pick?: SourcePick | null
   agent?: Agent
@@ -987,6 +991,7 @@ export type QueueInput = {
   title: string | null
   message: string
   quoted: Array<[from: number, to: number]> | null
+  quote?: QuoteSource | null
   answer?: [from: number, to: number] | null
   ask: boolean
   kind: WorkKind
@@ -1780,7 +1785,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         )
       ).rows[0]?.agent_session_id ?? null
       await tx.query(`update runs_runs set lease_hash = null, fresh_prompt = null where account_id = $1 and session_id = $2 and state = 'lost'`, [accountId, input.sessionId])
-      const said = await saidBefore(tx, accountId, input, without, outsideRules.on ? cleanRuns(earlier) : null)
+      const clean = cleanRuns(earlier)
+      const knownDocument = (documentId: string) => !outsideIds.has(documentId) && read.some(record => record.collection === 'documents' && record.id === documentId)
+      const { run: wrote, document: page } = input.quote ?? {}
+      const quotes = input.quote ? quoteSpans(input.message) : []
+      const single = quotes.length === 1 && quotes[0]![0] === 0
+      const plain = single && (wrote ? clean.has(wrote) : page && knownDocument(page))
+      const asking = quotes.length > 0 && !plain ? { ...input, quoted: quotes } : input
+      const said = await saidBefore(tx, accountId, asking, without, outsideRules.on ? clean : null)
       const promptFor = async (session: string | null) => buildPrompt({
         issue: context.issue,
         document: context.document,
@@ -1824,7 +1836,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         if (!first) throw new Error('A run with this request id vanished.')
         return view(first)
       }
-      await ensureSession(tx, inserted, input, context.document !== null)
+      await ensureSession(tx, inserted, asking, context.document !== null)
       await show(tx, inserted, true)
       if (reach.mode === 'outside' && input.issueId && issue && !records.isOutside(issue)) await records.markOutside(accountId, ORIGIN, { mutationId: `runs:${id}:outside`, id: input.issueId }, { tx })
       await notice(tx, inserted, 'inbox-start')
