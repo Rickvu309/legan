@@ -9,6 +9,7 @@ import { identity, testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import { TRIES_UNTIL_TOLD } from './agent.ts'
 import { documents, type DocumentsHandle } from './index.ts'
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
@@ -1140,4 +1141,145 @@ test('when only the slides of a report and slides are deleted after a loss, the 
   await s.report(spec, { type: 'done', text: 'Done.', files: [await upload(spec, 'report.md', '# Report\n\nCorrected.\n', false)] })
   assert.equal(await s.records.get(s.browser.accountId, 'documents', `deck-${run.id}`), null)
   assert.deepEqual((await commentsOf(run.id)).filter(entry => String(entry['text']).startsWith('Legan finished')).map(entry => entry['text']), [DROPPED.slides])
+})
+
+const UNSAVED = { slides: 'Legan could not save the slides yet.', text: 'Legan could not save the document yet. The file is attached.' }
+const UPDATED = { slides: /^Legan updated “.+”\. The earlier slides are kept/, text: /^Legan updated “Pay list”\. The earlier text is kept/ }
+
+async function whileNothingSaves<T>(work: () => Promise<T>): Promise<T> {
+  const { mutate } = s.records
+  s.records.mutate = (async (...given: Parameters<typeof mutate>) => {
+    if (given[2].some(one => one.collection === 'documents')) throw new Error('No document can be saved.')
+    return mutate(...given)
+  }) as typeof mutate
+  try {
+    return await work()
+  } finally {
+    s.records.mutate = mutate
+  }
+}
+
+const tries = async (count: number) => {
+  for (let n = 0; n < count; n++) {
+    s.platform.clock.advance(10 * 60_000)
+    await s.platform.outbox.drain()
+  }
+}
+const textsOf = async (runId: string) => (await commentsOf(runId)).map(entry => entry['text'])
+const resultsOf = async (runId: string) => (await s.documents.agentOutcome(s.browser.accountId, runId))?.results.map(({ applied }) => applied)
+
+for (const kind of ['slides', 'text'] as const) {
+  test(`${kind} that can’t be saved are told once, after a minute of tries, and the later result takes over the same comment with its answers and files`, async () => {
+    const one = await held(kind, `${kind}-unsaved`)
+    const run = await one.work()
+    const spec = await s.claim()
+    const sent = await one.change(spec)
+    await whileNothingSaves(async () => {
+      await s.report(spec, { type: 'done', text: 'Done.', files: sent })
+      await tries(TRIES_UNTIL_TOLD - 2)
+      assert.deepEqual(await textsOf(run.id), [])
+      await tries(1)
+      assert.deepEqual(await textsOf(run.id), [UNSAVED[kind]])
+      await tries(20)
+    })
+    const [told] = await commentsOf(run.id)
+    assert.deepEqual(await textsOf(run.id), [UNSAVED[kind]])
+    assert.deepEqual(attached(told), sent.map(fileId => [fileId, 'report.md']))
+    assert.equal(await resultsOf(run.id), undefined)
+
+    const id = await commentOf(run.id)
+    const replies = [{ id: 'r-1', who: 'me', text: 'Please try again.', time: 'now' }]
+    await writeAll({ op: 'patch', collection: 'activity', id, data: { replies } })
+    await tries(1)
+    assert.equal(await commentOf(run.id), id)
+    const [later] = await commentsOf(run.id)
+    assert.match(String(later?.['text']), UPDATED[kind])
+    assert.deepEqual([later?.['replies'], later?.['at'], later?.['unsaved']], [replies, told?.['at'], undefined])
+    assert.deepEqual(attached(later), sent.map(fileId => [fileId, 'report.md']))
+    assert.deepEqual(await resultsOf(run.id), [true])
+    await tries(2)
+    assert.equal((await commentsOf(run.id)).length, 1)
+  })
+}
+
+test('a document that is saved before a minute of tries is over is never told as not saved', async () => {
+  const one = await held('text', 'soon')
+  const run = await one.work()
+  const spec = await s.claim()
+  const sent = await one.change(spec)
+  await whileNothingSaves(async () => {
+    await s.report(spec, { type: 'done', text: 'Done.', files: sent })
+    await tries(TRIES_UNTIL_TOLD - 2)
+  })
+  await tries(1)
+  const [told, ...more] = await commentsOf(run.id)
+  assert.match(String(told?.['text']), UPDATED.text)
+  assert.deepEqual([more, attached(told)], [[], []])
+})
+
+test('a document that is deleted before it can be saved is told in the one comment', async () => {
+  const one = await held('text', 'unsaved-deleted')
+  const run = await one.work()
+  const spec = await s.claim()
+  const sent = await one.change(spec)
+  await whileNothingSaves(async () => {
+    await s.report(spec, { type: 'done', text: 'Done.', files: sent })
+    await tries(TRIES_UNTIL_TOLD)
+  })
+  await one.remove()
+  await tries(1)
+  assert.deepEqual(await textsOf(run.id), [DROPPED.text])
+  assert.deepEqual(attached((await commentsOf(run.id))[0]), sent.map(fileId => [fileId, 'report.md']))
+})
+
+test('a deleted document that was already told gets no second comment when the later result can’t be saved', async () => {
+  const one = await held('text', 'unsaved-told')
+  const run = await one.work()
+  const spec = await s.claim()
+  await one.change(spec, { draft: true })
+  await one.remove()
+  await loses()
+  const whole = await upload(spec, 'report.md', 'Nine, ten and eleven.\n', false)
+  const { addActivity } = s.records
+  s.records.addActivity = async (accountId, origin, write, options) => {
+    if (write.entry.text === BOTH) throw new Error('The comment can’t be changed.')
+    return addActivity(accountId, origin, write, options)
+  }
+  await s.report(spec, { type: 'done', text: 'Done.', files: [whole] })
+  await tries(TRIES_UNTIL_TOLD + 1)
+  assert.deepEqual(await textsOf(run.id), [CUT_OFF.text])
+  s.records.addActivity = addActivity
+  await tries(1)
+  assert.deepEqual(await textsOf(run.id), [BOTH])
+})
+
+test('a comment about a document that can’t be saved stays away when the person deletes it, and the later result is told', async () => {
+  const one = await held('text', 'unsaved-removed')
+  const run = await one.work()
+  const spec = await s.claim()
+  const sent = await one.change(spec)
+  await whileNothingSaves(async () => {
+    await s.report(spec, { type: 'done', text: 'Done.', files: sent })
+    await tries(TRIES_UNTIL_TOLD)
+    await writeAll({ op: 'delete', collection: 'activity', id: await commentOf(run.id) })
+    await tries(3)
+    assert.deepEqual(await textsOf(run.id), [])
+  })
+  await tries(1)
+  assert.match(String((await textsOf(run.id))[0]), UPDATED.text)
+  assert.deepEqual(await resultsOf(run.id), [true])
+})
+
+test('a document that can’t be saved in a conversation without a work item gets no comment and no further error', async () => {
+  const run = await s.start('Write the pay list', { sessionId: 'ses-unsaved-alone' })
+  const spec = await s.claim()
+  const sent = [await upload(spec, 'report.md', 'Nine and ten.\n', false)]
+  await whileNothingSaves(async () => {
+    await s.report(spec, { type: 'done', text: 'Done.', files: sent })
+    await tries(TRIES_UNTIL_TOLD + 1)
+  })
+  assert.deepEqual(await commentsOf(run.id), [])
+  assert.equal(s.platform.logs.some(entry => entry['event'] === 'documents.unsaved_not_told'), false)
+  await tries(1)
+  assert.ok((await everyDocument()).includes(`doc-${run.id}`))
 })

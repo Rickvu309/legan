@@ -24,6 +24,7 @@ export type ActivityEntry = {
   session?: string
   run?: string
   unsent?: true
+  unsaved?: true
   delivery?: Delivery
   source?: MessageSource
   outside?: boolean

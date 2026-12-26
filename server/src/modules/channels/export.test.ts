@@ -107,6 +107,31 @@ test('when documents never takes the run, the reply goes after the bound with th
   assert.ok(s.platform.logs.some(l => l['event'] === 'channels.document_not_ready'))
 })
 
+test('a comment that the document could not be saved, and the later one that it was made, send no message beside the one reply', async t => {
+  const s = await setup(t)
+  const { accountId, computer, spec } = await started(s)
+  const comments = async () => (await s.records.list<string>(accountId, 'activity')).flatMap(({ id, data }) => (id === `act-${spec.id}-document` ? [data?.['text']] : []))
+  const tries = async () => {
+    for (let n = 0; n < 10; n++) {
+      await s.platform.outbox.drain()
+      s.platform.clock.advance(10 * 60_000)
+    }
+  }
+  const { mutate } = s.records
+  s.records.mutate = (async (...given: Parameters<typeof mutate>) => {
+    if (given[2].some(one => one.collection === 'documents')) throw new Error('No document can be saved.')
+    return mutate(...given)
+  }) as typeof mutate
+  await computer.finish(spec, 'Đã rà soát.', [{ path: 'report.md', content: REPORT }])
+  await tries()
+  assert.deepEqual(await comments(), ['Legan could not save the document yet. The file is attached.'])
+  assert.deepEqual([s.platform.mail.sent.length, s.telegramCalls.length], [1, 0])
+  s.records.mutate = mutate
+  await tries()
+  assert.deepEqual(await comments(), ['Legan made the document “Báo cáo rà soát hợp đồng” for this work item.'])
+  assert.deepEqual([s.platform.mail.sent.length, s.telegramCalls.length], [1, 0])
+})
+
 test('when the linked document was edited while the agent worked, the reply keeps the working file and says why', async t => {
   const s = await setup(t)
   const { accountId, computer, spec } = await started(s)

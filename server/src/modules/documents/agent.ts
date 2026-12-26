@@ -19,6 +19,8 @@ import { VERSIONS_COLLECTION, contentHash, versionRecordId, type DocumentKind, t
 
 export const SETTLED_TOPIC = 'runs.settled.documents'
 
+export const TRIES_UNTIL_TOLD = 6
+
 const unfinished = (run: RunView): string => (run.unchecked ? ` ${UNCHECKED}` : '')
 
 type Slot = 'first' | 'second' | 'draft' | 'draftDeck'
@@ -347,13 +349,31 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { kind, fileId: file.fileId, read: read.ok ? { ...read, title: firstTitle(read.content) } : read }
   }
 
-  const activity = async (tx: Tx, accountId: AccountId, run: RunView, text: string, extra: Partial<Pick<ActivityEntry, 'attach' | 'document' | 'version'>>, slot: Slot = 'first') => {
+  const activity = async (tx: Tx, accountId: AccountId, run: RunView, text: string, extra: Partial<Pick<ActivityEntry, 'attach' | 'document' | 'version' | 'unsaved'>>, slot: Slot = 'first') => {
     if (!run.issueId) return
+    const id = outcomeActivityId(run.id, slot)
+    await records.mutate(accountId, 'server:documents', [], { tx })
+    const told = (await records.get<string>(accountId, ACTIVITY_COLLECTION, id, { tx }))?.data as ActivityEntry | null | undefined
+    const { unsaved: _, ...kept }: Partial<ActivityEntry> = told?.unsaved ? told : {}
+    const attach = extra.attach ?? []
     await records.addActivity(accountId, 'server:documents', {
-      mutationId: `documents:${run.id}:activity${SLOT_SUFFIX[slot]}`,
-      id: outcomeActivityId(run.id, slot),
-      entry: { issue: run.issueId, kind: 'comment', who: AGENT, text, at: clock.now().toISOString(), replies: [], attach: [], session: run.sessionId, run: run.id, ...extra },
+      mutationId: `documents:${run.id}:${extra.unsaved ? 'unsaved' : 'activity'}${SLOT_SUFFIX[slot]}`,
+      id,
+      replaces: !extra.unsaved && (!told || told.unsaved === true),
+      entry: {
+        issue: run.issueId, kind: 'comment', who: AGENT, at: clock.now().toISOString(), replies: [], session: run.sessionId, run: run.id, ...kept, text, ...extra,
+        attach: [...attach, ...(kept.attach ?? []).filter(old => !attach.some(({ fileId }) => fileId === old.fileId))],
+      },
     }, { tx })
+  }
+
+  const tellUnsaved = async (accountId: AccountId, run: RunView, kind: DocumentKind, slot: Slot): Promise<void> => {
+    if (!run.issueId || !(await yetToTake(accountId, run.id))) return
+    const attach = attachOf(run, FILE_FOR[kind])
+    await db.tx(async tx => {
+      if (wasDropped(await store.remembered<Outcome>(tx, accountId, `run:${run.id}:${kind === 'deck' ? 'draft-deck' : 'draft'}`))) return
+      await activity(tx, accountId, run, `Legan could not save ${called(kind)} yet.${attach.length ? ' The file is attached.' : ''}`, { attach, unsaved: true }, slot)
+    })
   }
 
   const invalid = async (tx: Tx, accountId: AccountId, run: RunView, kind: DocumentKind, title: string | null, document: string | null, problems: Problem[], slot: Slot = 'first'): Promise<Outcome> => {
@@ -594,20 +614,28 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const run = await endedRun(accountId, runId as RunId)
     if (!run || run.factory) return
     const report = (result: Outcome) => log.info('documents.run_result', { runId, outcome: result.outcome, ...('document' in result && result.document ? { documentId: result.document } : {}) })
+    const saved = (kind: DocumentKind | null, slot: Slot, outcome: Promise<Outcome>): Promise<Outcome> => outcome.catch(async (error: unknown) => {
+      if (kind && message.attempt >= TRIES_UNTIL_TOLD) await tellUnsaved(accountId, run, kind, slot).catch((failed: unknown) => log.warn('documents.unsaved_not_told', { runId, error: failed }))
+      throw error
+    })
     const own = [`doc-${run.id}`, `deck-${run.id}`]
     const written = rootFile(run, FILE_FOR.document)
     if (handed && !own.includes(handed.document_id)) {
-      const edited = await toExisting(accountId, run, handed.document_id, handed.kind)
+      const edited = await saved(handed.kind, 'first', toExisting(accountId, run, handed.document_id, handed.kind))
       report(edited)
       if (!handed.creates) return
       const alone = edited.outcome === 'ignored' && edited.why === 'no_file'
-      report(await makeOnce(accountId, run, handed.creates, { key: second, slot: alone ? 'first' : 'second', base: false }))
+      const slot = alone ? 'first' : 'second'
+      report(await saved(handed.creates, slot, makeOnce(accountId, run, handed.creates, { key: second, slot, base: false })))
       return
     }
-    if (run.documentId && !run.tool && !run.unchecked) return report(await toExisting(accountId, run, run.documentId, rootFile(run, FILE_FOR.deck) ? 'deck' : 'document'))
+    if (run.documentId && !run.tool && !run.unchecked) {
+      const was = rootFile(run, FILE_FOR.deck) ? 'deck' : 'document'
+      return report(await saved(was, 'first', toExisting(accountId, run, run.documentId, was)))
+    }
     const kind: DocumentKind | null = written ? 'document' : rootFile(run, FILE_FOR.deck) || drafted ? 'deck' : run.unchecked ? 'document' : null
-    report(await makeOnce(accountId, run, kind, { key: `run:${run.id}`, slot: 'first', base: !handed }))
-    if (written && drafted) report(await makeOnce(accountId, run, 'deck', { key: second, slot: 'second', base: false }))
+    report(await saved(kind, 'first', makeOnce(accountId, run, kind, { key: `run:${run.id}`, slot: 'first', base: !handed })))
+    if (written && drafted) report(await saved('deck', 'second', makeOnce(accountId, run, 'deck', { key: second, slot: 'second', base: false })))
   }
 
   const makeOnce = async (accountId: AccountId, run: RunView, kind: DocumentKind | null, made: Made): Promise<Outcome> => {
@@ -717,8 +745,11 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       const own = !handed || handed.document_id === `doc-${runId}` || handed.creates === 'deck'
       if (run && ((made && rootFile(run, made)) || (own && slides && (slides.complete || !run.unchecked)))) return null
     }
-    const taken = async (slot: Slot, key: string) =>
-      (await records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(runId, slot))) ?? (wasDropped(await store.remembered<Outcome>(db, accountId, key)) ? { data: null } : null)
+    const taken = async (slot: Slot, key: string) => {
+      const told = await records.get<string>(accountId, ACTIVITY_COLLECTION, outcomeActivityId(runId, slot))
+      if (told?.data?.['unsaved']) return null
+      return told ?? (wasDropped(await store.remembered<Outcome>(db, accountId, key)) ? { data: null } : null)
+    }
     const [first, second] = await Promise.all([taken('first', `run:${runId}`), taken('second', `run:${runId}:new`)])
     if (!first) return (await yetToTake(accountId, runId)) ? null : { document: null, applied: false, results: [] }
     const resultOf = async (told: NonNullable<typeof first>, file: string | null): Promise<AgentResult> => {
