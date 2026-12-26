@@ -1,5 +1,7 @@
 import type { AgentAccount, AiKind, DeviceSession, ProposedIssue, SlideEdit, SlideEditResult, SourceAnswer, SourcePick } from '../../../../shared/index.ts'
 
+type QuoteSource = { run?: string; document?: string }
+
 type RunsAsk = {
   kind: AiKind
   sessionId?: string | null | undefined
@@ -8,6 +10,7 @@ type RunsAsk = {
   projectId?: string | null | undefined
   sources?: readonly string[] | undefined
   files?: readonly { fileId: string }[] | undefined
+  quote?: QuoteSource | QuoteSource[] | undefined
   pick?: SourcePick | null | undefined
 }
 

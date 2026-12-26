@@ -34,18 +34,18 @@ const marksOf = (record: object | undefined): unknown => record && [Reflect.get(
 
 type Watched = Pick<AppState, 'computers' | 'agentAccounts' | 'aiSources' | 'hubs' | 'hubUses' | 'agentSessions' | 'issues' | 'documents'> & { computer: ThisComputer | undefined }
 
-export function factsOf(s: Watched, { sessionId, issueId, documentId, sources = [] }: Partial<RunsAsk>): string {
+export function factsOf(s: Watched, { sessionId, issueId, documentId, sources = [], quote = [] }: Partial<RunsAsk>): string {
   const setting = s.computer
   return JSON.stringify([
     s.computers?.map(c => [c.id, c.status, c.pausedAt, c.agents]), s.agentAccounts?.map(a => [a.id, a.state, a.source]), s.aiSources?.map(a => [a.source, a.state, a.model, a.name]), s.hubs?.map(({ machine, on, accounts, callers }) => [machine, on, accounts, callers.map(c => [c.machine, c.state, c.refusal])]), s.hubUses?.map(({ machine, mark, name, state, forms, limited }) => [machine, mark, name, state, forms, limited?.until]), setting?.agent, setting?.models, setting?.machine, setting?.routes,
     sessionId && s.agentSessions?.find(one => one.id === sessionId)?.runs.map(run => [run.id, run.state]).at(-1),
-    [issueId, documentId, ...sources].map(id => id && marksOf(s.issues.find(one => one.id === id) ?? s.documents.find(one => one.id === id))),
+    [issueId, documentId, ...sources, ...[quote].flat().map(({ document }) => document)].map(id => id && marksOf(s.issues.find(one => one.id === id) ?? s.documents.find(one => one.id === id))),
   ])
 }
 
-function useWillRun({ kind, sessionId = null, issueId = null, documentId = null, projectId = null, sources = [], files = [], pick = null }: RunsAsk): { answer: SourceAnswer; known: boolean } {
-  const about = JSON.stringify({ kind, sessionId, issueId, documentId, projectId, sources: [...sources].toSorted(), files: files.map(({ fileId }) => ({ fileId })), pick })
-  const facts = useStore(s => factsOf(s, { sessionId, issueId, documentId, sources }))
+function useWillRun({ kind, sessionId = null, issueId = null, documentId = null, projectId = null, sources = [], files = [], quote, pick = null }: RunsAsk): { answer: SourceAnswer; known: boolean } {
+  const about = JSON.stringify({ kind, sessionId, issueId, documentId, projectId, sources: [...sources].toSorted(), files: files.map(({ fileId }) => ({ fileId })), quote, pick })
+  const facts = useStore(s => factsOf(s, { sessionId, issueId, documentId, sources, quote }))
   const [asked, setAsked] = useState<{ about: string; answer: SourceAnswer } | null>(null)
   const [tries, setTries] = useState(0)
   useEffect(() => {

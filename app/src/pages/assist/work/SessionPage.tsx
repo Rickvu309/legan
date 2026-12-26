@@ -32,6 +32,7 @@ import { promptTitle } from '../kit/quote.ts'
 import { QuoteChip, removeQuoteOnBackspace } from '../kit/QuotedText.tsx'
 import { useReplySources } from '../replySources.ts'
 import { keepExtras, useKeptExtras } from '../keptExtras.ts'
+import { quotedFrom } from '../followUpInput.ts'
 import './session-page.css'
 import { documentMark } from '../../../lib/documentMark.ts'
 
@@ -184,7 +185,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   const [text, setText] = useDraft(replyDraftKey(session.id))
   const sending = useReplySending(session)
   const attach = useReplySources(session)
-  const { quote } = useKeptExtras(replyDraftKey(session.id)) as { quote: Quote | null }
+  const { quote, quoted } = useKeptExtras(replyDraftKey(session.id))
   const setQuote = (next: Quote | null) => keepExtras(replyDraftKey(session.id), { quote: next })
   useQuoteBack(session, quote, setQuote)
   const docs = useSessionDocuments(session)
@@ -193,7 +194,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   const pane = usePane(session, shownDocs)
   const { target, agentIds, uses } = useWorkTarget({
     kind: threadDocumentId(session as ThreadSession) ? 'document' : 'chat', sessionId: session.id, documentId: quote?.documentId ?? pane.document,
-    sources: attach.pill.sources, files: attach.pill.uploads?.ready,
+    sources: attach.pill.sources, files: attach.pill.uploads?.ready, ...quotedFrom(quote, quoted),
   })
   const run = latestRun(session)
   const requestedModel = useStore(s => s.agentRuns?.find(r => r.id === run?.id)?.requestedModel ?? null)
