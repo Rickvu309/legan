@@ -563,7 +563,7 @@ function mapExportLocations(app, parse) {
   return { byExport, byFile }
 }
 
-export async function readFullCatalog(app, readParts) {
+export async function readFullCatalog(app, readParts, { details = true } = {}) {
   const ds = join(app, 'src/design-system')
   const parse = createParser(app)
   const { byExport, byFile } = mapExportLocations(app, parse)
@@ -576,7 +576,7 @@ export async function readFullCatalog(app, readParts) {
     const primaryFile = info.exports.map(exp => byExport.get(exp)).find(Boolean)
     const dir = primaryFile ? join(ds, dirname(primaryFile)) : null
     let storyMeta = { description: '', component: null, argTypes: {}, stories: [] }
-    if (dir && existsSync(dir)) {
+    if (details && dir && existsSync(dir)) {
       const storyFile = readdirSync(dir).find(f => STORY.test(f))
       if (storyFile) {
         const fullStory = join(dir, storyFile)
@@ -707,7 +707,7 @@ function mergeProps(sourceProps, argTypes) {
   return [...byName.values()]
 }
 
-export function introspectPart(app, part, requestedName) {
+export function introspectPart(app, part, requestedName, { details = true } = {}) {
   const ds = join(app, 'src/design-system')
   const parse = createParser(app)
   const requestedExport = part.exports.find(exp => normalize(exp) === normalize(requestedName)) || part.exports[0]
@@ -773,6 +773,8 @@ export function introspectPart(app, part, requestedName) {
     ? read(join(app, '.storybook/examples', part.example))
       .replace(/(from\s+['"])\.\.\/\.\.\/src\/design-system(?=['"])/g, '$1../../design-system').trim()
     : (part.inlineExample || importLine)
+  if (!details) return { props, source, code }
+
   const prioritizedExports = part.exports.some(exp => normalize(exp) === normalize(requestedName))
     ? [requestedExport]
     : part.exports

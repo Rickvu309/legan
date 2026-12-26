@@ -201,6 +201,7 @@ export function jsonFields() {
   let depth = 0
   let quoted = false
   return chunk => {
+    if (at === 'string' && !escape && typeof chunk === 'string' && chunk && !/["\\]/.test(chunk)) return [[key, chunk, false]]
     const out = []
     for (const ch of chunk) {
       if (at === 'key' || at === 'string') {

@@ -46,6 +46,7 @@ globalThis.XMLHttpRequest ??= class implements Partial<FakeUpload> {
 const { getState, startStore, update } = await import('../store.ts')
 const { LOGIN } = await import('../address.ts')
 const LOGOUT = '/logout'
+const withoutMark = (path: string) => path.replace(/^\/logout\?by=[\w-]{36}$/, LOGOUT)
 const { api, currentWorkspace, flushDocument, onDocumentSave, saveWorkspace, signOut, startRemote } = await import('./index.ts')
 
 const response = (status: number, body: unknown = {}): SyncResponse => ({ status, ok: status >= 200 && status < 300, json: async () => body })
@@ -69,6 +70,7 @@ interface Call {
   url: string
   method: string
   account: string | null
+  mark: string | null
   body?: unknown
 }
 
@@ -96,7 +98,7 @@ function backend({ session = 200, snapshot = 200, signOut: signOutStatus = 204, 
   const calls: Call[] = []
   const sources: FakeSource[] = []
   async function fetch(url: string, init: RequestInit = {}): Promise<SyncResponse> {
-    calls.push({ url, method: init.method || 'GET', account: new Headers(init.headers).get('x-legan-account') })
+    calls.push({ url, method: init.method || 'GET', account: new Headers(init.headers).get('x-legan-account'), mark: new Headers(init.headers).get('x-legan-leaving') })
     if (url.endsWith('/auth/session')) {
       const answer = next(session)
       if (answer instanceof Error) throw answer
@@ -242,8 +244,9 @@ test('Log out in the app ends the server session, then goes to the sign-in page'
   update(s => ({ session: { ...s.session, signedIn: false } }))
   assert.equal(getState().session.signedIn, true, 'the demo sign-in screen never draws')
   for (let i = 0; i < 200 && !left.length; i++) await new Promise(resolve => setTimeout(resolve, 20))
-  assert.ok(server.calls.some(c => c.url === '/api/auth/sign-out' && c.method === 'POST'))
-  assert.deepEqual(left, [LOGOUT])
+  const [asked, ...more] = server.calls.filter(c => c.url === '/api/auth/sign-out' && c.method === 'POST')
+  assert.match(asked?.mark ?? '', /^[\w-]{36}$/)
+  assert.deepEqual([asked?.account, more, left], ['acct_1', [], [`${LOGOUT}?by=${asked?.mark}`]])
   assert.equal(clientOf(result).status, 'stopped')
   assert.ok(server.sources.every(s => s.closed))
 })
@@ -323,7 +326,7 @@ test('an address that never answers holds up neither the start nor logging out',
   const left: string[] = []
   const { handover, asked } = otherAddress([], { silent: true })
   const began = Date.now()
-  const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(path), storage, handover })
+  const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(withoutMark(path)), storage, handover })
   t.after(() => clientOf(started).stop())
   assert.ok(Date.now() - began < 2500)
   const done = signOut()
@@ -366,7 +369,7 @@ test('drafts typed before a reload come back for the same account, and Log out r
   const storage = memoryStorage({ 'legan.drafts.acct_1': JSON.stringify({ composerDrafts: { 'comment:ENG-1': 'Ship it' } }) })
   const server = backend()
   const left: string[] = []
-  const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(path), storage })
+  const started = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: path => left.push(withoutMark(path)), storage })
   t.after(endPage)
   t.after(() => clientOf(started).stop())
   assert.deepEqual(getState().composerDrafts, { 'comment:ENG-1': 'Ship it' })
@@ -815,7 +818,7 @@ async function openPage(t: TestContext, answer: (url: string, init: RequestInit)
     EventSource: server.EventSource,
     storage,
     indexedDB: memoryDatabase(rows),
-    leave: path => left.push(path),
+    leave: path => left.push(withoutMark(path)),
     onSignOutFailed: () => { told++ },
   })
   t.after(async () => {
