@@ -11,7 +11,7 @@ import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.ts'
 import { modelRan, runModel } from '../runModel.ts'
 import { computersOf, modelName, modelsOf } from '../../../lib/agent/computer.ts'
 import { AccountLine, usesText } from '../AccountLine.tsx'
-import { useWorkTarget } from '../workTarget.ts'
+import { useRunRecord, useWorkTarget } from '../workTarget.ts'
 import { dayAt, duration, useMinute } from '../time.ts'
 import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useCheckingOn } from '../SessionView.tsx'
 import { useWaiting } from '../../../lib/waiting/waiting.ts'
@@ -91,7 +91,7 @@ function SessionDetails({ session, issue, run, docs, onOpenDocument }: DetailsPr
   const worked = session.runs.reduce((sum, r) => sum + (runSeconds(r, Date.parse(now)) ?? 0), 0)
   const started = dayAt(session.createdAt ?? session.activities[0]?.at, now)
   const last = dayAt(session.activities.at(-1)?.at, now)
-  const record = useStore(s => s.agentRuns?.find(r => r.id === run?.id))
+  const record = useRunRecord(run?.id)
   const model = run?.model ? modelRan(run, record) : modelName(session.model)
   return (
     <div className="as-ses-side">
@@ -197,7 +197,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
     sources: attach.pill.sources, files: attach.pill.uploads?.ready,
   })
   const run = latestRun(session)
-  const record = useStore(s => s.agentRuns?.find(r => r.id === run?.id))
+  const record = useRunRecord(run?.id)
   const live = isLive(run)
   const starting = useStore(s => !!pendingRerun(session, s.rerunning?.[session.id]))
   const waiting = useWaiting(session)

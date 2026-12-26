@@ -9,7 +9,7 @@ type ModelPick = { agent?: string | undefined; model?: string | null | undefined
 
 type ModelSession = Pick<AgentSession, 'agent'> & { model?: string | undefined; runs: readonly Pick<SessionRun, 'agent' | 'model' | 'startedAt'>[] }
 
-type RunRecord = Partial<Pick<AgentRun, 'requestedModel' | 'choice'>> | null | undefined
+export type RunRecord = Partial<Pick<AgentRun, 'requestedModel'>> & { choice?: { source?: string | null | undefined } | null | undefined } | null | undefined
 
 type RunModelInput = {
   target?: Partial<Pick<ThisComputer, 'agents' | 'models'>> & { agent?: AgentId | undefined }
