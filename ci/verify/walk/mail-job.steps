@@ -1,0 +1,28 @@
+sign-in
+{live} address office
+note setup: a computer that can do the job
+{local} go /router
+{local} drawn
+{local} click button Add computer
+{local} find dialog Add computer
+{local} connect-computer
+{local} see Claude Code is ready
+{local} click button Done
+{live} note the computer is the one that router.steps added, and the mail in ci/verify/fixtures/walk/job-mail.txt was sent from the walk account's own address before this file
+note walk step 5: a mail with a request in it starts its own job, and the answer goes back as a mail
+{local} email Spare paper lids = {stand-in:report} Write a short note, three sentences long, on why we keep 200 spare paper lids.
+{local} wait run settled done
+go /bot
+drawn
+find region Conversation
+server issues has once Spare paper lids
+see-later Re: Spare paper lids
+{local} mail-sent Re: Spare paper lids
+shot answer-to-the-mail
+note walk step 5: Router lists the job that the mail started, with the computer and the reason
+go /router
+drawn
+find region What happened
+in region What happened: find link ~Spare paper lids
+in region What happened: find link ~set for mail and Telegram
+shot mail-job-in-router of region What happened
