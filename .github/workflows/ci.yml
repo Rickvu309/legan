@@ -502,7 +502,9 @@ jobs:
           - os: macos-latest
             part: build
           - os: macos-latest
-            part: rest
+            part: service
+          - os: macos-latest
+            part: sources
           - os: macos-latest
             part: tests-builds
           - os: macos-latest

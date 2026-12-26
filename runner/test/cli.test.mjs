@@ -423,6 +423,6 @@ test('status says that Codex can’t start when Ubuntu stops it, what the comman
 
 test('status says that Codex is too old before it says anything about its sandbox', () => {
   const [, codex] = agentLines([{ id: 'codex', version: '0.138.0', noSandbox: true }])
-  assert.equal(codex, 'Codex: installed. Codex 0.138.0 is too old to be kept inside the folder of its work. Update it to 0.139.0 or newer on this computer.')
+  assert.equal(codex, `Codex: installed. Codex 0.138.0 is too old to be kept inside the folder of its work. Update it to ${process.platform === 'darwin' ? '0.156.0' : '0.139.0'} or newer on this computer.`)
   assert.match(agentLines([{ id: 'codex', version: '0.177.3', problem: 'sandbox', noSandbox: true }])[1], /its safety sandbox can't start on this computer/)
 })

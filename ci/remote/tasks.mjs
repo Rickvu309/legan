@@ -23,9 +23,9 @@ const INSTALLS = {
 
 const OPTION_KEYS = {
   ui: ['only'],
-  stories: ['only', 'shard'],
-  a11y: ['only', 'shard'],
-  parity: ['only', 'shard'],
+  stories: ['only', 'shard', 'machines'],
+  a11y: ['only', 'shard', 'machines'],
+  parity: ['only', 'shard', 'machines'],
   server: ['files'],
   journey: ['journey'],
   drive: ['steps', 'site'],
@@ -77,6 +77,11 @@ export function checkTask({ task, options = {}, journeys = [] }) {
     clean.shard = shardOf(options.shard)
     if (!clean.shard) problems.push(`shard must be k/n with 1 <= k <= n <= ${MOST_PARTS}.`)
   }
+  if (options.machines !== undefined) {
+    if (!whole(options.machines, [2, LIMITS.shards])) problems.push(`--machines takes a whole number from 2 to ${LIMITS.shards}.`)
+    else if (options.shard !== undefined) problems.push('--machines cannot be combined with --shard.')
+    else clean.machines = options.machines
+  }
   if (options.files !== undefined) {
     const files = Array.isArray(options.files) ? options.files : null
     clean.files = files?.map(serverTestPath) ?? []
@@ -125,6 +130,7 @@ export function describeTask({ task, options = {} }) {
   const parts = [task]
   if (options.journey) parts.push(options.journey)
   if (options.only) parts.push(`--only ${options.only}`)
+  if (options.machines) parts.push(`--machines ${options.machines}`)
   if (options.shard) parts.push(`--shard ${options.shard}`)
   if (options.files) parts.push(...options.files)
   if (options.targets) parts.push(`${options.targets.length} target${options.targets.length === 1 ? '' : 's'}`)

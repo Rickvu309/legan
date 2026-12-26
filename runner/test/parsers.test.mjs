@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
 import { homedir } from 'node:os'
-import { claudeArgs, codexArgs, personalGrants, questionOf, rightsOf, runProblem } from '../agents.mjs'
+import { buildProblem, claudeArgs, codexArgs, personalGrants, questionOf, rightsOf, runProblem } from '../agents.mjs'
 import { createEnding } from '../limits.mjs'
 import { createCodexParser } from '../codex-json.mjs'
 import { createStreamParser } from '../stream-json.mjs'
@@ -265,7 +265,7 @@ test('a closed run can’t reach the person’s own MCP servers, apps, hooks or 
   for (const args of closedCodex) for (const wanted of ['--ignore-rules', ...CODEX_ALONE]) assert.ok(args.includes(wanted), wanted)
 })
 
-const CODEX_ALONE = ['approval_policy="never"', 'default_permissions="legan_document"', 'permissions.legan_document.network.enabled=false', 'shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]']
+const CODEX_ALONE = ['approval_policy="never"', 'default_permissions="legan_document"', 'permissions.legan_document.network.enabled=false', 'shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'features.memories=false', 'notify=[]']
 const UNTRUSTED = `projects={"${TASK}"={"trust_level"="untrusted"}}`
 const SYSTEM = ['/usr', '/opt', '/nix', '/System/Library/Perl'].filter(path => existsSync(path)).map(path => `"${path}"="read",`).join('')
 
@@ -318,9 +318,19 @@ test('a run starts only when its agent can be held inside its folder', () => {
   const cwd = '/home/user/.legan/tasks/task-1'
   const problem = (version, folders = [], settings) => runProblem({ agent: 'claude', version, cwd, grants: settings ? personalGrants(settings) : adding(folders) })
   const codex = version => runProblem({ agent: 'codex', version, cwd })
-  assert.equal(codex('0.139.0'), null)
-  assert.equal(codex('0.79.0'), 'Codex 0.79.0 is too old to be kept inside the folder of its work. Update it to 0.139.0 or newer on this computer.')
-  assert.equal(codex(undefined), 'Codex is too old to be kept inside the folder of its work. Update it to 0.139.0 or newer on this computer.')
+  const real = process.platform
+  try {
+    for (const [platform, oldest, before] of [['linux', '0.139.0', '0.138.9'], ['darwin', '0.156.0', '0.155.9']]) {
+      Object.defineProperty(process, 'platform', { value: platform })
+      assert.equal(codex(oldest), null)
+      assert.equal(codex(before), `Codex ${before} is too old to be kept inside the folder of its work. Update it to ${oldest} or newer on this computer.`)
+      assert.equal(codex(undefined), `Codex is too old to be kept inside the folder of its work. Update it to ${oldest} or newer on this computer.`)
+      assert.equal(buildProblem({ agent: 'codex', version: oldest, commands: true }), null)
+      assert.equal(buildProblem({ agent: 'codex', version: before, commands: true }).reason, 'agent_outdated')
+    }
+  } finally {
+    Object.defineProperty(process, 'platform', { value: real })
+  }
   assert.equal(problem('2.1.319'), null)
   assert.equal(problem('2.1.347', ['/srv/shared']), WINDOWS ? addsFolder('/srv/shared') : null)
   assert.equal(problem('2.1.318'), 'Claude Code 2.1.318 is too old to be kept inside the folder of its work. Update it to 2.1.319 or newer on this computer.')
