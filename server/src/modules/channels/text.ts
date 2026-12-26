@@ -116,6 +116,7 @@ const GOES_ON = /^(?:for|off|out|on|upon|by|in|at|after|as|from|to|what|whatever
 const PLACE = /^,? (?:in|on|at|to|into|under|trong|trên|ở|vào)(?!\p{L})/iu
 const NAME_IS_OVER = /^(?:$|[.,;:!?…–—]| ?[–—-] | (?:please|thanks|thank you|for me|(?:giúp|cho|hộ) (?:mình|tôi|em|anh|chị)|nhé|nha|ạ)(?![\p{L}\p{N}]))/iu
 const SHORT_WORD = /^\p{L}{1,4}\.$/u
+const ONE_OF_A_LIST = /^(?:[-*•–—+]|\d{1,3}[.)])\s+/
 const POINTS_BACK = /^(?:it|this|that|nó|này|cái này|việc này)$/iu
 
 const isWritten = (words: string): boolean => /^\p{Lu}\p{Ll}/u.test(words)
@@ -128,13 +129,22 @@ function quotedName(rest: string, isClosed: RegExp, isNamed: boolean): string | 
   return rest.slice(1, end.index + 1)
 }
 
+function lineBelow(below: string): string | null {
+  const start = below.trimStart()
+  const [next, ...more] = start.slice(0, NAME_WITHIN).split('\n').map(line => oneLine(line.normalize('NFC'))).filter(line => /\p{L}/u.test(line))
+  if (!next || /[:,;]$/.test(next)) return null
+  if (!ONE_OF_A_LIST.test(next)) return next
+  return more.length || start.length > NAME_WITHIN ? null : next.replace(ONE_OF_A_LIST, '')
+}
+
 function nameAsked(text: string): string | null {
-  const [first = ''] = text.trimStart().slice(0, NAME_WITHIN).split('\n', 1)
+  const start = text.trimStart()
+  const [first = ''] = start.slice(0, NAME_WITHIN).split('\n', 1)
   const line = oneLine(first.normalize('NFC'))
   const asked = ASKS_FOR_A_TASK.map(form => form.exec(line)).find(Boolean)
   if (!asked) return null
   const { asks, named, colon } = asked.groups ?? {}
-  const after = line.slice(asked[0].length)
+  const after = line.slice(asked[0].length) || (colon ? ` ${lineBelow(start.slice(first.length)) ?? ''}` : '')
   const rest = after.trimStart()
   const isClosed = CLOSED_BY[rest[0] ?? '']
   if (!isClosed && (after === rest || !(named || colon))) return null
