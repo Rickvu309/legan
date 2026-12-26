@@ -168,7 +168,7 @@ test('what a file does to the tests is read from the change', async () => {
   assert.deepEqual(await how([['src/c.js', 'renamed', 'test/c.js'], ['.github/workflows/ci.yml'], ['AGENTS.md', 'deleted'], ['eslint.config.js', 'added'], ['tsconfig.build.json']]), { 'test/c.js': 'deleted', '.github/workflows/ci.yml': 'decides', 'AGENTS.md': 'decides', 'eslint.config.js': 'decides', 'tsconfig.build.json': 'decides' })
   const many = Array.from({ length: 5000 }, (_, n) => ({ path: `test/a-long-name-of-a-test-file-${n}.js`, change: 'added' }))
   const listed = await touchedBy([...many, { path: 'test/gone.js', change: 'deleted' }], rules, { before: async () => '', after: async () => '' })
-  assert.ok(JSON.stringify(listed).length < 45000 && listed[0].how === 'deleted')
+  assert.deepEqual([listed.length, listed[0].how], [5001, 'deleted'])
 })
 
 test('test evidence keeps Git blob boundaries, also for unusual paths, missing objects and oversized batches', UNIX, async t => {
@@ -204,10 +204,10 @@ test('test evidence keeps Git blob boundaries, also for unusual paths, missing o
   const expected = [{ path: 'package.json', how: 'decides' }, { path: renamed, how: 'switched_off' }, { path: newline, how: 'switched_off' }, { path: 'test/gone.js', how: 'deleted' }, { path: 'test/empty.js', how: 'added' }]
   assert.deepEqual([await check(changed), reads()], [expected, ['--batch-check', '--batch']])
   const added = path => ({ path, change: 'added' })
-  const unread = path => ({ path, how: 'decides' })
+  const unread = path => ({ path, how: 'decides', unread: true })
   assert.deepEqual([await check([added('test/absent.js'), added(renamed)]), reads()], [[unread('test/absent.js'), { path: renamed, how: 'switched_off' }], ['--batch-check', '--batch']])
   assert.deepEqual([await check([added('test/big.js'), added(renamed)]), reads()], [['test/big.js', renamed].map(path => ({ path, how: 'switched_off' })), ['--batch-check', 'blob', '--batch']])
-  assert.deepEqual(await check(changed, join(dir, 'missing')), [unread(renamed), unread(newline), unread('test/empty.js'), unread('package.json'), { path: 'test/gone.js', how: 'deleted' }])
+  assert.deepEqual(await check(changed, join(dir, 'missing')), [unread(renamed), unread(newline), unread('test/empty.js'), { path: 'package.json', how: 'decides' }, { path: 'test/gone.js', how: 'deleted' }])
   await assert.rejects(check(changed, folder, AbortSignal.abort()), { name: 'AbortError' })
   assert.deepEqual(reads(), [])
 })
@@ -295,7 +295,7 @@ test('Stop ends the reading, and Git is not started again', UNIX, async t => {
 test('a test that could not be read, before or after, is one to look at', async () => {
   const files = [{ path: 'package.json', change: 'modified' }, { path: 'a.test.js', change: 'modified' }, { path: 'b.test.js', change: 'added' }, { path: 'c.test.js', change: 'deleted' }]
   const looked = (before, after) => touchedBy(files, rulesOf([]), { before: async () => before, after: async () => after })
-  const unread = [{ path: 'package.json', how: 'decides' }, { path: 'a.test.js', how: 'decides' }, { path: 'b.test.js', how: 'decides' }, { path: 'c.test.js', how: 'deleted' }]
+  const unread = [{ path: 'package.json', how: 'decides' }, { path: 'a.test.js', how: 'decides', unread: true }, { path: 'b.test.js', how: 'decides', unread: true }, { path: 'c.test.js', how: 'deleted' }]
   assert.deepEqual([await looked(null, null), await looked('', null)], [unread, unread])
   assert.deepEqual((await looked(null, '')).map(({ how }) => how), ['decides', 'decides', 'deleted', 'added'])
 })

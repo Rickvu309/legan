@@ -16,6 +16,7 @@ import { redact } from './redact.mjs'
 import { allowOnline, placeProblem, unsupported } from './repos.mjs'
 import { readSaid, splitReport, withPlaces } from './said.mjs'
 import { uncontained } from './sandbox.mjs'
+import { listsWithin } from './smallest.mjs'
 import { forgetTried, keepPassed, triedOn } from './tried.mjs'
 import { spentOf } from './tokens.mjs'
 import { ANYWHERE } from './command.mjs'
@@ -27,11 +28,10 @@ const COMPARE_FETCH_MS = 30_000
 const COMPARE_MS = 30_000
 const MAX_COMPARED = 20
 const MAX_PATCH = 5 * 1024 * 1024
-const MAX_LISTED = 120 * 1024
 const MAX_COPIES = 50
 const MAX_NOTE = 2000
 const MAX_SHOWN = 1200
-const MAX_PACKAGE_LISTS = 50
+const MAX_UNREAD = 50
 const MAX_PATHS = 200
 const MAX_LOG = 100 * 1024
 const LEGAN = { GIT_AUTHOR_NAME: 'Legan', GIT_AUTHOR_EMAIL: 'legan@localhost', GIT_COMMITTER_NAME: 'Legan', GIT_COMMITTER_EMAIL: 'legan@localhost' }
@@ -264,16 +264,13 @@ async function evidenceOf({ mine, env, own, dir }, base, head, secrets) {
   const { statuses, texts } = changesFrom(raw)
   const files = parseChanges(statuses, counts)
   const textsOf = new Map(files.map((file, i) => [file, texts[i]]))
-  const listed = []
-  let room = MAX_LISTED
-  for (const file of files) if ((room -= Buffer.byteLength(JSON.stringify(file)) + 1) > 0) listed.push(file)
   const { ok, tooLong, stdout, stderr } = await git([...range, '-p', '--no-color', '--full-index', base, head], { cwd: own, env, timeout: FETCH_MS })
   if (!ok && !tooLong) throw new Error(`Couldn’t show the changes: ${redact(gitSaid(stderr)) || 'Git gave no reason'}`)
   const shown = redact(stdout, secrets)
-  const patchTruncated = tooLong || shown.length > MAX_PATCH || listed.length < files.length
+  const patchTruncated = tooLong || shown.length > MAX_PATCH
   const patch = join(dir, 'out/changes.patch')
   writeFileSync(patch, tooLong || shown.length > MAX_PATCH ? shown.slice(0, shown.lastIndexOf('\n', MAX_PATCH) + 1) : shown, { mode: 0o600 })
-  return { files, textsOf, listed, patch, patchTruncated, redacted: shown !== stdout }
+  return { files, textsOf, patch, patchTruncated, redacted: shown !== stdout }
 }
 
 const SCRIPTS = /\b(?:npm|npx|pnpm|pnpx|yarn|bun|bunx)\b/
@@ -749,12 +746,13 @@ async function checked({ job: _job, text, said, costUsd, tokens, restarts = 0, .
   const { repo, blocked, send, secrets = [] } = context
   const skipped = whyNoChecks(blocked, restarts)
   const checks = skipped ? noneRan(repo, skipped) : await runChecks(saved.head, place, packages, context)
-  const { files, textsOf, listed, patch, patchTruncated, redacted } = await evidenceOf(place, saved.base, saved.head, secrets)
+  const { files, textsOf, patch, patchTruncated, redacted } = await evidenceOf(place, saved.base, saved.head, secrets)
   doubt(checks, files)
   const { touched, without } = await factsOf(files, textsOf, checks, saved, place, packages, { ...context, restarts })
   const fits = await step(context, 'fits', 'Comparing with the default branch', () => comparedWithBase(saved.head, place, { ...context, secrets }), ({ answer }) => answer !== 'unknown')
-  const changed = repo.install ? packageLists(files).slice(0, MAX_PACKAGE_LISTS) : []
-  const evidence = { repository: repo.key, ...saved, files: listed, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, checks: await withLogs(checks, secrets, send), touched, fits, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }) }
+  const changed = repo.install ? packageLists(files) : []
+  const unread = touched.flatMap(item => item.unread ? [item.path] : [])
+  const evidence = listsWithin({ repository: repo.key, ...saved, files, patch: (await send(basename(patch), patch)).fileId, patchTruncated, redacted, checks: await withLogs(checks, secrets, send), touched: touched.filter(item => !item.unread), fits, ...(without && { without: { ...without, log: without.log && (await send(basename(without.log), without.log)).fileId } }), ...(changed.length && { packages: { changed } }), ...(unread.length && { unread: { files: unread.slice(0, MAX_UNREAD), ...(unread.length > MAX_UNREAD && { more: unread.length - MAX_UNREAD }) } }) })
   const list = said && await placed(said, files, place, saved, context)
   return { type: 'done', text, files: [], evidence, ...list, ...spentOf({ costUsd, tokens }) }
 }
