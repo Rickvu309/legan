@@ -1,7 +1,7 @@
 import type { ComponentPropsWithoutRef, ReactNode } from 'react'
 import { Icon } from '../../../icons/Icon.tsx'
 import { Menu, type MenuShortcut } from '../../../overlays/Menu/Menu.tsx'
-import { titleWhenCut } from '../../../overlays/titleWhenCut.ts'
+import { CutText } from '../../../overlays/Tooltip/Tooltip.tsx'
 import { usePopover } from '../../../overlays/Popover/Popover.tsx'
 import './Select.css'
 
@@ -53,7 +53,7 @@ export function Select({
         aria-haspopup="menu" aria-expanded={p.open} aria-label={ariaLabel && `${ariaLabel}: ${current ? current.label : placeholder}`}
         disabled={disabled} onClick={p.toggle} {...props}>
         {current && (current.iconNode ?? (current.icon && <Icon name={current.icon} />))}
-        <span className={'sel-label' + (current ? '' : ' placeholder')} onMouseEnter={titleWhenCut}>{current ? current.label : placeholder}</span>
+        <CutText className={'sel-label' + (current ? '' : ' placeholder')}>{current ? current.label : placeholder}</CutText>
         <Icon name="chevronDown" className="sel-caret" />
       </button>
       {p.open && (

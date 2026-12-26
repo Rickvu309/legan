@@ -1,5 +1,6 @@
 import { SESSION_MARK, STATE_LABEL, firstLine, isLive, isUnread, latestRun, sessionMark, sessionState, statusLine } from '../../lib/agent/agentSession.ts'
-import { checkingOn, waitingForComputer, waitingOf, withConfirmation } from './waiting.ts'
+import { waitingOf } from '../../lib/waiting/waiting.ts'
+import { checkingOn, waitingForComputer, withConfirmation } from './waiting.ts'
 import { askedText } from './kit/quote.ts'
 import { withRerun } from './rerun.ts'
 import { sessionDocumentIds } from './sessionDocuments.ts'

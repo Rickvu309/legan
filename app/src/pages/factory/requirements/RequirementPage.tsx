@@ -27,6 +27,9 @@ export function RequirementPage({ params, query }: { params: Record<string, stri
 const NONE: never[] = []
 const listed = new Intl.ListFormat('en', { type: 'conjunction' })
 
+const MOST_NAMED = 3
+const shortened = (keys: string[]) => keys.length > MOST_NAMED ? [...keys.slice(0, MOST_NAMED), `${keys.length - MOST_NAMED} more`] : keys
+
 const Keys = ({ keys }: { keys: string[] }) => listed.formatToParts(keys).map((part, i) => part.type === 'element' ? <span key={i} className="fac-whole">{part.value}</span> : part.value)
 
 function Page({ requirement: saved, asked, isNew }: { requirement: Requirement; asked: number | null; isNew: boolean }) {
@@ -71,8 +74,8 @@ function Page({ requirement: saved, asked, isNew }: { requirement: Requirement; 
         ...(next && newBlueprint ? [{ id: 'blueprint', label: 'New blueprint', icon: 'plus', onSelect: newBlueprint }] : []),
       ]}
       callout={older.length > 0 && (
-        <Callout tone="pending" size="sm" icon="pencil" title={only ? `${only.key} was approved with revision ${only.revision}` : `${listed.format(pins)} were approved with earlier text`}>
-          <p>Your later edits aren’t part of {only ? 'it' : 'them'}. Work orders keep using {only ? `revision ${only.revision}` : 'the approved revisions'} until you approve <Keys keys={pins} /> again.</p>
+        <Callout tone="pending" size="sm" icon="pencil" title={only ? `${only.key} was approved with revision ${only.revision}` : `${listed.format(shortened(pins))} were approved with earlier text`}>
+          {pins.length > MOST_NAMED ? <p>Your later edits aren’t in them. Work orders use the approved text until you approve them again.</p> : <p>Your later edits aren’t part of {only ? 'it' : 'them'}. Work orders keep using {only ? `revision ${only.revision}` : 'the approved revisions'} until you approve <Keys keys={pins} /> again.</p>}
           {seeRevisions && <Button size="sm" onClick={seeRevisions}>See changes</Button>}
         </Callout>
       )}

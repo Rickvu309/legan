@@ -1,4 +1,4 @@
-import { shortened } from '../../platform/index.ts'
+import { cut, shortened } from '../../platform/index.ts'
 import { withoutAddresses } from './addresses.ts'
 
 export const TITLE_CHARS = 120
@@ -7,8 +7,6 @@ const TITLE_ROOM = 1_000
 export const tokens = (text: string): number => Math.ceil(Buffer.byteLength(text) / 3)
 
 export const oneLine = (text: string): string => text.replace(/(?:(?!(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic}))[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s])+/gu, ' ').trim()
-
-export const whole = (text: string): string => text.replace(/[\uD800-\uDBFF]$/, '')
 
 export const SUBJECT_CHARS = 150
 
@@ -19,7 +17,7 @@ const cleanTitle = (title: string): string => withoutCommands(oneLine(withoutAdd
 export function safeTitle(title: string): string {
   const all = title.trim()
   if (all.length <= TITLE_ROOM) return shortened(cleanTitle(all), TITLE_CHARS)
-  const start = whole(all.slice(0, TITLE_ROOM))
+  const start = cut(all, TITLE_ROOM)
   const words = start.replace(/(?<!\S)\S+$/, '')
   return shortened(`${cleanTitle(words || start)}…`, TITLE_CHARS)
 }
@@ -42,7 +40,7 @@ export function fit(text: string, most: number): string {
     if (tokens(text.slice(0, middle) + ending) <= most) low = middle
     else high = middle - 1
   }
-  return whole(text.slice(0, low)) + ending
+  return cut(text, low) + ending
 }
 
 export function clockTime(at: Date, now: Date, zone: string | null): string {

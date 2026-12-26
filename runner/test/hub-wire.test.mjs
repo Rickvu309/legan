@@ -6,7 +6,7 @@ import { setFlagsFromString } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { gzipSync } from 'node:zlib'
 import { LIMITS, createDoor } from '../hub.mjs'
-import { ask, begin, bytesOf, freePort, listen, standInProvider } from './hub-provider.mjs'
+import { HUBS_SAY, ask, begin, bytesOf, freePort, listen, standInProvider } from './hub-provider.mjs'
 import { eventually, sleep } from './harness.mjs'
 
 const KEY = 'made-up-provider-key-0123456789'
@@ -323,7 +323,8 @@ test('every path that is not on the list is refused, for every method, in the fo
   }
   const claude = JSON.parse((await ask(port, { path: '/v1/files', headers: { 'anthropic-version': '2023-06-01' } })).body)
   assert.deepEqual([claude.type, claude.error.type], ['error', 'not_found_error'])
-  assert.equal(JSON.parse((await ask(port, { path: '/v1/files' })).body).type, undefined)
+  const other = JSON.parse((await ask(port, { path: '/v1/files' })).body)
+  assert.deepEqual([other.type, other.error.message, claude.error.message], [undefined, HUBS_SAY, HUBS_SAY])
   assert.equal(provider.requests.length, 0)
   assert.equal((await ask(port, { body: '{}' })).status, 200, 'the same door answers a path on the list')
 })

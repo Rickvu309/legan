@@ -10,16 +10,24 @@ Legan ships small changes every day. This page groups the ones you can see or fe
 
 ### New
 
-- Legan has a new home page, with a door to Office and one to the Factory. [Legan Lab](https://lab.legan.app) is the place for experiments. It has none yet.
-- Four ready-made tools: a client memo from an email thread, a one-page brief from a long file, a proposal from a template, and a board deck from a report. Each result lists what to check before you send it, also when you start by email or Telegram. See [Start from a ready-made tool](/product/templates#start-from-a-ready-made-tool).
+- Legan has a new home page. Office, Factory, Router and Bot each have a page of their own, and the home page leads to them. [Legan Lab](https://lab.legan.app) is the place for experiments. It has none yet.
+- Six ready-made tools: a client memo from an email thread, a one-page brief from a long file, a proposal from a template, a board deck from a report, an official letter in Vietnamese, and a meeting record from your notes. The meeting record also proposes issues for the next steps, and you accept or decline each one. Each result lists what to check before you send it, also when you start by email or Telegram. See [Start from a ready-made tool](/product/templates#start-from-a-ready-made-tool).
+- A document downloads as a PDF, with the same content and layout as its Word file. See [Export to Word, PowerPoint and PDF](/product/documents-and-decks#export-to-word-powerpoint-and-pdf).
+- An issue shows the documents, decks and files Legan made for it above its description. A project lists them under **Deliverables**.
+- If a PDF has no text in its first 500 pages, Legan says so.
 - **Home** starts with **Today**: what needs you in Office and in the Factory, in one list. A new workspace also has a sample memo and a sample deck to look at.
 - One sign-in opens every product, and one page lets you choose between them. If you log out on that page, Legan first asks about drafts that aren't sent yet, in every app.
+- Sign-up has its own page, and the code in the sign-in email is larger.
 - The Factory has its own address and sidebar. Once the Factory is on in your workspace, anyone in it can plan work there. Building is by invitation. See the [Factory quickstart](/software-factory/quickstart).
 - Legan can write first, on Telegram or by email, when work needs you, is finished or has failed, and in the morning when something is due. On Telegram, a notice has buttons to open the work, try failed work again or get fewer like it. An email about failed work has a link to try it again. Neither can start work in the Factory or on a private issue again. Turn on **Daily note** for one overview a day. See [Notices](/channels/telegram#notices).
+- On Telegram, `/stop` also ends your messages that wait to start. If your bot no longer sends its messages to Legan, the **Telegram** settings page says so, and you can connect the bot again there.
+- If a Telegram message names its task, as in "Start a task called Plan the party", the issue gets that name as its title. In `/now` and the daily note, finished work stands under **To check**, as it does on **Home**.
 - If you forward an email without a word of your own, Legan starts nothing and asks what to do with it.
 - **Router** shows your computers and AI accounts in one place. With two or more accounts, **What goes where** lets you choose the one for each kind of work. **What happened** says which account and computer did a job and why, and **My AI** shows what is left of your plans, when Claude Code or Codex reports it. See [Claude Code and Codex](/your-computer/claude-code-and-codex).
 - A computer does one to four jobs at once, as you choose, and the rest wait in line. The install command can also keep [a rented Linux machine](/your-computer/rented-machine) online after you log out.
 - A chat in the Factory can read the project's repository, once you choose it in the project's settings. A blueprint that the agent suggests says which of the files it names exist. The agent can also draft test cases for a blueprint. See [Work with the agent](/software-factory/work-with-the-agent).
+- If building is open for you in the Factory, one press can build several work orders. One that waits for another can start by itself soon after Legan sees that the other's pull request was merged. The review shows where Git finds a conflict with the default branch, or with another build on the same computer that is ready for review. See [Build several at once](/software-factory/build-a-work-order#build-several-at-once).
+- On a Mac, work with Codex needs Codex 0.156 or newer. An answer that is too long for Legan is shortened, and its last line says where on the computer the whole text is.
 - The charts of a project follow what really happened to its issues.
 - [Privacy](https://legan.app/privacy) and [Terms](https://legan.app/terms) are open. These docs go by product, and a new page shows [how the products fit](/how-it-works/how-the-products-fit).
 
@@ -29,6 +37,11 @@ Legan ships small changes every day. This page groups the ones you can see or fe
 - A sign-in page that answers in Legan's place, such as one on a hotel network, no longer disconnects your computer.
 - Deleting an issue stops the work on it.
 - Text with a broken character in it, such as half an emoji, is repaired and saved.
+- If your computer loses contact and you run the work again or send your next message, an answer that still arrives is kept and shown too. This doesn't apply to Factory builds.
+- In a chat without an issue, when Legan writes a document or a deck that can't be added or changed, the chat now says why.
+- When you reply by email and your mail program starts the quoted mail in Vietnamese, as in "Vào … đã viết:", Legan tells your words from the quote.
+- More long names show in full when you point at them, and Vietnamese capitals keep their accents in shortened names.
+- When two people or two open windows add to or remove from the same list at the same moment, such as the labels or links of an issue, both changes are kept.
 - Several photos or files sent together on Telegram become one request. A voice message, a sticker or a video gets an answer that asks for words.
 
 ## Week of December 21, 2026

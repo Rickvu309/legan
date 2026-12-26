@@ -35,7 +35,7 @@
 .ni-foot:has(> .ni-chips) { align-items: flex-end; }
 .ni-chips { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: center; gap: inherit; min-width: 0; }
 .ni-chip-tail { display: inline-flex; align-items: center; gap: inherit; min-width: 0; max-width: 100%; white-space: nowrap; }
-.ni-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ni-chip-label { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .ni-chip > :not(.ni-chip-label), .ni-chip-tail > :first-child ~ * .ni-chip, .ni-chip-tail > .ni-chip { flex: none; }
 .ni-submit { display: inline-flex; flex: none; align-items: center; gap: inherit; margin-left: auto; }
 .ni-foot .ni-drop, .ni-files .ni-file {
@@ -138,7 +138,6 @@
 .iss-desc::placeholder { color: var(--caption); }
 .iss-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 24px; }
 .iss-links .chip { max-width: 100%; min-width: 0; font-size: var(--text-xs); padding: 0 8px; gap: 6px; }
-.iss-links .chip > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .iss-files { display: flex; flex-direction: column; margin-top: var(--space-6); }
 .iss-links + .iss-files { margin-top: var(--space-2); }
 .iss-file { display: flex; min-width: 0; }
@@ -153,7 +152,7 @@
 .iss-sub { display: flex; align-items: center; gap: var(--space-2); height: 36px; padding: 0 var(--space-5) 0 var(--space-2); margin: 0 -8px; border-radius: var(--r-item); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .iss-sub:hover { background: var(--hover-row); }
 .iss-sub-st { position: relative; width: 14px; height: 14px; margin: 0 4px 0 1px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
-.iss-sub-title { flex: 1; min-width: 0; color: var(--heading); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iss-sub-title { flex: 1; min-width: 0; color: var(--heading); white-space: nowrap; overflow: var(--shorten); text-overflow: ellipsis; }
 .iss-sub-title:hover { text-decoration: underline; }
 .iss-rule { height: 1px; background: var(--rule); margin-top: 14px; }
 .iss-activity { margin-top: 20px; }
@@ -167,7 +166,7 @@
 .iss-composer { margin-top: 8px; }
 .iss-composer.reply { margin-top: 0; }
 .cm-head { display: flex; align-items: center; height: 18px; gap: 8px; }
-.cm-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
+.cm-head b { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
 .cm-head > span:not(.avatar, .ses-state, .cm-head-end) { flex: none; font-size: var(--text-sm); color: var(--caption); }
 .cm-body { color: var(--body); white-space: pre-wrap; word-break: break-word; }
 .rp .cm-body, .rp .cm-files, .rp .rp-draft, .rp .ses-body { margin-left: 26px; }
@@ -199,7 +198,7 @@
 .iss-sends { margin-top: var(--space-3); }
 .iss-sends:empty { display: none; }
 .iss-model.btn { max-width: 100%; justify-content: flex-start; }
-.iss-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--body); }
+.iss-model-name { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; color: var(--body); }
 .iss-model:hover .iss-model-name, .iss-model[aria-expanded=true] .iss-model-name { color: var(--heading); }
 .iss-run-off { display: inline-flex; }
 .iss-side > .btn { margin-bottom: var(--space-5); }

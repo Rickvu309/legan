@@ -29,6 +29,7 @@ export function fromHub(hub: HubPlace, computers: readonly Computer[]): Omit<Acc
     name: `${AGENTS[AGENT].label}, ${throughHub(name)}`,
     computer: users[0] ?? (guest ? holder : null),
     short, stops,
+    lost: !guest && serves && able.length && (state === 'off' || state === 'offline') ? { title: `${Name} doesn’t answer`, text: 'Check that its computer is awake and the hub is on.' } : null,
     own: { name, heldBy: machine, readyOn: stops || guest ? [] : able.map(({ id }) => id) },
     cost,
     paid: !!cost && users.length > 0,

@@ -1,7 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { useState } from 'react'
+import { expect, fireEvent, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { Popover, usePopover, type PopoverProps } from './Popover.tsx'
 import { Button } from '../../components/actions/Button/Button.tsx'
+import { Input } from '../../components/forms/Input/Input.tsx'
+import { Menu } from '../Menu/Menu.tsx'
 
 function Demo({ align, side }: Pick<PopoverProps, 'align' | 'side'>) {
   const p = usePopover<HTMLButtonElement>()
@@ -60,5 +63,86 @@ export const Left: Story = {
       expect(Math.abs(button.top - 6 - panel.top)).toBeLessThan(1)
     })
     await userEvent.keyboard('{Escape}')
+  },
+}
+
+const saved = fn()
+
+function NameField() {
+  const [typed, setTyped] = useState('')
+  return <Input autoFocus aria-label="Name" value={typed} onChange={event => setTyped(event.target.value)} onBlur={() => saved(typed)}
+    onKeyDown={event => { if (event.key === 'Escape') setTyped('') }} />
+}
+
+function Naming() {
+  const box = usePopover<HTMLButtonElement>()
+  return (
+    <>
+      <Button ref={box.ref} aria-expanded={box.open} onClick={box.toggle}>Rename</Button>
+      {box.open && <Popover anchor={box.anchor} onClose={box.close} width={240} label="Rename"><div style={{ padding: 8 }}><NameField /></div></Popover>}
+    </>
+  )
+}
+
+const typeName = async (canvasElement: HTMLElement) => {
+  saved.mockClear()
+  const trigger = within(canvasElement).getByRole('button', { name: 'Rename' })
+  await userEvent.click(trigger)
+  await userEvent.type(await screen.findByRole('textbox', { name: 'Name' }), 'Beta')
+  return trigger
+}
+const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+
+export const PressOutsideSaves: Story = {
+  render: () => <Naming />,
+  play: async ({ canvasElement }) => {
+    await typeName(canvasElement)
+    fireEvent.mouseDown(canvasElement)
+    await closed()
+    await expect(saved.mock.calls).toEqual([['Beta']])
+  },
+}
+
+export const EscapeSavesNothing: Story = {
+  render: () => <Naming />,
+  play: async ({ canvasElement }) => {
+    const trigger = await typeName(canvasElement)
+    await userEvent.keyboard('{Escape}')
+    await closed()
+    await expect(saved).not.toHaveBeenCalledWith('Beta')
+    await waitFor(() => expect(trigger).toHaveFocus())
+  },
+}
+
+export const PressOnTriggerSaves: Story = {
+  render: () => <Naming />,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await typeName(canvasElement))
+    await closed()
+    await expect(saved.mock.calls).toEqual([['Beta']])
+  },
+}
+
+const picked = fn()
+
+function Searching() {
+  const box = usePopover<HTMLButtonElement>()
+  return (
+    <>
+      <Button ref={box.ref} aria-haspopup="menu" aria-expanded={box.open} onClick={box.toggle}>Choose</Button>
+      {box.open && <Menu anchor={box.anchor} onClose={box.close} label="Choose" search items={['Alpha', 'Beta'].map(label => ({ id: label, label, onSelect: () => picked(label) }))} />}
+    </>
+  )
+}
+
+export const PressOutsideSearch: Story = {
+  render: () => <Searching />,
+  play: async ({ canvasElement }) => {
+    picked.mockClear()
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Choose' }))
+    await userEvent.type(await screen.findByRole('textbox'), 'Be')
+    fireEvent.mouseDown(canvasElement)
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await expect(picked).not.toHaveBeenCalled()
   },
 }

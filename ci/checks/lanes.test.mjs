@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, matchesGlob } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { after, test } from 'node:test'
-import { check, ownPackage, packageDirs, runnerDefaults, testArgs } from './lanes.mjs'
+import { changes } from '../changes.mjs'
+import { check, lanes, ownPackage, packageDirs, runnerDefaults, testArgs } from './lanes.mjs'
 import { repo } from './fixtures/repo.mjs'
 
 const scripts = values => JSON.stringify({ scripts: values })
@@ -81,4 +83,22 @@ test('reads the files a node --test command runs, past flags, quotes and a wrapp
 test('reads the default list of the real server test runner, so a change to its shape fails here and not silently', () => {
   const runner = readFileSync(join(import.meta.dirname, '../../server/scripts/test.mjs'), 'utf8')
   assert.deepEqual(runnerDefaults(runner), ['src/**/*.test.ts'])
+})
+
+test('a test-only change selects a lane whose real command runs that file', () => {
+  const root = join(import.meta.dirname, '../..')
+  const commands = new Map([
+    ['app/package.json test:contracts', 'static'],
+    ['server/package.json test', 'server'],
+    ['ci/tests.mjs ci', 'static'],
+    ['ci/tests.mjs DEV_TESTS', 'site'],
+  ])
+  const runners = lanes(root, ['app', 'server']).filter(lane => commands.has(lane.name))
+  const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' }).split('\0')
+  for (const file of files) {
+    if (!/^(?:(?:app|server)\/src\/.*\.test\.ts|ci\/.*\.test\.mjs)$/.test(file)) continue
+    const selected = changes([file]).lanes
+    const runs = runners.some(({ name, globs }) => selected.includes(commands.get(name)) && globs.some(glob => matchesGlob(file, glob)))
+    assert.ok(runs, `${file} would be missed by ${selected.join(', ')}`)
+  }
 })

@@ -7,7 +7,7 @@
 .fac-sug-row { position: relative; margin: 0; }
 .fac-sug-row .fac-sug-open { display: flex; justify-content: flex-start; align-items: center; gap: var(--space-2); width: 100%; min-height: 32px; padding: 0 var(--space-2); border: 0; border-radius: var(--r-item); background: none; color: var(--heading); font-weight: var(--weight-normal); font-size: var(--text-sm); line-height: var(--leading-normal); text-align: start; }
 .fac-sug-open .ico { flex: none; color: var(--caption); }
-.fac-sug-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fac-sug-title { flex: 1; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .fac-sug-count { flex: none; font: var(--type-caption); color: var(--caption); font-variant-numeric: tabular-nums; }
 .fac-sug-acts { position: absolute; inset-block: 0; inset-inline-end: var(--space-1); display: flex; align-items: center; opacity: 0; }
 @media (hover: hover) {
