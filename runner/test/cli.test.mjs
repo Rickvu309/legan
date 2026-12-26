@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { legan } from '../home.mjs'
 import { isStill, recordOf } from '../hub-service.mjs'
+import { newInvitation } from '../hub-invite.mjs'
+import { hubUse } from '../hub-join.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
@@ -97,6 +99,21 @@ test('paired by another account, a computer starts with no repositories, no shar
   assert.doesNotMatch(output, /made-up-provider-key|PLANTED-source-key/)
   assert.deepEqual(readdirSync(home.sources), [])
   assert.equal(readFileSync(join(home.home, 'unsent/run_1.txt'), 'utf8'), 'made-up', 'an answer that nobody may have read stays')
+})
+
+test('paired by another account, a computer keeps no code, no teammate and no key for another person’s hub', async t => {
+  const ctx = await setup(t)
+  asHub(ctx.home)
+  const store = hubStore(ctx.home)
+  store.saveInvitations([newInvitation({ name: 'An', address: '100.64.0.1:4200' }).invitation])
+  store.saveGuests([{ id: 'guest_1', name: 'Bo', hash: 'c'.repeat(64), device: { id: 'n3', user: '8' }, invite: 'invite_1' }])
+  hubUse(ctx.home).save({ join: 'guest_2', by: 'code', name: 'Mira', address: '100.64.0.2:4200', device: { id: 'n4', user: '9' }, key: 'made-up-key-of-a-guest' })
+  ctx.backend.behave({ sameAccount: false })
+  const run = cli({ ...envOf(ctx), LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url, '--name', 'Again'])
+  assert.equal(await run.exited, 0, run.output())
+  assert.deepEqual([store.invitations(), store.guests(), hubUse(ctx.home).read(), hubFiles(ctx.home)], [[], [], null, []])
+  assert.match(run.output(), /deleted the key it used another hub with\. To set them up again, use \S+ hub on and \S+ hub join\./)
+  assert.doesNotMatch(run.output(), /made-up-key-of-a-guest/)
 })
 
 test('paired again by the same account, everything stays and nothing is said about it', async t => {

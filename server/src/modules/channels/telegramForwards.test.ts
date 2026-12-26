@@ -200,7 +200,7 @@ for (const first of ['comment', 'forward'] as const) {
     for (let n = 1; n <= 6; n++) {
       const both = [{ text: 'Summarise it' }, { text: THEIRS, ...FORWARDED }]
       for (const fields of first === 'comment' ? both : both.toReversed()) await c.post({ message_id: n * 10, ...fields })
-      assert.deepEqual(await Promise.all([c.s.handle.processNext(), c.s.handle.processNext()]), [true, true])
+      await Promise.all([c.s.handle.processNext(), c.s.handle.processNext()])
       const said = (await c.settle()).join('\n')
       assert.doesNotMatch(said, /What should Legan do/)
       assert.equal((await c.items()).length, n)

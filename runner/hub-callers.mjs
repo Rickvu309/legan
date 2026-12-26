@@ -12,6 +12,8 @@ const SAME_LINE_MS = 30_000
 const WORDS = {
   no_key: 'it brought no key',
   wrong_key: 'its key is not one of this hub’s',
+  unsure: 'a list of the hub’s teammates can’t be read, so nobody can say whose key or code it is',
+  wrong_code: 'it brought no code that this hub takes',
   forwarded: 'it came through Tailscale’s Funnel or serve',
   browser: 'it came from a web page',
   unknown_device: 'Tailscale doesn’t know the device',
@@ -25,16 +27,23 @@ const WORDS = {
   busy: 'it has too many requests open at once',
 }
 
-const DEVICE_RULES = [
+const FOR_NOW = new Set(['unsure', 'unknown_device'])
+
+const ANY_DEVICE = [
   ['unknown_device', who => !who],
   ['subnet_router', who => who.routes.length > 0],
   ['not_its_address', (who, from) => !who.addresses.includes(from)],
-  ['tagged', who => who.tagged],
+]
+const DEVICE_RULES = [
+  ...ANY_DEVICE,
+  ['tagged', (who, _, { device }) => who.tagged && device.tag !== true],
   ['other_device', (who, _, { device }) => who.id !== device.id],
-  ['other_user', (who, _, { device }) => who.user !== device.user],
+  ['other_user', (who, _, { device }) => who.user !== device.user || (device.tag === true && !who.tagged)],
 ]
 
-export const brokenRule = (who, from, device) => DEVICE_RULES.find(([, broken]) => broken(who, from, { device }))?.[0] ?? null
+const firstBroken = (rules, who, from, device) => rules.find(([, broken]) => broken(who, from, { device }))?.[0] ?? null
+export const brokenRule = (who, from, device) => firstBroken(DEVICE_RULES, who, from, device)
+export const strangerRule = (who, from) => firstBroken(ANY_DEVICE, who, from)
 
 const moment = () => ({ wall: Date.now(), up: performance.now() })
 
@@ -121,20 +130,22 @@ function createDevices(whois, { askMs, keepMs }) {
     }
     return asking.get(from)
   }
-  return async from => {
+  const known = async from => {
     for (const [address, { who, at }] of kept) if (!younger(who ? keepMs : askMs, at)) kept.delete(address)
     const known = kept.get(from)
     if (!known) return ask(from)
     if (!younger(askMs, known.asked)) ask(from).catch(() => {})
     return known.who
   }
+  return { known, ask }
 }
 
-export function createAdmission({ callers, network, limits, log, seen, wrong = WRONG, fresh = FRESH }) {
+export function createAdmission({ callers, unsure = () => false, network, limits, log, seen, wrong = WRONG, fresh = FRESH }) {
   const tries = createTries(wrong)
-  const deviceAt = createDevices(network.whois, fresh)
+  const devices = createDevices(network.whois, fresh)
   const open = new Map()
   const said = new Map()
+  const knocking = new Set()
 
   function say(line) {
     const now = performance.now()
@@ -150,7 +161,33 @@ export function createAdmission({ callers, network, limits, log, seen, wrong = W
     return { status, reason }
   }
 
-  return async function admit(req) {
+  async function stranger(req) {
+    const from = plainAddress(req.socket.remoteAddress)
+    if (tries.full(from)) return refused(429, 'too_many_tries')
+    if (knocking.has(from)) return refused(429, 'busy')
+    knocking.add(from)
+    const done = () => knocking.delete(from)
+    const turnAway = (reason, status = 401) => {
+      tries.add(from)
+      return refused(status, reason)
+    }
+    const no = refusal => {
+      done()
+      return refusal
+    }
+    const path = pathOf(req.headers)
+    if (path) return no(turnAway(path))
+    let who
+    try {
+      who = await devices.ask(from)
+    } catch {
+      return no(refused(503, 'tailscale_silent'))
+    }
+    const reason = strangerRule(who, from)
+    return reason ? no(turnAway(reason)) : { who, done, wrong: () => (unsure() ? turnAway('unsure', 503) : turnAway('wrong_code')).status }
+  }
+
+  async function admit(req) {
     const from = plainAddress(req.socket.remoteAddress)
     const key = keyOf(req.headers)
     const caller = holderOf(key, callers())
@@ -159,17 +196,17 @@ export function createAdmission({ callers, network, limits, log, seen, wrong = W
     const turnAway = reason => {
       if (full) return refused(429, reason, caller)
       tries.add(from)
-      return refused(401, reason, caller)
+      return refused(FOR_NOW.has(reason) ? 503 : 401, reason, caller)
     }
     const path = pathOf(req.headers)
     if (path) return turnAway(path)
     let who
     try {
-      who = await deviceAt(from)
+      who = await devices.known(from)
     } catch {
       return refused(503, 'tailscale_silent')
     }
-    const reason = caller ? brokenRule(who, from, caller.device) : key ? 'wrong_key' : 'no_key'
+    const reason = caller ? brokenRule(who, from, caller.device) : !key ? 'no_key' : unsure() ? 'unsure' : 'wrong_key'
     if (reason) return turnAway(reason)
     const running = open.get(caller.id) ?? 0
     if (running >= limits.each) return refused(429, 'busy', caller)
@@ -187,4 +224,6 @@ export function createAdmission({ callers, network, limits, log, seen, wrong = W
       },
     }
   }
+
+  return Object.assign(admit, { stranger })
 }

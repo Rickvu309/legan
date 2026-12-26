@@ -57,11 +57,19 @@ const named = computer => computer ? `“${computer}”` : 'the computer that di
 const bytesOf = value => Buffer.byteLength(JSON.stringify(value))
 
 function startOf(text, room) {
+  if (room <= 0) return ''
+  const characters = new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(text.slice(0, room + 1000))
   let end = 0
-  for (const { segment } of new Intl.Segmenter('en', { granularity: 'grapheme' }).segment(text.slice(0, room + 1000))) {
-    room -= bytesOf(segment) - 2
-    if (room < 0) break
-    end += segment.length
+  let limit = Math.min(text.length, room)
+  while (end < limit) {
+    const { index, segment } = characters.containing(Math.floor((end + limit) / 2))
+    const next = index + segment.length
+    const bytes = bytesOf(text.slice(end, next)) - 2
+    if (bytes > room) limit = index
+    else {
+      room -= bytes
+      end = next
+    }
   }
   return text.slice(0, end).trimEnd()
 }
@@ -88,8 +96,11 @@ function closedStart(text, room) {
   return shorter + fences(shorter).end
 }
 
-export function shortened(event, { computer, place, limit = EVENT_BYTES }) {
-  if (event.type !== 'done' || !event.text || bytesOf(event) <= limit) return null
+export function shortened(event, where, limit = EVENT_BYTES) {
+  if (event.type !== 'done' || !event.text) return null
+  const tooLong = typeof event.text === 'string' && event.text.length > limit
+  if (!tooLong && bytesOf(event) <= limit) return null
+  const { computer, place } = where()
   const says = `${SHORTENED} The whole text is still on ${named(computer)}, in ${place}.`
   const room = limit - bytesOf({ ...event, text: `\n\n${says}` })
   return room < 0 ? null : { ...event, text: [closedStart(event.text, room), says].filter(Boolean).join('\n\n') }

@@ -1,9 +1,8 @@
 import EmailReplyParser from 'email-reply-parser'
+import { cut } from '../../platform/index.ts'
 
 export const TELEGRAM_TEXT_LIMIT = 4096
 export const TELEGRAM_CAPTION_LIMIT = 1024
-
-export const cut = (text: string, most: number): string => text.slice(0, most).replace(/[\uD800-\uDBFF]$/, '')
 
 export const oneLine = (text: string) => text.trim().replace(/\s+/g, ' ')
 const QUOTE_HEADER = /^(on .+ wrote:|vào .+ đã viết:|.+ đã viết:|le .+ a écrit :?|-----\s*original message\s*-----)$/i
@@ -87,11 +86,13 @@ function shorten(text: string): string {
   return kept.replace(DANGLING, '') + '…'
 }
 
+const withoutDot = (text: string): string => text.replace(/(?<!\.)\.$/, '')
+
 function firstSentence(text: string): string {
   const line = text.split('\n').find(l => l.trim())
   const flat = line ? oneLine(line.normalize('NFC')).replace(LIST_SIGN, '') : ''
   const sentence = SENTENCE.exec(flat)?.[1] ?? flat
-  return sentence.replace(/(?<!\.)\.$/, '')
+  return withoutDot(sentence)
 }
 
 const MOST_NAMES = 5
@@ -99,8 +100,64 @@ const MOST_NAMES = 5
 export const namesOf = (names: readonly string[]): string =>
   names.length > MOST_NAMES ? `${names.slice(0, MOST_NAMES).join(', ')} and ${names.length - MOST_NAMES} more` : names.join(', ')
 
+const NAME_WITHIN = 300
+const FOR_ME = '(?: (?:giúp|cho|hộ) (?:mình|tôi|em|anh|chị))?'
+const VIETNAMESE_TASK = '(?:công việc|đầu việc|việc|nhiệm vụ|task|issue|ticket)'
+const ASKS_FOR_A_TASK = [
+  /^(?:please,? )?(?<asks>(?:can|could|would|will) you )?(?:please )?(?:(?:start|open) (?:a new|another|an|a|new)|(?:create|add|make)(?: me)?(?: (?:a new|another|an|a|new))?) (?:task|issue|ticket|to-?do)(?: for me)?(?<named> (?:called|named|titled))?(?<colon>:)?/iu,
+  new RegExp(
+    `^(?:(?:làm ơn|xin|vui lòng|nhờ) )?(?:(?:bạn|em|anh|chị) )?(?<asks>có thể )?(?:hãy )?(?!bắt đầu (?:một )?công việc mới:)(?:(?:tạo|thêm|lập)${FOR_ME}(?: một)?|(?:mở|bắt đầu)${FOR_ME}(?: một|(?= ${VIETNAMESE_TASK} mới))) ${VIETNAMESE_TASK}(?: mới)?${FOR_ME}(?<named> (?:(?:có |với |mang |đặt )?tên là|mang tên|gọi là|(?:có |với )?tên(?=:| ["“'‘«])))?(?<colon>:)?`,
+    'iu',
+  ),
+]
+const CLOSED_BY: Record<string, RegExp> = { '"': /["”]/gu, '“': /["”]/gu, '”': /”/gu, '„': /[“”]/gu, '«': /»/gu, '»': /«/gu, "'": /['’](?!\p{L})/gu, '‘': /['’](?!\p{L})/gu }
+const GOES_ON = /^(?:for|off|out|on|upon|by|in|at|after|as|from|to|what|whatever|something|anything|the same|gì|nào|như|do|bởi|trong|theo(?! dõi))(?![\p{L}\p{N}])/iu
+const PLACE = /^,? (?:in|on|at|to|into|under|trong|trên|ở|vào)(?!\p{L})/iu
+const NAME_IS_OVER = /^(?:$|[.,;:!?…–—]| ?[–—-] | (?:please|thanks|thank you|for me|(?:giúp|cho|hộ) (?:mình|tôi|em|anh|chị)|nhé|nha|ạ)(?![\p{L}\p{N}]))/iu
+const SHORT_WORD = /^\p{L}{1,4}\.$/u
+const ONE_OF_A_LIST = /^(?:[-*•–—+]|\d{1,3}[.)])\s+/
+const POINTS_BACK = /^(?:it|this|that|nó|này|cái này|việc này)$/iu
+
+const isWritten = (words: string): boolean => /^\p{Lu}\p{Ll}/u.test(words)
+
+function quotedName(rest: string, isClosed: RegExp, isNamed: boolean): string | null {
+  const [end, another] = rest.slice(1).matchAll(isClosed)
+  if (!end || another) return null
+  const after = rest.slice(end.index + 2)
+  if (PLACE.test(after) || !(isNamed || NAME_IS_OVER.test(after))) return null
+  return rest.slice(1, end.index + 1)
+}
+
+function lineBelow(below: string): string | null {
+  const start = below.trimStart()
+  const [next, ...more] = start.slice(0, NAME_WITHIN).split('\n').map(line => oneLine(line.normalize('NFC'))).filter(line => /\p{L}/u.test(line))
+  if (!next || /[:,;]$/.test(next)) return null
+  if (!ONE_OF_A_LIST.test(next)) return next
+  return more.length || start.length > NAME_WITHIN ? null : next.replace(ONE_OF_A_LIST, '')
+}
+
+function nameAsked(text: string): string | null {
+  const start = text.trimStart()
+  const [first = ''] = start.slice(0, NAME_WITHIN).split('\n', 1)
+  const line = oneLine(first.normalize('NFC'))
+  const asked = ASKS_FOR_A_TASK.map(form => form.exec(line)).find(Boolean)
+  if (!asked) return null
+  const { asks, named, colon } = asked.groups ?? {}
+  const after = line.slice(asked[0].length) || (colon ? ` ${lineBelow(start.slice(first.length)) ?? ''}` : '')
+  const rest = after.trimStart()
+  const isClosed = CLOSED_BY[rest[0] ?? '']
+  if (!isClosed && (after === rest || !(named || colon))) return null
+  let name = isClosed ? quotedName(rest, isClosed, named !== undefined) : SENTENCE.exec(rest)?.[1] ?? rest
+  if (name === null || (!isClosed && name !== rest && SHORT_WORD.test(name))) return null
+  if (!isClosed && asks && !colon) name = name.replace(/(?: (?:được )?không)? ?\?$/iu, '')
+  name = withoutDot(name.trim())
+  if (!/\p{L}/u.test(name) || POINTS_BACK.test(name)) return null
+  const isPlain = isClosed ? !named && !colon : !colon
+  return isPlain && GOES_ON.test(name) && !isWritten(name) ? null : name
+}
+
 export function titleFrom(subject: string | null, text: string, fallback: string): string {
-  const title = (subject && withoutPrefix(subject, REPLY_PREFIX)) || firstSentence(text)
+  const title = (subject && withoutPrefix(subject, REPLY_PREFIX)) || nameAsked(text) || firstSentence(text)
   return title ? shorten(title) : fallback
 }
 
