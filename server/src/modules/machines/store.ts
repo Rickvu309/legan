@@ -55,7 +55,7 @@ export type Store = {
   askToLook(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setAtOnce(accountId: AccountId, machineId: MachineId, atOnce: number): Promise<Computer | null>
   mayClaim(tx: Tx, machineId: MachineId): Promise<boolean>
-  hold(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<Computer[]>
+  hold(tx: Tx, accountId: AccountId, ids?: readonly string[] | null): Promise<Computer[]>
   revokedAmong(machineIds: MachineId[]): Promise<MachineId[]>
 }
 
@@ -245,9 +245,9 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
       return rowCount === 1
     },
 
-    async hold(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<Computer[]> {
+    async hold(tx: Tx, accountId: AccountId, ids: readonly string[] | null = null): Promise<Computer[]> {
       const { rows } = await tx.query<ListedRow>(
-        `select ${COLUMNS} from machines_computers where account_id = $1 and id = any($2) and revoked_at is null order by id for share`,
+        `select ${COLUMNS} from machines_computers where account_id = $1 and ($2::text[] is null or id = any($2)) and revoked_at is null order by id for share`,
         [accountId, ids],
       )
       return rows.map(toComputer)
