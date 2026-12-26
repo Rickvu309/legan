@@ -106,6 +106,13 @@ test('new decks come from the new engine unless the setting says off, and a miss
   assert.throws(() => loadConfig({ ...base, DECK_ENGINE: 'Off' }), /DECK_ENGINE/)
 })
 
+test('up to two deck calls run at once, and the memory all deck processes share holds at least one of them', () => {
+  const { working, memoryMb, togetherMb } = loadConfig(base).decks
+  assert.deepEqual([working, memoryMb, togetherMb], [2, 700, 1_940])
+  assert.equal(loadConfig({ ...base, DECK_MEMORY_MB: '900', DECKS_TOGETHER_MB: '900' }).decks.togetherMb, 900)
+  assert.throws(() => loadConfig({ ...base, DECK_MEMORY_MB: '900', DECKS_TOGETHER_MB: '899' }), /DECKS_TOGETHER_MB/)
+})
+
 test('the workspaces that may build, those that may try Windows, those that may have a hub and those that may use an address of their own are the ids in their setting, nobody when it is not set, and a wrong entry stops the server without showing it', () => {
   const [one, two] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
   for (const [name, read] of [['FACTORY_BUILDERS', (config: Config) => config.factoryBuilders], ['WINDOWS_TRIES', (config: Config) => config.windowsTries], ['HUB_ACCOUNTS', (config: Config) => config.hub.accounts], ['OWN_SOURCES_ACCOUNTS', (config: Config) => config.ownSourcesFor.accounts]] as const) {

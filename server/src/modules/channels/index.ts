@@ -157,6 +157,8 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
           return ctx.body(null, 204)
         })
 
+        app.get('/channels/telegram/bot/points', async ctx => ctx.json({ points: await bots.points(await signedIn.requireAccount(ctx)) }))
+
         app.post('/channels/telegram/bot', async ctx => {
           const accountId = await signedIn.requireAccount(ctx)
           const { token } = botBody.parse(await ctx.req.json())
