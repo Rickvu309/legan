@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { rename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -386,8 +386,9 @@ test('totals that are lost are made again under the same ledger, and records wit
   await (await open()).close()
   assert.equal((await readTotals(home)).ledger, ledger, 'the totals still name it')
   for (const name of ['days', 'ledger.json']) rmSync(join(usage, name), { recursive: true })
+  writeFileSync(join(usage, 'records', 'song.jsonl'), 'x')
   const last = await open()
-  assert.equal(existsSync(join(usage, 'records')), false)
+  assert.deepEqual(readdirSync(join(usage, 'records')), ['song.jsonl'])
   last.add(record({ caller: 'c2' }))
   await last.close()
   assert.notEqual((await readTotals(home)).ledger, ledger)

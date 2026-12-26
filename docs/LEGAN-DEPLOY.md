@@ -9,9 +9,10 @@ Use `node ci/ops.mjs status`, `deploy`, `move`, `restart`, `rollback`, `backup`,
 | Railway project | `legan`, id `47929477-d4e1-42a9-98ef-73442ccab8e7`, environment `production` (Hobby plan: no automatic Railway backups; a timer runs `node ci/ops.mjs backup`, see section 4) |
 | Services | `api` (`server/Dockerfile`, volume `api-files` at `/data`), `postgres` (Postgres 18, private network) |
 | Backend origin | `https://api-production-cd61333c.up.railway.app` (`asia-southeast1`), configured in `site/wrangler.jsonc` |
-| Cloudflare Worker | `legan-web` on `legan.app`, `office.legan.app`, `task.legan.app` and `factory.legan.app`: one Worker, one backend, one database (see Move to task.legan.app); Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
+| Cloudflare Worker | `legan-web` on `legan.app`, `www.legan.app` (sends people to `legan.app`), `office.legan.app`, `task.legan.app` (Office's old address, see Lead task.legan.app to office.legan.app) and `factory.legan.app`: one Worker, one backend, one database (see Move to task.legan.app); Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
 | Docs Worker | `legan-docs` on `docs.legan.app` (custom domain), static assets from `docs-site/dist`, configured in `docs-site/wrangler.jsonc` |
 | Lab Worker | `legan-lab` on `lab.legan.app` (custom domain), static assets from `site/dist-lab` and no Worker code, configured in `site/lab.wrangler.jsonc` |
+| Design Worker | `legan-storybook` on `design.legan.app` (custom domain), static assets from `app/storybook-static` and no Worker code, configured in `app/wrangler.jsonc` |
 
 ## Tools
 
@@ -154,7 +155,17 @@ Nothing refuses a rollback in Railway's own page, or `NEXT_ADDRESS` written by h
 
 ## Deploy the docs
 
-The docs at `docs.legan.app` deploy on their own; the backend deploy does not touch them. From a clean checkout of `main`, run `bun install --frozen-lockfile --cwd app`, then in `docs-site/` run `bun install` and `bun run deploy`. It builds and checks the site, carries the hashed files the live docs still use (`docs-site/scripts/carry.mjs`, so pages open during the rollout keep loading), then runs `npx --yes wrangler@4.173.1 deploy`. Check with `curl -I https://docs.legan.app/` (200 with the security headers) and `curl -H 'Accept: text/markdown' https://docs.legan.app/` (Markdown). To roll back, run `npx --yes wrangler@4.173.1 rollback` in `docs-site/`. Add a renamed page's old URL to `docs-site/worker/redirects.js`.
+The docs at `docs.legan.app` deploy on their own; the backend deploy does not touch them. From a clean checkout of `main`, run `bun install --frozen-lockfile --cwd app`, then in `docs-site/` run `bun install` and `bun run deploy`. It builds and checks the site, carries the hashed files the live docs still use (`docs-site/scripts/carry.mjs`, so pages open during the rollout keep loading), then runs `npx --yes wrangler@4.173.1 deploy`. Check with `curl -I https://docs.legan.app/` (200 with the security headers) and `curl -H 'Accept: text/markdown' https://docs.legan.app/` (Markdown). `curl -s https://docs.legan.app/version.json` names your commit with `"dirty":false`. To roll back, run `npx --yes wrangler@4.173.1 rollback` in `docs-site/`. Add a renamed page's old URL to `docs-site/worker/redirects.js`.
+
+## Deploy Design
+
+The design system at `design.legan.app` deploys on its own. It never changes `legan.app`, and the deploy of `legan.app` never changes it.
+
+1. Use a clean checkout of green `main`. Run `bun install --frozen-lockfile --cwd app`.
+2. In `app/`, run `bun run deploy`. It builds the Storybook into `storybook-static`, then runs `npx --yes wrangler@4.173.1 deploy`.
+3. Check it: `curl -sI https://design.legan.app/` answers 200. `curl -s https://design.legan.app/version.json` names your commit with `"dirty":false`.
+
+To roll back, run `npx --yes wrangler@4.173.1 rollback` in `app/`.
 
 ## Open or close a page of the site
 

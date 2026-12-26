@@ -301,10 +301,10 @@ export function hubServiceOf(home, store, { env = process.env, platform = proces
 
 export async function removeHub(home, options) {
   const store = hubStore(home)
-  const had = existsSync(store.folder)
+  const had = store.exists()
   await hubServiceOf(home, store, options).remove()
-  store.remove()
   removeFiles(home.home, /^(?:hub\.log(?:\.1)?|hub-use\.json(?:\.\d+\.tmp)?)$/)
+  store.remove()
   return had
 }
 

@@ -1,11 +1,11 @@
-import { readFileSync, readdirSync, rmSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { Refused, Revoked } from './api.mjs'
 import { alive, onlyMe, writePrivate } from './home.mjs'
 import { brokenRule, hashOf, newKey } from './hub-callers.mjs'
 import { isStill } from './hub-service.mjs'
-import { hubStore } from './hub-store.mjs'
+import { hubStore, removeFiles } from './hub-store.mjs'
 import { plain } from './proxy-wire.mjs'
 import { secretsOf } from './source.mjs'
 import { plainAddress, splitAddress, withPort } from './tailscale.mjs'
@@ -34,14 +34,8 @@ function readWanted(answer) {
 export const useSecrets = home => secretsOf(hubUse(home).read() ?? {})
 
 export function hubUse(home, { platform = process.platform, protect = onlyMe } = {}) {
-  const name = 'hub-use.json'
-  const file = join(home.home, name)
-  function drop(start) {
-    let left = []
-    try { left = readdirSync(home.home).filter(one => one.startsWith(start)) } catch {}
-    for (const one of left) rmSync(join(home.home, one), { force: true })
-  }
-  const clear = () => drop(name)
+  const file = join(home.home, 'hub-use.json')
+  const clear = () => removeFiles(home.home, /^hub-use\.json(?:\.\d+\.tmp)?$/)
   function guard() {
     if (platform !== 'win32') return
     try {
@@ -67,7 +61,7 @@ export function hubUse(home, { platform = process.platform, protect = onlyMe } =
       guard()
     },
     clear,
-    dropHalves: () => drop(`${name}.`),
+    dropHalves: () => removeFiles(home.home, /^hub-use\.json\.\d+\.tmp$/),
   }
 }
 

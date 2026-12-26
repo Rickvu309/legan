@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect as dial, createServer as tcp } from 'node:net'
 import { createServer } from 'node:http'
@@ -718,15 +719,25 @@ test('a runner that starts again ends the agent the last one left behind', POSIX
   const left = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' })
   t.after(() => left.kill('SIGKILL'))
   mkdirSync(join(home.home, 'proxy-sessions'), { recursive: true })
-  writeFileSync(join(home.home, 'proxy-sessions', 'old.json'), JSON.stringify({ dir: work, pid: 2 ** 22 + 1, started: startOf(left.pid), boot: bootOf(), child: { pid: left.pid, started: startOf(left.pid) } }))
-  writeFileSync(join(home.home, 'proxy-sessions', 'odd.json'), JSON.stringify({ dir }))
-  mkdirSync(join(home.home, 'lent-check-left'))
+  writeFileSync(join(home.home, 'proxy-sessions', `${randomUUID()}.json`), JSON.stringify({ dir: work, pid: 2 ** 22 + 1, started: startOf(left.pid), boot: bootOf(), child: { pid: left.pid, started: startOf(left.pid) } }))
+  writeFileSync(join(home.home, 'proxy-sessions', `${randomUUID()}.json`), JSON.stringify({ dir }))
+  const others = ['list.json', 'notes.txt']
+  for (const name of others) writeFileSync(join(home.home, 'proxy-sessions', name), '{}')
+  const [check, linked, elsewhere] = [`lent-check-${randomUUID()}`, `lent-check-${randomUUID()}`, 'elsewhere'].map(name => join(home.home, name))
+  for (const folder of [check, elsewhere, join(home.home, 'lent-check-notes')]) {
+    mkdirSync(folder)
+    writeFileSync(join(folder, 'a.txt'), 'mine')
+  }
+  symlinkSync(elsewhere, linked)
   const next = createProxyHost({ home, scratch: tmpdir(), api: {}, signedIn: async () => [], commands: {}, address: async () => null, killGraceMs: 200 })
   await next.start()
   t.after(() => next.close())
   await eventually(() => left.signalCode !== null, 'the old agent to end')
   assert.equal(existsSync(work), false)
-  assert.equal(existsSync(join(home.home, 'lent-check-left')), false)
+  assert.deepEqual(readdirSync(join(home.home, 'proxy-sessions')).sort(), others)
+  assert.equal(existsSync(check), false)
+  assert.ok(lstatSync(linked).isSymbolicLink())
+  for (const folder of [elsewhere, join(home.home, 'lent-check-notes')]) assert.equal(readFileSync(join(folder, 'a.txt'), 'utf8'), 'mine')
   assert.equal(existsSync(dir), true)
 })
 

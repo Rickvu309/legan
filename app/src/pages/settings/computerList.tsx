@@ -60,7 +60,12 @@ const WRONG_FOLDER: Record<string, (id: AgentId) => string> = {
   legan_folder: () => holdsMore('LEGAN_HOME', 'Legan’s', 'no work'),
   system_folder: () => 'A folder setting on that computer (CLAUDE_CONFIG_DIR, CODEX_HOME or LEGAN_HOME) is set to a system folder, or to a folder that holds one. Legan can’t close it to the work it starts, so it starts no work there.',
 }
-const THEN = 'Set it to a folder of its own, then restart Legan on that computer.'
+const NEW_FOLDER = 'to a new folder in a terminal on that computer, then run a fresh command from Add computer in the same terminal. After that, remove the old computer here.'
+const THEN: Record<string, string> = {
+  own_folder: 'Set it to a folder of its own, then restart Legan on that computer.',
+  legan_folder: `Set it ${NEW_FOLDER}`,
+  system_folder: `If it is CLAUDE_CONFIG_DIR or CODEX_HOME, set it to a folder of its own, then restart Legan on that computer. If it is LEGAN_HOME, set it ${NEW_FOLDER}`,
+}
 
 export function readiness(computer: Partial<Pick<Computer, 'agents'>>, id: AgentId): Readiness {
   const { label, signIn, installUrl, install } = AGENTS[id]
@@ -69,7 +74,7 @@ export function readiness(computer: Partial<Pick<Computer, 'agents'>>, id: Agent
   if (agent.problem === 'signed_out') return { ok: false, text: <>{label} is not signed in. On that computer, run: <CopyChip text={signIn} /></> }
   if (agent.problem === 'outdated') return { ok: false, text: <>{label} needs an update. On that computer, run: <span className="pc-run"><CopyChip text={install + '@latest'} /></span></> }
   if (agent.problem === 'sandbox') return { ok: false, text: `${label} can’t start its safety sandbox on that computer.` }
-  if (agent.problem && Object.hasOwn(WRONG_FOLDER, agent.problem)) return { ok: false, text: `${WRONG_FOLDER[agent.problem]!(id)} ${THEN}` }
+  if (agent.problem && Object.hasOwn(WRONG_FOLDER, agent.problem)) return { ok: false, text: `${WRONG_FOLDER[agent.problem]!(id)} ${THEN[agent.problem]}` }
   if (agent.problem) return { ok: false, text: `${label} isn’t ready on that computer.` }
   return { ok: true, text: `${label} is ready.` }
 }

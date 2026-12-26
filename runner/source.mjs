@@ -1,9 +1,8 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { BlockList, isIP, isIPv4 } from 'node:net'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { removeEmpty, removeFiles } from './hub-store.mjs'
 import { nameProblem } from './reach.mjs'
 
 const LOCAL_KEY = 'local'
@@ -159,14 +158,22 @@ function pastProxies(address, files) {
   return { NO_PROXY: except(set.NO_PROXY ?? set.no_proxy), no_proxy: except(set.no_proxy ?? set.NO_PROXY) }
 }
 
-export async function forgetSources(sources, endAgent) {
+const RUN_FOLDER = /^run-[A-Za-z0-9]{6}$/
+const RUN_FILES = ['key', 'settings.json', 'agent']
+
+const isRunFolder = folder => lstatSync(folder).isDirectory() && readdirSync(folder, { withFileTypes: true }).every(entry => entry.isFile() && RUN_FILES.includes(entry.name))
+
+export async function forgetSources(sources, endAgent, log) {
   if (!existsSync(sources)) return
-  for (const name of readdirSync(sources).filter(name => /^run-[A-Za-z0-9]{6}$/.test(name))) {
+  for (const name of readdirSync(sources).filter(name => RUN_FOLDER.test(name))) {
     const folder = join(sources, name)
     const agent = join(folder, 'agent')
-    const pid = existsSync(agent) && Number(readFileSync(agent, 'utf8'))
-    if (pid && !await endAgent(pid, folder)) continue
-    removeFiles(folder, /^(?:key|settings\.json|agent)$/)
-    removeEmpty(folder)
+    try {
+      if (!isRunFolder(folder)) continue
+      const pid = existsSync(agent) && Number(readFileSync(agent, 'utf8'))
+      if (!pid || await endAgent(pid, folder)) rmSync(folder, { recursive: true, force: true })
+    } catch (error) {
+      log(`Couldn't tidy the folder ${name} of an ended run (${error.code ?? error.name}).`)
+    }
   }
 }

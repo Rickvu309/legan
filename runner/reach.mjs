@@ -108,7 +108,7 @@ export function secretInRepository(path) {
 }
 
 const KEEPS = [['LEGAN_HOME', null, 'Legan'], ['CLAUDE_CONFIG_DIR', 'claude', 'Claude Code'], ['CODEX_HOME', 'codex', 'Codex']]
-export const folderSaid = (name, agent, label, holding) => `${name} on this computer is set to ${holding}. Legan can't close it to the work it starts, so it starts ${agent ? `none with ${label}` : 'no work'} here. Set it to a folder of its own, then restart Legan on this computer.`
+export const folderSaid = (name, agent, label, holding) => `${name} on this computer is set to ${holding}. Legan can't close it to the work it starts, so it starts ${agent ? `none with ${label}` : 'no work'} here. ${name === 'LEGAN_HOME' ? 'Set it to a new folder, then run a fresh command from Add computer in Legan (Router) in the same terminal. After that, remove the old computer in Legan (Router).' : 'Set it to a folder of its own, then restart Legan on this computer.'}`
 export function folderProblem(asked = null) {
   if (process.platform === 'win32') return null
   const home = real(homedir()) ?? homedir()

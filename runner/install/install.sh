@@ -452,29 +452,220 @@ legan_write_launcher() {
   mv -f "$LEGAN_TMP/legan" "$LEGAN_HOME/bin/legan"
 }
 
+legan_names() {
+  local number='(\.[0-9]+\.tmp)?' day='[0-9]{4}-[0-9]{2}-[0-9]{2}' version='[0-9]+\.[0-9]+\.[0-9]+'
+  case "$1" in
+    .) printf '%s' "^(command|runner\.lock(\.started)?|runner(-errors)?\.log|runner\.log\.1|downloads|disconnected|background\.pid|linger|proxy(-live)?\.json|proxy-check|hub\.log(\.1)?|((runner|runner-state|repos|hub-use)\.json|accounts\.(json|(shared-)?key|signed-in))$number)\$" ;;
+    ./hub) printf '%s' "^(hub\.log(\.1)?|hub-use\.json$number)\$" ;;
+    bin) printf '%s' '^legan(-setup)?$' ;;
+    runtime) printf '%s' "^node-v$version-(linux|darwin)-(x64|arm64)\$" ;;
+    runner) printf '%s' "^$version(\.part)?\$" ;;
+    runner/files) printf '%s' '^(failures|current\.[0-9]+\.tmp)$' ;;
+    runner-runs) printf '%s' "^[0-9a-f]{32}\.jsonl$number\$" ;;
+    sources) printf '%s' "^list\.json$number\$" ;;
+    sources/runs) printf '%s' '^run-[A-Za-z0-9]{6}$' ;;
+    sources/run) printf '%s' '^(key|settings\.json|agent)$' ;;
+    proxy-sessions) printf '%s' "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.json$number\$" ;;
+    hub-sessions) printf '%s' '^[0-9]+-[0-9a-f]{16}$' ;;
+    hub) printf '%s' "^(errors\.log|(hub|accounts|callers|joined|forgotten|live|background|seen|usage-sent)\.json$number)\$" ;;
+    hub/usage) printf '%s' "^ledger\.json$number\$" ;;
+    hub/usage/days) printf '%s' "^$day\.json$number\$" ;;
+    hub/usage/records) printf '%s' "^$day\.jsonl\$" ;;
+    node/link) printf '%s' "/runtime/node-v$version-(linux|darwin)-(x64|arm64)\$" ;;
+    runner/link) printf '%s' "/runner/$version\$" ;;
+    setup) printf '%s' '^\.setup\.[A-Za-z0-9]{6}$' ;;
+    lent) printf '%s' '^lent-check-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' ;;
+  esac
+}
+
+legan_named() {
+  local names
+  names=$(legan_names "$2")
+  [[ "$1" =~ $names ]]
+}
+
+legan_real_folder() { [ -d "$1" ] && [ ! -L "$1" ]; }
+
+legan_own_link() { [ -L "$1" ] && legan_named "$(readlink "$1")" "$2"; }
+
+legan_drop_files() {
+  local entry
+  for entry in "$1"/* "$1"/.[!.]*; do
+    if legan_real_folder "$entry"; then continue; fi
+    if [ -e "$entry" ] || [ -L "$entry" ]; then
+      if legan_named "${entry##*/}" "$2"; then rm -f "$entry"; fi
+    fi
+  done
+}
+
+legan_drop_folders() {
+  local entry
+  for entry in "$1"/* "$1"/.[!.]*; do
+    if legan_real_folder "$entry" && legan_named "${entry##*/}" "$2" && [ "${entry##*/}" != "${3:-}" ]; then rm -rf "$entry"; fi
+  done
+}
+
+legan_only_files() {
+  local entry
+  for entry in "$1"/* "$1"/.[!.]*; do
+    if [ -e "$entry" ] || [ -L "$entry" ]; then
+      if [ -d "$entry" ] || [ -L "$entry" ] || ! legan_named "${entry##*/}" "$2"; then return 1; fi
+    fi
+  done
+}
+
+legan_drop_empty() {
+  if legan_real_folder "$1"; then rmdir "$1" 2>/dev/null || true; fi
+}
+
+legan_drop_own() {
+  local folder="$LEGAN_HOME/$1" entry
+  case "$1" in
+    hub|hub/*) if [ ! -d "$folder" ]; then return 0; fi ;;
+    *) if ! legan_real_folder "$folder"; then return 0; fi ;;
+  esac
+  case "$1" in
+    hub) legan_drop_own hub/usage ;;
+    hub/usage) legan_drop_own hub/usage/days; legan_drop_own hub/usage/records ;;
+    sources)
+      for entry in "$folder"/*; do
+        if legan_real_folder "$entry" && legan_named "${entry##*/}" sources/runs && legan_only_files "$entry" sources/run; then
+          legan_drop_files "$entry" sources/run
+          legan_drop_empty "$entry"
+        fi
+      done
+      ;;
+    runner)
+      if legan_own_link "$folder/current" runner/link; then rm -f "$folder/current"; fi
+      legan_drop_files "$folder" runner/files
+      ;;
+  esac
+  case "$1" in
+    runner|runtime|hub-sessions) legan_drop_folders "$folder" "$1" ;;
+    *) legan_drop_files "$folder" "$1" ;;
+  esac
+  legan_drop_empty "$folder"
+}
+
+legan_say_left() {
+  local folder="$1" entry
+  shift
+  for entry in "$folder"/* "$folder"/.[!.]*; do
+    if [ -e "$entry" ] || [ -L "$entry" ]; then
+      case " $* .DS_Store " in *" ${entry##*/} "*) continue ;; esac
+      legan_say "Everything else in $folder is left as it is."
+      return 0
+    fi
+  done
+}
+
 legan_prune() {
-  local entry keep_node="node-v$LEGAN_NODE_VERSION-$LEGAN_OS-$LEGAN_ARCH"
-  for entry in "$LEGAN_HOME"/runtime/*; do
-    [ -e "$entry" ] || continue
-    [ "$(basename "$entry")" = "$keep_node" ] || rm -rf "$entry"
+  if legan_real_folder "$LEGAN_HOME/runtime"; then
+    legan_drop_folders "$LEGAN_HOME/runtime" runtime "node-v$LEGAN_NODE_VERSION-$LEGAN_OS-$LEGAN_ARCH"
+    legan_say_left "$LEGAN_HOME/runtime" "node-v$LEGAN_NODE_VERSION-$LEGAN_OS-$LEGAN_ARCH"
+  fi
+  if legan_real_folder "$LEGAN_HOME/runner"; then
+    legan_drop_folders "$LEGAN_HOME/runner" runner "$LEGAN_RUNNER_VERSION"
+    legan_drop_files "$LEGAN_HOME/runner" runner/files
+    legan_say_left "$LEGAN_HOME/runner" "$LEGAN_RUNNER_VERSION" current
+  fi
+}
+
+legan_resolve() {
+  local path="$1" rest='' at
+  while [ ! -d "$path" ]; do
+    case "$path" in
+      /*/*|*/*) rest="/${path##*/}$rest"; path="${path%/*}"; if [ -z "$path" ]; then path=/; fi ;;
+      *) rest="/$path$rest"; path=. ;;
+    esac
   done
-  for entry in "$LEGAN_HOME"/runner/*; do
-    [ -e "$entry" ] || continue
-    case "$(basename "$entry")" in "$LEGAN_RUNNER_VERSION"|current) ;; *) rm -rf "$entry" ;; esac
+  at=$(CDPATH='' cd -- "$path" 2>/dev/null && pwd -P) || at="$path"
+  at="${at%/}$rest"
+  if [ "$LEGAN_OS" = darwin ]; then at=$(printf '%s' "$at" | tr '[:upper:]' '[:lower:]'); fi
+  printf '%s' "${at:-/}"
+}
+
+legan_holds() {
+  case "${2%/}/" in "${1%/}/"*) return 0 ;; esac
+  return 1
+}
+
+legan_wrong_place() {
+  local at home system
+  at=$(legan_resolve "$LEGAN_HOME")
+  home=$(legan_resolve "$HOME")
+  for system in /usr /opt /nix /bin /sbin /lib /lib32 /lib64 /etc; do
+    if legan_holds "$at" "$system" || legan_holds "$at" "$(legan_resolve "$system")"; then printf 'a system folder, or to a folder that holds one'; return 0; fi
   done
+  if [ "$at" = "$home" ]; then printf 'your home folder'
+  elif legan_holds "$at" "$home"; then printf 'a folder that holds your home folder'
+  fi
+}
+
+legan_is_own() {
+  local folder="$1" name="$2" entry="$LEGAN_HOME/$1/$2"
+  if [ "$name" = .DS_Store ]; then return 0; fi
+  case "$folder/$name" in
+    ./tasks|./unsent|./work) legan_real_folder "$entry"; return ;;
+    ./node) legan_own_link "$entry" node/link; return ;;
+    ./bin|./runtime|./runner|./runner-runs|./sources|./proxy-sessions|./hub|./hub-sessions)
+      if ! legan_real_folder "$entry"; then return 1; fi
+      for entry in "$entry"/* "$entry"/.[!.]*; do
+        if [ -e "$entry" ] || [ -L "$entry" ]; then legan_is_own "$name" "${entry##*/}" || return 1; fi
+      done
+      return 0
+      ;;
+    hub/usage) legan_real_folder "$entry"; return ;;
+    runner/current) legan_own_link "$entry" runner/link; return ;;
+  esac
+  if legan_real_folder "$entry"; then
+    case "$folder" in
+      .) legan_named "$name" setup || legan_named "$name" lent ;;
+      runner|runtime|hub-sessions) legan_named "$name" "$folder" ;;
+      sources) legan_named "$name" sources/runs ;;
+      *) return 1 ;;
+    esac
+    return
+  fi
+  case "$folder" in
+    runner) legan_named "$name" runner/files ;;
+    runtime|hub-sessions) return 1 ;;
+    *) legan_named "$name" "$folder" ;;
+  esac
+}
+
+legan_holds_others() {
+  local entry
+  if [ "$(legan_resolve "$LEGAN_HOME")" = "$(legan_resolve "$HOME/.legan")" ]; then return 1; fi
+  for entry in "$LEGAN_HOME"/* "$LEGAN_HOME"/.[!.]*; do
+    if [ -e "$entry" ] || [ -L "$entry" ]; then legan_is_own . "${entry##*/}" || return 0; fi
+  done
+  return 1
+}
+
+legan_own_place() {
+  local set_to
+  set_to=$(legan_wrong_place)
+  if [ -z "$set_to" ] && legan_holds_others; then set_to='a folder that already has other files in it'; fi
+  if [ -n "$set_to" ]; then
+    legan_fail "LEGAN_HOME on this computer is set to $set_to ($LEGAN_HOME). Legan needs a folder of its own, so nothing was installed. Set LEGAN_HOME to a new folder, then run a fresh command from Add computer in Legan (Router) in the same terminal."
+  fi
 }
 
 legan_uninstall() {
   LEGAN_STEP='removing Legan'
   local hub=no sources=no linger=no file
-  if [ -d "$LEGAN_HOME/hub" ]; then hub=yes; fi
+  if [ -d "$LEGAN_HOME/hub" ]; then
+    for file in "$LEGAN_HOME"/hub/*.json; do if legan_named "${file##*/}" hub; then hub=yes; fi; done
+  fi
   if [ -f "$LEGAN_HOME/sources/list.json" ] && [ ! -L "$LEGAN_HOME/sources" ]; then sources=yes; fi
   if [ "$(legan_linger)" = yes ]; then
     if [ -f "$LEGAN_HOME/linger" ]; then linger=ours; else linger=theirs; fi
   fi
   legan_stop_hub
   legan_stop_service
-  rm -rf "$LEGAN_HOME/hub" "$LEGAN_HOME/hub.log" "$LEGAN_HOME/hub.log.1" "$LEGAN_HOME/hub-use.json"
+  legan_drop_own hub
+  legan_drop_files "$LEGAN_HOME" ./hub
   if [ -f "$LEGAN_PLIST" ]; then rm -f "$LEGAN_PLIST"; fi
   if [ -f "$LEGAN_UNIT_FILE" ]; then
     systemctl --user disable "$LEGAN_UNIT" </dev/null >/dev/null 2>&1 || true
@@ -485,12 +676,10 @@ legan_uninstall() {
     LEGAN_HOME="$LEGAN_HOME" "$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" forget </dev/null || true
   fi
   if [ -L "$HOME/.local/bin/legan" ] && [ "$(readlink "$HOME/.local/bin/legan")" = "$LEGAN_HOME/bin/legan" ]; then rm -f "$HOME/.local/bin/legan"; fi
-  rm -rf "$LEGAN_HOME/runtime" "$LEGAN_HOME/runner" "$LEGAN_HOME/runner-runs" "$LEGAN_HOME/sources" "$LEGAN_HOME/proxy-sessions" "$LEGAN_HOME/hub-sessions" "$LEGAN_HOME/hub" "$LEGAN_HOME/node" "$LEGAN_HOME/bin" "$LEGAN_HOME"/.setup.*
-  rm -f "$LEGAN_HOME/command" "$LEGAN_HOME/runner.json" "$LEGAN_HOME/runner-state.json" "$LEGAN_HOME/repos.json" "$LEGAN_HOME/accounts.json" "$LEGAN_HOME/accounts.key" "$LEGAN_HOME/accounts.shared-key" "$LEGAN_HOME/accounts.signed-in" "$LEGAN_HOME/runner.lock" "$LEGAN_HOME/runner.lock.started" "$LEGAN_HOME/runner.log" "$LEGAN_HOME/runner.log.1" \
-    "$LEGAN_HOME/runner-errors.log" "$LEGAN_HOME/downloads" "$LEGAN_HOME/disconnected" "$LEGAN_HOME/background.pid" "$LEGAN_HOME/linger" "$LEGAN_HOME/proxy.json" "$LEGAN_HOME/proxy-live.json" "$LEGAN_HOME/proxy-check" "$LEGAN_HOME/hub.log" "$LEGAN_HOME/hub.log.1" "$LEGAN_HOME/hub-use.json" "$LEGAN_HOME"/runner*.tmp
-  for file in "$LEGAN_HOME"/accounts.*.tmp "$LEGAN_HOME"/hub-use.json.*.tmp; do
-    if [[ "${file##*/}" =~ ^(accounts\.(shared-)?key|hub-use\.json)\.[0-9]+\.tmp$ ]]; then rm -f "$file"; fi
-  done
+  if legan_own_link "$LEGAN_HOME/node" node/link; then rm -f "$LEGAN_HOME/node"; fi
+  for file in runtime runner runner-runs sources proxy-sessions hub-sessions hub bin; do legan_drop_own "$file"; done
+  legan_drop_folders "$LEGAN_HOME" setup
+  legan_drop_files "$LEGAN_HOME" .
   legan_say 'Legan is removed from this computer. Its background service, the runner and the key that linked this computer are gone.'
   if [ "$hub" = yes ]; then legan_say 'The hub on this computer is gone too, with every account and key in it. A key still works at its provider until you end it there.'; fi
   if [ "$sources" = yes ]; then legan_say 'The AI addresses on this computer are gone too, with their keys. A key still works at its provider until you end it there.'; fi
@@ -501,14 +690,15 @@ legan_uninstall() {
   if [ -n "$(ls -A "$LEGAN_HOME/unsent" 2>/dev/null)" ]; then
     legan_say "Answers that Legan couldn’t store are still in $LEGAN_HOME/unsent. Delete that folder yourself when you no longer need them."
   else
-    rm -rf "$LEGAN_HOME/unsent"
+    legan_drop_empty "$LEGAN_HOME/unsent"
   fi
   if [ -d "$LEGAN_HOME/tasks" ] && [ -n "$(ls -A "$LEGAN_HOME/tasks" 2>/dev/null)" ]; then
     legan_say "Your task folders are still in $LEGAN_HOME/tasks. They hold the files from your Legan work. Delete that folder yourself when you no longer need them."
   else
-    rm -rf "$LEGAN_HOME/tasks"
+    legan_drop_empty "$LEGAN_HOME/tasks"
     rmdir "$LEGAN_HOME" 2>/dev/null || true
   fi
+  legan_say_left "$LEGAN_HOME" tasks unsent
   LEGAN_STEP='done'
 }
 
@@ -566,6 +756,8 @@ legan_main() {
     legan_fail 'This command is missing its connection code. Copy the whole command from Legan (Router) and run it again.'
   fi
 
+  if [ ! -f "$LEGAN_HOME/runner.json" ]; then legan_own_place; fi
+
   mkdir -p "$LEGAN_HOME"
   chmod 700 "$LEGAN_HOME"
   LEGAN_TMP=$(mktemp -d "$LEGAN_HOME/.setup.XXXXXX")
@@ -598,7 +790,7 @@ legan_main() {
   LEGAN_STEP='setting up the background service'
   ln -sfn "$LEGAN_HOME/runtime/node-v$LEGAN_NODE_VERSION-$LEGAN_OS-$LEGAN_ARCH" "$LEGAN_HOME/node"
   ln -sfn "$LEGAN_HOME/runner/$LEGAN_RUNNER_VERSION" "$LEGAN_HOME/runner/current"
-  printf '%s\n' "$LEGAN_DOWNLOADS" >"$LEGAN_HOME/downloads"
+  if [ ! -d "$LEGAN_HOME/downloads" ]; then printf '%s\n' "$LEGAN_DOWNLOADS" >"$LEGAN_HOME/downloads"; fi
   legan_write_launcher
   legan_start_service "$path"
   legan_prune
@@ -624,7 +816,9 @@ legan_main() {
   else
     legan_say "Legan runner $LEGAN_RUNNER_VERSION is installed, but it did not start. What went wrong is in $LEGAN_HOME/runner.log."
   fi
-  legan_say "Its log is $LEGAN_HOME/runner.log. To see what is connected here, run: $command status. To remove Legan from this computer, run: $command uninstall"
+  local leave="To remove Legan from this computer, run: $command uninstall"
+  if [ -n "$(legan_wrong_place)" ]; then leave='To disconnect this computer, remove it in Legan (Router).'; fi
+  legan_say "Its log is $LEGAN_HOME/runner.log. To see what is connected here, run: $command status. $leave"
   legan_say ''
   local status=0
   PATH="$path" LEGAN_SETUP=1 LEGAN_HOME="$LEGAN_HOME" "$node" "$cli" status </dev/null || status=$?
