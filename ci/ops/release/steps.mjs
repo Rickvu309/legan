@@ -77,7 +77,7 @@ export async function backendSaves({ io, root, siteUrl, at = null }) {
   return ok
 }
 
-export const smokeCommand = ({ siteUrl, apps, backend }) => `node ci/smoke.mjs ${siteUrl}${apps.map(app => ` --app ${app.key}=${[app.address, ...app.old].join(',')}`).join('')}${apps[0]?.next ? ` --next ${apps[0].next}` : ''} --backend ${backend} --version <backend commit> --site-version <site commit>`
+export const smokeCommand = ({ siteUrl, apps, backend }) => `node ci/smoke.mjs ${siteUrl}${apps.map(app => ` --app ${app.key}=${[app.address, ...app.old].join(',')}`).join('')}${apps[0]?.next ? ` --next ${apps[0].next}` : ''}${(apps[0]?.ready ?? []).map(({ key, address }) => ` --ready ${key}=${address}`).join('')} --backend ${backend} --version <backend commit> --site-version <site commit>`
 
 export async function smokeLive({ io, root, siteUrl, backend, fallback, move = null, needAt = null, looks, once = new Map() }) {
   const live = await readLive(siteUrl, { once })

@@ -398,7 +398,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         return
       }
       case 'address': site = address(step.at); return
-      case 'move': address('site'); return ask('/move', step.next ? { next: step.next } : { to: step.to })
+      case 'move': address('site'); return ask('/move', step.app ? { app: step.app, state: step.state } : step.next ? { next: step.next } : { to: step.to })
       case 'sign-in-here': {
         const who = step.email ?? mine('sign-in-here')
         const before = await page.js('location.origin')

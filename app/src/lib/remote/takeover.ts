@@ -339,7 +339,16 @@ export type Handover = {
   forget(account: string, storage: DraftStorage | null): Promise<void>
 }
 
-export type Place = { at: string; ask: Ask; late?: boolean }
+export type Place = { at: string; ask: Ask; late?: boolean; closed?: boolean }
+
+const ASK_FIRST = 'legan.askFirst.'
+
+function askFirst(storage: DraftStorage, at: string, on: boolean): void {
+  try {
+    if (on) storage.setItem(ASK_FIRST + at, '1')
+    else storage.removeItem(ASK_FIRST + at)
+  } catch {}
+}
 
 export function handover(others: readonly Place[], app = ''): Handover {
   const left = new Map<string, string[]>()
@@ -355,10 +364,12 @@ export function handover(others: readonly Place[], app = ''): Handover {
       takenAt = at => takenNotes(options.storage, options.account, at)
       const failed = () => console.warn('takeover.failed')
       const settling: Promise<void>[] = []
-      for (const { at, ask, late = false } of others) {
-        if (late ? !options.running?.() : options.only === 'late') continue
+      for (const { at, ask, late = false, closed = false } of others) {
+        const isFirst = closed && options.storage.getItem(ASK_FIRST + at) !== null
+        if (late ? !options.running?.() && !isFirst : options.only === 'late') continue
         await takeOver({ ...options, app, at, ask }).then(taken => {
           left.set(at, taken.left)
+          if (closed) askFirst(options.storage, at, taken.left.length > 0)
           for (const place of taken.busy) busy.add(place)
           settling.push(taken.settle().catch(failed))
         }, failed)

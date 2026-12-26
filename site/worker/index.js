@@ -430,7 +430,7 @@ async function shell(request, env, url, at) {
   const [, first, ...rest] = url.pathname.split('/')
   const path = isWorkspace(first) ? '/' + rest.join('/') : '/'
   const headers = { ...(at.textAt ? appHeadersFraming(at.app ? [...at.others, ...notOpenYet(env)].join(' ') : at.textAt) : APP_HEADERS), 'cache-control': 'no-store' }
-  const tags = [at.textAt && `<meta name="legan-other-address" content="${at.textAt}">`, at.places && placesTag(at.places)]
+  const tags = [at.textAt && `<meta name="legan-other-address" content="${at.textAt}">`, at.lateAt && `<meta name="legan-late-address" content="${at.lateAt}">`, at.places && placesTag(at.places)]
   return withPreloads(page, headers, path, tags.filter(Boolean).map(tag => tag + '\n').join(''))
 }
 

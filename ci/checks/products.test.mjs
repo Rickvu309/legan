@@ -10,8 +10,14 @@ import { check } from './products.mjs'
 const REPO = resolve(import.meta.dirname, '../..')
 const KEPT = 'site/src/kept.js'
 const kept = readFileSync(join(REPO, KEPT), 'utf8')
-const list = () => readList(REPO)
+const published = () => readList(REPO)
+const list = () => {
+  const now = published()
+  for (const one of now.products) if (['router', 'bot'].includes(one.key)) Object.assign(one, { open: false, ready: true })
+  return now
+}
 const product = (from, key) => from.products.find(one => one.key === key)
+const opened = { open: true, ready: undefined, icon: 'project' }
 
 function setup(t) {
   const root = mkdtempSync(join(tmpdir(), 'legan-products-'))
@@ -55,7 +61,7 @@ test('a public page may link to an open address, and to a closed one only after 
   write('docs-site/content/docs/bot.mdx', 'Open [Bot](https://bot.legan.app).')
   assert.deepEqual(problems(), ['docs-site/content/docs/bot.mdx names bot.legan.app, which is not open.', 'site/src/index.html names router.legan.app, which is not open.'])
   const now = list()
-  for (const key of ['router', 'bot']) Object.assign(product(now, key), { open: true, icon: 'project' })
+  for (const key of ['router', 'bot']) Object.assign(product(now, key), opened)
   publish(now)
   assert.deepEqual(problems(), [])
 })
@@ -87,7 +93,9 @@ test('a list that is not whole says what is wrong', () => {
   assert.match(wrong(now => (product(now, 'task').nextAddress = 'https://office.example.com')), /not an address like/)
   assert.match(wrong(now => (product(now, 'task').nextAddress = '')), /not an address like/)
   assert.match(wrong(now => (product(now, 'factory').nextAddress = 'https://plant.legan.app')), /only the main product/)
-  assert.match(wrong(now => (product(now, 'bot').open = true)), /needs its icon/)
+  assert.match(wrong(now => Object.assign(product(now, 'bot'), { open: true, ready: undefined, icon: undefined })), /needs its icon/)
+  for (const change of [{ ready: false }, { ready: 'yes' }, { ready: true, open: true, icon: 'project' }]) assert.match(wrong(now => Object.assign(product(now, 'bot'), change)), /bot: ready is written/)
+  assert.match(wrong(now => Object.assign(product(now, 'bot'), { open: false, ready: true, oldAddresses: ['https://chat.legan.app'] })), /bot: .*no old addresses yet/)
   for (const { key } of list().products) assert.match(wrong(now => delete product(now, key).drafts), new RegExp(`${key}: .*unsent text`))
   for (const drafts of ['bot', '*', null, {}]) assert.match(wrong(now => (product(now, 'bot').drafts = drafts)), /bot: drafts does not say/)
   assert.match(wrong(now => (product(now, 'task').drafts = ['work'])), /task: .*takes the unsent text too/)
@@ -101,7 +109,7 @@ test('whose unsent text is whose comes from the list, and one place left behind 
   const now = list()
   product(now, 'router').drafts = ['router', 'router-rule']
   for (const [file, render] of Object.entries(PARTS)) assert.equal(render(now, kept), kept, `${file}: until it opens, its text is the main app’s`)
-  Object.assign(product(now, 'router'), { open: true, icon: 'project' })
+  Object.assign(product(now, 'router'), opened)
   write(LIST, JSON.stringify(now))
   assert.deepEqual(problems().filter(problem => /remote|kept/.test(problem)), ['app/src/lib/remote/owners.ts', KEPT].map(file => `${file} is not what ${LIST} says.`))
   publish(now)
@@ -176,7 +184,7 @@ test('a step names a product once its address is open, and Legan until then; an 
   now.steps = [{ who: '{router}', text: 'picks a computer for {task}.' }]
   const taskName = product(now, 'task').name
   assert.deepEqual(stepsIn(now), [{ who: 'Legan', text: `picks a computer for ${taskName}.` }])
-  Object.assign(product(now, 'router'), { open: true, icon: 'project' })
+  Object.assign(product(now, 'router'), opened)
   assert.deepEqual(stepsIn(now), [{ who: 'Router', text: `picks a computer for ${taskName}.` }])
   now.steps = [{ who: '{offcie}', text: 'holds the work.' }]
   assert.deepEqual(problemsIn(now), ['a step names {offcie}, which is not the key of a product'])

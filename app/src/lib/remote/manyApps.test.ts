@@ -15,23 +15,26 @@ const KEY = 'legan.drafts.acct_1'
 const FACTORY_WORDS: [string, string[]] = ['factory', ['factory', 'factory-chat', 'attempt']]
 
 type Apps = Record<string, string>
+type List = { apps: Apps; old: string[]; ready?: string[] }
 const TWO: Apps = { task: TASK, factory: FACTORY }
 const FOUR: Apps = { ...TWO, router: ROUTER, bot: BOT }
-const LISTS: Record<string, { apps: Apps; old: string[] }> = {
+const LISTS: Record<string, List> = {
   'as today': { apps: TWO, old: [] },
   'office. is on': { apps: { ...TWO, task: OFFICE }, old: [TASK] },
   'office. is taken back': { apps: TWO, old: [OFFICE] },
   'a third app is open': { apps: { ...TWO, router: ROUTER }, old: [] },
   'four apps are open': { apps: FOUR, old: [] },
   'four apps and office. are open': { apps: { ...FOUR, task: OFFICE }, old: [TASK] },
+  'two addresses are ready': { apps: { ...TWO, task: OFFICE }, old: [TASK], ready: [ROUTER, BOT] },
+  'a third app is open and one is ready': { apps: { ...TWO, router: ROUTER }, old: [], ready: [BOT] },
 }
 
-function tagsAt(here: string, { apps, old }: { apps: Apps; old: string[] }): Record<string, string> {
+function tagsAt(here: string, { apps, old, ready = [] }: List): Record<string, string> {
   const texts = [SITE, apps['task']!, ...old].filter(origin => origin !== here)
-  return { 'legan-places': Object.entries(apps).map(([key, origin]) => `${key}=${origin}`).join(' '), 'legan-other-address': texts.join(' ') }
+  return { 'legan-places': Object.entries(apps).map(([key, origin]) => `${key}=${origin}`).join(' '), 'legan-other-address': texts.join(' '), 'legan-late-address': ready.join(' ') }
 }
 
-async function open(browser: Browser, origin: string, list = { apps: FOUR, old: [] as string[] }): Promise<Page> {
+async function open(browser: Browser, origin: string, list: List = { apps: FOUR, old: [] }): Promise<Page> {
   browser.tags = tagsAt(origin, list)
   const page = await browser.open(origin)
   await browser.clock.run(4000)
@@ -44,7 +47,7 @@ const deviceOf = (box: Map<string, string>): DraftStorage => ({ length: box.size
 const textsAt = (browser: Browser, origin: string) => readDrafts(deviceOf(browser.at(origin).storage), 'acct_1').composerDrafts
 const named = (page: Page) => page.leaving?.left.map(({ id, where }) => `${id} ${where ?? 'here'}`).sort()
 const keyAt = (origin: string) => `session:${new URL(origin).host.split('.')[0]}`
-const everywhere = ({ apps, old }: { apps: Apps; old: string[] }) => [SITE, ...Object.values(apps), ...old]
+const everywhere = ({ apps, old, ready = [] }: List) => [SITE, ...Object.values(apps), ...old, ...ready]
 
 for (const [name, list] of Object.entries(LISTS)) for (const [app, here] of Object.entries(list.apps)) {
   test(`${name}: a logout at ${app} takes every open tab along, and names, keeps or deletes the text of every address`, async () => {
@@ -170,6 +173,58 @@ test('sleeping tabs at every address hold a logout for about a second, however m
     return browser.clock.now - from
   }
   assert.ok(await took(FOUR) - await took(TWO) < 200)
+})
+
+const READY: List = { apps: { ...TWO, task: OFFICE }, old: [TASK], ready: [ROUTER, BOT] }
+const ROUTER_OPEN: List = { apps: { ...READY.apps, router: ROUTER }, old: [TASK], ready: [BOT] }
+
+test('an address that was open and leads to Office again: what was typed there comes to Office after its start, joins what is there, and stays there when the address opens again', async () => {
+  const browser = new Browser()
+  const router = await open(browser, ROUTER, ROUTER_OPEN)
+  put(browser, ROUTER, { work: 'From Router', 'comment:ENG-1': 'A comment' })
+  router.close()
+  put(browser, OFFICE, { 'comment:ENG-2': 'In Office' })
+  const office = await open(browser, OFFICE, READY)
+  await browser.clock.run(4000)
+  assert.deepEqual(textsAt(browser, OFFICE), { 'comment:ENG-2': 'In Office', work: 'From Router', 'comment:ENG-1': 'A comment' })
+  assert.deepEqual(textsAt(browser, ROUTER) ?? {}, {})
+  office.close()
+  await open(browser, ROUTER, ROUTER_OPEN)
+  await open(browser, OFFICE, ROUTER_OPEN)
+  assert.equal([ROUTER, OFFICE].filter(origin => textsAt(browser, origin)?.['work'] === 'From Router').length, 1)
+})
+
+test('a half-written issue at an address that closed again comes along at the next start, before the page runs, and the start after that asks nobody first', async () => {
+  const browser = new Browser()
+  const router = await open(browser, ROUTER, ROUTER_OPEN)
+  const half = { team: 'eng', title: 'Half an issue', description: '', links: [], subs: [] }
+  browser.at(ROUTER).storage.set(KEY, JSON.stringify({ issueDrafts: { eng: half } }))
+  router.close()
+  const issues = () => readDrafts(deviceOf(browser.at(OFFICE).storage), 'acct_1').issueDrafts ?? {}
+  const marks = () => [...browser.at(OFFICE).storage.keys()].filter(key => key.startsWith('legan.askFirst.'))
+  ;(await open(browser, OFFICE, READY)).close()
+  assert.deepEqual([issues(), marks().length], [{}, 1])
+  ;(await open(browser, OFFICE, READY)).close()
+  assert.deepEqual([issues(), marks()], [{ eng: half }, []])
+})
+
+test('a ready address that does not answer yet holds neither the start of Office nor its logout', async () => {
+  const startsAfter = async (blocked: string | false) => {
+    const browser = new Browser()
+    browser.tags = tagsAt(OFFICE, READY)
+    browser.blocked = blocked
+    const page = await browser.open(OFFICE)
+    const from = browser.clock.now
+    await browser.clock.run(8000, () => page.started)
+    const started = browser.clock.now - from
+    await browser.clock.run(4000)
+    void page.logOut()
+    await browser.clock.run(10_000, () => page.closed)
+    return { started, closed: page.closed }
+  }
+  const [free, blocked] = [await startsAfter(false), await startsAfter(ROUTER)]
+  assert.deepEqual([free.closed, blocked.closed], [true, true])
+  assert.equal(blocked.started, free.started)
 })
 
 type Kept = Parameters<Browser['answerKept']>[0]

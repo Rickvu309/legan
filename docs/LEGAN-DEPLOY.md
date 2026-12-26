@@ -9,7 +9,7 @@ Use `node ci/ops.mjs status`, `deploy`, `move`, `restart`, `rollback`, `backup`,
 | Railway project | `legan`, id `47929477-d4e1-42a9-98ef-73442ccab8e7`, environment `production` (Hobby plan: no automatic Railway backups; a timer runs `node ci/ops.mjs backup`, see section 4) |
 | Services | `api` (`server/Dockerfile`, volume `api-files` at `/data`), `postgres` (Postgres 18, private network) |
 | Backend origin | `https://api-production-cd61333c.up.railway.app` (`asia-southeast1`), configured in `site/wrangler.jsonc` |
-| Cloudflare Worker | `legan-web` on `legan.app`, `www.legan.app` (sends people to `legan.app`), `office.legan.app`, `task.legan.app` (Office's old address, see Lead task.legan.app to office.legan.app) and `factory.legan.app`: one Worker, one backend, one database (see Move to task.legan.app); Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
+| Cloudflare Worker | `legan-web` on `legan.app`, `www.legan.app` (sends people to `legan.app`), `office.legan.app`, `task.legan.app` (Office's old address, see Lead task.legan.app to office.legan.app), `factory.legan.app`, `router.legan.app` and `bot.legan.app` (see Open the address of a product): one Worker, one backend, one database (see Move to task.legan.app); Email Routing catch-all on `in.legan.app` forwards to Worker (`wrangler.jsonc` intentionally omits `addresses`) |
 | Docs Worker | `legan-docs` on `docs.legan.app` (custom domain), static assets from `docs-site/dist`, configured in `docs-site/wrangler.jsonc` |
 | Lab Worker | `legan-lab` on `lab.legan.app` (custom domain), static assets from `site/dist-lab` and no Worker code, configured in `site/lab.wrangler.jsonc` |
 | Design Worker | `legan-storybook` on `design.legan.app` (custom domain), static assets from `app/storybook-static` and no Worker code, configured in `app/wrangler.jsonc` |
@@ -196,6 +196,25 @@ When the pages say nobody is sent to `office.legan.app`, `rollback` also asks Cl
 Nothing refuses a rollback in Railway's own page, or `NEXT_ADDRESS` written by hand. Use only `node ci/ops.mjs rollback` and `node ci/ops.mjs move next`. What it does and how to get out is in the list above.
 
 `task.legan.app` stays a domain of the Worker after the switch. Unsent text, sign-ins and old links are there.
+
+### Open the address of a product
+
+A product that isn't the main app gets its own address in two releases, so that the server and the Worker know it before anyone is sent there. The product list says which one it is:
+
+| | The address | Its pages, such as `/router` |
+| --- | --- | --- |
+| `"open": false` | No domain | In Office |
+| `"open": false, "ready": true` | Every page goes to the same page of Office | In Office |
+| `"open": true` | The product | At its address |
+
+A ready address answers `/api`, `/kept`, `/app/unsent`, `/version.json`, the install scripts and `/runner` itself. No page links to it. Office and the Factory ask it for unsent text one second after they start. That is one more request to the Worker for each ready address and page load.
+
+1. Release the list with `"ready": true` and the domain in `site/wrangler.jsonc`: `node ci/ops.mjs deploy --dry-run`, then without `--dry-run`. The first deploy creates the domain and its certificate. It waits for the address like for the others, at most 10 minutes, then prints a note and goes on. So a green deploy doesn't prove that the address is up: step 2 does.
+2. Check with `node ci/ops.mjs status`. The line `Router, ready` must say that `router.legan.app` goes to `office.legan.app`, saves and never redirects `/api`. A computer that asked for the address too early can remember "not found" for 30 minutes.
+3. Release the change that says `"open": true`: again first with `--dry-run`. It can follow as soon as step 2 is right. `deploy` refuses while the address doesn't lead to Office yet or, when the site goes first, while the live server doesn't know it. A tab that was open before reads the addresses again when a person logs out there, so it reaches the new one too.
+4. Check with `node ci/ops.mjs status`: `router.legan.app` opens.
+
+To go back: `node ci/ops.mjs rollback --to <the commit of step 1 or a later one before step 3> --dry-run`, then without `--dry-run`. The address leads to Office again. Messages and comments typed there come to Office a second after it starts, a half-written issue or document at the start after that. Until then they are at `/app/unsent` of that address, and logging out names them. A rollback past step 1 is refused while the product is open and names the commit to go to first. After that it needs `--lose-new-address`, because people may still have unsent text there. After a rollback of only the backend past step 1, nobody can sign in at `/app/unsent` of that address, but Office still brings the text over.
 
 ## Deploy the docs
 

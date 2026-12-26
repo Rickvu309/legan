@@ -65,6 +65,7 @@ export const PRODUCTS = [
     "setting": "HUB",
     "address": "https://router.legan.app",
     "open": false,
+    "ready": true,
     "pages": [
       "router"
     ],
@@ -94,6 +95,7 @@ export const PRODUCTS = [
     "setting": "BOT_THREAD",
     "address": "https://bot.legan.app",
     "open": false,
+    "ready": true,
     "pages": [
       "bot"
     ],

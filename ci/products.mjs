@@ -54,6 +54,8 @@ export function problemsIn({ site, onForEveryone, products, steps }) {
     for (const address of addressesOf(product)) if (!isUnderSite(address)) say(`${address} is not an address like https://office.${host}`)
     if (product.nextAddress !== undefined && product.pages !== REST) say('has a next address, and only the main product can change its address')
     if (typeof product.open !== 'boolean') say('open is not true or false')
+    if (product.ready !== undefined && (product.ready !== true || product.open)) say('ready is written "ready": true, and only while the product is not open')
+    if (product.ready && product.oldAddresses.length) say('is ready and not open, so it has no old addresses yet')
     if (product.open && !product.icon) say('is open, so the choose page needs its icon')
     if (product.home !== '' && !/^\/[a-z][a-z/-]*$/.test(product.home)) say(`its home is not a path inside a workspace: ${product.home}`)
     if (product.pages === REST ? product.drafts !== REST : !Array.isArray(product.drafts)) say(product.pages === REST ? `takes every page no other product names, so it takes the unsent text too, written "drafts": "${REST}"` : 'drafts does not say which first words of a draft key are its own. Write [] when it keeps no unsent text')
