@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AppState } from '../../lib/store.ts'
+import type { AppState } from '../lib/store.ts'
 import { unsentName } from './unsentNames.ts'
 
 const state = {
@@ -23,19 +23,34 @@ test('a Factory record that is not in the store any more is still named', () => 
   assert.deepEqual([named('factory:comment:blueprint:b-9'), named('factory:edit:blueprints:b-9')], ['A comment on a Factory record', 'An edit to a Factory record'])
 })
 
+test('a test result that could not be sent is still called a test result', () => {
+  assert.equal(named('factory:result-unsent:run:case:tsr_1'), 'A test result')
+})
+
 test('records, messages and tabs keep their names, and the rest has none', () => {
   assert.deepEqual([named('d', 'documents'), named('ENG-1', 'issues'), named('p', 'projects'), named('s', 'messages'), named('s', 'stops'), named('other', 'tabs'), named('x', 'other-address')],
     ['“Lease”', 'ENG-1 Order cups', '“Untitled”', 'A message to Legan', 'A stop for a run', 'Changes in another tab', null])
 })
 
 test('what lies in the other app says where, and a record nobody knows any more is left out', () => {
-  const where = (id: string, app: 'factory' | 'task', collection = 'unsent') => unsentName({ collection, id, stuck: true, app }, state)
+  const where = (id: string, app: string, collection = 'unsent') => unsentName({ collection, id, stuck: true, app, where: { factory: 'the Factory', task: 'Office' }[app] ?? app }, state)
   assert.deepEqual([where('factory:comment:requirement:r-1', 'factory'), where('factory:edit:blueprints:b-9', 'factory'), where('work', 'task'), where('comment:ENG-1', 'task'), where('d', 'task', 'documents'), where('eng', 'task', 'started'), where('x', 'task', 'other-address')],
     ['A comment on REQ-1 in the Factory', 'An edit in the Factory', 'A message to Legan in Office', 'A comment on ENG-1 in Office', '“Lease” in Office', 'A new item in Office', null])
 })
 
 test('a key both apps use is named by the app it was typed in', () => {
-  const inFactory = (id: string, collection = 'unsent') => unsentName({ collection, id, stuck: true, app: 'factory' }, state)
+  const inFactory = (id: string, collection = 'unsent') => unsentName({ collection, id, stuck: true, app: 'factory', where: 'the Factory' }, state)
   assert.deepEqual([inFactory('session:s-1'), inFactory('s-1', 'messages'), inFactory('work'), inFactory('comment:ENG-1'), inFactory('reply:c-1'), inFactory('s-1', 'stops'), inFactory('d', 'documents'), inFactory('ENG-1', 'issues')],
     ['A message to Legan in the Factory', 'A message to Legan in the Factory', 'A message to Legan in the Factory', 'A comment on ENG-1 in the Factory', 'A reply to a comment in the Factory', 'A stop for a run in the Factory', '“Lease” in the Factory', 'ENG-1 Order cups in the Factory'])
+})
+
+test('another product is named as the list names it, and text of a kind nobody knows is still a line', () => {
+  const inBot = (id: string) => unsentName({ collection: 'unsent', id, stuck: true, app: 'bot', where: 'Bot' }, state)
+  assert.deepEqual([inBot('bot'), inBot('bot:m-1'), inBot('someday:m-1')], ['A message to Legan in Bot', 'A message to Legan in Bot', 'Unsent text in Bot'])
+})
+
+test('where nothing is known about the workspace, a document and a project still have a line of their own', () => {
+  const nothing = { documents: [], issues: [], projects: [] }
+  const there = (id: string, collection: string) => unsentName({ collection, id, stuck: true, app: 'task', where: 'Office' }, nothing)
+  assert.deepEqual([there('d', 'documents'), there('p', 'projects'), there('ENG-1', 'issues')], ['A document in Office', 'A project in Office', 'ENG-1 in Office'])
 })

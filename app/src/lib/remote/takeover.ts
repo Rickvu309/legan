@@ -251,12 +251,12 @@ export async function takeOver({ account, app = '', at = '', storage, ask, runni
 export type Handover = {
   left(except?: readonly string[]): { collection: string; id: string; stuck: boolean }[]
   took(at: string, place: string, text: string): Promise<boolean>
-  bring(options: Pick<TakeoverOptions, 'account' | 'storage' | 'running' | 'pause' | 'locks'>): Promise<{ settled: Promise<unknown> }>
+  bring(options: Pick<TakeoverOptions, 'account' | 'storage' | 'running' | 'pause' | 'locks'> & { only?: 'late' }): Promise<{ settled: Promise<unknown> }>
   freed(state: { composerDrafts?: Data; issueDrafts?: Data }): boolean
   forget(account: string, storage: DraftStorage | null): Promise<void>
 }
 
-export type Place = { at: string; ask: Ask }
+export type Place = { at: string; ask: Ask; late?: boolean }
 
 export function handover(others: readonly Place[], app = ''): Handover {
   const left = new Map<string, string[]>()
@@ -272,7 +272,8 @@ export function handover(others: readonly Place[], app = ''): Handover {
       takenAt = at => takenNotes(options.storage, options.account, at)
       const failed = () => console.warn('takeover.failed')
       const settling: Promise<void>[] = []
-      for (const { at, ask } of others) {
+      for (const { at, ask, late = false } of others) {
+        if (late ? !options.running?.() : options.only === 'late') continue
         await takeOver({ ...options, app, at, ask }).then(taken => {
           left.set(at, taken.left)
           for (const place of taken.busy) busy.add(place)

@@ -1,8 +1,7 @@
-import { productOf } from '../../lib/places/places.ts'
-import type { AppState } from '../../lib/store.ts'
+import type { AppState } from '../lib/store.ts'
 
 type Unsaved = NonNullable<AppState['leaving']>['left'][number]
-type Known = Pick<AppState, 'documents' | 'issues' | 'projects'> & Partial<Record<(typeof FACTORY)[number], readonly { id: string; key: string }[]>>
+export type Known = Pick<AppState, 'documents' | 'issues' | 'projects'> & Partial<Record<(typeof FACTORY)[number], readonly { id: string; key: string }[]>>
 
 const FACTORY = ['requirements', 'blueprints', 'workOrders', 'testCases', 'testRuns', 'feedback', 'feedbackThemes'] as const
 
@@ -16,7 +15,7 @@ function draftName(id: string, state: Known): string {
   if (first === 'comment') return part === 'tool' ? `Inputs for a tool on ${kind}` : `A comment on ${kind}`
   if (first === 'reply') return 'A reply to a comment'
   if (first === 'attempt') return 'An answer to Legan'
-  if (first !== 'factory') return ['work', 'bot', 'session', 'factory-chat'].includes(first) ? 'A message to Legan' : 'A review'
+  if (first !== 'factory') return ['work', 'bot', 'session', 'factory-chat'].includes(first) ? 'A message to Legan' : id.includes(':') ? 'Unsent text' : 'A review'
   if (kind === 'comment') return `A comment on ${keyIn(state, record)}`
   if (kind === 'reply') return 'A reply to a comment'
   if (kind === 'edit') return `An edit to ${keyIn(state, record)}`
@@ -24,18 +23,22 @@ function draftName(id: string, state: Known): string {
   return kind === 'review' ? 'A review' : 'A message to Legan'
 }
 
-const WHERE = { factory: ' in the Factory', task: ` in ${productOf('/workspace')!.name}` }
-
 export function unsentName(item: Unsaved, state: Known): string | null {
   const name = nameOf(item, state)
-  if (!name || !item.app) return name
-  return name.replace(/ (?:on|to) a Factory record$/, '') + WHERE[item.app]
+  if (!name || !item.where) return name
+  return name.replace(/ (?:on|to) a Factory record$/, '') + ` in ${item.where}`
 }
 
 function nameOf({ collection, id }: Unsaved, state: Known): string | null {
-  if (collection === 'documents') return quoted(state.documents.find(d => d.id === id)?.title)
+  if (collection === 'documents') {
+    const document = state.documents.find(d => d.id === id)
+    return document ? quoted(document.title) : 'A document'
+  }
   if (collection === 'issues') return `${id} ${state.issues.find(i => i.id === id)?.title ?? ''}`.trim()
-  if (collection === 'projects') return quoted(state.projects.find(p => p.id === id)?.name)
+  if (collection === 'projects') {
+    const project = state.projects.find(p => p.id === id)
+    return project ? quoted(project.name) : 'A project'
+  }
   if (collection === 'messages') return 'A message to Legan'
   if (collection === 'unsent') return draftName(id, state)
   if (collection === 'stops') return 'A stop for a run'

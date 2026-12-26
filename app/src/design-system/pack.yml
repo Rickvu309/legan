@@ -4,6 +4,7 @@ layer: design
 public:
   runtime: [index.ts]
   signin: [signin.ts]
+  dialog: [dialog.ts]
   commands: [commandMenu.ts]
   boot: [frameSizes.ts]
   docs: [docs/Composition.tsx, docs/Guide.tsx, docs/Specimens.tsx]
