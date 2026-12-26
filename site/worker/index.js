@@ -9,6 +9,14 @@ const CANONICAL_HOST = 'legan.app'
 const SESSION_COOKIE = '__Host-legan_session'
 const SIGNED_OUT_COOKIE = '__Host-legan_signed_out'
 const FAMILY_COOKIE = '__Secure-legan_family'
+const LEAVING_COOKIE = '__Secure-legan_leaving_'
+const LEAVING_SECONDS = 60
+const MARK = /^[\w-]{16,64}$/
+const ACCOUNT = /^[\w-]{1,64}$/
+const TIME = /^\d{1,15}$/
+const CLOCKS_APART_MS = 5000
+const SIGN_OUT = '/api/auth/sign-out'
+const ANOTHER_ACCOUNT = 409
 const LOOKUP_TIMEOUT_MS = 1500
 const APP_ASSETS = '/assets/app/'
 const RESERVED = new Set(rules.reserved)
@@ -56,6 +64,7 @@ export default {
 
 function neverRedirected(request, env, url) {
   if (url.pathname.startsWith(HANDOVER)) return handover(request, env, url)
+  if (url.pathname === SIGN_OUT && request.method === 'POST') return pageSignOut(request, env, url)
   if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return proxy(request, env, url)
   if (url.pathname.startsWith(APP_ASSETS)) return appAsset(env, url)
   if (url.pathname === VERSION) return version(env, url)
@@ -188,28 +197,67 @@ function askedByOurPage(request, ours) {
 async function logout(request, env, url, at) {
   const [ours, next] = at.hub ? [[url.origin, ...at.others], at.hub] : [[url.origin, at.other], at.other]
   if (request.method === 'HEAD' || !askedByOurPage(request, ours)) return redirect(at.end, '/login?here#')
-  const signedOut = await endSession(request, env, url)
-  if (!signedOut) return loginPage(env, url, 'still-in')
-  const answer = at.linked && next !== url.origin && !url.searchParams.has('last') ? redirect(next, '/logout?last') : redirect(at.end, '/login?here#')
-  for (const line of signedOut) answer.headers.append('set-cookie', line)
-  answer.headers.append('set-cookie', `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`)
+  const by = url.searchParams.get('by') ?? ''
+  const leaving = leavingOf(request, by)
+  const lines = await endSession(request, env, url, leaving)
+  if (!lines) return loginPage(env, url, 'still-in')
+  const goesOn = at.linked && next !== url.origin && !url.searchParams.has('last')
+  const answer = goesOn ? redirect(next, '/logout?last' + (leaving ? '&by=' + by : '')) : redirect(at.end, '/login?here#')
+  if (leaving && !goesOn) lines.push(leavingCookie(at, env, by, '', 0))
+  for (const line of lines) answer.headers.append('set-cookie', line)
   return answer
 }
 
-async function endSession(request, env, url) {
+async function endSession(request, env, url, leaving) {
+  const account = leaving?.account
   let status = 0
   try {
-    const target = new URL('/api/auth/sign-out', (env.BACKEND_ORIGIN || '').trim())
-    const headers = backendHeaders({ 'content-type': 'application/json', origin: url.origin, cookie: request.headers.get('cookie') ?? '' }, request, env, url)
+    const target = new URL(SIGN_OUT, (env.BACKEND_ORIGIN || '').trim())
+    const named = account ? { 'x-legan-account': account } : {}
+    const headers = backendHeaders({ 'content-type': 'application/json', origin: url.origin, cookie: request.headers.get('cookie') ?? '', ...named }, request, env, url)
     const res = await fetch(target, { method: 'POST', headers, body: '{}', redirect: 'manual', signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS) })
     if (res.status === 204) {
+      const cleared = `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`
       const given = name => res.headers.getSetCookie().find(line => line.startsWith(name + '='))
-      return [given(FAMILY_COOKIE), given(SIGNED_OUT_COOKIE) ?? `${SIGNED_OUT_COOKIE}=${Date.now()}; Max-Age=34560000; Path=/; HttpOnly; Secure; SameSite=Lax`].filter(Boolean)
+      if (leaving) return [given(SIGNED_OUT_COOKIE) && remembersLess(request, leaving.time) && signedOutLine(leaving.time), cleared].filter(Boolean)
+      return [given(FAMILY_COOKIE), given(SIGNED_OUT_COOKIE) ?? signedOutLine(Date.now()), cleared].filter(Boolean)
     }
     status = res.status
+    if (account && status === ANOTHER_ACCOUNT && (await res.json()).error?.code === 'another_account') return []
   } catch {}
   if (hasSession(request)) console.warn(JSON.stringify({ event: 'logout.session_not_ended', status }))
   return null
+}
+
+const signedOutLine = time => `${SIGNED_OUT_COOKIE}=${time}; Max-Age=34560000; Path=/; HttpOnly; Secure; SameSite=Lax`
+
+const pastTime = value => (TIME.test(value) && Number(value) <= Date.now() + CLOCKS_APART_MS ? Number(value) : null)
+
+const cookieOf = (request, name) => (request.headers.get('cookie') || '').split(';').map(part => part.trim()).find(part => part.startsWith(name + '='))?.slice(name.length + 1)
+
+function remembersLess(request, time) {
+  return time !== null && (pastTime(cookieOf(request, SIGNED_OUT_COOKIE)) ?? -1) < time
+}
+
+function leavingCookie(at, env, mark, value, seconds) {
+  const domain = at.linked ? ` Domain=${new URL(env.SITE_ORIGIN).hostname};` : ''
+  return `${LEAVING_COOKIE}${mark}=${value}; Max-Age=${seconds};${domain} Path=/logout; HttpOnly; Secure; SameSite=Lax`
+}
+
+function leavingOf(request, mark) {
+  if (!MARK.test(mark)) return null
+  const [account, time] = cookieOf(request, LEAVING_COOKIE + mark)?.split('.') ?? []
+  return ACCOUNT.test(account ?? '') ? { account, time: pastTime(time) } : null
+}
+
+async function pageSignOut(request, env, url) {
+  const answer = await proxy(request, env, url)
+  const [account, mark] = ['x-legan-account', 'x-legan-leaving'].map(name => request.headers.get(name) ?? '')
+  if (answer.status !== 204 || !ACCOUNT.test(account) || !MARK.test(mark)) return answer
+  const headers = new Headers(answer.headers)
+  const time = pastTime(headers.getSetCookie().find(line => line.startsWith(SIGNED_OUT_COOKIE + '='))?.slice(SIGNED_OUT_COOKIE.length + 1).split(';')[0])
+  headers.append('set-cookie', leavingCookie(addressOf(url, env), env, mark, time === null ? account : `${account}.${time}`, LEAVING_SECONDS))
+  return new Response(null, { status: 204, headers })
 }
 
 async function kept(request, env, url, at) {

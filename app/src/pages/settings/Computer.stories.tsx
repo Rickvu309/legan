@@ -7,6 +7,7 @@ import { ApiError, api } from '../../lib/remote/index.ts'
 import { getState, update } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { OverlayHost, SettingsPage } from '../../design-system/index.ts'
+import { expectedErrors } from '../../design-system/testing/errors.ts'
 import { ComputersPlace } from './computerFacts.ts'
 import { ComputerSettings } from './computers.tsx'
 import { ComputerPage } from './oneComputer.tsx'
@@ -573,11 +574,6 @@ export const WhatLeganMayDoOnAPhone: Story = { ...inFrame('pages--what-legan-may
 
 export const WhatLeganMayDoWithoutFactory: Story = { ...mayDo(false, `Work you start in the app reaches only its own folder, and the web. ${CODEX_REACH}`), name: 'What Legan may do, the software factory is off' }
 
-const expectedErrors = () => {
-  const before = console.error
-  console.error = () => {}
-  return () => { console.error = before }
-}
 const unreadable = { repos: { length: Symbol('broken') } as never }
 export const ComputersOneUnreadable: Story = {
   ...page(HOME, { setup: () => update({ computers: [{ ...STUDIO, ...unreadable }, { ...LINUX, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null, problem: 'constructor' }] }] }), beforeEach: expectedErrors }),

@@ -1,0 +1,60 @@
+import { useState, type ReactNode } from 'react'
+import { Collapse, Sidebar, SidebarItem, SidebarSection, Text } from '../../design-system/index.ts'
+import { productOf } from '../../lib/places/places.ts'
+import { useRoute } from '../../lib/router.ts'
+import { AccountBar } from '../../shell/AccountBar.tsx'
+import { actions } from '../../shell/actions.ts'
+import { SIDEBARS } from '../../shell/home.ts'
+import { hubView } from './hubFacts.ts'
+import { State } from './hubParts.tsx'
+import { useMyComputers, useMyHubs } from './mine.ts'
+import { MODELS, ROUTER, computerPath, hubPath } from './moved.ts'
+import './sidebar.css'
+
+const TASK = '/workspace'
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  const [open, setOpen] = useState(true)
+  return (
+    <>
+      <SidebarSection open={open} onToggle={() => setOpen(!open)}>{title}</SidebarSection>
+      <Collapse open={open}>{children}</Collapse>
+    </>
+  )
+}
+
+export function RouterSidebar() {
+  const { path } = useRoute()
+  const computers = useMyComputers()
+  const hubs = useMyHubs()
+  const { ComputerState } = actions
+  const link = (to: string, icon: string, name: string, state?: ReactNode) => (
+    <SidebarItem key={to} to={to} icon={icon} current={path === to} end={state && <>{' '}{state}</>}>{name}</SidebarItem>
+  )
+  return (
+    <Sidebar {...SIDEBARS.router} label="Router" navigation toggle className="router-side">
+      <div className="side-head"><Text className="side-title" tone="inherit" truncate>Router</Text></div>
+      <SidebarItem className="router-search" icon="railSearch" keys="Mod K" onClick={() => actions.commandMenu?.()}>Search</SidebarItem>
+      <nav className="router-rows scroll-fade" aria-label="Router">
+        {link(ROUTER, 'railHome', 'Home')}
+        <Group title="My computers">
+          {computers.map(computer => link(computerPath(computer.id), 'computer', String(computer.name), ComputerState && <ComputerState computer={computer} />))}
+          <SidebarItem icon="computerAdd" onClick={() => actions.addComputer?.()}>Add computer</SidebarItem>
+        </Group>
+        {hubs.length > 0 && (
+          <Group title="Hub">
+            {hubs.map(hub => {
+              const { id, name, tone, label } = hubView(hub, computers)
+              return link(hubPath(id), 'connection', `Hub on ${name}`, <State tone={tone} label={label} />)
+            })}
+          </Group>
+        )}
+        <div className="router-models">{link(MODELS, 'gear', 'Models and permissions')}</div>
+      </nav>
+      <div className="router-below">
+        <SidebarItem icon="openOut" to={TASK}>{productOf(TASK)!.name}</SidebarItem>
+        <AccountBar />
+      </div>
+    </Sidebar>
+  )
+}
