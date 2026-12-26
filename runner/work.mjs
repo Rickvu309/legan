@@ -24,6 +24,7 @@ import { ANYWHERE } from './command.mjs'
 export const HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 export const KEY = /^[a-z][a-z0-9]{0,15}-\d{1,9}$/i
 const FETCH_MS = 5 * 60 * 1000
+const READ_MS = 60 * 1000
 const COMPARE_FETCH_MS = 30_000
 const COMPARE_MS = 30_000
 const MAX_COMPARED = 20
@@ -704,7 +705,7 @@ async function withoutChange(tests, { base, head }, place, packages, context) {
 async function factsOf(files, textsOf, checks, { base, head }, place, packages, context) {
   const { repo, signal, log } = context
   const rules = rulesOf([...repo.checks.map(({ command }) => command), ...(repo.install ? [repo.install] : [])], repo.tests)
-  const read = fileReader({ cwd: place.own, env: place.env, timeout: FETCH_MS, signal, log })
+  const read = fileReader({ cwd: place.own, env: place.env, timeout: READ_MS, signal, log })
   const touched = await touchedBy(files, rules, { before: (_, file) => read(textsOf.get(file).before), after: (_, file) => read(textsOf.get(file).after) })
   if (!checks.length || checks.every(({ status }) => status === 'not_run')) return { touched }
   if (checks.some(didNotPass)) await addBefore(checks, base, place, packages, context)
