@@ -6,8 +6,7 @@ import type { FilesHandle } from '../files/index.ts'
 import type { Agent, PromptRules, PromptRulesRun, RunFile, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
 import { ACTIVITY_COLLECTION, WORKSPACE_LIMITS, type ActivityEntry, type Issue, type WorkspaceHandle } from '../workspace/index.ts'
 import { CHECKS_FILE_BYTES, readChecks } from './checks.ts'
-import { ConvertError, messageDeadline, readReport, writeReport } from './convert.ts'
-import type { TurnOptions } from './convertTurns.ts'
+import { ConvertError, messageDeadline, readReport, writeReport, type ConvertTurn } from './convert.ts'
 import { deckFromJson, deckToJson } from './deckJson.ts'
 import { deckCheckRules, newDeckRules, toolDeckRules, openDeckRules, closedDeckRules } from './deckRules.ts'
 import { BUSY, LOST, OVER_LIMIT, TIMEOUT } from './files.ts'
@@ -251,14 +250,21 @@ function firstTitle(content: VersionContent): string {
   return ''
 }
 
-export const fileText = async (content: Exclude<VersionContent, { design: unknown }>, turn?: TurnOptions): Promise<string> => ('slides' in content ? deckToJson({ slides: content.slides }) : writeReport(content.body, turn))
+export const fileText = async (content: Exclude<VersionContent, { design: unknown }>, turn: ConvertTurn): Promise<string> => ('slides' in content ? deckToJson({ slides: content.slides }) : writeReport(content.body, turn))
+
+export function notOpened(error: unknown): unknown {
+  if (!(error instanceof ConvertError)) return error
+  return error.reason === OVER_LIMIT || error.reason === TIMEOUT
+    ? new HttpError(422, 'document_over_limit', 'This document is too large for Legan to work on. Split it into two documents.')
+    : new HttpError(503, 'document_not_ready', 'Legan could not open this document. Try again.')
+}
 
 const notWritten = (error: unknown): null => {
   if (error instanceof ConvertError) return null
   throw error
 }
 
-const startTurn = (account: AccountId): TurnOptions => ({ line: 'starts', account, until: performance.now() + CONVERT_TURNS.atStartMs })
+const startTurn = (account: AccountId): ConvertTurn => ({ line: 'starts', account, until: performance.now() + CONVERT_TURNS.atStartMs })
 
 const RUN_TIME = 'run_'.length + 10
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
@@ -333,7 +339,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         content = { slides: deck.value.slides }
       } else {
         const before: DocumentBody = previous && 'body' in previous.content ? previous.content.body : []
-        const body = await readReport(text, before, AGENT, { line: 'results', until })
+        const body = await readReport(text, before, AGENT, { line: 'results', account: accountId, until })
         if (!body.ok) return body
         content = { body: body.value }
       }
@@ -586,24 +592,21 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return target?.doc ? [target.doc, ...target.others].some(doc => 'body' in doc.content) : false
   }
 
-  const textOf = async ({ content }: DocState, turn: TurnOptions): Promise<string> => {
+  const textOf = async ({ content }: DocState, turn: ConvertTurn): Promise<string> => {
     if (!('design' in content)) return fileText(content, turn)
     const slides = (await decks.outline(content.design)).map(({ title, texts, notes }) => ({ title, texts, notes }))
     return JSON.stringify({ slides }, null, 2) + '\n'
   }
 
-  const ownText = async (doc: DocState, turn: TurnOptions): Promise<string> => {
+  const ownText = async (doc: DocState, turn: ConvertTurn): Promise<string> => {
     try {
       return await textOf(doc, turn)
     } catch (error) {
-      if (!(error instanceof ConvertError)) throw error
-      throw error.reason === OVER_LIMIT || error.reason === TIMEOUT
-        ? new HttpError(422, 'document_over_limit', 'This document is too large for Legan to work on. Split it into two documents.')
-        : new HttpError(503, 'document_not_ready', 'Legan could not open this document. Try again.')
+      throw notOpened(error)
     }
   }
 
-  const references = async (accountId: AccountId, run: { runId: string; requestId: string | null }, others: readonly DocState[], turn: TurnOptions): Promise<{ given: Reference[]; inputs: RunFile[]; left: number }> => {
+  const references = async (accountId: AccountId, run: { runId: string; requestId: string | null }, others: readonly DocState[], turn: ConvertTurn): Promise<{ given: Reference[]; inputs: RunFile[]; left: number }> => {
     const taken = new Set<string>()
     const given: Reference[] = []
     const inputs: RunFile[] = []

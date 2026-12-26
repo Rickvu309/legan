@@ -2580,7 +2580,7 @@ async function whileLimited<T>(limits: Partial<typeof CONVERT_LIMITS>, work: () 
 
 const whileTaken = async <T>(work: () => Promise<T>): Promise<T> => {
   const gate = Promise.withResolvers<void>()
-  const held = Array.from({ length: CONVERT_LIMITS.concurrent }, () => inTurn(() => gate.promise))
+  const held = Array.from({ length: CONVERT_LIMITS.concurrent }, () => inTurn(() => gate.promise, { line: 'downloads', account: 'held' }))
   try {
     return await work()
   } finally {
@@ -2735,6 +2735,43 @@ test('one account fills its places in the line of downloads, another still gets 
     assert.equal((await s.download()).status, 503)
   })
   assert.deepEqual((await Promise.all(waiting)).map(({ status }) => status), Array.from({ length: 6 }, () => 200))
+})
+
+test('the texts Legan reads and writes for Factory and a chat count as places of their account', async () => {
+  const s = await oneDocument()
+  const body = [{ type: 'p' as const, id: 'b1', text: 'One' }]
+  const other = await testSignIn(s.app, s.platform, 'binh@khachhang.vn')
+  const waiting: Promise<unknown>[] = []
+  await whileTaken(async () => {
+    waiting.push(...Array.from({ length: 3 }, () => s.documents.markdown(s.browser.accountId, [body])), ...Array.from({ length: 2 }, () => s.documents.blocks(s.browser.accountId, 'One', [])))
+    await assert.rejects(s.documents.markdown(s.browser.accountId, [body]), { status: 503, code: 'document_not_ready' })
+    assert.deepEqual(await s.documents.blocks(s.browser.accountId, 'One', []), { ok: false, problems: ['Legan could not read the text just now. Try again.'] })
+    waiting.push(s.documents.markdown(other.accountId, [body]))
+  })
+  assert.equal((await Promise.all(waiting)).length, 6)
+})
+
+test('an old version of a long conversation is restored with one place in line, and a restore without a place asks to try again', async () => {
+  const s = await outsideSetup()
+  await s.newDocument(s.browser, 'doc-1', { title: 'Mine', body: BODY })
+  const given = fileOf(await s.work({ documentId: 'doc-1' }, {}))
+  for (let n = 0; n < 8; n++) {
+    s.platform.clock.advance(60_000)
+    await s.work({ sessionId: 'ses-1', documentId: 'doc-1', inputs: [{ fileId: given, path: 'reference/report.md' }] }, { 'report.md': `# Memo\n\nText ${n}.\n` })
+  }
+  await s.platform.db.query('update documents_versions set outside = null where run_id is not null')
+  const last = (await s.versions(s.browser, 'doc-1')).find(version => version.run)
+  assert.ok(last)
+  const restore = async (requestId: string) => s.call(s.browser, 'POST', `/api/documents/doc-1/versions/${last.n}/restore`, { requestId })
+  const waiting: Promise<unknown>[] = []
+  await whileTaken(async () => {
+    waiting.push(restore('restore-1').then(({ status }) => status))
+    await sleep(300)
+    waiting.push(...Array.from({ length: 4 }, () => inTurn(async () => 200, { line: 'downloads', account: s.accountId })))
+    const refused = await restore('restore-2')
+    assert.deepEqual([refused.status, ((await refused.json()) as { error: { code: string } }).error.code], [503, 'document_not_ready'])
+  })
+  assert.deepEqual(await Promise.all(waiting), [200, 200, 200, 200, 200])
 })
 
 test('a result that finds no free converter is read a little later, and becomes the document', async () => {
