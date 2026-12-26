@@ -481,30 +481,74 @@ test('a program that is gone, and one that can’t be started, leave no key fold
 })
 
 test('a start of the runner takes the files of ended runs from the sources folder, and nothing else there', UNIX, async t => {
-  const sources = mkdtempSync(join(tmpdir(), 'legan-sources-'))
-  t.after(() => rmSync(sources, { recursive: true, force: true }))
+  const dir = mkdtempSync(join(tmpdir(), 'legan-sources-'))
+  const sources = join(dir, 'sources')
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   const put = (folder, names) => { mkdirSync(join(sources, folder), { recursive: true }); for (const name of names) writeFileSync(join(sources, folder, name), name) }
   const own = ['key', 'settings.json', 'agent']
   put('run-a1B2c3', own.slice(0, 2))
   put('run-empty0', [])
   put('run-mixed0', [...own.slice(0, 2), 'notes.txt'])
-  put('run-mixed0/more', ['key'])
+  put('run-mixed1', own.slice(0, 1))
+  put('run-mixed1/more', ['key'])
   put('run-backup', ['letter.txt'])
   put('run-living', own)
+  put('run-people', own.slice(0, 1))
+  put('run-people/agent', ['name.txt'])
+  put('../other', own.slice(0, 2))
+  symlinkSync(join(sources, '../other'), join(sources, 'run-linked'))
   writeFileSync(join(sources, 'run-living/agent'), '4242')
   const others = ['run-notes', 'run-letters', 'my-run-a1B2c3']
   for (const name of others) put(name, own)
   writeFileSync(join(sources, 'run-a1B2c4'), 'a file')
   writeFileSync(join(sources, 'list.json'), '{}')
   const asked = []
-  await forgetSources(sources, async (pid, folder) => { asked.push([pid, folder]); return false })
+  await forgetSources(sources, async (pid, folder) => { asked.push([pid, folder]); return false }, assert.fail)
   assert.deepEqual(asked, [[4242, join(sources, 'run-living')]])
-  assert.deepEqual(readdirSync(sources).sort(), ['list.json', 'my-run-a1B2c3', 'run-a1B2c4', 'run-backup', 'run-letters', 'run-living', 'run-mixed0', 'run-notes'])
+  assert.deepEqual(readdirSync(sources).sort(), ['list.json', 'my-run-a1B2c3', 'run-a1B2c4', 'run-backup', 'run-letters', 'run-linked', 'run-living', 'run-mixed0', 'run-mixed1', 'run-notes', 'run-people'])
   const within = name => readdirSync(join(sources, name)).sort()
-  assert.deepEqual([within('run-mixed0'), within('run-mixed0/more'), within('run-backup'), within('run-living')], [['more', 'notes.txt'], ['key'], ['letter.txt'], own.toSorted()])
+  assert.deepEqual([within('run-mixed0'), within('run-mixed1'), within('run-people'), within('run-backup'), within('run-living')], [['key', 'notes.txt', 'settings.json'], ['key', 'more'], ['agent', 'key'], ['letter.txt'], own.toSorted()])
+  assert.deepEqual([within('run-linked'), readdirSync(join(dir, 'other')).sort()], [['key', 'settings.json'], ['key', 'settings.json']], 'a link and what it leads to stay')
   for (const name of others) assert.deepEqual(within(name), own.toSorted())
-  await forgetSources(sources, async () => true)
+  await forgetSources(sources, async () => true, assert.fail)
   assert.equal(existsSync(join(sources, 'run-living')), false, 'it goes once its agent has ended')
+})
+
+test('the runner starts and takes work with any other folder in the sources folder', UNIX, async t => {
+  const c = await setup(t)
+  for (const name of ['run-people/agent', 'run-a1B2c3']) mkdirSync(join(c.home.sources, name), { recursive: true })
+  writeFileSync(join(c.home.sources, 'run-a1B2c3/key'), KEY)
+  c.start()
+  await eventually(() => !existsSync(join(c.home.sources, 'run-a1B2c3')), 'the folder of the ended run to go')
+  const run = c.backend.queueRun({ agent: 'claude', folder: 'f-1', prompt: 'Write.' })
+  await c.backend.settled(run.id)
+  assert.equal(c.backend.events(run.id).at(-1).type, 'done')
+  assert.deepEqual(readdirSync(join(c.home.sources, 'run-people')), ['agent'])
+})
+
+for (const [what, name, said] of [
+  ['a folder of an ended run', 'run-000000', /^Couldn't tidy the folder run-000000 of an ended run \(EACCES\)\.$/],
+  ['the sources folder', '', /^Couldn't look for folders of ended runs \(EACCES\)\.$/],
+]) test(`the runner starts when ${what} can’t be read, and says so in one line of its log`, { skip: UNIX.skip || (process.getuid() === 0 && 'root may read every folder') }, async t => {
+  const c = await setup(t)
+  for (const folder of ['run-000000', 'run-a1B2c3']) {
+    mkdirSync(join(c.home.sources, folder), { recursive: true })
+    writeFileSync(join(c.home.sources, folder, 'key'), KEY)
+  }
+  chmodSync(join(c.home.sources, name), 0)
+  try {
+    const { lines } = c.start()
+    const run = c.backend.queueRun({ agent: 'claude', folder: 'f-1', prompt: 'Write.' })
+    await c.backend.settled(run.id)
+    assert.equal(c.backend.events(run.id).at(-1).type, 'done')
+    const told = lines.filter(line => /ended run/.test(line))
+    assert.equal(told.length, 1)
+    assert.match(told[0], said)
+    assert.ok(!lines.join('\n').includes(KEY))
+  } finally {
+    chmodSync(join(c.home.sources, name), 0o700)
+  }
+  assert.equal(existsSync(join(c.home.sources, 'run-a1B2c3')), !name, 'the other folders are cleared')
 })
 
 test('after a crash the next runner ends the agent that still holds a key, and only then removes the folder', UNIX, async t => {

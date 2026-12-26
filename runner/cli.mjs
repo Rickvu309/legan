@@ -104,7 +104,7 @@ async function pair(home, code, { server, name }) {
 async function startEmpty(home) {
   const sharing = proxySwitch(home)
   const store = hubStore(home)
-  const hub = existsSync(store.folder)
+  const hub = store.exists()
   const sources = hasSources(home)
   const gone = [
     hub && ['deleted the hub on this computer, with every account and key in it, the list of its computers and its token counts', `${leganHere()} hub on`],
