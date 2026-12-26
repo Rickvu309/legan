@@ -2600,7 +2600,7 @@ async function finishedRun() {
     }
   }
   const said = async () => (await s.activity(s.browser.accountId)).filter(entry => entry['text'] !== 'Xong.').map(entry => [entry['text'], (entry['attach'] as unknown[]).length])
-  return { ...s, end: () => runner.end(spec, { type: 'done', text: 'Xong.', files: uploaded }, false), settle, said, body: async () => JSON.stringify((await s.doc(s.browser.accountId, 'doc-1')).data['body']) }
+  return { ...s, runId: spec.id, end: () => runner.end(spec, { type: 'done', text: 'Xong.', files: uploaded }, false), settle, said, body: async () => JSON.stringify((await s.doc(s.browser.accountId, 'doc-1')).data['body']) }
 }
 
 async function whileDownloading<T>(work: () => Promise<T>): Promise<T> {
@@ -2675,6 +2675,32 @@ test('a result that stays unread leaves the document as it is and ends after a f
   assert.deepEqual(said, [['Legan’s changes to “Báo cáo” were not applied, because Legan could not read report.md just now. The file is attached.', 1]])
   await s.settle(2, 60_000)
   assert.deepEqual([await s.body(), await s.said()], [before, said])
+})
+
+test('a result that never finds a free converter is given up after 40 tries, and the document stays as it is', async () => {
+  const s = await finishedRun()
+  const before = await s.body()
+  await withMessageMs(20, () => whileTaken(async () => {
+    await s.end()
+    await s.settle(39, 5_000)
+    assert.deepEqual(await s.said(), [])
+    await s.settle(1, 5_000)
+  }))
+  assert.equal(await s.body(), before)
+  assert.deepEqual(await s.said(), [['Legan’s changes to “Báo cáo” were not applied, because Legan could not read report.md just now. The file is attached.', 1]])
+})
+
+test('how often a result was tried is told only to the account of its run, until the result is taken', async () => {
+  const s = await finishedRun()
+  const other = await testSignIn(s.app, s.platform, 'binh@khachhang.vn')
+  await withMessageMs(20, () => whileTaken(async () => {
+    await s.end()
+    await s.settle(1, 5_000)
+  }))
+  assert.deepEqual(await s.documents.resultTries(s.browser.accountId, s.runId), { failures: 0, waits: 1 })
+  assert.equal(await s.documents.resultTries(other.accountId, s.runId), null)
+  await s.settle(1, 5_000)
+  assert.equal(await s.documents.resultTries(s.browser.accountId, s.runId), null)
 })
 
 test('work on a document that cannot be handed over does not start, and says why', async () => {
