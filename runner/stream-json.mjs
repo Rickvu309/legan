@@ -17,6 +17,7 @@ export const isHiddenPiece = event => hiddenPieces.has(event)
 
 export function createStreamParser({ cwd, now = Date.now, streams = [], secrets = [] }) {
   const { clean, file, folder, short } = taskPaths(cwd, secrets)
+  const liveWrites = streams.includes(DELTA.write)
   const open = new Map()
   const replies = new Map()
   const shown = new Map()
@@ -47,6 +48,7 @@ export function createStreamParser({ cwd, now = Date.now, streams = [], secrets 
     if (event?.type === 'content_block_start') {
       const block = event.content_block ?? {}
       if (block.type === 'text') {
+        if (!streams.includes(DELTA.text)) return open.delete(key), []
         const id = `text-${++texts}`
         open.set(key, { kind: 'text', id, buf: '', out: '', last: -Infinity })
         replies.set(parent, [...replies.get(parent) ?? [], id])
@@ -72,7 +74,11 @@ export function createStreamParser({ cwd, now = Date.now, streams = [], secrets 
         block.announced = true
         shown.set(block.id, null)
         out.push({ type: 'step', id: block.id, tool: block.name, label: `${WRITING[block.name]} ${file(block.target)}`, detail: '' })
-      } else if (field === WRITTEN[block.name]) block.buf += text
+        if (!liveWrites) {
+          open.delete(key)
+          return out
+        }
+      } else if (liveWrites && field === WRITTEN[block.name]) block.buf += text
     }
     return [...out, ...flush(block)]
   }

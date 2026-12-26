@@ -216,12 +216,11 @@ export function createRunner({
   }
 
   function fitting(run, event) {
-    const place = home.unsent.place(run.id)
-    const short = shortened(event, { computer: computerName(), place })
+    const short = shortened(event, () => ({ computer: computerName(), place: home.unsent.place(run.id) }))
     if (!short) return event
     try {
       keepAnswer(run, event)
-      log(`run ${run.id}: the answer was too long for Legan, so it goes out shortened. The whole text is in ${place}.`)
+      log(`run ${run.id}: the answer was too long for Legan, so it goes out shortened. The whole text is in ${home.unsent.place(run.id)}.`)
       return short
     } catch (error) {
       log(`run ${run.id}: couldn’t keep the whole answer, so it isn’t shortened: ${error.message}`)
