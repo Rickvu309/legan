@@ -1,8 +1,9 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import type { ConnectionCheck, OtherComputer, OtherComputers, OtherConnection, OtherReason } from '../../../../shared/index.ts'
 import { HttpError, parseId, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
 import { LEGAN } from './availability.ts'
+import { isCheckId, newCheckId } from './checkIds.ts'
 import { freshness } from './freshness.ts'
 import { CONNECT_FROM, isBehind } from './install.ts'
 import type { Side } from './network.ts'
@@ -21,14 +22,13 @@ export type ConnectionResult = Failure | 'key' | 'reachable'
 
 const secret = z.string().regex(/^[A-Za-z0-9_-]{43}$/)
 const mark = z.string().regex(/^[0-9a-f]{64}$/)
-const check = z.string().min(1).max(64)
 
 const pressBody = z.object({ way: z.enum(['accounts', 'hub']) })
-const startBody = z.object({ check })
+const startBody = z.object({ check: z.string() })
 const redeemBody = z.object({ ticket: z.string().regex(/^lgc_[A-Za-z0-9_-]{43}$/), mark })
 const answerBody = z.union([
-  z.object({ check, result: z.literal('answered'), word: secret, mark }),
-  z.object({ check, result: z.enum([...FAILURES, 'key', 'reachable']) }),
+  z.object({ check: z.string(), result: z.literal('answered'), word: secret, mark }),
+  z.object({ check: z.string(), result: z.enum([...FAILURES, 'key', 'reachable']) }),
 ])
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -136,7 +136,7 @@ export function createConnecting({ platform, requireAccount, requireMachine }: P
 
   return {
     async asks(machineId, checking) {
-      const { rows } = await db.query<{ id: string }>('select id from machines_connection_checks where caller_id = $1 and started_at is null and asked_at > $2 and id <> all($3) order by id', [machineId, ago(clock.now(), START_WITHIN_MS), checking])
+      const { rows } = await db.query<{ id: string }>('select id from machines_connection_checks where caller_id = $1 and started_at is null and asked_at > $2 and id <> all($3) order by id', [machineId, ago(clock.now(), START_WITHIN_MS), checking.filter(id => isCheckId('con', id))])
       return rows.map(({ id }) => ({ type: 'connect', check: id }))
     },
     part: {
@@ -169,7 +169,7 @@ export function createConnecting({ platform, requireAccount, requireMachine }: P
               `insert into machines_connection_checks as k (account_id, caller_id, holder_id, way, id, asked_at, join_id) values ($1, $2, $3, $4, $5, $6, (select id from machines_hub_joins where caller_id = $2 and hub_id = $3 and $4 = 'hub'))
                on conflict (caller_id, holder_id, way) do update set id = excluded.id, join_id = excluded.join_id, asked_at = excluded.asked_at, started_at = null, ticket_hash = null, redeemed_at = null, word_hash = null, caller_mark = null, result = null, checked_at = null, told = null
                  where k.result is not null or k.asked_at <= $7`,
-              [accountId, callerId, holderId, way, `con_${randomUUID()}`, now, ago(now, ANSWER_WITHIN_MS)],
+              [accountId, callerId, holderId, way, newCheckId('con'), now, ago(now, ANSWER_WITHIN_MS)],
             )
             if (rowCount) await tx.query('select pg_notify($1, $2)', [REVOKED_CHANNEL, `${CHECK}${callerId}`])
           })
@@ -177,7 +177,8 @@ export function createConnecting({ platform, requireAccount, requireMachine }: P
         })
         app.post('/runner/connections/start', async c => {
           const { machineId } = await requireMachine(c)
-          const started = await start(machineId, startBody.parse(await c.req.json()).check)
+          const { check } = startBody.parse(await c.req.json())
+          const started = isCheckId('con', check) ? await start(machineId, check) : null
           if (!started) throw refused()
           return c.json(started)
         })
@@ -199,7 +200,7 @@ export function createConnecting({ platform, requireAccount, requireMachine }: P
           const body = answerBody.parse(await c.req.json())
           const now = clock.now()
           const proof = body.result === 'answered' ? { word: sha256(body.word), mark: body.mark } : null
-          await db.query(
+          if (isCheckId('con', body.check)) await db.query(
             `update machines_connection_checks k set checked_at = $4, told = ${TOLD}, ticket_hash = null, word_hash = null, caller_mark = null,
                result = case when $3 <> 'answered' then $3 when redeemed_at is not null and word_hash = $5 and caller_mark = $6 then 'reachable' else 'stranger' end
              where id = $1 and caller_id = $2 and result is null and started_at > $7
