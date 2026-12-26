@@ -179,8 +179,40 @@ function newestFirst(list: Data[], field: string): Data[] {
   return [...dated.sort((a, b) => (b[field] as string).localeCompare(a[field] as string) || order.get(a)! - order.get(b)!), ...undated]
 }
 
+function edit(collection: string, id: string, before: Data, after: Data): Change {
+  const removed = Object.keys(before).some(f => before[f] !== undefined && after[f] === undefined)
+  if (removed) return { op: 'put', collection, id, data: plain(after) }
+  const fields: Data = {}
+  for (const f of Object.keys(after)) if (after[f] !== undefined && !same(before[f], after[f])) fields[f] = after[f]
+  return { op: 'patch', collection, id, data: plain(fields) }
+}
+
+function editsInOrder(key: SyncedKey, prev: readonly unknown[], next: readonly unknown[]): Change[] | null {
+  const touched = new Set<string>()
+  for (let i = 0; i < prev.length; i++) {
+    const before = prev[i]
+    const after = next[i]
+    if (!isData(before) || typeof before['id'] !== 'string') return null
+    if (before === after) continue
+    if (!isData(after) || before['id'] !== after['id']) return null
+    touched.add(before['id'])
+  }
+  const out: Change[] = []
+  for (let i = 0; touched.size && i < prev.length; i++) {
+    const before = prev[i] as Data & { id: string }
+    if (!touched.delete(before.id)) continue
+    const after = next[i] as Data
+    if (!same(before, after)) out.push(edit(key, before.id, before, after))
+  }
+  return out
+}
+
 export function changes(key: SyncedKey, prev: unknown, next: unknown): Change[] {
   if (prev === next) return []
+  if (SYNCED[key] === 'records' && Array.isArray(prev) && Array.isArray(next) && prev.length === next.length) {
+    const edits = editsInOrder(key, prev, next)
+    if (edits) return edits
+  }
   const before = project(key, prev)
   const after = project(key, next)
   const out: Change[] = []
@@ -191,14 +223,7 @@ export function changes(key: SyncedKey, prev: unknown, next: unknown): Change[] 
       out.push({ op: 'put', collection: n.collection, id: n.id, data: plain(n.data) })
       continue
     }
-    const removed = Object.keys(p.data).some(f => p.data[f] !== undefined && n.data[f] === undefined)
-    if (removed) {
-      out.push({ op: 'put', collection: n.collection, id: n.id, data: plain(n.data) })
-      continue
-    }
-    const fields: Data = {}
-    for (const f of Object.keys(n.data)) if (n.data[f] !== undefined && !same(p.data[f], n.data[f])) fields[f] = n.data[f]
-    out.push({ op: 'patch', collection: n.collection, id: n.id, data: plain(fields) })
+    out.push(edit(n.collection, n.id, p.data, n.data))
   }
   for (const [k, p] of before) {
     if (after.has(k)) continue
