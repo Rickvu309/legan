@@ -10,6 +10,7 @@ import { CHROME_ARGS, chromeForCheck, chromeStopper } from '../../app/scripts/ch
 import { PRODUCTS } from '../products.js'
 import worker from '../worker/index.js'
 import { nodeHeaders } from './node-headers.mjs'
+import { serveSite } from './serve.mjs'
 import { PUBLISHED } from './published.mjs'
 import { unusedFiles } from './unused.mjs'
 
@@ -70,6 +71,7 @@ const ASSETS = {
   },
 }
 
+const answer = serveSite(worker, ASSETS)
 let backendOrigin = ''
 let move = {}
 const server = createServer(async (req, res) => {
@@ -80,7 +82,7 @@ const server = createServer(async (req, res) => {
   for await (const chunk of req) chunks.push(chunk)
   const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : Buffer.concat(chunks)
   const request = new Request(new URL(req.url, `http://${req.headers.host}`), { method: req.method, headers: req.headers, body })
-  const response = await worker.fetch(request, { ASSETS, BACKEND_ORIGIN: backendOrigin, ...move })
+  const response = await answer(request, { BACKEND_ORIGIN: backendOrigin, ...move })
   res.writeHead(response.status, nodeHeaders(response))
   if (response.body) Readable.fromWeb(response.body).pipe(res)
   else res.end()
@@ -110,10 +112,11 @@ async function serveBuild(folder) {
       return new Response(readFileSync(found ?? join(site, folder, '404.html')), { status: found ? 200 : 404, headers: { 'content-type': types[found ? extname(found) : '.html'] ?? 'application/octet-stream' } })
     },
   }
+  const answerBuild = serveSite(worker, files)
   const serving = createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`)
     if (fontDelay && url.pathname.endsWith('.woff2')) await new Promise(ok => setTimeout(ok, fontDelay))
-    const response = await worker.fetch(new Request(url, { method: req.method, headers: req.headers }), { ASSETS: files })
+    const response = await answerBuild(new Request(url, { method: req.method, headers: req.headers }))
     res.writeHead(response.status, nodeHeaders(response))
     res.end(Buffer.from(await response.arrayBuffer()))
   })

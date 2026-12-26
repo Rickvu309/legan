@@ -14,8 +14,13 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "not_found_handling": "404-page",
-    "run_worker_first": true
+    "not_found_handling": "none",
+    "run_worker_first": [
+      "/", "//*", "/index*", "/404*", "/home*", "/privacy*", "/terms*", "/version.json", "/install.*", "/runner/*",
+      "/fonts/*", "/*.webp", "/landing.*", "/documentWord.*", "/favicon.svg", "/og.png", "/robots.txt", "/sitemap.xml",
+      "/assets/app", "/assets/app/", "/assets/app/*/", "/assets/app/*.html", "/assets/app/*.svg", "/assets/app/*.txt",
+      "/assets/app/index", "/assets/app/login", "/assets/app/kept", "/assets/app/choose", "/assets/app/unsent"
+    ]
   },
   "vars": {
     "BACKEND_ORIGIN": "https://api-production-cd61333c.up.railway.app",
