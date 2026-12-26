@@ -1,6 +1,6 @@
-import { accessSync, constants, existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { basename, delimiter, dirname, join } from 'node:path'
 import { quiet } from './agents.mjs'
 import { ownEnv } from './git.mjs'
 import { HIDDEN_ON_MAC, SYSTEM, closedWithin, folderProblem, holds, openEnv, real, toolHomes } from './reach.mjs'
@@ -115,13 +115,37 @@ const systemFolders = () => SYSTEM.filter(path => existsSync(path)).flatMap(path
 
 const cover = path => lstatSync(path).isDirectory() ? ['--tmpfs', path] : ['--ro-bind', '/dev/null', path]
 
+const link = path => { try { return readlinkSync(path) } catch { return null } }
+const namesIn = folder => { try { return readdirSync(folder).toSorted() } catch { return null } }
+const MOST_ARGS = 8000
+
+function aroundMissing(hidden, room) {
+  const home = realpathSync(homedir())
+  const [there, missing] = [true, false].map(is => hidden.filter(path => existsSync(path) === is))
+  const around = new Map()
+  for (const path of missing) {
+    let [name, folder] = [path, dirname(path)]
+    while (!existsSync(folder)) [name, folder] = [folder, dirname(folder)]
+    const shown = real(folder) === folder && SYSTEM.some(place => real(place) === place && holds(place, folder)) && lstatSync(folder).isDirectory()
+    if (shown && ![home, ...there].some(place => holds(place, folder))) around.set(folder, [...around.get(folder) ?? [], basename(name)])
+  }
+  const args = []
+  for (const [folder, names] of [...around].toSorted(([one], [other]) => one.length - other.length)) {
+    const entries = namesIn(folder)?.filter(name => !names.includes(name)).map(name => join(folder, name))
+    const again = entries && ['--tmpfs', folder, ...entries.flatMap(path => link(path) ? ['--symlink', link(path), path] : ['--ro-bind-try', path, path]), '--remount-ro', folder]
+    if (again && args.length + again.length <= room) args.push(...again)
+  }
+  return args
+}
+
 function linuxArgs({ folder, temp, ownHome, reads, writes, hidden, online }) {
-  return [
-    '--die-with-parent', '--new-session', '--unshare-user', '--unshare-pid', '--unshare-ipc', ...(online ? [] : ['--unshare-net']), '--cap-drop', 'ALL',
-    ...systemFolders(), ...hidden.filter(path => existsSync(path)).flatMap(cover), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', ...(online && existsSync(RESOLVER) ? ['--ro-bind', RESOLVER, RESOLVER] : []),
+  const system = ['--die-with-parent', '--new-session', '--unshare-user', '--unshare-pid', '--unshare-ipc', ...(online ? [] : ['--unshare-net']), '--cap-drop', 'ALL', ...systemFolders()]
+  const rest = [
+    ...hidden.filter(path => existsSync(path)).flatMap(cover), '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/run', ...(online && existsSync(RESOLVER) ? ['--ro-bind', RESOLVER, RESOLVER] : []),
     '--bind', temp, '/tmp', '--bind', temp, '/var/tmp', '--bind', ownHome, realpathSync(homedir()),
     ...reads.flatMap(path => ['--ro-bind', real(path), path]), ...writes.flatMap(path => ['--bind', path, path]), '--bind', folder, folder, '--chdir', folder,
   ]
+  return [...system, ...aroundMissing(hidden, MOST_ARGS - system.length - rest.length), ...rest]
 }
 
 const SERVICES = [

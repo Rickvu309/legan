@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -425,6 +425,72 @@ for (const [platform, system] of PLATFORMS) test(`an agent on ${system} can't re
   for (const [name, file] of Object.entries(OWN)) {
     withEnv(t, { LEGAN_HOME: here.at('people/me/.legan'), CLAUDE_CONFIG_DIR: here.at('people/me/.claude'), CODEX_HOME: here.at('people/me/.codex'), [name]: here.at('system/not-yet') })
     for (const [kind, opens] of [['Claude', claudeOpens], ['Codex', codexOpens]]) assert.deepEqual([`system/not-yet/${file}`, 'system/bin/tool'].map(path => opens([])(here.at(path))), [false, true], `${kind}: ${name}`)
+  }
+})
+
+test('around a moved folder that isn’t there yet, commands on Linux see what was there at the start, and can’t write to it', UNIX, t => {
+  const here = computer(t)
+  here.put('system/deep/tool')
+  symlinkSync('bin/tool', here.at('system/also'))
+  withEnv(t, { CLAUDE_CONFIG_DIR: here.at('system/deep/not/yet'), CODEX_HOME: here.at('system/not-yet') })
+  const { args } = contained('true', placed(here, [], false))
+  const [system, deep] = ['system', 'system/deep'].map(here.at)
+  const bind = path => ['--ro-bind-try', here.at(path), here.at(path)]
+  const from = args.findIndex((arg, at) => arg === '--tmpfs' && args[at + 1] === system)
+  const wanted = ['--tmpfs', system, '--symlink', 'bin/tool', here.at('system/also'), ...bind('system/always'), ...bind('system/bin'), ...bind('system/deep'), '--remount-ro', system, '--tmpfs', deep, ...bind('system/deep/tool'), '--remount-ro', deep]
+  assert.deepEqual(args.slice(from, from + wanted.length), wanted)
+  withEnv(t, { CLAUDE_CONFIG_DIR: here.at('people/me/not-yet'), CODEX_HOME: here.at('disk/not-yet') })
+  assert.ok(!contained('true', placed(here, [], false)).args.includes('--remount-ro'), 'a folder that commands don’t see')
+})
+
+test('two missing places in one full system folder leave everything else in it as it is, for commands on Linux', UNIX, t => {
+  const here = computer(t)
+  const etc = here.at('system/etc')
+  const files = Array.from({ length: 200 }, (_, at) => `file-${String(at).padStart(3, '0')}`)
+  for (const file of files) here.put(`system/etc/${file}`)
+  symlinkSync('../bin/tool', join(etc, 'a-link'))
+  symlinkSync('nowhere', join(etc, 'a-loose-link'))
+  const all = () => contained('true', placed(here, [], false)).args
+  const before = all()
+  withEnv(t, { CLAUDE_CONFIG_DIR: join(etc, 'claude'), CODEX_HOME: join(etc, 'codex') })
+  const args = all()
+  const added = ['--tmpfs', etc, '--symlink', '../bin/tool', join(etc, 'a-link'), '--symlink', 'nowhere', join(etc, 'a-loose-link'), ...files.flatMap(file => ['--ro-bind-try', join(etc, file), join(etc, file)]), '--remount-ro', etc]
+  const from = args.findIndex((arg, at) => arg === '--tmpfs' && args[at + 1] === etc)
+  assert.deepEqual(args.slice(from, from + added.length), added)
+  assert.deepEqual(args.toSpliced(from, added.length), before)
+})
+
+test('a home folder that is reached through a link in a system folder changes nothing for commands on Linux', UNIX, t => {
+  const here = computer(t)
+  mkdirSync(here.at('disk/people/me'), { recursive: true })
+  symlinkSync(here.at('disk/people'), here.at('system/people'))
+  const home = here.at('system/people/me')
+  withEnv(t, { HOME: home, LEGAN_HOME: join(home, '.legan'), CLAUDE_CONFIG_DIR: join(home, '.claude'), CODEX_HOME: join(home, '.codex') })
+  const { args } = contained('true', placed(here, [], false))
+  assert.ok(!args.includes('--remount-ro'))
+  assert.deepEqual(args.filter(arg => arg !== here.at('work/home') && holds(home, arg) || /\.(?:claude|codex|legan)$/.test(arg)), [])
+  assert.deepEqual(args.slice(args.indexOf(here.at('work/home')) - 1).slice(0, 3), ['--bind', here.at('work/home'), here.at('disk/people/me')])
+})
+
+test('a system folder whose names can’t be read, or with very many files, stays as it is for commands on Linux, and the one beside it is still arranged', UNIX, t => {
+  const here = computer(t)
+  here.put('system/shut/tool')
+  here.put('system/open/tool')
+  for (let at = 0; at < 2700; at++) here.put(`system/full/file-${at}`)
+  const around = names => {
+    withEnv(t, { CLAUDE_CONFIG_DIR: here.at(`system/${names[0]}/claude`), CODEX_HOME: here.at(`system/${names[1]}/codex`) })
+    const { args } = contained('true', placed(here, [], false))
+    assert.ok(args.length < 9000, String(args.length))
+    return args.flatMap((arg, at) => arg === '--remount-ro' ? [args[at + 1]] : []).toSorted()
+  }
+  assert.deepEqual(around(['full', 'open']), [here.at('system/open')])
+  assert.deepEqual(around(['shut', 'open']), ['open', 'shut'].map(name => here.at(`system/${name}`)))
+  if (process.getuid() === 0) return
+  chmodSync(here.at('system/shut'), 0o311)
+  try {
+    assert.deepEqual(around(['shut', 'open']), [here.at('system/open')])
+  } finally {
+    chmodSync(here.at('system/shut'), 0o755)
   }
 })
 
