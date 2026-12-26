@@ -212,13 +212,13 @@ export async function readTrueSince(q: Queryable, accountId: AccountId, collecti
        select 9223372036854775807::bigint as first, $6::bigint + 1 as held, false as broken
        union all
        select page.first, walk.held - coalesce(page.other - 1, page.changes), page.other is not null from walk cross join lateral (
-         select min(seq) as first, count(*) filter (where own) as changes,
-           min(nth) filter (where case when own then rev <> walk.held - nth or data #> $4::text[] is distinct from 'true'::jsonb else false end) as other
+         select min(seq) as first, count(*) as changes,
+           min(nth) filter (where rev <> walk.held - nth or data #> $4::text[] is distinct from 'true'::jsonb) as other
          from (
-           select *, count(*) filter (where own) over (order by seq desc) as nth from (
-             select seq, rev, data, collection = $2 and id = $3 and rev > $5 and rev <= $6 as own
-             from workspace_changes where account_id = $1 and seq < walk.first order by seq desc limit ${PAGE}
-           ) as latest
+           select seq, rev, data, row_number() over (order by seq desc) as nth
+           from workspace_changes
+           where account_id = $1 and collection = $2 and id = $3 and seq < walk.first and rev > $5 and rev <= $6
+           order by seq desc limit least(${PAGE}, walk.held - $5::bigint - 1)
          ) as counted
        ) as page
        where not walk.broken and walk.held > $5::bigint + 1 and page.first is not null

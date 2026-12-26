@@ -1050,6 +1050,19 @@ type PlanNode = { 'Relation Name'?: string; 'Actual Rows'?: number; 'Actual Loop
 
 const rowsReadOf = (node: PlanNode): number => (node['Relation Name'] === 'workspace_changes' ? ((node['Actual Rows'] ?? 0) + (node['Rows Removed by Filter'] ?? 0)) * (node['Actual Loops'] ?? 1) : 0) + (node.Plans ?? []).reduce((sum, one) => sum + rowsReadOf(one), 0)
 
+async function changesRead(a: AccountId, collection: string, id: string, rev: number, since: number): Promise<number> {
+  const asked: { sql: string; params: unknown[] | undefined }[] = []
+  const tx = { query: (sql: string, params?: unknown[]) => {
+    asked.push({ sql, params })
+    return platform.db.query(sql, params)
+  } } as unknown as Tx
+  assert.deepEqual(await ws.trueSince(a, collection, id, ['value', 'on'], since, { tx }), { rev, now: true, from: since })
+  const history = asked.find(({ sql }) => sql.includes('workspace_changes'))
+  assert.ok(history)
+  const { rows } = await platform.db.query<{ 'QUERY PLAN': [{ Plan: PlanNode }] }>(`explain (analyze, format json) ${history.sql}`, history.params)
+  return rowsReadOf(rows[0]!['QUERY PLAN'][0].Plan)
+}
+
 test('whether a value stayed true is read from the latest changes, not from the whole history', async () => {
   const a = account()
   const older = (collection: string, id: string, from: number, to: number) => platform.db.query(
@@ -1057,20 +1070,15 @@ test('whether a value stayed true is read from the latest changes, not from the 
      select $1, $2, $3, 'put', '{"value": {"on": true}}', n, 'browser', $1 || $2 || n, now() from generate_series($4::int, $5::int) n`,
     [a, collection, id, from, to],
   )
+  const settings = () => put('storeValues', 'settings', { value: { on: true } })
+  await ws.mutate(a, 'browser', [settings(), settings()])
   await older('choices', 's-1', 1, 6000)
   await platform.db.query(`insert into workspace_records (account_id, collection, id, data, rev) values ($1, 'choices', 's-1', '{"value": {"on": true}}', 6000)`, [a])
   await older('notes', 'n-1', 1, 300)
   await ws.mutate(a, 'browser', [put('choices', 's-1', { value: { on: true } }), put('notes', 'n-2', {})])
   await platform.db.query('analyze workspace_changes')
-  const asked: { sql: string; params: unknown[] | undefined }[] = []
-  const tx = { query: (sql: string, params?: unknown[]) => {
-    asked.push({ sql, params })
-    return platform.db.query(sql, params)
-  } } as unknown as Tx
-  assert.deepEqual(await ws.trueSince(a, 'choices', 's-1', ['value', 'on'], 5999, { tx }), { rev: 6001, now: true, from: 5999 })
-  const history = asked.find(({ sql }) => sql.includes('workspace_changes'))
-  assert.ok(history)
-  const { rows } = await platform.db.query<{ 'QUERY PLAN': [{ Plan: PlanNode }] }>(`explain (analyze, format json) ${history.sql}`, history.params)
-  const read = rowsReadOf(rows[0]!['QUERY PLAN'][0].Plan)
+  const read = await changesRead(a, 'choices', 's-1', 6001, 5999)
   assert.ok(read > 300 && read < 1000, `${read} changes were read`)
+  const settingsRead = await changesRead(a, 'storeValues', 'settings', 2, 1)
+  assert.ok(settingsRead > 0 && settingsRead < 10, `${settingsRead} changes were read for the settings`)
 })
