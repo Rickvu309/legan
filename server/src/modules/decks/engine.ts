@@ -244,7 +244,7 @@ export function createEngine({ working, awake, memoryMb, togetherMb }: EngineLim
         turns.lookAgain()
       },
       gone(reason, peakMb) {
-        log[['memory', 'unread', 'painter_name', 'limit'].includes(reason) || reason.startsWith('exit') ? 'warn' : 'info']('decks.process_ended', { runId: key, ...kindOf(reason), peakMb, processes: lanes.size - 1 })
+        log[['memory', 'unread', 'painter_name', 'limit', 'broken_message', 'unexpected'].includes(reason) || reason.startsWith('exit') ? 'warn' : 'info']('decks.process_ended', { runId: key, ...kindOf(reason), peakMb, processes: lanes.size - 1 })
         if (lanes.get(key) === made) lanes.delete(key)
         leaving.set(key, made)
       },
