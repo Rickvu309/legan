@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { agentIssue, agentSandboxSteps, buildSteps } from './fixes.ts'
+import { agentIssue, agentSandboxSteps, buildSteps, codexSteps } from './fixes.ts'
 
 const commands = (steps: { command?: string }[]) => steps.map(({ command }) => command ?? '').join('\n')
 const UBUNTU = 'Ubuntu 24.04.3 LTS'
@@ -26,10 +26,16 @@ test('the steps for builds switch Ubuntu’s own rule off before they write the 
 })
 
 test('the steps a computer’s page shows for Ubuntu end with the one for AppArmor, for Codex alone and for builds', () => {
-  for (const steps of [agentSandboxSteps(UBUNTU, 'codex'), buildSteps(UBUNTU)]) {
+  for (const steps of [codexSteps({ os: UBUNTU }), buildSteps(UBUNTU)]) {
     assert.deepEqual([steps.length, /AppArmor/.test(steps.at(-1)!.text), /apparmor/.test(steps.at(-1)!.command!)], [2, true, true])
     assert.ok(!steps.some(({ title }) => title === 'Check again'))
   }
+})
+
+test('Ubuntu’s own rule is offered for Codex only while nothing says that commands already run there', () => {
+  const strict = agentSandboxSteps(UBUNTU, 'codex')
+  assert.deepEqual([true, false, null, undefined].map(commands => codexSteps({ os: UBUNTU, commands })), [[], strict, strict, strict])
+  for (const os of ['Debian GNU/Linux 12 (bookworm)', 'Fedora Linux 43 (Workstation Edition)', null]) assert.deepEqual(codexSteps({ os, commands: true }), agentSandboxSteps(os, 'codex'), String(os))
 })
 
 test('no system but Ubuntu is told anything about Ubuntu or its rules, for Codex alone and for builds', () => {

@@ -68,6 +68,9 @@ export function agentSandboxSteps(os: Os, id: AgentId): AgentStep[] {
   return [isDebian(os) ? { title, text, command: 'sudo apt install bubblewrap' } : { title, text: `${text} Install it with your system’s package manager.` }]
 }
 
+export const codexSteps = ({ os, commands }: { os: Os; commands?: boolean | null | undefined }): AgentStep[] =>
+  isUbuntu(os) && commands === true ? [] : agentSandboxSteps(os, 'codex')
+
 const sandboxText = (os: Os, label: string): string => {
   const why = isUbuntu(os) ? ': bubblewrap isn’t installed, and Ubuntu restricts the user namespaces it needs' : ''
   return `${label} saves files from inside a ${isMac(os) ? '' : 'bubblewrap '}sandbox, and the sandbox can’t start here${why}. Legan never runs ${label} without its sandbox.`
