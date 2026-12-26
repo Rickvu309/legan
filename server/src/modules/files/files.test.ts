@@ -244,6 +244,16 @@ describe('a workbook keeps each value in its column and each date a date', () =>
     assert.ok(cut.lines.reduce((sum, line) => sum + line.text.length, 0) <= 2_000_000)
   })
 
+  test('a sheet name with a character that cannot be stored is saved without it, and the lines are kept', async () => {
+    const book = zip([
+      { name: 'xl/workbook.xml', data: xmlPart('<workbook><sheets><sheet name="Chi\0 phí" r:id="r1"/></sheets></workbook>') },
+      { name: 'xl/_rels/workbook.xml.rels', data: xmlPart('<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>') },
+      { name: 'xl/worksheets/sheet1.xml', data: xmlPart(`<worksheet><sheetData><row r="1">${words('A1', 'Costs')}</row></sheetData></worksheet>`) },
+    ])
+    const { text } = await putAndRead('named.xlsx', book)
+    assert.deepEqual([text.status, text.lines], ['ok', [{ text: 'Costs', sheet: 'Chi phí', row: 1 }]])
+  })
+
   test('a workbook read before this release is read again, and so is the copy runs were given', async () => {
     const account = newId('acct')
     const book = await handle.put(account, { name: 'old.xlsx', body: workbook(`<row>${number(1)}${number(2)}</row><row>${number(46380, BUILT_IN.date, 'B2')}</row>`), source: 'upload' })
