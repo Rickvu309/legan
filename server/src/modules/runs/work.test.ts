@@ -202,15 +202,27 @@ test('a build whose computer was away for two minutes arrives as finished with i
   assert.deepEqual([done?.state, done?.evidence?.patch], ['done', patch])
 })
 
-test('a note on a check that is too long is shortened, and the build still counts as finished', async () => {
+test('a long note is cut between words to 2,000 characters, with every sign whole, and the build still counts as finished', async () => {
   const s = await bench()
-  const run = await s.start(work(s.laptop.machineId))
-  const { leaseToken } = only(await s.claim(s.laptop.token))
   const [check] = evidence().checks
   assert.ok(check)
-  await s.report(s.laptop.token, run.id, leaseToken, [{ seq: 1, type: 'done', text: 'x', evidence: evidence({ checks: [{ ...check, reason: 'n'.repeat(5000) }] }) }])
-  const done = await s.runs.get(s.accountId, run.id)
-  assert.deepEqual([done?.state, done?.evidence?.checks[0]?.reason], ['done', `${'n'.repeat(1999)}…`])
+  const family = '👨‍👩‍👧‍👦'
+  for (const [n, [note, kept]] of ([
+    ['n'.repeat(5000), `${'n'.repeat(1999)}…`],
+    [`${'word '.repeat(399)}${'x'.repeat(30)}`, `${'word '.repeat(399).trimEnd()}…`],
+    [`${'n'.repeat(1990)}${family} and more`, `${'n'.repeat(1990)}…`],
+    [`${'n'.repeat(1998)}😀 and more`, `${'n'.repeat(1998)}…`],
+    ['n'.repeat(2000), 'n'.repeat(2000)],
+    [`first line\n${'word '.repeat(300)}`, `first line\n${'word '.repeat(300)}`],
+  ] as const).entries()) {
+    const run = await s.start(work(s.laptop.machineId, n + 1))
+    const { leaseToken } = only(await s.claim(s.laptop.token))
+    const without = { result: 'not_run' as const, log: null, note }
+    await s.report(s.laptop.token, run.id, leaseToken, [{ seq: 1, type: 'done', text: 'x', evidence: evidence({ branch: branchOf(n + 1), without, checks: [{ ...check, reason: note, before: 'not_run', beforeNote: note }] }) }])
+    const done = await s.runs.get(s.accountId, run.id)
+    const told = done?.evidence?.checks[0]
+    assert.deepEqual([done?.state, told?.reason, told?.beforeNote, done?.evidence?.without?.note], ['done', kept, kept, kept], String(n))
+  }
 })
 
 test('the package files a build changed are kept with it, and a list Legan can’t read never costs the build', async () => {
