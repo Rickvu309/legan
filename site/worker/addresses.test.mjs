@@ -1144,7 +1144,7 @@ test('a sign-in from text left at an old address that fails anywhere ends at tha
     }
     for (const query of [`?${page}`, '?here', '?here&next=%2Facme%2Finbox', '?here&next=%2F%2Fevil.example']) {
       const to = (await ask(`${left}/login${query}`, { env })).headers.get('location')
-      assert.ok(!to.startsWith(left), `${query} went to ${to}`)
+      assert.notEqual(new URL(to, left).origin, left, `${query} went to ${to}`)
     }
   })
 })
