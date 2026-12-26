@@ -160,6 +160,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
         } catch (error) {
           if (!(error instanceof TelegramError)) throw error
           if (error.status === null || error.status === 429) throw error
+          await conversation.holdBack(db, accountId, key, 'refused')
           log.warn('channels.telegram_tell_dropped', { key, status: error.status })
         }
       },

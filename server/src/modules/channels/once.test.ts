@@ -4,6 +4,7 @@ import { MailError, Secret, startModules, type AccountId, type MailMessage } fro
 import { countAccount, eraseAccount, outboxMessages, testPlatform } from '../../platform/testing/index.ts'
 import { MAX_CLAIM_ATTEMPTS } from './queue.ts'
 import { TELL_TOPIC } from './tell.ts'
+import { sendOnce } from './telegram/once.ts'
 import { SAY_TOPIC } from './telegram/say.ts'
 import { an, history, onTelegram, settleAll, texts } from './testing/chatting.ts'
 import { afterRestart, killed } from './testing/stopping.ts'
@@ -116,6 +117,59 @@ for (const [name, topic] of topics) {
     }
     await c.later()
     assert.equal(texts(c.s).length, 2)
+  })
+
+  test(`${name}: a message Telegram refuses is not tried again, and the conversation says it was not sent`, async t => {
+    const c = await queued(t, topic)
+    c.s.telegramAnswer.next = () => answers(403)
+    await c.s.platform.outbox.drain()
+    await c.later()
+    await c.later()
+    assert.equal(texts(c.s).length, 1)
+    assert.equal((await c.entry())?.heldBack, 'refused')
+  })
+
+  test(`${name}: a message that arrives after a second server gave it up is not called lost`, async t => {
+    const c = await queued(t, topic)
+    let meanwhile: string | null | undefined
+    c.s.telegramAnswer.next = async () => {
+      c.s.telegramAnswer.next = null
+      await afterRestart(t, c.s)
+      meanwhile = (await c.entry())?.heldBack
+      return null
+    }
+    await c.s.platform.outbox.drain()
+    assert.equal(meanwhile, 'lost_contact', 'the second server gave it up while the first was still sending')
+    assert.equal(texts(c.s).length, 1)
+    assert.equal((await c.entry())?.heldBack, null)
+  })
+
+  test(`${name}: a second server that gives a message up after it arrived does not call it lost`, async t => {
+    const c = await queued(t, topic)
+    await c.s.platform.outbox.drain()
+    const { rows } = await c.s.platform.db.query<{ key: string }>('select key from channels_sends where account_id = $1 and starts_with(key, $2)', [c.accountId, name === SAY_TOPIC ? 'channels:say:' : 'channels:tell:'])
+    const key = rows[0]?.key
+    assert.ok(key)
+    const kit = { intent: async <P>(_said: string, _part: string, _thread: unknown, payload: P) => ({ status: 'sending' as const, payload }), refused: async () => {} }
+    await sendOnce({ platform: c.s.platform, kit, conversation: c.s.conversation }, { accountId: c.accountId, key, botId: 1, chatId: an.id }, async () => assert.fail('it was sent again'))
+    assert.equal((await c.entry())?.heldBack, null)
+  })
+
+  test(`${name}: a message waiting for its next try reaches nobody who linked the bot in between`, async t => {
+    const c = await queued(t, topic)
+    c.s.telegramAnswer.next = () => BUSY
+    await c.s.platform.outbox.drain()
+    assert.equal(await c.s.handle.disconnectTelegram(c.accountId), true)
+    const mine = await history(c.s, c.headers)
+    const other = await signIn(c.s, 'binh@khachhang.vn')
+    c.s.telegramCalls.length = 0
+    c.s.platform.clock.advance(1000)
+    await linkBot(c.s, other.accountId, { id: 7000000002, username: 'binh_vn' })
+    await c.later()
+    const sent = c.s.telegramCalls.filter(call => call.method === 'sendMessage')
+    assert.deepEqual(sent.map(call => [call.body['chat_id'], String(call.body['text']).startsWith('Linked.')]), [[7000000002, true]])
+    assert.deepEqual((await history(c.s, other.headers)).map(entry => entry.text?.startsWith('Linked.')), [true])
+    assert.deepEqual(await history(c.s, c.headers), mine)
   })
 
   test(`${name}: a message deleted while it waits for its next try is not sent and does not come back`, async t => {
