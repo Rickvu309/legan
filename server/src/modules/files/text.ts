@@ -1,14 +1,12 @@
 import { nfc } from '../../platform/whole.ts'
 
 export type FileKind = 'txt' | 'md' | 'csv' | 'docx' | 'pptx' | 'xlsx' | 'pdf' | 'doc' | 'xls' | 'ppt' | 'img' | 'video' | 'other'
-export type TextStatus = 'ok' | 'none' | 'unsupported' | 'failed'
+type ReadStatus = 'ok' | 'none' | 'unsupported' | 'failed'
+export type TextStatus = ReadStatus | 'waiting' | 'unread'
 export type TextLine = { text: string; page?: number; slide?: number; sheet?: string; row?: number }
-export type Extracted = { status: TextStatus; lines: TextLine[]; truncated: boolean; reason?: string }
+export type Extracted = { status: ReadStatus; lines: TextLine[]; truncated: boolean; reason?: string }
 
 export const READER_HEAP_MB = 512
-export const REPLY_FD = 3
-export const REQUEST_HEAD_BYTES = 12
-export const REPLY_HEAD_BYTES = 8
 export const TEXT_LIMITS = { chars: 2_000_000, lines: 100_000 }
 export const HELD_CHARS: number = 2 * TEXT_LIMITS.chars
 export type Cut = { cut: string | null }
@@ -124,7 +122,7 @@ export function decodePlain(bytes: Uint8Array): string {
   return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes)
 }
 
-const STATUSES: ReadonlySet<unknown> = new Set(Object.keys({ ok: true, none: true, unsupported: true, failed: true } satisfies Record<TextStatus, true>))
+const STATUSES: ReadonlySet<unknown> = new Set(Object.keys({ ok: true, none: true, unsupported: true, failed: true } satisfies Record<ReadStatus, true>))
 
 export function isExtracted(message: unknown): message is Extracted {
   return typeof message === 'object' && message !== null

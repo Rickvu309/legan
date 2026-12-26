@@ -276,8 +276,8 @@ export const ComputerCodexSandbox: Story = {
   },
 }
 
-const wrongFolder = (name: string, claude: string, codex: string | undefined, says: RegExp, times: number): Story => ({
-  ...shows({ os: 'Ubuntu 24.04', name: 'Build box', commands: true, agents: [{ ...STUDIO.agents[0]!, problem: claude }, { ...STUDIO.agents[1]!, ...(codex && { problem: codex }) }] }),
+const wrongFolder = (name: string, claude: string | undefined, codex: string | undefined, says: RegExp, times: number): Story => ({
+  ...shows({ os: 'Ubuntu 24.04', name: 'Build box', commands: true, agents: [{ ...STUDIO.agents[0]!, ...(claude && { problem: claude }) }, { ...STUDIO.agents[1]!, ...(codex && { problem: codex }) }] }),
   name,
   play: async ({ canvasElement }) => {
     const run = await region(canvasElement, 'What it can run')
@@ -287,6 +287,7 @@ const wrongFolder = (name: string, claude: string, codex: string | undefined, sa
 export const ComputerWrongOwnFolder: Story = wrongFolder('One computer, Claude Code uses a wrong folder', 'own_folder', undefined, /^CLAUDE_CONFIG_DIR on that computer is set to your home folder/, 1)
 export const ComputerWrongLeganFolder: Story = wrongFolder('One computer, Legan uses a wrong folder', 'legan_folder', 'legan_folder', /^LEGAN_HOME on that computer is set to your home folder/, 2)
 export const ComputerWrongSystemFolder: Story = wrongFolder('One computer, a folder setting names a system folder', 'system_folder', 'system_folder', /^A folder setting on that computer/, 2)
+export const ComputerWrongCodexFolder: Story = wrongFolder('One computer, Legan’s folder is where Codex always reads', undefined, 'codex_folder', /^Legan’s own folder on that computer is in a system folder .* run a fresh command from Add computer in the same terminal\. After that, remove the old computer here\.$/, 1)
 
 export const ComputerWindows: Story = {
   ...shows({ os: 'Windows 11', name: 'Front desk', repos: [], commands: false, proxy: null }),

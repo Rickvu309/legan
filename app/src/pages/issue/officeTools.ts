@@ -176,5 +176,91 @@ export const OFFICE_TOOLS: readonly OfficeTool[] = [
         ]
       }
     ]
+  },
+  {
+    "id": "cong-van",
+    "name": "Công văn",
+    "result": "Word",
+    "inputs": [
+      {
+        "id": "recipient",
+        "label": "Recipient",
+        "example": "Sở Xây dựng",
+        "missing": "Name the recipient.",
+        "optional": false,
+        "takes": [
+          "text"
+        ]
+      },
+      {
+        "id": "message",
+        "label": "What the letter must say",
+        "example": "Ask to move the filing date to 31 January",
+        "missing": "Write what the letter must say or attach it.",
+        "optional": false,
+        "takes": [
+          "text",
+          "file"
+        ]
+      },
+      {
+        "id": "signer",
+        "label": "Signer and title",
+        "example": "Lê Minh An, Giám đốc, Công ty Kestrel",
+        "missing": "Name the signer and their title.",
+        "optional": false,
+        "takes": [
+          "text"
+        ]
+      },
+      {
+        "id": "number",
+        "label": "Letter number",
+        "example": "12/2027/CV-KC",
+        "missing": null,
+        "optional": true,
+        "takes": [
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "meeting-record",
+    "name": "Meeting record from notes",
+    "result": "Word",
+    "inputs": [
+      {
+        "id": "notes",
+        "label": "Meeting notes",
+        "example": "We open on 6 March.\nLinh calls the builder.",
+        "missing": "Paste the meeting notes or attach them.",
+        "optional": false,
+        "takes": [
+          "text",
+          "file"
+        ]
+      },
+      {
+        "id": "date",
+        "label": "Meeting date",
+        "example": "12 January",
+        "missing": null,
+        "optional": true,
+        "takes": [
+          "text"
+        ]
+      },
+      {
+        "id": "people",
+        "label": "People present",
+        "example": "Mai, Linh and the builder",
+        "missing": null,
+        "optional": true,
+        "takes": [
+          "text"
+        ]
+      }
+    ]
   }
 ]

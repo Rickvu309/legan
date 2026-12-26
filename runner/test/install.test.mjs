@@ -1,17 +1,22 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { once } from 'node:events'
 import { pathToFileURL } from 'node:url'
 import { dirname, join, relative } from 'node:path'
 import test, { after } from 'node:test'
 import { buildInstall } from '../install/build.mjs'
 import { quotedByBash } from '../launcher.mjs'
+import { WITH_ME } from './hub-provider.mjs'
 import { installer, onlyFunctions, onlyMadeUp, startMadeUp, withoutItsStart } from './installer.mjs'
+import { ciOnly } from './real-processes.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'the installer for Windows is another one' }
+const CI_ONLY = ciOnly(POSIX)
 const SOURCE = withoutItsStart(installer())
+const REAL_STOP = `kill() { if [ "$1" != -0 ]; then echo "$*" >>"$CALLS.signals"; fi; builtin kill "$@"; }\n`
 const STAND_INS = `
 legan_install_node() { mkdir -p "$LEGAN_HOME/runtime/node-v$LEGAN_NODE_VERSION-$LEGAN_OS-$LEGAN_ARCH/bin"; printf '#!/bin/sh\\nexit \${NODE_SAYS:-0}\\n' >"$LEGAN_HOME/runtime/node-v$LEGAN_NODE_VERSION-$LEGAN_OS-$LEGAN_ARCH/bin/node"; chmod 700 "$LEGAN_HOME/runtime/node-v$LEGAN_NODE_VERSION-$LEGAN_OS-$LEGAN_ARCH/bin/node"; }
 legan_install_runner() { mkdir -p "$LEGAN_HOME/runner"; }
@@ -44,15 +49,16 @@ case "$*" in
   *) exit 2 ;;
 esac`)
   const start = (command, args, env) => startMadeUp(dir, [...command, ...args], { PATH: `${tools}:/usr/bin:/bin`, HOME: home, LEGAN_HOME: legan, CALLS: calls, TMPDIR: temp, ...(sudoUser && { SUDO_USER: sudoUser }), ...env })
-  const main = (args = [], env = {}) => start(['-c', `${SOURCE}${STAND_INS}legan_main "$@"`, '-'], args, env)
+  const main = (args = [], env = {}, standIns = STAND_INS) => start(['-c', `${SOURCE}${standIns}legan_main "$@"`, '-'], args, env)
   const command = (args, env = {}) => {
     const folder = env.LEGAN_HOME ?? legan
     const text = readFileSync(join(folder, 'bin/legan'))
     assert.ok(quotedByBash(folder).some(quoted => text.equals(commandFor(quoted))), 'the command names the made-up folder')
     return start([join(folder, 'bin/legan')], args, env)
   }
+  const functions = (body, env = {}) => start(['-c', `${SOURCE}${body}`], [], env)
   const installed = (args, env = {}) => start([join(env.LEGAN_HOME ?? legan, 'bin/legan-setup')], args, env)
-  return { dir, home, main, installed, command, legan, calls: () => readFileSync(calls, 'utf8'), linger: value => writeFileSync(state, value), state: () => readFileSync(state, 'utf8') }
+  return { dir, home, main, functions, installed, command, legan, calls: () => readFileSync(calls, 'utf8'), linger: value => writeFileSync(state, value), state: () => readFileSync(state, 'utf8') }
 }
 
 test('the tests here only read an installer that does not start by itself', () => {
@@ -94,7 +100,7 @@ exec "$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" "$@"
 const lastLine = output => output.trim().split('\n').at(-1)
 const REFUSED = 'When you log out of this computer, Legan stops and this computer goes offline. To keep it online, run: sudo loginctl enable-linger ada'
 
-test('an install on Linux keeps Legan on after logout, without a password and without sudo, once the service has started', POSIX, t => {
+test('an install on Linux keeps Legan on after logout, without a password and without sudo, once the service has started', CI_ONLY, t => {
   const here = computer(t)
   const { status, output } = here.main()
   assert.equal(status, 0, output)
@@ -105,7 +111,7 @@ test('an install on Linux keeps Legan on after logout, without a password and wi
   assert.doesNotMatch(output, /sudo loginctl/)
 })
 
-test('an install that may not do that still succeeds, and its last line says what happens at logout and what to run', POSIX, t => {
+test('an install that may not do that still succeeds, and its last line says what happens at logout and what to run', CI_ONLY, t => {
   const here = computer(t, { allowed: false })
   const { status, stdout, output } = here.main()
   assert.equal(status, 0, output)
@@ -115,7 +121,7 @@ test('an install that may not do that still succeeds, and its last line says wha
   assert.equal(lastLine(here.main([], { NODE_SAYS: '2' }).stdout), REFUSED, 'also when no agent is ready yet')
 })
 
-test('an install where Legan did not start leaves the setting alone', POSIX, t => {
+test('an install where Legan did not start leaves the setting alone', CI_ONLY, t => {
   const here = computer(t)
   const { status, output } = here.main([], { STAYS_OFF: '1' })
   assert.equal(status, 1, output)
@@ -125,7 +131,7 @@ test('an install where Legan did not start leaves the setting alone', POSIX, t =
   assert.doesNotMatch(output, /log out|linger/)
 })
 
-test('a person who turned off what Legan turned on is not overruled by the next install, which says how to turn it on again', POSIX, t => {
+test('a person who turned off what Legan turned on is not overruled by the next install, which says how to turn it on again', CI_ONLY, t => {
   const here = computer(t)
   here.main()
   here.linger('no')
@@ -143,7 +149,7 @@ for (const [where, options] of Object.entries({
   'where systemd does not know the user': { linger: '' },
   'on macOS': { system: 'Darwin' },
 })) {
-  test(`an install ${where} changes nothing and says nothing new`, POSIX, t => {
+  test(`an install ${where} changes nothing and says nothing new`, CI_ONLY, t => {
     const here = computer(t, options)
     const { status, output } = here.main()
     assert.equal(status, 0, output)
@@ -153,7 +159,7 @@ for (const [where, options] of Object.entries({
   })
 }
 
-test('an uninstall leaves it on and says so whenever it is on, and names Legan only where Legan turned it on', POSIX, t => {
+test('an uninstall leaves it on and says so whenever it is on, and names Legan only where Legan turned it on', CI_ONLY, t => {
   const says = /Legan turned that on.*To turn it off, run: loginctl disable-linger ada/
   const ours = computer(t)
   assert.equal(ours.main().status, 0)
@@ -178,7 +184,7 @@ test('an uninstall leaves it on and says so whenever it is on, and names Legan o
   assert.doesNotMatch(undone.main(['--uninstall']).output, /linger/)
 })
 
-test('run as root, it says how to make a normal user, and to log in as that user', POSIX, t => {
+test('run as root, it says how to make a normal user, and to log in as that user', CI_ONLY, t => {
   const here = computer(t, { uid: 0 })
   const { status, stderr } = here.main()
   assert.equal(status, 1)
@@ -194,7 +200,7 @@ test('run as root, it says how to make a normal user, and to log in as that user
   assert.equal(here.calls(), '')
 })
 
-test('run with sudo or as root on a Mac, it says to leave sudo out', POSIX, t => {
+test('run with sudo or as root on a Mac, it says to leave sudo out', CI_ONLY, t => {
   for (const options of [{ uid: 0, sudoUser: 'ada' }, { uid: 0, system: 'Darwin' }]) {
     const { status, stderr } = computer(t, options).main()
     assert.equal(status, 1)
@@ -248,7 +254,7 @@ const ROUTES = {
   '“legan uninstall”': (here, env = {}) => { withRunner(env.LEGAN_HOME ?? here.legan); return here.command(['uninstall'], env) },
 }
 
-for (const [route, uninstall] of Object.entries(ROUTES)) test(`an uninstall with ${route} removes every file and folder of Legan, and keeps task folders that hold files`, POSIX, t => {
+for (const [route, uninstall] of Object.entries(ROUTES)) test(`an uninstall with ${route} removes every file and folder of Legan, and keeps task folders that hold files`, CI_ONLY, t => {
   const here = computer(t)
   asInstalled(here.legan)
   for (const name of ['tasks', 'unsent']) mkdirSync(join(here.legan, name))
@@ -266,7 +272,7 @@ for (const [route, uninstall] of Object.entries(ROUTES)) test(`an uninstall with
   assert.deepEqual(filesIn(here.legan), ['tasks/one/draft.md'])
 })
 
-for (const [route, uninstall] of Object.entries(ROUTES)) for (const where of ['.legan', '.', 'apart', 'Dữ liệu’s “new” one']) test(`an uninstall with ${route} keeps every other file, with Legan in ${where === '.' ? 'the home folder' : where}`, POSIX, t => {
+for (const [route, uninstall] of Object.entries(ROUTES)) for (const where of ['.legan', '.', 'apart', 'Dữ liệu’s “new” one']) test(`an uninstall with ${route} keeps every other file, with Legan in ${where === '.' ? 'the home folder' : where}`, CI_ONLY, t => {
   const here = computer(t)
   const folder = join(here.home, where)
   rmSync(here.legan, { recursive: true })
@@ -283,7 +289,7 @@ for (const [route, uninstall] of Object.entries(ROUTES)) for (const where of ['.
   assert.deepEqual(filesIn(join(here.dir, 'far')), ['a.txt'])
 })
 
-test('an uninstall takes a folder that is written with a slash at its end', POSIX, t => {
+test('an uninstall takes a folder that is written with a slash at its end', CI_ONLY, t => {
   const here = computer(t)
   asInstalled(here.legan)
   mkdirSync(join(here.home, '.local/bin'), { recursive: true })
@@ -293,7 +299,117 @@ test('an uninstall takes a folder that is written with a slash at its end', POSI
   assert.deepEqual([existsSync(here.legan), readdirSync(join(here.home, '.local/bin'))], [false, []])
 })
 
-test('the installed command follows the same rule', POSIX, t => {
+const WAYS = { 'an uninstall': ['--uninstall'], 'an install': [], 'a restart': ['--restart'] }
+const STOPS = STAND_INS.replace(/^legan_stop_service\(\).*$/m, REAL_STOP)
+async function running(t, file, args) {
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, 'setInterval(() => {}, 1000)')
+  const child = spawn(process.execPath, [file, ...args], { stdio: 'ignore', env: { ...process.env, NODE_OPTIONS: WITH_ME } })
+  t.after(() => child.kill('SIGKILL'))
+  await once(child, 'spawn')
+  return child
+}
+
+for (const system of ['Linux', 'Darwin']) for (const [way, args] of Object.entries(WAYS)) test(`${way} on ${system} ends the runner in the background only when it is its own`, CI_ONLY, async t => {
+  for (const [what, place, command, own] of [
+    ['its own', 'home/.legan/runner/current/cli.mjs', ['background'], true],
+    ['its own, through a link', 'a link/runner/current/cli.mjs', ['background'], true],
+    ['its own, through x/../', 'home/x/../.legan/runner/current/cli.mjs', ['background'], true],
+    ['a runner of another Legan', 'home/second/runner/current/cli.mjs', ['background']],
+    ['a runner of another Legan, whose folder ends the same', 'copy/home/.legan/runner/current/cli.mjs', ['background']],
+    ['another program', 'home/tool.mjs', ['background']],
+    ['another program in its folder', 'home/.legan/tasks/tool.mjs', ['background']],
+    ['another command', 'home/.legan/runner/current/cli.mjs', ['status']],
+  ]) {
+    const here = computer(t, { system })
+    asInstalled(here.legan)
+    symlinkSync(here.legan, join(here.dir, 'a link'))
+    mkdirSync(join(here.home, 'x'))
+    const file = `${here.dir}/${place}`
+    const child = await running(t, file, command)
+    writeFileSync(join(here.legan, 'background.pid'), String(child.pid))
+    writeFileSync(`${join(here.dir, 'calls')}.signals`, '')
+    const { status, output } = here.main(args, {}, STOPS)
+    assert.equal(status, 0, output)
+    assert.equal(readFileSync(`${join(here.dir, 'calls')}.signals`, 'utf8'), own ? `${child.pid}\n` : '', what)
+    assert.equal(existsSync(join(here.legan, 'background.pid')), false, what)
+  }
+  const here = computer(t, { system })
+  asInstalled(here.legan)
+  writeFileSync(join(here.legan, 'background.pid'), '99999999')
+  writeFileSync(`${join(here.dir, 'calls')}.signals`, '')
+  assert.equal(here.main(args, {}, STOPS).status, 0)
+  assert.equal(readFileSync(`${join(here.dir, 'calls')}.signals`, 'utf8'), '')
+  assert.equal(existsSync(join(here.legan, 'background.pid')), false)
+})
+
+async function serviceOf(t, system, { written = null, edit = text => text, runs = null } = {}) {
+  const here = computer(t, { system })
+  const at = place => join(here.dir, place)
+  const [second, managers, shown, signals] = ['home/a $c 100% <d> & e', 'managers', 'shown', 'calls.signals'].map(at)
+  asInstalled(here.legan)
+  symlinkSync(here.legan, at('a link'))
+  asInstalled(second)
+  const place = name => name === 'second' ? second : at(name)
+  const file = join(here.home, system === 'Linux' ? '.config/systemd/user/legan-runner.service' : 'Library/LaunchAgents/app.legan.runner.plist')
+  if (written) {
+    const kind = system === 'Linux' ? 'systemd' : 'launchd'
+    const { status, output } = here.functions(`legan_platform; legan_paths; legan_write_${kind} "$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" /usr/bin:/bin`, { LEGAN_HOME: place(written) })
+    assert.equal(status, 0, output)
+    writeFileSync(file, edit(readFileSync(file, 'utf8')))
+  }
+  const text = written && readFileSync(file, 'utf8')
+  const child = runs && await running(t, join(place(runs), 'runner/current/cli.mjs'), ['service'])
+  for (const path of [managers, signals]) writeFileSync(path, '')
+  writeFileSync(shown, child ? String(child.pid) : '')
+  const tool = (name, body) => writeFileSync(at(`tools/${name}`), `#!/bin/bash\n${body}\n`, { mode: 0o755 })
+  tool('systemctl', `case "$*" in *hub*) exit 1 ;; *show-environment*|*daemon-reload*) exit 0 ;; *MainPID*) echo "MainPID=$(cat '${shown}')"; exit 0 ;; *' stop '*) : >'${shown}' ;; esac; echo "$*" >>'${managers}'`)
+  tool('launchctl', `case "$*" in *hub*) exit 1 ;; print*) [ -s '${shown}' ] || exit 1; printf '\\tpid = %s\\n' "$(cat '${shown}')"; exit 0 ;; bootout*) : >'${shown}' ;; esac; echo "$*" >>'${managers}'`)
+  const before = filesIn(second)
+  const { status, output } = here.main(['--uninstall'], {}, REAL_STOP)
+  assert.equal(status, 0, output)
+  assert.deepEqual([existsSync(here.legan), filesIn(second)], [false, before])
+  return { file, output, managers: readFileSync(managers, 'utf8'), signals: readFileSync(signals, 'utf8'), kept: existsSync(file) && readFileSync(file, 'utf8') === text }
+}
+const byHand = text => text.replace(/^ExecStart=.*$/m, 'ExecStart=/bin/sh -c "exec node $HOME/runner/current/cli.mjs service"').replace(/<string>.*(?=\/runner\/current)/, '<string>~')
+
+for (const system of ['Linux', 'Darwin']) {
+  test(`with two Legans on one login on ${system}, an uninstall of one leaves the service of the other`, CI_ONLY, async t => {
+    for (const [what, options] of Object.entries({
+      'its file and its process': { written: 'second', runs: 'second' },
+      'only its file': { written: 'second' },
+      'a file changed by hand, and its process': { written: 'second', edit: byHand, runs: 'second' },
+      'only its process': { runs: 'second' },
+      'a file of the other, and a process of this one': { written: 'second', runs: 'home/.legan' },
+      'a file of this one, and its process': { written: 'home/.legan', runs: 'second' },
+    })) {
+      const { file, output, managers, signals, kept } = await serviceOf(t, system, options)
+      assert.deepEqual([managers, signals, kept], ['', '', !!options.written], what)
+      const named = options.written === 'second' && !options.edit
+      assert.deepEqual(output.split('\n').filter(line => line.includes('in another folder')), [`The background service on this login belongs to Legan in another folder, so it stays as it is${named ? `: ${file}` : '.'}`], what)
+    }
+  })
+
+  test(`an uninstall on ${system} takes its own service, however its folder is written, and one that names no folder for sure`, CI_ONLY, async t => {
+    for (const [what, options] of Object.entries({
+      'its file and its process': { written: 'home/.legan', runs: 'home/.legan' },
+      'only its file': { written: 'home/.legan' },
+      'through a link': { written: 'a link', runs: 'a link' },
+      'only its file, through a link': { written: 'a link' },
+      'a file changed by hand': { written: 'second', edit: byHand },
+      'a file changed by hand, and its process': { written: 'home/.legan', edit: byHand, runs: 'a link' },
+      'a file that names two': { written: 'second', edit: text => text.replace(/^.*runner\/current\/cli\.mjs.*$/m, '$&\n$&') },
+      'an empty file': { written: 'second', edit: () => '' },
+    })) {
+      const { file, output, managers, signals } = await serviceOf(t, system, options)
+      assert.match(managers, system === 'Linux' ? /--user stop legan-runner\.service\n--user disable legan-runner\.service/ : /bootout gui\/\d+\/app\.legan\.runner/, what)
+      assert.deepEqual([existsSync(file), signals], [false, ''], what)
+      assert.doesNotMatch(output, /in another folder/, what)
+    }
+  })
+}
+
+test('the installed command follows the same rule', CI_ONLY, t => {
   const here = computer(t)
   put(here.home, OTHERS)
   const env = { LEGAN_HOME: here.home }
@@ -306,7 +422,7 @@ test('the installed command follows the same rule', POSIX, t => {
   assert.deepEqual(filesIn(here.home), OTHERS.toSorted())
 })
 
-test('an uninstall leaves folders of the same names that are not Legan’s, and links to other places', POSIX, t => {
+test('an uninstall leaves folders of the same names that are not Legan’s, and links to other places', CI_ONLY, t => {
   const here = computer(t)
   const names = ['bin', 'node', 'runner', 'runtime', 'hub', 'sources', 'hub-sessions', 'proxy-sessions', 'runner-runs', 'tasks', 'unsent', 'hub.log', 'hub.log.1', 'hub-use.json', 'background.pid', 'runner.lock', 'runner.log'].map(name => `${name}/mine.txt`)
   put(here.home, [...names, 'runner.json'])
@@ -326,7 +442,7 @@ test('an uninstall leaves folders of the same names that are not Legan’s, and 
   assert.match(second.output, /The hub on this computer is gone too/)
 })
 
-test('an update clears the versions before it and nothing else', POSIX, t => {
+test('an update clears the versions before it and nothing else', CI_ONLY, t => {
   for (const where of ['.legan', '.']) {
     const here = computer(t)
     const folder = join(here.home, where)
@@ -347,7 +463,7 @@ test('an update clears the versions before it and nothing else', POSIX, t => {
   }
 })
 
-test('an update leaves versions behind a link, and a folder called downloads, as they are', POSIX, t => {
+test('an update leaves versions behind a link, and a folder called downloads, as they are', CI_ONLY, t => {
   const here = computer(t)
   const far = ['runtime/node-v24.1.0-linux-x64/a.txt', 'runner/0.1.0/a.txt', 'runner/failures']
   put(join(here.dir, 'far'), far)
@@ -360,7 +476,7 @@ test('an update leaves versions behind a link, and a folder called downloads, as
   assert.deepEqual(readdirSync(join(here.legan, 'downloads')), ['song.txt'])
 })
 
-test('the command that a setup writes is the one that the runner writes, byte for byte', POSIX, async t => {
+test('the command that a setup writes is the one that the runner writes, byte for byte', CI_ONLY, async t => {
   for (const name of ['.legan', 'My Legan', "it's $x", 'Dữ liệu']) {
     const here = computer(t)
     const folder = join(here.home, name)
@@ -387,7 +503,7 @@ function withForget(here, body) {
 }
 const COULDNT = "Couldn't tell Legan to forget this computer. Remove it in Legan (Router)."
 
-for (const [what, takes] of Object.entries({ 'a folder': 'rm -rf "${LEGAN_HOME:?}/hub" "$LEGAN_HOME/hub.log" "$LEGAN_HOME/hub-use.json"', 'its whole folder': 'rm -rf "${LEGAN_HOME:?}"' })) test(`an uninstall tells Legan through the installed runner with a copy of runner.json in a folder of its own, and every other file stays (a runner that clears ${what})`, POSIX, t => {
+for (const [what, takes] of Object.entries({ 'a folder': 'rm -rf "${LEGAN_HOME:?}/hub" "$LEGAN_HOME/hub.log" "$LEGAN_HOME/hub-use.json"', 'its whole folder': 'rm -rf "${LEGAN_HOME:?}"' })) test(`an uninstall tells Legan through the installed runner with a copy of runner.json in a folder of its own, and every other file stays (a runner that clears ${what})`, CI_ONLY, t => {
   const here = computer(t)
   withForget(here, `[ "$2" = forget ] || exit 1
 cat "$LEGAN_HOME/runner.json" >"$CALLS"
@@ -406,7 +522,7 @@ echo 'Legan no longer lists this computer.'`)
   assert.doesNotMatch(stdout, /Couldn't tell/)
 })
 
-test('an uninstall goes on when Legan could not be told, says so once, and leaves no copy of runner.json', POSIX, t => {
+test('an uninstall goes on when Legan could not be told, says so once, and leaves no copy of runner.json', CI_ONLY, t => {
   const own = "Couldn't tell Legan to forget this computer (made up). Remove it in Legan (Router)."
   for (const [what, body, said] of [
     ['it fails', 'exit 1', COULDNT], ['it is ended', 'kill -9 $$', COULDNT], ['it stops after another line', 'echo hello; exit 1', COULDNT],
@@ -423,7 +539,7 @@ test('an uninstall goes on when Legan could not be told, says so once, and leave
   }
 })
 
-test('an uninstall that is ended while the runner tells Legan leaves no copy of runner.json', POSIX, t => {
+test('an uninstall that is ended while the runner tells Legan leaves no copy of runner.json', CI_ONLY, t => {
   for (const signal of ['INT', 'TERM']) {
     const here = computer(t)
     withForget(here, `ls -A "$LEGAN_HOME" >"$CALLS"; kill -${signal} "$(cat "$CALLS.shell")" $$; sleep 1`)
@@ -435,7 +551,7 @@ test('an uninstall that is ended while the runner tells Legan leaves no copy of 
   }
 })
 
-test('“legan uninstall” has its whole script before it removes anything', POSIX, t => {
+test('“legan uninstall” has its whole script before it removes anything', CI_ONLY, t => {
   const here = computer(t)
   asInstalled(here.legan)
   withRunner(here.legan)
@@ -448,7 +564,7 @@ test('“legan uninstall” has its whole script before it removes anything', PO
   assert.equal(existsSync(here.legan), false)
 })
 
-test('“legan uninstall” removes nothing and asks for the install command when its runner does not answer', POSIX, t => {
+test('“legan uninstall” removes nothing and asks for the install command when its runner does not answer', CI_ONLY, t => {
   const whole = readFileSync(join(built, 'uninstaller.mjs'), 'utf8')
   const program = (text, mode = 0o700) => (legan, node) => { rmSync(node); writeFileSync(node, text, { mode }) }
   const uninstaller = text => legan => writeFileSync(join(legan, 'runner/0.2.0/uninstaller.mjs'), text)
@@ -488,7 +604,7 @@ test('“legan uninstall” removes nothing and asks for the install command whe
   }
 })
 
-test('a first install asks for a folder of its own, and changes nothing before that', POSIX, t => {
+test('a first install asks for a folder of its own, and changes nothing before that', CI_ONLY, t => {
   const here = computer(t)
   rmSync(here.legan, { recursive: true })
   const at = path => join(here.dir, path)
@@ -509,7 +625,7 @@ test('a first install asks for a folder of its own, and changes nothing before t
   assert.equal(here.calls(), '')
 })
 
-test('a first install takes a new or empty folder, and what an uninstall or a setup that stopped leaves', POSIX, t => {
+test('a first install takes a new or empty folder, and what an uninstall or a setup that stopped leaves', CI_ONLY, t => {
   const kinds = {
     new: [], deep: [], empty: [], 'with a.space': [], finder: ['.DS_Store', 'bin/.DS_Store'],
     uninstalled: ['tasks/one/a.md', 'unsent/run_1.txt', 'work/run_1/code/a.js'],

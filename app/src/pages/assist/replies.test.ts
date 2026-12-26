@@ -4,6 +4,8 @@ import test from 'node:test'
 import { getState, update } from '../../lib/store.ts'
 import { saveDraft } from '../../lib/drafts.ts'
 import { runAfter } from './saveBeforeRun.ts'
+import { quotedFrom } from './followUpInput.ts'
+import { extrasOf, keepExtras } from './keptExtras.ts'
 import { discardReply, haltReply, keyOf, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, unsentReply, withReply } from './replies.ts'
 
 const ID = 'ses_reply'
@@ -209,6 +211,16 @@ test('an answer refused because its issue is private keeps its text and says to 
   assert.deepEqual([reply()!.state, reply()!.text, reply()!.note], ['failed', 'Use 2025', why])
 })
 
+test('a reply refused because its document is too large says what the server said, and a code nobody knows says nothing', async () => {
+  const why = 'This document is too large for Legan to work on. Split it into two documents.'
+  reset('Use the plan')
+  await sendReply(ID, { requestId: 'req_large', text: 'Use the plan' }, failing(Object.assign(new Error(why), { status: 422, code: 'document_over_limit' })))
+  assert.deepEqual([reply()!.state, reply()!.text, reply()!.note], ['failed', 'Use the plan', why])
+  reset('Use the plan')
+  await sendReply(ID, { requestId: 'req_new_code', text: 'Use the plan' }, failing(Object.assign(new Error('internal words'), { status: 422, code: 'some_new_code' })))
+  assert.deepEqual([reply()!.state, reply()!.note], ['failed', null])
+})
+
 test('a failed reply outlives the store and comes back as a failed reply with its text', async () => {
   reset('Move it to Jan 19')
   await sendReply(ID, { requestId: 'req_k1', text: 'Move it to Jan 19' }, failing(new Error('down')))
@@ -268,4 +280,19 @@ test('stopping a reply that has left waits for the run it started', async () => 
   assert.equal(reply()!.state, 'stopping')
   answer!({ id: 'run_9' })
   assert.deepEqual(await halted, { sent: true, run: { id: 'run_9' } })
+})
+
+test('a quoted reply keeps the run that wrote the words when it is sent again and when it is kept as unsent text', async () => {
+  reset('Make this shorter')
+  const quote = { label: 'Twelve pages', text: 'Twelve pages', runId: 'run_7' }
+  keepExtras(KEY, { quote })
+  assert.deepEqual(extrasOf(KEY).quote, quote)
+  let fail = true
+  const sent: unknown[] = []
+  const call = () => { sent.push(quotedFrom(reply()!.quote)); return fail ? Promise.reject(new Error('down')) : Promise.resolve({}) }
+  assert.equal(await sendReply(ID, { requestId: 'req_run', text: 'Make this shorter', quote }, call), false)
+  assert.deepEqual(quotedFrom(unsentReply(ID)!.quote), { quote: { run: 'run_7' } })
+  fail = false
+  assert.equal(await retryReply(ID), true)
+  assert.deepEqual(sent, [{ quote: { run: 'run_7' } }, { quote: { run: 'run_7' } }])
 })

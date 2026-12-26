@@ -9,7 +9,7 @@ import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
 type ComputerReason = 'windows' | 'machine_offline' | 'machine_paused' | 'machine_revoked' | 'runner_outdated' | 'repo_missing' | 'repo_unclean' | 'repo_unsupported' | 'repo_problem' | 'sandbox_unavailable' | 'computer_folder'
 
 type AccountReason =
-  | 'account_signed_out' | 'account_expired' | 'account_changed' | 'account_disconnected' | 'account_unknown' | 'account_removed' | 'account_paused'
+  | 'account_signed_out' | 'account_expired' | 'account_changed' | 'account_unasked' | 'account_unnamed' | 'account_disconnected' | 'account_unknown' | 'account_removed' | 'account_paused'
   | 'account_windows' | 'account_sandbox' | 'account_folder' | 'account_computer_folder' | 'account_runner' | 'agent_missing' | 'agent_outdated' | 'agent_signed_out' | 'proxy_off' | 'proxy_unreachable' | 'proxy_version' | 'proxy_busy' | 'grant_refused' | 'address_blocked' | 'address_removed' | 'hub_off' | 'hub_left' | 'hub_no_account' | 'hub_unused'
 
 type ChoiceReason = 'unchecked' | 'no_repository' | 'no_computers' | 'no_usable_computer' | 'no_accounts' | 'no_usable_account' | 'nothing_chosen' | 'computer_not_chosen' | 'account_not_chosen'
@@ -79,6 +79,8 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   agent_signed_out: n => ({ says: `${agentName(n)} isn’t signed in for builds on ${n.accountComputer}.`, fix: { ...signIn(n), text: `A build doesn’t use your own ${agentName(n)} settings. Sign in on ${n.accountComputer} with this command.` } }),
   account_expired: n => ({ says: `The ${agentName(n)} sign-in on ${n.accountComputer} has expired.`, fix: signIn(n) }),
   account_changed: n => ({ says: `A different person signed in to ${agentName(n)} on ${n.accountComputer}.`, fix: { text: 'Connect it again if builds may use the new sign-in.', action: { does: 'connect', label: 'Connect again', at: `account:${n.agent}` } } }),
+  account_unasked: n => ({ says: `Legan couldn’t check which account ${agentName(n)} uses on ${n.accountComputer}.`, fix: { text: `Build again. If it happens again, check that ${agentName(n)} starts on ${n.accountComputer}.` } }),
+  account_unnamed: n => ({ says: `${agentName(n)} on ${n.accountComputer} didn’t say which account it uses.`, fix: { text: `Legan builds only with the account you chose. Build again. If it happens again, sign in on ${n.accountComputer} with this command.`, command: leganCommand(`account login ${n.agent}`, n.os) } }),
   account_disconnected: n => ({ says: `${agentName(n)} on ${n.accountComputer} isn’t connected to Legan.`, fix: { text: 'Connect it to use it for builds.', action: { does: 'connect', label: 'Connect account', at: `account:${n.agent}` } } }),
   account_unknown: n => ({ says: `${n.accountComputer} is offline, so Legan can’t check its ${agentName(n)} sign-in.`, fix: wake(n.accountComputer) }),
   account_removed: () => ({ says: 'The account you chose is no longer in Legan.', fix: { text: 'Choose another account.', action: CHOOSE.account } }),
@@ -91,7 +93,7 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   account_sandbox: n => ({ says: `${n.accountComputer} can’t start its sandbox, so builds can’t use its ${agentName(n)} account.`, fix: sandbox(n.accountComputer) }),
   account_folder: n => ({ says: `${agentName(n)} on ${n.accountComputer} keeps its settings in a folder that also holds other files, so Legan doesn’t use it there.`, short: 'Its settings folder also holds other files, so Legan doesn’t use it.', fix: folder(`folder:${n.agent}`) }),
   computer_folder: n => wrongFolder(n.computer),
-  account_computer_folder: n => wrongFolder(n.accountComputer),
+  account_computer_folder: n => ({ says: `A folder setting on ${n.accountComputer} keeps Legan from starting this work there.`, short: 'A folder setting there keeps Legan from starting this work.', fix: folder('folder') }),
   proxy_off: n => ({ says: `The proxy on ${n.accountComputer} is off, so only builds on ${n.accountComputer} can use this account.`, fix: { text: `Turn it on with this command on ${n.accountComputer}.`, command: leganCommand('proxy on') } }),
   proxy_unreachable: n => ({ says: `${n.computer} couldn’t reach ${n.accountComputer} over Tailscale.`, fix: { text: `Check that both are connected. Run this on ${n.computer}.`, command: 'tailscale status' } }),
   grant_refused: n => ({ says: `${n.accountComputer} refused the build because its one-time permission was used or ran out.`, fix: { text: 'Build again. Legan makes a new permission each time.' } }),

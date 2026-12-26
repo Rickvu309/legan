@@ -158,7 +158,7 @@ test('runNx refuses nx reset and nx daemon before it installs or spawns anything
 
 test('the task launcher passes only the allow-listed environment, stays inside the repo and forwards the exit code', () => {
   assert.deepEqual(PASSED_ENV, [
-    'PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'CI', 'TZ', 'LANG', 'LC_ALL', 'OUTTRUE_BASELINE',
+    'PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'CI', 'TZ', 'LANG', 'LC_ALL', 'OUTTRUE_BASELINE', 'LEGAN_REAL_PROCESS_TESTS',
     'NODE_OPTIONS', 'FORCE_COLOR', 'NO_COLOR', 'TERM', 'USER', 'LOGNAME', 'XDG_CACHE_HOME', 'BUN_INSTALL',
     'LEGAN_LOCAL', 'LEGAN_HEAVY_HELD', 'LEGAN_HEAVY_WAIT', 'LEGAN_HEAVY_DIR', 'LEGAN_HEAVY_SLOTS', 'LEGAN_HEAVY_ADOPT',
   ])

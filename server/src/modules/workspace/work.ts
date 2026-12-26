@@ -48,8 +48,9 @@ export type NewIssue = {
   parent: string | null
   subscribed: boolean
   createdAt: string
-  source: MessageSource & { message: string; at: string }
+  source?: MessageSource & { message: string; at: string }
   outside: boolean
+  importedPrivate?: true
 }
 
 export type Write<T> = { mutationId: string; id: string } & T
@@ -72,6 +73,9 @@ export const issueCreated = (write: Write<{ issue: NewIssue }>): Mutation<'issue
 
 export const issueDocumentSet = (write: Write<{ document: string }>): Mutation<'issues'> =>
   ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { document: write.document } })
+
+export const issueWordsSet = ({ mutationId, id, baseRev, words }: Write<{ baseRev: number; words: Partial<Pick<NewIssue, 'title' | 'description'>> }>): Mutation<'issues'> =>
+  ({ mutationId, collection: ISSUES_COLLECTION, id, op: 'patch', baseRev, data: words })
 
 export const issueMarked = (write: Write<object>): Mutation<'issues'> =>
   ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { outside: true, web: null } })

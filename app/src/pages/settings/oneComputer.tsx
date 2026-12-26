@@ -7,14 +7,15 @@ import { navigate } from '../../lib/router.ts'
 import { recentText } from '../../lib/when.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { AGENTS, AGENT_IDS, chosenComputer, setComputer } from '../../lib/agent/computer.ts'
-import { addRepository, agentIssue, leganCommand } from '../../lib/agent/fixes.ts'
+import { addRepository, leganCommand } from '../../lib/agent/fixes.ts'
 import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, Select, SettingsCard, SettingsRow, SettingsSection, Toggle, toast } from '../../design-system/index.ts'
 import { Page, confirmDialog } from './kit.tsx'
 import { useDates } from './dates.ts'
 import { DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
+import { namesApart } from '../../lib/accounts/accounts.ts'
 import { installedView } from '../../lib/accounts/accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
-import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
+import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName, sandboxSteps } from './computerFacts.ts'
 import { HubReach, OtherComputers } from './otherComputers.tsx'
 import { Readable } from './readable.tsx'
 import { failureOf } from './remoteChannels.ts'
@@ -134,16 +135,12 @@ function SandboxFix({ computer }: { computer: Computer }) {
       <div className="main"><div className="b">Its safety sandbox can’t start. <a className="pc-link" href={SANDBOX_HELP} target="_blank" rel="noreferrer">Fix the sandbox</a> on that computer, then restart Legan there.</div></div>
     </div>
   )
-  const [install, allow] = agentIssue({ agents: { claude: { version: null, state: 'sandbox' } } }, 'claude')!.steps
-  const steps = [
-    { title: 'Install bubblewrap and socat', text: 'The safety sandbox is made with these two small tools. Run this on that computer.', command: `${install!.command} socat` },
-    allow!,
-  ]
+  const steps = sandboxSteps(computer.os)
   return (
     <ol className="pc-fix pc-steps">
       {steps.map((step, i) => (
         <li key={step.title}>
-          <span className="pc-num">{i + 1}</span>
+          {steps.length > 1 && <span className="pc-num">{i + 1}</span>}
           <div className="main">
             <div className="a">{step.title}</div>
             <div className="b">{step.text}</div>
@@ -286,9 +283,9 @@ const Unreadable = () => (
   </SettingsSection>
 )
 
-function removeComputer(computer: Computer, builds: boolean, list: string, also: string | null | undefined, leaving: (going: boolean) => void): void {
+function removeComputer(computer: Computer, name: string, builds: boolean, list: string, also: string | null | undefined, leaving: (going: boolean) => void): void {
   confirmDialog({
-    title: `Remove “${computer.name}”?`, danger: true, confirm: 'Remove computer',
+    title: `Remove “${name}”?`, danger: true, confirm: 'Remove computer',
     body: [builds
       ? 'Legan stops the builds running on it and signs it out at once. Its accounts can’t be used any more. Work orders set to it keep their history and ask for another computer.'
       : 'Legan ends the work running on it and signs it out at once. To use it again, add it with a new command.', also].filter(Boolean).join(' '),
@@ -304,7 +301,7 @@ function removeComputer(computer: Computer, builds: boolean, list: string, also:
         }
       }
       navigate(list, { replace: true })
-      toast(`“${computer.name}” removed`)
+      toast(`“${name}” removed`)
     },
   })
 }
@@ -322,8 +319,9 @@ function Freshness({ computer }: { computer: Computer }) {
 }
 
 export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
-  const computer = useStore(s => s.computers?.find(c => c.id === id))
-  const name = computer?.name
+  const computers = useStore(s => s.computers) ?? NONE
+  const computer = computers.find(c => c.id === id)
+  const name = computer && (namesApart(computers).get(id) ?? computer.name)
   const { list, sub, ready, jobs, leaves } = use(ComputersPlace)
   const crumbs = { to: list, label: jobs ? 'My computers' : 'Computers' }
   const known = useRef<string | null>(null)
@@ -349,7 +347,7 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
       <SettingsSection className="s-section" aria-label="Remove computer">
         <SettingsCard flush>
           <SettingsRow label="Remove computer" description="Stops its work and signs it out.">
-            <Button kind="danger" onClick={() => removeComputer(computer, builds, list, leaves?.(computer.id), going => { leaving.current = going })}>Remove</Button>
+            <Button kind="danger" onClick={() => removeComputer(computer, name!, builds, list, leaves?.(computer.id), going => { leaving.current = going })}>Remove</Button>
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>

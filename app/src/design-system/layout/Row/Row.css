@@ -3,7 +3,7 @@
 .row.selected { background: var(--selected); }
 .row.selected:hover { background: color-mix(in srgb, var(--selected), var(--ink) 3%); }
 .row .id { color: var(--muted); width: 66px; flex: none; }
-.row .title { color: var(--heading); text-rendering: inherit; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .title { color: var(--heading); text-rendering: inherit; flex: 1; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .row .date { color: var(--muted); font: var(--type-caption); width: 40px; text-align: right; flex: none; }
 .list-cell { display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-sm); flex: none; padding: 0; }
 .list-priority { width: 16px; height: 16px; margin-right: var(--space-2); color: var(--muted); }

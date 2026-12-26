@@ -163,7 +163,7 @@ const NAMED: Record<string, [stored: Record<string, string>, named: string[]]> =
   'a change that others follow': [changed({ follow: [change({ id: 'c-2' })] }), ['issues ENG-1']],
 }
 
-const KEPT: Record<string, Record<string, string>> = {
+const UNREAD: Record<string, Record<string, string>> = {
   'text that is not JSON': { [KEY]: 'Ask' },
   'a list of drafts of an unknown kind': { [KEY]: JSON.stringify({ sheetDrafts: { a: 'Ask' } }) },
   'a new issue that lacks fields': { [KEY]: JSON.stringify({ issueDrafts: { eng: { words: 'Ask' } } }) },
@@ -172,11 +172,15 @@ const KEPT: Record<string, Record<string, string>> = {
   'an own key of an unknown kind': own('sheetDrafts', 'a', { sheetDrafts: { a: 'Ask' } }),
   'an own key that is not JSON': { 'legan.drafts.one.acct_1.composerDrafts.work': 'Ask' },
   'an own key with more in it': own('composerDrafts', 'work', { composerDrafts: {}, sheet: 'Ask' }),
+  'a draft in an own key with more in it': own('composerDrafts', 'work', { composerDrafts: { work: 'Words' }, sheet: 'Ask' }),
+  'an own key without a list': own('composerDrafts', 'work', { composerDrafts: 'Ask' }),
+  'text put aside': { 'legan.drafts.one.acct_1.aside.3.1.2.composerDrafts.work': JSON.stringify({ composerDrafts: { work: 'Ask' } }) },
   'documents that are not JSON': { 'legan.drafts.documents.acct_1.7': 'Ask' },
   'a document in an unknown form': { 'legan.drafts.documents.acct_1': JSON.stringify({ d: 'Ask' }) },
   'changes in a later format': changed({}, 2),
   'changes that are not JSON': { 'legan.drafts.changes.acct_1.7': 'Ask' },
   'a change of an unknown kind': changed({ op: 'move' }),
+  'a change with a field of a later version': changed({ sheet: 'Ask' }),
   'a change without an id': changed({ id: undefined }),
   'a store that came later': { 'legan.drafts.sheets.acct_1.7': JSON.stringify({ a: 'Ask' }) },
 }
@@ -212,23 +216,44 @@ for (const [place, origin] of Object.entries({ 'legan.app': SITE, Task: TASK, 't
     await browser.clock.run(5000)
     assert.deepEqual([page.path, page.behind, browser.sessionsEnded, storedAt(browser, origin)], ['/login?here', false, 1, {}])
   })
-  for (const [name, stored] of Object.entries(KEPT)) test(`${name} at ${place} stays as it is, and the person is logged out and told that something may be left`, async () => {
-    const { browser, page } = await leaveWith(origin, stored)
-    await browser.clock.run(5000)
-    assert.deepEqual([page.path, page.behind, browser.sessionsEnded, storedAt(browser, origin)], ['/login?here', true, 1, stored])
-  })
+  for (const [name, stored] of Object.entries(UNREAD)) {
+    test(`${name} at ${place} is in the question as a change without a name, stays with "Stay logged in" and goes only after the yes`, async () => {
+      const { browser, page } = await leaveWith(origin, stored)
+      assert.deepEqual([page.leaving?.state, page.leaving?.left.map(({ collection }) => collection), storedAt(browser, origin)], ['asking', ['other'], stored])
+      page.stay()
+      await browser.clock.run(3000)
+      assert.deepEqual([page.closed, browser.sessionsEnded, storedAt(browser, origin)], [false, 0, stored])
+      void press(browser, page)
+      await browser.clock.run(3000)
+      page.lose()
+      await browser.clock.run(5000)
+      assert.deepEqual([page.path, page.behind, browser.sessionsEnded, storedAt(browser, origin)], ['/login?here', false, 1, {}])
+    })
+    test(`${name} at ${place} that changed after the question does not go with that yes`, async () => {
+      const { browser, page } = await leaveWith(origin, stored)
+      const [key, text] = Object.entries(stored)[0]!
+      const later = text.replace('Ask', 'Ask again').replace('"done"', '"todo"').replace('"[{"', '"[{ "')
+      assert.notEqual(later, text)
+      browser.at(origin).storage.set(key, later)
+      page.lose()
+      await browser.clock.run(9000)
+      if (page.closed) assert.deepEqual([page.path, page.behind], ['/login?here', true])
+      else assert.deepEqual([page.leaving?.state, page.leaving?.left.map(({ collection }) => collection)], ['asking', ['other']])
+      assert.deepEqual(storedAt(browser, origin), { [key]: later })
+    })
+  }
   for (const [name, stored] of Object.entries(EMPTY)) test(`${name} at ${place} holds nothing, so nothing is asked or said`, async () => {
     const { browser, page } = await leaveWith(origin, stored)
     await browser.clock.run(5000)
     assert.deepEqual([page.path, page.behind, browser.sessionsEnded], ['/login?here', false, 1])
   })
-  test(`at ${place} the yes takes what was named and leaves what could not be read beside it`, async () => {
+  test(`at ${place} the yes takes what was named and what could not be read beside it, for both were in the question`, async () => {
     const [good, bad] = [change(), change({ id: 'c-2', op: 'move' })]
     const { browser, page } = await leaveWith(origin, { 'legan.drafts.changes.acct_1.7': JSON.stringify({ format: 1, changes: [good, bad] }) })
-    assert.deepEqual(itemsAsked(page), ['issues ENG-1'])
+    assert.deepEqual(page.leaving?.left.map(({ collection }) => collection).sort(), ['issues', 'other'])
     page.lose()
     await browser.clock.run(5000)
-    assert.deepEqual([page.path, page.behind, storedAt(browser, origin)], ['/login?here', true, { 'legan.drafts.changes.acct_1.7': JSON.stringify({ format: 1, changes: [bad] }) }])
+    assert.deepEqual([page.path, page.behind, storedAt(browser, origin)], ['/login?here', false, {}])
   })
   test(`text that came to ${place} after the question was asked does not go with the yes`, async () => {
     const { browser, page } = await leaveWith(origin, draft('work', 'Ask'))
@@ -319,7 +344,7 @@ test('when someone else signs in while the question is open, the yes signs nobod
   assert.deepEqual([page.path, signOuts(browser), browser.over, [SITE, TASK].map(origin => storedAt(browser, origin)), browser.at(TASK).storage.has('legan.left.acct_1')], ['again', 0, false, before, false])
 })
 
-test('what cannot be read at an app stays also when a tab is open there, and what the tab holds goes with the yes', async () => {
+test('what cannot be read at an app is in the question also when a tab is open there, and goes with the yes like what the tab holds', async () => {
   const browser = new Browser()
   browser.tags = tagsOf(TODAY)
   const later = 'legan.drafts.documents.acct_1.closed'
@@ -330,10 +355,10 @@ test('what cannot be read at an app stays also when a tab is open there, and wha
   tab.type('message', 'just-typed')
   void press(browser, page)
   await browser.clock.run(3000)
-  assert.deepEqual(named(page), [`session:just-typed in ${NAMES['task']}`])
+  assert.deepEqual(page.leaving?.left.map(({ collection }) => collection).sort(), ['other', 'unsent'])
   page.lose()
   await browser.clock.run(9000)
-  assert.deepEqual([page.path, page.behind, tab.path?.split('?')[0], Object.keys(storedAt(browser, TASK))], ['/login?here', true, '/login', [later]])
+  assert.deepEqual([page.path, page.behind, tab.path?.split('?')[0], Object.keys(storedAt(browser, TASK))], ['/login?here', false, '/login', []])
 })
 
 test('an app that goes silent after the question never holds the logout: its text stays and the person is told', async () => {
@@ -360,4 +385,43 @@ test('the question gets the names of the records from the server, and is asked w
     await browser.clock.run(3000)
     assert.deepEqual([page.leaving?.state, page.records['documents']?.map(({ title }) => title)], ['asking', slow ? undefined : ['Plan', 'Deck']])
   }
+})
+
+const THEIRS: Record<string, string> = {
+  'legan.drafts.acct_10': 'Theirs',
+  'legan.drafts.sheets.acct_10.7': 'Theirs',
+  'legan.drafts.changes.acct_10.7': 'Theirs',
+  'legan.drafts.documents.acct_10': 'Theirs',
+  'legan.drafts.one.acct_10.composerDrafts.work': 'Theirs',
+  'legan.drafts.one.acct_2.composerDrafts.comment:x.acct_1.y': 'Theirs',
+}
+const NOBODYS: Record<string, string> = { 'legan.drafts.sheets': 'Kept', 'legan.drafts.back': '["r-1"]', 'legan.theme': 'dark', 'legan.factory.last': 'p', 'legan.sidebar.teams': '{}' }
+
+for (const place of ['the page where you choose', 'Task', 'the Factory'] as const) for (const [where, origin] of Object.entries({ Task: TASK, 'the Factory': FACTORY })) {
+  test(`logging out at ${place} counts and clears text of a later version at ${where}, and leaves another account, keys without an account and small choices`, async () => {
+    const browser = new Browser()
+    const mine = UNREAD['a store that came later']!
+    const here = { ...THEIRS, ...(place === 'the page where you choose' ? NOBODYS : { ...NOBODYS, 'legan.drafts.back': '' }) }
+    for (const [key, text] of Object.entries({ ...here, ...mine })) browser.at(origin).storage.set(key, text)
+    browser.tags = place === 'the page where you choose' ? tagsOf(TODAY) : { ...tagsOf(TODAY), 'legan-other-address': place === 'Task' ? SITE : `${SITE} ${TASK}` }
+    const page = place === 'the page where you choose' ? await hub(browser) : await browser.open(place === 'Task' ? TASK : FACTORY)
+    await browser.clock.run(4000)
+    void press(browser, page)
+    await browser.clock.run(3000)
+    assert.deepEqual([page.leaving?.state, page.leaving?.left.map(({ collection }) => collection)], ['asking', ['other']])
+    page.lose()
+    await browser.clock.run(9000)
+    const left = Object.fromEntries([...browser.at(origin).storage].filter(([key]) => !key.startsWith('legan.left.')))
+    assert.deepEqual([page.closed, browser.sessionsEnded], [true, 1])
+    assert.deepEqual({ ...left, 'legan.drafts.back': here['legan.drafts.back'] }, here)
+  })
+}
+
+for (const [place, origin] of Object.entries({ 'legan.app': SITE, Task: TASK, 'the Factory': FACTORY })) for (const [name, key, told] of [
+  ['with this account elsewhere in its key', 'legan.drafts.sheets.v2.acct_1.7', true],
+  ['with another account in its key', 'legan.drafts.sheets.v2.acct_10.7', false],
+] as const) test(`a store of a later version at ${place} ${name} stays without a question${told ? ', and the login page says that something may be left' : ' or a word'}`, async () => {
+  const { browser, page } = await leaveWith(origin, { [key]: 'Ask' })
+  await browser.clock.run(5000)
+  assert.deepEqual([page.path, page.behind, browser.sessionsEnded, storedAt(browser, origin)], ['/login?here', told, 1, { [key]: 'Ask' }])
 })

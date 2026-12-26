@@ -1,4 +1,21 @@
+import { openDocs } from '../../../lib/docs/docs.ts'
+
 export const fileTitle = (title: string | null | undefined) => (title || 'Untitled').replace(/[\\/:*?"<>|]/g, '-').slice(0, 120)
+
+export type Failure = { network?: boolean; code?: string; message?: string } | null | undefined
+
+type Refusal = { message: string | undefined; action?: string; onAction?: () => unknown }
+
+export function downloadRefusal(error: Failure, noun: 'deck' | 'document', again: () => unknown, word?: () => unknown): Refusal {
+  const instead = word ? { action: 'Download Word', onAction: word } : { action: 'How to split it', onAction: () => openDocs('splitDocument') }
+  if (error?.network) return { message: error.message }
+  if (error?.code === 'document_too_large') return { message: word ? 'Too large for a PDF' : 'Too large to download', ...instead }
+  if (error?.code === 'document_too_slow') return { message: 'Took too long to make', ...instead }
+  if (error?.code === 'pdf_letters') return { message: error.message, ...instead }
+  if (error?.code === 'files_busy') return { message: 'Busy. Try again in a minute.' }
+  if (error?.code === 'file_not_made') return { message: 'Couldn’t make the file', action: 'Try again', onAction: again }
+  return { message: `Could not download this ${noun}. Try again.` }
+}
 
 export function saveFile(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob)

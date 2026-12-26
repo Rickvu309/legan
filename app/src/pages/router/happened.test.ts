@@ -31,6 +31,12 @@ test('a try of the checks has its own title, no session and no link', () => {
   assert.deepEqual([row!.title, row!.says, row!.to], ['Tried the checks of acme/stock-room', 'Checks on Desk. No AI account was used.', null])
 })
 
+test('a check of a work order names the order, and a try by hand names the repository', () => {
+  const checks = (key: string | null) => run('check', 1, { choice: choice({ kind: 'checks', source: null, label: null, reason: 'built_here', computer: 'built_here' }), work: { action: 'checks', order: key && 'o', key, attempt: key ? 1 : null, repository: 'kestrel/catalogue' } as AgentRun['work'] })
+  assert.equal(shown([checks('WO-1')])[0]!.title, 'Checks of WO-1')
+  assert.equal(shown([checks(null)])[0]!.title, 'Tried the checks of kestrel/catalogue')
+})
+
 test('a job in line says what it waits for, and a job without a session has no link', () => {
   const [row] = shown([run('a', 1, { state: 'queued', machine: null, queuedReason: 'Waiting for Desk. 2 jobs are ahead.' })], { sessions: [] })
   assert.deepEqual([row!.title, row!.state, row!.says, row!.to], ['Untitled job', 'Waiting', 'Waiting for Desk. 2 jobs are ahead.', null])
