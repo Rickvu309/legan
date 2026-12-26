@@ -57,6 +57,7 @@ export default defineRailway(() => {
         'api/DECKS_WORKING',
         'api/DECKS_AWAKE',
         'api/DECK_MEMORY_MB',
+        'api/DECKS_TOGETHER_MB',
         'api/HUB',
         'api/HUB_ACCOUNTS',
         'api/OWN_SOURCES',

@@ -22,12 +22,12 @@
 .fac-work-head a:hover { color: var(--heading); text-decoration: underline; text-underline-offset: 2px; }
 .fac-work-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .fac-work-note { margin-top: var(--space-2); font-size: var(--text-sm); color: var(--muted); overflow-wrap: anywhere; }
-.fac-work-said { margin-top: var(--space-4); font-size: var(--text-md); line-height: 1.55; color: var(--body); text-wrap: pretty; overflow-wrap: anywhere; }
+.fac-work-said { margin-top: var(--space-4); font-size: var(--text-md); line-height: 1.55; color: var(--body); white-space: pre-wrap; text-wrap: pretty; overflow-wrap: anywhere; }
 .fac-work-rows { margin: 0 calc(-1 * var(--space-2)); padding: 0; list-style: none; }
 .fac-work-rows :is(a, .btn) { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-2); width: 100%; height: auto; min-height: var(--nav-pitch, 32px); padding: var(--space-1) var(--space-2); border-radius: var(--r-item); font-size: var(--text-sm); font-weight: var(--weight-regular); color: var(--body); text-align: start; }
 .fac-work-rows a:hover { background: var(--hover-row); }
 .fac-work-rows .ico { flex: none; color: var(--muted); }
-.fac-work-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fac-work-name { flex: 1; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .fac-work-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .fac-work-rows .type-id, .fac-work-state { flex: none; color: var(--caption); }
 .fac-work-rows :is(a, .btn):hover :is(.type-id, .fac-work-state) { color: var(--muted); }
@@ -39,6 +39,10 @@
   .fac-studio-turn { display: inline-flex; }
   .fac-pane, .fac-work { flex: 1; border: 0; }
   .fac-panes:not([data-workspace]) > .fac-work, .fac-panes[data-workspace] > .fac-pane { display: none; }
+}
+@container fac-studio (max-width: 480px) {
+  .fac-agents > .panel-head .fac-studio-act { flex: none; width: var(--control-md); padding: 0; }
+  .fac-studio-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 .fac-chats { margin-top: var(--space-2); }
 .fac-chats h3 { padding: var(--space-1-5) var(--space-2); font: var(--type-caption); color: var(--caption); }

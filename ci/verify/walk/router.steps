@@ -1,0 +1,117 @@
+sign-in builder
+{live} address office
+{local} feature factory on
+note walk step 5: Router with one computer, then a second one, and what it says about each
+go /router
+drawn
+click button Add computer
+find dialog Add computer
+connect-computer
+see Claude Code is ready
+click button Done
+{local} go /router
+{local} drawn
+{local} click button Add computer
+{local} find dialog Add computer
+{local} connect-second-computer
+{local} see Claude Code is ready
+{local} click button Done
+{live} note the second computer is another machine that was added before this file, with the name verify-second
+go /router
+drawn
+find link ~Verify computer
+{local} find link ~Second computer
+{live} find link ~verify-second
+find region What goes where
+{local} see What is left: not reported.
+{live} note hand check on LEG-352: Router says what is left of a plan only for a plan sign-in that goes straight to its maker. The walk's agent goes through an address of its own, so this line is walked on a local stack
+shot two-computers
+go /workbench
+drawn
+click textbox Message Legan
+type {stand-in:report} Write a short note on stock counts
+press Enter
+url /workbench/
+wait run settled done
+go /router
+drawn
+find region What happened
+see Claude Code
+shot job-log of region What happened
+note walk step 5: a running job is stopped from Router
+go /workbench
+drawn
+click textbox Message Legan
+type {stand-in:wait} Write a long handbook on stock counts, with twenty chapters of a full page each
+press Enter
+url /workbench/
+go /router
+drawn
+find region What happened
+click button ~Write a long handbook
+find alertdialog ~Write a long handbook
+click button Stop job
+wait run settled stopped
+see Stopped
+shot job-stopped of region What happened
+note walk step 5: whether this computer can use the second one's accounts, and the one reason if it cannot
+go /router
+drawn
+click link ~Verify computer
+url /router/computer/
+drawn
+find region Accounts on your other computers
+see-later Can’t be used
+{live} see doesn’t share its accounts
+{local} see Second computer doesn’t share its accounts.
+shot second-computer-reason of region Accounts on your other computers
+{local} second-computer proxy-on
+{local} see-later Can be used
+{local} see Verify computer can use the accounts on Second computer
+{local} shot second-computer-can-be-used of region Accounts on your other computers
+{live} note sharing stays off on the live site, because it would open this machine's own sign-in to its network; "Can be used" is walked on a local stack
+{local} note walk step 5: a job whose computer went off just before waits, and is sent by hand to the other account, and Router names that account
+{local} go /router
+{local} drawn
+{local} click button ~Issues, chats and tools
+{local} click menuitemradio ~Claude Code, p
+{local} second-computer stop
+{local} jobs-started 0 here, 2 there
+{local} go /workbench
+{local} drawn
+{local} click textbox Message Legan
+{local} type {stand-in:report} Compare the two price lists
+{local} press Enter
+{local} url /workbench/
+{local} see-later Send to another account
+{local} shot job-that-waits
+{local} click button Send to another account
+{local} click menuitem ~Claude Code
+{local} wait run settled done
+{local} second-computer start
+{local} jobs-started 1 here, 2 there
+{local} go /router
+{local} drawn
+{local} find region What happened
+{local} see You sent it to this account.
+{local} shot waiting-job-sent of region What happened
+{local} note walk step 5: a job that the person stopped starts again on the other account, once
+{local} go /workbench
+{local} drawn
+{local} click textbox Message Legan
+{local} type {stand-in:until-told} Count the paper lids
+{local} press Enter
+{local} url /workbench/
+{local} jobs-started 1 here, 3 there
+{local} click button ~Stop
+{local} wait run settled stopped
+{local} click button Send to another account
+{local} click menuitem ~Claude Code
+{local} jobs-started 2 here, 3 there
+{local} agent-finish
+{local} wait run settled done
+{local} jobs-started 2 here, 3 there
+{local} go /router
+{local} drawn
+{local} find region What happened
+{local} shot stopped-job-sent of region What happened

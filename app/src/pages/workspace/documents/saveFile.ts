@@ -6,11 +6,12 @@ export type Failure = { network?: boolean; code?: string; message?: string } | n
 
 type Refusal = { message: string | undefined; action?: string; onAction?: () => unknown }
 
-export function downloadRefusal(error: Failure, noun: 'deck' | 'document', again: () => unknown): Refusal {
-  const split = { action: 'How to split it', onAction: () => openDocs('splitDocument') }
+export function downloadRefusal(error: Failure, noun: 'deck' | 'document', again: () => unknown, word?: () => unknown): Refusal {
+  const instead = word ? { action: 'Download Word', onAction: word } : { action: 'How to split it', onAction: () => openDocs('splitDocument') }
   if (error?.network) return { message: error.message }
-  if (error?.code === 'document_too_large') return { message: 'Too large to download', ...split }
-  if (error?.code === 'document_too_slow') return { message: 'Took too long to make', ...split }
+  if (error?.code === 'document_too_large') return { message: word ? 'Too large for a PDF' : 'Too large to download', ...instead }
+  if (error?.code === 'document_too_slow') return { message: 'Took too long to make', ...instead }
+  if (error?.code === 'pdf_letters') return { message: error.message, ...instead }
   if (error?.code === 'files_busy') return { message: 'Busy. Try again in a minute.' }
   if (error?.code === 'file_not_made') return { message: 'Couldn’t make the file', action: 'Try again', onAction: again }
   return { message: `Could not download this ${noun}. Try again.` }

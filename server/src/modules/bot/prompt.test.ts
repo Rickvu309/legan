@@ -131,7 +131,7 @@ const chatNeed = (id: string, title: string) => ({ id, reason: 'finished' as con
 
 test('work without an id says so, and its title stands in quotes', () => {
   const prompt = promptOf(context({ now: { at, needs: [chatNeed('a', 'Before'), chatNeed('b', ''), chatNeed('c', 'ABC-9 failed'), { ...chatNeed('d', 'Two new requirements suggested'), behind: { issues: [], documents: [] } }, { ...chatNeed('e', 'Client memo'), key: 'ABC-12' }] } }), mark)
-  assert.match(prompt, /\nDone lately\n- a chat, no id, “Before”: finished\n- a chat, no id, “Untitled”: finished\n- a chat, no id, “ABC-9 failed”: finished\n- no id, “Two new requirements suggested”: finished\n- ABC-12 Client memo: finished\n/)
+  assert.match(prompt, /\nTo check\n- a chat, no id, “Before”: finished, ready to check\n- a chat, no id, “Untitled”: finished, ready to check\n- a chat, no id, “ABC-9 failed”: finished, ready to check\n- no id, “Two new requirements suggested”: finished, ready to check\n- ABC-12 Client memo: finished, ready to check\n/)
 })
 
 for (const [notice, said] of Object.entries({ needs_you: 'waited for the person', finished: 'was finished', failed: 'failed and stopped', due: 'was due' })) {

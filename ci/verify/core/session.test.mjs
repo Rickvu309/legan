@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { client, cookieHeader, FAMILY_COOKIE, familyTag, SESSION_COOKIE, signInLocal } from './session.mjs'
+import { client, cookieHeader, FAMILY_COOKIE, familyTag, pairingAddress, SESSION_COOKIE, signInLocal } from './session.mjs'
 
 const TOKEN = 'a1B2'.repeat(10) + 'xyz'
 const NEWER = 'c3D4'.repeat(10) + 'xyz'
@@ -73,4 +73,9 @@ test('a workspace the server refuses says why, and a made-up name is long enough
   const site = `http://127.0.0.1:${server.address().port}`
   await assert.rejects(signInLocal({ site, control: site }), { message: '/auth/workspace answered 409 slug_taken' })
   assert.match(names[0], /^Verify [0-9a-f]{8}$/)
+})
+
+test('a runner pairs through localhost with a stack of many addresses, and with every other site at its own address', () => {
+  assert.equal(pairingAddress('http://office.legan.localhost:4321'), 'http://localhost:4321')
+  for (const site of ['http://localhost:4321', 'https://office.example', 'https://office.localhost.example']) assert.equal(pairingAddress(site), site)
 })

@@ -4,7 +4,7 @@
 .sel.md { height: var(--control-md); }
 .sel.lg { height: var(--control-lg); padding: 0 var(--space-2-5) 0 var(--space-3); font-size: var(--text-sm); }
 .sel .ico { color: var(--muted); flex: none; }
-.sel-label { overflow: hidden; text-overflow: ellipsis; }
+.sel-label { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .sel-label.placeholder { color: var(--caption); }
 .sel-caret { margin-left: -1px; }
 .sel.secondary { background: var(--raised); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }

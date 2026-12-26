@@ -2,7 +2,7 @@ import type { AgentSession, ChatCite, Doc, Issue, Project } from '../../../../sh
 import type { AppState } from '../../lib/store.ts'
 import { canAssign, agentIssue, agentDocument } from './access.ts'
 import { projectsWithProgress } from '../workspace/projectProgress.ts'
-import { documentRole, documentTeam, linksTo } from '../workspace/documents/documentState.ts'
+import { documentRole, linksTo } from '../workspace/documents/documentState.ts'
 import { statusLabel } from '../../design-system/index.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
 import { sessionDocumentIds } from './sessionDocuments.ts'
@@ -48,8 +48,13 @@ type AnswerContext = { sources?: string[]; issue?: string | null | undefined; pr
 
 type Answer = { text: string; cites: ChatCite[]; task?: string }
 
-const teamName = (state: Pick<AppState, 'teams'>, id: string | null | undefined): string => state.teams.find(t => t.id === id)?.name || ''
-const personName = (state: Pick<AppState, 'agent' | 'people'>, id: string | null | undefined): string => (id === 'legan' ? state.agent.name : state.people.find(p => p.id === id)?.name) || ''
+type ById<T> = ReadonlyMap<string | null | undefined, T>
+
+function firstById<T extends { id: string }>(items: readonly T[]): ById<T> {
+  const byId = new Map<string, T>()
+  for (const item of items) if (!byId.has(item.id)) byId.set(item.id, item)
+  return byId
+}
 
 export const TYPES = [
   { id: 'all', label: 'All', noun: 'results' },
@@ -113,24 +118,40 @@ const sinceStamp = (...stamps: unknown[]): number | null => {
   const at = Math.max(0, ...stamps.filter((x): x is string => typeof x === 'string' && ISO.test(x)).map(Date.parse))
   return at ? Math.max(0, Math.round((Date.now() - at) / 60000)) : null
 }
-const chatTeam = (state: Pick<AppState, 'projects' | 'issues'>, item: Chat): string | null => state.projects.find(p => p.id === item.project)?.team ?? state.issues.find(i => i.id === item.issue)?.team ?? null
 const promptsOf = (session: ListedSession): string[] => [session.message, ...(session.activities ?? []).filter(a => a.type === 'prompt').map(a => a.body)].filter((line): line is string => typeof line === 'string' && !!line.trim())
 const firstLine = (body: readonly Texted[] | undefined): string | undefined => (body?.find(b => b.type === 'p' && written(b)) ?? body?.find(written))?.text!.split('\n').map(plainLine).find(Boolean)
 
-function entries(state: AppState): Entry[] {
+function entries(state: AppState, type: string, projects: ById<Project>): Entry[] {
   const out: Entry[] = []
-  const issueAge = new Map(state.issues.map(i => [i.id, minutesSince(i.updated ?? i.created)]))
-  for (const i of state.issues) {
+  const wants = (kind: string) => type === 'all' || type === kind
+  const teams = firstById(state.teams)
+  const teamName = (id: string | null | undefined) => teams.get(id)?.name || ''
+  const projectAge = new Map<string, number>()
+  const needsProjectAge = wants('projects') || wants('initiatives')
+  const datedIssues = wants('issues') || needsProjectAge ? state.issues : []
+  const issueAge = new Map<string, number | null>()
+  for (const i of datedIssues) issueAge.set(i.id, minutesSince(i.updated ?? i.created))
+  for (const i of datedIssues) {
+    const updated = issueAge.get(i.id)
+    const project = i.project
+    if (needsProjectAge && updated != null && project != null && projects.has(project)) {
+      projectAge.set(project, Math.min(projectAge.get(project) ?? Infinity, updated))
+    }
+    if (!wants('issues')) continue
     out.push({
       type: 'issues', id: i.id, to: '/issue/' + i.id, title: i.title, code: i.id, status: i.status, team: i.team, done: i.status === 'done' || i.status === 'canceled',
-      statusType: ISSUE_TYPE[i.status], lead: i.assignee, creator: i.creator, updated: issueAge.get(i.id), created: minutesSince(i.created),
-      hay: [i.id, i.title, i.description, teamName(state, i.team)],
+      statusType: ISSUE_TYPE[i.status], lead: i.assignee, creator: i.creator, updated, created: minutesSince(i.created),
+      hay: [i.id, i.title, i.description, teamName(i.team)],
     })
   }
   const as = state.session.me
-  for (const r of hiddenPath('/reviews') ? [] : state.reviews || []) {
+  const reviews = wants('reviews') && !hiddenPath('/reviews') ? state.reviews ?? [] : []
+  const documents = wants('documents') ? state.documents : []
+  const chats = wants('chats') && !hiddenPath('/workbench')
+  const issues = firstById(reviews.length || documents.length || chats ? state.issues : [])
+  for (const r of reviews) {
     if (r.creator !== as && r.owner !== as && !r.reviewers?.some(p => p.person === as && p.requested)) continue
-    const issue = state.issues.find(i => i.id === r.issue)
+    const issue = issues.get(r.issue)
     out.push({
       type: 'reviews', id: r.id, to: '/review/' + r.id, title: r.name ?? r.title, team: issue?.team, ref: issue?.id, done: REVIEW_DONE.includes(r.status),
       state: REVIEW_STATE[r.status] || statusLabel(issue?.status || 'todo'),
@@ -138,60 +159,66 @@ function entries(state: AppState): Entry[] {
       hay: [r.id, r.name, r.title, r.email?.subject, r.doc?.name, issue?.title],
     })
   }
-  const madeIn = new Map()
-  for (const s of state.agentSessions ?? []) for (const id of sessionDocumentIds(s)) if (!madeIn.has(id)) madeIn.set(id, s)
-  for (const d of state.documents) {
+  const madeIn = new Map<string, AgentSession>()
+  for (const s of documents.length ? state.agentSessions ?? [] : []) {
+    for (const id of sessionDocumentIds(s)) if (!madeIn.has(id)) madeIn.set(id, s)
+  }
+  for (const d of documents) {
     if (!documentRole(d, state.session.me)) continue
-    const project = state.projects.find(p => p.id === d.project)
-    const team = documentTeam(d, state.projects)
-    const issue = d.issue ? state.issues.find(i => i.id === d.issue) : null
+    const project = projects.get(d.project)
+    const team = project?.team || d.team
+    const issue = d.issue ? issues.get(d.issue) : null
     const place = madeIn.get(d.id)?.title || (issue && `${issue.id} ${issue.title}`) || project?.name
     out.push({
       type: 'documents', id: d.id, to: '/document/' + d.id, title: d.title, team, context: place || firstLine(d.body), excerpt: !place,
       lead: d.owner, creator: d.owner, updated: minutesSince(d.updated, d.touched || d.updatedAt), created: null,
-      hay: [d.title, teamName(state, team), project?.name], lines: [...bodyLines(d.body), ...slideLines(d.slides)],
+      hay: [d.title, teamName(team), project?.name], lines: [...bodyLines(d.body), ...slideLines(d.slides)],
     })
   }
-  for (const r of hiddenPath('/workbench') ? [] : state.runs ?? []) {
+  const chatTeam = (item: Chat) => projects.get(item.project)?.team ?? issues.get(item.issue)?.team ?? null
+  for (const r of chats ? state.runs ?? [] : []) {
     const asked = (r.messages ?? []).filter(m => m.role === 'user' && typeof m.text === 'string' && m.text.trim()).map(m => askedText(m.text))
     const title = r.title || asked[0] || ''
     if (!title) continue
     out.push({
-      type: 'chats', id: r.id, to: '/workbench/' + r.id, title, team: chatTeam(state, r),
+      type: 'chats', id: r.id, to: '/workbench/' + r.id, title, team: chatTeam(r),
       lead: null, creator: null, updated: sinceStamp(r.updatedAt, r.askedAt, r.createdAt), created: sinceStamp(r.createdAt),
       hay: [title], lines: asked,
     })
   }
-  const listed: readonly ListedSession[] = hiddenPath('/workbench') ? [] : state.agentSessions ?? []
+  const listed: readonly ListedSession[] = chats ? state.agentSessions ?? [] : []
   for (const c of listed) {
     if (c.creator && c.creator !== state.session.me) continue
-    const title = c.title || promptsOf(c)[0] || ''
+    const prompts = promptsOf(c)
+    const title = c.title || prompts[0] || ''
     if (!title) continue
     out.push({
-      type: 'chats', id: c.id, to: '/workbench/' + c.id, title, team: chatTeam(state, c),
+      type: 'chats', id: c.id, to: '/workbench/' + c.id, title, team: chatTeam(c),
       lead: c.creator, creator: c.creator, updated: sinceStamp(c.updatedAt, c.createdAt, ...(c.activities ?? []).map(a => a.at)), created: sinceStamp(c.createdAt),
-      hay: [title], lines: promptsOf(c),
+      hay: [title], lines: prompts,
     })
   }
-  const projectAge = new Map(state.projects.map(p => [p.id, known(newest(state.issues.filter(i => i.project === p.id).map(i => issueAge.get(i.id))))]))
-  for (const p of state.projects) {
+  for (const p of wants('projects') ? state.projects : []) {
     out.push({
       type: 'projects', id: p.id, to: '/project/' + p.id, title: p.name, team: p.team,
-      statusType: PROJECT_TYPE[p.status], lead: p.lead, creator: p.creator ?? p.lead ?? null, updated: projectAge.get(p.id), created: null,
-      hay: [p.name, p.summary, teamName(state, p.team)],
+      statusType: PROJECT_TYPE[p.status], lead: p.lead, creator: p.creator ?? p.lead ?? null, updated: projectAge.get(p.id) ?? null, created: null,
+      hay: [p.name, p.summary, teamName(p.team)],
     })
   }
-  for (const n of state.initiatives) {
+  const initiatives = wants('initiatives') ? state.initiatives : []
+  const people = firstById(initiatives.length ? state.people : [])
+  for (const n of initiatives) {
     out.push({
       type: 'initiatives', id: n.id, to: '/initiative/' + n.id, title: n.name,
       statusType: PROJECT_TYPE[n.status], lead: n.owner, creator: n.creator ?? n.owner ?? null, updated: known(newest((n.projects || []).map(id => projectAge.get(id)))), created: null,
-      hay: [n.name, personName(state, n.owner)],
+      hay: [n.name, (n.owner === 'legan' ? state.agent.name : people.get(n.owner)?.name) || ''],
     })
   }
   return out
 }
 
 export function passesFilters(value: Record<string, unknown>, filters: readonly Filter[] = []): boolean {
+  if (!filters.length) return true
   const byField: Record<string, Filter[]> = {}
   for (const f of filters) (byField[f.key] ??= []).push(f)
   return Object.values(byField).every(list => {
@@ -209,9 +236,9 @@ export const searchTypes = (found: Finding | null | undefined) => found ? [...TY
 
 const since = (stamp: string): number => Math.max(0, Math.round(((available('demoCalendar') ? DEMO_NOW : Date.now()) - Date.parse(stamp)) / 60000))
 
-const recordEntry = (state: AppState, record: FoundRecord): Entry => ({
+const recordEntry = (projects: ById<Project>, record: FoundRecord): Entry => ({
   type: RECORD_TYPE, id: `${record.kind}:${record.id}`, to: record.to, title: record.title, code: record.key, hay: [], record,
-  team: state.projects.find(p => p.id === record.project)?.team, done: record.done, lead: record.lead, context: record.place,
+  team: projects.get(record.project)?.team, done: record.done, lead: record.lead, context: record.place,
   updated: since(record.updated), created: since(record.created),
 })
 
@@ -219,8 +246,8 @@ export function searchAll(state: AppState, q: string, { found, type = 'all', don
   const toks = tokens(q)
   if (!toks.length) return []
   const hits = []
-  for (const e of entries(state)) {
-    if (type !== 'all' && e.type !== type) continue
+  const projects = firstById(state.projects)
+  for (const e of entries(state, type, projects)) {
     if (!done && e.done) continue
     if (!passesFilters(e, filters)) continue
     const hay = folded([...e.hay, ...(e.lines ?? [])].filter(Boolean).join(' '))
@@ -231,7 +258,7 @@ export function searchAll(state: AppState, q: string, { found, type = 'all', don
     hits.push({ ...e, match, ...(match && e.excerpt && { context: undefined }), score: toks.reduce((s, t) => s + (title.includes(t) ? 3 : 1), 0) })
   }
   for (const { record, score } of type === 'all' || type === RECORD_TYPE ? findRecords(found, q) : []) {
-    const e = recordEntry(state, record)
+    const e = recordEntry(projects, record)
     if ((done || !e.done) && passesFilters(e, filters)) hits.push({ ...e, match: undefined, score })
   }
   if (order === 'updated') return hits.sort(later('updated'))

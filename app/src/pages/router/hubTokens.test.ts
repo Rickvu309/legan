@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { HubUsageWeek } from '../../../../shared/index.ts'
-import { HUB_WORDS, beganText, countText, figure, noneText, requestCount, thisWeek, tokenTable, weekLine, weekText, weeksSince, type Grouping } from './hubTokens.ts'
+import { HUB_WORDS, OWN_GROUPINGS, beganText, countText, figure, noneText, requestCount, thisWeek, tokenTable, weekLine, weekText, weeksSince, type Grouping } from './hubTokens.ts'
 
 type Row = HubUsageWeek['rows'][number]
 const row = (more: Partial<Row> = {}): Row => ({ day: '2026-12-22', caller: 'laptop', account: 'key', model: 'claude-sonnet-5', kind: 'document', fresh: 100, cached: 1000, written: 10, output: 50, requests: 2, notCounted: 0, ...more })
@@ -70,4 +70,12 @@ test('an empty week names itself, and only the week the counting began says so',
   assert.equal(beganText({ from: '2026-12-28', first: '2026-12-27' }), null)
   assert.equal(beganText({ from: '2026-12-21', first: null }), null)
   assert.deepEqual([countText(1, 'job'), countText(1200, 'job'), HUB_WORDS.unit], ['1 job', '1,200 jobs', 'request'])
+})
+
+test('the tokens that a computer sent through other people’s hubs have no account and no other person in them', () => {
+  const { caller: _caller, account: _account, ...sent } = row()
+  const used = { from: '2026-12-21', first: '2026-12-01', hubs: [{ id: 'guest_1', name: 'Mira' }, { id: 'guest_2', name: null }], rows: [{ ...sent, hub: 'guest_1' }, { ...sent, hub: 'guest_2', output: 5 }] }
+  assert.deepEqual(OWN_GROUPINGS.map(({ label }) => label), ['By day', 'By model', 'By tool', 'By hub'])
+  assert.deepEqual(tokenTable(used, 'hub').rows.map(({ name, numbers }) => [name, numbers?.output]), [['Mira’s hub', 50], ['Another person’s hub', 5]])
+  assert.equal(weekLine(used), '4 requests this week.')
 })

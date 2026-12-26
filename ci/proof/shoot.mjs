@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, delimiter, extname, join, resolve, sep } from 'node:path'
@@ -66,7 +66,18 @@ async function settle(page) {
   await page.quiet(5000).catch(() => {})
 }
 
-async function capture(page, target, { storybook, demo }, file) {
+export function storyIds(dir) {
+  try {
+    const { v, entries } = JSON.parse(readFileSync(join(dir, 'index.json'), 'utf8'))
+    if (v !== 5 || !entries || typeof entries !== 'object' || Array.isArray(entries)) return null
+    const ids = Object.keys(entries)
+    if (ids.length && ids.every(id => entries[id]?.id === id)) return new Set(ids)
+  } catch {}
+  return null
+}
+
+export async function capture(page, target, { storybook, demo, ids }, file) {
+  if (target.story && ids && !ids.has(target.story)) throw new Error(`story ${target.story}: missing from the Storybook index`)
   let played = null
   await page.cdp.send('Emulation.setDeviceMetricsOverride', { width: target.width, height: HEIGHT, deviceScaleFactor: SCALE, mobile: false })
   await page.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: target.theme }] })
@@ -96,6 +107,7 @@ async function shootPages(targets, sides, out) {
       const server = await serve(built.storybook)
       servers.push(server)
       where[side].storybook = server.origin
+      where[side].ids = storyIds(built.storybook)
     }
   }
   const page = await openBrowser({ width: 1440, height: HEIGHT, scale: SCALE })
@@ -313,6 +325,32 @@ export async function playStill(rest, shootAgain) {
   })
 }
 
+export function reusableStorybook(storybook, base) {
+  if (!storybook || basename(storybook) !== base || !storyIds(storybook)) return false
+  try {
+    const html = readFileSync(join(storybook, 'iframe.html'), 'utf8')
+    if (!html.includes('id="storybook-root"') || !html.includes('</html>')) return false
+    const bundle = html.match(/<script\b[^>]*\bsrc="(?:\.\/|\/)?(assets\/iframe-[\w-]+\.js)"/)?.[1]
+    if (!bundle) return false
+    const file = statSync(join(storybook, bundle))
+    return file.isFile() && file.size > 0
+  } catch {
+    return false
+  }
+}
+
+async function buildBefore({ needs, base, root, scratch, storybook }) {
+  if (needs.stories && !needs.routes && reusableStorybook(storybook, base)) {
+    console.log(`Reusing the Storybook build from main at ${base}`)
+    return { storybook }
+  }
+  const tree = join(scratch, 'base')
+  await must('git worktree add', 'git', ['worktree', 'add', '--detach', tree, base], { cwd: root })
+  if (existsSync(join(tree, 'app/bun.lock'))) await must('bun install of the base', 'bun', ['install', '--frozen-lockfile', '--cwd', join(tree, 'app')], { cwd: root })
+  else await must('npm ci of the base', 'npm', ['ci', '--prefix', join(tree, 'app')], { cwd: root })
+  return buildSide(join(tree, 'app'), { ...needs, out: join(scratch, 'before') })
+}
+
 export async function shoot({ targets, root, out }) {
   mkdirSync(out, { recursive: true })
   const git = (...args) => spawnSync('git', args, { cwd: root, encoding: 'utf8' }).stdout.trim()
@@ -325,13 +363,9 @@ export async function shoot({ targets, root, out }) {
   const shot = []
   if (pages.length) {
     const scratch = mkdtempSync(join(tmpdir(), 'legan-proof-'))
-    const tree = join(scratch, 'base')
     const needs = { stories: pages.some(p => p.target.story), routes: pages.some(p => p.target.route) }
-    await must('git worktree add', 'git', ['worktree', 'add', '--detach', tree, base], { cwd: root })
-    if (existsSync(join(tree, 'app/bun.lock'))) await must('bun install of the base', 'bun', ['install', '--frozen-lockfile', '--cwd', join(tree, 'app')], { cwd: root })
-    else await must('npm ci of the base', 'npm', ['ci', '--prefix', join(tree, 'app')], { cwd: root })
     const sides = {
-      before: await buildSide(join(tree, 'app'), { ...needs, out: join(scratch, 'before') }),
+      before: await buildBefore({ needs, base, root, scratch, storybook: process.env.PROOF_BASE_STORYBOOK }),
       after: await buildSide(join(root, 'app'), { ...needs, out: join(scratch, 'after') }),
     }
     shot.push(...await playStill(await shootPages(pages, sides, out), again => shootPages(again, sides, out)))

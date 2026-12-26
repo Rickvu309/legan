@@ -7,7 +7,7 @@ import { TELL_TOPIC, type Tell } from '../tell.ts'
 import type { BotHandle } from '../../bot/index.ts'
 import { emailHeard } from './heard.ts'
 import { readMail } from './large.ts'
-import { lockRawFile, RAW_MAIL_FOLDER, storeInbound, type Decision, type Stored } from '../store.ts'
+import { isHeard, lockRawFile, RAW_MAIL_FOLDER, storeInbound, type Decision, type Stored } from '../store.ts'
 
 export type EmailPayload = {
   envelope: { to: string; rawSize: number }
@@ -151,6 +151,7 @@ export async function receiveEmail(platform: Platform, conversation: BotHandle, 
   const heard = emailHeard(payload)
   return platform.db.tx(async tx => {
     const { decision, effect } = await decide(tx, platform, lookup, envelope, fields, parsed, tooLarge)
+    if (decision.accountId && isHeard(decision)) await conversation.lock(tx, decision.accountId)
     const result = await storeInbound(tx, conversation, { channel: 'email', sourceId, rawFileKey, payload, receivedAt: platform.clock.now() }, decision, heard && { ...heard, origin: 'outside' })
     if (!result.stored) return result
     await lockRawFile(tx, rawFileKey)
