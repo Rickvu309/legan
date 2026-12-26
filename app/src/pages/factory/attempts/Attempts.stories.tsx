@@ -208,18 +208,10 @@ export const QueuedOnAPhone: Story = phone('queued')
 
 const held = (waits: WorkHold['waits'], resetsAt: string | null = null) => scene({ stage: 'queued', attempts: [attempt(1, 'queued', { hold: { id: 'hld_1', waits, resetsAt } })], steps: { 'run-1': { claimed: null, run: { queuedCause: 'plan_limit', queuedReason: 'Waiting for your plan to reset.' } } } })
 
-export const WaitsForThePlan: Story = {
-  ...held('reset', new Date(Date.now() + 3_600_000).toISOString()),
+const heldOnAPhone = (story: string): Story => ({
+  ...phone(story),
   play: async ({ canvasElement }) => {
-    const one = await card(canvasElement, 1)
-    await expect(one.getByText(/^Waiting for your plan\. It resets (today|tomorrow), /)).toBeVisible()
-    await expect((await side(canvasElement)).getByText('Waiting for your plan.')).toBeVisible()
-  },
-}
-export const WaitsForThePlanOnAPhone: Story = {
-  ...phone('waits-for-the-plan'),
-  play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages-attempts--waits-for-the-plan', (found: Document) => found.querySelector('.fac-at-quiet button'))
+    const { doc } = await frameReady(canvasElement, `pages-attempts--${story}`, (found: Document) => found.querySelector('.fac-at-quiet button'))
     const button = within(await within(doc.body).findByRole('article', { name: 'Attempt 1' })).getByRole('button', { name: 'Go on' })
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
     const quiet = button.closest<HTMLElement>('.fac-at-quiet')!
@@ -231,7 +223,17 @@ export const WaitsForThePlanOnAPhone: Story = {
       expect(one.scrollWidth, one.textContent!).toBeLessThanOrEqual(one.clientWidth + 1)
     }
   },
+})
+
+export const WaitsForThePlan: Story = {
+  ...held('reset', new Date(Date.now() + 3_600_000).toISOString()),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText(/^Waiting for your plan\. It resets (today|tomorrow), /)).toBeVisible()
+    await expect((await side(canvasElement)).getByText('Waiting for your plan.')).toBeVisible()
+  },
 }
+export const WaitsForThePlanOnAPhone: Story = heldOnAPhone('waits-for-the-plan')
 export const WaitsWhileOneTries: Story = {
   ...held('trial'),
   play: async ({ canvasElement }) => {
@@ -248,6 +250,21 @@ export const WaitsForGoOn: Story = {
     await expect(one.queryByRole('button', { name: 'Go on' })).toBeNull()
   },
 }
+const tomorrowAt = (hour: number, minute: number): string => {
+  const day = new Date()
+  day.setDate(day.getDate() + 1)
+  day.setHours(hour, minute, 0, 0)
+  return day.toISOString()
+}
+export const WaitsForGoOnBeforeTheReset: Story = {
+  ...held('go_on', tomorrowAt(15, 20)),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('Your plan’s limit was reached. It resets tomorrow, 3:20 PM. The waiting builds start when you select Go on.')).toBeVisible()
+    await expect(one.getByRole('button', { name: 'Go on' })).toBeEnabled()
+  },
+}
+export const WaitsForGoOnBeforeTheResetOnAPhone: Story = heldOnAPhone('waits-for-go-on-before-the-reset')
 export const GoOnRefused: Story = {
   ...held('go_on'),
   play: async ({ canvasElement }) => {
