@@ -1,3 +1,4 @@
+import { once } from 'node:events'
 import { Secret } from '../../../platform/index.ts'
 import { testApp } from '../../../platform/testing/index.ts'
 import { MODULES, TOKEN_KEY } from './support.ts'
@@ -11,10 +12,13 @@ const { platform } = await testApp(MODULES, { database, start: new Date(start), 
 if (stopsAt) {
   const { db } = platform
   const { query } = db
-  db.query = ((sql: string, params?: unknown[]) => {
-    if (!sql.includes(stopsAt)) return query.call(db, sql, params)
-    process.send?.('stopped')
-    return new Promise(() => {})
+  db.query = (async (sql: string, params?: unknown[]) => {
+    if (sql.includes(stopsAt)) {
+      const told = once(process, 'message')
+      process.send?.('stopped')
+      await told
+    }
+    return query.call(db, sql, params)
   }) as typeof db.query
 }
 await platform.outbox.drain()
