@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { BotClosedFact, BotFact, BotFacts } from '../../../../shared/index.ts'
 import { Button, Collapse, IconButton, Inline, SettingsCard, SettingsRow, SettingsSection, Stack, Text, Textarea, Toggle, toast } from '../../design-system/index.ts'
 import type { Source } from './conversation.ts'
-import { remembered, withEdits, type Edit, type Remembered } from './remembered.ts'
+import { remembered, type Remembered } from './remembered.ts'
 import { removeFact } from './removing.tsx'
 import { dayOf, sinceDay } from './words.ts'
 
@@ -66,7 +66,8 @@ function Correct({ fact, source, corrected, reload, close }: { fact: BotFact; so
   )
 }
 
-function Row({ one: { now, older }, source, mayCorrect, editing, setEditing, corrected, reload, gone }: { one: Remembered; source: Source; mayCorrect: boolean; editing: boolean; setEditing: (editing: boolean) => void; corrected: Corrected; reload: () => void; gone: (ids: readonly string[]) => void }) {
+function Row({ one: { now, older }, source, mayCorrect, corrected, reload, gone }: { one: Remembered; source: Source; mayCorrect: boolean; corrected: Corrected; reload: () => void; gone: (ids: readonly string[]) => void }) {
+  const [editing, setEditing] = useState(false)
   const [open, setOpen] = useState(false)
   const edit = useRef<HTMLButtonElement>(null)
   const wasEditing = useRef(false)
@@ -107,7 +108,6 @@ export function Facts({ source, said, on }: { source: Source; said: string; on: 
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   const [all, setAll] = useState(false)
-  const [edits, setEdits] = useState<readonly Edit[]>([])
   useEffect(() => {
     let current = true
     source.facts().then(now => {
@@ -118,8 +118,7 @@ export function Facts({ source, said, on }: { source: Source; said: string; on: 
     return () => { current = false }
   }, [source, said, tries])
   const list = read ? remembered(read) : []
-  const shown = withEdits(all ? list : list.slice(0, FIRST), list, edits)
-  if (!read && !failed || !on && read && !shown.length && !read.pausedSince) return null
+  if (!read && !failed || !on && read && !list.length && !read.pausedSince) return null
   const reload = () => setTries(now => now + 1)
   const corrected: Corrected = (fact, closed) => setRead(now => now && {
     ...now,
@@ -132,7 +131,6 @@ export function Facts({ source, said, on }: { source: Source; said: string; on: 
   }
   const pause = (wanted: boolean) => source.pauseFacts(wanted).then(({ pausedSince }) => setRead(now => now && { ...now, pausedSince }), () => { toast('Couldn’t save this setting', { tone: 'error' }) })
   const since = read?.pausedSince
-  const edit = (one: Remembered, at: number, editing: boolean) => setEdits(now => [...now.filter(other => other.one.key !== one.key), ...(editing ? [{ one, at }] : [])])
   return (
     <SettingsSection title="What I remember">
       <SettingsCard>
@@ -143,8 +141,8 @@ export function Facts({ source, said, on }: { source: Source; said: string; on: 
                 <Toggle label="Pause remembering" checked={Boolean(since)} onChange={wanted => void pause(wanted)} />
               </SettingsRow>
             )}
-            {!shown.length && <Text as="p" className="bot-no-facts" tone="muted">{since ? 'Nothing yet.' : 'Nothing yet. Start a message with “Remember:” and I’ll keep what follows.'}</Text>}
-            {shown.map((one, i) => <Row key={one.key} one={one} source={source} mayCorrect={on && !since} editing={edits.some(other => other.one.key === one.key)} setEditing={editing => edit(one, i, editing)} corrected={corrected} reload={reload} gone={gone} />)}
+            {!list.length && <Text as="p" className="bot-no-facts" tone="muted">{since ? 'Nothing yet.' : 'Nothing yet. Start a message with “Remember:” and I’ll keep what follows.'}</Text>}
+            {(all ? list : list.slice(0, FIRST)).map(one => <Row key={one.key} one={one} source={source} mayCorrect={on && !since} corrected={corrected} reload={reload} gone={gone} />)}
           </>
         )}
       </SettingsCard>
