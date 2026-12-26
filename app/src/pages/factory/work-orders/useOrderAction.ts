@@ -1,12 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { WorkOrder } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
-import { ApiError, newRequestId } from '../../../lib/remote/index.ts'
+import { newRequestId } from '../../../lib/remote/index.ts'
 import { factoryApi } from '../api.ts'
-
-const UNREACHED = 'Legan can’t be reached. Nothing changed. Try again when you’re online.'
-
-export const refusalOf = (error: unknown): string => error instanceof ApiError && !error.network && error.message ? error.message : UNREACHED
+import { refusalOf } from '../kit/refusal.ts'
 
 const ARRIVES_WITHIN_MS = 4000
 

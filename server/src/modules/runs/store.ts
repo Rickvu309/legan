@@ -980,6 +980,8 @@ export type NamedFiles = {
   hear(tx: Tx, accountId: AccountId, run: RunId, read: FilesRead): Promise<void>
 }
 
+export type HasMoreResults = (tx: Tx, accountId: AccountId, runId: RunId) => Promise<boolean>
+
 export type SlidesReady = (accountId: AccountId, runId: RunId) => Promise<void>
 
 export type PromptRules = (accountId: AccountId, run: PromptRulesRun) => Promise<{ instructions: string; context?: string | null; inputs?: RunFile[]; check?: string | null; slidesCheck?: string | null; note?: string | null } | null>
@@ -1155,15 +1157,25 @@ export async function storedSession(tx: Tx, accountId: AccountId, sessionId: str
   return { ...(Buffer.byteLength(JSON.stringify(whole)) > STORED_BYTES ? inShort(row.activities, row.runs) : whole), sessionId: row.agent_session_id }
 }
 
-export async function linkedSince(tx: Tx, records: Pick<WorkspaceHandle, 'get'>, written: readonly Written[], accountId: AccountId, sessionId: string, last: Readonly<Record<string, unknown>>): Promise<{ document?: string; documents?: string[] }> {
+export async function linkedSince(tx: Tx, records: Pick<WorkspaceHandle, 'get' | 'list'>, written: readonly Written[], accountId: AccountId, sessionId: string, last: Readonly<Record<string, unknown>>): Promise<{ document?: string; documents?: string[] }> {
   const { rows } = await tx.query<{ id: RunId }>('select id from runs_runs where account_id = $1 and session_id = $2 and turn is null order by n', [accountId, sessionId])
   const runIds = rows.map(({ id }) => id)
   const live: string[] = []
-  for (const provider of written) for (const id of await provider(tx, accountId, runIds)) if ((await records.get(accountId, 'documents', id, { tx }))?.data) live.push(id)
-  const before = documentsOf(last)
-  const missed = live.filter(id => !before.includes(id))
+  for (const provider of written) {
+    const ids = await provider(tx, accountId, runIds)
+    if (ids.length <= 1) {
+      const [id] = ids
+      if (id !== undefined && (await records.get(accountId, 'documents', id, { tx }))?.data) live.push(id)
+      continue
+    }
+    const documents = await records.list(accountId, 'documents', { ids, fields: [], tx })
+    const found = new Set(documents.filter(record => record.data).map(record => record.id))
+    for (const id of ids) if (found.has(id)) live.push(id)
+  }
+  const before = new Set(documentsOf(last))
+  const missed = live.filter(id => !before.has(id))
   const newest = live.at(-1)
-  return missed.length ? { documents: [...before, ...missed], ...(newest && missed.includes(newest) && { document: newest }) } : {}
+  return missed.length ? { documents: [...before, ...missed], ...(newest && !before.has(newest) && { document: newest }) } : {}
 }
 
 const inShort = (activities: readonly Activity[], runs: readonly SessionRun[]) => ({ activities: fitSession(activities, SESSION_BYTES / 10), runs: runs.slice(-RUNS_WHEN_SHORT), plan: null })
@@ -1338,7 +1350,7 @@ async function lockPlaces(tx: Tx, machineIds: readonly (string | null)[]) {
   for (const id of [...new Set(machineIds)].filter(at => at !== null).toSorted()) await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:places:' || $1, 0))`, [id])
 }
 
-export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; keeper: boolean; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null }): Store {
+export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null }): Store {
   const { db, clock } = platform
   const triesWindows = (accountId: AccountId): boolean => platform.config.windowsTries.has(accountId)
   const heldBy = (computer: Parameters<MachinesHandle['tooOldFor']>[0] | null | undefined, asked: WorkSpec | null, computers: readonly Computer[], signIns: SignIns): TooOld | null => (computer && asked ? machines.tooOldFor(computer, asked, computers, signIns) : null)
@@ -2632,7 +2644,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       }
       if (!ended) row.lease_expires_at = new Date(now.getTime() + LEASE_MS)
       if (ended) await takeSpent(tx, row, heard.at(-1)?.['tokens'])
-      if (ended && row.state === 'done' && rules.keeper && !row.work && row.result_files.length) row.saving_since = now
+      if (ended && row.state === 'done' && rules.hasMoreResults && !row.work && !row.turn && (row.result_files.length || (await rules.hasMoreResults(tx, row.account_id, row.id)))) row.saving_since = now
       const looked = ended && (row.state === 'done' || row.state === 'waiting_input') ? heardFiles(row.read, heard.at(-1)?.['read']) : null
       if (looked) await rules.namedFiles?.hear(tx, row.account_id, row.id, looked)
       if (ended) await settle(tx, row)

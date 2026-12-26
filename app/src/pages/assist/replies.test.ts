@@ -6,16 +6,17 @@ import { saveDraft } from '../../lib/drafts.ts'
 import { runAfter } from './saveBeforeRun.ts'
 import { quotedFrom } from './followUpInput.ts'
 import { extrasOf, keepExtras } from './keptExtras.ts'
-import { discardReply, haltReply, keyOf, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, unsentReply, withReply } from './replies.ts'
+import { discardReply, editReply, haltReply, keptReplies, keyOf, meetsNewQuestion, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, unsentReply, whyRefused, withReply } from './replies.ts'
 
 const ID = 'ses_reply'
 const KEY = replyDraftKey(ID)
 const draft = () => getState().composerDrafts[KEY]
 const reply = () => getState().pendingReplies![ID]
+const rid = (): string => reply()?.requestId ?? keptReplies(getState()).find(([id]) => id === ID)?.[1].requestId ?? 'none'
 const session = (extra: object = {}) => ({ id: ID, runs: [{ id: 'run_1', state: 'waiting_input' }], activities: [], ...extra })
 
 function reset(text: string) {
-  update({ composerDrafts: {}, pendingReplies: {} })
+  update({ composerDrafts: {}, pendingReplies: {}, olderReplies: {} })
   saveDraft(KEY, text)
 }
 
@@ -75,10 +76,10 @@ test('Try again sends the same request id', async () => {
   const call = () => { seen.push('req_5'); return fail ? Promise.reject(new Error('down')) : Promise.resolve({}) }
   await sendReply(ID, { requestId: 'req_5', text: 'Keep Jan 15' }, call)
   fail = false
-  assert.equal(await retryReply(ID), true)
+  assert.equal(await retryReply(ID, rid()), true)
   assert.deepEqual(seen, ['req_5', 'req_5'])
   assert.equal(draft(), undefined)
-  assert.equal(retryReply(ID), null)
+  assert.equal(retryReply(ID, rid()), null)
 })
 
 test('the server prompt with the same request id takes over the bubble', () => {
@@ -135,7 +136,7 @@ test('a failed quoted reply leaves the composer empty, keeps its quote, and Try 
   assert.equal(reply()!.text, 'Make this shorter')
   assert.deepEqual(reply()!.quote, QUOTE)
   fail = false
-  assert.equal(await retryReply(ID), true)
+  assert.equal(await retryReply(ID, rid()), true)
   assert.deepEqual(reply()!.quote, QUOTE)
   assert.deepEqual(calls, ['req_q2', 'req_q2'])
 })
@@ -221,11 +222,75 @@ test('a reply refused because its document is too large says what the server sai
   assert.deepEqual([reply()!.state, reply()!.note], ['failed', null])
 })
 
+const notWaiting = Object.assign(new Error('This run is not waiting for an answer.'), { status: 409, code: 'not_waiting' })
+const refusedAnswer = async (requestId: string) => {
+  reset('Keep Jan 15')
+  await sendReply(ID, { requestId, text: 'Keep Jan 15', quote: { label: 'Brief', text: 'Jan 15' }, with: { documentId: 'doc_1', answers: 'run_1' } }, failing(notWaiting))
+}
+
+test('an answer to work that no longer waits keeps its words and its reason, also over a reload, and is never tried again as it is', async () => {
+  await refusedAnswer('req_n1')
+  assert.deepEqual([reply()!.state, reply()!.reason, reply()!.text], ['failed', 'refused', 'Keep Jan 15'])
+  assert.equal(retryReply(ID, rid()), null)
+  update({ pendingReplies: {} })
+  const { reason, text, quote, with: carried } = unsentReply(ID, rid())!
+  assert.deepEqual([reason, text, quote, carried], ['refused', 'Keep Jan 15', { label: 'Brief', text: 'Jan 15' }, { documentId: 'doc_1', answers: 'run_1' }])
+})
+
+test('a refused answer says that the work was stopped only when the work it answers is the newest and was stopped', async () => {
+  await refusedAnswer('req_n2')
+  const why = (...runs: [string, string][]) => whyRefused({ runs: runs.map(([id, state]) => ({ id, state })) }, unsentReply(ID, rid()))
+  const past = 'Legan is no longer waiting for this answer.'
+  assert.equal(why(['run_1', 'stopped']), 'This work was stopped, so Legan didn’t start it again.')
+  assert.equal(why(['run_1', 'waiting_input']), past)
+  assert.equal(why(['run_1', 'done']), past)
+  assert.equal(why(['run_1', 'waiting_input'], ['run_2', 'running']), past)
+  assert.equal(why(['run_1', 'stopped'], ['run_2', 'stopped']), past)
+  assert.equal(why(['run_0', 'stopped']), past)
+})
+
+test('words written for one question never go to another one, and only wait for the person to read them again', async () => {
+  await refusedAnswer('req_e1')
+  const meets = (...runs: [string, string][]) => meetsNewQuestion({ runs: runs.map(([id, state]) => ({ id, state })) }, unsentReply(ID, rid()))
+  assert.equal(meets(['run_1', 'waiting_input'], ['run_2', 'waiting_input']), true)
+  assert.equal(meets(['run_1', 'waiting_input']), false)
+  assert.equal(meets(['run_1', 'waiting_input'], ['run_2', 'done']), false)
+  await sendReply(ID, { requestId: 'req_e2', text: 'Keep Jan 15', with: { documentId: null, past: 'run_1' } }, failing(new Error('down')))
+  assert.equal(meets(['run_1', 'waiting_input'], ['run_2', 'waiting_input']), true)
+  assert.equal(meets(['run_1', 'waiting_input']), false)
+})
+
+test('a reply to edit goes into the box above what stands there, with its quote, and only then leaves the chat', async () => {
+  const QUOTED = { label: 'Brief', text: 'Jan 15' }
+  const quote = () => extrasOf(KEY).quote
+  await refusedAnswer('req_e3')
+  editReply(ID, rid())
+  assert.deepEqual([draft(), quote(), reply(), unsentReply(ID, rid())], ['Keep Jan 15', QUOTED, undefined, null])
+
+  await refusedAnswer('req_e4')
+  update({ pendingReplies: {} })
+  saveDraft(KEY, 'And ask Mira.')
+  keepExtras(KEY, { quote: { label: 'Note', text: 'Shelf seven.' } })
+  editReply(ID, rid())
+  assert.deepEqual([draft(), quote()], ['> **Brief**\n> Jan 15\n\nKeep Jan 15\n\nAnd ask Mira.', { label: 'Note', text: 'Shelf seven.' }])
+  assert.deepEqual(keptReplies(getState()), [])
+  editReply(ID, rid())
+  assert.match(draft()!, /^> \*\*Brief\*\*[^]*And ask Mira\.$/)
+})
+
+test('a reply refused because Legan is still working says so and can be tried again', async () => {
+  const busy = 'Legan is still working on this. Stop it or wait for it to finish, then try again.'
+  reset('Keep Jan 15')
+  await sendReply(ID, { requestId: 'req_busy', text: 'Keep Jan 15' }, failing(Object.assign(new Error(busy), { status: 409, code: 'session_busy' })))
+  assert.deepEqual([reply()!.reason, reply()!.note, reply()!.text], ['problem', busy, 'Keep Jan 15'])
+  assert.notEqual(retryReply(ID, rid()), null)
+})
+
 test('a failed reply outlives the store and comes back as a failed reply with its text', async () => {
   reset('Move it to Jan 19')
   await sendReply(ID, { requestId: 'req_k1', text: 'Move it to Jan 19' }, failing(new Error('down')))
   update({ pendingReplies: {} })
-  const saved = unsentReply(ID)
+  const saved = unsentReply(ID, rid())
   assert.equal(saved!.requestId, 'req_k1')
   assert.equal(saved!.text, 'Move it to Jan 19')
   assert.equal(saved!.state, 'failed')
@@ -235,14 +300,14 @@ test('a failed reply outlives the store and comes back as a failed reply with it
 test('a sent reply leaves no saved copy, and Discard drops a failed one everywhere', async () => {
   reset('Keep Jan 15')
   await sendReply(ID, { requestId: 'req_k2', text: 'Keep Jan 15' }, async () => ({}))
-  assert.equal(unsentReply(ID), null)
+  assert.deepEqual(keptReplies(getState()), [])
   reset('Keep Jan 15')
   await sendReply(ID, { requestId: 'req_k3', text: 'Keep Jan 15' }, failing(new Error('down')))
-  discardReply(ID)
+  discardReply(ID, rid())
   assert.equal(reply(), undefined)
-  assert.equal(unsentReply(ID), null)
+  assert.deepEqual(keptReplies(getState()), [])
   assert.equal(draft(), undefined)
-  assert.equal(retryReply(ID), null)
+  assert.equal(retryReply(ID, rid()), null)
 })
 
 test('every run start, answer and rerun waits for its documents to save', () => {
@@ -268,7 +333,7 @@ test('a reply stopped before it leaves is kept as stopped, and Try again sends i
   assert.deepEqual(seen, [])
   assert.deepEqual([reply()!.state, reply()!.reason], ['failed', 'stopped'])
   update({ pendingReplies: {} })
-  const saved = unsentReply(ID)!
+  const saved = unsentReply(ID, rid())!
   assert.deepEqual([saved.reason, saved.requestId, saved.with], ['stopped', 'req_s1', asked.with])
 })
 
@@ -291,8 +356,127 @@ test('a quoted reply keeps the run that wrote the words when it is sent again an
   const sent: unknown[] = []
   const call = () => { sent.push(quotedFrom(reply()!.quote)); return fail ? Promise.reject(new Error('down')) : Promise.resolve({}) }
   assert.equal(await sendReply(ID, { requestId: 'req_run', text: 'Make this shorter', quote }, call), false)
-  assert.deepEqual(quotedFrom(unsentReply(ID)!.quote), { quote: { run: 'run_7' } })
+  assert.deepEqual(quotedFrom(unsentReply(ID, 'req_run')!.quote), { quote: { run: 'run_7' } })
   fail = false
-  assert.equal(await retryReply(ID), true)
+  assert.equal(await retryReply(ID, 'req_run'), true)
   assert.deepEqual(sent, [{ quote: { run: 'run_7' } }, { quote: { run: 'run_7' } }])
+})
+
+const down = Object.assign(new Error('down'), { network: true })
+const send = (requestId: string, text: string, how: 'fails' | 'works' = 'fails', carried: object = {}, instead?: string) => sendReply(ID, { requestId, text, with: carried }, how === 'fails' ? failing(down) : async () => ({}), instead)
+const kept = () => keptReplies(getState()).map(([, { requestId, text }]) => [requestId, text]).toSorted()
+const reload = () => update({ pendingReplies: {}, olderReplies: {} })
+
+test('a reply that wasn’t sent stays when others are sent after it, whether those arrive or not, also over a reload', async () => {
+  reset('')
+  await send('req_m1', 'First')
+  await send('req_m2', 'Second')
+  await send('req_m3', 'Third', 'works')
+  const both = [['req_m1', 'First'], ['req_m2', 'Second']]
+  assert.deepEqual(kept(), both)
+  assert.equal(unsentReply(ID, 'req_m1')!.reason, 'offline')
+  reload()
+  assert.deepEqual(kept(), both)
+  const [first, second] = [unsentReply(ID, 'req_m1')!, unsentReply(ID, 'req_m2')!]
+  assert.deepEqual([first.state, second.state], ['failed', 'failed'])
+  assert.ok(Date.parse(first.at) <= Date.parse(second.at))
+})
+
+test('each reply that wasn’t sent goes again as the same request, keeps the time it was written, and leaves the others', async () => {
+  reset('')
+  const seen: string[] = []
+  let fail = true
+  const call = (id: string) => () => { seen.push(id); return fail ? Promise.reject(down) : Promise.resolve({}) }
+  for (const [id, text] of [['req_t1', 'First'], ['req_t2', 'Second'], ['req_t3', 'Third']] as const) await sendReply(ID, { requestId: id, text }, call(id))
+  const { at } = unsentReply(ID, 'req_t1')!
+  await new Promise(ok => setTimeout(ok, 5))
+  assert.equal(await retryReply(ID, 'req_t1'), false)
+  assert.equal(unsentReply(ID, 'req_t1')!.at, at)
+  assert.equal(kept().length, 3)
+  fail = false
+  assert.equal(await retryReply(ID, 'req_t2'), true)
+  assert.deepEqual(kept(), [['req_t1', 'First'], ['req_t3', 'Third']])
+  assert.equal(retryReply(ID, 'req_t2'), null)
+  assert.deepEqual(seen, ['req_t1', 'req_t2', 'req_t3', 'req_t1', 'req_t2'])
+})
+
+test('Discard and Edit reply take one reply and leave the others', async () => {
+  reset('')
+  for (const [id, text] of [['req_d1', 'First'], ['req_d2', 'Second'], ['req_d3', 'Third']] as const) await send(id, text, 'fails', id === 'req_d1' ? { sources: ['doc_1'], files: [{ fileId: 'f1', name: 'stock.csv' }] } : {})
+  discardReply(ID, 'req_d3')
+  assert.deepEqual(kept(), [['req_d1', 'First'], ['req_d2', 'Second']])
+  discardReply(ID, 'req_d2')
+  assert.deepEqual(kept(), [['req_d1', 'First']])
+  editReply(ID, 'req_d1')
+  assert.deepEqual([kept(), draft(), extrasOf(KEY).sources], [[], 'First', ['doc_1']])
+  assert.match(getState().composerDrafts[`${KEY}:files:unsent`]!, /"fileId":"f1"/)
+})
+
+test('words sent as a new message take the place of the refused reply and of no other', async () => {
+  reset('')
+  await send('req_i1', 'First')
+  await sendReply(ID, { requestId: 'req_i2', text: 'Second', with: { answers: 'run_1' } }, failing(notWaiting))
+  await send('req_i3', 'Third')
+  const { at } = unsentReply(ID, 'req_i2')!
+  await send('req_i4', 'Second', 'fails', { past: 'run_1' }, 'req_i2')
+  assert.deepEqual(kept(), [['req_i1', 'First'], ['req_i3', 'Third'], ['req_i4', 'Second']])
+  assert.equal(unsentReply(ID, 'req_i4')!.at, at)
+})
+
+test('a reply kept in the form of before still shows, is sent as the same request, and stays when another is sent', async () => {
+  reset('')
+  const before = { requestId: 'req_o1', text: 'First', quote: null, at: '2026-12-20T10:00:00.000Z', with: { documentId: null, sources: [], files: [] }, reason: null }
+  saveDraft(`session:${ID}:unsent`, JSON.stringify(before))
+  assert.deepEqual(kept(), [['req_o1', 'First']])
+  await send('req_o2', 'Second')
+  reload()
+  assert.deepEqual(kept(), [['req_o1', 'First'], ['req_o2', 'Second']])
+  const again = unsentReply(ID, 'req_o1')!
+  await send(again.requestId, again.text, 'works')
+  assert.deepEqual(kept(), [['req_o2', 'Second']])
+})
+
+test('a reply that is sent clears no other one that was kept meanwhile', async () => {
+  reset('')
+  let answer: ((run: unknown) => void) | undefined
+  const done = sendReply(ID, { requestId: 'req_c1', text: 'First' }, () => new Promise(ok => { answer = ok }))
+  saveDraft(`session:${ID}:unsent`, JSON.stringify({ requestId: 'req_c2', text: 'Second', at: '2026-12-20T10:00:00.000Z' }))
+  answer!({})
+  await done
+  assert.deepEqual(kept(), [['req_c2', 'Second']])
+})
+
+test('a message written before Legan asked something is edited, never sent as the answer', () => {
+  const at = '2026-12-20T10:00:00.000Z'
+  const asks = { runs: [{ id: 'run_1', state: 'done', startedAt: '2026-12-20T09:00:00.000Z' }, { id: 'run_2', state: 'waiting_input', startedAt: '2026-12-20T11:00:00.000Z' }] }
+  const said = (more: object = {}) => ({ requestId: 'req_w1', text: 'First', at, state: 'failed', ...more })
+  assert.equal(meetsNewQuestion(asks, said({ with: { past: 'run_1' } })), true)
+  assert.equal(meetsNewQuestion(asks, said()), true)
+  assert.equal(meetsNewQuestion(asks, said({ at: '2026-12-20T12:00:00.000Z' })), false)
+  assert.equal(meetsNewQuestion(asks, said({ with: { past: 'run_1', tool: { id: 'brief' } } })), false)
+})
+
+test('a reply that wasn’t sent stands after the work it was written to, and one on its way stands last', () => {
+  const work = (id: string, asked = true) => ({ run: { id }, activities: asked ? [{ type: 'prompt' }] : [{ type: 'response' }] })
+  const said = (requestId: string, past: string | undefined, state = 'failed') => ({ requestId, text: 'First', at: '2026-12-20T10:00:00.000Z', state, with: { past } })
+  const order = (...replies: ReturnType<typeof said>[]) => replies.reduce<{ key?: string; run: { id: string } | null; activities: { type: string }[] }[]>((list, one) => withReply(list, one), [work('run_1'), work('run_2', false), work('run_3')]).map(({ run, key }) => run?.id ?? key)
+  assert.deepEqual(order(said('a', 'run_1'), said('b', 'run_1')), ['run_1', 'run_2', 'a', 'b', 'run_3'])
+  assert.deepEqual(order(said('a', 'run_3')), ['run_1', 'run_2', 'run_3', 'a'])
+  assert.deepEqual(order(said('a', undefined)), ['run_1', 'run_2', 'run_3', 'a'])
+  assert.deepEqual(order(said('a', 'run_1', 'sending')), ['run_1', 'run_2', 'run_3', 'a'])
+})
+
+test('a reply that failed has a place of its own, so what another tab does with its reply never touches it', async () => {
+  reset('')
+  await send('req_p1', 'First')
+  const own = `session:${ID}:kept-req_p1:unsent`
+  assert.deepEqual(Object.keys(getState().composerDrafts), [own])
+  const done = send('req_p1', 'First', 'works')
+  assert.deepEqual(Object.keys(getState().composerDrafts), [`session:${ID}:unsent`])
+  await done
+  assert.deepEqual(getState().composerDrafts, {})
+  reset('')
+  saveDraft(`session:${ID}:unsent`, JSON.stringify({ requestId: 'req_p2', text: 'Second', at: '2026-12-20T10:00:00.000Z' }))
+  await send('req_p3', 'Third')
+  assert.deepEqual(Object.keys(getState().composerDrafts).toSorted(), [`session:${ID}:kept-req_p2:unsent`, `session:${ID}:kept-req_p3:unsent`])
 })

@@ -590,8 +590,9 @@ export class Page {
     for (const other of this.browser.pages) if (other !== this && other.origin === this.origin) for (const channel of other.channels) other.soon(() => channel.onmessage?.({ data: { ...message, from: this.id } }))
     return this.id
   }
-  private leave(path: string) {
+  private leave(address: string) {
     if (this.path) return
+    const path = address.replace(/^\/logout\?by=[\w-]{36}$/, '/logout')
     this.path = path
     if (path === '/logout') {
       if (this.browser.cookie && this.pressedAt < this.browser.signedInAt) this.browser.endedNew.push(this.id)
