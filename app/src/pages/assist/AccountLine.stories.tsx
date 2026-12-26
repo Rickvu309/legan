@@ -157,7 +157,10 @@ export const AccountGoesOnThroughHub: Story = {
   name: 'Account before sending, a chat that goes on through the only hub says so under the reply box',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(await c.findByText('Two clauses changed: the notice period and the deposit.')).toBeVisible()
+    const opened = () => canvasElement.querySelector<HTMLElement>('.as-sess-scroll')
+    await waitFor(() => expect(opened()).not.toBeNull())
+    const chat = within(opened()!)
+    await expect(await chat.findByText('Two clauses changed: the notice period and the deposit.')).toBeVisible()
     await waitFor(() => expect(c.getByText('Uses the hub on Desktop')).toBeVisible())
     await expect(c.queryByText(/so this runs through/)).toBeNull()
   },
