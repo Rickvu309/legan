@@ -12,7 +12,8 @@ a.dlv-title:hover { text-decoration: underline; }
 .dlv-text { max-height: 420px; margin: var(--space-1) 0 var(--space-2) var(--space-2); padding: var(--space-3); overflow: auto; overscroll-behavior: contain; border-radius: var(--r-item); background: var(--panel); font-family: var(--font-sans); font-size: var(--text-sm); line-height: 1.6; color: var(--body); white-space: pre-wrap; overflow-wrap: anywhere; }
 .dlv-failed { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2); font-size: var(--text-sm); color: var(--error-text); }
 .dlv-check { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.dlv-trouble { font: var(--type-caption); color: var(--caption); text-align: end; text-wrap: pretty; }
+.dlv-trouble { min-width: 0; font: var(--type-caption); color: var(--caption); text-align: end; text-wrap: pretty; overflow-wrap: anywhere; }
+.dlv-check > .btn { flex: none; }
 .dlv-trouble:empty { display: none; }
 .fac-callout-acts .dlv-trouble { text-align: start; }
 .dlv-trace { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin: var(--space-3) 0 0; padding: 0; list-style: none; font: var(--type-caption); color: var(--muted); }

@@ -7,7 +7,7 @@ import { homePage } from './home.mjs'
 import { OUTSIDE } from './outside.mjs'
 import { legalLinks } from './pages.mjs'
 import { productPage } from './product-pages.mjs'
-import { EVERYTHING, pagesFor } from './published.mjs'
+import { EVERYTHING, pagesFor, PUBLISHED } from './published.mjs'
 
 const published = { home: true, legal: true }
 const page = (products = PRODUCTS, more = {}) => homePage({ products, published, script: '/home.js', blueprint: '/blueprint.webp', ...more })
@@ -110,7 +110,7 @@ test('a line that promises what is not on for everyone stops the build', () => {
 })
 
 test('the list that is asked on opening day holds every outside address of the home page and the product pages, and no other', () => {
-  const html = [page(), ...PRODUCTS.map(({ key }) => productPage(key, { published }))].map(one => one.replace(/<head>[\s\S]*?<\/head>/, '')).join('')
+  const html = [page(PRODUCTS, { published: PUBLISHED }), ...PRODUCTS.map(({ key }) => productPage(key, { published: PUBLISHED }))].map(one => one.replace(/<head>[\s\S]*?<\/head>/, '')).join('')
   const found = new Set([...html.matchAll(/href="(https:[^"]+)"/g)].map(([, address]) => address))
   const products = PRODUCTS.filter(({ open }) => open).map(({ address }) => address)
   assert.deepEqual([...found].sort(), [...OUTSIDE, ...products].sort())

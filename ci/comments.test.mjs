@@ -63,3 +63,12 @@ test('passes a repository whose only comments are tool directives and hashbangs'
   assert.equal(status, 0)
   assert.deepEqual(lines, ['No comments in 4 files.'])
 })
+
+test('Unicode before a comment preserves its text and line in each file', () => {
+  const { status, lines } = check({
+    'a.ts': "const text = 'Đỗ 🌍'\n// first\n",
+    'b.tsx': "export const name = 'Tuấn' /* second */\n",
+  })
+  assert.equal(status, 1)
+  assert.deepEqual(lines.slice(0, -1), ['a.ts:2  // first', 'b.tsx:1  /* second */'])
+})

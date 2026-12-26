@@ -24,7 +24,6 @@ jobs:
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: app-server
-      - run: bun install --frozen-lockfile --cwd server
       - run: bun install --frozen-lockfile --cwd .railway
       - run: node ci/nx.mjs audit --fresh-compare
       - if: ${{ !cancelled() }}

@@ -1,7 +1,7 @@
 import { addAbortSignal, pipeline, Readable, Transform } from 'node:stream'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { MaxFileBytes } from '../../../../shared/index.ts'
-import { HttpError, newId, parseId, whole, type AccountId, type FileId, type Platform, type Row } from '../../platform/index.ts'
+import { HttpError, newId, parseId, whole, type AccountId, type FileId, type Platform, type Row, type Tx } from '../../platform/index.ts'
 import { NOT_STARTED, extract, inTurn, needsBytes } from './extract.ts'
 import { cleanName, detect, type Extracted, type FileKind, type TextLine, type TextStatus } from './text.ts'
 
@@ -87,9 +87,15 @@ export type FileFunctions = {
   put(accountId: AccountId, input: PutInput): Promise<FileMeta>
   meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
   origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
+  present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
   text(accountId: AccountId, fileId: FileId): Promise<FileText | null>
   remove(accountId: AccountId, fileId: FileId): Promise<void>
+}
+
+async function present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>> {
+  if (!fileIds.length) return new Set()
+  return new Set((await tx.query<{ id: FileId }>('select id from files_files where account_id = $1 and id = any($2)', [accountId, fileIds])).rows.map(({ id }) => id))
 }
 
 export function fileStore(platform: Platform): FileFunctions & { readWaiting(): Promise<void> } {
@@ -316,5 +322,5 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     if (gone.rowCount) await files.remove(`${accountId}/${fileId}`)
   }
 
-  return { put, meta, origins, open, text, remove, readWaiting }
+  return { put, meta, origins, present, open, text, remove, readWaiting }
 }

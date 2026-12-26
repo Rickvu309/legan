@@ -27,13 +27,39 @@ const LISTS: ReadonlySet<string> = new Set(['li', 'check'])
 export type PageBlock = (TextContent & { before: number; rest?: boolean }) | TablePart | (GridBlock & { before: number })
 type Named = { id: string; title: string }
 
+function linkedTitles(body: Block[], type: 'doc' | 'issue', items: Named[]) {
+  const pending = new Set<string>()
+  for (const b of body) if (b.type === type) pending.add(b.ref)
+  const titles = new Map<string, string>()
+  if (pending.size === 1) {
+    const [ref] = pending
+    const match = items.find(item => item.id === ref)
+    if (match) titles.set(match.id, match.title)
+  } else {
+    for (const item of items) {
+      if (!pending.delete(item.id)) continue
+      titles.set(item.id, item.title)
+      if (!pending.size) break
+    }
+  }
+  return titles
+}
+
 export function documentContent(doc: Pick<Doc, 'title' | 'body'>, { workspace, issues, documents }: { workspace: { name: string }; issues: Named[]; documents: Named[] }) {
   let n = 0
-  const blocks = [{ id: 'title', type: 'title' as const, text: doc.title }, ...(doc.body || [])].map((b): ContentBlock => {
+  let docTitles: Map<string, string> | undefined, issueTitles: Map<string, string> | undefined
+  const body = doc.body || []
+  const blocks = [{ id: 'title', type: 'title' as const, text: doc.title }, ...body].map((b): ContentBlock => {
     n = b.type === 'ol' ? n + 1 : 0
     if (b.type === 'ol') return { ...b, type: 'li', mark: n + '.' }
-    if (b.type === 'doc') return { ...b, type: 'p', text: documents.find(d => d.id === b.ref)?.title || 'Linked document' }
-    if (b.type === 'issue') return { ...b, type: 'p', text: [b.ref, issues.find(i => i.id === b.ref)?.title].filter(Boolean).join(' ') }
+    if (b.type === 'doc') {
+      docTitles ??= linkedTitles(body, 'doc', documents)
+      return { ...b, type: 'p', text: docTitles.get(b.ref) || 'Linked document' }
+    }
+    if (b.type === 'issue') {
+      issueTitles ??= linkedTitles(body, 'issue', issues)
+      return { ...b, type: 'p', text: [b.ref, issueTitles.get(b.ref)].filter(Boolean).join(' ') }
+    }
     if (b.type === 'li' || b.type === 'check') return { ...b, mark: b.type === 'li' ? '•' : b.done ? '☑' : '☐' }
     if (b.type === 'h') return { ...b, type: b.level === 1 ? 'h1' : b.level === 3 ? 'h3' : 'h' }
     return TEXT_TYPES.has(b.type) ? b as ContentBlock : { ...b, type: 'p' }

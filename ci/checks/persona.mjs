@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { readFileSync, statSync } from 'node:fs'
+import { hash } from 'node:crypto'
+import { readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const summary = 'no file brings back the old seed persona, so the public repo names made-up people only'
@@ -20,15 +20,7 @@ export const OLD_PERSONA = {
 }
 
 const WORDS_PER_PHRASE = 3
-const digests = new Map()
-export const digest = text => {
-  let hex = digests.get(text)
-  if (!hex) {
-    hex = createHash('sha256').update(text).digest('hex')
-    digests.set(text, hex)
-  }
-  return hex
-}
+export const digest = text => hash('sha256', text)
 const folded = text => text.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd')
 const lineAt = (text, index) => {
   let line = 1
@@ -36,9 +28,11 @@ const lineAt = (text, index) => {
   return line
 }
 
-function scan(text, { longest, digests: banned }, found) {
+function scan(text, { longest, digests: banned }, found, allowed) {
   const recent = []
-  for (const word of text.toLowerCase().matchAll(/\p{L}+|\p{N}+/gu)) {
+  const lower = text.toLowerCase()
+  const words = /\p{L}+|\p{N}+/gu
+  for (let word; (word = words.exec(lower));) {
     if (word[0].length > longest) {
       recent.length = 0
       continue
@@ -49,18 +43,25 @@ function scan(text, { longest, digests: banned }, found) {
     for (let n = recent.length - 1; n >= 0; n--) {
       phrase = phrase ? recent[n][0] + ' ' + phrase : recent[n][0]
       if (phrase.length > longest) break
+      if (allowed.has(phrase)) continue
       if (banned.has(digest(phrase))) found.add(lineAt(text, recent[n].index))
+      else allowed.add(phrase)
     }
   }
 }
 
-export function linesNaming(text, persona = OLD_PERSONA) {
+function linesIn(text, persona, allowed) {
   const found = new Set()
   const exact = text.normalize('NFC')
-  scan(exact, persona, found)
-  if (/[^\x00-\x7f]/.test(exact)) scan(folded(exact), persona, found)
+  scan(exact, persona, found, allowed)
+  if (/[^\x00-\x7f]/.test(exact)) {
+    const plain = folded(exact)
+    if (plain !== exact) scan(plain, persona, found, allowed)
+  }
   return [...found].sort((a, b) => a - b)
 }
+
+export const linesNaming = (text, persona = OLD_PERSONA) => linesIn(text, persona, new Set())
 
 const isFile = path => {
   try {
@@ -70,12 +71,39 @@ const isFile = path => {
   }
 }
 
-export function check({ root, persona = OLD_PERSONA }) {
-  return execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' }).split('\0')
+function cleanFiles(root, persona) {
+  const dir = execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: root, encoding: 'utf8' }).trimEnd()
+  const path = join(dir, 'legan-persona.json')
+  const version = hash('sha256', JSON.stringify([process.version, process.versions.unicode, persona.longest, [...persona.digests], readFileSync(import.meta.filename, 'utf8')]))
+  const clean = new Set()
+  let previous = new Set()
+  try {
+    const saved = JSON.parse(readFileSync(path, 'utf8'))
+    if (saved.version === version && Array.isArray(saved.clean)) previous = new Set(saved.clean)
+  } catch {}
+  const save = () => {
+    const temp = `${path}.${process.pid}`
+    try {
+      writeFileSync(temp, JSON.stringify({ version, clean: [...clean] }), { mode: 0o600 })
+      renameSync(temp, path)
+    } catch {}
+  }
+  return { clean, previous, save }
+}
+
+export function check({ root, persona = OLD_PERSONA, reuse = process.env.LEGAN_REUSE_PERSONA === '1' && !process.env.CI }) {
+  const allowed = new Set()
+  const cache = reuse ? cleanFiles(root, persona) : null
+  const problems = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' }).split('\0')
     .filter(file => file && !/(^|\/)node_modules(\/|$)/.test(file) && isFile(join(root, file)))
     .flatMap(file => {
       const bytes = readFileSync(join(root, file))
       if (bytes.includes(0)) return []
-      return linesNaming(bytes.toString('utf8'), persona).map(line => `${file}:${line} names the old seed persona.`)
+      const key = cache && hash('sha256', bytes)
+      const lines = cache?.previous.has(key) ? [] : linesIn(bytes.toString('utf8'), persona, allowed)
+      if (!lines.length) cache?.clean.add(key)
+      return lines.map(line => `${file}:${line} names the old seed persona.`)
     })
+  cache?.save()
+  return problems
 }

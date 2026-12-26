@@ -180,6 +180,7 @@ export function createApi({ server, token, log = () => {} }) {
       offer: json => send('POST', '/api/runner/hub/offer', answer => word(answer?.state), { json }),
       answer: json => send('POST', '/api/runner/hub/answer', answer => word(answer?.state), { json }),
       usage: json => send('POST', '/api/runner/hub/usage', fine, { json }),
+      used: json => send('POST', '/api/runner/hub/used', fine, { json }),
     },
     events: (runId, leaseToken, events, { timeout } = {}) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/events`, noted, { json: { leaseToken, events }, timeout }),
     names: (runId, leaseToken, signal) => send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/names`, answer => Array.isArray(answer?.files), { json: { leaseToken }, signal }),
