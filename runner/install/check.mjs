@@ -121,7 +121,7 @@ export function faultOf(file, closing, { args = [], env = process.env } = {}) {
 }
 
 const GROUPS = ['service', 'build', 'sources']
-const PARTS = { service: ['service'], programs: ['build', 'sources'], build: ['build'], rest: ['service', 'sources'] }
+const PARTS = { service: ['service'], programs: ['build', 'sources'], build: ['build'], sources: ['sources'] }
 const bump = version => version.replace(/\d+$/, n => String(Number(n) + 1))
 
 async function main() {
