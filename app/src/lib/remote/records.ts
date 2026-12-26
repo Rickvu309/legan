@@ -179,8 +179,31 @@ function newestFirst(list: Data[], field: string): Data[] {
   return [...dated.sort((a, b) => (b[field] as string).localeCompare(a[field] as string) || order.get(a)! - order.get(b)!), ...undated]
 }
 
+function singleIssueEdit(prev: readonly unknown[], next: readonly unknown[]): number {
+  const index = prev.findIndex((item, i) => item !== next[i])
+  if (index === -1) return -1
+  const before = prev[index]
+  const after = next[index]
+  if (!isData(before) || !isData(after)) return -1
+  const id = before['id']
+  if (typeof id !== 'string' || !id || after['id'] !== id) return -1
+  for (let i = 0; i < prev.length; i++) {
+    if (i === index) continue
+    const other = prev[i]
+    if (other !== next[i] || !isData(other) || typeof other['id'] !== 'string' || other['id'] === id) return -1
+  }
+  return index
+}
+
 export function changes(key: SyncedKey, prev: unknown, next: unknown): Change[] {
   if (prev === next) return []
+  if (key === 'issues' && Array.isArray(prev) && Array.isArray(next) && prev.length === next.length) {
+    const index = singleIssueEdit(prev, next)
+    if (index !== -1) {
+      prev = [prev[index]]
+      next = [next[index]]
+    }
+  }
   const before = project(key, prev)
   const after = project(key, next)
   const out: Change[] = []

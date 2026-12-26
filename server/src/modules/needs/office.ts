@@ -105,10 +105,13 @@ export async function readKnown(records: WorkspaceHandle, runs: RunsHandle, acco
 
 export const officeNeeds = (records: WorkspaceHandle, clock: Clock) => async (accountId: AccountId, { latest, sessions, settings }: Awaited<ReturnType<typeof readKnown>>, zone: string | null): Promise<Need[]> => {
   const sessionOf = new Map(sessions.map(one => [one.id, one.data as Session]))
-  const issueOf = new Map((await records.list(accountId, 'issues', { fields: ISSUE_FIELDS })).map(one => [one.id, one.data as Item]))
   const calendar = calendarIn(zone ?? zoneOf(zoneIn(settings)), clock.now())
+  const officeRuns = latest.filter(run => !run.order && !run.factory)
+  const ids = officeRuns.flatMap(run => run.issueId ?? [])
+  const issues = await records.issueCandidates(accountId, { ids, dueBy: calendar.today, fields: ISSUE_FIELDS })
+  const issueOf = new Map(issues.map(one => [one.id, one.data as Item]))
   return [
-    ...latest.filter(run => !run.order && !run.factory).flatMap(run => {
+    ...officeRuns.flatMap(run => {
       const session = sessionOf.get(run.sessionId)
       return session ? runNeed(run, session, run.issueId ? issueOf.get(run.issueId) : undefined) : []
     }),
