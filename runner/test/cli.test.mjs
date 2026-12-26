@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { legan } from '../home.mjs'
-import { recordOf } from '../hub-service.mjs'
+import { isStill, recordOf } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { calls } from './fake-agents.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
@@ -121,13 +121,17 @@ test('when the hub can’t be stopped, the computer keeps everything, is not con
   const settings = join(ctx.dir, 'settings')
   mkdirSync(join(settings, 'systemd/user'), { recursive: true })
   writeFileSync(join(settings, 'systemd/user/legan-hub.service'), `ExecStart="node" "${ctx.home.home}/runner/current/cli.mjs"\n`)
+  const hub = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+  t.after(() => hub.kill('SIGKILL'))
+  hubStore(ctx.home).setLive({ ...await recordOf(hub.pid), address: null })
   ctx.backend.behave({ sameAccount: false })
   const run = cli({ ...envOf(ctx), PATH: '/nowhere', XDG_CONFIG_HOME: settings, LEGAN_CODE: ctx.backend.pairingCode() }, ['pair', '--server', ctx.backend.url, '--name', 'Again'])
   assert.equal(await run.exited, 1, run.output())
   assert.match(run.output(), /not connected to the new account.*terminal can’t reach it.*fresh command from Legan \(Router\)/s)
   assert.match(run.output(), /Everything is still on this computer, but the Legan account it was connected to before no longer lists it\. The hub runs as a service/)
-  assert.doesNotMatch(run.output(), /internet connection|Connected this computer|nothing was changed/)
+  assert.doesNotMatch(run.output(), /internet connection|Connected this computer|nothing was changed|is stopping/)
   assert.deepEqual([ctx.home.readConfig(), ctx.home.readRepos(), hubFiles(ctx.home).length], [ctx.config, REPOS, 5])
+  assert.equal(await isStill(hubStore(ctx.home).live()), true)
   assert.ok([...ctx.backend.machines.values()].every(({ revoked }) => revoked))
 })
 

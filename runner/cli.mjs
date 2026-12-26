@@ -11,7 +11,7 @@ import { account } from './accounts.mjs'
 import { agentFolderProblem, computerName, personalGrants, probeAgents, runProblem, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
-import { isStill, removeHub } from './hub-service.mjs'
+import { hubServiceOf, isStill, removeHub } from './hub-service.mjs'
 import { hubStore } from './hub-store.mjs'
 import { sourceCommand } from './own-sources.mjs'
 import { proxyCommand } from './proxy.mjs'
@@ -123,6 +123,7 @@ async function startEmpty(home) {
     sources && ['removed its AI addresses, with their keys', `${leganHere()} source add`],
     sharing.on() && ['turned off the sharing of its AI accounts', `${leganHere()} proxy on`],
   ].filter(Boolean)
+  await hubServiceOf(home, store).canTurnOff()
   if (await isStill(store.live() ?? undefined)) print('The hub on this computer is stopping. Open answers have up to 30 seconds to finish.')
   await removeHub(home)
   rmSync(home.repos, { force: true })
