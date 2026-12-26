@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import { writeFile } from 'node:fs/promises'
-import { PAINTER, startConfined } from './sandbox.ts'
+import { PAINTER, startConfined, stopped } from './sandbox.ts'
 
 export type ToPainter = { painter: number; ask: 'start' | 'end' } | { painter: number; bytes: Uint8Array }
 export type FromPainter = { painter: number; bytes: Uint8Array } | { painter: number; gone: NodeJS.Signals | null }
@@ -16,7 +16,7 @@ export const isForPainter = (message: unknown): message is ToPainter => typeof m
 
 type Painter = { id: number; process: ChildProcess; onTheWay: number }
 
-export type Painters = { heard(message: ToPainter): void; renew(): void; pid(): number | undefined; end(): void }
+export type Painters = { heard(message: ToPainter): void; renew(): void; pid(): number | undefined; end(): Promise<void> }
 
 function started(): ChildProcess | null {
   try {
@@ -41,8 +41,9 @@ export function createPainters(run: ChildProcess, perJob: number, endRun: (reaso
   }
 
   const end = () => {
-    held?.process.kill('SIGKILL')
+    const last = held?.process
     held = null
+    return last ? stopped(last) : Promise.resolve()
   }
 
   const pass = (painter: Painter, bytes: Uint8Array) => {
@@ -82,7 +83,7 @@ export function createPainters(run: ChildProcess, perJob: number, endRun: (reaso
       if ('ask' in message && message.ask === 'start') return start(message.painter)
       const painter = held
       if (painter?.id !== message.painter) return
-      if ('ask' in message) return end()
+      if ('ask' in message) return void end()
       const { bytes } = message
       if (bytes instanceof Uint8Array) pass(painter, bytes)
     },

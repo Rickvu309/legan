@@ -1,3 +1,5 @@
+import { withDeadline } from '../../app/scripts/chrome.mjs'
+
 export const PROBE = `(() => {
   if (window.__b) return
   const B = window.__b = { longtasks: [], frames: [], events: [] }
@@ -47,7 +49,7 @@ export async function primed(page) {
 export async function load(page, url, { path, ready, limit = 45_000 }) {
   const loaded = new Promise(ok => page.on('Page.domContentEventFired', ok))
   await page.send('Page.navigate', { url })
-  await Promise.race([loaded, new Promise(ok => setTimeout(ok, limit))])
+  await withDeadline(loaded, limit)
   await page.evaluate(PROBE)
   const at = await page.evaluate(`__b.untilShown(${JSON.stringify(path)}, ${JSON.stringify(ready)}, ${limit})`)
   const timing = await page.evaluate(`(() => { const n = performance.getEntriesByType('navigation')[0]; const p = performance.getEntriesByName('first-contentful-paint')[0]; return { ttfb: n ? n.responseStart : null, fcp: p ? p.startTime : null, resources: performance.getEntriesByType('resource').length } })()`)

@@ -279,6 +279,19 @@ test('work that stands alone starts without a question and without the material 
   }
 })
 
+test('work that stands alone starts a new conversation in the same folder', async () => {
+  const s = await followed()
+  s.alone.add('channels:inb_2')
+  await s.start(1)
+  const before = await s.end(FAILED, { sessionId: SESSION, read: true })
+  await s.start(2, 'Write a letter')
+  const run = await s.end(FAILED)
+  assert.deepEqual([run.resumeSessionId, run.folder, times(run.prompt)], [undefined, before.folder, 0])
+  assert.match(run.prompt, /Message 1[^]*Write a letter/)
+  await s.start(3, 'try again')
+  assert.equal((await s.take()).resumeSessionId, undefined)
+})
+
 test('the next request after work whose agreement is gone leads to the question', async () => {
   const s = await followed()
   await s.start(1)

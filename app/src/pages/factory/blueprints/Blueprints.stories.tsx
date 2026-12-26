@@ -242,3 +242,93 @@ export const BlueprintLeadsToItsWork: Story = {
     await seen(() => screen.getByRole('dialog', { name: 'New work order' }))
   },
 }
+
+const withoutOrders = () => update(s => ({ workOrders: s.workOrders!.filter(order => order.pins?.blueprint.id !== 'bpr-1') }))
+const openLeft = async (canvasElement: HTMLElement, line: string) => {
+  const found = await within(canvasElement).findByRole('button', { name: line })
+  found.focus()
+  await userEvent.keyboard('{Enter}')
+  const dialog = await screen.findByRole('dialog', { name: 'Criteria in no work order' })
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'New work order' })).toHaveFocus())
+  return { found, dialog: within(dialog) }
+}
+
+export const BlueprintCriteriaLeft: Story = {
+  ...page('/blueprint/BP-1', { now }),
+  name: 'Blueprint, some criteria are in no work order, by keyboard',
+  play: async ({ canvasElement }) => {
+    const { found, dialog } = await openLeft(canvasElement, '2 criteria are in no work order')
+    await expect(dialog.getByRole('link', { name: /REQ-1/ })).toHaveAttribute('href', expect.stringContaining('/requirement/REQ-1'))
+    await expect(dialog.getAllByRole('listitem').map(one => one.textContent)).toEqual(['The email is in the client’s language, Vietnamese or English.', 'Running the job twice on the same day sends nothing new.'])
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(found).toHaveFocus())
+    await userEvent.keyboard('{Enter}')
+    const again = within(await screen.findByRole('dialog', { name: 'Criteria in no work order' }))
+    await waitFor(() => expect(again.getByRole('button', { name: 'New work order' })).toHaveFocus())
+    await userEvent.keyboard('{Enter}')
+    const composer = within(await screen.findByRole('dialog', { name: 'New work order' }))
+    await expect(composer.getByRole('textbox', { name: 'Criterion 1' })).toHaveValue('The email is in the client’s language, Vietnamese or English.')
+    await expect(composer.getByRole('textbox', { name: 'Criterion 2' })).toHaveValue('Running the job twice on the same day sends nothing new.')
+    await expect(composer.queryByRole('textbox', { name: 'Criterion 3' })).toBeNull()
+    await waitFor(() => expect(composer.getByRole('textbox', { name: 'Work order title' })).toHaveFocus())
+    await userEvent.keyboard('Send it in the right language{Control>}{Enter}{/Control}')
+    await waitFor(() => expect(within(canvasElement).queryByRole('button', { name: /in no work order$/ })).toBeNull())
+  },
+}
+
+export const BlueprintCriteriaListed: Story = {
+  ...page('/blueprint/BP-1', { now }),
+  name: 'Blueprint, the list of criteria in no work order',
+  play: async ({ canvasElement }) => { await openLeft(canvasElement, '2 criteria are in no work order') },
+}
+export const BlueprintCriteriaListedDark: Story = { ...BlueprintCriteriaListed, name: 'Blueprint, the list of criteria in no work order, dark', globals: dark }
+
+export const BlueprintCriteriaAllLeft: Story = {
+  ...page('/blueprint/BP-1', { now, setup: withoutOrders }),
+  name: 'Blueprint, no work order yet, so all criteria are left',
+  play: async ({ canvasElement }) => {
+    await seen(() => within(canvasElement).getByRole('button', { name: '4 criteria are in no work order' }))
+  },
+}
+
+export const BlueprintCriteriaAllCarried: Story = {
+  ...page('/blueprint/BP-1', { now, setup: () => {
+    const { criteria } = getState().requirements!.find(r => r.key === 'REQ-1')!
+    patch('workOrders', 'wor-2', { criteria })
+  } }),
+  name: 'Blueprint, every criterion is in a work order',
+  play: async ({ canvasElement }) => {
+    await seen(() => within(canvasElement).getByText(/^Approved revision 2, /))
+    await expect(within(canvasElement).queryByRole('button', { name: /in no work order$/ })).toBeNull()
+  },
+}
+
+export const BlueprintCriteriaChanged: Story = {
+  ...page('/blueprint/BP-1', { now, setup: () => {
+    const { criteria } = getState().requirements!.find(r => r.key === 'REQ-1')!
+    update(s => ({
+      factoryRevisions: s.factoryRevisions!.map(one => (one.id === 'rqm-1:1' ? { ...one, criteria: [{ ...criteria[0]!, text: 'A client gets one email.' }, ...criteria.slice(1)] } : one)),
+      workOrders: [{ ...s.workOrders!.find(order => order.id === 'wor-3')!, criteria: [{ id: 'c1-rqm-1', text: 'A client gets one email.' }, ...criteria.slice(1)], pins: { blueprint: { id: 'bpr-1', revision: 1 }, requirements: [{ id: 'rqm-1', revision: 1 }], at: '2027-01-08T04:00:00.000Z' } }],
+    }))
+  } }),
+  name: 'Blueprint, a criterion changed after its work order was delivered',
+  play: async ({ canvasElement }) => {
+    const { dialog } = await openLeft(canvasElement, '1 criterion is in no work order')
+    await expect(dialog.getByText('Changed after WO-3')).toBeVisible()
+  },
+}
+
+export const BlueprintCriteriaManyLeft: Story = {
+  ...page('/blueprint/BP-1', { now, setup: () => {
+    withoutOrders()
+    const criteria = Array.from({ length: 40 }, (_, i) => ({ id: `crt_${i}`, text: i % 9 === 4 ? 'reconcile_'.repeat(20) : i % 3 ? `Criterion ${i + 1} can be checked.` : LONG }))
+    update(s => ({ factoryRevisions: s.factoryRevisions!.map(one => (one.id === 'rqm-1:2' ? { ...one, title: LONG, criteria } : one)) }))
+  } }),
+  name: 'Blueprint, a long list of criteria in no work order',
+  play: async ({ canvasElement }) => {
+    const { dialog } = await openLeft(canvasElement, '40 criteria are in no work order')
+    await expect(dialog.getAllByRole('listitem')).toHaveLength(40)
+    await expect(dialog.getByRole('button', { name: 'New work order' })).toBeVisible()
+  },
+}
+export const BlueprintCriteriaManyLeftNarrow: Story = { ...inFrame('pages-factory--blueprint-criteria-many-left', 320, 'A long list of criteria at 320 px'), name: 'Blueprint, a long list of criteria in no work order, 320 px' }

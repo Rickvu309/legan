@@ -1,4 +1,5 @@
 import type { MaxFileBytes } from '../../../../shared/index.ts'
+import { PDF_PAGES } from './pdfPages.ts'
 
 type FileKind = 'docx' | 'pdf' | 'xlsx' | 'pptx' | 'md' | 'txt' | 'img'
 
@@ -45,6 +46,7 @@ export function fileNote({ kind, text, lineCount, truncated, reading }: NoteInpu
   if (text === 'waiting') return { tone: 'pending', text: 'Legan can’t read this file right now and will try again' }
   if (text === 'unread') return { tone: 'error', text: 'Legan couldn’t read this file. Upload it again later' }
   if (text === 'unsupported') return { tone: 'error', text: 'Legan can’t read this kind of file. Save it as DOCX, XLSX, PPTX or PDF' }
+  if (text === 'none' && truncated) return { tone: 'pending', text: `No text in the first ${PDF_PAGES} pages` }
   if (text === 'none' && kind !== 'img') return { tone: 'pending', text: 'No text found, so Legan sees only its name' }
   if (truncated) return { tone: 'pending', text: lineCount ? `Legan reads only the first ${count(lineCount)} lines` : 'Legan reads only the start of this file' }
   return null
