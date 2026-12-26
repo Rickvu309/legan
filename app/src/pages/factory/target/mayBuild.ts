@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react'
 import { remote } from '../../../lib/remote/index.ts'
 import { factoryApi } from '../api.ts'
+import type { Access } from '../calls.ts'
 
-let asked: Promise<boolean> | null = null
-let known: boolean | null = null
+type Answer = Pick<Access, 'mayBuild' | 'mayTest'>
 
-function ask(): Promise<boolean> {
+let asked: Promise<Answer> | null = null
+let known: Answer | null = null
+
+function ask(): Promise<Answer> {
   if (remote() && asked) return asked
-  const answer = factoryApi().access().then(({ mayBuild = true }) => mayBuild, () => {
+  const answer = factoryApi().access().catch((): Answer => {
     asked = null
-    return true
+    return {}
   }).then(may => {
     known = may
     return may
@@ -18,7 +21,7 @@ function ask(): Promise<boolean> {
   return answer
 }
 
-export function useBuildAnswer(): boolean | null {
+function useAnswer(): Answer | null {
   const [may, setMay] = useState(() => (remote() ? known : null))
   useEffect(() => {
     let here = true
@@ -28,4 +31,11 @@ export function useBuildAnswer(): boolean | null {
   return may
 }
 
+export function useBuildAnswer(): boolean | null {
+  const answer = useAnswer()
+  return answer && (answer.mayBuild ?? true)
+}
+
 export const useMayBuild = (): boolean => useBuildAnswer() ?? true
+
+export const useMayTest = (): boolean => useAnswer()?.mayTest === true

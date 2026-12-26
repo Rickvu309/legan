@@ -7,6 +7,7 @@ import { machines } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { createAgentLane } from './agent.ts'
+import { createAgentTests } from './agentTests.ts'
 import { createAttemptReader, createAttempts } from './attempts.ts'
 import { createBlueprints } from './blueprints.ts'
 import type { Factory, Lane } from './context.ts'
@@ -48,7 +49,7 @@ export const factory: Module<FactoryHandle> = {
     })
     for (const collection of KEYED) records.policy(collection, { owner: 'factory', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })
     for (const collection of EDITED) records.policy(collection, { owner: 'factory', openWhile: factoryOn })
-    records.policy('testRuns', { owner: 'factory', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'attempt', 'workOrder'] })
+    records.policy('testRuns', { owner: 'factory', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'attempt', 'workOrder', 'agentRun'] })
     for (const collection of FACTS) records.policy(collection, { owner: 'factory', serverOwned: true })
     const store = createStore(platform, records)
     const revisions = createRevisions(platform, store)
@@ -73,7 +74,7 @@ export const factory: Module<FactoryHandle> = {
     context.machines.buildGate(context.buildGate)
     context.runs.workGrants(context.machines.grants)
     context.runs.buildGate(context.buildGate)
-    const lanes = [createSwitchState, createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createReviews, createDeliveries, createTries, createPresses, createSuggestionLane, createAgentLane].map((create): Lane => create(context))
+    const lanes = [createSwitchState, createRequirements, createBlueprints, createWorkOrders, createTests, createCustomerFeedback, createAttempts, createReviews, createDeliveries, createTries, createPresses, createAgentTests, createSuggestionLane, createAgentLane].map((create): Lane => create(context))
     context.runs.onWorkChange(async (accountId, run) => {
       for (const lane of lanes) await lane.changed?.(accountId, run)
     })

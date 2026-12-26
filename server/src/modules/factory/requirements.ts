@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { AccountId, Tx } from '../../platform/index.ts'
 import type { Block, Criterion, Requirement, RequirementSection } from '../../../../shared/index.ts'
-import { body, criteria, place, recordId, requestId, title } from './content.ts'
+import { body, criteria, oneRecord, place, recordId, requestId, title } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 
 const createBody = z.object({ requestId, project: recordId, title, body: body.optional(), criteria: criteria.optional(), section: z.enum(['overview', 'features']).optional(), ...place })
@@ -16,7 +16,7 @@ export function createRequirements(factory: Factory): Lane {
   const { requireAccount, store } = factory
   return {
     routes(app) {
-      app.post('/factory/requirements', async c => {
+      app.post('/factory/requirements', oneRecord, async c => {
         const accountId = await requireAccount(c)
         const input = createBody.parse(await c.req.json())
         const requirement = await store.once(accountId, `requirement:${input.requestId}`, tx => {

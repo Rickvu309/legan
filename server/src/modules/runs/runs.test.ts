@@ -1495,7 +1495,7 @@ test('a result file streams in and answers with its sha256; a hint for bytes alr
   const before = stored()
   assert.deepEqual(await send('report.md', 'Bản một', sha('Bản một')), first)
   assert.deepEqual(await send('report.md', 'Bản một'), first)
-  assert.equal(stored(), before + 1, 'a hinted resend stores nothing; an unhinted one stores a copy it does not use')
+  assert.equal(stored(), before + 1, 'a hinted resend is not read; an unhinted one is, and ends as the file that is there')
   const lied = await send('report.md', 'Bản hai', sha('Bản ba'))
   assert.equal(lied.sha256, sha('Bản hai'))
   assert.notEqual(lied.fileId, first.fileId)

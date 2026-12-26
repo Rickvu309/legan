@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
-import { answerTools, HttpError, type AccountId, type Env, type RunId, type Tx } from '../../platform/index.ts'
+import { answerTools, HttpError, takesUpTo, type AccountId, type Env, type RunId, type Tx } from '../../platform/index.ts'
 import type { Blueprint, Criterion, CriterionLink, DataOf, FactoryRecordKind, FactorySuggestion, TestCase } from '../../../../shared/index.ts'
 import { coverOf, coverText, leftText } from './caseCover.ts'
 import { linksOf as checksOf, proofOf } from './caseLinks.ts'
@@ -31,24 +31,10 @@ const FOUND_ROWS = 50
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 const closed = () => new HttpError(401, 'tools_closed', 'These tools are closed, because the run that used them has ended.')
-const tooLarge = () => new HttpError(413, 'too_large', 'This is too much text for one suggestion. Send it in parts.')
-
 function tokenOf(c: Context<Env>): string {
   const token = /^Bearer (fact_[\w-]{43})$/.exec(c.req.header('authorization') ?? '')?.[1]
   if (!token || c.req.header('origin') !== undefined || c.req.header('cookie') !== undefined) throw closed()
   return sha256(token)
-}
-
-async function readBody(request: Request): Promise<string> {
-  if (Number(request.headers.get('content-length') ?? 0) > MAX_REQUEST_BYTES) throw tooLarge()
-  const chunks: Uint8Array[] = []
-  let size = 0
-  for await (const chunk of (request.body ?? []) as AsyncIterable<Uint8Array>) {
-    size += chunk.byteLength
-    if (size > MAX_REQUEST_BYTES) throw tooLarge()
-    chunks.push(chunk)
-  }
-  return Buffer.concat(chunks).toString('utf8')
 }
 
 const RULES = [
@@ -307,10 +293,10 @@ export function createAgentLane(factory: Factory): Lane {
 
   return {
     routes(app) {
-      app.all('/factory/tools', async c => {
+      app.all('/factory/tools', takesUpTo(MAX_REQUEST_BYTES, 'This is too much text for one suggestion. Send it in parts.'), async c => {
         const place = await placeOf(tokenOf(c))
         if (c.req.method !== 'POST') return c.body(null, 405)
-        const reply = await answerTools(await readBody(c.req.raw), toolsFor(deskOf(place)))
+        const reply = await answerTools(await c.req.text(), toolsFor(deskOf(place)))
         c.header('cache-control', 'no-store')
         return reply ? c.json(reply) : c.body(null, 202)
       })

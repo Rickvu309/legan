@@ -67,6 +67,10 @@ async function main() {
       const git = (...a) => execFileSync('git', a, { cwd: process.cwd(), encoding: 'utf8' }).trim()
       mkdirSync('site/dist', { recursive: true })
       writeFileSync('site/dist/version.json', JSON.stringify({ commit: git('rev-parse', 'HEAD'), dirty: git('status', '--porcelain', '--untracked-files=no') !== '' }))
+      if (config.siteBuildSays) {
+        process.stderr.write(config.siteBuildSays + '\n')
+        return finish(1)
+      }
       return finish(0)
     }
     if (args.join(' ') === '--prefix site run deploy' || args.join(' ') === 'run --cwd site deploy') {
@@ -205,6 +209,10 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
     if (isPage && state.flaky && ++state.flaky % 2) return send(res, 500, {})
     if (at === 'next' && isPage && state.nextSays) return send(res, state.nextSays, {})
     if (at === 'task' && path === '/kept' && state.keptGone) return send(res, 404, {})
+    if (at === 'task' && path === '/kept' && state.keptSays) {
+      res.writeHead(state.keptSays, state.keptSays === 302 ? { location: '/login' } : {})
+      return res.end()
+    }
     if (state.redirects.includes(path)) {
       res.writeHead(302, { location: main() + req.url })
       return res.end()

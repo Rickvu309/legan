@@ -72,6 +72,7 @@ body.docs-sidebar-open { overflow: hidden; }
 .docs-tab-link[aria-current="page"] { color: var(--heading); }
 .docs-tab-link[aria-current="page"]::after { transform: scaleX(1); }
 .docs-tab-link:focus-visible { outline-offset: -2px; }
+.docs-site-link { margin-left: auto; }
 
 .docs-layout { display: grid; grid-template-columns: var(--docs-sidebar) minmax(0, 1fr) var(--docs-aside); column-gap: 48px; max-width: 1440px; margin: 0 auto; padding: 0 var(--docs-gutter); }
 

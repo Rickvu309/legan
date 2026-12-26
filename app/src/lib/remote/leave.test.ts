@@ -130,6 +130,31 @@ test('a yes counts for what the question named, and what turns up after it is sa
   assert.equal(ended, 1)
 })
 
+test('only history that waits stays only history until anything else waits on the same item', () => {
+  const [history, more]: Unsaved[] = [{ collection: 'activity', id: 'ENG-1', stuck: false, history: true }, { collection: 'activity', id: 'ENG-1', stuck: false }] as const
+  for (const waiting of [[history, more], [more, history]]) assert.deepEqual(unsavedIn({} as AppState, { waiting: () => waiting }, null, false), [more])
+  for (const [own, elsewhere] of [[history, more], [more, history]] as const) assert.deepEqual(together([own], [], [elsewhere]), [more])
+  assert.deepEqual(together([history], [], [history]), [history])
+})
+
+test('a yes to losing a history line is no yes to a reply written on the same item since, and the other way round it is', async () => {
+  const waits = (history: boolean): Unsaved => ({ collection: 'activity', id: 'ENG-1', stuck: true, ...(history && { history: true }) })
+  for (const [asked, later, ends] of [[true, false, 0], [true, true, 1], [false, true, 1], [false, false, 1]] as const) {
+    let left = [waits(asked)]
+    let ended = 0
+    const leave = createLeave({
+      flush: async () => {}, unsaved: () => left, online: () => true, watch: () => () => {}, show: () => {}, later: () => () => {},
+      end: async () => { ended++; return true },
+      close: async () => { left = [waits(later)] },
+    })
+    void leave.press()
+    await turn()
+    void leave.lose()
+    await turn()
+    assert.equal(ended, ends, `${asked} then ${later}`)
+  }
+})
+
 test('what another tab says about its own work goes over what this tab reads on the device', () => {
   const going = { collection: 'messages', id: 'ses-1', stuck: false }
   const stored = { ...going, stuck: true }

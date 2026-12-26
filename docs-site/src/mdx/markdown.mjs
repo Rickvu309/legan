@@ -6,13 +6,15 @@ import remarkFrontmatter from 'remark-frontmatter'
 import remarkStringify from 'remark-stringify'
 import { keepOpen } from '../held.mjs'
 import { liftKitItems } from './remark-kit.mjs'
-import { productFact, productRows } from './product-rows.mjs'
-import { STEPS } from '../products.mjs'
+import { addressRows, productFact, productRows } from './product-rows.mjs'
+import { SITE, STEPS } from '../products.mjs'
 
 const TONE_LABELS = { neutral: 'Note', accent: 'Tip', pending: 'Caution', error: 'Warning' }
 
 const text = value => ({ type: 'text', value })
 const strong = value => ({ type: 'strong', children: [text(value)] })
+const inlineCode = value => ({ type: 'inlineCode', value })
+const tableRow = (...cells) => ({ type: 'tableRow', children: cells.map(children => ({ type: 'tableCell', children })) })
 const paragraph = (...children) => ({ type: 'paragraph', children })
 
 const isJsx = node => node.type === 'mdxJsxFlowElement' || node.type === 'mdxJsxTextElement'
@@ -105,6 +107,16 @@ export const componentToMarkdown = {
   Product(node) {
     return [text(productFact({ of: attribute(node, 'of'), part: attribute(node, 'part'), show: attribute(node, 'show') }))]
   },
+  ProductAddresses(node) {
+    return [{
+      type: 'table',
+      children: [
+        tableRow([text('Address')], [text('What you find there')]),
+        tableRow([inlineCode(new URL(SITE).host)], [text(String(attribute(node, 'site') ?? ''))]),
+        ...addressRows().map(({ host, name, line }) => tableRow([inlineCode(host)], [strong(name), text(`: ${line}`)])),
+      ],
+    }]
+  },
   ProductSteps() {
     return [{ type: 'list', ordered: true, start: 1, spread: false, children: STEPS.map(({ who, text: does }) => ({ type: 'listItem', spread: false, children: [paragraph(strong(who), text(' ' + does))] })) }]
   },
@@ -149,8 +161,10 @@ function transform(node, options) {
 const processor = unified().use(remarkParse).use(remarkMdx).use(remarkFrontmatter, ['yaml']).use(remarkGfm)
 const printer = unified().use(remarkGfm).use(remarkStringify, { bullet: '-', emphasis: '_', strong: '*', fence: '`', fences: true, rule: '-', listItemIndent: 'one', incrementListMarker: true })
 
+export const parseMdx = source => processor.runSync(processor.parse(source))
+
 export function mdxToMarkdown(source, options = {}) {
-  const tree = processor.runSync(processor.parse(source))
+  const tree = parseMdx(source)
   keepOpen(tree, options.open)
   liftKitItems(tree)
   transform(tree, options)

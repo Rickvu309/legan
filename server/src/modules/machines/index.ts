@@ -1,6 +1,6 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { HttpError, parseId, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { AgentAccount, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
@@ -68,7 +68,7 @@ export type MachinesHandle = {
   requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId }>
   onPoll(handler: PollHandler): void
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
-  get(accountId: AccountId, machineId: MachineId): Promise<Computer | null>
+  get(accountId: AccountId, machineId: MachineId, q?: Queryable): Promise<Computer | null>
   createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
   revoke(accountId: AccountId, machineId: MachineId): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
@@ -77,6 +77,7 @@ export type MachinesHandle = {
   checksBlock(tx: Tx, accountId: AccountId, ask: { machine: string; repository: string; built?: boolean }): Promise<WorkBlock | null>
   tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Computer[], signIns: readonly SignInNow[]): TooOld | null
   onChange(handler: ChangeHandler): void
+  onReplaced(handler: NonNullable<Part['replaced']>): void
   workSwitch(read: WorkSwitch): void
   buildGate(read: WorkSwitch): void
   switchedOff: WorkSwitch
@@ -89,6 +90,7 @@ export type MachinesHandle = {
   sweep(): Promise<number>
 }
 
+const MAX_POLL_BODY = 8_000_000
 const POLL_HOLD_MS = 25_000
 const POLL_BEAT_MS = 3_000
 const SWEEP_EVERY_MS = 5_000
@@ -130,6 +132,7 @@ export const machines: Module<MachinesHandle> = {
     records.policy('aiSources', { owner: 'machines', serverOwned: true })
     const mirror = createMirror(platform, records)
     const changeHandlers: ChangeHandler[] = []
+    const replacedHandlers: NonNullable<Part['replaced']>[] = []
     let switchedOff = neverOn
     let buildGate = neverOn
     const context: PartContext = {
@@ -160,6 +163,8 @@ export const machines: Module<MachinesHandle> = {
         for (const part of parts) await part.reported?.(tx, machine, report)
       },
       async (tx, before, after) => {
+        await hubs.lock(tx, before.machineId)
+        for (const handler of replacedHandlers) await handler(tx, before, after)
         for (const part of parts) await part.replaced?.(tx, before, after)
       },
     )
@@ -313,7 +318,7 @@ export const machines: Module<MachinesHandle> = {
         handler = next
       },
       list: (accountId, q) => store.list(accountId, q),
-      get: (accountId, machineId) => store.get(accountId, machineId),
+      get: (accountId, machineId, q) => store.get(accountId, machineId, q),
       createPairingCode: (accountId, owner) => store.createPairingCode(accountId, owner),
       signIns: signIns.list,
       sources: sourceFacts,
@@ -344,6 +349,7 @@ export const machines: Module<MachinesHandle> = {
       },
       tooOldFor,
       onChange: changed => void changeHandlers.push(changed),
+      onReplaced: replaced => void replacedHandlers.push(replaced),
       workSwitch(read) {
         switchedOff = read
       },
@@ -407,7 +413,7 @@ export const machines: Module<MachinesHandle> = {
           await store.revoke(accountId, machineId, () => endHeld(machineId))
           return c.body(null, 204)
         })
-        app.post('/runner/poll', c => poll(c))
+        app.post('/runner/poll', takesUpTo(MAX_POLL_BODY), c => poll(c))
         for (const part of parts) part.routes?.(app)
       },
     }

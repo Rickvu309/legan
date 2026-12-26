@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { buildPage } from './pages.mjs'
-import { EVERYTHING, markGaps, pagesFor, PUBLISHED, withLegalTag } from './published.mjs'
+import { EVERYTHING, FORMER, markGaps, pagesFor, PUBLISHED, withLegalTag } from './published.mjs'
 import { readTimes } from './times.mjs'
 
 const pages = [
@@ -189,4 +189,8 @@ test('the check build opens everything, and no Worker ships it', () => {
   assert.ok(Object.values(EVERYTHING).every(open => open === true))
   const folder = config => JSON.parse(readFileSync(join(import.meta.dirname, '..', config), 'utf8')).assets.directory
   assert.deepEqual([folder('wrangler.jsonc'), folder('lab.wrangler.jsonc')], ['./dist', './dist-lab'])
+})
+
+test('the way back is built from the pages that are open now, with only the home page closed', () => {
+  assert.deepEqual(FORMER, { ...PUBLISHED, home: false })
 })

@@ -11,7 +11,7 @@ import { dropLeftChecks, keepsToTheRequest } from '../lent-check.mjs'
 import { lentArgs, startAgent } from '../proxy-agent.mjs'
 import { personalSkills, skillsInCopy, withoutSkills } from '../skills.mjs'
 import { fakeAgent, lentCodex } from './fake-agents.mjs'
-import { withEnv } from './harness.mjs'
+import { eventually, withEnv } from './harness.mjs'
 import { lookFor } from './recorded.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'Legan builds on Linux and macOS' }
@@ -160,7 +160,7 @@ require('node:fs').writeFileSync(${JSON.stringify(ran)}, JSON.stringify({ args: 
   for (const name of proxies) assert.equal(inCheck.env[name], 'http://127.0.0.1:9', name)
   const checks = () => readdirSync(join(dir, 'home/.legan')).filter(name => name.startsWith('lent-check-'))
   assert.deepEqual(checks(), [])
-  put('home/.legan/lent-check-left/a', '')
+  put('home/.legan/lent-check-0b9f1c1e-2a3b-4c5d-8e9f-0123456789ab/a', '')
   await dropLeftChecks(legan(join(dir, 'home/.legan')))
   assert.deepEqual(checks(), [])
   assert.equal(prompt, 'Use $invoices, it costs $5')
@@ -181,11 +181,10 @@ require('node:fs').writeFileSync(${JSON.stringify(ran)}, JSON.stringify({ args: 
   await refused(program({ seen: asked, hangs: true }), /took too long to answer the check before a build.*Build again/, { answerMs: 500 })
   rmSync(asked, { force: true })
   const stop = new AbortController()
-  const stopped = assert.rejects(start(program({ seen: asked, hangs: true }), { signal: stop.signal }), error => error === stop.signal.reason)
-  while (!existsSync(asked)) await new Promise(ok => { setTimeout(ok, 20) })
+  const build = start(program({ seen: asked, hangs: true }), { signal: stop.signal })
+  await eventually(() => existsSync(asked), 'the check before a build to start its program', undefined, { during: build }).finally(() => stop.abort(new Error('stopped')))
   const since = Date.now()
-  stop.abort(new Error('stopped'))
-  await stopped
+  await assert.rejects(build, error => error === stop.signal.reason)
   assert.ok(Date.now() - since < 10_000)
   assert.equal(existsSync(ran), false)
 

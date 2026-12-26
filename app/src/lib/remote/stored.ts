@@ -103,3 +103,35 @@ export type KeptChange = { id: string; turn: number; at: number; op: 'put' | 'pa
 export function isKept(value: unknown): value is KeptChange {
   return isData(value) && typeof value['id'] === 'string' && typeof value['record'] === 'string' && typeof value['collection'] === 'string' && Number.isSafeInteger(value['turn']) && typeof value['at'] === 'number' && (value['op'] === 'put' || value['op'] === 'patch') && isData(value['data']) && isData(value['from'])
 }
+
+export function same(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => same(x, b[i]))
+  const x = a as Data
+  const y = b as Data
+  const ka = Object.keys(x).filter(k => x[k] !== undefined)
+  const kb = Object.keys(y).filter(k => y[k] !== undefined)
+  return ka.length === kb.length && ka.every(k => same(x[k], y[k]))
+}
+
+const linesOf = (data: unknown): Data[] | null => (isData(data) && Array.isArray(data['value']) ? data['value'].filter(isData) : null)
+
+type Unsaved = NonNullable<AppState['leaving']>['left'][number]
+export type Waits = Pick<Unsaved, 'collection' | 'id' | 'history'>
+
+export function joined({ history, ...item }: Unsaved, before?: Unsaved): Unsaved {
+  return { ...item, stuck: item.stuck || !!before?.stuck, ...(history && (!before || before.history) && { history }) }
+}
+
+export function waitingAs(collection: string, id: string, data: unknown, before?: unknown): Waits[] {
+  const lines = collection === 'activity' ? linesOf(data) : null
+  if (!lines) return [{ collection, id }]
+  const known = new Map(linesOf(before)?.map(line => [line['id'], line]))
+  const says = lines.some(line => line['kind'] === 'comment' && !known.has(line['id']))
+  const comments = says ? [{ collection: 'comments', id }] : []
+  const changed = before === undefined ? !says : lines.filter(line => same(line, known.get(line['id']))).length < known.size
+  if (changed) return [...comments, { collection, id }]
+  return says ? comments : [{ collection, id, history: true }]
+}

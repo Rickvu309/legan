@@ -172,15 +172,15 @@
     "page": "your-computer/what-runs-where",
     "says": {
       "grant": "the one-time permission Legan gave for the build",
-      "session": "a random id for it",
+      "session": "a random id for the build",
       "address": "From the computer that builds, its own Tailscale address",
-      "signedIn": "how that account is signed in, its fingerprint and when the sign-in expires"
+      "signedIn": "how Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires"
     }
   },
   "grants.ts sessionBody": {
     "page": "your-computer/what-runs-where",
     "says": {
-      "session": "a random id for it"
+      "session": "a random id for the build"
     }
   },
   "hubs.ts offerBody": {
@@ -344,6 +344,26 @@
       "lost": "newest commit and state"
     }
   },
+  "../runs/work.ts planItem": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "case": "one for each test case",
+      "command": "The commands it chose",
+      "expected": "what it expects",
+      "why": "why it chose none"
+    }
+  },
+  "../runs/work.ts ranCase": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "case": "for each command",
+      "command": "for each command",
+      "exitCode": "its exit code",
+      "durationMs": "how long it took",
+      "log": "what it printed",
+      "blocked": "why it couldn't run"
+    }
+  },
   "../runs/index.ts EVENT_TYPES": {
     "page": "your-computer/what-runs-where",
     "says": {
@@ -354,6 +374,8 @@
       "textDelta": "What the agent writes in reply",
       "writeDelta": "the text of files as it writes them",
       "plan": "its plan",
+      "testPlan": "saves them before the first one runs",
+      "testResult": "Then for each command its exit code",
       "done": "the final answer",
       "failed": "what went wrong",
       "stopped": "The work ends",

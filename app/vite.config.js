@@ -34,7 +34,7 @@ const product = {
     rolldownOptions: {
       treeshake: { moduleSideEffects: [{ test: unusedPart, sideEffects: false }] },
       input: { index: fileURLToPath(new URL('index.html', import.meta.url)), login: fileURLToPath(new URL('login.html', import.meta.url)), choose: fileURLToPath(new URL('choose.html', import.meta.url)), unsent: fileURLToPath(new URL('unsent.html', import.meta.url)) },
-      output: { codeSplitting: { groups: [{ name: 'react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ }, { name: 'remote', test: /[\\/]src[\\/]lib[\\/]remote[\\/](?!auth|device|kept|leave|leftText|nextDoor|stored|tabs|takeover)/, includeDependenciesRecursively: false }] } },
+      output: { codeSplitting: { groups: [{ name: 'react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ }, { name: 'remote', test: /[\\/]src[\\/]lib[\\/]remote[\\/](?!auth|device|doors|kept|leave|leftText|nextDoor|stored|tabs|takeover)/, includeDependenciesRecursively: false }] } },
     },
     assetsInlineLimit: 0, chunkSizeWarningLimit: 100000, sourcemap: false },
   server,

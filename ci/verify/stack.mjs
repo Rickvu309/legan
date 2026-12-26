@@ -12,8 +12,9 @@ const USAGE = `Usage:
 
 up builds site/ and the app from this checkout, starts everything from an empty data folder and prints the run id
 once a person could sign in. Each run takes free ports, so two runs live side by side. --port fixes the site port.
---two-addresses serves the same Legan at legan.localhost and task.legan.localhost, two addresses of one site that share
-no cookie and no storage, for rehearsing the move from one to the other. The move starts off; the move step turns it on.
+--two-addresses serves the same Legan at legan.localhost and at every address of the open apps in the product list, such
+as task.legan.localhost and office.legan.localhost. Each address keeps its own session cookie and storage, for rehearsing
+the move from one to another. The move starts off; the move step turns it on.
 --claude <path> lets the runner use a real Claude Code; without it a stand-in agent answers prompts that carry a
 [stand-in:<marker>] tag (ci/acceptance/agent.mjs). With --claude, a prompt with a tag still goes to the stand-in, an
 untagged one goes to that Claude Code under your own HOME, so it is signed in as you are, and every real start runs

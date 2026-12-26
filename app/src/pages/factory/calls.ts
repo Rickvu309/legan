@@ -31,7 +31,7 @@ function kept<T extends WithRequestId>(input: T): T {
 
 const at = (value: string | number): string => encodeURIComponent(String(value))
 
-export type Access = { enabled: boolean; mayEnable?: boolean; mayBuild?: boolean }
+export type Access = { enabled: boolean; mayEnable?: boolean; mayBuild?: boolean; mayTest?: boolean }
 
 export const createCalls = (request: Request) => ({
   access: () => request<Access>('GET', '/factory'),
@@ -45,6 +45,7 @@ export const createCalls = (request: Request) => ({
   linkWorkOrder: async (id: string, input: WithRequestId & { parent?: string | null, blockedBy?: readonly string[] }) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/links`, { json: kept(input) })).workOrder,
   createTestCase: async (input: WithRequestId) => (await request<{ testCase: TestCase }>('POST', '/factory/test-cases', { json: kept(input) })).testCase,
   createTestRun: async (input: WithRequestId) => (await request<{ testRun: TestRun }>('POST', '/factory/test-runs', { json: kept(input) })).testRun,
+  agentRun: async (id: string, input: { requestId: string; act: 'start' | 'stop' }) => (await request<{ testRun: TestRun }>('POST', `/factory/test-runs/${at(id)}/agent`, { json: kept(input) })).testRun,
   recordTestResult: async (result: TestResult) => (await request<{ testResult: TestResult }>('POST', '/factory/test-results', { json: result })).testResult,
   fixTestResult: async (id: string, input: WithRequestId & { repository?: string | null, workOrder?: string, steps?: boolean }) => request<{ workOrder: WorkOrder; testResult: TestResult }>('POST', `/factory/test-results/${at(id)}/fix`, { json: kept(input) }),
   createFeedback: async (input: WithRequestId) => (await request<{ feedback: Feedback }>('POST', '/factory/feedback', { json: kept(input) })).feedback,

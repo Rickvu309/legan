@@ -25,11 +25,15 @@ export const createSwitch = (records: WorkspaceHandle): SwitchReader => async (t
 export const createBuildGate = ({ config }: Pick<Platform, 'config'>): SwitchReader => async (_tx, accountId) => (config.factoryBuilders.has(accountId) ? null : NOT_OPEN)
 
 export function createSwitchState({ platform, requireAccount, records, buildGate }: Factory): Lane {
+  const mayWork = async (tx: Tx, accountId: AccountId) => {
+    const open = (await buildGate(tx, accountId)) === null
+    return { mayBuild: open, mayTest: open }
+  }
   return {
     routes(app) {
       app.get('/factory', async c => {
         const accountId = await requireAccount(c)
-        const answer = await platform.db.tx(async tx => ({ enabled: await isOn(records, accountId, { tx }), mayEnable: true, mayBuild: (await buildGate(tx, accountId)) === null }))
+        const answer = await platform.db.tx(async tx => ({ enabled: await isOn(records, accountId, { tx }), mayEnable: true, ...(await mayWork(tx, accountId)) }))
         return c.json(answer, 200, { 'cache-control': 'no-store' })
       })
     },

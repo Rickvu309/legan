@@ -161,3 +161,158 @@ test('text of a tab from before the split comes over once: its copy stays when t
   await browser.clock.run(9000)
   assert.deepEqual([again.started, again.shows('typed there'), browser.left(TASK), browser.left(OFFICE)], [true, false, [], ['workspace copy']])
 })
+
+const [COMMENT, REPLY] = ['comment:ENG-1', 'factory:comment:requirement:r-1']
+const THERE = { [COMMENT]: 'From Office', [REPLY]: 'From the Factory' }
+const ASKED: Record<string, string[]> = { [SITE]: [`${COMMENT} in Office`, `${REPLY} in the Factory`], [OFFICE]: [`${COMMENT} here`, `${REPLY} in the Factory`], [FACTORY]: [`${COMMENT} in Office`, `${REPLY} here`] }
+const textFor = (texts: object) => JSON.stringify({ composerDrafts: texts })
+const askedBy = (page: Page) => page.leaving?.left.map(({ id, where }) => `${id} ${where ? `in ${where}` : 'here'}`).sort()
+
+async function leavingFrom(here: string, texts: Record<string, Record<string, string>>, { silent = false, copies = ['acct_1'] } = {}): Promise<{ browser: Browser; page: Page }> {
+  const browser = new Browser(undefined, { readOnce: true })
+  browser.tags = tagsWith(OFFICE, here)
+  if (silent) browser.blocked = TASK
+  const page = here === SITE ? await browser.openHub(SITE) : await browser.open(here)
+  await browser.clock.run(4000)
+  for (const [origin, words] of Object.entries(texts)) browser.at(origin).storage.set(KEY, textFor(words))
+  for (const account of copies) browser.at(TASK).copies.set(account, { seq: 1 })
+  return { browser, page }
+}
+
+const lyingAt = (browser: Browser, origin: string) => JSON.stringify([[...browser.at(origin).storage].filter(([name]) => name.startsWith('legan.drafts')).sort(), [...browser.at(origin).copies.keys()].filter(name => name.startsWith('acct_'))])
+
+const PLACES: Record<string, Record<string, Record<string, string>>> = { 'task.': { [TASK]: THERE }, 'legan.app': { [SITE]: THERE }, 'both addresses': { [TASK]: THERE, [SITE]: THERE }, 'task. and the new addresses': { [TASK]: THERE, [OFFICE]: { [COMMENT]: 'From Office' }, [FACTORY]: { [REPLY]: 'From the Factory' } } }
+for (const here of [SITE, OFFICE, FACTORY]) for (const [name, texts] of Object.entries(PLACES)) test(`a logout at ${here} asks once about text left at ${name}: a no loses none of it, a yes deletes it with the workspace copy`, async () => {
+  const { browser, page } = await leavingFrom(here, texts)
+  const before = ALL.filter(origin => origin !== here).map(origin => lyingAt(browser, origin))
+  const stayed = page.logOut()
+  await browser.clock.run(3000)
+  assert.deepEqual([page.leaving?.state, askedBy(page)], ['asking', ASKED[here]])
+  page.stay()
+  assert.equal(await stayed, false)
+  await browser.clock.run(3000)
+  if (here === SITE) assert.deepEqual(ALL.filter(origin => origin !== here).map(origin => lyingAt(browser, origin)), before)
+  else for (const [origin, words] of Object.entries(texts)) for (const [key, word] of Object.entries(words)) {
+    const moves = (key === COMMENT) === (here === OFFICE)
+    assert.ok(lyingAt(browser, moves ? here : origin).includes(word), `${key} from ${origin}`)
+  }
+  void page.logOut()
+  await browser.clock.run(3000)
+  assert.deepEqual(askedBy(page), ASKED[here])
+  page.lose()
+  await browser.clock.run(8000)
+  assert.deepEqual([browser.sessionsEnded, here === SITE && page.behind, ...ALL.map(origin => browser.left(origin))], [1, false, [], [], [], []])
+})
+
+for (const here of [SITE, OFFICE, FACTORY]) {
+  test(`a logout at ${here} with nothing unsent deletes the workspace copy at the old address, and an address that does not answer loses nothing`, async () => {
+    for (const [silent, texts] of [[false, {}], [true, {}], [true, { [TASK]: THERE }]] as [boolean, Record<string, Record<string, string>>][]) {
+      const { browser, page } = await leavingFrom(here, texts, { silent })
+      const [before, from] = [lyingAt(browser, TASK), browser.clock.now]
+      void page.logOut()
+      await browser.clock.run(9000, () => !!page.path)
+      assert.ok(browser.clock.now - from <= 3600, `${browser.clock.now - from} ms`)
+      assert.deepEqual([page.path, browser.sessionsEnded, here === SITE && page.behind], [here === SITE ? '/login?here' : '/logout', 1, here === SITE && silent])
+      await browser.clock.run(8000)
+      if (silent) assert.equal(lyingAt(browser, TASK), before)
+      else assert.deepEqual(browser.left(TASK), [])
+    }
+  })
+
+  test(`a yes at ${here} deletes at the old address only what the question named: neither what was written there since nor what another person left`, async () => {
+    const { browser, page } = await leavingFrom(here, { [TASK]: THERE })
+    const { storage } = browser.at(TASK)
+    storage.set('legan.drafts.acct_2', textFor({ work: 'From somebody else' }))
+    void page.logOut()
+    await browser.clock.run(3000)
+    assert.deepEqual(askedBy(page), ASKED[here])
+    const other = here === FACTORY ? COMMENT : REPLY
+    storage.set(KEY, textFor({ [other]: 'Written since', 'comment:ENG-2': 'New since' }))
+    page.lose()
+    await browser.clock.run(8000)
+    assert.equal(browser.sessionsEnded, 1)
+    assert.deepEqual([JSON.parse(storage.get(KEY)!).composerDrafts, JSON.parse(storage.get('legan.drafts.acct_2')!).composerDrafts], [{ [other]: 'Written since', 'comment:ENG-2': 'New since' }, { work: 'From somebody else' }])
+    if (here === SITE) assert.equal(page.behind, true)
+  })
+
+  for (const [name, asleep] of [['sleeps', true], ['is closed', false]] as const) test(`text given up at ${here} does not come back from a tab at the old address that ${name} meanwhile, and after a no it is still there`, async () => {
+    for (const answer of ['lose', 'stay'] as const) {
+      const browser = new Browser(undefined, { readOnce: true })
+      browser.tags = tagsWith(TASK, TASK)
+      const old = await browser.open(TASK)
+      await browser.clock.run(4000)
+      assert.ok(old.type('message', 'typed there'))
+      await browser.clock.run(2500)
+      if (asleep) old.freeze(true)
+      else old.close()
+      browser.tags = tagsWith(OFFICE, here)
+      const page = here === SITE ? await browser.openHub(SITE) : await browser.open(here)
+      await browser.clock.run(6000)
+      void page.logOut()
+      await browser.clock.run(4000)
+      assert.deepEqual([page.leaving?.state, page.leaving?.left.map(({ id }) => id)], ['asking', ['session:typed there']])
+      page[answer]()
+      await browser.clock.run(9000)
+      assert.equal(browser.sessionsEnded, answer === 'lose' ? 1 : 0)
+      if (asleep) old.freeze(false)
+      await browser.clock.run(9000)
+      if (answer === 'lose') browser.signInAgain()
+      browser.tags = tagsWith(OFFICE, TASK)
+      const woken = asleep ? old : await browser.open(TASK)
+      await browser.clock.run(9000)
+      if (!woken.closed) woken.close()
+      browser.tags = tagsWith(OFFICE, OFFICE)
+      const again = await browser.open(OFFICE)
+      await browser.clock.run(9000)
+      assert.deepEqual([again.shows('typed there'), browser.kept('typed there')], answer === 'lose' ? [false, false] : [true, true], answer)
+    }
+  })
+}
+
+for (const here of [OFFICE, FACTORY]) test(`after a no at ${here}, text whose writes are all refused there is still at the old address, and comes over once they work`, async () => {
+  const [key, word] = here === OFFICE ? [COMMENT, 'From Office'] : [REPLY, 'From the Factory']
+  for (const refused of [false, true]) {
+    const { browser, page } = await leavingFrom(here, { [TASK]: THERE })
+    const { storage } = browser.at(here)
+    let tries = 0
+    if (refused) storage.set = () => { tries++; throw new DOMException('full', 'QuotaExceededError') }
+    void page.logOut()
+    await browser.clock.run(3000)
+    assert.deepEqual(askedBy(page), ASKED[here])
+    page.stay()
+    await browser.clock.run(9000)
+    page.close()
+    await browser.clock.run(9000)
+    assert.deepEqual([browser.sessionsEnded, lyingAt(browser, TASK).includes(word), lyingAt(browser, here).includes(word), tries > 0], [0, refused, !refused, refused], key)
+    Reflect.deleteProperty(storage, 'set')
+    const again = await browser.open(here)
+    await browser.clock.run(9000)
+    assert.equal(again.shows(word), true)
+  }
+})
+
+for (const here of [SITE, FACTORY]) test(`a logout at ${here} while Office is just taking the text over loses none that it did not name, and none that it named comes back`, async () => {
+  let [named, unnamed] = [0, 0]
+  for (let ms = 0; ms <= 3000; ms += 100) {
+    const { browser, page } = await leavingFrom(here, { [TASK]: { [COMMENT]: 'From Office' } })
+    browser.tags = tagsWith(OFFICE, OFFICE)
+    const office = await browser.open(OFFICE)
+    await browser.clock.run(ms)
+    void page.logOut()
+    await browser.clock.run(5000, () => page.leaving?.state === 'asking' || !!page.path)
+    const asked = askedBy(page)?.includes(`${COMMENT} in Office`) ?? false
+    await browser.clock.run(200)
+    if (page.leaving?.state === 'asking') page.lose()
+    await browser.clock.run(9000)
+    if (!office.closed) office.close()
+    assert.equal(browser.sessionsEnded, 1, `${ms} ms`)
+    browser.signInAgain()
+    browser.tags = tagsWith(OFFICE, OFFICE)
+    const again = await browser.open(OFFICE)
+    await browser.clock.run(9000)
+    assert.equal(again.shows('From Office'), !asked, `${ms} ms, ${asked ? 'named' : 'not named'}`)
+    if (asked) named++
+    else unnamed++
+  }
+  assert.ok(named > 20, `${named} named, ${unnamed} not`)
+})

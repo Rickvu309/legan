@@ -6,6 +6,7 @@ import { runnerFiles, shipped } from './build.mjs'
 
 const runner = join(import.meta.dirname, '..')
 const root = join(runner, '..')
+const INSTALLER = 'install/install.sh'
 
 const withoutVersion = text => {
   const { version: _version, ...rest } = JSON.parse(text)
@@ -16,7 +17,7 @@ export function snapshot(names, read) {
   const pkg = read('package.json')
   return {
     version: JSON.parse(pkg).version,
-    files: new Map(names.filter(shipped).map(name => [name, name === 'package.json' ? withoutVersion(read(name)) : read(name)])),
+    files: new Map(names.filter(name => shipped(name) || name === INSTALLER).map(name => [name, name === 'package.json' ? withoutVersion(read(name)) : read(name)])),
   }
 }
 
@@ -31,9 +32,9 @@ const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8'
 function main() {
   const ref = process.argv[2] ?? 'origin/main'
   const base = git('merge-base', ref, 'HEAD').trim()
-  const names = git('ls-tree', '--name-only', `${base}:runner`).split('\n').filter(Boolean)
+  const names = git('ls-tree', '--name-only', `${base}:runner`).split('\n').filter(Boolean).concat(INSTALLER)
   const before = snapshot(names, name => git('show', `${base}:runner/${name}`))
-  const now = snapshot(runnerFiles(), name => readFileSync(join(runner, name), 'utf8'))
+  const now = snapshot([...runnerFiles(), INSTALLER], name => readFileSync(join(runner, name), 'utf8'))
   const changed = unbumped(before, now)
   const at = base.slice(0, 7)
   if (changed) {
