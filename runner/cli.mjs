@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process'
-import { appendFileSync, existsSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
@@ -11,11 +11,15 @@ import { account } from './accounts.mjs'
 import { agentFolderProblem, computerName, personalGrants, probeAgents, runProblem, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
+import { hubLog } from './hub-log.mjs'
+import { byCode } from './hub-guest.mjs'
+import { hubUse } from './hub-join.mjs'
 import { hubServiceOf, isStill, removeHub } from './hub-service.mjs'
 import { hubStore } from './hub-store.mjs'
 import { sourceCommand } from './own-sources.mjs'
 import { proxyCommand } from './proxy.mjs'
 import { proxySwitch } from './proxy-switch.mjs'
+import { fileLog } from './log.mjs'
 import { errorLine } from './redact.mjs'
 import { pairing, unnamed } from './report.mjs'
 import { installLines, repo } from './repos.mjs'
@@ -28,7 +32,6 @@ import { UPDATE_EXIT, createUpdater, goBack, installed, linkKeeper } from './upd
 import pkg from './package.json' with { type: 'json' }
 
 export const VERSION = pkg.version
-const LOG_LIMIT = 5 * 1024 * 1024
 const RESTART_AFTER_MS = 5000
 const TAKE_NEWER_MS = 2 * 60 * 1000
 const REFUSED_MS = 60_000
@@ -42,7 +45,8 @@ const USAGE = `Usage:
   legan repo add|remove|list                         the repositories Legan may build in
   legan account list | login | disconnect            the Claude Code and Codex sign-ins here
   legan proxy on|off|status                          let your other computers use the accounts here
-  legan hub on|off|status|add|list|allow             let your other computers use the keys and local models here
+  legan hub on|off|status|add|list|allow|invite      let your other computers, or a teammate, use the keys and local models here
+  legan hub join|leave                               use the hub of a teammate, or stop using it
   legan version`
 
 const ASKED = new Set(['repo', 'account', 'source', 'proxy', 'hub', 'status', 'link'])
@@ -52,7 +56,7 @@ const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: p
 export async function main(argv, home = legan()) {
   if (process.env.LEGAN_HOME && ASKED.has(argv[0]) && !process.env.LEGAN_SETUP) linkCommand(home.home)
   if (argv[0] === 'repo') return repo(home, argv.slice(1), print)
-  if (argv[0] === 'hub') return hubCommand(home, argv.slice(1), print, { claude: commands().claude, ...(['service', 'background'].includes(argv[1]) && { log: fileLog(home, join(home.home, 'hub.log')) }) })
+  if (argv[0] === 'hub') return hubCommand(home, argv.slice(1), print, { claude: commands().claude, ...(['service', 'background'].includes(argv[1]) && { log: logOfHub(home) }) })
   if (argv[0] === 'source') return sourceCommand(home, argv.slice(1), { print })
   const { positionals: [command, ...rest], values } = parseArgs({
     args: argv, allowPositionals: true, options: { server: { type: 'string' }, name: { type: 'string' } },
@@ -78,7 +82,7 @@ async function pair(home, code, { server, name }) {
     const api = createApi({ server })
     const previous = home.readConfig()
     const previousToken = previous?.token && previous.server === api.origin ? previous.token : undefined
-    const said = pairing({ name: name || await computerName(), os: await systemName() }, home.secrets(), unnamed(line => fileLog(home)(line)))
+    const said = pairing({ name: name || await computerName(), os: await systemName() }, home.secrets(), unnamed(line => runnerLog(home)(line)))
     name = said.name
     const { token, machineId, sameAccount } = await api.pair({ code: code.trim().toUpperCase(), ...said, previousToken })
     const gone = previousToken && sameAccount === false
@@ -156,7 +160,7 @@ async function startEmpty(home, signal) {
   const sources = hasSources(home)
   const gone = [
     hub && ['deleted the hub on this computer, with every account and key in it, the list of its computers and its token counts', `${leganHere()} hub on`],
-    existsSync(join(home.home, 'hub-use.json')) && ['deleted the key it used another hub with', '“Use the hub” in Legan (Router)'],
+    existsSync(join(home.home, 'hub-use.json')) && ['deleted the key it used another hub with', byCode(hubUse(home).read()) ? `${leganHere()} hub join` : '“Use the hub” in Legan (Router)'],
     hasRepos(home) && ['removed the repositories it may build in, with their checks', `${leganHere()} repo add`],
     sources && ['removed its AI addresses, with their keys', `${leganHere()} source add`],
     sharing.on() && ['turned off the sharing of its AI accounts', `${leganHere()} proxy on`],
@@ -232,26 +236,18 @@ async function work(home, config, log, held = {}) {
   return reason
 }
 
-function fileLog(home, file = home.log) {
-  let writes = 0
+function logOfHub(home) {
   home.ensure()
-  return line => {
-    if (writes++ % 200 === 0) {
-      try {
-        if (statSync(file).size > LOG_LIMIT) renameSync(file, `${file}.1`)
-      } catch {}
-    }
-    const text = `${new Date().toISOString()} ${line}\n`
-    try {
-      appendFileSync(file, text, { mode: 0o600 })
-    } catch {
-      process.stderr.write(text)
-    }
-  }
+  return hubLog(home)
+}
+
+function runnerLog(home) {
+  home.ensure()
+  return fileLog(home.log)
 }
 
 async function service(home) {
-  const log = fileLog(home)
+  const log = runnerLog(home)
   const broken = Promise.withResolvers()
   const held = {}
   let ending = false
@@ -329,7 +325,7 @@ async function comeBack(home, log, { runner, updater }) {
 }
 
 async function background(home) {
-  const log = fileLog(home)
+  const log = runnerLog(home)
   try {
     writeFileSync(home.background, String(process.pid), { mode: 0o600 })
   } catch (error) {
@@ -403,7 +399,8 @@ async function status(home) {
   for (const line of agentLines(agents)) print(line)
   const repos = home.readRepos()
   const stopped = agents.some(agent => agent.noSandbox && !outdatedCodex(agent))
-  for (const line of repos.length ? [...await sandboxLines(), ...installLines(repos)] : stopped ? await codexLines() : []) print(line)
+  const forCodex = stopped ? await codexLines({ builds: !!repos.length }) : []
+  for (const line of repos.length ? [...await sandboxLines(), ...forCodex, ...installLines(repos)] : forCodex) print(line)
   return code
 }
 

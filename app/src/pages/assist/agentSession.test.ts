@@ -46,6 +46,14 @@ test('a run moves from waiting to running to done, as actions, thoughts and a re
   assert.equal(responseOf(session, 'r1')!.body, 'Đã lưu memo.md.')
 })
 
+test('what is said about a result does not change how its run ended', () => {
+  const why: SessionActivity = { id: 'r1-document', runId: 'r1', at: NOW, type: 'response', about: 'result', body: 'Not applied.' }
+  for (const [event, state] of [[{ type: 'done', text: 'Xong.' }, 'complete'], [{ type: 'stopped' }, 'stopped'], [{ type: 'failed', error: 'No disk space.' }, 'error']] as [AgentEvent, string][]) {
+    const session = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [{ type: 'started', sessionId: 's-1' }, event])
+    assert.deepEqual([sessionState(session), sessionState(addActivity(session, why))], [state, state])
+  }
+})
+
 test('a run its computer has not confirmed still reads as starting, in the thread state and the Work row, until it is confirmed', () => {
   const claimed = fold(addRun(memo(), 'r1', { now: NOW }), 'r1', [{ type: 'started', sessionId: 's-1' }])
   const unconfirmed = { ...claimed, runs: claimed.runs.map(r => ({ ...r, unconfirmed: true as const })) }

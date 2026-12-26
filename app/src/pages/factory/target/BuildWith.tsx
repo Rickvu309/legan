@@ -2,6 +2,7 @@ import { useRef, type ComponentProps, type ReactElement, type ReactNode } from '
 import type { WorkTarget } from '../../../../../shared/index.ts'
 import { Button, Icon, Menu, ModelLogo, PropertySection, usePopover } from '../../../design-system/index.ts'
 import { isAddress } from '../../../lib/accounts/accounts.ts'
+import { beforePick } from '../../../lib/firstPick/firstPick.ts'
 import { AGENTS } from '../../../lib/agent/computer.ts'
 import { CopyCommand, copyCommand } from '../kit/CopyCommand.tsx'
 import { capital, isHubSource } from '../../../lib/hubs/hubs.ts'
@@ -44,10 +45,10 @@ function accountEntries(target: Target): Entries {
   const builder = target.state.computer?.computer
   const entry = ({ account: a, computer: home, blocked, address, through }: AccountOption) => ({
     id: a.id, searchText: `${accountName(a)} ${a.label} ${home?.name ?? ''}`, iconNode: <ModelLogo agent={a.agent} />, radio: true, checked: target.choice.account === a.id,
-    label: <Two name={address?.name ?? accountName(a)} blocked={!!blocked} line={blocked?.short ?? (address ? address.pays ?? '' : builder && home && home.id !== builder.id ? `On ${home.name}. The files go there over Tailscale.` : `On ${home?.name ?? 'a computer'}${through?.pays ? `. ${through.pays}` : ''}`)} />,
-    ...(blocked ? { submenu: fixEntries(target, blocked, a.machine), submenuWidth: 280 } : { onSelect: () => target.pick({ account: a.id }) }),
+    label: <Two name={address?.name ?? accountName(a)} blocked={!!blocked} line={blocked?.short ?? (address ? address.pays ?? '' : builder && home && home.id !== builder.id ? `On ${home.name}. The files go there over Tailscale.` : `On ${home?.name ?? 'a computer'}${through?.cost ? `. ${through.cost}` : ''}`)} />,
+    ...(blocked ? { submenu: fixEntries(target, blocked, a.machine), submenuWidth: 280 } : { onSelect: () => beforePick(through, () => target.pick({ account: a.id })) }),
   })
-  const all = [...accountOptions(target.facts, target.choice.machine), ...addressOptions(target.facts, target.choice.machine)]
+  const all = [...accountOptions(target.facts, target.choice.machine, target.choice.account), ...addressOptions(target.facts, target.choice.machine)]
   if (!all.length) return [{ header: 'No Claude Code or Codex account is connected yet.' }, { id: 'open', label: 'Open Computers', icon: 'arrowRight', onSelect: () => target.act('open_computers', null) }]
   return grouped(all, entry)
 }

@@ -2,8 +2,10 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { homedir } from 'node:os'
-import { claudeArgs, codexArgs, personalGrants, questionOf, rightsOf, runProblem } from '../agents.mjs'
+import { buildProblem, claudeArgs, codexArgs, personalGrants, questionOf, rightsOf, runProblem } from '../agents.mjs'
 import { createEnding } from '../limits.mjs'
 import { createCodexParser } from '../codex-json.mjs'
 import { createStreamParser } from '../stream-json.mjs'
@@ -151,6 +153,32 @@ test('a server that does not list the live pieces gets the same steps and final 
   }
 })
 
+test('a build that needs only the step keeps no copy of the file as it is written', () => {
+  setFlagsFromString('--expose-gc')
+  const collect = runInNewContext('gc')
+  const parse = createStreamParser({ cwd: FIXTURE_CWD })
+  const [step] = stream(write(), json(0, '{"file_path":"note.md","content":"')).flatMap(parse)
+  assert.equal(step.label, 'Writing note.md')
+  const [piece] = stream(json(0, 'a'.repeat(256)))
+  collect()
+  const before = process.memoryUsage().heapUsed
+  for (let i = 0; i < 1024; i++) parse(piece)
+  collect()
+  const held = process.memoryUsage().heapUsed - before
+  assert.ok(held < 2 * 1024 * 1024, `kept ${held} bytes`)
+  const done = JSON.stringify({ type: 'result', subtype: 'success', result: 'Done.' })
+  assert.deepEqual(parse(done).map(e => [e.type, e.ok]), [['stepDone', false], ['done', undefined]])
+})
+
+test('a server may take live pieces of a reply or a file independently', () => {
+  const input = stream(write(), json(0, '{"content":"early text","file_'), json(0, 'path":"late.md"}'), { type: 'content_block_stop', index: 0 },
+    start(1, { type: 'text' }), said(1, 'words'), { type: 'content_block_stop', index: 1 })
+  for (const [kind, content] of [['writeDelta', 'early text'], ['textDelta', 'words']]) {
+    const events = input.flatMap(createStreamParser({ cwd: FIXTURE_CWD, streams: [kind] }))
+    assert.deepEqual(events.map(e => [e.type, e.label ?? e.text]), [['step', 'Writing late.md'], [kind, content]])
+  }
+})
+
 test('no written text is sent before its file has a step', () => {
   const parse = createStreamParser({ cwd: FIXTURE_CWD, streams: STREAMS, now: () => 0 })
   const events = stream(write(), json(0, '{"content": "early text", "file_'), json(0, 'path": "late.md"}'), { type: 'content_block_stop', index: 0 }).flatMap(parse)
@@ -265,7 +293,7 @@ test('a closed run can’t reach the person’s own MCP servers, apps, hooks or 
   for (const args of closedCodex) for (const wanted of ['--ignore-rules', ...CODEX_ALONE]) assert.ok(args.includes(wanted), wanted)
 })
 
-const CODEX_ALONE = ['approval_policy="never"', 'default_permissions="legan_document"', 'permissions.legan_document.network.enabled=false', 'shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'notify=[]']
+const CODEX_ALONE = ['approval_policy="never"', 'default_permissions="legan_document"', 'permissions.legan_document.network.enabled=false', 'shell_environment_policy.inherit="core"', 'project_doc_max_bytes=0', 'features.apps=false', 'features.plugins=false', 'features.hooks=false', 'features.memories=false', 'notify=[]']
 const UNTRUSTED = `projects={"${TASK}"={"trust_level"="untrusted"}}`
 const SYSTEM = ['/usr', '/opt', '/nix', '/System/Library/Perl'].filter(path => existsSync(path)).map(path => `"${path}"="read",`).join('')
 
@@ -318,9 +346,19 @@ test('a run starts only when its agent can be held inside its folder', () => {
   const cwd = '/home/user/.legan/tasks/task-1'
   const problem = (version, folders = [], settings) => runProblem({ agent: 'claude', version, cwd, grants: settings ? personalGrants(settings) : adding(folders) })
   const codex = version => runProblem({ agent: 'codex', version, cwd })
-  assert.equal(codex('0.139.0'), null)
-  assert.equal(codex('0.79.0'), 'Codex 0.79.0 is too old to be kept inside the folder of its work. Update it to 0.139.0 or newer on this computer.')
-  assert.equal(codex(undefined), 'Codex is too old to be kept inside the folder of its work. Update it to 0.139.0 or newer on this computer.')
+  const real = process.platform
+  try {
+    for (const [platform, oldest, before] of [['linux', '0.139.0', '0.138.9'], ['darwin', '0.156.0', '0.155.9']]) {
+      Object.defineProperty(process, 'platform', { value: platform })
+      assert.equal(codex(oldest), null)
+      assert.equal(codex(before), `Codex ${before} is too old to be kept inside the folder of its work. Update it to ${oldest} or newer on this computer.`)
+      assert.equal(codex(undefined), `Codex is too old to be kept inside the folder of its work. Update it to ${oldest} or newer on this computer.`)
+      assert.equal(buildProblem({ agent: 'codex', version: oldest, commands: true }), null)
+      assert.equal(buildProblem({ agent: 'codex', version: before, commands: true }).reason, 'agent_outdated')
+    }
+  } finally {
+    Object.defineProperty(process, 'platform', { value: real })
+  }
   assert.equal(problem('2.1.319'), null)
   assert.equal(problem('2.1.347', ['/srv/shared']), WINDOWS ? addsFolder('/srv/shared') : null)
   assert.equal(problem('2.1.318'), 'Claude Code 2.1.318 is too old to be kept inside the folder of its work. Update it to 2.1.319 or newer on this computer.')

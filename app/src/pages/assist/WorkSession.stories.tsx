@@ -85,6 +85,7 @@ const REASON = {
   all_offline: 'None of your computers is online. Wake one up, or run the command from Router on it again, and the work begins.',
   chosen_removed: 'The computer chosen for this work was removed, so it runs on another of your computers. None of your computers is online yet.',
   hub_off: 'The hub on “Desktop” doesn’t answer. Check that its computer is awake and the hub is on, and the work begins.',
+  hub_limit: 'Your limit on Mira’s hub is reached. Wait until it starts again, or ask its owner for a higher one, and the work begins.',
   still_held: '“Bàn làm việc” took this work but hasn’t reported back. Stop it, then send it again.',
 }
 
@@ -1506,6 +1507,16 @@ export const SessionWaitsForHub: Story = {
   },
 }
 
+export const SessionWaitsForLimit: Story = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, waiting: 'hub_limit' }) }),
+  name: 'Session that waits until a limit on a teammate’s hub starts again',
+  play: async ({ canvasElement }) => {
+    const t = await waitFor(() => within(thread(canvasElement)))
+    await waitFor(() => expect(t.getByText('Waiting for your limit to start again')).toBeVisible())
+    await expect(t.getByText('Your limit on Mira’s hub is reached. Wait until it starts again, or ask its owner for a higher one, and the work begins.')).toBeVisible()
+  },
+}
+
 const LONG_NAME = 'ProductionAndPublishingWorkstationWithALongUnbrokenComputerNameAndNoSpaces'
 
 export const SessionRunningSaysWhyLongName: Story = {
@@ -2136,6 +2147,40 @@ export const SessionResultNotSaved = notKeptStory('Session result not saved', as
   const box = slot.getBoundingClientRect()
   await expect(Math.abs((line.top - box.top) - (box.bottom - line.bottom))).toBeLessThanOrEqual(1)
 })
+
+const WHY_FILE = 'BienBanNghiemThuThangMayToaNhaPhiaBacHarborPointBanCuoiCungDaKyVaDongDauGuiKhachHang20261224v12.json'
+const WHY_TITLE = 'Công văn đề nghị Sở Kế hoạch và Đầu tư gia hạn giấy chứng nhận đăng ký doanh nghiệp'
+
+export const SessionResultNotApplied: Story = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = codeSession({ runs: 2 })
+      update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, activities: [...x.activities, {
+        id: 'run-story-2-document', runId: 'run-story-2', at: ago(26), type: 'response', about: 'result', attach: [{ fileId: 'file_why', name: WHY_FILE }],
+        body: `Legan’s changes to “${WHY_TITLE}” were not applied, because deck.json has a problem:\n- slide 3: columns must hold exactly two columns, not 0\nAsk Legan to fix deck.json, or make the change yourself. The file is attached.`,
+      }] } : x) }))
+      return to
+    },
+  }),
+  name: 'Session says why a result was not applied, with its file',
+}
+
+export const SessionResultNotAppliedAt390: Story = {
+  ...inFrame('pages--session-result-not-applied', 390, 'Session says why a result was not applied at 390px'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--session-result-not-applied', (found: Document) => !!found.querySelector('.ses-response .ses-file-list a'))
+    const chips = doc.querySelectorAll<HTMLAnchorElement>('.ses-response .ses-file-list a')
+    await expect(chips).toHaveLength(1)
+    const chip = chips[0]!
+    await expect(chip).toHaveTextContent(WHY_FILE)
+    await expect(chip.getAttribute('href')).toMatch(/\/files\/file_why$/)
+    const why = chip.closest<HTMLElement>('.ses-response')!
+    await expect(why).toHaveTextContent(WHY_TITLE)
+    await expect(why.previousElementSibling).toHaveTextContent('The memo has a Risks section now')
+    await expect(chip.getBoundingClientRect().right).toBeLessThanOrEqual(why.getBoundingClientRect().right + 1)
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+}
 
 export const SessionResultSavedLate = notKeptStory('Session result saved late takes the not-saved line’s place', async ({ canvasElement }) => {
   const slot = await notKeptSlot(canvasElement)

@@ -6,34 +6,48 @@ import type { Part, PartContext } from './parts.ts'
 import { text } from './poll.ts'
 
 const DAY_MS = 24 * 60 * 60_000
-const WEEK_DAYS = 7
+export const WEEK_DAYS = 7
 const MAX_AGE_DAYS = 400
 const MAX_DAYS = 31
 const MAX_PER_DAY = 1000
 const MAX_PER_CALL = 2000
-const MAX_KEPT_PER_DAY = 3000
+export const MAX_KEPT_PER_DAY = 3000
 const MAX_BODY = 8_000_000
 
 const id = z.string().regex(/^[\w-]{1,64}$/)
 const count = z.int().min(0)
+export const counts = z.object({ fresh: count, cached: count, written: count, output: count, requests: count.min(1), notCounted: count })
+export const LEDGER = /^[\w-]{8,64}$/
 const total = z
-  .object({ caller: id, account: id, model: text(100), kind: z.string().regex(/^[a-z_]{1,32}$/).nullable(), fresh: count, cached: count, written: count, output: count, requests: count.min(1), notCounted: count })
+  .object({ caller: id, account: id, model: text(100), kind: z.string().regex(/^[a-z_]{1,32}$/).nullable(), ...counts.shape })
   .refine(({ requests, notCounted }) => notCounted <= requests, 'more requests are not counted than there were')
 
 const keyOf = ({ caller, account, model, kind }: z.output<typeof total>) => JSON.stringify([caller, account, model, kind])
 
-const usageBody = z.object({
-  ledger: z.string().regex(/^[\w-]{8,64}$/),
-  names: z.record(id, text(100)).refine(names => Object.keys(names).length <= MAX_PER_CALL, 'too many names').default({}),
-  days: z
-    .array(z.object({ day: z.iso.date(), totals: z.array(total).max(MAX_PER_DAY).refine(totals => new Set(totals.map(keyOf)).size === totals.length, 'the same total is there twice') }))
+export const daysOf = <T extends z.ZodType>(one: T, key: (total: z.output<T>) => string) =>
+  z
+    .array(z.object({ day: z.iso.date(), totals: z.array(one).max(MAX_PER_DAY).refine(totals => new Set(totals.map(key)).size === totals.length, 'the same total is there twice') }))
     .min(1)
     .max(MAX_DAYS)
     .refine(days => new Set(days.map(({ day }) => day)).size === days.length, 'the same day is there twice')
-    .refine(days => days.reduce((sum, { totals }) => sum + totals.length, 0) <= MAX_PER_CALL, 'too many totals'),
+    .refine(days => days.reduce((sum, { totals }) => sum + totals.length, 0) <= MAX_PER_CALL, 'too many totals')
+
+const usageBody = z.object({
+  ledger: z.string().regex(LEDGER),
+  names: z.record(id, text(100)).refine(names => Object.keys(names).length <= MAX_PER_CALL, 'too many names').default({}),
+  days: daysOf(total, keyOf),
 })
 
-const weekQuery = z.object({ from: z.iso.date() })
+export const weekQuery = z.object({ from: z.iso.date() })
+
+export const tooMany = () => new HttpError(400, 'hub_usage_too_many', 'Legan keeps no more different counts for this day.')
+
+export function inRange(days: readonly { day: string }[], now: Date) {
+  for (const { day } of days) {
+    const at = Date.parse(day)
+    if (at < now.getTime() - MAX_AGE_DAYS * DAY_MS || at > now.getTime() + DAY_MS) throw new HttpError(400, 'hub_day_out_of_range', `Legan keeps no count for ${day}. Check the date of this computer.`)
+  }
+}
 
 type WeekRow = { first: string | null; callers: HubUsageWeek['callers'] | null; accounts: HubUsageWeek['accounts'] | null; rows: HubUsageWeek['rows'] | null }
 
@@ -41,16 +55,12 @@ export function createHubUsage({ platform, requireAccount }: PartContext, { open
   const { db, clock } = platform
 
   async function save(accountId: AccountId, hubId: MachineId, { ledger, names, days }: z.output<typeof usageBody>) {
-    const now = clock.now().getTime()
-    for (const { day } of days) {
-      const at = Date.parse(day)
-      if (at < now - MAX_AGE_DAYS * DAY_MS || at > now + DAY_MS) throw new HttpError(400, 'hub_day_out_of_range', `Legan keeps no count for ${day}. Check the date of this computer.`)
-    }
+    inRange(days, clock.now())
     const totals = days.flatMap(({ day, totals: all }) => all.map(({ notCounted, kind, ...each }) => ({
       ...each, day, kind: kind ?? '', not_counted: notCounted, caller_name: names[each.caller] ?? null, account_name: names[each.account] ?? null,
     })))
     await db.tx(async tx => {
-      const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and account_id = $2 and revoked_at is null for share', [hubId, accountId])
+      const { rowCount } = await tx.query('select 1 from machines_computers where id = $1 and account_id = $2 and revoked_at is null for no key update', [hubId, accountId])
       if (!rowCount) throw notFound()
       await tx.query(
         `with sent as (
@@ -62,10 +72,11 @@ export function createHubUsage({ platform, requireAccount }: PartContext, { open
            select caller, max(u.caller_machine) as machine from ended join machines_hub_usage u using (caller) where u.hub_id = $1 group by caller
          )
          insert into machines_hub_usage as kept (hub_id, account_id, ledger, day, caller, account, model, kind, caller_machine, caller_name, account_name, fresh, cached, written, output, requests, not_counted)
-         select $1, $2, $3, t.day, t.caller, t.account, t.model, t.kind, coalesce(j.caller_id, b.machine), t.caller_name, t.account_name, t.fresh, t.cached, t.written, t.output, t.requests, t.not_counted
+         select $1, $2, $3, t.day, t.caller, t.account, t.model, t.kind, coalesce(j.caller_id, b.machine, h.ended->>t.caller), t.caller_name, t.account_name, t.fresh, t.cached, t.written, t.output, t.requests, t.not_counted
          from sent t
          left join machines_hub_joins j on j.id = t.caller and j.hub_id = $1
          left join before b on b.caller = t.caller
+         left join machines_hubs h on h.machine_id = $1
          order by t.day, t.caller, t.account, t.model, t.kind
          on conflict (hub_id, day, ledger, caller, account, model, kind) do update set
            caller_machine = coalesce(excluded.caller_machine, kept.caller_machine),
@@ -76,7 +87,7 @@ export function createHubUsage({ platform, requireAccount }: PartContext, { open
         [hubId, accountId, ledger, JSON.stringify(totals)],
       )
       const { rowCount: full } = await tx.query('select 1 from machines_hub_usage where hub_id = $1 and day = any($2::date[]) group by day having count(*) > $3', [hubId, days.map(({ day }) => day), MAX_KEPT_PER_DAY])
-      if (full) throw new HttpError(400, 'hub_usage_too_many', 'Legan keeps no more different counts for this day.')
+      if (full) throw tooMany()
     })
   }
 
