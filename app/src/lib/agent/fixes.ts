@@ -45,7 +45,7 @@ const isMac = (os: Os): boolean => /^mac/i.test(os ?? '')
 const isUbuntu = (os: Os): boolean => /^ubuntu\b/i.test(os ?? '')
 const isDebian = (os: Os): boolean => /^debian\b/i.test(os ?? '')
 
-export const buildSteps = (os: Os): AgentStep[] => {
+const buildSteps = (os: Os): AgentStep[] => {
   const title = 'Install bubblewrap and socat'
   const text = 'The safety sandbox is made with these two small tools.'
   const install: AgentStep = isUbuntu(os) || isDebian(os)
@@ -57,7 +57,7 @@ export const buildSteps = (os: Os): AgentStep[] => {
   ] : [install]
 }
 
-export function agentSandboxSteps(os: Os, id: AgentId): AgentStep[] {
+function agentSandboxSteps(os: Os, id: AgentId): AgentStep[] {
   const { label } = AGENTS[id]
   if (isMac(os)) return []
   if (isUbuntu(os)) return [
@@ -68,8 +68,10 @@ export function agentSandboxSteps(os: Os, id: AgentId): AgentStep[] {
   return [isDebian(os) ? { title, text, command: 'sudo apt install bubblewrap' } : { title, text: `${text} Install it with your system’s package manager.` }]
 }
 
-export const codexSteps = ({ os, commands }: { os: Os; commands?: boolean | null | undefined }): AgentStep[] =>
-  isUbuntu(os) && commands === true ? [] : agentSandboxSteps(os, 'codex')
+export function sandboxSteps({ os, commands }: { os: Os; commands?: boolean | null | undefined }, codexOnly = false): AgentStep[] {
+  if (!codexOnly) return buildSteps(os)
+  return isUbuntu(os) && commands === true ? [] : agentSandboxSteps(os, 'codex')
+}
 
 const sandboxText = (os: Os, label: string): string => {
   const why = isUbuntu(os) ? ': bubblewrap isn’t installed, and Ubuntu restricts the user namespaces it needs' : ''

@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { agentIssue, agentSandboxSteps, buildSteps, codexSteps } from './fixes.ts'
+import { agentIssue, sandboxSteps } from './fixes.ts'
 
+const buildSteps = (os: string | null) => sandboxSteps({ os })
+const codexSteps = (os: string | null, commands?: boolean | null) => sandboxSteps({ os, commands }, true)
 const commands = (steps: { command?: string }[]) => steps.map(({ command }) => command ?? '').join('\n')
 const UBUNTU = 'Ubuntu 24.04.3 LTS'
 const issueOn = (os: string | null) => agentIssue({ os, agents: { codex: { version: null, state: 'sandbox' } } }, 'codex')!
@@ -26,30 +28,30 @@ test('the steps for builds switch Ubuntu’s own rule off before they write the 
 })
 
 test('the steps a computer’s page shows for Ubuntu end with the one for AppArmor, for Codex alone and for builds', () => {
-  for (const steps of [codexSteps({ os: UBUNTU }), buildSteps(UBUNTU)]) {
+  for (const steps of [codexSteps(UBUNTU), buildSteps(UBUNTU)]) {
     assert.deepEqual([steps.length, /AppArmor/.test(steps.at(-1)!.text), /apparmor/.test(steps.at(-1)!.command!)], [2, true, true])
     assert.ok(!steps.some(({ title }) => title === 'Check again'))
   }
 })
 
 test('Ubuntu’s own rule is offered for Codex only while nothing says that commands already run there', () => {
-  const strict = agentSandboxSteps(UBUNTU, 'codex')
-  assert.deepEqual([true, false, null, undefined].map(commands => codexSteps({ os: UBUNTU, commands })), [[], strict, strict, strict])
-  for (const os of ['Debian GNU/Linux 12 (bookworm)', 'Fedora Linux 43 (Workstation Edition)', null]) assert.deepEqual(codexSteps({ os, commands: true }), agentSandboxSteps(os, 'codex'), String(os))
+  const strict = codex.slice(0, -1)
+  assert.deepEqual([true, false, null, undefined].map(commands => codexSteps(UBUNTU, commands)), [[], strict, strict, strict])
+  for (const os of ['Debian GNU/Linux 12 (bookworm)', 'Fedora Linux 43 (Workstation Edition)', null]) assert.deepEqual(codexSteps(os, true), issueOn(os).steps.slice(0, -1), String(os))
 })
 
 test('no system but Ubuntu is told anything about Ubuntu or its rules, for Codex alone and for builds', () => {
   for (const os of ['Debian GNU/Linux 12 (bookworm)', 'Fedora Linux 43 (Workstation Edition)', 'Linux Mint 22', 'Kubuntu 24.04', 'macOS 26.1', 'Linux', '', null]) {
     const { text, steps } = issueOn(os)
-    assert.doesNotMatch(JSON.stringify([text, steps, agentSandboxSteps(os, 'codex'), buildSteps(os)]), /ubuntu|apparmor/i, String(os))
+    assert.doesNotMatch(JSON.stringify([text, steps, codexSteps(os), buildSteps(os)]), /ubuntu|apparmor/i, String(os))
   }
 })
 
 test('Debian gets the command that installs the tools, and a system Legan doesn’t know gets only their names', () => {
-  assert.equal(commands(agentSandboxSteps('Debian GNU/Linux 12 (bookworm)', 'codex')), 'sudo apt install bubblewrap')
+  assert.equal(commands(codexSteps('Debian GNU/Linux 12 (bookworm)')), 'sudo apt install bubblewrap')
   assert.equal(commands(buildSteps('Debian GNU/Linux 12 (bookworm)')), 'sudo apt install bubblewrap socat')
   for (const os of ['Fedora Linux 43 (Workstation Edition)', 'Linux', null]) {
-    const steps = [agentSandboxSteps(os, 'codex'), buildSteps(os)]
+    const steps = [codexSteps(os), buildSteps(os)]
     assert.deepEqual(steps.map(commands), ['', ''], String(os))
     assert.deepEqual(steps.map(([step]) => step!.title), ['Install bubblewrap', 'Install bubblewrap and socat'], String(os))
   }
