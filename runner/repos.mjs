@@ -154,8 +154,12 @@ const openedFor = ({ tools = [] }) => tools.filter(mayOpen)
 
 const holdsSecret = (text, secrets) => secrets.some(secret => String(text).toLowerCase().includes(secret.toLowerCase()))
 
-export async function placeProblem(repo, repos = [], { codex = null, secrets = [] } = {}) {
-  const places = await placesOf(repo)
+export function placeProblem(repo, repos = [], options) {
+  return checkPlaces(repo, repos, placesOf, options)
+}
+
+async function checkPlaces(repo, repos, lookup, { codex = null, secrets = [] } = {}) {
+  const places = await lookup(repo)
   const problem = everyBuildReads(places.folder) ? FOLDER_READ : places.store.some(everyBuildReads) ? STORE_READ : readIn(places, toolFolders(repo.tools))
   if (problem) return problem
   if (!places.known) return NOT_SAID
@@ -164,14 +168,14 @@ export async function placeProblem(repo, repos = [], { codex = null, secrets = [
   for (const other of repos) {
     if (other.key === repo.key || !existsSync(other.path)) continue
     const named = holdsSecret(other.key, secrets) ? 'another repository' : other.key
-    const theirs = await placesOf(other)
+    const theirs = await lookup(other)
     if (readIn(theirs, openedFor(repo))) return `Builds of this repository could read ${named} in a folder you opened with --tools. Move that repository to another folder, or remove this repository and add it again without that --tools folder.`
     if (!theirs.known && !theirs.dead) return `Git didn’t say where ${named} keeps its data, so Legan can’t tell if builds of this repository could read it. Run git status in the folder of that repository and fix what Git says, then try again.`
   }
   return null
 }
 
-async function problemOf(repo, repos, secrets) {
+async function problemOf(repo, repos, secrets, lookup = placesOf) {
   if (!existsSync(repo.path)) return 'The folder is gone from this computer.'
   try {
     const { ok, missing } = await git(['rev-parse', '--show-toplevel'], { cwd: repo.path })
@@ -179,7 +183,7 @@ async function problemOf(repo, repos, secrets) {
     if (!ok) return 'The folder is no longer a Git repository.'
     const { key } = await remoteOf(repo.path)
     if (key !== repo.key) return 'The folder now belongs to another repository. Add it again on this computer.'
-    return await placeProblem(repo, repos, { secrets }) ?? await localProblem(repo.path)
+    return await checkPlaces(repo, repos, lookup, { secrets }) ?? await localProblem(repo.path)
   } catch (error) {
     return error.message
   }
@@ -193,21 +197,24 @@ export const hidesAddress = (repo, secrets) => !repository(shownRepo(repo), secr
 
 const notShown = () => `Not shown in Legan: its address holds a key that is saved on this computer. If that key is only a placeholder, add the AI address again under the same name, with another key, or with none if its program needs none. Then run ${leganHere()} restart.`
 
-function toShow(home, log) {
-  const secrets = home.secrets()
-  const repos = home.readRepos()
+function toShow(repos, secrets, log) {
   const kept = repos.map(repo => ({ repo, shown: repository(shownRepo(repo), secrets, unnamed(log)) })).filter(({ shown }) => shown)
   if (kept.length < repos.length) log?.('A repository is not shown in Legan, because its address holds a key that is saved on this computer.')
   return kept
 }
 
-export const savedRepos = home => toShow(home).map(({ shown }) => shown)
+export const savedRepos = home => toShow(home.readRepos(), home.secrets()).map(({ shown }) => shown)
 
 export async function reportRepos(home, log) {
   const repos = home.readRepos()
   const secrets = home.secrets()
-  return Promise.all(toShow(home, log).map(async ({ repo, shown }) => {
-    const problem = await problemOf(repo, repos, secrets)
+  const places = new Map()
+  const lookup = repo => {
+    if (!places.has(repo.path)) places.set(repo.path, placesOf(repo))
+    return places.get(repo.path)
+  }
+  return Promise.all(toShow(repos, secrets, log).map(async ({ repo, shown }) => {
+    const problem = await problemOf(repo, repos, secrets, lookup)
     return { ...shown, ...(problem && { problem }) }
   }))
 }

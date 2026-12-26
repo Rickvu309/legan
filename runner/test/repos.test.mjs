@@ -10,7 +10,7 @@ import { installOf, mayOpen, nameProblem, toolFolders } from '../reach.mjs'
 import { allowOnline, installLines, repo, reportRepos, repositoryKey } from '../repos.mjs'
 import { FIX, builder } from './builder.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
-import { setup, withEnv } from './harness.mjs'
+import { setup, WIDE, withEnv } from './harness.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Legan builds on Linux and macOS' }
 
@@ -49,6 +49,19 @@ test('adding a repository keeps its remote, default branch and checks in a file 
   assert.equal((await repo('remove', 'app')).code, 0)
   assert.deepEqual(home.readRepos(), [])
   assert.equal((await repo('remove', 'app')).code, 1)
+})
+
+test('each repo list checks where Git keeps its files now', UNIX, async t => {
+  const { dir, repo } = place(t)
+  const { folder } = repository(dir)
+  const tools = join(dir, 'sdk')
+  mkdirSync(tools)
+  assert.equal((await repo('add', folder, '--tools', tools)).code, 0)
+  assert.doesNotMatch((await repo('list')).text, /Not usable/)
+  const packs = join(folder, '.git/objects/pack')
+  renameSync(packs, join(tools, 'pack'))
+  symlinkSync(join(tools, 'pack'), packs)
+  assert.match((await repo('list')).text, /Not usable: Builds can read the folder with this repository’s Git data/)
 })
 
 test('adding a repository again keeps every option that was left out, and says which checks stay', UNIX, async t => {
@@ -270,6 +283,26 @@ test('a hook or monitor in the repository never runs while Legan reads it', UNIX
   run(folder, 'config', 'core.fsmonitor', `touch ${mark}; false`)
   assert.equal((await repo('add', folder)).code, 0)
   assert.throws(() => statSync(mark))
+})
+
+test('a periodic look checks unchanged repositories once, even when the watcher wakes up next', async t => {
+  const probeEveryMs = 1000001
+  const wakeCheckMs = 1000002
+  const ctx = await setup(t, { probeEveryMs, wakeCheckMs })
+  const reads = t.mock.method(ctx.home, 'readRepos')
+  const timers = t.mock.method(globalThis, 'setInterval')
+  const tick = ms => {
+    for (const { arguments: [callback, gap] } of timers.mock.calls) if (gap === ms) callback()
+  }
+  const mark = () => ctx.backend.machines.get(ctx.config.machineId)?.looked?.mark
+  ctx.start()
+  await ctx.backend.until(mark, WIDE, 'the first look')
+  const first = mark()
+  const before = reads.mock.callCount()
+  tick(probeEveryMs)
+  await ctx.backend.until(() => mark() > first, WIDE, 'the periodic look')
+  tick(wakeCheckMs)
+  assert.equal(reads.mock.callCount() - before, 1)
 })
 
 test('the poll names the repositories, and a change on the computer reaches Legan while a poll waits', UNIX, async t => {
