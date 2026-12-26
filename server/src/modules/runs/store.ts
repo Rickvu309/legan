@@ -18,6 +18,7 @@ import { allowQuiet, isGated, isQuiet } from './quiet.ts'
 import { CHAT_NOTE, NOT_HELD, cleanRuns, heldReach, isOutsideFile, leftOutNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
 import { CLOSE_LATE, hasCaughtUp, isOpen, KEEP_LATE, LATE_OPEN, lateAnswer, worksInVain, type Late, type Newer } from './late.ts'
 import { heardFiles, heardRead, readElsewhere, readRules, reads, repositoryOf } from './read.ts'
+import { linkRuns, type RunLink } from './runLinks.ts'
 import { shortReason } from './reason.ts'
 import { hubBecause, mayUse, NO_AI, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
 import { defaultAgent, movedRoutes } from './setting.ts'
@@ -891,37 +892,22 @@ const latestOf = (tx: Queryable, accountId: AccountId, sessionId: string, lock =
 
 const stillAsks = async (q: Queryable, row: RunRow): Promise<boolean> => row.state === 'waiting_input' && (await latestOf(q, row.account_id, row.session_id))?.id === row.id
 
-type Link = { id: RunId; session_id: string; root: string; state: RunState; tool: string | null }
-
-function sameWork(runs: readonly Link[], asked: RunId): RunId[] {
-  const all: RunId[] = []
-  let at = runs.findIndex(run => run.id === asked)
-  while (at >= 0) {
-    const first = runs[at]
-    const tries = runs.slice(at).filter(run => run.root === first?.root)
-    all.push(...tries.map(run => run.id))
-    const last = tries.at(-1)
-    if (last?.state !== 'waiting_input') break
-    const asks = runs.indexOf(last)
-    const next = runs.find((run, n) => n > asks && run.session_id === last.session_id)
-    at = next && next.tool === last.tool && (next.root === next.id || all.includes(next.root as RunId)) ? runs.indexOf(next) : -1
-  }
-  return all
-}
-
 export type Going = { asked: RunId; runs: RunId[] }
 
 async function goingOf(q: Queryable, accountId: AccountId, runIds: readonly RunId[], lock = false): Promise<Array<Going & { row: RunRow }>> {
-  const { rows: links } = await q.query<Link>(
+  const { rows: links } = await q.query<RunLink>(
     `select id, session_id, coalesce(repeats, id) as root, state, tool::text as tool from runs_runs
      where account_id = $1 and turn is null and session_id in (select session_id from runs_runs where account_id = $1 and id = any($2)) order by n`,
     [accountId, runIds],
   )
-  const works = runIds.map(asked => ({ asked, runs: sameWork(links, asked) }))
+  const sameWork = linkRuns(links)
+  const works = runIds.map(asked => ({ asked, runs: sameWork(asked) }))
   const { rows } = await q.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and id = any($2) order by n${lock ? ' for update' : ''}`, [accountId, works.flatMap(({ runs }) => runs.at(-1) ?? [])])
+  const byId = new Map(rows.map(row => [row.id, row]))
   const going: Array<Going & { row: RunRow }> = []
   for (const work of works) {
-    const row = rows.find(({ id }) => id === work.runs.at(-1))
+    const last = work.runs.at(-1)
+    const row = last && byId.get(last)
     if (row && (LIVE.includes(row.state) || row.state === 'lost' || (await stillAsks(q, row)))) going.push({ ...work, row })
   }
   return going
