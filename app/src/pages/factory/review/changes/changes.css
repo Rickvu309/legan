@@ -24,8 +24,8 @@
 .is-narrow .fac-cg-file-head > :first-child:not(.diffv-chev) { grid-column: 2; }
 
 .fac-cg-path { display: inline-flex; flex: 0 1 auto; min-width: 0; font-family: var(--font-mono); font-size: var(--text-xs); line-height: 18px; white-space: pre; }
-.fac-cg-path-folder { flex: 0 9999 auto; min-width: 2ch; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-weight: var(--weight-regular); }
-.fac-cg-path-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--heading); font-weight: var(--weight-medium); }
+.fac-cg-path-folder { flex: 0 9999 auto; min-width: 2ch; overflow: var(--shorten); text-overflow: ellipsis; color: var(--muted); font-weight: var(--weight-regular); }
+.fac-cg-path-name { flex: 0 1 auto; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; color: var(--heading); font-weight: var(--weight-medium); }
 .fac-cg-binary { color: var(--muted); }
 
 .fac-cg-note { display: flex; align-items: center; gap: var(--space-2); height: var(--fac-cg-note); padding: 0 var(--space-3); font-size: var(--text-sm); font-weight: var(--weight-normal); line-height: 18px; color: var(--body); }

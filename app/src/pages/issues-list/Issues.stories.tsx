@@ -139,6 +139,26 @@ export const CommandMenuToSearch: Story = {
   },
 }
 export const MarketingBoard: Story = { ...page('/team/mkt/issues?view=board'), name: 'Board' }
+export const BoardRelationships: Story = {
+  ...page('/team/mkt/issues?view=board&tab=active', { setup: () => {
+    const card: IssueRecord = { id: 'ADV-2', title: 'Publish', team: 'mkt', status: 'todo', parent: 'ADV-1', priority: 'none', assignee: null, creator: 'mv', labels: ['report', 'missing', 'brief'] }
+    const parent = { ...card, id: 'ADV-1', parent: null, status: 'done', title: 'Quarterly report' }
+    update({ issues: [
+      parent, card, { ...parent, title: 'Later duplicate' },
+      { ...parent, id: 'ADV-3', parent: card.id, title: 'Proofread' },
+      { ...parent, id: 'ADV-4', parent: card.id, title: 'Schedule', status: 'backlog' },
+    ] })
+  } }),
+  name: 'Board cards include parents and progress outside the active tab',
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('article')
+    await expect(card.querySelector('.board-card-parent')).toHaveTextContent('Quarterly report')
+    await expect(card.querySelector('.board-card-chips')).toHaveTextContent(/Report.*Brief/)
+    await expect(within(card).getByRole('progressbar', { name: '1 of 2 done' })).toBeVisible()
+    update(s => ({ issues: s.issues.map(i => i.id === 'ADV-4' ? { ...i, status: 'done' } : i) }))
+    await within(card).findByRole('progressbar', { name: '2 of 2 done' })
+  },
+}
 export const BoardCardProperties: Story = {
   ...page('/team/mkt/issues?view=board'),
   name: 'Board cards, empty properties hidden',
@@ -215,6 +235,29 @@ export const InsightsPicks: Story = {
     }
     await userEvent.click(c.getByRole('button', { name: 'Insights' }))
     await waitFor(() => expect(c.queryByRole('complementary', { name: 'Insights' })).toBeNull())
+  },
+}
+export const InsightsSegments: Story = {
+  ...page('/team/mkt/issues', { setup: () => {
+    const issue: IssueRecord = { id: 'ADV-1', title: 'Draft', team: 'mkt', status: 'todo', priority: 'high', assignee: 'former', creator: 'mv', labels: [] }
+    update({ issues: [
+      issue,
+      { ...issue, id: 'ADV-2', title: 'Proofread', assignee: null },
+      { ...issue, id: 'ADV-3', title: 'Schedule', assignee: null },
+      { ...issue, id: 'ADV-4', title: 'Publish', status: 'done' },
+    ] })
+  } }),
+  name: 'Insights, sparse bars follow the assignee legend',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Insights' }))
+    const panel = await c.findByRole('complementary', { name: 'Insights' })
+    await userEvent.click(within(panel).getByRole('button', { name: /^Segment:/ }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Assignee' }))
+    const bars = () => [...panel.querySelectorAll<HTMLElement>('.il-bar i')].map(el => el.title)
+    await waitFor(() => expect(bars()).toEqual(['Unassigned: 2', 'former: 1', 'former: 1']))
+    update(s => ({ issues: s.issues.map(i => i.id === 'ADV-1' ? { ...i, status: 'done' } : i) }))
+    await waitFor(() => expect(bars()).toEqual(['Unassigned: 2', 'former: 2']))
   },
 }
 export const Issue: Story = { ...page('/issue/ADV-1'), name: 'Issue detail' }

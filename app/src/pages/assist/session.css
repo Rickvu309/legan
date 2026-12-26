@@ -5,7 +5,7 @@
 .ses-state[data-state=error] { color: var(--error-text); }
 .ses-state[data-state=active] { color: transparent; background: linear-gradient(90deg, var(--muted) 40%, var(--heading) 50%, var(--muted) 60%) 100% 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; animation: shimmer-sweep var(--shimmer-duration) steps(54) infinite; }
 @media (prefers-reduced-motion: reduce) { .ses-state[data-state=active] { color: var(--muted); background: none; animation: none; } }
-:is(.ses-card, .ses-threaded) :is(.ses-prompt, .ses-prompt-row) { justify-content: flex-start; }
+:is(.ses-card, .ses-threaded) :is(.ses-prompt, .ses-prompt-row) { justify-content: flex-start; text-align: start; }
 :is(.ses-card, .ses-threaded) .ses-prompt .as-bubble { max-width: none; padding: 0 0 0 var(--space-3); border-radius: 0; background: none; box-shadow: inset 3px 0 0 var(--rule); font: var(--type-reading); color: var(--muted); }
 .ses-body { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 
@@ -25,7 +25,7 @@
 .ses-prompt-alert { position: absolute; inset-inline-end: calc(100% + var(--space-2)); top: 11px; color: var(--error-text); }
 .ses-prompt-row { flex-basis: 100%; display: flex; justify-content: flex-end; align-items: center; gap: var(--space-1); min-width: 0; font-size: var(--text-sm); line-height: 20px; }
 .ses-prompt-row:empty { display: none; }
-.ses-prompt-note { color: var(--error-text); }
+.ses-prompt-note { flex-wrap: wrap; text-align: end; color: var(--error-text); }
 .ses-sent { gap: var(--space-1); margin-top: var(--space-1); }
 .ses-sent .btn { min-width: 0; padding-inline: var(--space-1-5); color: var(--muted); text-decoration-line: none; }
 .ses-sent .btn.ses-sent-doc { flex-shrink: 100; min-width: var(--control-sm); }
@@ -78,6 +78,7 @@
 .ses-callout .callout-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 
 .ses-file-list { container: reslink / inline-size; display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
+.ses-response > .ses-file-list { margin-top: var(--space-2); }
 .ses-file-body { max-height: min(60vh, 560px); overflow: auto; padding: var(--space-2) var(--space-5) var(--space-4); }
 .ses-file-body pre { margin: 0; font-family: var(--font-mono); font-size: var(--text-sm); line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--body); }
 .as-ses-col .ses-thread { padding: 12px 0 20px; }
@@ -149,12 +150,13 @@
 .ses-made .ses-doc-title { display: block; }
 .ses-made > .btn { margin-block-start: var(--space-2); margin-inline-start: calc(-1 * var(--space-2)); }
 
-.ses-checks { padding: var(--space-1); overflow-wrap: anywhere; cursor: auto; }
+:is(.ses-checks, .ses-proposals) { padding: var(--space-1); overflow-wrap: anywhere; cursor: auto; }
 .ses-checks .btn { align-self: flex-start; margin-inline-start: calc(-1 * var(--space-2)); }
-.ses-checks > ul { margin: 0; padding: 0; list-style: none; }
+:is(.ses-checks, .ses-proposals) > ul { margin: 0; padding: 0; list-style: none; }
+.ses-proposals p { margin: 0; }
 .ses-checks .ses-source { height: auto; min-height: var(--control-sm); max-width: 100%; text-align: start; white-space: normal; line-height: var(--leading-normal); }
 .ses-source span { min-width: 0; overflow-wrap: anywhere; }
 .ses-checks blockquote { margin: 0; padding-inline-start: var(--space-3); border-inline-start: 1px solid var(--rule); }
 @media (pointer: coarse) {
-  .ses-made .btn, .ses-checks .btn, .ses-doc:has(.ses-checks) .ses-doc-acts .btn { min-height: var(--control-touch); }
+  .ses-made .btn, :is(.ses-checks, .ses-proposals) .btn, .ses-doc:has(.ses-checks) .ses-doc-acts .btn { min-height: var(--control-touch); }
 }

@@ -26,6 +26,7 @@ export type Claim<P> = {
   album: P[]
   claimToken: string
   attempt: number
+  after?: string
 }
 
 export type Heard = { refs: string[]; repliesTo: string[] } & (
@@ -73,7 +74,7 @@ export type SendResult = 'sent' | 'skipped' | 'refused' | 'unknown' | 'deleted' 
 export type SendKit = {
   intent<P>(said: string, part: string, thread: Thread<unknown>, payload: P): Promise<{ status: 'new' | 'sending' | 'sent' | 'deleted'; payload: P }>
   again<P extends { closed?: true }>(accountId: AccountId, key: string, now: P): Promise<{ status: 'sending' | 'sent' | 'deleted' | 'unknown'; payload: P }>
-  refused(key: string): Promise<void>
+  refused(key: string): Promise<boolean>
   wasClosed(key: string): Promise<boolean>
   onlyArrived(accountId: AccountId, key: string): Promise<void>
   sent(key: string): Promise<void>

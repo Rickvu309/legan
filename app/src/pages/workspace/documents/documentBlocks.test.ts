@@ -65,6 +65,34 @@ test('Layout and Word get heading levels, quotes, callouts, code and marks as th
   assert.deepEqual(blockLines(doc.body.slice(4, 7)), ['> Q', 'C', 'a', '  b'])
 })
 
+test('page links keep the first matching title, block order and missing title fallbacks', () => {
+  const body: Block[] = [
+    { id: 'a', type: 'doc', ref: 'A' }, { id: 'b', type: 'issue', ref: 'A' },
+    { id: 'c', type: 'issue', ref: 'missing' }, { id: 'd', type: 'doc', ref: 'missing' },
+    { id: 'e', type: 'doc', ref: 'empty' }, { id: 'f', type: 'issue', ref: 'empty' },
+    { id: 'g', type: 'doc', ref: 'A' }, { id: 'h', type: 'issue', ref: 'A' },
+  ]
+  const records = (title: string) => [{ id: 'A', title }, { id: 'A', title: 'Later' }, { id: 'empty', title: '' }, { id: 'empty', title: 'Ignored' }]
+  const state = { workspace: { name: 'W' }, documents: records('Brief'), issues: records('Review') }
+  const { blocks } = documentContent({ title: 'T', body }, state)
+  assert.deepEqual(blocks.map(b => b.text), ['T', 'Brief', 'A Review', 'missing', 'Linked document', 'Linked document', 'empty', 'Brief', 'A Review'])
+  assert.ok(blocks.slice(1).every(b => b.type === 'p'))
+})
+
+test('page links skip unused lists and stop scanning once all requested titles are found', () => {
+  let reads = 0
+  const other = { get id() { reads++; return 'other' }, title: 'Other' }
+  const issue = { id: 'A', title: 'Review' }
+  const state = { workspace: { name: 'W' }, documents: [other], issues: [other, issue, { id: 'B', title: 'Ship' }, other] }
+  const body: Block[] = [{ id: 'a', type: 'issue', ref: 'B' }, { id: 'b', type: 'issue', ref: 'A' }, { id: 'c', type: 'issue', ref: 'B' }]
+  const render = (links: Block[]) => documentContent({ title: 'T', body: links }, state).blocks.map(b => b.text)
+  assert.deepEqual(render(body), ['T', 'B Ship', 'A Review', 'B Ship'])
+  assert.equal(reads, 1)
+  issue.title = 'Sign'
+  assert.deepEqual(render([body[1]!]), ['T', 'A Sign'])
+  assert.equal(reads, 2)
+})
+
 test('built-in template outlines are plain data, so the synced copy keeps them', () => {
   const synced: DocumentTemplate[] = JSON.parse(JSON.stringify(docTemplates))
   const memo = synced.find(t => t.id === 'legal-memo')

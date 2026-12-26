@@ -5,7 +5,7 @@ button.diffv-head { transition: background var(--speed-highlight-out) var(--ease
 button.diffv-head:hover { background: var(--hover-raised); transition-duration: var(--speed-highlight-in); }
 .diffv-chev { color: var(--caption); }
 .diffv-file-icon { color: var(--muted); }
-.diffv-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--heading);
+.diffv-name { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--heading);
   font-family: var(--font-mono); font-size: var(--text-xs); }
 .diffv-status { flex: none; height: 18px; padding: 0 var(--space-1-5); border-radius: var(--r-pill); font-size: var(--text-2xs); line-height: 18px; color: var(--muted); background: var(--row-highlight); }
 .diffv-status.is-added { color: var(--accent-text); background: var(--accent-tint); }

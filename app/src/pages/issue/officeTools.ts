@@ -224,5 +224,43 @@ export const OFFICE_TOOLS: readonly OfficeTool[] = [
         ]
       }
     ]
+  },
+  {
+    "id": "meeting-record",
+    "name": "Meeting record from notes",
+    "result": "Word",
+    "inputs": [
+      {
+        "id": "notes",
+        "label": "Meeting notes",
+        "example": "We open on 6 March.\nLinh calls the builder.",
+        "missing": "Paste the meeting notes or attach them.",
+        "optional": false,
+        "takes": [
+          "text",
+          "file"
+        ]
+      },
+      {
+        "id": "date",
+        "label": "Meeting date",
+        "example": "12 January",
+        "missing": null,
+        "optional": true,
+        "takes": [
+          "text"
+        ]
+      },
+      {
+        "id": "people",
+        "label": "People present",
+        "example": "Mai, Linh and the builder",
+        "missing": null,
+        "optional": true,
+        "takes": [
+          "text"
+        ]
+      }
+    ]
   }
 ]

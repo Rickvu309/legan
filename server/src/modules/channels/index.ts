@@ -2,11 +2,11 @@ import type { Readable } from 'node:stream'
 import { z } from 'zod'
 import { HttpError, whole, type AccountId, type InboundId, type Module, type Platform } from '../../platform/index.ts'
 import { bot } from '../bot/index.ts'
-import { documents } from '../documents/index.ts'
+import { documents, READ_BACK_FILES } from '../documents/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
-import { runs, type RunSettled } from '../runs/index.ts'
+import { runs, type RunSettled, type RunView } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { createAccounts, type ChannelState, type EmailSender } from './accounts.ts'
 import { messageBody, receiveApp } from './app/receive.ts'
@@ -74,18 +74,19 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
     const kit = createSendKit(platform, stored, queue, conversation)
     const kinds = startChannels(registry, { platform, lookup: signedIn, bots, conversation, stored, records, kit, newestInChat: newestInChat(platform, records, work) })
     const sender = createSender(platform, conversation, kinds)
-    const settleLater = (accountId: AccountId, runId: string) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId }))
+    const docs = use(documents)
+    const settleLater = (accountId: AccountId, { id: runId, files: left }: RunView) => platform.db.tx(tx => platform.outbox.add(tx, SETTLED_TOPIC, `${runId}:late`, { runId, accountId, converts: left.some(file => READ_BACK_FILES.includes(file.path)) }))
     const steps = createSteps({
       platform, records, stored, work, kinds, computers: use(machines), onSettledLate: settleLater,
       onRefused: (tx, refused) => platform.outbox.add(tx, NOTICE_TOPIC, `${refused.inboundId}:refused`, { ...refused, refused: true, runId: null, busy: true, created: false } satisfies Notice),
     })
-    const replies = createReplies({ platform, records, work, sender, steps, channels: kinds, docs: use(documents), stored, links: createLinks(platform.config.taskOrigin, signedIn) })
+    const replies = createReplies({ platform, records, work, sender, steps, channels: kinds, docs, stored, links: createLinks(platform.config.taskOrigin, signedIn) })
     const processClaim = createProcessor({ platform, records, stored, work, queue, channels: kinds, steps })
-    platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload.accountId, message.payload.runId, message))
+    platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload, message), docs.needsConverter)
     platform.outbox.on<NextStep>(NEXT_TOPIC, async ({ payload, attempt }) => {
       const refused = await steps.startNext(payload, attempt)
       if (refused) await replies.notice({ ...payload, inboundId: refused, runId: null, busy: false, created: false, isPrivate: true })
-    })
+    }, docs.needsConverter)
     platform.outbox.on<RawFile>(RAW_FILE_TOPIC, async message => void (await removeRawFile(platform, message.payload)))
     platform.outbox.on<Notice>(NOTICE_TOPIC, message => replies.notice(message.payload))
     askAboutQuiet(platform, conversation)
@@ -155,6 +156,8 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
           if (!(await accounts.removeSender(accountId, ctx.req.param('address')))) throw NOT_FOUND()
           return ctx.body(null, 204)
         })
+
+        app.get('/channels/telegram/bot/points', async ctx => ctx.json({ points: await bots.points(await signedIn.requireAccount(ctx)) }))
 
         app.post('/channels/telegram/bot', async ctx => {
           const accountId = await signedIn.requireAccount(ctx)

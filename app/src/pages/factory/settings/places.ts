@@ -1,4 +1,5 @@
 import type { Computer, Label, MachineRepository } from '../../../../../shared/index.ts'
+import { byText } from '../kit/byText.ts'
 import { repositoryName } from '../kit/repository.ts'
 
 type Labeled = { labels?: readonly string[] | undefined; project: string; archivedAt?: string | null }
@@ -18,7 +19,7 @@ export function labelUses(labels: readonly Label[], records: LabeledRecords, pro
   return labels.map(label => {
     const counts = WORDS.map(([kind, one, many]) => ({ n: records[kind].filter(record => record.project === project && !record.archivedAt && record.labels?.includes(label.id)).length, one, many })).filter(({ n }) => n > 0)
     return { label, total: counts.reduce((sum, { n }) => sum + n, 0), words: counts.map(({ n, one, many }) => counted(n, one, many)).join(', ') || 'Unused here' }
-  }).toSorted((a, b) => b.total - a.total || a.label.name.localeCompare(b.label.name))
+  }).toSorted((a, b) => b.total - a.total || byText(a.label.name, b.label.name))
 }
 
 type Place = { id: string; name: string }
@@ -49,5 +50,5 @@ export function repositoryLines(computers: readonly Holder[], orders: readonly {
       missing: reported && !held.length,
       problems: held.flatMap(({ name, repo }) => repo.problem ? [{ computer: name, text: repo.problem }] : []),
     }
-  }).toSorted((a, b) => b.orders - a.orders || a.name.localeCompare(b.name))
+  }).toSorted((a, b) => b.orders - a.orders || byText(a.name, b.name))
 }

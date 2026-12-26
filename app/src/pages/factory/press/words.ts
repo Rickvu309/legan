@@ -1,5 +1,4 @@
 import type { LineReason, WorkOrder } from '../../../../../shared/index.ts'
-import { ApiError } from '../../../lib/remote/index.ts'
 import { stageIs } from '../kit/stages.ts'
 import { missingOf } from '../work-orders/missing.ts'
 import type { OrderRow } from '../work-orders/row.ts'
@@ -31,13 +30,12 @@ export function lineWords(why: LineReason, orders: Known): string {
   }
 }
 
-export const AFTER_MERGE = 'After a merge on GitHub, choose Check GitHub on the merged work order.'
-
-export const startWords = (start: number, waits: readonly LineReason[]): string => [
-  ...(start ? [`${start} ${start === 1 ? 'starts' : 'start'} now.`] : []),
-  `${waits.length} ${waits.length === 1 ? 'waits' : 'wait'} in line.`,
-  ...(waits.some(why => why.kind === 'merge') ? [AFTER_MERGE] : []),
-].join(' ')
+export function startWords(start: number, waits: readonly LineReason[]): string {
+  const one = waits.length === 1
+  const now = start ? `${start} ${start === 1 ? 'starts' : 'start'} now. ` : ''
+  const later = waits.some(why => why.kind === 'not_merged') ? '' : ` and ${one ? 'starts' : 'start'} without another press`
+  return `${now}${waits.length} ${one ? 'waits' : 'wait'} in line${later}.`
+}
 
 export const sentence = (words: string): string => /[.!?…]$/.test(words) ? words : `${words}.`
 
@@ -98,7 +96,3 @@ export function stoppedWords({ stopped, removed }: { stopped: readonly string[];
   if (stopped.length) return `${count(stopped.length, 'build')} stopped`
   return removed.length ? `${removed.length} out of the line` : 'Nothing was running'
 }
-
-const refused = (error: unknown): error is ApiError => error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.message !== error.code
-
-export const notLeftWords = (error: unknown): string => refused(error) ? error.message : 'No answer from Legan. Look at the list before you try again.'

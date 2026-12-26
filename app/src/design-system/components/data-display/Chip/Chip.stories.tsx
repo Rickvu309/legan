@@ -17,7 +17,7 @@ function FilterChip(args: ChipProps) {
 }
 
 const meta = {
-  title: 'Atoms/Data display/Chip',
+  title: 'Molecules/Data display/Chip',
   id: 'components-data-display-chip',
   component: Chip,
   render: args => <FilterChip {...args} />,

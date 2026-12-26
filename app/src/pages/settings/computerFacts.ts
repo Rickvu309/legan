@@ -32,7 +32,7 @@ export function computerMark(computer: Computer, list: readonly Account[]): Mark
   if (computer.status !== 'online') return { tone: 'neutral', label: 'Offline' }
   if (computer.pausedAt) return { tone: 'neutral', label: 'Paused' }
   if (!readyIds(computer).length && !list.some(({ own }) => own?.readyOn.includes(computer.id))) {
-    const holdsReady = AGENT_IDS.every(id => NO_FAULT.has(problemOf(computer, id)!)) && list.some(({ own }) => own?.heldBy === computer.id && own.readyOn.length)
+    const holdsReady = AGENT_IDS.every(id => NO_FAULT.has(problemOf(computer, id)!)) && list.some(({ own, hub, stops }) => own?.heldBy === computer.id && (own.readyOn.length || (hub?.guest && !stops)))
     return holdsReady ? { tone: 'neutral', label: 'Online' } : { tone: 'pending', label: 'Not ready' }
   }
   return { tone: isWindows(computer) ? 'neutral' : 'review', label: 'Online' }
