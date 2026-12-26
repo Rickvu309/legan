@@ -174,10 +174,12 @@ export function createGrants({ platform, requireMachine, mayBuild }: PartContext
       const present = body.signedIn.find(s => s.agent === account.agent)
       const words = (reason: WorkFailure) => accountRefusal({ ...account, refusal: reason }, holder, 'redeem')
       const unsure = (reason: WorkFailure, before: WorkFailure) => words(isBehind(caller.version, SAYS_UNSURE_FROM) ? before : reason)
-      const problem = account.method === UNREAD ? null
-        : !present ? body.unasked?.includes(account.agent) ? unsure('account_unasked', 'account_signed_out') : words('account_signed_out')
-        : present.method === account.method && account.fingerprint && !present.fingerprint ? unsure('account_unnamed', 'account_changed')
-        : present.method !== account.method || present.fingerprint !== account.fingerprint ? words('account_changed')
+      const unread = account.method === UNREAD
+      const saysUnasked = !isBehind(holder.version, SAYS_UNSURE_FROM)
+      const problem = !present && body.unasked?.includes(account.agent) ? unread ? null : unsure('account_unasked', 'account_signed_out')
+        : !present ? unread && !saysUnasked ? null : words('account_signed_out')
+        : !unread && present.method === account.method && account.fingerprint && !present.fingerprint ? unsure('account_unnamed', 'account_changed')
+        : !unread && (present.method !== account.method || present.fingerprint !== account.fingerprint) ? words('account_changed')
         : present.expiresAt && !(Date.parse(present.expiresAt) > clock.now().getTime()) ? words('account_expired')
         : null
       if (problem) return problem
