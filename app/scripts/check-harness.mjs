@@ -280,6 +280,27 @@ rule('css/shadow-token', 'error', 'A soft shadow is a --shadow-* token, and the 
   }
 })
 
+const CLAMPS = /^(?:-webkit-)?line-clamp$/
+const HIDES = /^hidden\b/
+rule('css/shorten-keeps-accents', 'error', 'overflow: hidden cuts the top accent off a capital such as Ế. Text that ends in an ellipsis is cut at its sides only, with overflow: var(--shorten) and a min-width in the same rule; code that measures the text keeps overflow: hidden with padding-block.', report => {
+  for (const f of all.filter(f => f.endsWith('.css'))) for (const r of cssRules(read(f))) {
+    const style = new Map(declarations(r.body).map(d => [d.prop, d.value]))
+    const at = r.selector.replace(/\s+/g, ' '), overflow = style.get('overflow') ?? style.get('overflow-x') ?? ''
+    if (overflow.startsWith('var(--shorten)')) {
+      if (!style.has('min-width')) report(f, r.line, `${at} shortens with var(--shorten) and sets no min-width; a flex or grid item then keeps its full width, so add min-width: 0`)
+    } else if (/^ellipsis\b/.test(style.get('text-overflow') ?? '') && HIDES.test(overflow) && !style.has('padding-block') && ![...style.keys()].some(prop => CLAMPS.test(prop))) {
+      report(f, r.line, `${at} shortens text with overflow: ${overflow}; use overflow: var(--shorten) with a min-width`)
+    }
+  }
+  for (const f of all.filter(f => /\.[jt]sx$/.test(f) && !/\.stories\.[jt]sx$/.test(f))) {
+    const code = stripJsComments(read(f))
+    for (const m of code.matchAll(/\{[^{}]*\btextOverflow:\s*['"]ellipsis['"][^{}]*\}/g)) {
+      const hidden = m[0].match(/\boverflow(?:X)?:\s*['"](hidden\b[^'"]*)/)
+      if (hidden && !/\bpaddingBlock:/.test(m[0])) report(f, lineAt(code, m.index), `an inline style shortens text with overflow: ${hidden[1]}; use overflow: 'var(--shorten)' with a minWidth`)
+    }
+  }
+})
+
 rule('css/no-raw-hover-color', 'error', 'Hover and press colors come from tokens (--hover-row, --hover-control, --hover-raised, --press) so they read darker than any surface; an opaque control on a tinted row uses color-mix with a surface token.', report => {
   for (const f of [...dsCss, ...productCss]) for (const r of cssRules(read(f))) {
     if (!/:hover|:active/.test(r.selector) || r.at.some(a => a.startsWith('@keyframes'))) continue
