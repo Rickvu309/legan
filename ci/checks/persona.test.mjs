@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { OLD_PERSONA, check, digest, linesNaming } from './persona.mjs'
 import { repo } from './fixtures/repo.mjs'
 
@@ -11,6 +13,29 @@ const r = repo({
   'app/public/logo.png': Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0, 0x61, 0x64, 0x61, 0x20, 0x6c, 0x6f, 0x76, 0x65, 0x6c, 0x61, 0x63, 0x65]),
 })
 after(r.cleanup)
+
+test('only identical clean bytes can skip a local scan under the same rule', t => {
+  const files = repo({ 'people.txt': 'Ada Livesafe' })
+  t.after(files.cleanup)
+  const run = (persona = banned) => check({ ...files, persona, reuse: true })
+  assert.deepEqual(run(), [])
+  const cache = join(files.root, '.git/legan-persona.json')
+  const saved = readFileSync(cache, 'utf8')
+  assert.deepEqual(JSON.parse(saved).clean, [digest('Ada Livesafe')])
+  assert.ok(!saved.includes('Livesafe'))
+  assert.deepEqual(run(), [])
+  files.write('people.txt', 'Ada Lovelace')
+  files.write('new.txt', 'Zoë')
+  const problems = ['new.txt:1 names the old seed persona.', 'people.txt:1 names the old seed persona.']
+  assert.deepEqual(run(), problems)
+  assert.deepEqual(run(), problems)
+  assert.deepEqual(run({ ...banned, longest: 2 }), [])
+  assert.deepEqual(run(), problems)
+  assert.deepEqual(run({ ...banned, digests: new Set() }), [])
+  assert.deepEqual(run(), problems)
+  files.write('.git/legan-persona.json', '{')
+  assert.deepEqual(run(), problems)
+})
 
 test('keeps only SHA-256 digests, so the check never spells the old persona out', () => {
   assert.ok(OLD_PERSONA.digests.size > 0)
