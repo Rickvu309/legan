@@ -140,15 +140,18 @@ export function targetFor(ask: TargetAsk, computers: readonly Computer[], accoun
   }
 }
 
-type Joined = { name: string } | null
+type Joined = { name: string; guest?: true } | null
+
+const hubNamed = ({ name, guest }: { name: string; guest?: true | undefined }) => (guest ? `${name === 'another person' ? 'Another person' : name}’s hub` : `The hub on ${name}`)
 
 function hubBlock(computer: Computer, place: SourcePlace | null, joined: Joined = null): WorkBlock | null {
-  if (!place?.hub && joined) return onAccount('hub_no_account', `The hub on ${joined.name} has no account that this program can use. Add one there, or turn one on, then try again.`)
+  if (!place?.hub && joined) return onAccount('hub_no_account', `${hubNamed(joined)} has no account that this program can use. ${joined.guest ? 'Ask its owner to add one or turn one on' : 'Add one there, or turn one on'}, then try again.`)
   if (!place?.hub) return onAccount('hub_left', `${computer.name} doesn’t use this hub now. Connect it to the hub in Settings, Computers, or choose another account.`)
   const program = agentBlock(place.agent, needingNoSignIn(computer))
   if (program) return program
   if (place.state === 'runner_outdated') return onComputer('runner_outdated', `Legan on ${computer.name} is too old to use a hub. It updates itself when it is idle.`)
-  return place.state === 'hub_off' ? onAccount('hub_off', `The hub on ${place.hub} doesn’t answer. Check that its computer is awake and the hub is on, then try again.`) : null
+  if (place.state === 'hub_limit') return onAccount('hub_limit', `Your limit on ${place.hub}’s hub is reached. Wait until it starts again, or ask its owner for a higher one.`)
+  return place.state === 'hub_off' ? onAccount('hub_off', `${hubNamed({ name: place.hub, guest: place.guest })} doesn’t answer. ${place.guest ? 'Ask its owner to check' : 'Check'} that its computer is awake and the hub is on, then try again.`) : null
 }
 
 function hubAvailability(computer: Computer | null, repository: string | null, place: SourcePlace | null, joined: Joined = null): WorkAvailability {

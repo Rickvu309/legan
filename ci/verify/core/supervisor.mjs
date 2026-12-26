@@ -69,7 +69,7 @@ async function buildSite() {
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
 
-function eml({ from, to, subject, text, attachment, inReplyTo = null }) {
+function eml({ from, to, subject, text, attachment, inReplyTo = null, automatic = false }) {
   const domain = from.split('@')[1]
   const boundary = `vl-${randomBytes(6).toString('hex')}`
   const head = [
@@ -83,6 +83,7 @@ function eml({ from, to, subject, text, attachment, inReplyTo = null }) {
     `Date: ${new Date().toUTCString().replace('GMT', '+0000')}`,
     `Message-ID: <vl.${randomBytes(6).toString('hex')}@${domain}>`,
     ...(inReplyTo ? [`In-Reply-To: ${inReplyTo}`, `References: ${inReplyTo}`] : []),
+    ...(automatic ? ['Auto-Submitted: auto-replied'] : []),
     'MIME-Version: 1.0',
   ]
   const wrap = bytes => Buffer.from(bytes).toString('base64').replace(/.{76}/g, '$&\r\n')
@@ -378,8 +379,8 @@ async function main() {
       const res = await postEmail(server.url, eml({ from, to, subject, text, inReplyTo: sent.body.headers?.['Message-ID'] ?? null }), { from, to })
       return { status: res.status, subject, body: await res.json().catch(() => null) }
     },
-    'POST /email': async ({ from, to = 'task@in.legan.app', subject, text, attachment }) => {
-      const res = await postEmail(server.url, eml({ from, to, subject, text, attachment }), { from, to })
+    'POST /email': async ({ from, to = 'task@in.legan.app', subject, text, attachment, automatic }) => {
+      const res = await postEmail(server.url, eml({ from, to, subject, text, attachment, automatic }), { from, to })
       return { status: res.status, body: await res.json().catch(() => null) }
     },
   }

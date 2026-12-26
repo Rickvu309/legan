@@ -1,0 +1,30 @@
+sign-in
+{live} address office
+note walk step 9: a Word file and a PDF on an issue are read, and each preview shows the text
+go /issues
+drawn
+click button New issue
+find dialog New issue
+fill textbox Issue title = Targets and opening offer
+upload ci/verify/fixtures/acceptance/q1-targets.docx, ci/verify/fixtures/walk/opening-offer.pdf to Attach files
+click button Create issue
+find-no dialog New issue
+server new issues has once Targets and opening offer
+click button Targets and opening offer
+url /issue/
+drawn
+find button ~q1-targets.docx
+find button ~opening-offer.pdf
+click button ~q1-targets.docx
+find dialog q1-targets.docx
+see Revenue target for the quarter: 420 million VND.
+shot word-file-read of dialog q1-targets.docx
+click button Done
+click button ~opening-offer.pdf
+find dialog opening-offer.pdf
+see The opening offer ends on 31 March.
+shot pdf-read of dialog opening-offer.pdf
+click button Done
+see-no read the text
+see-no read this file
+shot files-on-the-issue

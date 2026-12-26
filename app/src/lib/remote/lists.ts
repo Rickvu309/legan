@@ -5,7 +5,9 @@ import { isData } from './stored.ts'
 
 export type Entry = Data & { id: string }
 
-export type ListChange = { added: Entry[]; gone: string[]; changed: { id: string; from: Entry; to: Entry }[] }
+export type EntryEdit = { id: string; from: Entry; to: Entry }
+
+export type ListChange = { added: Entry[]; gone: string[]; changed: EntryEdit[] }
 
 const isEntry = (item: unknown): item is Entry => isData(item) && typeof item['id'] === 'string'
 
@@ -60,6 +62,45 @@ function commented(now: unknown, from: unknown, to: unknown): unknown {
   return changedList(here!, listChange(before!, after!)).toReversed()
 }
 
+const NEWEST_FIRST = ['comments', 'activity']
+const LISTS = ['labels', 'files', 'links', 'resources', 'milestones', 'projects', 'fields', 'value']
+
+const WORDS = ['name', 'label', 'placeholder', 'text']
+
+function nameOf(field: string, item: unknown): string {
+  if (!isData(item)) return JSON.stringify(item)
+  const id = item['id'] ?? item['fileId']
+  return JSON.stringify(id === undefined ? Object.entries(item).toSorted(([x], [y]) => x.localeCompare(y)) : field === 'value' ? [item['kind'], id] : [id])
+}
+
+function named(field: string, list: unknown): Map<string, unknown> {
+  const out = new Map<string, unknown>()
+  for (const item of Array.isArray(list) ? (list as unknown[]) : []) {
+    const name = nameOf(field, item)
+    let n = 0
+    while (out.has(`${name} ${n}`)) n++
+    out.set(`${name} ${n}`, item)
+  }
+  return out
+}
+
+function listAfter(field: string, now: unknown, from: unknown, to: unknown): unknown {
+  if (!Array.isArray(to) || same(now ?? [], from ?? [])) return to
+  const [there, was, is] = [named(field, now), named(field, from), named(field, to)]
+  const reworded = (list: Map<string, unknown>, name: string): boolean => {
+    const [item, start] = [list.get(name), was.get(name)]
+    return isData(item) && isData(start) && WORDS.some(word => !same(item[word], start[word]))
+  }
+  const kept = [...there.keys()].filter(name => is.has(name) || !was.has(name) || reworded(there, name))
+  const added = [...is.keys()].filter(name => !there.has(name) && (!was.has(name) || reworded(is, name)))
+  const lead = [...is.keys()].findIndex(name => was.has(name))
+  const first = new Set([...is.keys()].slice(0, Math.max(lead, 0)))
+  return [...added.filter(name => first.has(name)), ...kept, ...added.filter(name => !first.has(name))].map(name => {
+    const [item, start, end] = [there.get(name), was.get(name), is.get(name)]
+    return isData(item) && isData(start) && isData(end) ? changedEntry(item as Entry, start as Entry, end as Entry) : item ?? end
+  })
+}
+
 function changedEntry(now: Entry, from: Entry, to: Entry): Entry {
   const next = { ...now }
   for (const field of new Set([...Object.keys(from), ...Object.keys(to)])) {
@@ -68,7 +109,8 @@ function changedEntry(now: Entry, from: Entry, to: Entry): Entry {
     if (field === 'replies') next[field] = changedList(repliesOf(now), listChange(repliesOf(from), repliesOf(to)))
     else if (field === 'reactions') next[field] = reacted(now[field], from[field], to[field])
     else if (field === 'visibility') next[field] = visibilityAfter(now[field], from[field], to[field])
-    else if (field === 'comments') next[field] = commented(now[field], from[field], to[field])
+    else if (LISTS.includes(field)) next[field] = listAfter(field, now[field], from[field], to[field])
+    else if (NEWEST_FIRST.includes(field)) next[field] = commented(now[field], from[field], to[field])
     else if (to[field] === undefined) delete next[field]
     else next[field] = to[field]
   }
@@ -80,7 +122,7 @@ export function fieldsAfter(data: Data, id: string, did: ListChange, fields: rea
   return Object.fromEntries(fields.map(field => [field, next![field]]))
 }
 
-function afterDelete({ from, to }: ListChange['changed'][number]): Entry[] {
+function afterDelete({ from, to }: EntryEdit): Entry[] {
   return listChange(repliesOf(from), repliesOf(to)).added.map(reply => ({ ...reply, kind: 'comment', replies: [] }))
 }
 
@@ -116,4 +158,38 @@ export function unsaid(said: readonly Said[], later: readonly ListChange[]): Sai
     const newer = later.flatMap(({ changed }) => changed).filter(one => one.id === entry.id).at(-1)?.to
     return newer && what === 'edit' && !same(newer['text'], entry['text']) ? [] : [{ what, entry: newer ?? entry }]
   })
+}
+
+function ownReactions(from: unknown, to: unknown): [Data, Data] {
+  const [before, after]: [Data, Data] = [{}, {}]
+  for (const emoji of new Set([from, to].filter(isData).flatMap(Object.keys))) {
+    const [was, is] = [peopleOf(from, emoji), peopleOf(to, emoji)]
+    const [off, on] = [was.filter(who => !is.includes(who)), is.filter(who => !was.includes(who))]
+    if (off.length || on.length) [before[emoji], after[emoji]] = [off, on]
+  }
+  return [before, after]
+}
+
+export function ownEdit({ id, from, to }: EntryEdit, short: (value: unknown) => unknown): EntryEdit | null {
+  const known = { id, kind: to['kind'], who: to['who'] }
+  const [before, after]: [Entry, Entry] = [{ ...known }, { ...known }]
+  if (!same(from['text'], to['text'])) {
+    before['text'] = short(from['text'])
+    Object.assign(after, { text: to['text'], ...(to['edited'] !== undefined && { edited: to['edited'] }) })
+  }
+  const { added, gone } = listChange(repliesOf(from), repliesOf(to))
+  if (added.length || gone.length) [before['replies'], after['replies']] = [gone.map(reply => ({ id: reply })), added]
+  const [off, on] = ownReactions(from['reactions'], to['reactions'])
+  if (Object.keys(on).length) [before['reactions'], after['reactions']] = [off, on]
+  return Object.keys(after).length > Object.keys(known).length ? { id, from: before, to: after } : null
+}
+
+export function linesOf({ id, to }: EntryEdit): Entry[] {
+  const words = [...(to['text'] === undefined ? [] : [{ id, kind: to['kind'], who: to['who'], text: to['text'] }]), ...repliesOf(to)]
+  return words.length ? words : [{ id, kind: 'reaction' }]
+}
+
+export function withoutText({ id, from, to }: EntryEdit): EntryEdit | null {
+  const [{ text: _was, ...before }, { text: _is, edited: _edited, ...after }] = [from, to]
+  return after['replies'] || after['reactions'] ? { id, from: before as Entry, to: after as Entry } : null
 }
