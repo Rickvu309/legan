@@ -82,13 +82,13 @@ export function createCompares(factory: Factory): Lane {
     if (!row) return
     const run = await runs.get(accountId, runId, { tx })
     if (run && LIVE.has(run.state)) return
-    if (run?.state === 'failed' && !NOT_ITS_FAULT.has(run.reason ?? '')) return missed(tx, row, 'failed')
     if (run?.state !== 'done' || !run.compared) {
+      if (!NOT_ITS_FAULT.has(run?.reason ?? '')) return missed(tx, row, 'failed')
       await keep(tx, row, { run: null, due_at: row.due_at ?? later(AGAIN_MS) })
       return
     }
     const answers = new Map(run.compared.map(one => [one.order, one]))
-    if (run.compared.every(({ fits }) => fits.answer === 'unknown' && fits.why === 'not_fetched')) return missed(tx, row, 'not_fetched')
+    if (run.compared.some(({ fits }) => fits.answer === 'unknown' && fits.why === 'not_fetched')) return missed(tx, row, 'not_fetched')
     for (const one of await resultsOn(tx, row)) {
       const answer = answers.get(one.order)
       if (answer?.attempt !== one.n || answer.commit !== one.head) continue

@@ -173,6 +173,39 @@ test('while main can’t be read the old answer stays and says so, and the compa
   assert.deepEqual([after?.main?.answer, after?.old], ['yes', undefined])
 })
 
+test('while main can’t be read every open result keeps its earlier answer and is tried again, also beside one whose commit is gone', async () => {
+  const s = await bench(3)
+  const [first = '', second = '', third = ''] = s.results
+  await s.merge()
+  await s.answer((await s.round())!, { answer: 'no', branch: 'main', commit: MAIN, files: ['src/a.ts'] })
+  const earlier = (await s.fitsOf(second))?.main
+  assert.equal(earlier?.answer, 'no')
+  await s.mergeAlso(third)
+  const out = await s.round()
+  assert.ok(out)
+  const said = out.work.results.map(({ key, attempt, commit, order }) => ({ key, attempt, commit, fits: unknown(order === first ? 'gone' : 'not_fetched') }))
+  assert.equal(await s.desk.report(out.spec, [{ seq: 1, type: 'done', text: '', compared: { results: said } }]), 200)
+  for (const id of [first, second]) {
+    const fits = await s.fitsOf(id)
+    assert.deepEqual([fits?.main, fits?.old?.merged, fits?.old?.why], [earlier, third, 'not_fetched'])
+  }
+  assert.equal(await s.minutesLeft(), 5)
+})
+
+test('a comparison that is stopped each time is asked for again a limited number of times', async () => {
+  const s = await bench()
+  await s.merge()
+  let out = await s.round()
+  for (let i = 0; i < 9; i++) {
+    assert.ok(out, String(i))
+    await s.settle(s.runs.stop(s.person.accountId, out.spec.id))
+    await s.desk.report(out.spec, [{ seq: 1, type: 'stopped' }])
+    const left = await s.minutesLeft()
+    if (left !== null) out = await s.later(left)
+  }
+  assert.deepEqual([s.runsMade(), await s.minutesLeft(), await s.later(24 * 60), (await s.fitsOf())?.old?.why], [9, null, null, 'failed'])
+})
+
 test('a commit that is gone from the computer is said, and not asked for again', async () => {
   const s = await bench()
   await s.merge()
