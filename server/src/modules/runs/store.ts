@@ -13,6 +13,7 @@ import { lineUp, type InLine, type Job } from './line.ts'
 import { LIVE, UPDATE_COMMANDS, foldMore, inLeganWords, shownFold, startFold, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
 import { MESSAGE_CHARS, PROMPT_BREAK, QUESTION_PREFIX, buildPrompt, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
+import { quoteSpans } from './outsideText.ts'
 import { CHAT_NOTE, NOT_HELD, cleanRuns, heldReach, isOutsideFile, leftOutNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
 import { heardFiles, heardRead, readElsewhere, readRules, reads, repositoryOf } from './read.ts'
 import { shortReason } from './reason.ts'
@@ -98,6 +99,8 @@ export type EventPage = { events: RunEvent[]; lastSeq: number; more: boolean; li
 
 export type Program = { agent: Agent; model: string | null }
 
+export type QuoteSource = { run: string | null; document: string | null }
+
 export type StartInput = {
   sessionId: string
   requestId?: string | null
@@ -108,6 +111,7 @@ export type StartInput = {
   title?: string | null
   message?: string | null
   quoted?: Array<[from: number, to: number]>
+  quote?: QuoteSource | null
   kind?: WorkKind
   pick?: SourcePick | null
   agent?: Agent
@@ -795,7 +799,7 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
     }
     case 'done': {
       Object.assign(row, { result_text: str(event['text'], 200_000) ?? '', result_files: listed(event['files']), unchecked: event['unchecked'] === true, cost_usd: num(event['costUsd']), duration_ms: num(event['durationMs']) })
-      const result = row.work && workResult(row.work, event, id => files.has(id))
+      const result = row.work && workResult(row.work, event, id => files.has(id), now)
       if (result && !('tested' in result)) Object.assign(row, 'evidence' in result ? { evidence: result.evidence, said: row.work && saidBy(row.work, event) } : 'checked' in result ? { checked: result.checked } : { pull_request: result.pullRequest })
       return end('done')
     }
@@ -829,9 +833,9 @@ function withChoices(event: IncomingEvent): IncomingEvent {
   return { ...event, text, ...(listed.length > 1 && { choices: listed }) }
 }
 
-function readable(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>): IncomingEvent {
+function readable(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, now: Date): IncomingEvent {
   const isUploaded = (id: string) => files.has(id)
-  const unreadable = (row.work && event.type === 'done' && !workResult(row.work, event, isUploaded))
+  const unreadable = (row.work && event.type === 'done' && !workResult(row.work, event, isUploaded, now))
     || (event.type === 'testPlan' && !(row.work && plannedBy(row.work, row.tests, event)))
     || (event.type === 'testResult' && !ranBy(row.tests, event, isUploaded))
   const cost = num(event['costUsd']) !== null && { costUsd: event['costUsd'] }
@@ -987,6 +991,7 @@ export type QueueInput = {
   title: string | null
   message: string
   quoted: Array<[from: number, to: number]> | null
+  quote?: QuoteSource | null
   answer?: [from: number, to: number] | null
   ask: boolean
   kind: WorkKind
@@ -1047,6 +1052,7 @@ export type Store = {
   turnWaits(accountId: AccountId): Promise<TurnWait | null>
   queueTurn(accountId: AccountId, turn: string): Promise<TurnWait | null>
   stopTurn(accountId: AccountId, turn: string): Promise<void>
+  workingTurns(accountId?: AccountId): Promise<Array<{ accountId: AccountId; turn: string }>>
   turnRun(accountId: AccountId, turn: string): Promise<RunId | null>
   onPoll(poll: PollRequest): Promise<RunnerCommand[]>
   report(machine: Machine, runId: RunId, leaseToken: string, events: IncomingEvent[]): Promise<{ stop?: true }>
@@ -1084,11 +1090,10 @@ async function saidBefore(tx: Tx, accountId: AccountId, input: QueueInput, witho
     if (!a.body?.trim() || a.signal) return []
     if (a.type === 'prompt') return [{ from: 'person', text: a.body, ...(a.quoted && { quoted: a.quoted }) }]
     if (a.runId && without.includes(a.runId)) return []
-    if (a.type === 'response' && a.runId && questions.has(a.runId)) {
-      const text = lastPart(a.body, MESSAGE_CHARS)
-      return [{ from: 'legan', text, ...(clean && !clean.has(a.runId) && { quoted: [[0, text.length]] }) }]
-    }
-    return a.type === 'response' || a.type === 'elicitation' ? [{ from: 'legan', text: a.body }] : []
+    const asks = a.type === 'elicitation'
+    if (!asks && a.type !== 'response') return []
+    const text = !asks && a.runId && questions.has(a.runId) ? lastPart(a.body, MESSAGE_CHARS) : a.body
+    return [{ from: 'legan', text, asks, ...(clean && !(a.runId && clean.has(a.runId)) && { quoted: [[0, text.length]] }) }]
   })
   const { quoted, answer } = input.quoted ? { quoted: input.quoted, answer: input.answer ?? undefined } : (activities[asked] ?? {})
   return { earlier, ...(quoted && { quoted }), ...(answer && { answer }) }
@@ -1726,7 +1731,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const folder = folderWithout(input.sessionId, without)
     const asked = [...input.inputs.map(f => fresh.find(a => a.path === f.path) ?? f), ...fresh.filter(f => !input.inputs.some(i => i.path === f.path))]
     const given = new Set(asked.map(f => f.path))
-    const { marked, reach } = await judge(accountId, gathered, asked, !!input.quoted?.length)
+    const { run: wrote, document: page } = input.quote ?? {}
+    const quotes = input.quote ? quoteSpans(input.message, !!(wrote || page)) : []
+    const quotedPage = quotes.length > 0 && page ? (await records.get(accountId, 'documents', page))?.data ?? null : null
+    const pageOutside = quotedPage !== null && records.isOutside(quotedPage)
+    const { marked, reach } = await judge(accountId, gathered, asked, !!input.quoted?.length || pageOutside)
     const held = heldReach(reach)
     const leftOut = held.projectFiles === 'all' ? [] : context.projectFiles.filter(f => marked.projectFiles.has(f.fileId))
     const leftNotes = held.projectFiles === 'all' ? [] : [...context.outsideNotes]
@@ -1780,7 +1789,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         )
       ).rows[0]?.agent_session_id ?? null
       await tx.query(`update runs_runs set lease_hash = null, fresh_prompt = null where account_id = $1 and session_id = $2 and state = 'lost'`, [accountId, input.sessionId])
-      const said = await saidBefore(tx, accountId, input, without, outsideRules.on ? cleanRuns(earlier) : null)
+      const clean = cleanRuns(earlier)
+      const single = quotes.length === 1 && quotes[0]![0] === 0
+      const plain = single && !pageOutside && (wrote ? clean.has(wrote) : quotedPage !== null)
+      const asking = quotes.length > 0 && !plain ? { ...input, quoted: quotes } : input
+      const said = await saidBefore(tx, accountId, asking, without, outsideRules.on ? clean : null)
       const promptFor = async (session: string | null) => buildPrompt({
         issue: context.issue,
         document: context.document,
@@ -1793,7 +1806,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         files: (session && !input.retry ? explicit : inputs).map(f => f.path),
         earlierFiles: session ? [] : (await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: null, inputs, without })).map(f => f.path),
         message: input.message,
-        ...(held.mode === 'outside' && { quoted: said.quoted ?? [], answer: said.answer ?? null, outside: outsideIds }),
+        ...(outsideRules.on && { quoted: said.quoted ?? [], answer: said.answer ?? null }),
+        ...(held.mode === 'outside' && { outside: outsideIds }),
         resuming: session !== null,
         retry: input.retry,
         instructions,
@@ -1823,7 +1837,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         if (!first) throw new Error('A run with this request id vanished.')
         return view(first)
       }
-      await ensureSession(tx, inserted, input, context.document !== null)
+      await ensureSession(tx, inserted, asking, context.document !== null)
       await show(tx, inserted, true)
       if (reach.mode === 'outside' && input.issueId && issue && !records.isOutside(issue)) await records.markOutside(accountId, ORIGIN, { mutationId: `runs:${id}:outside`, id: input.issueId }, { tx })
       await notice(tx, inserted, 'inbox-start')
@@ -2045,6 +2059,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const row = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and request_id = $2 and turn is not null for update`, [accountId, turn])
       if (row && LIVE.includes(row.state)) await stopRow(tx, row)
     })
+  }
+
+  async function workingTurns(accountId?: AccountId): Promise<Array<{ accountId: AccountId; turn: string }>> {
+    const { rows } = await db.query<{ accountId: AccountId; turn: string }>(`select account_id as "accountId", turn from runs_runs where turn is not null and state in ('queued', 'running') and ($1::text is null or account_id = $1)`, [accountId ?? null])
+    return rows
   }
 
   async function turnRun(accountId: AccountId, turn: string): Promise<RunId | null> {
@@ -2421,7 +2440,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       for (const given of heard) {
         if (closed) break
         if (ended) throw new HttpError(422, 'events_after_end', 'A batch may not carry events after the run ended.')
-        const event = readable(row, given, files)
+        const event = readable(row, given, files, now)
         fresh.push(event)
         const outcome = apply(row, event, files, now, aside)
         ended = outcome.ended
@@ -2497,7 +2516,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       await remember(first)
       return { fileId: first, sha256: hint }
     }
-    const ref = await stored.put(row.account_id, { name: path.split('/').at(-1) ?? path, body, source: 'run', outside: row.mode !== 'work' })
+    const ref = await stored.put(row.account_id, { name: path.split('/').at(-1) ?? path, body, source: 'run', outside: row.mode !== 'work', idempotencyKey: content => `runs:artifact:${runId}:${sha256(path)}:${content}` })
     await db.query('insert into runs_artifacts (run_id, path, sha256, file_id, created_at) select id, $2, $3, $4, $5 from runs_runs where id = $1 for key share on conflict do nothing', [runId, path, ref.sha256, ref.id, clock.now()])
     const fileId = await saved(ref.sha256)
     if (!fileId) {
@@ -2903,6 +2922,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     turnWaits: async accountId => (await placeTurn(accountId)).waits,
     queueTurn,
     stopTurn,
+    workingTurns,
     turnRun,
     onPoll,
     report,

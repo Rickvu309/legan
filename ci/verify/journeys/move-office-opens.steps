@@ -129,7 +129,7 @@ note Logging out at office. ends every sign-in and leaves nothing of this accoun
 click button ~Workspace menu
 click menuitem ~Log out
 find alertdialog 2 drafts aren’t sent yet
-see A comment on REQ-1 in the Factory
+see An unfinished comment on REQ-1 in the Factory
 click button Log out and lose them
 url {site}/login
 signed-out office

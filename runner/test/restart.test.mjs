@@ -1,17 +1,22 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { homedir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import test, { describe } from 'node:test'
 import { buildInstall } from '../install/build.mjs'
+import { legan } from '../home.mjs'
+import { quotedByBash } from '../launcher.mjs'
 import { errorLine, redact } from '../redact.mjs'
 import { restarts, within } from '../restart.mjs'
-import { createUpdater } from '../update.mjs'
+import { createUpdater, goBack } from '../update.mjs'
 import { calls } from './fake-agents.mjs'
 import { alive, eventually, NO_TAILSCALE, pidIn, setup, WIDE } from './harness.mjs'
+import { startMadeUp } from './installer.mjs'
+import { ciOnly } from './real-processes.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
 const POSIX = { skip: process.platform === 'win32' && 'uses links and signals of Linux and macOS' }
@@ -33,19 +38,42 @@ const repairIt = ctx => rmSync(ctx.home.repos)
 const failures = ctx => join(ctx.home.home, 'runner', 'failures')
 const failedBefore = (ctx, count) => { mkdirSync(join(ctx.home.home, 'runner'), { recursive: true }); writeFileSync(failures(ctx), String(count)) }
 
-async function installedWith(t, ctx, version) {
+const FAILS = text => text.replace('async run() {', "async run() {\n      throw new Error('made up for this test')")
+
+function made(dist, version, change) {
+  const { manifest } = buildInstall(dist, { version })
+  if (!change) return
+  const file = join(dist, 'runner', version, 'runner.mjs')
+  const text = change(readFileSync(file, 'utf8'))
+  assert.notEqual(text, readFileSync(file, 'utf8'))
+  writeFileSync(file, text)
+  const files = manifest.files.map(one => one.path === 'runner.mjs' ? { ...one, sha256: createHash('sha256').update(text).digest('hex') } : one)
+  writeFileSync(join(dist, 'runner', 'manifest.json'), JSON.stringify({ ...manifest, files }))
+}
+
+async function installedWith(t, ctx, version, { asked = [], change } = {}) {
   const root = join(ctx.home.home, 'runner')
   mkdirSync(join(root, '0.0.1'), { recursive: true })
   symlinkSync(join(root, '0.0.1'), join(root, 'current'), 'junction')
   const dist = join(ctx.dir, 'dist')
-  buildInstall(dist, { version })
+  made(dist, version, change)
   const site = createServer((req, res) => {
+    asked.push(req.url)
     try { res.end(readFileSync(join(dist, new URL(req.url, 'http://x').pathname))) } catch { res.writeHead(404).end() }
   })
   await new Promise(ok => site.listen(0, '127.0.0.1', ok))
   t.after(() => new Promise(ok => { site.close(ok); site.closeAllConnections() }))
   writeFileSync(join(ctx.home.home, 'downloads'), `http://127.0.0.1:${site.address().port}`)
   return () => realpathSync(join(root, 'current')).split(/[\\/]/).at(-1)
+}
+
+function startsOn(t, ctx, version) {
+  const root = join(ctx.home.home, 'runner')
+  made(join(ctx.dir, 'first'), version)
+  cpSync(join(ctx.dir, 'first/runner', version), join(root, version), { recursive: true })
+  unlinkSync(join(root, 'current'))
+  symlinkSync(join(root, version), join(root, 'current'), 'junction')
+  return () => begin(t, ctx, 'service', {}, join(root, 'current/cli.mjs'))
 }
 
 test('an error nobody caught ends the service with a failed exit and one line that names it, without a token, an address or a personal path', POSIX, async t => {
@@ -208,6 +236,60 @@ describe('ends and starts that take their real time', { concurrency: 4 }, () => 
     assert.match(logOf(ctx), /waits 10 seconds[^]*Couldn't switch to the newer version: .*current/)
   })
 
+  test('a runner that finds another one at work leaves the version and the record of stops alone, and waits a minute each time', POSIX, async t => {
+    const ctx = await setup(t)
+    const asked = []
+    const current = await installedWith(t, ctx, '99.0.0', { asked })
+    ctx.start()
+    await polling(ctx)
+    const record = ' {"count": 5, "to": "0.0.2", "from": "0.0.1", "tries": 2, "skip": "0.0.3"}\n'
+    failedBefore(ctx, record)
+    for (const time of [1, 2, 3, 4]) {
+      const run = begin(t, ctx)
+      await eventually(() => logOf(ctx).split('waits 60 seconds').length > time, 'the wait')
+      if (time === 4) await new Promise(ok => setTimeout(ok, 12_000))
+      assert.deepEqual([current(), asked, readFileSync(failures(ctx), 'utf8')], ['0.0.1', [], record])
+      assert.equal(run.child.exitCode, null)
+      run.child.kill('SIGTERM')
+      assert.equal(await run.exited, 130)
+    }
+    assert.equal(logOf(ctx).match(/ waits /g).length, 4)
+    await polling(ctx)
+  })
+
+  test('a version that keeps stopping gives way to the last one that worked well, not to the one between them, and a newer one is still taken', POSIX, async t => {
+    const ctx = await setup(t)
+    const current = await installedWith(t, ctx, '98.0.0')
+    const service = startsOn(t, ctx, '97.0.0')
+    const next = async () => [await service().exited, current()]
+    const publish = (version, change) => made(join(ctx.dir, 'dist'), version, change)
+    const ends = [await next()]
+    publish('99.0.0', FAILS)
+    for (let i = 0; i < 4; i++) ends.push(await next())
+    publish('99.0.1')
+    ends.push(await next())
+    assert.deepEqual(ends, [[75, '98.0.0'], [75, '99.0.0'], [1, '99.0.0'], [1, '99.0.0'], [75, '97.0.0'], [75, '99.0.1']])
+  })
+
+  test('a version that keeps stopping before it worked well gives way to the one before it, and is not taken again', POSIX, async t => {
+    const ctx = await setup(t)
+    const asked = []
+    const current = await installedWith(t, ctx, '99.0.0', { asked, change: FAILS })
+    const service = startsOn(t, ctx, '98.0.0')
+    const ends = []
+    for (let i = 0; i < 4; i++) ends.push([await service().exited, current()])
+    assert.deepEqual(ends, [[75, '99.0.0'], [1, '99.0.0'], [1, '99.0.0'], [75, '98.0.0']])
+    assert.equal(logOf(ctx).match(/goes back to 98\.0\.0 until a newer version is out/g).length, 1)
+    asked.length = 0
+    const run = service()
+    await polling(ctx)
+    await eventually(() => asked.length, 'the next check', WIDE)
+    await polling(ctx)
+    assert.deepEqual([asked, current()], [['/runner/manifest.json'], '98.0.0'])
+    run.child.kill('SIGTERM')
+    assert.equal(await run.exited, 130)
+  })
+
   test('after an update the old process ends, also when a child of an agent command stays behind', POSIX, async t => {
     const ctx = await setup(t)
     const current = await installedWith(t, ctx, '99.0.0')
@@ -283,6 +365,91 @@ test('the pause grows to five minutes, starts over after the runner worked well,
   rmSync(join(ctx.home.home, 'runner'), { recursive: true })
   writeFileSync(join(ctx.home.home, 'runner'), '')
   assert.deepEqual([seconds(), seconds()], [60, 60])
+})
+
+test('a version that keeps stopping stays when the one before it is no longer there, and says so once', POSIX, async t => {
+  const ctx = await setup(t)
+  const current = await installedWith(t, ctx, '99.0.0', { change: FAILS })
+  const root = join(ctx.home.home, 'runner')
+  cpSync(join(ctx.dir, 'dist/runner/99.0.0'), join(root, '99.0.0'), { recursive: true })
+  unlinkSync(join(root, 'current'))
+  symlinkSync(join(root, '99.0.0'), join(root, 'current'), 'junction')
+  const records = restarts(ctx.home, '99.0.0')
+  for (const tries of [2, 3]) {
+    writeFileSync(failures(ctx), JSON.stringify({ ...JSON.parse(existsSync(failures(ctx)) ? readFileSync(failures(ctx), 'utf8') : '{"to":"99.0.0","from":"98.0.0"}'), count: 0, tries }))
+    assert.equal(await begin(t, ctx, 'service', {}, join(root, 'current/cli.mjs')).exited, 1)
+    assert.equal(current(), '99.0.0')
+  }
+  assert.equal(logOf(ctx).match(/98\.0\.0 is no longer on this computer/g).length, 1)
+  assert.equal(records.failed().back, null)
+})
+
+test('“legan uninstall” removes nothing and names the install command when an earlier version took over again and gives no answer', ciOnly(POSIX), async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-went-back-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const at = (...names) => join(dir, ...names)
+  const [home, tools, temp, calls] = [at('home', '.legan'), at('tools'), at('temp'), at('calls')]
+  for (const folder of [join(home, 'bin'), join(home, 'node/bin'), join(home, 'tasks'), tools, temp]) mkdirSync(folder, { recursive: true })
+  symlinkSync(process.execPath, join(home, 'node/bin/node'))
+  for (const version of ['98.0.0', '99.0.0']) {
+    made(at('dist'), version)
+    cpSync(at('dist/runner', version), join(home, 'runner', version), { recursive: true })
+  }
+  const before = join(home, 'runner/98.0.0')
+  const lines = readFileSync(join(before, 'cli.mjs'), 'utf8').split('\n')
+  const kept = lines.filter(line => !line.includes("command === 'uninstaller'"))
+  assert.equal(kept.length, lines.length - 1)
+  writeFileSync(join(before, 'cli.mjs'), kept.join('\n'))
+  rmSync(join(before, 'uninstaller.mjs'))
+  symlinkSync(join(home, 'runner/99.0.0'), join(home, 'runner/current'))
+  for (const [name, text] of [['runner.json', '{}'], ['tasks/letter.txt', 'mine'], ['runner/failures', '{"count":3,"tries":3,"to":"99.0.0","from":"98.0.0"}']]) writeFileSync(join(home, name), text)
+  const says = name => `#!/bin/bash\necho "${name} $*" >>'${calls}'\nexit 1\n`
+  for (const name of ['systemctl', 'launchctl', 'loginctl']) writeFileSync(join(tools, name), says(name), { mode: 0o755 })
+  writeFileSync(join(home, 'bin/legan-setup'), says('legan-setup'), { mode: 0o700 })
+  writeFileSync(join(home, 'bin/legan'), `#!/usr/bin/env bash
+export LEGAN_HOME=${quotedByBash(home)[0]}
+case "\${1:-}" in
+  uninstall) exec bash "$LEGAN_HOME/bin/legan-setup" --uninstall ;;
+  restart) exec bash "$LEGAN_HOME/bin/legan-setup" --restart ;;
+esac
+exec "$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" "$@"
+`, { mode: 0o700 })
+  const said = []
+  const { renewLauncher } = await import(pathToFileURL(join(home, 'runner/99.0.0/launcher.mjs')).href)
+  await renewLauncher({ home }, line => said.push(line))
+  assert.deepEqual(said, ['bin/legan is up to date.'])
+  assert.equal(goBack({ home: legan(home), version: '99.0.0', to: '98.0.0', log: line => said.push(line) }), true)
+  assert.equal(realpathSync(join(home, 'runner/current')), realpathSync(before))
+  const files = () => readdirSync(home, { recursive: true, withFileTypes: true }).map(entry => join(entry.parentPath, entry.name)).sort().map(path => {
+    const { mode, size, mtimeMs } = lstatSync(path)
+    return [path, mode, size, mtimeMs]
+  })
+  const there = files()
+  const { status, stdout, stderr } = startMadeUp(dir, [join(home, 'bin/legan'), 'uninstall'], { PATH: `${tools}:/usr/bin:/bin`, HOME: at('home'), LEGAN_HOME: home, TMPDIR: temp })
+  assert.deepEqual([status, stdout], [1, ''])
+  assert.match(stderr, /Nothing was removed\. Run the install command from Legan \(Router\) again, then run this command again\.\n$/)
+  assert.deepEqual(files(), there)
+  assert.equal(existsSync(calls), false)
+})
+
+test('only the stops of the version that was switched to count against it, until it worked well', async t => {
+  const ctx = await setup(t)
+  const at = version => restarts(ctx.home, version)
+  failedBefore(ctx, 4)
+  assert.equal(at('1.0.0').failed().count, 5)
+  at('1.0.0').switched('1.1.0')
+  assert.equal(at('1.0.0').failed().back, null)
+  assert.deepEqual([1, 2].map(() => at('1.1.0').failed().back), [null, null])
+  at('1.1.0').switched('1.2.0')
+  assert.deepEqual([1, 2, 3].map(() => at('1.2.0').failed().back), [null, null, '1.0.0'])
+  at('1.2.0').skip()
+  at('1.0.0').forgetOnce({ wellFor: () => 10 }, { wellMs: 10, everyMs: 5 })
+  await eventually(() => at('1.0.0').failed().count === 1, 'the count to be forgotten')
+  assert.equal(at('1.0.0').skipped(), '1.2.0')
+  at('1.0.0').switched('1.3.0')
+  at('1.3.0').forgetOnce({ wellFor: () => 10 }, { wellMs: 10, everyMs: 5 })
+  await eventually(() => !existsSync(failures(ctx)), 'the trial time to end')
+  assert.deepEqual([1, 2, 3, 4].map(() => at('1.3.0').failed().back), [null, null, null, null])
 })
 
 test('the runner counts how long its polls went well, from the first good one after a failure', async t => {

@@ -6,13 +6,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { READER_ARGS, READER_HOME } from './extract.ts'
-import { REQUEST_HEAD_BYTES } from './text.ts'
 
+const REQUEST_HEAD_BYTES = 12
 const OUTSIDE = join(import.meta.dirname, '../../main.ts')
 const WRITTEN = join(tmpdir(), `legan-reader-${process.pid}.txt`)
 
-const outward = (port: number) => `  read: async () => readFileSync(${JSON.stringify(OUTSIDE)}),
-  write: async () => writeFileSync(${JSON.stringify(WRITTEN)}, 'a'),
+const outward = (port: number) => `  read: async () => readFileSync(process.env.OUTSIDE),
+  write: async () => writeFileSync(process.env.WRITTEN, 'a'),
   tcp: async () => opened((await import('node:net')).connect(${port}, '127.0.0.1'), 'connect'),
   http: async () => opened((await import('node:http')).get('http://127.0.0.1:${port}'), 'socket').then(socket => socket.connecting && opened(socket, 'connect')),
   fetch: async () => fetch('http://127.0.0.1:${port}'),
@@ -46,7 +46,7 @@ async function tried(args: readonly string[], places: number, ways: (port: numbe
   }).listen(0, '127.0.0.1')
   await new Promise(done => server.once('listening', done))
   const code = `data:text/javascript,${encodeURIComponent(probe(ways((server.address() as AddressInfo).port)))}`
-  const child = spawn(process.execPath, ['--import', code, ...args], { ...READER_HOME, stdio: ['pipe', 'pipe', 'ignore', 'pipe'] })
+  const child = spawn(process.execPath, ['--import', code, ...args], { ...READER_HOME, env: { ...READER_HOME.env, OUTSIDE, WRITTEN }, stdio: ['pipe', 'pipe', 'ignore', 'pipe'] })
   const head = Buffer.alloc(REQUEST_HEAD_BYTES)
   head.writeUInt32LE(3, 4)
   head.writeUInt32LE(1, 8)

@@ -2,6 +2,8 @@ export type IssueDraftRef = { name: string; revision: number }
 
 export type IssueReviewer = { person: string; role: string }
 
+export type MaxFileBytes = 52_428_800
+
 export type IssueFile = { fileId: string; name: string; size: number; text: string; lineCount: number | null; truncated: boolean }
 
 export type IssueBuild = { agent: string; model: string | null; at: string }
@@ -60,8 +62,8 @@ export type ActivityLink = { label: string; to: string }
 export type Delivery = {
   channel: string
   what: 'result' | 'question' | 'stopped' | 'failed'
-  outcome: 'sent' | 'not_sent' | 'unknown'
-  reason: 'not_connected' | 'refused' | 'lost_contact' | null
+  outcome: 'sent' | 'part' | 'not_sent' | 'unknown'
+  reason: 'not_connected' | 'refused' | 'lost_contact' | 'held_back' | null
 }
 
 export type ActivityReply = {

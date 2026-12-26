@@ -40,13 +40,16 @@ export const WAITING_TOPIC = 'runs.waiting.channels'
 export const RAW_MAIL_FOLDER = 'channels/email'
 export const RAW_FILE_TOPIC = 'channels.raw_file'
 
-export type RawFile = { key: string }
+export type RawFile = { key: string; inboundId: string }
 
 export const stillThere = async (tx: Tx, inboundId: string): Promise<boolean> =>
   (await tx.query('select 1 from channels_inbound where id = $1 and text_deleted_at is null for share', [inboundId])).rowCount === 1
 
 export const wasClosed = async (q: Queryable, key: string): Promise<boolean> =>
   (await q.query("select 1 from channels_sends where key in ($1, $1 || ':0') and payload ? 'closed'", [key])).rowCount > 0
+
+export const wentInPart = async (q: Queryable, accountId: string, key: string): Promise<boolean> =>
+  (await q.query<{ part: boolean | null }>("select bool_and(payload ? 'more') as part from channels_sends where account_id = $1 and starts_with(key, $2 || ':') and regexp_replace(key, '(:[0-9]+)+$', '') = $2", [accountId, key])).rows[0]?.part === true
 
 export const lockRawFile = (tx: Tx, key: string) => tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [key])
 

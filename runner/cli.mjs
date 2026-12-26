@@ -21,15 +21,17 @@ import { pairing, unnamed } from './report.mjs'
 import { installLines, repo } from './repos.mjs'
 import { leave, restarts, within } from './restart.mjs'
 import { leganHere, linkCommand, usage } from './command.mjs'
+import { renewLauncher } from './launcher.mjs'
 import { createRunner } from './runner.mjs'
 import { sandboxLines } from './sandbox.mjs'
-import { UPDATE_EXIT, createUpdater, installed, linkKeeper } from './update.mjs'
+import { UPDATE_EXIT, createUpdater, goBack, installed, linkKeeper } from './update.mjs'
 import pkg from './package.json' with { type: 'json' }
 
 export const VERSION = pkg.version
 const LOG_LIMIT = 5 * 1024 * 1024
 const RESTART_AFTER_MS = 5000
 const TAKE_NEWER_MS = 2 * 60 * 1000
+const REFUSED_MS = 60_000
 const FRESH_COMMAND = 'Copy a fresh command from Legan (Router) and run it again.'
 const DISCONNECTED = 'This computer was disconnected in Legan, so the runner has stopped and will not start again by itself. To connect it again, copy a fresh command from Legan (Router) and run it.'
 
@@ -64,6 +66,7 @@ export async function main(argv, home = legan()) {
   if (command === 'account') return account(home, rest, { commands: commands(), print })
   if (command === 'proxy') return proxyCommand(home, rest, print)
   if (command === 'link') { print(leganHere()); return 0 }
+  if (command === 'uninstaller') { process.stdout.write((await import('./uninstaller.mjs')).uninstaller); return 0 }
   if (command === 'version') { print(VERSION); return 0 }
   print(usage(USAGE))
   return 64
@@ -228,9 +231,12 @@ async function serve(home, log, held) {
   if (!config?.token || !config.server) throw new Error('runner.json has no key for this computer in it.')
   log(`Legan runner ${VERSION} starting.`)
   held.token = config.token
-  if (installed(home)) held.updater = createUpdater({ home, config, version: VERSION, log })
+  if (installed(home)) {
+    held.updater = createUpdater({ home, config, version: VERSION, log })
+    if (UNIX) void renewLauncher(home, log)
+  }
   const working = work(home, config, log, held)
-  if (held.runner) restarts(home).forgetOnce(held.runner)
+  if (held.runner) restarts(home, VERSION).forgetOnce(held.runner)
   const reason = await working
   await leave(held.runner)
   if (held.updater?.switched()) return UPDATE_EXIT
@@ -240,16 +246,38 @@ async function serve(home, log, held) {
   return 0
 }
 
+function takesLock(home) {
+  try {
+    return !home.lock()
+  } catch {
+    return false
+  }
+}
+
 async function comeBack(home, log, { runner, updater }) {
+  updater?.stop()
   await leave(runner)
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => process.exit(130))
-  const { count, waitMs } = restarts(home).failed()
+  if (!takesLock(home)) {
+    log(`It waits ${REFUSED_MS / 1000} seconds before it starts again.`)
+    await sleep(REFUSED_MS)
+    return 1
+  }
+  const { count, waitMs, back } = restarts(home, VERSION).failed()
+  if (back && installed(home) && goBack({ home, version: VERSION, to: back, log })) {
+    home.unlock()
+    return UPDATE_EXIT
+  }
   if (waitMs) log(`It stopped ${count} times without working well in between, so it waits ${waitMs / 1000} seconds before it starts again.`)
   const waited = sleep(waitMs)
   if (count > 1 && updater) {
     const taking = updater.takeNow().catch(error => log(`Couldn't switch to the newer version: ${errorLine(error, { secrets: home.secrets(), home: home.home })}`))
-    if (await within(taking, Math.max(waitMs, TAKE_NEWER_MS))) return UPDATE_EXIT
+    if (await within(taking, Math.max(waitMs, TAKE_NEWER_MS))) {
+      home.unlock()
+      return UPDATE_EXIT
+    }
   }
+  home.unlock()
   await waited
   return 1
 }

@@ -1,6 +1,7 @@
 import { withoutAddresses } from './addresses.ts'
 
 export const TITLE_CHARS = 120
+const TITLE_ROOM = 1_000
 
 export const tokens = (text: string): number => Math.ceil(Buffer.byteLength(text) / 3)
 
@@ -14,7 +15,15 @@ export const short = (text: string, chars: number): string => (text.length > cha
 
 const withoutCommands = (text: string): string => text.replace(/(?<![\p{L}\p{N}_])\/(?=\w)/gu, '∕')
 
-export const safeTitle = (title: string): string => short(withoutCommands(oneLine(withoutAddresses(oneLine(title), () => false, '[link]'))), TITLE_CHARS)
+const cleanTitle = (title: string): string => withoutCommands(oneLine(withoutAddresses(oneLine(title), () => false, '[link]')))
+
+export function safeTitle(title: string): string {
+  const all = title.trim()
+  if (all.length <= TITLE_ROOM) return short(cleanTitle(all), TITLE_CHARS)
+  const start = whole(all.slice(0, TITLE_ROOM))
+  const words = start.replace(/(?<!\S)\S+$/, '')
+  return short(`${cleanTitle(words || start)}…`, TITLE_CHARS)
+}
 
 export type Item = { id: string | null; title: string; key?: string; hidden?: true }
 

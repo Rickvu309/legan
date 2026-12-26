@@ -24,14 +24,16 @@ function repeats(text: string, original: string): boolean {
   return inFours(text).some(four => theirs.has(four))
 }
 
-const SEEN = /[\p{L}\p{N}]+|\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}/gu
+const SEEN = /\ue000?(?:[\p{L}\p{N}]+|\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator})/gu
 
 const seen = (text: string): string[] => text.normalize('NFKC').toLowerCase().match(SEEN) ?? []
+const PICTURED = '\ue000'
+const asPicture = (alt: string): string => alt.normalize('NFKC').replace(SEEN, `${PICTURED}$&`)
 
 function startsWith(page: string, own: string): boolean {
   const shown = seen(page)
-  const said = seen(own)
-  return said.length ? said.every((one, i) => shown[i] === one) : page.replace(/\s+/g, '').startsWith(own.replace(/\s+/g, ''))
+  const said = seen(own.replaceAll(PICTURED, '').replace(/\[([^[\]\n]*)\]/g, (_, inside: string) => `[${asPicture(inside)}]`))
+  return said.length ? said.every((one, i) => shown[i] === one || (one.startsWith(PICTURED) && shown[i] === one.slice(1))) : page.replace(/\s+/g, '').startsWith(own.replace(/\s+/g, ''))
 }
 
 const oneLine = (text: string): string => text.trim().replace(/\s+/g, ' ')
@@ -83,6 +85,6 @@ export async function answerLength(mail: ParsedEmail, raw: Uint8Array, text: str
   if (!hasOwnWords(own, mail.from?.name || null) || UNSEEN.test(own)) return 0
   if (own.toLowerCase().includes(`@${domain}`) || repeats(own, `${asked.subject}\n${asked.text}`)) return 0
   const page = await pageOf(raw)
-  if (!page || (page.html && (mayHide(page.html) || !startsWith(aboveQuote(htmlToText(page.html)), own)))) return 0
+  if (!page || (page.html && (mayHide(page.html) || !startsWith(aboveQuote(htmlToText(page.html, asPicture)), own)))) return 0
   return sharedStart(text, own)
 }

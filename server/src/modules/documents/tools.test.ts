@@ -11,7 +11,7 @@ import { runs, type RunsHandle, type RunView } from '../runs/index.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from '../workspace/index.ts'
 import { documents, type DocumentsHandle } from './index.ts'
 import { LIMITS } from './limits.ts'
-import { TOOLS } from './tools.ts'
+import { TOOLS, toolsFor } from './tools.ts'
 import type { VersionSummary } from './versions.ts'
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
@@ -30,6 +30,12 @@ const LETTER = { name: 'Công văn', guidelines: [], format: MEMO_TEMPLATE.forma
 const OFFER = {
   name: 'Client proposal', guidelines: [], format: MEMO_TEMPLATE.format, fields: [{ id: 'client', label: 'Client name' }],
   blocks: [{ type: 'h', level: 1, id: 'a', text: 'Our terms' }, { type: 'p', id: 'b', text: 'Invoices are due in 30 days.' }],
+}
+const CONG_VAN = {
+  name: 'Công văn', standard: 'Nghị định 30/2020/NĐ-CP', guidelines: [],
+  format: { width: 210, height: 297, margins: { top: 20, bottom: 20, left: 30, right: 15 }, font: 'Times New Roman', size: 14, line: 1.15, indent: 10, after: 6, align: 'justify' },
+  fields: ['parentOrg', 'org', 'number', 'place', 'date', 'subject', 'recipient', 'signerTitle', 'signer', 'cc'].map(id => ({ id, label: id })),
+  blocks: ['Căn cứ …;', '[Tên cơ quan] trân trọng đề nghị Quý cơ quan …', 'Trân trọng cảm ơn./.'].map((text, i) => ({ type: 'p', id: `l${i}`, text })),
 }
 
 async function runOf(res: Response): Promise<RunView> {
@@ -115,6 +121,7 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
   await put('documentGuidelines', 'answer-first', { name: 'Answer first', text: 'State the conclusion first.' })
   await put('documentTemplates', 'consulting-memo', MEMO_TEMPLATE)
   await put('documentTemplates', 'dt-offer', OFFER)
+  await put('documentTemplates', 'cong-van', CONG_VAN)
   return { platform, post, get, put, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', dayFrom: h.documents.dayFrom, close: () => platform.close() }
 }
 
@@ -278,6 +285,46 @@ test('the proposal receives the notes, the scope and the fees, and uses the pick
   assert.match(await word.file('word/document.xml')?.async('string') ?? '', /Georgia/)
 })
 
+test('the công văn receives its inputs and the template, prints only what was given, and carries its checks', async () => {
+  const notes = await s.upload('notes.txt', 'Ask to file the site report on 31 January.')
+  const message = 'Công văn\n\nRecipient: Sở Xây dựng\n\nWhat the letter must say: notes.txt\n\nSigner and title: Lê Minh An, Giám đốc, Công ty Kestrel'
+  const run = await s.start({ id: 'cong-van' }, message, { files: [{ fileId: notes.id }] })
+  const spec = await s.claim(run.id)
+  const { rules, request } = parts(spec)
+  assert.ok(request.endsWith(message))
+  assert.equal(await s.read(spec, 'inputs/notes.txt'), 'Ask to file the site report on 31 January.')
+  assert.ok(rulesOf('cong-van').length > 0)
+  for (const rule of rulesOf('cong-van')) assert.ok(rules.includes(rule), rule)
+  assert.match(rules, /from the template “Công văn” \(Nghị định 30\/2020\/NĐ-CP\)/)
+  for (const { id } of CONG_VAN.fields) assert.ok(rules.includes(`- "${id}": ${id}`), id)
+  assert.match(rules, /~~~\nCăn cứ …;[\s\S]*Trân trọng cảm ơn\.\/\.\n~~~/)
+  const given = { org: 'Công ty Kestrel', subject: 'gia hạn nộp báo cáo hiện trường', recipient: 'Sở Xây dựng', signerTitle: 'Giám đốc', signer: 'Lê Minh An' }
+  const point = { says: 'Thư chưa có số và ngày.', where: 'Số, ngày', source: 'notes.txt', quote: '' }
+  await s.finish(spec, {
+    'report.md': '# Gia hạn nộp báo cáo hiện trường\n\nCông ty Kestrel kính đề nghị Quý Sở gia hạn đến ngày 31 tháng 01.\n\nTrân trọng cảm ơn./.\n',
+    'template.json': JSON.stringify({ fields: given }),
+    'checks.json': JSON.stringify({ checks: [point] }),
+  })
+  const id = `doc-${run.id}`
+  const made = await s.documentOf(id)
+  assert.deepEqual([made?.['title'], made?.['template'], made?.['fields']], ['Gia hạn nộp báo cáo hiện trường', 'cong-van', { parentOrg: '', number: '', place: '', date: '', cc: '', ...given }])
+  assert.deepEqual((await s.versionsOf(id)).map(version => version.checks), [{ ran: true, entries: [point] }])
+  const word = await JSZip.loadAsync(await (await s.get(`/api/documents/${id}/export`)).arrayBuffer())
+  const text = [...(await word.file('word/document.xml')?.async('string') ?? '').matchAll(/<w:t(?: [^>]*)?>([^<]*)/g)].map(found => found[1]).join('')
+  assert.ok(text.includes('Số: V/v gia hạn nộp báo cáo hiện trườngCỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM'), text)
+  assert.ok(text.includes('Kính gửi: Sở Xây dựng'), text)
+  assert.doesNotMatch(text, /Căn cứ|\[|Nơi nhận|chưa có số/)
+})
+
+test('the công văn is told to invent nothing, to quote only a legal basis it was given, and is not offered for a bare forward', () => {
+  const rules = rulesOf('cong-van').join('\n')
+  assert.match(rules, /administrative Vietnamese, whatever language/)
+  assert.match(rules, /Never invent a number, a date, a name, a title or a legal basis/)
+  assert.match(rules, /legal basis only when the person or their file names it/)
+  assert.match(rules, /“number” only from the input “Letter number”\. A number in a file, a mail or the text of an issue belongs to another letter/)
+  assert.ok(!toolsFor(['thread', 'file']).includes('Công văn'))
+})
+
 test('the board deck receives the chosen Legan document, the number of slides and the decisions, and the deck tools without the word slides', async () => {
   await s.put('documents', 'doc-report', { title: 'Q4 board report', body: [{ type: 'p', id: 'b1', text: 'Occupancy reached 78% against 72%.' }] })
   const message = 'Report: Q4 board report\nDecisions for the board: Approve the budget and opening date'
@@ -350,6 +397,21 @@ test('an unknown tool, a proposal with no template and one whose template is gon
   await refused(await s.post(`/api/runs/${kept.id}/rerun`, { requestId: 'again-gone' }), 422, 'template_gone', /was deleted/)
   assert.equal((await s.ask({ id: 'client-memo', template: 'x'.repeat(129) }, 'x')).status, 400)
   assert.equal(await s.count(), before)
+})
+
+test('the công văn does not start once its template was deleted, and says what to do instead; put back, it starts again', async t => {
+  const bare = await setup()
+  t.after(() => bare.close())
+  const first = await bare.start({ id: 'cong-van' }, 'Recipient: Sở Xây dựng')
+  await bare.report(await bare.claim(first.id), { type: 'failed', error: 'Cut off.' })
+  await bare.put('documentTemplates', 'cong-van', null)
+  const before = await bare.count()
+  const words = /^The Công văn template was deleted from this workspace[\s\S]*Ask Legan for the letter in a message/
+  await refused(await bare.ask({ id: 'cong-van' }, 'Recipient: Sở Xây dựng'), 422, 'template_gone', words)
+  await refused(await bare.post(`/api/runs/${first.id}/rerun`, { requestId: 'letter-again' }), 422, 'template_gone', words)
+  assert.equal(await bare.count(), before)
+  await bare.put('documentTemplates', 'cong-van', CONG_VAN)
+  await bare.start({ id: 'cong-van' }, 'Recipient: Sở Xây dựng')
 })
 
 test('a rerun and an answer to a question keep the tool; a later message has none', async () => {

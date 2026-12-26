@@ -141,15 +141,36 @@ legan_paths() {
   LEGAN_DOMAIN="gui/$(id -u)"
 }
 
-legan_is_hub() {
-  local said
-  kill -0 "$1" 2>/dev/null || return 1
-  if [ -r "/proc/$1/cmdline" ]; then said=$(tr '\0' ' ' <"/proc/$1/cmdline" 2>/dev/null || true)
-  else said=$(ps -ww -o command= -p "$1" 2>/dev/null || true)
-  fi
-  case "$said" in *"$LEGAN_HOME/"*'cli.mjs hub service'*|*"$LEGAN_HOME/"*'cli.mjs hub background'*) return 0 ;; esac
-  return 1
+legan_is_home() {
+  case "$1/" in /*) [ "$(legan_resolve "$1/")" = "$(legan_resolve "$LEGAN_HOME")" ] ;; *) return 1 ;; esac
 }
+
+legan_runs() {
+  local pid="$1" cli=/runner/current/cli.mjs program='' command='' said='' wanted
+  shift
+  kill -0 "$pid" 2>/dev/null || return 1
+  if [ "$LEGAN_OS" = linux ]; then
+    while IFS= read -r -d '' said; do
+      if [ -n "$program" ]; then command="$command $said"
+      else case "$said" in *"$cli") program="${said%"$cli"}/" ;; esac
+      fi
+    done 2>/dev/null <"/proc/$pid/cmdline"
+    for wanted in "$@"; do
+      if [ "$command" = " $wanted" ]; then legan_is_home "$program" || return 2; return 0; fi
+    done
+    return 1
+  fi
+  said=$(ps -ww -o command= -p "$pid" 2>/dev/null || true)
+  for wanted in "$@"; do
+    case "$said" in *"$cli $wanted") program="${said%"$cli $wanted"}/" ;; esac
+  done
+  if [ -z "$program" ]; then return 1; fi
+  until legan_is_home "$program"; do
+    case "$program" in *' '*) program="${program#* }" ;; *) return 2 ;; esac
+  done
+}
+
+legan_is_hub() { legan_runs "$1" 'hub service' 'hub background'; }
 
 legan_hub_pids() {
   local pid
@@ -158,31 +179,71 @@ legan_hub_pids() {
   done
 }
 
-legan_hub_owner() {
-  local file="$1" names="$2" loaded="$3"
-  if [ -f "$file" ] && grep -q 'runner/current/cli\.mjs' "$file"; then
-    if grep -qF -- "$names" "$file"; then printf this; else printf another; fi
-    return 0
+legan_service_folder() {
+  local text value again
+  if [ "$LEGAN_OS" = darwin ]; then
+    text=$(sed -n 's|^ *<string>\(.*/runner/current/cli\.mjs\)</string>$|\1|p' "$1" 2>/dev/null || true)
+    value=$(printf '%s' "$text" | sed -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g')
+    again=$(legan_xml "$value")
+  else
+    text=$(sed -n -e 's/^ExecStart=".*" \("[^ ].*"\) "hub" "service"$/\1/p' -e 's/^ExecStart=".*" \("[^ ].*"\) service$/\1/p' "$1" 2>/dev/null || true)
+    value=$(printf '%s' "$text" | sed -e 's/^"//' -e 's/"$//' -e 's/\\\(["\\]\)/\1/g' -e 's/%%/%/g' -e 's/\$\$/$/g')
+    again=$(legan_unit_exec "$value")
   fi
-  case "$loaded" in
-    *[[:space:]]"$LEGAN_HOME/runner/current/cli.mjs"[[:space:]]*) printf this ;;
-    *runner/current/cli.mjs*) printf another ;;
-    *) if [ -f "$file" ]; then printf this; fi ;;
+  case "$text" in *$'\n'*) return 0 ;; "$again") ;; *) return 0 ;; esac
+  case "$value" in /*/runner/current/cli.mjs) printf '%s' "${value%/runner/current/cli.mjs}" ;; esac
+}
+
+legan_hub_owner() {
+  local file="$1" names="$2" loaded="$3" pid="$4" folder='' says=''
+  if [ -f "$file" ] && grep -q 'runner/current/cli\.mjs' "$file"; then
+    if grep -qF -- "$names" "$file"; then printf this; return 0; fi
+    folder=$(legan_service_folder "$file")
+  else
+    case "$loaded" in
+      *[[:space:]]"$LEGAN_HOME/runner/current/cli.mjs"[[:space:]]*) printf this; return 0 ;;
+      *runner/current/cli.mjs*) ;;
+      *) if [ -f "$file" ]; then printf this; fi; return 0 ;;
+    esac
+  fi
+  if [ -n "$folder" ]; then
+    if legan_is_home "$folder"; then says=this; else says=another; fi
+  fi
+  if [ "${pid:-0}" -gt 0 ]; then
+    if legan_is_hub "$pid"; then says="$says this"; elif [ "$?" = 2 ]; then says="$says another"; fi
+  fi
+  case "$says" in
+    this|' this'|'this this') printf this ;;
+    another|' another'|'another another') printf another ;;
+    *) printf unknown ;;
   esac
 }
 
+legan_hub_unsure() {
+  local line='The background service of a hub on this login may belong to another Legan, so it stays as it is.'
+  if [ -f "$1" ]; then legan_say "$line If no other Legan uses it, delete its file: $1"
+  elif [ "${2:-0}" -gt 0 ]; then legan_say "$line"
+  fi
+}
+
 legan_stop_hub() {
-  local i=0 name pid loaded cli="$LEGAN_HOME/runner/current/cli.mjs"
+  local i=0 name pid loaded owner cli="$LEGAN_HOME/runner/current/cli.mjs"
   if [ "$LEGAN_OS" = darwin ]; then
     loaded=$(launchctl print "$LEGAN_DOMAIN/app.legan.hub" </dev/null 2>/dev/null || true)
-    if [ "$(legan_hub_owner "$LEGAN_HUB_PLIST" "<string>$(legan_xml "$cli")</string>" "$loaded")" = this ]; then
+    pid=$(printf '%s\n' "$loaded" | sed -n 's/^[[:space:]]*pid = \([0-9][0-9]*\)$/\1/p' | sed -n 1p)
+    owner=$(legan_hub_owner "$LEGAN_HUB_PLIST" "<string>$(legan_xml "$cli")</string>" "$loaded" "$pid")
+    if [ "$owner" = unknown ]; then legan_hub_unsure "$LEGAN_HUB_PLIST" "$pid"; fi
+    if [ "$owner" = this ]; then
       launchctl bootout "$LEGAN_DOMAIN/app.legan.hub" </dev/null >/dev/null 2>&1 || true
       while launchctl print "$LEGAN_DOMAIN/app.legan.hub" </dev/null >/dev/null 2>&1 && [ "$i" -lt 100 ]; do sleep 0.5; i=$((i + 1)); done
       rm -f "$LEGAN_HUB_PLIST"
     fi
   else
     loaded=$(systemctl --user show legan-hub.service --property=ExecStart </dev/null 2>/dev/null || true)
-    if [ "$(legan_hub_owner "$LEGAN_HUB_UNIT_FILE" "$(legan_unit_exec "$cli")" "$loaded")" = this ]; then
+    pid=$( (systemctl --user show legan-hub.service --property=MainPID </dev/null 2>/dev/null || true) | sed -n 's/^MainPID=\([0-9][0-9]*\)$/\1/p' | sed -n 1p)
+    owner=$(legan_hub_owner "$LEGAN_HUB_UNIT_FILE" "$(legan_unit_exec "$cli")" "$loaded" "$pid")
+    if [ "$owner" = unknown ]; then legan_hub_unsure "$LEGAN_HUB_UNIT_FILE" "$pid"; fi
+    if [ "$owner" = this ]; then
       if ! systemctl --user show-environment </dev/null >/dev/null 2>&1; then
         legan_fail "The hub on this computer runs as a service of systemd, and this terminal can't reach it, so nothing was changed. Run this, then try again: export XDG_RUNTIME_DIR=/run/user/$(id -u)
 If this computer has no systemd any more, delete $LEGAN_HUB_UNIT_FILE and try again."
@@ -209,19 +270,37 @@ If this computer has no systemd any more, delete $LEGAN_HUB_UNIT_FILE and try ag
   done
 }
 
+legan_service_of_another() {
+  local file="$LEGAN_UNIT_FILE" pid folder='' line='The background service on this login belongs to Legan in another folder, so it stays as it is'
+  if [ "$LEGAN_OS" = darwin ]; then
+    file="$LEGAN_PLIST"
+    pid=$( (launchctl print "$LEGAN_DOMAIN/$LEGAN_LABEL" </dev/null 2>/dev/null || true) | sed -n 's/^[[:space:]]*pid = \([0-9][0-9]*\)$/\1/p' | sed -n 1p)
+  else
+    pid=$( (systemctl --user show "$LEGAN_UNIT" --property=MainPID </dev/null 2>/dev/null || true) | sed -n 's/^MainPID=\([0-9][0-9]*\)$/\1/p' | sed -n 1p)
+  fi
+  if [ -f "$file" ]; then folder=$(legan_service_folder "$file"); fi
+  if [ -z "$folder" ] || legan_is_home "$folder"; then
+    if [ "${pid:-0}" = 0 ] || legan_runs "$pid" service; then return 1; elif [ "$?" != 2 ]; then return 1; fi
+    legan_say "$line."
+  else
+    legan_say "$line: $file"
+  fi
+}
+
 legan_stop_service() {
-  if [ "$LEGAN_OS" = darwin ] && [ -f "$LEGAN_PLIST" ]; then
+  local theirs="${1:-}"
+  if [ -z "$theirs" ] && [ "$LEGAN_OS" = darwin ] && [ -f "$LEGAN_PLIST" ]; then
     launchctl bootout "$LEGAN_DOMAIN/$LEGAN_LABEL" </dev/null >/dev/null 2>&1 || true
     local i=0
     while launchctl print "$LEGAN_DOMAIN/$LEGAN_LABEL" </dev/null >/dev/null 2>&1 && [ "$i" -lt 20 ]; do sleep 0.5; i=$((i + 1)); done
   fi
-  if [ "$LEGAN_OS" = linux ] && [ -f "$LEGAN_UNIT_FILE" ] && command -v systemctl >/dev/null 2>&1; then
+  if [ -z "$theirs" ] && [ "$LEGAN_OS" = linux ] && [ -f "$LEGAN_UNIT_FILE" ] && command -v systemctl >/dev/null 2>&1; then
     systemctl --user stop "$LEGAN_UNIT" </dev/null >/dev/null 2>&1 || true
   fi
   if [ -f "$LEGAN_HOME/background.pid" ]; then
     local pid
     pid=$(cat "$LEGAN_HOME/background.pid" 2>/dev/null || true)
-    case "$pid" in ''|*[!0-9]*) ;; *) kill "$pid" 2>/dev/null || true ;; esac
+    case "$pid" in ''|*[!0-9]*) ;; *) if legan_runs "$pid" background; then kill "$pid" 2>/dev/null || true; fi ;; esac
     rm -f "$LEGAN_HOME/background.pid"
   fi
   local lock
@@ -429,6 +508,22 @@ EOF
   mv "$LEGAN_TMP/runner" "$dir"
 }
 
+legan_launcher() {
+  printf '#!/usr/bin/env bash\nexport LEGAN_HOME=%s\n' "$(legan_quote "$LEGAN_HOME")"
+  cat <<'LAUNCHER'
+case "${1:-}" in
+  uninstall)
+    script=$("$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" uninstaller </dev/null 2>/dev/null) || script=''
+    case "$script" in '#!'*'legan_main "$@"') exec bash -c "$script" legan --uninstall ;; esac
+    printf 'Legan needs its runner to remove itself, and the runner in %s does not answer. Nothing was removed. Run the install command from Legan (Router) again, then run this command again.\n' "$LEGAN_HOME" >&2
+    exit 1
+    ;;
+  restart) exec bash "$LEGAN_HOME/bin/legan-setup" --restart ;;
+esac
+exec "$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" "$@"
+LAUNCHER
+}
+
 legan_write_launcher() {
   mkdir -p "$LEGAN_HOME/bin"
   {
@@ -438,15 +533,7 @@ legan_write_launcher() {
     declare -f
     printf 'legan_main "$@"\n'
   } >"$LEGAN_TMP/legan-setup"
-  {
-    printf '#!/usr/bin/env bash\n'
-    printf 'export LEGAN_HOME=%s\n' "$(legan_quote "$LEGAN_HOME")"
-    printf 'case "${1:-}" in\n'
-    printf '  uninstall) exec bash "$LEGAN_HOME/bin/legan-setup" --uninstall ;;\n'
-    printf '  restart) exec bash "$LEGAN_HOME/bin/legan-setup" --restart ;;\n'
-    printf 'esac\n'
-    printf 'exec "$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" "$@"\n'
-  } >"$LEGAN_TMP/legan"
+  legan_launcher >"$LEGAN_TMP/legan"
   chmod 700 "$LEGAN_TMP/legan-setup" "$LEGAN_TMP/legan"
   mv -f "$LEGAN_TMP/legan-setup" "$LEGAN_HOME/bin/legan-setup"
   mv -f "$LEGAN_TMP/legan" "$LEGAN_HOME/bin/legan"
@@ -457,7 +544,7 @@ legan_names() {
   case "$1" in
     .) printf '%s' "^(command|runner\.lock(\.started)?|runner(-errors)?\.log|runner\.log\.1|downloads|disconnected|background\.pid|linger|proxy(-live)?\.json|proxy-check|hub\.log(\.1)?|((runner|runner-state|repos|hub-use)\.json|accounts\.(json|(shared-)?key|signed-in))$number)\$" ;;
     ./hub) printf '%s' "^(hub\.log(\.1)?|hub-use\.json$number)\$" ;;
-    bin) printf '%s' '^legan(-setup)?$' ;;
+    bin) printf '%s' "^legan(-setup|$number)\$" ;;
     runtime) printf '%s' "^node-v$version-(linux|darwin)-(x64|arm64)\$" ;;
     runner) printf '%s' "^$version(\.part)?\$" ;;
     runner/files) printf '%s' '^(failures|current\.[0-9]+\.tmp)$' ;;
@@ -572,17 +659,22 @@ legan_prune() {
 }
 
 legan_resolve() {
-  local path="$1" rest='' at
-  while [ ! -d "$path" ]; do
-    case "$path" in
-      /*/*|*/*) rest="/${path##*/}$rest"; path="${path%/*}"; if [ -z "$path" ]; then path=/; fi ;;
-      *) rest="/$path$rest"; path=. ;;
+  local rest="$1" at=/ part next
+  case "$rest" in /*) ;; *) at=$(pwd -P) ;; esac
+  while [ -n "$rest" ]; do
+    part="${rest%%/*}"
+    case "$rest" in */*) rest="${rest#*/}" ;; *) rest='' ;; esac
+    case "$part" in
+      ''|.) ;;
+      ..) at="${at%/*}"; at="${at:-/}" ;;
+      *)
+        next="${at%/}/$part"
+        at=$(CDPATH='' cd -- "$next" 2>/dev/null && pwd -P) || at="$next"
+        ;;
     esac
   done
-  at=$(CDPATH='' cd -- "$path" 2>/dev/null && pwd -P) || at="$path"
-  at="${at%/}$rest"
   if [ "$LEGAN_OS" = darwin ]; then at=$(printf '%s' "$at" | tr '[:upper:]' '[:lower:]'); fi
-  printf '%s' "${at:-/}"
+  printf '%s' "$at"
 }
 
 legan_holds() {
@@ -652,9 +744,24 @@ legan_own_place() {
   fi
 }
 
+legan_forget() {
+  local node="$LEGAN_HOME/node/bin/node" cli="$LEGAN_HOME/runner/current/cli.mjs" said='' told=no
+  if [ ! -f "$LEGAN_HOME/runner.json" ]; then return 0; fi
+  if [ -x "$node" ] && [ -f "$cli" ] && LEGAN_TMP=$(mktemp -d "$LEGAN_HOME/.setup.XXXXXX" 2>/dev/null) && (umask 077; cat "$LEGAN_HOME/runner.json" >"$LEGAN_TMP/runner.json") 2>/dev/null; then
+    if said=$(LEGAN_HOME="$LEGAN_TMP" "$node" "$cli" forget </dev/null 2>/dev/null); then told=yes; fi
+  fi
+  legan_cleanup
+  LEGAN_TMP=''
+  if [ -n "$said" ]; then legan_say "$said"; fi
+  case "$told$said" in
+    yes*|*'forget this computer'*) ;;
+    *) legan_say "Couldn't tell Legan to forget this computer. Remove it in Legan (Router)." ;;
+  esac
+}
+
 legan_uninstall() {
   LEGAN_STEP='removing Legan'
-  local hub=no sources=no linger=no file
+  local hub=no sources=no linger=no theirs='' file
   if [ -d "$LEGAN_HOME/hub" ]; then
     for file in "$LEGAN_HOME"/hub/*.json; do if legan_named "${file##*/}" hub; then hub=yes; fi; done
   fi
@@ -663,18 +770,17 @@ legan_uninstall() {
     if [ -f "$LEGAN_HOME/linger" ]; then linger=ours; else linger=theirs; fi
   fi
   legan_stop_hub
-  legan_stop_service
+  if legan_service_of_another; then theirs=yes; fi
+  legan_stop_service "$theirs"
   legan_drop_own hub
   legan_drop_files "$LEGAN_HOME" ./hub
-  if [ -f "$LEGAN_PLIST" ]; then rm -f "$LEGAN_PLIST"; fi
-  if [ -f "$LEGAN_UNIT_FILE" ]; then
+  if [ -z "$theirs" ] && [ -f "$LEGAN_PLIST" ]; then rm -f "$LEGAN_PLIST"; fi
+  if [ -z "$theirs" ] && [ -f "$LEGAN_UNIT_FILE" ]; then
     systemctl --user disable "$LEGAN_UNIT" </dev/null >/dev/null 2>&1 || true
     rm -f "$LEGAN_UNIT_FILE"
     systemctl --user daemon-reload </dev/null >/dev/null 2>&1 || true
   fi
-  if [ -x "$LEGAN_HOME/node/bin/node" ] && [ -f "$LEGAN_HOME/runner/current/cli.mjs" ] && [ -f "$LEGAN_HOME/runner.json" ]; then
-    LEGAN_HOME="$LEGAN_HOME" "$LEGAN_HOME/node/bin/node" "$LEGAN_HOME/runner/current/cli.mjs" forget </dev/null || true
-  fi
+  legan_forget
   if [ -L "$HOME/.local/bin/legan" ] && [ "$(readlink "$HOME/.local/bin/legan")" = "$LEGAN_HOME/bin/legan" ]; then rm -f "$HOME/.local/bin/legan"; fi
   if legan_own_link "$LEGAN_HOME/node" node/link; then rm -f "$LEGAN_HOME/node"; fi
   for file in runtime runner runner-runs sources proxy-sessions hub-sessions hub bin; do legan_drop_own "$file"; done

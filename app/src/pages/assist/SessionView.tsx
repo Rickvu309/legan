@@ -811,15 +811,14 @@ export function SessionReply({ session, placeholder = 'Reply to Legan…' }: { s
   const attach = useReplySources(session)
   const { sources = [], onSourcesChange = () => {}, uploads } = attach.pill
   const { chips } = useSources(sources, onSourcesChange)
-  const { quote } = useKeptExtras(draft) as { quote: { label: string; text: string; documentId?: string } | null }
+  const { quote } = useKeptExtras(draft) as { quote: { label: string; text: string; runId?: string; documentId?: string } | null }
   const { uses } = useWorkTarget({ kind: 'chat', sessionId: session.id, documentId: quote?.documentId, sources, files: uploads?.ready })
   const reason = failedFiles(uploads?.files ?? []) ?? (uploads?.uploading ? 'Your files are still uploading.' : null)
   const send = (body?: string) => {
     if (reason) return
-    const asked = quote && { label: quote.label, text: quote.text }
-    if (!followUp(session.id, body ?? text, { documentId: quote?.documentId, quote: asked, ...attach.sent() })) return
+    if (!followUp(session.id, body ?? text, { documentId: quote?.documentId, quote, ...attach.sent() })) return
     attach.clear()
-    if (asked) keepExtras(draft, { quote: null })
+    if (quote) keepExtras(draft, { quote: null })
   }
   return (
     <div ref={box} className="ses-reply-box">
