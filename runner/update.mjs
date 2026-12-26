@@ -5,19 +5,14 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { checkServer } from './api.mjs'
 import { errorLine } from './redact.mjs'
-import { isVersion, restarts } from './restart.mjs'
+import { isVersion, newer, restarts } from './restart.mjs'
+
+export { newer }
 
 const FILE = /^[\w-]+\.(mjs|json)$/
 const TIMEOUT = 60000
 const TRY_MS = 30_000
 export const UPDATE_EXIT = 75
-
-export function newer(a, b) {
-  const x = a.split('.').map(Number)
-  const y = b.split('.').map(Number)
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]
-  return false
-}
 
 export function installed(home) {
   const current = join(home.home, 'runner', 'current')

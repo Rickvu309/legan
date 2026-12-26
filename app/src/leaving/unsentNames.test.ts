@@ -69,5 +69,6 @@ test('a posted comment is named, and only history lines of a listed issue and th
   assert.deepEqual(told('issues ENG-1', 'activity ENG-1'), ['issues ENG-1', 'activity ENG-1'])
   assert.deepEqual([told('activity ENG-2 history', 'issues ENG-1'), told('activity ENG-1 history'), told('storeOrder issues')], [['activity ENG-2', 'issues ENG-1'], ['activity ENG-1'], ['storeOrder issues']])
   assert.equal(named('ENG-1', 'deletedComments'), 'A deleted comment on ENG-1')
+  assert.equal(named('ENG-1', 'reactions'), 'A reaction on ENG-1')
   assert.deepEqual(told('activity ENG-1 history', 'deletedComments ENG-1', 'comments ENG-1'), ['deletedComments ENG-1', 'comments ENG-1'])
 })

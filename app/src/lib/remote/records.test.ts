@@ -1,6 +1,32 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { changes } from './records.ts'
+import { ORDER, SYNCED, VALUES } from './keys.ts'
+import { changes, isSyncedKey } from './records.ts'
+
+test('the first occurrence of each id determines the record and its order in every collection', () => {
+  const a = { id: 'a', title: 'First' }
+  const b = { id: 'b', title: 'Second' }
+  const duplicate = { id: 'a', title: 'Ignored' }
+  const prev = [a, b, duplicate]
+  for (const key of Object.keys(SYNCED).filter(isSyncedKey)) {
+    if (SYNCED[key] !== 'records') continue
+    const edited = { ...b, title: 'Edited' }
+    assert.deepEqual(changes(key, prev, [a, edited, duplicate]), [{ op: 'patch', collection: key, id: 'b', data: { title: 'Edited' } }])
+    assert.deepEqual(changes(key, prev, [a, b, { ...duplicate, title: 'Edited' }]), [])
+    assert.deepEqual(changes(key, prev, [{ ...a, id: 'b' }, b, duplicate]), [
+      { op: 'patch', collection: key, id: 'b', data: { title: 'First' } },
+      { op: 'patch', collection: key, id: 'a', data: { title: 'Ignored' } },
+      { op: 'put', collection: ORDER, id: key, data: { ids: ['b', 'a'] } },
+    ])
+  }
+})
+
+test('editing one favorite still sends the whole array', () => {
+  const a = { kind: 'issue', id: 'a' }
+  const b = { kind: 'team', id: 'b' }
+  const next = [a, { ...b, label: 'Design' }]
+  assert.deepEqual(changes('favorites', [a, b], next), [{ op: 'put', collection: VALUES, id: 'favorites', data: { value: next } }])
+})
 
 test('editing one issue copies the patch and uses a full put when a field is removed', () => {
   const a = { id: 'a', title: 'First' }

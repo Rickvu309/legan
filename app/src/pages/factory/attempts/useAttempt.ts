@@ -4,7 +4,7 @@ import { toast } from '../../../design-system/index.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
-import { refusalOf } from '../work-orders/useOrderAction.ts'
+import { loadProblem, refusalOf } from '../kit/refusal.ts'
 import { stopBuild } from './runApi.ts'
 import { runsOf } from './runs.ts'
 import { useSend } from './useSend.ts'
@@ -60,7 +60,7 @@ export function useContent(attempt: string): Content {
     factoryApi().attempt(attempt).then(found => {
       contents.set(attempt, found)
       if (here) setAnswer({ attempt, content: found, error: '' })
-    }, (error: unknown) => { if (here) setAnswer({ attempt, content: null, error: refusalOf(error) }) })
+    }, (error: unknown) => { if (here) setAnswer({ attempt, content: null, error: loadProblem(error) }) })
     return () => { here = false }
   }, [attempt, tries])
   if (content) return { state: 'ready', content }

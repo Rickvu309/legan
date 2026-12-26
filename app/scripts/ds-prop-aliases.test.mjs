@@ -72,7 +72,9 @@ test('to resolves through routeHref and href still wins', () => {
 test('page and shell code is held to the design-craft rules', () => {
   const root = mkdtempSync(join(tmpdir(), 'legan-harness-'))
   try {
-    cpSync(join(APP, 'src'), join(root, 'src'), { recursive: true })
+    for (const dir of ['pages', 'shell', 'lib']) mkdirSync(join(root, 'src', dir), { recursive: true })
+    cpSync(join(APP, 'src', 'design-system'), join(root, 'src', 'design-system'), { recursive: true })
+    cpSync(join(APP, 'src', 'lib', 'triage.ts'), join(root, 'src', 'lib', 'triage.ts'))
     writeFileSync(join(root, 'src', 'pages', 'planted.css'), [
       '.pl-a:hover { background: var(--hover-row); color: rgba(0, 0, 0, .5) }',
       '.pl-b:focus { outline: 1px solid var(--accent) }',

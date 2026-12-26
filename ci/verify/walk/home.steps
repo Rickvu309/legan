@@ -6,6 +6,7 @@ find heading Leave the legwork to Legan.
 find heading ~Legan Office
 find heading ~Legan Factory
 see Beta
+see How a piece of work goes through Legan
 see Router
 see Bot
 shot home
@@ -15,6 +16,13 @@ shot router-and-bot of region Also part of Legan
 find link ~Get started
 note every link on this page is opened by hand in the recording; this file only checks the words
 click link ~Get started
-url /login
+url /signup
+find heading Create your account
 find textbox Email address
-shot home-leads-to-sign-in
+find button Sign up with email
+shot home-leads-to-sign-up
+click link Log in
+url /login
+find heading Log in to Legan
+find button Continue with email
+shot sign-in-page
