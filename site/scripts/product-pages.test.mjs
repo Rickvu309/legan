@@ -96,15 +96,14 @@ test('the hub and the conversation wait for their settings, also with a record',
   assert.ok(!on('router').includes('class="part"'))
 })
 
-test('Factory names the two programs its sandbox needs on Linux, and Router asks for Tailscale on both sides of a hub once hubs are on', () => {
+test('Factory names the two programs its sandbox needs on Linux, and Router asks for Tailscale on both computers, for a hub too once hubs are on', () => {
   const needs = (key, on) => page(key, { on }).match(/<h2[^>]*>What you need<\/h2>[\s\S]*?<\/ul>/)[0]
-  const sandbox = '<li>On Linux, two small programs for the sandbox, bubblewrap and socat, so the agent can run your checks.</li>'
-  const tailscale = '<li>Tailscale on the computer with the hub and on each computer that uses it.</li>'
+  const sandbox = '<li>On Linux, two small programs for the sandbox, bubblewrap and socat, so the agent can run your checks. Ubuntu 24.04 needs one more step.</li>'
+  const tailscale = on => `<li>Tailscale on both computers, to build on one with the AI of the other${on.HUB ? ' or to use a hub' : ''}. Building is by invitation for now.</li>`
   for (const on of [NOTHING_ON, EVERY_SETTING]) {
     assert.ok(needs('factory', on).includes(sandbox))
-    assert.equal(needs('router', on).includes(tailscale), on.HUB)
+    assert.ok(needs('router', on).includes(tailscale(on)))
   }
-  assert.doesNotMatch(page('router', { on: NOTHING_ON }), /Tailscale/)
 })
 
 test('a promise that is not true for everyone stops the build, wherever it stands', () => {
