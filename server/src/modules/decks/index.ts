@@ -50,6 +50,7 @@ function atLeast(version: string | null, least: readonly number[]): boolean {
 const FAILED: Readonly<Record<string, string>> = {
   no_slot: 'Legan is building too many decks just now, so that change was not made. Send it again.',
   timeout: 'That change took too long, so it was not made. The deck is as it was before it. Make the change in smaller steps.',
+  limit: 'That change asked for something the slide tools may not do, so it was not made. The deck is as it was before it. Make the change in another way.',
   stopped: 'Legan is restarting, so that change was not made. The deck is as it was before it. Send it again.',
 }
 

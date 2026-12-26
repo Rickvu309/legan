@@ -51,6 +51,7 @@ jobs:
         copy: ${{ fromJSON(inputs.copies || '[1]') }}
     timeout-minutes: 45
     env:
+      LEGAN_REAL_PROCESS_TESTS: '1'
       REMOTE_TASK: ${{ inputs.task }}
       REMOTE_OPTIONS: ${{ inputs.options }}
       REMOTE_SHA: ${{ inputs.sha }}
