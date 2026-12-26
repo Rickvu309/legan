@@ -133,3 +133,10 @@ for (const [rule, [file, body]] of Object.entries(PLANTED)) {
     }
   })
 }
+
+test('imports keep their original names and lines across Unicode and consecutive files', () => {
+  assert.deepEqual(scan({
+    'runner/first.mjs': "const label = 'Đỗ 🌍'\nexport * from '../server/src/modules/m/index.ts'\n",
+    'runner/second.mjs': "const greeting = 'Xin chào 🌍'\n\nawait import('../server/src/modules/m/index.ts')\n",
+  }), ['runner/first.mjs:2 part', 'runner/second.mjs:3 part'])
+})

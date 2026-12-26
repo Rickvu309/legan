@@ -6,7 +6,7 @@ import { saveDraft } from '../../lib/drafts.ts'
 import { runAfter } from './saveBeforeRun.ts'
 import { quotedFrom } from './followUpInput.ts'
 import { extrasOf, keepExtras } from './keptExtras.ts'
-import { discardReply, haltReply, keyOf, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, unsentReply, withReply } from './replies.ts'
+import { discardReply, editReply, haltReply, keyOf, meetsNewQuestion, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, unsentReply, whyRefused, withReply } from './replies.ts'
 
 const ID = 'ses_reply'
 const KEY = replyDraftKey(ID)
@@ -219,6 +219,70 @@ test('a reply refused because its document is too large says what the server sai
   reset('Use the plan')
   await sendReply(ID, { requestId: 'req_new_code', text: 'Use the plan' }, failing(Object.assign(new Error('internal words'), { status: 422, code: 'some_new_code' })))
   assert.deepEqual([reply()!.state, reply()!.note], ['failed', null])
+})
+
+const notWaiting = Object.assign(new Error('This run is not waiting for an answer.'), { status: 409, code: 'not_waiting' })
+const refusedAnswer = async (requestId: string) => {
+  reset('Keep Jan 15')
+  await sendReply(ID, { requestId, text: 'Keep Jan 15', quote: { label: 'Brief', text: 'Jan 15' }, with: { documentId: 'doc_1', answers: 'run_1' } }, failing(notWaiting))
+}
+
+test('an answer to work that no longer waits keeps its words and its reason, also over a reload, and is never tried again as it is', async () => {
+  await refusedAnswer('req_n1')
+  assert.deepEqual([reply()!.state, reply()!.reason, reply()!.text], ['failed', 'refused', 'Keep Jan 15'])
+  assert.equal(retryReply(ID), null)
+  update({ pendingReplies: {} })
+  const { reason, text, quote, with: carried } = unsentReply(ID)!
+  assert.deepEqual([reason, text, quote, carried], ['refused', 'Keep Jan 15', { label: 'Brief', text: 'Jan 15' }, { documentId: 'doc_1', answers: 'run_1' }])
+})
+
+test('a refused answer says that the work was stopped only when the work it answers is the newest and was stopped', async () => {
+  await refusedAnswer('req_n2')
+  const why = (...runs: [string, string][]) => whyRefused({ runs: runs.map(([id, state]) => ({ id, state })) }, unsentReply(ID))
+  const past = 'Legan is no longer waiting for this answer.'
+  assert.equal(why(['run_1', 'stopped']), 'This work was stopped, so Legan didn’t start it again.')
+  assert.equal(why(['run_1', 'waiting_input']), past)
+  assert.equal(why(['run_1', 'done']), past)
+  assert.equal(why(['run_1', 'waiting_input'], ['run_2', 'running']), past)
+  assert.equal(why(['run_1', 'stopped'], ['run_2', 'stopped']), past)
+  assert.equal(why(['run_0', 'stopped']), past)
+})
+
+test('words written for one question never go to another one, and only wait for the person to read them again', async () => {
+  await refusedAnswer('req_e1')
+  const meets = (...runs: [string, string][]) => meetsNewQuestion({ runs: runs.map(([id, state]) => ({ id, state })) }, unsentReply(ID))
+  assert.equal(meets(['run_1', 'waiting_input'], ['run_2', 'waiting_input']), true)
+  assert.equal(meets(['run_1', 'waiting_input']), false)
+  assert.equal(meets(['run_1', 'waiting_input'], ['run_2', 'done']), false)
+  await sendReply(ID, { requestId: 'req_e2', text: 'Keep Jan 15', with: { documentId: null, past: 'run_1' } }, failing(new Error('down')))
+  assert.equal(meets(['run_1', 'waiting_input'], ['run_2', 'waiting_input']), true)
+  assert.equal(meets(['run_1', 'waiting_input']), false)
+})
+
+test('a reply to edit goes into the box above what stands there, with its quote, and only then leaves the chat', async () => {
+  const QUOTED = { label: 'Brief', text: 'Jan 15' }
+  const quote = () => extrasOf(KEY).quote
+  await refusedAnswer('req_e3')
+  editReply(ID)
+  assert.deepEqual([draft(), quote(), reply(), unsentReply(ID)], ['Keep Jan 15', QUOTED, undefined, null])
+
+  await refusedAnswer('req_e4')
+  update({ pendingReplies: {} })
+  saveDraft(KEY, 'And ask Mira.')
+  keepExtras(KEY, { quote: { label: 'Note', text: 'Shelf seven.' } })
+  editReply(ID)
+  assert.deepEqual([draft(), quote()], ['> **Brief**\n> Jan 15\n\nKeep Jan 15\n\nAnd ask Mira.', { label: 'Note', text: 'Shelf seven.' }])
+  assert.equal(unsentReply(ID), null)
+  editReply(ID)
+  assert.match(draft()!, /^> \*\*Brief\*\*[^]*And ask Mira\.$/)
+})
+
+test('a reply refused because Legan is still working says so and can be tried again', async () => {
+  const busy = 'Legan is still working on this. Stop it or wait for it to finish, then try again.'
+  reset('Keep Jan 15')
+  await sendReply(ID, { requestId: 'req_busy', text: 'Keep Jan 15' }, failing(Object.assign(new Error(busy), { status: 409, code: 'session_busy' })))
+  assert.deepEqual([reply()!.reason, reply()!.note, reply()!.text], ['problem', busy, 'Keep Jan 15'])
+  assert.notEqual(retryReply(ID), null)
 })
 
 test('a failed reply outlives the store and comes back as a failed reply with its text', async () => {

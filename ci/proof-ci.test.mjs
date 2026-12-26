@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { faults } from './pr-body.mjs'
 import { blockOf, lineOf, replaceSection, shownPair } from './proof/body.mjs'
 import { AREAS, busyBoxes, compare, decode, describeDifference, encode, groupAreas } from './proof/png.mjs'
-import { areaBox, calloutsOf, cardOf, controlsOf, markAll, markable, markedName, playStill } from './proof/shoot.mjs'
+import { areaBox, calloutsOf, capture, cardOf, controlsOf, indexForNewStories, markAll, markable, markedName, playStill, reusableStorybook, storyIds } from './proof/shoot.mjs'
+import { restoreStorybook } from './proof/restore.mjs'
 import { SHEET, arrow, cropOf, place, shapeOf, sheetHtml, sheetPlan } from './proof/sheet.mjs'
 import { MAX_MARKS, checkTarget, checkTargets, labelOf, parseMark, parseTarget, slugOf, targetsOf } from './proof/targets.mjs'
 import { TASKS, checkTask, planOf } from './remote/tasks.mjs'
@@ -19,6 +20,125 @@ const image = (width, height, paint = () => [255, 255, 255, 255]) => {
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) data.set(paint(x, y), (y * width + x) * 4)
   return encode({ width, height, data })
 }
+
+test('proof accepts the main push artifact only for the exact merge base and a usable build', t => {
+  const base = 'a'.repeat(40)
+  const scratch = mkdtempSync(join(tmpdir(), 'legan-restore-'))
+  t.after(() => rmSync(scratch, { recursive: true, force: true }))
+  const args = { targets: [{ story: 'pages--current' }], repository: REPO, scratch }
+  const ci = { id: 42, head_sha: base, head_branch: 'main', event: 'push' }
+  const calls = []
+  const runCommand = (cmd, argv) => {
+    calls.push([cmd, ...argv])
+    if (cmd === 'git') return base
+    if (argv[0] === 'api') return JSON.stringify({ workflow_runs: [ci] })
+  }
+  const dir = restoreStorybook({ ...args, runCommand })
+  assert.equal(dir, join(scratch, base))
+  assert.deepEqual(calls, [
+    ['git', 'merge-base', 'origin/main', 'HEAD'],
+    ['gh', 'api', `repos/${REPO}/actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${base}&per_page=1`],
+    ['gh', 'run', 'download', '42', '--repo', REPO, '--name', 'storybook', '--dir', dir],
+  ])
+  assert.equal(reusableStorybook(undefined, base), false)
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'index.json'), JSON.stringify({ v: 5, entries: { x: { id: 'x' } } }))
+  assert.equal(reusableStorybook(dir, base), false)
+  const frame = join(dir, 'iframe.html')
+  writeFileSync(frame, '')
+  assert.equal(reusableStorybook(dir, base), false)
+  const html = '<html><script type="module" crossorigin src="./assets/iframe-123.js"></script><div id="storybook-root"></div></html>'
+  writeFileSync(frame, html)
+  assert.equal(reusableStorybook(dir, base), false)
+  mkdirSync(join(dir, 'assets'))
+  const bundle = join(dir, 'assets/iframe-123.js')
+  writeFileSync(bundle, '')
+  assert.equal(reusableStorybook(dir, base), false)
+  writeFileSync(bundle, 'start()')
+  writeFileSync(frame, html.slice(0, -7))
+  assert.equal(reusableStorybook(dir, base), false)
+  writeFileSync(frame, html)
+  assert.equal(reusableStorybook(dir, base), true)
+  assert.equal(reusableStorybook(dir, 'b'.repeat(40)), false)
+  writeFileSync(join(dir, 'index.json'), '{')
+  assert.equal(reusableStorybook(dir, base), false)
+})
+
+test('proof falls back for routes, drives, mismatched runs and missing artifacts', () => {
+  const base = 'a'.repeat(40)
+  const story = { story: 'pages--current' }
+  const ci = { id: 42, head_sha: base, head_branch: 'main', event: 'push' }
+  let calls = 0, downloads = 0
+  const restore = (targets, candidate) => restoreStorybook({
+    targets, repository: REPO, scratch: tmpdir(),
+    runCommand(cmd, args) {
+      calls++
+      if (cmd === 'git') return base
+      if (args[0] === 'api') return JSON.stringify({ workflow_runs: [candidate] })
+      downloads++
+      throw new Error('expired')
+    },
+  })
+  assert.equal(restore([{ steps: ['shot home'] }], ci), undefined)
+  assert.equal(restore([story, { route: '/inbox' }], ci), undefined)
+  assert.equal(calls, 0)
+  for (const change of [{ head_sha: 'b'.repeat(40) }, { head_branch: 'other' }, { event: 'pull_request' }, { id: null }]) {
+    assert.equal(restore([story], { ...ci, ...change }), undefined)
+  }
+  assert.equal(restore([story], null), undefined)
+  assert.equal(downloads, 0)
+  assert.equal(restore([story], ci), undefined)
+  assert.equal(downloads, 1)
+})
+
+test('only an index that rules out every requested story replaces the base build', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-new-stories-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const app = join(dir, 'app')
+  const added = { story: 'pages--new' }
+  const old = { story: 'pages--old' }
+  const index = { v: 5, entries: { [old.story]: { id: old.story } } }
+  const check = (targets, data = index, status = 0) => indexForNewStories(app, targets, dir, (cmd, argv, options) => {
+    assert.equal(cmd, 'storybook')
+    assert.equal(argv[0], 'index')
+    assert.equal(options.cwd, app)
+    assert.equal(options.env.LEGAN_CHECK_FLOWS, '1')
+    writeFileSync(argv[argv.indexOf('--output-file') + 1], JSON.stringify(data))
+    return { status }
+  })
+  assert.deepEqual(check([added, { story: 'pages--another' }]), new Set([old.story]))
+  assert.equal(check([added, old]), null)
+  assert.equal(check([added], { ...index, v: 4 }), null)
+  assert.equal(check([added], { v: 5, entries: {} }), null)
+  assert.equal(check([added], index, 1), null)
+  assert.equal(check([added], index, null), null)
+  assert.equal(indexForNewStories(app, [added, { route: '/inbox' }], dir, assert.fail), null)
+})
+
+test('proof skips a story absent on one side but opens it on the side that has it', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-proof-index-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const index = join(dir, 'index.json')
+  const target = { story: 'pages--new' }
+  const page = { cdp: { send: () => { throw new Error('browser called') } } }
+  const visit = ids => capture(page, target, { ids })
+  writeFileSync(index, JSON.stringify({ v: 5, entries: { 'pages--old': { id: 'pages--old' } } }))
+  const before = storyIds(dir)
+  writeFileSync(index, JSON.stringify({ v: 5, entries: { 'pages--new': { id: 'pages--new' } } }))
+  await assert.rejects(visit(before), /story pages--new: missing from the Storybook index/)
+  await assert.rejects(visit(storyIds(dir)), /browser called/)
+  await assert.rejects(capture(page, { route: '/inbox' }, { ids: before }), /browser called/)
+})
+
+test('proof falls back to the browser if the built index cannot be trusted', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-proof-index-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  assert.equal(storyIds(dir), null)
+  for (const data of ['{', 'null', '{"v":5,"entries":{}}', '{"v":5,"entries":[]}', '{"v":5,"entries":{"x":{"id":"y"}}}', '{"v":6,"entries":{"x":{"id":"x"}}}']) {
+    writeFileSync(join(dir, 'index.json'), data)
+    assert.equal(storyIds(dir), null)
+  }
+})
 
 test('a PNG decodes to the pixels it was encoded from', () => {
   const png = image(3, 2, (x, y) => [x * 80, y * 100, 7, 255])

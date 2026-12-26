@@ -281,7 +281,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     router: options.router ?? true,
     bot: { thread: 'off', accounts: new Set(), notices: true, ...options.bot },
     ownSourcesFor: { mode: 'on', accounts: new Set(), ...options.ownSourcesFor },
-    decks: { on: true, working: 4, awake: 8, memoryMb: 700, ...options.decks },
+    decks: { on: true, working: 2, awake: 8, memoryMb: 700, togetherMb: 1_940, ...options.decks },
     hub: { mode: 'off', accounts: new Set(), ...options.hub },
     s3: null,
     loopbackProxies: options.loopbackProxies ?? false,

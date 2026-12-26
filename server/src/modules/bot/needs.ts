@@ -17,7 +17,7 @@ export type NeedsReader = { list(accountId: AccountId): Promise<Need[]>; zone: N
 const GROUPS: ReadonlyArray<{ heading: string; reasons: ReadonlyArray<Need['reason']> }> = [
   { heading: 'Needs you', reasons: ['waiting', 'failed', 'due'] },
   { heading: 'Working', reasons: ['working'] },
-  { heading: 'Done lately', reasons: ['finished'] },
+  { heading: 'To check', reasons: ['finished'] },
 ]
 export const MOST_SHOWN = 8
 
@@ -84,7 +84,7 @@ const TO_PERSON: Told = { name: nameOf, step: ({ step }) => step }
 
 const TO_MODEL: Told = {
   name: need => (need.key ? nameOf(need) : `${need.behind?.runs?.length ? 'a chat, no id' : 'no id'}, “${safeTitle(need.title) || 'Untitled'}”`),
-  step: ({ reason, step }) => (reason === 'finished' ? 'finished' : step),
+  step: ({ reason, step }) => (reason === 'finished' ? 'finished, ready to check' : step),
 }
 
 function lineOf(need: Need, told: Told): string {

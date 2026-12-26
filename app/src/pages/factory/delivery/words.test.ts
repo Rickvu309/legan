@@ -60,6 +60,7 @@ test('a delivery that waits says for what, and one that runs says nothing', () =
   const run = { state: 'queued', queuedCause: 'chosen_offline', queuedReason: 'Wake it up.' } as const
   assert.equal(waitingWords(run, 'Studio Mac', 'The delivery starts when it’s back.'), 'Studio Mac is offline. The delivery starts when it’s back.')
   assert.equal(waitingWords({ ...run, queuedCause: 'still_held' }, 'Studio Mac', 'x'), 'Wake it up.')
+  assert.equal(waitingWords({ ...run, queuedCause: 'hub_limit', queuedReason: 'Your limit on Mira’s hub is reached.' }, 'Studio Mac', 'x'), 'Your limit on Mira’s hub is reached.')
   assert.equal(waitingWords({ ...run, queuedCause: null, queuedReason: null }, 'Studio Mac', 'x'), 'Waiting for Studio Mac.')
   assert.equal(waitingWords({ ...run, state: 'running' }, 'Studio Mac', 'x'), null)
 })
