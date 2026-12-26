@@ -139,8 +139,8 @@ export function joinConversation({ platform, conversation, channels, sender, ste
     sent: {
       lock: sent.lock,
       about: sent.about,
-      async forget(tx, accountId, keys) {
-        await sent.forget(tx, accountId, keys)
+      async forget(tx, accountId, keys, unsent) {
+        await sent.forget(tx, accountId, keys, unsent)
         if (keys !== 'all') await lookAtQuiet(platform, tx, accountId)
       },
     },

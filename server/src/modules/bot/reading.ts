@@ -1,4 +1,4 @@
-import type { AccountId, FileId, Queryable, Tx } from '../../platform/index.ts'
+import { cut, type AccountId, type FileId, type Queryable, type Tx } from '../../platform/index.ts'
 import type { ActivityItem, Doc, Issue, Project } from '../../../../shared/index.ts'
 import type { DecksHandle } from '../decks/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
@@ -10,7 +10,7 @@ import { documentsOf, issueOf, LINK_FIELDS, madeAt, readableDocuments, workLine,
 import { mark } from './marks.ts'
 import { endedText, HAS_ENDED, reasonOf } from './noticeWords.ts'
 import { behindNeeds, closedAmong } from './needs.ts'
-import { folded, idsIn, safeTitle, whole } from './words.ts'
+import { folded, idsIn, safeTitle } from './words.ts'
 
 const ROWS = 30
 const COMMENTS = 30
@@ -159,7 +159,7 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
         if (read.truncated) words += '\n[The end of this file could not be kept.]'
         outside = true
       }
-      const part = whole(words.slice(from, from + PART_CHARS))
+      const part = cut(words.slice(from), PART_CHARS)
       const next = from + part.length
       return { text: [mark(`${id}${file === null ? '' : ` ${file}`}`, part), next < words.length && `[Cut here, after ${next} of ${words.length} characters. Ask again with from ${next} for more.]`].filter(Boolean).join('\n'), outside, ownOnly: !outside && !opened.files.length, given: opened.given }
     },

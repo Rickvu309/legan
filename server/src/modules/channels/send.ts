@@ -4,7 +4,7 @@ import type { BotHandle } from '../bot/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Channels, Outgoing, SendKit, SendResult, Thread } from './channel.ts'
 import type { Queue } from './queue.ts'
-import { partOf, stillThere, wasClosed } from './store.ts'
+import { partOf, recordOnce, wasClosed } from './store.ts'
 import { namesOf } from './text.ts'
 
 export type Sender = {
@@ -104,12 +104,7 @@ export function createSender({ db, clock }: Platform, conversation: BotHandle, c
     async send(key, thread, outgoing, origin, about) {
       const { adapter } = channels.of(thread.channel)
       const { accountId, workItemId: itemId, channel } = thread
-      const recorded = await db.tx(async tx => {
-        if (about && !(await stillThere(tx, about))) return false
-        if ((await tx.query('select 1 from channels_sends where account_id = $1 and key in ($2, $3) and text_deleted_at is not null', [accountId, key, `${key}:0`])).rowCount) return false
-        await conversation.record(tx, accountId, { ...adapter.said(thread.address, whole(outgoing)), key, channel, itemId, author: 'legan', origin, at: clock.now() })
-        return true
-      })
+      const recorded = await recordOnce({ db }, conversation, accountId, { ...adapter.said(thread.address, whole(outgoing)), key, channel, itemId, author: 'legan', origin, at: clock.now() }, about)
       if (!recorded) return 'deleted'
       return sendRecorded(key, thread, outgoing)
     },
