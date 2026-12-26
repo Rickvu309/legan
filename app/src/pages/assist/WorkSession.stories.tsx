@@ -2212,6 +2212,27 @@ export const SessionResultSavingNotNotSaved = savingStory('Session result saving
   await expect(thread(canvasElement)).not.toHaveTextContent(NOT_SAVED)
 })
 
+const NO_DOCUMENT = 'Legan didn’t change or add a document.'
+
+export const SessionToolWithoutDocument: Story = {
+  ...page('/workbench', { setup: () => {
+    const to = codeSession({ runs: 2 })
+    update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, runs: x.runs.map((r): Run => r.id === 'run-story-2' ? { ...r, noDocument: true } : r) } : x) }))
+    return to + '?pane=details'
+  } }),
+  name: 'Session tool job that ended without a document',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const slot = await notKeptSlot(canvasElement)
+    await expect(slot.querySelector<HTMLElement>('.ses-doc-title')).toHaveTextContent(NO_DOCUMENT)
+    await expect(canvasElement.querySelectorAll('.ses-doc.is-not-kept')).toHaveLength(1)
+    await expect(slot.closest<HTMLElement>('.ses-seg')!).toHaveTextContent('Add a short Risks section')
+    await expect(threadStatus(canvasElement)).toHaveTextContent(NO_DOCUMENT)
+    await expect(thread(canvasElement)).not.toHaveTextContent(NOT_SAVED)
+    await expect(within(slot).queryByRole('button')).toBeNull()
+  },
+}
+
 export const SessionPaneDetailsOnly: Story = {
   ...page('/workbench', { setup: () => codeSession() + '?pane=details' }),
   name: 'Session pane with no document',
