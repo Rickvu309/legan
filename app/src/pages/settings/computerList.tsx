@@ -11,7 +11,7 @@ const COPIED_FOR = 1500
 
 type Tone = ComponentProps<typeof Badge>['tone']
 
-type Listed = Pick<Computer, 'id' | 'name' | 'status'> & Partial<Pick<Computer, 'os' | 'agents' | 'lastSeenAt' | 'runnerVersion' | 'updateAvailable' | 'notTaken'>>
+type Listed = Pick<Computer, 'id' | 'name' | 'status'> & Partial<Pick<Computer, 'os' | 'agents' | 'lastSeenAt' | 'runnerVersion' | 'updateAvailable' | 'notTaken' | 'updateCommand'>>
 
 type Readiness = { ok: boolean; missing?: boolean; text: ReactNode }
 
@@ -109,9 +109,11 @@ function Agents({ computer }: { computer: Listed }) {
       {computer.updateAvailable && (
         <li className="pc-agent pc-agent-note">
           <span className="pc-mark" />
-          <span>{notTaken ? `${notTaken.title}. ${notTaken.says} It takes the next version by itself. You don’t need to do anything.` : computer.runnerVersion
-            ? `Update available. This computer has runner ${computer.runnerVersion}. It updates by itself when it isn’t working, or run the command again to update now.`
-            : 'Update available. Run the command again on this computer.'}</span>
+          <span>
+            {notTaken ? `${notTaken.title}. ${notTaken.says} It takes the next version by itself. You don’t need to do anything.`
+              : `Update available. ${computer.runnerVersion ? `This computer has runner ${computer.runnerVersion}. ` : ''}It updates by itself when no Legan work runs on it.${computer.updateCommand ? ' To update now, run this on it while no Legan work runs there:' : ''}`}
+            {computer.updateCommand && <> <span className="pc-run"><CopyChip text={computer.updateCommand} /></span></>}
+          </span>
         </li>
       )}
     </ul>

@@ -69,7 +69,7 @@ export const CHECK: string = 'check:'
 export function createStore(platform: Platform, mirror: Mirror, changed: ChangeHandler, reported: NonNullable<Part['reported']>, takeOver: NonNullable<Part['replaced']>): Store {
   const { db, clock } = platform
 
-  const toComputer = ({ id, owner, ...row }: ListedRow): Computer => ({ id, owner, ...shownComputer(row, clock.now()) })
+  const toComputer = ({ id, owner, ...row }: ListedRow): Computer => ({ id, owner, ...shownComputer(row, clock.now(), platform.config.siteOrigin) })
 
   const COLUMNS = `id, coalesce(owner_id, account_id) as owner, ${COMPUTER_COLUMNS}`
 

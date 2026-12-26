@@ -296,6 +296,7 @@ export type Computer = {
   runnerVersion: string | null
   updateAvailable: boolean
   notTaken?: { version: string; why: 'went_back' | 'not_started' }
+  updateCommand?: string
 }
 
 export type Automation = {

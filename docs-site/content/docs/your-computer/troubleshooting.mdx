@@ -44,7 +44,11 @@ If it stops at the same step again, send the message to Legan support.
 </Accordion>
 
 <Accordion title="The runner needs an update">
-The computer's page in **Router** shows **Update available**. The runner updates by itself when it is not working. To update now, copy the command from **Add computer** and run it again on that computer.
+The computer's page in **Router** shows **Update available**. The runner updates by itself when no Legan work runs on the computer. To update now, copy the command on that page and run it on the computer while no Legan work runs there, in the same user account that Legan was installed in. The update stops work that is running. The computer stays connected and keeps its settings.
+
+The command from **Add computer** is for connecting a computer. On a connected one it also installs the newest version, but connects the computer again as a new one, and some of its settings start over.
+
+If you chose Legan's folder yourself on macOS or Linux, first run `export LEGAN_HOME="/path/to/that/folder"` with that folder in the same terminal.
 </Accordion>
 
 <Accordion title="The uninstall left something in place">
