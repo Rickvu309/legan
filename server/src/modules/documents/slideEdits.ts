@@ -1,6 +1,7 @@
 import { z } from 'zod'
-import { HttpError, type AccountId, type Queryable } from '../../platform/index.ts'
+import { HttpError, whole, type AccountId, type Queryable } from '../../platform/index.ts'
 import type { DecksHandle } from '../decks/index.ts'
+import { withoutControls } from './inline.ts'
 import { notFound, type DocState, type Store } from './store.ts'
 
 const MAX_TEXT = 5_000
@@ -14,7 +15,7 @@ const node = z.string().min(1).max(200)
 export const slideEditBody = z.object({
   requestId: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,100}$/),
   edit: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('text'), node, was: z.string().max(100_000), text: z.string().max(100_000) }),
+    z.object({ kind: z.literal('text'), node, was: z.string().max(100_000), text: z.string().max(100_000).transform(text => withoutControls(whole(text))) }),
     z.object({ kind: z.literal('chart'), node, categories: z.array(z.string().max(MAX_TEXT)).max(MAX_VALUES), was: series, series }),
   ]),
 })

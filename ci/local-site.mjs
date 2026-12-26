@@ -4,6 +4,7 @@ import { connect } from 'node:net'
 import { Readable } from 'node:stream'
 import siteWorker from '../site/worker/index.js'
 import { nodeHeaders } from '../site/scripts/node-headers.mjs'
+import { serveSite } from '../site/scripts/serve.mjs'
 
 
 function forward(req, res, origin) {
@@ -40,6 +41,7 @@ function tunnel(req, socket, head, origin, sockets) {
 
 export async function serveWorker(env, { port = 0, passThrough = null, headers: adjust = entries => entries, worker = siteWorker } = {}) {
   const tunnels = new Set()
+  const answer = serveSite(worker, env.ASSETS)
   const server = createServer(async (req, res) => {
     if (passThrough?.match(req.url)) return forward(req, res, passThrough.origin)
     try {
@@ -47,7 +49,7 @@ export async function serveWorker(env, { port = 0, passThrough = null, headers: 
       for (const [name, value] of Object.entries(req.headers)) if (name !== 'host' && value !== undefined) headers.set(name, String(value))
       const hasBody = req.method !== 'GET' && req.method !== 'HEAD'
       const request = new Request(new URL(req.url, `http://${req.headers.host}`), { method: req.method, headers, body: hasBody ? Readable.toWeb(req) : null, duplex: 'half' })
-      const response = await worker.fetch(request, env)
+      const response = await answer(request, env)
       res.writeHead(response.status, adjust(nodeHeaders(response)))
       if (response.body) for await (const chunk of response.body) res.write(chunk)
       res.end()

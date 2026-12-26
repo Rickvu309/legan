@@ -104,6 +104,11 @@ test('the docs picture the home page shows also runs the site lane, and no other
   assertSelects(['docs-site/public/shots/pages--issue-light.webp'], docsSite)
 })
 
+test('the routing check the site shares with the docs runs both lanes', () => {
+  for (const name of ['ask-wrangler', 'routing']) assertSelects([`docs-site/scripts/${name}.mjs`], { lanes: ['site', 'docs'], stories: null })
+  assertSelects(['docs-site/scripts/check-routing.mjs'], docsSite)
+})
+
 test('the lists of fields a run’s prompt reads also run the static lane, where they are checked against the app', () => {
   for (const path of ['runs/promptReads.json', 'documents/promptReads.json']) {
     assertSelects(['server/src/modules/' + path], { lanes: ['static', 'server', 'runner', 'image', 'journeys', 'factory'], stories: null })

@@ -86,6 +86,7 @@ const ROWS = [
   { name: 'the check of the site', match: p => p === 'site/package.json' || p === 'site/scripts/check-browser.mjs', selects: { lanes: ['static', 'site', 'journeys'], stories: null } },
   { name: 'site', match: p => p.startsWith('site/'), selects: { lanes: ['site', 'journeys'], stories: null } },
   { name: 'the picture of the home page', match: p => p === 'docs-site/public/shots/pages-factory--blueprint-approved-light.webp', selects: { lanes: ['docs', 'site'], stories: null } },
+  { name: 'the routing check of both sites', match: p => ['docs-site/scripts/ask-wrangler.mjs', 'docs-site/scripts/routing.mjs'].includes(p), selects: { lanes: ['docs', 'site'], stories: null } },
   { name: 'docs site', match: p => p.startsWith('docs-site/'), selects: { lanes: ['docs'], stories: null } },
   ...STATIC_ROOTS.map(root => ({ name: `${root} package`, match: p => p.startsWith(root + '/'), selects: { lanes: ['static'], stories: null } })),
   { name: 'app package file', match: p => p === 'app/package.json' || p === 'app/bun.lock', selects: withDocs(appEverything) },

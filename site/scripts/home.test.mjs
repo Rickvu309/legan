@@ -5,6 +5,7 @@ import { ON_FOR_EVERYONE, PRODUCTS, SITE } from '../products.js'
 import { homePage } from './home.mjs'
 import { OUTSIDE } from './outside.mjs'
 import { legalLinks } from './pages.mjs'
+import { EVERYTHING, pagesFor } from './published.mjs'
 
 const published = { home: true, legal: true }
 const page = (products = PRODUCTS, more = {}) => homePage({ products, published, script: '/home.js', blueprint: '/blueprint.webp', ...more })
@@ -60,7 +61,13 @@ test('Router and Bot say as much as is on for everyone, and no more', () => {
   assert.equal(line('router', { HUB: false }), 'Beta Use your own AI, signed in on each computer. A hub on your own network · In development')
   assert.equal(line('router', { HUB: true }), 'Beta Use your own AI, signed in on each computer or from one hub on your own network.')
   assert.equal(line('bot', { BOT_THREAD: false }), 'Beta Send Legan work by email or Telegram, and get the result back there.')
-  assert.match(line('bot', { BOT_THREAD: true }), /^Beta One conversation with Legan/)
+  assert.equal(line('bot', { BOT_THREAD: true }), 'Beta One conversation with Legan, in the app and on Telegram. Mail you send shows in it as cards. Ask what is waiting, start work in your own words, hear when it is done.')
+  for (const other of [false, true]) {
+    for (const on of [false, true]) {
+      assert.equal(line('router', { HUB: on, BOT_THREAD: other }), line('router', { HUB: on }))
+      assert.equal(line('bot', { BOT_THREAD: on, HUB: other }), line('bot', { BOT_THREAD: on }))
+    }
+  }
 })
 
 test('a line that promises what is not on for everyone stops the build', () => {
@@ -70,6 +77,8 @@ test('a line that promises what is not on for everyone stops the build', () => {
     ['router', { line: 'Use one hub for everything.' }, /Router says "hub" on the home page, which waits for HUB/],
     ['router', { line: 'Use your own AI. See what every job and computer uses.' }, /waits for H1/],
     ['router', { line: 'Your own AI for your team.' }, /waits for H10/],
+    ['factory', { note: 'Your team builds together.' }, /Factory says "team" on the home page, which waits for H10/],
+    ['router', { parts: [{ key: 'cards', name: 'Cards for your hub', stage: 'In development', setting: 'HUB' }] }, /Router says "Cards" on the home page, which waits for BOT_THREAD/],
   ]
   for (const [key, fields, message] of refused) assert.throws(() => page(change(key, fields)), message)
 })
@@ -89,9 +98,11 @@ test('every picture of the product says that it is a sample, and nothing old cam
   assert.doesNotMatch(html, /Minh(%20| )Corp|>(Overview|Guide|Diff)</)
 })
 
-test('the footer names Privacy and Terms only while they are published', () => {
-  assert.ok(page().includes('<a href="/privacy">Privacy</a>'))
-  assert.doesNotMatch(page(PRODUCTS, { published: { home: true, legal: false } }), /href="\/(privacy|terms)"/)
+test('the footer and the text name Privacy and Terms only while they are published', () => {
+  const shown = legal => pagesFor([{ file: 'index.html', path: '/', html: published => page(PRODUCTS, { published }) }], { ...EVERYTHING, legal })[0].html
+  assert.match(shown(true), /<a href="\/privacy">Privacy<\/a> says what else it stores\./)
+  assert.match(shown(true).split('<footer')[1], /<a href="\/privacy">Privacy<\/a>/)
+  assert.doesNotMatch(shown(false), /href="\/(privacy|terms)"/)
 })
 
 test('the footer leads to the licences the app names, on every page and from the Lab', () => {

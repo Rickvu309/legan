@@ -1,107 +1,107 @@
 {
   "pages--add-computer-ready": {
     "source": "src/pages/settings/AddComputer.stories.tsx",
-    "hash": "6c7906061ca234b3"
+    "hash": "b9dc295e05b0c080"
   },
   "pages--add-computer-waiting": {
     "source": "src/pages/settings/AddComputer.stories.tsx",
-    "hash": "6c7906061ca234b3"
+    "hash": "b9dc295e05b0c080"
   },
   "pages--agent-panel-answered": {
     "source": "src/pages/assist/AgentPanel.stories.tsx",
-    "hash": "8d424706065596ea"
+    "hash": "9bad59fbf9442c2b"
   },
   "pages--build-model-picker-open": {
     "source": "src/pages/issue/Issue.stories.tsx",
-    "hash": "0faff42964cf0686"
+    "hash": "26f916d5d38da122"
   },
   "pages--computer-paused": {
     "source": "src/pages/settings/Computer.stories.tsx",
-    "hash": "5fa7d40c01906c9e"
+    "hash": "8d0968f309aa1929"
   },
   "pages--factory-requirement": {
     "source": "src/pages/factory/requirements/Requirements.stories.tsx",
-    "hash": "a3b4793db6de1e85"
+    "hash": "f0c6b13e5d1ad680"
   },
   "pages--issue": {
     "source": "src/pages/issues-list/Issues.stories.tsx",
-    "hash": "fd2a66c202227593"
+    "hash": "e20845d6084a4570"
   },
   "pages--log-in-email": {
     "source": "src/auth/Auth.stories.tsx",
-    "hash": "8eb2bcc897465fa0"
+    "hash": "0f907fc890e71a64"
   },
   "pages--log-in-workspace-typed": {
     "source": "src/auth/Auth.stories.tsx",
-    "hash": "3d8a398d172ec771"
+    "hash": "0f907fc890e71a64"
   },
   "pages--marketing-board": {
     "source": "src/pages/issues-list/Issues.stories.tsx",
-    "hash": "fd2a66c202227593"
+    "hash": "e20845d6084a4570"
   },
   "pages--my-issues": {
     "source": "src/pages/issues-list/Issues.stories.tsx",
-    "hash": "fd2a66c202227593"
+    "hash": "e20845d6084a4570"
   },
   "pages--new-issue-long-chips": {
     "source": "src/pages/issue/NewIssue.stories.tsx",
-    "hash": "7387763873c04ab5"
+    "hash": "9b7904a68eb41db7"
   },
   "pages--search-results": {
     "source": "src/pages/assist/Search.stories.tsx",
-    "hash": "07fa93d2dc45817d"
+    "hash": "62691a7319310fc8"
   },
   "pages--session-follow-up": {
     "source": "src/pages/assist/WorkSession.stories.tsx",
-    "hash": "4b357917cb88a65c"
+    "hash": "73524bc46cfdc572"
   },
   "pages--session-running": {
     "source": "src/pages/assist/WorkSession.stories.tsx",
-    "hash": "4b357917cb88a65c"
+    "hash": "73524bc46cfdc572"
   },
   "pages--session-with-document": {
     "source": "src/pages/assist/WorkSession.stories.tsx",
-    "hash": "4b357917cb88a65c"
+    "hash": "73524bc46cfdc572"
   },
   "pages--settings-document-template": {
     "source": "src/pages/settings/Settings.stories.tsx",
-    "hash": "465fc972e0feae16"
+    "hash": "cbb6f92412c4c31f"
   },
   "pages--settings-labels": {
     "source": "src/pages/settings/Settings.stories.tsx",
-    "hash": "465fc972e0feae16"
+    "hash": "cbb6f92412c4c31f"
   },
   "pages--settings-templates": {
     "source": "src/pages/settings/Settings.stories.tsx",
-    "hash": "465fc972e0feae16"
+    "hash": "cbb6f92412c4c31f"
   },
   "pages--templated-document": {
     "source": "src/pages/workspace/documents/Documents.stories.tsx",
-    "hash": "f5b0a8dd46e31725"
+    "hash": "66c8502ca9a980bb"
   },
   "pages--templated-document-missing-fields-open": {
     "source": "src/pages/workspace/documents/Documents.stories.tsx",
-    "hash": "f5b0a8dd46e31725"
+    "hash": "66c8502ca9a980bb"
   },
   "pages--work": {
     "source": "src/pages/assist/Work.stories.tsx",
-    "hash": "b5eb0fc3839b654c"
+    "hash": "02bb4e25e0ebf2ba"
   },
   "pages--work-home-computer": {
     "source": "src/pages/assist/work/NewSession.stories.tsx",
-    "hash": "adade4e6e4060420"
+    "hash": "68c2d06d34b905ad"
   },
   "pages--work-home-many-files": {
     "source": "src/pages/assist/work/NewSession.stories.tsx",
-    "hash": "adade4e6e4060420"
+    "hash": "68c2d06d34b905ad"
   },
   "pages--work-home-ready-to-send": {
     "source": "src/pages/assist/work/NewSession.stories.tsx",
-    "hash": "adade4e6e4060420"
+    "hash": "68c2d06d34b905ad"
   },
   "pages-accounts--ready-and-found": {
     "source": "src/pages/settings/Accounts.stories.tsx",
-    "hash": "d32c0751fcfd4c3a"
+    "hash": "0797bd52576f7325"
   },
   "pages-attempts--ready": {
     "source": "src/pages/factory/attempts/Attempts.stories.tsx",
@@ -109,59 +109,63 @@
   },
   "pages-attempts--running": {
     "source": "src/pages/factory/attempts/Attempts.stories.tsx",
-    "hash": "cebb35c9e9fb5282"
+    "hash": "4a16ce2e6d5532ad"
   },
   "pages-deck-being-made--planned-held": {
     "source": "src/pages/assist/work/BuildingDeck.stories.tsx",
-    "hash": "ef3a194058fb5136"
+    "hash": "cbe368f35a7baba8"
   },
   "pages-document-history--many-versions": {
     "source": "src/pages/workspace/documents/DocHistory.stories.tsx",
-    "hash": "109e7bcd175c3256"
+    "hash": "3c24dac5555f5641"
   },
   "pages-document-surface--changes-after-run": {
     "source": "src/pages/workspace/documents/DocumentSurface.stories.tsx",
-    "hash": "d61530cb70ddc8e4"
+    "hash": "88dd345d069235d1"
   },
   "pages-document-surface--deck": {
     "source": "src/pages/workspace/documents/DocumentSurface.stories.tsx",
-    "hash": "d61530cb70ddc8e4"
+    "hash": "88dd345d069235d1"
   },
   "pages-document-surface--layout": {
     "source": "src/pages/workspace/documents/DocumentSurface.stories.tsx",
-    "hash": "d61530cb70ddc8e4"
+    "hash": "88dd345d069235d1"
   },
   "pages-document-surface--reading": {
     "source": "src/pages/workspace/documents/DocumentSurface.stories.tsx",
-    "hash": "d61530cb70ddc8e4"
+    "hash": "88dd345d069235d1"
   },
   "pages-factory--blueprint-approved": {
     "source": "src/pages/factory/blueprints/Blueprints.stories.tsx",
-    "hash": "dd45835a21160a23"
+    "hash": "e93b9646792a4a29"
   },
   "pages-factory-agents--answer-a-build": {
     "source": "src/pages/factory/agents/Agents.stories.tsx",
-    "hash": "353f08fff4e65a46"
+    "hash": "f551f2470195d22f"
   },
   "pages-factory-agents--workspace": {
     "source": "src/pages/factory/agents/Agents.stories.tsx",
-    "hash": "353f08fff4e65a46"
+    "hash": "f551f2470195d22f"
   },
   "pages-factory-delivery--delivered": {
     "source": "src/pages/factory/delivery/Delivery.stories.tsx",
-    "hash": "b6dece104f435e8f"
+    "hash": "9087b0ce7db51dbe"
   },
   "pages-factory-feedback--inbox": {
     "source": "src/pages/factory/feedback/Feedback.stories.tsx",
-    "hash": "ad412b9b74c854fd"
+    "hash": "839f9bc219325b07"
   },
   "pages-factory-finding--results": {
     "source": "src/pages/factory/frame/Finding.stories.tsx",
-    "hash": "575f217cd41d5596"
+    "hash": "2e8c5c7789d53f02"
   },
   "pages-factory-home--needs-you": {
     "source": "src/pages/factory/home/Home.stories.tsx",
-    "hash": "497adeadb117dd38"
+    "hash": "a0491ac4d0bb4c56"
+  },
+  "pages-factory-proof--full": {
+    "source": "src/pages/factory/review/Proof.stories.tsx",
+    "hash": "fd95b6faaa88375d"
   },
   "pages-factory-review--ordinary": {
     "source": "src/pages/factory/review/Review.stories.tsx",
@@ -169,30 +173,30 @@
   },
   "pages-factory-suggestions--review": {
     "source": "src/pages/factory/docs/changes/Changes.stories.tsx",
-    "hash": "f5d0622098226a30"
+    "hash": "7d4f78f62da105f4"
   },
   "pages-factory-tests--run": {
     "source": "src/pages/factory/tests/Tests.stories.tsx",
-    "hash": "93b6770f7bf5bce6"
+    "hash": "4604747f3aaaa6d3"
   },
   "pages-remote-email--held-mail": {
     "source": "src/pages/settings/RemoteEmail.stories.tsx",
-    "hash": "22a8e5a0f9f93cbb"
+    "hash": "8b085f1e98ea4eab"
   },
   "pages-router--one-computer": {
     "source": "src/pages/router/Router.stories.tsx",
-    "hash": "0f5faa73e7d5cceb"
+    "hash": "a4b29c9c04490f7a"
   },
   "pages-slide-editing--chart-data-open": {
     "source": "src/pages/workspace/documents/SlideEditor.stories.tsx",
-    "hash": "a1a38674edd1b297"
+    "hash": "d7f815de767bac0d"
   },
   "pages-slide-editing--title-open": {
     "source": "src/pages/workspace/documents/SlideEditor.stories.tsx",
-    "hash": "a1a38674edd1b297"
+    "hash": "d7f815de767bac0d"
   },
   "pages-work-order-views--table": {
     "source": "src/pages/factory/work-orders/OrderViews.stories.tsx",
-    "hash": "4512a43fd37b4bb9"
+    "hash": "ee11921e2f550d8c"
   }
 }
