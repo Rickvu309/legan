@@ -309,11 +309,11 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     })
   }
 
-  async function changeGuest(accountId: AccountId, asked: string, id: string, change: (guest: Guest | undefined, now: Pick<Standing, 'removed' | 'limits'>) => Pick<Standing, 'removed' | 'limits'> | null) {
+  async function changeGuest(accountId: AccountId, person: AccountId, asked: string, id: string, change: (guest: Guest | undefined, now: Pick<Standing, 'removed' | 'limits'>) => Pick<Standing, 'removed' | 'limits'> | null) {
     const hubId = parseId('mach', asked)
     if (!hubId) throw notFound()
     await db.tx(async tx => {
-      const { rows: [hub] } = await tx.query<{ id: MachineId }>('select id from machines_computers where account_id = $1 and id = $2 and revoked_at is null for no key update', [accountId, hubId])
+      const { rows: [hub] } = await tx.query<{ id: MachineId }>('select id from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2 and id = $3 and revoked_at is null for no key update', [accountId, person, hubId])
       if (!hub) throw notFound()
       const { rows: [now] } = await tx.query<Pick<Standing, 'report' | 'removed' | 'limits'>>('select report, removed, limits from machines_hubs where machine_id = $1 for update', [hub.id])
       const next = change(now?.report?.guests?.find(guest => guest.id === id), now ?? NOTHING)
@@ -324,15 +324,15 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
     })
   }
 
-  const removeGuest = (accountId: AccountId, hubId: string, id: string) =>
-    changeGuest(accountId, hubId, id, (guest, { removed, limits }) => {
+  const removeGuest = (accountId: AccountId, person: AccountId, hubId: string, id: string) =>
+    changeGuest(accountId, person, hubId, id, (guest, { removed, limits }) => {
       if (!guest || removed.includes(id)) return null
       if (guest.by === 'command') throw new HttpError(409, 'hub_guest_by_command', 'This computer was let in on the hub’s own computer. End it there with legan hub forget.')
       return { removed: [...removed, id], limits: limits.filter(one => one.guest !== id) }
     })
 
-  const limitGuest = (accountId: AccountId, hubId: string, id: string, limit: HubLimit | null) =>
-    changeGuest(accountId, hubId, id, (guest, { removed, limits }) => {
+  const limitGuest = (accountId: AccountId, person: AccountId, hubId: string, id: string, limit: HubLimit | null) =>
+    changeGuest(accountId, person, hubId, id, (guest, { removed, limits }) => {
       if (!guest || removed.includes(id)) throw guestGone()
       if (guest.limit === undefined) throw new HttpError(409, 'hub_limit_unknown', 'The hub can’t say which limits it has now. Check that Legan on its computer is up to date, then try again.')
       const waits = limits.find(one => one.guest === id)
@@ -439,13 +439,14 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
         return c.body(null, 204)
       })
       app.delete('/machines/:id/hub/guests/:guest', async c => {
-        await removeGuest(await requireAccount(c), c.req.param('id'), c.req.param('guest'))
+        const accountId = await requireAccount(c)
+        await removeGuest(accountId, accountId, c.req.param('id'), c.req.param('guest'))
         return c.body(null, 204)
       })
       app.put('/machines/:id/hub/guests/:guest/limit', async c => {
         const accountId = await requireAccount(c)
         if (!open(accountId)) throw closed()
-        await limitGuest(accountId, c.req.param('id'), c.req.param('guest'), limitBody.parse(await c.req.json()).limit)
+        await limitGuest(accountId, accountId, c.req.param('id'), c.req.param('guest'), limitBody.parse(await c.req.json()).limit)
         return c.body(null, 204)
       })
       app.get('/runner/hub', async c => {
