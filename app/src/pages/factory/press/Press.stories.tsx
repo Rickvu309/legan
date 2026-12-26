@@ -276,6 +276,17 @@ const queue = () => {
 }
 const reasons = (view?: Partial<WorkOrdersView>) => page(LIST, { setup: () => { fill(REASONS, view)(); queue() } })
 
+const reasonsFit = (doc: Document, count: number) => waitFor(() => {
+  const reasons = [...doc.querySelectorAll<HTMLElement>('.ot-why-under')]
+  expect(reasons).toHaveLength(count)
+  for (const reason of reasons) for (const [box, line] of [[reason, 0], [reason.closest<HTMLElement>('.rt-first')!, 1], [reason.closest<HTMLElement>('.rt-row')!, 1]] as const) {
+    expect(box.scrollHeight, reason.textContent).toBeLessThanOrEqual(box.clientHeight + line)
+    expect(reason.getBoundingClientRect().bottom, reason.textContent).toBeLessThanOrEqual(box.getBoundingClientRect().bottom)
+  }
+  const rows = [...doc.querySelectorAll('.rt-row')].map(one => one.getBoundingClientRect())
+  for (const [i, row] of rows.entries()) if (i) expect(row.top).toBeGreaterThanOrEqual(rows[i - 1]!.bottom - 1)
+})
+
 export const Reasons: Story = {
   ...reasons(),
   name: 'Each reason on its row',
@@ -285,25 +296,49 @@ export const Reasons: Story = {
   },
 }
 export const ReasonsDark = dark(Reasons, 'Each reason on its row, dark')
-const HOLDS: WorkHold['waits'][] = ['reset', 'trial', 'go_on']
-const holdRows = () => {
-  fill(HOLDS.map(() => ['queued']))()
-  const resetsAt = new Date(Date.now() + 3_600_000).toISOString()
-  const held = getState().workAttempts!.map((one, i) => ({ ...one, hold: { id: `hld_${i + 1}`, waits: HOLDS[i]!, resetsAt: HOLDS[i] === 'reset' ? resetsAt : null } }))
+const HOLDS: [waits: WorkHold['waits'], known: boolean][] = [['reset', true], ['trial', false], ['go_on', false], ['go_on', true]]
+const LIMIT = 'Your plan’s limit was reached.'
+const GO_ON = 'The waiting builds start when you select Go on.'
+const heldRows = (view: Partial<WorkOrdersView> = {}, timeFormat?: '12-hour' | '24-hour') => page(LIST, { setup: () => {
+  fill(HOLDS.map(() => ['queued']), view)()
+  const reset = new Date()
+  reset.setDate(reset.getDate() + 1)
+  reset.setHours(15, 20, 0, 0)
+  const held = getState().workAttempts!.map((one, i) => ({ ...one, hold: { id: `hld_${i + 1}`, waits: HOLDS[i]![0], resetsAt: HOLDS[i]![1] ? reset.toISOString() : null } }))
   const runs = held.map(one => ({ ...getState().agentRuns![0]!, id: one.run, state: 'queued' as const, queuedCause: 'plan_limit' as const, queuedReason: 'Waiting for your plan to reset.' }))
-  update(s => ({ workAttempts: held, agentRuns: [...(s.agentRuns ?? []).filter(one => !runs.some(run => run.id === one.id)), ...runs] }))
+  update(s => ({
+    workAttempts: held, agentRuns: [...(s.agentRuns ?? []).filter(one => !runs.some(run => run.id === one.id)), ...runs],
+    ...(timeFormat && { settings: { ...s.settings, preferences: { ...s.settings.preferences, timeFormat } } }),
+  }))
+} })
+const saysHeld = (time: string) => async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+  const c = within(canvasElement)
+  for (const words of [`Waiting for your plan. It resets tomorrow, ${time}.`, 'One build goes first, to see if your plan has room again.', `${LIMIT} ${GO_ON}`, `${LIMIT} It resets tomorrow, ${time}. ${GO_ON}`])
+    await waitFor(() => expect(c.getByText(words, { selector: canvasElement.querySelector('.rtable.narrow') ? '.ot-why-under' : '.ot-why > span' })).toBeVisible())
+  await expect(c.queryByText('Waiting for your plan to reset.')).toBeNull()
 }
 
-export const Held: Story = {
-  ...page(LIST, { setup: holdRows }),
-  name: 'Builds that wait for the plan say so on their rows',
+export const Held: Story = { ...heldRows(), name: 'Builds that wait for the plan say so on their rows', play: saysHeld('3:20 PM') }
+export const HeldDark = dark(Held, 'Builds that wait for the plan, dark')
+export const HeldIn24Hours: Story = { ...heldRows({}, '24-hour'), name: 'Builds that wait for the plan, with 24-hour time', play: saysHeld('15:20') }
+export const HeldBoardIn24Hours: Story = {
+  ...heldRows({ show: 'board' }, '24-hour'),
+  name: 'Builds that wait for the plan on their cards, with 24-hour time',
   play: async ({ canvasElement }) => {
-    for (const words of [/^Waiting for your plan\. It resets (today|tomorrow), /, 'One build goes first, to see if your plan has room again.', 'Your plan’s limit was reached. The waiting builds start when you select Go on.'])
-      await waitFor(() => expect(within(canvasElement).getByText(words, { selector: canvasElement.querySelector('.rtable.narrow') ? '.ot-why-under' : '.ot-why > span' })).toBeVisible())
-    await expect(within(canvasElement).queryByText('Waiting for your plan to reset.')).toBeNull()
+    await waitFor(() => expect(within(canvasElement).getAllByText(/It resets tomorrow, 15:20\./)).toHaveLength(2))
+    await expect(within(canvasElement).queryByText(/3:20 PM/)).toBeNull()
   },
 }
-export const HeldDark = dark(Held, 'Builds that wait for the plan, dark')
+export const HeldOnAPhone: Story = {
+  ...inFrame('pages-factory-press--held', 320, 'Work orders that wait for the plan at 320 px'),
+  name: 'Builds that wait for the plan on a phone',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-press--held', (found: Document) => found.querySelector('[data-row]'))
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+    await waitFor(() => expect(within(doc.body).getByText(`${LIMIT} It resets tomorrow, 3:20 PM. ${GO_ON}`, { selector: '.ot-why-under' })).toBeVisible())
+    await reasonsFit(doc, HOLDS.length)
+  },
+}
 
 export const ReasonsBoard: Story = { ...reasons({ show: 'board' }), name: 'Each reason on its card' }
 export const ReasonsBoardDark = dark(ReasonsBoard, 'Each reason on its card, dark')
@@ -314,16 +349,7 @@ export const ReasonsOnAPhone: Story = {
     const { doc } = await frameReady(canvasElement, 'pages-factory-press--reasons', (found: Document) => found.querySelector('[data-row]'))
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
     await waitFor(() => expect(within(doc.body).getByText('The pull request of WO-7 was closed without a merge', { selector: '.ot-why-under' })).toBeVisible())
-    await waitFor(() => {
-      const reasons = [...doc.querySelectorAll<HTMLElement>('.ot-why-under')]
-      expect(reasons).toHaveLength(6)
-      for (const reason of reasons) for (const [box, line] of [[reason, 0], [reason.closest<HTMLElement>('.rt-first')!, 1], [reason.closest<HTMLElement>('.rt-row')!, 1]] as const) {
-        expect(box.scrollHeight, reason.textContent).toBeLessThanOrEqual(box.clientHeight + line)
-        expect(reason.getBoundingClientRect().bottom, reason.textContent).toBeLessThanOrEqual(box.getBoundingClientRect().bottom)
-      }
-      const rows = [...doc.querySelectorAll('.rt-row')].map(one => one.getBoundingClientRect())
-      for (const [i, row] of rows.entries()) if (i) expect(row.top).toBeGreaterThanOrEqual(rows[i - 1]!.bottom - 1)
-    })
+    await reasonsFit(doc, 6)
   },
 }
 
