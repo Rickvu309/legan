@@ -13,6 +13,7 @@ import { PropertyRow } from '../layout/PropertyList/PropertyList.tsx'
 import { RecordTable } from '../layout/RecordTable/RecordTable.tsx'
 import { Row } from '../layout/Row/Row.tsx'
 import { PaneSection, SidePane } from '../layout/SidePane/SidePane.tsx'
+import { Tree } from '../layout/Tree/Tree.tsx'
 import { ActionMenu } from '../overlays/ActionMenu/ActionMenu.tsx'
 import { Dialog } from '../overlays/Dialog/Dialog.tsx'
 
@@ -180,6 +181,110 @@ export const ShortenedGroupName: Story = {
   },
 }
 
+export const ShortenedRowTitle: Story = {
+  name: 'A shortened row shows its full title, also with the name of its parent',
+  render: () => (
+    <Phone>
+      <Row title={LONG_GROUP} href="#letters" />
+      <Row title={LONG_LABEL} onOpen={fn()} />
+      <IssueRow id="ADV-97" title="Answer the client" parentTitle={LONG_GROUP} onOpen={fn()} />
+      <Row title="Memo" onOpen={fn()} />
+    </Phone>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const child = 'Answer the client › ' + LONG_GROUP
+    const [title, parent] = c.getAllByText(LONG_GROUP)
+    for (const [name, text] of [[title!, LONG_GROUP], [c.getByText(LONG_LABEL), LONG_LABEL], [parent!, child]] as const) {
+      await isShortened(name)
+      await userEvent.hover(name)
+      await tipSays(text)
+      await userEvent.unhover(name)
+      await tipGone()
+    }
+    for (const text of [LONG_GROUP, LONG_LABEL, child]) {
+      await userEvent.tab()
+      await tipSays(text)
+    }
+    await userEvent.tab()
+    await expect(c.getByRole('button', { name: 'Memo' })).toHaveFocus()
+    await tipStaysAway('a title that fits shows no tooltip')
+  },
+}
+
+export const ShortenedTableCell: Story = {
+  name: 'A shortened table cell shows its full text',
+  render: () => (
+    <Phone>
+      <DataTable label="Letters" showActions rowActions={() => [{ label: 'Rename' }]} rows={[{ id: '1', name: LONG_GROUP, owner: 'Linh' }]}
+        columns={[{ key: 'name', label: 'Name' }, { key: 'owner', label: 'Owner', render: row => row.owner }]} />
+    </Phone>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const name = c.getByText(LONG_GROUP)
+    await isShortened(name.closest('td')!)
+    await userEvent.hover(name)
+    await tipSays(LONG_GROUP)
+    await userEvent.unhover(name)
+    await tipGone()
+    await userEvent.hover(c.getByText('Linh'))
+    await tipStaysAway('a cell that fits beside its menu button shows no tooltip')
+  },
+}
+
+export const ShortenedHiddenColumn: Story = {
+  name: 'A shortened hidden column shows its full name',
+  render: () => <BoardHiddenRail items={[{ id: 'letters', label: LONG_GROUP, count: 12 }, { id: 'done', label: 'Done', count: 3 }]} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const name = c.getByText(LONG_GROUP)
+    await isShortened(name)
+    await userEvent.hover(name)
+    await tipSays(LONG_GROUP)
+    await userEvent.unhover(name)
+    await tipGone()
+    await userEvent.hover(c.getByText('Done'))
+    await tipStaysAway('a name that fits shows no tooltip')
+  },
+}
+
+export const ShortenedOpenSection: Story = {
+  name: 'An open section of a side pane shows its full name',
+  render: () => (
+    <div style={{ height: 160 }}>
+      <SidePane id="worst-case" title="Relations" onClose={fn()}><PaneSection label={LONG_GROUP} count={1}>One order</PaneSection></SidePane>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const name = c.getByText(LONG_GROUP)
+    await expect(c.getByRole('button', { name: new RegExp(LONG_GROUP) })).toHaveAttribute('aria-expanded', 'true')
+    await isShortened(name)
+    await userEvent.hover(name)
+    await tipSays(LONG_GROUP)
+  },
+}
+
+export const ShortenedOpenBranch: Story = {
+  name: 'An open section of a tree shows its full name, and its + only its own tooltip',
+  render: () => (
+    <Phone>
+      <Tree id="worst-case" label="Letters" onAdd={fn()} sections={[{ id: 'letters', label: LONG_GROUP, addLabel: 'New letter', items: [{ id: 'one', label: 'Memo' }] }]} />
+    </Phone>
+  ),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const name = c.getByText(LONG_GROUP)
+    await expect(c.getByRole('treeitem', { name: LONG_GROUP })).toHaveAttribute('aria-expanded', 'true')
+    await isShortened(name)
+    await userEvent.hover(name)
+    await tipSays(LONG_GROUP)
+    await userEvent.hover(c.getByRole('button', { name: 'New letter' }))
+    await tipSays('New letter')
+  },
+}
+
 export const OpenMenuInAGroupHead: Story = {
   name: 'An open menu in a group head has no tooltip over it',
   render: ShortenedGroupName.render!,
@@ -216,6 +321,8 @@ const EveryPart = ({ name }: { name: string }) => (
   </Phone>
 )
 
+const partsNamed = (canvasElement: HTMLElement, text: string) => within(canvasElement).getAllByText(text).map(el => el.closest<HTMLElement>('.dtable-td') ?? el)
+
 function lostAbove(el: HTMLElement) {
   const style = getComputedStyle(el), size = parseFloat(style.fontSize)
   const pen = document.createElement('canvas').getContext('2d')!
@@ -235,7 +342,7 @@ export const StackedAccents: Story = {
   render: () => <EveryPart name={ACCENTS} />,
   play: async ({ canvasElement }) => {
     await document.fonts.ready
-    const names = within(canvasElement).getAllByText(ACCENTS)
+    const names = partsNamed(canvasElement, ACCENTS)
     await expect(names).toHaveLength(PARTS.length)
     const lost = names.flatMap((name, i) => lostAbove(name) > .5 ? [`${PARTS[i]} ${lostAbove(name).toFixed(1)}px`] : [])
     await expect(lost.join(', '), 'parts that cut the accent').toBe('')
@@ -249,9 +356,8 @@ export const ShortenedAccents: Story = {
   render: () => <><EveryPart name={LONG_ACCENTS} /><EveryPart name="Ế" /></>,
   play: async ({ canvasElement }) => {
     await document.fonts.ready
-    const c = within(canvasElement)
     for (const [text, cut] of [[LONG_ACCENTS, true], ['Ế', false]] as const) {
-      const names = c.getAllByText(text)
+      const names = partsNamed(canvasElement, text)
       await expect(names).toHaveLength(PARTS.length)
       for (const [i, name] of names.entries()) {
         const style = getComputedStyle(name), what = `${PARTS[i]}, ${cut ? 'long' : 'short'} name`

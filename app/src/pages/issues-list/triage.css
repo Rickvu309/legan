@@ -5,7 +5,7 @@
 .tri-list-pane { grid-column: 1; grid-row: 2; min-height: 0; overflow: auto; scrollbar-gutter: stable; padding-block: var(--space-2); }
 .tri-filters { margin: 0 var(--panel-gutter) var(--space-2); }
 .row.tri-row { height: auto; gap: var(--space-1-5); padding: var(--space-2-5) 14px; }
-.tri-row > .title { display: flex; flex-direction: column; gap: var(--space-1-5); text-align: start; }
+.tri-row .title { display: flex; flex-direction: column; gap: var(--space-1-5); text-align: start; }
 .tri-row-title { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; line-height: var(--space-4); font-weight: var(--weight-medium); }
 .tri-row-meta { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; height: var(--space-4); font: var(--type-caption); color: var(--muted); }
 .tri-row-meta > .ico { min-width: var(--space-4); color: var(--muted); }
