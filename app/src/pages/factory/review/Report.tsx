@@ -1,4 +1,4 @@
-import type { SaidDecision, WorkAttempt, WorkOrder, WorkSaid } from '../../../../../shared/index.ts'
+import type { SaidDecision, ShortSaid, WorkAttempt, WorkOrder, WorkSaid } from '../../../../../shared/index.ts'
 import { Button } from '../../../design-system/index.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -9,6 +9,7 @@ import { Head } from './Head.tsx'
 import { orderPath } from './paths.ts'
 import { Place } from './Place.tsx'
 import { isNew } from './said.ts'
+import { plural } from './words.ts'
 
 const Chosen = ({ decision: { chose, instead, why, path } }: { decision: SaidDecision }) => (
   <li>
@@ -56,6 +57,11 @@ function Lists({ said, order, attempt }: { said: WorkSaid; order: WorkOrder; att
   )
 }
 
+function Shortened({ texts = 0, places = 0 }: ShortSaid) {
+  const said = [...(texts ? [`${plural(texts, 'text is', 'texts are')} shortened`] : []), ...(places ? [`${plural(places, 'file isn’t', 'files aren’t')} listed`] : [])]
+  return said.length > 0 && <p className="fac-rv-packages">This list was too long for Legan: {said.join(', and ')}.</p>
+}
+
 export function Report({ order, attempt }: { order: WorkOrder; attempt: WorkAttempt }) {
   const { said, summary } = attempt
   const today = isNew(attempt)
@@ -71,6 +77,7 @@ export function Report({ order, attempt }: { order: WorkOrder; attempt: WorkAtte
             ? <section><h3 className="fac-rv-label">Decisions</h3><ol>{said.decisions.map((decision, i) => <Chosen key={i} decision={decision} />)}</ol></section>
             : <p className="fac-rv-instead">It names no decision of its own.</p>)}
           {said && <Lists said={said} order={order} attempt={attempt} />}
+          {said?.short && <Shortened {...said.short} />}
         </div>
       )}
       {today && !said && <div className="fac-rv-nolist"><h3>The agent gave no list</h3><p>What it decided and what it couldn’t run isn’t known. Judge by the checks and the files.</p></div>}

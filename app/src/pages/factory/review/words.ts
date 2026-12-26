@@ -51,6 +51,13 @@ const CHECK_GAP: Record<Exclude<CheckStatus, 'passed'>, string> = { failed: 'fai
 const NAMED = 5
 const shortName = (path: string): string => (path.length > 120 ? `…${path.slice(-119)}` : path)
 
+type Named = { files: readonly string[]; more?: number }
+const allOf = ({ files, more = 0 }: Named): number => files.length + more
+function namesOf(gap: Named): string {
+  const rest = allOf(gap) - Math.min(NAMED, gap.files.length)
+  return gap.files.length ? `: ${visibleText(gap.files.slice(0, NAMED).map(shortName).join(', '))}${rest > 0 ? `, and ${rest.toLocaleString('en-US')} more` : ''}` : ''
+}
+
 export const gapWords = (gap: ReviewGap, criteria: readonly Criterion[]): string => {
   switch (gap.kind) {
     case 'redacted': return 'These changes contain what looks like a key, and the pull request would publish it.'
@@ -59,7 +66,8 @@ export const gapWords = (gap: ReviewGap, criteria: readonly Criterion[]): string
     case 'check': return visibleText(`${gap.name} ${CHECK_GAP[gap.status]}.${gap.reason ? ` ${gap.reason}` : ''}`)
     case 'check_doubt': return visibleText(`${gap.name} passed, but this needs a look. ${gap.reason}`)
     case 'weak_tests': return 'The new tests don’t show that it works. Without the change, the checks still pass.'
-    case 'unseen': return `${gap.files.length === 1 ? 'A changed file has' : `${gap.files.length.toLocaleString('en-US')} changed files have`} no text to show: ${visibleText(gap.files.slice(0, NAMED).map(shortName).join(', '))}${gap.files.length > NAMED ? `, and ${(gap.files.length - NAMED).toLocaleString('en-US')} more` : ''}.`
+    case 'unseen': return `${allOf(gap) === 1 ? 'A changed file has' : `${allOf(gap).toLocaleString('en-US')} changed files have`} no text to show${namesOf(gap)}.`
+    case 'unread_tests': return `Legan couldn’t read ${allOf(gap) === 1 ? 'a changed test' : `${allOf(gap).toLocaleString('en-US')} changed tests`}, so look at ${allOf(gap) === 1 ? 'it' : 'them'} yourself${namesOf(gap)}.`
     case 'changes': return 'You can’t see all the changes here.'
     case 'criterion': {
       const n = criteria.findIndex(item => item.id === gap.id) + 1
@@ -81,7 +89,8 @@ export const evidenceShort = (gaps: readonly ReviewGap[]): string => {
     ...(checks.length ? [`Checks: ${checks.join(', ')}`] : []),
     ...(gaps.some(gap => gap.kind === 'check_doubt') ? ['A passed check needs a look'] : []),
     ...(gaps.some(gap => gap.kind === 'weak_tests') ? ['The new tests don’t show that it works'] : []),
-    ...gaps.flatMap(gap => (gap.kind === 'unseen' ? [`You can’t see ${gap.files.length === 1 ? visibleText(shortName(gap.files[0]?.split('/').at(-1) ?? '')) : `${gap.files.length.toLocaleString('en-US')} files`} here`] : [])),
+    ...gaps.flatMap(gap => (gap.kind === 'unseen' ? [`You can’t see ${allOf(gap) === 1 && gap.files[0] ? visibleText(shortName(gap.files[0].split('/').at(-1) ?? '')) : plural(allOf(gap), 'file', 'files')} here`] : [])),
+    ...(gaps.some(gap => gap.kind === 'unread_tests') ? ['Legan couldn’t read a changed test'] : []),
     ...(gaps.some(gap => gap.kind === 'changes') ? ['Not all changes are shown'] : []),
   ].join('. ')
 }

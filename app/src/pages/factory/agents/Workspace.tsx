@@ -112,6 +112,7 @@ function Files({ built }: { built: Built }) {
             ))}
           </ul>
           {more}
+          {!!attempt.evidence?.left?.files && <p className="fac-at-quiet">And {attempt.evidence.left.files.toLocaleString('en-US')} more, not listed here.</p>}
         </section>
       ) : <EmptyState variant="inline" title="No files changed" />}
     </>
