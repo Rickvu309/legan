@@ -1,5 +1,5 @@
 import { buffer } from 'node:stream/consumers'
-import { HttpError, type AccountId, type MachineId, type OutboxMessage, type Platform, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, type AccountId, type MachineId, type OutboxMessage, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { SourcePick, VersionChecks } from '../../../../shared/index.ts'
 import { asksForDeck, type DecksHandle } from '../decks/index.ts'
 import type { FilesHandle } from '../files/index.ts'
@@ -552,21 +552,21 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const wantsSlides = (run: { message: string }, { doc, issue }: Pick<Target, 'doc' | 'issue'>): boolean => asksForDeck(run.message, ...(doc ? [] : [issue?.title, issue?.description]))
 
-  const targetOf = async (accountId: AccountId, run: { sessionId: string; issueId: string | null; documentId: string | null }): Promise<Target | null> => {
-    const issue = await liveIssue(accountId, run.issueId)
-    const session = await runs.session(accountId, run.sessionId)
+  const targetOf = async (accountId: AccountId, run: { sessionId: string; issueId: string | null; documentId: string | null }, options?: { tx?: Tx }): Promise<Target | null> => {
+    const issue = await liveIssue(accountId, run.issueId, options)
+    const session = await runs.session(accountId, run.sessionId, options)
     const held: DocState[] = []
     for (const id of new Set([...(issue?.document ? [issue.document] : []), ...(session?.documentIds ?? [])])) {
-      const doc = await liveDoc(accountId, id)
+      const doc = await liveDoc(accountId, id, options)
       if (doc) held.push(doc)
     }
-    const closed = await records.closedDocuments(accountId, held.map(d => d.id).filter(id => id !== run.documentId))
+    const closed = await records.closedDocuments(accountId, held.map(d => d.id).filter(id => id !== run.documentId), options)
     const listed = held.filter(d => !closed.has(d.id))
     const left = closed.size
     const own = listed.find(d => d.id === issue?.document) ?? null
     const latest = listed.find(d => d.id === session?.documentId) ?? listed.filter(d => d.id !== own?.id).at(-1) ?? null
     const chosen: { holder: Holder; doc: DocState } | null = run.documentId
-      ? await liveDoc(accountId, run.documentId).then(doc => (doc ? { holder: 'request' as const, doc } : null))
+      ? await liveDoc(accountId, run.documentId, options).then(doc => (doc ? { holder: 'request' as const, doc } : null))
       : own ? { holder: 'issue', doc: own } : latest ? { holder: 'session', doc: latest } : null
     if (run.documentId && !chosen) return null
     if (!chosen) return { holder: null, doc: null, issue, left }
@@ -616,8 +616,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { given, inputs, left: others.length - given.length }
   }
 
-  const handedTo = async (accountId: AccountId, runId: string): Promise<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null } | null> =>
-    (await db.query<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null }>('select kind, document_id, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0] ?? null
+  const handedTo = async (accountId: AccountId, runId: string, q: Queryable = db): Promise<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null } | null> =>
+    (await q.query<{ kind: DocumentKind; document_id: string; creates: DocumentKind | null }>('select kind, document_id, creates from documents_runs where account_id = $1 and run_id = $2', [accountId, runId])).rows[0] ?? null
 
   const endedRun = async (accountId: AccountId, runId: RunId, attempt: number): Promise<EndedRun | null> => {
     const until = messageDeadline()
@@ -730,19 +730,19 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { instructions, check, slidesCheck, inputs: [...(file ? [{ fileId: file.id, path: name, document: doc.id }] : []), ...read.inputs] }
   }
 
-  decks.targets(async (accountId, run) => {
+  decks.targets(async (accountId, run, { tx }) => {
     const tool = toolOf(run.tool)
     if (tool?.kind === 'document') return null
-    const handed = await handedTo(accountId, run.runId)
-    const target = handed ? { doc: await liveDoc(accountId, handed.document_id), issue: await liveIssue(accountId, run.issueId), creates: handed.creates } : await targetOf(accountId, run).then(found => found && { ...found, doc: null, creates: null })
+    const handed = await handedTo(accountId, run.runId, tx)
+    const target = handed ? { doc: await liveDoc(accountId, handed.document_id, { tx }), issue: await liveIssue(accountId, run.issueId, { tx }), creates: handed.creates } : await targetOf(accountId, run, { tx }).then(found => found && { ...found, doc: null, creates: null })
     if (!target) return null
     if (!tool && target.doc && 'design' in target.doc.content) {
       const { id, rev, title, content } = target.doc
-      return { deck: content.design, title, opened: async tx => void (await tx.query('update documents_runs set base_rev = $4, base_sha256 = $5 where account_id = $1 and run_id = $2 and document_id = $3', [accountId, run.runId, id, rev, contentHash(content)])) }
+      return { deck: content.design, title, opened: async opening => void (await opening.query('update documents_runs set base_rev = $4, base_sha256 = $5 where account_id = $1 and run_id = $2 and document_id = $3', [accountId, run.runId, id, rev, contentHash(content)])) }
     }
     if (!tool && target.doc && target.creates !== 'deck') return null
     if (!tool && !wantsSlides(run, target)) return null
-    return { deck: null, title: target.issue?.title?.trim() || (await runs.session(accountId, run.sessionId))?.title || 'Untitled deck' }
+    return { deck: null, title: target.issue?.title?.trim() || (await runs.session(accountId, run.sessionId, { tx }))?.title || 'Untitled deck' }
   })
 
   const yetToTake = async (accountId: AccountId, runId: string): Promise<boolean> => {

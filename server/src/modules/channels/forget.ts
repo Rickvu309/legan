@@ -1,4 +1,4 @@
-import type { InboundId, Platform, Tx } from '../../platform/index.ts'
+import type { AccountId, InboundId, Platform, Tx } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { Channels } from './channel.ts'
 import { noticeKey, replyKey, tellKey, waitingKey } from './keys.ts'
@@ -12,7 +12,7 @@ export async function clearInbound(tx: Tx, outbox: Platform['outbox'], row: { id
     await lockRawFile(tx, row.raw_file_key)
     const shared = await tx.query('select 1 from channels_inbound where raw_file_key = $1 and id <> $2 limit 1', [row.raw_file_key, row.id])
     if (!shared.rowCount) {
-      await outbox.add(tx, RAW_FILE_TOPIC, row.id, { key: row.raw_file_key } satisfies RawFile)
+      await outbox.add(tx, RAW_FILE_TOPIC, row.id, { key: row.raw_file_key, inboundId: row.id } satisfies RawFile)
       file = row.raw_file_key
     }
   }
@@ -23,13 +23,20 @@ export async function clearInbound(tx: Tx, outbox: Platform['outbox'], row: { id
   return { file }
 }
 
-export const removeRawFile = ({ db, files }: Pick<Platform, 'db' | 'files'>, { key }: RawFile): Promise<boolean> =>
+export const removeRawFile = ({ db, files }: Pick<Platform, 'db' | 'files'>, { key }: Pick<RawFile, 'key'>): Promise<boolean> =>
   db.tx(async tx => {
     await lockRawFile(tx, key)
     if ((await tx.query('select 1 from channels_inbound where raw_file_key = $1 limit 1', [key])).rowCount) return false
     await files.remove(key)
     return true
   })
+
+export async function removeWaitingFiles(platform: Pick<Platform, 'db' | 'files' | 'outbox'>, accountId: AccountId): Promise<void> {
+  const waiting = await platform.outbox.waiting<RawFile>([RAW_FILE_TOPIC])
+  const { rows } = await platform.db.query<{ id: string }>('select id from channels_inbound where account_id = $1 and id = any($2)', [accountId, waiting.map(file => file.inboundId)])
+  const own = new Set(rows.map(row => row.id))
+  for (const file of waiting) if (own.has(file.inboundId)) await removeRawFile(platform, file)
+}
 
 const TOGETHER = '(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null))'
 const ONE_MESSAGE = "(id = any($2) or album in (select album from channels_inbound where account_id = $1 and id = any($2) and album is not null and kind is distinct from 'step'))"

@@ -11,7 +11,7 @@ import { COMPUTERS_PAGE, type Links } from './links.ts'
 import type { Notice } from './process.ts'
 import type { Sender } from './send.ts'
 import { isEnded, isStep, ITEM, NEXT_TOPIC, type NextStep, type Steps } from './steps.ts'
-import { channelsAsking, readThread, wasClosed } from './store.ts'
+import { channelsAsking, readThread, wasClosed, wentInPart } from './store.ts'
 import { TELEGRAM_TEXT_LIMIT } from './text.ts'
 
 export const DOCUMENT_WAIT_ATTEMPTS = 6
@@ -55,7 +55,10 @@ const WHAT: Record<string, Delivery['what']> = { done: 'result', waiting_input: 
 
 const NAMED: Record<Delivery['what'], string> = { result: 'the result', question: 'Legan’s question', stopped: 'the notice that the work was stopped', failed: 'the notice that the work could not finish' }
 
-export function deliveryOf(channel: string, what: Delivery['what'], result: Exclude<SendResult, 'deleted' | 'cut'>): Delivery {
+type Went = Exclude<SendResult, 'deleted' | 'cut'> | 'part'
+
+export function deliveryOf(channel: string, what: Delivery['what'], result: Went): Delivery {
+  if (result === 'part') return { channel, what, outcome: 'part', reason: 'held_back' }
   if (result === 'sent') return { channel, what, outcome: 'sent', reason: null }
   if (result === 'unknown') return { channel, what, outcome: 'unknown', reason: 'lost_contact' }
   return { channel, what, outcome: 'not_sent', reason: result === 'refused' ? 'refused' : 'not_connected' }
@@ -64,6 +67,7 @@ export function deliveryOf(channel: string, what: Delivery['what'], result: Excl
 export function deliveryText(d: Delivery, said: Descriptor): string {
   const named = NAMED[d.what]
   if (d.outcome === 'sent') return `Sent ${named} ${said.via}.`
+  if (d.outcome === 'part') return `Sent part of ${named} ${said.via}. Legan held back the rest because it can no longer be shared.`
   if (d.outcome === 'unknown') return `Legan lost contact with ${said.label} while sending ${named}, so it may not have arrived.`
   if (d.reason === 'refused') return `Could not send ${named} ${said.via} because ${said.label} refused it.`
   return `Could not send ${named} ${said.via} because ${said.label} is not connected to Legan.`
@@ -265,7 +269,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return url ? `\n\nOpen Legan: ${url}` : ''
   }
 
-  async function recordDelivery(accountId: AccountId, workItemId: string, runId: string, channel: string, what: Delivery['what'], result: Exclude<SendResult, 'deleted' | 'cut'>, files: ReplyFile[], also: string) {
+  async function recordDelivery(accountId: AccountId, workItemId: string, runId: string, channel: string, what: Delivery['what'], result: Went, files: ReplyFile[], also: string) {
     const delivery = deliveryOf(channel, what, result)
     await records.addActivity(accountId, 'server:channels', {
       mutationId: `channels:delivery:${runId}${also}`,
@@ -304,7 +308,8 @@ export function createReplies({ platform, records, work, sender, steps, channels
       const key = replyKey(runId, index ? t.channel : null)
       const first = await sender.send(key, t, { ...words, isClosed: isHidden }, 'outside')
       const [outgoing, result] = first === 'cut' ? [fixed, await sender.send(key, t, fixed, 'outside')] : [words, first]
-      if (result !== 'deleted' && result !== 'cut') await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', result, result === 'sent' && !(await wasClosed(db, key)) ? outgoing.files : [], also)
+      const went = result === 'sent' && (await wentInPart(db, accountId, key)) ? 'part' : result
+      if (went !== 'deleted' && went !== 'cut') await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', went, went === 'sent' && !(await wasClosed(db, key)) ? outgoing.files : [], also)
       log.info('channels.replied', { runId, workItemId, state: run.state, result, accountId })
     }
   }

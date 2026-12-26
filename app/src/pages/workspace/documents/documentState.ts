@@ -76,7 +76,12 @@ export const linkedDocument = <D extends Titled>(documents: readonly D[], link: 
 
 export const canLinkFromHome = (doc: Pick<Doc, 'draft' | 'visibility'>): boolean => !doc.draft && doc.visibility !== 'Only you'
 
-export function documentLocationChange<C extends Partial<Doc>>(doc: Pick<Doc, 'pinnedToTeam' | 'draft' | 'visibility' | 'project' | 'team'>, changes: C, projects: readonly TeamProject[]): C {
+export type LocationChange = Partial<Doc> | ((doc: Pick<Doc, 'access'>) => Partial<Doc>)
+
+export const toPrivate = ({ access }: Pick<Doc, 'access'>): Partial<Doc> => ({ team: undefined, project: undefined, visibility: 'Restricted', draft: !access })
+
+export function documentLocationChange(doc: Pick<Doc, 'pinnedToTeam' | 'draft' | 'visibility' | 'project' | 'team' | 'access'>, change: LocationChange, projects: readonly TeamProject[]): Partial<Doc> {
+  const changes = typeof change === 'function' ? change(doc) : change
   const next = { ...doc, ...changes }
   if (doc.pinnedToTeam && (!canLinkFromHome(next) || doc.pinnedToTeam !== documentTeam(next, projects))) {
     return { ...changes, pinnedToTeam: null }
