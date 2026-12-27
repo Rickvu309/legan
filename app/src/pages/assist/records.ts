@@ -19,7 +19,7 @@ export function folded(text: string): string {
 
 const squeezed = (text: string): string => folded(text).replace(/[^a-z0-9]/g, '')
 
-const WHOLE_KEY = 1000
+export const WHOLE_KEY = 1000
 const HERE = 100
 
 function recordScore(record: FoundRecord, toks: readonly string[], typed: string): number {

@@ -8,7 +8,7 @@ import { available, hiddenPath } from '../../lib/available.ts'
 import { sessionDocumentIds } from './sessionDocuments.ts'
 import { askedText } from './kit/quote.ts'
 import { matchedLine, norm, plainLine } from './snippet.ts'
-import { findRecords, folded, tokens, type Finding, type FoundRecord } from './records.ts'
+import { WHOLE_KEY, findRecords, folded, tokens, type Finding, type FoundRecord } from './records.ts'
 type Entry = {
   type: string
   id: string
@@ -245,11 +245,16 @@ const recordEntry = (projects: ById<Project>, record: FoundRecord): Entry => ({
 export function searchAll(state: AppState, q: string, { found, type = 'all', done = true, filters = [], order = 'relevance' }: SearchOptions = {}) {
   const toks = tokens(q)
   if (!toks.length) return []
+  const issueKey = q.trim().toUpperCase().replace(/^([A-Z]+)\s*(\d+)$/, '$1-$2')
   const hits = []
   const projects = firstById(state.projects)
   for (const e of entries(state, type, projects)) {
     if (!done && e.done) continue
     if (!passesFilters(e, filters)) continue
+    if (e.type === 'issues' && e.id === issueKey) {
+      hits.push({ ...e, match: undefined, score: WHOLE_KEY })
+      continue
+    }
     const hay = folded([...e.hay, ...(e.lines ?? [])].filter(Boolean).join(' '))
     if (!toks.every(t => hay.includes(t))) continue
     const title = folded(e.title + ' ' + (e.code || ''))

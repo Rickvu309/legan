@@ -75,3 +75,21 @@ test('project search reads issue links a bounded number of times as the project 
   assert.equal(searchAll({ ...state, issues, projects }, 'report', { type: 'projects' }).length, projects.length)
   assert.ok(reads <= 5 * issues.length)
 })
+
+test('a whole issue key outranks newer prefixes only in relevance order and still respects filters', () => {
+  const issues = [
+    { ...state.issues[0]!, id: 'ADV-10', team: 'a', created: 'Jan 14', updated: 'Jan 15' },
+    { ...state.issues[2]!, id: 'ADV-1', team: 'b', created: 'Jan 11', updated: 'Jan 12' },
+  ]
+  const data = { ...state, issues }
+  for (const q of ['ADV-1', ' adv-1 ', 'Adv 1', 'adv1']) {
+    assert.equal(searchAll(data, q)[0]?.id, 'ADV-1', q)
+    assert.equal(searchAll(data, q, { type: 'issues' })[0]?.id, 'ADV-1', q)
+  }
+  const ids = (options: Parameters<typeof searchAll>[2]) => searchAll(data, 'ADV-1', options).map(hit => hit.id)
+  assert.deepEqual(ids({}), ['ADV-1', 'ADV-10'])
+  for (const order of ['updated', 'created']) assert.deepEqual(ids({ order }), ['ADV-10', 'ADV-1'])
+  assert.deepEqual(ids({ done: false }), ['ADV-10'])
+  assert.deepEqual(ids({ filters: [{ key: 'team', val: 'a' }] }), ['ADV-10'])
+  assert.deepEqual(searchAll(data, 'ADV-1 first').map(hit => hit.id), ['ADV-10'])
+})
