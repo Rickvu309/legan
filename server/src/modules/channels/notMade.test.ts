@@ -238,7 +238,7 @@ async function withEngine(t: TestContext, failure: (tries: number) => Error | nu
   return { ...c, tries: () => tries, told }
 }
 
-for (const [reason, tries, seconds, said] of [['no_slot', 20, 30, NOT_JUST_NOW], ['stopped', 20, 30, NOT_JUST_NOW], ['memory', 2, 600, TOO_LARGE], ['memory_shared', 6, 600, NOT_JUST_NOW], ['timeout', 6, 600, NOT_JUST_NOW]] as const) {
+for (const [reason, tries, seconds, said] of [['no_slot', 20, 30, NOT_JUST_NOW], ['stopped', 20, 30, NOT_JUST_NOW], ['memory', 2, 600, TOO_LARGE], ['too_large', 2, 600, TOO_LARGE], ['memory_shared', 6, 600, NOT_JUST_NOW], ['timeout', 6, 600, NOT_JUST_NOW]] as const) {
   test(`a reply with a deck whose engine answers ${reason} goes out once, after ${tries} tries, with the run’s own files and a line that says so`, async t => {
     const c = await withEngine(t, () => new DeckEngineError(reason))
     await c.computer.finish(c.spec, 'Done.', FILES)
@@ -284,14 +284,16 @@ test('a download of a deck is refused with the codes of a Word file, the log say
       assert.deepEqual(c.told().at(-1), line)
     }
   }
-  failure = new DeckEngineError('memory')
-  for (const [format, message] of [
-    ['', 'This deck is too large to download as PowerPoint. Download it as PDF, or split it into two decks.'],
-    ['?format=pdf', 'This deck is too large to download as PDF. Split it into two decks.'],
-  ] as const) {
-    const res = await c.s.app.request(path + format, { headers: c.headers })
-    assert.deepEqual([res.status, await res.json()], [422, { error: { code: 'deck_too_large', message } }])
-    assert.deepEqual(c.told().at(-1), ['deck_over_limit', undefined])
+  for (const reason of ['memory', 'too_large']) {
+    failure = new DeckEngineError(reason)
+    for (const [format, message] of [
+      ['', 'This deck is too large to download as PowerPoint. Download it as PDF, or split it into two decks.'],
+      ['?format=pdf', 'This deck is too large to download as PDF. Split it into two decks.'],
+    ] as const) {
+      const res = await c.s.app.request(path + format, { headers: c.headers })
+      assert.deepEqual([res.status, await res.json()], [422, { error: { code: 'deck_too_large', message } }])
+      assert.deepEqual(c.told().at(-1), ['deck_over_limit', undefined])
+    }
   }
   failure = null
   assert.equal((await c.s.app.request(path, { headers: c.headers })).status, 200)
