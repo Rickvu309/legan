@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { Doc, Review, ReviewReviewer, SessionRun } from '../../../../shared/index.ts'
 import { reviewIndex } from '../../lib/issueFields.ts'
+import { teamMemberships } from './teamMemberships.ts'
 import { matchingRows } from './viewRules.ts'
 import { automationSources, sample, runAutomation, runStatus } from './automationModel.ts'
 
@@ -30,6 +31,21 @@ const ids = (rows: readonly { id: string }[]) => rows.map(r => r.id)
 const reviewer = (person: string): ReviewReviewer => ({ person, role: 'Owner', requested: true, decision: null })
 const review = (fields: Pick<Review, 'issue' | 'status' | 'creator' | 'owner'> & Partial<Review>): Review => ({ id: fields.issue ?? '', kind: 'email', title: '', age: 0, reviewers: [], feedback: null, log: [], ...fields })
 const sessionRun = (state: SessionRun['state']): SessionRun => ({ id: state, state, startedAt: '', agent: 'claude' })
+
+test('members count each active team once, including after memberships change', () => {
+  let reads = 0
+  const extra = { id: 'extra', get members() { reads++; return ['ln', 'ln', 'constructor'] } }
+  const groups = [...teams, extra, { id: 'old', archived: true, members: ['me', 'inactive'] }]
+  const members = [...people, { id: 'constructor' }, { id: 'inactive' }, { id: 'new' }]
+  const before = teamMemberships(groups)
+  assert.deepEqual(ids(before.live), ['cl', 'mkt', 'extra'])
+  assert.deepEqual(members.map(before.teamsOf), [2, 2, 1, 0, 0])
+  assert.equal(reads, 1)
+  const after = teamMemberships(groups.map(t => t.id === 'mkt' ? { ...t, members: ['new'] } : t))
+  assert.deepEqual(members.map(after.teamsOf), [1, 1, 1, 0, 1])
+  assert.deepEqual(members.map(before.teamsOf), [2, 2, 1, 0, 0])
+  assert.equal(reads, 2)
+})
 
 test('saved views combine alternatives within fields and require every field', () => {
   const match = (...rules: string[]) => ids(matchingRows(issues, rules, 'me', i => i.id === 'ADV-7'))

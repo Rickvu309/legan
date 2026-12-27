@@ -74,6 +74,7 @@ const ROWS = [
   { name: 'server', match: p => p.startsWith('server/'), selects: { lanes: ['server', 'runner', 'image', 'journeys'], stories: null } },
   { name: 'factory types', match: p => p === 'shared/factory.ts', selects: { lanes: ['static', 'cli-unit', 'server', 'runner', 'image', 'factory', 'install'], stories: null } },
   { name: 'shared types', match: p => p.startsWith('shared/'), selects: { lanes: ['static', 'cli-unit', 'server', 'runner', 'image'], stories: null } },
+  { name: 'runner tests', match: p => /^runner\/test\/[^/]+\.test\.mjs$/.test(p), selects: { lanes: ['static', 'runner', 'install', 'windows'], stories: null } },
   {
     name: 'the fields of a runner’s report',
     match: p => p === 'runner/report.mjs' || p === 'runner/test/whole-report.mjs',
@@ -108,6 +109,7 @@ const ROWS = [
     match: p => p === 'ci/smoke.mjs' || p === 'ci/smoke.test.mjs' || p === 'ci/local-site.mjs',
     selects: { lanes: ['static', 'image'], stories: null },
   },
+  { name: 'journey steps', match: p => /^ci\/verify\/journeys\/[^/]+\.steps$/.test(p), selects: { lanes: ['static', 'journeys'], stories: null } },
   { name: 'developer commands', match: p => p === 'ci/dev.mjs' || (p.startsWith('ci/dev/') && p.endsWith('.mjs')), selects: { lanes: ['static', 'site'], stories: null } },
   { name: 'ci tests', match: p => p.startsWith('ci/') && p.endsWith('.test.mjs'), selects: { lanes: ['static'], stories: null } },
   { name: 'ci', match: p => p.startsWith('ci/'), selects: everything },

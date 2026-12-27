@@ -64,6 +64,8 @@ Install Railway CLI (`railway login`, link project `47929477-d4e1-42a9-98ef-7344
 
 ## 2. Deploy
 
+**Before the first deploy with `runs/038_saving_index.sql`**, see [Building the result index early](#building-the-result-index-early) if the runs table is large.
+
 Run `node ci/ops.mjs deploy` from a clean checkout of `main` (or `git switch --detach <commit>` followed by `node ci/ops.mjs deploy --commit <commit>` for a specific commit). Deploy settling waits for 6 new answers in a row at each address, about 2 minutes, because Cloudflare edge PoPs serve old and new Worker assets briefly during rollout. An old answer starts the count again. Add-only migrations stay safe across rolling deploys.
 
 Every request to a public address counts against Cloudflare's 100,000 a day for the whole account, other projects included.
@@ -79,6 +81,36 @@ The site's build, and the deploy again after the carry, ask a local Wrangler whi
 - To let the Worker serve every file again, run `node ci/ops.mjs rollback --to <the commit before the change> --site`, then revert the pull request. Setting `run_worker_first` to `true` does not pass the check.
 
 The tools look at every open address of the product list (`server/src/platform/products.json`), old addresses included, and name the one that is wrong. `status` and the smoke check print one line for each: it opens, it saves, and it never redirects `/api`. The list and `site/wrangler.jsonc` are read at the live site's commit, and an address counts only once both have it. A commit from before the list names its addresses in `site/wrangler.jsonc` alone. A redirect on `/api` is always an error; a problem there stops a deploy only once people are sent there. After every backend deploy, a change with the real `Origin` must be accepted at each address, or the deploy stops and names the rollback to run.
+
+### Building the result index early
+
+On a busy PostgreSQL 18 database, the migration can hold up writes to `runs_runs` while it builds the index. To shorten that wait, build it ahead of the deploy. Skip this step on a new database. These commands assume the server's `search_path` resolves `runs_runs` to `public.runs_runs`.
+
+Connect to the intended database as the migration role. With autocommit on, run this statement alone, outside any transaction.
+
+```sql
+create index concurrently if not exists runs_runs_saving on public.runs_runs (saving_since) where saving_since is not null;
+```
+
+Run this check even if PostgreSQL says the index already exists. An interrupted build can leave the right name on an unusable index.
+
+```sql
+do $$
+begin
+  if not exists (
+    select 1 from pg_index
+    where indexrelid = to_regclass('public.runs_runs_saving')
+      and indrelid = 'public.runs_runs'::regclass and indrelid = 'runs_runs'::regclass
+      and indisvalid and indisready and indislive
+      and pg_get_indexdef(indexrelid) = 'CREATE INDEX runs_runs_saving ON public.runs_runs USING btree (saving_since) WHERE (saving_since IS NOT NULL)'
+  ) then
+    raise exception 'Stop the deploy. The result saving index is missing, unsuitable or incomplete.';
+  end if;
+end
+$$;
+```
+
+If either command fails, stop and have the database operator inspect the build. Once both succeed, deploy normally. The migration still takes a lock briefly and records its own completion.
 
 ## Move to task.legan.app
 
