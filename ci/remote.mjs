@@ -30,6 +30,7 @@ export function readTask(env, journeys = journeyNames()) {
     } else {
       delete checked.options.machines
       checked.options.shard = `${copy}/${total}`
+      if (env.REMOTE_STORYBOOK === 'success') checked.options.noBuild = true
     }
   }
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim()

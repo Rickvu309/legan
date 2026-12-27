@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { blockerWords, waitingWords } from './waiting.ts'
+import { blockersOf, blockerWords, waitingWords } from './waiting.ts'
 
 const blocker = { id: 'w', key: 'WO-4', name: 'Write the email' }
 
@@ -10,4 +10,11 @@ test('a delivered blocker says which pull request it waits for, and one that was
   assert.equal(waitingWords({ pull: { number: 57, state: 'closed' } }), '#57 was closed without being merged')
   assert.equal(blockerWords({ ...blocker, pull: null }), 'Write the email WO-4')
   assert.equal(blockerWords({ ...blocker, pull: { number: 57, state: 'open' } }), 'Write the email WO-4. Waiting for #57 to be merged')
+})
+
+test('only a work order that is not over and not in line is blocked', () => {
+  const waitsFor = [{ ...blocker, pull: null }]
+  for (const stage of ['delivered', 'canceled'] as const) assert.deepEqual(blockersOf({ stage, order: {}, waitsFor }), [], stage)
+  for (const stage of ['draft', 'ready', 'running', 'review', 'closed'] as const) assert.deepEqual(blockersOf({ stage, order: {}, waitsFor }), waitsFor, stage)
+  assert.deepEqual(blockersOf({ stage: 'ready', order: { line: { press: 'p', at: '2027-01-11T03:00:00.000Z', why: { kind: 'not_merged', order: 'w' } } }, waitsFor }), [])
 })

@@ -34,7 +34,7 @@ const GATE = `const gate = (check, dir = process.env.LEGAN_FAKE_PROBE_GATE) => {
   if (!dir) return
   const { existsSync, writeFileSync } = require('node:fs')
   if (existsSync(dir)) writeFileSync(dir + '/' + check, '')
-  while (existsSync(dir) && !existsSync(dir + '/open')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+  while (existsSync(dir) && !existsSync(dir + '/open') && process.kill(${process.pid}, 0)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
 }
 `
 

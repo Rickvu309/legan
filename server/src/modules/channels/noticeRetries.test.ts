@@ -44,6 +44,7 @@ async function atMorning(t: TestContext) {
 }
 
 for (const [what, change] of Object.entries(CHANGES)) {
+  const isGone = change === CHANGES['is gone']
   test(`a notice that is sent later follows the issue as it is then: the issue ${what}`, async t => {
     const work = await atWork(t)
     const { s, at, drain, finishes, notices } = work
@@ -57,7 +58,7 @@ for (const [what, change] of Object.entries(CHANGES)) {
     assert.deepEqual(texts(s), [])
     assert.deepEqual((await notices()).map(one => one.heldBack), ['not_readable'])
     await at('2026-12-16T18:00:00Z')
-    assert.deepEqual(texts(s), ['Legan: the rest of today’s notices.\n\n1 more in Legan\n\nOpen Legan: https://legan.test/khach-hang'])
+    assert.deepEqual(texts(s), isGone ? [] : ['Legan: the rest of today’s notices.\n\n1 more in Legan\n\nOpen Legan: https://legan.test/khach-hang'])
   })
 
   test(`a morning message that is sent later follows its issues as they are then: one ${what}`, async t => {
@@ -69,7 +70,7 @@ for (const [what, change] of Object.entries(CHANGES)) {
     assert.equal((await entryOf(work, 'Legan: your morning message.'))?.heldBack, 'not_readable')
     await at('2026-12-17T18:00:00Z')
     assert.equal(texts(s).length, 1)
-    assert.match(texts(s)[0] ?? '', /ABC-20 Send the bill\n\n1 more in Legan/)
+    assert.match(texts(s)[0] ?? '', isGone ? /ABC-20 Send the bill\n\nOpen Legan/ : /ABC-20 Send the bill\n\n1 more in Legan/)
     assert.doesNotMatch(texts(s)[0] ?? '', /ABC-12|memo/)
     await at('2026-12-18T08:00:00Z')
     assert.equal(texts(s).length, 1)

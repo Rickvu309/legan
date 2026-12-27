@@ -15,7 +15,7 @@ import type { Data } from './records.ts'
 type Ask = NonNullable<AppState['askedChanges']>[number]
 type Row = Data & { id: string }
 type State = { issues: Row[]; projects: Row[]; documents: Row[]; activity: Record<string, Data[]>; auditLog: Row[] } & Data
-type Fate = 'answered' | 'cut' | 'landed' | 'landed, 503' | 'turned down'
+type Fate = 'answered' | 'cut' | 'late, 503' | 'landed' | 'landed, 503' | 'turned down'
 
 const turn = async (n = 12) => { for (let i = 0; i < n; i++) await new Promise(resolve => globalThis.setImmediate(resolve)) }
 const copy = <T>(value: T): T => structuredClone(value)
@@ -125,6 +125,7 @@ async function openPage(server: Server, browser: Browser, { account = 'acct_1', 
     if (fate === 'landed') { server.mutate(mutations); return never }
     if (fate === 'landed, 503') { server.mutate(mutations); echo(); return { status: 503, ok: false, json: async () => ({}) } }
     if (fate === 'cut') { late.push(() => { server.mutate(mutations) }); return never }
+    if (fate === 'late, 503') { late.push(() => { server.mutate(mutations) }); return { status: 503, ok: false, json: async () => ({}) } }
     if (fate === 'turned down') return { status: 422, ok: false, json: async () => ({}) }
     if (net.status !== 200) return { status: net.status, ok: false, json: async () => ({}) }
     const results = server.mutate(mutations)
@@ -1204,6 +1205,7 @@ for (const [when, fates, sent] of [
   assert.deepEqual([saidOn(server, 'ISS-2'), server.get('documents', 'd-2')?.['issue'], next.questions(), next.client.pendingCount()], [['said on mine'], 'ISS-2', [], 0])
 })
 
+const mineSaysOn = (page: Page, issue: string, text: string) => page.store.update({ activity: { ...page.state().activity, [issue]: [...(page.state().activity[issue] ?? []), { id: `act-${text}`, kind: 'comment', who: 'me', text }] } })
 const theirsOn = (server: Server, id: string) => void server.put('issues', { id, title: 'Someone else’s', status: 'backlog' })
 
 function removeAndUndo(page: Page, id: string) {
@@ -2246,7 +2248,7 @@ for (const how of ['in order', 'and somebody else writes before', 'and the first
   page.close()
   const next = await openPage(server, browser)
   await turn(40)
-  const want = { 'in order': ['edited', 'one', 'two', 'three'], 'and the first arrives last': ['edited', 'one', 'two', 'three'], 'and somebody else writes before': ['zero', 'theirs', 'one', 'two', 'three'], 'and somebody else deletes the list before': ['one', 'two', 'three'], 'and somebody else deletes the list between': ['two', 'three'] }[how]
+  const want = { 'in order': ['edited', 'one', 'two', 'three'], 'and the first arrives last': ['edited', 'one', 'two', 'three'], 'and somebody else writes before': ['edited', 'theirs', 'one', 'two', 'three'], 'and somebody else deletes the list before': ['one', 'two', 'three'], 'and somebody else deletes the list between': ['two', 'three'] }[how]
   assert.deepEqual([saidOn(server, 'ISS-1'), next.state().activity['ISS-1']?.map(x => x['text']), next.questions(), next.client.pendingCount()], [want, want, [], 0])
 })
 
@@ -2267,7 +2269,9 @@ test('comments a closing page has sent are saved once when the page stays open a
   assert.equal(server.log.filter(e => e.k === 'activity/ISS-1').length, 4)
 })
 
-test('an edit alone is not stored, and an empty entry of an earlier version is not sent', async () => {
+const keptIn = (browser: Browser) => browser.keep().flatMap(([, text]) => (JSON.parse(text) as { changes: Data[] }).changes)
+
+test('an edit alone is kept with its words, and an empty entry of an earlier version is not sent', async () => {
   const server = withZero()
   const browser = makeBrowser()
   const page = await openPage(server, browser)
@@ -2276,7 +2280,8 @@ test('an edit alone is not stored, and an empty entry of an earlier version is n
   await turn(3)
   assert.equal(page.late.length, 1)
   page.close()
-  assert.deepEqual(browser.keep(), [])
+  assert.deepEqual(keptIn(browser).map(change => (change['data'] as { value: Words[] }).value.map(one => one.text)), [['edited']])
+  browser.map.clear()
   browser.map.set('legan.drafts.changes.acct_1.older', JSON.stringify({ format: 1, changes: [{ id: 'm-older', turn: 0, at: Date.now(), op: 'put', collection: 'activity', record: 'ISS-1', data: { value: [] }, from: {} }] }))
   const next = await openPage(server, browser)
   await turn(20)
@@ -2485,8 +2490,8 @@ for (const [what, make, ends] of [
   ['a deleted comment', p => write(p, unwritten), false],
   ['a title', p => p.change('issues', 'ISS-1', { title: 'New' }), false],
   ['a new item', p => p.add('issues', { id: 'ISS-2', title: 'Made', status: 'backlog' }), false],
-  ['an edit of a comment', p => write(p, onZero(one => ({ ...one, text: 'edited' }))), true],
-  ['a comment and an edit of another', p => { mineSays(p, 'c1', 'mine'); write(p, onZero(one => ({ ...one, text: 'edited' }))) }, true],
+  ['an edit of a comment', p => write(p, onZero(one => ({ ...one, text: 'edited' }))), false],
+  ['a comment and an edit of another', p => { mineSays(p, 'c1', 'mine'); write(p, onZero(one => ({ ...one, text: 'edited' }))) }, false],
   ['a deleted item', p => p.drop('projects', 'p-1'), true],
   ['a comment on a device without room', (p, b) => { b.full.at = 10; mineSays(p, 'c1', 'mine') }, true],
 ] as [string, (page: Page, browser: Browser) => void, boolean][]) test(`${what} that waits ${ends ? 'lasts only as long as its page' : 'is kept on the device'}, and the page knows it`, async () => {
@@ -2890,7 +2895,7 @@ test('a reply to a comment of Legan that is turned down is told once under its i
   onLegan(page, answers('My words'))
   await turn(3)
   assert.deepEqual(page.client.waiting().map(({ id }) => id), ['ISS-1'])
-  assert.equal(page.client.endsWithPage(), true)
+  assert.equal(page.client.endsWithPage(), false)
   turnsDown(server)
   page.net.hold = false
   await turn(30)
@@ -3052,7 +3057,6 @@ test('changes of another tab that can be read are still counted as such, also be
   page.crash()
 })
 
-const keptIn = (browser: Browser) => browser.keep().flatMap(([, text]) => (JSON.parse(text) as { changes: Data[] }).changes)
 const roomFor = (browser: Browser, more: number) => { browser.full.total = [...browser.map.values()].join('').length + more }
 
 test('on a full device what is kept stays, a change that fits is added, one that does not is said once, and all are still sent', async () => {
@@ -3295,4 +3299,881 @@ test('a document passed on twice on one page belongs to the last person, also wh
     await turn(30)
     assert.deepEqual([server.get('documents', 'd-1')?.['owner'], lists(server), lost(page)], ['bo', { bo: 'Owner', ann: 'Can edit', owner: 'Can edit' }, []])
   }
+})
+
+const withComments = () => {
+  const server = seeded()
+  server.mutate([{ mutationId: 'zero', op: 'put', collection: 'activity', id: 'ISS-1', data: { value: [{ id: 'zero', kind: 'comment', who: 'me', text: 'zero', replies: [{ id: 'r0', who: 'ann', text: 'r0' }], reactions: { up: ['ann', 'me'] } }, { id: 'legan', kind: 'comment', who: 'legan', text: 'From Legan', replies: [] }] } }])
+  return server
+}
+const on = (id: string, change: (one: Words) => Words) => (list: Words[]) => list.map(one => (one.id === id ? change(one) : one))
+const upFor = (...who: string[]) => (one: Words): Words => ({ ...one, reactions: { ...one.reactions, up: who } })
+const oneOf = (server: Server, id: string) => listOn(server).find(one => one.id === id)
+const EDITED = on('zero', one => ({ ...one, text: 'Edited words', edited: true }))
+const OWN: Record<string, { mine: (list: Words[]) => Words[]; want: (server: Server) => unknown; is: unknown }> = {
+  'an edit': { mine: EDITED, want: s => [oneOf(s, 'zero')?.text, oneOf(s, 'zero')?.['edited']], is: ['Edited words', true] },
+  'a reply': { mine: on('zero', replied('mine')), want: s => oneOf(s, 'zero')?.replies?.map(one => one.id).filter(id => id !== 'theirs'), is: ['r0', 'mine'] },
+  'a reply to Legan': { mine: on('legan', replied('mine')), want: s => oneOf(s, 'legan')?.replies?.map(one => one.id), is: ['mine'] },
+  'a reaction': { mine: on('legan', upFor('me')), want: s => oneOf(s, 'legan')?.reactions?.['up'], is: ['me'] },
+  'a reaction taken back': { mine: on('zero', upFor('ann')), want: s => oneOf(s, 'zero')?.reactions?.['up']?.filter(who => who !== 'bob'), is: ['ann'] },
+  'an edit, a reply and a reaction together with a new comment': { mine: list => [...on('legan', upFor('me'))(on('zero', replied('mine'))(EDITED(list))), { id: 'new', kind: 'comment', who: 'me', text: 'new', replies: [] }], want: s => [oneOf(s, 'zero')?.text, oneOf(s, 'zero')?.replies?.map(one => one.id).filter(id => id !== 'theirs'), oneOf(s, 'legan')?.reactions?.['up'], listOn(s).filter(one => one.id === 'new').length], is: ['Edited words', ['r0', 'mine'], ['me'], 1] },
+}
+const OTHERS: Record<string, (list: Words[]) => Words[]> = {
+  'nobody else': list => list,
+  'somebody who replies, reacts and comments': list => theirWord(on('zero', one => ({ ...replied('theirs')(one), reactions: { up: [...one.reactions?.['up'] ?? [], 'bob'] } }))(list)),
+}
+
+for (const [what, { mine, want, is }] of Object.entries(OWN)) for (const [who, others] of Object.entries(OTHERS)) for (const reloads of [1, 2]) test(`${what} without a connection is saved once after ${reloads} reload${reloads > 1 ? 's' : ''}, beside ${who}`, async () => {
+  const server = withComments()
+  const browser = makeBrowser()
+  let page = await openPage(server, browser, { hold: true })
+  write(page, mine)
+  await turn(3)
+  assert.equal(page.client.endsWithPage(), false)
+  theirList(server, others)
+  for (let n = 0; n < reloads; n++) {
+    page.close()
+    page = await openPage(server, browser, { hold: true })
+    await turn(3)
+  }
+  const saves = () => server.log.filter(({ k }) => k === 'activity/ISS-1').length
+  const before = saves()
+  page.net.hold = false
+  await turn(60)
+  const all = others(listOn(withComments()))
+  assert.deepEqual([want(server), page.client.pendingCount(), page.questions(), saves() - before], [is, 0, [], 1])
+  assert.deepEqual([oneOf(server, 'zero')?.replies?.some(one => one.id === 'theirs'), listOn(server).some(one => one.id === 'theirs')], [!!all[0]!.replies?.some(one => one.id === 'theirs'), all.some(one => one.id === 'theirs')])
+  page.tick()
+  assert.deepEqual(browser.keep(), [])
+})
+
+test('what is kept of an edit, a reply and a reaction holds the person’s own words, and of the thread only ids and a fingerprint of a long text', async () => {
+  const server = withComments()
+  theirList(server, on('zero', one => ({ ...one, text: 'before '.repeat(60) })))
+  const browser = makeBrowser()
+  const page = await openPage(server, browser, { hold: true })
+  write(page, list => on('legan', upFor('me'))(on('zero', replied('mine'))(EDITED(list))))
+  await turn(3)
+  page.tick()
+  const [, text] = browser.keep()[0]!
+  assert.deepEqual([text.includes('Edited words'), text.includes('before before'), /From Legan|"r0"|ann/.test(text)], [true, false, false])
+  page.crash()
+})
+
+for (const when of ['edited it somewhere else', 'deleted it'] as const) test(`an edit kept over a reload, when somebody ${when} meanwhile, is not written over that: its words are told and stay until dismissed`, async () => {
+  const server = withComments()
+  const browser = makeBrowser()
+  let page = await openPage(server, browser, { hold: true })
+  write(page, EDITED)
+  await turn(3)
+  page.close()
+  theirList(server, when === 'deleted it' ? list => list.filter(one => one.id !== 'zero') : on('zero', one => ({ ...one, text: 'Their words' })))
+  for (let n = 0; n < 2; n++) {
+    page = await openPage(server, browser)
+    await turn(40)
+    assert.deepEqual([toldOf(page).map(one => one.slice(0, 4)), oneOf(server, 'zero')?.text, page.client.pendingCount()], [[[when === 'deleted it' ? 'gone' : 'refused', 'edit', when === 'deleted it' ? 'deleted' : 'edited', 'Edited words']], when === 'deleted it' ? undefined : 'Their words', 0])
+    page.close()
+  }
+  page = await openPage(server, browser)
+  await turn(3)
+  page.answer(page.questions()[0]!.id, false)
+  page.close()
+  assert.deepEqual(browser.keep(), [])
+})
+
+test('a reply and a reaction beside an edit that is told are saved all the same', async () => {
+  const server = withComments()
+  const browser = makeBrowser()
+  let page = await openPage(server, browser, { hold: true })
+  write(page, list => on('zero', one => upFor('ann')(replied('mine')(one)))(EDITED(list)))
+  await turn(3)
+  page.close()
+  theirList(server, on('zero', one => ({ ...one, text: 'Their words' })))
+  page = await openPage(server, browser)
+  await turn(40)
+  assert.deepEqual([oneOf(server, 'zero')?.text, oneOf(server, 'zero')?.replies?.map(one => one.id), oneOf(server, 'zero')?.reactions?.['up'], toldOf(page).length], ['Their words', ['r0', 'mine'], ['ann'], 1])
+  page.crash()
+})
+
+test('two edits of one comment, both saved as the page went, ask nothing after the reload', async () => {
+  for (const landed of [true, false]) {
+    const server = withComments()
+    const browser = makeBrowser()
+    const first = await openPage(server, browser, { fates: landed ? ['landed'] : ['cut'] })
+    write(first, EDITED)
+    await turn(3)
+    write(first, on('zero', one => ({ ...one, text: 'Edited twice' })))
+    await turn(3)
+    first.close()
+    if (landed) theirList(server, on('zero', one => ({ ...one, text: 'Edited twice' })))
+    const page = await openPage(server, browser)
+    await turn(40)
+    assert.deepEqual([landed, oneOf(server, 'zero')?.text, page.questions(), page.client.pendingCount()], [landed, 'Edited twice', [], 0])
+  }
+})
+
+test('an edit typed after the reload is newer than the one that was kept', async () => {
+  const server = withComments()
+  const browser = makeBrowser()
+  const first = await openPage(server, browser, { hold: true })
+  write(first, EDITED)
+  await turn(3)
+  first.close()
+  const page = await openPage(server, browser, { restore: false, hold: true })
+  write(page, on('zero', one => ({ ...one, text: 'Newest words' })))
+  await turn(3)
+  await page.keep()
+  page.net.hold = false
+  await turn(40)
+  assert.deepEqual([oneOf(server, 'zero')?.text, page.questions(), page.client.pendingCount()], ['Newest words', [], 0])
+})
+
+test('an edit of a comment that is itself still waiting, and deleting a commented one with a kept edit, both hold over a reload', async () => {
+  for (const deleted of [false, true]) {
+    const server = withComments()
+    const browser = makeBrowser()
+    let page = await openPage(server, browser, { hold: true })
+    mineSays(page, 'c1', 'First words')
+    await turn(3)
+    write(page, on('c1', one => ({ ...one, text: 'Second words', edited: true })))
+    await turn(3)
+    if (deleted) write(page, list => list.filter(one => one.id !== 'c1'))
+    await turn(3)
+    page.close()
+    page = await openPage(server, browser)
+    await turn(40)
+    assert.deepEqual([oneOf(server, 'c1')?.text, page.questions(), page.client.pendingCount()], [deleted ? undefined : 'Second words', [], 0])
+  }
+})
+
+test('a refused reaction does not stay in the browser, and a refused reply is told with its words', async () => {
+  for (const [mine, told] of [[on('legan', upFor('me')), []], [on('zero', replied('mine')), [['refused', 'comment', 'other', 'mine']]]] as const) {
+    const server = withComments()
+    const browser = makeBrowser()
+    let page = await openPage(server, browser, { hold: true })
+    write(page, mine)
+    await turn(3)
+    page.close()
+    turnsDown(server, 'invalid')
+    page = await openPage(server, browser)
+    await turn(40)
+    page.tick()
+    assert.deepEqual([toldOf(page).map(one => one.slice(0, 4)), page.client.pendingCount(), browser.keep().length], [told, 0, told.length])
+    page.crash()
+  }
+})
+
+for (const [what, mine, want] of [
+  ['reply', answers('A'), [['B', 'A'], { up: ['B'] }]],
+  ['reaction', reacts('A'), [['B'], { up: ['A', 'B'] }]],
+  ['reply and a reaction', (one: Data) => reacts('A')(answers('A')(one)), [['B', 'A'], { up: ['A', 'B'] }]],
+] as const) for (const reloads of [1, 2]) test(`a ${what} to a comment of Legan without a connection is saved once after ${reloads} reload${reloads > 1 ? 's' : ''}, beside another person’s and a run that starts`, async () => {
+  const server = withLegan()
+  const browser = makeBrowser()
+  let page = await openPage(server, browser, { hold: true })
+  onLegan(page, mine)
+  await turn(3)
+  assert.deepEqual([page.client.endsWithPage(), page.client.waiting().map(({ collection, id }) => `${collection} ${id}`)], [false, [what === 'reaction' ? 'reactions ISS-1' : 'comments ISS-1']])
+  byOther(server, one => reacts('B')(answers('B')(one)))
+  linksRun(server)
+  for (let n = 0; n < reloads; n++) {
+    page.close()
+    assert.deepEqual(keptIn(browser).map(change => change['record']), ['ISS-1'])
+    page = await openPage(server, browser, { hold: true })
+    await turn(3)
+  }
+  page.net.hold = false
+  await turn(60)
+  page.tick()
+  assert.deepEqual([leganNow(server), server.get('activity', LEGAN)?.['run'], server.get('activity', LEGAN)?.['text'], page.client.pendingCount(), page.questions(), browser.keep()], [want, 'run-1', 'from Legan', 0, [], []])
+})
+
+test('a kept reply to a comment of Legan that is deleted meanwhile becomes a comment of its own, and a reaction goes with it', async () => {
+  for (const [mine, left] of [[answers('A'), ['A']], [reacts('A'), []]] as const) {
+    const server = withLegan()
+    const browser = makeBrowser()
+    let page = await openPage(server, browser, { hold: true })
+    onLegan(page, mine)
+    await turn(3)
+    page.close()
+    server.mutate([{ mutationId: 'gone', op: 'delete', collection: 'activity', id: LEGAN }])
+    page = await openPage(server, browser)
+    await turn(60)
+    page.tick()
+    assert.deepEqual([saidOn(server, 'ISS-1'), page.client.pendingCount(), page.questions(), browser.keep()], [left, 0, [], []])
+  }
+})
+
+const THEIRS = on('zero', one => ({ ...one, text: 'Their words' }))
+const LATER: Record<string, (server: Server, browser: Browser) => Promise<Page>> = {
+  'before the page has the comments': async (server, browser) => {
+    const { records, ...rest } = server.snapshot()
+    await browser.cache.write({ ...rest, records: records.filter(({ collection }) => collection !== 'activity') } as never)
+    theirList(server, THEIRS)
+    return openPage(server, browser)
+  },
+  'before the page has the comments, without a connection at first': async (server, browser) => {
+    const { records, ...rest } = server.snapshot()
+    await browser.cache.write({ ...rest, records: records.filter(({ collection }) => collection !== 'activity') } as never)
+    theirList(server, THEIRS)
+    const page = await openPage(server, browser, { snapshot: 'never', hold: true })
+    page.net.hold = false
+    return page
+  },
+  'while the page shows an older copy': async (server, browser) => {
+    await browser.cache.write(server.snapshot() as never)
+    theirList(server, THEIRS)
+    return openPage(server, browser, { snapshot: 'never' })
+  },
+  'while the edit waits, and the page hears of it': async (server, browser) => {
+    const page = await openPage(server, browser, { hold: true })
+    theirList(server, THEIRS)
+    page.hear('activity', 'ISS-1')
+    await turn(3)
+    page.net.hold = false
+    return page
+  },
+  'while the edit waits, and the page doesn’t hear of it': async (server, browser) => {
+    const page = await openPage(server, browser, { hold: true })
+    theirList(server, THEIRS)
+    page.net.hold = false
+    return page
+  },
+  'while the edit waits behind another comment': async (server, browser) => {
+    const page = await openPage(server, browser, { hold: true })
+    mineSays(page, 'c1', 'Beside it')
+    await turn(3)
+    theirList(server, THEIRS)
+    page.hear('activity', 'ISS-1')
+    page.net.hold = false
+    return page
+  },
+  'while the edit waits, and the page is closed as it hears of it': async (server, browser) => {
+    const page = await openPage(server, browser, { hold: true })
+    theirList(server, THEIRS)
+    page.hear('activity', 'ISS-1')
+    page.net.hold = false
+    await page.client.closing()
+    page.close()
+    await turn(3)
+    return openPage(server, browser)
+  },
+  'while the edit waits behind a first one, and the page is closed as it hears of it': async (server, browser) => {
+    const before = await openPage(server, browser, { hold: true })
+    write(before, on('zero', one => ({ ...one, text: 'Edited twice' })))
+    await turn(3)
+    before.close()
+    const page = await openPage(server, browser, { hold: true })
+    theirList(server, THEIRS)
+    page.hear('activity', 'ISS-1')
+    page.net.hold = false
+    await page.client.closing()
+    page.close()
+    await turn(3)
+    return openPage(server, browser)
+  },
+}
+for (const [when, come] of Object.entries(LATER)) for (const beside of [false, true]) test(`a kept edit is not written over newer words that come ${when}${beside ? ', and the reply and the reaction beside it are saved' : ''}`, async () => {
+  const server = withComments()
+  const browser = makeBrowser()
+  const first = await openPage(server, browser, { hold: true })
+  write(first, list => (beside ? on('zero', one => upFor('ann')(replied('mine')(one))) : (all: Words[]) => all)(EDITED(list)))
+  await turn(3)
+  first.close()
+  const page = await come(server, browser)
+  await turn(60)
+  const twice = when.includes('behind a first one')
+  assert.equal(server.log.some(({ data }) => /Edited (words|twice)/.test(JSON.stringify(data))), false, 'the edit is never written')
+  assert.deepEqual([oneOf(server, 'zero')?.text, toldOf(page).map(one => one.slice(0, 4)), page.client.pendingCount()], ['Their words', [['refused', 'edit', 'edited', twice ? 'Edited twice' : 'Edited words']], 0])
+  assert.deepEqual([oneOf(server, 'zero')?.replies?.map(one => one.id), oneOf(server, 'zero')?.reactions?.['up']], beside ? [['r0', 'mine'], ['ann']] : [['r0'], ['ann', 'me']])
+  assert.equal((page.state().activity['ISS-1'] as Words[]).find(one => one.id === 'zero')?.text, 'Their words')
+  page.close()
+  const next = await openPage(server, browser)
+  await turn(40)
+  assert.deepEqual([oneOf(server, 'zero')?.text, toldOf(next).length], ['Their words', 1])
+  next.answer(next.questions()[0]!.id, false)
+  next.close()
+  assert.deepEqual(browser.keep(), [])
+})
+
+test('an edit typed in the page is saved also when somebody else changed those words before it is sent', async () => {
+  for (const hears of [false, true]) {
+    const server = withComments()
+    const page = await openPage(server, makeBrowser(), { hold: true })
+    write(page, EDITED)
+    await turn(3)
+    theirList(server, THEIRS)
+    if (hears) page.hear('activity', 'ISS-1')
+    page.net.hold = false
+    await turn(60)
+    assert.deepEqual([oneOf(server, 'zero')?.text, page.questions(), page.client.pendingCount()], ['Edited words', [], 0])
+  }
+})
+
+test('an edit kept for longer than other changes are asked about is saved when its comment is as it was, and told when it isn’t', async () => {
+  for (const changed of [false, true]) {
+    const server = withComments()
+    const browser = makeBrowser()
+    const first = await openPage(server, browser, { hold: true, now: () => 1000 })
+    write(first, EDITED)
+    await turn(3)
+    first.close()
+    if (changed) theirList(server, THEIRS)
+    const page = await openPage(server, browser, { now: () => 1000 + 5 * OLD_MS })
+    await turn(40)
+    assert.deepEqual([oneOf(server, 'zero')?.text, toldOf(page).map(one => one[2]), page.client.pendingCount()], changed ? ['Their words', ['edited'], 0] : ['Edited words', [], 0])
+  }
+})
+
+const editsTo = (page: Page, text: string, reply = false) => write(page, list => on('zero', one => ({ ...(reply ? replied('mine')(one) : one), text, edited: true }))(list))
+for (const [when, first, clock] of [
+  ['before the one in this tab', 'closed', undefined],
+  ['after the one in this tab', 'open', undefined],
+  ['at the same moment as the one in this tab', 'open', () => 5000],
+] as const) test(`one comment edited in two tabs, in the one that closes ${when}: the edit of the open tab is saved, and ${first === 'closed' ? 'the older words are replaced' : 'the other words are told'}`, async () => {
+  const server = withComments()
+  const browser = makeBrowser()
+  const [open, closed] = [await openPage(server, browser, { hold: true, ...(clock && { now: clock }) }), await openPage(server, browser, { hold: true, ...(clock && { now: clock }) })]
+  const edits = [() => editsTo(open, 'Words of the open tab'), () => editsTo(closed, 'Words of the closed tab', true)]
+  for (const edit of first === 'closed' ? edits.toReversed() : edits) {
+    edit()
+    await turn(3)
+  }
+  closed.close()
+  await turn(20)
+  open.net.hold = false
+  await turn(60)
+  assert.deepEqual([oneOf(server, 'zero')?.text, oneOf(server, 'zero')?.replies?.map(one => one.id), open.client.pendingCount()], ['Words of the open tab', ['r0', 'mine'], 0])
+  assert.deepEqual(toldOf(open).map(one => one.slice(0, 4)), first === 'closed' ? [] : [['refused', 'edit', 'edited', 'Words of the closed tab']])
+})
+
+test('one comment edited in two tabs that both close: one edit is saved and the words of the other are told', async () => {
+  for (const same of [false, true]) {
+    const server = withComments()
+    const browser = makeBrowser()
+    const tabs = [await openPage(server, browser, { hold: true, locks: false }), await openPage(server, browser, { hold: true, locks: false })]
+    for (const [i, tab] of tabs.entries()) {
+      editsTo(tab, same ? 'The same words' : `Words ${i}`)
+      await turn(3)
+    }
+    for (const tab of tabs) tab.close()
+    const page = await openPage(server, browser)
+    await turn(60)
+    const saved = oneOf(server, 'zero')?.text
+    assert.deepEqual([[saved, ...toldOf(page).map(one => one[3])].toSorted(), page.client.pendingCount()], [same ? ['The same words'] : ['Words 0', 'Words 1'], 0])
+  }
+})
+
+test('one comment edited in two tabs that both close: no words go when the page that took them over closes at once', async () => {
+  const server = withComments()
+  const browser = makeBrowser()
+  const tabs = [await openPage(server, browser, { hold: true, locks: false }), await openPage(server, browser, { hold: true, locks: false })]
+  for (const [i, tab] of tabs.entries()) {
+    editsTo(tab, `Words ${i}`)
+    await turn(3)
+  }
+  for (const tab of tabs) tab.close()
+  const short = await openPage(server, browser, { hold: true })
+  short.net.hold = false
+  await short.client.closing()
+  short.close()
+  const page = await openPage(server, browser)
+  await turn(60)
+  assert.deepEqual([[oneOf(server, 'zero')?.text, ...toldOf(page).map(one => one[3])].toSorted(), page.client.pendingCount()], [['Words 0', 'Words 1'], 0])
+})
+
+const ON_THEIRS: Record<string, { mine: (page: Page) => void; there: (server: Server) => unknown; is: unknown; shown: (page: Page) => unknown }> = {
+  'a comment': { mine: p => p.say('ISS-2', 'said on theirs'), there: s => saidOn(s, 'ISS-2'), is: ['t1', 'said on theirs'], shown: p => p.state().activity['ISS-2']?.map(x => x['text']) },
+  'a deleted comment': { mine: p => unsay(p, 'ISS-2', 't1'), there: s => saidOn(s, 'ISS-2'), is: [], shown: p => p.state().activity['ISS-2']?.map(x => x['text']) ?? [] },
+  'an edited comment': { mine: p => p.store.update({ activity: { ...p.state().activity, 'ISS-2': p.state().activity['ISS-2']!.map(x => ({ ...x, text: 't1 edited' })) } }), there: s => saidOn(s, 'ISS-2'), is: ['t1 edited'], shown: p => p.state().activity['ISS-2']?.map(x => x['text']) },
+  'a changed title': { mine: p => p.change('issues', 'ISS-2', { title: 'New title of theirs' }), there: s => s.get('issues', 'ISS-2')?.['title'], is: 'New title of theirs', shown: p => p.find('issues', 'ISS-2')?.['title'] },
+  'a new item below it': { mine: p => p.add('issues', { id: 'ISS-3', title: 'Below theirs', status: 'backlog', parent: 'ISS-2' }), there: s => s.get('issues', 'ISS-3')?.['parent'], is: 'ISS-2', shown: p => p.find('issues', 'ISS-3')?.['parent'] },
+}
+async function minesTaken(browser: Browser) {
+  const server = seeded()
+  const first = await openPage(server, browser, { hold: true })
+  first.add('issues', { id: 'ISS-2', title: 'Mine', status: 'backlog' })
+  first.say('ISS-2', 'said on mine')
+  await turn(3)
+  first.close()
+  theirsOn(server, 'ISS-2')
+  server.mutate([{ mutationId: 'their-list', op: 'put', collection: 'activity', id: 'ISS-2', data: { value: [{ id: 'act-t1', kind: 'comment', who: 'me', text: 't1' }] } }])
+  return server
+}
+for (const [what, { mine, there, is, shown }] of Object.entries(ON_THEIRS)) for (const reloads of [1, 2, 3]) for (const use of [true, false]) test(`${what} on somebody else’s item, whose number my own new one has too, is saved there after ${reloads} reload${reloads > 1 ? 's' : ''} when mine is ${use ? 'made as new' : 'discarded'}`, async () => {
+  const browser = makeBrowser()
+  const server = await minesTaken(browser)
+  let page = await openPage(server, browser, { hold: true })
+  mine(page)
+  await turn(3)
+  for (let n = 0; n < reloads; n++) {
+    page.close()
+    page = await openPage(server, browser, { hold: true })
+    await turn(3)
+    assert.deepEqual([page.find('issues', 'ISS-2')?.['title'] === 'Mine', shown(page), page.questions()], [false, is, []])
+  }
+  page.net.hold = false
+  await turn(40)
+  assert.deepEqual(page.questions().map(q => [q.kind, q.mine['title']]), [['taken', 'Mine']])
+  page.answer(page.questions()[0]!.id, use, () => 'ISS-7')
+  await turn(40)
+  assert.deepEqual([there(server), server.get('issues', 'ISS-7')?.['title'], saidOn(server, 'ISS-7'), page.questions(), page.client.pendingCount()], [is, use ? 'Mine' : undefined, use ? ['said on mine'] : [], [], 0])
+  page.close()
+  assert.deepEqual(browser.keep(), [])
+})
+
+for (const use of [true, false]) test(`two new items of one number, made in two tabs, keep each its own comment over two reloads when they are ${use ? 'made as new' : 'discarded'}`, async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const tabs = [await openPage(server, browser, { hold: true }), await openPage(server, browser, { hold: true })]
+  for (const [i, tab] of tabs.entries()) {
+    tab.add('issues', { id: 'ISS-2', title: `Made ${i}`, status: 'backlog' })
+    tab.say('ISS-2', `said on ${i}`)
+    await turn(3)
+  }
+  tabs[0]!.close()
+  await turn(10)
+  tabs[1]!.close()
+  theirsOn(server, 'ISS-2')
+  let page = await openPage(server, browser, { hold: true })
+  page.say('ISS-2', 'said on theirs')
+  await turn(3)
+  page.close()
+  page = await openPage(server, browser)
+  await turn(40)
+  let next = 7
+  while (page.questions().length) {
+    page.answer(page.questions()[0]!.id, use, () => `ISS-${next++}`)
+    await turn(40)
+  }
+  const made = ['ISS-7', 'ISS-8'].map(id => `${server.get('issues', id)?.['title']}: ${saidOn(server, id).join()}`).toSorted()
+  assert.deepEqual([saidOn(server, 'ISS-2'), made, page.client.pendingCount()], [['said on theirs'], use ? ['Made 0: said on 0', 'Made 1: said on 1'] : ['undefined: ', 'undefined: '], 0])
+})
+
+test('my new item stays when I delete somebody else’s with its number, over two reloads', async () => {
+  const browser = makeBrowser()
+  const server = await minesTaken(browser)
+  let page = await openPage(server, browser, { hold: true })
+  page.store.update({ issues: page.state().issues.filter(x => x.id !== 'ISS-2'), activity: Object.fromEntries(Object.entries(page.state().activity).filter(([id]) => id !== 'ISS-2')) })
+  await turn(3)
+  page.close()
+  page = await openPage(server, browser, { hold: true })
+  await turn(3)
+  page.close()
+  page = await openPage(server, browser)
+  await turn(40)
+  assert.deepEqual(page.questions().map(q => [q.kind, q.mine['title']]), [['taken', 'Mine']])
+  page.answer(page.questions()[0]!.id, true, () => 'ISS-7')
+  await turn(40)
+  assert.deepEqual([server.get('issues', 'ISS-7')?.['title'], saidOn(server, 'ISS-7')], ['Mine', ['said on mine']])
+})
+
+test('what is kept says which item it belongs to only while two have one number, and no longer once mine is answered', async () => {
+  const browser = makeBrowser()
+  const server = await minesTaken(browser)
+  assert.equal(JSON.stringify(browser.keep()).includes('apart'), false)
+  let page = await openPage(server, browser, { hold: true })
+  page.say('ISS-2', 'said on theirs')
+  page.say('ISS-1', 'said beside')
+  page.add('issues', { id: 'ISS-3', title: 'Below theirs', status: 'backlog', parent: 'ISS-2' })
+  await turn(3)
+  page.close()
+  const marks = () => keptIn(browser).map(({ op, collection, record, apart, ask }) => [op, collection, record, apart, ask])
+  const want = [['put', 'issues', 'ISS-2', undefined, undefined], ['put', 'activity', 'ISS-2', undefined, undefined], ['put', 'activity', 'ISS-2', { 'ISS-2': 'there' }, 'refused'], ['put', 'activity', 'ISS-1', undefined, undefined], ['put', 'issues', 'ISS-3', { 'ISS-2': 'there' }, undefined]]
+  assert.deepEqual(marks().toSorted(), want.toSorted())
+  page = await openPage(server, browser, { hold: true })
+  await turn(3)
+  page.close()
+  assert.deepEqual(marks().toSorted(), want.toSorted())
+  page = await openPage(server, browser)
+  await turn(40)
+  page.tick()
+  assert.equal(JSON.stringify(browser.keep()).includes('apart'), false)
+  page.answer(page.questions()[0]!.id, false)
+  page.close()
+  assert.deepEqual(browser.keep(), [])
+})
+
+for (const [what, act, below] of [
+  ['a comment', page => mineSaysOn(page, 'ISS-2', 'said on 0'), undefined],
+  ['a title', page => page.change('issues', 'ISS-2', { title: 'Made 0, renamed' }), undefined],
+  ['a new item below it', page => page.add('issues', { id: 'ISS-3', title: 'Below 0', status: 'backlog', parent: 'ISS-2' }), null],
+] as [string, (page: Page) => void, null | undefined][]) test(`${what} of my own new item, which an earlier version answered for by itself, is never saved on an item with the same number`, async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const tabs = [await openPage(server, browser, { hold: true }), await openPage(server, browser, { hold: true })]
+  for (const [i, tab] of tabs.entries()) {
+    tab.add('issues', { id: 'ISS-2', title: `Made ${i}`, status: 'backlog' })
+    await turn(3)
+  }
+  act(tabs[0]!)
+  await turn(3)
+  tabs[0]!.close()
+  await turn(10)
+  tabs[1]!.close()
+  const [[key, text]] = browser.keep() as [[string, string]]
+  const stored = JSON.parse(text) as { changes: Data[] }
+  const alone = stored.changes.filter(one => (one['data'] as Data)['title'] !== 'Made 0')
+  assert.deepEqual([stored.changes.length - alone.length, alone.filter(one => one['apart']).length], [1, 1])
+  browser.map.set(key, JSON.stringify({ ...stored, changes: alone }))
+  theirsOn(server, 'ISS-2')
+  for (let n = 0; n < 2; n++) {
+    const page = await openPage(server, browser)
+    await turn(40)
+    assert.deepEqual([server.get('issues', 'ISS-2')?.['title'], saidOn(server, 'ISS-2'), server.get('issues', 'ISS-3')?.['parent'], page.client.pendingCount()], ['Someone else’s', [], below, 0])
+    const asked = page.questions().filter(q => q.kind === 'refused')
+    assert.equal(/said on 0|Made 0, renamed/.test(JSON.stringify(asked)), below === undefined)
+    page.close()
+  }
+})
+
+async function twoOfOneNumber(server: Server, browser: Browser, acts: ((page: Page) => void)[][]) {
+  const tabs = [await openPage(server, browser, { hold: true }), await openPage(server, browser, { hold: true })]
+  for (const [i, tab] of tabs.entries()) {
+    tab.add('issues', { id: 'ISS-2', title: `Made ${i}`, status: 'backlog' })
+    await turn(3)
+    for (const act of acts[i] ?? []) {
+      act(tab)
+      await turn(3)
+    }
+  }
+  tabs[0]!.close()
+  await turn(10)
+  tabs[1]!.close()
+}
+async function allMadeAsNew(server: Server, page: Page) {
+  page.net.hold = false
+  await turn(40)
+  for (let next = 7; page.questions().length; next++) {
+    assert.deepEqual([next < 9, page.questions()[0]!.kind], [true, 'taken'])
+    page.answer(page.questions()[0]!.id, true, () => `ISS-${next}`)
+    await turn(40)
+  }
+  assert.equal(page.client.pendingCount(), 0)
+  return ['ISS-7', 'ISS-8'].map(id => server.get('issues', id)!).toSorted((a, b) => String(a['title']).localeCompare(String(b['title'])))
+}
+
+for (const values of [{ status: 'done' }, { priority: 'high' }, { status: 'done', priority: 'high' }] as Data[]) for (const reloads of [0, 1, 2]) test(`my new item is made with the ${Object.keys(values).join(' and the ')} I gave it, also when somebody else’s item with its number has the same, after ${reloads} more reloads`, async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  await twoOfOneNumber(server, browser, [[page => page.change('issues', 'ISS-2', values)]])
+  server.put('issues', { id: 'ISS-2', title: 'Someone else’s', status: 'backlog', ...values })
+  let page = await openPage(server, browser, { hold: true })
+  for (let n = 0; n < reloads; n++) {
+    await turn(3)
+    page.close()
+    page = await openPage(server, browser, { hold: true })
+  }
+  const made = await allMadeAsNew(server, page)
+  assert.deepEqual(made.map(({ title, status, priority }) => [title, status, priority]), [['Made 0', values['status'] ?? 'backlog', values['priority']], ['Made 1', 'backlog', undefined]])
+  page.close()
+  assert.deepEqual(browser.keep(), [])
+})
+
+for (const reloads of [0, 1, 2]) test(`two new items of one number keep each its own long description, one written after the other tab closed, after ${reloads} more reloads`, async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const words = ['First '.repeat(60), 'Second '.repeat(60)]
+  const tabs = [await openPage(server, browser, { hold: true }), await openPage(server, browser, { hold: true })]
+  for (const [i, tab] of tabs.entries()) tab.add('issues', { id: 'ISS-2', title: `Made ${i}`, status: 'backlog' })
+  await turn(3)
+  for (const [i, tab] of tabs.entries()) {
+    tab.change('issues', 'ISS-2', { description: words[i] })
+    await turn(3)
+    tab.close()
+    await turn(10)
+  }
+  theirsOn(server, 'ISS-2')
+  let page = await openPage(server, browser, { hold: true })
+  for (let n = 0; n < reloads; n++) {
+    await turn(3)
+    page.close()
+    page = await openPage(server, browser, { hold: true })
+  }
+  const made = await allMadeAsNew(server, page)
+  assert.deepEqual(made.map(({ title, description }) => [title, description]), [['Made 0', words[0]], ['Made 1', words[1]]])
+})
+
+for (const [what, act, there, is] of [
+  ['a comment on', page => page.say('ISS-2', 'said on theirs'), server => saidOn(server, 'ISS-2'), ['said on theirs']],
+  ['a new item below', page => page.add('issues', { id: 'ISS-3', title: 'Below theirs', status: 'backlog', parent: 'ISS-2' }), server => server.get('issues', 'ISS-3')?.['parent'], 'ISS-2'],
+] as [string, (page: Page) => void, (server: Server) => unknown, unknown][]) test(`${what} somebody else’s item goes out as the page closes, also while my new item with its number is on its way`, async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const first = await openPage(server, browser, { hold: true })
+  first.add('issues', { id: 'ISS-2', title: 'Mine', status: 'backlog' })
+  await turn(3)
+  first.close()
+  theirsOn(server, 'ISS-2')
+  const page = await openPage(server, browser, { fates: ['answered', 'cut'] })
+  assert.deepEqual(page.posts.at(-1)?.map(m => [m.collection, m.id]), [['issues', 'ISS-2']])
+  act(page)
+  await turn(3)
+  await page.client.closing()
+  assert.deepEqual(there(server), is)
+  page.close()
+  const next = await openPage(server, browser)
+  await turn(40)
+  assert.deepEqual([there(server), next.questions().map(q => [q.kind, q.mine['title']])], [is, [['taken', 'Mine']]])
+})
+
+test('on a full device a comment on my new item is kept, also when another one with its number finds no room', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const first = await openPage(server, browser, { hold: true })
+  const page = await openPage(server, browser, { hold: true })
+  first.add('issues', { id: 'ISS-2', title: 'Long '.repeat(240), status: 'backlog' })
+  page.add('issues', { id: 'ISS-2', title: 'Mine', status: 'backlog' })
+  await turn(3)
+  first.tick()
+  page.tick()
+  roomFor(browser, 50)
+  page.say('ISS-2', 'said on mine')
+  await turn(3)
+  page.tick()
+  first.close()
+  await turn(10)
+  const third = await openPage(server, browser, { hold: true })
+  const words = () => keptIn(browser).filter(one => one['collection'] === 'activity').map(one => ((one['data'] as Data)['value'] as Data[]).map(x => x['text']))
+  assert.deepEqual(words(), [])
+  roomFor(browser, 600)
+  page.change('issues', 'ISS-2', { status: 'done' })
+  await turn(3)
+  page.tick()
+  assert.deepEqual(words(), [['said on mine']])
+  third.close()
+  page.crash()
+  browser.full.total = Infinity
+  const next = await openPage(server, browser, { hold: true })
+  await allMadeAsNew(server, next)
+  const [id] = [...server.rows].find(([, row]) => row.data['title'] === 'Mine')!
+  assert.deepEqual([saidOn(server, id.slice(7)), server.get('issues', id.slice(7))?.['status']], [['said on mine'], 'done'])
+})
+
+const onNew = (page: Page, fn: (list: Words[]) => Words[]) => page.store.update({ activity: { ...page.state().activity, 'ISS-2': fn((page.state().activity['ISS-2'] ?? []) as Words[]) as Data[] } })
+const ON_NEW: Record<string, { acts: ((list: Words[]) => Words[])[]; want: unknown }> = {
+  'edited': { acts: [on('c1', one => ({ ...one, text: 'Second words', edited: true }))], want: ['Second words', [], []] },
+  'edited twice': { acts: [on('c1', one => ({ ...one, text: 'Second words', edited: true })), on('c1', one => ({ ...one, text: 'Last words', edited: true }))], want: ['Last words', [], []] },
+  'answered': { acts: [on('c1', replied('mine'))], want: ['First words', ['mine'], []] },
+  'edited, answered and given a reaction': { acts: [on('c1', one => ({ ...one, text: 'Second words', edited: true })), on('c1', replied('mine')), on('c1', upFor('me'))], want: ['Second words', ['mine'], ['me']] },
+}
+for (const [what, { acts, want }] of Object.entries(ON_NEW)) for (const reloads of [0, 1, 2]) for (const between of [false, true]) test(`a comment on a new item, ${what}, is made with its newest words under another number, after ${reloads} reload${reloads === 1 ? '' : 's'}${between ? ', with one before it was changed and one while the question is open' : ''}`, async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  let page = await openPage(server, browser, { hold: true })
+  page.add('issues', { id: 'ISS-2', title: 'Mine', status: 'backlog' })
+  onNew(page, list => [...list, { id: 'c1', kind: 'comment', who: 'me', text: 'First words', replies: [] }])
+  await turn(3)
+  if (between) {
+    page.close()
+    page = await openPage(server, browser, { hold: true })
+    await turn(3)
+  }
+  for (const act of acts) {
+    onNew(page, act)
+    await turn(3)
+  }
+  theirsOn(server, 'ISS-2')
+  for (let n = 0; n < reloads; n++) {
+    page.close()
+    page = await openPage(server, browser, { hold: true })
+    await turn(3)
+  }
+  page.net.hold = false
+  await turn(60)
+  assert.deepEqual(page.questions().map(q => q.kind), ['taken'])
+  if (between) {
+    page.close()
+    page = await openPage(server, browser)
+    await turn(30)
+  }
+  page.answer(page.questions()[0]!.id, true, () => 'ISS-7')
+  await turn(60)
+  const made = ((server.get('activity', 'ISS-7')?.['value'] ?? []) as Words[])
+  assert.deepEqual([made.map(one => [one.text, (one.replies ?? []).map(x => x.id), one.reactions?.['up'] ?? []]), page.questions(), page.client.pendingCount()], [[want], [], 0])
+  page.close()
+  assert.deepEqual(browser.keep(), [])
+})
+
+for (const [key, id, name, other] of THINGS) for (const [landed, meanwhile] of [[false, 'nobody touched it'], [false, 'others changed it'], [false, 'others deleted it'], [true, 'nobody touched it']] as const) for (const reload of [false, true]) test(`${key}: a delete that was the first thing done without a connection${landed ? ', and reached the server,' : ''} is undone, ${meanwhile}${reload ? ', sent after a reload' : ''}: it is there without a question`, async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  let page = await openPage(server, browser)
+  await turn(20)
+  if (landed) page.net.fates.push('landed, 503')
+  page.net.status = 503
+  const undo = key === 'issues' ? removeAndUndo(page, id) : takeAndUndo(page, key, id)
+  await turn(6)
+  assert.equal(!!server.rows.get(`${key}/${id}`)?.deleted, landed)
+  if (meanwhile === 'others changed it') server.theirs(key, id, { [other]: 'started' })
+  if (meanwhile === 'others deleted it') server.mutate([{ mutationId: 'away', op: 'delete', collection: key, id }])
+  undo()
+  await turn(6)
+  if (reload) {
+    page.close()
+    page = await openPage(server, browser, { status: 503 })
+  }
+  page.change(key, id, { [name]: 'My words' })
+  await turn(3)
+  page.net.status = 200
+  await turn(60)
+  const row = server.rows.get(`${key}/${id}`)
+  assert.deepEqual([row?.deleted, row?.data[name], row?.data[other] === 'started', page.find(key, id)?.[name], page.questions(), page.client.pendingCount()], [false, 'My words', meanwhile === 'others changed it', 'My words', [], 0])
+})
+
+for (const [key, id, name] of THINGS) for (const reload of [false, true]) test(`${key}: a delete that was saved is undone without a connection${reload ? ', sent after a reload' : ''}: it is there without a question`, async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  let page = await openPage(server, browser)
+  await turn(20)
+  const undo = takeAndUndo(page, key, id)
+  await turn(20)
+  assert.equal(server.rows.get(`${key}/${id}`)?.deleted, true)
+  page.net.status = 503
+  undo()
+  await turn(6)
+  if (reload) {
+    page.close()
+    page = await openPage(server, browser, { status: 503 })
+  }
+  page.net.status = 200
+  await turn(60)
+  const row = server.rows.get(`${key}/${id}`)
+  assert.deepEqual([row?.deleted, String(row?.data[name]).startsWith('Old'), !!page.find(key, id), page.questions(), page.client.pendingCount()], [false, true, true, [], 0])
+})
+
+const LATE = ['before the Undo leaves', 'right after the Undo is saved', 'long after the Undo is saved'] as const
+for (const [key, id, name, other] of THINGS) for (const arrives of LATE) for (const reload of ['no reload', 'a reload before the Undo leaves', 'a reload after the Undo is saved'] as const) for (const meanwhile of ['nobody touched it', 'others changed it', 'others deleted it'] as const) test(`${key}: a delete whose request seemed lost arrives ${arrives}, ${reload}, ${meanwhile}: what was brought back stays, with its words`, async () => {
+  const server = seeded()
+  if (key === 'issues') server.mutate([{ mutationId: 'words', op: 'put', collection: 'activity', id, data: { value: [{ id: 'act-old', text: 'old words' }] } }])
+  const browser = makeBrowser()
+  let page = await openPage(server, browser)
+  await turn(20)
+  const first = page
+  page.net.fates.push('late, 503')
+  page.net.status = 503
+  const undo = key === 'issues' ? removeAndUndo(page, id) : takeAndUndo(page, key, id)
+  await turn(1)
+  const arrive = () => { for (const go of first.late.splice(0)) go() }
+  if (meanwhile === 'others changed it') server.theirs(key, id, { [other]: 'started' })
+  if (meanwhile === 'others deleted it') server.mutate([{ mutationId: 'away', op: 'delete', collection: key, id }])
+  await turn(6)
+  assert.equal(first.late.length, 1)
+  undo()
+  await turn(3)
+  if (reload === 'a reload before the Undo leaves') { page.close(); page = await openPage(server, browser, { status: 503 }) }
+  if (arrives === 'before the Undo leaves') arrive()
+  if (arrives === 'right after the Undo is saved') {
+    const { mutate } = server
+    server.mutate = list => { const results = mutate(list); if (list.some(m => m.op === 'put' && m.id === id)) arrive(); return results }
+  }
+  page.net.status = 200
+  await turn(40)
+  if (reload === 'a reload after the Undo is saved') { page.close(); page = await openPage(server, browser) }
+  await turn(20)
+  arrive()
+  page.reread()
+  await turn(40)
+  const row = server.rows.get(`${key}/${id}`)
+  const isTheirs = meanwhile === 'others changed it' && arrives !== 'before the Undo leaves'
+  assert.deepEqual([row?.deleted, String(row?.data[name]).startsWith('Old'), isTheirs ? row?.data[other] : 'started', !!page.find(key, id), page.questions(), page.client.pendingCount()], [false, true, 'started', true, [], 0])
+  if (key === 'issues') assert.deepEqual([saidOn(server, id), (page.state().activity[id] ?? []).map(x => x['text'])], [['old words'], ['old words']])
+})
+
+test(`${ROUNDS} random rounds of deleting and undoing with requests that arrive late: nothing brought back is lost`, async () => {
+  const wrong: string[] = []
+  for (let seed = 1; seed <= ROUNDS; seed++) {
+    const { chance, of } = dice(seed * 6271)
+    const server = seeded()
+    const browser = makeBrowser()
+    let page = await openPage(server, browser)
+    await turn(20)
+    page.say('ISS-1', 'first')
+    await turn(20)
+    const late: (() => void)[] = []
+    const steps: string[] = []
+    const words = ['first']
+    const values = { status: 'backlog' }
+    let count = 0
+    page.net.status = 503
+    for (let i = 0; i < 7; i++) {
+      const what: string = of(['undo', 'undo', 'undo', 'say', 'theirs', 'reload', 'late', 'online'])
+      steps.push(what)
+      if (what === 'undo') {
+        if (chance(0.7)) page.net.fates.push('late, 503')
+        const undo = removeAndUndo(page, 'ISS-1')
+        await turn(of([3, 6]))
+        undo()
+      }
+      if (what === 'say') { const text = `words ${++count}`; words.push(text); page.say('ISS-1', text) }
+      if (what === 'theirs' && !server.rows.get('issues/ISS-1')?.deleted) { values.status = `theirs ${++count}`; server.theirs('issues', 'ISS-1', { status: values.status }) }
+      if (what === 'reload') { page.close(); late.push(...page.late.splice(0)); page = await openPage(server, browser, { status: 503 }) }
+      if (what === 'late') { late.push(...page.late.splice(0)); if (late.length) late.splice(Math.floor(late.length / 2), 1)[0]!() }
+      if (what === 'online') { page.net.status = 200; await turn(of([2, 8, 30])); page.net.status = 503 }
+      if (chance(0.7)) await turn(3)
+    }
+    page.net.status = 200
+    await turn(40)
+    for (const go of [...late, ...page.late.splice(0)]) go()
+    page.reread()
+    await turn(60)
+    const row = server.rows.get('issues/ISS-1')
+    const got = [row?.deleted, row?.data['title'], saidOn(server, 'ISS-1'), !!page.find('issues', 'ISS-1'), page.questions().length, page.client.pendingCount()]
+    if (JSON.stringify(got) !== JSON.stringify([false, 'Old title', words, true, 0, 0])) wrong.push(`${seed}: ${steps.join(', ')} | ${JSON.stringify(got)} and not ${JSON.stringify(words)}`)
+    page.crash()
+  }
+  assert.deepEqual(wrong, [])
+})
+
+for (const [key, id] of THINGS) test(`${key}: the page hears of the late delete while the Undo waits: that is not taken for the Undo, and the page saves its copy again afterwards`, async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const page = await openPage(server, browser)
+  await turn(20)
+  page.net.fates.push('late, 503')
+  page.net.status = 503
+  const undo = takeAndUndo(page, key, id)
+  await turn(6)
+  undo()
+  await turn(3)
+  const sent = page.posts.flat().find(m => m.op === 'delete' && m.id === id)!.mutationId
+  page.late.splice(0)[0]!()
+  page.hear(key, id, sent)
+  await turn(3)
+  assert.deepEqual([!!page.find(key, id), page.client.pendingCount() > 0], [true, true])
+  page.net.status = 200
+  await turn(40)
+  await new Promise(resolve => setTimeout(resolve, 1_700))
+  const copy = (await browser.cache.read()) as { records: { collection: string; id: string; rev: number; deleted: boolean }[] }
+  const [kept] = copy.records.filter(row => row.collection === key && row.id === id)
+  const row = server.rows.get(`${key}/${id}`)
+  assert.deepEqual([row?.deleted, kept?.deleted, kept?.rev, page.questions(), page.client.pendingCount()], [false, false, row?.rev, [], 0])
+})
+
+for (const when of ['before the delete is saved', 'after the delete is saved', 'after the delete is saved without an answer'] as const) for (const reload of [false, true]) test(`a comment that others write ${when} stays beside the comments that an Undo brings back${reload ? ', sent after a reload' : ''}`, async () => {
+  const server = seeded()
+  const old = { id: 'act-old', text: 'old words' }
+  const theirs = { id: 'act-theirs', text: 'their words' }
+  server.mutate([{ mutationId: 'words', op: 'put', collection: 'activity', id: 'ISS-1', data: { value: [old] } }])
+  const browser = makeBrowser()
+  let page = await openPage(server, browser)
+  await turn(20)
+  const isSaved = when !== 'before the delete is saved'
+  if (when === 'after the delete is saved without an answer') page.net.fates.push('late, 503')
+  if (when !== 'after the delete is saved') page.net.status = 503
+  const undo = removeAndUndo(page, 'ISS-1')
+  await turn(when === 'after the delete is saved' ? 20 : 6)
+  for (const go of page.late.splice(0)) go()
+  assert.equal(server.rows.get('activity/ISS-1')?.deleted, isSaved)
+  server.mutate([{ mutationId: 'theirs', op: 'put', collection: 'activity', id: 'ISS-1', data: { value: isSaved ? [theirs] : [old, theirs] } }])
+  page.net.status = 503
+  undo()
+  await turn(6)
+  if (reload) {
+    page.close()
+    page = await openPage(server, browser, { status: 503 })
+  }
+  page.net.status = 200
+  await turn(60)
+  assert.deepEqual([server.rows.get('issues/ISS-1')?.deleted, saidOn(server, 'ISS-1').sort(), page.questions(), page.client.pendingCount()], [false, ['old words', 'their words'], [], 0])
 })

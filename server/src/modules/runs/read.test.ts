@@ -16,7 +16,7 @@ const place = (machine: string, state: SourcePlace['state']): SourcePlace => ({ 
 const WITH = [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }]
 
 const known = (desk: SourcePlace['state'], laptop: SourcePlace['state']): Known => ({
-  places: [place('Desk', desk), place('Laptop', laptop)], settings: { agent: 'claude', machine: 'Desk' }, blocked: new Map(), knowModes: new Set(), limits: new Map(), builders: new Set(), held: () => null,
+  places: [place('Desk', desk), place('Laptop', laptop)], settings: { agent: 'claude', machine: 'Desk' }, blocked: new Map(), knowModes: new Set(), limits: new Map(), builders: new Set(), left: new Map(), guests: () => false, ended: () => false, held: () => null,
   computers: [{ id: 'Desk', name: 'Desk', owner: 'me', state: desk === 'offline' ? 'offline' : 'ready', repositories: [] }, { id: 'Laptop', name: 'Laptop', owner: 'me', state: 'ready', repositories: [REPO] }],
 })
 

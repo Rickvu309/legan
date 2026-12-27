@@ -68,10 +68,10 @@ function marker(dir) {
 }
 
 function livingIn(t, home) {
-  const own = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME }
+  const own = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL }
   const set = env => { for (const [key, value] of Object.entries(env)) if (value === undefined) delete process.env[key]; else process.env[key] = value }
   t.after(() => set(own))
-  set({ HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, '.config') })
+  set({ HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, '.config'), GIT_CONFIG_GLOBAL: undefined })
 }
 
 test('two results that change the same lines collide, and the file is named', async t => {

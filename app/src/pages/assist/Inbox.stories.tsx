@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { AppState } from '../../lib/store.ts'
-import { expect, waitFor, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { update } from '../../lib/store.ts'
 import { navigate } from '../../lib/router.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
@@ -23,6 +23,25 @@ const notice = (id: string, extra: Partial<Record<keyof Note, unknown>>) => ({ i
 const prepend = (...notes: Note[]) => () => update(s => ({ inbox: [...notes, ...s.inbox] }))
 
 export const Inbox: Story = { ...page('/inbox'), name: 'Notifications' }
+export const InboxProjectFilter: Story = {
+  ...page('/inbox', { setup: prepend(notice('archived', { issue: 'ADV-85', archived: true })) }),
+  name: 'Inbox, project filters follow the notifications and stay current',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Filter' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Project' }))
+    const alert = await screen.findByRole('menuitemcheckbox', { name: 'Tax alert' })
+    await expect(screen.queryByRole('menuitemcheckbox', { name: 'Client tax briefing' })).toBeNull()
+    await userEvent.click(alert)
+    await waitFor(() => expect(canvasElement.querySelectorAll('.in-row')).toHaveLength(1))
+    await expect(c.getByRole('group', { name: 'Project filter' })).toHaveTextContent('Tax alert')
+    await userEvent.click(c.getByRole('button', { name: 'Filter' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Project' }))
+    await expect(await screen.findByRole('menuitemcheckbox', { name: 'Tax alert' })).toHaveAttribute('aria-checked', 'true')
+    update(s => ({ projects: s.projects.map(p => p.id === 'q1-launch' ? { ...p, name: 'Updated tax alert' } : p) }))
+    await expect(await screen.findByRole('menuitemcheckbox', { name: 'Updated tax alert' })).toHaveAttribute('aria-checked', 'true')
+  },
+}
 export const InboxIssue: Story = { ...page('/inbox/n1'), name: 'Inbox issue' }
 export const InboxIssueChat: Story = {
   ...page('/inbox/n-asked', { setup: prepend(notice('n-asked', { session: 'brief', line: 'Legan needs your input' })) }),
