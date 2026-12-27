@@ -1,6 +1,9 @@
 import type JSZip from 'jszip'
 import { nfc } from '../../platform/whole.ts'
 import { withoutControls } from './inline.ts'
+import type { DocumentLanguage } from './documentLanguage.ts'
+
+export const LANGUAGE_MARK: Readonly<Record<DocumentLanguage, string>> = { vi: 'vi-VN', en: 'en-US' }
 
 export const OVER_LIMIT = 'over_limit'
 export const TIMEOUT = 'timeout'

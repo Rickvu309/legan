@@ -1,9 +1,10 @@
 import type { CSSProperties } from 'react'
 import type { Block, Doc } from '../../../../../shared/index.ts'
+import { documentLanguage } from './documentLanguage.ts'
 import { columnWidths, endsInTotal, keepsTogether, leadsInto, namesProject, numericColumns, openingOf, typeset, withoutTitle } from './docxText.ts'
 import { GRID_INSET, letterhead } from './letterhead.ts'
 import type { Grid } from './letterhead.ts'
-import { pageLook, pageSetup, px } from './pageLook.ts'
+import { layoutOf, pageLook, pageSetup, px } from './pageLook.ts'
 import type { LookTemplate, PageSetup, TextStyle, TextType } from './pageLook.ts'
 import { blockRuns, hasMarks, sliceRuns, textOf, toHtml } from './richText.ts'
 import { cellsOf } from './tableCells.ts'
@@ -26,13 +27,39 @@ const LISTS: ReadonlySet<string> = new Set(['li', 'check'])
 export type PageBlock = (TextContent & { before: number; rest?: boolean }) | TablePart | (GridBlock & { before: number })
 type Named = { id: string; title: string }
 
+function linkedTitles(body: Block[], type: 'doc' | 'issue', items: Named[]) {
+  const pending = new Set<string>()
+  for (const b of body) if (b.type === type) pending.add(b.ref)
+  const titles = new Map<string, string>()
+  if (pending.size === 1) {
+    const [ref] = pending
+    const match = items.find(item => item.id === ref)
+    if (match) titles.set(match.id, match.title)
+  } else {
+    for (const item of items) {
+      if (!pending.delete(item.id)) continue
+      titles.set(item.id, item.title)
+      if (!pending.size) break
+    }
+  }
+  return titles
+}
+
 export function documentContent(doc: Pick<Doc, 'title' | 'body'>, { workspace, issues, documents }: { workspace: { name: string }; issues: Named[]; documents: Named[] }) {
   let n = 0
-  const blocks = [{ id: 'title', type: 'title' as const, text: doc.title }, ...(doc.body || [])].map((b): ContentBlock => {
+  let docTitles: Map<string, string> | undefined, issueTitles: Map<string, string> | undefined
+  const body = doc.body || []
+  const blocks = [{ id: 'title', type: 'title' as const, text: doc.title }, ...body].map((b): ContentBlock => {
     n = b.type === 'ol' ? n + 1 : 0
     if (b.type === 'ol') return { ...b, type: 'li', mark: n + '.' }
-    if (b.type === 'doc') return { ...b, type: 'p', text: documents.find(d => d.id === b.ref)?.title || 'Linked document' }
-    if (b.type === 'issue') return { ...b, type: 'p', text: [b.ref, issues.find(i => i.id === b.ref)?.title].filter(Boolean).join(' ') }
+    if (b.type === 'doc') {
+      docTitles ??= linkedTitles(body, 'doc', documents)
+      return { ...b, type: 'p', text: docTitles.get(b.ref) || 'Linked document' }
+    }
+    if (b.type === 'issue') {
+      issueTitles ??= linkedTitles(body, 'issue', issues)
+      return { ...b, type: 'p', text: [b.ref, issueTitles.get(b.ref)].filter(Boolean).join(' ') }
+    }
     if (b.type === 'li' || b.type === 'check') return { ...b, mark: b.type === 'li' ? '•' : b.done ? '☑' : '☐' }
     if (b.type === 'h') return { ...b, type: b.level === 1 ? 'h1' : b.level === 3 ? 'h3' : 'h' }
     return TEXT_TYPES.has(b.type) ? b as ContentBlock : { ...b, type: 'p' }
@@ -74,7 +101,7 @@ export function filePages(doc: Printed, state: Names, template: LookTemplate | n
     }
   })
   if (template) {
-    const letter = letterhead(setup, { template, title: doc.title, fields: doc.fields, guidelines: doc.guidelines })
+    const letter = letterhead(setup, { template, title: doc.title, language: documentLanguage({ ...doc, layout: layoutOf(template) }), fields: doc.fields, guidelines: doc.guidelines })
     const grid = (at: string) => (block: Grid, i: number): GridBlock => ({ ...block, id: block.cells.flat().find(line => line.id)?.id ?? at + i, type: 'grid' })
     return { setup, blocks: [...letter.before.map(grid('before')), ...blocks, ...letter.after.map(grid('after'))] }
   }
@@ -95,10 +122,15 @@ export const typeStyle = (t: TextStyle, font: string): CSSProperties => ({
   whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', letterSpacing: 'normal', textIndent: (t.first || 0) + 'pt', textAlign: t.align || 'left',
 })
 
-function takeLines(probe: HTMLElement, text: string, style: TextStyle, width: number, lines: number, font: string) {
+function draw(node: HTMLElement, text: string, runs: Run[] | undefined) {
+  if (runs && text && hasMarks(runs)) node.innerHTML = toHtml(runs)
+  else node.textContent = text || ' '
+}
+
+function takeLines(probe: HTMLElement, text: string, runs: Run[] | undefined, style: TextStyle, width: number, lines: number, font: string) {
   Object.assign(probe.style, typeStyle(style, font), { width: width + 'pt' })
   const fits = (n: number) => {
-    probe.textContent = text.slice(0, n) || ' '
+    draw(probe, text.slice(0, n), runs && sliceRuns(runs, 0, n))
     return probe.offsetHeight <= Math.round(px(lines * style.line))
   }
   let lo = 0, hi = Math.min(text.length, 1024)
@@ -113,7 +145,7 @@ function takeLines(probe: HTMLElement, text: string, style: TextStyle, width: nu
     else hi = mid
   }
   if (lo < text.length) {
-    const cut = text.slice(0, lo).search(/\S+$/)
+    const cut = text.slice(0, lo).search(/(?<!\S)\S+$/)
     if (cut > 0 && fits(cut) && probe.offsetHeight >= px((lines - 1) * style.line)) lo = cut
     else {
       const part = new Intl.Segmenter().segment(text).containing(lo)!
@@ -130,8 +162,7 @@ function heightsOf(probe: HTMLElement, items: Measured[], font: string) {
   const nodes = items.map(({ text, runs, style, width }) => {
     const node = document.createElement('div')
     Object.assign(node.style, typeStyle(style, font), { width: width + 'pt' })
-    if (runs?.length) node.innerHTML = toHtml(runs)
-    else node.textContent = text || ' '
+    draw(node, text, runs)
     return node
   })
   probe.removeAttribute('style')
@@ -192,12 +223,12 @@ export function paginate(blocks: FileBlock[], probe: HTMLElement, { look, types,
           if (used + style.before + line.height <= room + .01) { own.push(line); used += style.before + line.height + style.after; continue }
           const fits = Math.floor((room - used - style.before) / style.line)
           if (fits < 1) break
-          const { head, tail, height: size } = takeLines(probe, line.text, style, inside(i), fits, paper.font)
+          const { head, tail, height: size } = takeLines(probe, line.text, undefined, style, inside(i), fits, paper.font)
           own.push({ ...line, text: head, height: size })
           used += style.before + size
           if (tail) {
             const more = { ...style, before: 0 }
-            rest[i] = [{ ...line, text: tail, style: more, height: takeLines(probe, tail, more, inside(i), 9999, paper.font).height }, ...lines.slice(at + 1)]
+            rest[i] = [{ ...line, text: tail, style: more, height: takeLines(probe, tail, undefined, more, inside(i), 9999, paper.font).height }, ...lines.slice(at + 1)]
           }
           break
         }
@@ -227,7 +258,7 @@ export function paginate(blocks: FileBlock[], probe: HTMLElement, { look, types,
         const lines = Math.max(1, Math.floor((room() - CELL_EDGES) / types.cell.line + .001))
         const whole = row === cells
         const parts = row.map((text, i) => (whole && tall[index]![i]! <= lines * types.cell.line + .01 ? { head: text, tail: '', height: tall[index]![i]! }
-          : takeLines(probe, text, cellStyle(b, index), cellWidth(b, i), lines, paper.font)))
+          : takeLines(probe, text, runs[i], cellStyle(b, index), cellWidth(b, i), lines, paper.font)))
         if (!group) {
           put({ ...b, rows: repeat ? [repeat.cells] : [], cells: repeat ? [repeat.runs] : [], total: false, hasHeader: index === 0 || !!repeat }, above(), TABLE_RULES + (repeat?.size ?? 0))
           group = page.at(-1) as TablePart
@@ -255,7 +286,7 @@ export function paginate(blocks: FileBlock[], probe: HTMLElement, { look, types,
     let text = b.text || '', mark = b.mark, runs = b.runs, rest = false
     do {
       const shape = rest && style.first ? { ...style, first: 0 } : style
-      const fit = (lines: number) => (!rest && size <= lines * style.line + .01 ? { head: text, tail: '', height: size } : takeLines(probe, text, shape, width, lines, paper.font))
+      const fit = (lines: number) => (!rest && size <= lines * style.line + .01 ? { head: text, tail: '', height: size } : takeLines(probe, text, runs, shape, width, lines, paper.font))
       let before = above(style.before)
       if (left - before + (b.stays ? hanging : hangs) < (b.stays ? size + (b.after ?? style.after) + kept : style.line + edge) && size < height) { advance(); before = above(style.before) }
       let part = fit(Math.floor((left - before + hangs) / style.line))
@@ -266,7 +297,7 @@ export function paginate(blocks: FileBlock[], probe: HTMLElement, { look, types,
       }
       if (part.tail && !style.bold) {
         const lines = Math.round(part.height / style.line)
-        if (takeLines(probe, part.tail, { ...style, first: 0 }, width, 2, paper.font).height === style.line) {
+        if (takeLines(probe, part.tail, runs && sliceRuns(runs, part.head.length), { ...style, first: 0 }, width, 2, paper.font).height === style.line) {
           if (lines === 2 && page.length) { advance(); before = above(style.before) }
           part = fit(lines === 2 ? Math.floor((left - before + hangs) / style.line) : Math.max(1, lines - 1))
         }

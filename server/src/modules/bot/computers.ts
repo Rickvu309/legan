@@ -25,13 +25,13 @@ export function readiness(all: readonly Seen[], triesWindows: boolean): Readines
   return { is: 'off', until: `Claude Code is ready on ${computer.name}`, since: null }
 }
 
-export type Wait = { state: string; computer: string | null }
+export type Wait = { state: string; computer: string | null; guest?: true }
 
 type Until = { about: string; until: string; since: Date | null }
 
 const ANY = 'Claude Code is ready on one of your computers'
 
-const RULE: Record<Exclude<SourceState, 'ready'> | 'choose', (computer: string) => string> & Partial<Record<string, (computer: string) => string>> = {
+const RULE: Record<Exclude<SourceState, 'ready'> | 'choose', (computer: string, guest?: true) => string> & Partial<Record<string, (computer: string, guest?: true) => string>> = {
   offline: computer => `${computer} is on`,
   paused: computer => `${computer} is no longer paused`,
   agent_missing: computer => `Claude Code is ready on ${computer}`,
@@ -43,12 +43,14 @@ const RULE: Record<Exclude<SourceState, 'ready'> | 'choose', (computer: string) 
   expired: computer => `you sign in to Claude Code again on ${computer}`,
   changed: computer => `you connect Claude Code on ${computer} in Router`,
   disconnected: computer => `you connect Claude Code on ${computer} in Router`,
-  hub_off: computer => `the hub on ${computer} answers`,
+  hub_off: (computer, guest) => guest ? `${computer}’s hub answers` : `the hub on ${computer} answers`,
+  hub_limit: computer => `your limit on ${computer}’s hub starts again`,
   source_removed: () => 'you choose another AI for the conversation in Router. The AI address it used is gone',
   source_off: computer => `you turn on the AI address on ${computer} in Settings, Computers`,
   sources_off: () => 'you choose another AI for the conversation in Router. Legan isn’t using AI addresses of your own at the moment',
   key_refused: computer => `you change the key of the AI address on ${computer}, because it was refused`,
   company_settings: () => 'you choose another AI for the conversation in Router. Company settings on that computer decide which AI it uses',
+  only_by_choice: (hub, guest) => guest ? `you sign in to Claude Code on one of your computers, or choose ${hub}’s hub for the conversation in Router` : ANY,
   choose: () => 'you choose your default computer in Router',
 }
 
@@ -57,7 +59,7 @@ export function answersWhen(wait: Wait | null, all: readonly Seen[], triesWindow
   const ready = readiness(all, triesWindows)
   if (wait.computer || wait.state === 'choose' || ready.is === 'ready') {
     const named = wait.state === 'offline' ? all.filter(c => c.name === wait.computer).toSorted((a, b) => seenAt(b) - seenAt(a))[0] : undefined
-    return { about: `waits:${wait.state}:${wait.computer ? hashOf(wait.computer) : ''}`, until: RULE[wait.state]?.(wait.computer ?? 'your computer') ?? ANY, since: named?.lastSeenAt ? new Date(named.lastSeenAt) : null }
+    return { about: `waits:${wait.state}:${wait.computer ? hashOf(wait.computer) : ''}`, until: RULE[wait.state]?.(wait.computer ?? 'your computer', wait.guest) ?? ANY, since: named?.lastSeenAt ? new Date(named.lastSeenAt) : null }
   }
   return ready.is === 'off' ? { about: 'off', until: ready.until, since: ready.since } : { about: 'off', until: ANY, since: null }
 }

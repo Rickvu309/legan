@@ -130,7 +130,7 @@ export function s3FileStore(options: S3Options): FileStore {
     if (!KEY.test(key)) throw new Error(`Invalid file key ${JSON.stringify(key)}`)
     return new URL(`${base}/${rfc3986(options.bucket)}/${key.split('/').map(rfc3986).join('/')}`)
   }
-  const send = (method: string, key: string, init: { payloadHash?: string; headers?: Record<string, string>; body?: ReadableStream<Uint8Array>; timeoutMs: number }) => {
+  const send = (method: string, key: string, init: { payloadHash?: string; headers?: Record<string, string>; body?: ReadableStream<Uint8Array>; timeoutMs: number; stopped?: AbortSignal }) => {
     const url = objectUrl(key)
     const headers = signV4({
       method,
@@ -144,7 +144,7 @@ export function s3FileStore(options: S3Options): FileStore {
       now: now(),
     })
     delete headers['host']
-    return fetch(url, { method, headers, signal: AbortSignal.timeout(init.timeoutMs), ...(init.body ? { body: init.body, duplex: 'half' } : {}) } as RequestInit)
+    return fetch(url, { method, headers, signal: AbortSignal.any([AbortSignal.timeout(init.timeoutMs), ...(init.stopped ? [init.stopped] : [])]), ...(init.body ? { body: init.body, duplex: 'half' } : {}) } as RequestInit)
   }
   return {
     async put(key, body) {
@@ -178,14 +178,28 @@ export function s3FileStore(options: S3Options): FileStore {
     },
     open(key) {
       objectUrl(key)
-      return Readable.from(
-        (async function* () {
-          const res = await send('GET', key, { timeoutMs: 300_000 })
-          if (!res.ok || !res.body) throw await s3Error('GET', res)
-          for await (const chunk of res.body) yield chunk
-        })(),
-        { objectMode: false },
-      )
+      const stopped = new AbortController()
+      let parts: AsyncIterator<Uint8Array> | undefined
+      const begin = async () => {
+        const res = await send('GET', key, { timeoutMs: 300_000, stopped: stopped.signal })
+        if (!res.ok || !res.body) throw await s3Error('GET', res)
+        return res.body[Symbol.asyncIterator]()
+      }
+      return new Readable({
+        async read() {
+          try {
+            parts ??= await begin()
+            const { done, value } = await parts.next()
+            this.push(done ? null : value)
+          } catch (error) {
+            this.destroy(error as Error)
+          }
+        },
+        destroy(error, done) {
+          stopped.abort()
+          done(error)
+        },
+      })
     },
     async removeFolder() {
       throw new Error('This store cannot remove a folder.')

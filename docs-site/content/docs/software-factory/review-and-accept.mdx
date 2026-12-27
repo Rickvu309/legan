@@ -70,7 +70,11 @@ When a build ends, Legan gets the newest commits of the default branch once more
 - **These files conflict**: solve it in the pull request, or when you merge the branch yourself if the repository isn't on GitHub. Asking for changes on the same computer normally goes on from the files you reviewed and doesn't bring in the newer default branch, so don't count on it to solve the conflict.
 - **Legan doesn't know**: the reason is beside it. The comparison needs Git 2.38 or newer on that computer.
 
-The answer holds for the time and the commit it names. If Legan sees the pull request of another work order merged in the same repository after that, the review names that work order, because the answer may be out of date. It never stops you from accepting or delivering, and nothing is merged.
+The answer holds for the time and the commit it names. It never stops you from accepting or delivering, and nothing is merged.
+
+When Legan sees that the pull request of another work order in the same repository was merged, it compares the builds that wait for your review or for their own merge again. Each comparison runs on the computer that built the work, so that computer has to be on. It starts no agent and runs nothing from your repository. Until the new answer is there, the review says which merge made the old one out of date. Of the open builds on one computer, Legan compares the 20 newest in each repository.
+
+Legan also compares these builds with each other, soon after a new one is ready for your review. If two change the same lines, the review of each names the other work order and up to five of the files. Whichever you merge second has to solve the conflict. The list of work orders says it too, as **Conflicts with WO-12**. Builds from different computers can't be compared, and the review says so.
 
 ## Run the online checks
 

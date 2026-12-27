@@ -16,16 +16,24 @@ export const isTest = file => /\.(test|spec)\.[cm]?[jt]sx?$/.test(file) || /(^|\
 export const isSteps = file => file.endsWith('.steps')
 export const isProduct = file => !isStory(file) && !isTest(file) && !isSteps(file) && /^(app\/src|server\/src|site\/(src|worker)|runner)\//.test(file)
 
-export function repo(root) {
+export function repo(root, run = execFile) {
   const files = new Map()
   const lines = file => {
     if (!files.has(file)) files.set(file, existsSync(join(root, file)) ? readFileSync(join(root, file), 'utf8').split('\n') : [])
     return files.get(file)
   }
 
+  let tryPcre = true
   const grep = (args, paths = SOURCE, within = []) => new Promise(resolve => {
     const scope = within.length ? within.flatMap(w => paths.map(p => `:(glob)${w.replace(/\/$/, '')}/**/${p}`)) : paths
-    execFile('git', ['grep', '-n', '-I', '--untracked', '--no-color', ...args, '--', ...scope, ...SKIP], { cwd: root, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
+    const engine = args.indexOf('-E')
+    const fast = tryPcre && engine >= 0 && !args.includes('-F')
+    const flags = fast ? args.with(engine, '-P') : args
+    run('git', ['grep', '-n', '-I', '--untracked', '--no-color', ...flags, '--', ...scope, ...SKIP], { cwd: root, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
+      if (fast && error && error.code !== 1) {
+        tryPcre = false
+        return resolve(grep(args, paths, within))
+      }
       if (error && error.code !== 1) return resolve([])
       resolve(stdout.split('\n').filter(Boolean).map(row => {
         const a = row.indexOf(':')
@@ -36,7 +44,7 @@ export function repo(root) {
   })
 
   const listed = new Promise(resolve => {
-    execFile('git', ['ls-files', '-co', '--exclude-standard'], { cwd: root, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => resolve(error ? [] : stdout.split('\n').filter(Boolean)))
+    run('git', ['ls-files', '-co', '--exclude-standard'], { cwd: root, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => resolve(error ? [] : stdout.split('\n').filter(Boolean)))
   })
 
   const owner = file => {

@@ -1,4 +1,6 @@
 import type { Slide, SlideTable } from '../../../../../shared/index.ts'
+import { CONTINUED, withoutContinued } from './documentLanguage.ts'
+import type { DocumentLanguage } from './documentLanguage.ts'
 import { movedRow, withoutRow, withRowAt } from './rowEdits.ts'
 
 export const TABLE_ROWS = 5000
@@ -28,13 +30,11 @@ export const rowsOver = (n: number) => (n === 1 ? '1 row isn’t on this slide.'
 
 export const rowsMove = (n: number) => `Move ${rowsOff(n)} to a new slide`
 
-export const CONTINUED = ' (continued)'
-
 type TableSlide<S extends Slide> = S & { table: SlideTable }
 
-export function splitTableSlide<S extends Slide>(slide: S, keep: number): [TableSlide<S>, TableSlide<S>] {
+export function splitTableSlide<S extends Slide>(slide: S, keep: number, language: DocumentLanguage): [TableSlide<S>, TableSlide<S>] {
   const { columns, rows } = slide.table!
-  const title = slide.title.endsWith(CONTINUED) ? slide.title : slide.title + CONTINUED
+  const title = withoutContinued(slide.title) === slide.title ? slide.title + CONTINUED[language] : slide.title
   return [
     { ...slide, table: { columns: [...columns], rows: rows.slice(0, keep) } },
     { ...slide, title, notes: '', table: { columns: [...columns], rows: rows.slice(keep) } },

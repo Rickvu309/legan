@@ -72,12 +72,12 @@ async function checkGit(ask) {
 export async function trialMerges(folder, { result, against, signal, temp = tmpdir(), limits: given, hide = name => name } = {}) {
   signal?.throwIfAborted()
   const limits = { ...LIMITS, ...given }
-  const end = Date.now() + limits.all
+  const end = performance.now() + limits.all
   let room
   const nothing = () => join(room, 'nothing')
 
   async function ask(args, { most = limits.all, ...options } = {}) {
-    const left = Math.min(most, end - Date.now())
+    const left = Math.floor(Math.min(most, end - performance.now()))
     if (left <= 0) throw new Unknown('too_slow')
     const said = await git(args, { cwd: folder, env: NO_FETCH, signal, timeout: left, ...options })
     signal?.throwIfAborted()

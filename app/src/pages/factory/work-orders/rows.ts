@@ -6,6 +6,7 @@ import { byPlace, planningOf } from '../kit/fields.ts'
 import { stageOf } from '../kit/marks.tsx'
 import { lineWords } from '../press/words.ts'
 import { stageIs } from '../kit/stages.ts'
+import { conflictWords, openIn } from '../review/pairsNow.ts'
 import { useRecords } from '../kit/useEdits.ts'
 import type { OrderRef, OrderRow } from './row.ts'
 
@@ -22,6 +23,8 @@ export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blu
   const attemptBy = new Map(attempts.map(one => [one.id, one]))
   const runBy = new Map(runs.map(one => [one.id, one]))
   const known = new Map(every.map(one => [one.id, one]))
+  const results = { orders: every, attempts, deliveries }
+  const open = openIn(results)
   const pulls = new Map<string, PullRequest>()
   for (const one of deliveries.toSorted((a, b) => a.n - b.n)) if (one.pullRequest) pulls.set(one.order, one.pullRequest)
   const sources = new Map(blueprints.map(one => [one.id, one]))
@@ -43,7 +46,7 @@ export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blu
     const own = children.get(order.id) ?? []
     return {
       ...planning,
-      id: order.id, key: order.key, name: order.title, order, stage: order.stage, state, words, short: short ?? words, group, tone, why,
+      id: order.id, key: order.key, name: order.title, order, stage: order.stage, state, words, short: short ?? words, group, tone, why, conflict: conflictWords(order, open, results),
       parent: under ? refOf(under) : null,
       blueprint: source ? refOf(source) : null,
       requirements: order.pins?.requirements.map(pin => pin.id) ?? [],

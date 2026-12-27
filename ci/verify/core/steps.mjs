@@ -62,6 +62,7 @@ export const GRAMMAR = [
   ['url <text>', 'wait until the address holds it; {site}, {task}, {factory} and so on are the addresses of the stack, and {path} is the path of {link}'],
   ['value <role> <name> = <text>', 'wait until that field holds exactly the text, which see cannot read; != waits until it does not; \\n in the text is a new line'],
   ['server [new] <collection> has [no|once] <words>', "wait until the server copy has a live record in that collection holding the words, or none, or exactly one, and print how many match and one id; new looks only at records made or changed since the drive's first page; {today} is the browser's date, such as 2026-12-18"],
+  ['account-ready', 'fail with what is not on for the signed-in account: the Factory in its settings, builds, Bot or hubs'],
   ['drawn', 'wait until the main region shows content, and fail on the app\'s not-found page or on any uncaught error or console error since the page loaded'],
   ['wait run settled', 'wait until a run made since the drive began or the last wait run settled, or one whose state changed since then, is done, failed, stopped, lost or waiting for an answer; fail when no step started one'],
   ['wait run settled <state>', 'the same, and fail when that run ended in another state; <state> is done, failed, stopped, lost or waiting_input'],
@@ -100,12 +101,13 @@ export const GRAMMAR = [
   ['email <subject> = <text>', 'send a task email from the signed-in address to task@in.legan.app'],
   ['email-reply <text>', "wait until Legan sent a task email, then reply to the latest one, to its reply address and in its thread, as a person replies in their mail app"],
   ['email-forward <file>', 'forward a mail to task@in.legan.app from the signed-in address with no words of your own; the first line of the file is Subject: … and the rest is the text as the mail program writes it'],
+  ['email-automatic <file>', 'send a mail to task@in.legan.app from the signed-in address with the header of an automatic answer, and fail unless the server ignores it as one; the file reads as in email-forward'],
   ['mail-sent <words>', 'wait until a mail the local stack sent to the signed-in address has the words in its subject or file names'],
-  ['telegram-sent <words>', 'wait until a message or file the bot sent on the local stack holds the words'],
+  ['telegram-sent [no|once] <words>', 'wait until a message or file the bot sent on the local stack holds the words; no and once count what was sent so far and wait for nothing more, so first wait for a later message'],
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'move', 'sign-in-here', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'unsent', 'workspace-copy', 'session-expires', 'kept-page', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-reply', 'mail-sent', 'telegram-sent']
+export const LOCAL_ONLY = ['sign-in', 'move', 'sign-in-here', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'unsent', 'workspace-copy', 'session-expires', 'kept-page', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
 
 const STAND_IN_SLOT = /\{stand-in:([a-z-]+(?::[a-z]+(?:,[a-z]+)*)?)\} ?/g
 const ONLY = /^(?:\{(?:real|stand-in|live|local)\} )+/
@@ -265,6 +267,10 @@ const PARSERS = {
     if (!found) refuse(`"edit-elsewhere ${rest}" reads as edit-elsewhere <collection> <words> : <field> = <text>, such as edit-elsewhere requirements REQ-1 : title = A new title`)
     return { collection: found[1], words: found[2], field: found[3], text: found[4] }
   },
+  'account-ready': rest => {
+    if (rest) refuse(`"account-ready" takes no words; it reads the signed-in account`)
+    return {}
+  },
   drawn: rest => {
     if (rest) refuse(`"drawn" takes no words; it checks the page that is open`)
     return {}
@@ -412,8 +418,12 @@ const PARSERS = {
     return { words: needs('telegram-reply', words, 'telegram-reply <words> = <text>'), text: needs('telegram-reply', text, 'telegram-reply <words> = <text>') }
   },
   'email-forward': rest => ({ file: needs('email-forward', rest, 'email-forward <file>') }),
+  'email-automatic': rest => ({ file: needs('email-automatic', rest, 'email-automatic <file>') }),
   'mail-sent': rest => ({ words: needs('mail-sent', rest, 'mail-sent <words>') }),
-  'telegram-sent': rest => ({ words: needs('telegram-sent', rest, 'telegram-sent <words>') }),
+  'telegram-sent': rest => {
+    const [, count, words] = /^(?:(no|once) )?(.*)$/.exec(rest)
+    return { words: needs('telegram-sent', words, 'telegram-sent [no|once] <words>'), ...(count && { times: count === 'no' ? 0 : 1 }) }
+  },
   'email-reply': rest => ({ text: needs('email-reply', rest, 'email-reply <text>') }),
   email: rest => {
     const [subject, text] = valued('email', rest, 'Weekly note = Please write it')

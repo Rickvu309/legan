@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { foldRun, type StoredEvent } from './fold.ts'
+import { foldRun, withRunActivities, type Activity, type StoredEvent } from './fold.ts'
 
 const RUN = 'run_live'
 const stored = (...list: Record<string, unknown>[]): StoredEvent[] =>
@@ -106,4 +106,15 @@ test('a run that is over keeps every character it wrote, also one that could beg
     assert.deepEqual(words(stored(...written)), [['thought', 'Ready.\n']], last)
     assert.deepEqual(words(stored({ type: 'started' }, { type: 'done', text }), 'done'), [['response', text]], last)
   }
+})
+
+test('what is said about a run’s result stays after its answer each time the run’s activities are built again', () => {
+  const at = '2026-12-26T03:00:00.000Z'
+  const ask: Activity = { id: 'r1-ask', runId: 'r1', at, type: 'prompt', body: 'Change it' }
+  const why: Activity = { id: 'r1-document', runId: 'r1', at, type: 'response', about: 'result', body: 'Not applied.', attach: [{ fileId: 'file_1', name: 'deck.json' }] }
+  const other: Activity = { id: 'r0-end', runId: 'r0', at, type: 'response', body: 'Earlier.' }
+  const answer: Activity = { id: 'r1-end', runId: 'r1', at, type: 'response', body: 'Done.' }
+  const once = withRunActivities([other, ask, why], 'r1', [answer])
+  assert.deepEqual(once, [other, ask, answer, why])
+  assert.deepEqual(withRunActivities(once, 'r1', [answer]), once)
 })

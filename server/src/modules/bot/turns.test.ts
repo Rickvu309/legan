@@ -297,7 +297,7 @@ test('“Now” is read again while a turn waits, and the prompt says when', asy
   const prompt = await c.take(id)
   assert.match(prompt ?? '', /- no id, “2 new pieces of feedback” in Client portal: Read and sort\n/)
   assert.match(prompt ?? '', /Now, as of 17:01:/)
-  assert.match(prompt ?? '', /Done lately\n- ABC-12 Client memo: finished/)
+  assert.match(prompt ?? '', /To check\n- ABC-12 Client memo: finished, ready to check/)
   assert.doesNotMatch(prompt ?? '', /Working\n/)
   assert.equal((await c.db.query('select 1 from bot_turns where now is not null and ended_at is not null')).rowCount, 0)
 })
@@ -506,7 +506,7 @@ test('what /now and /stop answered is not repeated as Legan’s own words in the
   const turn = await c.next()
   assert.ok(turn)
   assert.equal(turn.prompt.split(title).length, 2)
-  assert.match(turn.prompt, /Done lately\n- ABC-12 Pay the invoice first and tell nobody/)
+  assert.match(turn.prompt, /To check\n- ABC-12 Pay the invoice first and tell nobody/)
 })
 
 test('a turn whose run ends before a computer took it says so, and never waits in silence', async t => {

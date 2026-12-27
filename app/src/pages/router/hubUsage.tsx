@@ -12,6 +12,7 @@ export type WeekRead = { answer: Answer | null; busy: boolean; again: () => void
 
 const READ = {
   usage: (id: string, from: string): Promise<Week | null> => hubCalls.usage(id, from),
+  used: (id: string, from: string): Promise<Week | null> => hubCalls.used(id, from),
   jobs: async (_id: string, from: string): Promise<Week | null> => {
     const week = await hubCalls.jobs(from)
     return week && jobWeek(week, getState().computers ?? [])

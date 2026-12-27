@@ -26,3 +26,24 @@ find heading Bot
 see-once Is the studio open on Friday?
 see-once Noted (
 shot on-the-page
+note Search finds the message, also when accents are typed, and opens the conversation there
+click button Search messages
+fill searchbox Search messages = STÚDIO open
+find button ~Is the studio open on Friday?
+click button ~Is the studio open on Friday?
+find-no button Latest
+see Is the studio open on Friday?
+shot found
+note The day goes with its answer, on the server too
+click button Day actions, Today
+click menuitem Delete this day…
+find alertdialog ~Delete
+see This deletes 2 messages (my replies included)
+shot delete-the-day of alertdialog ~Delete
+click button Delete day
+see Day deleted
+see-no Noted (
+reload
+drawn
+see Hi, I’m Legan.
+see-no Is the studio open on Friday?

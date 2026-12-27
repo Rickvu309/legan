@@ -3,6 +3,7 @@ import childProcess, { type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { test, type TestContext } from 'node:test'
 import { createPainters, type FromPainter } from './painter.ts'
+import { CHANNEL_FD, framed } from './wire.ts'
 
 function asked(perJob: number) {
   const told: FromPainter[] = []
@@ -56,8 +57,8 @@ test('a message for a painter that is not there, or that is no bytes, changes no
   painters.end()
 })
 
-function startsWith(t: TestContext, fork: () => ChildProcess) {
-  t.mock.method(childProcess, 'fork', fork)
+function startsWith(t: TestContext, spawn: () => ChildProcess) {
+  t.mock.method(childProcess, 'spawn', spawn)
   process.getBuiltinModule('node:module').syncBuiltinESMExports()
   t.after(() => {
     t.mock.restoreAll()
@@ -66,9 +67,10 @@ function startsWith(t: TestContext, fork: () => ChildProcess) {
 }
 
 test('a painter that cannot be started is answered as gone, whether the start fails at once or a moment later', async t => {
+  const { spawn } = childProcess
   const starts = [
     () => { throw new Error('No memory for another process.') },
-    () => childProcess.spawn('/no/such/program'),
+    () => spawn('/no/such/program'),
   ]
   startsWith(t, () => starts.shift()!())
   const { painters, told, gone } = asked(2)
@@ -82,8 +84,10 @@ test('a painter that cannot be started is answered as gone, whether the start fa
 function waiting(t: TestContext, perJob: number) {
   const started: EventEmitter[] = []
   startsWith(t, () => {
-    const painter = Object.assign(new EventEmitter(), { unref: () => {}, kill: () => true })
-    started.push(painter)
+    const output = Object.assign(new EventEmitter(), { unref: () => {}, destroy: () => {} })
+    const stdio = Array.from({ length: CHANNEL_FD + 1 }, (_, fd) => (fd === CHANNEL_FD ? output : null))
+    const painter = Object.assign(new EventEmitter(), { stdio, unref: () => {}, kill: () => true })
+    started.push(output)
     return painter as unknown as ChildProcess
   })
   const ended: string[] = []
@@ -96,7 +100,7 @@ test('what waits for a run has one limit over all its painters', t => {
   const { painters, started, ended } = waiting(t, 12)
   const picture = (id: number) => {
     painters.heard({ painter: id, ask: 'start' })
-    started.at(-1)?.emit('message', new Uint8Array(10_000_000))
+    started.at(-1)?.emit('data', framed(new Uint8Array(10_000_000)))
     painters.heard({ painter: id, ask: 'end' })
   }
   for (const id of [1, 2, 3]) picture(id)

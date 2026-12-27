@@ -128,11 +128,15 @@ const schema = z.object({
   ROUTER: z.enum(['on', 'off']).default('on'),
   OWN_SOURCES: z.enum(['off', 'list', 'on']).default('off'),
   OWN_SOURCES_ACCOUNTS: workspaceIds,
-  DECKS_WORKING: z.coerce.number().int().min(1).max(64).default(4),
+  DECKS_WORKING: z.coerce.number().int().min(1).max(64).default(2),
   DECK_MEMORY_MB: z.coerce.number().int().min(300).max(8000).default(700),
+  DECKS_TOGETHER_MB: z.coerce.number().int().max(64_000).default(1_940),
   DECKS_AWAKE: z.coerce.number().int().min(0).max(64).default(8),
   HUB: z.enum(['off', 'list', 'on']).default('off'),
   HUB_ACCOUNTS: workspaceIds,
+  RUNNER_HOST: optionalText.pipe(z.string().regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, 'must be a lowercase name like runner.legan.app, without https:// or a port').optional()),
+  RUNNER_HOST_TOLD: z.enum(['on', 'off', '']).default('off').transform(value => value === 'on'),
+  BACKEND_ORIGIN: optionalText.pipe(origin.optional()),
   LEGAN_LOOPBACK_PROXIES: z.enum(['on', 'off', '']).default('off').transform(value => value === 'on'),
   RAILWAY_GIT_COMMIT_SHA: optionalText,
   LEGAN_VERSION: optionalText,
@@ -142,7 +146,10 @@ const schema = z.object({
   .refine(e => !e.TASK_EMAIL_FROM || senderDomain(e.TASK_EMAIL_FROM) === e.TASK_EMAIL_DOMAIN, { path: ['TASK_EMAIL_FROM'], message: 'must be an address on TASK_EMAIL_DOMAIN, like Legan <task@in.legan.app>' })
   .refine(e => !e.TASK_RESEND_API_KEY || Boolean(e.TASK_EMAIL_FROM), { path: ['TASK_RESEND_API_KEY'], message: 'needs TASK_EMAIL_FROM, the sender it sends replies to task email from' })
 
+  .refine(e => e.DECKS_TOGETHER_MB >= e.DECK_MEMORY_MB, { path: ['DECKS_TOGETHER_MB'], message: 'must be at least DECK_MEMORY_MB, so that one deck call always fits' })
   .refine(e => !e.LEGAN_LOOPBACK_PROXIES || isLocal(e.SITE_ORIGIN), { path: ['LEGAN_LOOPBACK_PROXIES'], message: 'works only when SITE_ORIGIN is localhost' })
+  .refine(e => !e.RUNNER_HOST_TOLD || Boolean(e.RUNNER_HOST), { path: ['RUNNER_HOST_TOLD'], message: 'needs RUNNER_HOST' })
+  .refine(e => !e.RUNNER_HOST || Boolean(e.BACKEND_ORIGIN), { path: ['RUNNER_HOST'], message: 'needs BACKEND_ORIGIN, the address the site calls this server at' })
   .superRefine((e, ctx) => {
     const s3 = { S3_ENDPOINT: e.S3_ENDPOINT, S3_BUCKET: e.S3_BUCKET, S3_ACCESS_KEY_ID: e.S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY: e.S3_SECRET_ACCESS_KEY }
     const missing = Object.entries(s3).filter(([, value]) => !value).map(([name]) => name)
@@ -167,7 +174,7 @@ export type ChannelsConfig = {
 
 export type BotConfig = { thread: 'off' | 'list' | 'on'; accounts: ReadonlySet<string>; notices: boolean }
 
-export type DecksConfig = { on: boolean; working: number; awake: number; memoryMb: number }
+export type DecksConfig = { on: boolean; working: number; awake: number; memoryMb: number; togetherMb: number }
 
 export type HubConfig = { mode: 'off' | 'list' | 'on'; accounts: ReadonlySet<string> }
 
@@ -201,11 +208,22 @@ export type Config = {
   bot: BotConfig
   decks: DecksConfig
   router: boolean
+  runnerHost: { name: string; told: boolean } | null
   hub: HubConfig
   ownSourcesFor: OwnSourcesConfig
   s3: S3Config | null
   loopbackProxies: boolean
   version: string
+}
+
+const hostIn = (address: string) => new URL(address).hostname
+
+function runnerHostProblems(name: string, own: readonly string[], { products }: ProductList, site: string, backend: string | undefined): string[] {
+  const taken = new Set([...own, ...products.flatMap(({ address, nextAddress, oldAddresses }) => [address, ...(nextAddress ? [nextAddress] : []), ...oldAddresses])].map(hostIn))
+  if (backend && hostIn(backend) === name) return ['RUNNER_HOST: must not be the host of BACKEND_ORIGIN, which the site calls']
+  if (taken.has(name)) return ['RUNNER_HOST: must not be an address people open']
+  if (!name.endsWith(`.${hostIn(site)}`)) return ['RUNNER_HOST: must be a name under the address in SITE_ORIGIN']
+  return /^runner[a-z0-9-]*\./.test(name) ? [] : ['RUNNER_HOST: must begin with runner, like runner.legan.app, so that it is never the address of a page']
 }
 
 function refuse(problems: readonly string[]): never {
@@ -218,7 +236,7 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
   const e = parsed.data
   const addresses = readAddresses(env, e.SITE_ORIGIN, products)
   const outside = e.LEGAN_LOOPBACK_PROXIES ? addresses.named.filter(({ address }) => !isLocal(address)) : []
-  const problems = [...addresses.problems, ...outside.map(({ name }) => `LEGAN_LOOPBACK_PROXIES: works only when ${name} is localhost`)]
+  const problems = [...addresses.problems, ...outside.map(({ name }) => `LEGAN_LOOPBACK_PROXIES: works only when ${name} is localhost`), ...(e.RUNNER_HOST ? runnerHostProblems(e.RUNNER_HOST, addresses.own, products, e.SITE_ORIGIN, e.BACKEND_ORIGIN) : [])]
   if (problems.length) refuse(problems)
   return {
     databaseUrl: e.DATABASE_URL,
@@ -247,8 +265,9 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
       perHour: { work: e.CHANNELS_WORK_PER_HOUR, chat: e.CHANNELS_CHAT_TURNS_PER_HOUR },
     },
     bot: { thread: e.BOT_THREAD, accounts: e.BOT_THREAD_ACCOUNTS, notices: e.BOT_NOTICES === 'on' },
-    decks: { on: e.DECK_ENGINE === 'on', working: e.DECKS_WORKING, awake: e.DECKS_AWAKE, memoryMb: e.DECK_MEMORY_MB },
+    decks: { on: e.DECK_ENGINE === 'on', working: e.DECKS_WORKING, awake: e.DECKS_AWAKE, memoryMb: e.DECK_MEMORY_MB, togetherMb: e.DECKS_TOGETHER_MB },
     router: e.ROUTER === 'on',
+    runnerHost: e.RUNNER_HOST ? { name: e.RUNNER_HOST, told: e.RUNNER_HOST_TOLD } : null,
     hub: { mode: e.HUB, accounts: e.HUB_ACCOUNTS },
     ownSourcesFor: { mode: e.OWN_SOURCES, accounts: e.OWN_SOURCES_ACCOUNTS },
     s3:

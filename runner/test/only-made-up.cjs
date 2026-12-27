@@ -23,3 +23,12 @@ function guard(from, name) {
 for (const name of ['readFileSync', 'openSync', 'readdirSync', 'writeFileSync', 'readFile', 'open', 'createReadStream', ...COPIES]) guard(fs, name)
 for (const name of ['readFile', 'open', 'readdir', 'writeFile', 'cp', 'copyFile']) guard(fs.promises, name)
 syncBuiltinESMExports()
+
+const started = Number(process.env.LEGAN_TEST_PROCESS)
+function endWithTest() {
+  try { process.kill(started, 0) } catch (error) { if (error.code === 'ESRCH') process.exit(1) }
+}
+if (started) {
+  endWithTest()
+  setInterval(endWithTest, 500).unref()
+}

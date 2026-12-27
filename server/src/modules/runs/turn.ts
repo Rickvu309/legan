@@ -12,9 +12,9 @@ export type TurnKeeper = {
   cleaner?(accountId: AccountId, turn: string): Promise<Clean | null>
 }
 
-export type TurnWait = Pick<WaitsFor, 'state' | 'computer'>
+export type TurnWait = Pick<WaitsFor, 'state' | 'computer' | 'guest'>
 
-export const turnWait = ({ state, computer, hub }: WaitsFor): TurnWait => ({ state, computer: hub ?? computer })
+export const turnWait = ({ state, computer, hub, guest }: WaitsFor): TurnWait => ({ state, computer: hub ?? computer, ...(guest && { guest }) })
 
 export type ChatTurns = {
   questionPrefix: string
