@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { CHROME_ARGS, chromeForCheck, chromeStopper, defaultTabs } from './chrome.mjs'
+import { CHROME_ARGS, chromeForCheck, chromeStopper, defaultTabs, withDeadline } from './chrome.mjs'
 import { validateExceptions } from './exceptions.mjs'
 import { settleVisuals } from './settle.mjs'
 
@@ -99,7 +99,7 @@ async function launchChrome() {
       get stuck() { return stuck },
       async close() {
         listeners.delete(sessionId)
-        await Promise.race([send('Target.closeTarget', { targetId }), new Promise(r => setTimeout(r, 2000))]).catch(() => {})
+        await withDeadline(send('Target.closeTarget', { targetId }), 2000).catch(() => {})
       },
       async resize(width, height) {
         if (size[0] === width && size[1] === height) return
@@ -113,7 +113,7 @@ async function launchChrome() {
           used = true
           const load = new Promise(ok => { loaded = ok })
           await page('Page.navigate', { url: `file://${file}?in#${route}` })
-          await Promise.race([load, new Promise(ok => setTimeout(ok, 10000))])
+          await withDeadline(load, 10000)
         } else {
           await tab.eval(`new Promise(ok => {
             const hash = ${JSON.stringify('#' + route)}
@@ -163,7 +163,7 @@ async function launchChrome() {
         if (!dir) return
         try {
           const shot = page('Page.captureScreenshot', { format: 'png' })
-          const { data } = await Promise.race([shot, new Promise((ok, no) => setTimeout(() => no(new Error('timeout')), 5000))])
+          const { data } = await withDeadline(shot, 5000, 'timeout')
           await mkdir(dir, { recursive: true })
           await writeFile(join(dir, 'ui-' + name.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') + '.png'), Buffer.from(data, 'base64'))
         } catch {}
@@ -174,7 +174,7 @@ async function launchChrome() {
   return {
     openTab,
     async close() {
-      try { await Promise.race([send('Browser.close'), new Promise(r => setTimeout(r, 2000))]) } catch {}
+      try { await withDeadline(send('Browser.close'), 2000) } catch {}
       try { ws.close() } catch {}
       await stop()
     },

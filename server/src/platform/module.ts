@@ -21,10 +21,11 @@ export type Platform = {
   every: Every
 }
 
-export type Env = { Variables: { requestId: RequestId; log: Log; pageOrigin: string } }
+export type Env = { Variables: { requestId: RequestId; log: Log; pageOrigin: string; atRunnerHost?: 'open' | 'refused' } }
 
 export type ModuleHandle = {
   routes?(app: Hono<Env>): void
+  deviceKnown?(token: string): Promise<boolean>
   erase?: {
     close?(accountId: AccountId, tell: (note: string) => void): Promise<void>
     stop?(accountId: AccountId, waitMs: number): Promise<void>

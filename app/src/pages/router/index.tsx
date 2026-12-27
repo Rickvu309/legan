@@ -20,11 +20,15 @@ import { Tokens, useHubWeek } from './hubUsage.tsx'
 import { crumbLabel, removalText } from './hubFacts.ts'
 import { JOB_GROUPINGS, JOB_WORDS } from './jobTokens.ts'
 import { jobsOn, runningNow, type Job } from './jobs.ts'
+import { useMyComputers } from './mine.ts'
 import { MODELS, ROUTER, computerPath, hubPath, movedTo, usedHubPath } from './moved.ts'
+import { RouterSidebar } from './RouterSidebar.tsx'
 
 type Route = { params: Record<string, string>; path: string }
 
 type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
+
+actions.sidebars['router'] = RouterSidebar
 
 const NONE: never[] = []
 
@@ -118,7 +122,7 @@ const WORK_AT: ComputersAt = { ...AT, part: 'work' }
 const MODELS_AT: ComputersAt = { ...AT, part: 'models' }
 
 function Home({ Parts }: { Parts: NonNullable<typeof actions.Computers> }) {
-  const computers = useStore(s => s.computers) ?? NONE
+  const computers = useMyComputers()
   const accounts = useStore(s => s.agentAccounts) ?? NONE
   const running = useStore(s => runningNow(s.computers ?? NONE, s.agentRuns ?? NONE))
   const { title, text } = headlineOf(computers, accounts, running, useAccounts())
@@ -174,11 +178,11 @@ function Moved({ params }: Route) {
 }
 
 export const routes = [
-  { path: '/router', area: 'router', Component: Router },
-  { path: '/router/models', area: 'router', Component: Router },
-  { path: '/router/computer/:id', area: 'router', Component: Router },
-  { path: '/router/hub/:id', area: 'router', Component: Router },
-  { path: '/router/used-hub/:id', area: 'router', Component: Router },
+  { path: '/router', area: 'router', layout: 'router', Component: Router },
+  { path: '/router/models', area: 'router', layout: 'router', Component: Router },
+  { path: '/router/computer/:id', area: 'router', layout: 'router', Component: Router },
+  { path: '/router/hub/:id', area: 'router', layout: 'router', Component: Router },
+  { path: '/router/used-hub/:id', area: 'router', layout: 'router', Component: Router },
   { path: '/settings/agents/computer', area: 'router', Component: Moved },
   { path: '/settings/computer', area: 'router', Component: Moved },
   { path: '/settings/computer/:id', area: 'router', Component: Moved },

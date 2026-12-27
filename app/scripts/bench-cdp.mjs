@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import http from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromeStopper } from './chrome.mjs'
+import { chromeStopper, withDeadline } from './chrome.mjs'
 
 export function serve(file) {
   const body = readFileSync(file)
@@ -70,7 +70,7 @@ export async function launch(chromePath, { cores = '0-3' } = {}) {
   }
   process.once('exit', kill)
   const close = async () => {
-    await Promise.race([send('Browser.close').catch(() => {}), new Promise(r => setTimeout(r, 2000))])
+    await withDeadline(send('Browser.close').catch(() => {}), 2000)
     ws.close()
     await stop()
   }

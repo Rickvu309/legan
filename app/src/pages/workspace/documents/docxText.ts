@@ -5,6 +5,7 @@ const NUMBER_UNIT = new RegExp(`(\\d)[ ]+(${UNITS})(?=[\\s,.;:!?)]|$)`, 'gu')
 const CURRENCY_NUMBER = /\b(VND|USD|EUR)[ ]+(?=\d)/gu
 
 export function typeset(text: string): string {
+  if (!text.includes(' ') && !text.includes('\u00a0')) return text
   return text
     .replace(SPACE_BEFORE, '$1')
     .replace(SPACE_AFTER_OPEN, '(')

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { WorkAttempt } from '../../../../../shared/index.ts'
 import { Button, Callout, Composer } from '../../../design-system/index.ts'
 import { useDraft } from '../../../lib/drafts.ts'
-import { refusalOf } from '../work-orders/useOrderAction.ts'
+import { isRefusal, refusalOf } from '../kit/refusal.ts'
 import { answerBuild } from './runApi.ts'
 import { answerBoxId, answerKey, dropAnswer, useUnsentAnswer } from './useAttempt.ts'
 import { useSend } from './useSend.ts'
@@ -18,13 +18,13 @@ export function Answer({ attempt, run, question }: { attempt: WorkAttempt; run: 
     send(`answer:${run}:${answer}`, async requestId => {
       await answerBuild(run, { requestId, text: answer })
       dropAnswer(attempt.id, answer)
-    }, error => setProblem(refusalOf(error)))
+    }, error => setProblem(`${isRefusal(error) ? 'Not sent, and your answer is still here. ' : ''}${refusalOf(error, 'Your text is still here, and you can send it again.')}`))
   }
   return (
     <div id={answerBoxId(attempt.id)} className="fac-at-answer">
       {question && <Callout tone="pending" icon="agent" title="Legan needs your input"><p className="fac-at-typed">{question}</p></Callout>}
       <Composer variant="comment" enterSends label="Your answer" placeholder="Write your answer…" value={text} onChange={setText} onSubmit={submit} submitLabel="Send answer" submitting={busy} />
-      {problem && <p className="fac-at-problem" role="alert">Not sent, and your answer is still here. {problem}</p>}
+      {problem && <p className="fac-at-problem" role="alert">{problem}</p>}
     </div>
   )
 }
@@ -33,8 +33,8 @@ export function UnsentAnswer({ attempt }: { attempt: WorkAttempt }) {
   const text = useUnsentAnswer(attempt)
   if (!text) return null
   return (
-    <div className="fac-at-asked fac-at-unsent" role="group" aria-label="Your unsent answer">
-      <p className="fac-at-caption">Your answer wasn’t sent. It goes with the next build.</p>
+    <div className="fac-at-asked fac-at-unsent" role="group" aria-label="Your answer">
+      <p className="fac-at-caption">Your answer may not have arrived. If it didn’t, it goes with the next build.</p>
       <p className="fac-at-typed">{text}</p>
       <Button size="sm" kind="ghost" onClick={() => dropAnswer(attempt.id, text)}>Discard answer</Button>
     </div>

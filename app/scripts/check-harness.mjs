@@ -292,6 +292,27 @@ rule('css/shadow-token', 'error', 'A soft shadow is a --shadow-* token, and the 
   }
 })
 
+const CLAMPS = /^(?:-webkit-)?line-clamp$/
+const HIDES = /^hidden\b/
+rule('css/shorten-keeps-accents', 'error', 'overflow: hidden cuts the top accent off a capital such as Ế. Text that ends in an ellipsis is cut at its sides only, with overflow: var(--shorten) and a min-width in the same rule; code that measures the text keeps overflow: hidden with padding-block.', report => {
+  for (const f of all.filter(f => f.endsWith('.css'))) for (const r of cssRules(read(f))) {
+    const style = new Map(r.declarations.map(d => [d.prop, d.value]))
+    const at = r.selector.replace(/\s+/g, ' '), overflow = style.get('overflow') ?? style.get('overflow-x') ?? ''
+    if (overflow.startsWith('var(--shorten)')) {
+      if (!style.has('min-width')) report(f, r.line, `${at} shortens with var(--shorten) and sets no min-width; a flex or grid item then keeps its full width, so add min-width: 0`)
+    } else if (/^ellipsis\b/.test(style.get('text-overflow') ?? '') && HIDES.test(overflow) && !style.has('padding-block') && ![...style.keys()].some(prop => CLAMPS.test(prop))) {
+      report(f, r.line, `${at} shortens text with overflow: ${overflow}; use overflow: var(--shorten) with a min-width`)
+    }
+  }
+  for (const f of all.filter(f => /\.[jt]sx$/.test(f) && !/\.stories\.[jt]sx$/.test(f))) {
+    const code = stripJsComments(read(f))
+    for (const m of code.matchAll(/\{[^{}]*\btextOverflow:\s*['"]ellipsis['"][^{}]*\}/g)) {
+      const hidden = m[0].match(/\boverflow(?:X)?:\s*['"](hidden\b[^'"]*)/)
+      if (hidden && !/\bpaddingBlock:/.test(m[0])) report(f, lineAt(code, m.index), `an inline style shortens text with overflow: ${hidden[1]}; use overflow: 'var(--shorten)' with a minWidth`)
+    }
+  }
+})
+
 rule('css/no-raw-hover-color', 'error', 'Hover and press colors come from tokens (--hover-row, --hover-control, --hover-raised, --press) so they read darker than any surface; an opaque control on a tinted row uses color-mix with a surface token.', report => {
   for (const f of [...dsCss, ...productCss]) for (const r of cssRules(read(f))) {
     if (!/:hover|:active/.test(r.selector) || r.at.some(a => a.startsWith('@keyframes'))) continue
@@ -597,51 +618,45 @@ function returnedExprs(fn) {
   return out
 }
 
-const astCache = new Map()
-function parseProduct(f) {
-  if (!astCache.has(f)) {
+let productFindings
+function checkProduct() {
+  if (productFindings) return productFindings
+  const selectors = [], nullValues = []
+  for (const f of productCode) {
+    if (/\.(?:stories|test)\.[jt]sx?$/.test(f)) continue
+    const code = read(f)
+    if (!/useStore|Select|\\u/.test(code)) continue
     const plugins = ['jsx', ...(f.endsWith('.ts') || f.endsWith('.tsx') ? ['typescript'] : [])]
+    let ast
     try {
-      astCache.set(f, parseBabel(read(f), { sourceType: 'module', plugins }))
+      ast = parseBabel(code, { sourceType: 'module', plugins })
     } catch {
-      astCache.set(f, null)
+      continue
     }
-  }
-  return astCache.get(f)
-}
-
-rule('store/no-allocating-selector', 'error', 'useStore selectors must return existing store values or primitives; deriving a fresh array or object inside useStore causes an infinite render loop. Derive with useMemo outside useStore.', report => {
-  for (const f of productCode) {
-    if (/\.(?:stories|test)\.[jt]sx?$/.test(f)) continue
-    const ast = parseProduct(f)
-    if (!ast) continue
     walkAst(ast.program, node => {
-      if (node.type !== 'CallExpression' || node.callee?.type !== 'Identifier' || node.callee.name !== 'useStore') return
-      const fn = node.arguments?.[0]
-      if (!fn || (fn.type !== 'ArrowFunctionExpression' && fn.type !== 'FunctionExpression')) return
-      if (returnedExprs(fn).some(allocatesRef)) {
-        report(f, node.loc?.start.line ?? 0, 'useStore selector allocates a new array or object reference; select the raw slice and derive with useMemo')
+      if (node.type === 'CallExpression' && node.callee?.type === 'Identifier' && node.callee.name === 'useStore') {
+        const fn = node.arguments?.[0]
+        if (!fn || (fn.type !== 'ArrowFunctionExpression' && fn.type !== 'FunctionExpression')) return
+        if (returnedExprs(fn).some(allocatesRef)) selectors.push([f, node.loc?.start.line ?? 0])
       }
-    })
-  }
-})
-
-rule('ds/select-no-null-value', 'error', 'Select coerces option values with String(o.value); pass non-null string sentinel values (for example "all") instead of null or undefined.', report => {
-  for (const f of productCode) {
-    if (/\.(?:stories|test)\.[jt]sx?$/.test(f)) continue
-    const ast = parseProduct(f)
-    if (!ast) continue
-    walkAst(ast.program, node => {
       if (node.type !== 'JSXOpeningElement' || node.name?.type !== 'JSXIdentifier' || node.name.name !== 'Select') return
       for (const attr of node.attributes ?? []) {
         if (attr.type !== 'JSXAttribute' || attr.name?.type !== 'JSXIdentifier' || attr.name.name !== 'value') continue
         const expr = attr.value?.type === 'JSXExpressionContainer' ? attr.value.expression : null
-        if (expr?.type === 'NullLiteral' || (expr?.type === 'Identifier' && expr.name === 'undefined')) {
-          report(f, attr.loc?.start.line ?? 0, 'Select passed null or undefined value; use an explicit string sentinel value instead')
-        }
+        if (expr?.type === 'NullLiteral' || (expr?.type === 'Identifier' && expr.name === 'undefined')) nullValues.push([f, attr.loc?.start.line ?? 0])
       }
     })
   }
+  productFindings = { selectors, nullValues }
+  return productFindings
+}
+
+rule('store/no-allocating-selector', 'error', 'useStore selectors must return existing store values or primitives; deriving a fresh array or object inside useStore causes an infinite render loop. Derive with useMemo outside useStore.', report => {
+  for (const [file, line] of checkProduct().selectors) report(file, line, 'useStore selector allocates a new array or object reference; select the raw slice and derive with useMemo')
+})
+
+rule('ds/select-no-null-value', 'error', 'Select coerces option values with String(o.value); pass non-null string sentinel values (for example "all") instead of null or undefined.', report => {
+  for (const [file, line] of checkProduct().nullValues) report(file, line, 'Select passed null or undefined value; use an explicit string sentinel value instead')
 })
 
 const SOURCE_OWNER = join(SRC, 'lib', 'triage.ts')
