@@ -79,7 +79,8 @@ async function net(t, options = {}) {
   const api = createApi({ ...ctx.config, server: PAIRED, log: line => lines.push(line), now: () => clock })
   const poll = () => api.poll({ agents: [], running: [] })
   const asked = path => seen.filter(one => one.path?.includes(path)).map(one => one.at)
-  return { ...ctx, api, poll, door, seen, lines, lose, silent, files, asked, pass: ms => { clock += ms }, start: (more = {}) => ctx.start({ api, ...more }) }
+  const went = (path, address) => seen.some(one => one.path?.includes(path) && one.at === address)
+  return { ...ctx, api, poll, door, seen, lines, lose, silent, files, asked, went, pass: ms => { clock += ms }, start: (more = {}) => ctx.start({ api, ...more }) }
 }
 
 function requests({ api, dir }) {
@@ -396,7 +397,7 @@ async function building(t, options) {
 }
 
 test('a build that is running when the own address is switched off loses nothing and ends as it should, back at the paired address', async t => {
-  const { api, backend, door, run, release, asked } = await building(t)
+  const { api, backend, door, run, release, went } = await building(t)
   door[OWN] = 'shut'
   await eventually(() => api.at() === PAIRED, 'the way home')
   release()
@@ -404,7 +405,7 @@ test('a build that is running when the own address is switched off loses nothing
   assert.deepEqual([status, refused], ['done', 0])
   assert.ok(uploads.length > 0)
   kept(backend, run)
-  assert.ok(asked(`/runs/${run.id}/`).includes(PAIRED))
+  assert.ok(went(`/runs/${run.id}/`, PAIRED))
 })
 
 test('the same when it is switched off at the moment of the last events and the result', async t => {
@@ -419,7 +420,7 @@ test('the same when it is switched off at the moment of the last events and the 
 })
 
 test('a build whose events get no answer while polls do keeps its lease at the paired address and ends once', async t => {
-  const { api, backend, run, release, silent, asked } = await building(t, { heartbeatMs: 500, backend: { holdMs: 300, leaseMs: 25_000 } })
+  const { api, backend, run, release, silent, went } = await building(t, { heartbeatMs: 500, backend: { holdMs: 300, leaseMs: 25_000 } })
   silent.push(/\/events$/)
   release()
   const { status, uploads, refused } = await backend.settled(run.id, 40_000)
@@ -427,7 +428,7 @@ test('a build whose events get no answer while polls do keeps its lease at the p
   assert.ok(uploads.length > 0)
   assert.equal(kept(backend, run).filter(one => one.type === 'done').length, 1)
   assert.equal(api.at(), PAIRED)
-  assert.ok(asked(`/runs/${run.id}/events`).includes(PAIRED))
+  assert.ok(went(`/runs/${run.id}/events`, PAIRED))
 })
 
 test('new work arrives at the paired address when polls get no answer, also while the events of a build do', async t => {
@@ -564,7 +565,7 @@ test('a stop that is sent during a move arrives', async t => {
 })
 
 test('a lent build goes on through a move and through a "not found" nobody can explain, and ends when the computer was removed', async t => {
-  const { api, poll, door, asked, backend } = await net(t, { backend: { holdMs: 1 } })
+  const { api, poll, door, went, backend } = await net(t, { backend: { holdMs: 1 } })
   await poll()
   const ends = []
   const stop = keepAsking({ api, session: 's', lent: true, beatMs: 20, unheardMs: 60_000, onEnd: failure => ends.push(failure) })
@@ -580,7 +581,7 @@ test('a lent build goes on through a move and through a "not found" nobody can e
   door[PAIRED] = 'open'
   await more('beats at the paired address')
   assert.equal(api.at(), PAIRED)
-  assert.ok(asked('/grants/beat').includes(OWN) && asked('/grants/beat').includes(PAIRED))
+  assert.ok(went('/grants/beat', OWN) && went('/grants/beat', PAIRED))
   door[PAIRED] = 'gone'
   await eventually(() => ends.length, 'the end')
   assert.equal(ends[0].reason, 'machine_revoked')
