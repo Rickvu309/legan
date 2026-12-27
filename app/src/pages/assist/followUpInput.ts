@@ -28,13 +28,18 @@ export const hasQuote = (text: string): boolean => text.split('\n').some((line, 
 
 const sourceOf = ({ runId, documentId }: QuotedFrom): QuoteSource => (runId ? { run: runId } : documentId ? { document: documentId } : {})
 
+const MOST_QUOTED = 50
+
 function sourcesIn(...from: (QuoteSource | QuoteSource[] | null | undefined)[]): { quote?: QuoteSource | QuoteSource[] } {
   const each = [...new Map(from.flat().filter(one => !!one).map(one => [JSON.stringify(one), one])).values()]
+  if (each.length > MOST_QUOTED) return { quote: {} }
   const [only = {}, ...more] = each
   return more.length > 0 ? { quote: each } : only.run || only.document ? { quote: only } : {}
 }
 
 export const quotedFrom = (quote: QuotedFrom | null | undefined, quoted: readonly QuotedFrom[] = []): { quote?: QuoteSource | QuoteSource[] } => sourcesIn(quote && sourceOf(quote), quoted.map(sourceOf))
+
+export const placesOf = (...from: (QuotedFrom | null | undefined)[]): QuotedFrom[] => from.flatMap(one => (one ? [{ runId: one.runId, documentId: one.documentId }] : []))
 
 const carriedInput = (sources: FollowUp['sources'], files: FollowUp['files'], documentId: string | null = null): { sources?: string[]; files?: { fileId: string }[] } => {
   const ids = [...new Set((sources ?? []).filter((id): id is string => !!id && id !== documentId))]
@@ -72,5 +77,18 @@ export function withReplyAdded<Input extends Waiting>(input: Input, { text, quot
     ...sourcesIn(input.quote ?? (hasQuote(first) ? {} : null), quote && sourceOf(quote), quoted.map(sourceOf)),
     ...(more.length > 0 && { sources: [...(input.sources ?? []), ...more] }),
     ...(added.length > 0 && { files: [...(input.files ?? []), ...added] }),
+  }
+}
+
+type Quote = NonNullable<ReplyAdded['quote']>
+
+export function backInBox(late: readonly ReplyAdded[], held: { quote: Quote | null; quoted?: QuotedFrom[] | undefined }, typed: string): { text: string; quote?: Quote | null; quoted?: QuotedFrom[] } {
+  const quotes = [...late.map(reply => reply.quote), held.quote].filter(quote => !!quote)
+  const inPlace = quotes.length < 2
+  const quoted = placesOf(...late.flatMap(reply => [inPlace ? null : reply.quote, ...(reply.quoted ?? [])]), ...(held.quoted ?? []))
+  return {
+    text: [...late.map(reply => (inPlace ? reply.text : withQuote(reply.quote, reply.text))), typed].filter(part => part.trim()).join('\n\n'),
+    ...(inPlace && { quote: quotes[0] ?? null }),
+    ...(quoted.length > 0 && { quoted }),
   }
 }

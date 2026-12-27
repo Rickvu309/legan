@@ -31,7 +31,7 @@ import { both, landAll, newTrip, readByRun, runAfter, saveAll, unnumbered } from
 import type { SaveDocument, Trip } from './saveBeforeRun.ts'
 export { buildInputs, workSources } from './buildInputs.ts'
 import { promptTitle, withQuote } from './kit/quote.ts'
-import { answerInput, followUpInput, quotedFrom, withReplyAdded, type QuotedFrom, type QuoteSource, type ReplyAdded } from './followUpInput.ts'
+import { answerInput, backInBox, followUpInput, quotedFrom, withReplyAdded, type QuotedFrom, type QuoteSource, type ReplyAdded } from './followUpInput.ts'
 import { chosenIn, followUpPick, modelStill, sentTo, startPick, type Touched } from './pick.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { available } from '../../lib/available.ts'
@@ -446,12 +446,9 @@ function putBack(session: AgentSession, start: Start): void {
   if (!late.length) return clearPending(session.id)
   const held = extrasOf(draft)
   const typed = getState().composerDrafts?.[draft] ?? ''
-  const quotes = [...late.map(reply => reply.quote), held.quote].filter(quote => !!quote)
-  const inPlace = quotes.length < 2
-  const quoted = [...late.flatMap(reply => [...(!inPlace && reply.quote ? [reply.quote] : []), ...(reply.quoted ?? [])]), ...(held.quoted ?? [])].map(({ runId, documentId }) => ({ runId, documentId }))
-  const text = [...late.map(reply => (inPlace ? reply.text : withQuote(reply.quote, reply.text))), typed].filter(part => part.trim()).join('\n\n')
+  const { text, ...extras } = backInBox(late, held, typed)
   saveDraft(draft, text)
-  keepExtras(draft, { sources: [...new Set([...late.flatMap(reply => reply.sources ?? []), ...held.sources])], ...(inPlace && { quote: quotes[0] ?? null }), ...(quoted.length > 0 && { quoted }) })
+  keepExtras(draft, { sources: [...new Set([...late.flatMap(reply => reply.sources ?? []), ...held.sources])], ...extras })
   putBackFiles(draft, late.flatMap(reply => (reply.files ?? []) as IssueFile[]))
   clearPending(session.id)
   sayPutBack(session.id)
