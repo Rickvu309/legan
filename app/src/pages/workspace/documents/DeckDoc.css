@@ -28,7 +28,7 @@
 .dk-slidebar-n { font-size: var(--text-xs); color: var(--muted); margin-right: var(--space-2); white-space: nowrap; font-feature-settings: var(--features-id); }
 .dk-slidebar-layout.wx-static { display: inline-flex; align-items: center; gap: var(--space-1-5); font-size: var(--text-xs); color: var(--muted); }
 .dk-slidebar-layout { min-width: 0; max-width: 100%; }
-.dk-slidebar-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dk-slidebar-label { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .dk-canvas-wrap { flex: 1; min-height: 160px; container-type: size; display: grid; place-items: center; align-content: safe center; row-gap: var(--space-4); padding: var(--space-4) var(--space-6); overflow-y: auto; overscroll-behavior: contain; }
 .dk-canvas { width: min(100cqw, calc(100cqh * 16 / 9)); box-shadow: var(--shadow-canvas); border-radius: var(--r-xs); }
 .dk-canvas .dk-slide { overflow: clip; }

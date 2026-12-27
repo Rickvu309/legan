@@ -17,6 +17,7 @@
       "stopping": "which of them it was told to stop",
       "looking": "whether it is checking the computer again right now",
       "version": "The runner's version",
+      "notTaken": "a newer version that did not start or did not keep running there",
       "repos": "You add a repository with `legan repo add`",
       "commands": "whether the computer can run commands in a sandbox",
       "closes": "whether the runner can do a job that may only read",
@@ -47,6 +48,28 @@
     "says": {
       "check": "what the check found",
       "result": "what the check found"
+    }
+  },
+  "connections.ts startBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "check": "Which two computers it was between"
+    }
+  },
+  "connections.ts redeemBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "ticket": "one-time proofs that it reached the right computer",
+      "mark": "one-time proofs that it reached the right computer"
+    }
+  },
+  "connections.ts answerBody": {
+    "page": "your-computer/what-runs-where",
+    "says": {
+      "check": "Which two computers it was between",
+      "result": "what it found",
+      "word": "one-time proofs that it reached the right computer",
+      "mark": "one-time proofs that it reached the right computer"
     }
   },
   "poll.ts agentSchema": {

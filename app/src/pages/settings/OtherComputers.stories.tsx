@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
-import type { Computer, Hub, OtherComputer, OtherReason } from '../../../../shared/index.ts'
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
+import type { Computer, ConnectionCheck, Hub, OtherComputer, OtherConnection, OtherReason } from '../../../../shared/index.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { getState, update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
@@ -68,7 +68,12 @@ const shows = (lines: OtherComputer[], read: Read = async () => ({ others: lines
   beforeEach: answering(read),
 })
 
-const section = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('region', { name: TITLE }))
+const section = async (canvasElement: HTMLElement) => {
+  const region = await within(canvasElement).findByRole('region', { name: TITLE })
+  await waitFor(() => expect(region).toHaveAttribute('aria-busy', 'false'))
+  region.scrollIntoView({ block: 'start' })
+  return within(region)
+}
 const rowOf = (c: ReturnType<typeof within>, label: string) => c.getByText(label).closest('.setlist-row') as HTMLElement
 
 export const OtherComputersEveryReason: Story = {
@@ -132,6 +137,88 @@ export const OtherComputersAlone: Story = {
   },
 }
 
+const pressed = fn(async (_id: string, _holder: string, _way: string) => {})
+const connection = (state: ConnectionCheck['state'], text: string, more: Partial<OtherConnection> = {}): OtherConnection => ({ mayCheck: true, text: null, check: { state, text, at: state === 'checking' ? null : ago(0), newest: true }, ...more })
+const UNCHECKED: OtherConnection = { mayCheck: true, text: null, check: null }
+const REACHES = 'Reachable. Legan on Desktop answers Laptop.'
+const BLOCKED = 'Desktop answers over Tailscale, but something blocks Laptop from Legan there: a network rule, blocked incoming connections or a firewall. Check the rules of your Tailscale network, then the firewall on Desktop.'
+const GUESS = /as far as Legan knows/
+const BLIND = /^.*Legan can’t see a firewall/
+let now: OtherComputer[] = []
+
+const checking = (title: string, first: OtherComputer, play: Story['play']): Story => {
+  const story = shows([first], async () => ({ others: now, hub: null }))
+  return {
+    ...story,
+    name: title,
+    beforeEach: () => {
+      now = [first]
+      pressed.mockReset()
+      const restore = answering(async () => ({ others: now, hub: null }))()
+      const { check } = otherComputerCalls
+      otherComputerCalls.check = pressed
+      return () => {
+        otherComputerCalls.check = check
+        restore()
+      }
+    },
+    play,
+  }
+}
+
+const outcome = (title: string, state: 'reachable' | 'fails' | 'unsure', text: string, label: string, from: OtherComputer = FINE) => checking(title, { ...from, connection: connection(state, text) }, async ({ canvasElement }) => {
+  const c = await section(canvasElement)
+  await expect(await c.findByRole('status')).toHaveTextContent(`${text} Checked just now.`)
+  const row = rowOf(c, 'Desktop')
+  await expect(row.querySelector('.pc-state')).toHaveTextContent(label)
+  await expect(row.textContent.split(text)).toHaveLength(2)
+  if (state === 'fails') await expect(c.queryByText(GUESS)).toBeNull()
+  await expect(c.queryAllByText(BLIND)).toHaveLength(state === 'unsure' ? 1 : 0)
+  await expect(c.getByRole('button', { name: 'Check connection to Desktop' })).toBeEnabled()
+  await expect(pressed).not.toHaveBeenCalled()
+})
+
+const SHARES_NOT = 'Desktop doesn’t share its accounts. On Desktop, run ~/.legan/bin/legan proxy on.'
+
+export const ConnectionReachable: Story = outcome('Check connection, the other computer proved that it is there', 'reachable', REACHES, 'Can be used')
+export const ConnectionRefused: Story = outcome('Check connection, Legan is not running there', 'fails', 'Legan isn’t running on Desktop, or it doesn’t share its accounts. On Desktop, run ~/.legan/bin/legan start, then ~/.legan/bin/legan proxy on.', 'Can’t be used')
+export const ConnectionBlocked: Story = outcome('Check connection, something blocks it', 'fails', BLOCKED, 'Can’t be used')
+export const ConnectionUnreachable: Story = outcome('Check connection, no reply over Tailscale', 'fails', 'Desktop can’t be reached over Tailscale. Check on both computers that Tailscale is connected.', 'Can’t be used')
+export const ConnectionStranger: Story = outcome('Check connection, something else answers there', 'fails', 'Something else answers at Desktop’s address. Restart Legan on Desktop. If this stays, check in Tailscale which device has that address.', 'Can’t be used')
+export const ConnectionUnsure: Story = outcome('Check connection, no proof in time', 'unsure', 'Desktop’s address answered, but it couldn’t prove in time that it’s Desktop. Try again in a minute.', 'Can be used')
+export const ConnectionExplained: Story = outcome('Check connection, the known reason is said once', 'fails', SHARES_NOT, 'Can’t be used', line('Desktop', 'sharing_off', 'other', SHARES_NOT))
+
+export const ConnectionFailedEarlier: Story = checking('Check connection, an old failure stays with its time', { ...FINE, connection: { ...UNCHECKED, check: { state: 'fails', text: BLOCKED, at: ago(20), newest: false } } }, async ({ canvasElement }) => {
+  const c = await section(canvasElement)
+  await expect(await c.findByRole('status')).toHaveTextContent(`${BLOCKED} Checked 20 minutes ago.`)
+  await expect(rowOf(c, 'Desktop').querySelector('.pc-state')).toHaveTextContent('Can be used')
+  await expect(c.getByText(GUESS)).toBeVisible()
+  await expect(c.getByText(BLIND)).toBeVisible()
+})
+
+const TOO_OLD = 'Legan on Desktop is too old to check the connection. Update Legan on Desktop.'
+
+export const ConnectionTooOld: Story = checking('Check connection, Legan there is too old', { ...FINE, connection: { mayCheck: false, text: TOO_OLD, check: null } }, async ({ canvasElement }) => {
+  const c = await section(canvasElement)
+  await expect(await c.findByText(TOO_OLD)).toBeVisible()
+  await expect(c.queryByRole('button', { name: /^Check connection/ })).toBeNull()
+})
+
+export const ConnectionPressed: Story = checking('Check connection, only after the press', { ...FINE, connection: UNCHECKED }, async ({ canvasElement }) => {
+  const c = await section(canvasElement)
+  const button = await c.findByRole('button', { name: 'Check connection to Desktop' })
+  await expect(pressed).not.toHaveBeenCalled()
+  pressed.mockImplementation(async () => { now = [{ ...FINE, connection: connection('checking', 'Laptop is checking the connection to Desktop.') }] })
+  await userEvent.click(button)
+  await expect(pressed.mock.calls).toEqual([[LAPTOP.id, FINE.id, 'accounts']])
+  await expect(await c.findByText('Laptop is checking the connection to Desktop.')).toBeVisible()
+  await expect(button).toBeDisabled()
+  now = [{ ...FINE, connection: connection('reachable', REACHES) }]
+  await expect(await c.findByText(REACHES, { exact: false }, { timeout: 5000 })).toBeVisible()
+  await expect(button).toBeEnabled()
+  await expect(pressed).toHaveBeenCalledOnce()
+})
+
 const HUB_TITLE = 'The hub it uses'
 const HUB: Hub = {
   id: 'mach_Desktop', machine: 'mach_Desktop', on: true, address: '100.64.0.9:47820', version: '0.3.0', accounts: [],
@@ -176,6 +263,22 @@ export const HubReachJoining: Story = hubStory(4)
 export const HubReachNoAccount: Story = hubStory(5)
 export const HubReachNotOpen: Story = hubStory(6)
 
+const hubConnection = (title: string, state: 'reachable' | 'fails' | 'unsure', text: string, label: string): Story => ({
+  render: () => <WithHub />,
+  beforeEach: answering(async () => ({ others: [FINE], hub: { ...HUBS[0]![1], connection: connection(state, text) } })),
+  name: title,
+  play: async ({ canvasElement }) => {
+    const found = within(await within(canvasElement).findByRole('region', { name: HUB_TITLE }))
+    await expect(await found.findByRole('status')).toHaveTextContent(`${text} Checked just now.`)
+    await expect(rowOf(found, 'Desktop').querySelector('.pc-state')).toHaveTextContent(label)
+    await expect(found.getByRole('button', { name: 'Check connection to the hub on Desktop' })).toBeEnabled()
+  },
+})
+
+export const HubConnectionReachable: Story = hubConnection('Check connection to a hub, it answers', 'reachable', 'The hub on Desktop answers Laptop.', 'Can be used')
+export const HubConnectionUnsure: Story = hubConnection('Check connection to a hub, it was too busy to say', 'unsure', 'The address of the hub on Desktop answered, but the hub was too busy to say more. Try again in a minute.', 'Can be used')
+export const HubConnectionKeyRemoved: Story = hubConnection('Check connection to a hub, the key was removed there', 'fails', 'The hub on Desktop doesn’t accept the key of Laptop. On the hub’s page, choose Stop using if it’s there, then let Laptop use the hub again.', 'Can’t be used')
+
 let reads = 0
 
 export const HubReachBothFail: Story = {
@@ -207,7 +310,8 @@ export const HubReachBothFail: Story = {
   },
 }
 
-const WORST = [FINE, EVERY[15]![0], line(LONG, 'two_networks', 'both', `Laptop and ${LONG} are on two different Tailscale networks. It works only if ${LONG} is shared with the network of Laptop.`)]
+const LONG_BLOCKED = connection('fails', BLOCKED.replaceAll('Desktop', LONG))
+const WORST = [{ ...FINE, connection: LONG_BLOCKED }, EVERY[15]![0], line(LONG, 'two_networks', 'both', `Laptop and ${LONG} are on two different Tailscale networks. It works only if ${LONG} is shared with the network of Laptop.`)]
 
 export const OtherComputersWorstCase: Story = { ...shows(WORST), name: 'Other computers, long names' }
 

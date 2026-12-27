@@ -10,7 +10,7 @@ const SITE_INPUTS = [/^site\//, /^app\//, /^runner\//, /^server\/src\/modules\/i
 const SITE = { relevant: (git, files) => ({ relevant: files.some(file => SITE_INPUTS.some(input => input.test(file))) }), quiet: 'no change it serves' }
 const BACKEND = {
   relevant: (git, files, target) => {
-    const judged = judgeServerFiles(files, serverIgnore(git, target))
+    const judged = judgeServerFiles(files, files.length ? serverIgnore(git, target) : '')
     return { relevant: judged.runtime.length > 0, judged }
   },
   quiet: 'no change to what the backend image runs',
@@ -50,15 +50,18 @@ function range(git, live, main, kind) {
   if (!FULL_COMMIT.test(live.commit) || !succeeds(() => git('cat-file', '-e', `${live.commit}^{commit}`))) {
     return { known: false, behind: null, needs: true, reason: `${live.commit} is not a commit this checkout knows` }
   }
-  if (live.commit !== main && succeeds(() => git('merge-base', '--is-ancestor', main, live.commit))) {
+  const same = live.commit === main
+  if (!same && succeeds(() => git('merge-base', '--is-ancestor', main, live.commit))) {
     return { known: true, behind: null, newer: true, needs: false, reason: `newer than ${main.slice(0, 7)}` }
   }
-  if (!succeeds(() => git('merge-base', '--is-ancestor', live.commit, main))) {
+  if (!same && !succeeds(() => git('merge-base', '--is-ancestor', live.commit, main))) {
     return { known: true, behind: null, needs: true, reason: `${live.commit.slice(0, 7)} is not on origin/main` }
   }
-  const behind = Number(git('rev-list', '--count', `${live.commit}..${main}`))
-  const files = git('diff', '--name-only', '--no-renames', live.commit, main).split('\n').filter(Boolean)
-  const added = git('diff', '--name-only', '--no-renames', '--diff-filter=A', live.commit, main).split('\n').filter(Boolean)
+  const behind = same ? 0 : Number(git('rev-list', '--count', `${live.commit}..${main}`))
+  const files = same ? [] : git('diff', '--name-only', '--no-renames', live.commit, main).split('\n').filter(Boolean)
+  const migrations = kind.backend && files.some(file => MIGRATION.test(file))
+    ? git('diff', '--name-only', '--no-renames', '--diff-filter=A', live.commit, main).split('\n').filter(file => MIGRATION.test(file))
+    : []
   const touched = AREAS.filter(area => files.some(file => file.startsWith(area + '/')))
   const { relevant, judged } = kind.relevant(git, files, main)
   const dirty = live.dirty === true
@@ -67,7 +70,7 @@ function range(git, live, main, kind) {
     behind,
     touched,
     runnerChanged: files.some(file => file.startsWith('runner/')),
-    migrations: kind.backend ? added.filter(file => MIGRATION.test(file)) : [],
+    migrations,
     ...(judged ? { judged } : {}),
     needs: relevant || dirty,
     reason: dirty ? 'it was built from a checkout with uncommitted changes' : relevant ? null : behind ? kind.quiet : null,

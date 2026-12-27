@@ -10,6 +10,7 @@ import { Page, FilterSearch, SettingsTable, Go, Val, confirmDialog, logAudit, do
 import { useMemberTable } from '../org/Members.tsx'
 import { inTriage } from '../../lib/triage.ts'
 import { stamped, whenText } from '../../lib/when.ts'
+import { accessSaved } from './formDrafts.ts'
 import { useFeedingChannels } from './remoteChannelPages.tsx'
 import { CHANNELS } from './channels.ts'
 
@@ -78,27 +79,22 @@ export function MemberAccess({ id }: { id: string }) {
   const person = useStore(s => s.people.find(p => p.id === id))
   const teams = useStore(s => s.teams)
   const people = useStore(s => s.people)
-  const [role, setRole] = useState(person?.role)
-  const [on, setOn] = useState(() => new Set(person ? teams.filter(t => t.members.includes(person.id)).map(t => t.id) : []))
+  const [picked, setRole] = useState<PersonRole | null>(null)
+  const [switched, setSwitched] = useState<ReadonlyMap<string, boolean>>(new Map())
   const crumbs = { to: '/settings/members', label: 'Members' }
   if (!person) return <Page crumbs={crumbs}><EmptyState title="Member not found" text="This person is no longer in the workspace." /></Page>
   const admins = people.filter(p => p.role === 'Admin').length
+  const role = picked ?? person.role
+  const isOn = (t: Team) => switched.get(t.id) ?? t.members.includes(person.id)
 
   const save = () => {
     if (person.role === 'Admin' && role !== 'Admin' && admins <= 1) { toast('A workspace needs at least one admin'); return }
-    update(s => ({
-      people: s.people.map(p => p.id === person.id ? { ...p, role: role!, teams: [...on] } : p),
-      teams: s.teams.map(t => {
-        const next = on.has(t.id) ? (t.members.includes(person.id) ? t.members : [...t.members, person.id]) : t.members.filter(m => m !== person.id)
-        const mine = person.id === s.session.me ? { joined: on.has(t.id) } : null
-        return next === t.members && !mine ? t : { ...t, members: next, ...mine }
-      }),
-    }))
+    update(s => accessSaved(s, person.id, s.session.me, picked, switched))
     if (role !== person.role) logAudit(me().id, `Changed ${person.name} to ${role}`)
     toast('Access updated')
     navigate('/settings/members')
   }
-  const flip = (tid: string) => setOn(s => { const n = new Set(s); n.has(tid) ? n.delete(tid) : n.add(tid); return n })
+  const flip = (t: Team) => setSwitched(map => new Map(map).set(t.id, !isOn(t)))
 
   return (
     <Page title="Member access" crumbs={crumbs}>
@@ -118,11 +114,11 @@ export function MemberAccess({ id }: { id: string }) {
         <SettingsCard>
           {teams.filter(t => !t.archived).map(t => {
             const priv = privateTeam(t)
-            const count = t.members.length + (on.has(t.id) && !t.members.includes(person.id) ? 1 : 0) - (!on.has(t.id) && t.members.includes(person.id) ? 1 : 0)
+            const count = t.members.length + (isOn(t) && !t.members.includes(person.id) ? 1 : 0) - (!isOn(t) && t.members.includes(person.id) ? 1 : 0)
             return (
               <SettingsRow key={t.id} label={t.name}
                 description={t.lead === person.id ? 'Team lead' : priv ? 'Private, invitation required' : `Workspace, ${plural(count, 'member')}`}
-                control={<Toggle checked={on.has(t.id)} disabled={t.lead === person.id} onChange={() => flip(t.id)} label={`Member of ${t.name}`} />} />
+                control={<Toggle checked={isOn(t)} disabled={t.lead === person.id} onChange={() => flip(t)} label={`Member of ${t.name}`} />} />
             )
           })}
         </SettingsCard>

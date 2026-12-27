@@ -10,10 +10,10 @@ const MAX_OUTPUT = 256 * 1024 * 1024
 
 export const ownEnv = (env = process.env) => Object.fromEntries(Object.entries(env).filter(([name]) => !/^GIT_/i.test(name)))
 
-export function git(args, { cwd, env, timeout = 30000, signal, encoding = 'utf8', input } = {}) {
+export function git(args, { cwd, env, timeout = 30000, signal, encoding = 'utf8', input, maxBuffer = MAX_OUTPUT } = {}) {
   return new Promise(ok => {
     const options = {
-      cwd, timeout, signal, encoding, windowsHide: true, maxBuffer: MAX_OUTPUT, killSignal: 'SIGKILL',
+      cwd, timeout, signal, encoding, windowsHide: true, maxBuffer, killSignal: 'SIGKILL',
       env: { ...ownEnv(), GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', SSH_ASKPASS_REQUIRE: 'never', LC_ALL: 'C', ...env },
     }
     const child = execFile('git', [...QUIET, ...args], options, (error, stdout, stderr) => {
@@ -43,7 +43,12 @@ export const builtHere = async (folder, commit, options) => !!(await builtCommit
 
 export async function keepBuilt(folder, branch, commit) {
   const { branches, kept } = await buildRefs(folder)
-  for (const name of kept.keys()) if (!branches.has(name)) await git(['update-ref', '-d', `${KEPT}${name}`], { cwd: folder })
+  const stale = [...kept].filter(([name]) => !branches.has(name))
+  if (stale.length) {
+    const input = stale.map(([name, tip]) => `delete ${KEPT}${name}\0${tip}\0`).join('')
+    const { ok } = await git(['update-ref', '--no-deref', '--stdin', '-z'], { cwd: folder, input })
+    if (!ok) for (const [name, tip] of stale) await git(['update-ref', '--no-deref', '-d', `${KEPT}${name}`, tip], { cwd: folder })
+  }
   await git(['update-ref', `refs/${branch}`, commit], { cwd: folder })
 }
 

@@ -93,12 +93,16 @@ export async function readOne<C extends string>(q: Queryable, accountId: Account
   return rows[0] ? toRecord<C>(rows[0]) : null
 }
 
-export async function readList<C extends string>(q: Queryable, accountId: AccountId, collection: C, { ids, fields }: { ids?: readonly string[]; fields?: readonly string[] } = {}): Promise<WorkspaceRecord<C>[]> {
+export async function readList<C extends string>(q: Queryable, accountId: AccountId, collection: C, { ids, fields, issue }: { ids?: readonly string[]; fields?: readonly string[]; issue?: string } = {}, dueBy?: string): Promise<WorkspaceRecord<C>[]> {
+  if (issue !== undefined && (!issue.isWellFormed() || issue.includes('\0'))) return []
   const params: unknown[] = [accountId, collection]
   const data = fields ? `(select coalesce(jsonb_object_agg(key, value), '{}') from jsonb_each(data) where key = any($${params.push(fields)}::text[]))` : 'data'
-  const chosen = ids ? `and id = any($${params.push(ids)}::text[])` : ''
+  const chosen = dueBy !== undefined
+    ? `and (id = any($${params.push(ids)}::text[]) or (data ->> 'dueDate') collate "C" <= $${params.push(dueBy)})`
+    : ids ? `and id = any($${params.push(ids)}::text[])` : ''
+  const linked = issue === undefined ? '' : ` and data ->> 'issue' = $${params.push(issue)} collate "C" and jsonb_typeof(data -> 'issue') = 'string'`
   const { rows } = await q.query<RecordRow>(
-    `select collection, id, ${data} as data, rev from workspace_records where account_id = $1 and collection = $2 ${chosen} and not deleted order by id`,
+    `select collection, id, ${data} as data, rev from workspace_records where account_id = $1 and collection = $2 ${chosen}${linked} and not deleted order by id`,
     params,
   )
   return rows.map(row => toRecord<C>(row))
@@ -188,10 +192,10 @@ export async function readOldLinks<L extends Link>(q: Queryable, accountId: Acco
   }))
 }
 
-export async function readPast(q: Queryable, accountId: AccountId, collection: string, id: string, fields: readonly string[], upTo: number | null = null): Promise<Readonly<Record<string, unknown>>[]> {
+export async function readPast(q: Queryable, accountId: AccountId, collection: string, id: string, fields: readonly string[], { upTo = null, lastOnly = false }: { upTo?: number | null; lastOnly?: boolean } = {}): Promise<Readonly<Record<string, unknown>>[]> {
   const { rows } = await q.query<{ data: Record<string, unknown> }>(
     `select (select coalesce(jsonb_object_agg(key, value), '{}') from jsonb_each(data) where key = any($4::text[])) as data
-     from workspace_changes where account_id = $1 and collection = $2 and id = $3 and data is not null and ($5::bigint is null or rev <= $5) order by seq`,
+     from workspace_changes where account_id = $1 and collection = $2 and id = $3 and data is not null and ($5::bigint is null or rev <= $5) order by seq${lastOnly ? ' desc limit 1' : ''}`,
     [accountId, collection, id, fields, upTo],
   )
   return rows.map(({ data }) => data)
@@ -207,6 +211,7 @@ export async function readTrueSince(q: Queryable, accountId: AccountId, collecti
   if (!record) return null
   const { now } = record, rev = Number(record.rev)
   if (!now || since === null || since >= rev) return { rev, now, from: rev }
+  if (since === rev - 1 && Number.isSafeInteger(rev)) return { rev, now, from: since }
   const { rows: [walked] } = await q.query<{ held: string }>(
     `with recursive walk as (
        select 9223372036854775807::bigint as first, $6::bigint + 1 as held, false as broken

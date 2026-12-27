@@ -24,7 +24,7 @@ export default {
   core: { disableTelemetry: true, disableWhatsNewNotifications: true },
   features: { sidebarOnboardingChecklist: false },
   async viteFinal(config) {
-    config.plugins = (config.plugins || []).flat().filter(p => !(p && ['vite:singlefile', 'legan-worker'].includes(p.name)))
+    config.plugins = (config.plugins || []).flat().filter(p => p?.name !== 'vite:singlefile')
     config.plugins.push(partCatalog(), storybookIdentity())
     config.server = { ...config.server, strictPort: false }
     return config

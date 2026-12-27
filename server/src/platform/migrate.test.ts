@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { test } from 'node:test'
-import { migrate } from './index.ts'
-import { testPlatform } from './testing/index.ts'
+import { createDb, DatabaseTimeout, migrate } from './index.ts'
+import { TEST_CONNECT_MS, testPlatform } from './testing/index.ts'
 
 const run = promisify(execFile)
 
@@ -78,4 +78,56 @@ test('a test app whose migration fails gives back its database, so the test proc
   const child = new URL('./testing/failed-test-app.ts', import.meta.url).pathname
   const { stdout } = await run(process.execPath, [child, folder.href], { timeout: 30_000 })
   assert.equal(stdout.trim(), 'refused')
+})
+
+test('a migration may take longer than the limit for ordinary queries', async t => {
+  const platform = await testPlatform()
+  t.after(() => platform.close())
+  const db = createDb(platform.config.databaseUrl, platform.log, { max: 1, queryMs: 200, lockMs: 100, connectMs: TEST_CONNECT_MS })
+  t.after(() => db.close())
+  const folder = migrationsFolder({ '001_slow.sql': 'select pg_sleep(0.6); create table slow (n int);' })
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  await assert.rejects(db.query('select pg_sleep(0.6)'))
+  assert.equal((await migrate(db, [{ name: 'slow', migrations: folder }])).at(-1), 'slow/001_slow.sql')
+})
+
+const heldTable = async (t: test.TestContext) => {
+  const platform = await testPlatform()
+  t.after(() => platform.close())
+  await platform.db.query('create table busy (n int)')
+  const folder = migrationsFolder({ '001_before.sql': 'create table before (n int);', '002_busy.sql': 'alter table busy add column m int;' })
+  t.after(() => rmSync(folder, { recursive: true, force: true }))
+  return { platform, notes: [{ name: 'notes', migrations: folder }] }
+}
+
+test('a migration that waits for a busy table lets go, so others use it, and tries again from the start', async t => {
+  const { platform, notes } = await heldTable(t)
+  const free = Promise.withResolvers<void>()
+  const holding = platform.db.tx(async tx => {
+    await tx.query('select n from busy')
+    await free.promise
+  })
+  const migrating = migrate(platform.db, notes, { tableLockMs: 100, pauseMs: 300 })
+  await new Promise(resolve => setTimeout(resolve, 250))
+  assert.equal((await platform.db.query('select n from busy')).rowCount, 0)
+  assert.equal((await platform.db.query("select 1 from pg_tables where tablename = 'before'")).rowCount, 0)
+  free.resolve()
+  await holding
+  assert.deepEqual((await migrating).slice(-2), ['notes/001_before.sql', 'notes/002_busy.sql'])
+})
+
+test('a migration ends at one time for all its statements and tries, and keeps nothing', async t => {
+  const { platform, notes } = await heldTable(t)
+  await platform.db.tx(async tx => {
+    await tx.query('select n from busy')
+    const began = performance.now()
+    await assert.rejects(migrate(platform.db, notes, { endsAfterMs: 1500, tableLockMs: 100, pauseMs: 200 }), error => error instanceof DatabaseTimeout && error.work === 'migrations')
+    assert.ok(performance.now() - began < 5000)
+  })
+  const slow = migrationsFolder({ '001_a.sql': 'create table a (n int); select pg_sleep(0.7);', '002_b.sql': 'select pg_sleep(0.7);', '003_c.sql': 'select pg_sleep(20);' })
+  t.after(() => rmSync(slow, { recursive: true, force: true }))
+  const began = performance.now()
+  await assert.rejects(migrate(platform.db, [{ name: 'slow', migrations: slow }], { endsAfterMs: 2000 }), error => error instanceof DatabaseTimeout && error.kind === 'query')
+  assert.ok(performance.now() - began < 10_000)
+  assert.equal((await platform.db.query("select 1 from pg_tables where tablename in ('a', 'before')")).rowCount, 0)
 })

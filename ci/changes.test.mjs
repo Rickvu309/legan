@@ -18,6 +18,8 @@ const appAffected = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', '
 const app = { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'site', 'journeys'], stories: 'affected' }
 const serverTests = { lanes: ['server', 'runner'], stories: null }
 const server = { lanes: ['server', 'runner', 'image', 'journeys'], stories: null }
+const runnerTests = { lanes: ['static', 'runner', 'install', 'windows'], stories: null }
+const journeySteps = { lanes: ['static', 'journeys'], stories: null }
 const factory = { lanes: ['server', 'runner', 'image', 'journeys', 'factory'], stories: null }
 const buildCode = { lanes: ['server', 'runner', 'image', 'journeys', 'factory', 'install'], stories: null }
 const runner = { lanes: ['server', 'runner', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null }
@@ -110,7 +112,28 @@ test('the runner lane runs whenever the server lane does, and without it only fo
   const page = 'app/src/pages/factory/review/OnlineChecks.tsx'
   for (const path of execFileSync('git', ['ls-files'], { cwd: join(import.meta.dirname, '..'), encoding: 'utf8', maxBuffer: 2 ** 26 }).trim().split('\n')) {
     const { lanes } = changes([path])
-    assert.equal(lanes.includes('runner'), lanes.includes('server') || path === page, path)
+    assert.equal(lanes.includes('runner'), lanes.includes('server') || path === page || /^runner\/test\/[^/]+\.test\.mjs$/.test(path), path)
+  }
+})
+
+test('a runner test file and a journey steps file start only the lanes that read them', () => {
+  for (const path of ['runner/test/poll.test.mjs', 'runner/test/builds.test.mjs']) assertSelects([path], runnerTests)
+  for (const path of ['ci/verify/journeys/sign-in.steps', 'ci/verify/journeys/move-split.steps']) assertSelects([path], journeySteps)
+  assertSelects(['runner/test/poll.test.mjs', 'server/src/ownership.test.ts'], { lanes: ['static', 'server', 'runner', 'install', 'windows'], stories: null })
+  assertSelects(['runner/test/poll.test.mjs', 'runner/cli.mjs'], { lanes: ['static', ...runner.lanes], stories: null })
+  assertSelects(['ci/verify/journeys/sign-in.steps', 'ci/verify/core/steps.mjs'], everything)
+  assertSelects(['runner/test/fake-agents.mjs'], runner)
+  assertSelects(['ci/verify/live/check.steps'], everything)
+})
+
+test('no lane that a runner test file or a journey steps file leaves out names one', () => {
+  const ROOT = join(import.meta.dirname, '..')
+  const files = globSync(['server/src/**/*.ts', 'server/scripts/*.mjs', 'site/**/*.{js,mjs,ts}', 'ci/acceptance/**/*.mjs', 'ci/verify/**/*.mjs', 'app/scripts/*.mjs'], { cwd: ROOT, exclude: path => path.includes('node_modules') || path.includes('dist') })
+  assert.ok(files.length > 500)
+  for (const file of files) {
+    const text = readFileSync(join(ROOT, file), 'utf8')
+    assert.doesNotMatch(text, /runner\/test\/[\w-]+\.test\.mjs/, file)
+    if (file.endsWith('.ui-test.mjs')) assert.doesNotMatch(text, /journeysDir|journeys\/[\w-]+\.steps/, file)
   }
 })
 
@@ -157,7 +180,7 @@ test('the example rows that Home and the server agree on also run the static lan
 })
 
 test('the chart values and page text rules the export shares with the app run both the server and the app lanes', () => {
-  for (const path of ['chartValues.json', 'docxText.ts'].flatMap(f => ['server/src/modules/documents/' + f, 'app/src/pages/workspace/documents/' + f])) {
+  for (const path of ['chartValues.json', 'docxText.ts', 'documentLanguage.ts'].flatMap(f => ['server/src/modules/documents/' + f, 'app/src/pages/workspace/documents/' + f])) {
     assertSelects([path], { lanes: ['static', 'ui', 'stories', 'parity', 'cli-unit', 'server', 'runner', 'site', 'image', 'journeys'], stories: 'affected' })
   }
   assertSelects(['server/src/modules/documents/chartValues.ts'], server)

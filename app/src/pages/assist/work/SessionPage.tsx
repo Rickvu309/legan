@@ -8,12 +8,13 @@ import { ReplyPill, stampOf } from '../chat.tsx'
 import { LatestPill, useFollow } from '../kit/follow.tsx'
 import { AGENT_NAME, isLive, latestRun, runSeconds } from '../../../lib/agent/agentSession.ts'
 import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.ts'
-import { runModel } from '../runModel.ts'
+import { modelRan, runModel } from '../runModel.ts'
 import { computersOf, modelName, modelsOf } from '../../../lib/agent/computer.ts'
 import { AccountLine, usesText } from '../AccountLine.tsx'
-import { useWorkTarget } from '../workTarget.ts'
+import { useRunRecord, useWorkTarget } from '../workTarget.ts'
 import { dayAt, duration, useMinute } from '../time.ts'
-import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useCheckingOn, useWaiting } from '../SessionView.tsx'
+import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSources, useCheckingOn } from '../SessionView.tsx'
+import { useWaiting } from '../../../lib/waiting/waiting.ts'
 import { sessionDocumentIds, useSessionDocuments } from '../sessionDocuments.ts'
 import { DocumentPane } from './DocumentPane.tsx'
 import { SlideSteps, useBuildingDeck } from './buildingDeck.ts'
@@ -90,7 +91,8 @@ function SessionDetails({ session, issue, run, docs, onOpenDocument }: DetailsPr
   const worked = session.runs.reduce((sum, r) => sum + (runSeconds(r, Date.parse(now)) ?? 0), 0)
   const started = dayAt(session.createdAt ?? session.activities[0]?.at, now)
   const last = dayAt(session.activities.at(-1)?.at, now)
-  const model = modelName(run?.model ?? session.model)
+  const record = useRunRecord(run?.id)
+  const model = run?.model ? modelRan(run, record) : modelName(session.model)
   return (
     <div className="as-ses-side">
       <PropertyList>
@@ -195,7 +197,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
     sources: attach.pill.sources, files: attach.pill.uploads?.ready,
   })
   const run = latestRun(session)
-  const requestedModel = useStore(s => s.agentRuns?.find(r => r.id === run?.id)?.requestedModel ?? null)
+  const record = useRunRecord(run?.id)
   const live = isLive(run)
   const starting = useStore(s => !!pendingRerun(session, s.rerunning?.[session.id]))
   const waiting = useWaiting(session)
@@ -220,7 +222,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
       follow.toEnd()
     }
   }
-  const choice = runModel({ target, agentIds, session: session as ModelSession, record: { requestedModel } })
+  const choice = runModel({ target, agentIds, session: session as ModelSession, record })
   const options = modelsOf(target, choice.agent)
   const model = agentIds.includes(choice.agent) ? {
     value: choice.model ?? undefined,
@@ -257,7 +259,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
           <div ref={column} className="as-sess-col as-ses-col">
             {stamp && <div className="as-stamp">{stamp}</div>}
             <SessionActivities session={session} showRequest openDocument={pane.document} onOpenDocument={id => pane.show(id)}
-              onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); reply.current?.focus() }} />
+              onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); reply.current?.focus() }} replyBox={reply} />
             <SessionFiles session={session} />
             <SlideSteps session={session} onCount={setSlideSteps} />
           </div>

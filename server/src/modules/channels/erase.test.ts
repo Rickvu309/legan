@@ -6,6 +6,7 @@ import { test, type TestContext } from 'node:test'
 import { Secret, startModules, type AccountId, type ModuleHandle, type Platform } from '../../platform/index.ts'
 import { countAccount, eraseAccount, outboxMessages, ownsAddress, testPlatform, type EraseOptions } from '../../platform/testing/index.ts'
 import { deleteOldText } from './retention.ts'
+import { RAW_FILE_TOPIC } from './store.ts'
 import { BOT_TOKEN, fixture, linkBot, MODULES, OTHER_TOKEN, postTo, postUpdate, privateMessage, runner, sendEmail, setup, signIn, TOKEN_KEY, webhookOf, type Setup } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
@@ -15,10 +16,10 @@ const STRANGER = { id: 777, username: 'la' }
 let next = 0
 const mailFrom = (address: string) => NEW.replace('<CAF1a2b3c4d5@', `<e${++next}@`).replace('<an@khachhang.vn>', `<${address}>`)
 
-async function eraser(t: TestContext, s: Setup) {
+async function eraser(t: TestContext, s: Setup, afterStop = async () => {}) {
   const platform = await testPlatform({ database: s.platform.database, start: s.platform.clock.now(), channels: { ...s.platform.config.channels, tokenKey: new Secret(new Uint8Array(TOKEN_KEY)) } })
   t.after(() => platform.close())
-  const handles: ModuleHandle[] = startModules(MODULES, { ...platform, files: s.platform.files })
+  const handles: ModuleHandle[] = [{ erase: { stop: afterStop } }, ...startModules(MODULES, { ...platform, files: s.platform.files })]
   const own = { db: platform.db, log: platform.log, files: s.platform.files }
   return {
     count: (accountId: AccountId) => countAccount(own, handles, accountId),
@@ -135,6 +136,33 @@ test('raw mail goes with its account, except a file that another account’s mai
   assert.equal((await inbound(s, `account_id = '${binh.accountId}'`)).length, 1)
 })
 
+test('raw mail cleared before the erase goes with its account while its removal still waits, and the other account’s waits on', async t => {
+  const s = await setup(t, { thread: 'on' })
+  const people = [await signIn(s, 'an@khachhang.vn'), await signIn(s, 'binh@khachhang.vn')] as const
+  const clear = async (address: string, headers: Record<string, string>) => {
+    await sendEmail(s, mailFrom(address))
+    const [row] = await inbound(s, 'raw_file_key is not null')
+    assert.equal((await s.app.request('/api/bot/entries', { method: 'DELETE', headers })).status, 204)
+    return row?.raw_file_key
+  }
+  const removed = await clear('an@khachhang.vn', people[0].headers)
+  await s.platform.outbox.drain()
+  assert.equal(onDisk(s, removed), false)
+  const [own, others] = [await clear('an@khachhang.vn', people[0].headers), await clear('binh@khachhang.vn', people[1].headers)]
+  assert.deepEqual([own, others].map(key => onDisk(s, key)), [true, true])
+
+  const { count, erase } = await eraser(t, s)
+  await erase(people[0].accountId)
+  assert.deepEqual([own, others].map(key => onDisk(s, key)), [false, true])
+  assert.deepEqual(await count(people[0].accountId), { rows: {}, rawMails: 0 })
+  const waiting = await s.platform.outbox.waiting<{ key: string }>([RAW_FILE_TOPIC])
+  assert.deepEqual(waiting.map(({ key }) => key), [own, others], 'the entry of the erased account may still wait')
+  assert.doesNotMatch(JSON.stringify(await outboxMessages(s.platform)), new RegExp(`${people[0].accountId}|an@khachhang`), 'and names no account and no address')
+  await s.platform.outbox.drain()
+  assert.deepEqual(await s.platform.outbox.waiting([RAW_FILE_TOPIC]), [])
+  assert.equal(onDisk(s, others), false)
+})
+
 test('an account is not erased while the file of its deleted mail can’t be removed, and the next try removes both', async t => {
   const s = await setup(t)
   const an = await signIn(s, 'an@khachhang.vn')
@@ -190,6 +218,20 @@ test('raw mails from one address that moved to another account: an erase takes o
   assert.deepEqual([own, theirs].map(key => onDisk(s, key)), [false, true])
   await s.platform.outbox.drain()
   assert.equal(onDisk(s, theirs), false)
+})
+
+test('the file of a mail that is cleared between the stop and the delete of the rows goes with the next round of the outbox', async t => {
+  const s = await setup(t)
+  const an = await signIn(s, 'an@khachhang.vn')
+  await sendEmail(s, mailFrom('an@khachhang.vn'))
+  const [own] = await inbound(s, 'true')
+  await s.platform.db.query("update channels_inbound set status = 'processed'")
+  s.platform.clock.advance(31 * 24 * 60 * 60_000)
+  const { count, erase } = await eraser(t, s, async () => assert.equal((await deleteOldText(s.platform)).inbound, 1))
+  await erase(an.accountId)
+  assert.deepEqual(await count(an.accountId), { rows: {}, rawMails: 0 })
+  await s.platform.outbox.drain()
+  assert.equal(onDisk(s, own?.raw_file_key), false)
 })
 
 test('an address the person never proved, or another account owns, erases nothing', async t => {

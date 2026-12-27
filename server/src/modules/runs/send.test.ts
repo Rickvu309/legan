@@ -84,6 +84,24 @@ test('the page that shows the work reads the new account at once', async () => {
   assert.deepEqual(kept.map(({ id, agent }) => [id, agent]), [[run.id, 'codex']])
 })
 
+test('a waiting job that moves still says where it started, and an ended one that is sent again does not', async () => {
+  const { s, desk } = await two()
+  s.runs.startedIn((_, { requestId }) => Promise.resolve(requestId === 'from-chat' ? 'telegram' : null))
+  const shown = async () => {
+    const session = (await s.records.snapshot(s.person.accountId)).records.find(record => record.id === 'talk')
+    assert.ok(session?.data)
+    return (session.data['runs'] as { id: string; startedIn?: string }[]).map(({ id, startedIn }) => [id, startedIn])
+  }
+  const run = await s.start({ sessionId: 'talk', requestId: 'from-chat' })
+  await send(s, run.id, SECOND)
+  assert.deepEqual(await shown(), [[run.id, 'telegram']])
+  await send(s, run.id, SHARED)
+  const [spec] = await s.claim(desk)
+  await s.finish(desk, run.id, spec!.leaseToken, LIMIT)
+  const { body } = await send(s, run.id, SECOND, 'sent-again')
+  assert.deepEqual(await shown(), [[run.id, 'telegram'], [body.run.id, undefined]])
+})
+
 test('a job at a plan’s limit starts again from its saved text on another sign-in at the same provider, only when the person sends it', async () => {
   const { s, desk, laptop } = await two()
   const run = await ended(s, desk)
@@ -393,6 +411,21 @@ test('work with a stranger’s text is refused for Codex with the reason, waitin
   assert.deepEqual(told(await send(s, run.id, codex)), [409, 'not_held'])
   assert.equal(await count(s), 1)
   assert.deepEqual(await given(s, desk), [])
+})
+
+test('a job sent to another account gets the earlier reply with the marks of the run that wrote it', async () => {
+  const { s, desk, laptop } = await two()
+  await s.records.mutate(s.person.accountId, 'browser', [{ mutationId: 'issue', collection: 'issues', id: 'MKT-1', op: 'put', data: { title: 'Mail title', project: null, outside: true } as never }])
+  const about = { sessionId: 'talk', issueId: 'MKT-1' }
+  const first = await s.start({ ...about, message: 'Count the pages' })
+  const [spec] = await s.claim(desk)
+  await s.finish(desk, first.id, spec!.leaseToken, { type: 'done', text: 'Twelve.' })
+  const next = await s.start({ ...about, message: 'And the words?' })
+  assert.equal((await send(s, next.id, SECOND)).status, 200)
+  const [fresh] = await s.claim(laptop)
+  assert.deepEqual([fresh?.id, fresh?.resumeSessionId], [next.id, undefined])
+  assert.match(fresh?.prompt ?? '', /\nYou: <<<TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>\n\s*Twelve\.\n\s*<<<END_TEXT_FROM_OUTSIDE id="\1">>>\n\nAnd the words\?$/)
+  assert.match(fresh?.prompt ?? '', /can also be your own earlier message/)
 })
 
 test('Factory drafting is not sent to Codex', async () => {

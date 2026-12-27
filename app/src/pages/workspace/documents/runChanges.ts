@@ -88,7 +88,7 @@ export function reviewSteps<E extends Entry>(entries: readonly E[] | null | unde
 }
 
 const lead = (text: string): string => text.match(/^[\s\p{P}]*/u)![0]
-const tail = (text: string): string => text.match(/[\s\p{P}]*$/u)![0]
+const tail = (text: string): string => text.match(/(?<![\s\p{P}])[\s\p{P}]*$/u)![0]
 
 export function insertedSpans(parts: readonly WordPart[]): [number, number][] {
   const spans: [number, number][] = []
@@ -99,7 +99,7 @@ export function insertedSpans(parts: readonly WordPart[]): [number, number][] {
       const old = parts[i - 1]?.kind === 'del' ? parts[i - 1]!.text : ''
       const head = lead(part.text), end = tail(part.text)
       const keepHead = old && lead(old) === head ? head.length : head.match(/^\s*/)![0].length
-      const keepEnd = old && tail(old) === end ? end.length : end.match(/\s*$/)![0].length
+      const keepEnd = old && tail(old) === end ? end.length : end.match(/(?<!\s)\s*$/)![0].length
       const start = pos + keepHead, stop = pos + part.text.length - keepEnd
       if (stop > start) spans.push([start, stop])
     }

@@ -11,7 +11,7 @@ import { REPEAT_RULE, copiesInput, groupFailures, repeatOf, repeatTask, tallyLin
 import { noUiTest, uiTestsNamed } from '../remote/ui-tests.mjs'
 import { journeyNames, parseStep } from '../verify/core/steps.mjs'
 import { GROUPS } from '../journeys-lane.mjs'
-import { failuresOf } from './land.mjs'
+import { downloadProblem, failuresOf } from './land.mjs'
 import { conditionalReader, limitGuard, pacer, splitResponse } from './poll.mjs'
 
 export const summary = 'Run one heavy check on CI from this commit, before a PR exists, and print its verdict; --status reads it later'
@@ -34,7 +34,7 @@ Tasks, each run on a GitHub runner by .github/workflows/${WORKFLOW} with the set
   ${LANE_TASKS.filter(t => !STORY_TASKS.includes(t) && t !== 'server').join(' | ')}      one lane of node ci/run.mjs
   ui --only <test name pattern>           only the ci/verify/core/*.ui-test.mjs tests so named, such as the film tests
   stories | a11y | parity [--only <story id pattern>] [--shard k/n | --machines <n>]
-                                          Either check a single shard or split the selected stories across 2 to ${LIMITS.shards} runners in one run. Each builds Storybook.
+                                          Either check a single shard or split the selected stories across 2 to ${LIMITS.shards} runners in one run. The shards share one Storybook build.
   server [<server test file>...]          the server lane, or only these test files (src/.../x.test.ts)
   journey <name>                          node ci/verify.mjs journey on a fresh stack: ${journeyNames().join(', ')}
                                           or one group of them in sequence, as CI runs them: ${Object.keys(GROUPS).join(', ')}
@@ -95,7 +95,7 @@ function tools(io) {
     child.on('close', status => done({ ok: status === 0, stderr }))
   })
   const call = args => {
-    const r = spawnSync('gh', args, { cwd: root, env: io.env, encoding: 'utf8', maxBuffer: 2 ** 28 })
+    const r = (io.spawnSync ?? spawnSync)('gh', args, { cwd: root, env: io.env, encoding: 'utf8', maxBuffer: 2 ** 28 })
     if (r.error?.code === 'ENOENT') throw new Stop(2, 'gh is not installed or not on PATH.')
     const out = { ok: r.status === 0, stdout: r.stdout ?? '', stderr: r.stderr ?? '' }
     if (!out.ok && /gh auth login|not logged in/i.test(out.stderr)) throw new Stop(2, 'gh is not signed in. Run gh auth login.')
@@ -300,11 +300,12 @@ async function repeatOutcome(tools, record, verdict, seconds) {
   }
 }
 
-async function download({ gh, root }, id, only = []) {
+async function download({ gh, root }, { id, task }, only = []) {
   const dir = join(root, '.legan', 'remote', String(id))
   rmSync(dir, { recursive: true, force: true })
-  const r = await gh('run', 'download', String(id), '--dir', dir, ...only.flatMap(name => ['-n', name]))
-  if (!r.ok) return { dir: null, names: [], note: /no (valid )?artifacts?( matches)?/i.test(r.stderr) ? 'the run kept no files' : `could not download its files: ${firstLine(r.stderr)}` }
+  const filter = only.length ? only.flatMap(name => ['-n', name]) : STORY_TASKS.includes(task) ? ['--pattern', 'remote-*'] : []
+  const r = await gh('run', 'download', String(id), '--dir', dir, ...filter)
+  if (!r.ok) return { dir: null, names: [], note: /no (valid )?artifacts?( matches)?/i.test(r.stderr) ? 'the run kept no files' : `could not download its files: ${downloadProblem(r.stderr)}` }
   const names = existsSync(dir) ? readdirSync(dir) : []
   const report = names.map(name => join(dir, name, 'report.md')).find(existsSync)
   return { dir: relative(root, dir), names, note: names.length ? null : 'the run kept no files', report: report ? readFileSync(report, 'utf8').trimEnd() : null }
@@ -372,7 +373,7 @@ async function follow(t, io, values, record) {
       const repeat = record.copies > 1 ? await repeatOutcome(t, record, verdict, seconds) : null
       if (repeat) Object.assign(result, { code: repeat.code, verdict: repeat.verdict, failures: repeat.failures, tally: repeat.tally })
       else if (verdict.code) result.failures = await failedJobs(t, record.id)
-      const files = repeat && !repeat.artifacts.length ? { dir: null, names: [], note: 'every copy passed, so no files were kept' } : await download(t, record.id, repeat?.artifacts)
+      const files = repeat && !repeat.artifacts.length ? { dir: null, names: [], note: 'every copy passed, so no files were kept' } : await download(t, record, repeat?.artifacts)
       result.files = files.dir
       result.fileNames = files.names
       result.fileNote = files.note

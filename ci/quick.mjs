@@ -1,4 +1,5 @@
-import { dirname, posix } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { dirname, join, posix } from 'node:path'
 
 const MODULES = 'server/src/modules/'
 const CODE = /\.(?:m?js|jsx|tsx?)$/
@@ -70,12 +71,17 @@ function serverSelection(paths, files, packs, skipped) {
   return serverFiles
 }
 
-export function quickPlan(paths, { files, packs }) {
+const readTest = path => readFileSync(join(import.meta.dirname, '..', path), 'utf8')
+
+export function quickPlan(paths, { files, packs, read = readTest }) {
   const steps = [
     { name: 'comments', cwd: '.', cmd: 'node ci/comments.mjs' },
     { name: 'checks', cwd: '.', cmd: 'node ci/checks.mjs' },
     { name: 'packs', cwd: 'app', cmd: 'bun run --silent check:boundaries' },
   ]
+  if (paths.some(path => /^runner\/(?:[^/]+\.mjs|package\.json|install\/install\.sh)$/.test(path))) {
+    steps.unshift({ name: 'runner version', cwd: '.', cmd: 'node runner/install/release-check.mjs' })
+  }
   const skipped = []
   const code = paths.filter(p => CODE.test(p) && files.includes(p))
   const app = code.filter(p => p.startsWith('app/'))
@@ -88,8 +94,10 @@ export function quickPlan(paths, { files, packs }) {
 
   const serverFiles = serverSelection(paths, files, packs, skipped)
   if (serverFiles.size) {
-    const command = serverFiles.size === 1 ? 'node --test' : 'node scripts/test.mjs'
-    steps.push({ name: 'server tests', cwd: 'server', cmd: `${command} ${[...serverFiles].sort().map(f => f.slice(7)).join(' ')}` })
+    const ordered = [...serverFiles].sort()
+    const sharePostgres = ordered.length > 1 && ordered.some(path => path.includes('/testing/') || read(path).includes('/testing/'))
+    const command = sharePostgres ? 'node scripts/test.mjs' : 'node --test'
+    steps.push({ name: 'server tests', cwd: 'server', cmd: `${command} ${ordered.map(f => f.slice(7)).join(' ')}` })
   }
 
   for (const pkg of PACKAGES) {

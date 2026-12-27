@@ -4,6 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { skipFixtureMaintenance } from '../../git-fixture.mjs'
 import { addressesOf, nameOf } from '../../products.mjs'
 import { answerWithin } from './platform.mjs'
 
@@ -18,7 +19,13 @@ const name = basename(process.argv[1])
 const args = process.argv.slice(2)
 const config = JSON.parse(readFileSync(join(__dirname, 'fake.json'), 'utf8'))
 appendFileSync(config.log, JSON.stringify({ name, args, cwd: process.cwd() }) + '\n')
-const control = (path, body) => fetch(config.control + path, { method: 'POST', body: JSON.stringify(body ?? {}) })
+const { request } = require('node:http')
+const { text } = require('node:stream/consumers')
+const control = (path, body = {}, method = 'POST') => new Promise((resolve, reject) => {
+  const req = request(config.control + path, { method }, res => resolve(text(res)))
+  req.on('error', reject)
+  req.end(method === 'GET' ? undefined : JSON.stringify(body))
+})
 const finish = code => process.exit(code)
 async function main() {
   if (name === 'gh') {
@@ -40,7 +47,7 @@ async function main() {
     }
     if (args.includes('secret') && args.includes('list')) {
       if (config.secretListFails) return finish(1)
-      process.stdout.write(await (await control('/secrets')).text())
+      process.stdout.write(await control('/secrets'))
       return finish(0)
     }
     if (args.includes('secret')) {
@@ -102,14 +109,13 @@ async function main() {
     }
     if (args[0] === 'deployment' && args[1] === 'list') {
       if (config.railwayListFails) return finish(1)
-      const res = await fetch(config.control + '/deployments')
-      process.stdout.write(await res.text())
+      process.stdout.write(await control('/deployments', null, 'GET'))
       return finish(0)
     }
     if (args[0] === 'api') {
       const id = args[args.indexOf('--var') + 1].split('=')[1]
       const res = await control(args[1].includes('deploymentRollback') ? '/rollback' : '/deployment', { id })
-      const answer = await res.json()
+      const answer = JSON.parse(res)
       process.stdout.write(JSON.stringify(answer, null, 2))
       return finish(answer.errors ? 1 : 0)
     }
@@ -126,7 +132,7 @@ main()
 `
 
 async function listen(handler) {
-  const server = createServer(handler)
+  const server = createServer({ keepAliveTimeout: answerWithin.ms }, handler)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   return { origin: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(resolve => {
@@ -373,10 +379,10 @@ export function makeRepo({ backendOrigin }) {
   const work = join(dir, 'work')
   const git = (...args) => execFileSync('git', args, { cwd: work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   execFileSync('git', ['init', '--quiet', '--bare', '--initial-branch=main', origin])
-  execFileSync('git', ['clone', '--quiet', origin, work], { stdio: 'ignore' })
-  git('config', 'user.email', 'ops@example.invalid')
-  git('config', 'user.name', 'ops test')
-  git('config', 'commit.gpgsign', 'false')
+  execFileSync('git', [
+    'clone', '--quiet', '--config', 'user.email=ops@example.invalid', '--config', 'user.name=ops test',
+    '--config', 'commit.gpgsign=false', origin, work,
+  ], { stdio: 'ignore' })
   const commit = (files, message = 'change') => {
     for (const [path, text] of Object.entries(files)) {
       mkdirSync(dirname(join(work, path)), { recursive: true })
@@ -387,6 +393,7 @@ export function makeRepo({ backendOrigin }) {
     git('push', '--quiet', 'origin', 'HEAD:main')
     return git('rev-parse', 'HEAD')
   }
+  skipFixtureMaintenance(work, origin)
   const first = commit({
     'app/bun.lock': '{}\n',
     'site/bun.lock': '{}\n',

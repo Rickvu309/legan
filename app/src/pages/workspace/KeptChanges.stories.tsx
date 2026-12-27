@@ -34,6 +34,7 @@ const noSpaces: Ask = { id: 'l', collection: 'issues', record: 'ADV-22', kind: '
 const comment = (id: string, record: string, said: NonNullable<Ask['said']>, text: string, files?: string): Ask => ({ id, collection: 'activity', record, kind: said.why === 'deleted' ? 'gone' : 'refused', mine: { value: [{ id, kind: 'comment', text, ...(files && { files }) }] }, theirs: null, said })
 const tooLong = comment('m', 'ADV-23', { what: 'comment', why: 'long' }, 'The second supplier can deliver on Monday.')
 const deletedMeanwhile = comment('n', 'ADV-24', { what: 'edit', why: 'deleted' }, 'Ask for the signed copy first!')
+const editedMeanwhile = comment('p', 'ADV-26', { what: 'edit', why: 'edited' }, 'Order forty cups, not thirty.')
 const onlyFiles = comment('o', 'ADV-25', { what: 'comment', why: 'other' }, '', 'plan.pdf, notes.txt')
 
 const people: AppState['people'] = [{ id: 'ln', name: 'Linh Nguyen', first: 'Linh', initials: 'LN', color: '#5B7F6A', email: 'linh@example.com', title: '', role: 'Admin', teams: [], online: false, lastSeen: '', localTime: '' }]
@@ -200,7 +201,7 @@ export const OneCommentNotSaved: Story = {
 }
 
 export const CommentsNotSaved: Story = {
-  render: () => <Page asks={[tooLong, deletedMeanwhile, onlyFiles]} />,
+  render: () => <Page asks={[tooLong, deletedMeanwhile, editedMeanwhile, onlyFiles]} />,
   play: async ({ canvasElement }) => {
     const copied: string[] = []
     const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
@@ -210,8 +211,9 @@ export const CommentsNotSaved: Story = {
       const dialog = within(await page(canvasElement).findByRole('dialog', { name: 'Changes that weren’t saved' }))
       await waitFor(() => expect(dialog.getByText('The comments on this issue are too long to add more. Yours was “The second supplier can deliver on Monday.”')).toBeVisible())
       await expect(dialog.getByText('The comment was deleted before your edit was saved. Yours was “Ask for the signed copy first!”')).toBeVisible()
+      await expect(dialog.getByText('The comment was edited somewhere else before your edit was saved. Yours was “Order forty cups, not thirty.”')).toBeVisible()
       await expect(dialog.getByText('Legan couldn’t save this. Yours was “plan.pdf, notes.txt”.')).toBeVisible()
-      await expect(dialog.getAllByRole('button', { name: /^Copy text/ }).map(button => button.getAttribute('aria-label'))).toEqual(['Copy text: Comment on ADV-23', 'Copy text: Comment on ADV-24'])
+      await expect(dialog.getAllByRole('button', { name: /^Copy text/ }).map(button => button.getAttribute('aria-label'))).toEqual(['Copy text: Comment on ADV-23', 'Copy text: Comment on ADV-24', 'Copy text: Comment on ADV-26'])
       await expect(copied, 'nothing is copied before the press').toEqual([])
       await userEvent.click(dialog.getByRole('button', { name: 'Copy text: Comment on ADV-23' }))
       await waitFor(() => expect(copied).toEqual(['The second supplier can deliver on Monday.']))

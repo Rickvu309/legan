@@ -5,7 +5,7 @@ import { hrefTo } from '../../../lib/router.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { CheckLog } from '../review/CheckLog.tsx'
 import { CHECK } from '../review/words.ts'
-import { checkRows, filesOf, originLines, untested, type CheckRow } from './checks.ts'
+import { checkRows, filesOf, linesOf, originLines, untested, type CheckRow } from './checks.ts'
 
 export function Evidence({ attempt, orderKey, accepted }: { attempt: WorkAttempt; orderKey: string; accepted: boolean }) {
   const files = attempt.evidence && filesOf(attempt.evidence)
@@ -16,7 +16,7 @@ export function Evidence({ attempt, orderKey, accepted }: { attempt: WorkAttempt
       {files && (
         <a className="fac-ref fac-at-files" href={hrefTo(`${recordPath('workOrder', orderKey)}/review?attempt=${attempt.n}`)}>
           <span className="fac-mark"><Icon name="file" /></span><span className="fac-ref-title">{files.words}</span>
-          <span className="fac-at-diff"><span className="sr-only">{files.added} lines added, {files.removed} removed</span><span aria-hidden="true">+{files.added.toLocaleString('en-US')} −{files.removed.toLocaleString('en-US')}</span></span>
+          <span className="fac-at-diff"><span className="sr-only">{linesOf(files.added, files.removed)}</span><span aria-hidden="true">+{files.added.toLocaleString('en-US')} −{files.removed.toLocaleString('en-US')}</span></span>
         </a>
       )}
       <CheckList attempt={attempt} />
