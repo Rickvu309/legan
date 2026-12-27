@@ -77,21 +77,26 @@ export function createCompares(factory: Factory): Lane {
       return
     }
     const known = open.filter(one => !one.moved)
-    await sayWait({ store }, tx, accountId, open.filter(one => one.moved), 'branch_moved')
-    await sayWait({ store }, tx, accountId, known.slice(MOST_RESULTS), 'too_many')
+    const sayLeftOut = async () => {
+      await sayWait({ store }, tx, accountId, open.filter(one => one.moved), 'branch_moved')
+      await sayWait({ store }, tx, accountId, known.slice(MOST_RESULTS), 'too_many')
+    }
     const asked = known.slice(0, MOST_RESULTS)
     const work = workOf(row.repository, asked)
     if (!asksPairs(work) && !asked.some(one => ownFits(one).old)) {
+      await sayLeftOut()
       await keep(tx, row, { due_at: null })
       return
     }
     if (machines.tooOldFor(computer, work, [], [])) {
+      await sayLeftOut()
       await sayWait({ store }, tx, accountId, asked, 'runner_outdated')
       await keep(tx, row, { due_at: later(AGAIN_MS) })
       return
     }
     const id = idOf(row)
     const run = await runs.start(accountId, { sessionId: id, requestId: newId('req', clock.now().getTime()), message: 'Compare the open results', machineId: row.machine as MachineId, work }, { tx })
+    await sayLeftOut()
     await keep(tx, row, { run: run.id, asked: row.merges, due_at: null })
   })
 
