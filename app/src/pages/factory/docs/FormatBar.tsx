@@ -47,6 +47,7 @@ export function FormatBar({ bar, end }: { bar: Bar; end?: ReactNode }) {
       <ToolbarGroup label="Insert">
         <ToolbarButton icon="code" label="Code block" keys="⌘⇧\" pressed={turned('code')} disabled={!run} onClick={() => run?.turn('code')} />
         <ToolbarButton icon="grid" label="Table" disabled={!run} onClick={() => run?.table()} />
+        <ToolbarButton icon="picture" label="Picture" disabled={!run} onClick={() => run?.picture()} />
       </ToolbarGroup>
     </Toolbar>
   )

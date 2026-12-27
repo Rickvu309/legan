@@ -350,7 +350,7 @@ test('a stored body is validated with named, located problems', () => {
   const result = parseDocumentBody([
     { id: 'a', type: 'p', text: 'ok' },
     { id: 'a', type: 'p', text: 'dup' },
-    { id: 'c', type: 'picture', text: '' },
+    { id: 'c', type: 'video', text: '' },
     { id: 'd', type: 'table', rows: [['a', 'b'], ['c']] },
     { id: 'e', type: 'check', text: 'x' },
     { id: 'f', type: 'h', level: 4, text: 'x', color: 'red' },
@@ -402,4 +402,39 @@ test('a <br> at the end of a line starts the next line with its first word, not 
   const [block] = read.value
   assert.ok(block && 'text' in block)
   assert.equal(block.text, 'To: Ms. Ngọc\nFrom: Your adviser\nDate: 22 December')
+})
+
+const SHOWN: DocumentBody = [
+  { id: 'one', type: 'p', text: 'Before' },
+  { id: 'pic', type: 'picture', by: 'me', file: 'file_01', alt: 'The [new] kitchen, *seen* from the door!', width: 320, height: 200 },
+  { id: 'two', type: 'p', text: 'After' },
+]
+
+const problemsIn = (markdown: string, previous: DocumentBody = SHOWN): string => {
+  const read = markdownToBlocks(markdown, { previous })
+  return read.ok ? '' : read.problems.map(item => item.message).join('\n')
+}
+
+test('a picture goes to Markdown and back with its id, size and words, also when it moves or its words change', () => {
+  const markdown = blocksToMarkdown(SHOWN)
+  assert.match(markdown, /^!\[.*\]\(picture:file_01\)$/m)
+  assert.deepEqual(markdownToBlocks(markdown, { previous: SHOWN }), { ok: true, value: SHOWN })
+  const [before = '', picture = '', after = ''] = markdown.trim().split('\n\n')
+  assert.deepEqual(markdownToBlocks([picture, before, after].join('\n\n'), { previous: SHOWN }), { ok: true, value: [SHOWN[1], SHOWN[0], SHOWN[2]] })
+  const renamed = markdownToBlocks([before, '![The old kitchen](picture:file_01)', after].join('\n\n'), { previous: SHOWN })
+  assert.ok(renamed.ok)
+  assert.deepEqual(renamed.value[1], { id: 'md1', type: 'picture', file: 'file_01', alt: 'The old kitchen', width: 320, height: 200 })
+  const tight = markdownToBlocks([before, picture, after].join('\n'), { previous: SHOWN })
+  assert.deepEqual(tight.ok && tight.value.map(block => block.type), ['p', 'picture', 'p'])
+  const plain: DocumentBody = [{ id: 'pic', type: 'picture', file: 'file_02', alt: '', width: 1, height: 1 }]
+  assert.deepEqual(markdownToBlocks(blocksToMarkdown(plain), { previous: plain }), { ok: true, value: plain })
+})
+
+test('Markdown can’t add a picture, show one twice, or hide one in a list or a sentence', () => {
+  const markdown = blocksToMarkdown(SHOWN)
+  assert.match(problemsIn(`${markdown}\n\n![Another](picture:file_99)`), /^picture:file_99: is not in the text you were given.*only a person can add one$/)
+  assert.match(problemsIn(`${markdown}\n\n![Again](picture:file_01)`), /^picture:file_01: /)
+  assert.match(problemsIn(markdown, []), /^picture:file_01: /)
+  for (const hidden of ['- ![x](picture:file_01)', '**![x](picture:file_01)**', '| a |\n| --- |\n| ![x](picture:file_01) |']) assert.match(problemsIn(hidden), /Give it a line of its own/)
+  assert.deepEqual(blocks('See ![a chart](https://example.com/a.png).').map(block => 'text' in block && block.text), ['See a chart.'])
 })

@@ -1,4 +1,4 @@
-import { getDocumentProxy } from 'unpdf'
+import { extractImages, getDocumentProxy } from 'unpdf'
 import type { ExportableDocument } from './docx.ts'
 import { pageFormat, type DocxTemplate } from './docxLayout.ts'
 import type { Block, Deck } from './model.ts'
@@ -69,6 +69,16 @@ type Item = { str: string; hasEOL: boolean; transform: number[]; fontName: strin
 export type ReadPdf = { pages: string[]; text: string; links: string[]; items: Item[][]; info: Record<string, unknown>; outline: string[] }
 
 export const flat = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim()
+
+type PdfPicture = { page: number; width: number; height: number; left: number; bottom: number; wide: number; tall: number; at(x: number, y: number): number[] }
+
+export async function pdfPictures(bytes: Uint8Array): Promise<PdfPicture[]> {
+  const pdf = await getDocumentProxy(bytes.slice(), { verbosity: 0, isOffscreenCanvasSupported: false, isImageDecoderSupported: false })
+  const pages = await Promise.all(Array.from({ length: pdf.numPages }, async (_, i) => (await extractImages(pdf, i + 1)).map(image => ({ ...image, page: i + 1 }))))
+  return pages.flat().map(({ page, width, height, data, bounds }) => ({
+    page, width, height, left: bounds.x, bottom: bounds.y, wide: bounds.width, tall: bounds.height, at: (x, y) => [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 3)],
+  }))
+}
 
 export async function readPdf(bytes: Uint8Array): Promise<ReadPdf> {
   const pdf = await getDocumentProxy(bytes.slice(), { verbosity: 0, disableFontFace: true, useSystemFonts: false })

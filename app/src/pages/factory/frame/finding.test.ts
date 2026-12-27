@@ -51,3 +51,9 @@ test('a project page offers its Factory, and other pages offer nothing', () => {
 test('nothing is found while the factory is off', () => {
   assert.equal(find({ ...state, settings: { features: { factory: { enabled: false } } } } as unknown as AppState, '/factory/a'), null)
 })
+
+test('a record can be found by what its text and its pictures say', () => {
+  const body = [{ id: 'a', type: 'p', text: 'Remind the client' }, { id: 'b', type: 'picture', file: 'file_1', alt: 'The harbour at night', width: 4, height: 3 }]
+  const pictured = { ...state, requirements: [{ ...state.requirements![0]!, body }], workOrders: [] } as unknown as AppState
+  assert.deepEqual(find(pictured, '/inbox')!.records.map(one => one.lines()), [['Remind the client', 'The harbour at night']])
+})
