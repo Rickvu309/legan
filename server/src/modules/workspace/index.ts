@@ -97,7 +97,7 @@ export type WorkspaceHandle = {
   withOrigins(accountId: AccountId, ids: readonly string[], options?: Reading): Promise<string[]>
   oldLinks<L extends Link>(accountId: AccountId, collection: 'activity' | 'documents', links: readonly L[]): Promise<ReadonlySet<L>>
   madeAgainAt(accountId: AccountId, issueIds: readonly string[], options?: Reading): Promise<ReadonlyMap<string, Date>>
-  known(accountId: AccountId, ids: readonly string[]): Promise<string[]>
+  known(accountId: AccountId, ids: readonly string[], options?: { tx?: Queryable }): Promise<string[]>
   past(accountId: AccountId, collection: string, id: string, fields: readonly string[], options?: Options & { upTo?: number | null; lastOnly?: boolean }): Promise<Readonly<Record<string, unknown>>[]>
   trueSince(accountId: AccountId, collection: string, id: string, path: readonly string[], since: number | null, options?: Options): Promise<{ rev: number; now: boolean; from: number } | null>
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
@@ -166,7 +166,7 @@ export const workspace: Module<WorkspaceHandle> = {
       withOrigins: (accountId, ids, options = {}) => readOrigins(options.tx ?? platform.db, accountId, ids),
       oldLinks: (accountId, collection, links) => readOldLinks(platform.db, accountId, collection, links),
       madeAgainAt: async (accountId, issueIds, { tx } = {}) => new Map((await readMadeAgain(tx ?? platform.db, accountId, issueIds)).toSorted((a, b) => a.seq - b.seq).map(({ id, at }) => [id, at])),
-      known: (accountId, ids) => readKnown(platform.db, accountId, ids),
+      known: (accountId, ids, options = {}) => readKnown(options.tx ?? platform.db, accountId, ids),
       past: (accountId, collection, id, fields, { tx, ...options } = {}) => readPast(tx ?? platform.db, accountId, collection, id, fields, options),
       trueSince: (accountId, collection, id, path, since, { tx } = {}) => readTrueSince(tx ?? platform.db, accountId, collection, id, path, since),
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),

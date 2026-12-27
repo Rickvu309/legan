@@ -3,14 +3,15 @@ import { streamSSE } from 'hono/streaming'
 import type { BotAnswering, BotChange, BotNews } from '../../../../shared/index.ts'
 import type { AccountId, Env, Platform } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
-import { readEntries } from './entries.ts'
+import type { Shown } from './documentIds.ts'
+import { readEntries, shownEntries } from './entries.ts'
 
 const CHANNEL = 'bot_entries'
 const PING_MS = 15_000
 
 type Hear = (what: string[] | 'all' | 'turn') => void
 
-export function createLive({ db, log, shutdown }: Pick<Platform, 'db' | 'log' | 'shutdown'>, { requireAccount, connection }: Pick<IdentityHandle, 'requireAccount' | 'connection'>, answering: (accountId: AccountId) => Promise<BotAnswering | null>) {
+export function createLive({ db, log, shutdown }: Pick<Platform, 'db' | 'log' | 'shutdown'>, { requireAccount, connection }: Pick<IdentityHandle, 'requireAccount' | 'connection'>, answering: (accountId: AccountId) => Promise<BotAnswering | null>, shown: Shown) {
   const pages = new Map<string, Set<Hear>>()
   let listening: Promise<unknown> | null = null
 
@@ -70,7 +71,7 @@ export function createLive({ db, log, shutdown }: Pick<Platform, 'db' | 'log' | 
             const moved = turn
             changed.clear()
             turn = false
-            const found = new Map((ids.length ? await readEntries(db, accountId, ids) : []).map(entry => [entry.id, entry]))
+            const found = new Map((ids.length ? await shownEntries(shown, accountId, await readEntries(db, accountId, ids)) : []).map(entry => [entry.id, entry]))
             const news: BotNews = { changes: ids.map((id): BotChange => ({ id, entry: found.get(id) ?? null })), ...(moved && { answering: await answering(accountId) }) }
             await out.writeSSE({ event: 'news', data: JSON.stringify(news) })
           } else {

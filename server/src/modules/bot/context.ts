@@ -172,10 +172,13 @@ export async function writePrompt(tx: Tx, { records, documents, work }: { record
     if (isRepliedTo) shown.set(row.id, past)
     else recent.push(past)
   }
+  const asks = (row: Row): boolean => row.notice === 'needs_you' || (row.origin === 'outside' && row.item_id !== null && listed.some(need => need.reason === 'waiting' && need.issue === row.item_id))
+  const newest = all.find(row => row.author === 'legan' && (asks(row) || (!row.notice && (row.origin !== 'outside' || row.items))))
+  const newestLeftOut = newest !== undefined && (asks(newest) || ![...rowOf.values()].includes(newest))
   const replies = new Map(replying.map(({ id, to }): [string, RepliedTo] => [id, answering.has(to) ? { is: 'message', id: to } : shown.get(to) ?? { is: 'left out' }]))
   const { rowCount: strangeFacts } = await tx.query("select 1 from bot_facts f join bot_entries e on e.id = f.entry_id where f.account_id = $1 and (e.author <> 'person' or e.origin <> 'own') limit 1", [accountId])
   const { rowCount: ownWords } = await tx.query("select 1 from bot_entries where account_id = $1 and id = any($2) and author = 'person' and origin = 'own'", [accountId, [...answering]])
-  const { prompt, shown: seen } = buildTurnPrompt({ ...turn, now: turn.now && { ...turn.now, needs }, open, replies, recent: recent.toReversed(), found: [], facts: (await factsOf(tx, accountId)).map(fact => noteIn(fact.text)) }, mark)
+  const { prompt, shown: seen } = buildTurnPrompt({ ...turn, now: turn.now && { ...turn.now, needs }, open, replies, recent: recent.toReversed(), newestLeftOut, found: [], facts: (await factsOf(tx, accountId)).map(fact => noteIn(fact.text)) }, mark)
   for (const past of seen) for (const id of madeOf(rowOf.get(past)!, past)) behind.add(id)
   return {
     behind: await records.withOrigins(accountId, [...behind], { tx }),

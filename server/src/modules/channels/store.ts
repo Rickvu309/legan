@@ -196,23 +196,28 @@ export const ASK_LIMITS = { searched: 40, messages: 20, characters: 400_000 }
 
 export type Asked = { channel: string; payload: unknown; runs: string[] }
 
-export async function askedFor(db: Queryable, accountId: AccountId, run: { id: string; issueId: string | null }): Promise<Asked[]> {
-  const { rows } = await db.query<Asked>(
-    `with asking as materialized (select $2::text as run union select run_id from channels_runs where account_id = $1 and work_item_id = $3),
-       heard as materialized (select id, run_id as run from channels_inbound where account_id = $1 and run_id in (select run from asking)),
-       every as materialized (
-         select id, array_agg(run) as runs from (select id, run from heard union select i.id, h.run from heard h join channels_inbound i on i.joined_to = h.id and i.account_id = $1) each group by id),
+const ROWS_OF_ONE_MESSAGE = 2
+
+export const askedQuery = (accountId: AccountId, run: { id: string; issueId: string | null }): { sql: string; params: unknown[] } => ({
+  sql: `with own as materialized (select inbound_id as id, seq from channels_asked where account_id = $1 and run_id = $2 order by seq desc limit $6),
+       earlier as materialized (
+         select inbound_id as id, seq from channels_asked
+         where account_id = $1 and work_item_id = $3 and run_id <> $2 and (select count(*) from own) < $6 order by seq desc limit $7),
        newest as materialized (
-         select i.id, e.runs, i.seq, $2 = any(e.runs) as own from every e join channels_inbound i on i.id = e.id
-         where i.text_deleted_at is null order by own desc, i.seq desc limit $6),
+         select id, seq, bool_or(own) as own from (select id, seq, true as own from own union all select id, seq, false from earlier) each
+         group by id, seq order by own desc, seq desc limit $6),
        sized as materialized (
-         select n.id, n.runs, n.seq, n.own, length(i.payload::text) as size
+         select n.id, n.seq, n.own, length(i.payload::text) as size
          from newest n join channels_inbound i on i.id = n.id where i.payload::text ilike '%pdf%'),
-       placed as (select id, runs, row_number() over ranked as place, sum(size) over ranked as total from sized window ranked as (order by own desc, seq desc rows unbounded preceding))
-     select i.channel, i.payload, p.runs from placed p join channels_inbound i on i.id = p.id where p.place <= $4 and p.total <= $5 order by p.place`,
-    [accountId, run.id, run.issueId, ASK_LIMITS.messages, ASK_LIMITS.characters, ASK_LIMITS.searched],
-  )
-  return rows
+       placed as (select id, row_number() over ranked as place, sum(size) over ranked as total from sized window ranked as (order by own desc, seq desc rows unbounded preceding))
+     select i.channel, i.payload, array(select a.run_id from channels_asked a where a.inbound_id = p.id and (a.run_id = $2 or a.work_item_id = $3)) as runs
+     from placed p join channels_inbound i on i.id = p.id where p.place <= $4 and p.total <= $5 order by p.place`,
+  params: [accountId, run.id, run.issueId, ASK_LIMITS.messages, ASK_LIMITS.characters, ASK_LIMITS.searched, ASK_LIMITS.searched * ROWS_OF_ONE_MESSAGE],
+})
+
+export async function askedFor(db: Queryable, accountId: AccountId, run: { id: string; issueId: string | null }): Promise<Asked[]> {
+  const { sql, params } = askedQuery(accountId, run)
+  return (await db.query<Asked>(sql, params)).rows
 }
 
 export async function recentThreadsInChat(db: Queryable, accountId: AccountId, channel: string, chatId: number): Promise<string[]> {
