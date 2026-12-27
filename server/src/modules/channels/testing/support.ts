@@ -37,7 +37,12 @@ export const fixture = (name: string) => readFileSync(new URL(`../fixtures/${nam
 
 export type TelegramCall = { token: string; method: string; body: Record<string, unknown>; raw: Buffer }
 
-type StandInAnswer = { status: number; body: unknown } | 'hang' | null
+type StandInAnswer = { status: number; body: unknown } | { status: number; text: string; length: number } | 'hang' | null
+
+export const UNREADABLE = {
+  'breaks off': { status: 200, text: '{"ok":true,"result":{"mess', length: 100 },
+  'is not JSON': { status: 200, text: '<p>OK</p>', length: 9 },
+}
 
 export type Webhook = { path: string; secret: string }
 
@@ -88,6 +93,11 @@ async function telegramStandIn(t: TestContext, calls: TelegramCall[], answer: Se
     if (custom === 'hang') return
     if (custom) {
       answer.next = null
+      if ('text' in custom) {
+        res.writeHead(custom.status, { 'content-type': 'application/json', 'content-length': custom.length, connection: 'close' })
+        res.end(custom.text)
+        return
+      }
       res.writeHead(custom.status, { 'content-type': 'application/json' })
       res.end(JSON.stringify(custom.body))
       return
