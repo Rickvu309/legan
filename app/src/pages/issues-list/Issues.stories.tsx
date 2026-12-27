@@ -146,7 +146,7 @@ export const CommandMenuIssueKey: Story = {
     await userEvent.keyboard('{Control>}k{/Control}')
     const query = await screen.findByRole('combobox', { name: /Type a command/ })
     await userEvent.type(query, 'ADV-999999')
-    await expect(await screen.findByRole('option', { name: /Go to Search/ })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('option', { name: /Go to Search/ })).toBeVisible())
     await userEvent.clear(query)
     await userEvent.type(query, 'adv1')
     const title = getState().issues.find(i => i.id === 'ADV-1')!.title
