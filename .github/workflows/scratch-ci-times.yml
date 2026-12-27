@@ -1,0 +1,39 @@
+name: scratch ci times
+
+on:
+  push:
+    branches: [claude/project-thread-0dmw10]
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    name: ${{ matrix.side }} ${{ matrix.copy }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+        copy: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.side == 'after' && '2eda5dae4f9b42902223cb65d4cd8d79e867992f' || '805025fc2b11938b5a85197c360f590181c19b34' }}
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile --cwd server
+      - run: |
+          grep -m1 'model name' /proc/cpuinfo
+          cd server
+          m=src/modules
+          code=0
+          node scripts/test.mjs $m/documents/api.test.ts $m/documents/tools.test.ts $m/factory/agent.test.ts $m/factory/presses.test.ts $m/factory/attempts.test.ts $m/factory/worstText.test.ts $m/channels/startwork.test.ts $m/runs/work.test.ts > "$RUNNER_TEMP/out.txt" 2>&1 || code=$?
+          grep -E '^ran |^ℹ' "$RUNNER_TEMP/out.txt"
+          exit $code
