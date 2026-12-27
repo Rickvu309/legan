@@ -162,7 +162,7 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
   }
 
   const readInTurn = (asked: Pick<FileRow, 'account_id' | 'id'>, line: 'files' | 'retries', end = Infinity): Promise<'taken' | FileRow | null> => inTurn(async keepPlace => {
-    const row = Date.now() > end ? null : await claim(asked)
+    const row = performance.now() > end ? null : await claim(asked)
     if (!row) return 'taken'
     let bytes: Uint8Array = new Uint8Array(0)
     try {
@@ -203,7 +203,7 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     if (isLooking) return
     isLooking = true
     try {
-      const end = Date.now() + WAITING_EVERY_MS
+      const end = performance.now() + WAITING_EVERY_MS
       const { rows } = await db.query<Pick<FileRow, 'account_id' | 'id'>>(
         `select account_id, id from (
            select account_id, id, text_next_at, row_number() over (partition by account_id order by text_next_at, id) as place
@@ -213,7 +213,7 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
       )
       const readInOrder = async (own: typeof rows) => {
         for (const row of own) {
-          if (Date.now() > end) return
+          if (performance.now() > end) return
           try {
             await readInTurn(row, 'retries', end)
           } catch (error) {

@@ -63,7 +63,7 @@ export function runnerPid(legan) {
 }
 
 export async function eventually(check, label, ms = 30000) {
-  for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) if (await check()) return
+  for (const end = performance.now() + ms; performance.now() < end; await sleep(200)) if (await check()) return
   throw new Error(`Timed out waiting for ${label}`)
 }
 
@@ -151,10 +151,10 @@ async function main() {
   const step = async (name, body) => {
     if (!GROUPS.includes(group)) throw new Error(`The step "${name}" is in the group ${group}. The groups are ${GROUPS.join(', ')}.`)
     if (!groups.includes(group)) return
-    const started = Date.now()
+    const started = performance.now()
     console.log(`\n▶ ${name}`)
     await body()
-    const secs = ((Date.now() - started) / 1000).toFixed(1)
+    const secs = ((performance.now() - started) / 1000).toFixed(1)
     results.push(`ok  ${name} (${secs}s)`)
     console.log(`✔ ${name} (${secs}s)`)
   }
@@ -198,9 +198,9 @@ async function main() {
 
     await step('install: one command downloads, links, starts the service and says what is ready', async () => {
       const code = backend.pairingCode()
-      const started = Date.now()
+      const started = performance.now()
       const { status, output } = await installer(env, { files, code })
-      console.log(`    install took ${((Date.now() - started) / 1000).toFixed(1)}s`)
+      console.log(`    install took ${((performance.now() - started) / 1000).toFixed(1)}s`)
       assert.equal(status, 0, output)
       assert.match(output, /Connected to Legan as “.+”\./)
       assert.match(output, /Claude Code: ready \(version 2\.1\.347\)\./)

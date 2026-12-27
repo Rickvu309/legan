@@ -281,12 +281,12 @@ export function hubStore(home, log = () => {}) {
     keepSeen({ callers, everyMs = SEEN_MS, log }) {
       const changed = new Map()
       let timer = null
-      let wrote = 0
+      let wrote = -Infinity
       function save() {
         clearTimeout(timer)
         timer = null
         if (!changed.size) return
-        wrote = Date.now()
+        wrote = performance.now()
         try {
           const before = seen()
           const entries = callers().map(({ id }) => [id, { at: null, refused: null, ...before[id], ...changed.get(id) }])
@@ -298,7 +298,7 @@ export function hubStore(home, log = () => {}) {
       }
       function note(id, fact) {
         changed.set(id, { ...changed.get(id), ...fact })
-        timer ??= setTimeout(save, Math.max(0, wrote + everyMs - Date.now())).unref()
+        timer ??= setTimeout(save, Math.max(0, wrote + everyMs - performance.now())).unref()
       }
       const at = () => new Date().toISOString()
       return { used: id => note(id, { at: at() }), refused: (id, reason) => note(id, { refused: { reason, at: at() } }), save }

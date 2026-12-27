@@ -121,10 +121,10 @@ export async function e2eOnce({ stack, runnerDir, timeline, timelineFile, eventL
       child.once('exit', c => no(new Error(`The runner exited (${c}) before "${type}": ${stderr}`)))
     })
     await message('ready')
-    for (const end = Date.now() + 30000; ; await sleep(100)) {
+    for (const end = performance.now() + 30000; ; await sleep(100)) {
       const { computers = [] } = await stack.call('GET', '/api/machines')
       if (computers.some(m => m.id === machineId && m.status === 'online' && m.agents?.length)) break
-      if (Date.now() > end) throw new Error('The runner did not come online with its agents within 30 s.')
+      if (performance.now() > end) throw new Error('The runner did not come online with its agents within 30 s.')
     }
     const files = []
     for (const input of inputs) files.push({ fileId: await stack.upload(input.path, input.bytes) })
@@ -169,10 +169,10 @@ export async function e2eOnce({ stack, runnerDir, timeline, timelineFile, eventL
     const { run } = await stack.call('POST', '/api/runs', { requestId: `bench-${randomBytes(6).toString('hex')}`, sessionId: `bench-${randomBytes(6).toString('hex')}`, agent: timeline.agent, model: timeline.model, machineId, message: timeline.prompt, files })
     runId = run.id
     for (const [change, at] of backlog.splice(0)) onChange(change, at)
-    const deadline = Date.now() + timeline.exitMs + 90000
+    const deadline = performance.now() + timeline.exitMs + 90000
     const onScreen = () => seen.state && have >= wanted && !fetching
     while (!onScreen()) {
-      if (Date.now() > deadline) throw new Error(`Run ${runId} did not end on screen: ${stderr}`)
+      if (performance.now() > deadline) throw new Error(`Run ${runId} did not end on screen: ${stderr}`)
       await sleep(20)
     }
     const report = message('report')

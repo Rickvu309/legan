@@ -90,10 +90,10 @@ async function main() {
   const launcher = join(legan, 'bin', 'legan.cmd')
   const results = []
   const step = async (name, body) => {
-    const started = Date.now()
+    const started = performance.now()
     console.log(`\n▶ ${name}`)
     await body()
-    const secs = ((Date.now() - started) / 1000).toFixed(1)
+    const secs = ((performance.now() - started) / 1000).toFixed(1)
     results.push(`ok  ${name} (${secs}s)`)
     console.log(`✔ ${name} (${secs}s)`)
   }
@@ -127,9 +127,9 @@ async function main() {
 
     await step('install: one irm | iex in Windows PowerShell 5.1, under the Restricted execution policy, downloads, links and starts the hidden task', async () => {
       const code = backend.pairingCode()
-      const started = Date.now()
+      const started = performance.now()
       const { status, output } = await install({ code })
-      console.log(`    install took ${((Date.now() - started) / 1000).toFixed(1)}s`)
+      console.log(`    install took ${((performance.now() - started) / 1000).toFixed(1)}s`)
       assert.equal(status, 0, output)
       assert.match(output, /Connected to Legan as .+\./)
       assert.match(output, /Claude Code: ready \(version 2\.1\.347\)\./)
