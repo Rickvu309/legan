@@ -254,6 +254,42 @@ export const LinkStaysWithItsCell: Story = {
   },
 }
 
+export const PasteCodeOnce: Story = {
+  name: 'Document editor, a multiline paste replaces selected code in one edit',
+  args: { initial: [{ id: 'code', type: 'code', text: 'left old right' }] },
+  render: args => <WithControls {...args} />,
+  play: async ({ canvasElement }) => {
+    const code = at(canvasElement, 'code')
+    caretAt(code, 5)
+    getSelection()!.extend(code.firstChild!, 8)
+    const snippet = Array.from({ length: 50 }, (_, i) => `\t<item> ${i} &lt; 50\n`).join('\n')
+    const paste = (value: string) => {
+      const clipboardData = new DataTransfer()
+      clipboardData.setData('text/plain', value)
+      clipboardData.setData('text/html', '<b>formatted</b>')
+      code.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+    }
+    paste(snippet.replaceAll('\n', '\r\n'))
+    const text = 'left ' + snippet + ' right'
+    await waitFor(() => expect(code.textContent).toBe(text))
+    await expect(saved).toHaveBeenCalledTimes(1)
+    await expect(shape()).toEqual([['code', text]])
+    await expect(code.childElementCount).toBe(0)
+    await expect(caret()).toEqual(['code', 5 + snippet.length])
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await expect(code.textContent).toBe('left old right')
+    await userEvent.keyboard('{Control>}y{/Control}')
+    await expect(code.textContent).toBe(text)
+
+    caretAt(code, text.length)
+    paste('\n')
+    await waitFor(() => expect(shape()).toEqual([['code', text + '\n']]))
+    paste('last')
+    await waitFor(() => expect(shape()).toEqual([['code', text + '\nlast']]))
+    await expect(caret()).toEqual(['code', text.length + 5])
+  },
+}
+
 export const PastedCellsUndoAfterAnArrow: Story = {
   name: 'Document editor, pasted cells still undo after the cursor moves, and stop after the next change',
   args: { initial: SHOPS },

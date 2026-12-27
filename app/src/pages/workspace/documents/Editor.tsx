@@ -5,7 +5,7 @@ import { Checkbox, Icon, IconButton, Input, Menu, Popover, StatusIcon, copyWithT
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { uid, useStore } from '../../../lib/store.ts'
 import {
-  ZWSP, blockHtml, blockRuns, concatRuns, hasMark, hasMarkdown, htmlToBlocks, inlineMarkdown, inlineRule, linkAt, markdownToBlocks,
+  ZWSP, blockHtml, blockRuns, concatRuns, escapeText, hasMark, hasMarkdown, htmlToBlocks, inlineMarkdown, inlineRule, linkAt, markdownToBlocks,
   marksAt, normalizeHref, parseInline, safeHref, setMark, sliceRuns, textOf, toHtml, withRuns, withText,
 } from './richText.ts'
 import { numericColumns } from './docxText.ts'
@@ -181,7 +181,7 @@ const Editable = memo(function Editable({ b, className, ph, hint, label, reg, re
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    if (plain) { if (el.textContent !== codeDom(b.text || '')) el.textContent = codeDom(b.text || ''); return }
+    if (plain) { if (codeText(el) !== (b.text || '')) el.textContent = codeDom(b.text || ''); return }
     if (toHtml(parseInline(el.innerHTML)) !== html) el.innerHTML = html ?? ''
   }, [html, plain, b.text])
   return (
@@ -683,12 +683,14 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     e.preventDefault()
     const el = refs.current[b.id]
     const plain = e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n')
-    if (b.type === 'code') {
-      plain.split('\n').forEach((line, i) => { if (i) document.execCommand('insertLineBreak'); if (line) document.execCommand('insertText', false, line) })
-      return
-    }
     const length = (b.text || '').length
     const sel = selectionIn(el) || { start: length, end: length, collapsed: true }
+    if (b.type === 'code') {
+      if (!plain) return
+      const atEnd = sel.end === length && !el?.textContent.endsWith('\n')
+      document.execCommand('insertHTML', false, escapeText(atEnd ? codeDom(plain) : plain))
+      return
+    }
     const runs = blockRuns(b)
     const url = plain.trim()
     if (!sel.collapsed && /^(https?:\/\/|mailto:)\S+$/i.test(url) && safeHref(url)) {
