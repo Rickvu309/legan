@@ -3,7 +3,7 @@ import { extname, join, normalize } from 'node:path'
 import siteWorker from '../../../site/worker/index.js'
 import { serveWorker } from '../../local-site.mjs'
 import { appsIn, hostOf, placesOf } from '../../ops/release/address.mjs'
-import { PRODUCTS } from '../../../site/products.js'
+import { PRODUCTS as LISTED } from '../../../site/products.js'
 import { REST, nameOf, readList, settingOf } from '../../products.mjs'
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json', '.sh': 'text/plain; charset=utf-8', '.ps1': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8' }
@@ -24,7 +24,7 @@ export function assetsFrom(dist) {
   }
 }
 
-export async function startSite({ port = 0, backend, assets, passThrough = null, headers, worker = siteWorker, twoAddresses = false, edgeSecret = '' }) {
+export async function startSite({ port = 0, backend, assets, passThrough = null, headers, worker = siteWorker, products = LISTED, twoAddresses = false, edgeSecret = '' }) {
   const env = { ASSETS: assets, BACKEND_ORIGIN: backend, EDGE_SECRET: edgeSecret }
   let release = null
   let held = null
@@ -54,14 +54,18 @@ export async function startSite({ port = 0, backend, assets, passThrough = null,
     return env.TASK_MOVE ?? 'never'
   }
   const moveNext = to => {
-    const main = PRODUCTS.find(product => product.pages === REST)
+    const main = products.find(product => product.pages === REST)
     const [before, ...older] = main.oldAddresses
     if (!main.nextAddress && before) Object.assign(main, { address: before, nextAddress: main.address, oldAddresses: older })
     if (to === 'off') delete env.NEXT_ADDRESS
     else env.NEXT_ADDRESS = to
     return to
   }
-  return { ...one, origin: env.SITE_ORIGIN, apps, move, moveNext, holdKept }
+  const open = (key, isOpen) => {
+    products.find(product => product.key === key).open = isOpen
+    return isOpen ? `${key} is open` : `${key} is closed`
+  }
+  return { ...one, origin: env.SITE_ORIGIN, apps, move, moveNext, open, holdKept }
 }
 
 export function buildFailure(output) {

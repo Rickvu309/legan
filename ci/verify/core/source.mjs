@@ -1,6 +1,8 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { constants, cpSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync } from 'node:fs'
+import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { LIST, readList } from '../../products.mjs'
 
 export const PACKAGES = ['app', 'server', 'site', 'runner']
 
@@ -8,6 +10,25 @@ export function resolveRef(repo, ref) {
   const found = spawnSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd: repo, encoding: 'utf8' })
   if (found.status !== 0) throw Object.assign(new Error(`no commit ${ref} in this checkout; git fetch origin first`), { code: 2 })
   return found.stdout.trim()
+}
+
+export function treeOfCheckout(repo) {
+  const folder = mkdtempSync(join(tmpdir(), 'legan-tree-'))
+  const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', env: { ...process.env, GIT_INDEX_FILE: join(folder, 'index') } }).trim()
+  try {
+    git('read-tree', 'HEAD')
+    git('add', '--all')
+    return git('write-tree')
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+}
+
+export function openInList(root, keys) {
+  const list = readList(root)
+  for (const product of list.products) if (keys.includes(product.key)) product.open = true
+  writeFileSync(join(root, LIST), JSON.stringify(list, null, 2) + '\n')
+  execFileSync(process.execPath, ['ci/products.mjs'], { cwd: root, stdio: ['ignore', 'ignore', 'pipe'] })
 }
 
 const sameFile = (a, b) => existsSync(a) && existsSync(b) && readFileSync(a).equals(readFileSync(b))

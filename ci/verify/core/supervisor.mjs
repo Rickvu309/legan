@@ -19,7 +19,7 @@ import { startLegan } from './legan.mjs'
 import { assetsFrom, buildFailure } from './site.mjs'
 import { head, repo, scratchDir, scratchRoot, statePath, evidenceDir, touch } from './runs.mjs'
 import { proof } from './stack-control.mjs'
-import { prepareSource } from './source.mjs'
+import { openInList, prepareSource, treeOfCheckout } from './source.mjs'
 import { botMessageWith, inChat, telegramWords } from './telegram-words.mjs'
 import { stackStory } from './stack-story.mjs'
 
@@ -31,7 +31,9 @@ const newAccountId = () => `acct_${randomBytes(13).toString('hex').toUpperCase()
 const newAccountIds = () => Array.from({ length: LISTED }, newAccountId)
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 const say = line => console.log(`${new Date().toISOString().slice(11, 19)} ${line}`)
-const code = options.ref ? join(work, 'source') : repo
+const isUnpacked = Boolean(options.ref || options.opens.length)
+const from = options.ref ? options.ref.slice(0, 7) : 'this checkout'
+const code = isUnpacked ? join(work, 'source') : repo
 const writeState = state => writeFileSync(statePath(run), JSON.stringify(state, null, 2) + '\n', { mode: 0o600 })
 
 async function withBuildLock(fn) {
@@ -56,7 +58,7 @@ async function buildSite() {
   const dist = join(work, 'dist')
   await withBuildLock(async () => {
     if (options.build) {
-      say(options.ref ? `building the site and the app from ${options.ref.slice(0, 7)}` : 'building the site and the app from this checkout')
+      say(`building the site and the app from ${from}`)
       const built = spawnSync(process.execPath, ['scripts/build.mjs'], { cwd: join(code, 'site'), encoding: 'utf8' })
       if (built.status !== 0) throw new Error(`site build failed: ${buildFailure(`${built.stdout}\n${built.stderr}`)}`)
     }
@@ -140,15 +142,18 @@ async function main() {
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => stopAll(signal))
   adoptSlot()
 
-  if (options.ref) {
-    say(`unpacking ${options.ref.slice(0, 7)} into the scratch folder`)
-    const packages = prepareSource({ repo, commit: options.ref, into: code, say })
+  if (isUnpacked) {
+    say(`unpacking ${from} into the scratch folder`)
+    const packages = prepareSource({ repo, commit: options.ref ?? treeOfCheckout(repo), into: code, say })
     say(`packages: ${Object.entries(packages).map(([k, v]) => `${k} ${v}`).join(', ')}`)
   }
+  if (options.opens.length) openInList(code, options.opens)
   const dist = await buildSite()
-  const source = options.ref ? { root: code, worker: (await import(pathToFileURL(join(code, 'site/worker/index.js')).href)).default } : {}
+  const partOf = file => import(pathToFileURL(join(code, file)).href)
+  const source = isUnpacked ? { root: code, worker: (await partOf('site/worker/index.js')).default, ...(existsSync(join(code, 'site/products.js')) && { products: (await partOf('site/products.js')).PRODUCTS }) } : {}
   const listed = { builder: newAccountIds(), bot: newAccountIds() }
   const { pg, telegram, site, server } = await startLegan({ ...source, builders: listed.builder.join(','), bots: listed.bot.join(','), work, stops, assets: assetsFrom(dist), sitePort: options.port, twoAddresses: options.twoAddresses, switches: options.switches, say })
+  for (const key of options.opens) site.open(key, false)
   const mail = mailbox(server.mailLog)
   const bench = makeBench(join(work, 'bench'))
   const computer = bench.computers.build
@@ -209,8 +214,11 @@ async function main() {
       if (!(await write('insert into identity_accounts (id, email, created_at) values ($1, $2, now()) on conflict do nothing', [account, email]))) return { error: `${email} has an account already; only a new one can be put on the list` }
       return { account }
     },
-    'POST /move': async ({ to, next }) => {
+    'POST /move': async ({ to, next, opens, closes }) => {
       if (!site.move) return { error: 'this stack has one address; start it with node ci/verify.mjs stack up --two-addresses' }
+      const key = opens ?? closes
+      if (key && !options.opens.includes(key)) return { error: `the app of this stack was not built with ${key} open; start it with node ci/verify.mjs stack up --two-addresses --opens ${key}` }
+      if (key) return { product: site.open(key, key === opens) }
       return next ? { next: site.moveNext(next) } : { move: site.move(to) }
     },
     'POST /runner': async ({ code, name }) => {
@@ -398,7 +406,7 @@ async function main() {
   stops.push(() => new Promise(resolve => control.close(resolve)))
 
   writeState({
-    run, repo, commit: options.ref ? options.ref.slice(0, 7) : head(), ...(options.ref ? { ref: options.ref, source: code } : {}), pid: process.pid, ready: true, startedAt: new Date().toISOString(),
+    run, repo, commit: options.ref ? options.ref.slice(0, 7) : head(), ...(options.ref ? { ref: options.ref } : {}), ...(isUnpacked ? { source: code } : {}), pid: process.pid, ready: true, startedAt: new Date().toISOString(),
     site: site.origin, ...(site.apps ? { apps: site.apps } : {}), server: server.url, database: pg.url, control: `http://127.0.0.1:${control.address().port}`,
     agent: options.claude ? 'claude' : 'stand-in', ...(options.claude ? { model: options.model ?? 'haiku' } : {}), evidence: evidenceDir(run), scratch: work,
   })

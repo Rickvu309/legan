@@ -27,12 +27,13 @@ test('the lane gives each journey that moves its own stack, stops every stack ev
   const downs = []
   const ups = []
   const ran = {}
+  const opens = 'move-opens-router-bot'
   const moves = LANE.filter(name => name.startsWith('move-')).map(name => [name])
   assert.ok(moves.length)
   const code = await runLane({
     io,
-    up: async ({ build, twoAddresses }) => {
-      ups.push([build, twoAddresses])
+    up: async ({ build, twoAddresses, opens: open }) => {
+      ups.push([build, twoAddresses, open])
       return { run: `v-fake0${ups.length}`, evidence: `/e/v-fake0${ups.length}` }
     },
     down: async run => downs.push(run),
@@ -44,7 +45,7 @@ test('the lane gives each journey that moves its own stack, stops every stack ev
     },
   })
   assert.equal(code, 1)
-  assert.deepEqual(ups, [[true, false], ...moves.map(() => [false, true])])
+  assert.deepEqual(ups, [[true, false, []], ...moves.map(([name]) => (name === opens ? [true, true, ['router', 'bot']] : [false, true, []]))])
   assert.deepEqual(downs, Object.keys(ran))
   assert.deepEqual(Object.values(ran).slice(1), moves)
   assert.match(lines.join('\n'), new RegExp(`the main region is blank\\n\\s*FAIL pages-draw in \\d+ s[\\s\\S]*1 of ${LANE.length} journeys failed: pages-draw`))
@@ -58,7 +59,7 @@ test('a stack that does not come up is a setup problem, and an unknown journey i
 const SECONDS = {
   'acceptance': 148, 'factory-deliver': 140, 'factory-plan': 80, 'display-options': 69, 'documents': 56, 'pages-draw': 51,
   'factory-build': 63, 'hidden-pages': 41, 'move-keeps-work': 39, 'inbox': 38, 'factory-around': 37, 'move-open-tab': 32,
-  'move-two-accounts': 27, 'move-split': 77, 'move-ready-addresses': 25, 'move-factory-text': 30, 'move-logout-asks': 43, 'unsent-files': 40, 'project-update': 25, 'move-and-back': 25, 'live-thread': 27, 'move-mail-and-links': 22,
+  'move-two-accounts': 27, 'move-split': 77, 'move-ready-addresses': 25, 'move-opens-router-bot': 60, 'move-factory-text': 30, 'move-logout-asks': 43, 'unsent-files': 40, 'project-update': 25, 'move-and-back': 25, 'live-thread': 27, 'move-mail-and-links': 22,
   'fresh-workspace': 20, 'move-one-sign-in': 47, 'move-another-person': 16, 'acceptance-channels': 20, 'composer-files': 18, 'due-date': 14, 'view-filters': 11, 'sign-in': 6, 'move-office-opens': 44, 'move-office-old-tab': 17, 'move-office-and-back': 25, 'move-office-text-left': 27, 'move-office-old-text': 30, 'move-office-older-tab': 21,
   'bot-conversation': 16, 'bot-panel': 9,
 }
