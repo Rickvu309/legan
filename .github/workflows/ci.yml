@@ -60,7 +60,12 @@ jobs:
         part: ${{ fromJSON(needs.changes.outputs.lanes).static }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: ./.github/actions/setup-app
+      - if: matrix.part == 'dev-tests' || matrix.part == 'move-tests'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - if: matrix.part != 'dev-tests' && matrix.part != 'move-tests'
+        uses: ./.github/actions/setup-app
       - run: exec node ci/run.mjs static --only "$PART"
         env:
           PART: ${{ matrix.part }}

@@ -283,8 +283,9 @@ if (order.includes('static') && only !== 'checks') {
 const hasSite = existsSync(join(root, 'site/package.json'))
 const hasDocs = existsSync(join(root, 'docs-site/package.json'))
 const hasDocker = spawnSync('docker', ['version'], { stdio: 'ignore' }).status === 0
+const nodeOnly = mode === 'static' && (only === 'dev-tests' || only === 'move-tests')
 ensureInstalled([
-  order.some(name => !OWN_PACKAGE[name] || name === 'site' || name === 'docs') && 'app',
+  !nodeOnly && order.some(name => !OWN_PACKAGE[name] || name === 'site' || name === 'docs') && 'app',
   (order.includes('server') || order.includes('server:static') || order.includes('site') || order.includes('journeys') || order.includes('factory')) && 'server',
   order.includes('runner') && existsSync(join(root, 'runner/bun.lock')) && 'runner',
   order.includes('site') && existsSync(join(root, 'site/bun.lock')) && 'site',
