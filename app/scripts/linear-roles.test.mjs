@@ -32,6 +32,12 @@ test('the Factory look is held to its own values, and no threshold is looser', a
   for (const [name, value] of Object.entries(rest)) assert.deepEqual(value, spec.thresholds[name], name)
 })
 
+test('the Router look is held to the same values as Office, only without the icon strip', async () => {
+  const looks = resolveLooks(spec, await readFactorySpec(), table)
+  assert.deepEqual(looks.router, { ...looks[''], source: 'Router', thresholds: { ...spec.thresholds, railWidth: null } })
+  assert.notEqual(spec.thresholds.railWidth, null)
+})
+
 test('the table refuses a role that is not in the spec', () => {
   const entry = { ...table.roles[0], role: 'typography.unmeasured' }
   assert.throws(() => resolveRoles(spec, { ...table, roles: [entry] }), /typography\.unmeasured is not under measured/)

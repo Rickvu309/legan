@@ -75,6 +75,7 @@ export const SYNCED: SyncedKinds = {
   agentAccounts: 'records',
   hubs: 'records',
   aiSources: 'records',
+  hubUses: 'records',
   factoryPhases: 'records',
   factoryComments: 'records',
   factorySuggestions: 'records',
@@ -113,10 +114,12 @@ export const STRICT: Partial<Record<string, readonly string[]>> = {
 export const JOINED: Partial<Record<string, readonly string[]>> = {
   activity: ['replies', 'reactions'],
   issues: ['reactions', 'labels', 'files', 'links'],
-  projects: ['comments', 'activity', 'milestones', 'files', 'resources', 'labels'],
+  projects: ['comments', 'activity', 'milestones', 'files', 'resources', 'labels', 'members'],
   initiatives: ['comments', 'activity', 'projects'],
   documents: ['access', 'visibility'],
   documentTemplates: ['fields'],
+  teams: ['members'],
+  people: ['teams'],
   favorites: ['value'],
 }
 

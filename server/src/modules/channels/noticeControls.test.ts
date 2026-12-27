@@ -672,7 +672,7 @@ for (const [what, about, gone] of [
   assert.match(texts(s)[0] ?? '', /^Legan: Work on one of your issues needs you\. Open Legan to see it\./)
   assert.match(texts(s)[1] ?? '', /^Legan: Work on one of your issues is finished\. Open Legan to see it\./)
   await write('/now')
-  assert.equal(texts(s).at(-1), 'Done lately\n• Before: Check the result\n\n2 more in Legan')
+  assert.equal(texts(s).at(-1), 'To check\n• Before: Check the result\n\n2 more in Legan')
   await patch({ kinds: { finished: 'morning' } })
   await works('ses-late', 'finish')
   await at('2026-12-17T08:00:00Z')
@@ -681,7 +681,7 @@ for (const [what, about, gone] of [
 })
 
 for (const [what, about, change] of [
-  ['an issue that is gone', { issueId: 'SEC-1' }, { collection: 'issues', id: 'SEC-1', op: 'delete' }],
+  ['a private issue', { issueId: 'SEC-1' }, null],
   ['a document of a private issue', { documentId: 'doc-pay' }, null],
   ['a document of an issue that is gone', { documentId: 'doc-pay' }, { collection: 'issues', id: 'SEC-1', op: 'delete' }],
   ['a source of a private issue', { sources: ['doc-pay'] }, null],
@@ -707,12 +707,12 @@ for (const [what, about, change] of [
   }
   await drain()
   await write('/now')
-  assert.equal(texts(s).at(-1), 'Done lately\n• Before: Check the result\n\n2 more in Legan')
+  assert.equal(texts(s).at(-1), 'To check\n• Before: Check the result\n\n2 more in Legan')
   await write('What now?')
   s.platform.clock.advance(1000)
   await s.conversation.look()
   const turn = await claimed()
-  assert.match(turn.prompt, /Done lately\n- a chat, no id, “Before”: finished\n2 more in Legan/)
+  assert.match(turn.prompt, /To check\n- a chat, no id, “Before”: finished, ready to check\n2 more in Legan/)
   for (const text of [turn.prompt, ...texts(s)]) isSilent(text)
 })
 
@@ -752,7 +752,7 @@ test('a private issue gets its notice in fixed words, and /now only counts it be
   assert.match(texts(s)[0] ?? '', /^Legan: Work on one of your issues needs you\. Open Legan to see it\./)
   assert.match(texts(s)[1] ?? '', /ABC-12 Client memo/)
   await write('/now')
-  assert.equal(texts(s).at(-1), 'Needs you\n• ABC-12 Client memo: Answer Legan\n\nDone lately\n• Before: Check the result\n\n1 more in Legan')
+  assert.equal(texts(s).at(-1), 'Needs you\n• ABC-12 Client memo: Answer Legan\n\nTo check\n• Before: Check the result\n\n1 more in Legan')
   for (const text of [...texts(s), ...(await history(s, work.headers)).map(one => JSON.stringify([one.text, one.content, one.itemId]))]) isSilent(text)
 })
 
@@ -782,14 +782,13 @@ test('with reading off, an issue whose notice the person answered is named with 
   assert.doesNotMatch(prompt, /ABC-20|Fire the accountant/)
 })
 
-test('work on an issue that is gone is told in fixed words, also in the morning message', async t => {
+test('work on an issue that is made private is told in fixed words, also in the morning message', async t => {
   const work = await atWork(t)
-  const { s, accountId, at, begins, claimed, computer, drain, notices, patch } = work
-  const goes = (id: string) => s.records.mutate(accountId, 'browser', [{ mutationId: `gone-${id}`, collection: 'issues', id, op: 'delete' }])
+  const { s, at, begins, claimed, computer, drain, notices, patch } = work
   await puts(work, 'SEC-1', { title: 'Salary of HR' })
   await begins({ sessionId: 'ses-1', issueId: 'SEC-1' })
   const spec = await claimed()
-  await goes('SEC-1')
+  await puts(work, 'SEC-1', { title: 'Salary of HR', importedPrivate: true })
   await computer.fail(spec, 'The disk is full.')
   await drain()
   assert.deepEqual((await notices()).map(one => [one.text, one.itemId]), [['Work on one of your issues did not finish. Open Legan to see it.', null]])
@@ -797,9 +796,46 @@ test('work on an issue that is gone is told in fixed words, also in the morning 
   await begins({ sessionId: 'ses-2' })
   await computer.fail(await claimed(), 'The disk is full.')
   await drain()
-  await goes('ABC-12')
+  await puts(work, 'ABC-12', { title: 'Client memo', importedPrivate: true })
   await at('2026-12-17T08:00:00Z')
   assert.match(texts(s).at(-1) ?? '', /^Legan: your morning message\.\n\n1 more in Legan\n\n/)
+})
+
+test('work that ends or asks after its issue was deleted is told nowhere: no notice, no count under /now or in a turn, no morning message', async t => {
+  const work = await atWork(t, { thread: 'on' })
+  const { s, accountId, at, begins, claimed, computer, drain, notices, patch, write } = work
+  const deletes = async (id: string) => assert.equal((await s.records.mutate(accountId, 'browser', [{ mutationId: `gone-${id}`, collection: 'issues', id, op: 'delete' }]))[0]?.status, 'applied')
+  for (const [id, ends] of [['SEC-1', 'fail'], ['SEC-2', 'ask'], ['SEC-3', 'finish']] as const) {
+    await puts(work, id, { title: 'Salary of HR' })
+    await begins({ sessionId: `ses-${id}`, issueId: id })
+    const spec = await claimed()
+    await deletes(id)
+    await computer[ends](spec, 'Which HR salary?')
+  }
+  await drain()
+  assert.deepEqual([await notices(), texts(s)], [[], []])
+  await write('/now')
+  const now = texts(s).at(-1) ?? ''
+  assert.match(now, /\S/)
+  assert.doesNotMatch(now, /more in Legan/)
+  await write('What now?')
+  s.platform.clock.advance(1000)
+  await s.conversation.look()
+  const turn = await claimed()
+  assert.doesNotMatch(turn.prompt, /more in Legan/)
+  for (const text of [now, turn.prompt]) isSilent(text)
+  await computer.finish(turn, 'All right.')
+  await drain()
+
+  await patch({ kinds: { failed: 'morning' } })
+  await puts(work, 'SEC-4', { title: 'Salary of HR' })
+  await begins({ sessionId: 'ses-4', issueId: 'SEC-4' })
+  await computer.fail(await claimed(), 'The disk is full.')
+  await drain()
+  await deletes('SEC-4')
+  const sent = texts(s).length
+  await at('2026-12-17T08:00:00Z')
+  assert.equal(texts(s).length, sent)
 })
 
 test('a private due date is told without its title when notices stay in the app, and is counted after a long pause', async t => {

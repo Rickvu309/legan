@@ -74,7 +74,7 @@ export type SendResult = 'sent' | 'skipped' | 'refused' | 'unknown' | 'deleted' 
 export type SendKit = {
   intent<P>(said: string, part: string, thread: Thread<unknown>, payload: P): Promise<{ status: 'new' | 'sending' | 'sent' | 'deleted'; payload: P }>
   again<P extends { closed?: true }>(accountId: AccountId, key: string, now: P): Promise<{ status: 'sending' | 'sent' | 'deleted' | 'unknown'; payload: P }>
-  refused(key: string): Promise<void>
+  refused(key: string): Promise<boolean>
   wasClosed(key: string): Promise<boolean>
   onlyArrived(accountId: AccountId, key: string): Promise<void>
   sent(key: string): Promise<void>
@@ -115,7 +115,7 @@ export type Adapter<P, A> = {
   address(columns: ThreadColumns): A
   send(key: string, thread: Thread<A>, outgoing: Outgoing): Promise<SendResult>
   about(payload: P): string | null
-  tell(to: { accountId: AccountId; payload: P; key: string }, text: string): Promise<string | null>
+  tell(to: { accountId: AccountId; payload: P; key: string }, text: string): Promise<void>
   told(payload: P, text: string): Heard
   followsItem(columns: ThreadColumns): boolean
   confirmsEveryMessage: boolean

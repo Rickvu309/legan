@@ -17,7 +17,7 @@ export function macStart(booted, pid) {
   return `${day} ${month} ${date} ${time} ${year}`
 }
 
-export const withMacStarts = (booted, list) => list.replace(/^(\s*(\d+)\s+\d+\s+\d+\s+\S+\s+)\S+\s+\S+\s+\S+\s+\S+\s+\S+(.*\n?)/gm, (_, before, pid, after) => {
+export const withMacStarts = (booted, list) => list.replace(/^(\s*(\d+)\s+\d+\s+\d+\s+\d+\s+\S+\s+)\S+\s+\S+\s+\S+\s+\S+\s+\S+(.*\n?)/gm, (_, before, pid, after) => {
   const start = macStart(booted, pid)
   return start && `${before}${start}${after}`
 })

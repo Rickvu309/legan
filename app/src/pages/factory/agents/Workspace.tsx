@@ -4,7 +4,7 @@ import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { useBuild } from '../attempts/useBuild.tsx'
 import { CheckList } from '../attempts/Evidence.tsx'
-import { filesOf, untested } from '../attempts/checks.ts'
+import { filesOf, linesOf, untested } from '../attempts/checks.ts'
 import type { HomeFacts } from '../home/home.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { StageMark, stageOf } from '../kit/marks.tsx'
@@ -56,7 +56,7 @@ export function Workspace({ facts, following, tab, onTab }: WorkspaceProps) {
 function Head({ built: { order, attempt } }: { built: Built }) {
   return (
     <header className="fac-work-head">
-      <h2 tabIndex={-1}>{order.title}</h2>
+      <h2 tabIndex={-1} dir="auto">{order.title}</h2>
       <p><StageMark stage={order.stage} latestAttempt={attempt.state} /><span>{stageOf(order.stage).words}</span><a href={hrefTo(`${recordPath('workOrder', order.key)}?attempt=${attempt.n}`)}>{order.key}, attempt {attempt.n}</a></p>
     </header>
   )
@@ -106,7 +106,7 @@ function Files({ built }: { built: Built }) {
               <li key={path}>
                 <a href={to}>
                   <Icon name="file" /><span className="fac-work-path">{path}</span>
-                  <span className="fac-at-diff">{change === 'deleted' ? 'Deleted' : added === null ? 'Not text' : <><span className="sr-only">{added} lines added, {removed ?? 0} removed</span><span aria-hidden="true">{signed('+', added)} {signed('−', removed ?? 0)}</span></>}</span>
+                  <span className="fac-at-diff">{change === 'deleted' ? 'Deleted' : added === null ? 'Not text' : <><span className="sr-only">{linesOf(added, removed ?? 0)}</span><span aria-hidden="true">{signed('+', added)} {signed('−', removed ?? 0)}</span></>}</span>
                 </a>
               </li>
             ))}
@@ -130,7 +130,7 @@ function Others({ built, onPick }: { built: readonly Built[]; onPick: (order: st
           return (
             <li key={order.id}>
               <Button kind="ghost" onClick={() => onPick(order.id)}>
-                <StageMark stage={order.stage} latestAttempt={attempt.state} /><span className="fac-work-name">{order.title}</span>
+                <StageMark stage={order.stage} latestAttempt={attempt.state} /><span className="fac-work-name" dir="auto">{order.title}</span>
                 <span className="fac-work-state fac-work-stage">{short}</span><span className="type-id">{order.key}</span>
               </Button>
             </li>
@@ -151,7 +151,7 @@ function Pulls({ pulls }: { pulls: readonly Pull[] }) {
         {shown.map(({ order, pull }) => (
           <li key={order.id}>
             <a href={pull.url} target="_blank" rel="noreferrer">
-              <Icon name="openOut" /><span className="fac-work-name">{order.title}</span><span className="type-id">#{pull.number}</span><span className="fac-work-state" data-state={pull.state}>{PULL_WORDS[pull.state]}</span>
+              <Icon name="openOut" /><span className="fac-work-name" dir="auto">{order.title}</span><span className="type-id">#{pull.number}</span><span className="fac-work-state" data-state={pull.state}>{PULL_WORDS[pull.state]}</span>
             </a>
           </li>
         ))}
@@ -170,7 +170,7 @@ function Requirements({ facts: { requirements } }: { facts: HomeFacts }) {
         {shown.map(one => (
           <li key={one.id}>
             <a href={hrefTo(recordPath('requirement', one.key))}>
-              <Icon name="docRow" /><span className="fac-work-name">{one.title || one.key}</span><span className="fac-work-state">{specState(one).words}</span>
+              <Icon name="docRow" /><span className="fac-work-name" dir="auto">{one.title || one.key}</span><span className="fac-work-state">{specState(one).words}</span>
             </a>
           </li>
         ))}

@@ -134,6 +134,7 @@ const draft = (id: string, text: string) => ({ [KEY]: JSON.stringify({ composerD
 const own = (slice: string, id: string, saved: object) => ({ [`legan.drafts.one.acct_1.${slice}.${id}`]: JSON.stringify(saved) })
 const change = (more: object = {}) => ({ id: 'c-1', turn: 1, at: 1, op: 'patch', collection: 'issues', record: 'ENG-1', data: { status: 'done' }, from: { status: 'todo' }, ...more })
 const changed = (more: object = {}, format = 1) => ({ 'legan.drafts.changes.acct_1.7': JSON.stringify({ format, changes: [change(more)] }) })
+const edit = (from: object, to: object, kind = 'comment') => ({ op: 'put', collection: 'activity', data: { value: [{ id: 'm-1', kind }] }, from: {}, ask: 'refused', changed: [{ id: 'm-1', from: { id: 'm-1', ...from }, to: { id: 'm-1', ...to } }] })
 const issue = { title: 'Cups', description: '', links: [], subs: [] }
 const kept = { baseRev: 1, content: { body: ['Ask'] } }
 const older = JSON.stringify({ composerDrafts: { work: 'Ask' } })
@@ -160,6 +161,9 @@ const NAMED: Record<string, [stored: Record<string, string>, named: string[]]> =
   'a change with words': [changed({ data: { title: 'New cups' } }), ['issues ENG-1']],
   'a change without words': [changed(), ['issues ENG-1']],
   'a change to a record without a name': [changed({ collection: 'comments', record: 'm-1' }), ['comments m-1']],
+  'an edited comment': [changed(edit({ text: 'Asked' }, { text: 'Ask' })), ['comments ENG-1']],
+  'a reply to a comment': [changed(edit({ replies: [] }, { replies: [{ id: 'r-1', kind: 'reply', who: 'me', text: 'Ask' }] })), ['comments ENG-1']],
+  'a reaction': [changed(edit({ reactions: { '👍': [] } }, { reactions: { '👍': ['me'] } }, 'reaction')), ['reactions ENG-1']],
   'a change that others follow': [changed({ follow: [change({ id: 'c-2' })] }), ['issues ENG-1']],
 }
 

@@ -36,6 +36,26 @@ test('a step starts work once, when the answer ends, from the person’s own wor
   assert.match((await c.entries()).find(entry => entry.text?.startsWith('Write a memo'))?.itemId ?? '', /^ISS-1$/)
 })
 
+test('a task that a message names has that name in its issue, its receipt, /now and its result', async t => {
+  const c = await talking(t)
+  const asked = 'Start a new task called Plan the summer party. Ask An for the list.'
+  await c.write(asked)
+  const turn = await c.turn()
+  assert.match(await turn.use('start_work', { messages: turn.ids }), /^Noted\./)
+  await turn.done()
+  assert.match((await c.settle())[1] ?? '', /new task, ISS-1 \(Plan the summer party\)/)
+  assert.deepEqual(await c.items(), [{ id: 'ISS-1', title: 'Plan the summer party', description: asked, outside: false }])
+  const [run] = await c.work()
+  assert.ok(run)
+  await c.write('/now')
+  assert.match((await c.settle()).join('\n'), /ISS-1 Plan the summer party/)
+  await c.computer.fail(run, 'No room.')
+  assert.match((await c.settle()).join('\n'), /ISS-1 \(Plan the summer party\)/)
+  await c.write('/new Tạo việc mới tên là “Mua vé máy bay”')
+  assert.match((await c.settle()).join('\n'), /ISS-2 \(Mua vé máy bay\)/)
+  assert.deepEqual((await c.items()).map(item => [item.title, item.description])[1], ['Mua vé máy bay', 'Tạo việc mới tên là “Mua vé máy bay”'])
+})
+
 test('Legan knows its own receipt while its issue can be read', async t => {
   const c = await talking(t)
   await c.write('/new Write a memo on VAT')
@@ -436,6 +456,31 @@ async function replied(c: Awaited<ReturnType<typeof talking>>, text: string) {
   await c.settle()
   return c.work()
 }
+
+const TALK = '11111111-1111-4111-8111-111111111111'
+
+async function agreedAndDone(c: Awaited<ReturnType<typeof talking>>) {
+  await propose(c)
+  const { turn, told } = await agree(c)
+  assert.match(told, /goes with it/)
+  await turn.done('All right.')
+  await c.settle()
+  const [run] = await c.work()
+  assert.ok(run)
+  assert.equal((await c.computer.events(run, [{ seq: 1, type: 'started', sessionId: TALK }, { seq: 2, type: 'text', text: 'I begin.' }, { seq: 3, type: 'done', text: 'It is written.', files: [] }])).status, 200)
+  await c.settle()
+  return run
+}
+
+test('after finished work the next request goes on in its conversation', async t => {
+  const c = await talking(t)
+  const first = await agreedAndDone(c)
+  const [run] = await replied(c, 'Make it shorter')
+  assert.ok(run)
+  assert.deepEqual([run.resumeSessionId, run.folder], [TALK, first.folder])
+  assert.match(run.prompt, /Make it shorter/)
+  assert.doesNotMatch(run.prompt, /The history/)
+})
 
 const ASKS_FOR_ALL = /^Legan has a question about ISS-1[^\n]*:\n\nI’m not sure what we agreed for this\. Please write the whole request in one sentence\.\n\nReply to this message with your answer/
 

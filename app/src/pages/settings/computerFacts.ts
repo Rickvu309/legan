@@ -3,7 +3,6 @@ import type { actions } from '../../shell/actions.ts'
 import type { AgentAccount, Computer, MachineRepository } from '../../../../shared/index.ts'
 import type { Account } from '../../lib/accounts/accounts.ts'
 import { AGENTS, AGENT_IDS, isWindows } from '../../lib/agent/computer.ts'
-import { agentIssue } from '../../lib/agent/fixes.ts'
 
 type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
 
@@ -33,22 +32,21 @@ export function computerMark(computer: Computer, list: readonly Account[]): Mark
   if (computer.status !== 'online') return { tone: 'neutral', label: 'Offline' }
   if (computer.pausedAt) return { tone: 'neutral', label: 'Paused' }
   if (!readyIds(computer).length && !list.some(({ own }) => own?.readyOn.includes(computer.id))) {
-    const holdsReady = AGENT_IDS.every(id => NO_FAULT.has(problemOf(computer, id)!)) && list.some(({ own }) => own?.heldBy === computer.id && own.readyOn.length)
+    const holdsReady = AGENT_IDS.every(id => NO_FAULT.has(problemOf(computer, id)!)) && list.some(({ own, hub, stops }) => own?.heldBy === computer.id && (own.readyOn.length || (hub?.guest && !stops)))
     return holdsReady ? { tone: 'neutral', label: 'Online' } : { tone: 'pending', label: 'Not ready' }
   }
   return { tone: isWindows(computer) ? 'neutral' : 'review', label: 'Online' }
 }
 
-type FixStep = { title: string; text: string; command?: string }
+const NOT_TAKEN = {
+  went_back: { title: 'Back on an earlier version', says: (left: string, now: string) => `Runner ${left} didn’t stay running here, so this computer went back to ${now}.` },
+  not_started: { title: 'The new version didn’t start', says: (left: string, now: string) => `Runner ${left} didn’t start when this computer tried it, so it stays on ${now}.` },
+}
 
-export function sandboxSteps(os: string | null | undefined): FixStep[] {
-  const [install, allow] = agentIssue({ agents: { claude: { version: null, state: 'sandbox' } } }, 'claude')!.steps
-  const title = 'Install bubblewrap and socat'
-  const text = 'The safety sandbox is made with these two small tools.'
-  const ubuntu = /^ubuntu\b/i.test(os ?? '')
-  if (!ubuntu && !/^debian\b/i.test(os ?? '')) return [{ title, text: `${text} Install them on that computer with your system’s package manager.` }]
-  const packages = { title, text: `${text} Run this on that computer.`, command: `${install!.command} socat` }
-  return ubuntu ? [packages, allow!] : [packages]
+export function notTakenWords({ notTaken, runnerVersion }: Partial<Pick<Computer, 'notTaken' | 'runnerVersion'>>): { title: string; says: string } | null {
+  if (!notTaken || !runnerVersion) return null
+  const { title, says } = NOT_TAKEN[notTaken.why]
+  return { title, says: says(notTaken.version, runnerVersion) }
 }
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`

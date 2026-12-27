@@ -8,6 +8,7 @@ import { useProjects, HEALTH, MenuButton, healthId, healthRank, pctOf, projectCo
 import { dv } from './kit/dates.ts'
 import { slug, sortBy } from './kit/lists.ts'
 import { keptView } from './kit/listView.ts'
+import { personNamesById } from './personNames.ts'
 import { stamped } from '../../lib/when.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
 
@@ -97,15 +98,16 @@ export function Initiatives({ query }: InitiativesProps) {
     return { ...i, ps, pct: pctOf(c) }
   }), [initiatives, projects])
 
+  const ownerNames = useMemo(() => ordering === 'owner' ? personNamesById(people) : null, [ordering, people])
   const list = useMemo(() => {
     let r = rows.filter(i => tab === 'all' || i.status === tab)
     if (fHealth.length) r = r.filter(i => fHealth.includes(i.health))
     if (fOwner.length) r = r.filter(i => fOwner.includes(i.owner))
     return sortBy(r, sort, {
-      name: i => i.name.toLowerCase(), health: i => healthRank(i.health), owner: i => people.find(p => p.id === i.owner)?.name || '',
+      name: i => i.name.toLowerCase(), health: i => healthRank(i.health), owner: i => ownerNames?.get(i.owner) || '',
       projects: i => i.ps.length, target: i => dv(i.target) || 9999, progress: i => i.pct,
     })
-  }, [rows, tab, fHealth, fOwner, sort, people])
+  }, [rows, tab, fHealth, fOwner, sort, ownerNames])
 
   const toggleIn = (arr: string[], set: (next: string[]) => void, v: string): void => set(arr.includes(v) ? arr.filter(x => x !== v) : [...arr, v])
   const filtered = fOwner.length > 0 || fHealth.length > 0

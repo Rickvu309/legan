@@ -96,12 +96,12 @@ async function world(t, { answer, ...options } = {}) {
     rmSync(dir, { recursive: true, force: true })
   })
   const press = (caller = laptop, hub = desk) => backend.hub.press(caller.machine, hub.machine)
-  const state = (row, wanted, reason) => eventually(() => row.state === wanted && (!reason || row.refusal?.reason === reason), `the join to be ${wanted}, it is ${row.state} ${JSON.stringify(row.refusal)}`, 5000)
+  const state = (row, wanted, reason) => eventually(() => row.state === wanted && (!reason || row.refusal?.reason === reason), `the join to be ${wanted}, it is ${row.state} ${JSON.stringify(row.refusal)}`)
   const steps = step => backend.hub.asked.filter(one => one.step === step)
   const both = async () => {
     laptop.start()
     desk.start()
-    await eventually(() => desk.machine.hub?.state, 'the hub to be reported', 5000)
+    await eventually(() => desk.machine.hub?.state, 'the hub to be reported')
   }
   const joined = async () => {
     await both()
@@ -134,7 +134,7 @@ test('one press, and Laptop can use the hub; stopping ends its key and an open a
   const res = await begin(w, use.key)
   assert.equal(res.statusCode, 200)
   w.backend.hub.stop(row)
-  await eventually(() => !w.laptop.use() && !w.desk.store.joined().length, 'both ends to forget', 5000)
+  await eventually(() => !w.laptop.use() && !w.desk.store.joined().length, 'both ends to forget')
   assert.equal((await calling(w, use.key)).status, 401)
   held[0].end('data: 2\n\n')
   assert.match(String(await bytesOf(res)), /data: 2/)
@@ -143,7 +143,7 @@ test('one press, and Laptop can use the hub; stopping ends its key and an open a
 test('a computer may be the hub and use it', LINUX, async t => {
   const w = await world(t)
   w.desk.start()
-  await eventually(() => w.desk.machine.hub?.state, 'the hub to be reported', 5000)
+  await eventually(() => w.desk.machine.hub?.state, 'the hub to be reported')
   const row = w.press(w.desk, w.desk)
   await w.state(row, 'joined')
   assert.equal(w.desk.use().device.id, 'nDESK')
@@ -162,11 +162,11 @@ for (const [what, reason, change] of CALLER_SEES) {
     Object.assign(w.net.devices[DESK_AT], change)
     w.laptop.start()
     w.desk.start()
-    await eventually(() => w.desk.machine.hub?.state, 'the hub to be reported', 5000)
+    await eventually(() => w.desk.machine.hub?.state, 'the hub to be reported')
     const row = w.press()
     await w.state(row, 'refused', reason)
     assert.equal(row.refusal.by, 'caller')
-    await eventually(() => !w.laptop.use(), 'Laptop to delete its key', 5000)
+    await eventually(() => !w.laptop.use(), 'Laptop to delete its key')
     assert.equal(w.steps('offer').length, 0)
   })
 
@@ -175,12 +175,12 @@ for (const [what, reason, change] of CALLER_SEES) {
     const seen = { ...w.net.as(DESK_AT), whois: async address => (address === LAPTOP_AT ? { ...w.net.devices[LAPTOP_AT], ...change } : w.net.devices[address]) }
     w.laptop.start()
     w.desk.start({ network: seen })
-    await eventually(() => w.desk.machine.hub?.state, 'the hub to be reported', 5000)
+    await eventually(() => w.desk.machine.hub?.state, 'the hub to be reported')
     const row = w.press()
     await w.state(row, 'refused', reason)
     assert.equal(row.refusal.by, 'hub')
-    await eventually(() => !w.desk.store.joined().length, 'the hub to forget', 5000)
-    await eventually(() => !w.laptop.use(), 'Laptop to delete its key', 5000)
+    await eventually(() => !w.desk.store.joined().length, 'the hub to forget')
+    await eventually(() => !w.laptop.use(), 'Laptop to delete its key')
   })
 }
 
@@ -189,7 +189,7 @@ test('a computer that breaks a rule itself joins nothing, on either end', LINUX,
   const sees = (own, address, change) => ({ ...w.net.as(own), whois: async at => ({ ...w.net.devices[at], ...(at === address && change) }) })
   w.desk.start()
   w.laptop.start({ network: sees(LAPTOP_AT, LAPTOP_AT, { tagged: true }) })
-  await eventually(() => w.desk.machine.hub?.state, 'the hub to be reported', 5000)
+  await eventually(() => w.desk.machine.hub?.state, 'the hub to be reported')
   const first = w.press()
   await w.state(first, 'refused', 'tagged')
   assert.equal(first.refusal.by, 'caller')
@@ -217,12 +217,12 @@ test('a server that names the wrong address of the hub gets nothing, before a jo
   const row = w.press()
   await w.state(row, 'joined')
   w.backend.hub.move(`${DESK_AT}:50000`)
-  await eventually(() => w.laptop.use()?.address === `${DESK_AT}:50000`, 'the new port to be saved', 5000)
+  await eventually(() => w.laptop.use()?.address === `${DESK_AT}:50000`, 'the new port to be saved')
   assert.equal(row.state, 'joined')
   w.backend.hub.move(`${ELSE_AT}:50000`)
   await w.state(row, 'refused', 'other_device')
-  await eventually(() => !w.laptop.use(), 'Laptop to delete its key', 5000)
-  await eventually(() => !w.desk.store.joined().length, 'the hub to forget', 5000)
+  await eventually(() => !w.laptop.use(), 'Laptop to delete its key')
+  await eventually(() => !w.desk.store.joined().length, 'the hub to forget')
 })
 
 test('an address that says more than an address and a port is refused, and never saved', LINUX, async t => {
@@ -231,7 +231,7 @@ test('an address that says more than an address and a port is refused, and never
   for (const lie of [`${DESK_AT}%@evil.example:80`, `${DESK_AT}%2eevil.example:80`, `[${DESK_AT}%x]:80`, `[${DESK_AT}]:80`, `${DESK_AT}:80@evil.example:80`, `${DESK_AT}:80/x`, ` ${DESK_AT}:80`]) {
     w.backend.hub.move(lie)
     await w.state(w.press(), 'refused', 'not_found')
-    await eventually(() => !w.laptop.use(), 'Laptop to delete its key', 5000)
+    await eventually(() => !w.laptop.use(), 'Laptop to delete its key')
   }
   assert.equal(w.steps('offer').length, 0)
   w.backend.hub.move(null)
@@ -239,7 +239,7 @@ test('an address that says more than an address and a port is refused, and never
   await w.state(row, 'joined')
   w.backend.hub.move(`${DESK_AT}%@evil.example:80`)
   await w.state(row, 'refused', 'not_found')
-  await eventually(() => !w.laptop.use(), 'Laptop to delete its key', 5000)
+  await eventually(() => !w.laptop.use(), 'Laptop to delete its key')
 })
 
 test('an address is read only when it is written plainly', () => {
@@ -258,14 +258,14 @@ test('a refusal that did not arrive never lets another device in on the next try
   assert.equal(w.backend.hub.faults.answer.length, 0)
   w.laptop.stopped = false
   w.laptop.start()
-  await eventually(() => !w.desk.store.joined().length && !w.laptop.use(), 'both ends to forget', 5000)
+  await eventually(() => !w.desk.store.joined().length && !w.laptop.use(), 'both ends to forget')
 
   const next = w.press()
   await w.state(next, 'joined')
   w.backend.hub.faults = { answer: ['before', 429, 503] }
   w.backend.hub.move(`${ELSE_AT}:80`)
   await w.state(next, 'refused', 'other_device')
-  await eventually(() => !w.laptop.use(), 'Laptop to delete its key', 5000)
+  await eventually(() => !w.laptop.use(), 'Laptop to delete its key')
 })
 
 test('an answer from something in between is not the server’s last word', LINUX, async t => {
@@ -286,16 +286,16 @@ test('a late second delivery of an old offer heals, and a hub that starts again 
   hubUse(w.laptop.home).clear()
   w.laptop.stopped = false
   w.laptop.start()
-  await eventually(() => w.laptop.use() && row.hash === hashOf(w.laptop.use().key) && row.state === 'joined', 'the new key to be let in', 5000)
+  await eventually(() => w.laptop.use() && row.hash === hashOf(w.laptop.use().key) && row.state === 'joined', 'the new key to be let in')
   w.backend.hub.offer(w.laptop.machine, old)
-  await eventually(() => row.state === 'joined' && row.hash === hashOf(w.laptop.use().key) && w.desk.store.joined()[0]?.hash === row.hash, 'the new key to be back', 5000)
+  await eventually(() => row.state === 'joined' && row.hash === hashOf(w.laptop.use().key) && w.desk.store.joined()[0]?.hash === row.hash, 'the new key to be back')
   assert.equal((await calling(w)).status, 200)
 
   await sleep(100)
   const answers = w.steps('answer').length
   w.desk.start()
   const polls = w.desk.polls
-  await eventually(() => w.desk.polls >= polls + 4, 'four more polls', 5000)
+  await eventually(() => w.desk.polls >= polls + 4, 'four more polls')
   assert.equal(w.steps('answer').length, answers)
 })
 
@@ -305,7 +305,7 @@ test('another device that offers a new key for a join is refused', LINUX, async 
   w.laptop.stop()
   Object.assign(row, { state: 'offered', hash: 'c'.repeat(64), address: ELSE_AT })
   await w.state(row, 'refused', 'other_device')
-  await eventually(() => !w.desk.store.joined().length, 'the hub to forget', 5000)
+  await eventually(() => !w.desk.store.joined().length, 'the hub to forget')
 })
 
 test('a lost request, a lost answer and a server that fails each heal, and nothing is made twice', LINUX, async t => {
@@ -343,7 +343,7 @@ test('a computer that ended after any write finishes the join when it starts aga
   hubUse(w.laptop.home).clear()
   assert.deepEqual(readdirSync(w.laptop.home.home).filter(name => name.startsWith('hub-use')).sort(), others)
   w.laptop.start()
-  await eventually(() => w.laptop.use() && row.state === 'joined' && row.hash === hashOf(w.laptop.use().key), 'a new key to be let in', 5000)
+  await eventually(() => w.laptop.use() && row.state === 'joined' && row.hash === hashOf(w.laptop.use().key), 'a new key to be let in')
   assert.equal((await calling(w)).status, 200)
 })
 
@@ -353,17 +353,17 @@ test('silence of the server changes nothing, and a stop made while the hub was o
   const key = w.laptop.use().key
   w.backend.hub.faults = { wanted: Array(6).fill(503) }
   w.desk.start()
-  await eventually(() => !w.backend.hub.faults.wanted.length, 'six failures', 5000)
+  await eventually(() => !w.backend.hub.faults.wanted.length, 'six failures')
   assert.equal(w.desk.store.joined().length, 1)
   assert.equal((await calling(w)).status, 200)
 
   w.desk.stop()
   w.backend.hub.stop(row)
-  await eventually(() => !w.laptop.use(), 'Laptop to forget', 5000)
+  await eventually(() => !w.laptop.use(), 'Laptop to forget')
   assert.equal(w.desk.store.joined().length, 1)
   w.desk.stopped = false
   w.desk.start()
-  await eventually(() => !w.desk.store.joined().length, 'the hub to forget', 5000)
+  await eventually(() => !w.desk.store.joined().length, 'the hub to forget')
   assert.equal((await calling(w, key)).status, 401)
 })
 
@@ -383,7 +383,7 @@ test('Tailscale may be silent for a while before a join is refused, and a join t
   assert.equal(first.state, 'joined')
   assert.equal(w.laptop.use().address, w.address)
   w.net.down.clear()
-  await eventually(() => w.laptop.use()?.address === `${DESK_AT}:50001`, 'the new address to be checked', 5000)
+  await eventually(() => w.laptop.use()?.address === `${DESK_AT}:50001`, 'the new address to be checked')
 
   w.net.down.add(LAPTOP_AT)
   await w.state(w.press(), 'refused', 'tailscale_off')
@@ -400,9 +400,9 @@ test('a computer that slept is not one whose Tailscale is silent', LINUX, async 
   w.net.down.add(LAPTOP_AT)
   w.desk.start()
   w.laptop.start({ silentMs: 1000, now: () => Date.now() + slept })
-  await eventually(() => w.desk.machine.hub?.state, 'the hub to be reported', 5000)
+  await eventually(() => w.desk.machine.hub?.state, 'the hub to be reported')
   const row = w.press()
-  await eventually(() => w.lines.some(line => line.includes('Tailscale doesn’t answer')), 'the first try', 5000)
+  await eventually(() => w.lines.some(line => line.includes('Tailscale doesn’t answer')), 'the first try')
   slept = 60 * 60_000
   await sleep(200)
   assert.equal(row.state, 'asked')
@@ -413,18 +413,18 @@ test('a computer that slept is not one whose Tailscale is silent', LINUX, async 
 test('an unchanged state sends no second request, and use within 15 minutes changes no fact', LINUX, async t => {
   const w = await world(t)
   const row = await w.joined()
-  await eventually(() => w.laptop.joins.facts().rev === w.backend.hub.wanted(w.laptop.machine).rev && w.desk.joins.facts().rev === w.backend.hub.wanted(w.desk.machine).rev, 'both ends to have the last state', 5000)
+  await eventually(() => w.laptop.joins.facts().rev === w.backend.hub.wanted(w.laptop.machine).rev && w.desk.joins.facts().rev === w.backend.hub.wanted(w.desk.machine).rev, 'both ends to have the last state')
   assert.equal((await calling(w)).status, 200)
-  await eventually(() => w.desk.joins.facts().state?.callers[0]?.lastUsedAt, 'the use to be reported', 5000)
+  await eventually(() => w.desk.joins.facts().state?.callers[0]?.lastUsedAt, 'the use to be reported')
   await sleep(100)
   const [asked, changes, polls] = [w.backend.hub.asked.length, w.desk.changes, w.desk.polls]
   assert.equal((await calling(w)).status, 200)
-  await eventually(() => w.desk.polls >= polls + 3, 'three more polls', 5000)
+  await eventually(() => w.desk.polls >= polls + 3, 'three more polls')
   assert.equal(w.backend.hub.asked.length, asked)
   assert.equal(w.desk.changes, changes)
   const { state } = w.desk.joins.facts()
   assert.equal(Date.parse(state.callers[0].lastUsedAt) % (15 * 60_000), 0)
-  assert.deepEqual(state, { address: w.address, version: '0.2.40', accounts: [{ id: 'a1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: row.id, lastUsedAt: state.callers[0].lastUsedAt, refused: null }] })
+  assert.deepEqual(state, { address: w.address, version: '0.2.40', accounts: [{ id: 'a1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: row.id, lastUsedAt: state.callers[0].lastUsedAt, refused: null }], guests: [] })
 })
 
 test('forgetting a joined computer on the hub ends its key at once, and Legan hears it when it can', LINUX, async t => {
@@ -445,7 +445,7 @@ test('forgetting a joined computer on the hub ends its key at once, and Legan he
   w.desk.stopped = false
   w.desk.start()
   await w.state(row, 'refused', 'removed_on_hub')
-  await eventually(() => !w.desk.store.joined().length && !w.laptop.use(), 'both files to be empty', 5000)
+  await eventually(() => !w.desk.store.joined().length && !w.laptop.use(), 'both files to be empty')
   const again = w.press()
   await w.state(again, 'joined')
   assert.equal((await calling(w)).status, 200)
@@ -466,7 +466,7 @@ test('a computer that was forgotten on the hub stays out when another one is for
   w.desk.stopped = false
   w.desk.start()
   await w.state(row, 'refused', 'removed_on_hub')
-  await eventually(() => !w.desk.store.joined().length, 'the hub to forget', 5000)
+  await eventually(() => !w.desk.store.joined().length, 'the hub to forget')
 })
 
 test('a name from Legan is saved without the characters that a terminal obeys', LINUX, async t => {
@@ -495,7 +495,7 @@ test('a computer that was removed from Legan drops its joins, and keeps its acco
   assert.equal(w.desk.joins.facts().state.callers.some(one => one.join === 'c1'), false)
   w.desk.machine.revoked = true
   w.desk.joins.heard('changed')
-  await eventually(() => w.desk.revoked, 'the hub to hear that it was removed', 5000)
+  await eventually(() => w.desk.revoked, 'the hub to hear that it was removed')
   assert.deepEqual([w.desk.store.joined(), w.desk.use()], [[], null])
   assert.deepEqual([w.desk.store.callers(), w.desk.store.accounts().length], [[byHand], 1])
 })
@@ -532,7 +532,7 @@ test('a Windows computer protects its key, also after it ended before that, and 
   await joins.start()
   assert.equal(guarded.length, 2)
   joins.heard('r')
-  await eventually(() => sent.length, 'the refusal', 5000)
+  await eventually(() => sent.length, 'the refusal')
   assert.deepEqual(sent, [{ join: 'c', refused: 'windows_hub' }])
   assert.equal(joins.facts().state, null)
 })
@@ -555,7 +555,7 @@ test('a process number that another program has now is not a hub that listens, n
   await starting.start()
   assert.equal(starting.facts().state, null)
   store.setLive({ pid: process.pid, started, address: `${DESK_AT}:1` })
-  await eventually(() => starting.facts().state?.address === `${DESK_AT}:1`, 'the hub to be reported once it listens', 5000)
+  await eventually(() => starting.facts().state?.address === `${DESK_AT}:1`, 'the hub to be reported once it listens')
 })
 
 test('the runner sends the field with every poll, asks once for what is new, and an old server hears nothing else', async t => {
@@ -572,7 +572,7 @@ test('the runner sends the field with every poll, asks once for what is new, and
   old.start()
   const [before] = old.backend.machines.values()
   await eventually(() => before.polls >= 4, 'four polls', 10_000)
-  assert.deepEqual(before.hub, { rev: null, state: null })
+  assert.deepEqual(before.hub, { rev: null, state: null, uses: null })
   assert.equal(old.backend.log.filter(({ route }) => route.includes('/hub')).length, 0)
 })
 

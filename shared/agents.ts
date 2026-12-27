@@ -6,7 +6,7 @@ export type AgentId = 'claude' | 'codex'
 
 export type RunState = 'queued' | 'running' | 'stopping' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'lost'
 
-export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready' | 'still_held' | 'all_paused' | 'chosen_paused' | 'sign_in' | 'source_gone' | 'hub_off' | 'computer_full'
+export type QueuedCause = 'no_computer' | 'all_offline' | 'agent_not_ready' | 'chosen_removed' | 'chosen_offline' | 'chosen_not_ready' | 'still_held' | 'all_paused' | 'chosen_paused' | 'sign_in' | 'source_gone' | 'hub_off' | 'hub_limit' | 'computer_full'
 
 export type FileTextStatus = 'ok' | 'none' | 'unsupported' | 'failed' | 'waiting' | 'unread'
 
@@ -145,9 +145,12 @@ export type SessionRun = {
   interrupted?: true
   saving?: true
   notKept?: true
+  noDocument?: true
   unchecked?: true
   continued?: true
   startedFrom?: string
+  startedAgain?: 'mail'
+  startedIn?: string
   read?: RunRead
   tokens?: unknown
 }
@@ -293,6 +296,7 @@ export type Computer = {
   github?: MachineGitHub | null
   runnerVersion: string | null
   updateAvailable: boolean
+  notTaken?: { version: string; why: 'went_back' | 'not_started' }
 }
 
 export type Automation = {

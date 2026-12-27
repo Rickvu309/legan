@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { AgentAccount, AgentRun, AiSource, Computer, Hub } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, AiSource, Computer, Hub, HubUse } from '../../../../shared/index.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { headlineOf } from './headline.ts'
 import { jobsOn, runningNow } from './jobs.ts'
@@ -53,7 +53,7 @@ const out = (computer: Computer): Computer => ({ ...computer, agents: computer.a
 const HOME: Computer = { ...LAPTOP, id: 'studio', name: 'Studio' }
 const HUB: Hub = { id: 'studio', machine: 'studio', on: true, address: '', version: null, accounts: [{ id: 'k', label: 'Key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'j', machine: 'laptop', name: 'Laptop', state: 'joined', refusal: null, lastUsedAt: null }] }
 const GATEWAY: AiSource = { id: 'asrc_a', machine: 'laptop', agent: 'claude', name: 'My gateway', kind: 'key', host: 'ai.example.net', model: null, source: 'asrc_a/1', state: 'ready' }
-const saysWith = (own: { hubs?: Hub[]; aiSources?: AiSource[] }, computers = [out(LAPTOP), out(HOME)], agentAccounts: AgentAccount[] = [], running = 0) =>
+const saysWith = (own: { hubs?: Hub[]; hubUses?: HubUse[]; aiSources?: AiSource[] }, computers = [out(LAPTOP), out(HOME)], agentAccounts: AgentAccount[] = [], running = 0) =>
   Object.values(headlineOf(computers, agentAccounts, running, accountsOf({ computers, agentAccounts, ...own })))
 const SIGN_IN = ['Sign in on a computer', 'Sign in to Claude Code or Codex to start work.']
 
@@ -81,7 +81,6 @@ test('a hub beside a program is named after it, and beside a signed-out program 
 })
 
 test('a hub or an address that can’t take work never makes the page say ready', () => {
-  assert.deepEqual(saysWith({ hubs: [{ ...HUB, on: false }] }), SIGN_IN)
   assert.deepEqual(saysWith({ hubs: [{ ...HUB, callers: [] }] }), SIGN_IN)
   assert.deepEqual(saysWith({ aiSources: [{ ...GATEWAY, state: 'key_refused' }] }), SIGN_IN)
   for (const problem of ['outdated', 'sandbox', 'brand_new']) {
@@ -95,6 +94,18 @@ test('a hub or an address that can’t take work never makes the page say ready'
 test('with own addresses switched off the server lists none, so none is named or counted', () => {
   assert.deepEqual(saysWith({ aiSources: [] }), SIGN_IN)
   assert.equal(saysWith({ aiSources: [], hubs: [HUB] })[1], '2 of 2 computers are online. The hub on Studio is ready.')
+})
+
+test('the hub of another person never makes the page ready, and is only named as a choice while it can take work', () => {
+  const use: HubUse = { id: 'laptop', machine: 'laptop', mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }
+  const says = (more: Partial<HubUse> = {}, on: Partial<Computer> = {}, accounts: AgentAccount[] = []) => saysWith({ hubUses: [{ ...use, ...more }] }, [{ ...out(LAPTOP), ...on }], accounts)
+  assert.deepEqual(says(), ['Sign in on Laptop', 'Sign in to Claude Code or Codex to start work. Work can also go through Mira’s hub once you choose it in What goes where.'])
+  assert.match(says({ name: null })[1]!, /through another person’s hub once you choose it/)
+  assert.deepEqual(says({}, {}, [{ ...CLAUDE, state: 'disconnected' }]), ['Claude Code is disconnected', 'Connect Claude Code to let it take new work. Work can also go through Mira’s hub once you choose it in What goes where.'])
+  for (const more of [{ state: 'silent' }, { state: 'refused' }, { limited: { until: '2999-01-01T12:00:00.000Z' } }, { forms: [{ form: 'chat', kind: 'local' }] }] as Partial<HubUse>[]) assert.deepEqual(says(more), ['Sign in on Laptop', 'Sign in to Claude Code or Codex to start work.'])
+  assert.deepEqual(says({}, { pausedAt: '2026-12-24T03:00:00.000Z' }), ['Laptop is paused', 'Open a computer’s page to let it take new work.'])
+  assert.equal(says({}, { agents: [LAPTOP.agents[1]!] })[1], 'Sign in to Claude Code or Codex to start work.')
+  assert.deepEqual(saysWith({ hubUses: [use] }, [LAPTOP], [CLAUDE]), ['Ready for work', 'Laptop is online. Claude Code is ready.'])
 })
 
 test('a changed sign-in keeps the heading when a hub is ready', () => {

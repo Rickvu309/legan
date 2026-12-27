@@ -1,5 +1,5 @@
 metadata:
-  purpose: Router's home, with the person's AI accounts, their computers and the jobs that run there.
+  purpose: Router's sidebar and home, with the person's AI accounts, their computers and the jobs that run there.
 layer: feature
 public: [index.tsx, moved.ts]
 dependencies:
@@ -8,6 +8,8 @@ dependencies:
   - app/src/lib/accounts
   - app/src/lib/docs
   - app/src/lib/hubs
+  - app/src/lib/places
   - app/src/lib/remote
+  - app/src/lib/timePassed
   - app/src/lib/why
   - app/src/shell

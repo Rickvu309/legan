@@ -85,14 +85,15 @@ export function killTree(pid) {
 const KEEPER = fileURLToPath(new URL('./keeper.mjs', import.meta.url))
 const DRAIN_MS = 2000
 
-export function keep({ file, args, cwd, env, stdin = 'ignore', stopSignal = null, graceMs = 0, endingMs = ENDING_MS, onKept = () => {} }) {
+export function keep({ file, args, cwd, env, helped = false, receipts = null, stdin = 'ignore', stopSignal = null, graceMs = 0, endingMs = ENDING_MS, onKept = () => {} }) {
   const own = Object.fromEntries(['PATH', 'SystemRoot'].filter(name => process.env[name]).map(name => [name, process.env[name]]))
   const child = spawn(process.execPath, [KEEPER], { cwd: dirname(KEEPER), env: own, stdio: [stdin, 'pipe', 'pipe', 'pipe'], detached: !WINDOWS, windowsHide: true })
   const line = child.stdio[3]
   const tell = message => { if (line.writable) line.write(`${JSON.stringify(message)}\n`) }
   for (const pipe of [child.stdin, line]) pipe?.on('error', () => {})
   const mark = randomUUID()
-  let record = { mark }
+  const receipt = helped && receipts ? join(receipts, mark) : null
+  let record = { mark, helped, receipt }
   let report = null
   const failed = new Promise(ok => { child.once('error', error => ok({ code: null, signal: null, ms: 0, left: 0, error: error.message })) })
   const take = ({ kept, ended }) => {
@@ -116,7 +117,7 @@ export function keep({ file, args, cwd, env, stdin = 'ignore', stopSignal = null
     limit ??= setTimeout(() => WINDOWS ? killTree(child.pid) : child.kill('SIGKILL'), graceMs + endingMs)
   }
   void ended.finally(() => { limit ??= 0; clearTimeout(limit) })
-  tell({ start: { file, args, cwd, env: { ...env, ...markOf(mark) }, mark, stopSignal, graceMs } })
+  tell({ start: { file, args, cwd, env: { ...env, ...markOf(mark) }, mark, helped, receipt, stopSignal, graceMs } })
   return { child, ended, stop }
 }
 
