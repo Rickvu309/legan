@@ -7,6 +7,7 @@ import { proofOf } from './caseLinks.ts'
 import { requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { factIn } from './feedback.ts'
+import type { AgentRan } from './results.ts'
 import { requireOn } from './switch.ts'
 import { testPrompt } from './testPrompt.ts'
 
@@ -124,7 +125,7 @@ export function createAgentTests({ requireAccount, platform, records, machines, 
     }, { tx })
     await tx.query('insert into factory_test_jobs (account_id, run_id, cases) values ($1, $2, $3)', [accountId, run.id, JSON.stringify(Object.fromEntries(cases.map((one, i) => [one, texts[i]])))])
     for (const { id: of, data, latest: before } of left) {
-      if (!before) await results.addFromAgent(tx, accountId, { id: resultId(run.id, of), run: id, case: of, tested: await results.textOf(tx, accountId, data), check: { run: run.id, command: '', expected: '', exitCode: null, log: null, durationMs: null }, blocked: TOO_MANY })
+      if (!before) await results.addFromAgent(tx, accountId, [{ id: resultId(run.id, of), run: id, case: of, tested: await results.textOf(tx, accountId, data), check: { run: run.id, command: '', expected: '', exitCode: null, log: null, durationMs: null }, blocked: TOO_MANY }])
     }
     return { ...(await store.patch(tx, accountId, 'testRuns', id, { agentRun: agentRunOf(run, { machineName: target.machineName, cases, note }) })).data, id } as TestRun
   }
@@ -146,10 +147,12 @@ export function createAgentTests({ requireAccount, platform, records, machines, 
       if (!testRun || known?.run !== run.id) return LIVE.has(run.state)
       const plan = new Map(run.tests?.plan.map(item => [item.case, item]))
       const texts = run.tests?.ran.length ? await textsOf(tx, accountId, run.id) : {}
+      const completed: AgentRan[] = []
       for (const { case: of, command, exitCode, durationMs, log, blocked } of run.tests?.ran ?? []) {
         const tested = texts[of]
-        if (tested) await results.addFromAgent(tx, accountId, { id: resultId(run.id, of), run: testRun.id, case: of, tested, check: { run: run.id, command, expected: plan.get(of)?.expected ?? '', exitCode, log, durationMs }, blocked })
+        if (tested) completed.push({ id: resultId(run.id, of), run: testRun.id, case: of, tested, check: { run: run.id, command, expected: plan.get(of)?.expected ?? '', exitCode, log, durationMs }, blocked })
       }
+      await results.addFromAgent(tx, accountId, completed)
       const next = agentRunOf(run, known)
       if (JSON.stringify(next) !== JSON.stringify(known)) await store.patch(tx, accountId, 'testRuns', testRun.id, { agentRun: next })
       return (run.state === 'queued' || run.state === 'running') && !!(testRun.data.completedAt || testRun.data.archivedAt)
