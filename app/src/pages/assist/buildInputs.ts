@@ -15,7 +15,8 @@ export function workSources(state: BuildState, issueId: string): string[] {
   const project = issue.project ? state.projects.find(p => p.id === issue.project) : null
   const ofWork = (d: Doc): boolean => d.issue === issue.id || (!!project && (d.project === project.id || (project.resources ?? []).includes(d.id)))
   const read = state.documents.filter(d => ofWork(d) && agentDocument(state, d))
-  return [...read.filter(d => d.issue === issue.id), ...read.filter(d => d.issue !== issue.id)].slice(0, MOST_ADDED).map(d => d.id)
+  const kept = new Set([...read.filter(d => d.issue === issue.id), ...read.filter(d => d.issue !== issue.id)].slice(0, MOST_ADDED))
+  return read.filter(d => kept.has(d)).map(d => d.id)
 }
 
 export function buildInputs(state: BuildState, issueId: string): Inputs {

@@ -70,9 +70,9 @@ test('a start that names its inputs carries those alone, also when it names an e
   assert.deepEqual(startInputs(state, 'ADV-87', { files: [], sources: [] }), { files: [], sources: [], ofIssue: false })
 })
 
-test('a project with more documents than one start can carry sends the documents of the issue first', () => {
+test('a project with more documents than one start can carry keeps the documents of the issue, in the order of the list', () => {
   const many = Array.from({ length: MOST_ADDED + 5 }, (_, n) => doc(`plan-${n}`, `Plan ${n}`, { issue: null, project: 'report' }))
   const { sources } = buildInputs(asState({ ...state, documents: [...many, ...state.documents] }), 'ADV-87')
   assert.equal(sources.length, MOST_ADDED)
-  assert.deepEqual(sources.slice(0, 2), ['outline', 'plan-0'])
+  assert.deepEqual(sources, [...many.slice(0, MOST_ADDED - 1).map(d => d.id), 'outline'])
 })
