@@ -102,11 +102,15 @@ export function createProcessor({ platform, conversation, records, stored, work,
     return { ...next, id: now[0]?.planned_item_id ?? next.id }
   }
 
-  async function createItem(claim: InboundClaim, m: Message, said: Descriptor, attached: Attached[], tx?: Tx): Promise<string> {
-    const at = claim.receivedAt.toISOString()
+  async function titleOf(claim: InboundClaim, m: Message, said: Descriptor, tx?: Tx): Promise<string> {
     const fallback = `Request from ${said.label}`
     const agreed = claim.kind === 'step' && m.origin === 'own' ? await conversation.agreedTitle(tx, claim.accountId, claim.id, m.text) : null
-    const title = agreed ? titleAgreed(agreed, fallback) : titleFrom(m.subject, m.text, fallback)
+    return agreed ? titleAgreed(agreed, fallback) : titleFrom(m.subject, m.text, fallback)
+  }
+
+  async function createItem(claim: InboundClaim, m: Message, said: Descriptor, attached: Attached[], tx?: Tx): Promise<string> {
+    const at = claim.receivedAt.toISOString()
+    const title = await titleOf(claim, m, said, tx)
     for (let tries = 0; tries < 5; tries++) {
       const { id, team } = await plannedItem(claim, tx)
       const made = await records.createIssue(claim.accountId, origin, {
@@ -141,7 +145,7 @@ export function createProcessor({ platform, conversation, records, stored, work,
     if (!issue || source?.message !== claim.after) return
     const written = await records.past(claim.accountId, 'issues', itemId, ['title', 'description'])
     const untouched = (field: 'title' | 'description') => written.every(one => one[field] === written[0]?.[field])
-    const words = { ...(untouched('title') && { title: titleFrom(m.subject, m.text, `Request from ${channels.of(claim.channel).descriptor.label}`) }), ...(untouched('description') && { description: m.text }) }
+    const words = { ...(untouched('title') && { title: await titleOf(claim, m, channels.of(claim.channel).descriptor) }), ...(untouched('description') && { description: m.text }) }
     if (!Object.keys(words).length) return
     const { status } = await records.setIssueWords(claim.accountId, origin, { mutationId: `${claim.mutationId}:words:${itemId}:${issue.rev}`, id: itemId, baseRev: issue.rev, words })
     if (status === 'conflict') throw new Error('The issue changed while its words were being replaced.')
