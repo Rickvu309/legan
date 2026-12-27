@@ -73,6 +73,7 @@ export const PictureFigure = memo(function PictureFigure({ picture, upload, read
     return true
   }
   const press = (e: KeyboardEvent<HTMLElement>) => {
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return
     on.back(e)
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return
     const way = e.key === 'ArrowUp' ? 'up' : e.key === 'ArrowDown' || (e.key === 'Enter' && inWords(e)) ? 'down' : null

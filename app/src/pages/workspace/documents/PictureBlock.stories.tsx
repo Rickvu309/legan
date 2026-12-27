@@ -59,6 +59,10 @@ export const Described: Story = {
     await expect(words).toHaveValue('The invoice list with three overdue rows')
     await userEvent.type(words, ' in red')
     await expect(latest()[1]).toMatchObject({ type: 'picture', alt: 'The invoice list with three overdue rows in red' })
+    for (const key of ['Enter', 'ArrowUp', 'ArrowDown']) await fireEvent.keyDown(words, { key, isComposing: true })
+    await expect(document.activeElement).toBe(words)
+    await userEvent.keyboard('{Enter}')
+    await expect(document.activeElement).toBe(canvasElement.querySelector('[data-block="b"]'))
   },
 }
 
