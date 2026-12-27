@@ -103,7 +103,7 @@ export const Interactive: Story = {
   },
 }
 
-export const WithMinDate: Story = { args: { minDate: new Date() } }
+export const WithMinDate: Story = { render: args => <DatePicker {...args} minDate={new Date()} /> }
 
 export const ConfirmDate: Story = {
   args: { value: '2028-02-28', today: '2028-02-21', confirm: true },

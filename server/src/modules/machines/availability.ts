@@ -29,7 +29,7 @@ export function computerBlock(computer: Computer, about: WorkBlock['about']): Wo
 }
 
 export function repositoryBlock(computer: Computer, repository: string | null): WorkBlock | null {
-  if (!computer.repos) return onComputer('runner_outdated', `${computer.name} has an older Legan that can’t build yet. Run the command from Settings, Computers on it again.`)
+  if (!computer.repos) return onComputer('runner_outdated', `${computer.name} has an older Legan that can’t build yet. It updates by itself when no Legan work runs on it. Its page says if you can update it now.`)
   if (!repository) return null
   const found = computer.repos.find(repo => repo.key === repository)
   if (!found) return onComputer('repo_missing', `${computer.name} doesn’t have ${repository} added. Run ${LEGAN} repo add . in its folder there.`)

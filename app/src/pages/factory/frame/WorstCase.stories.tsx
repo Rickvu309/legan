@@ -18,7 +18,7 @@ const note = (n: number, more: Partial<AppState['inbox'][number]> = {}): AppStat
   id: `note-${n}`, issue: null, who: 'legan', kind: 'agent', line: `Attempt ${n} is ready for review`, time: new Date(Date.now() - n * 600_000).toISOString(), read: false, archived: false, snoozed: null, session: 'wo-wor-1', ...more,
 })
 
-const withNotes = (...inbox: AppState['inbox']) => page('/factory/invoices', { setup: () => { smallProject(); update({ inbox }) } })
+const withNotes = (inbox: () => AppState['inbox']) => page('/factory/invoices', { setup: () => { smallProject(); update({ inbox: inbox() }) } })
 
 const sidebar = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('complementary', { name: 'Factory' }))
 
@@ -30,7 +30,7 @@ async function openNotes(canvasElement: HTMLElement, bell: string) {
 }
 
 export const TwentyFiveNotifications: Story = {
-  ...withNotes(...Array.from({ length: 25 }, (_, i) => note(i + 1))),
+  ...withNotes(() => Array.from({ length: 25 }, (_, i) => note(i + 1))),
   name: 'Every one of 25 unread notifications can be reached from the bell',
   play: async ({ canvasElement }) => {
     const panel = await openNotes(canvasElement, 'Notifications, 25 unread')
@@ -50,7 +50,7 @@ export const TwentyFiveNotifications: Story = {
 }
 
 export const SnoozedStaysAway: Story = {
-  ...withNotes(note(1, { read: true }), note(2, { snoozed: new Date(Date.now() + DAY).toISOString() })),
+  ...withNotes(() => [note(1, { read: true }), note(2, { snoozed: new Date(Date.now() + DAY).toISOString() })]),
   name: 'A snoozed notification stays out of the list until its time, as the bell says',
   play: async ({ canvasElement }) => {
     const panel = await openNotes(canvasElement, 'Notifications')

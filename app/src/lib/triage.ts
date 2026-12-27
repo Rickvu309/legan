@@ -1,4 +1,5 @@
 import type { ActivityItem, ChannelMessage, InboxItem, Issue, Person, Team } from '../../../shared/index.ts'
+import { cutText } from './cutText.ts'
 import { dueFields, issueIdSource } from './issueFields.ts'
 import type { AppState } from './store.ts'
 
@@ -125,7 +126,7 @@ function messageTitle(m: Message): string {
   const line = (m.text || '').replace(COMMAND, '').split('\n').find(l => l.trim())
   const title = subject || (line ? oneLine(line) : '')
   if (!title) return `Request from ${sourceOf(m.channel).label}`
-  return title.length > 80 ? title.slice(0, 79).trimEnd() + '…' : title
+  return cutText(title, 80)
 }
 
 const messageBody = (m: Message): string => (m.text || '').replace(COMMAND, '').trim()

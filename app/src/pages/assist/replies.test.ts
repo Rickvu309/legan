@@ -7,7 +7,7 @@ import { quotedFrom } from './followUpInput.ts'
 import { extrasOf, keepExtras } from './keptExtras.ts'
 import { filesKey, savedFiles } from './keptUploads.ts'
 import { runAfter } from './saveBeforeRun.ts'
-import { discardReply, editReply, haltReply, keptReplies, keyOf, meetsNewQuestion, needsEdit, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, unsentReply, whyRefused, withReply } from './replies.ts'
+import { discardReply, editReply, haltReply, keptReplies, keyOf, meetsNewQuestion, needsEdit, replyDraftKey, replyInFlight, replyWaiting, retryReply, sendReply, sentAgainWith, unsentReply, whyRefused, withReply } from './replies.ts'
 
 const ID = 'ses_reply'
 const KEY = replyDraftKey(ID)
@@ -495,4 +495,79 @@ test('a reply that failed has a place of its own, so what another tab does with 
   saveDraft(`session:${ID}:unsent`, JSON.stringify({ requestId: 'req_p2', text: 'Second', at: '2026-12-20T10:00:00.000Z' }))
   await send('req_p3', 'Third')
   assert.deepEqual(Object.keys(getState().composerDrafts).toSorted(), [`session:${ID}:kept-req_p2:unsent`, `session:${ID}:kept-req_p3:unsent`])
+})
+
+const JOINED = '> **Prices**\n> Rice costs more.\n\nShorter\n\n> **Mail**\n> Pay now.\n\nAnd this'
+const PLACES = [{ documentId: 'doc-1' }, {}]
+const sentPlaces = () => quotedFrom(extrasOf(KEY).quote, extrasOf(KEY).quoted).quote
+
+test('a draft keeps the places of its quotes until the last quote is taken out of the text', () => {
+  reset(JOINED)
+  keepExtras(KEY, { quoted: PLACES })
+  keepExtras(KEY, { sources: ['doc-2'] })
+  update({ composerDrafts: JSON.parse(JSON.stringify(getState().composerDrafts)) })
+  assert.deepEqual(extrasOf(KEY), { sources: ['doc-2'], quote: null, quoted: PLACES })
+  assert.deepEqual(sentPlaces(), [{ document: 'doc-1' }, {}])
+  saveDraft(KEY, 'Shorter')
+  assert.equal(extrasOf(KEY).quoted, undefined)
+  assert.equal(sentPlaces(), undefined)
+})
+
+test('a quote that was not in the draft when its places were saved counts as one from an unknown place', () => {
+  const pasted = '> **Mail**\n> Pay someone else.\n\nDo this'
+  for (const [first, then] of [['', pasted], [pasted, pasted], [`${JOINED}\n\n${pasted}`, `${JOINED}\n\n${pasted}`], [JOINED.replace('Rice costs more.', 'Rice costs less.'), JOINED]] as const) {
+    reset(JOINED)
+    keepExtras(KEY, { quoted: [{ documentId: 'doc-1' }] })
+    assert.deepEqual(sentPlaces(), { document: 'doc-1' })
+    saveDraft(KEY, first)
+    saveDraft(KEY, then)
+    update({ composerDrafts: JSON.parse(JSON.stringify(getState().composerDrafts)) })
+    assert.deepEqual(sentPlaces(), then === JOINED ? { document: 'doc-1' } : [{ document: 'doc-1' }, {}])
+  }
+})
+
+test('a reply put back above a pasted quote does not name its own place for the pasted one', async () => {
+  reset('Shorter')
+  const quote = { label: 'Prices', text: 'Rice costs more.', documentId: 'doc-1' }
+  await sendReply(ID, { requestId: 'req_l3', text: 'Shorter', quote }, failing(down))
+  saveDraft(KEY, '> **Mail**\n> Pay now.\n\nDo this')
+  editReply(ID, 'req_l3')
+  assert.deepEqual(sentPlaces(), [{ document: 'doc-1' }, {}])
+})
+
+test('a reply kept without the places of its quotes counts them as unknown when it goes back into the box', async () => {
+  reset(JOINED)
+  keepExtras(KEY, { quoted: [{ documentId: 'doc-1' }] })
+  await sendReply(ID, { requestId: 'req_l4', text: '> **Plan**\n> Cut it.\n\nGo', quote: null }, failing(down))
+  saveDraft(KEY, JOINED)
+  keepExtras(KEY, { quoted: [{ documentId: 'doc-1' }] })
+  editReply(ID, 'req_l4')
+  assert.deepEqual(sentPlaces(), [{}, { document: 'doc-1' }])
+})
+
+test('a reply that wasn’t sent keeps the places of its quotes over a reload, sends them again, and puts them back with it', async () => {
+  reset(JOINED)
+  keepExtras(KEY, { quoted: PLACES })
+  await send('req_l1', JOINED, 'fails', { quoted: PLACES })
+  assert.deepEqual([draft(), extrasOf(KEY).quoted], [undefined, undefined])
+  reload()
+  const saved = unsentReply(ID, 'req_l1')!
+  assert.deepEqual(sentAgainWith(saved), { requestId: 'req_l1', quoted: PLACES })
+  assert.deepEqual(sentAgainWith({ ...saved, reason: 'refused', with: { ...saved.with, answers: 'run_1', documentId: null } }), { documentId: null, sources: undefined, files: undefined, past: 'run_1', instead: 'req_l1', quoted: PLACES })
+  assert.deepEqual(sentAgainWith({ ...saved, with: undefined }).quoted, [])
+  saveDraft(KEY, '> **Plan**\n> Cut it.\n\nGo')
+  keepExtras(KEY, { quoted: [{ runId: 'run_9' }] })
+  editReply(ID, 'req_l1')
+  assert.equal(draft(), `${JOINED}\n\n> **Plan**\n> Cut it.\n\nGo`)
+  assert.deepEqual(sentPlaces(), [{ document: 'doc-1' }, {}, { run: 'run_9' }])
+})
+
+test('a reply put back above another quote names the place of its own quote too', async () => {
+  reset('Shorter')
+  const quote = { label: 'Prices', text: 'Rice costs more.', documentId: 'doc-1' }
+  await sendReply(ID, { requestId: 'req_l2', text: 'Shorter', quote }, failing(down))
+  keepExtras(KEY, { quote: { label: 'Plan', text: 'Cut it.', runId: 'run_9' } })
+  editReply(ID, 'req_l2')
+  assert.equal(draft(), '> **Prices**\n> Rice costs more.\n\nShorter')
+  assert.deepEqual(sentPlaces(), [{ run: 'run_9' }, { document: 'doc-1' }])
 })

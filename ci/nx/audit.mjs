@@ -260,7 +260,7 @@ export async function auditTarget(root, target, { files, strace } = {}) {
 }
 
 async function pool(items, size, work) {
-  const results = new Array(items.length)
+  const results = Array.from({ length: items.length })
   let next = 0
   await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
     while (next < items.length) {

@@ -268,6 +268,10 @@ export async function holdBack(tx: Queryable, accountId: AccountId, key: string,
   await tx.query('update bot_entries set held_back = $3 where account_id = $1 and key = $2', [accountId, key, why])
 }
 
+export async function arrived(tx: Queryable, accountId: AccountId, key: string): Promise<void> {
+  await tx.query("update bot_entries set held_back = null where account_id = $1 and key = $2 and held_back = 'lost_contact'", [accountId, key])
+}
+
 export async function withoutFiles(tx: Queryable, accountId: AccountId, key: string, at: Date, but: readonly string[] = []): Promise<void> {
   await tx.query(
     `update bot_entries e set content = jsonb_set(content, '{files}', stay.files), version = version + 1, changed_at = $3

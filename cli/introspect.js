@@ -513,7 +513,7 @@ function firstSentence(text) {
   const clean = text.replace(/\s+/g, ' ').trim()
   const match = clean.match(/^(.+?[.!?])(?:\s|$)/)
   const line = match ? match[1] : clean
-  return line.length > 110 ? line.slice(0, 107).trimEnd() + '...' : line
+  return line.length > 110 ? line.slice(0, 107).toWellFormed().trimEnd() + '...' : line
 }
 
 function parseCssClasses(ds) {
