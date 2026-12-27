@@ -145,7 +145,7 @@ const refused = (code: string, line: string, button: string | null): Story => {
   return {
     ...deckPage(id, {
       [`/documents/${id}/slides`]: () => ({ body: paintedSample }),
-      [`/documents/${id}/export`]: () => ({ status: button === 'How to split it' ? 422 : 503, body: { error: { code, message: 'internal words' } } }),
+      [`/documents/${id}/export`]: () => ({ status: code.includes('_too_') ? 422 : 503, body: { error: { code, message: 'internal words' } } }),
     }),
     play: async ({ canvasElement }) => {
       await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Download' }))
@@ -158,6 +158,7 @@ const refused = (code: string, line: string, button: string | null): Story => {
 }
 
 export const DownloadTooLarge = refused('document_too_large', 'Too large to download', 'How to split it')
+export const DeckTooLargeForPowerPoint = refused('deck_too_large', 'Too large for PowerPoint', 'Download PDF')
 export const DownloadTooSlow = refused('document_too_slow', 'Took too long to make', 'How to split it')
 export const DownloadNotMade = refused('file_not_made', 'Couldn’t make the file', 'Try again')
 export const DownloadBusy = refused('files_busy', 'Busy. Try again in a minute.', null)
