@@ -79,6 +79,10 @@ export function accountsOf({ computers = [], agentAccounts = [], aiSources = [],
   return [...signIns.map(fromSignIn), ...addresses, ...hubPlaces(hubs, hubUses, computers, now).map(place => fromHub(place, computers))].map(one => ({ ...one, on: now => (one.computer && namesApart(computers, { now }).get(one.computer.id)) ?? null }))
 }
 
+export const readyWithoutSignIn = (accounts: readonly Account[], { machine, agent }: { machine?: string; agent?: AgentId } = {}): Account[] => accounts
+  .filter(one => one.own && (!agent || one.agent === agent) && (machine ? one.own.readyOn.includes(machine) : one.own.readyOn.length > 0))
+  .toSorted((a, b) => Number(b.called === 'hub') - Number(a.called === 'hub'))
+
 export function useAccounts(): Account[] {
   const computers = useStore(s => s.computers)
   const agentAccounts = useStore(s => s.agentAccounts)
@@ -98,7 +102,7 @@ type Named = { id: string; name: string; status?: Computer['status'] | undefined
 const lastSeen = ({ status, lastSeenAt }: Named, now: Date): string =>
   status === 'online' ? 'online' : lastSeenAt ? `last seen ${recentText(lastSeenAt, now) ?? whenText(lastSeenAt, { day: true, mid: true, now })}` : 'not connected yet'
 
-const programs = ({ agents = [] }: Named): string => AGENT_IDS.filter(id => agents.some(agent => agent.id === id)).map(id => AGENTS[id].label).join(' and ')
+const programs = ({ agents }: Named): string => Array.isArray(agents) ? AGENT_IDS.filter(id => agents.some(agent => agent.id === id)).map(id => AGENTS[id].label).join(' and ') : ''
 
 export function namesApart(all: readonly Named[], { now = new Date(), seen = true }: { now?: Date; seen?: boolean } = {}): Map<string, string> {
   const facts = [({ os }: Named) => os, ...(seen ? [(one: Named) => lastSeen(one, now)] : []), programs]

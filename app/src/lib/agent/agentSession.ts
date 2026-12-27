@@ -174,8 +174,7 @@ export function applyEvent<S extends Folding>(session: S, runId: string, event: 
   if (event.type === 'writeDelta') {
     return withActivities(session, a => {
       if (a.id !== actionId || a.action?.state !== 'active') return a
-      const body = (a.body ?? '') + (event.text ?? '')
-      return { ...a, body, action: { ...a.action, detail: linesOf(body) } }
+      return appendWrite(a, event.text ?? '')
     })
   }
   if (event.type === 'textDelta') {
@@ -226,9 +225,21 @@ function respond<S extends Folding>(session: S, runId: string, text: string | un
 function withRun<S extends { runs: FoldRun[] }>(session: S, runId: string, changes: Partial<SessionRun>): S {
   return { ...session, runs: session.runs.map(r => r.id === runId ? { ...r, ...changes } : r) }
 }
-function linesOf(text: string): string {
-  const n = text.trimEnd() ? text.trimEnd().split('\n').length : 0
-  return n === 1 ? '1 line' : `${n} lines`
+
+const written = new WeakMap<SessionActivity, { body: string; breaks: number; lines: number }>()
+const breaksIn = (text: string): number => text.split('\n').length - 1
+
+function appendWrite(activity: SessionActivity, piece: string): SessionActivity {
+  const body = (activity.body ?? '') + piece
+  const cached = written.get(activity)
+  const previous = cached?.body === activity.body ? cached : undefined
+  const added = previous ? piece : body
+  const solid = added.trimEnd()
+  const breaks = (previous?.breaks ?? 0) + breaksIn(added)
+  const lines = solid ? breaks - breaksIn(added.slice(solid.length)) + 1 : previous?.lines ?? 0
+  const next = { ...activity, body, action: { ...activity.action!, detail: lines === 1 ? '1 line' : `${lines} lines` } }
+  written.set(next, { body, breaks, lines })
+  return next
 }
 
 function withoutBody(activity: SessionActivity): SessionActivity {

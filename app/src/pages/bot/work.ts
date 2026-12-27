@@ -25,7 +25,10 @@ export const nowRows = (needs: readonly Need[]): Work[] => needs
   .map(({ id, title, reason, step, path }): Work => ({ id, title, state: reason === 'working' && step === 'Starting' ? 'Queued' : NEED_STATE[reason], to: path }))
   .sort((a, b) => ORDER.indexOf(a.state!) - ORDER.indexOf(b.state!))
 
-export function itemWork(id: string, issues: readonly Pick<Issue, 'id' | 'title' | 'status'>[], sessions: readonly Pick<AgentSession, 'issue' | 'runs' | 'activities' | 'createdAt'>[]): Work {
+type CardIssue = Pick<Issue, 'id' | 'title' | 'status'>
+type CardSession = Pick<AgentSession, 'issue' | 'runs' | 'activities' | 'createdAt'>
+
+export function itemWork(id: string, issues: readonly CardIssue[], sessions: readonly CardSession[]): Work {
   const issue = issues.find(one => one.id === id)
   if (!issue) return { id, title: id, state: null, to: null }
   const session = sessions.filter(one => one.issue === id && one.runs.length).reduce<(typeof sessions)[number] | null>((last, one) => (last && last.createdAt >= one.createdAt ? last : one), null)
@@ -34,6 +37,17 @@ export function itemWork(id: string, issues: readonly Pick<Issue, 'id' | 'title'
 }
 
 export const cardPlaces = (entries: readonly BotEntry[]): ReadonlyMap<string, string> => new Map(entries.flatMap(entry => (entry.itemId ? [[entry.itemId, entry.id]] : [])))
+
+export function workFor(entries: readonly BotEntry[], issues: readonly CardIssue[], sessions: readonly CardSession[]) {
+  const places = cardPlaces(entries)
+  const byId = places.size > 1 ? Map.groupBy(issues.filter(issue => places.has(issue.id)), issue => issue.id) : null
+  const byIssue = byId && Map.groupBy(sessions.filter(session => session.issue && byId.has(session.issue)), session => session.issue)
+  return ({ id, itemId }: BotEntry): Work | null => {
+    if (!itemId || places.get(itemId) !== id) return null
+    if (!byId || !byIssue) return itemWork(itemId, issues, sessions)
+    return itemWork(itemId, byId.get(itemId) ?? [], byIssue.get(itemId) ?? [])
+  }
+}
 
 const WATCHED = ['issues', 'agentRuns', 'agentSessions', 'workAttempts', 'workReviews', 'workOrders', 'blueprints', 'requirements'] as const
 

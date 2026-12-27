@@ -8,7 +8,7 @@ import type { Factory, Lane } from './context.ts'
 import { askForPairs, askToCompare, leavesFits, startsToWait } from './fits.ts'
 import { askToLook } from './line.ts'
 import { waitedFor } from './pulls.ts'
-import type { Revisions } from './revisions.ts'
+import { revisionId, type Revisions } from './revisions.ts'
 import { stopDelivery, stopPresses } from './unwanted.ts'
 import { stageOf } from './stage.ts'
 import { idIn, type Draft, type FactoryStore } from './store.ts'
@@ -164,15 +164,9 @@ function createFacts({ platform, records, store }: Stores) {
   return { read, save, settle, lock }
 }
 
-export function createOrders({ revisions, ...stores }: Stores & { revisions: Revisions }): Orders {
+export function createOrders({ revisions, ...stores }: Stores & { revisions: Pick<Revisions, 'several'> }): Orders {
   const { store } = stores
   const { read, save, settle, lock } = createFacts(stores)
-
-  const pinned = async (tx: Tx, accountId: AccountId, { id, revision }: SpecPin): Promise<SpecRevisionContent> => {
-    const found = await revisions.one(accountId, id, revision, tx)
-    if (!found) throw new Error(`The pinned revision ${id}:${revision} is missing.`)
-    return found
-  }
 
   return {
     lock,
@@ -184,9 +178,15 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Rev
       if (!(await store.hasProject(tx, accountId, order.project))) throw new HttpError(409, 'project_deleted', 'This project was deleted, so nothing can be built in it.')
       if (!order.ready) throw new HttpError(409, 'work_order_draft', `Mark ${order.key} ready before you build it.`)
       const ready = readyOf(order)
-      const blueprint = await pinned(tx, accountId, ready.pins.blueprint)
-      const requirements: SpecRevisionContent[] = []
-      for (const pin of ready.pins.requirements) requirements.push(await pinned(tx, accountId, pin))
+      const texts = await revisions.several(accountId, [ready.pins.blueprint, ...ready.pins.requirements], tx)
+      const pinned = (pin: SpecPin): SpecRevisionContent => {
+        const key = revisionId(pin.id, pin.revision)
+        const found = texts.get(key)
+        if (!found) throw new Error(`The pinned revision ${key} is missing.`)
+        return found
+      }
+      const blueprint = pinned(ready.pins.blueprint)
+      const requirements = ready.pins.requirements.map(pinned)
       return { ...ready, order, n: order.attempts + 1, blueprint, requirements }
     },
 

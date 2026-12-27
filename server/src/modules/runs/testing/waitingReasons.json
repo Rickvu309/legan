@@ -1,0 +1,165 @@
+{
+  "factoryAndTask": [
+    [
+      "“Desk” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.",
+      "“Desk” is offline. Wake it up, or run the command from Router on it again, and the work begins."
+    ],
+    [
+      "“Desk” is paused. Resume it in Settings, Computers, and the work begins.",
+      "“Desk” is paused. Resume it in Router, and the work begins."
+    ],
+    [
+      "Codex isn’t installed on “Desk”. Install it there, and the work begins.",
+      "Codex isn’t installed on “Desk”. Install it there, and the work begins."
+    ],
+    [
+      "Codex can’t run on “Desk” yet. Settings, Computers says what to fix there, and then the work begins.",
+      "Codex can’t run on “Desk” yet. Router says what to fix there, and then the work begins."
+    ],
+    [
+      "Codex on “Desk” is too old for Legan. Run npm install -g @openai/codex@latest there, and the work begins.",
+      "Codex on “Desk” is too old for Legan. Run npm install -g @openai/codex@latest there, and the work begins."
+    ],
+    [
+      "Legan on “Desk” is too old. It updates itself when it is idle, and the work begins.",
+      "Legan on “Desk” is too old. It updates itself when it is idle, and the work begins."
+    ],
+    [
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Use a Mac or a Linux computer, and the work begins.",
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Use a Mac or a Linux computer, and the work begins."
+    ],
+    [
+      "Codex is signed out on “Desk”. Run ~/.legan/bin/legan account login codex there, and the work begins.",
+      "Codex is signed out on “Desk”. Run ~/.legan/bin/legan account login codex there, and the work begins."
+    ],
+    [
+      "The Codex sign-in on “Desk” has expired. Run ~/.legan/bin/legan account login codex there, and the work begins.",
+      "The Codex sign-in on “Desk” has expired. Run ~/.legan/bin/legan account login codex there, and the work begins."
+    ],
+    [
+      "Another account is signed in to Codex on “Desk” now, so this work waits for the one it was sent to. To use the new one, connect it in Settings, Computers, then send this again.",
+      "Another account is signed in to Codex on “Desk” now, so this work waits for the one it was sent to. To use the new one, connect it in Router, then send this again."
+    ],
+    [
+      "Codex on “Desk” is disconnected in Legan. Connect it in Settings, Computers, and the work begins.",
+      "Codex on “Desk” is disconnected in Legan. Connect it in Router, and the work begins."
+    ],
+    [
+      "The hub on “Desk” doesn’t answer. Check that its computer is awake and the hub is on, and the work begins.",
+      "The hub on “Desk” doesn’t answer. Check that its computer is awake and the hub is on, and the work begins."
+    ],
+    [
+      "Your limit on “Desk”’s hub is reached. Wait until it starts again, or ask its owner for a higher one, and the work begins.",
+      "Your limit on “Desk”’s hub is reached. Wait until it starts again, or ask its owner for a higher one, and the work begins."
+    ],
+    [
+      "The AI chosen for this work was removed from “Desk”. Add it there again, and the work begins.",
+      "The AI chosen for this work was removed from “Desk”. Add it there again, and the work begins."
+    ],
+    [
+      "The AI chosen for this work on “Desk” is off in Legan. Turn it on in Settings, Computers, and the work begins.",
+      "The AI chosen for this work on “Desk” is off in Legan. Turn it on in Router, and the work begins."
+    ],
+    [
+      "The AI chosen for this work refused its key. Give it a new key on “Desk”, and the work begins.",
+      "The AI chosen for this work refused its key. Give it a new key on “Desk”, and the work begins."
+    ],
+    [
+      "“Desk” doesn’t have this repository. Add it there, and the work begins.",
+      "“Desk” doesn’t have this repository. Add it there, and the work begins."
+    ],
+    [
+      "“Desk” doesn’t share its Codex account. Run ~/.legan/bin/legan proxy on there, and the work begins.",
+      "“Desk” doesn’t share its Codex account. Run ~/.legan/bin/legan proxy on there, and the work begins."
+    ],
+    [
+      "You have more than one Codex account. Choose your default computer in Settings, Computers, and the work begins.",
+      "You have more than one Codex account. Choose your default computer in Router, and the work begins."
+    ],
+    [
+      "No computer is connected yet. Connect one in Settings, Computers, and the work begins.",
+      "No computer is connected yet. Connect one in Router, and the work begins."
+    ],
+    [
+      "None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.",
+      "None of your computers is online. Wake one up, or run the command from Router on it again, and the work begins."
+    ],
+    [
+      "Your online computers are paused. Resume one in Settings, Computers, and the work begins.",
+      "Your online computers are paused. Resume one in Router, and the work begins."
+    ],
+    [
+      "The Codex account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in Settings, Computers, or send this to another account.",
+      "The Codex account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in Router, or send this to another account."
+    ],
+    [
+      "The hub on “Studio” doesn’t answer. Check that its computer is awake and the hub is on, and the work begins.",
+      "The hub on “Studio” doesn’t answer. Check that its computer is awake and the hub is on, and the work begins."
+    ],
+    [
+      "The hub this work was sent to can’t be used for Claude Code now. Choose where it runs, then send it again.",
+      "The hub this work was sent to can’t be used for Claude Code now. Choose where it runs, then send it again."
+    ],
+    [
+      "Codex can’t use a hub yet. Choose another account for it, then send this again.",
+      "Codex can’t use a hub yet. Choose another account for it, then send this again."
+    ],
+    [
+      "Company settings on “Desk” decide which AI Codex uses there, so “My gateway” can’t be used. Send this again with another account.",
+      "Company settings on “Desk” decide which AI Codex uses there, so “My gateway” can’t be used. Send this again with another account."
+    ],
+    [
+      "No Codex account is ready on your computers. “My gateway” costs money per use, so Legan uses it only when you choose it. Sign in to Codex and the work begins, or send this again with “My gateway”.",
+      "No Codex account is ready on your computers. “My gateway” costs money per use, so Legan uses it only when you choose it. Sign in to Codex and the work begins, or send this again with “My gateway”."
+    ],
+    [
+      "“My gateway” isn’t on a computer that can do this work now. Add it there again, or send this to another account.",
+      "“My gateway” isn’t on a computer that can do this work now. Add it there again, or send this to another account."
+    ],
+    [
+      "“My gateway” was removed from “Desk”. Add it there again, and the work begins.",
+      "“My gateway” was removed from “Desk”. Add it there again, and the work begins."
+    ],
+    [
+      "Legan isn’t using AI addresses of your own at the moment, so this work waits for “My gateway”. To run it now, send it again with another AI.",
+      "Legan isn’t using AI addresses of your own at the moment, so this work waits for “My gateway”. To run it now, send it again with another AI."
+    ],
+    [
+      "“My gateway” on “Desk” is off in Legan. Turn it on in Settings, Computers, and the work begins.",
+      "“My gateway” on “Desk” is off in Legan. Turn it on in Router, and the work begins."
+    ],
+    [
+      "“My gateway” refused its key. Give it a new key on “Desk”, and the work begins.",
+      "“My gateway” refused its key. Give it a new key on “Desk”, and the work begins."
+    ],
+    [
+      "No Codex account is ready on your computers. “My gateway” is used only when you choose it. Sign in to Codex and the work begins, or send this again with “My gateway”.",
+      "No Codex account is ready on your computers. “My gateway” is used only when you choose it. Sign in to Codex and the work begins, or send this again with “My gateway”."
+    ],
+    [
+      "No online computer has Codex ready. Install it on one, or run this with another agent.",
+      "No online computer has Codex ready. Install it on one, or run this with another agent."
+    ],
+    [
+      "Codex 0.1.0 on “Desk” is too old for Legan. Run npm install -g @openai/codex@latest there, and the work begins.",
+      "Codex 0.1.0 on “Desk” is too old for Legan. Run npm install -g @openai/codex@latest there, and the work begins."
+    ],
+    [
+      "Codex is not ready on “Desk”. Install it or fix it there, and the work begins.",
+      "Codex is not ready on “Desk”. Install it or fix it there, and the work begins."
+    ],
+    [
+      "The computer chosen for this work was removed, so it runs on another of your computers. No computer is connected yet. Connect one in Settings, Computers, and the work begins.",
+      "The computer chosen for this work was removed, so it runs on another of your computers. No computer is connected yet. Connect one in Router, and the work begins."
+    ],
+    [
+      "Another account is signed in to Codex on “Desk” now. Connect it in Settings, Computers, and the work begins.",
+      "Another account is signed in to Codex on “Desk” now. Connect it in Router, and the work begins."
+    ]
+  ],
+  "builds": [
+    "You have more than one Codex account. Choose the one for this build on the work order, then build again.",
+    "The Codex account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in Settings, Computers, or choose another account, then build again.",
+    "“My gateway” isn’t on a computer that can do this work now. Choose another AI, then build again."
+  ]
+}

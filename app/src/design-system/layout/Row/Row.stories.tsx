@@ -93,3 +93,26 @@ export const KeyboardSelection: Story = {
     await expect(c.getByRole('button', { name: 'Pricing FAQ' })).toBeInTheDocument()
   },
 }
+
+const LONG = 'Tổng hợp ý kiến của kế toán trưởng về việc nhắc hạn nộp hồ sơ quyết toán thuế thu nhập doanh nghiệp trước ngày 31 tháng 3'
+const SHORT = 'Pricing FAQ'
+
+export const CutTitle: Story = {
+  render: () => <>{[SHORT, LONG].map(title => <Row key={title} href="./iframe.html?id=pages--my-issues&viewMode=story" title={title} />)}</>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const [short, long] = [c.getByRole('link', { name: SHORT }), c.getByRole('link', { name: LONG })]
+    await userEvent.hover(long)
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent(LONG)
+    await userEvent.unhover(long)
+    await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+    await userEvent.tab()
+    await expect(short).toHaveFocus()
+    await expect(screen.queryByRole('tooltip')).toBeNull()
+    await userEvent.tab()
+    await expect(long).toHaveFocus()
+    await expect(await screen.findByRole('tooltip')).toHaveTextContent(LONG)
+    await userEvent.tab()
+    await expect(canvasElement.contains(document.activeElement), 'each row is one stop').toBe(false)
+  },
+}

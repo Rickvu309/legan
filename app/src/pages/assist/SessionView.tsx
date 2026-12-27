@@ -1,7 +1,7 @@
 import { isValidElement, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ComponentProps, ReactElement, ReactNode, RefObject } from 'react'
 import {
-  ActivityItem, Avatar, Badge, Button, Callout, Composer, DURATION, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, exitGhost, openDialog, toast, usePopover,
+  ActivityItem, Avatar, Badge, Button, Callout, Composer, DURATION, Dialog, Icon, IconButton, Menu, ResourceLink, StatusIcon, copyWithToast, exitGhost, openDialog, toast, useArrived, usePopover,
 } from '../../design-system/index.ts'
 import { hrefTo, navigate } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
@@ -10,7 +10,8 @@ import { feedTime } from '../../lib/feed.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { agentDocument, agentIssue } from './access.ts'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
-import { computersOf, modelName } from '../../lib/agent/computer.ts'
+import { computersOf } from '../../lib/agent/computer.ts'
+import { modelRan } from './runModel.ts'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.ts'
 import { runFacts, useWaiting, type Waiting as WaitsFor } from '../../lib/waiting/waiting.ts'
 import { checkingOn, computerList, runLine, waitingForComputer, withConfirmation } from './waiting.ts'
@@ -28,7 +29,7 @@ import { useSources } from './Sources.tsx'
 import { QuoteChip } from './kit/QuotedText.tsx'
 import { WorkFiles } from './workFiles.tsx'
 import { failedFiles } from './work/sendReason.ts'
-import { REPLY_REASON, discardReply, editReply, focusReply, holdReplyBox, keyOf, meetsNewQuestion, replyDraftKey, retryReply, unsentReply, usePendingReply, useReplySending, whyRefused, withReply } from './replies.ts'
+import { REPLY_REASON, discardReply, editReply, focusReply, holdReplyBox, keyOf, needsEdit, replyDraftKey, replyInFlight, retryReply, unsentReply, usePendingReplies, useReplySending, whyRefused, withReply } from './replies.ts'
 import { runDocuments, sessionDocumentIds, unversionedDocuments, useSessionDocuments } from './sessionDocuments.ts'
 import { ResultCard } from './ResultCard.tsx'
 import { DraftCard } from './DraftCard.tsx'
@@ -42,6 +43,7 @@ import { Markdown } from './kit/Markdown.tsx'
 import { QuietSteps, RecordLinks } from './kit/RecordText.tsx'
 import { hubEnding } from '../../lib/hubs/hubs.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
+import { reasonsIn, threadVoice, type Reason } from './threadVoice.ts'
 import { useReveal } from './useReveal.ts'
 import { toolSteps } from './toolSummary.ts'
 import { showsWriting, writingTail } from './writingTail.ts'
@@ -97,7 +99,7 @@ export function SessionBadge({ session: stored }: { session: Session }) {
 export function sessionMenuItems(session: Session, inWork = true) {
   const run = latestRun(session)
   const answer = session.activities.findLast(a => a.type === 'response' && !a.signal && !a.about)
-  const model = modelName(run?.model)
+  const model = modelRan(run, getState().agentRuns?.find(r => r.id === run?.id))
   const agent = run && (model?.startsWith(AGENT_NAME[run.agent]) ? model : [AGENT_NAME[run.agent], model].filter(Boolean).join(', '))
   const items: (MenuItem | '' | false | null | undefined)[] = [
     agent && { header: agent },
@@ -156,9 +158,11 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const followed = useLiveSession(stored)
   const facts = useStore(runFacts)
   const session = useMemo(() => withConfirmation(followed, facts), [followed, facts])
-  const reply = usePendingReply(session)
-  const whyNot = whyRefused(session, reply)
-  const segments: Seg[] = withReply(thread(session), whyNot && reply ? { ...reply, note: whyNot } : reply)
+  const replies = usePendingReplies(session)
+  const segments = replies.reduce<Seg[]>((list, reply) => {
+    const note = whyRefused(session, reply)
+    return withReply(list, note ? { ...reply, note } : reply)
+  }, thread(session))
   const made = useRunDocuments(session)
   const last = latestRun(session)
   const live = isLive(last)
@@ -169,6 +173,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const checking = useCheckingOn(last)
   const said = useRunSaid({ session: session.id, run: last, waiting, computer, checking })
   const savingStatus = useSavingStatus(last, made)
+  const reasons = useMemo(() => reasonsIn(session.activities), [session.activities])
   const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
   const request = useRequest(session, showRequest)
   const known = useRef<{ activities: Set<string>; ended: Set<string>; results: Set<string> } | null>(null)
@@ -178,20 +183,29 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const landed = (key: string) => known.current!.results.has(key) ? '' : 'fade-in'
   const late = (key: string) => fresh(key) && !seenLive.current.has(key) ? 'arrived ses-late' : fresh(key)
   const openRun = openDocument && segments.findLast(({ run }) => run && made.byRun.get(run.id)?.some(item => item.id === openDocument))?.run?.id
-  const mustEdit = meetsNewQuestion(session, reply)
-  const retry = useCallback(() => {
-    if (mustEdit) {
-      editReply(stored.id)
+  const labelOf = (requestId: string) => {
+    const reply = replies.find(r => r.requestId === requestId)
+    if (!reply) return undefined
+    return needsEdit(session, reply) ? 'Edit reply' : reply.reason === 'refused' ? 'Send as new message' : 'Try again'
+  }
+  const current = useRef(session)
+  current.current = session
+  const retry = useCallback((requestId: string) => {
+    const reply = unsentReply(stored.id, requestId)
+    if (!reply) return
+    if (needsEdit(current.current, reply)) {
+      editReply(stored.id, requestId)
       if (replyBox) replyBox.current?.focus()
       else focusReply(stored.id)
       return
     }
-    if (retryReply(stored.id)) return
-    const saved = unsentReply(stored.id)
-    const how = saved?.reason === 'refused' ? { documentId: saved.with?.documentId, past: saved.with?.answers } : { requestId: saved?.requestId, ...saved?.with }
-    if (saved && !followUp(stored.id, saved.text, { quote: saved.quote, ...how }) && live) toast('Legan is still working. Send this once it’s done.')
-  }, [stored.id, live, mustEdit, replyBox])
-  const discard = useCallback(() => discardReply(stored.id), [stored.id])
+    const busy = isLive(latestRun(current.current)) || replyInFlight(current.current, getState().pendingReplies?.[stored.id])
+    if (busy) return void toast('Legan is still working. Send this once it’s done.')
+    if (retryReply(stored.id, requestId)) return
+    const how = reply.reason === 'refused' ? { documentId: reply.with?.documentId, sources: reply.with?.sources, files: reply.with?.files, past: reply.with?.answers, instead: requestId } : { requestId, ...reply.with }
+    followUp(stored.id, reply.text, { quote: reply.quote, ...how })
+  }, [stored.id, replyBox])
+  const discard = useCallback((requestId: string) => discardReply(stored.id, requestId), [stored.id])
   const refused = useStore(s => s.refusedRuns?.[session.id] ?? null)
   const machineOf = useRunMachines()
   const back = useComputerBack(last)
@@ -201,7 +215,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const shown: Seg[] = asked ? [...segments, { run: asked, activities: [] }] : segments
   return (
     <div className="ses-thread">
-      <ThreadStatus key={session.id} runId={last?.id} live={live} line={savingStatus || (live && last ? writtenLine(session.activities, last.id) : '')} end={last && !live ? endLine(last, session.activities.findLast(a => !a.about)) : ''} />
+      <ThreadStatus key={session.id} runId={last?.id} live={live} line={savingStatus || (live && last ? writtenLine(session.activities, last.id) : '')} end={last && !live ? endLine(last, session.activities.findLast(a => !a.about)) : ''} reasons={reasons} />
       {request && <Request {...request} />}
       {made.loose.length > 0 && (
         <div className="ses-seg">
@@ -240,7 +254,9 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           <div key={again ? 'again:' + shown[i - 1]!.run?.id : key ?? keyOf(run!)} className="ses-seg">
             {again && <p className="ses-rerun">{tried}Ran again at {timeOf(again)}{machineOf(run!) ? ` on ${machineOf(run!)}` : ''}{tried && '.'}</p>}
             {run && !prompts.length && !again && <SentWith session={session} run={run} />}
-            {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} retryLabel={mustEdit ? 'Edit reply' : whyNot ? 'Send as new message' : 'Try again'} onDiscard={discard} sentSession={stored} sentRun={run && n === prompts.length - 1 ? run : null} />)}
+            {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} retryLabel={a.reply && labelOf(a.id)} onDiscard={discard} sentSession={stored} sentRun={run && n === prompts.length - 1 ? run : null} />)}
+            {run?.startedIn === 'telegram' && <p className="ses-rerun">Started from Telegram.</p>}
+            {run?.startedAgain && <p className="ses-rerun">Started again from the link in an email.</p>}
             {run?.startedFrom && <p className="ses-rerun">Sent by email from {run.startedFrom}.</p>}
             {run?.continued && <p className="ses-rerun">Continued from the saved text.</p>}
             {whyOpen && <RunWhy run={run} />}
@@ -265,35 +281,15 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   )
 }
 
-const END_HEARD_MS = 3000
 const announced = new Set<string>()
 
-function ThreadStatus({ runId = '', live, line, end }: { runId?: string | undefined; live: boolean; line: string; end: string }) {
+function ThreadStatus({ runId = '', live, line, end, reasons }: { runId?: string | undefined; live: boolean; line: string; end: string; reasons: readonly Reason[] }) {
   const [text, setText] = useState(line)
-  const now = useRef<{ watching: boolean; line: string; hold?: ReturnType<typeof setTimeout> | undefined }>({ watching: live, line })
-  useEffect(() => {
-    const at = now.current
-    at.line = line
-    const ended = at.watching && !live && !announced.has(runId)
-    at.watching = live
-    if (live) {
-      announced.delete(runId)
-      clearTimeout(at.hold)
-      at.hold = undefined
-    }
-    if (ended) {
-      announced.add(runId)
-      setText([end, line].filter(Boolean).join(' '))
-      at.hold = setTimeout(() => {
-        at.hold = undefined
-        if (at.line !== line) setText(at.line)
-      }, END_HEARD_MS)
-    } else if (at.hold === undefined) setText(line)
-  }, [runId, live, line]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    const at = now.current
-    return () => clearTimeout(at.hold)
-  }, [])
+  const answered = useStore(s => !s.remote || s.remote.status === 'live')
+  const voice = useRef<ReturnType<typeof threadVoice> | null>(null)
+  voice.current ??= threadVoice({ live, line, reasons, answered }, setText, announced)
+  useEffect(() => voice.current!.next({ run: runId, live, line, end, reasons, answered }), [runId, live, line, reasons, answered]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => voice.current!.stop(), [])
   return <p className="sr-only" role="status">{text}</p>
 }
 
@@ -609,9 +605,9 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
   a: LooseShown
   answered?: boolean
   className?: string
-  onRetry?: () => void
-  retryLabel?: string
-  onDiscard?: () => void
+  onRetry?: (requestId: string) => void
+  retryLabel?: string | undefined
+  onDiscard?: (requestId: string) => void
   sentSession?: Session
   sentRun?: Run | null
   onReply?: ((a: LooseShown) => void) | null | undefined
@@ -627,8 +623,8 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
             {a.reply === 'failed' && (
               <>
                 <span>{a.reason === 'unsure' ? REPLY_REASON.unsure : a.note || a.reason ? `Not sent. ${a.note ?? REPLY_REASON[a.reason as keyof typeof REPLY_REASON]}` : 'Not sent.'}</span>
-                <Button size="sm" variant="ghost" onClick={onRetry}>{retryLabel}</Button>
-                <Button size="sm" variant="ghost" onClick={onDiscard}>Discard</Button>
+                <Button size="sm" variant="ghost" onClick={() => onRetry?.(a.id!)}>{retryLabel}</Button>
+                <Button size="sm" variant="ghost" onClick={() => onDiscard?.(a.id!)}>Discard</Button>
               </>
             )}
           </div>
@@ -679,7 +675,7 @@ const sizes = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 })
 const fileSize = (bytes: unknown) => typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0 ? undefined : bytes < 1024 ? `${bytes} B` : bytes < 1048576 ? `${sizes.format(bytes / 1024)} KB` : `${sizes.format(bytes / 1048576)} MB`
 
 export function useSessionFiles(session: Session) {
-  const [files, setFiles] = useState<FolderFile[]>([])
+  const [files, setFiles] = useState<FolderFile[] | null>(null)
   const run = latestRun(session)
   const key = `${session.runs.length}:${run?.state}:${session.activities.length}`
   useEffect(() => {
@@ -772,9 +768,10 @@ function useSavingStatus(last: Run | undefined, made: Made) {
 
 export function SessionFiles({ session }: { session: Session }) {
   const files = useSessionFiles(session)
-  if (!files.length) return null
+  const arrived = useArrived(files && (files.length ? ['files'] : []))
+  if (!files?.length) return null
   return (
-    <section className="ses-files" aria-label="Files">
+    <section className={'ses-files' + (arrived('files') ? ' arrived' : '')} aria-label="Files">
       <div className="ses-label">Files <span>{files.length}</span></div>
       <div className="ses-file-list">
         {files.map(f => <ResourceLink key={f.name} block icon="file" title={f.name} subtitle={fileSize(f.size)} onClick={() => openSessionFile(session, f.name)} />)}

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { Blueprint, Requirement } from '../../../../../shared/index.ts'
 import { Button, Callout, Icon, Menu, PropertyRow, PropertySection, SplitButton, toast, usePopover } from '../../../design-system/index.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
@@ -15,10 +15,13 @@ import { dayText, recordPath } from '../kit/kinds.ts'
 import { SpecMark } from '../kit/marks.tsx'
 import { RecordNotFound, RefRow, Section } from '../kit/RecordPage.tsx'
 import { stageIs } from '../kit/stages.ts'
+import { useArriving } from '../kit/useArriving.ts'
 import { recordSaved, useEdits, useEvery, useRecords, type Edits } from '../kit/useEdits.ts'
 import { NamedFiles } from './NamedFiles.tsx'
 import { useApprove } from './approve.ts'
 import { eventsOf } from './events.ts'
+import { LeftOutLine } from './LeftOut.tsx'
+import { leftOut } from './leftOut.ts'
 import { openRevisions } from './Revisions.tsx'
 import { MAX_LINKS, blueprintState, changedSentence, freezesSentence, marksOf, toggleLink, type BlueprintState, type LinkedRequirement } from './state.ts'
 
@@ -37,11 +40,14 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
   const project = useStore(s => s.projects.find(p => p.id === blueprint.project))
   const requirements = useEvery('requirements', blueprint.project)
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
-  const workOrders = useRecords('workOrders', blueprint.project).filter(o => o.pins?.blueprint.id === id)
+  const everyOrder = useRecords('workOrders', blueprint.project)
+  const workOrders = everyOrder.filter(o => o.pins?.blueprint.id === id)
   const state = blueprintState(blueprint, requirements, revisions)
   const allOrders = useStore(s => s.workOrders) ?? NONE
   const relations = useBlueprintRelations(blueprint, state.linked)
   const newWorkOrder = compose.workOrder && project && !blueprint.archivedAt ? () => compose.workOrder!({ project: project.id, blueprint: id }) : null
+  const arriving = useArriving()
+  const left = useMemo(() => (arriving || state.state !== 'approved' ? null : leftOut({ id, approved }, everyOrder, revisions)), [arriving, state.state, id, approved, everyOrder, revisions])
   const { approving, approve } = useApprove(blueprint, () => Promise.all([edits.saved(), ...state.linked.map(one => recordSaved('requirements', one.id))]), newWorkOrder)
   const orders = orderStep((relations.find(group => group.label === 'Work orders')?.rows ?? []).flatMap(({ key: order, group }) => (group ? [{ key: order, group }] : [])))
   const blocked = project ? state.blocked : 'Its project was deleted.'
@@ -66,7 +72,10 @@ function Page({ blueprint: saved, asked, isNew }: { blueprint: Blueprint; asked:
           : approved && newWorkOrder && !blocked && !approving
             ? <SplitButton onClick={run} menuLabel="More actions" menuItems={[{ id: 'work-order', label: 'New work order', icon: 'plus', onSelect: newWorkOrder }]}>{label}</SplitButton>
             : <ReasonButton kind="primary" loading={approving} reason={blocked} onClick={run}>{label}</ReasonButton>}
-      note={noteOf(blueprint, state, blocked, using) + (state.state === 'approved' && orders.words ? `. ${orders.words}.` : '')}
+      note={<>
+        {noteOf(blueprint, state, blocked, using) + (state.state === 'approved' && orders.words ? `. ${orders.words}.` : '')}
+        {project && newWorkOrder && <LeftOutLine left={left} start={criteria => compose.workOrder!({ project: project.id, blueprint: id, criteria })} />}
+      </>}
       menu={[
         { id: 'revisions', label: 'See revisions', icon: 'clock', disabled: !seeRevisions, onSelect: () => seeRevisions?.() },
         ...(state.state === 'approved' && orders.open && newWorkOrder ? [{ id: 'work-order', label: 'New work order', icon: 'plus', onSelect: newWorkOrder }] : []),

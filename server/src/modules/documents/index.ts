@@ -53,7 +53,7 @@ const requestId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,100}$/)
 const saveBody = z.object({
   requestId,
   baseRev: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  title: z.string().max(500).optional(),
+  title: z.string().optional(),
   body: z.unknown().optional(),
   slides: z.unknown().optional(),
   newVersion: z.boolean().optional(),
@@ -108,7 +108,7 @@ export const documents: Module<DocumentsHandle> = {
     const stored = use(files)
     const agentRuns = use(runs)
     const engine = use(decks)
-    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'], marks: { outside: records.isOutside }, rewrite: keepsOrigins(records) })
+    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', titleField: 'title', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'], marks: { outside: records.isOutside }, rewrite: keepsOrigins(records) })
     records.policy(VERSIONS_COLLECTION, { owner: 'documents', serverOwned: true })
     const behind = behindRun(records, agentRuns)
     const judged = judgeOf(platform, records, stored, agentRuns)
@@ -127,7 +127,7 @@ export const documents: Module<DocumentsHandle> = {
     const work = createAgentWork(platform, store, records, stored, agentRuns, engine, behind, known)
     const proposals = createProposals(platform, store, records, agentRuns, wroteOutside, behind)
     const editSlides = createSlideEdits(platform.db, store, engine)
-    const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[1] } }) => ({ rev: doc.rev, ...(await engine.paint(`doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
+    const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[2] } }) => ({ rev: doc.rev, ...(await engine.paint(accountId, `doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
     const exportFor = createExporter(store, records, engine, platform.clock, platform.db, platform.log)
     platform.outbox.atMost('converter', CONVERT_LIMITS.concurrent)
     platform.outbox.on(SETTLED_TOPIC, work.onSettled, needsConverter)
@@ -139,7 +139,7 @@ export const documents: Module<DocumentsHandle> = {
       [accountId, runIds],
     )).rows.map(({ id }) => id))
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
-    agentRuns.keepResults()
+    agentRuns.keepResults(engine.hasDraft)
 
     const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline(), format) => exportFor(accountId, documentId, { version, format, sharedOnly: true, turn: { line: 'results', account: accountId, until } }), messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), resultTries: async (accountId, runId) => ((await agentRuns.get(accountId, runId as RunId)) ? platform.outbox.tries(SETTLED_TOPIC, runId) : null), needsConverter, handsText: work.handsText, toldOutside, toolsFor, markdown, unjudged: store.versions.unjudged, blocks, dayFrom: read => { dayOf = read } }
 
@@ -184,7 +184,7 @@ export const documents: Module<DocumentsHandle> = {
           const version = await store.versions.one(platform.db, accountId, id, versionParam(c))
           if (!version?.design) throw notFound()
           c.header('cache-control', 'no-store')
-          const painted = await engine.paint(`version:${accountId}:${id}:${version.n}:${version.at}`, version.design)
+          const painted = await engine.paint(accountId, `version:${accountId}:${id}:${version.n}:${version.at}`, version.design)
           return c.json({ rev: version.n, ...painted, slides: painted.slides.map(({ texts: _texts, charts: _charts, ...slide }) => slide) })
         })
         app.post('/documents/:id/versions/:n/restore', async c => {

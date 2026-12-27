@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentAccount, AiSource, Computer, WorkKind } from '../../../../shared/index.ts'
-import { accountsOf, choicesFor, namesApart } from './accounts.ts'
+import type { AgentAccount, AiSource, Computer, Hub, WorkKind } from '../../../../shared/index.ts'
+import { accountsOf, choicesFor, namesApart, readyWithoutSignIn } from './accounts.ts'
 
 const LAPTOP: Computer = {
   id: 'laptop', name: 'Laptop', os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-24T10:00:00.000Z', runnerVersion: '0.2.58', updateAvailable: false,
@@ -68,6 +68,13 @@ test('computers with one name are told apart by what differs: the system, when L
   assert.deepEqual(says({}, { name: 'Desktop' }, { lastSeenAt: '2026-12-24T10:04:00.000Z' }), ['Laptop (1)', 'Desktop', 'Laptop (2)'])
 })
 
+test('a computer whose programs can’t be read keeps its name, and so does the other one of that name', () => {
+  for (const agents of [null, 'claude', { claude: true }] as unknown as Computer['agents'][]) {
+    const list = [LAPTOP, { ...LAPTOP, id: 'unread', agents }]
+    assert.deepEqual([...namesApart(list)], [['laptop', 'Laptop, Claude Code and Codex'], ['unread', 'Laptop']], JSON.stringify(agents))
+  }
+})
+
 test('the number of a computer is the same where its last contact is left out', () => {
   const list = [{ ...LAPTOP, status: 'offline' as const }, LAPTOP, LAPTOP].map((one, i) => ({ ...one, id: `c${i}` }))
   assert.deepEqual([...namesApart(list, { now: new Date('2026-12-24T13:00:00.000Z') }).values()], ['Laptop, last seen 3 hours ago', 'Laptop, online (2)', 'Laptop, online (3)'])
@@ -88,4 +95,17 @@ test('each kind of work lists only what it can use', () => {
   assert.deepEqual(listed('build'), listed('message'))
   assert.deepEqual(listed('factory_chat'), ['claude/mark/one', 'asrc_one/1'])
   assert.deepEqual(listed('thread'), ['claude/mark/one', 'asrc_one/1'])
+})
+
+test('what works without a sign-in is asked for anywhere, on one computer or for one program, a hub first', () => {
+  const hub: Hub = {
+    id: 'desk', machine: 'desktop', on: true, address: '100.64.0.9:47820', version: null, accounts: [{ id: 'key', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }],
+    callers: [{ join: 'j1', machine: 'laptop', name: 'Laptop', state: 'joined', refusal: null, lastUsedAt: null }],
+  }
+  const list = accountsOf({ computers: [LAPTOP, DESKTOP], agentAccounts: [claude], aiSources: [gateway], hubs: [hub] })
+  const names = (where?: Parameters<typeof readyWithoutSignIn>[1]) => readyWithoutSignIn(list, where).map(one => one.own!.name)
+  assert.deepEqual(names(), ['the hub on Desktop', 'Team gateway'])
+  assert.deepEqual(names({ machine: 'laptop', agent: 'claude' }), ['the hub on Desktop', 'Team gateway'])
+  assert.deepEqual([names({ machine: 'desktop' }), names({ agent: 'codex' })], [[], []])
+  assert.deepEqual(readyWithoutSignIn(accountsOf({ computers: [LAPTOP], agentAccounts: [claude] })), [])
 })
