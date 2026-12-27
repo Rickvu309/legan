@@ -22,6 +22,15 @@ test('every wait on a computer names the computer and ends with what makes the w
   assert.equal(new Set(NAMED.map(state => saysWaiting({ state, computer: 'Desk' }, asked).text)).size, NAMED.length)
 })
 
+test('an offline computer is started again where it is, and never sent to a command that connects it as a new one', () => {
+  for (const kind of ['message', 'build'] as const) {
+    const one = saysWaiting({ state: 'offline', computer: 'Desk' }, { ...asked, kind }).text
+    const all = saysWaiting({ state: 'no_place', computer: null }, { ...asked, kind, source: null, computers: [{ state: 'offline' }] }).text
+    assert.equal(one, '“Desk” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.')
+    assert.equal(all, 'None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.')
+  }
+})
+
 test('with more than one account and nothing that names one, a build asks on the work order and other work asks for a default computer', () => {
   const choose = { state: 'choose', computer: null } as const
   assert.deepEqual(saysWaiting(choose, { ...asked, kind: 'build', source: null }), { cause: 'sign_in', text: 'You have more than one Codex account. Choose the one for this build on the work order, then build again.' })
@@ -61,7 +70,7 @@ const everyWait = (kind: WorkKind): string[] => [
 test('work of the Task app and the chats is sent to Router, never to Settings, Computers', () => {
   for (const kind of ['chat', 'document', 'message', 'thread'] as const) {
     const texts = everyWait(kind)
-    assert.equal(texts.filter(text => text.includes('Router')).length, 11, kind)
+    assert.equal(texts.filter(text => text.includes('Router')).length, 9, kind)
     assert.doesNotMatch(texts.join('\n'), /Settings/, kind)
   }
 })
@@ -69,7 +78,7 @@ test('work of the Task app and the chats is sent to Router, never to Settings, C
 test('work of the Factory is sent to its own Settings, Computers, never to Router', () => {
   for (const kind of ['factory_chat', 'build', 'test', 'delivery', 'checks'] as const) {
     const texts = everyWait(kind)
-    assert.ok(texts.filter(text => text.includes('Settings, Computers')).length >= 9, kind)
+    assert.ok(texts.filter(text => text.includes('Settings, Computers')).length >= 7, kind)
     assert.doesNotMatch(texts.join('\n'), /Router/, kind)
   }
 })
