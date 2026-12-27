@@ -1,5 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Avatar, Button, Collection, EmptyState, FilterBar, Icon, IconButton, Input, Menu, Popover, Select, StatusIcon, Toggle, useHotkey, usePopover } from '../../design-system/index.ts'
+import { useEffect, useId, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
+import { Avatar, Button, Collection, EmptyState, FilterBar, Icon, IconButton, Input, Menu, Popover, Select, StatusIcon, Toggle, VirtualList, useHotkey, usePopover } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
 import { actions } from '../../shell/actions.ts'
 import { update, useStore } from '../../lib/store.ts'
@@ -26,6 +26,15 @@ const urlFor = (q: string, type: string) => {
 
 function Hl({ text, q }: { text: string; q: string }) {
   return <>{highlightParts(text, q).map((p, i) => p.hit ? <mark key={i}>{p.t}</mark> : p.t)}</>
+}
+
+const rowKey = (item: Row) => item.type + item.id
+
+type RenderRow = (item: Row, index: number, position?: ComponentProps<'div'>) => ReactNode
+
+function ResultRows({ rows, active, render }: { rows: Row[]; active: number; render: RenderRow }) {
+  if (rows.length <= VirtualList.threshold || rows.some(row => row.match)) return rows.map((item, i) => render(item, i))
+  return <VirtualList items={rows} itemKey={rowKey} activeKey={rows[active] ? rowKey(rows[active]) : null} itemHeight={40} renderItem={render} />
 }
 
 const PAUSE = 150
@@ -186,12 +195,12 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
                 : missed.done ? <Button size="sm" onClick={() => setView({ done: true })}>Include completed</Button> : undefined} />
         )}
         {expanded && !typed && <h3 className="as-s-head" aria-hidden="true">Recent searches</h3>}
-        {expanded && rows.map((item, i) => {
+        {expanded && <ResultRows rows={rows} active={active} render={(item, i, position) => {
           const sel = i === active
-          const pick = { id: resultsId + '-' + i, role: 'option', 'aria-selected': sel, onMouseMove: () => active !== i && setActive(i), onClick: () => open(item) }
+          const pick = { ...position, id: resultsId + '-' + i, role: 'option', 'aria-selected': sel, onMouseMove: () => active !== i && setActive(i), onClick: () => open(item) }
           if (!typed) {
             return (
-              <div key={item.type + item.id} {...pick} className={'as-s-recent' + (item.type === 'clear' ? ' clear' : '') + (sel ? ' active' : '')}>
+              <div key={rowKey(item)} {...pick} className={'as-s-recent' + (item.type === 'clear' ? ' clear' : '') + (sel ? ' active' : '')}>
                 <Icon name={item.type === 'clear' ? 'close' : 'asSearch14'} /><span className="as-s-term">{item.title}</span>
               </div>
             )
@@ -200,7 +209,7 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
           const { record } = item
           const context = record ? [record.key, record.words(), record.place].filter(Boolean).join(', ') : item.context || item.ref
           return (
-            <div key={item.type + item.id} {...pick} className={'as-s-row' + (item.match ? ' has-match' : '') + (sel ? ' active' : '')}>
+            <div key={rowKey(item)} {...pick} className={'as-s-row' + (item.match ? ' has-match' : '') + (sel ? ' active' : '')}>
               <span className="as-s-kind">{record?.kind ?? types.find(t => t.id === item.type)!.kind}</span>
               <span className="as-s-icon" title={item.state}>{item.type === 'issues' ? <StatusIcon status={item.status} /> : <Icon name={record?.icon ?? ICON[item.type]!} />}</span>
               <span className="as-s-main">
@@ -214,7 +223,7 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
               <span className="as-s-time">{ageText(item.updated)}</span>
             </div>
           )
-        })}
+        }} />}
       </div>
     </Collection>
   )
