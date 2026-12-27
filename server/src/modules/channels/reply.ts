@@ -6,7 +6,7 @@ import type { Agent, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
 import type { ActivityEntry, WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels, Descriptor, Outgoing, SendResult, Thread } from './channel.ts'
 import { checkList } from './checkList.ts'
-import { noticeKey, replyKey, waitingKey } from './keys.ts'
+import { goneKey, noticeKey, replyKey, waitingKey } from './keys.ts'
 import { COMPUTERS_PAGE, type Links } from './links.ts'
 import type { Notice } from './process.ts'
 import type { Sender } from './send.ts'
@@ -39,7 +39,7 @@ const NOT_SENT: ReadonlyMap<string, NotSent> = new Map([
 const WORKING_FILES = new Set(READ_BACK_FILES)
 
 type QueuedCause = NonNullable<RunView['queuedCause']>
-export type RunWaiting = { runId: RunView['id']; accountId: AccountId; cause: QueuedCause }
+export type RunWaiting = { runId: RunView['id']; accountId: AccountId; cause: QueuedCause; gone?: true }
 
 const AGENT_NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex' }
 
@@ -55,6 +55,8 @@ export function untilItStarts(run: RunView | null): string | null {
   if (run.queuedCause === 'agent_not_ready' && run.mode === 'outside') return `${AGENT_NAMES[run.agent]} is not ready on any online computer. Only ${AGENT_NAMES[run.agent]} may do this work for now, because it includes a file or text from someone else. Set it up on a computer, and the work starts by itself.`
   return UNTIL_IT_STARTS[run.queuedCause]?.(AGENT_NAMES[run.agent]) ?? run.queuedReason ?? 'It has not started yet.'
 }
+
+const SAID_GONE = ':gone'
 
 type ReplyFile = Outgoing['files'][number]
 
@@ -94,6 +96,8 @@ const replaced = (results: AgentOutcome['results'], working: RunView['files']): 
 const renamedIn = (text: string, renamed: Result['renamed']) => renamed.reduce((out, [from, to]) => out.split(from).join(to), text)
 
 const UNCHECKED = 'Legan did not finish checking the report against your files, so look it over before you use it.'
+
+const NO_DOCUMENT = 'Legan didn’t change or add a document.'
 
 const NOTICE_ROOM = 300
 
@@ -145,6 +149,7 @@ const LIMITS: Partial<Record<string, string>> = { five_hour: 'five-hour ', seven
 
 const atLimit = ({ reason, limit }: RunView) => (reason === 'plan_limit' ? `. It stopped at your plan’s ${LIMITS[limit?.window ?? ''] ?? ''}limit` : '')
 
+const DELETED = 'You deleted the issue Legan was working on, so nothing from it is sent.'
 const ENDED_AS: Record<string, string> = { done: 'is done', stopped: 'was stopped', failed: 'could not finish' }
 
 const askWhatToDo = (item: string, created: boolean): string =>
@@ -169,10 +174,19 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return add ? `${line}\n\nAdd a computer: ${add}` : line
   }
 
-  async function tellWaitingOnce(accountId: AccountId, runId: string, key: string): Promise<boolean> {
+  async function tellWaitingOnce(accountId: AccountId, run: RunView, key: string): Promise<boolean> {
     const { rowCount } = await db.query(
-      'update channels_runs set waiting_told_by = $3 where run_id = $1 and account_id = $2 and (waiting_told_by is null or waiting_told_by = $3)',
-      [runId, accountId, key],
+      `update channels_runs set waiting_told_by = coalesce(waiting_told_by, $3 || $4) where run_id = $1 and account_id = $2 and (waiting_told_by is null or waiting_told_by in ($3, $3 || '${SAID_GONE}'))`,
+      [run.id, accountId, key, run.queuedCause === 'source_gone' ? SAID_GONE : ''],
+    )
+    return rowCount === 1
+  }
+
+  async function tellGoneOnce(accountId: AccountId, run: RunView, key: string): Promise<boolean> {
+    if (run.queuedCause !== 'source_gone') return false
+    const { rowCount } = await db.query(
+      `update channels_runs set waiting_told_by = $3 where run_id = $1 and account_id = $2 and (waiting_told_by = $3 or waiting_told_by not like '%${SAID_GONE}')`,
+      [run.id, accountId, key],
     )
     return rowCount === 1
   }
@@ -241,11 +255,11 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const taken = await outcomeOf(accountId, run)
     if (!taken) {
       log.warn('channels.document_not_ready', { runId: run.id, accountId, attempt: tried.attempt, waits: tried.waits })
-      if (!working.length) return { ...plain, note: '\n\nThe PowerPoint file was not ready. Open the work item in Legan for the deck.' }
-      return { ...plain, note: '\n\nThe Word or PowerPoint file was not ready, so Legan’s working file is attached instead. Open the work item in Legan for the document.' }
+      if (!working.length) return { ...plain, note: '\n\nLegan could not make the PowerPoint file yet.' }
+      return { ...plain, note: '\n\nLegan could not make the Word or PowerPoint file yet, so its working file is attached instead.' }
     }
     const [first, ...rest] = taken.results
-    if (!first) return null
+    if (!first) return taken.noDocument ? { ...plain, note: `\n\n${NO_DOCUMENT}` } : null
     if (rest.length) return { ...(await eachResult(accountId, run, taken.results, tried, until)), checks: first.checks }
     const raw: Result = { ...plain, checks: first.checks }
     const documentId = taken.document
@@ -312,10 +326,11 @@ export function createReplies({ platform, records, work, sender, steps, channels
       await db.tx(tx => platform.outbox.add(tx, NEXT_TOPIC, runId, next))
     }
     const asking = rows[0] ? await channelsAsking(db, runId) : run.state === 'done' ? await following(accountId, workItemId) : []
-    const isListed = run.state === 'stopped' && !run.unchecked && !held && !!rows[0]?.stopped_by
+    const isDeleted = async () => !(await records.issue(accountId, workItemId))
+    const isListed = run.state === 'stopped' && !!rows[0]?.stopped_by && ((!run.unchecked && !held) || (await isDeleted()))
     const to = (await threads(accountId, workItemId, asking)).filter(t => !(isListed && t.chats))
     if (!to.length) return
-    const isHidden = async () => (await isPrivate(accountId, workItemId)) || (await work.closedRuns(accountId, [runId])).size > 0
+    const isHidden = async () => (await isDeleted()) || (await isPrivate(accountId, workItemId)) || (await work.closedRuns(accountId, [runId])).size > 0
     const read = async () => ({
       files: run.state === 'done' || run.unchecked ? await resultFiles(accountId, run, tried) : null,
       above: (run.state === 'waiting_input' && await work.textAbove(accountId, run.id)) || '',
@@ -323,14 +338,15 @@ export function createReplies({ platform, records, work, sender, steps, channels
     let own: Awaited<ReturnType<typeof read>> | null = null
     const item = await label(accountId, workItemId)
     for (const [index, t] of to.entries()) {
-      const fixed: Outgoing = { text: `Work on one of your issues ${ENDED_AS[run.state] ?? 'needs you'}. Open Legan to see it.${await home(t)}`, files: [], closed: true }
+      const fixed = async (): Promise<Outgoing> => ({ text: (await isDeleted()) ? DELETED : `Work on one of your issues ${ENDED_AS[run.state] ?? 'needs you'}. Open Legan to see it.${await home(t)}`, files: [], closed: true })
       const open = await opener(t, workItemId)
       if (!own && !(await isHidden())) own = await read()
-      const words = !own || (await isHidden()) ? fixed : compose({ ...run, text: docs.toldOutside(run.text ?? '') }, item, held, own.files, open, t.repliesByMessage ? 'Reply to this message' : 'Send a message here', own.above, t.chats ? TELEGRAM_TEXT_LIMIT : Infinity)
+      const words = !own || (await isHidden()) ? await fixed() : compose({ ...run, text: docs.toldOutside(run.text ?? '') }, item, held, own.files, open, t.repliesByMessage ? 'Reply to this message' : 'Send a message here', own.above, t.chats ? TELEGRAM_TEXT_LIMIT : Infinity)
       const also = index ? `:${t.channel}` : ''
       const key = replyKey(runId, index ? t.channel : null)
       const first = await sender.send(key, t, { ...words, isClosed: isHidden }, 'outside')
-      const [outgoing, result] = first === 'cut' ? [fixed, await sender.send(key, t, fixed, 'outside')] : [words, first]
+      const outgoing = first === 'cut' ? await fixed() : words
+      const result = first === 'cut' ? await sender.send(key, t, outgoing, 'outside') : first
       const went = result === 'sent' && (await howItWent(db, accountId, key)).how === 'part' ? 'part' : result
       if (went !== 'deleted' && went !== 'cut') await recordDelivery(accountId, workItemId, runId, t.channel, WHAT[run.state] ?? 'failed', went, went === 'sent' && !(await wasClosed(db, key)) ? outgoing.files : [], also)
       log.info('channels.replied', { runId, workItemId, state: run.state, result, accountId })
@@ -353,7 +369,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const item = await label(n.accountId, n.workItemId)
     const open = await opener(t, n.workItemId)
     const line = await waitingLine(n.accountId, run)
-    const told = line && run && (await tellWaitingOnce(n.accountId, run.id, key)) ? line : null
+    const told = line && run && (await tellWaitingOnce(n.accountId, run, key)) ? line : null
     const said = from.rows.flatMap(row => row.notes)
     const notes = said.length && !n.late ? `\n\n${said.join('\n')}` : ''
     const instead = asNew || (n.instead && !(await isPrivate(n.accountId, n.instead)) ? ` To add this to ${n.instead} instead, reply to my last message about ${n.instead}.` : '')
@@ -389,15 +405,17 @@ export function createReplies({ platform, records, work, sender, steps, channels
     if (!workItemId) return
     const run = await work.get(w.accountId, w.runId)
     const line = await waitingLine(w.accountId, run)
-    if (!line) return
+    if (!run || !line) return
+    if (w.gone && !(await records.issue(w.accountId, workItemId))) return
     const [t] = await threads(w.accountId, workItemId, await channelsAsking(db, w.runId))
     if (!t) return
-    const key = waitingKey(w.runId)
-    if (!(await tellWaitingOnce(w.accountId, w.runId, key))) return
+    const key = w.gone ? goneKey(w.runId) : waitingKey(w.runId)
+    if (!(await (w.gone ? tellGoneOnce : tellWaitingOnce)(w.accountId, run, key))) return
     const outgoing: Outgoing = (await isPrivate(w.accountId, workItemId))
       ? { text: `Work on one of your issues has not started yet. ${line}${await home(t)}`, files: [], closed: true }
       : { text: `${await label(w.accountId, workItemId)} has not started yet. ${line}${await opener(t, workItemId)}`, files: [] }
-    const result = await sender.send(key, t, outgoing, 'legan')
+    const about = w.gone ? (await db.query<{ id: string }>('select id from channels_inbound where run_id = $1 and account_id = $2 order by text_deleted_at is not null, seq desc limit 1', [w.runId, w.accountId])).rows[0]?.id : undefined
+    const result = await sender.send(key, t, outgoing, 'legan', about)
     log.info('channels.waiting_told', { runId: w.runId, workItemId, cause: w.cause, result, accountId: w.accountId })
   }
 

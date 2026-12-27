@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { MAX_EMAIL_BYTES, MAX_SIGNED_BYTES } from './email/email.ts'
+import { secondIn } from '../../platform/testing/index.ts'
 import { account, emailOf, fixture, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
@@ -311,5 +312,15 @@ test('a signed message of the largest size is taken, and one byte more is refuse
   for (const said of [{ 'content-length': String(MAX_SIGNED_BYTES + 1) }, {}] as Array<Record<string, string>>) {
     const res = await s.app.request('/api/channels/email/inbound', { method: 'POST', headers: { 'content-type': 'message/rfc822', ...said }, body: new Uint8Array(MAX_SIGNED_BYTES + 1) })
     assert.deepEqual([res.status, ((await res.json()) as { error: { code: string } }).error.code], [413, 'too_large'])
+  }
+})
+
+test('a mail is received over one connection, from a sign-in address, a stranger and an address that is not proven', async t => {
+  const s = await setup(t)
+  await withSender(s)
+  const unproven = NEW.replace('dmarc=pass header.from=khachhang.vn policy.dmarc=reject', 'dmarc=fail header.from=khachhang.vn')
+  const stranger = plain('stranger', 'Hello', 'Hello').replaceAll('an@khachhang.vn', 'binh@khachhang.vn')
+  for (const [mail, status, reason] of [[unproven, 'held', 'dmarc'], [stranger, 'held', 'unknown_sender'], [plain('first', 'Hello', 'Hello'), 'accepted', null]] as const) {
+    assert.deepEqual(await secondIn(s, async () => expectStatus(await sendEmail(s, mail), 202, status, reason)), [], String(reason))
   }
 })

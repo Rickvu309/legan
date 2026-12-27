@@ -179,7 +179,7 @@ function newestFirst(list: Data[], field: string): Data[] {
   return [...dated.sort((a, b) => (b[field] as string).localeCompare(a[field] as string) || order.get(a)! - order.get(b)!), ...undated]
 }
 
-function singleIssueEdit(prev: readonly unknown[], next: readonly unknown[]): number {
+function singleRecordEdit(prev: readonly unknown[], next: readonly unknown[]): number {
   const index = prev.findIndex((item, i) => item !== next[i])
   if (index === -1) return -1
   const before = prev[index]
@@ -197,8 +197,8 @@ function singleIssueEdit(prev: readonly unknown[], next: readonly unknown[]): nu
 
 export function changes(key: SyncedKey, prev: unknown, next: unknown): Change[] {
   if (prev === next) return []
-  if (key === 'issues' && Array.isArray(prev) && Array.isArray(next) && prev.length === next.length) {
-    const index = singleIssueEdit(prev, next)
+  if (SYNCED[key] === 'records' && Array.isArray(prev) && Array.isArray(next) && prev.length === next.length) {
+    const index = singleRecordEdit(prev, next)
     if (index !== -1) {
       prev = [prev[index]]
       next = [next[index]]

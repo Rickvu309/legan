@@ -7,6 +7,7 @@ import { getState, patch, update } from '../../../lib/store.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
 import { nowMs } from '../kit/clock.ts'
+import { editRecord } from '../kit/useEdits.ts'
 import { sampleOrder } from '../work-orders/samples.ts'
 import { SAFE_AFTER_MS } from './useBuild.tsx'
 import { ORDER, THERE, answersAtOnce, at, attempt, check, evidence, review, show, slowAnswers, type Scene } from './samples.ts'
@@ -61,7 +62,7 @@ export const BuildOffline: Story = {
     await waitFor(() => expect(build).toBeEnabled())
     standIn.reachable = false
     await userEvent.click(build)
-    await waitFor(() => expect(screen.getByText(/Legan can’t be reached/)).toBeVisible())
+    await waitFor(() => expect(screen.getByText('No answer from Legan')).toBeVisible())
     await expect(attempts()).toHaveLength(0)
     standIn.reachable = true
     await waitFor(() => expect(build).toBeEnabled())
@@ -235,7 +236,7 @@ export const Question: Story = {
     await expect(box).toHaveValue('Use the Vietnamese one\nfor all of them')
     standIn.reachable = false
     await userEvent.click(one.getByRole('button', { name: 'Send answer' }))
-    await expect(await one.findByRole('alert')).toHaveTextContent(/your answer is still here/)
+    await expect(await one.findByRole('alert')).toHaveTextContent('No answer from Legan. Your text is still here, and you can send it again.')
     await expect(box).toHaveValue('Use the Vietnamese one\nfor all of them')
     standIn.reachable = true
     await userEvent.type(box, '{Enter}')
@@ -252,7 +253,7 @@ export const AnswerKeptForTheNextBuild: Story = {
     const one = await card(canvasElement, 1)
     await userEvent.type(await one.findByRole('textbox', { name: 'Your answer' }), 'Skip them')
     await userEvent.click(one.getByRole('button', { name: 'Stop' }))
-    const kept = within(await one.findByRole('group', { name: 'Your unsent answer' }))
+    const kept = within(await one.findByRole('group', { name: 'Your answer' }))
     await expect(kept.getByText('Skip them')).toBeVisible()
     const next = await side(canvasElement)
     const again = await next.findByRole('button', { name: 'Build again' })
@@ -267,7 +268,7 @@ export const AnswerKeptForTheNextBuild: Story = {
     await userEvent.click(stop)
     const third = await next.findByRole('button', { name: 'Build again' })
     await waitFor(() => expect(third).toBeEnabled())
-    await expect(within(canvasElement).queryByRole('group', { name: 'Your unsent answer' })).toBeNull()
+    await expect(within(canvasElement).queryByRole('group', { name: 'Your answer' })).toBeNull()
     await userEvent.click(third)
     await waitFor(() => expect(attempts()).toHaveLength(3))
     await expect(attempts()[2]!.answers).toBeUndefined()
@@ -280,11 +281,29 @@ export const AnswerKept: Story = {
     const one = await card(canvasElement, 1)
     await userEvent.type(await one.findByRole('textbox', { name: 'Your answer' }), 'Skip them')
     await userEvent.click(one.getByRole('button', { name: 'Stop' }))
-    await expect(await one.findByRole('group', { name: 'Your unsent answer' })).toBeVisible()
+    await expect(await one.findByRole('group', { name: 'Your answer' })).toBeVisible()
   },
 }
 
 export const QuestionOnAPhone: Story = phone('question')
+
+export const BuildNotSent: Story = {
+  ...scene({ stage: 'ready' }),
+  name: 'Build while an edit can’t be saved: nothing is sent',
+  play: async ({ canvasElement }) => {
+    const build = await (await side(canvasElement)).findByRole('button', { name: 'Build' })
+    await waitFor(() => expect(build).toBeEnabled())
+    standIn.reachable = false
+    editRecord('workOrders', ORDER, { outOfScope: 'Refunds.' })
+    await userEvent.click(build)
+    await waitFor(() => expect(screen.getByText('Not sent. Try again later.')).toBeVisible())
+    await expect(attempts()).toHaveLength(0)
+    standIn.reachable = true
+    await waitFor(() => expect(build).toBeEnabled())
+    await userEvent.click(build)
+    await waitFor(() => expect(attempts()).toHaveLength(1))
+  },
+}
 
 export const Finished: Story = {
   ...scene({ stage: 'review', attempts: [attempt(1, 'done', { summary })], steps: { 'run-1': { end: summary } } }),

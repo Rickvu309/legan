@@ -6,6 +6,7 @@ import { getState, update } from '../../lib/store.ts'
 import { demoComputer } from '../../lib/agent/computer.ts'
 import { page, pageParameters } from '../StoryPage.tsx'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
+import { expectNoEntranceOnLoad, watchEntrances } from '../../design-system/testing/motion.ts'
 import { addCongVan, addDeck, addServerDocuments } from '../workspace/documents/storySetups.ts'
 
 export default {
@@ -106,6 +107,30 @@ export const AgentPanelHeaderKeepsItsControls: Story = {
     await waitFor(() => expect(root.querySelector('.ap-head .ap-title')!.textContent).not.toBe('New chat'))
     await waitFor(() => expect(getState().runs.find(r => r.kind === 'chat' && r.issue === ISSUE)?.messages.some(m => m.role === 'agent')).toBe(true), { timeout: 8000 })
     await expectHeader(root)
+  },
+}
+
+export const AgentPanelOpenedChatHoldsStill: Story = {
+  ...page(PATH, { setup: withChat('Cups at the kiosk', answered) }),
+  name: 'Agent panel opened on a chat moves none of its messages',
+  play: async () => {
+    const root = await panel()
+    await waitFor(() => expect(root.querySelectorAll('.as-msg')).toHaveLength(2))
+    await expectNoEntranceOnLoad(root.querySelector('.as-thread')!)
+  },
+}
+
+export const AgentPanelFirstMessageSlidesIn: Story = {
+  ...page(PATH),
+  name: 'Agent panel slides in the first message and its answer once',
+  play: async () => {
+    const root = await openPanel()
+    const watch = watchEntrances(root)
+    await userEvent.type(within(root).getByRole('textbox'), 'How many cups did we sell?{Enter}')
+    await waitFor(() => expect(root.querySelector('.as-msg.agent:not(.live)')).not.toBeNull(), { timeout: 8000 })
+    await new Promise(ok => setTimeout(ok, 250))
+    watch.stop()
+    expect(watch.entered.filter(el => el.matches('.as-msg'))).toEqual([...root.querySelectorAll('.as-msg')])
   },
 }
 
@@ -315,6 +340,11 @@ export const AgentPanelDraftOptions: Story = {
     expect(menu.getByRole('menuitem', { name: 'Clear draft' })).toHaveAttribute('aria-disabled', 'true')
     await userEvent.click(menu.getByRole('menuitem', { name: 'Rename…' }))
     const field = await screen.findByRole('textbox', { name: 'Chat name' })
+    await userEvent.clear(field)
+    await userEvent.paste('Kiosk '.repeat(100))
+    await expect(await screen.findByRole('alert')).toHaveTextContent('This name is too long to save. The most is 500 characters.')
+    await userEvent.keyboard('{Enter}')
+    await expect(field, 'the dialog stays open with the typed name').toHaveValue('Kiosk '.repeat(100))
     await userEvent.clear(field)
     await userEvent.type(field, 'Kiosk numbers{Enter}')
     await waitFor(() => expect(root.querySelector('.ap-head .ap-title')).toHaveTextContent('Kiosk numbers'))

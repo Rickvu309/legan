@@ -124,7 +124,7 @@ export function unversionedDocuments(docs: readonly LooseDoc[], session: { runs?
   const loose: { id: string; title: string | undefined; kind: 'deck' | 'document'; did: string | undefined }[] = []
   for (const doc of docs) {
     const name = doc.title?.trim().toLowerCase()
-    const steps = name ? (session?.activities ?? []).filter(a => a.type === 'action' && ran.has(a.runId) && DID[a.action?.tool ?? ''] && a.action!.state !== 'error' && a.action!.label?.toLowerCase().includes(name)) : []
+    const steps = name ? (session?.activities ?? []).filter(a => a.type === 'action' && ran.has(a.runId) && DID[a.action?.tool ?? ''] && a.action!.state !== 'failed' && a.action!.label?.toLowerCase().includes(name)) : []
     const step = steps.findLast(a => DID[a.action!.tool] !== 'Read') ?? steps[0]
     const touched = !step && doc.updatedBy === AGENT && runs.find(r => during(r, doc.updatedAt))
     const run = step ? step.runId : touched ? touched.id : runs[0]?.id

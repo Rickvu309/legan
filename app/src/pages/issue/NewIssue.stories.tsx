@@ -319,3 +319,30 @@ export const NewIssueInWorkAt390: Story = {
     })
   },
 }
+
+const TOO_LONG = 'This title is too long to save. The most is 500 characters.'
+
+export const NewIssueTitleTooLong: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, titles over the limit',
+  play: async ({ canvasElement }) => {
+    const dialog = await compose(canvasElement)
+    const before = getState().issues.length
+    const title = dialog.getByRole('textbox', { name: 'Issue title' })
+    await userEvent.click(title)
+    await userEvent.paste('Plan '.repeat(120))
+    await expect(await dialog.findByRole('alert')).toHaveTextContent(TOO_LONG)
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    await expect(getState().issues, 'nothing is made').toHaveLength(before)
+    await expect(title, 'the typed title stays').toHaveValue('Plan '.repeat(120))
+    await userEvent.clear(title)
+    await userEvent.type(title, 'Plan')
+    await waitFor(() => expect(dialog.queryByRole('alert')).toBeNull())
+    await userEvent.keyboard('{Control>}{Shift>}o{/Shift}{/Control}')
+    const sub = await dialog.findByRole('textbox', { name: 'Sub-issue 1 title' })
+    await userEvent.click(sub)
+    await userEvent.paste('Step '.repeat(120))
+    await expect(await dialog.findByRole('alert')).toHaveTextContent(TOO_LONG)
+    await expect(sub).toHaveAccessibleDescription(TOO_LONG)
+  },
+}

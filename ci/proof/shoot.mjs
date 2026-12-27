@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, delimiter, extname, join, resolve, sep } from 'node:path'
@@ -47,8 +47,10 @@ function serve(dir) {
   return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({ origin: `http://127.0.0.1:${server.address().port}`, close: () => server.close() })))
 }
 
+const buildEnv = app => ({ ...process.env, PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH, LEGAN_CHECK_FLOWS: '1' })
+
 export async function buildSide(app, { stories, routes, out }) {
-  const env = { ...process.env, PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH, LEGAN_CHECK_FLOWS: '1' }
+  const env = buildEnv(app)
   const built = {}
   if (stories) {
     built.storybook = join(out, 'storybook')
@@ -102,7 +104,7 @@ async function shootPages(targets, sides, out) {
   const servers = []
   const where = {}
   for (const [side, built] of Object.entries(sides)) {
-    where[side] = { demo: built.demo }
+    where[side] = { demo: built.demo, ids: built.ids }
     if (built.storybook) {
       const server = await serve(built.storybook)
       servers.push(server)
@@ -326,10 +328,30 @@ export async function playStill(rest, shootAgain) {
 }
 
 export function reusableStorybook(storybook, base) {
-  return Boolean(storybook && basename(storybook) === base && existsSync(join(storybook, 'iframe.html')) && storyIds(storybook))
+  if (!storybook || basename(storybook) !== base || !storyIds(storybook)) return false
+  try {
+    const html = readFileSync(join(storybook, 'iframe.html'), 'utf8')
+    if (!html.includes('id="storybook-root"') || !html.includes('</html>')) return false
+    const bundle = html.match(/<script\b[^>]*\bsrc="(?:\.\/|\/)?(assets\/iframe-[\w-]+\.js)"/)?.[1]
+    if (!bundle) return false
+    const file = statSync(join(storybook, bundle))
+    return file.isFile() && file.size > 0
+  } catch {
+    return false
+  }
 }
 
-async function buildBefore({ needs, base, root, scratch, storybook }) {
+export function indexForNewStories(app, targets, scratch, run = spawnSync) {
+  if (!targets.length || targets.some(target => !target.story)) return null
+  const result = run('storybook', ['index', '--disable-telemetry', '--output-file', join(scratch, 'index.json')], {
+    cwd: app, env: buildEnv(app), stdio: 'ignore', timeout: 10000,
+  })
+  if (result.status !== 0) return null
+  const ids = storyIds(scratch)
+  return ids && targets.every(target => !ids.has(target.story)) ? ids : null
+}
+
+async function buildBefore({ needs, targets, base, root, scratch, storybook }) {
   if (needs.stories && !needs.routes && reusableStorybook(storybook, base)) {
     console.log(`Reusing the Storybook build from main at ${base}`)
     return { storybook }
@@ -338,7 +360,13 @@ async function buildBefore({ needs, base, root, scratch, storybook }) {
   await must('git worktree add', 'git', ['worktree', 'add', '--detach', tree, base], { cwd: root })
   if (existsSync(join(tree, 'app/bun.lock'))) await must('bun install of the base', 'bun', ['install', '--frozen-lockfile', '--cwd', join(tree, 'app')], { cwd: root })
   else await must('npm ci of the base', 'npm', ['ci', '--prefix', join(tree, 'app')], { cwd: root })
-  return buildSide(join(tree, 'app'), { ...needs, out: join(scratch, 'before') })
+  const app = join(tree, 'app')
+  const ids = indexForNewStories(app, targets, scratch)
+  if (ids) {
+    console.log('No requested story exists in the base index. Skipping the base Storybook build.')
+    return { ids }
+  }
+  return buildSide(app, { ...needs, out: join(scratch, 'before') })
 }
 
 export async function shoot({ targets, root, out }) {
@@ -355,7 +383,7 @@ export async function shoot({ targets, root, out }) {
     const scratch = mkdtempSync(join(tmpdir(), 'legan-proof-'))
     const needs = { stories: pages.some(p => p.target.story), routes: pages.some(p => p.target.route) }
     const sides = {
-      before: await buildBefore({ needs, base, root, scratch, storybook: process.env.PROOF_BASE_STORYBOOK }),
+      before: await buildBefore({ needs, targets: pages.map(p => p.target), base, root, scratch, storybook: process.env.PROOF_BASE_STORYBOOK }),
       after: await buildSide(join(root, 'app'), { ...needs, out: join(scratch, 'after') }),
     }
     shot.push(...await playStill(await shootPages(pages, sides, out), again => shootPages(again, sides, out)))
