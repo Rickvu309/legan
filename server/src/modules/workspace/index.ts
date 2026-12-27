@@ -33,7 +33,7 @@ export type WorkspaceRecord<C extends string = string> = {
   deleted: boolean
 }
 
-export type RefusalReason = 'invalid_mutation' | 'invalid_collection' | 'invalid_id' | 'too_deep' | 'too_large' | 'not_found' | 'deleted' | 'server_owned' | 'switched_off'
+export type RefusalReason = 'invalid_mutation' | 'invalid_collection' | 'invalid_id' | 'too_deep' | 'too_large' | 'not_found' | 'deleted' | 'server_owned' | 'switched_off' | 'taken_out'
 
 export type Outcome =
   | { status: 'applied'; seq: number; record: WorkspaceRecord }
@@ -117,6 +117,7 @@ export const workspace: Module<WorkspaceHandle> = {
       [ISSUES_COLLECTION, { owner: 'workspace', titleField: 'title', serverOwnedFields: ['web'], undeletedFields: ['web'], marks: { outside: isOutside } }],
       [ACTIVITY_COLLECTION, { owner: 'workspace', marks: { outside: isOutside } }],
       [INBOX_COLLECTION, { owner: 'workspace' }],
+      ['teams', { owner: 'workspace' }],
       ['projects', { owner: 'workspace', titleField: 'name', listMarks: { files: { outside: file => file['outside'] === true } } }],
     ])
     const deletedHandlers: Parameters<WorkspaceHandle['onIssuesDeleted']>[0][] = []
