@@ -233,7 +233,8 @@ export function createSteps({ platform, conversation, records, stored, work, kin
     try {
       if (latest?.runId && latest.state === 'waiting_input') {
         try {
-          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, quoted, answer: await answered(accountId, latest.runId, mails), requestId: key, whenHeld: held, startedFrom, inputs, sources })
+          const isBuild = !!(await work.get(accountId, latest.runId as RunView['id']))?.work
+          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, quoted, answer: await answered(accountId, latest.runId, mails), requestId: key, whenHeld: held, startedFrom, inputs, sources: isBuild ? [] : sources })
         } catch (error) {
           if (!(error instanceof HttpError) || error.status !== 409) throw error
         }

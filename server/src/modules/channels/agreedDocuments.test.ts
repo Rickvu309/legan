@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { signIn } from './testing/support.ts'
+import { LATEST_RUNNER_VERSION, type RunnerCommand, type RunSpec } from '../machines/index.ts'
+import { CLAUDE, signIn } from './testing/support.ts'
 import { talking } from './testing/talking.ts'
 
 const FAILS = [{ seq: 1, type: 'started' }, { seq: 2, type: 'failed', error: 'Out of credit' }]
@@ -201,4 +202,44 @@ test('a document that someone else’s text came into since closes the work off'
   await c.settle()
   const { run, has } = await c.started()
   assert.deepEqual([has, run.mode, run.web], [[1], 'outside', false])
+})
+
+test('a yes with a document answers the build that the issue’s chat waits on, with its words alone', async t => {
+  const c = await withDocuments(t)
+  c.s.runs.buildGate(async () => null)
+  c.s.machines.buildGate(async () => null)
+  await c.put('storeValues', 'settings', 'put', { value: { features: { factory: { enabled: true } } } })
+  const repository = 'github.com/Kestrel/client-portal'
+  const poll = async (): Promise<RunSpec[]> => {
+    const res = await c.app.request('/api/runner/poll', { method: 'POST', headers: { authorization: `Bearer ${c.computer.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ agents: [CLAUDE], running: [], version: LATEST_RUNNER_VERSION, commands: true, repos: [{ key: repository, name: 'app', defaultBranch: 'main', host: 'github' }], accounts: [{ agent: 'claude', method: 'claude.ai', plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: 'c'.repeat(64), address: null, expiresAt: null }] }) })
+    const { commands } = (await res.json()) as { commands: RunnerCommand[] }
+    return commands.flatMap(command => (command.type === 'run' ? [command.run] : []))
+  }
+  await c.asked('Write a memo')
+  await c.settle()
+  const [memo] = await c.work()
+  assert.ok(memo)
+  await c.computer.finish(memo, 'Done.')
+  await c.settle()
+  c.platform.clock.advance(1000)
+  await poll()
+  const [signedIn] = await c.s.machines.signIns(c.platform.db, c.accountId, c.computer.machineId)
+  assert.ok(signedIn)
+  const build = await c.s.runs.start(c.accountId, {
+    sessionId: 'wo-wor_1', requestId: 'attempt:wor_1:1', title: 'WO-1 Add the job', message: 'Attempt 1', prompt: 'Build the job.', agent: 'claude', model: 'haiku', machineId: c.computer.machineId,
+    work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add the job', repository, from: null, account: signedIn.id, proxy: null },
+  })
+  await c.put('agentSessions', 'wo-wor_1', 'patch', { issue: 'ISS-1' })
+  const spec = (await poll()).find(one => one.id === build.id)
+  assert.ok(spec)
+  await c.computer.events(spec, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: 'Which zone?' }])
+  await c.settle()
+  assert.deepEqual(await c.s.runs.latestForIssue(c.accountId, 'ISS-1'), { sessionId: 'wo-wor_1', runId: build.id, state: 'waiting_input' })
+  c.platform.clock.advance(1000)
+  await c.propose(['doc-rules1'], 'I would cut the first rule.')
+  await c.agree('ISS-1')
+  const next = (await c.s.runs.latestForIssue(c.accountId, 'ISS-1'))?.runId
+  assert.notEqual(next, build.id)
+  const answer = await c.s.runs.get(c.accountId, next as typeof build.id)
+  assert.deepEqual([answer?.message, answer?.sources, answer?.work?.action], ['Look at my rules. Say what you would cut and ask me\n\nYes, do exactly that', [], 'build'])
 })
