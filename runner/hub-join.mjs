@@ -314,7 +314,7 @@ export function createHubJoin({ home, api, network, version = null, log, onChang
     const seen = store.seen()
     const forgotten = lists.forgotten()
     const guests = lists.guests() && await Promise.all(teammates().map(async one =>
-      ({ id: one.id, by: byCommand(one) ? 'command' : 'code', name: plain(one.name, 80), computer: one.computer, lastUsedAt: stepOf(seen[one.id]?.at), ...await limitOf(one.id) })))
+      ({ id: one.id, by: byCommand(one) ? 'command' : 'code', name: plain(one.name, 80), computer: one.computer, lastUsedAt: stepOf(seen[one.id]?.at), ...(one.before && { before: one.before }), ...await limitOf(one.id) })))
     return {
       address: live.address,
       version,

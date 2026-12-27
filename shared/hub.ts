@@ -36,7 +36,7 @@ export type HubReport = {
   version: string | null
   accounts: HubAccount[]
   callers: { join: string; lastUsedAt: string | null; refused: HubRefusalReason | null }[]
-  guests?: (HubGuest & { change: string | null })[]
+  guests?: (HubGuest & { change: string | null; before?: string[] })[]
 }
 
 export type HubWanted = {

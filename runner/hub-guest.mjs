@@ -2,7 +2,7 @@ import { request } from 'node:http'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { createHubCheck, newKey } from './hub-callers.mjs'
-import { JOIN, ME, readCode } from './hub-invite.mjs'
+import { JOIN, ME, readCode, TOLD_DAYS } from './hub-invite.mjs'
 import { hubUse } from './hub-join.mjs'
 import { createTelling } from './hub-used-send.mjs'
 import { plain } from './proxy-wire.mjs'
@@ -114,7 +114,7 @@ function readTotals(all) {
 }
 
 function readFacts(said) {
-  const days = list(said?.days).filter(one => matches(/^\d{4}-\d{2}-\d{2}$/, one?.day)).slice(0, 31)
+  const days = list(said?.days).filter(one => matches(/^\d{4}-\d{2}-\d{2}$/, one?.day)).slice(0, TOLD_DAYS)
   return {
     forms: list(said?.forms).filter(one => FORMS.includes(one?.form) && KINDS.includes(one.kind)).slice(0, FORMS.length * KINDS.length).map(({ form, kind }) => ({ form, kind })),
     ledger: matches(/^[\w-]{8,64}$/, said?.ledger) ? said.ledger : null,
