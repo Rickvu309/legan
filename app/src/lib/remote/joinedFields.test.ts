@@ -62,7 +62,7 @@ async function openPage(server: Server) {
     addEventListener(type: string, fn: (event: { data: string }) => void) { if (type === 'ready') queueMicrotask(() => fn({ data: '{}' })) }
     close() {}
   }
-  const defaults = () => ({ issues: [], projects: [], initiatives: [], documentTemplates: [], favorites: [] })
+  const defaults = () => ({ issues: [], projects: [], initiatives: [], documentTemplates: [], teams: [], people: [], favorites: [] })
   store.update(defaults())
   const client = createClient({ store, fetch, EventSource: Stream, defaults, every: () => () => {}, visible: () => () => {}, sleep: () => turn(2) })
   const storage = { get length() { return kept.size }, key: (i: number) => [...kept.keys()][i] ?? null, getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v) }, removeItem: (k: string) => { kept.delete(k) } }
@@ -111,6 +111,9 @@ const LISTS: [string, string, (name: string) => unknown, typeof last | typeof fi
   ['projects', 'resources', id => id, last],
   ['projects', 'files', id => ({ id, name: id }), first],
   ['initiatives', 'projects', id => id, last],
+  ['projects', 'members', id => id, last],
+  ['teams', 'members', id => id, last],
+  ['people', 'teams', id => id, last],
 ]
 
 for (const [collection, field, make, add] of LISTS) for (const order of ORDERS) test(`${collection}, ${field}: what two pages add at the same moment is all there, the ${order ? 'second' : 'first'} page saved first`, async () => {
@@ -176,6 +179,17 @@ for (const order of ORDERS) {
     assert.deepEqual((value as Row[]).map(({ kind, id }) => `${String(kind)} ${id}`).toSorted(), ['issue i', 'team t', 'team-issues t'])
   })
 }
+
+for (const order of ORDERS) test(`favorites: one page removes one while the other adds one, the ${order ? 'addition' : 'removal'} saved first`, async () => {
+  const { value } = await both(makeServer('storeValues', { id: 'favorites', value: [{ kind: 'issue', id: 'old' }, { kind: 'issue', id: 'stays' }] } as Row), order, [without('value', 'old'), last('value', { kind: 'issue', id: 'new' })])
+  assert.deepEqual(value, [{ kind: 'issue', id: 'stays' }, { kind: 'issue', id: 'new' }])
+})
+
+for (const order of ORDERS) test(`a person joins a team while another page takes somebody out and names a new lead: all of it holds, the ${order ? 'second' : 'first'} page saved first`, async () => {
+  const team = { id: 'x', members: ['ann', 'bo'], lead: 'bo', joined: false }
+  const saved = await both(makeServer('teams', team), order, [last('members', 'me', { joined: true }), row => ({ ...without('members', 'bo')(row), lead: 'ann' })])
+  assert.deepEqual(saved, { id: 'x', members: ['ann', 'me'], lead: 'ann', joined: true })
+})
 
 test('the first favorite of an account is saved', async () => {
   const server = makeServer('storeValues', { id: 'favorites' })
