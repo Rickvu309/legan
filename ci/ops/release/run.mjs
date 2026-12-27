@@ -1,7 +1,13 @@
 import { spawn } from 'node:child_process'
 import { closeSync, openSync } from 'node:fs'
 
+export const programFor = new WeakMap()
+
 export function runProgram(command, args, { cwd, env, timeout, log, input }) {
+  if (!log && input === undefined) {
+    const answer = programFor.get(env)?.(command, args, cwd, timeout)
+    if (answer) return Promise.resolve(answer)
+  }
   return new Promise(resolve => {
     const fd = log ? openSync(log, 'a', 0o600) : 'ignore'
     let stdout = ''
