@@ -76,6 +76,13 @@ test('only the data layer calls /api and only lib and the entry ask remoteMode',
   assert.deepEqual(scan({ 'app/src/areas.js': "import { remoteMode } from './lib/mode.js'\nexport const x = remoteMode()\n" }), [])
 })
 
+test('on the server only the platform brings text to NFC', () => {
+  const direct = ["text.normalize('NFC')", 'text.normalize()', "text?.normalize( 'NFC' )", 'text.normalize(`NFC`)']
+  for (const call of direct) assert.deepEqual(scan({ 'server/src/modules/m/words.ts': `const text = 'a'\nexport const word = ${call}\n` }), ['server/src/modules/m/words.ts:2 nfc'], call)
+  for (const call of ["text.normalize('NFD')", "text.normalize('NFKC')", 'posix.normalize(text)', 'nfc(text)']) assert.deepEqual(scan({ 'server/src/modules/m/words.ts': `export const word = ${call}\n` }), [], call)
+  for (const path of ['server/src/platform/whole.ts', 'server/src/modules/m/words.test.ts', 'server/src/modules/m/words.testkit.ts', 'app/src/pages/a/words.js', 'runner/words.mjs']) assert.deepEqual(scan({ [path]: "export const word = 'a'.normalize('NFC')\n" }), [], path)
+})
+
 test('a testing interface opens only to tests, stories and testing/ files', () => {
   const door = '../server/src/modules/t/testing/rule.ts'
   assert.deepEqual(scan({ 'site/rule.test.mjs': `import { rule } from '${door}'\n` }), [])
@@ -139,4 +146,16 @@ test('imports keep their original names and lines across Unicode and consecutive
     'runner/first.mjs': "const label = 'Đỗ 🌍'\nexport * from '../server/src/modules/m/index.ts'\n",
     'runner/second.mjs': "const greeting = 'Xin chào 🌍'\n\nawait import('../server/src/modules/m/index.ts')\n",
   }), ['runner/first.mjs:2 part', 'runner/second.mjs:3 part'])
+})
+
+test('production imports cannot turn a test-only change into an untested product change', () => {
+  assert.deepEqual(scan({
+    'app/src/a.test.ts': 'export const value = 1',
+    'app/src/client.ts': "export { value } from './a.test'",
+    'app/src/b.test.ts': "import './a.test.ts'",
+    'ci/task.mjs': "await import('./task.test.mjs')",
+    'ci/task.test.mjs': '',
+    'server/src/index.ts': "import './server.test.ts'",
+    'server/src/server.test.ts': '',
+  }), ['app/src/client.ts:1 test-import', 'ci/task.mjs:1 test-import', 'server/src/index.ts:1 test-import'])
 })

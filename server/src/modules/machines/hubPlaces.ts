@@ -1,6 +1,7 @@
 import type { AgentId, HubForm, HubReport, HubSource, SourcePlace, SourceState } from '../../../../shared/index.ts'
-import type { AccountId, MachineId, Queryable, Tx } from '../../platform/index.ts'
-import { HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
+import { parseId, type AccountId, type Clock, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
+import { usesOf, type UseRow } from './hub-uses.ts'
+import { HUB_GUESTS_FROM, HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { placeState } from './sources.ts'
 import type { Computer } from './store.ts'
 
@@ -13,26 +14,48 @@ const hubKey = (agent: AgentId, hub: string): HubSource => `${agent}/hub/${hub}`
 export const isHubKey = (key: string | null | undefined): key is HubSource => HUB_KEY.test(key ?? '')
 export const hubIn = (key: string): string | null => HUB_KEY.exec(key)?.[2] ?? null
 
-export type JoinedHub = { id: string; caller: string; hub: string; name: string; answering: boolean; report: HubReport }
-
-function hubState(computer: Computer, agent: AgentId, on: boolean): SourceState {
-  const state = placeState(computer, { agent }, null)
-  if (state !== 'ready' && state !== 'signed_out') return state
-  if (isBehind(computer.runnerVersion ?? null, HUB_JOBS_FROM)) return 'runner_outdated'
-  return on ? 'ready' : 'hub_off'
+function isGuestKey(key: string | null): boolean {
+  const hub = hubIn(key ?? '')
+  return hub !== null && parseId('mach', hub) === null
 }
 
-export function placesOf(joins: readonly JoinedHub[], computers: readonly Computer[], latest: string = LATEST_RUNNER_VERSION): SourcePlace[] {
-  const released = !isBehind(latest, HUB_JOBS_FROM)
-  return computers.filter(({ os, runnerVersion }) => !/windows/i.test(os) && (released || !isBehind(runnerVersion ?? null, HUB_JOBS_FROM))).flatMap(computer => joins.filter(({ caller }) => caller === computer.id).flatMap(({ hub, name, answering, report }) => {
-    const on = answering && computers.some(c => c.id === hub && c.status === 'online')
-    return THROUGH_A_HUB.filter(agent => report.accounts.some(account => account.on && account.form === FORM_OF[agent])).map((agent): SourcePlace => {
+export type JoinedHub = { id: string; caller: string; hub: string; name: string; answering: boolean; report: HubReport }
+
+const SOMEBODY = 'another person'
+const labelOf = ({ name }: Pick<UseRow, 'name'>) => `${name ?? SOMEBODY}’s hub`
+
+type Reach = { caller: string; hub: string; name: string; label: string; on: boolean; forms: readonly string[]; guest?: true; limited?: boolean }
+
+const throughJoins = (joins: readonly JoinedHub[], computers: readonly Computer[]): Reach[] => joins.map(({ caller, hub, name, answering, report }) => ({
+  caller, hub, name, label: `the hub on ${name}`,
+  on: answering && computers.some(c => c.id === hub && c.status === 'online'),
+  forms: report.accounts.filter(account => account.on).map(account => account.form),
+}))
+
+const throughUses = (uses: readonly UseRow[]): Reach[] => uses.filter(({ state }) => state !== 'refused').map(use => ({
+  caller: use.machine_id, hub: use.mark, name: use.name ?? SOMEBODY, label: labelOf(use), on: use.state === 'answers', forms: use.forms.map(({ form }) => form), guest: true, limited: !!use.limited,
+}))
+
+const needs = ({ guest }: Pick<Reach, 'guest'>): string => (guest ? HUB_GUESTS_FROM : HUB_JOBS_FROM)
+
+function hubState(computer: Computer, agent: AgentId, { on, guest, limited }: Reach): SourceState {
+  const state = placeState(computer, { agent }, null)
+  if (state !== 'ready' && state !== 'signed_out') return state
+  if (isBehind(computer.runnerVersion ?? null, needs({ guest }))) return 'runner_outdated'
+  return !on ? 'hub_off' : limited ? 'hub_limit' : 'ready'
+}
+
+export function placesOf(joins: readonly JoinedHub[], computers: readonly Computer[], latest: string = LATEST_RUNNER_VERSION, uses: readonly UseRow[] = []): SourcePlace[] {
+  const reaches = [...throughJoins(joins, computers), ...throughUses(uses.filter(use => !joins.some(({ caller }) => caller === use.machine_id)))]
+  const knows = (reach: Reach, version: string | null) => [latest, version].some(one => !isBehind(one, needs(reach)))
+  return computers.filter(({ os }) => !/windows/i.test(os)).flatMap(computer => reaches.filter(reach => reach.caller === computer.id && knows(reach, computer.runnerVersion ?? null)).flatMap(reach =>
+    THROUGH_A_HUB.filter(agent => reach.forms.includes(FORM_OF[agent])).map((agent): SourcePlace => {
+      const { hub, name, label, guest } = reach
       const source = hubKey(agent, hub)
-      const state = hubState(computer, agent, on)
+      const state = hubState(computer, agent, reach)
       const old = state === 'agent_outdated' && { version: computer.agents.find(a => a.id === agent)?.version ?? null }
-      return { source, own: source, agent, label: `the hub on ${name}`, machine: computer.id, machineName: computer.name, owner: computer.owner, state, on: true, ...old, shares: false, hub: name }
-    })
-  }))
+      return { source, own: source, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, on: true, ...old, shares: false, hub: name, ...(guest && { guest }) }
+    })))
 }
 
 async function joinsOf(q: Queryable, accountId: AccountId, caller: MachineId | null, lock: '' | 'for share of j'): Promise<JoinedHub[]> {
@@ -45,17 +68,37 @@ async function joinsOf(q: Queryable, accountId: AccountId, caller: MachineId | n
   return rows.flatMap(({ report, ...join }) => (report && !report.callers.some(({ join: id, refused }) => id === join.id && refused) ? [{ ...join, report }] : []))
 }
 
+export type HeldHub = { join: string; name: string; hub: string; guest?: true }
+
+export type OthersHubs = { left: ReadonlyMap<string, string>; guests: (source: string | null) => boolean; ended: (source: string | null) => boolean }
+
 export type HubPlaces = {
   open(accountId: AccountId): boolean
   places(q: Queryable, accountId: AccountId, computers: readonly Computer[]): Promise<SourcePlace[]>
-  hold(tx: Tx, accountId: AccountId, machineId: MachineId): Promise<{ join: string; name: string; hub: string } | null>
+  others(q: Queryable, accountId: AccountId): Promise<OthersHubs>
+  hold(tx: Tx, accountId: AccountId, machineId: MachineId): Promise<HeldHub | null>
 }
 
-export const createHubPlaces = (open: (accountId: AccountId) => boolean): HubPlaces => ({
+const limitedAt = (now: Date) => (use: UseRow): UseRow => ({ ...use, limited: use.limited && Date.parse(use.limited.until) > now.getTime() ? use.limited : null })
+
+export const createHubPlaces = (open: (accountId: AccountId) => boolean, clock: Clock): HubPlaces => ({
   open,
-  places: async (q, accountId, computers) => (open(accountId) ? placesOf(await joinsOf(q, accountId, null, ''), computers) : []),
+  places: async (q, accountId, computers) => (open(accountId) ? placesOf(await joinsOf(q, accountId, null, ''), computers, LATEST_RUNNER_VERSION, (await usesOf(q, accountId, null, '')).map(limitedAt(clock.now()))) : []),
+  async others(q, accountId) {
+    if (!open(accountId)) return { left: new Map(), guests: isGuestKey, ended: () => false }
+    const uses = await usesOf(q, accountId, null, '')
+    const used = new Set(uses.filter(({ state }) => state !== 'refused').map(({ mark }) => mark))
+    return {
+      left: new Map(uses.filter(({ mark }) => !used.has(mark)).flatMap(use => THROUGH_A_HUB.map(agent => [hubKey(agent, use.mark), labelOf(use)] as const))),
+      guests: isGuestKey,
+      ended: source => source !== null && isGuestKey(source) && !used.has(hubIn(source) ?? ''),
+    }
+  },
   async hold(tx, accountId, machineId) {
-    const [join] = open(accountId) ? await joinsOf(tx, accountId, machineId, 'for share of j') : []
-    return join ? { join: join.id, name: join.name, hub: join.hub } : null
+    if (!open(accountId)) return null
+    const [join] = await joinsOf(tx, accountId, machineId, 'for share of j')
+    if (join) return { join: join.id, name: join.name, hub: join.hub }
+    const [use] = await usesOf(tx, accountId, machineId, 'for share')
+    return use && use.state !== 'refused' ? { join: use.mark, name: use.name ?? SOMEBODY, hub: use.mark, guest: true } : null
   },
 })

@@ -129,6 +129,24 @@ test('only this person’s work that still exists can be read, a file only throu
   assert.equal((await turn.reply('Read.')).origin, 'outside', 'a file is always from outside')
 })
 
+test('a project shows the line of each file and the excerpts, and stays marked with a file that has none', async t => {
+  const c = await reading(t)
+  const file = await c.files.put(c.accountId, { name: 'lease.pdf', body: Buffer.from('Clause 4'), source: 'upload' })
+  const uploaded = { id: file.id, fileId: file.id, name: 'lease.pdf', text: 'ok' }
+  await c.put('projects', 'p-1', { name: 'Uploaded', status: 'active', files: [uploaded] })
+  await c.put('projects', 'p-2', { name: 'Read', status: 'active', files: [{ ...uploaded, excerpt: ['Sixty days', 'of notice'] }] })
+  await c.put('projects', 'p-3', { name: 'Empty', status: 'active', files: [{ ...uploaded, excerpt: [] }] })
+  for (const [id, excerpt] of [['p-1', ''], ['p-2', 'From lease.pdf:\nSixty days\nof notice'], ['p-3', '']] as const) {
+    const turn = await c.turn(`About ${id}`)
+    const read = await turn.use('read_work', { id })
+    assert.ok(read.includes(`File ${file.id} | lease.pdf`), id)
+    assert.ok(read.includes(excerpt), id)
+    assert.equal(read.includes('From lease.pdf:'), excerpt !== '', id)
+    assert.doesNotMatch(read, /^ok$/m, id)
+    assert.equal((await turn.reply('Read.')).origin, 'outside', id)
+  }
+})
+
 test('the tools are closed when the turn ends, however it ends, and to a browser', async t => {
   const c = await reading(t)
   const call = { method: 'tools/call', params: { name: 'find_work', arguments: { words: '' } } }

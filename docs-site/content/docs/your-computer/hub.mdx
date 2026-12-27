@@ -58,14 +58,15 @@ The hub starts by itself when you log in to this computer, and again if it ever 
 
 ## Choose the form
 
-A program and a provider must speak the same form. The hub never translates between the two.
+A program and a provider must speak the same form. The hub never translates between them.
 
 | Form | Used by | Choose it for |
 | --- | --- | --- |
 | **Anthropic's form** | Claude Code | An Anthropic key, or a provider or local model that answers `/v1/messages` |
 | **OpenAI's Responses form** | Codex | An OpenAI key, or a provider or local model that answers `/v1/responses` |
+| **OpenAI's chat form** | Many other tools | An address that answers only `/v1/chat/completions` |
 
-If a provider or a local model answers both, add it twice, once for each form. An address that answers neither, such as Google's for a Gemini key, can't be used.
+If a provider or a local model answers both of the first two, add it twice, once for each form. If it answers the chat form too, say yes when Legan asks, and other tools can use it. An address that answers none of them, such as Google's for a Gemini key, can't be used.
 
 An address must start with `https://`. An address that starts with `http://` works only for `localhost` and for the IP address of a computer on your own network or on Tailscale.
 
@@ -95,7 +96,7 @@ Joining trusts Legan to name the right computer. To end it, press **Stop using**
 
 A computer uses one hub at a time. If it already uses another, this one replaces it.
 
-To see later whether a computer can still reach its hub, open that computer in **Settings**, **Computers**. **The hub it uses** says so, or names the one thing that is in the way and on which computer. Legan takes this from what both computers last reported, so it can't see a firewall or a rule in Tailscale.
+To see later whether a computer can still reach its hub, open that computer in **Settings**, **Computers**. **The hub it uses** says so, or names the one thing that is in the way and on which computer. Legan takes this from what both computers last reported, so it can't see a firewall or a rule in Tailscale. To try the way itself, press **Check connection** there. The computer then asks the hub with its own key and sends no model request, but the hub counts it as the last time that computer used it.
 
 ### Allow a computer by hand
 
@@ -107,7 +108,13 @@ Use this for your own terminal, or when you don't want Legan to name the compute
 
 Legan prints a key once, with the hub's address. The key works only from that computer. Without a name, the command lists the devices you can allow.
 
-You can allow only your own devices. A device with a tag in Tailscale belongs to nobody there, so it can't use the hub. Nor can a device that passes on another network.
+You can allow only your own devices this way. For the computer of a teammate, add `--for` and put their name in place of `Their name`:
+
+```bash
+~/.legan/bin/legan hub allow an-macbook --for "Their name"
+```
+
+A device with a tag in Tailscale belongs to nobody there, so it can't be allowed by name. A device that passes on another network can't use the hub at all.
 
 ### Use it with Claude Code or Codex
 
@@ -154,9 +161,111 @@ The last two lines matter. The first of them keeps your ChatGPT sign-in away fro
 
 This counts for that one start only. Don't write it into the program's own settings file: it would then also change the work Legan does on that computer.
 
-For work that Legan starts, choose the hub under **What goes where** in Router instead. Router shows that choice when there is more than one AI account to choose from, and the hub counts as one. With only the hub, there is nothing to choose, and Legan uses it by itself for Claude Code work. Legan sends only Claude Code work through a hub, from a Mac or a Linux computer. It can't yet send Codex work, or work on a Windows computer.
+For work that Legan starts, choose the hub under **What goes where** in Router instead. Router shows that choice when there is more than one AI account to choose from, and the hub counts as one. With only your own hub, there is nothing to choose, and Legan uses it by itself for Claude Code work. Legan sends only Claude Code work through a hub, from a Mac or a Linux computer. It can't yet send Codex work, or work on a Windows computer.
 
-For Claude Code work, Legan also uses the hub by itself, and says so, if you have no Claude Code account connected, or if you choose a computer without one. If you set a certain Claude Code account under **What goes where**, Legan keeps to that account and doesn't switch to the hub, unless you choose Claude Code and a computer that can only use the hub.
+For Claude Code work, Legan also uses your own hub by itself, and says so, if you have no Claude Code account connected, or if you choose a computer without one. If you set a certain Claude Code account under **What goes where**, Legan keeps to that account and doesn't switch to your hub, unless you choose Claude Code and a computer that can only use your hub.
+
+## Let a teammate use it
+
+A teammate has their own Legan account and their own computer. You give them a code, and their computer joins your hub with it.
+
+Before you invite somebody:
+
+- They can use every API key and local model of the hub that is on, until you remove them. You can't choose accounts for one person, but you can [limit what they use](#limit-what-a-teammate-uses).
+- You can read what they send through the hub and what comes back. Tell them so.
+- You pay for what they use.
+- When a provider refuses a request, its error text reaches them as the provider wrote it. It can name your organization.
+
+<Steps>
+<Step title="Make sure their computer can reach the hub">
+Both computers need Tailscale. If you aren't in the same Tailscale network, share the hub's computer with them in Tailscale.
+</Step>
+<Step title="Make a code on the hub">
+Put the teammate's name in place of `Their name`:
+
+```bash
+~/.legan/bin/legan hub invite "Their name"
+```
+
+The first time, Legan asks for your name, as teammates see it. Then it prints the code once.
+</Step>
+<Step title="Give them the code">
+Send it only to them. It works once, for 24 hours. Whoever uses it first joins the hub.
+</Step>
+</Steps>
+
+When they have joined, they show in **Router**, on your hub's page, under **Teammates**: their name, their computer and when they last used the hub. Under **Tokens** you see what each person used.
+
+To end their access, press **Remove** there, or run `hub forget "Their name"` on the hub. An answer that is running is finished. If the hub is offline, a removal in Router waits until it's back, and until then the teammate may still use the hub. `hub forget` works at once.
+
+`hub forget "Their name"` also cancels a code that nobody has used. So does `hub off`, for all of them.
+
+### Limit what a teammate uses
+
+You can limit the tokens of one person for a day or a week, and how many requests they may have running at once. The two are separate, and you can set only one.
+
+In **Router**, open your hub's page. Under **Teammates**, press **Set limit** next to the person, fill in what you want and press **Save limit**. The row then shows the limit, how much of the tokens is used and when the count starts again. Use **Change limit** to change it, or to end it with **End limit**. If the hub is offline, a change waits until it's back. If the limit was changed on the hub in the meantime, the hub's limit stays and your change is dropped.
+
+Or run a command on the hub. It works at once:
+
+```bash
+~/.legan/bin/legan hub limit "Their name" --tokens 2000000 --per day
+```
+
+- Each computer of a person has a line of its own, with a limit of its own.
+- New input, cached input, input saved to cache and output all count.
+- The limit stops new requests. A request that is already running is finished, so a person can go a little over their limit.
+- With a token limit and no limit of requests, at most 8 of their requests run at once.
+- With a token limit, the hub refuses requests from their own tools that use `background`, `previous_response_id` or `conversation`, and requests that are compressed (with a `Content-Encoding` header). They can send the request without it.
+- A day starts at midnight and a week starts on Monday, by the clock of the hub's computer.
+- An answer that comes without a token count is estimated from its length.
+- If the hub can't count tokens, it takes no new requests from a person who has a token limit. On the hub's computer, make sure that the disk has room, then run `hub off` and `hub on`.
+
+When somebody reaches their token limit, Legan on their side says so and when it starts again. Work that hasn't started waits until then. Work that is running stops at its next request, and they can try it again then. New requests from their own tools are refused. A new build through the hub can't start until then. Requests over the number at once are refused until one is finished.
+
+To see a limit and what is used of it, run `hub limit "Their name"` without an option. To end it, add `--none`.
+
+People you let in with `hub allow --for` are in the same list and can have a limit too. They have no **Remove** there. To end their access, run `hub forget "Their name"` on the hub.
+
+### Teammates who joined with a code
+
+If you remove the hub's computer in Legan, the hub keeps serving teammates who already joined with a code, and people you let in with a command. To end their access, run `~/.legan/bin/legan hub forget` with their name, or turn off the hub.
+
+## Use a teammate's hub
+
+You need a Mac or a Linux computer with [the runner](/your-computer/install) and Tailscale, a workspace that may use a hub, and a code from the hub's owner.
+
+The hub's owner can read what you send and what comes back, and can change the answers. Claude Code on your computer acts on those answers. Join only the hub of someone you would let work on your computer.
+
+The owner chooses the accounts and pays for them.
+
+```bash
+~/.legan/bin/legan hub join
+```
+
+Legan asks whether you want to join, then for the code. It doesn't show the code while you paste it. Don't type the code after the command, because it would stay in the history of your terminal.
+
+The hub then shows in **Router**, under **Hub**, with its owner's name. Its page says whether it answers, what it offers and how many tokens you used. You see no account names and no other person.
+
+Legan never sends work through a teammate's hub by itself, also when your own sign-in has ended or its computer is off. It does so only for the work you choose that hub for. If the hub doesn't answer, or your limit there is reached, work that hasn't started waits. Work that is running stops when it next needs the hub, and you can try it again. If you leave the hub or its owner removes you, later work goes as if you had never chosen it.
+
+To choose it:
+
+- For a kind of work: under **What goes where** in Router.
+- For one job that waits or stopped: press **Send to another account**.
+- For a build: in the work order, under **Build with**.
+
+The first time, Legan asks whether you want to use this hub. After you join again with a new code, it asks again. The hub takes only Claude Code work.
+
+A computer uses one hub at a time. If it uses a hub of your own, press **Stop using** on that hub's page first.
+
+| The page says | What to do |
+| --- | --- |
+| **Doesn't answer** | Ask the owner to check that its computer is awake and the hub is on |
+| **Limit reached** | You used the tokens that the owner allows you. The page says when your limit starts again. Wait until then, or ask the owner for a higher one |
+| **Refused** | The owner removed your computer. Ask for a new code and run `hub join` again, or run `hub leave` |
+
+To stop, run `~/.legan/bin/legan hub leave`. It ends the access and deletes the key from your computer.
 
 ## Look after the hub
 
@@ -168,8 +277,13 @@ Run these on the hub. Each starts with `~/.legan/bin/legan`.
 | `hub list` | Shows the accounts and the computers, never a key |
 | `hub switch <account> off` | Stops using an account until you switch it on |
 | `hub remove <account>` | Deletes an account and its key from this computer. The key still works at its provider |
-| `hub forget <computer>` | Ends that computer's key. An answer that is running is finished |
-| `hub off` | Turns off the hub. Open answers get up to 30 seconds to finish |
+| `hub invite "<name>"` | Makes a code that lets one computer of a teammate use the hub |
+| `hub limit "<name>"` | Shows a person's limit and what is used of it |
+| `hub limit "<name>" --tokens <n> --per day` | Limits their tokens for a day. Use `--per week` for a week |
+| `hub limit "<name>" --requests <n>` | Limits how many requests they can have running at once |
+| `hub limit "<name>" --none` | Ends their limit |
+| `hub forget <computer or name>` | Ends that computer's key, or cancels a code. An answer that is running is finished |
+| `hub off` | Turns off the hub and cancels codes that nobody has used. Open answers get up to 30 seconds to finish |
 
 A new version of Legan doesn't cut an answer. The hub waits up to six hours until none is open, then starts the new version, which can take a few seconds.
 
@@ -187,13 +301,18 @@ When you run `legan hub on`, the computer asks Legan whether your workspace may 
 - The name and the form of each account, whether it is a key or a local model, and whether it is on.
 - For each computer that joined through Legan: its name, its Tailscale address, whether the hub let it in, and when it last used the hub, rounded down to 15 minutes.
 - A fingerprint of that computer's hub key. The key can't be worked out from it.
+- For each teammate: whether they joined with a code or you let them in with a command, a random mark that the hub made for them, the name you wrote for them, their computer's name in Tailscale, and when they last used the hub, rounded down to 15 minutes. Also the limit you set for them, how many tokens of it they have used and when it starts again, whether it is reached, and the mark of the last change of it that you made in Legan. Their token counts are among those below.
 - The token counts of each day, sent every five minutes when they changed: the tokens and the number of requests by computer, account, model and kind of work, with the names of those computers and accounts.
 
-For a computer that you allow with `hub allow`, Legan receives only its name and its token counts, once it has used the hub.
+When this computer uses a teammate's hub, Legan receives the mark that the hub gave it, the name of the hub's owner, whether the hub answers, the forms and kinds of accounts it offers you, when your limit there starts again, if it is reached, and your own token counts of each day, by model and kind of work. They are in your Legan account only. The owner's account has what the owner's hub sends.
 
-The keys are in files on the hub that only your user account can read. The hub's log, `.legan/hub.log`, names the computer, the account and the result of each request to a model, never the prompt or a key. It has no limit in days. Its oldest lines go when it grows too large, and all of it goes when you remove Legan from this computer or another Legan account connects it.
+Legan's server never receives a code. For a computer of your own that you allow with `hub allow`, Legan receives only its name and its token counts, once it has used the hub.
 
-The hub also counts the tokens of each request that got an answer, in `.legan/hub/usage`: when it was, which computer and account, the model, the tokens and the result. It keeps single requests for 7 days and the totals of each day until you remove Legan from this computer or another Legan account connects it. If an answer breaks off or doesn't come, Claude Code may send the same request again by itself, up to 10 times. Your provider may charge for each one. The hub marks a request as not counted if its answer broke off before its count arrived. A request that ended before any answer began isn't in the count.
+The keys are in files on the hub that only your user account can read. The hub's log, `.legan/hub.log`, names the computer or the teammate, the account and the result of each request to a model, never the prompt or a key. While the hub is on, it removes lines older than 30 days once a day. A hub that is off removes nothing until it is on again. A line without a readable time stays, and the oldest lines go sooner when the log grows too large. All of it goes when you remove Legan from this computer or another Legan account connects it.
+
+If an older version of Legan removed the hub, the next hub starts without its teammates. Their old list stays on this computer in a file that gives nobody access, `.legan/hub/guests.ended.json`, and their limits in `limits.ended.json` beside it, until newer ones replace them or you remove Legan.
+
+The hub also counts the tokens of each request that got an answer, in `.legan/hub/usage`: when it was, which computer and account, the model, the tokens and the result. For a teammate with a limit of tokens it estimates an answer that came without a count from the length of the texts, and never keeps the texts. It keeps single requests for 7 days and the totals of each day until you remove Legan from this computer or another Legan account connects it. If an answer breaks off or doesn't come, Claude Code may send the same request again by itself, up to 10 times. Your provider may charge for each one. The hub marks a request as not counted if its answer broke off before its count arrived. A request that ended before any answer began isn't in the count.
 
 ## See also
 

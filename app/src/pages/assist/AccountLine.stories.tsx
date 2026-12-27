@@ -1,7 +1,7 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, Computer, Hub, SourceAnswer } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentRun, AgentSession, Computer, Hub, SourceAnswer } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { getState, update } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
@@ -110,11 +110,67 @@ export const AccountHubStandsIn: Story = {
   },
 }
 
+const OF_MIRA: Resolve = async () => ({ chosen: { agent: 'claude', source: 'claude/hub/guest_1', label: 'Mira’s hub', model: null, machine: LAPTOP.id, account: null, reason: 'your_setting', because: 'same_source' }, waiting: null, refused: null })
+
+export const AccountSharedHub: Story = {
+  ...page('/workbench', { setup: () => setup([OWN], { computers: [STUDIO, LAPTOP], hubUses: [{ id: LAPTOP.id, machine: LAPTOP.id, mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }] }) }),
+  decorators: ruled(OF_MIRA),
+  name: 'Account before sending, the hub of another person that was chosen for this work',
+  play: async ({ canvasElement }) => {
+    const c = await code(canvasElement)
+    await waitFor(() => expect(c.getByText('Uses Mira’s hub')).toBeVisible())
+  },
+}
+
 export const AccountHubStandsInOnAPhone: Story = {
   ...inFrame('pages--account-hub-stands-in', 320, 'Account before sending on a phone'),
   name: 'Account before sending on a phone, why a hub is used wraps under the box',
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages--account-hub-stands-in', (found: Document) => found.body.textContent!.includes(WHY_HUB))
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+}
+
+const CHAT = 'ses-through-hub'
+const GOES_ON: Resolve = async () => ({ chosen: { agent: 'claude', source: 'claude/hub/mach_desk', label: 'the hub on Desktop', model: null, machine: LAPTOP.id, account: null, reason: 'continues', because: 'holds_conversation' }, waiting: null, refused: null })
+
+function chatThroughHub() {
+  setup([], { computers: [LAPTOP], hubs: [PAID] })
+  const choice: AgentRun['choice'] = { kind: 'chat', source: 'claude/hub/mach_desk', label: 'the hub on Desktop', reason: 'default_agent', computer: 'same_source', hubBecause: 'no_sign_in' }
+  const run = { id: 'run-through-hub', state: 'done', agent: 'claude', model: 'sonnet', startedAt: SEEN, claimedAt: SEEN, endedAt: SEEN }
+  update(s => ({
+    agentRuns: [{ id: run.id, session: CHAT, state: 'done', agent: 'claude', machine: LAPTOP.id, choice } as unknown as AgentRun],
+    agentSessions: [{
+      id: CHAT, issue: null, document: null, project: null, title: 'Compare the two lease drafts', creator: s.session.me, createdAt: SEEN, seenAt: SEEN, agent: 'claude', sessionId: CHAT, plan: null, folder: 'work-hub', runs: [run],
+      activities: [
+        { id: `${run.id}-ask`, runId: run.id, at: SEEN, type: 'prompt', body: 'Compare the two lease drafts and list every clause that changed.' },
+        { id: `${run.id}-end`, runId: run.id, at: SEEN, type: 'response', body: 'Two clauses changed: the notice period and the deposit.' },
+      ],
+    } as unknown as AgentSession, ...s.agentSessions],
+  }))
+  return `/workbench/${CHAT}`
+}
+
+export const AccountGoesOnThroughHub: Story = {
+  ...page('/workbench', { setup: chatThroughHub }),
+  decorators: ruled(GOES_ON),
+  name: 'Account before sending, a chat that goes on through the only hub says so under the reply box',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const opened = () => canvasElement.querySelector<HTMLElement>('.as-sess-scroll')
+    await waitFor(() => expect(opened()).not.toBeNull())
+    const chat = within(opened()!)
+    await expect(await chat.findByText('Two clauses changed: the notice period and the deposit.')).toBeVisible()
+    await waitFor(() => expect(c.getByText('Uses the hub on Desktop')).toBeVisible())
+    await expect(c.queryByText(/so this runs through/)).toBeNull()
+  },
+}
+
+export const AccountGoesOnThroughHubOnAPhone: Story = {
+  ...inFrame('pages--account-goes-on-through-hub', 320, 'A chat that goes on through a hub, on a phone'),
+  name: 'Account before sending on a phone, a chat that goes on through the only hub',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--account-goes-on-through-hub', (found: Document) => found.body.textContent!.includes('Uses the hub on Desktop'))
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
   },
 }

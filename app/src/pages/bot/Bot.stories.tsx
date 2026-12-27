@@ -16,9 +16,9 @@ import type { WorkState } from './work.ts'
 
 type Made = (typeof WORK)[number]
 
-type Shown = { work?: Made[]; telegram?: boolean; unsent?: object; drafts?: AppState['composerDrafts'] }
+type Shown = { work?: Made[]; telegram?: boolean; unsent?: object; drafts?: AppState['composerDrafts']; to?: string }
 
-function InApp({ source, work = WORK, telegram = false, unsent, drafts }: { source: Source } & Shown) {
+function InApp({ source, work = WORK, telegram = false, unsent, drafts, to = '/bot' }: { source: Source } & Shown) {
   useState(() => {
     reset()
     update((state: AppState) => ({
@@ -28,7 +28,7 @@ function InApp({ source, work = WORK, telegram = false, unsent, drafts }: { sour
       agentSessions: work.map(sessionOf),
       channels: { ...state.channels, telegram: { ...state.channels.telegram, status: telegram ? 'connected' as const : 'not_connected' as const } },
     }))
-    navigate('/bot', { replace: true })
+    navigate(to, { replace: true })
   })
   return <OverlayHost><WorkspaceFrame area="home" sidebar={<HomeSidebar />}><Bot source={source} /></WorkspaceFrame></OverlayHost>
 }
@@ -41,6 +41,7 @@ const show = (source: () => Source, more: Shown = {}) => ({
 })
 
 const at = (hour: number, minute: number) => new Date(2026, 4, 21, hour, minute)
+const bodyOf = (canvasElement: HTMLElement) => canvasElement.querySelector<HTMLElement>('.bot-body')!
 const never = () => new Promise<never>(() => {})
 const messages = (canvasElement: HTMLElement) => canvasElement.querySelectorAll('.as-msg')
 const ready = (canvasElement: HTMLElement, count: number) => waitFor(() => expect(messages(canvasElement)).toHaveLength(count), { timeout: 8000 })
@@ -338,12 +339,34 @@ export const NoticesOnly: Story = {
   ...show(() => scripted({ entries: day().filter(one => one.kind === 'notice'), state: { account: 'story', on: false, until: null, answering: null } })),
   name: 'Account without the conversation',
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByRole('region', { name: 'Notices' })).toBeVisible()
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Show' }))
+    await waitFor(() => expect(canvasElement.querySelector('.bot-settings')).toBeNull())
+    await expect(within(bodyOf(canvasElement)).getByRole('region', { name: 'Notices' })).toBeVisible()
     await expect(within(canvasElement).queryByRole('textbox')).toBeNull()
   },
 }
 
 const OFF = { account: 'story', on: false, until: null, answering: null }
+
+export const SettingsFirst: Story = {
+  ...show(() => scripted({ entries: day().filter(one => one.kind === 'notice'), state: OFF })),
+  name: 'Bot opens its settings without the conversation',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('button', { name: 'Show' })).toBeVisible()
+    await expect(within(canvasElement).getByRole('button', { name: 'Bot settings' })).toHaveAttribute('aria-expanded', 'true')
+  },
+}
+export const SettingsFirstPhone: Story = inFrame('pages-bot--settings-first', 390, 'Bot opens its settings on a phone')
+
+export const OwnAddressKept: Story = {
+  ...show(() => scripted({ entries: day().filter(one => one.kind === 'notice'), state: OFF }), { to: '/bot?open=work' }),
+  name: 'All work stays open without the conversation',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('The conversation is off for this account. Notices still arrive here.')).toBeVisible()
+    await expect(within(canvasElement).getByRole('heading', { name: 'All work' })).toBeVisible()
+    await expect(canvasElement.querySelector('.bot-settings')).toBeNull()
+  },
+}
 
 export const LeftBehind: Story = {
   ...show(() => scripted({ entries: day().filter(one => one.kind === 'notice'), state: OFF }), {
@@ -362,7 +385,7 @@ export const LeftBehind: Story = {
     await userEvent.click(left.getByRole('button', { name: 'Remove Guests.csv' }))
     await waitFor(() => expect(left.queryByText('Guests.csv')).toBeNull())
     await expect(left.getByText('Ask Jo whether the projector')).toBeVisible()
-    await expect(within(canvasElement).queryByRole('textbox')).toBeNull()
+    await expect(within(bodyOf(canvasElement)).queryByRole('textbox')).toBeNull()
   },
 }
 
@@ -384,8 +407,7 @@ export const DeleteWhileOff: Story = {
   ...show(() => scripted({ entries: day(), state: OFF })),
   name: 'Delete the conversation while it is off',
   play: async ({ canvasElement }) => {
-    const pane = within(await openSettings(canvasElement))
-    await userEvent.click(pane.getByRole('button', { name: 'Delete…' }))
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Delete…' }))
     await waitFor(() => expect(screen.getByRole('alertdialog', { name: 'Delete conversation?' })).toBeVisible())
   },
 }
@@ -686,7 +708,7 @@ export const NoticeMenu: Story = {
 export const BotSettingsPaused: Story = {
   ...show(() => ({ ...scripted({ state: { ...ON, on: false } }), notices: () => Promise.resolve(notices({ pause: { since: at(9, 0).toISOString(), until: new Date(2026, 4, 28, 9, 0).toISOString() }, destination: 'app', connected: { email: false, telegram: false } })) })),
   name: 'Bot settings, paused, nothing connected',
-  play: async ({ canvasElement }) => { await openSettings(canvasElement) },
+  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByRole('heading', { name: 'Notices' })).toBeVisible() },
 }
 
 export const BotSettingsNotSaved: Story = {

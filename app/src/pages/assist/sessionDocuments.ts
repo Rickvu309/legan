@@ -59,8 +59,19 @@ export function sessionDocuments<D extends { id: string }>(session: SessionDocs 
 
 export function runDocuments(docs: readonly DocRef[], versions: Versions): Map<string, RunDoc[]> {
   const byRun = new Map<string, RunDoc[]>()
+  if (!docs.length || !Array.isArray(versions) || !versions.length) return byRun
+  const byDocument = new Map<string, { versions: Numbered[]; restores: Numbered[] }>()
+  for (const doc of docs) byDocument.set(doc.id, { versions: [], restores: [] })
+  for (const v of versions) {
+    const id = v?.document
+    if (id === undefined) continue
+    const history = byDocument.get(id)
+    if (!history || !isInteger(v.n)) continue
+    history.versions.push(v)
+    if (v.reason === 'restore') history.restores.push(v)
+  }
   for (const doc of docs) {
-    const mine = (Array.isArray(versions) ? versions : []).filter((v): v is Numbered => v?.document === doc.id && isInteger(v.n))
+    const mine = byDocument.get(doc.id)!.versions
     const first = Math.min(...mine.map(v => v.n))
     for (const v of mine) {
       if (!v.run) continue
@@ -73,9 +84,11 @@ export function runDocuments(docs: readonly DocRef[], versions: Versions): Map<s
     }
   }
   for (const list of byRun.values()) list.forEach((item, at) => {
-    const restored = restoredOver(item, versions)
+    const restores = byDocument.get(item.id)!.restores
+    if (!restores.length) return
+    const restored = restoredOver(item, restores)
     if (restored) list[at] = { ...item, restored }
-    const used = usedLater(item, versions)
+    const used = usedLater(item, restores)
     if (used) list[at] = { ...item, used }
   })
   return byRun

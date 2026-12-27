@@ -121,6 +121,14 @@ async function telegramStandIn(t: TestContext, calls: TelegramCall[], answer: Se
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 }
 
+export function neverSaves({ records }: Setup, collection: string): void {
+  const { mutate } = records
+  records.mutate = (async (...given: Parameters<typeof mutate>) => {
+    if (given[2].some(one => one.collection === collection)) throw new Error(`No record of ${collection} can be saved.`)
+    return mutate(...given)
+  }) as typeof mutate
+}
+
 export async function setup(t: TestContext, options: SetupOptions & { buttons?: boolean } = {}): Promise<Setup> {
   const { email = true, telegram = true, taskEmailFrom = 'Legan <task@in.legan.app>', worker = false } = options
   const telegramCalls: TelegramCall[] = []

@@ -1,0 +1,1 @@
+export const cut = (doc: ParentNode) => [...doc.querySelectorAll('.s-page :is(.setlist-text, .setlist-label, .setlist-note, .setlist-page-desc, .setlist-page-title, .btn)')].filter(box => box.scrollWidth > box.clientWidth + 1).map(box => box.textContent)

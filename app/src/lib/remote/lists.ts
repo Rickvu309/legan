@@ -5,7 +5,9 @@ import { isData } from './stored.ts'
 
 export type Entry = Data & { id: string }
 
-export type ListChange = { added: Entry[]; gone: string[]; changed: { id: string; from: Entry; to: Entry }[] }
+export type EntryEdit = { id: string; from: Entry; to: Entry }
+
+export type ListChange = { added: Entry[]; gone: string[]; changed: EntryEdit[] }
 
 const isEntry = (item: unknown): item is Entry => isData(item) && typeof item['id'] === 'string'
 
@@ -120,7 +122,7 @@ export function fieldsAfter(data: Data, id: string, did: ListChange, fields: rea
   return Object.fromEntries(fields.map(field => [field, next![field]]))
 }
 
-function afterDelete({ from, to }: ListChange['changed'][number]): Entry[] {
+function afterDelete({ from, to }: EntryEdit): Entry[] {
   return listChange(repliesOf(from), repliesOf(to)).added.map(reply => ({ ...reply, kind: 'comment', replies: [] }))
 }
 
@@ -156,4 +158,38 @@ export function unsaid(said: readonly Said[], later: readonly ListChange[]): Sai
     const newer = later.flatMap(({ changed }) => changed).filter(one => one.id === entry.id).at(-1)?.to
     return newer && what === 'edit' && !same(newer['text'], entry['text']) ? [] : [{ what, entry: newer ?? entry }]
   })
+}
+
+function ownReactions(from: unknown, to: unknown): [Data, Data] {
+  const [before, after]: [Data, Data] = [{}, {}]
+  for (const emoji of new Set([from, to].filter(isData).flatMap(Object.keys))) {
+    const [was, is] = [peopleOf(from, emoji), peopleOf(to, emoji)]
+    const [off, on] = [was.filter(who => !is.includes(who)), is.filter(who => !was.includes(who))]
+    if (off.length || on.length) [before[emoji], after[emoji]] = [off, on]
+  }
+  return [before, after]
+}
+
+export function ownEdit({ id, from, to }: EntryEdit, short: (value: unknown) => unknown): EntryEdit | null {
+  const known = { id, kind: to['kind'], who: to['who'] }
+  const [before, after]: [Entry, Entry] = [{ ...known }, { ...known }]
+  if (!same(from['text'], to['text'])) {
+    before['text'] = short(from['text'])
+    Object.assign(after, { text: to['text'], ...(to['edited'] !== undefined && { edited: to['edited'] }) })
+  }
+  const { added, gone } = listChange(repliesOf(from), repliesOf(to))
+  if (added.length || gone.length) [before['replies'], after['replies']] = [gone.map(reply => ({ id: reply })), added]
+  const [off, on] = ownReactions(from['reactions'], to['reactions'])
+  if (Object.keys(on).length) [before['reactions'], after['reactions']] = [off, on]
+  return Object.keys(after).length > Object.keys(known).length ? { id, from: before, to: after } : null
+}
+
+export function linesOf({ id, to }: EntryEdit): Entry[] {
+  const words = [...(to['text'] === undefined ? [] : [{ id, kind: to['kind'], who: to['who'], text: to['text'] }]), ...repliesOf(to)]
+  return words.length ? words : [{ id, kind: 'reaction' }]
+}
+
+export function withoutText({ id, from, to }: EntryEdit): EntryEdit | null {
+  const [{ text: _was, ...before }, { text: _is, edited: _edited, ...after }] = [from, to]
+  return after['replies'] || after['reactions'] ? { id, from: before as Entry, to: after as Entry } : null
 }

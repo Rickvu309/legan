@@ -4,7 +4,8 @@ import { Avatar, HealthBadge, StatusIcon, STATUSES, PRIORITIES, type FilterBar }
 import { available } from '../../lib/available.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import { HEALTH, PROJECT_STATUS, ProjectStatusIcon } from '../workspace/common.tsx'
-import { applyFilters, valueLabel, FILTER_FIELDS, REVIEW_STATES, DUE_OPTIONS } from './model.ts'
+import { filterCounts } from './issueFilters.ts'
+import { type applyFilters, valueLabel, FILTER_FIELDS, REVIEW_STATES, DUE_OPTIONS } from './model.ts'
 
 type BarProps = ComponentProps<typeof FilterBar>
 type AvailableFilter = NonNullable<BarProps['availableFilters']>[number]
@@ -60,11 +61,13 @@ export function issueFilterFields(filters: readonly IssueFilter[], ctx: Ctx, bas
     project: [...ctx.projects.map(p => ({ value: p.id, label: p.name, icon: 'project' })), { value: 'none', label: 'No project', icon: 'project' }],
     due: DUE_OPTIONS.map(d => ({ value: d.id, label: d.label, icon: 'calendar' })),
   }
+  const fields = FILTER_FIELDS.filter(field => available('reviews') || !REVIEW_FIELDS.includes(field.id!)).filter(field => field.id !== 'team' || teams.length > 1)
+  const counts = filterCounts(base, fields.flatMap(field => field.separator ? [] : [field.id]), index)
   const counted = (field: string, value: string | number) => {
-    const n = applyFilters(base, [{ field, values: [value as string] }], index).length
+    const n = counts.get(field)?.get(value)
     return n ? `${n} ${n === 1 ? 'issue' : 'issues'}` : undefined
   }
-  return FILTER_FIELDS.filter(field => available('reviews') || !REVIEW_FIELDS.includes(field.id!)).filter(field => field.id !== 'team' || teams.length > 1).map((field): AvailableFilter => {
+  return fields.map((field): AvailableFilter => {
     if (field.separator) return field
     const checked: readonly unknown[] = filters.find(f => f.field === field.id)?.values || []
     return {

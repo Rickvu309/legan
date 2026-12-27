@@ -1,9 +1,10 @@
 import { useDisplayPeople, useTime } from '../../lib/presentation.ts'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type Dispatch, type ElementType, type ReactNode, type SetStateAction } from 'react'
 import type { ActivityAttachment, ActivityItem as FeedItem, AgentId, AgentSession, Delivery, Doc, Issue, IssueFile, Project, Team } from '../../../../shared/index.ts'
+import { cutTitle, titleTooLong } from '../../lib/titles/titles.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import {
-  Inline, Spinner, Stack, Text, copyWithToast, Chip, Textarea, STATUSES,
+  Inline, Spinner, Stack, WorkSessionMark, Text, copyWithToast, Chip, Field, Textarea, STATUSES,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
   SplitButton, LeganLogo, ModelLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
   Popover, usePopover, Tooltip, Callout, useCut, breakable,
@@ -18,7 +19,7 @@ import { listOf } from './issueNav.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { agentDocument, canAssign, linkedDocument } from '../assist/access.ts'
-import { AccountLine, COMPUTER_LINK, buildInputs, canStartWork, canUseTools, markSeen, pickFor, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
+import { AccountLine, COMPUTER_LINK, buildInputs, canStartWork, canUseTools, isBusy, markSeen, pickFor, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
 import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.ts'
 import { isLive, isUnread, latestRun } from '../../lib/agent/agentSession.ts'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime } from '../assist/SessionView.tsx'
@@ -40,6 +41,7 @@ import { IssueSource, TriageActions } from './TriageActions.tsx'
 import { IssueWeb } from './IssueWeb.tsx'
 import { stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.ts'
 import { documentMark } from '../../lib/documentMark.ts'
+import { useWaiting, waitingText } from '../../lib/waiting/waiting.ts'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
@@ -133,6 +135,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   useHotkey('escape', () => navigate(list!.to), { enabled: !!list })
 
   const [title, setTitle] = useState(issue.title)
+  const titleProblem = titleTooLong(title, issue.title)
   const [desc, setDesc] = useState(issue.description || '')
   useEffect(() => { setTitle(issue.title) }, [issue.title])
   useEffect(() => { setDesc(issue.description || '') }, [issue.description])
@@ -162,6 +165,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   }
   const tooled = canUseTools() && canUseAgent && canAgentRead(issue)
   const work = useIssueWork(id)
+  const waiting = useWaiting(session)
   const making = tooled && work.busy
   const { office, tried, formOpen, startTool, cancelTool, toolMenu, openTool, start, stop } = useIssueTool(issue, tooled && !work.busy, making, buildChoice)
   const refused = tried ? work.refused : null
@@ -246,7 +250,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
 
   const dupIssue = () => {
     const nid = nextIssueId(issue.team)
-    insert('issues', { ...copyOf(issue), id: nid, title: issue.title + ' (copy)', status: 'backlog', creator: meId, parent: issue.parent ?? null, drafts: [], reviewers: [], draft: false, links: issue.links || [] }, true)
+    insert('issues', { ...copyOf(issue), id: nid, title: cutTitle(issue.title, ' (copy)'), status: 'backlog', creator: meId, parent: issue.parent ?? null, drafts: [], reviewers: [], draft: false, links: issue.links || [] }, true)
     update(s => ({ activity: { ...s.activity, [nid]: [{ id: uid('act'), kind: 'event', who: meId, text: `duplicated ${id}`, ...stamp() }] } }))
     toast(`${nid} created`, { action: 'View', onAction: () => navigate('/issue/' + nid) })
     navigate('/issue/' + nid)
@@ -358,10 +362,10 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
 
       <div className="iss-grid">
         <div className="iss-main">
-          <Textarea bare autoSize className="iss-title type-title" rows={1} value={title} aria-label="Title" placeholder="Issue title"
+          <Field {...(titleProblem && { error: titleProblem })}><Textarea bare autoSize className="iss-title type-title" rows={1} value={title} aria-label="Title" placeholder="Issue title"
             onChange={e => setTitle(e.target.value.replace(/\n/g, ' '))}
             onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } if (e.key === 'Escape') { setTitle(issue.title); e.currentTarget.blur() } }}
-            onBlur={() => { const t = title.trim(); if (!t) setTitle(issue.title); else if (t !== issue.title) patch('issues', id, { title: t }) }} />
+            onBlur={() => { const t = title.trim(); if (!t) setTitle(issue.title); else if (t !== issue.title && !titleProblem) patch('issues', id, { title: t }) }} /></Field>
           <IssueSource issue={issue} />
           <IssueWeb issue={issue} project={project?.name ?? null} />
           {actions.IssueResults && <actions.IssueResults issueId={id} />}
@@ -407,8 +411,8 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
             </div>
           )}
           {making && (
-            <Inline className="iss-working" role="status" gap={2} wrap>
-              <Spinner size="sm" /><Text>Legan is working on this issue.</Text>
+            <Inline className="iss-working" role="status" gap={2} wrap={!waiting}>
+              {waiting ? <WorkSessionMark status="waiting" /> : <Spinner size="sm" />}<Text>{waiting ? waitingText(waiting) : 'Legan is working on this issue.'}</Text>
               <Button ref={stop} size="sm" onClick={() => work.id && stopWork(work.id)}>Stop</Button>
             </Inline>
           )}
@@ -557,14 +561,9 @@ function useIssueTool(issue: Issue, open: boolean, making: boolean, choice: Retu
 }
 
 function LinkChip({ doc }: { doc: Doc | undefined }) {
-  const [nameRef, cut] = useCut()
   const missing = useMissingDocument()
-  if (!doc) return <Chip><Icon name="docLink" /><span>{missing}</span></Chip>
-  return (
-    <Tooltip label={cut ? doc.title : ''}>
-      <Chip as="a" href={hrefTo('/document/' + doc.id)}><Icon name={documentMark(doc)} /><span ref={nameRef}>{doc.title}</span></Chip>
-    </Tooltip>
-  )
+  if (!doc) return <Chip icon="docLink">{missing}</Chip>
+  return <Chip as="a" icon={documentMark(doc)} href={hrefTo('/document/' + doc.id)}>{doc.title}</Chip>
 }
 
 function TeamCrumb({ icon, color, name, nameRef }: { icon: string; color: string | undefined; name: string; nameRef: (el: HTMLElement | null) => void }) {
@@ -576,13 +575,16 @@ function TeamCrumb({ icon, color, name, nameRef }: { icon: string; color: string
   )
 }
 
+function filesOf(attach: readonly ActivityAttachment[] | undefined) {
+  if (available('localFiles')) return (attach ?? []).map(f => (typeof f === 'object' ? f?.name : f)).filter(name => !!name)
+  return (attach ?? []).flatMap(f => (typeof f === 'object' && f?.fileId ? [{ fileId: f.fileId, name: f.name }] : []))
+}
+
 function sendToLegan(issueId: string, c: FeedItem): void | Toasted {
   const session = sessionOfIssue(getState(), issueId)
-  if (session && isLive(latestRun(session))) return toast('Legan is still working. Send this when it finishes, or stop it.')
+  if (session && isBusy(session)) return toast('Legan is still working. Send this when it finishes, or stop it.')
   if (!canStartWork()) return
-  const attach = (c.attach || []).filter((f): f is Exclude<ActivityAttachment, string> => typeof f === 'object' && !!f?.fileId)
-  const files = available('localRunner') ? attach.map(f => f.name) : attach.map(f => ({ fileId: f.fileId }))
-  if (!startWork({ issue: issueId, prompt: c.text, files, sources: workSources(getState(), issueId) })) return toast('Legan doesn’t have access here')
+  if (!startWork({ issue: issueId, prompt: c.text, files: filesOf(c.attach), sources: workSources(getState(), issueId) })) return toast('Legan doesn’t have access here')
   saveFeed(issueId, f => f.map(a => a.id === c.id ? { ...a, unsent: null } : a))
 }
 
@@ -657,8 +659,8 @@ function Activity({ issue, feed: saved, subscribed, onSub }: ActivityProps) {
     if (!/@legan\b/i.test(t)) return
     const ask = t.replace(/@legan\b/gi, '').replace(/\s+/g, ' ').trim() || t
     const session = sessionOfIssue(getState(), id)
-    if (session && isLive(latestRun(session))) return toast('Legan is still working. Ask again when it finishes, or stop it.')
-    if (canStartWork() && !startWork({ issue: id, prompt: ask, sources: workSources(getState(), id) })) toast('Legan doesn’t have access here')
+    if (session && isBusy(session)) return toast('Legan is still working. Ask again when it finishes, or stop it.')
+    if (canStartWork() && !startWork({ issue: id, prompt: ask, files: filesOf(files.value), sources: workSources(getState(), id) })) toast('Legan doesn’t have access here')
   }
   const sessions = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
   const threads = threadSessions(feed)

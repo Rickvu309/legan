@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, rmSync } from 'node:fs'
 import { constants } from 'node:os'
 import { join } from 'node:path'
 import { sameStart, startMark } from './home.mjs'
+import { byCode, hubOf, starting } from './hub-guest.mjs'
 import { hubUse } from './hub-join.mjs'
 import { openNear } from './hub-near.mjs'
 import { endTree } from './launch.mjs'
@@ -49,7 +50,7 @@ export async function hubRun(home, [name, ...args], print, { network, program, g
   const clear = () => { if (folder) rmSync(folder, { recursive: true, force: true }) }
   process.once('exit', clear)
   try {
-    if (!await door.answers()) return no(`The hub on ${plain(use.name)} can’t be reached. Check that it is turned on there, and that Tailscale runs on both computers, then run this again.`)
+    if (!await door.answers()) return no(byCode(use) ? `${starting(hubOf(use))} can’t be reached. Check that Tailscale runs on this computer, and ask the hub’s owner to check that it is turned on, then run this again.` : `The hub on ${plain(use.name)} can’t be reached. Check that it is turned on there, and that Tailscale runs on both computers, then run this again.`)
     folder = claimSessions(home)
     const source = openSource(door, { sources: folder, session: true, loads: [settingsOfPerson(), join('.claude', 'settings.local.json')], ...(managed !== undefined && { managed }) })
     const settings = source.settings({ disableAgentView: true })

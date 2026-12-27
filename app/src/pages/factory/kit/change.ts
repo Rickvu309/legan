@@ -8,9 +8,25 @@ const NOTHING: Change = { state: 'none', pull: null }
 
 const NONE: never[] = []
 
+const known = new WeakMap<readonly WorkDelivery[], ReadonlyMap<string, WorkDelivery> | null>()
+
+function deliveryFor(list: readonly WorkDelivery[], id: string): WorkDelivery | undefined {
+  const index = known.get(list)
+  if (index) return index.get(id)
+  if (index === undefined) {
+    known.set(list, null)
+    return list.find(one => one.id === id)
+  }
+  const first = new Map<string, WorkDelivery>()
+  for (const one of list) if (!first.has(one.id)) first.set(one.id, one)
+  known.set(list, first)
+  return first.get(id)
+}
+
 export function changeOf(order: Pick<WorkOrder, 'stage' | 'latestDelivery'>, deliveries: readonly WorkDelivery[]): Change {
   if (order.stage !== 'delivered' && order.stage !== 'closed') return NOTHING
-  const pull = deliveries.find(one => one.id === order.latestDelivery)?.pullRequest
+  if (order.latestDelivery === null) return NOTHING
+  const pull = deliveryFor(deliveries, order.latestDelivery)?.pullRequest
   return pull ? { state: pull.state, pull } : NOTHING
 }
 

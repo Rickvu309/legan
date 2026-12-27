@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomInt } from 'node:crypto'
 import type { Computer as SharedComputer } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type MachineId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import days from './days.json' with { type: 'json' }
-import { installCommands, type InstallCommands } from './install.ts'
+import { installCommands, isBehind, type InstallCommands } from './install.ts'
 import { COMPUTER_COLUMNS, shownComputer, type ComputerRow, type Mirror, type Shown } from './mirror.ts'
 import type { ChangeHandler, MachineRef, Part } from './parts.ts'
 import type { Report } from './poll.ts'
@@ -22,6 +22,10 @@ export type PairingCode = { code: string; expiresAt: string; commands: InstallCo
 
 export type PairInput = { code: string; name: string; os: string; previousToken?: string | undefined }
 
+type EarlierRow = { id: MachineId; name: string; account_id: AccountId; owner: AccountId; revoked: boolean; replaced_by: MachineId | null }
+
+const EARLIER = 'id, name, account_id, coalesce(owner_id, account_id) as owner, revoked_at is not null as revoked, replaced_by'
+
 type ListedRow = ComputerRow & { id: MachineId; owner: AccountId }
 
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex')
@@ -36,7 +40,10 @@ function newCode(): string {
   return code
 }
 
+const newerNotTaken = ({ version, notTaken }: Report): string | null => version && notTaken && isBehind(version, notTaken.version) ? JSON.stringify(notTaken) : null
+
 const newToken = (): string => TOKEN_PREFIX + randomBytes(32).toString('base64url')
+export const isToken = (value: string): boolean => value.startsWith(TOKEN_PREFIX) && /^[\w-]{43}$/.test(value.slice(TOKEN_PREFIX.length))
 
 export type Store = {
   createPairingCode(accountId: AccountId, owner?: AccountId): Promise<PairingCode>
@@ -114,14 +121,24 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
           'insert into machines_computers (id, account_id, owner_id, name, os, token_hash, created_at) values ($1, $2, $3, $4, $5, $6, $7)',
           [machineId, accountId, owner, input.name, input.os, sha256(token), now],
         )
-        const earlier = input.previousToken && (await tx.query<{ id: MachineId; name: string; account_id: AccountId; owner: AccountId; revoked: boolean }>(
-          'select id, name, account_id, coalesce(owner_id, account_id) as owner, revoked_at is not null as revoked from machines_computers where token_hash = $1 for update',
+        const linked = input.previousToken && (await tx.query<EarlierRow>(
+          `select ${EARLIER} from machines_computers where token_hash = $1 for update`,
           [sha256(input.previousToken)],
         )).rows[0]
-        const sameAccount = !!earlier && earlier.account_id === accountId && earlier.owner === owner
+        const sameAccount = !!linked && linked.account_id === accountId && linked.owner === owner
+        const neverReported = async (id: MachineId) => (await tx.query<EarlierRow>(
+          `select ${EARLIER} from machines_computers
+           where id = $1 and account_id = $2 and coalesce(owner_id, account_id) = $3 and revoked_at is null and last_seen_at is null for update`,
+          [id, accountId, owner],
+        )).rows[0]
+        const earlier = linked && linked.revoked && sameAccount && linked.replaced_by ? await neverReported(linked.replaced_by) : linked
         if (earlier && !earlier.revoked) {
           const before = { accountId: earlier.account_id, machineId: earlier.id, name: earlier.name }
-          if (sameAccount) await takeOver(tx, before, { accountId, machineId, name: input.name })
+          if (sameAccount) {
+            await takeOver(tx, before, { accountId, machineId, name: input.name })
+            await tx.query('update machines_computers entry set paused_at = was.paused_at, at_once = was.at_once from machines_computers was where entry.id = $2 and was.id = $1', [before.machineId, machineId])
+            await tx.query('update machines_computers set replaced_by = $2 where account_id = $3 and (id = $1 or replaced_by = $1)', [before.machineId, machineId, accountId])
+          }
           await drop(tx, before, () => onRevoked(before.machineId))
         }
         await mirror.reconcile(tx, machineId)
@@ -146,9 +163,9 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
     async heartbeat(machineId: MachineId, report: Report): Promise<boolean> {
       return db.tx(async tx => {
         const { rows } = await tx.query<{ account_id: AccountId; name: string }>(
-          `update machines_computers set last_seen_at = $2, agents = $3, runner_version = $4, repos = $5, proxy = $6, commands = $7, github = $8, looked_at = case when looked_mark = $10 then looked_at else $9 end, looked_mark = $10
+          `update machines_computers set last_seen_at = $2, agents = $3, runner_version = $4, repos = $5, proxy = $6, commands = $7, github = $8, looked_at = case when looked_mark = $10 then looked_at else $9 end, looked_mark = $10, not_taken = $11
            where id = $1 and revoked_at is null returning account_id, name`,
-          [machineId, clock.now(), JSON.stringify(report.agents), report.version ?? null, report.repos && JSON.stringify(report.repos), report.proxy && JSON.stringify(report.proxy), report.commands, report.github && JSON.stringify(report.github), report.looked && new Date(clock.now().getTime() - report.looked.agoMs), report.looked?.mark ?? null],
+          [machineId, clock.now(), JSON.stringify(report.agents), report.version ?? null, report.repos && JSON.stringify(report.repos), report.proxy && JSON.stringify(report.proxy), report.commands, report.github && JSON.stringify(report.github), report.looked && new Date(clock.now().getTime() - report.looked.agoMs), report.looked?.mark ?? null, newerNotTaken(report)],
         )
         const row = rows[0]
         if (!row) return false

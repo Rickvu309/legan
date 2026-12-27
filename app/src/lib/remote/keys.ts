@@ -75,6 +75,7 @@ export const SYNCED: SyncedKinds = {
   agentAccounts: 'records',
   hubs: 'records',
   aiSources: 'records',
+  hubUses: 'records',
   factoryPhases: 'records',
   factoryComments: 'records',
   factorySuggestions: 'records',
