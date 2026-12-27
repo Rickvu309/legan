@@ -180,7 +180,7 @@ test('a run that edits the report and makes a deck replies with the Word file an
   assert.equal(s.platform.mail.sent.length, 1)
 })
 
-test('slides that Legan could not put into the deck go back as their file, at once and with no word about an edit', async t => {
+test('slides that Legan could not put into the deck go back as their file, at once, with the reason and no word about an edit', async t => {
   const s = await setup(t)
   const { accountId, computer, spec } = await started(s)
   await computer.finish(spec, 'Bản một.', [{ path: 'report.md', content: REPORT }])
@@ -193,7 +193,7 @@ test('slides that Legan could not put into the deck go back as their file, at on
   await s.platform.outbox.drain()
   await drainUntilSent(s)
   assert.deepEqual(names(s), ['deck.json'])
-  assert.equal(s.platform.mail.sent[0]?.text, 'Đã sửa slide.\n\nAttached: deck.json.')
+  assert.equal(s.platform.mail.sent[0]?.text, 'Đã sửa slide.\n\nLegan saved slides, but could change only “Báo cáo rà soát hợp đồng” here. To change “Kế hoạch thuê nhà”, open it in Legan and ask there. The file is attached.\n\nAttached: deck.json.')
   assert.ok(!s.platform.logs.some(l => l['event'] === 'channels.document_not_ready'))
 })
 
@@ -264,4 +264,19 @@ test('a document that came with work on a mail is not changed, and the reply say
   await drainUntilSent(s)
   assert.deepEqual(names(s), ['Shop rules.md'])
   assert.match(s.platform.mail.sent[0]?.text ?? '', /^Done\.\n\nLegan does not change “Shop rules” in work that holds text from someone else, so this version was not applied\. Its working file is attached\./)
+})
+
+for (const [when, second] of [['new', false], ['changed', true]] as const) test(`a ${when} report that can’t be read comes back as its file, with the reason`, async t => {
+  const s = await setup(t)
+  const { accountId, computer, spec } = await started(s)
+  let run = spec
+  if (second) {
+    await computer.finish(spec, 'Bản một.', [{ path: 'report.md', content: REPORT }])
+    await drainUntilSent(s)
+    run = await secondRun(s, accountId, computer)
+  }
+  await computer.finish(run, 'Done.', [{ path: 'report.md', content: '> '.repeat(200) + 'x' }])
+  await drainUntilSent(s)
+  assert.deepEqual(names(s), ['report.md'])
+  assert.match(s.platform.mail.sent[0]?.text ?? '', second ? /^Done\.\n\nLegan’s changes to “[^”]+” were not applied, because report\.md has a problem:\n- / : /^Done\.\n\nLegan’s document was not created, because report\.md has a problem:\n- /)
 })

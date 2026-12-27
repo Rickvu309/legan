@@ -219,6 +219,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
       const working = run.files.filter(f => f.path === result.file).map(fileOf)
       if (result.document === null) {
         files.push(...working)
+        if (result.why) notes.add(`\n\n${result.why}`)
         continue
       }
       if (!result.applied) {
@@ -268,10 +269,10 @@ export function createReplies({ platform, records, work, sender, steps, channels
     }
     const [first, ...rest] = taken.results
     if (!first) return taken.noDocument ? { ...plain, note: `\n\n${NO_DOCUMENT}` } : null
-    if (rest.length || first.why) return { ...(await eachResult(accountId, run, taken.results, tried, until)), checks: first.checks }
+    if (rest.length || (first.why && first.document !== null)) return { ...(await eachResult(accountId, run, taken.results, tried, until)), checks: first.checks }
     const raw: Result = { ...plain, checks: first.checks }
     const documentId = taken.document
-    if (documentId === null) return raw
+    if (documentId === null) return first.why ? { ...raw, note: `\n\n${first.why}` } : raw
     if (!taken.applied) {
       return { ...raw, note: notApplied(working.length > 0) }
     }

@@ -174,9 +174,31 @@ test('a document that the work changed comes back once, as a Word file, and one 
   }
   const changed = await work('I changed documents/Shop rules.md.', [{ path: 'documents/Shop rules.md', content: 'Open at nine.\n' }])
   assert.match(changed.said, /^I changed Shop rules\.docx\./)
-  assert.doesNotMatch(changed.said, /wasn’t changed/)
+  assert.doesNotMatch(changed.said, /didn’t change/)
   assert.deepEqual(changed.sent, ['Shop rules.docx'])
   const other = await work('Here it is.', [{ path: 'notes.txt', content: 'Open at ten.' }])
-  assert.match(other.said, /^Here it is\.\n\n“Shop rules” wasn’t changed\./)
+  assert.match(other.said, /^Here it is\.\n\nLegan didn’t change “Shop rules”\./)
   assert.deepEqual(other.sent, ['notes.txt'])
+})
+
+test('a changed document that can’t be read, or that was deleted during the work, comes back with the reason', async t => {
+  const { s, accountId, computer, write, claimed } = await chatting(t)
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'rules', collection: 'documents', id: 'doc-rules', op: 'put', data: { title: 'Shop rules', body: [{ type: 'p', id: 'b1', text: 'Open at eight.' }] } }])
+  const { start } = s.runs
+  t.mock.method(s.runs, 'start', (id: typeof accountId, input: Parameters<typeof start>[1]) => start(id, { ...input, sources: ['doc-rules'] }))
+  const work = async (content: string, during?: () => Promise<unknown>) => {
+    await write('/new Open at nine')
+    s.telegramCalls.length = 0
+    const run = await claimed()
+    await during?.()
+    await computer.finish(run, 'I changed Shop rules.', [{ path: 'documents/Shop rules.md', content }])
+    await settleAll(s)
+    return { said: texts(s).join('\n'), sent: s.telegramCalls.filter(call => call.method === 'sendDocument').map(call => /filename="([^"]+)"/.exec(call.raw.toString())?.[1]) }
+  }
+  const unread = await work('')
+  assert.match(unread.said, /^I changed Shop rules\.\n\nLegan’s changes to “Shop rules” were not applied, because Shop rules\.md has a problem:\n- Shop rules\.md: is empty\n/)
+  assert.deepEqual(unread.sent, ['Shop rules.md'])
+  const deleted = await work('Open at nine.\n', () => s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'gone', collection: 'documents', id: 'doc-rules', op: 'delete' } as never]))
+  assert.match(deleted.said, /^I changed Shop rules\.\n\nLegan finished, but the document was deleted while it worked, so its changes were not applied\. The file is attached\./)
+  assert.deepEqual(deleted.sent, ['Shop rules.md'])
 })

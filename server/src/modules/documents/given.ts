@@ -54,5 +54,5 @@ export function givenFileRules(given: readonly GivenFile[], left: number): strin
 export function unchangedLine(titles: readonly string[]): string | null {
   if (!titles.length) return null
   const names = titles.map(quote)
-  return names.length === 1 ? `${names[0]} wasn’t changed.` : `${names.slice(0, -1).join(', ')} and ${names.at(-1)} weren’t changed.`
+  return `Legan didn’t change ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`}.`
 }

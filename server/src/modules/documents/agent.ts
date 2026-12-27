@@ -294,6 +294,15 @@ const notWritten = (error: unknown): null => {
 }
 
 const editedMeanwhile = (doc: DocState): string => `${quote(doc.title)} was edited while Legan worked`
+
+const holdsNothing = (content: VersionContent): boolean =>
+  'body' in content ? content.body.every(block => block.type !== 'table' && 'text' in block && !block.text.trim()) : 'slides' in content && !content.slides.length
+
+const withoutDocument = (told: Record<string, unknown> | null | undefined, file: string | null): AgentResult => {
+  const why = told?.['text']
+  return { document: null, version: null, applied: false, file, checks: null, ...(typeof why === 'string' && { why }) }
+}
+
 const givenKey = (runId: string, { n }: Pick<GivenRow, 'n'>): string => `run:${runId}:given:${n}`
 const givenDone = (runId: string): string => `run:${runId}:given`
 const givenFile = (run: RunView, { path }: GivenRow) => (path === null ? null : run.files.find(file => nfc(file.path) === path) ?? null)
@@ -694,8 +703,14 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!file || (await store.remembered(db, accountId, key))) return
     const { document_id: documentId, kind, n } = given
     const slot = `given${n}` as const
-    const read = await readResult(accountId, file.fileId, kind, await store.read(accountId, documentId), run, nameOf(file.path))
-    const same = read.ok && contentHash(read.content) === given.base_sha256
+    const name = nameOf(file.path)
+    const previous = await store.read(accountId, documentId)
+    const saved = await readResult(accountId, file.fileId, kind, previous, run, name)
+    const input = run.inputs.find(({ document, path }) => document === documentId && path === given.path)
+    const hash = saved.ok ? contentHash(saved.content) : null
+    const before = hash !== null && hash !== given.base_sha256 && input ? await readResult(accountId, input.fileId, kind, previous, run, name) : null
+    const same = hash !== null && (hash === given.base_sha256 || (before?.ok === true && contentHash(before.content) === hash))
+    const read: typeof saved = saved.ok && !same && holdsNothing(saved.content) ? { ok: false, problems: [problem(name, 'is empty')] } : saved
     const outside = await runs.wroteOutside(accountId, run.id)
     const behind = await behindRun(accountId, run.id)
     const listed = await listsOf(accountId, run)
@@ -751,7 +766,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       if (!result || (result.outcome === 'ignored' && result.why === SAME.why)) continue
       const file = givenFile(run, row)?.path ?? null
       if (result.outcome !== 'applied' && result.outcome !== 'not_applied') {
-        results.push({ document: null, version: null, applied: false, file, checks: null })
+        results.push(withoutDocument((await records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(run.id, `given${row.n}`)))?.data, file))
         continue
       }
       const why = result.outcome === 'applied' ? null : (await records.get(accountId, VERSIONS_COLLECTION, versionRecordId(result.document, result.version)))?.data?.['why']
@@ -964,10 +979,10 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const resultOf = async (told: NonNullable<typeof first>, file: string | null): Promise<AgentResult> => {
       const entry: Record<string, unknown> | null = told.data
       const document = entry?.['document']
-      if (typeof document !== 'string') return { document: null, version: null, applied: false, file, checks: null }
       const version = entry?.['version']
-      const kept = typeof version === 'number' ? (await records.get(accountId, VERSIONS_COLLECTION, versionRecordId(document, version)))?.data : null
-      return { document, version: typeof version === 'number' ? version : null, applied: kept?.['applied'] === true, file, checks: (kept?.['checks'] as VersionChecks | null | undefined) ?? null }
+      if (typeof document !== 'string' || typeof version !== 'number') return withoutDocument(entry, file)
+      const kept = (await records.get(accountId, VERSIONS_COLLECTION, versionRecordId(document, version)))?.data
+      return { document, version, applied: kept?.['applied'] === true, file, checks: (kept?.['checks'] as VersionChecks | null | undefined) ?? null }
     }
     const results = await Promise.all(second && handed ? [resultOf(first, FILE_FOR[handed.kind]), resultOf(second, made ?? FILE_FOR[madeByRun(handed, runId) ? 'deck' : otherKind(handed.kind)])] 
       : [resultOf(first, given.length ? await workingFile(accountId, runId) : null)])

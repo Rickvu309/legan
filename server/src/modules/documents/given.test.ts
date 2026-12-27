@@ -121,17 +121,17 @@ test('a memo made from a document is a new document, the old one stays as it was
   await s.finish(spec, { 'report.md': MEMO })
   assert.equal(await s.textOf('doc-rules'), 'Be kind.|Open at eight.')
   assert.deepEqual(await s.live(), [`doc-${run.id}`, 'doc-rules'].toSorted())
-  assert.deepEqual(await s.told(), ['“Shop rules” wasn’t changed.'])
-  assert.equal((await s.outcome(run.id))?.unchanged, '“Shop rules” wasn’t changed.')
+  assert.deepEqual(await s.told(), ['Legan didn’t change “Shop rules”.'])
+  assert.equal((await s.outcome(run.id))?.unchanged, 'Legan didn’t change “Shop rules”.')
   await s.settleAgain(run.id)
-  assert.deepEqual(await s.told(), ['“Shop rules” wasn’t changed.'])
+  assert.deepEqual(await s.told(), ['Legan didn’t change “Shop rules”.'])
 })
 
 test('Legan says that a document was not changed when only another file was saved, and nothing when no file was', async t => {
   const s = await setup(t)
   const first = await s.start()
   await s.finish(first.spec, { 'shop-rules.md': 'Open at nine.\n' })
-  assert.deepEqual(await s.told(), ['“Shop rules” wasn’t changed.'])
+  assert.deepEqual(await s.told(), ['Legan didn’t change “Shop rules”.'])
   const second = await s.start({ sessionId: 'ses-2', message: 'What does it say?' })
   await s.finish(second.spec, {})
   assert.deepEqual([await s.told('ses-2'), await s.live()], [[], ['doc-rules']])
@@ -142,7 +142,7 @@ test('a file that is saved again with the same text makes no version', async t =
   const { spec } = await s.start()
   await s.finish(spec, { [RULES]: `${await s.read(spec, RULES)}\n\n` })
   assert.deepEqual((await s.versions('doc-rules')).length, 0)
-  assert.deepEqual(await s.told(), ['“Shop rules” wasn’t changed.'])
+  assert.deepEqual(await s.told(), ['Legan didn’t change “Shop rules”.'])
 })
 
 test('an edit by the person during the work is not overwritten, and Legan’s text is kept as a version', async t => {
@@ -158,6 +158,38 @@ test('an edit by the person during the work is not overwritten, and Legan’s te
   assert.match((await s.told()).join('\n'), /^“House rules” was edited while Legan worked, so Legan’s version was not applied and nothing was overwritten\.[^\n]*$/)
   const outcome = await s.outcome(run.id)
   assert.deepEqual([outcome?.applied, outcome?.results[0]?.why, outcome?.unchanged], [false, '“House rules” was edited while Legan worked, so this version was not applied.', undefined])
+})
+
+test('a file that is saved again with only other blank space makes no version, also when the person edited the document during the work', async t => {
+  const s = await setup(t)
+  const { spec } = await s.start()
+  const given = await s.read(spec, RULES)
+  const { rev = 0 } = (await s.records.get(s.accountId, 'documents', 'doc-rules')) ?? {}
+  await s.records.mutate(s.accountId, 'server:documents', [{ mutationId: 'documents:person', collection: 'documents', id: 'doc-rules', op: 'patch', baseRev: rev, data: { body: body('Open at ten.') } }])
+  const before = await s.versions('doc-rules')
+  await s.finish(spec, { [RULES]: `\n${given}\n\n` })
+  assert.equal(await s.textOf('doc-rules'), 'Be kind.|Open at ten.')
+  assert.deepEqual(await s.versions('doc-rules'), before)
+  assert.deepEqual(await s.told(), ['Legan didn’t change “Shop rules”.'])
+})
+
+for (const [what, text] of [['nothing', ''], ['only blank lines', '\n \n\n'], ['only a hidden note', '<!-- nothing left -->\n']] as const) test(`a file that comes back with ${what} does not empty the document, and Legan says why`, async t => {
+  const s = await setup(t)
+  const { spec } = await s.start()
+  await s.finish(spec, { [RULES]: text })
+  assert.equal(await s.textOf('doc-rules'), 'Be kind.|Open at eight.')
+  assert.deepEqual(await s.versions('doc-rules'), [])
+  assert.deepEqual(await s.told(), ['Legan’s changes to “Shop rules” were not applied, because Shop rules.md has a problem:\n- Shop rules.md: is empty\nAsk Legan to fix Shop rules.md, or make the change yourself. The file is attached.'])
+})
+
+test('slides that come back with no slide leave the deck as it was', async t => {
+  const s = await setup(t)
+  const slides = [{ id: 's1', layout: 'title', title: 'Open at eight', body: '', notes: '', source: '' }]
+  await s.write('documents', 'deck-1', 'put', { title: 'Opening', kind: 'deck', body: [], slides })
+  const { spec } = await s.start({ sources: ['deck-1'] })
+  await s.finish(spec, { 'documents/Opening.json': '{"slides":[]}' })
+  assert.deepEqual((await s.doc('deck-1'))['slides'], slides)
+  assert.match((await s.told()).join(), /^Legan’s changes to “Opening” were not applied, because Opening\.json has a problem:\n- Opening\.json: is empty\n/)
 })
 
 test('a document that is closed to Legan is neither given nor changed, also when it closes during the work', async t => {
@@ -197,7 +229,7 @@ test('several documents get files of their own under safe names, and only what w
   await s.finish(spec, { [third]: nine(await s.read(spec, third)), [deck]: nine(await s.read(spec, deck)) })
   assert.deepEqual([await s.textOf('doc-rules'), await s.textOf('doc-three')], ['Be kind.|Open at eight.', 'Be kind.|Rest at nine.'])
   assert.deepEqual(((await s.doc('deck-1'))['slides'] as { id: string; title: string }[]).map(slide => [slide.id, slide.title]), [['s1', 'Open at nine']])
-  assert.deepEqual(await s.told(), ['“Shop rules”, “Shop: rules” and “CON” weren’t changed.'])
+  assert.deepEqual(await s.told(), ['Legan didn’t change “Shop rules”, “Shop: rules” and “CON”.'])
   assert.equal((await s.live()).length, 5)
 })
 
@@ -209,7 +241,7 @@ test('a document that is too large for a file is not given as one, and the rules
   assert.deepEqual(spec.inputs, [])
   assert.match(spec.prompt, /Legan can’t change the documents that came with this request in this work\./)
   await s.finish(spec, { 'report.md': MEMO })
-  assert.deepEqual(await s.told(), ['“Shop rules” wasn’t changed.'])
+  assert.deepEqual(await s.told(), ['Legan didn’t change “Shop rules”.'])
 })
 
 test('a changed file that can’t be read, or whose document was deleted, is handed back with the reason', async t => {
