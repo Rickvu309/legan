@@ -1,0 +1,86 @@
+{
+  "violations": [
+    [
+      [
+        "div:nth-child(10)"
+      ],
+      {
+        "fgColor": "#9d9d9e",
+        "bgColor": "#ffffff",
+        "contrastRatio": 2.7,
+        "fontSize": "9.0pt (12px)",
+        "fontWeight": "normal",
+        "messageKey": null,
+        "expectedContrastRatio": "4.5:1",
+        "shadowColor": null,
+        "colorParse": null
+      }
+    ],
+    [
+      [
+        "div:nth-child(11)"
+      ],
+      {
+        "fgColor": "#9d9d9e",
+        "bgColor": "#ffffff",
+        "contrastRatio": 2.7,
+        "fontSize": "9.0pt (12px)",
+        "fontWeight": "normal",
+        "messageKey": null,
+        "expectedContrastRatio": "4.5:1",
+        "shadowColor": null,
+        "colorParse": null
+      }
+    ],
+    [
+      [
+        "div:nth-child(12)"
+      ],
+      {
+        "fgColor": "#9d9d9e",
+        "bgColor": "#ffffff",
+        "contrastRatio": 2.7,
+        "fontSize": "9.0pt (12px)",
+        "fontWeight": "normal",
+        "messageKey": null,
+        "expectedContrastRatio": "4.5:1",
+        "shadowColor": null,
+        "colorParse": null
+      }
+    ]
+  ],
+  "passes": [
+    [
+      [
+        ".ed-code-lang"
+      ],
+      {
+        "fgColor": "#5c5c5e",
+        "bgColor": "#ffffff",
+        "contrastRatio": 6.67,
+        "fontSize": "9.0pt (12px)",
+        "fontWeight": "normal",
+        "messageKey": null,
+        "expectedContrastRatio": "4.5:1",
+        "shadowColor": null,
+        "colorParse": null
+      }
+    ],
+    [
+      [
+        ".ws-b"
+      ],
+      {
+        "fgColor": "#2f2f31",
+        "bgColor": "#ffffff",
+        "contrastRatio": 13.36,
+        "fontSize": "9.0pt (12px)",
+        "fontWeight": "normal",
+        "messageKey": null,
+        "expectedContrastRatio": "4.5:1",
+        "shadowColor": null,
+        "colorParse": null
+      }
+    ]
+  ]
+}
