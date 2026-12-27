@@ -69,7 +69,7 @@ export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled,
 
 export type SessionView = { id: string; title: string; issueId: string | null; documentId: string | null; documentIds: string[]; projectId: string | null }
 
-type LinkOptions = { tx?: Tx; behind?: boolean; live?: (documentId: string) => Promise<boolean> }
+type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (documentId: string) => Promise<boolean> }
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
@@ -474,7 +474,7 @@ export const runs: Module<RunsHandle> = {
       if (!documents.includes(documentId)) documents.push(documentId)
       const held = record.data['documents']
       const current = text(record.data['document'])
-      const document = options.behind && current && documents.includes(current) ? current : documentId
+      const document = options.beside ? current : options.behind && current && documents.includes(current) ? current : documentId
       if (current === document && Array.isArray(held) && held.join('\n') === documents.join('\n')) return
       const key = createHash('sha256').update(`${sessionId}\n${documentId}\n${record.rev}`).digest('hex').slice(0, 40)
       await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:document:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { document, documents } }], { ...(options.tx && { tx: options.tx }) })

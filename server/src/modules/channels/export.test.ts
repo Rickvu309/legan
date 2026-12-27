@@ -249,3 +249,19 @@ test('a reply carries the report its own run made, also when the person edited t
   assert.match(xml ?? '', /Hợp đồng có ba điểm cần sửa/)
   assert.doesNotMatch(xml ?? '', /Ghi chú riêng/)
 })
+
+test('a document that came with work on a mail is not changed, and the reply says why and carries Legan’s text', async t => {
+  const s = await setup(t)
+  const { accountId, computer, spec } = await started(s)
+  await computer.finish(spec, 'Đã rà soát.')
+  await drainUntilSent(s)
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'rules', collection: 'documents', id: 'doc-rules', op: 'put', data: { title: 'Shop rules', body: [{ type: 'p', id: 'b1', text: 'Open at eight.' }] } }])
+  s.platform.mail.sent.length = 0
+  await s.runs.start(accountId, { sessionId: 'ses-rules', issueId: 'ISS-1', agent: 'claude', message: 'Open at nine', sources: ['doc-rules'] })
+  const [next] = await computer.claim()
+  assert.ok(next)
+  await computer.finish(next, 'Done.', [{ path: 'documents/Shop rules.md', content: 'Open at nine.\n' }])
+  await drainUntilSent(s)
+  assert.deepEqual(names(s), ['Shop rules.md'])
+  assert.match(s.platform.mail.sent[0]?.text ?? '', /^Done\.\n\nLegan does not change “Shop rules” in work that holds text from someone else, so this version was not applied\. Its working file is attached\./)
+})

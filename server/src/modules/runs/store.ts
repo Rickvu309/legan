@@ -713,9 +713,11 @@ function toEvent(row: { seq: number; type: string; data: Record<string, unknown>
 
 const one = async (q: Queryable, sql: string, params: unknown[]) => (await q.query<RunRow>(sql, params)).rows[0] ?? null
 
+const takenBack = ({ inputs }: RunRow, { path }: RunFile): boolean => inputs.some(input => input.aside && input.path === path)
+
 const CONVERTED = new Set(['report.md', 'deck.json'])
 
-const settledOf = (row: RunRow): RunSettled => ({ runId: row.id, accountId: row.account_id, sessionId: row.session_id, state: row.state, issueId: row.issue_id, documentId: row.document_id, converts: [...row.result_files, ...(row.draft ? [row.draft] : [])].some(file => CONVERTED.has(file.path)) })
+const settledOf = (row: RunRow): RunSettled => ({ runId: row.id, accountId: row.account_id, sessionId: row.session_id, state: row.state, issueId: row.issue_id, documentId: row.document_id, converts: [...row.result_files, ...(row.draft ? [row.draft] : [])].some(file => CONVERTED.has(file.path) || takenBack(row, file)) })
 
 async function save(tx: Tx, row: RunRow) {
   const values = MUTABLE.map(column => {
@@ -966,7 +968,7 @@ async function answersOf(q: Queryable, accountId: AccountId, order: string): Pro
   })
 }
 
-export type PromptRulesRun = { runId: RunId; sessionId: string; requestId: string | null; issueId: string | null; documentId: string | null; projectId: string | null; sources: readonly string[]; factory: FactoryPlace | null; tool: RunTool | null; hasSources: boolean; message: string }
+export type PromptRulesRun = { runId: RunId; sessionId: string; requestId: string | null; issueId: string | null; documentId: string | null; projectId: string | null; sources: readonly string[]; given: readonly string[]; factory: FactoryPlace | null; tool: RunTool | null; hasSources: boolean; message: string }
 export type Written = (tx: Tx, accountId: AccountId, runIds: readonly RunId[]) => Promise<string[]>
 export type Handed = (accountId: AccountId, runIds: readonly RunId[], tx: Queryable) => Promise<{ run: string; id: string }[]>
 export type NamedFiles = {
@@ -1567,7 +1569,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           text: row.result_text?.trim() ? row.result_text : 'Done.',
           at: (row.ended_at ?? row.created_at).toISOString(),
           replies: [],
-          attach: shownFiles(row).map(f => ({ fileId: f.fileId, path: f.path, name: f.path.split('/').at(-1) ?? f.path })),
+          attach: shownFiles(row).filter(f => !takenBack(row, f)).map(f => ({ fileId: f.fileId, path: f.path, name: f.path.split('/').at(-1) ?? f.path })),
           session: row.session_id,
           run: row.id,
         },
@@ -1864,7 +1866,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (chat) mayChat(computers, platform.config.router || (input.pick && namesItsOwn({ ...input, kind }, settings.settings)) ? input.pick?.machine ?? null : targetOf(computers, input.machineId).machineId, input)
     const id = newId('run', clock.now().getTime())
     const hasSources = input.inputs.length > 0 || context.projectFiles.length > 0 || context.sources.documents.length > 0 || (await sessionHadFiles(db, accountId, input.sessionId))
-    const about: PromptRulesRun = { runId: id, sessionId: input.sessionId, requestId: input.requestId, issueId: input.issueId, documentId: input.documentId, projectId: context.projectId, sources: input.sources, factory, tool: input.tool, hasSources, message: input.message }
+    const about: PromptRulesRun = { runId: id, sessionId: input.sessionId, requestId: input.requestId, issueId: input.issueId, documentId: input.documentId, projectId: context.projectId, sources: input.sources, given: gathered.given, factory, tool: input.tool, hasSources, message: input.message }
     const added = chat ? null : await firstOf(rules.providers, provider => provider(accountId, about))
     const fresh = added?.inputs ?? []
     const closed = await closedRuns(accountId, earlier.map(run => run.id), { asked: input.documentId })
@@ -1940,6 +1942,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         document: context.document,
         project,
         sources: context.sources,
+        inFolder: new Set(asked.flatMap(f => (f.aside && f.document ? [f.document] : []))),
         leftOut: gathered.leftOut,
         attached: input.sources,
         held: session ? (await runsRead(tx, accountId, input.sessionId, session)).map(run => run.prompt) : [],

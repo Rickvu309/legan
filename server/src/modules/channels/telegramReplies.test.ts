@@ -159,3 +159,24 @@ for (const [where, id] of [['bot', 'botId'], ['chat', 'chatId']] as const) test(
   await c.write('Two pages', { to: first })
   assert.deepEqual([await c.items(), await c.on('ISS-1')], [['ISS-1', 'ISS-2'], []])
 })
+
+test('a document that the work changed comes back once, as a Word file, and one that it left alone is named', async t => {
+  const { s, accountId, computer, write, claimed } = await chatting(t)
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'rules', collection: 'documents', id: 'doc-rules', op: 'put', data: { title: 'Shop rules', body: [{ type: 'p', id: 'b1', text: 'Open at eight.' }] } }])
+  const { start } = s.runs
+  t.mock.method(s.runs, 'start', (id: typeof accountId, input: Parameters<typeof start>[1]) => start(id, { ...input, sources: ['doc-rules'] }))
+  const work = async (text: string, files: { path: string; content: string }[]) => {
+    await write('/new Open at nine')
+    s.telegramCalls.length = 0
+    await computer.finish(await claimed(), text, files)
+    await settleAll(s)
+    return { said: texts(s).join('\n'), sent: s.telegramCalls.filter(call => call.method === 'sendDocument').map(call => /filename="([^"]+)"/.exec(call.raw.toString())?.[1]) }
+  }
+  const changed = await work('I changed documents/Shop rules.md.', [{ path: 'documents/Shop rules.md', content: 'Open at nine.\n' }])
+  assert.match(changed.said, /^I changed Shop rules\.docx\./)
+  assert.doesNotMatch(changed.said, /wasn’t changed/)
+  assert.deepEqual(changed.sent, ['Shop rules.docx'])
+  const other = await work('Here it is.', [{ path: 'notes.txt', content: 'Open at ten.' }])
+  assert.match(other.said, /^Here it is\.\n\n“Shop rules” wasn’t changed\./)
+  assert.deepEqual(other.sent, ['notes.txt'])
+})

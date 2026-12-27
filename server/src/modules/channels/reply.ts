@@ -93,6 +93,9 @@ const replaced = (results: AgentOutcome['results'], working: RunView['files']): 
   return named.length ? named : working.length === 1 && working[0] ? [working[0].path] : []
 }
 
+const othersOf = (run: RunView, results: AgentOutcome['results']): ReplyFile[] =>
+  run.files.filter(f => !WORKING_FILES.has(f.path) && !results.some(r => r.file === f.path)).map(fileOf)
+
 const renamedIn = (text: string, renamed: Result['renamed']) => renamed.reduce((out, [from, to]) => out.split(from).join(to), text)
 
 const UNCHECKED = 'Legan did not finish checking the report against your files, so look it over before you use it.'
@@ -209,7 +212,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
   }
 
   async function eachResult(accountId: AccountId, run: RunView, results: AgentOutcome['results'], tried: Tried, until: number): Promise<Result> {
-    const files = run.files.filter(f => !WORKING_FILES.has(f.path)).map(fileOf)
+    const files = othersOf(run, results)
     const renamed: Result['renamed'] = []
     const notes = new Set<string>()
     for (const [i, result] of results.entries()) {
@@ -220,7 +223,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
       }
       if (!result.applied) {
         files.push(...working)
-        notes.add(notApplied(working.length > 0))
+        notes.add(result.why ? `\n\n${result.why}${working.length ? ' Its working file is attached.' : ''}` : notApplied(working.length > 0))
         continue
       }
       const made = await exported(accountId, run, { document: result.document, version: result.version }, tried, until, i === 0 ? '' : `:${i + 1}`)
@@ -249,10 +252,15 @@ export function createReplies({ platform, records, work, sender, steps, channels
   async function resultFiles(accountId: AccountId, run: RunView, tried: Tried): Promise<Result | null> {
     if (!run.issueId) return null
     const until = docs.messageDeadline()
-    const working = run.files.filter(f => WORKING_FILES.has(f.path))
-    const others = run.files.filter(f => !WORKING_FILES.has(f.path)).map(fileOf)
-    const plain: Result = { files: run.files.map(fileOf), note: '', renamed: [] }
     const taken = await outcomeOf(accountId, run)
+    const result = await filesOf(accountId, run, taken, tried, until)
+    if (!taken?.unchanged) return result
+    return { ...(result ?? { files: run.files.map(fileOf), renamed: [] }), note: `${result?.note ?? ''}\n\n${taken.unchanged}` }
+  }
+
+  async function filesOf(accountId: AccountId, run: RunView, taken: AgentOutcome | null, tried: Tried, until: number): Promise<Result | null> {
+    const working = run.files.filter(f => WORKING_FILES.has(f.path))
+    const plain: Result = { files: run.files.map(fileOf), note: '', renamed: [] }
     if (!taken) {
       log.warn('channels.document_not_ready', { runId: run.id, accountId, attempt: tried.attempt, waits: tried.waits })
       if (!working.length) return { ...plain, note: '\n\nLegan could not make the PowerPoint file yet.' }
@@ -260,7 +268,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     }
     const [first, ...rest] = taken.results
     if (!first) return taken.noDocument ? { ...plain, note: `\n\n${NO_DOCUMENT}` } : null
-    if (rest.length) return { ...(await eachResult(accountId, run, taken.results, tried, until)), checks: first.checks }
+    if (rest.length || first.why) return { ...(await eachResult(accountId, run, taken.results, tried, until)), checks: first.checks }
     const raw: Result = { ...plain, checks: first.checks }
     const documentId = taken.document
     if (documentId === null) return raw
@@ -270,7 +278,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const made = await exported(accountId, run, { document: documentId, version: first.version }, tried, until)
     if (!made) return raw
     if ('note' in made) return { ...raw, note: made.note }
-    return { files: [...others, made.file], note: '', renamed: replaced(taken.results, working).map(from => [from, made.file.name]), checks: first.checks }
+    return { files: [...othersOf(run, taken.results), made.file], note: '', renamed: replaced(taken.results, working).map(from => [from, made.file.name]), checks: first.checks }
   }
 
   async function threads(accountId: AccountId, workItemId: string, asking: string[]): Promise<Array<Thread<unknown> & { confirmsEveryMessage: boolean; chats: boolean; repliesByMessage: boolean }>> {

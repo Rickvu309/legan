@@ -1,0 +1,262 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import type { SessionActivity } from '../../../../shared/index.ts'
+import type { Module } from '../../platform/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { decks } from '../decks/index.ts'
+import { files } from '../files/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
+import { runs, type RunsHandle } from '../runs/index.ts'
+import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import { documents, type DocumentsHandle } from './index.ts'
+
+const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
+const RULES = 'documents/Shop rules.md'
+const body = (text: string) => [{ type: 'p' as const, id: 'b1', text: 'Be kind.' }, { type: 'p' as const, id: 'b2', text }]
+
+async function setup(t: TestContext) {
+  let handles: { records: WorkspaceHandle; machines: MachinesHandle; runs: RunsHandle; documents: DocumentsHandle } | undefined
+  const probe: Module = {
+    name: 'probe',
+    migrations: NO_MIGRATIONS,
+    start(_platform, use) {
+      handles = { records: use(workspace), machines: use(machines), runs: use(runs), documents: use(documents) }
+      return {}
+    },
+  }
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, probe])
+  t.after(() => platform.close())
+  assert.ok(handles)
+  const h = handles
+  setPollHold(platform, 0)
+  const { accountId, headers } = await testSignIn(app, platform)
+  const { code } = await h.machines.createPairingCode(accountId)
+  const paired = await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Laptop', os: 'Ubuntu 24.04' }) })
+  const auth = { authorization: `Bearer ${((await paired.json()) as { token: string }).token}` }
+  const write = async (collection: string, id: string, op: 'put' | 'patch' | 'delete', data?: Record<string, unknown>) => {
+    const [result] = await h.records.mutate<string>(accountId, 'browser', [{ mutationId: crypto.randomUUID(), collection, id, op, ...(data && { data }) } as never])
+    assert.equal(result?.status, 'applied')
+  }
+  const claim = async (): Promise<RunSpec> => {
+    const res = await app.request('/api/runner/poll', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ agents: [CLAUDE], running: [], version: LATEST_RUNNER_VERSION }) })
+    const [spec] = ((await res.json()) as { commands: RunnerCommand[] }).commands.flatMap(c => (c.type === 'run' ? [c.run] : []))
+    assert.ok(spec)
+    return spec
+  }
+  const start = async (more: Partial<Parameters<RunsHandle['start']>[1]> = {}) => {
+    const run = await h.runs.start(accountId, { sessionId: 'ses-1', agent: 'claude', message: 'Open at nine', sources: ['doc-rules'], ...more })
+    return { run, spec: await claim() }
+  }
+  const read = async (spec: RunSpec, path: string) => {
+    const file = spec.inputs.find(input => input.path === path)
+    assert.ok(file, path)
+    return (await app.request(`/api/runner/runs/${spec.id}/inputs/${file.fileId}`, { headers: auth })).text()
+  }
+  const end = async (spec: RunSpec, event: Record<string, unknown>) => {
+    const res = await app.request(`/api/runner/runs/${spec.id}/events`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ leaseToken: spec.leaseToken, events: [{ seq: 1, ...event }] }) })
+    assert.equal(res.status, 200)
+    await platform.outbox.drain()
+  }
+  const finish = async (spec: RunSpec, saved: Record<string, string>) => {
+    const ids: string[] = []
+    for (const [path, text] of Object.entries(saved)) {
+      const form = new FormData()
+      form.set('leaseToken', spec.leaseToken)
+      form.set('path', path)
+      form.set('file', new Blob([text]), path)
+      const res = await app.request(`/api/runner/runs/${spec.id}/artifacts`, { method: 'POST', headers: auth, body: form })
+      ids.push(((await res.json()) as { fileId: string }).fileId)
+    }
+    await end(spec, { type: 'done', text: 'Done.', files: ids })
+  }
+  const doc = async (id: string) => (await h.records.get<string>(accountId, 'documents', id))?.data ?? {}
+  const textOf = async (id: string) => ((await doc(id))['body'] as { text: string }[]).map(block => block.text).join('|')
+  const versions = async (id: string) => ((await (await app.request(`/api/documents/${id}/versions`, { headers })).json()) as { versions: { n: number; reason: string; why: string | null }[] }).versions
+  const live = async () => (await h.records.list(accountId, 'documents')).filter(record => !record.deleted && !record.data?.['sample']).map(record => record.id).toSorted()
+  const session = async (id = 'ses-1') => (await h.records.get<string>(accountId, 'agentSessions', id))?.data as { document: string | null; documents: string[]; activities: SessionActivity[] }
+  const told = async (id?: string) => (await session(id)).activities.filter(entry => 'about' in entry && entry.about === 'result').map(entry => entry.body)
+  const comments = async (runId: string) => (await h.records.list<string>(accountId, 'activity')).map(record => record.data ?? {}).filter(entry => entry['run'] === runId)
+  const outcome = (runId: string) => h.documents.agentOutcome(accountId, runId)
+  const settleAgain = async (runId: string) => {
+    await platform.db.tx(tx => platform.outbox.add(tx, 'runs.settled.documents', `${runId}:again`, { runId, accountId, state: 'done' }))
+    await platform.outbox.drain()
+  }
+  await write('documents', 'doc-rules', 'put', { title: 'Shop rules', body: body('Open at eight.') })
+  return { platform, runs: h.runs, records: h.records, accountId, write, claim, start, read, end, finish, doc, textOf, versions, live, session, told, comments, outcome, settleAgain }
+}
+
+const nine = (text: string) => text.replace('eight', 'nine')
+const MEMO = '# Memo for staff\n\nWe open at eight.\n'
+
+test('work on a document that came with it saves the change as the next version of that document, and makes no second one', async t => {
+  const s = await setup(t)
+  await s.write('issues', 'ISS-1', 'put', { title: 'Open later' })
+  const { run, spec } = await s.start({ issueId: 'ISS-1' })
+  assert.deepEqual(spec.inputs.map(input => input.path), [RULES])
+  assert.match(spec.prompt, /documents\/Shop rules\.md is the document “Shop rules”/)
+  assert.match(spec.prompt, /Say that a document was changed only if you saved the change in its own file here\. In your reply, call each document by its title, never by a file name, an id or a version mark\./)
+  assert.match(spec.prompt, /Documents to use\. Their text is below, and each is also a file in this folder\.\n- Shop rules/)
+  assert.doesNotMatch(spec.prompt, /they are not in this folder/)
+  await s.finish(spec, { [RULES]: nine(await s.read(spec, RULES)) })
+  assert.equal(await s.textOf('doc-rules'), 'Be kind.|Open at nine.')
+  assert.deepEqual((await s.versions('doc-rules')).map(v => [v.n, v.reason]), [[2, 'agent'], [1, 'saved']])
+  assert.deepEqual(await s.live(), ['doc-rules'])
+  const comments = await s.comments(run.id)
+  assert.deepEqual(comments.map(entry => [entry['text'], entry['document'], entry['attach']]).toSorted(), [
+    ['Done.', undefined, []],
+    ['Legan updated “Shop rules”. The earlier text is kept in the document’s history.', 'doc-rules', []],
+  ])
+  assert.deepEqual(await s.told(), [])
+  assert.deepEqual(await s.outcome(run.id), { document: 'doc-rules', applied: true, results: [{ document: 'doc-rules', version: 2, applied: true, file: RULES, checks: null }] })
+  assert.deepEqual([(await s.session()).document, (await s.session()).documents, (await s.records.issue(s.accountId, 'ISS-1'))?.document ?? null], [null, ['doc-rules'], null])
+  await s.settleAgain(run.id)
+  assert.equal((await s.versions('doc-rules')).length, 2)
+})
+
+test('a memo made from a document is a new document, the old one stays as it was, and Legan says so once', async t => {
+  const s = await setup(t)
+  await s.write('issues', 'ISS-1', 'put', { title: 'Tell the staff' })
+  const { run, spec } = await s.start({ issueId: 'ISS-1', message: 'Write a memo from Shop rules' })
+  await s.finish(spec, { 'report.md': MEMO })
+  assert.equal(await s.textOf('doc-rules'), 'Be kind.|Open at eight.')
+  assert.deepEqual(await s.live(), [`doc-${run.id}`, 'doc-rules'].toSorted())
+  assert.deepEqual(await s.told(), ['“Shop rules” wasn’t changed.'])
+  assert.equal((await s.outcome(run.id))?.unchanged, '“Shop rules” wasn’t changed.')
+  await s.settleAgain(run.id)
+  assert.deepEqual(await s.told(), ['“Shop rules” wasn’t changed.'])
+})
+
+test('Legan says that a document was not changed when only another file was saved, and nothing when no file was', async t => {
+  const s = await setup(t)
+  const first = await s.start()
+  await s.finish(first.spec, { 'shop-rules.md': 'Open at nine.\n' })
+  assert.deepEqual(await s.told(), ['“Shop rules” wasn’t changed.'])
+  const second = await s.start({ sessionId: 'ses-2', message: 'What does it say?' })
+  await s.finish(second.spec, {})
+  assert.deepEqual([await s.told('ses-2'), await s.live()], [[], ['doc-rules']])
+})
+
+test('a file that is saved again with the same text makes no version', async t => {
+  const s = await setup(t)
+  const { spec } = await s.start()
+  await s.finish(spec, { [RULES]: `${await s.read(spec, RULES)}\n\n` })
+  assert.deepEqual((await s.versions('doc-rules')).length, 0)
+  assert.deepEqual(await s.told(), ['“Shop rules” wasn’t changed.'])
+})
+
+test('an edit by the person during the work is not overwritten, and Legan’s text is kept as a version', async t => {
+  const s = await setup(t)
+  const { run, spec } = await s.start()
+  const given = await s.read(spec, RULES)
+  await s.write('documents', 'doc-rules', 'patch', { title: 'House rules' })
+  const { rev = 0 } = (await s.records.get(s.accountId, 'documents', 'doc-rules')) ?? {}
+  await s.records.mutate(s.accountId, 'server:documents', [{ mutationId: 'documents:person', collection: 'documents', id: 'doc-rules', op: 'patch', baseRev: rev, data: { body: body('Open at ten.') } }])
+  await s.finish(spec, { [RULES]: nine(given) })
+  assert.equal(await s.textOf('doc-rules'), 'Be kind.|Open at ten.')
+  assert.equal((await s.versions('doc-rules'))[0]?.reason, 'agent_not_applied')
+  assert.match((await s.told()).join('\n'), /^“House rules” was edited while Legan worked, so Legan’s version was not applied and nothing was overwritten\.[^\n]*$/)
+  const outcome = await s.outcome(run.id)
+  assert.deepEqual([outcome?.applied, outcome?.results[0]?.why, outcome?.unchanged], [false, '“House rules” was edited while Legan worked, so this version was not applied.', undefined])
+})
+
+test('a document that is closed to Legan is neither given nor changed, also when it closes during the work', async t => {
+  const s = await setup(t)
+  await s.write('issues', 'SHUT-1', 'put', { title: 'Pay', importedPrivate: true, project: null })
+  await s.write('documents', 'doc-pay', 'put', { title: 'Pay list', body: body('Ann earns eight.'), issue: 'SHUT-1' })
+  const { spec } = await s.start({ sources: ['doc-rules', 'doc-pay'] })
+  assert.deepEqual(spec.inputs.map(input => input.path), [RULES])
+  assert.doesNotMatch(spec.prompt, /Pay list|Ann earns/)
+  await s.write('documents', 'doc-rules', 'patch', { issue: 'SHUT-1' })
+  await s.finish(spec, { [RULES]: nine(await s.read(spec, RULES)), 'documents/Pay list.md': 'Ann earns nine.\n' })
+  assert.deepEqual([await s.textOf('doc-rules'), await s.textOf('doc-pay')], ['Be kind.|Open at eight.', 'Be kind.|Ann earns eight.'])
+  assert.deepEqual((await s.versions('doc-rules')).map(v => v.reason), ['agent_not_applied'])
+})
+
+test('work that holds text from someone else changes no document that came with it, and keeps its text as a version', async t => {
+  const s = await setup(t)
+  await s.write('issues', 'ISS-1', 'put', { title: 'A mail', outside: true })
+  const { spec } = await s.start({ issueId: 'ISS-1' })
+  assert.equal(spec.mode, 'outside')
+  await s.finish(spec, { [RULES]: nine(await s.read(spec, RULES)) })
+  assert.deepEqual([await s.textOf('doc-rules'), (await s.doc('doc-rules'))['outside']], ['Be kind.|Open at eight.', undefined])
+  const [version] = await s.versions('doc-rules')
+  assert.deepEqual([version?.reason, version?.why], ['agent_not_applied', 'Legan does not change “Shop rules” in work that holds text from someone else, so this version was not applied.'])
+})
+
+test('several documents get files of their own under safe names, and only what was changed gets a version', async t => {
+  const s = await setup(t)
+  const slides = [{ id: 's1', layout: 'title', title: 'Open at eight', body: '', notes: '', source: '' }]
+  await s.write('documents', 'doc-two', 'put', { title: 'Shop: rules', body: body('Close at eight.') })
+  await s.write('documents', 'doc-three', 'put', { title: 'shop rules', body: body('Rest at eight.') })
+  await s.write('documents', 'doc-con', 'put', { title: 'CON', body: body('Eat at eight.') })
+  await s.write('documents', 'deck-1', 'put', { title: 'Shop rules', kind: 'deck', body: [], slides })
+  const { spec } = await s.start({ sources: ['doc-rules', 'doc-two', 'doc-three', 'doc-con', 'deck-1'] })
+  const [third, deck] = ['documents/shop rules (3).md', 'documents/Shop rules.json']
+  assert.deepEqual(spec.inputs.map(input => input.path), [RULES, 'documents/Shop rules (2).md', third, 'documents/_CON.md', deck])
+  await s.finish(spec, { [third]: nine(await s.read(spec, third)), [deck]: nine(await s.read(spec, deck)) })
+  assert.deepEqual([await s.textOf('doc-rules'), await s.textOf('doc-three')], ['Be kind.|Open at eight.', 'Be kind.|Rest at nine.'])
+  assert.deepEqual(((await s.doc('deck-1'))['slides'] as { id: string; title: string }[]).map(slide => [slide.id, slide.title]), [['s1', 'Open at nine']])
+  assert.deepEqual(await s.told(), ['“Shop rules”, “Shop: rules” and “CON” weren’t changed.'])
+  assert.equal((await s.live()).length, 5)
+})
+
+test('a document that is too large for a file is not given as one, and the rules say that it can’t be changed here', async t => {
+  const s = await setup(t)
+  const { rev = 0 } = (await s.records.get(s.accountId, 'documents', 'doc-rules')) ?? {}
+  await s.records.mutate(s.accountId, 'server:documents', [{ mutationId: 'documents:long', collection: 'documents', id: 'doc-rules', op: 'patch', baseRev: rev, data: { body: Array.from({ length: 6 }, (_, i) => ({ type: 'p' as const, id: `b${i}`, text: 'word '.repeat(18_000).trim() })) } }])
+  const { spec } = await s.start()
+  assert.deepEqual(spec.inputs, [])
+  assert.match(spec.prompt, /Legan can’t change the documents that came with this request in this work\./)
+  await s.finish(spec, { 'report.md': MEMO })
+  assert.deepEqual(await s.told(), ['“Shop rules” wasn’t changed.'])
+})
+
+test('a changed file that can’t be read, or whose document was deleted, is handed back with the reason', async t => {
+  const s = await setup(t)
+  const slides = [{ id: 's1', layout: 'title', title: 'Open at eight', body: '', notes: '', source: '' }]
+  await s.write('documents', 'deck-1', 'put', { title: 'Opening', kind: 'deck', body: [], slides })
+  const { spec } = await s.start({ sources: ['doc-rules', 'deck-1'] })
+  const text = await s.read(spec, RULES)
+  await s.write('documents', 'doc-rules', 'delete')
+  await s.finish(spec, { [RULES]: nine(text), 'documents/Opening.json': '{' })
+  const told = await s.told()
+  assert.match(told[0] ?? '', /the document was deleted while it worked, so its changes were not applied\. The file is attached\.$/)
+  assert.match(told[1] ?? '', /^Legan’s changes to “Opening” were not applied, because Opening\.json has a problem:/)
+  assert.equal(told.length, 2)
+  assert.deepEqual((await s.doc('deck-1'))['slides'], slides)
+})
+
+test('a later message in the same conversation can change the document again, and a memo asked for there still makes a new one', async t => {
+  const s = await setup(t)
+  const first = await s.start()
+  await s.finish(first.spec, { [RULES]: nine(await s.read(first.spec, RULES)) })
+  const second = await s.start({ message: 'And close at five', sources: [] })
+  assert.deepEqual(second.spec.inputs.map(input => input.path), [RULES])
+  await s.finish(second.spec, { [RULES]: `${await s.read(second.spec, RULES)}\nClose at five.\n` })
+  assert.equal(await s.textOf('doc-rules'), 'Be kind.|Open at nine.|Close at five.')
+  const third = await s.start({ message: 'Write a memo from it', sources: [] })
+  await s.finish(third.spec, { 'report.md': MEMO })
+  assert.deepEqual([await s.live(), (await s.versions('doc-rules')).length], [[`doc-${third.run.id}`, 'doc-rules'].toSorted(), 3])
+  const fourth = await s.start({ message: 'Open at eight again', sources: [] })
+  assert.deepEqual(fourth.spec.inputs.map(input => input.path), ['report.md', RULES])
+  assert.match(fourth.spec.prompt, /This conversation already has the document “Memo for staff”/)
+})
+
+test('work that fails changes nothing, and trying it again gives the document as it is then', async t => {
+  const s = await setup(t)
+  const { run, spec } = await s.start()
+  await s.end(spec, { type: 'failed', error: 'It broke.' })
+  assert.deepEqual([await s.versions('doc-rules'), await s.told()], [[], []])
+  await s.runs.rerun(s.accountId, run.id)
+  const again = await s.claim()
+  await s.finish(again, { [RULES]: nine(await s.read(again, RULES)) })
+  assert.equal(await s.textOf('doc-rules'), 'Be kind.|Open at nine.')
+})
+
+test('a tool that makes a new document gets no file to change', async t => {
+  const s = await setup(t)
+  const { spec } = await s.start({ tool: { id: 'client-memo' } })
+  assert.deepEqual(spec.inputs, [])
+  assert.doesNotMatch(spec.prompt, /documents\/Shop rules/)
+})
