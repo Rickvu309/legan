@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { HttpError, newId, parseId, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { LineReason, SourcePick, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
-import { TRY_AGAIN, type Prepared } from './attempts.ts'
+import { TRY_AGAIN, sessionOfOrder, type Prepared } from './attempts.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { createJoined } from './joined.ts'
@@ -78,7 +78,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
   }
 
   const keptPick = async (tx: Tx, accountId: AccountId, order: WorkOrder, repository: string, asked: SourcePick | null): Promise<SourcePick> => {
-    const { chosen, refused } = await runs.resolve(accountId, { kind: 'build', repository, pick: asked, sessionId: `wo-${order.id}` }, { tx })
+    const { chosen, refused } = await runs.resolve(accountId, { kind: 'build', repository, pick: asked, sessionId: sessionOfOrder(order.id) }, { tx })
     if (chosen?.source) return { source: chosen.source, machine: chosen.machine, model: chosen.model }
     if (asked) return asked
     throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')
@@ -108,6 +108,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
   const press = async (tx: Tx, accountId: AccountId, input: z.output<typeof pressBody>, pick: SourcePick | null, prepared: ReadonlyMap<string, Prepared>): Promise<Pressed> => {
     const switchRev = await switchedOnAt(records, accountId, { tx })
     await allow(tx, accountId, input)
+    if (input.orders.length > 1) await runs.holdSessions(tx, accountId, input.orders.map(sessionOfOrder))
     const now = clock.now()
     const pressed: Pressed = { id: newId('prs', now.getTime()), started: [], waiting: [], refused: [] }
     const waiting: Waiting[] = []

@@ -4,14 +4,14 @@ import { Badge, Button, Collapse, Icon, SettingsCard, SettingsRow, SettingsSecti
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
 import type { AgentId, Computer } from '../../../../shared/index.ts'
 import { useDates } from './dates.ts'
-import { NOT_WINDOWS, ON_WINDOWS, isWindows, problemWords } from './computerFacts.ts'
+import { NOT_WINDOWS, ON_WINDOWS, isWindows, notTakenWords, problemWords } from './computerFacts.ts'
 import './computer.css'
 
 const COPIED_FOR = 1500
 
 type Tone = ComponentProps<typeof Badge>['tone']
 
-type Listed = Pick<Computer, 'id' | 'name' | 'status'> & Partial<Pick<Computer, 'os' | 'agents' | 'lastSeenAt' | 'runnerVersion' | 'updateAvailable'>>
+type Listed = Pick<Computer, 'id' | 'name' | 'status'> & Partial<Pick<Computer, 'os' | 'agents' | 'lastSeenAt' | 'runnerVersion' | 'updateAvailable' | 'notTaken'>>
 
 type Readiness = { ok: boolean; missing?: boolean; text: ReactNode }
 
@@ -99,6 +99,7 @@ function Agents({ computer }: { computer: Listed }) {
       <div className="pc-agent"><span className="pc-mark"><Spinner size="sm" label="Checking" /></span><span>Checking {AGENT_IDS.map(id => AGENTS[id].label).join(' and ')} on that computer…</span></div>
     </div>
   )
+  const notTaken = notTakenWords(computer)
   const lines = AGENT_IDS.map((id): [AgentId, Readiness] => [id, readiness(computer, id)])
   return (
     <ul className="pc-agents">
@@ -108,7 +109,7 @@ function Agents({ computer }: { computer: Listed }) {
       {computer.updateAvailable && (
         <li className="pc-agent pc-agent-note">
           <span className="pc-mark" />
-          <span>{computer.runnerVersion
+          <span>{notTaken ? `${notTaken.title}. ${notTaken.says} It takes the next version by itself. You don’t need to do anything.` : computer.runnerVersion
             ? `Update available. This computer has runner ${computer.runnerVersion}. It updates by itself when it isn’t working, or run the command again to update now.`
             : 'Update available. Run the command again on this computer.'}</span>
         </li>

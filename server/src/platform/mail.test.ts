@@ -83,6 +83,48 @@ test('only an answer that says the mail was not taken is a definite refusal', as
   assert.equal(await definite(unreachable.send({ ...message, attachments: [{ filename: 'x', content: new Uint8Array(MAX_MAIL_ATTACHMENT_BYTES) }] })), true)
 })
 
+test('only a named refusal of this one mail is lasting', async t => {
+  for (const [status, name, why, expected] of [
+    [400, 'validation_error', 'Invalid `to` field. The email address needs to follow the `email@example.com` or `Name <email@example.com>` format.', true],
+    [422, 'validation_error', 'Invalid `to` field. The email address needs to follow the `email@example.com` or `Name <email@example.com>` format.', true],
+    [422, 'validation_error', 'Invalid "subject" field.', true],
+    [422, 'missing_required_field', 'Missing `html` or `text` field.', true],
+    [422, 'missing_required_field', 'The request body is missing one or more required fields.', false],
+    [422, 'missing_required_field', 'Missing `from` field.', false],
+    [422, 'invalid_attachment', 'Attachment must have either a `content` or `path`.', true],
+    [409, 'invalid_idempotent_request', 'This idempotency key has been used, but the request body was modified.', true],
+    [422, 'invalid_attachment', undefined, true],
+    [400, 'validation_error', 'API key is invalid', false],
+    [422, 'validation_error', 'Invalid `from` field. The email address needs to follow the `email@example.com` or `Name <email@example.com>` format.', false],
+    [422, 'validation_error', 'Invalid `reply_to` field. The email address needs to follow the `email@example.com` or `Name <email@example.com>` format.', false],
+    [422, 'validation_error', 'Invalid `headers` field.', false],
+    [400, 'validation_error', 'An error was found with one or more fields in the request.', false],
+    [400, 'validation_error', 'Change the text or the address to send to.', false],
+    [422, 'validation_error', 'Invalid `to\' field.', false],
+    [400, 'validation_error', undefined, false],
+    [401, 'validation_error', 'API key is invalid', false],
+    [401, 'missing_api_key', 'Missing API Key', false],
+    [403, 'validation_error', 'The legan.app domain is not verified.', false],
+    [403, 'suspended_api_key', 'This API key is suspended', false],
+    [408, 'timeout', 'Too slow.', false],
+    [409, 'concurrent_idempotent_requests', 'In progress.', false],
+    [422, 'something_new', 'New.', false],
+    [422, 'constructor', 'New.', false],
+    [429, 'daily_quota_exceeded', 'Daily quota.', false],
+    [429, 'rate_limit_exceeded', 'Too many requests.', false],
+    [500, 'application_error', 'Unexpected.', false],
+    [503, 'validation_error', 'Unavailable.', false],
+    [500, 'validation_error', 'Invalid `to` field.', false],
+    [403, 'validation_error', 'Invalid `to` field.', false],
+  ] as const) {
+    const { url } = await listener(t, json(status, { name, message: why }))
+    await assert.rejects(resendMail({ apiKey: new Secret('re_test_key'), from: 'hello@legan.app', url }).send(signIn), (error: unknown) => error instanceof MailError && error.lasting === expected && !error.message.includes(why ?? '-'), `${status} ${name} ${why}`)
+  }
+  const nobody = resendMail({ apiKey: new Secret('re_test_key'), from: 'hello@legan.app', url: 'http://127.0.0.1:9/emails' })
+  await assert.rejects(nobody.send(message), (error: unknown) => error instanceof MailError && !error.lasting)
+  await assert.rejects(nobody.send({ ...message, attachments: [{ filename: 'x', content: new Uint8Array(MAX_MAIL_ATTACHMENT_BYTES) }] }), (error: unknown) => error instanceof MailError && error.lasting)
+})
+
 test('an unreachable Resend fails the send', async () => {
   const mail = resendMail({ apiKey: new Secret('re_test_key'), from: 'hello@legan.app', url: 'http://127.0.0.1:9/emails' })
   await assert.rejects(mail.send(message), (error: unknown) => error instanceof MailError && error.status === null)

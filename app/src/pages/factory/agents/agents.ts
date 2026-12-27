@@ -37,7 +37,9 @@ export function agentLists(facts: HomeFacts): AgentLists {
 }
 
 export function buildOf({ attempts, orders }: Pick<HomeFacts, 'attempts' | 'orders'>, session: string): Build | null {
-  const order = orders.find(one => one.id === attempts.find(attempt => attempt.session === session)?.order)
+  const attempt = attempts.find(one => one.session === session)
+  if (!attempt) return null
+  const order = orders.find(one => one.id === attempt.order)
   return order ? { order, attempts: attempts.filter(one => one.order === order.id) } : null
 }
 

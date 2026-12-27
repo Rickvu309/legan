@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fileNameFor } from './files.ts'
-import { htmlToRuns } from './inline.ts'
+import { htmlToRuns, textOf } from './inline.ts'
 import { markdownToBlocks, pastLimit } from './markdown.ts'
 import { LIMITS } from './model.ts'
 
@@ -40,7 +40,7 @@ test('a report says which paragraph leaves too many comments open, and closed on
 test('the limits of a paragraph hold where Markdown reads a paragraph, and code and tables pass', () => {
   const [stars, half, rows] = ['*a '.repeat(501), '*a '.repeat(251), '| **a** | b |\n'.repeat(200)]
   for (const code of [`~~~\n${stars}\n~~~`, `- a\n\n  ~~~\n  ${stars}\n\n  ${stars}\n  ~~~`, `> \`\`\`\n> ${stars}`, `${half}\n~~~\nx\n~~~\n${half}`, `a\n\n    ${stars}\n\n    ${stars}`, `| a | b |\n|---|---|\n${rows}`]) assert.equal(says(code), null)
-  assert.equal(says(`~~~\n${stars}\n~~~\n${stars}`), 'report.md: line 4 takes a paragraph past 500 unescaped * _ ~ characters')
+  for (const [text, line] of [[`- ~~~\n\n${stars}`, 3], [`> ~~~\n${stars}`, 2], [`a\n\n    ~~~\n${stars}`, 4], [`a\n${rows}`, 127], [`~~~\n${stars}\n~~~\n${stars}`, 4]] as const) assert.equal(says(text), `report.md: line ${line} takes a paragraph past 500 unescaped * _ ~ characters`)
 })
 
 test('a table ends the paragraph before it, and lines that only look like a table do not', () => {
@@ -76,4 +76,48 @@ test('each item of a list has the limits of a paragraph for itself', () => {
   const [items, long] = ['- A **word** in bold\n'.repeat(300), '*a '.repeat(501)]
   for (const list of [items, items.replaceAll('- ', '* '), items.replaceAll('- ', '+ '), `Part\n${items}`, '- **a**\n  - **b**\n'.repeat(150), '- | *a* |\n'.repeat(300)]) assert.equal(says(list), null)
   for (const [text, line] of [[`${items}- ${long}\n${items}`, 301], [`- a\n${'  *b\n'.repeat(501)}`, 502], [`${items}${'c **d** e\n'.repeat(126)}`, 425], [`a\n${'    - *b\n'.repeat(501)}`, 502]] as const) assert.equal(says(text), `report.md: line ${line} takes a paragraph past 500 unescaped * _ ~ characters`)
+})
+
+const longOf = (part: string) => part.repeat(Math.ceil(100_000 / part.length))
+
+function inShortTime<T>(name: string, work: () => T): T {
+  const started = performance.now()
+  const result = work()
+  const took = performance.now() - started
+  assert.ok(took < 5_000, `${JSON.stringify(name)} took ${Math.round(took)} ms`)
+  return result
+}
+
+test('a long title gives a file name in a short time, cut at a whole character', () => {
+  for (const part of ['.', ' ', '. ', '/', '\u0001', 'e\u0301']) {
+    const name = inShortTime(part, () => fileNameFor(`Report${longOf(part)}end`, 'Untitled', 'docx'))
+    assert.match(name, /^Report.*\.docx$/)
+    assert.ok(Array.from(name).length <= 125)
+  }
+  assert.equal(inShortTime('no letters', () => fileNameFor(longOf('. '), 'Untitled', 'docx')), 'Untitled.docx')
+  assert.equal(inShortTime('late letters', () => fileNameFor(`${longOf('. ')}Report`, 'Untitled', 'docx')), 'Report.docx')
+  for (const [title, name] of [['e\u0301', 'é'], ['😀', '😀']] as const) assert.equal(fileNameFor(title.repeat(200), 'Untitled', 'docx'), `${name.repeat(120)}.docx`)
+})
+
+test('a long text with damaged marks is read in a short time, and its words stay', () => {
+  for (const part of ['<a ', '</a ', '<a "', "<a '", '<a "\'', '<a b="', '<!--', '<', '<b>', '</b>', '<i>a']) {
+    assert.deepEqual(inShortTime(part, () => htmlToRuns(`<b>first</b> ${longOf(part)}`))[0], { text: 'first', b: 1 })
+  }
+  inShortTime('one long tag', () => htmlToRuns(`<${longOf('a')} ">`))
+  assert.equal(textOf(inShortTime('marks closed by others', () => htmlToRuns(`${'<b>'.repeat(30_000)}${'</i>'.repeat(30_000)}end`))), 'end')
+})
+
+test('a long report with damaged marks is read or refused in a short time', () => {
+  for (const part of ['<!--', '<?', '<!a ', '<!a <? <!--', ' ']) {
+    for (const start of ['text ', '<div>']) inShortTime(`${start}${part}`, () => markdownToBlocks(`${start}${longOf(part)}end`))
+  }
+  for (const part of ['<a ', '<a "']) inShortTime(`<div>${part}`, () => markdownToBlocks(`<div>${longOf(part)}end`))
+  inShortTime('one long tag', () => markdownToBlocks(`text <${longOf('a')} b="x>y">`))
+})
+
+test('a report that is past a limit near its start is refused in a short time, whatever follows', () => {
+  for (const part of ['*a*\n', `${'*word* '.repeat(12)}\n`, '*a* ', '1. *a*\n', '> *a*\n', '*a*\n---\n', '# *a*\n', '| *a* |\n']) {
+    const refused = inShortTime(part, () => says(`a\n${part.repeat(Math.floor((LIMITS.markdownBytes - 2) / part.length))}`))
+    assert.match(refused ?? '', /^report\.md: line \d+ takes a paragraph past 500 /, part)
+  }
 })

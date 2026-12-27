@@ -92,6 +92,8 @@ export function hubWhy(chosen: SourceAnswer['chosen'], places: readonly HubPlace
   return hubStandsIn({ because: hubBecause, agent, computer }, { ...places.find(place => place.source === source), label })
 }
 
+export const goesOnThroughHub = (chosen: Pick<NonNullable<SourceAnswer['chosen']>, 'source' | 'reason'> | null): boolean => chosen?.reason === 'continues' && isHubSource(chosen.source)
+
 export function useWorkTarget(ask: RunsAsk) {
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
   const listed = useStore(s => s.computers)
@@ -109,7 +111,7 @@ export function useWorkTarget(ask: RunsAsk) {
     return { ...target, agentIds: agent && agentIds.length && !agentIds.includes(agent) ? [...agentIds, agent] : agentIds }
   }, [computer, listed, chosen, known, machine, agent])
   const agentsOn = (id: string) => workTarget(computer, listed, { machine: id }).agentIds
-  const uses: WillUse | null = known && chosen?.label ? { label: chosen.label, several, why: hubWhy(chosen, places, found.list) } : null
+  const uses: WillUse | null = known && chosen?.label ? { label: chosen.label, several: several || goesOnThroughHub(chosen), why: hubWhy(chosen, places, found.list) } : null
   return { ...found, agentsOn, waiting: known ? waiting : null, refused: known ? refused : null, uses, chooses: known && !!(chosen || waiting || refused) }
 }
 
