@@ -225,6 +225,8 @@ function IssueFields({ f }: { f: Form }) {
   const issues = useStore(s => s.issues)
   const { d, set, setError, error, title, desc, subRefs, addSub, dropSub, open, pop, team, canDraft, moreChip, file, create } = f
   const pasted = useRef<string[]>([])
+  const [splitVersion, setSplitVersion] = useState(0)
+  const splitHistory = useRef<{ before: Draft; after: Draft } | null>(null)
   const [split, setSplit] = useState<{ index: number; subs: string[]; lines: string[] } | null>(null)
   const editSub = (index: number, e: ChangeEvent<HTMLInputElement>) => {
     const subs = d.subs.with(index, e.target.value)
@@ -233,12 +235,29 @@ function IssueFields({ f }: { f: Form }) {
     setSplit(lines.length > 1 && (e.nativeEvent as InputEvent).inputType === 'insertFromPaste' ? { index, subs, lines } : null)
     set('subs', subs)
   }
+  const showSplit = (draft: Draft, focus: number) => {
+    setSplitVersion(version => version + 1)
+    f.setD(draft)
+    setTimeout(() => subRefs.current[focus]?.focus(), 0)
+  }
   const splitSub = () => {
     if (!split || split.subs !== d.subs) return
     const { index, lines } = split
-    set('subs', d.subs.toSpliced(index, 1, ...lines))
-    setSplit(null)
-    setTimeout(() => subRefs.current[index + lines.length - 1]?.focus(), 0)
+    const after = { ...d, subs: d.subs.toSpliced(index, 1, ...lines) }
+    splitHistory.current = { before: d, after }
+    showSplit(after, index + lines.length - 1)
+  }
+  const undoSplit = (e: KeyboardEvent<HTMLInputElement>) => {
+    const history = splitHistory.current
+    if (!split || !history || e.altKey || !(e.ctrlKey || e.metaKey)) return
+    const key = e.key.toLowerCase()
+    if (d === history.after && key === 'z' && !e.shiftKey) {
+      e.preventDefault()
+      showSplit(history.before, split.index)
+    } else if (d === history.before && (key === 'z' && e.shiftKey || key === 'y' && !e.shiftKey)) {
+      e.preventDefault()
+      showSplit(history.after, split.index + split.lines.length - 1)
+    }
   }
   const missing = useMissingDocument()
   const issueChips = [
@@ -269,7 +288,7 @@ function IssueFields({ f }: { f: Form }) {
         {d.tool ? <OfficeInputs office={f.office} /> : <Textarea bare autoSize ref={desc} className="ni-desc" rows={1} placeholder="Add description…" aria-label="Description" value={d.description}
           onChange={e => set('description', e.target.value)} />}
         {d.subs.length > 0 && (
-          <div className="ni-subs">
+          <div className="ni-subs" key={splitVersion}>
             {d.subs.map((s, i) => { const problem = titleTooLong(s); return (
               <div key={i} className="ni-sub">
                 <StatusIcon status="backlog" />
@@ -283,6 +302,7 @@ function IssueFields({ f }: { f: Form }) {
                   onKeyDown={e => {
                     if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) { e.preventDefault(); addSub(i + 1) }
                     else if (e.key === 'Backspace' && !s) { e.preventDefault(); dropSub(i) }
+                    else undoSplit(e)
                   }} /></Field>
                 {split?.subs === d.subs && split.index === i && (
                   <Button size="sm" className="ni-split-subs" onClick={splitSub}>Split into {split.lines.length} sub-issues</Button>

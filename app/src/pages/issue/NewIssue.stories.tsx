@@ -126,8 +126,15 @@ export const NewIssuePasteSubIssues: Story = {
     await userEvent.keyboard('{Enter}')
     const last = await dialog.findByRole('textbox', { name: 'Sub-issue 2 title' })
     await waitFor(() => expect(last).toHaveFocus())
-    await expect(first).toHaveValue('Draft')
+    await expect(first).not.toBeInTheDocument()
+    await expect(dialog.getByRole('textbox', { name: 'Sub-issue 1 title' })).toHaveValue('Draft')
     await expect(last).toHaveValue('Review')
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await expect(await dialog.findByRole('button', split)).toBeVisible()
+    await waitFor(() => expect(dialog.getByRole('textbox', { name: 'Sub-issue 1 title' })).toHaveFocus())
+    await userEvent.keyboard('{Control>}y{/Control}')
+    await expect(await dialog.findByRole('textbox', { name: 'Sub-issue 2 title' })).toHaveValue('Review')
+    await expect(dialog.getByRole('textbox', { name: 'Sub-issue 1 title' })).toHaveValue('Draft')
     await expect(getState().issues).toHaveLength(before)
   },
 }
