@@ -244,13 +244,19 @@ export const ComputerNoRepositories: Story = {
   },
 }
 
+const UPDATE = 'curl -fsSL https://legan.app/install.sh | bash'
+
 export const ComputerOldRunner: Story = {
-  ...shows({ repos: null, commands: null, proxy: null, runnerVersion: '0.2.0', updateAvailable: true }),
+  ...shows({ repos: null, commands: null, proxy: null, runnerVersion: '0.2.0', updateAvailable: true, updateCommand: UPDATE }),
   name: 'One computer, an older Legan on it',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect((await region(canvasElement, 'Repositories')).getByText(/^Legan on that computer needs an update before it can build\./)).toBeVisible()
-    await expect(c.getByText(/^This computer has runner 0\.2\.0\. It updates by itself/)).toBeVisible()
+    await expect(c.getByText('This computer has runner 0.2.0. It updates by itself when it’s online and no Legan work runs on it. To update now, run this command on it. Wait until no Legan work runs there, because the update stops that work. The computer keeps its settings.')).toBeVisible()
+    const commands = [...canvasElement.querySelectorAll('.pc-terminal .cblock')]
+    await expect(commands).toHaveLength(2)
+    for (const command of commands) await expect(command).toHaveTextContent(UPDATE)
+    await expect(canvasElement.textContent).not.toMatch(/Add computer/)
     await expect(c.queryByText('Run commands')).toBeNull()
     await expect(c.queryByText('Not shared')).toBeNull()
   },
@@ -445,7 +451,7 @@ export const ComputerWindowsWithoutFactory: Story = {
 export const ComputerWorstCaseAt320: Story = { ...inFrame('pages--computer-worst-case', 320, 'One computer at 320 pixels'), name: 'One computer, worst case at 320 px', play: fits('pages--computer-worst-case', LONG) }
 
 const LONG_VIETNAMESE = 'Máy tính xách tay của phòng thiết kế và truyền thông, tầng hai, trụ sở Thành phố Hồ Chí Minh'
-const NEXT = ' It takes the next version by itself when it’s online and not working. You don’t need to do anything.'
+const NEXT = ' It takes the next version by itself when it’s online and no Legan work runs on it. You don’t need to do anything.'
 const notTaken = (why: NonNullable<Computer['notTaken']>['why'], name: string, title: string, says: string): Story => {
   const computer = { name: LONG_VIETNAMESE, runnerVersion: '0.2.170', updateAvailable: true, notTaken: { version: '0.2.171', why } }
   return {
@@ -464,6 +470,19 @@ const notTaken = (why: NonNullable<Computer['notTaken']>['why'], name: string, t
     },
   }
 }
+
+export const ComputerOldRunnerWithoutCommand: Story = {
+  ...shows({ repos: null, commands: null, proxy: null, runnerVersion: '0.2.0', updateAvailable: true }),
+  name: 'One computer, an older Legan on it, and no command came with it',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('This computer has runner 0.2.0. It updates by itself when it’s online and no Legan work runs on it.')).toBeVisible()
+    await expect(canvasElement.querySelector('.pc-terminal')).toBeNull()
+    await expect(canvasElement.textContent).not.toMatch(/To update now|Add computer/)
+  },
+}
+
+export const ComputerOldRunnerAt320: Story = { ...inFrame('pages--computer-old-runner', 320, 'One computer at 320 pixels'), name: 'One computer, an older Legan on it at 320 px', play: fits('pages--computer-old-runner', STUDIO.name) }
 
 export const ComputerWentBack: Story = notTaken('went_back', 'One computer, back on an earlier version', 'Back on an earlier version', 'Runner 0.2.171 didn’t stay running here, so this computer went back to 0.2.170.')
 
