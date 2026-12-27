@@ -87,6 +87,7 @@ export function toRef(meta: FileMeta): FileRef {
 export type FileFunctions = {
   put(accountId: AccountId, input: PutInput): Promise<FileMeta>
   meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
+  readyMeta(accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>>
   origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
@@ -301,6 +302,13 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     return read && toMeta(read)
   }
 
+  async function readyMeta(accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>> {
+    const ids = [...new Set(fileIds)].filter(id => parseId('file', id))
+    if (!ids.length) return new Map()
+    const { rows } = await db.query<FileRow>(`select ${COLUMNS} from files_files where account_id = $1 and id = any($2) and text_status <> 'pending'`, [accountId, ids])
+    return new Map(rows.map(row => [row.id, toMeta(row)]))
+  }
+
   async function origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]> {
     if (!fileIds.length) return []
     return (await db.query<Pick<FileRow, 'id' | 'name' | 'source' | 'outside'>>('select id, name, source, outside from files_files where account_id = $1 and id = any($2)', [accountId, fileIds])).rows
@@ -323,5 +331,5 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     if (gone.rowCount) await files.remove(`${accountId}/${fileId}`)
   }
 
-  return { put, meta, origins, present, open, text, remove, readWaiting }
+  return { put, meta, readyMeta, origins, present, open, text, remove, readWaiting }
 }
