@@ -4,37 +4,13 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
+import { executable, spawnFixture } from './gh-fixture.mjs'
 import { skipFixtureMaintenance } from '../git-fixture.mjs'
 import { UNREACHABLE, findRun, run, taskFromArgs, verdictOf } from './remote.mjs'
 
 const fixtures = join(import.meta.dirname, '../failing-lines')
 const scratch = mkdtempSync(join(tmpdir(), 'legan-remote-cmd-test-'))
 after(() => rmSync(scratch, { recursive: true, force: true }))
-
-const FAKE_GH = `#!/usr/bin/env node
-const fs = require('node:fs')
-const args = process.argv.slice(2)
-fs.appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify(args) + '\\n')
-const rules = JSON.parse(fs.readFileSync(process.env.FAKE_GH_RULES, 'utf8'))
-const usedFile = process.env.FAKE_GH_RULES + '.used'
-const used = fs.existsSync(usedFile) ? JSON.parse(fs.readFileSync(usedFile, 'utf8')) : []
-const joined = args.join(' ')
-const at = rules.findIndex((r, i) => joined.startsWith(r.args) && !(r.once && used.includes(i)))
-if (at === -1) { process.stderr.write('fake gh has no rule for: ' + joined + '\\n'); process.exit(9) }
-const rule = rules[at]
-if (rule.once) fs.writeFileSync(usedFile, JSON.stringify([...used, at]))
-if (rule.shell) require('node:child_process').execSync(rule.shell, { stdio: 'ignore' })
-if (rule.mkdir) { const dir = args[args.indexOf('--dir') + 1]; for (const f of rule.mkdir) { fs.mkdirSync(require('node:path').join(dir, f), { recursive: true }); fs.writeFileSync(require('node:path').join(dir, f, 'shot.png'), 'png') } }
-if (rule.runsFor) {
-  const sent = fs.readFileSync(process.env.FAKE_GH_LOG, 'utf8').trim().split('\\n').map(l => JSON.parse(l)).find(c => c.includes('POST'))
-  const request = sent.find(a => a.startsWith('inputs[request]=')).split('=')[1]
-  process.stdout.write(JSON.stringify({ workflow_runs: [{ id: 99, display_title: 'remote site r-other' }, { id: rule.runsFor, display_title: 'remote site ' + request }] }))
-}
-if (rule.stdoutFile) process.stdout.write(fs.readFileSync(rule.stdoutFile, 'utf8'))
-process.stdout.write((rule.stdout ?? '').replace(/RESET_IN_(\\d+)/, (_, seconds) => Math.ceil(Date.now() / 1000) + Number(seconds)))
-process.stderr.write(rule.stderr ?? '')
-process.exit(rule.status ?? 0)
-`
 
 let count = 0
 function setup(rules = []) {
@@ -56,14 +32,14 @@ function setup(rules = []) {
   git('commit', '-q', '-m', 'start')
   git('push', '-q', '-u', 'origin', 'main')
   git('switch', '-q', '-c', 'feat/remote')
-  writeFileSync(join(bin, 'gh'), FAKE_GH)
+  writeFileSync(join(bin, 'gh'), executable)
   chmodSync(join(bin, 'gh'), 0o755)
   const rulesFile = join(dir, 'rules.json')
   writeFileSync(rulesFile, JSON.stringify(rules))
   const env = { ...process.env, PATH: bin + delimiter + process.env.PATH, FAKE_GH_LOG: join(dir, 'gh.log'), FAKE_GH_RULES: rulesFile, LEGAN_REMOTE_POLL_MS: '1' }
   const remoteCmd = async (argv, extra = {}) => {
     const lines = []
-    const io = { out: l => lines.push(l), err: l => lines.push(l), env, cwd: work, ...extra }
+    const io = { spawnSync: spawnFixture, out: l => lines.push(l), err: l => lines.push(l), env, cwd: work, ...extra }
     const code = await run(argv, io)
     return { code, lines, text: lines.join('\n') }
   }
@@ -83,7 +59,7 @@ const NO_FILES = { args: 'run download', status: 1, stderr: 'no valid artifacts 
 test('a green lane pushes the scratch ref, starts the workflow with the run id GitHub returns, and deletes the ref after', async () => {
   const s = setup([DISPATCH(41), { ...RUN(41, 'queued'), once: true }, { ...RUN(41, 'in_progress'), once: true }, RUN(41, 'completed', 'success'), NO_FILES])
   const head = s.git('rev-parse', 'HEAD')
-  const r = await s.remote(['site'])
+  const r = await s.remote(['site'], { spawnSync: undefined })
   assert.equal(r.code, 0, r.text)
   const dispatched = s.ghCalls().find(c => c.includes('POST'))
   assert.ok(dispatched.includes('ref=remote/feat/remote/site'))

@@ -38,7 +38,7 @@ export class Stop extends Error {
 class LimitStop extends Stop {}
 
 const exec = (io, cwd, cmd, args) => {
-  const r = spawnSync(cmd, args, { cwd, env: io.env, encoding: 'utf8', maxBuffer: 2 ** 28 })
+  const r = (io.spawnSync ?? spawnSync)(cmd, args, { cwd, env: io.env, encoding: 'utf8', maxBuffer: 2 ** 28 })
   if (r.error?.code === 'ENOENT') throw new Stop(2, `${cmd} is not installed or not on PATH.`)
   return { ok: r.status === 0, stdout: r.stdout ?? '', stderr: r.stderr ?? '' }
 }
