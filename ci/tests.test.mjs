@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import test from 'node:test'
-import { TEST_GLOBS, selectTests, testMap } from './tests.mjs'
+import { TEST_GLOBS, isFile, selectTests, testMap } from './tests.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const map = testMap(root)
@@ -77,6 +77,29 @@ test('every test file the globs find maps at least itself, and the globs are the
   assert.ok(all.length > 30)
   for (const { test: file, covers } of all) assert.ok(covers.includes(file), file)
   assert.deepEqual(TEST_GLOBS, map.flatMap(group => group.globs))
+})
+
+test('repeated folder literals can name both a sibling and a root folder, while missing paths are ignored', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-folder-literals-'))
+  try {
+    mkdirSync(join(dir, 'ci/examples'), { recursive: true })
+    mkdirSync(join(dir, 'examples'))
+    const file = 'ci/sample.test.mjs'
+    writeFileSync(join(dir, 'examples/named.js'), '')
+    writeFileSync(join(dir, file), "import '../examples/named.js'\nconst folders = ['examples', './examples', 'examples', 'missing']\n")
+    assert.equal(isFile(join(dir, file)), true)
+    assert.equal(isFile(join(dir, 'examples')), false)
+    assert.equal(isFile(join(dir, 'missing')), false)
+    const sample = testMap(dir)[0].tests[0]
+    assert.deepEqual(sample.covers.filter(path => path.endsWith('examples/')), ['ci/examples/'])
+    assert.deepEqual(sample.trees, ['examples/'])
+    assert.deepEqual(selectTests(dir, ['examples/named.js']).tests, [file])
+    assert.deepEqual(selectTests(dir, ['examples/other.js']).tests, [])
+    assert.deepEqual(selectTests(dir, ['examples/other.js'], ['examples/other.js']).tests, [file])
+    assert.deepEqual(selectTests(dir, ['ci/examples/other.js']), { tests: [file], why: [] })
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('a period after quoted text does not name the folder of every importing test', () => {
