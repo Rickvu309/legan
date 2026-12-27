@@ -110,6 +110,8 @@ const DOUBLE = 34
 const SINGLE = 39
 const SECTIONS = [{ start: '<![CDATA[', end: ']]>', text: true }, { start: '<!--', end: '-->', text: false }, { start: '<?', end: '?>', text: false }]
 
+const runsOver = (attrs: string): boolean => /[<"']|;\S/.test(attrs.replace(/"[^"]*"|'[^']*'/g, ';'))
+
 function* tokens(xml: string, damaged: () => void = () => {}): Generator<Token> {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('xml_dtd_refused')
   const endOf = tagEnds(xml)
@@ -138,7 +140,7 @@ function* tokens(xml: string, damaged: () => void = () => {}): Generator<Token> 
         const attrs = xml.slice(from, selfClose ? end - 1 : end)
         seen = true
         if (!selfClose) depth += close ? -1 : 1
-        if (attrs.includes('<')) damaged()
+        if (attrs.includes('<') && runsOver(attrs)) damaged()
         yield { tag: tag[2] ?? '', close, selfClose, attrs }
         at = end + 1
         continue
@@ -241,15 +243,15 @@ function* textLines(xml: string, ns: 'w' | 'a', slide?: number): Generator<ReadL
 
 const PART_REFERENCES = 100_000
 
-function relationships(xml: string, from: string): Map<string, string> {
-  const map = new Map<string, string>()
-  for (const token of tokens(xml)) {
+function relationships(xml: string, from: string, damaged?: () => void): Map<string, string | null> {
+  const map = new Map<string, string | null>()
+  for (const token of tokens(xml, damaged)) {
     if ('text' in token || token.tag !== 'Relationship' || token.close) continue
     const id = attr(token.attrs, 'Id')
     const target = attr(token.attrs, 'Target')
-    if (!id || !target || attr(token.attrs, 'TargetMode') === 'External') continue
+    if (!id || !target) continue
     if (map.size >= PART_REFERENCES) break
-    map.set(id, target.startsWith('/') ? target.slice(1) : posix.normalize(posix.join(posix.dirname(from), target)))
+    map.set(id, attr(token.attrs, 'TargetMode') === 'External' ? null : target.startsWith('/') ? target.slice(1) : posix.normalize(posix.join(posix.dirname(from), target)))
   }
   return map
 }
@@ -262,24 +264,31 @@ const byNumber = (a: string, b: string) => Number(/(\d+)\.xml$/.exec(a)?.[1] ?? 
 
 const SHEET_NAME = 200
 
-async function orderedParts(zip: Zip, main: string, listTag: string, itemTag: string, fallback: RegExp): Promise<Array<{ part: string; name?: string }>> {
+async function orderedParts(zip: Zip, main: string, listTag: string, itemTag: string, fallback: RegExp): Promise<{ parts: Array<{ part: string; name?: string }>; lost: boolean }> {
+  let missing = false
+  let unnamed = false
+  let damaged = false
+  const mark = () => { damaged = true }
   if (zip.has(main) && zip.has(relsPath(main))) {
-    const rels = relationships(await zip.read(relsPath(main)), main)
+    const rels = relationships(await zip.read(relsPath(main)), main, mark)
     const parts: Array<{ part: string; name?: string }> = []
     let inList = false
-    for (const token of tokens(await zip.read(main))) {
+    for (const token of tokens(await zip.read(main), mark)) {
       if ('text' in token) continue
       if (token.tag === listTag) inList = !token.close && !token.selfClose
       else if (inList && token.tag === itemTag && !token.close) {
-        const part = rels.get(attr(token.attrs, 'r:id') ?? '')
+        const id = attr(token.attrs, 'r:id')
+        const part = rels.get(id ?? '')
+        if (!id) unnamed = true
+        else if (part !== null && !(part && zip.has(part))) missing = true
         const name = attr(token.attrs, 'name')
         if (part && zip.has(part)) parts.push(name === undefined ? { part } : { part, name: name.slice(0, SHEET_NAME).toWellFormed() })
-        if (parts.length >= ZIP_LIMITS.entries) return parts
+        if (parts.length >= ZIP_LIMITS.entries) return { parts, lost: missing || unnamed || damaged }
       }
     }
-    if (parts.length) return parts
+    if (parts.length) return { parts, lost: missing || unnamed || damaged }
   }
-  return zip.names().filter(name => fallback.test(name)).toSorted(byNumber).map(part => ({ part }))
+  return { parts: zip.names().filter(name => fallback.test(name)).toSorted(byNumber).map(part => ({ part })), lost: missing }
 }
 
 export async function* docxLines(bytes: Uint8Array): AsyncGenerator<Iterable<ReadLine>> {
@@ -291,7 +300,8 @@ export async function* docxLines(bytes: Uint8Array): AsyncGenerator<Iterable<Rea
 export async function* pptxLines(bytes: Uint8Array): AsyncGenerator<Iterable<ReadLine>> {
   const zip = await openZip(bytes)
   if (!zip.has('ppt/presentation.xml')) throw new Error('pptx_missing_presentation')
-  const slides = await orderedParts(zip, 'ppt/presentation.xml', 'p:sldIdLst', 'p:sldId', /^ppt\/slides\/slide\d+\.xml$/)
+  const { parts: slides, lost } = await orderedParts(zip, 'ppt/presentation.xml', 'p:sldIdLst', 'p:sldId', /^ppt\/slides\/slide\d+\.xml$/)
+  if (lost) yield [DAMAGED]
   for (const [index, { part }] of slides.entries()) yield textLines(await zip.read(part), 'a', index + 1)
 }
 
@@ -461,7 +471,7 @@ export async function* xlsxLines(bytes: Uint8Array): AsyncGenerator<Iterable<Rea
     formats: zip.has('xl/styles.xml') ? cellFormats(await zip.read('xl/styles.xml')) : [],
     from1904: startsIn1904(await zip.read('xl/workbook.xml')),
   }
-  const sheets = await orderedParts(zip, 'xl/workbook.xml', 'sheets', 'sheet', /^xl\/worksheets\/sheet\d+\.xml$/)
+  const { parts: sheets } = await orderedParts(zip, 'xl/workbook.xml', 'sheets', 'sheet', /^xl\/worksheets\/sheet\d+\.xml$/)
   let chars = 0
   let count = 0
   let cut = false

@@ -152,6 +152,12 @@ async function followed() {
     if (alone.has(run.requestId)) return 'alone'
     return text ? { text, given: ['SAID-1'] } : null
   })
+  const looked: string[][] = []
+  s.runs.standing(async (tx, _accountId, runs) => {
+    const { rows } = await tx.query<{ id: string; request_id: string }>('select id, request_id from runs_runs where id = any($1)', [runs.map(run => run.id)])
+    looked.push(rows.map(row => row.request_id).toSorted())
+    return !rows.some(row => gone.has(row.request_id))
+  })
   const start = (n: number, message = `Message ${n}`, more: Pick<Parameters<typeof s.start>[1] & object, 'machineId' | 'agent'> = {}) => s.start(accountId, { requestId: `channels:inb_${n}`, sessionId: 'ses_1', message, ...more })
   const take = async (from = token) => {
     const [run] = await claim(from)
@@ -169,7 +175,7 @@ async function followed() {
     const run = await s.runs.get(accountId, id)
     assert.deepEqual([run?.state, run?.question], ['waiting_input', QUESTION])
   }
-  return { ...s, accountId, token, machineId, asked, answers, gone, alone, start, take, end, asks }
+  return { ...s, accountId, token, machineId, asked, looked, answers, gone, alone, start, take, end, asks }
 }
 
 for (const how of ['failed', 'was stopped', 'was lost'] as const) test(`work after work that ${how} gets its material, with the words that came with it`, async () => {
@@ -292,6 +298,17 @@ test('work that stands alone starts a new conversation in the same folder', asyn
   assert.equal((await s.take()).resumeSessionId, undefined)
 })
 
+for (const second of ['stands alone', 'only asks to try again'] as const) test(`a request that ${second} after one that no computer got ${second === 'stands alone' ? 'starts a new conversation' : 'goes on in the conversation'}, with everything there`, async () => {
+  const s = await followed()
+  if (second === 'stands alone') s.alone.add('channels:inb_3')
+  await s.start(1)
+  await s.end(FAILED, { sessionId: SESSION, read: true })
+  const waiting = await s.start(2, 'Wait for me')
+  await s.runs.stop(s.accountId, waiting.id)
+  await s.start(3, 'try again')
+  assert.equal((await s.take()).resumeSessionId, second === 'stands alone' ? undefined : SESSION)
+})
+
 test('the next request after work whose agreement is gone leads to the question', async () => {
   const s = await followed()
   await s.start(1)
@@ -362,6 +379,33 @@ for (const [what, gone, cost] of [['is its own part of the conversation', false,
   if (gone) await s.asks(id)
   assert.equal((await s.report(s.token, second.id, second.leaseToken, [{ seq: 2, type: 'done', text: 'It is done.', costUsd: 0.9 }])).status, 200)
   assert.equal((await s.runs.get(s.accountId, second.id))?.costUsd, cost)
+})
+
+const DONE = { type: 'done', text: 'It is written.', files: [] }
+
+test('work after finished work goes on in the conversation when what that work was agreed to still stands', async () => {
+  const s = await followed()
+  await s.start(1)
+  const first = await s.end(DONE, { sessionId: SESSION, read: true })
+  await s.start(2, 'Make it shorter')
+  const next = await s.end(DONE, { sessionId: SESSION, read: true })
+  assert.deepEqual([next.resumeSessionId, next.folder, times(next.prompt)], [SESSION, first.folder, 0])
+  await s.start(3, 'And a title')
+  assert.equal((await s.take()).resumeSessionId, SESSION)
+})
+
+test('every work of the conversation is looked at, by its first try and by the work its agreement came from', async () => {
+  const s = await followed()
+  const { id } = await s.start(1)
+  await s.end(FAILED)
+  await s.runs.rerun(s.accountId, id, { requestId: 'again' })
+  await s.end(FAILED)
+  await s.start(2, 'try again')
+  await s.end(DONE, { sessionId: SESSION, read: true })
+  s.looked.length = 0
+  await s.start(3, 'Make it shorter')
+  await s.take()
+  assert.deepEqual(s.looked, [['channels:inb_1', 'channels:inb_2']])
 })
 
 test('a question of the agent itself is answered in the same conversation', async () => {

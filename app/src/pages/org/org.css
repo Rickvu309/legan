@@ -47,7 +47,7 @@
 .otpl .flow .ico { color: var(--muted); }
 .oauto-name { display: flex; align-items: flex-start; gap: var(--space-2-5); min-width: 0; color: var(--heading); font-weight: var(--weight-medium); }
 .oauto-name .ico { margin-top: var(--space-0-5); color: var(--muted); }
-.oauto-name .d { display: block; font-weight: var(--weight-regular); color: var(--muted); margin-top: var(--space-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oauto-name .d { display: block; font-weight: var(--weight-regular); color: var(--muted); margin-top: var(--space-1); white-space: nowrap; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .opaused { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; margin-left: 8px; border-radius: 9px; background: var(--warning-tint); color: var(--warning-text); font-size: var(--text-2xs); font-weight: var(--weight-medium); vertical-align: 1px; }
 .otest-meta { display: grid; grid-template-columns: 82px 1fr; row-gap: 28px; align-items: center; font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .otest-meta .k { color: var(--muted); }
@@ -72,7 +72,7 @@
 .oinvite .operr, .oinvite .oteamopt { overflow-wrap: anywhere; }
 .oinvite .oteamopt { min-height: 20px; height: auto; }
 .oemail .chip { min-width: 0; max-width: 100%; }
-.oemail .chip > span { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.oemail .chip > span { text-overflow: ellipsis; white-space: nowrap; min-width: 0; overflow: var(--shorten); }
 .orole { display: block; width: 100%; text-align: left; padding: 6px 38px 6px 16px; min-height: 44px; border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--rule); margin-bottom: 8px; position: relative; }
 .orole b { display: block; font-size: var(--text-sm); font-weight: var(--weight-semibold); color: var(--heading); line-height: 16px; }
 .orole span { display: block; font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--muted); margin-top: 2px; line-height: 15px; }
@@ -97,7 +97,7 @@
 .oprow { display: flex; align-items: center; height: 44px; padding: 0 0 0 36px; border-radius: var(--r-item); font-size: var(--text-sm); }
 .oprow:hover { background: var(--row-highlight); }
 .oprow .id { color: var(--muted); width: 55px; margin-left: 10px; flex: none; }
-.oprow .title { width: 240px; flex: none; margin-left: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--heading); }
+.oprow .title { width: 240px; flex: none; margin-left: 11px; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; color: var(--heading); }
 .oprow .dt { width: 70px; margin-left: 18px; color: var(--caption); font-size: var(--text-xs); font-weight: var(--weight-regular); flex: none; }
 
 .org-team-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(96px, 32.5%); gap: var(--space-4); }
@@ -130,7 +130,7 @@
 .oview-name > .ico { flex: none; margin-top: 4px; color: var(--muted); }
 .oview-text { display: flex; flex-direction: column; min-width: 0; }
 .oview-text b { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 24px; color: var(--heading); }
-.oview-text > span { font-size: var(--text-sm); font-weight: var(--weight-normal); line-height: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oview-text > span { font-size: var(--text-sm); font-weight: var(--weight-normal); line-height: 16px; color: var(--muted); min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .oview-star { color: var(--favorite); }
 .org-views .dtable-td:last-child { color: var(--heading); }
 .org-automations .dtable-td { height: 58px; font-weight: var(--weight-regular); }

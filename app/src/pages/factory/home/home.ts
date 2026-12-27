@@ -1,6 +1,6 @@
 import type { AgentChat, AgentSession, Blueprint, Doc, FactoryRecordKind, Feedback, FeedbackTheme, FactorySuggestion, GuidanceNote, LineReason, PullRequest, Requirement, RunState, SpecProposal, SpecRevision, TestCase, TestResult, TestRun, WorkAttempt, WorkDelivery, WorkOrder, WorkOrderStage } from '../../../../../shared/index.ts'
 import { stoppedByServer } from '../attempts/stops.ts'
-import { changesOf, waitingOn } from '../kit/change.ts'
+import { changeOf, changesOf, waitingOn } from '../kit/change.ts'
 import { sessionMark, sessionState, STATE_LABEL } from '../../../lib/agent/agentSession.ts'
 import { blueprintState, type BlueprintState } from '../blueprints/state.ts'
 import { agentPath, type ModuleId } from '../frame/paths.ts'
@@ -75,7 +75,7 @@ function stoppedByYou(facts: HomeFacts, order: WorkOrder): boolean {
 }
 
 const lostCommit = ({ deliveries }: HomeFacts, order: WorkOrder): boolean => {
-  const pull = deliveries.find(one => one.id === order.latestDelivery)?.pullRequest
+  const { pull } = changeOf(order, deliveries)
   return !!pull?.lost && pull.state !== 'merged'
 }
 

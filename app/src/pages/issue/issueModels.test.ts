@@ -105,6 +105,21 @@ test('a new label or project id keeps the words of its name, accents folded', as
   assert.equal(projectId('!!!', []), 'project')
 })
 
+test('an id made from a long name is one the server takes', async () => {
+  const { labelId, projectId } = await import('./creation.ts')
+  for (const id of [labelId('Quarterly plan '.repeat(40), []), projectId('Quarterly plan '.repeat(40), [])]) assert.match(id, /^[a-z-]{1,99}[a-z]$/)
+})
+
+test('an id made from a long name that is already taken gets the next number and still fits', async () => {
+  const { labelId, projectId } = await import('./creation.ts')
+  for (const idOf of [labelId, projectId]) {
+    const first = idOf('a'.repeat(400), [])
+    const second = idOf(`${'a'.repeat(400)} b`, [{ id: first }])
+    assert.equal(second, `${first}-2`)
+    assert.ok(second.length <= 128)
+  }
+})
+
 test('an id made by the old rule stays as it is and a new one does not take it', async () => {
   const { projectId } = await import('./creation.ts')
   const old = [{ id: 'i-t-c', name: 'Đối tác' }]
@@ -127,18 +142,26 @@ test('an item or a comment from a channel counts as someone else’s, unless the
   assert.deepEqual([{}, { outside: true }, { source }, { source, outside: false }, { outside: false }].map(isOutside), [false, true, true, false, false])
 })
 
-test('a copy of an item keeps the mark it has, and never the yes to the web', () => {
-  const source = { kind: 'telegram', from: 'an' }
-  const base = { id: 'CL-1', title: 'VAT', web: { by: 'me', at: 'now' } }
-  const marksOf = (more: object) => {
-    const { id, web, ...copy } = { id: undefined, web: undefined, ...copyOf({ ...base, ...more } as unknown as Issue) }
-    assert.deepEqual([id, web], [undefined, undefined])
-    return copy
+test('a copy of an item keeps its words, its place and its marks, and nothing else', () => {
+  const kept = { team: 'cl', title: 'VAT', description: 'Due soon', priority: 'high', assignee: 'ln', labels: ['tax'], project: 'follow', parent: 'CL-1' }
+  const original: Issue = {
+    ...kept, id: 'CL-9', status: 'done', creator: 'ln', due: 'Jan 20', dueSort: 20, dueDate: '2027-01-20', created: 'Jan 3', createdAt: '2027-01-03T09:00:00.000Z', completedSort: 12, subscribed: false,
+    drafts: [{ name: 'Letter', revision: 2 }], reviewers: [], links: ['doc-1'], files: [], reactions: { '👍': ['ln'] }, build: { agent: 'claude', model: null, at: 'now' }, delegate: 'legan',
+    declined: { reason: 'Twice' }, web: { by: 'me', at: 'now' }, document: 'doc-1',
   }
-  assert.deepEqual(marksOf({ source, outside: false }), { title: 'VAT' })
-  assert.deepEqual(marksOf({ source }), { title: 'VAT', outside: true, source })
-  assert.deepEqual(marksOf({ outside: true }), { title: 'VAT', outside: true })
-  assert.deepEqual(marksOf({}), { title: 'VAT' })
+  assert.deepEqual(copyOf(original), { ...kept, due: '2027-01-20' })
+})
+
+test('a copy of an item keeps the marks “from outside” and “private import”', () => {
+  const source = { kind: 'telegram', from: 'an', name: null, message: 'm-1', at: 'now' }
+  const marksOf = (more: Partial<Issue>) => {
+    const { outside, importedPrivate } = copyOf({ id: 'CL-1', team: 'cl', title: 'VAT', status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], ...more })
+    return [outside, importedPrivate]
+  }
+  assert.deepEqual(marksOf({ source, outside: false }), [undefined, undefined])
+  assert.deepEqual(marksOf({ source }), [true, undefined])
+  assert.deepEqual(marksOf({ outside: true, importedPrivate: true }), [true, true])
+  assert.deepEqual(marksOf({}), [undefined, undefined])
 })
 
 test('a new issue from a comment is marked by who wrote the words', () => {

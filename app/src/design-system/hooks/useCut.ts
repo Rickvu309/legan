@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
 
 const LAYOUT_UNIT = 1 / 64
 
@@ -26,10 +26,10 @@ function textWidth(el: HTMLElement, scale: number) {
   return range.getBoundingClientRect().width / scale
 }
 
-export function isCut(el: HTMLElement) {
+export function isCut(el: HTMLElement, text = el) {
   const style = getComputedStyle(el)
   const scale = scaleOf(el, style)
-  return textWidth(el, scale) - room(el, style, scale) > LAYOUT_UNIT || el.scrollWidth - el.clientWidth > 1
+  return textWidth(text, scale) - room(el, style, scale) > LAYOUT_UNIT || el.scrollWidth - el.clientWidth > 1
     || style.webkitLineClamp !== 'none' && el.scrollHeight - el.clientHeight > 1
 }
 
@@ -84,4 +84,11 @@ export function useCut<T extends HTMLElement = HTMLElement>(): [(el: T | null) =
     unwatch.current = watch(el, measure)
   }, [])
   return [ref, cut]
+}
+
+export const isPlainText = (value: ReactNode) => typeof value === 'number' || typeof value === 'string' && value !== ''
+
+export function useCutTip<T extends HTMLElement = HTMLElement>(text: ReactNode) {
+  const ref = useRef<T>(null)
+  return [ref, () => isPlainText(text) && ref.current && isCut(ref.current) ? text : ''] as const
 }

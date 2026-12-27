@@ -149,6 +149,8 @@ export type SessionRun = {
   unchecked?: true
   continued?: true
   startedFrom?: string
+  startedAgain?: 'mail'
+  startedIn?: string
   read?: RunRead
   tokens?: unknown
 }
@@ -256,7 +258,6 @@ export type ThisComputer = {
   agents: Partial<Record<AgentId, LocalAgentCheck>>
   enabled: Partial<Record<AgentId, boolean>>
   models: Partial<Record<AgentId, string>>
-  local?: boolean
   machine?: string
   routes?: SourceRoutes
 }
@@ -295,6 +296,7 @@ export type Computer = {
   github?: MachineGitHub | null
   runnerVersion: string | null
   updateAvailable: boolean
+  notTaken?: { version: string; why: 'went_back' | 'not_started' }
 }
 
 export type Automation = {

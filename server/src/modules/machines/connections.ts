@@ -36,7 +36,7 @@ const ago = (now: Date, ms: number) => new Date(now.getTime() - ms)
 const refused = () => new HttpError(403, 'grant_refused', 'Legan gave no permission for this check.')
 const random = () => randomBytes(32).toString('base64url')
 
-export type CheckRow = { holder_id: MachineId; way: Way; asked_at: Date; result: ConnectionResult | null; checked_at: Date | null; unchanged: boolean }
+export type CheckRow = { holder_id: MachineId; way: Way; asked_at: Date; result: ConnectionResult | null; checked_at: Date | null; unchanged: boolean; elsewhere: boolean }
 
 type Sentence = (holder: string, caller: string) => string
 
@@ -63,6 +63,8 @@ const SAYS: Record<Way, Record<ConnectionResult, Sentence>> = {
   },
 }
 
+const USES_ANOTHER: Sentence = (holder, caller) => `${caller} uses a teammate’s hub now, so it has no key for the hub on ${holder}. To use the hub on ${holder} instead, choose Stop using on that hub’s page if it’s there, then let ${caller} use the hub again. To go back to the teammate’s hub later, ${caller} needs a new code from them.`
+
 const NO_NETWORK: readonly OtherReason[] = ['offline', 'tailscale_missing', 'tailscale_stopped', 'tailscale_key_expired', 'tailscale_signed_out', 'tailscale_needs_approval', 'tailscale_unreadable']
 const EXPLAINED: Partial<Record<ConnectionResult, readonly OtherReason[]>> = {
   refused: [...NO_NETWORK, 'sharing_off', 'no_address', 'hub_off'],
@@ -79,7 +81,8 @@ export function checkOf(row: CheckRow | undefined, own: Side, holder: Side, reac
     const state = row.result === 'reachable' || row.result === 'unsure' ? row.result : 'fails'
     const newest = row.unchanged && row.checked_at !== null && now.getTime() - row.checked_at.getTime() < NEWEST_FOR_MS
     const explained = reach.reason !== null && EXPLAINED[row.result]?.includes(reach.reason)
-    return { state, text: explained ? reach.text : SAYS[row.way][row.result](holder.name, own.name), at: row.checked_at?.toISOString() ?? null, newest }
+    const says = row.way === 'hub' && row.result === 'key' && row.elsewhere ? USES_ANOTHER : SAYS[row.way][row.result]
+    return { state, text: explained ? reach.text : says(holder.name, own.name), at: row.checked_at?.toISOString() ?? null, newest }
   }
   if (now.getTime() - row.asked_at.getTime() < ANSWER_WITHIN_MS) return { state: 'checking', text: `${own.name} is checking the connection to ${holder.name}.`, at: null, newest: true }
   return { state: 'unsure', text: `${own.name} didn’t answer in time. Try again.`, at: null, newest: true }
@@ -101,7 +104,7 @@ export type ConnectionAsk = { type: 'connect'; check: string }
 export type ConnectionStart = { way: 'accounts'; address: string; ticket: string } | { way: 'hub'; join: string }
 
 export const checksFrom = async (tx: Tx, callerId: MachineId): Promise<CheckRow[]> =>
-  (await tx.query<CheckRow>('select holder_id, way, asked_at, result, checked_at, told is not null as unchanged from machines_connection_checks where caller_id = $1', [callerId])).rows
+  (await tx.query<CheckRow>('select holder_id, way, asked_at, result, checked_at, told is not null as unchanged, exists (select 1 from machines_hub_uses where machine_id = caller_id) as elsewhere from machines_connection_checks where caller_id = $1', [callerId])).rows
 
 const TOLD = `(select md5(jsonb_build_array(
     mine.facts - '{addresses,sharing}'::text[],
