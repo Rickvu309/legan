@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join, posix } from 'node:path'
+import { isRunnerTest } from './changes.mjs'
 
 const MODULES = 'server/src/modules/'
 const CODE = /\.(?:m?js|jsx|tsx?)$/
@@ -51,7 +52,7 @@ const nextTo = (files, path) => {
 }
 
 function serverSelection(paths, files, packs, skipped) {
-  const related = paths.filter(p => /^(?:server|shared|runner)\//.test(p))
+  const related = paths.filter(p => /^(?:server|shared|runner)\//.test(p) && !(isRunnerTest(p) && files.includes(p)))
   if (related.length && related.every(p => p.startsWith('server/src/') && p.endsWith('.test.ts') && files.includes(p))) {
     skipped.push('other server tests: only test files changed in the server')
     return new Set(related)
