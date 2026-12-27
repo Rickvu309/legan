@@ -1761,6 +1761,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
          select own.id from (
            select issue_id as id union select document_id union select jsonb_array_elements_text(sources)
            union select input ->> 'document' from jsonb_array_elements(inputs) as input
+           union select place ->> 'document' from jsonb_array_elements(quote) as place
          ) as own where own.id is not null
        ) as named) as directly where account_id = $1 and session_id in (select session_id from runs_runs where account_id = $1 and id = any($2)) order by n`,
       [accountId, [...new Set(runIds)]],
