@@ -1,6 +1,6 @@
 import type { Clock } from './clock.ts'
 import days from './days.json' with { type: 'json' }
-import type { Db, Tx } from './db.ts'
+import { DatabaseTimeout, type Db, type Tx } from './db.ts'
 import type { Log } from './log.ts'
 
 export type OutboxMessage<T = unknown> = { topic: string; key: string; payload: T; attempt: number; waits: number }
@@ -35,6 +35,7 @@ const SEARCH_AGAIN_MS = 1000
 const RENEWALS_PER_LEASE = 3
 const LONG_IN_HAND_MS = 5 * 60_000
 const LEAST_NOT_DUE_MS = 1000
+const CLAIM_LIMITS = { work: 'claiming a message', lockMs: 1000 }
 
 const GROUP = "coalesce(payload->>'accountId', payload->>'address', id::text)"
 const IN_HAND = 'delivered_at is null and attempts > 0 and last_error is null'
@@ -153,7 +154,7 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
         [id, clock.now(), at(leaseMs), group],
       )
       return rows[0]
-    })
+    }, CLAIM_LIMITS)
   }
 
   async function deliverDue(): Promise<number> {
@@ -167,6 +168,8 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
     let lookedAt = -Infinity
     let isSearched = false
     let isWoken = false
+    let claimsFailed = 0
+    const heldUntil = new Map<string, number>()
     let woken = Promise.withResolvers<void>()
 
     again = false
@@ -220,13 +223,13 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
       return next
     }
 
-    async function search(): Promise<void> {
+    async function search(failedNow: ReadonlySet<string>): Promise<void> {
       const held = new Set(inHand.keys())
       const seenAt = clock.now().getTime()
       again = false
       isSearched = true
       lookedAt = seenAt
-      const found = await look(topics)
+      const found = (await look(topics)).filter(({ group }) => !failedNow.has(group) && (heldUntil.get(group) ?? -Infinity) <= seenAt)
       const groups = new Set(found.map(({ group }) => group))
       due = [...due.filter(({ group }) => held.has(group) && !groups.has(group)), ...found.map(({ id, group, topic, payload }) => {
         const needed = needs.get(topic)?.(payload) ?? []
@@ -239,16 +242,29 @@ export function createOutbox({ db, clock, log, leaseMs = 60_000, pollMs = 15_000
     }
 
     async function fill(): Promise<void> {
+      const failedNow = new Set<string>()
       while (inHand.size < PLACES && isOpen()) {
         const now = clock.now().getTime()
         const fresh = due.filter(({ seenAt }) => now - seenAt < leaseMs / 2)
         if (fresh.length < due.length) isSearched = false
         due = fresh
-        if (again ? !free() || now - lookedAt >= SEARCH_AGAIN_MS : !free() && !isSearched) await search()
+        if (again ? !free() || now - lookedAt >= SEARCH_AGAIN_MS : !free() && !isSearched) await search(failedNow)
         const next = free()
         if (!next) return
         const { id, group } = next
-        const row = await claim(next)
+        let row: Claimed | undefined
+        try {
+          row = await claim(next)
+          claimsFailed = 0
+        } catch (error) {
+          const isHeld = error instanceof DatabaseTimeout && error.kind === 'lock'
+          if (isHeld) heldUntil.set(group, clock.now().getTime() + pollMs)
+          else if (++claimsFailed > 1) throw error
+          log.warn('outbox.step_failed', { inHand: inHand.size, topic: next.topic, outboxId: id, error })
+          failedNow.add(group)
+          due = due.filter(one => one.group !== group)
+          continue
+        }
         due = due.filter(one => (row ? one.id !== id : one.group !== group))
         if (row) take(row, next)
         else isSearched = false

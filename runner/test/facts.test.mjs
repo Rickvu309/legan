@@ -258,3 +258,34 @@ test('a test that could not be read, before or after, is one to look at', async 
   assert.deepEqual([await looked(null, null), await looked('', null)], [unread, unread])
   assert.deepEqual((await looked(null, '')).map(({ how }) => how), ['decides', 'decides', 'deleted', 'added'])
 })
+
+test('changed tests are read whole from both commits, and an unusual name or a large file takes no other with it', UNIX, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-facts-'))
+  t.after(() => rmSync(dir, REMOVE))
+  const old = 'test/a: b.js'
+  const renamed = 'test/猫\tβ.js'
+  const newline = 'test/one\ntwo.js'
+  const big = ' '.repeat(16 * 1024 * 1024) + 'it.skip("big")'
+  const { folder, first: base } = repository(dir, 'app', { [old]: 'it("a")', 'package.json': '{}', 'test/gone.js': 'it("gone")' })
+  run(folder, 'rm', '-q', 'test/gone.js')
+  const head = commit(folder, {
+    [renamed]: Buffer.from([0, 255, 10, ...Buffer.from('it.skip("猫")')]),
+    [newline]: 'it.skip("two")',
+    'package.json': '{"scripts":{"test":"node --test"}}',
+    'test/empty.js': '',
+    'test/big.js': big,
+  })
+  const idsAt = of => new Map(run(folder, 'ls-tree', '-r', '-z', of).split('\0').filter(Boolean).map(line => line.split(/\t([^]*)/, 2)).map(([facts, path]) => [path, facts.split(' ')[2]]))
+  const [before, after] = [idsAt(base), idsAt(head)]
+  const added = path => ({ path, change: 'added' })
+  const files = [{ path: 'test/gone.js', change: 'deleted' }, { path: renamed, from: old, change: 'renamed' }, added('test/big.js'), added(newline), added('test/empty.js'), added('test/absent.js'), { path: 'package.json', change: 'modified' }]
+  const check = cwd => {
+    const read = fileReader({ cwd })
+    const textAt = ids => path => read(ids.get(path) ?? (path === 'test/absent.js' ? '1'.repeat(40) : null))
+    return touchedBy(files, rulesOf([]), { before: textAt(before), after: textAt(after) })
+  }
+  const unread = path => ({ path, how: 'decides', unread: true })
+  const [absent, scripts, gone] = [unread('test/absent.js'), { path: 'package.json', how: 'decides' }, { path: 'test/gone.js', how: 'deleted' }]
+  assert.deepEqual(await check(folder), [absent, scripts, ...[renamed, 'test/big.js', newline].map(path => ({ path, how: 'switched_off' })), gone, { path: 'test/empty.js', how: 'added' }])
+  assert.deepEqual(await check(join(dir, 'missing')), [...[renamed, 'test/big.js', newline, 'test/empty.js'].map(unread), absent, scripts, gone])
+})

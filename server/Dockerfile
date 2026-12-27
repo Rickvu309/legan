@@ -5,6 +5,8 @@ WORKDIR /app
 COPY package.json bun.lock ./
 COPY vendor ./vendor
 RUN bun install --frozen-lockfile --production --ignore-scripts
+COPY src ./src
+RUN bun run build:converter
 
 FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7
 
@@ -13,12 +15,12 @@ WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
-COPY src ./src
+COPY --from=deps /app/src ./src
 COPY docker-entrypoint.sh /usr/local/bin/legan-entrypoint
 RUN chmod 0755 /usr/local/bin/legan-entrypoint && mkdir -p /data/files && chown -R node:node /data
 
 ARG LEGAN_VERSION=""
-ENV LEGAN_VERSION=${LEGAN_VERSION} FILES_DIR=/data/files PORT=8787
+ENV LEGAN_VERSION=${LEGAN_VERSION} FILES_DIR=/data/files PORT=8787 LEGAN_BUILT_CONVERTER=1
 
 USER node
 EXPOSE 8787

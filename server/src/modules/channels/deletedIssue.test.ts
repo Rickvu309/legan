@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { MailError } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
-import { an, onTelegram, settleAll } from './testing/chatting.ts'
+import { an, history, onTelegram, settleAll } from './testing/chatting.ts'
+import { afterRestart, killedBeforeTheSecondSend } from './testing/stopping.ts'
 import { fixture, postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 
 const DELETED = 'You deleted the issue Legan was working on, so nothing from it is sent.'
@@ -14,7 +15,7 @@ type Channel = (typeof CHANNELS)[number]
 
 async function working(t: TestContext, channel: Channel) {
   const s = await setup(t)
-  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
   await onTelegram(s, accountId)
   const computer = await runner(s, accountId)
   await computer.claim()
@@ -63,7 +64,8 @@ async function working(t: TestContext, channel: Channel) {
       return record(...args)
     }
   }
-  return { s, accountId, computer, run, again, sent, refuseOnce, whileSending, remove: () => applied({ op: 'delete' }), restore: () => applied({ op: 'put', data: issue.data }), hide: () => applied({ op: 'patch', data: { importedPrivate: true } }) }
+  const last = async () => (await history(s, headers)).findLast(entry => entry.author === 'legan')
+  return { s, accountId, computer, run, again, sent, last, refuseOnce, whileSending, remove: () => applied({ op: 'delete' }), restore: () => applied({ op: 'put', data: issue.data }), hide: () => applied({ op: 'patch', data: { importedPrivate: true } }) }
 }
 
 type Case = Awaited<ReturnType<typeof working>>
@@ -102,6 +104,20 @@ for (const when of MOMENTS)
     assert.deepEqual(c.sent(), [[channel, DELETED, []]])
     assert.doesNotMatch(JSON.stringify(c.sent()), /ISS-1|legan\.test|rent/)
   })
+
+test('telegram: when the server dies between the reply that was held back and the sentence, the next server sends the sentence once', async t => {
+  const c = await working(t, 'telegram')
+  await c.computer.finish(c.run, 'The rent is nine.')
+  await killedBeforeTheSecondSend(t, c.s, async () => {
+    assert.match(String((await c.last())?.text), /^The rent is nine\./)
+    await c.remove()
+  })
+  assert.deepEqual(c.sent(), [])
+  await afterRestart(t, c.s)
+  await afterRestart(t, c.s)
+  assert.deepEqual(c.sent(), [['telegram', DELETED, []]])
+  assert.equal((await c.last())?.heldBack, null)
+})
 
 for (const channel of CHANNELS) {
   test(`${channel}: an issue that was private and then deleted is told as deleted`, async t => {

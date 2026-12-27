@@ -22,7 +22,12 @@ type Placed = { anchor: Anchor; onClose: () => void }
 
 const useSelected = (ids: readonly string[]) => {
   const issues = useStore(s => s.issues)
-  return useMemo(() => issues.filter(i => ids.includes(i.id)), [issues, ids])
+  return useMemo(() => {
+    if (!ids.length) return []
+    if (ids.length === 1) return issues.filter(i => i.id === ids[0])
+    const selected = new Set(ids)
+    return issues.filter(i => selected.has(i.id))
+  }, [issues, ids])
 }
 const same = <V,>(sel: readonly Issue[], f: (i: Issue) => V, v: V) => sel.length > 0 && sel.every(i => f(i) === v)
 const isOn = <V,>(controlled: boolean, value: V | undefined, sel: readonly Issue[], f: (i: Issue) => V, v: V) => controlled ? value === v : same(sel, f, v)

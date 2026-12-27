@@ -71,7 +71,7 @@ test('the Telegram page names notices and /pause only once notices are on', () =
   for (const conversation of [false, true]) {
     const now = mdxToMarkdown(page, { open: { conversation, notices: false } })
     assert.doesNotMatch(now, /pause|notice/i)
-    assert.match(now, /## Connect your bot\n\nOpen \*\*Bot\*\*, then \*\*Bot settings\*\*\./)
+    assert.match(now, /## Connect your bot\n\nOpen \*\*Bot\*\*\. If \*\*Bot settings\*\* isn't open yet, select the gear at the top\./)
     const later = mdxToMarkdown(page, { open: { conversation, notices: true } })
     assert.match(later, /## Notices/)
     assert.equal(later.match(/^\| `\/pause/gm).length, 3)

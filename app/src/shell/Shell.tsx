@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import type { CSSProperties, ComponentProps, ReactNode, Ref } from 'react'
 import { Collapse, Sidebar, SidebarItem, SidebarSection, Icon, IconButton, Frame, Kbd, LeganLogo, Menu, Text, Tooltip, usePopover, useHotkey } from '../design-system/index.ts'
 import { available } from '../lib/available.ts'
@@ -12,7 +12,7 @@ import { actions } from './actions.ts'
 import { HelpMenu } from './HelpMenu.tsx'
 import { SIDEBAR_ITEMS, sidebarItems } from './sidebarItems.ts'
 import { SIDEBARS } from './home.ts'
-import { inTriage, showsTriage } from '../lib/triage.ts'
+import { TRIAGE, triageCounts } from '../lib/triage.ts'
 import { hiddenPath } from '../lib/available.ts'
 
 type TeamStyle = CSSProperties & { '--team': string }
@@ -97,10 +97,19 @@ function NavItem({ to, icon, size, children, current, is, name, tip, keys, count
 
 export function favoriteEntries({ favorites, issues, teams, documents, projects, initiatives, orgViews = [], savedViews = [], automations = [], agentStarred }: FavoriteSources): Favorite[] {
   const entries: Favorite[] = []
+  const pending = new Set(favorites.filter(fav => fav.kind === 'issue').map(fav => fav.id))
+  const matches = pending.size > 1 ? new Map<string, (typeof issues)[number]>() : null
+  if (matches) {
+    for (const issue of issues) {
+      if (!pending.delete(issue.id)) continue
+      matches.set(issue.id, issue)
+      if (!pending.size) break
+    }
+  }
   if (agentStarred) entries.push(['agent', 'bot', 'Legan'])
   for (const fav of favorites) {
     if (fav.kind === 'issue') {
-      const issue = issues.find(i => i.id === fav.id)
+      const issue = matches ? matches.get(fav.id) : issues.find(i => i.id === fav.id)
       if (issue) entries.push(['issue/' + issue.id, 'issue', issue.title])
     } else if (fav.kind === 'team-issues' || fav.kind === 'team') {
       const team = teams.find(t => t.id === fav.id && !t.archived)
@@ -175,14 +184,65 @@ function TeamRow({ team, active, expanded, onToggle }: { team: Team; active: boo
   )
 }
 
-export function HomeSidebar() {
+type TeamLinksProps = {
+  team: Team
+  expanded: boolean
+  toggle: (id: string, expanded: boolean) => void
+  is: (path: string) => boolean
+  waiting: number | undefined
+  route: ReturnType<typeof useRoute>
+  currentIssue: 'issues' | 'triage' | null
+}
+
+const TeamLinks = memo(function TeamLinks({ team, expanded, toggle, is, waiting, route, currentIssue }: TeamLinksProps) {
   const label = useNavigationLabel()
-  const { path, query } = useRoute()
+  const { path, query } = route
+  const base = '/team/' + team.id
+  const docs = path === base + '/documents' || (path === base && query['tab'] === 'documents')
+  const named = (text: string): string => team.name + ' ' + label(text)
+  return <div>
+    <TeamRow team={team} active={is(base) || !!currentIssue} expanded={expanded} onToggle={() => toggle(team.id, expanded)} />
+    <Collapse open={expanded}>
+      <div className="home-team-pages">
+        <NavItem to={base} name={named('Overview')} icon="home" current={path === base && !docs}>{label('Overview')}</NavItem>
+        {waiting !== undefined && (
+          <NavItem to={base + '/triage'} name={named('Triage') + (waiting ? ' ' + waiting : '')} icon="triage" size={14} current={is(base + '/triage') || currentIssue === 'triage'} count={waiting}>
+            {label('Triage')}
+          </NavItem>
+        )}
+        <NavItem to={base + '/issues'} name={named('Issues')} icon="teamIssues" size={14} current={is(base + '/issues') || currentIssue === 'issues'}>{label('Issues')}</NavItem>
+        <NavItem to={base + '/projects'} name={named('Projects')} icon="projects" is={is}>{label('Projects')}</NavItem>
+        <NavItem to={base + '/documents'} name={named('Documents')} icon="documents" current={docs}>{label('Documents')}</NavItem>
+      </div>
+    </Collapse>
+  </div>
+})
+
+type PinnedTeamsProps = Pick<TeamLinksProps, 'is' | 'route' | 'toggle'> & { teamOpen: TeamsOpen }
+
+function PinnedTeams({ is, route, teamOpen, toggle }: PinnedTeamsProps) {
+  const label = useNavigationLabel()
   const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)
   const channels = useStore(s => s.channels)
+  const pinned = useMemo(() => teams.filter(t => t.pinned && t.joined && !t.archived).sort((a, b) => a.name.localeCompare(b.name)), [teams])
+  const counts = useMemo(() => pinned.length ? triageCounts({ issues, channels, teams }) : null, [pinned.length, issues, channels, teams])
+  if (!pinned.length) return <NavItem to="/teams" icon="teamClient" current={false}>{label('Browse teams')}</NavItem>
+  return pinned.map(team => {
+    const issue = team.key && route.path.startsWith('/issue/' + team.key + '-')
+    const triaging = issue && issues.find(i => i.id === route.path.slice(7))?.status === TRIAGE
+    return <TeamLinks key={team.id} team={team} is={is} expanded={teamOpen[team.id] ?? true} toggle={toggle}
+      route={route} currentIssue={triaging ? 'triage' : issue ? 'issues' : null} waiting={counts?.get(team.id)} />
+  })
+}
+
+export function HomeSidebar() {
+  const label = useNavigationLabel()
+  const route = useRoute()
+  const { path } = route
   const [open, setOpen] = useState({ workspace: true, teams: true })
   const [teamOpen, setTeamOpen] = useState(loadTeams)
+  const toggle = useCallback((id: string, expanded: boolean) => setTeamOpen(o => { const next = { ...o, [id]: !expanded }; saveTeams(next); return next }), [])
   const addTeam = usePopover<HTMLButtonElement>()
   const more = usePopover<HTMLButtonElement>()
   const menu = usePopover<HTMLButtonElement>()
@@ -190,8 +250,7 @@ export function HomeSidebar() {
   const sections: Record<string, string> = { project: '/projects', initiative: '/initiatives', document: '/documents', library: '/documents',
     view: '/views', automation: '/automations', person: '/members', invitation: '/members' }
   const section = sections[path.split('/')[1]!]
-  const is = (p: string): boolean => path === p || (!onFeature && (path.startsWith(p + '/') || p === section))
-  const pinned = teams.filter(t => t.pinned && t.joined && !t.archived).sort((a, b) => a.name.localeCompare(b.name))
+  const is = useCallback((p: string): boolean => path === p || (!onFeature && (path.startsWith(p + '/') || p === section)), [path, onFeature, section])
   const features = useStore(s => s.settings.features)
   const items = sidebarItems(features)
   const workspaceItems = items.filter(item => item.key !== 'documents')
@@ -210,7 +269,6 @@ export function HomeSidebar() {
     )
   }
   const nav = (key: string) => inFolder.has(key) ? null : link(key)
-  const toggleTeam = (id: string, expanded: boolean) => setTeamOpen(o => { const next = { ...o, [id]: !expanded }; saveTeams(next); return next })
   return (
     <Sidebar id={SIDEBARS.home.id} label={label('Home')} navigation>
       <div className="side-head">
@@ -250,34 +308,7 @@ export function HomeSidebar() {
         <IconButton ref={addTeam.ref} icon="plus" size="sm" label={label('Add team')} aria-haspopup="menu" aria-expanded={addTeam.open} onClick={addTeam.toggle} />
         {addTeam.open && actions.teamMenu!(addTeam)}
       </div>
-      <Collapse open={open.teams}>{pinned.map(t => {
-        const base = '/team/' + t.id
-        const issue = t.key && path.startsWith('/issue/' + t.key + '-')
-        const triaging = issue && issues.find(i => i.id === path.slice(7))?.status === 'triage'
-        const active = is(base) || !!issue
-        const expanded = teamOpen[t.id] ?? true
-        const docs = path === base + '/documents' || (path === base && query['tab'] === 'documents')
-        const named = (text: string): string => t.name + ' ' + label(text)
-        const waiting = inTriage(issues, t.id).length
-        return <div key={t.id}>
-          <TeamRow team={t} active={active} expanded={expanded} onToggle={() => toggleTeam(t.id, expanded)} />
-          <Collapse open={expanded}>
-            <div className="home-team-pages">
-              <NavItem to={base} name={named('Overview')} icon="home" current={path === base && !docs}>{label('Overview')}</NavItem>
-              {showsTriage(t, { issues, channels, teams }) && (
-                <NavItem to={base + '/triage'} name={named('Triage') + (waiting ? ' ' + waiting : '')} icon="triage" size={14} current={is(base + '/triage') || !!triaging} count={waiting}>
-                  {label('Triage')}
-                </NavItem>
-              )}
-              <NavItem to={base + '/issues'} name={named('Issues')} icon="teamIssues" size={14} current={is(base + '/issues') || (!!issue && !triaging)}>{label('Issues')}</NavItem>
-              <NavItem to={base + '/projects'} name={named('Projects')} icon="projects" is={is}>{label('Projects')}</NavItem>
-              <NavItem to={base + '/documents'} name={named('Documents')} icon="documents" current={docs}>{label('Documents')}</NavItem>
-            </div>
-          </Collapse>
-        </div>
-      })}
-      {!pinned.length && <NavItem to="/teams" icon="teamClient" current={false}>{label('Browse teams')}</NavItem>}
-      </Collapse>
+      <Collapse open={open.teams}><PinnedTeams is={is} route={route} teamOpen={teamOpen} toggle={toggle} /></Collapse>
     </Sidebar>
   )
 }

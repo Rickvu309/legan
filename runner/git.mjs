@@ -130,7 +130,12 @@ export const builtHere = async (folder, commit, options) => !!(await builtCommit
 
 export async function keepBuilt(folder, branch, commit) {
   const { branches, kept } = await buildRefs(folder)
-  for (const name of kept.keys()) if (!branches.has(name)) await git(['update-ref', '-d', `${KEPT}${name}`], { cwd: folder })
+  const stale = [...kept].filter(([name]) => !branches.has(name))
+  if (stale.length) {
+    const input = stale.map(([name, tip]) => `delete ${KEPT}${name}\0${tip}\0`).join('')
+    const { ok } = await git(['update-ref', '--no-deref', '--stdin', '-z'], { cwd: folder, input })
+    if (!ok) for (const [name, tip] of stale) await git(['update-ref', '--no-deref', '-d', `${KEPT}${name}`, tip], { cwd: folder })
+  }
   await git(['update-ref', `refs/${branch}`, commit], { cwd: folder })
 }
 

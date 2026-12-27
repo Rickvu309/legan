@@ -11,6 +11,7 @@ import { contentMark } from './mark.ts'
 import { section } from './prompt.ts'
 import { markOf } from './revisions.ts'
 import { blueprintApproval, blueprintWords, requirementWords, type Texts } from './specWords.ts'
+import type { Draft } from './store.ts'
 import { KINDS, NOUN, createSuggestions, withOpen, type OpenRecord, type Place } from './suggestions.ts'
 import { createSwitch, requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
@@ -43,6 +44,7 @@ const RULES = [
   '- Read a record with read_record before you suggest a change to it. The open record is below in full unless it says it was cut or left out.',
   '- Change text with suggest_text. Keep every paragraph the request doesn’t ask to change, word for word. Prefer edits for a small change and text for a first draft.',
   '- Suggest something new with suggest_record: a requirement, a blueprint, or work orders from an approved blueprint. Look at what exists first and don’t suggest the same thing twice.',
+  '- If suggest_text or suggest_record fails and the answer doesn’t say what to change in the suggestion, send the same suggestion once more. If that fails too, stop trying, even if the answer says to try again, and say in your last message which suggestion isn’t there. If the answer says what to change, change the suggestion that way.',
   '- A good requirement says who needs it, the problem and what should happen, without saying how to build it. Each acceptance criterion is one thing a person can check, with numbers where they matter.',
   '- When a blueprint says where in the code something goes, write each file with its whole path from the top of the repository, such as src/stock.mjs. After a file that the work will add, write (new), in every language: src/low-stock.mjs (new). Name only files that you saw or that the work adds.',
   '- A good work order is one change that can be reviewed alone, with its own criteria and with what is out of scope. Together the work orders of a blueprint cover all of it, without overlap. Name what has to be done first in blocked_by.',
@@ -293,7 +295,8 @@ export function createAgentLane(factory: Factory): Lane {
     approval: async (tx, { id, data }) => {
       const blueprint = data as unknown as Blueprint
       if (!blueprint.approved) return null
-      const read = await Promise.all(blueprint.approved.requirements.map(pin => store.read(place.accountId, 'requirements', pin.id, tx)))
+      const read: Array<Draft<'requirements'> | null> = []
+      for (const pin of blueprint.approved.requirements) read.push(await store.read(place.accountId, 'requirements', pin.id, tx))
       const pinned = read.flatMap(one => (one ? [one] : []))
       const requirements = new Map(pinned.map(one => [one.id, markOf(one.data)] as const))
       const { textChanged, moved } = blueprintApproval(id, blueprint, { requirements, revisions: await revisions.marks(tx, place.accountId, place.project) })

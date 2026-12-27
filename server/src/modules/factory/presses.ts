@@ -1,11 +1,12 @@
 import { z } from 'zod'
 import { HttpError, newId, parseId, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { LineReason, SourcePick, WorkOrder, WorkOrderStage } from '../../../../shared/index.ts'
-import { TRY_AGAIN, type Prepared } from './attempts.ts'
+import { TRY_AGAIN, sessionOfOrder, type Prepared, type Read } from './attempts.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { createJoined } from './joined.ts'
 import { LOOK_TOPIC, reviewLimitOf, unmergedOf, waitOf, type LookAsked } from './line.ts'
+import { readTogether, startTogether, type Together } from './pressReads.ts'
 import { idIn, notFound } from './store.ts'
 import { createSwitch, onEverSince, requireOn, switchedOnAt } from './switch.ts'
 
@@ -61,7 +62,8 @@ export async function endPresses({ db, clock }: Pick<Factory['platform'], 'db' |
   await db.query('update factory_presses set ended_at = $2 where account_id = $1 and ended_at is null', [accountId, clock.now()])
 }
 
-export function createOrderPresses({ requireAccount, platform, records, runs, store, orders, buildGate, starts }: Factory): Lane {
+export function createOrderPresses(factory: Factory): Lane {
+  const { requireAccount, platform, records, runs, store, orders, buildGate, starts } = factory
   const { db, clock, log } = platform
   const joined = createJoined()
 
@@ -78,7 +80,7 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
   }
 
   const keptPick = async (tx: Tx, accountId: AccountId, order: WorkOrder, repository: string, asked: SourcePick | null): Promise<SourcePick> => {
-    const { chosen, refused } = await runs.resolve(accountId, { kind: 'build', repository, pick: asked, sessionId: `wo-${order.id}` }, { tx })
+    const { chosen, refused } = await runs.resolve(accountId, { kind: 'build', repository, pick: asked, sessionId: sessionOfOrder(order.id) }, { tx })
     if (chosen?.source) return { source: chosen.source, machine: chosen.machine, model: chosen.model }
     if (asked) return asked
     throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')
@@ -86,7 +88,8 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
 
   const allow = async (tx: Tx, accountId: AccountId, input: z.output<typeof pressBody>): Promise<void> => {
     await store.requireProject(tx, accountId, input.project)
-    for (const id of input.orders) if ((await store.require(accountId, 'workOrders', id, tx)).data.project !== input.project) throw notFound()
+    const here = await records.list(accountId, 'workOrders', { tx, ids: input.orders, fields: ['project'] })
+    if (here.length !== input.orders.length || here.some(({ data }) => data?.project !== input.project)) throw notFound()
     await requireOn(buildGate, tx, accountId)
     const { count, limit } = await inReview(tx, accountId, input.project)
     if (count >= limit && !input.anyway) throw new HttpError(409, 'reviews_waiting', reviewsText(count))
@@ -94,33 +97,40 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
 
   const prepareAll = async (accountId: AccountId, input: z.output<typeof pressBody>): Promise<ReadonlyMap<string, Prepared>> => {
     const prepared = new Map<string, Prepared>()
-    const refusal = await db.tx(async tx => {
+    const found = await db.tx(async tx => {
       await requireOn(createSwitch(records), tx, accountId)
       await allow(tx, accountId, input)
+      const { starts: together } = await readTogether(factory, tx, accountId, input.orders)
+      const reads = new Map<string, Read>()
+      for (const id of input.orders) reads.set(id, await together.read(tx, accountId, id))
+      return reads
     }).catch((error: unknown) => {
-      if (error instanceof HttpError) return error
+      if (error instanceof HttpError) return new Map<string, Read>()
       throw error
     })
-    if (!refusal) for (const id of input.orders) prepared.set(id, await starts.prepare(accountId, id))
+    for (const [id, one] of found) prepared.set(id, await starts.write(accountId, one))
     return prepared
   }
 
   const press = async (tx: Tx, accountId: AccountId, input: z.output<typeof pressBody>, pick: SourcePick | null, prepared: ReadonlyMap<string, Prepared>): Promise<Pressed> => {
     const switchRev = await switchedOnAt(records, accountId, { tx })
     await allow(tx, accountId, input)
+    if (input.orders.length > 1) await runs.holdSessions(tx, accountId, input.orders.map(sessionOfOrder))
     const now = clock.now()
     const pressed: Pressed = { id: newId('prs', now.getTime()), started: [], waiting: [], refused: [] }
     const waiting: Waiting[] = []
-    for (const id of input.orders) {
+    let together: Together | null = null
+    for (const [i, id] of input.orders.entries()) {
+      const parts = together ?? factory
       const kept = await savepoint(tx, async (): Promise<Waiting | null> => {
-        const { order, repository } = await orders.startAttempt(tx, accountId, id)
-        const why = waitOf(await unmergedOf({ records, store }, tx, accountId, order))
+        const { order, repository } = await parts.orders.startAttempt(tx, accountId, id)
+        const why = waitOf(await unmergedOf(parts, tx, accountId, order))
         if (!why) {
-          await starts.start(tx, accountId, id, asStart(pick), prepared.get(id))
+          await parts.starts.start(tx, accountId, id, asStart(pick), prepared.get(id))
           return null
         }
         const own = await keptPick(tx, accountId, order, repository, pick)
-        await orders.line(tx, accountId, id, { press: pressed.id, at: now.toISOString(), why })
+        await parts.orders.line(tx, accountId, id, { press: pressed.id, at: now.toISOString(), why })
         return { order: id, pick: own }
       })
       if (kept instanceof HttpError) pressed.refused.push({ order: id, reason: kept.code, text: kept.message })
@@ -128,7 +138,12 @@ export function createOrderPresses({ requireAccount, platform, records, runs, st
         waiting.push(kept)
         pressed.waiting.push(id)
       } else pressed.started.push(id)
+      const rest = input.orders.slice(i + 1)
+      if (kept instanceof HttpError) together?.undone()
+      else if (together) together.released()
+      else if (rest.length) together = await startTogether(factory, tx, accountId, rest)
     }
+    await together?.end()
     await tx.query(
       'insert into factory_presses (account_id, id, project, who, pick, orders, waiting, created_at, ended_at, switch_rev) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)',
       [accountId, pressed.id, input.project, accountId, pick && JSON.stringify(pick), JSON.stringify(input.orders), JSON.stringify(waiting), now, waiting.length ? null : now, switchRev],

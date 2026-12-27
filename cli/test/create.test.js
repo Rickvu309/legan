@@ -262,3 +262,37 @@ test('a racing creator keeps its files and an interrupted write leaves no partia
   assert.throws(() => writeFeature(app, partial), { code: 'ERR_INVALID_ARG_TYPE' })
   assert.equal(existsSync(join(pages, 'partial-write')), false)
 })
+
+test('a comment masks only its own span and preserves later copy and CSS declaration lines', t => {
+  const { root, pages } = checkout(t)
+  const file = join(pages, 'Copy.ts')
+  writeFileSync(file, [
+    "const link = 'https://example.com' // &mdash;",
+    '/* &mdash;',
+    '&middot; */',
+    "export const title = '&mdash;'",
+    'export const detail = `/* &middot; */`',
+  ].join('\r\n'))
+  const css = join(pages, 'Spacing.css')
+  writeFileSync(css, [
+    '/* ignored',
+    '   font-size: 11px; */',
+    '.empty {}',
+    '@media (width < 600px) {',
+    '  .row { color: var(--body);',
+    '    font-size: 14px;',
+    '    padding: 8px; }',
+    '}',
+    '.next {',
+    '  font-size: 12px; padding: 8px;',
+    '}',
+  ].join('\r\n'))
+  const { findings } = JSON.parse(run(root, 'audit', file, css, '--json').stdout)
+  assert.deepEqual(findings.filter(f => f.rule.startsWith('copy/')).map(f => [f.rule, f.line]), [
+    ['copy/no-em-dash', 4],
+    ['copy/no-middle-dot', 5],
+  ])
+  const lines = rule => findings.filter(f => f.rule === rule).map(f => f.line)
+  assert.deepEqual(lines('css/raw-font-size'), [6, 10])
+  assert.deepEqual(lines('css/raw-spacing'), [7, 10])
+})

@@ -8,7 +8,7 @@ import type { Factory, Lane } from './context.ts'
 import { askForPairs, askToCompare, leavesFits, startsToWait } from './fits.ts'
 import { askToLook } from './line.ts'
 import { waitedFor } from './pulls.ts'
-import type { Revisions } from './revisions.ts'
+import { revisionId, type Revisions } from './revisions.ts'
 import { stopDelivery, stopPresses } from './unwanted.ts'
 import { stageOf } from './stage.ts'
 import { idIn, type Draft, type FactoryStore } from './store.ts'
@@ -130,30 +130,35 @@ export const stageOfText = (data: Readonly<Record<string, unknown>>): Partial<Wo
 
 type FactCollection = 'workAttempts' | 'workReviews' | 'workDeliveries'
 
-type Stores = { platform: Platform; records: WorkspaceHandle; store: FactoryStore }
+export type Stores = { platform: Platform; records: WorkspaceHandle; store: FactoryStore; look?: typeof askToLook }
 
-function createFacts({ platform, records, store }: Stores) {
+const stored = <T>(data: T): T => JSON.parse(JSON.stringify(data)) as T
+
+function createFacts({ platform, records, store, look = askToLook }: Stores) {
   const read = async <C extends FactCollection>(tx: Tx, accountId: AccountId, collection: C, id: string | null): Promise<DataOf<C> | null> => {
     const found = id ? await records.get(accountId, collection, id, { tx }) : null
     return found && !found.deleted ? found.data : null
   }
 
   const save = async <C extends FactCollection>(tx: Tx, accountId: AccountId, collection: C, id: string, data: DataOf<C>): Promise<void> => {
-    if (!isDeepStrictEqual(await read(tx, accountId, collection, id), JSON.parse(JSON.stringify(data)))) await store.put(tx, accountId, collection, id, data)
+    if (!isDeepStrictEqual(await read(tx, accountId, collection, id), stored(data))) await store.put(tx, accountId, collection, id, data)
   }
 
-  const settle = async (tx: Tx, accountId: AccountId, order: WorkOrder, change: Partial<WorkOrder>): Promise<WorkOrder> => {
+  const settle = async (tx: Tx, accountId: AccountId, order: WorkOrder, change: Partial<WorkOrder>, written: WorkAttempt | null = null): Promise<WorkOrder> => {
     const next = { ...order, ...change }
     const current = next.acceptedAttempt ?? next.latestAttempt
-    const attempt = await read(tx, accountId, 'workAttempts', current)
+    const attempt = written && written.id === current ? stored(written) : await read(tx, accountId, 'workAttempts', current)
     const review = await read(tx, accountId, 'workReviews', attempt?.review ?? null)
     const delivery = await read(tx, accountId, 'workDeliveries', next.latestDelivery ?? null)
     const stage = stageOf({ canceled: !!next.canceledAt, ready: next.ready && complete(next), attempt, review, delivery: delivery?.attempt === current ? delivery : null })
     const patch = Object.fromEntries(Object.entries({ ...change, stage, ...(next.line && leavesLine({ ...next, stage }) && { line: null }), ...(leavesFits(next, stage, current, delivery?.attempt === current ? delivery : null) && { fits: null }) }).filter(([field, value]) => !isDeepStrictEqual(order[field as keyof WorkOrder], value)))
-    if (!Object.keys(patch).length) return order
-    if ('stage' in patch || 'blockedBy' in patch) await askToLook(platform, tx, accountId)
+    if (!Object.keys(patch).length) {
+      if (written) await store.put(tx, accountId, 'workAttempts', written.id, written)
+      return order
+    }
+    if ('stage' in patch || 'blockedBy' in patch) await look(platform, tx, accountId)
     if (attempt && startsToWait(order.stage, stage, delivery?.attempt === current ? delivery : null)) await askForPairs(platform, tx, accountId, attempt)
-    return (await store.patch(tx, accountId, 'workOrders', order.id, { ...patch, updatedAt: platform.clock.now().toISOString() })).data as WorkOrder
+    return (await store.patch(tx, accountId, 'workOrders', order.id, { ...patch, updatedAt: platform.clock.now().toISOString() }, written ? [{ collection: 'workAttempts', id: written.id, data: written }] : [])).data as WorkOrder
   }
 
   const lock = async (tx: Tx, accountId: AccountId, id: string): Promise<WorkOrder> => {
@@ -164,15 +169,9 @@ function createFacts({ platform, records, store }: Stores) {
   return { read, save, settle, lock }
 }
 
-export function createOrders({ revisions, ...stores }: Stores & { revisions: Revisions }): Orders {
-  const { store } = stores
+export function createOrders({ revisions, ...stores }: Stores & { revisions: Pick<Revisions, 'several'> }): Orders {
+  const { platform, store, look = askToLook } = stores
   const { read, save, settle, lock } = createFacts(stores)
-
-  const pinned = async (tx: Tx, accountId: AccountId, { id, revision }: SpecPin): Promise<SpecRevisionContent> => {
-    const found = await revisions.one(accountId, id, revision, tx)
-    if (!found) throw new Error(`The pinned revision ${id}:${revision} is missing.`)
-    return found
-  }
 
   return {
     lock,
@@ -184,9 +183,15 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Rev
       if (!(await store.hasProject(tx, accountId, order.project))) throw new HttpError(409, 'project_deleted', 'This project was deleted, so nothing can be built in it.')
       if (!order.ready) throw new HttpError(409, 'work_order_draft', `Mark ${order.key} ready before you build it.`)
       const ready = readyOf(order)
-      const blueprint = await pinned(tx, accountId, ready.pins.blueprint)
-      const requirements: SpecRevisionContent[] = []
-      for (const pin of ready.pins.requirements) requirements.push(await pinned(tx, accountId, pin))
+      const texts = await revisions.several(accountId, [ready.pins.blueprint, ...ready.pins.requirements], tx)
+      const pinned = (pin: SpecPin): SpecRevisionContent => {
+        const key = revisionId(pin.id, pin.revision)
+        const found = texts.get(key)
+        if (!found) throw new Error(`The pinned revision ${key} is missing.`)
+        return found
+      }
+      const blueprint = pinned(ready.pins.blueprint)
+      const requirements = ready.pins.requirements.map(pinned)
       return { ...ready, order, n: order.attempts + 1, blueprint, requirements }
     },
 
@@ -194,9 +199,9 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Rev
       if ('attempt' in fact) {
         const { attempt } = fact
         const order = await lock(tx, accountId, attempt.order)
-        const stored = await read(tx, accountId, 'workAttempts', attempt.id)
-        await save(tx, accountId, 'workAttempts', attempt.id, stored ? { ...attempt, ...inputsOf(stored), review: stored.review ?? attempt.review } : attempt)
-        return settle(tx, accountId, order, attempt.n > order.attempts ? { attempts: attempt.n, latestAttempt: attempt.id, acceptedAttempt: null } : {})
+        const before = await read(tx, accountId, 'workAttempts', attempt.id)
+        const next = before ? { ...attempt, ...inputsOf(before), review: before.review ?? attempt.review } : attempt
+        return settle(tx, accountId, order, attempt.n > order.attempts ? { attempts: attempt.n, latestAttempt: attempt.id, acceptedAttempt: null } : {}, isDeepStrictEqual(before, stored(next)) ? null : next)
       }
       if ('review' in fact) {
         const { review } = fact
@@ -213,7 +218,7 @@ export function createOrders({ revisions, ...stores }: Stores & { revisions: Rev
       const last = await read(tx, accountId, 'workDeliveries', order.latestDelivery ?? null)
       const before = delivery.id === last?.id ? last : await read(tx, accountId, 'workDeliveries', delivery.id)
       await save(tx, accountId, 'workDeliveries', delivery.id, delivery)
-      await askToLook(stores.platform, tx, accountId)
+      await look(platform, tx, accountId)
       await askToCompare(stores, tx, accountId, before, delivery)
       return settle(tx, accountId, order, !last || delivery.n > last.n ? { latestDelivery: delivery.id } : {})
     },

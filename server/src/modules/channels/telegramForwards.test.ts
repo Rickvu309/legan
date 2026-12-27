@@ -194,16 +194,22 @@ test('an album asks only when every part is a forward: a typed caption starts wo
   assert.ok(run.inputs.length >= 2)
 })
 
-for (const first of ['comment', 'forward'] as const) {
-  test(`a forward and its comment taken at the same moment, ${first} first, share one item and its work`, async t => {
+for (const first of ['comment', 'forward'] as const) for (const how of ['at the same moment', 'one after the other'] as const) {
+  test(`a forward and its comment taken ${how}, ${first} first, share one item and its work`, async t => {
     const c = await writing(t)
+    const next = c.s.handle.processNext
+    const lastTwo = async () => (await c.s.platform.db.query<{ status: string; item: string | null; what: string }>("select status, work_item_id as item, case when payload->>'bare' = 'true' then 'forward' else 'comment' end as what from channels_inbound where account_id = $1 order by seq desc limit 2", [c.accountId])).rows
     for (let n = 1; n <= 6; n++) {
       const both = [{ text: 'Summarise it' }, { text: THEIRS, ...FORWARDED }]
       for (const fields of first === 'comment' ? both : both.toReversed()) await c.post({ message_id: n * 10, ...fields })
-      await Promise.all([c.s.handle.processNext(), c.s.handle.processNext()])
+      const taken = how === 'at the same moment' ? await Promise.all([next(), next()]) : [await next(), await next()]
+      const waiting = (await lastTwo()).filter(one => one.status === 'accepted').map(one => one.what)
+      const commentWaits = first === 'forward' && (how === 'one after the other' || taken.includes(false))
+      assert.deepEqual([taken.filter(Boolean).length, waiting], commentWaits ? [1, ['comment']] : [2, []])
       const said = (await c.settle()).join('\n')
       assert.doesNotMatch(said, /What should Legan do/)
       assert.equal((await c.items()).length, n)
+      assert.deepEqual((await lastTwo()).map(({ status, item }) => [status, item]), [['processed', `ISS-${n}`], ['processed', `ISS-${n}`]])
       const prompts = [(await c.answered()).prompt]
       for (const more of await c.computer.claim()) {
         prompts.push(more.prompt)

@@ -21,7 +21,7 @@ const [LAPTOP, DESKTOP] = [side('Laptop'), side('Desktop')]
 const OPEN = { reason: null, text: 'As far as Legan knows.' }
 const HOLDER = 'mach_x' as MachineId
 
-const row = (way: Way, result: ConnectionResult | null): CheckRow => ({ holder_id: HOLDER, way, asked_at: NOW, result, checked_at: result && NOW, unchanged: true })
+const row = (way: Way, result: ConnectionResult | null): CheckRow => ({ holder_id: HOLDER, way, asked_at: NOW, result, checked_at: result && NOW, unchanged: true, elsewhere: false })
 const says = (way: Way, result: ConnectionResult, reason: OtherReason | null = null) => checkOf(row(way, result), LAPTOP, DESKTOP, reason ? { reason, text: `R5 says ${reason}.` } : OPEN, NOW)
 
 const RESULTS: ConnectionResult[] = ['reachable', 'refused', 'blocked', 'unreachable', 'stranger', 'unsure', 'key']
@@ -387,4 +387,37 @@ test('the way to a hub is asked with the join only, and the computer’s own wor
   await use()
   assert.deepEqual((await s.page()).hub?.connection, { mayCheck: true, text: null, check: null })
   assert.equal((await s.line())?.connection?.check, null)
+})
+
+test('a computer that uses a teammate’s hub is told so when it has no key for its own, and only then', async t => {
+  const s = await setup(t)
+  const hub = { rev: null, state: { address: '100.64.0.7:47820', version: LATEST_RUNNER_VERSION, accounts: [{ id: 'acc-1', label: 'Work key', kind: 'key', form: 'anthropic', on: true }], callers: [] } }
+  const uses = { mark: 'guest_mira', name: 'Mira', state: 'answers', forms: [] }
+  const laptop = (use: object | null) => s.poll(s.laptop, LATEST_RUNNER_VERSION, { hub: { rev: null, state: null, uses: use } })
+  await s.poll(s.desktop, LATEST_RUNNER_VERSION, { hub })
+  await laptop(null)
+  assert.equal((await s.call('PUT', `/machines/${s.laptop.machineId}/hub`, s.person.headers, { hub: s.desktop.machineId })).status, 200)
+  const join = (state: string, refusal: string | null = null) => {
+    const [hash, address] = state === 'joined' ? [MARK, '100.64.0.8'] : [null, null]
+    return s.platform.db.query('update machines_hub_joins set state = $1, refusal = $2, refused_by = $3, hash = $4, address = $5', [state, refusal, refusal && 'hub', hash, address])
+  }
+  const text = async () => (await s.page()).hub?.connection?.check?.text
+  const check = async (result: ConnectionResult) => {
+    assert.equal((await s.press('hub')).status, 202)
+    const [ask] = await laptop(uses)
+    assert.ok(ask)
+    assert.equal(typeof await s.start(ask.check), 'object')
+    assert.equal(await s.answer({ check: ask.check, result }), 204)
+    return text()
+  }
+  await join('joined')
+  assert.match(await check('refused') ?? '', /^The hub on Desktop is off, or its service doesn’t run\./)
+  assert.equal(await check('key'), 'Laptop uses a teammate’s hub now, so it has no key for the hub on Desktop. To use the hub on Desktop instead, choose Stop using on that hub’s page if it’s there, then let Laptop use the hub again. To go back to the teammate’s hub later, Laptop needs a new code from them.')
+  for (const [state, refusal, words] of [['asked', null, /^Laptop has asked to use the hub on Desktop\./], ['refused', 'other_user', /didn’t accept each other/], ['refused', 'removed_on_hub', /^Laptop was removed on the hub on Desktop\./]] as const) {
+    await join(state, refusal)
+    assert.match(await text() ?? '', words)
+  }
+  await join('joined')
+  await laptop(null)
+  assert.match(await text() ?? '', /^The hub on Desktop doesn’t accept the key of Laptop\./)
 })

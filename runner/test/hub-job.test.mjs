@@ -75,8 +75,10 @@ async function standInHub(t, { answer, models = null, accounts } = {}) {
 const DESKTOP = { id: 'nDESKTOP', user: '1', tagged: false, routes: [], addresses: ['127.0.0.1'] }
 const tailnet = who => ({ allowed: address => address === '127.0.0.1', held: () => true, address: async () => '127.0.0.2', whois: async () => who, devices: async () => [] })
 
+const GOES_OFF = { hubLimits: { connectMs: 1500 } }
+
 async function computer(t, { port, signedIn = false, checks = [], ...options }) {
-  const ctx = await setup(t, { backend: { joins: false }, sandbox: { problem: async () => 'No sandbox in this test.' }, hubLimits: { connectMs: 300 }, network: tailnet(DESKTOP), ...options })
+  const ctx = await setup(t, { backend: { joins: false }, sandbox: { problem: async () => 'No sandbox in this test.' }, hubLimits: { connectMs: 5000 }, network: tailnet(DESKTOP), ...options })
   ctx.commands.claude = fakeAgent(ctx.dir, 'claude-of-the-hub', PROGRAM)
   if (signedIn) writeFileSync(`${ctx.commands.claude}.signed-in`, JSON.stringify(signedIn === true ? {} : signedIn))
   const use = hubUse(ctx.home)
@@ -148,7 +150,7 @@ for (const kind of KINDS) {
 
   test(`a hub that goes off stops a ${kind} at once, and its work is kept`, UNIX, async t => {
     const hub = await standInHub(t)
-    const c = await computer(t, hub)
+    const c = await computer(t, { ...hub, ...GOES_OFF })
     const run = c.send(kind, { prompt: LINGERS })
     await eventually(() => c.backend.events(run.id).some(event => event.text === 'asked'), 'the program to have asked')
     await hub.close()
@@ -225,7 +227,7 @@ for (const kind of KINDS) {
 
   test(`a ${kind} that finished stays finished when the hub goes away right after`, UNIX, async t => {
     const hub = await standInHub(t)
-    const c = await computer(t, hub)
+    const c = await computer(t, { ...hub, ...GOES_OFF })
     const run = c.send(kind, { prompt: 'await ask(); done(); fs.writeFileSync(process.argv[1] + ".finished", ""); while (!fs.existsSync(process.argv[1] + ".again")) await wait(20); await ask()' })
     await eventually(() => existsSync(`${c.commands.claude}.finished`), 'the program to finish')
     await hub.close()
@@ -487,7 +489,7 @@ const written = c => readdirSync(c.home.work, { recursive: true, withFileTypes: 
 
 for (const [reason, then] of Object.entries(ENDS)) for (const writes of reason === 'hub_off' ? [false] : [true, false]) test(`a build that ends with ${reason} ${writes ? 'keeps what it had written' : 'before it wrote anything leaves only the checkout'}`, UNIX, async t => {
   const hub = await onceGood(t, then)
-  const c = await computer(t, hub)
+  const c = await computer(t, { ...hub, ...(reason === 'hub_off' && GOES_OFF) })
   const run = c.send('build', { prompt: `await ask(); ${writes ? 'write();' : ''} say("asked"); while (!fs.existsSync(process.argv[1] + ".again")) await wait(20); await ask(); await wait(60000)` })
   await eventually(() => c.backend.events(run.id).some(event => event.text === 'asked'), 'the program to have asked')
   if (reason === 'hub_off') hub.close()

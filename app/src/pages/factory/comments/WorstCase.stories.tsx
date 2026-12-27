@@ -21,6 +21,7 @@ const WORDS = 'Clients pay late'
 const LONG_NAME = 'Nguyễn Hoàng Phương Thảo Vy Trần Lê Bảo Ngọc Quỳnh Anh Đoàn'
 const ONE_WORD_NAME = 'accounts.receivable.and.reminders.for.every.office@example.com'
 const LONG_COMMENT = Array.from({ length: 12 }, (_, i) => `${i + 1}. Khách hàng có nhiều văn phòng thì mỗi văn phòng cần một lời nhắc riêng, và kế toán phải thấy ai đã nhận.`).join('\n')
+const ARABIC_COMMENT = 'ماذا عن فاتورة مدفوعة جزئيا.'
 
 const thread = (n: number, text: string, more: Partial<FactoryComment> = {}): FactoryComment => {
   const at = new Date(Date.UTC(2027, 0, 12, 2) - n * 60_000).toISOString()
@@ -36,6 +37,13 @@ async function openPane(canvasElement: HTMLElement) {
 }
 
 const many = () => Array.from({ length: MANY }, (_, i) => thread(i, `Question ${i + 1}: who checks this amount?`)).toReversed()
+
+function boxOf(el: Element, start: number, end: number): DOMRect {
+  const range = el.ownerDocument.createRange()
+  range.setStart(el.firstChild!, start)
+  range.setEnd(el.firstChild!, end)
+  return range.getBoundingClientRect()
+}
 
 export const TwoHundredComments: Story = {
   ...withThreads(...Array.from({ length: MANY }, (_, i) => thread(i, `Question ${i + 1}: who checks this amount?`))),
@@ -195,5 +203,15 @@ export const EditFromAFoldedCard: Story = {
     await open('Who checks this amount? Today?')
     await userEvent.type(c.getByRole('textbox', { name: 'Reply' }), 'The accountant does.{Enter}')
     await expect(await c.findByText('The accountant does.')).toBeVisible()
+  },
+}
+
+export const RightToLeftComment: Story = {
+  ...withThreads(thread(1, ARABIC_COMMENT)),
+  name: 'A right-to-left comment ends with its full stop on the left',
+  play: async ({ canvasElement }) => {
+    const text = await (await openPane(canvasElement)).findByText(ARABIC_COMMENT)
+    const end = ARABIC_COMMENT.length
+    await expect(boxOf(text, end - 1, end).left).toBeLessThan(boxOf(text, 0, 1).left)
   },
 }

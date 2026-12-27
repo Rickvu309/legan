@@ -18,6 +18,7 @@ import { bodiesOf, buildPrompt, tooLong, type Earlier } from './prompt.ts'
 import { idIn } from './store.ts'
 import { createSwitch, requireOn } from './switch.ts'
 import { atLeast } from './version.ts'
+import type { AttemptInputs } from './workOrders.ts'
 
 const MAX_ANSWER_REQUEST = 1_000_000
 const MAX_SUMMARY = 20_000
@@ -27,6 +28,8 @@ export const LISTS_FROM = [0, 2, 120] as const
 const startBody = z.object({ requestId, pick: z.unknown().optional(), machine: recordId.optional(), account: recordId.optional(), model: modelName.nullish(), answer: z.string().trim().max(100_000).optional(), anyway: z.literal(true).optional() })
 
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value))
+
+export const sessionOfOrder = (order: string): string => `wo-${order}`
 
 export const attemptId = (order: string, n: number): string => `${order}:${n}`
 
@@ -64,9 +67,13 @@ const outcomeOf = (run: RunView, said: WorkSaid | null = null): Outcome => ({
 export type StartAsk = Omit<z.output<typeof startBody>, 'requestId'>
 
 type Written = { bodies: Block[][]; texts: string[] }
-export type Prepared = { logs: ReadonlyMap<string, string>; written: Written | HttpError | null }
+export type Prepared = { last: number | null; logs: ReadonlyMap<string, string>; written: Written | HttpError | null }
+
+export type Read = { last: WorkAttempt | null; inputs: AttemptInputs | null }
 
 export type Starts = {
+  read(tx: Tx, accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway'>): Promise<Read>
+  write(accountId: AccountId, found: Read): Promise<Prepared>
   prepare(accountId: AccountId, id: string, asked?: Pick<StartAsk, 'anyway'>): Promise<Prepared>
   start(tx: Tx, accountId: AccountId, id: string, asked: StartAsk, prepared: Prepared | undefined): Promise<WorkAttempt>
 }
@@ -111,20 +118,15 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return allAnswers(sent, before.answers ?? [], { attempt: last, question, answer: unsent, withNextBuild: true })
   }
 
-  const earlierLogs = async (accountId: AccountId, id: string): Promise<ReadonlyMap<string, string>> => {
-    const order = await store.read(accountId, 'workOrders', id)
-    const last = order && await platform.db.tx(tx => lastReviewed(tx, accountId, order.data as WorkOrder))
-    return last ? readLogs(files, accountId, last.attempt) : new Map()
+  const read: Starts['read'] = async (tx, accountId, id, { anyway = false } = {}) => {
+    const order = await store.read(accountId, 'workOrders', id, tx)
+    const last = order && await lastReviewed(tx, accountId, order.data as WorkOrder)
+    const inputs = await orders.startAttempt(tx, accountId, id).catch((error: unknown) => refusalOf(error) && null)
+    const waits = inputs && !anyway && (await unmergedOf({ records, store }, tx, accountId, inputs.order)).length > 0
+    return { last: last?.attempt ?? null, inputs: waits ? null : inputs }
   }
 
-  const write = async (accountId: AccountId, id: string, anyway: boolean): Promise<Prepared['written']> => {
-    const inputs = await platform.db.tx(async tx => {
-      await requireOn(createSwitch(records), tx, accountId)
-      await requireOn(buildGate, tx, accountId)
-      const found = await orders.startAttempt(tx, accountId, id)
-      return anyway || !(await unmergedOf({ records, store }, tx, accountId, found.order)).length ? found : null
-    }).catch((error: unknown) => refusalOf(error) && null)
-    if (!inputs) return null
+  const textsOf = async (accountId: AccountId, inputs: AttemptInputs): Promise<Written | HttpError> => {
     const bodies = bodiesOf(inputs)
     const [body = 0, , blueprint = 0, ...requirements] = bodies.map(bytesOf)
     return documents.markdown(accountId, bodies).then(texts => ({ bodies, texts }), (error: unknown) => {
@@ -133,7 +135,20 @@ export function createStarts({ platform, records, files, documents, machines, ru
     })
   }
 
-  const prepare: Starts['prepare'] = async (accountId, id, { anyway = false } = {}) => ({ logs: await earlierLogs(accountId, id), written: await write(accountId, id, anyway) })
+  const write: Starts['write'] = async (accountId, { last, inputs }) => ({
+    last: last?.n ?? null,
+    logs: last ? await readLogs(files, accountId, last) : new Map(),
+    written: inputs && await textsOf(accountId, inputs),
+  })
+
+  const prepare: Starts['prepare'] = async (accountId, id, asked) => {
+    const found = await platform.db.tx(async tx => {
+      await requireOn(createSwitch(records), tx, accountId)
+      await requireOn(buildGate, tx, accountId)
+      return read(tx, accountId, id, asked)
+    }).catch((error: unknown) => refusalOf(error) && null)
+    return write(accountId, found ?? { last: null, inputs: null })
+  }
 
   const start: Starts['start'] = async (tx, accountId, id, asked, prepared) => {
     const inputs = await orders.startAttempt(tx, accountId, id)
@@ -142,7 +157,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const unmerged = await unmergedOf({ records, store }, tx, accountId, order)
     if (unmerged.length && !asked.anyway) throw new HttpError(409, 'work_order_waits', waitsText(order.key, unmerged))
     const pick = runs.readPick(asked.pick)
-    const session = `wo-${id}`
+    const session = sessionOfOrder(id)
     const { chosen, refused } = await runs.resolve(accountId, { kind: 'build', repository, pick, sessionId: session }, { tx })
     const at = chosen ?? refused ?? asked
     const model = chosen ? chosen.model : refused ? null : asked.model ?? null
@@ -160,7 +175,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const from = earlier?.head ?? null
     const written = prepared?.written
     if (written instanceof HttpError) throw written
-    if (!prepared || !written || !isDeepStrictEqual(bodiesOf(inputs), written.bodies)) throw new HttpError(409, CHANGED, `${order.key} changed just now. Build it again.`)
+    if (!prepared || !written || prepared.last !== (earlier?.attempt ?? null) || !isDeepStrictEqual(bodiesOf(inputs), written.bodies)) throw new HttpError(409, CHANGED, `${order.key} changed just now. Build it again.`)
     const prompt = buildPrompt(
       { inputs, checks, feedback: open, answers, guidance: await keptGuidance(records, tx, accountId, order.project), earlier, questionPrefix: runs.questionPrefix, list: atLeast(computer?.data?.runnerVersion ?? null, LISTS_FROM) },
       written.texts,
@@ -181,7 +196,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     return attempt
   }
 
-  return { prepare, start }
+  return { read, write, prepare, start }
 }
 
 export function createAttempts({ requireAccount, platform, records, runs, store, orders, attempts, starts }: Factory): Lane {

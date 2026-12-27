@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { collect, fakeTools, makeRepo, startPlatform } from './release/harness.mjs'
+import { partsAt } from './release/state.mjs'
 import { run } from './status.mjs'
 
 async function setup(t, tools = {}) {
@@ -26,6 +27,35 @@ test('everything at origin/main says nothing to deploy and exits 0', async t => 
   assert.match(text, /^site {9}\w{7}, up to date$/m)
   assert.match(text, /^backend {6}\w{7}, up to date$/m)
   assert.match(text, /Nothing to deploy/)
+})
+
+test('matching revisions still need a real commit and a clean build', t => {
+  const repo = makeRepo({ backendOrigin: 'https://example.invalid' })
+  t.after(repo.remove)
+  const both = commit => partsAt(repo.work, { site: { commit }, backend: { commit, dirty: true } }, commit)
+  const { site, backend } = both(repo.first)
+  assert.equal(site.needs, false)
+  assert.equal(backend.needs, true)
+  assert.deepEqual(backend.judged, { runtime: [], other: [] })
+  for (const part of [site, backend]) {
+    assert.equal(part.behind, 0)
+    assert.deepEqual(part.touched, [])
+    assert.deepEqual(part.migrations, [])
+    assert.equal(part.runnerChanged, false)
+  }
+  for (const part of Object.values(both('e'.repeat(40)))) assert.equal(part.known, false)
+})
+
+test('only an added backend migration counts when a migration was also edited', t => {
+  const repo = makeRepo({ backendOrigin: 'https://example.invalid' })
+  t.after(repo.remove)
+  const live = { commit: repo.first }
+  const first = 'server/src/modules/files/migrations/001_files.sql'
+  const second = 'server/src/modules/files/migrations/002_more.sql'
+  const head = repo.commit({ [first]: 'select 1', [second]: 'select 2' })
+  const { site, backend } = partsAt(repo.work, { site: live, backend: live }, head)
+  assert.deepEqual(site.migrations, [])
+  assert.deepEqual(backend.migrations, [second])
 })
 
 test('commits since the live ones show what they touch, new migrations, and what to deploy', async t => {

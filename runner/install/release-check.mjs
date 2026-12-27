@@ -29,11 +29,30 @@ export function unbumped(base, head) {
 
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 
+export function snapshotAt(cwd, base) {
+  const options = { cwd, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }
+  const list = execFileSync('git', ['ls-tree', '--name-only', `${base}:runner`], options).toString()
+  const names = list.split('\n').filter(shipped).concat(INSTALLER)
+  const input = names.map(name => `${base}:runner/${name}\n`).join('')
+  const data = execFileSync('git', ['cat-file', '--batch'], { ...options, input })
+  const files = new Map()
+  let at = 0
+  for (const name of names) {
+    const next = data.indexOf(10, at)
+    const header = /^\w+ blob (\d+)$/.exec(data.toString('ascii', at, next))
+    if (!header) throw new Error(`Could not read runner/${name} at ${base}.`)
+    const end = next + 1 + Number(header[1])
+    if (data[end] !== 10) throw new Error(`Incomplete runner/${name} at ${base}.`)
+    files.set(name, data.toString('utf8', next + 1, end))
+    at = end + 1
+  }
+  return snapshot(names, name => files.get(name))
+}
+
 function main() {
   const ref = process.argv[2] ?? 'origin/main'
   const base = git('merge-base', ref, 'HEAD').trim()
-  const names = git('ls-tree', '--name-only', `${base}:runner`).split('\n').filter(Boolean).concat(INSTALLER)
-  const before = snapshot(names, name => git('show', `${base}:runner/${name}`))
+  const before = snapshotAt(root, base)
   const now = snapshot([...runnerFiles(), INSTALLER], name => readFileSync(join(runner, name), 'utf8'))
   const changed = unbumped(before, now)
   const at = base.slice(0, 7)
