@@ -838,6 +838,46 @@ test('work that ends or asks after its issue was deleted is told nowhere: no not
   assert.equal(texts(s).length, sent)
 })
 
+test('work that ends because its private issue was deleted is told nowhere, and after Undo only with the fixed sentence', async t => {
+  const work = await atWork(t)
+  const { s, accountId, begins, claimed, computer, drain, notices } = work
+  const PAY = { title: 'Salary of HR', importedPrivate: true }
+  const change = async (id: string, op: 'put' | 'patch' | 'delete', data?: object) =>
+    assert.equal((await s.records.mutate(accountId, 'browser', [{ mutationId: `${op}-${id}-${s.platform.clock.now().getTime()}`, collection: 'issues', id, op, ...(data && { data }) }] as Parameters<typeof s.records.mutate>[2]))[0]?.status, 'applied')
+  const on = async (id: string) => {
+    await change(id, 'put', { ...PAY, project: 'p-1' })
+    return begins({ sessionId: `ses-${id}`, issueId: id })
+  }
+  await on('SEC-1')
+  const running = await claimed()
+  assert.equal((await computer.events(running, [{ seq: 1, type: 'started' }])).status, 200)
+  await on('SEC-2')
+  await computer.ask(await claimed(), 'Which HR salary?')
+  await on('SEC-3')
+  s.platform.clock.advance(1000)
+  for (const id of ['SEC-1', 'SEC-2', 'SEC-3']) await change(id, 'patch', { project: null })
+  s.platform.clock.advance(1000)
+  for (const id of ['SEC-1', 'SEC-2', 'SEC-3']) await change(id, 'delete')
+  await s.platform.outbox.drain()
+  assert.equal((await computer.events(running, [{ seq: 2, type: 'stopped' }])).status, 200)
+  await drain()
+  assert.deepEqual((await s.runs.latest(accountId)).filter(run => run.issueId?.startsWith('SEC-')).map(run => [run.state, run.issueGone]), [['stopped', true], ['stopped', true], ['stopped', true]])
+  assert.deepEqual([await notices(), texts(s)], [[], []])
+
+  await on('SEC-4')
+  s.platform.clock.advance(1000)
+  await change('SEC-4', 'patch', { project: null })
+  await change('SEC-4', 'delete')
+  await s.platform.outbox.drain()
+  await change('SEC-4', 'put', { ...PAY, project: null })
+  await drain()
+  assert.equal(texts(s).length, 1)
+  for (const text of texts(s)) {
+    assert.match(text, /Open Legan to see it\./)
+    isSilent(text)
+  }
+})
+
 test('a private due date is told without its title when notices stay in the app, and is counted after a long pause', async t => {
   const FIXED = 'One of your issues is due. Open Legan to see it.'
   const inApp = await atWork(t)

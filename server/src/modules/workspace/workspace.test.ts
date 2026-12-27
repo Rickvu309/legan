@@ -1243,3 +1243,27 @@ test('a change that was saved while its answer got lost is saved once when it is
   assert.deepEqual((await far.mutate(a, 'browser', sent)).map(one => one.status), ['duplicate'])
   assert.deepEqual(await ws.snapshot(a), before)
 })
+
+test('a deletion of issues is told once, inside its transaction, with whether each was private', async () => {
+  const told: { id: string; isPrivate: boolean }[][] = []
+  let fails = false
+  ws.onIssuesDeleted(async (tx, accountId, issues) => {
+    const { rowCount } = await tx.query('select 1 from workspace_records where account_id = $1 and collection = \'issues\' and id = any($2) and deleted', [accountId, issues.map(({ id }) => id)])
+    assert.equal(rowCount, issues.length)
+    told.push([...issues])
+    if (fails) throw new Error('not now')
+  })
+  const accountId = account()
+  await ws.mutate(accountId, 'browser', [put('issues', 'A', { title: 'Open' }), put('issues', 'B', { title: 'Shut', importedPrivate: true }), put('issues', 'C', { title: 'Shared', importedPrivate: true, project: 'p' }), put('documents', 'A', { title: 'Memo' })])
+  await ws.mutate(accountId, 'browser', [del('documents', 'A'), del('issues', 'missing')])
+  assert.deepEqual(told, [])
+  fails = true
+  await assert.rejects(ws.mutate(accountId, 'browser', [del('issues', 'A')]), /not now/)
+  assert.equal((await ws.get(accountId, 'issues', 'A'))?.deleted, false)
+  fails = false
+  told.length = 0
+  const batch = [del('issues', 'A'), del('issues', 'B'), del('issues', 'C')]
+  await ws.mutate(accountId, 'browser', batch)
+  await ws.mutate(accountId, 'browser', batch)
+  assert.deepEqual(told, [[{ id: 'A', isPrivate: false }, { id: 'B', isPrivate: true }, { id: 'C', isPrivate: false }]])
+})

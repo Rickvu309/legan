@@ -78,6 +78,7 @@ export type WorkspaceHandle = {
   changesSince(accountId: AccountId, after: number, options?: { limit?: number }): Promise<ChangesSince>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   policy(collection: string, rules: Policy): void
+  onIssuesDeleted(handler: (tx: Tx, accountId: AccountId, issues: readonly { id: string; isPrivate: boolean }[]) => Promise<void>): void
   issue(accountId: AccountId, id: string, options?: Options): Promise<Issue | null>
   addActivity(accountId: AccountId, origin: ServerOrigin, write: Write<{ entry: ActivityEntry; replaces?: boolean }>, options?: Options): Promise<MutationResult>
   linkActivity(accountId: AccountId, origin: ServerOrigin, write: Write<{ session: string; run: string }>, options?: Options): Promise<MutationResult>
@@ -117,6 +118,7 @@ export const workspace: Module<WorkspaceHandle> = {
       [INBOX_COLLECTION, { owner: 'workspace' }],
       ['projects', { owner: 'workspace', titleField: 'name', listMarks: { files: { outside: file => file['outside'] === true } } }],
     ])
+    const deletedHandlers: Parameters<WorkspaceHandle['onIssuesDeleted']>[0][] = []
     const subscriptions = createSubscriptions(platform.db, platform.log)
     const own = async (accountId: AccountId, origin: ServerOrigin, mutation: Mutation, options: Options = {}): Promise<MutationResult> => {
       const [result] = await inTx(platform.db, options.tx, tx => applyBatch(tx, platform.clock, rules, accountId, origin, [mutation], 'workspace'))
@@ -125,7 +127,9 @@ export const workspace: Module<WorkspaceHandle> = {
     }
     const handle: WorkspaceHandle = {
       mutate: (accountId, origin, mutations, options = {}) =>
-        inTx(platform.db, options.tx, tx => applyMutations(tx, platform.clock, rules, accountId, origin, mutations)),
+        inTx(platform.db, options.tx, tx => applyMutations(tx, platform.clock, rules, accountId, origin, mutations, async issues => {
+          for (const handler of deletedHandlers) await handler(tx, accountId, issues)
+        })),
       mutateInParts: (accountId, mutations) => applyInParts(platform.db, rules, accountId, mutations, part => handle.mutate(accountId, 'browser', part)),
       snapshot: accountId => readSnapshot(platform.db, accountId),
       get: (accountId, collection, id, options = {}) => readOne(options.tx ?? platform.db, accountId, collection, id),
@@ -139,6 +143,7 @@ export const workspace: Module<WorkspaceHandle> = {
         if (rules.has(collection)) throw new Error(`The workspace collection ${collection} already has a policy.`)
         rules.set(collection, { owner: policy.owner, ...(policy.titleField && { titleField: policy.titleField }), serverOwned: policy.serverOwned === true, serverCreated: policy.serverCreated === true, strictFields: [...(policy.strictFields ?? [])], serverOwnedFields: [...(policy.serverOwnedFields ?? []), ...(policy.stampedFields ?? [])], stampedFields: [...(policy.stampedFields ?? [])], ...(policy.undeletedFields && { undeletedFields: [...policy.undeletedFields] }), ...(policy.undeleted && { undeleted: policy.undeleted }), ...(policy.derived && { derived: policy.derived }), ...(policy.marks && { marks: policy.marks }), ...(policy.listMarks && { listMarks: policy.listMarks }), ...(policy.openWhile && { openWhile: policy.openWhile }), ...(policy.rewrite && { rewrite: policy.rewrite }), ...(policy.takes && { takes: policy.takes }) })
       },
+      onIssuesDeleted: handler => void deletedHandlers.push(handler),
       async issue(accountId, id, options = {}) {
         const record = await readOne(options.tx ?? platform.db, accountId, ISSUES_COLLECTION, id)
         return record?.data ? issueOf(id, record.data) : null

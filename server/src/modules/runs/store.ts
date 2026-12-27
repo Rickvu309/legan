@@ -342,6 +342,8 @@ export type AccountEnded = { account: string; accountId: AccountId; machine: Mac
 
 export const HUB_MOVED_TOPIC = 'runs.hub.moved'
 export type HubMoved = { accountId: AccountId; from: MachineId; to: MachineId }
+export const ISSUES_GONE_TOPIC = 'runs.issues.gone'
+export type IssuesGone = { owner: AccountId; issues: string[] }
 const HUB_MOVED_BATCH = 500
 const HUB_MOVED_RETRY_MS = 1000
 const hubMoveLater = (error: string) => Object.assign(new Error(error), { retryAfterMs: HUB_MOVED_RETRY_MS })
@@ -820,6 +822,7 @@ function apply(row: RunRow, event: IncomingEvent, files: Map<string, RunFile>, n
       return { ended: false, significant: true }
     }
     case 'done': {
+      if (row.reason === ISSUE_GONE.reason) Object.assign(row, { reason: null, error: null })
       Object.assign(row, { result_text: str(event['text'], 200_000) ?? '', result_files: listed(event['files']), unchecked: event['unchecked'] === true, cost_usd: num(event['costUsd']), duration_ms: num(event['durationMs']) })
       const result = row.work && workResult(row.work, event, id => files.has(id), now)
       if (result && !('tested' in result)) Object.assign(row, 'evidence' in result ? { evidence: result.evidence, said: row.work && saidBy(row.work, event) } : 'checked' in result ? { checked: result.checked } : 'compared' in result ? { compared: result.compared } : { pull_request: result.pullRequest })
@@ -896,6 +899,8 @@ const earlierOf = (row: RunRow): Before => ({ source: row.source, agent: row.age
 const latestOf = (tx: Queryable, accountId: AccountId, sessionId: string, lock = false) => one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1${lock ? ' for update' : ''}`, [accountId, sessionId])
 
 const stillAsks = async (q: Queryable, row: RunRow): Promise<boolean> => row.state === 'waiting_input' && (await latestOf(q, row.account_id, row.session_id))?.id === row.id
+
+const UNFINISHED = `(state in ('queued', 'running', 'waiting_input') or (state = 'lost' and lease_hash is not null and stop_requested_at is null))`
 
 export type Going = { asked: RunId; runs: RunId[] }
 
@@ -1047,6 +1052,7 @@ export type QueueInput = {
 const NOT_SHARED = { reason: 'issue_private', text: 'Share it with Legan first.' }
 const DELETED = { reason: 'issue_private', text: 'Its issue was deleted, so Legan can’t work on it.' }
 const ISSUE_GONE = { reason: 'issue_gone', error: 'Its issue was deleted before the work started.' }
+const ISSUE_GONE_SINCE = { ...ISSUE_GONE, error: 'Its issue was deleted, so this work ended.' }
 
 type About = Pick<QueueInput, 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'repeats' | 'factory' | 'chat'>
 
@@ -1104,6 +1110,8 @@ export type Store = {
   computerReplaced(tx: Tx, before: MachineRef, after: MachineRef): Promise<void>
   hubMoved(move: HubMoved): Promise<void>
   accountEnded(ended: AccountEnded): Promise<void>
+  issuesDeleted(tx: Tx, accountId: AccountId, deleted: readonly { id: string; isPrivate: boolean }[]): Promise<void>
+  issuesGone(gone: IssuesGone): Promise<void>
 }
 
 const READ_AS_TEXT: ReadonlySet<FileKind> = new Set(['docx', 'pptx', 'xlsx', 'pdf'])
@@ -1526,8 +1534,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function notice(tx: Tx, row: RunRow, key: string) {
     if (row.state !== 'running' && (row.state !== 'queued' || row.queued_cause)) await tellBot(tx, row)
-    if (row.turn || (row.work && row.work.action !== 'build') || row.reason === ISSUE_GONE.reason) return
-    const outcome = view(row).interrupted ? 'interrupted' : RUN_NOTICE[row.state]
+    if (row.turn || (row.work && row.work.action !== 'build')) return
+    const { interrupted } = view(row)
+    if (interrupted && row.reason === ISSUE_GONE.reason) return
+    const outcome = interrupted ? 'interrupted' : RUN_NOTICE[row.state]
     if (!outcome) return
     const at = endedAt(row) ?? (row.state === 'lost' ? row.lease_expires_at : null) ?? clock.now()
     const computer = row.state === 'lost' ? await computerName(tx, row) : null
@@ -2990,11 +3000,41 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function stoppedByIssue(tx: Tx, row: RunRow): Promise<boolean> {
     if (!(await issueGone(tx, row))) return false
+    await endBeforeStart(tx, row)
+    return true
+  }
+
+  async function endBeforeStart(tx: Tx, row: RunRow): Promise<void> {
     Object.assign(row, { ...ISSUE_GONE, state: 'stopped', ended_at: clock.now(), lease_hash: null, lease_expires_at: null, held_since: null, queued_reason: null, queued_cause: null })
     await dropFreshPrompt(tx, row)
     await settle(tx, row)
     await wake.notify(tx, row.account_id)
-    return true
+  }
+
+  async function issuesDeleted(tx: Tx, accountId: AccountId, deleted: readonly { id: string; isPrivate: boolean }[]): Promise<void> {
+    const issues = deleted.flatMap(({ id, isPrivate }) => (isPrivate ? [id] : []))
+    if (issues.length) await platform.outbox.add(tx, ISSUES_GONE_TOPIC, newId('gone', clock.now().getTime()), { order: 'none', owner: accountId, issues } satisfies IssuesGone & { order: 'none' })
+  }
+
+  async function issuesGone({ owner, issues }: IssuesGone): Promise<void> {
+    const { rows } = await db.query<{ id: string }>(
+      `select distinct session_id as id from runs_runs r where account_id = $1 and turn is null and ${UNFINISHED}
+         and exists (select 1 from runs_runs about where about.account_id = $1 and about.session_id = r.session_id and about.issue_id = any($2)) order by id`,
+      [owner, issues],
+    )
+    for (const { id } of rows) await db.tx(tx => endInSession(tx, owner, id))
+  }
+
+  async function endInSession(tx: Tx, accountId: AccountId, sessionId: string): Promise<void> {
+    await lockSession(tx, accountId, sessionId)
+    const { rows } = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and turn is null and ${UNFINISHED} order by n for update`, [accountId, sessionId])
+    const [first] = rows
+    if (!first || !(await issueGone(tx, first))) return
+    for (const row of rows) {
+      if (row.state === 'queued') await endBeforeStart(tx, row)
+      else if (row.state !== 'waiting_input') await stopRow(tx, Object.assign(row, ISSUE_GONE_SINCE))
+      else if (await stillAsks(tx, row)) await stopAsking(tx, Object.assign(row, ISSUE_GONE_SINCE))
+    }
   }
 
   async function computerChanged(tx: Tx, machine: MachineRef, change: MachineChange) {
@@ -3279,5 +3319,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     computerReplaced,
     hubMoved,
     accountEnded,
+    issuesDeleted,
+    issuesGone,
   }
 }
