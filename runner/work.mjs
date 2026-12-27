@@ -388,6 +388,16 @@ function stillRuns(left, place, { log }) {
   log(`${left} of the processes that this build started could not be ended.`)
 }
 
+async function refusalOf(work) {
+  try {
+    await work()
+    return null
+  } catch (error) {
+    if (!(error instanceof NotArranged)) throw error
+    return error.message
+  }
+}
+
 export async function commandRun(command, log, place, online, context, timeout = context.checkMs) {
   const { signal, contained, secrets = [], onKept, runCommand = runCheck } = context
   let start
@@ -545,9 +555,12 @@ export async function runChecks(commit, place, packages, context, { log: prefix,
   if (place.gone) return [...asked.map(check => notRun(check, place.gone)), ...held]
   if (place.used) await removeTree(place.setAside([place.code, place.temp, place.ownHome])).catch(() => {})
   place.used = true
-  if (packages) await place.givePackages(packages)
-  await place.putBack(commit, { ignored: !packages })
-  await place.showCommit(commit)
+  const unready = await refusalOf(async () => {
+    if (packages) await place.givePackages(packages)
+    await place.putBack(commit, { ignored: !packages })
+    await place.showCommit(commit)
+  })
+  if (unready) return [...asked.map(check => notRun(check, unready)), ...held]
   const checks = []
   let timeLeft = once ? checkMs : Infinity
   for (const [index, check] of asked.entries()) {
@@ -558,7 +571,11 @@ export async function runChecks(commit, place, packages, context, { log: prefix,
     }
     const timeout = Math.min(checkMs, timeLeft)
     if (timeout <= 0) throw new Error(TOO_LONG)
-    if (index) await place.putBack(commit, { ignored: false })
+    const refusal = index ? await refusalOf(() => place.putBack(commit, { ignored: false })) : null
+    if (refusal) {
+      checks.push(notRun(check, refusal))
+      continue
+    }
     const log = join(place.dir, `out/${prefix}-${first + index + 1}.log`)
     const { needs, unsaved, noSandbox, ...outcome } = await step(context, `${prefix}-${first + index + 1}`, labelOf(name), () => commandRun(command, log, place, online, context, timeout), okOf)
     signal.throwIfAborted()
@@ -688,8 +705,8 @@ async function addBefore(checks, base, place, packages, context) {
 
 function joined(ran, place, secrets) {
   const file = join(place.dir, 'out/without-the-change.log')
-  const texts = ran.map(({ command, status, exitCode, log }) => {
-    const text = log ? readFileSync(log, 'utf8') : '[Its log could not be saved on the computer]'
+  const texts = ran.map(({ command, status, exitCode, log, reason }) => {
+    const text = log ? readFileSync(log, 'utf8') : status === 'not_run' && reason ? reason : '[Its log could not be saved on the computer]'
     return `$ ${redact(command, secrets)}\n${text.length > MAX_LOG ? `[The start is left out]\n${lastPart(text, MAX_LOG)}` : text}\n[${status === 'passed' ? 'Passed' : status === 'failed' ? `Failed with code ${exitCode}` : 'Did not finish'}]\n`
   })
   writeFileSync(file, texts.join('\n'), { mode: 0o600 })
@@ -707,7 +724,7 @@ async function withoutChange(tests, { base, head }, place, packages, context) {
   const log = joined(ran, place, context.secrets)
   if (ran.some(({ status }) => status === 'failed')) return { result: 'fail', log }
   if (ran.every(({ status }) => status === 'passed')) return { result: 'pass', log }
-  return { result: 'not_run', log, note: 'A check did not finish.' }
+  return { result: 'not_run', log, note: ran.find(({ status }) => status === 'not_run')?.reason ?? 'A check did not finish.' }
 }
 
 async function factsOf(files, textsOf, checks, { base, head }, place, packages, context) {

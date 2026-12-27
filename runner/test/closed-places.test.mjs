@@ -478,6 +478,32 @@ test('commands on Linux don’t start when a system folder with a place for sign
   assert.deepEqual(all().filter(arg => !before.includes(arg)), [here.at('system/etc/codex')])
 })
 
+test('when commands on Linux don’t start because of a link in the home folder, the sentence names the link and what to do with it', UNIX, t => {
+  const here = computer(t)
+  for (let at = 0; at < 3000; at += 1) here.put(`system/etc/file-${at}`)
+  for (const [name, to, said] of [
+    ['.aws', 'aws', '~/.aws on this computer is a link to a folder that Legan can’t find, so Legan can’t keep it closed to commands. Create that folder if it doesn’t exist, or remove the link.'],
+    ['.npmrc', 'npmrc', '~/.npmrc on this computer leads through a link to a place that Legan can’t find, so Legan can’t keep it closed to commands. Remove that link, or point it to a place in your home folder.'],
+  ]) {
+    symlinkSync(here.at(`system/etc/${to}`), here.at(`people/me/${name}`))
+    assert.equal(arrangedState()?.problem, said)
+    assert.throws(() => contained('true', placed(here, [], false)), { message: said })
+    rmSync(here.at(`people/me/${name}`))
+    assert.equal(arrangedState(), null)
+  }
+})
+
+test('the look at the start leaves room for the folders of a job, so it refuses what a command of that job would refuse', UNIX, t => {
+  const here = computer(t)
+  for (let at = 0; at < 2400; at += 1) here.put(`system/etc/file-${at}`)
+  withEnv(t, { CODEX_HOME: here.at('system/etc/codex') })
+  const job = reads => () => contained('true', placed(here, reads, false))
+  assert.doesNotThrow(job([]))
+  const start = arrangedState()
+  assert.ok(start)
+  assert.throws(job(Array(300).fill(here.at('more'))), { message: start.problem })
+})
+
 const NOT_ROOT = { skip: UNIX.skip || (process.getuid?.() === 0 && 'root reads every folder') }
 const ring = at => { symlinkSync(at, at); return at }
 const BROKEN = {
