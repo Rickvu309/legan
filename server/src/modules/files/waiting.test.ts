@@ -85,6 +85,8 @@ function counted() {
   return { on, reads: (id: string) => opened.filter(one => one === id).length }
 }
 
+const accountOf = (key: string) => key.split('/')[0] ?? ''
+
 test('an upload is answered when the file is stored, also when it is sent again, and its text follows', async () => {
   const release = await busyReaders()
   const { on, reads } = counted()
@@ -120,6 +122,19 @@ test('a file that nobody asked for since its server stopped is read by the look 
     await look()
     assert.equal((await rowOf('never-tried.txt'))?.text_status, 'ok')
   }
+})
+
+test('a file waits for one file of another account, however many that account has waiting', async () => {
+  const release = await busyReaders()
+  const opened: string[] = []
+  const on = server({ open: key => (opened.push(accountOf(key)), platform.files.open(key)) })
+  const [many, one] = [newId('acct'), newId('acct')]
+  const own = await Promise.all(Array.from({ length: 8 }, (_, n) => waiting(on, many, `many-${n}.txt`)))
+  const small = await waiting(on, one, 'one.txt')
+  await release()
+  const texts = await Promise.all([...own, small].map(({ read }) => read))
+  assert.deepEqual(new Set(texts.map(text => text?.status)), new Set(['ok']))
+  assert.deepEqual([opened.length, opened.indexOf(one)], [9, 1])
 })
 
 test('a file that waits longer than a claim lasts is read once, whoever asks for it meanwhile', async () => {
@@ -275,6 +290,42 @@ test('a file whose turn comes after the minute of its round is left to the next 
   await jobs.get(WAITING_EVERY_MS)?.()
   assert.equal((await rowOf('next-round.txt'))?.text_status, 'ok')
   assert.deepEqual([opened, (await on.text(account, id))?.lines], [1, [{ text: 'next round' }]])
+})
+
+test('a round that tries files again reads the files of two accounts side by side', async () => {
+  const jobs = new Map<number, () => unknown>()
+  const [first, second] = [newId('acct'), newId('acct')]
+  const { promise: free, resolve: release } = Promise.withResolvers<void>()
+  releases.push(release)
+  const opened: string[] = []
+  let isAway = true
+  const on = server({
+    open(key) {
+      if (isAway) return new Readable({ read() { this.destroy(new Error('no answer')) } })
+      opened.push(accountOf(key))
+      const stored = platform.files.open(key)
+      if (accountOf(key) === second) return stored
+      return Readable.from((async function* () {
+        await free
+        yield* stored
+      })(), { objectMode: false })
+    },
+  }, (ms, job) => void jobs.set(ms, job))
+  const due = []
+  for (const account of [first, first, second]) {
+    due.push({ account, ...(await putRead(on, account, 'due.txt', 'due')) })
+    platform.clock.advance(1)
+  }
+  assert.deepEqual(due.map(({ status }) => status), ['waiting', 'waiting', 'waiting'])
+  isAway = false
+  platform.clock.advance(60_000)
+  const round = jobs.get(WAITING_EVERY_MS)?.()
+  await until(() => opened.length === 2, 'the second account waits for the first')
+  assert.deepEqual(new Set(opened), new Set([first, second]))
+  release()
+  await round
+  assert.deepEqual(await Promise.all(due.map(async ({ account, id }) => (await on.meta(account, id))?.text.status)), ['ok', 'ok', 'ok'])
+  assert.deepEqual([opened.length, opened[2]], [3, first])
 })
 
 test('a store that sends nothing gives its reader free, and the file can be read later', async () => {
