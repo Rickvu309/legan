@@ -6,7 +6,7 @@ import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
 import { skipFixtureMaintenance } from '../git-fixture.mjs'
 import { recordPass } from '../checked.mjs'
-import { checksOf, MAX_REFRESHES, run } from './land.mjs'
+import { checksOf, failuresOf, MAX_REFRESHES, run } from './land.mjs'
 import { overlap, specifiers, targets } from './land/overlap.mjs'
 import { runCheck } from './land/pull.mjs'
 
@@ -1283,4 +1283,10 @@ test('checks past the first hundred count, a commit status counts, a run started
   assert.doesNotMatch(beside.text, /remote proof/)
   const none = setup({ rules: [NO_PR, { read: 'view', status: 1, stderr: 'gh: Not Found (HTTP 404)\n' }] })
   for (const target of ['8', 'feat/none']) assert.equal((await none.land(['--status', '--pr', target])).lines.at(-1), `No pull request for ${target}. Open one: node ci/dev.mjs land`)
+})
+
+test('a failed job log download keeps the retry command and omits temporary URLs', async () => {
+  const gh = async () => ({ ok: false, stderr: 'Get "https://blob.example/log?sig=temporary": HTTP 403 from https://other.example/log?key=hidden' })
+  const [failure] = await failuresOf(gh, [{ name: 'checks', state: 'fail', url: 'https://github.com/o/r/actions/runs/2/job/7' }])
+  assert.deepEqual(failure.lines, ['Could not read the log (Get "[download URL]": HTTP 403 from [download URL]). Try: gh api repos/{owner}/{repo}/actions/jobs/7/logs'])
 })
