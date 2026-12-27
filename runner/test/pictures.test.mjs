@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import test from 'node:test'
 import { claudeIsOfficial } from '../accounts.mjs'
 import { OUTRANKS_A_KEY, managedSettings } from '../source.mjs'
@@ -83,6 +84,21 @@ test('work that got pictures because of the address does not start once company 
   assert.deepEqual([refused.type, refused.reason], ['failed', 'account_changed'])
   assert.match(refused.error, /holds pictures.*another address than Anthropic’s own/)
   assert.equal((await ended({})).type, 'done')
+})
+
+test('work that got pictures because of the address checks it when it starts, not before it has reached Legan', UNIX, async t => {
+  const ctx = await setup(t)
+  signedIn(ctx)
+  ctx.start({ managed: company(ctx) })
+  const task = ctx.backend.queueRun({ prompt: 'Write one line.', signIn: { method: 'oauth_token', fingerprint: null, mark: null, address: null, official: true } })
+  let refused = 0
+  ctx.backend.runs.get(task.id).onPost.push(() => !existsSync(join(ctx.dir, 'company')) && { status: 503, tries: ++refused })
+  await eventually(() => refused > 0, 'the first report')
+  await sleep(2000)
+  decide(ctx)
+  await ctx.backend.settled(task.id)
+  const { type, reason } = ctx.backend.events(task.id).at(-1)
+  assert.deepEqual([type, reason], ['failed', 'account_changed'])
 })
 
 async function pictured(t, { count = 2, ...options } = {}) {

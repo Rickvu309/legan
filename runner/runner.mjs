@@ -698,7 +698,7 @@ export function createRunner({
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
     let reach
     try {
-      const problem = await run.checked ?? (run.signIn?.official && !official() ? noLongerOfficial : null)
+      const problem = await run.checked
       if (lifetime.signal.aborted) return
       if (problem) return run.state === 'preparing' && dispatch(run, { type: 'fail', ...problem })
       reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, signal: run.work.signal })
@@ -719,6 +719,10 @@ export function createRunner({
     }
     await run.heard.promise
     if (run.state !== 'preparing' || lifetime.signal.aborted) return drop()
+    if (run.signIn?.official && !official()) {
+      void drop()
+      return dispatch(run, { type: 'fail', ...noLongerOfficial })
+    }
     try {
       source = await sourceOf(run)
     } catch (error) {
