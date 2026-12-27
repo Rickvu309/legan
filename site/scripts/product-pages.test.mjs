@@ -4,6 +4,7 @@ import { lineOf, ON_FOR_EVERYONE, PRODUCTS, SITE } from '../products.js'
 import { CHAPTERS } from './chapters.mjs'
 import { homePage, OVERVIEW } from './home.mjs'
 import { PAGES, pathOf, productFiles, productPage } from './product-pages.mjs'
+import { PUBLISHED } from './published.mjs'
 
 const published = { home: true, legal: true, products: true }
 const EVERY_SETTING = Object.fromEntries(Object.keys(ON_FOR_EVERYONE).map(name => [name, true]))
@@ -23,6 +24,13 @@ test('every product of the list has a page, at an address that stays when the pr
   assert.throws(() => pathOf('lab'), /lab has no page/)
   const files = productFiles({ script: '/frame.js' })
   assert.deepEqual(files.map(({ file, path, when }) => [file, path, when]), PRODUCTS.map(({ key }) => [`${pathOf(key).slice(1)}.html`, pathOf(key), 'products']))
+})
+
+test('the page that a sign-in names for a product is published', () => {
+  const named = PRODUCTS.filter(({ about }) => about)
+  assert.deepEqual(named.map(({ key }) => key), ['router', 'bot'])
+  for (const { key, about } of named) assert.equal(about, pathOf(key))
+  assert.equal(PUBLISHED.products, true)
 })
 
 test('each page has its own title, description and address, and one heading', () => {

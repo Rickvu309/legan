@@ -59,6 +59,7 @@ export const PRODUCTS = [
     "key": "router",
     "minor": true,
     "name": "Router",
+    "icon": "project",
     "line": "Use your own AI, signed in on each computer.",
     "chooseLine": "Connect computers and AI accounts to run tasks.",
     "fullLine": "Use your own AI, signed in on each computer or from one hub on your own network.",
@@ -69,6 +70,7 @@ export const PRODUCTS = [
       "router"
     ],
     "home": "/router",
+    "about": "/router",
     "drafts": [],
     "oldAddresses": [],
     "stage": "Beta",
@@ -87,6 +89,7 @@ export const PRODUCTS = [
     "key": "bot",
     "minor": true,
     "name": "Bot",
+    "icon": "project",
     "line": "Send Legan work by email or Telegram, and get the result back there.",
     "chooseLine": "Send work by email or Telegram and get the result back.",
     "fullChooseLine": "Ask questions or assign work by chat, email or Telegram.",
@@ -98,7 +101,10 @@ export const PRODUCTS = [
       "bot"
     ],
     "home": "/bot",
-    "drafts": [],
+    "about": "/bot",
+    "drafts": [
+      "bot"
+    ],
     "oldAddresses": [],
     "stage": "Beta",
     "nextAddress": null,

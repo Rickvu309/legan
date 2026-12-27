@@ -198,6 +198,20 @@ const cameFrom = (product: string, at: { search: string; origin: string }): Stor
 export const LogInToOffice = cameFrom('Office', { search: '?app=task', origin: 'https://legan.app' })
 export const LogInToOfficeDark = { ...LogInToOffice, ...dark, name: 'Email, on the way to Office, dark' }
 export const LogInToFactory = cameFrom('Factory', { search: '?here', origin: 'https://factory.legan.test' })
+const toExplained = (name: string, page: string): Story => ({
+  ...screen('email', { product: { name, about: page } }, `Email, on the way to ${name}`),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(c.getByText(`You’ll continue to ${name}.`)).toBeVisible()
+    const about = c.getByRole('link', { name: `About ${name}, opens in a new tab` })
+    await expect(about).toBeVisible()
+    await expect(about).toHaveAttribute('href', page)
+    await expect(about).toHaveAttribute('target', '_blank')
+  },
+})
+export const LogInToRouter = toExplained('Router', 'https://legan.app/router')
+export const LogInToRouterDark = { ...LogInToRouter, ...dark, name: 'Email, on the way to Router, dark' }
+export const LogInToBot = toExplained('Bot', 'https://legan.app/bot')
 const toNoProduct = (name: string, search: string): Story => ({
   name,
   beforeEach: LogInToOffice.beforeEach!,

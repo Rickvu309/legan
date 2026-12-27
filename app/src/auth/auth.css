@@ -46,9 +46,10 @@
 }
 .auth-switch, .auth-edit { display: flex; align-items: baseline; justify-content: center; gap: var(--space-2); font-size: var(--text-md); line-height: 20px; color: var(--muted); }
 .auth-switch { margin-top: var(--space-3); gap: 5px; }
+.auth-lead a { color: var(--accent-text); font-weight: 550; text-underline-offset: 3px; white-space: nowrap; }
 .auth-switch a, .auth-edit .btn.ghost { padding-block: var(--space-3); color: var(--accent-text); font-weight: 550; text-underline-offset: 3px; }
 @media (hover: hover) {
-  .auth-switch a:hover, .auth-edit .btn.ghost:enabled:hover { text-decoration: underline; }
+  .auth-lead a:hover, .auth-switch a:hover, .auth-edit .btn.ghost:enabled:hover { text-decoration: underline; }
 }
 .auth-edit { width: 100%; margin: -21px 0 var(--space-8); }
 .auth-edit .btn.ghost { display: block; background: none; border: 0; height: auto; font-size: inherit; line-height: inherit; padding-inline: 0; flex: none; margin-block: calc(-1 * var(--space-3)); }
