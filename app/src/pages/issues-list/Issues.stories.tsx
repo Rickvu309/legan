@@ -126,6 +126,18 @@ export const MyIssuesByArchivedTeam: Story = {
     await expect(canvasElement.querySelector('.issue-row[data-id]')).not.toBeNull()
   },
 }
+export const CommandMenuToSearch: Story = {
+  ...page('/issues'),
+  name: 'Command menu, no match goes to Search',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row')).not.toBeNull())
+    await userEvent.keyboard('{Control>}k{/Control}')
+    await userEvent.type(await screen.findByRole('combobox', { name: /Type a command/ }), 'zzqqxx')
+    await expect(await screen.findByRole('option', { name: /Go to Search/ })).toHaveAttribute('aria-selected', 'true')
+    await userEvent.keyboard('{Enter}')
+    await expect(await within(canvasElement).findByRole('combobox', { name: 'Search' })).toHaveValue('zzqqxx')
+  },
+}
 export const CommandMenuIssueKey: Story = {
   ...page('/issues'),
   name: 'Command menu opens a matching issue key directly',
@@ -143,18 +155,6 @@ export const CommandMenuIssueKey: Story = {
     await expect(result).toHaveAttribute('aria-selected', 'true')
     await userEvent.keyboard('{Enter}')
     await expect(await within(canvasElement).findByRole('textbox', { name: 'Title' })).toHaveValue(title)
-  },
-}
-export const CommandMenuToSearch: Story = {
-  ...page('/issues'),
-  name: 'Command menu, no match goes to Search',
-  play: async ({ canvasElement }) => {
-    await waitFor(() => expect(canvasElement.querySelector('.issue-row')).not.toBeNull())
-    await userEvent.keyboard('{Control>}k{/Control}')
-    await userEvent.type(await screen.findByRole('combobox', { name: /Type a command/ }), 'zzqqxx')
-    await expect(await screen.findByRole('option', { name: /Go to Search/ })).toHaveAttribute('aria-selected', 'true')
-    await userEvent.keyboard('{Enter}')
-    await expect(await within(canvasElement).findByRole('combobox', { name: 'Search' })).toHaveValue('zzqqxx')
   },
 }
 export const MarketingBoard: Story = { ...page('/team/mkt/issues?view=board'), name: 'Board' }
