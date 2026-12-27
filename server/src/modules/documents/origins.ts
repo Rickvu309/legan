@@ -35,7 +35,7 @@ export const keepsOrigins = (records: Pick<WorkspaceHandle, 'leganMayRead' | 'un
 }
 
 export async function behindThen(records: Pick<WorkspaceHandle, 'past'>, accountId: AccountId, id: string, rev: number | null, tx: Tx): Promise<string[]> {
-  const then = (await records.past(accountId, 'documents', id, ['issue', 'copiedFor'], { tx, upTo: rev })).at(-1) ?? null
+  const then = (await records.past(accountId, 'documents', id, ['issue', 'copiedFor'], { tx, upTo: rev, lastOnly: true })).at(-1) ?? null
   const { issue } = placeOf(then)
   return issue === null ? listOf(then) : [...listOf(then), issue]
 }
