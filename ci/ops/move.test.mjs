@@ -467,6 +467,61 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     assert.match(noted.text, new RegExp(`^note .*opens ${room}, .*Nobody is sent there$`, 'm'))
   })
 
+  test('an address that was ready and never open goes away with a note, one that is open goes back to ready first, and one that was open is lost only on purpose', async t => {
+    const { platform, repo, call, changes } = await setup(t)
+    const { host } = new URL(platform.room)
+    const two = { open: ['task', 'factory'] }
+    const old = repo.commit(listed(platform, two))
+    const ready = repo.commit(listed(platform, { ...two, ready: ['room'] }))
+    const back = async (from, to, part, ...flags) => {
+      platform.seed([to, from])
+      Object.assign(platform.state, { site: { commit: from, dirty: false }, move: 'split' })
+      return call(rollbackRun, '--to', to, ...(part ? [`--${part}`] : []), '--dry-run', ...ROLLBACK, ...flags)
+    }
+    platform.state.ready = ['room']
+    for (const part of [null, 'site', 'backend']) {
+      const { code, text } = await back(ready, old, part)
+      assert.equal(code, 0, text)
+      assert.match(text, new RegExp(`^note .*${host}.*Nobody was ever sent there$`, 'm'))
+      assert.doesNotMatch(text, /_ORIGIN/)
+    }
+    const opens = repo.commit(listed(platform))
+    platform.state.ready = []
+    const closing = await back(opens, ready, null)
+    assert.equal(closing.code, 0, closing.text)
+    assert.doesNotMatch(closing.text, /does not know|would disappear/)
+    for (const flags of [[], ['--lose-new-address']]) {
+      const refused = await back(opens, old, 'site', ...flags)
+      assert.equal(refused.code, 1, refused.text)
+      assert.match(refused.text, new RegExp(`^refuse .*${host} would disappear while Room is served there\\. Run node ci/ops\\.mjs rollback --to ${ready} first: there ${host} leads people to `, 'm'))
+    }
+    platform.state.ready = ['room']
+    const closed = repo.commit(listed(platform, { ...two, ready: ['room'] }))
+    for (const from of [ready, closed]) for (const part of ['site', 'backend']) {
+      const refused = await back(from, old, part)
+      assert.equal(refused.code, 1, refused.text)
+      assert.match(refused.text, new RegExp(`^refuse .*${host}.*it was open before\\. Pass --lose-new-address if you accept that$`, 'm'))
+      const taken = await back(from, old, part, '--lose-new-address')
+      assert.equal(taken.code, 0, taken.text)
+    }
+    assert.deepEqual(changes(), [])
+  })
+
+  test('a rollback of the site to a commit that opens an address which is only ready now asks whether the backend knows it', async t => {
+    const { platform, repo, call } = await setup(t)
+    const two = { open: ['task', 'factory'] }
+    const unknown = repo.commit(listed(platform, two))
+    const opens = repo.commit(listed(platform))
+    const ready = repo.commit(listed(platform, { ...two, ready: ['room'] }))
+    platform.seed([opens, unknown])
+    Object.assign(platform.state, { site: { commit: ready, dirty: false }, move: 'split', ready: ['room'] })
+    const back = () => call(rollbackRun, '--to', opens, '--site', '--dry-run', ...ROLLBACK)
+    assert.match((await back()).text, new RegExp(`^refuse .*opens ${new URL(platform.room).host}, which the backend at ${unknown.slice(0, 7)} does not know`, 'm'))
+    platform.seed([opens, ready])
+    const fine = await back()
+    assert.equal(fine.code, 0, fine.text)
+  })
+
   test('a backend that reads the list needs no address variable, so Railway puts its image back, and with three apps the way back from the split works', async t => {
     const { platform, repo, call, move, changes } = await setup(t)
     const good = repo.commit(listed(platform))

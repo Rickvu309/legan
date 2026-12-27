@@ -219,10 +219,10 @@ test('plan writes the outputs the workflow reads, and a refusal writes the summa
   assert.equal(JSON.parse(readFileSync(join(scratch, 'out/summary.json'), 'utf8')).code, 2)
 })
 
-test('a site drive can open the next and the old addresses of an open app, and none of a closed one', () => {
+test('a site drive can open the next and the old addresses of an open app, and the one address of an app that is not open yet', () => {
   const app = (key, open, more = {}) => ({ key, open, address: `https://${key}.legan.app`, oldAddresses: [], ...more })
   const sites = sitesOf({ site: 'https://legan.app', products: [app('one', true, { nextAddress: 'https://next.legan.app', oldAddresses: ['https://old.legan.app'] }), app('two', false, { nextAddress: 'https://later.legan.app' })] })
-  assert.deepEqual(sites, ['https://design.legan.app', 'https://legan.app', 'https://one.legan.app', 'https://next.legan.app', 'https://old.legan.app', 'https://lab.legan.app'])
+  assert.deepEqual(sites, ['https://design.legan.app', 'https://legan.app', 'https://one.legan.app', 'https://next.legan.app', 'https://old.legan.app', 'https://two.legan.app', 'https://lab.legan.app'])
 })
 
 test('a site drive opens only the public Legan sites, signed out, and installs no server', () => {
