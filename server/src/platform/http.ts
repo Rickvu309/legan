@@ -7,6 +7,7 @@ import { COMPRESSIBLE_CONTENT_TYPE_REGEX, compress } from 'hono/compress'
 import { ZodError } from 'zod'
 import { bodySize, takes } from './bodySize.ts'
 import type { Config, Secret } from './config.ts'
+import { DatabaseTimeout } from './db.ts'
 import { newId } from './ids.ts'
 import { startModules, type Env, type Module, type Platform } from './module.ts'
 import { runnerHostGuard } from './runnerHost.ts'
@@ -180,6 +181,10 @@ export function createApp(modules: readonly Module[], platform: Platform): Hono<
       return fail(c, 400, 'invalid_request', problems.join('; '))
     }
     if (error instanceof SyntaxError) return fail(c, 400, 'invalid_json', 'The request body is not valid JSON.')
+    if (error instanceof DatabaseTimeout) {
+      c.get('log').warn('http.database_busy', { method: c.req.method, path: c.req.path, kind: error.kind, work: error.work })
+      return fail(c, 503, 'database_busy', 'Legan is taking too long to answer. Try again in a minute.')
+    }
     c.get('log').error('http.error', { method: c.req.method, path: c.req.path, error })
     return fail(c, 500, 'internal', 'Something went wrong on our side. Try again.')
   })

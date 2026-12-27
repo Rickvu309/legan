@@ -119,7 +119,7 @@ test('what a test started ends when the test is cut short, also a program that l
   const [gate, programs] = ['gate', 'programs'].map(name => join(dir, name))
   for (const folder of [gate, programs]) mkdirSync(folder)
   const deaf = "for (const name of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(name, () => {}); setInterval(() => {}, 1000)"
-  const more = `const { pid } = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(deaf)}], { detached: true, stdio: 'ignore' }); console.log(pid); ${deaf}`
+  const more = `const { pid } = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(deaf)}], { detached: true, stdio: 'ignore' }); console.log(String(pid)); ${deaf}`
   const cut = spawn(process.execPath, ['--input-type=module', '-e', `import ${JSON.stringify(pathToFileURL(ONE).href)}
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
@@ -128,7 +128,7 @@ const held = fakeClaude(${JSON.stringify(programs)}).replace(/\\.cmd$/, '.js')
 for (const [args, env] of [[['-e', ${JSON.stringify(more)}]], [[held, '--version'], { LEGAN_FAKE_PROBE_GATE: ${JSON.stringify(gate)} }]]) {
   const child = spawn(process.execPath, args, { detached: true, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, ...env } })
   child.stdout.pipe(process.stdout, { end: false })
-  console.log(child.pid)
+  console.log(String(child.pid))
 }`], { stdio: ['ignore', 'pipe', 'inherit'] })
   let said = ''
   cut.stdout.on('data', data => { said += data })

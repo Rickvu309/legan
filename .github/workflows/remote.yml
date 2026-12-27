@@ -83,7 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        copy: ${{ fromJSON(inputs.copies || '[1]') }}
+        copy: ${{ fromJSON(inputs.sha && inputs.sha != github.sha && '[1]' || inputs.copies || '[1]') }}
     timeout-minutes: 45
     env:
       LEGAN_REAL_PROCESS_TESTS: '1'
@@ -98,7 +98,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ contains(fromJSON('["storybook","stories","a11y","parity"]'), inputs.task) && 1 || 0 }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:

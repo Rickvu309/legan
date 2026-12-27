@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { createDb } from '../../platform/index.ts'
 import { answered, chat } from './testing/chat.ts'
 
 async function removing(t: Parameters<typeof chat>[0]) {
@@ -106,4 +107,32 @@ test('an answer that ends while its message is being deleted goes too', async t 
   })
   await going
   assert.deepEqual(await c.texts(), [])
+})
+
+test('deleting a day or the conversation may take longer than an ordinary query, and deleting one message may not', async t => {
+  const c = await chat(t)
+  const { db } = c.platform
+  const entry = await c.write('What is waiting?')
+  const day = `/api/bot/days/${c.platform.clock.now().toISOString().slice(0, 10)}?zone=UTC`
+  const ordinary = createDb(c.platform.config.databaseUrl, c.platform.log, { queryMs: 200 })
+  t.after(() => ordinary.close())
+  await db.query("create function slow_delete() returns trigger language plpgsql as 'begin perform pg_sleep(0.4); return null; end'")
+  await db.query('create trigger slow_delete before delete on bot_entries for each statement execute function slow_delete()')
+  const asked: unknown[] = []
+  t.mock.method(db, 'tx', (async (fn, limits) => {
+    asked.push(limits?.queryMs)
+    return ordinary.tx(fn, limits)
+  }) as typeof db.tx)
+  const remove = async (path: string) => (await c.app.request(path, { method: 'DELETE', headers: c.headers })).status
+  assert.equal(await remove(`/api/bot/entries/${entry}`), 503)
+  assert.equal((await c.history()).some(({ id }) => id === entry), true)
+  asked.length = 0
+  const shown = await c.app.request(day, { headers: c.headers })
+  assert.equal(((await shown.json()) as { messages: number }).messages, 1)
+  assert.deepEqual(asked, [120_000])
+  assert.equal(await remove(day), 200)
+  assert.equal((await c.history()).some(({ id }) => id === entry), false)
+  await c.write('And the memo?')
+  assert.equal(await remove('/api/bot/entries'), 204)
+  assert.deepEqual(await c.history(), [])
 })

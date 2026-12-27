@@ -38,7 +38,7 @@ export class Stop extends Error {
 class LimitStop extends Stop {}
 
 const exec = (io, cwd, cmd, args) => {
-  const r = spawnSync(cmd, args, { cwd, env: io.env, encoding: 'utf8', maxBuffer: 2 ** 28 })
+  const r = (io.spawnSync ?? spawnSync)(cmd, args, { cwd, env: io.env, encoding: 'utf8', maxBuffer: 2 ** 28 })
   if (r.error?.code === 'ENOENT') throw new Stop(2, `${cmd} is not installed or not on PATH.`)
   return { ok: r.status === 0, stdout: r.stdout ?? '', stderr: r.stderr ?? '' }
 }
@@ -272,7 +272,7 @@ async function queued(io, gh, pull, head, { waits }) {
     since = entry?.enqueuedAt ?? new Date().toISOString()
     io.out(`queue   handed ${head.slice(0, 7)} to the merge queue of ${base} at position ${entry?.position ?? '?'}: GitHub tests it on top of ${base} and the PRs ahead of it, and merges it when that is green`)
   } else if (state.entry) io.out(`queue   #${number} is already in the merge queue of ${base}`)
-  const wait = pacer({ ...QUEUE, knob: io.env.LEGAN_LAND_POLL_MS, since: Date.parse(since) || Date.now() })
+  const wait = pacer({ ...QUEUE, knob: io.env.LEGAN_LAND_POLL_MS, since: Date.parse(since) || Date.now(), ...io.pace })
   let last = ''
   let missing = 0
   let merging = 0
@@ -571,7 +571,7 @@ function report(io, values, pull, checks, verdict, failures, shaky = []) {
 async function status(values, io) {
   const { git, gh, hub } = tools(io)
   const target = values.pr ?? branchOf(git)
-  const wait = pacer({ knob: io.env.LEGAN_LAND_POLL_MS })
+  const wait = pacer({ knob: io.env.LEGAN_LAND_POLL_MS, ...io.pace })
   let last = ''
   for (;;) {
     const pull = await hub.find(target)

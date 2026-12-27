@@ -4,7 +4,7 @@ import { basename, join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { AGENTS, questionOf } from './agents.mjs'
 import { firstPart, lastPart } from './cut.mjs'
-import { newTests, rulesOf, touchedBy } from './facts.mjs'
+import { newTests, rulesOf, touchedIn } from './facts.mjs'
 import { trialMerges } from './fits.mjs'
 import { capture, runCheck } from './checks.mjs'
 import { branchOf, builtHere, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
@@ -691,8 +691,7 @@ async function withoutChange(tests, { base, head }, place, packages, context) {
 async function factsOf(files, checks, { base, head }, place, packages, context) {
   const { repo } = context
   const rules = rulesOf([...repo.checks.map(({ command }) => command), ...(repo.install ? [repo.install] : [])], repo.tests)
-  const textAt = commit => path => place.mine(['cat-file', 'blob', `${commit}:${path}`]).catch(() => '')
-  const touched = await touchedBy(files, rules, { before: textAt(base), after: textAt(head) })
+  const touched = await touchedIn(files, rules, { base, head }, place, { signal: context.signal, timeout: FETCH_MS })
   if (!checks.length || checks.every(({ status }) => status === 'not_run')) return { touched }
   if (checks.some(didNotPass)) await addBefore(checks, base, place, packages, context)
   if (!checks.every(({ status }) => status === 'passed')) return { touched }

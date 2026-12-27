@@ -19,6 +19,14 @@ export function decide(run, jobs) {
   return { rerun: true, line: `ci run ${run.id} failed only on ${own.join(' and ')}. Rerunning its failed jobs to check the edited title and body.` }
 }
 
+export function settled(run, jobs) {
+  const own = jobs.filter(job => DESCRIPTION_JOBS.includes(job.name))
+  const other = jobs.filter(job => job.name !== 'ci' && !DESCRIPTION_JOBS.includes(job.name) && RED.includes(job.conclusion)).map(job => job.name)
+  if (other.length) return { rerun: false, line: `ci run ${run.id} is still running and has already failed on ${other.join(', ')}. Fix that and push: the new run checks the title and body again.` }
+  if (own.length === DESCRIPTION_JOBS.length && own.every(job => job.conclusion === 'success')) return { rerun: false, line: `ci run ${run.id} is still running, and its ${DESCRIPTION_JOBS.join(' and ')} jobs already passed, so no end of it is rerun.` }
+  return null
+}
+
 const api = (...args) => {
   const r = spawnSync('gh', ['api', ...args], { encoding: 'utf8', maxBuffer: 2 ** 26 })
   if (r.status !== 0) throw new Error(`gh api ${args.join(' ')} failed: ${r.stderr.trim()}`)
@@ -31,6 +39,11 @@ const jobsOf = run => api(`repos/{owner}/{repo}/actions/runs/${run.id}/jobs?filt
 export async function recheck(sha, { read = newestRun, jobs = jobsOf, rerun = run => api('-X', 'POST', `repos/{owner}/{repo}/actions/runs/${run.id}/rerun-failed-jobs`), wait = () => sleep(WAIT_MS), rounds = WAIT_ROUNDS, out = console.log } = {}) {
   let run = read(sha)
   for (let round = 0; run && run.status !== 'completed' && round < rounds; round += 1) {
+    const early = settled(run, jobs(run))
+    if (early) {
+      out(early.line)
+      return early
+    }
     out(`ci run ${run.id} is still running; checking again in ${WAIT_MS / 1000}s.`)
     await wait()
     run = read(sha)

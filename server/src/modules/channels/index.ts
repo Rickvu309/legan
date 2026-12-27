@@ -1,6 +1,6 @@
 import type { Readable } from 'node:stream'
 import { z } from 'zod'
-import { HttpError, whole, type AccountId, type InboundId, type Module, type Platform } from '../../platform/index.ts'
+import { DatabaseTimeout, HttpError, whole, type AccountId, type InboundId, type Module, type Platform } from '../../platform/index.ts'
 import { bot } from '../bot/index.ts'
 import { documents, READ_BACK_FILES } from '../documents/index.ts'
 import { files } from '../files/index.ts'
@@ -106,6 +106,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
       try {
         await processClaim(claim)
       } catch (error) {
+        if (error instanceof DatabaseTimeout) await queue.giveBack(claim, error.retryAfterMs).catch(() => false)
         platform.log.warn('channels.process_failed', { inboundId: claim.id, attempt: claim.attempt, accountId: claim.accountId, error: error instanceof Error ? error.message : String(error) })
       }
       return true

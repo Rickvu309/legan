@@ -9,16 +9,34 @@ export type Queryable = { query<R extends Row = Row>(sql: string, params?: reado
 
 export type Tx = Queryable & { afterCommit(fn: () => void): void }
 
+export type Limits = { work?: string; queryMs?: number; lockMs?: number; endsAt?: number }
+
+const AGAIN_MS = 30_000
+
+export class DatabaseTimeout extends Error {
+  readonly kind: 'query' | 'lock' | 'connection'
+  readonly work: string
+  readonly retryAfterMs = AGAIN_MS
+  constructor(kind: DatabaseTimeout['kind'], work: string, limitMs: number) {
+    super(`The database took too long (${kind}, limit ${limitMs} ms, ${work}).`)
+    this.name = 'DatabaseTimeout'
+    this.kind = kind
+    this.work = work
+  }
+}
+
 export type Db = Queryable & {
-  tx<T>(fn: (tx: Tx) => Promise<T>): Promise<T>
+  tx<T>(fn: (tx: Tx) => Promise<T>, limits?: Limits): Promise<T>
   listen(channel: string, onNotify: (payload: string | null) => void): Promise<() => Promise<void>>
   ping(): Promise<boolean>
   close(): Promise<void>
 }
 
-async function run<R extends Row>(client: pg.Pool | pg.PoolClient, sql: string, params?: readonly unknown[]): Promise<QueryResult<R>> {
-  const result = await client.query<R>(sql, params ? [...params] : undefined)
-  return { rows: result.rows, rowCount: result.rowCount ?? 0 }
+type Asked = pg.QueryConfig & { query_timeout?: number }
+
+async function run<R extends Row>(asking: Promise<pg.QueryResult<R>>): Promise<QueryResult<R>> {
+  const { rows, rowCount } = await asking
+  return { rows, rowCount: rowCount ?? 0 }
 }
 
 const DEFAULT_POOL_MAX = 20
@@ -27,6 +45,17 @@ const MAX_POOL_MAX = 200
 const LISTEN_CHECK_MS = 5000
 const LISTEN_ANSWER_MS = 3000
 const CONNECT_MS = 3000
+const QUERY_MS = 30_000
+const LOCK_MS = 10_000
+const SILENT_MS = 5000
+const ORDINARY = 'ordinary work'
+
+const NO_ANSWER = 'Query read timeout'
+const NO_CONNECTION = new Set(['timeout exceeded when trying to connect', 'Connection terminated due to connection timeout'])
+const STOPPED = '57014'
+const LOCK_NOT_GIVEN = '55P03'
+
+const isSilent = (error: unknown): boolean => error instanceof Error && error.message === NO_ANSWER
 
 function resolvePoolMax(explicit: number | undefined): number {
   const raw = explicit ?? (process.env['LEGAN_PG_POOL_MAX']?.trim() ? Number(process.env['LEGAN_PG_POOL_MAX']) : DEFAULT_POOL_MAX)
@@ -34,9 +63,17 @@ function resolvePoolMax(explicit: number | undefined): number {
   return Math.min(MAX_POOL_MAX, Math.max(MIN_POOL_MAX, Math.trunc(raw)))
 }
 
-export function createDb(url: Secret<string>, log: Log, options: { max?: number; connectMs?: number; listenCheckMs?: number; listenAnswerMs?: number; slowMs?: number } = {}): Db {
+export function createDb(url: Secret<string>, log: Log, options: { max?: number; connectMs?: number; listenCheckMs?: number; listenAnswerMs?: number; slowMs?: number; silentMs?: number } & Pick<Limits, 'work' | 'queryMs' | 'lockMs'> = {}): Db {
   const connectionTimeoutMillis = options.connectMs ?? CONNECT_MS
-  const pool = new pg.Pool({ connectionString: url.reveal(), max: resolvePoolMax(options.max), connectionTimeoutMillis })
+  const { work: usual = ORDINARY, queryMs = QUERY_MS, lockMs = LOCK_MS, silentMs = SILENT_MS } = options
+  const pool = new pg.Pool({ connectionString: url.reveal(), max: resolvePoolMax(options.max), connectionTimeoutMillis, statement_timeout: queryMs, lock_timeout: lockMs, query_timeout: queryMs + silentMs })
+  const told = (error: unknown, { work = usual, queryMs: query = queryMs, lockMs: lock = lockMs }: Limits = {}): unknown => {
+    if (!(error instanceof Error)) return error
+    const code = 'code' in error ? error.code : null
+    if (code === LOCK_NOT_GIVEN) return new DatabaseTimeout('lock', work, lock)
+    if (code === STOPPED || isSilent(error)) return new DatabaseTimeout('query', work, query)
+    return NO_CONNECTION.has(error.message) ? new DatabaseTimeout('connection', work, connectionTimeoutMillis) : error
+  }
   pool.on('error', error => log.warn('db.idle_client_error', { error: error.message }))
   const slow = createSlowQueries(log, options.slowMs)
   const timed = async <T>(sql: string, ask: () => Promise<T>): Promise<T> => {
@@ -155,27 +192,41 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
   }
 
   return {
-    query: (sql, params) => timed(sql, () => run(pool, sql, params)),
+    query: (sql, params) => timed(sql, () => run(pool.query(sql, params && [...params]))).catch((error: unknown) => Promise.reject(told(error))),
     listen,
-    async tx(fn) {
-      const client = await pool.connect()
+    async tx(fn, limits = {}) {
+      const { endsAt = Infinity } = limits
+      const leftMs = () => Math.max(1, Math.ceil(Math.min(limits.queryMs ?? queryMs, endsAt - performance.now())))
+      const client = await pool.connect().catch((error: unknown) => Promise.reject(told(error, limits)))
       const hooks: Array<() => void> = []
       let unusable: Error | undefined
       let failed: unknown
+      const ask = async <R extends Row>(sql: string, params?: readonly unknown[]): Promise<QueryResult<R>> => {
+        const ms = leftMs()
+        try {
+          if (endsAt < Infinity) await client.query({ text: `set local statement_timeout = ${ms}`, query_timeout: ms + silentMs } as Asked)
+          return await timed(sql, () => run(client.query<R>({ text: sql, values: params && [...params], query_timeout: ms + silentMs } as Asked)))
+        } catch (error) {
+          if (isSilent(error)) unusable = error as Error
+          throw told(error, { ...limits, queryMs: ms })
+        }
+      }
       const query: Queryable['query'] = async (sql, params) => {
         try {
-          return await timed(sql, () => run(client, sql, params))
+          return await ask(sql, params)
         } catch (error) {
           failed ??= error
           throw error
         }
       }
+      const own = [...(limits.queryMs === undefined ? [] : [`statement_timeout = ${limits.queryMs}`]), ...(limits.lockMs === undefined ? [] : [`lock_timeout = ${limits.lockMs}`])]
       try {
-        await client.query('begin')
+        await client.query(['begin', ...own.map(limit => `set local ${limit}`)].join('; '))
         const result = await fn({ query, afterCommit: hook => void hooks.push(hook) })
         const gone = lostClients.get(client)
         if (gone) throw gone
-        const { command } = await timed('commit', () => client.query('commit'))
+        const { command } = await timed('commit', () => client.query({ text: 'commit', query_timeout: leftMs() + silentMs } as Asked))
+        if (failed instanceof DatabaseTimeout && command !== 'COMMIT') throw failed
         if (command !== 'COMMIT') throw new Error(`Nothing was saved, because a query in the transaction failed: ${failed instanceof Error ? failed.message : String(failed)}`, { cause: failed })
         for (const hook of hooks) {
           try {
@@ -186,12 +237,15 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
         }
         return result
       } catch (error) {
-        try {
-          await client.query('rollback')
-        } catch (rollbackError) {
-          unusable = rollbackError instanceof Error ? rollbackError : new Error(String(rollbackError))
+        if (isSilent(error)) unusable = error as Error
+        if (!unusable) {
+          try {
+            await client.query({ text: 'rollback', query_timeout: silentMs } as Asked)
+          } catch (rollbackError) {
+            unusable = rollbackError instanceof Error ? rollbackError : new Error(String(rollbackError))
+          }
         }
-        throw error
+        throw told(error, limits)
       } finally {
         unusable = lostClients.get(client) ?? unusable
         if (unusable) log.warn('db.client_lost', { error: unusable.message })

@@ -95,7 +95,7 @@ function tools(io) {
     child.on('close', status => done({ ok: status === 0, stderr }))
   })
   const call = args => {
-    const r = spawnSync('gh', args, { cwd: root, env: io.env, encoding: 'utf8', maxBuffer: 2 ** 28 })
+    const r = (io.spawnSync ?? spawnSync)('gh', args, { cwd: root, env: io.env, encoding: 'utf8', maxBuffer: 2 ** 28 })
     if (r.error?.code === 'ENOENT') throw new Stop(2, 'gh is not installed or not on PATH.')
     const out = { ok: r.status === 0, stdout: r.stdout ?? '', stderr: r.stderr ?? '' }
     if (!out.ok && /gh auth login|not logged in/i.test(out.stderr)) throw new Stop(2, 'gh is not signed in. Run gh auth login.')
