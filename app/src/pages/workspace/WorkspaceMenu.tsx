@@ -50,6 +50,7 @@ function SwitchDialog({ close }: { close: () => void }) {
   return (
     <WsDialog title="Switch workspace" onClose={close} width={500} top={240}>
       <div className="ws-sw" onKeyDown={e => {
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return
         if (e.key === 'Enter' && canOpen) {
           e.preventDefault()
           open(selected)
