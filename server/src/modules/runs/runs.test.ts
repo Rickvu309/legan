@@ -2441,6 +2441,21 @@ async function giveUp(s: Setup) {
   for (let i = 0; i < 5; i++) await s.runs.sweep()
 }
 
+test('checking for results still being saved skips finished runs with nothing to save', async t => {
+  const s = await setup()
+  const db = s.platform.db
+  await db.query(`insert into runs_runs (id, account_id, session_id, agent, message, prompt, inputs, folder, state, created_at, ended_at, saving_since)
+    select 'run_' || i, 'acct_a', 'ses_' || i, 'claude', 'Check', '', '[]', 'f', 'done', $1, $1, case when i = 1 then $1::timestamptz end from generate_series(1, 5000) i`, [s.platform.clock.now()])
+  await db.query('analyze runs_runs')
+  const calls = t.mock.method(db, 'query')
+  assert.equal((await s.runs.sweep()).saving, 0)
+  const call = calls.mock.calls.find(({ arguments: [sql] }) => sql.includes('where saving_since'))
+  assert.ok(call)
+  const [sql, params] = call.arguments
+  const plan = await db.query<{ 'QUERY PLAN': string }>(`explain ${sql}`, params)
+  assert.match(plan.rows.map(row => row['QUERY PLAN']).join('\n'), /Index Scan using runs_runs_saving/)
+})
+
 test('a finished run whose result files the server gave up saving says the result was not kept, on the run, its record and its session', async () => {
   const s = await setup()
   s.runs.keepResults()
