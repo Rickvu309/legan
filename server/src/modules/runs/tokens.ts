@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { HttpError, type AccountId, type Queryable } from '../../platform/index.ts'
+import { HttpError, type AccountId, type Db } from '../../platform/index.ts'
 import type { JobTokens, TokenCounts, TokenWeek } from '../../../../shared/index.ts'
 import { AGENT_ACTIONS } from './work.ts'
 
@@ -107,7 +107,7 @@ const weekQuery = z.object({ from: z.iso.date().refine(day => day >= '2000', 'To
 
 const isUnknownZone = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === '22023'
 
-export async function tokenWeek(db: Queryable, accountId: AccountId, query: Record<string, string | undefined>): Promise<TokenWeek> {
+export async function tokenWeek(db: Db, accountId: AccountId, query: Record<string, string | undefined>): Promise<TokenWeek> {
   const { from, days, zone } = weekQuery.parse(query)
   const ran = `account_id = $1 and claimed_by is not null and (agent_session_id is not null or tokens is not null) and (work is null or work->>'action' = any($5))`
   const began = 'select min(ended_at) from runs_runs where account_id = $1 and ended_at is not null and tokens is not null'

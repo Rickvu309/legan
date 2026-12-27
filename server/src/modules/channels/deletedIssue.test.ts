@@ -129,6 +129,35 @@ for (const channel of CHANNELS) {
     assert.deepEqual(c.sent(), [[channel, DELETED, []]])
   })
 
+  test(`${channel}: work that is stopped because its private issue was deleted is told in the one sentence only`, async t => {
+    const c = await working(t, channel)
+    await c.hide()
+    await c.remove()
+    await settleAll(c.s)
+    assert.equal((await c.s.runs.get(c.accountId, c.run.id))?.state, 'stopping')
+    assert.deepEqual(c.sent(), [])
+    assert.equal((await c.computer.events(c.run, [{ seq: 1, type: 'stopped' }])).status, 200)
+    await settleAll(c.s)
+    await c.again()
+    assert.equal((await c.s.runs.get(c.accountId, c.run.id))?.reason, 'issue_gone')
+    assert.deepEqual(c.sent(), [[channel, DELETED, []]])
+  })
+
+  test(`${channel}: a question that is closed because its private issue was deleted sends nothing more`, async t => {
+    const c = await working(t, channel)
+    await c.hide()
+    await c.computer.ask(c.run, 'Is the rent nine?')
+    await settleAll(c.s)
+    const before = c.sent()
+    assert.equal(before.length, 1)
+    assert.doesNotMatch(JSON.stringify(before), /rent/)
+    await c.remove()
+    await settleAll(c.s)
+    await c.again()
+    assert.equal((await c.s.runs.get(c.accountId, c.run.id))?.state, 'stopped')
+    assert.deepEqual(c.sent(), before)
+  })
+
   test(`${channel}: an issue that is private keeps its own sentence`, async t => {
     const c = await working(t, channel)
     await c.hide()

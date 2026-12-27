@@ -213,9 +213,9 @@ test('a file whose turn comes after the minute of its round is left to the next 
   isAway = false
   platform.clock.advance(60_000)
   const release = await busyReaders()
-  const { now } = Date
+  const now = performance.now.bind(performance)
   let later = 0
-  t.mock.method(Date, 'now', () => now() + later)
+  t.mock.method(performance, 'now', () => now() + later)
   const round = jobs.get(WAITING_EVERY_MS)?.()
   await new Promise(resolve => setTimeout(resolve, 300))
   later = WAITING_EVERY_MS + 1

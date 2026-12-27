@@ -11,7 +11,7 @@ const NEW = fixture('1-new-request.eml')
 const REPLY = fixture('2-reply.eml')
 const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
 const NO_COMPUTER = 'No computer is connected to Legan yet, so it starts by itself once you connect one in Router.'
-const OFFLINE = '“CI laptop” is offline. Wake it up, or run the command from Router on it again, and the work begins.'
+const OFFLINE = '“CI laptop” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.'
 const OFFLINE_AFTER = 60_000
 const DELETED = 'You deleted the issue Legan was working on, so nothing from it is sent.'
 const SAVED = 'Your message is saved, and Legan has not started on it. Its issue is private. Share the issue with Legan first, then write again to go on.'
@@ -306,7 +306,7 @@ test('the result, the files and the question of work whose private issue was del
   assert.deepEqual(texts(s), [DELETED, DELETED])
   s.telegramCalls.length = 0
   await deliver(s, privateMessage(an, { text: 'Everyone' }))
-  assert.equal((await s.runs.get(accountId, second.id))?.state, 'waiting_input')
+  assert.equal((await s.runs.get(accountId, second.id))?.state, 'stopped')
   assert.doesNotMatch(JSON.stringify(texts(s)), /alary|ISS-[12]|audit/)
   assert.doesNotMatch(await (await s.app.request('/api/bot/history', { headers })).text(), /alary/)
 })

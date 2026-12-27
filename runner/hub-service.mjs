@@ -58,6 +58,13 @@ export async function recordOf(pid) {
   }
 }
 
+export function isSame(one, other) {
+  if (!one || one.pid !== other?.pid) return false
+  if (one.start && other.start) return one.start === other.start
+  if (Number.isFinite(one.started) && Number.isFinite(other.started)) return Math.abs(one.started - other.started) <= CLOCK_SLIP
+  return true
+}
+
 export async function foundAgain({ pid, started, start, ...rest } = {}) {
   if (!Number.isInteger(pid) || pid <= 1 || !alive(pid)) return null
   if (!start && !Number.isFinite(started)) return null

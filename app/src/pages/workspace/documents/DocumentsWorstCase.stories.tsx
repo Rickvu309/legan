@@ -73,14 +73,15 @@ export const SampleOnPhoneAt320: Story = {
   },
 }
 
-const deletedAt = Date.now() - 5 * DAY
+const deletedAt = () => Date.now() - 5 * DAY
 const dayOf = (at: number) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(at)
 
 const addDeleted = () => {
+  const at = deletedAt()
   const { me, workspace } = getState().session
   const gone = (id: string, title: string, parent: string): DeletedDocument => ({
-    id, user: me, workspace, personal: true, time: deletedAt, children: [], projects: [], pin: -1, library: [],
-    doc: { id, title, owner: me, visibility: 'Only you', draft: true, body: [], parent, updated: dayOf(deletedAt - 40 * DAY) },
+    id, user: me, workspace, personal: true, time: at, children: [], projects: [], pin: -1, library: [],
+    doc: { id, title, owner: me, visibility: 'Only you', draft: true, body: [], parent, updated: dayOf(at - 40 * DAY) },
   })
   add('parent-short', { title: 'Q1' })
   add('parent-long', { title: LONG_PROJECT })
@@ -92,7 +93,7 @@ export const Deleted: Story = {
   name: 'Recently deleted, the day beside a document is the day it was deleted',
   play: async ({ canvasElement }) => {
     const list = await within(canvasElement).findByRole('list', { name: 'Recently deleted documents' })
-    for (const date of list.querySelectorAll('.ws-deleted-date')) await expect(date).toHaveTextContent(dayOf(deletedAt))
+    for (const date of list.querySelectorAll('.ws-deleted-date')) await expect(date).toHaveTextContent(dayOf(deletedAt()))
   },
 }
 

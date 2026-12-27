@@ -22,7 +22,7 @@ export const buildsAgain = (kind: WorkKind): boolean => kind === 'build' || kind
 const LOGIN = '~/.legan/bin/legan account login'
 
 const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' | 'only_by_choice'>, (agent: AgentId, computer: string, page: string, version: string | null, name: string) => Said> = {
-  offline: (_agent, computer, page) => ({ cause: 'chosen_offline', text: `${computer} is offline. Wake it up, or run the command from ${page} on it again, and the work begins.` }),
+  offline: (_agent, computer) => ({ cause: 'chosen_offline', text: `${computer} is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.` }),
   paused: (_agent, computer, page) => ({ cause: 'chosen_paused', text: `${computer} is paused. Resume it in ${page}, and the work begins.` }),
   agent_missing: (agent, computer) => ({ cause: 'chosen_not_ready', text: `${AGENT_NAMES[agent]} isn’t installed on ${computer}. Install it there, and the work begins.` }),
   agent_not_ready: (agent, computer, page) => ({ cause: 'chosen_not_ready', text: `${AGENT_NAMES[agent]} can’t run on ${computer} yet. ${page} says what to fix there, and then the work begins.` }),
@@ -76,7 +76,7 @@ export function saysWaiting({ state, computer, version = null, hub, guest, name,
   if (isHubKey(source)) return { cause: 'source_gone', text: `The hub this work was sent to can’t be used for ${AGENT_NAMES[agent]} now. Choose where it runs, then send it again.` }
   if (isAddress(source)) return { cause: 'source_gone', text: `${name ? `“${name}”` : 'The AI chosen for this work'} isn’t on a computer that can do this work now. ${builds ? 'Choose another AI, then build again.' : 'Add it there again, or send this to another account.'}` }
   if (source !== null) return { cause: 'source_gone', text: `The ${AGENT_NAMES[agent]} account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in ${page}, or ${builds ? 'choose another account, then build again' : 'send this to another account'}.` }
-  if (computers.every(c => c.state === 'offline')) return { cause: 'all_offline', text: `None of your computers is online. Wake one up, or run the command from ${page} on it again, and the work begins.` }
+  if (computers.every(c => c.state === 'offline')) return { cause: 'all_offline', text: `None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.` }
   if (computers.every(c => c.state !== 'ready')) return { cause: 'all_paused', text: `Your online computers are paused. Resume one in ${page}, and the work begins.` }
   if (CLAUDE_ONLY.has(kind)) return { cause: 'agent_not_ready', text: 'This works with Claude Code only, and none of your computers has it ready. Install it on one and sign in, and the work begins.' }
   return { cause: 'agent_not_ready', text: `None of your computers has ${AGENT_NAMES[agent]} ready. Install it on one and sign in, and the work begins.` }

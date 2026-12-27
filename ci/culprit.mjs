@@ -109,7 +109,10 @@ export function report(api, { branch = 'main', out = console.log } = {}) {
     return { issue: created.number, search: true, run: run.id }
   }
   const before = said(api, issue)
-  if (!before.includes(run.html_url)) comment(api, issue, body), out(`Commented on #${issue}.`)
+  if (!before.includes(run.html_url)) {
+    comment(api, issue, body)
+    out(`Commented on #${issue}.`)
+  }
   const search = !before.includes(SEARCH_MARK)
   if (!search) out(`#${issue} already has a culprit search, so none starts for run ${run.id}.`)
   return { issue, search, run: run.id }

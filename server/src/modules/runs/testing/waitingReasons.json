@@ -1,8 +1,8 @@
 {
   "factoryAndTask": [
     [
-      "“Desk” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.",
-      "“Desk” is offline. Wake it up, or run the command from Router on it again, and the work begins."
+      "“Desk” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.",
+      "“Desk” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins."
     ],
     [
       "“Desk” is paused. Resume it in Settings, Computers, and the work begins.",
@@ -81,8 +81,8 @@
       "No computer is connected yet. Connect one in Router, and the work begins."
     ],
     [
-      "None of your computers is online. Wake one up, or run the command from Settings, Computers on it again, and the work begins.",
-      "None of your computers is online. Wake one up, or run the command from Router on it again, and the work begins."
+      "None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.",
+      "None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins."
     ],
     [
       "Your online computers are paused. Resume one in Settings, Computers, and the work begins.",
