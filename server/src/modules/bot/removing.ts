@@ -39,6 +39,8 @@ const TAKEN = `returning id, key, channel, author = 'legan' and channel <> '${AP
 
 const unsentOf = (rows: readonly Taken[]): Unsent[] => rows.filter(row => row.unsent).map(({ key, channel }) => ({ key, channel }))
 
+const ALL_LIMITS = { work: 'deleting a conversation', queryMs: 120_000 }
+const DAY_LIMITS = { work: 'deleting a day', queryMs: 120_000 }
 const NO_DAY = 'That is not a day.'
 const DAY_CHANGED = 'This day has changed since you looked. Look again before you delete it.'
 
@@ -169,13 +171,13 @@ export function createRemoving({ db, log, clock }: Pick<Platform, 'db' | 'log' |
       const going = await db.tx(async tx => {
         const { gone } = await withTheirReplies(tx, accountId, await messagesOn(tx, accountId, day, shown.zone, clock.now()))
         return goingWith(tx, accountId, gone.map(entry => entry.id))
-      })
+      }, DAY_LIMITS)
       return dayOf(day, shown, going)
     },
 
     async day(accountId, day, shown, seen) {
       if (!isDay(day)) throw new HttpError(400, 'invalid_day', NO_DAY)
-      const { ended, gone } = await db.tx(tx => takeDay(tx, accountId, day, shown.zone, seen))
+      const { ended, gone } = await db.tx(tx => takeDay(tx, accountId, day, shown.zone, seen), DAY_LIMITS)
       await stopped(accountId, ended)
       log.info('bot.day_deleted', { accountId, messages: gone.entries.length, stopped: ended.length })
       return dayOf(day, shown, gone)
@@ -207,7 +209,7 @@ export function createRemoving({ db, log, clock }: Pick<Platform, 'db' | 'log' |
         const { rows, rowCount } = await tx.query<Taken>(`delete from bot_entries where account_id = $1 ${TAKEN}`, [accountId])
         await sent()?.forget(tx, accountId, 'all', unsentOf(rows))
         return { ended: closed.turns, messages: rowCount }
-      })
+      }, ALL_LIMITS)
       await stopped(accountId, ended)
       log.info('bot.conversation_deleted', { accountId, messages, stopped: ended.length })
     },
