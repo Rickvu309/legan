@@ -5,22 +5,23 @@ import type { AccountId } from '../../platform/index.ts'
 import { DELETE_OLD_QUIET } from './sweepQuiet.ts'
 import { newAccount, setup } from './testing/setup.ts'
 
-type Row = { account?: AccountId; order?: string; repository?: string; pull?: number | null; state?: string; quiet?: boolean; request?: string; action?: string }
+type Row = { account?: AccountId; order?: string | null; machine?: string | null; repository?: string; pull?: number | null; state?: string; quiet?: boolean; request?: string; action?: string }
 
 async function sweptBench() {
   const s = await setup()
   const mine = newAccount()
   let n = 0
-  const add = async ({ account = mine, order = 'wor_1', repository = 'github.com/acme/app', pull = 7, state = 'done', quiet = true, request, action = 'deliver' }: Row = {}) => {
+  const add = async ({ account = mine, order = 'wor_1', machine = null, repository = 'github.com/acme/app', pull = 7, state = 'done', quiet = true, request, action = 'deliver' }: Row = {}) => {
     const id = `run_${String(++n).padStart(3, '0')}`
     const work = { action, order, key: 'WO-1', attempt: 1, repository, pullRequest: pull, ...(quiet && { quiet }) } as unknown as WorkSpec
     await s.platform.db.query(
-      `insert into runs_runs (id, account_id, session_id, request_id, agent, message, prompt, inputs, folder, state, created_at, work, last_seq, shown_seq) values ($1, $2, $3, $4, 'claude', 'Check', '', '[]', 'f', $5, now(), $6, 1, 1)`,
-      [id, account, `pull-${order}`, request ?? `timer:${id}`, state, JSON.stringify(work)],
+      `insert into runs_runs (id, account_id, session_id, request_id, agent, message, prompt, inputs, folder, state, created_at, work, machine_id, last_seq, shown_seq) values ($1, $2, $3, $4, 'claude', 'Check', '', '[]', 'f', $5, now(), $6, $7, 1, 1)`,
+      [id, account, `pull-${order}`, request ?? `timer:${id}`, state, JSON.stringify(work), machine],
     )
     await s.platform.db.query(`insert into runs_events (run_id, seq, type, data, created_at) values ($1, 1, 'started', '{}', now())`, [id])
     return id
   }
+  const compared = (more: Row = {}) => add({ action: 'compare', order: null, pull: null, machine: 'mach_1', request: `req_${n}`, ...more })
   const left = async () => {
     const { rows } = await s.platform.db.query<{ id: string }>('select id from runs_runs order by n')
     const events = await s.platform.db.query<{ id: string }>('select run_id as id from runs_events order by run_id')
@@ -31,7 +32,7 @@ async function sweptBench() {
     for (let i = 0; i < 5; i++) await s.runs.sweep()
     return left()
   }
-  return { ...s, mine, add, left, sweep }
+  return { ...s, mine, add, compared, left, sweep }
 }
 
 test('of the finished quiet checks of a pull request only the latest answer stays, with its events', async () => {
@@ -86,6 +87,26 @@ test('a check a person pressed later is no reason to delete the latest quiet ans
   assert.deepEqual(await s.sweep(), kept)
 })
 
+test('of the finished comparisons of a repository on one computer only the latest answer stays, with its events', async () => {
+  const s = await sweptBench()
+  await s.compared()
+  await s.compared({ state: 'failed' })
+  await s.compared({ state: 'stopped' })
+  const latest = await s.compared()
+  assert.deepEqual(await s.sweep(), [latest])
+  const failed = await s.compared({ state: 'failed' })
+  assert.deepEqual(await s.sweep(), [latest, failed])
+})
+
+test('a comparison that has not ended stays, and so do those of another account, computer or repository and the checks beside them', async () => {
+  const s = await sweptBench()
+  const kept = [
+    await s.compared({ account: newAccount() }), await s.compared({ machine: 'mach_2' }), await s.compared({ repository: 'github.com/acme/other' }), await s.add({ machine: 'mach_1' }),
+    await s.compared({ state: 'lost' }), await s.compared(), await s.compared({ state: 'waiting_input' }), await s.compared({ state: 'lost' }),
+  ]
+  assert.deepEqual(await s.sweep(), kept)
+})
+
 test('the clean-up reads quiet checks through their own index, never all runs', async t => {
   const s = await sweptBench()
   await s.add()
@@ -95,6 +116,7 @@ test('the clean-up reads quiet checks through their own index, never all runs', 
     `insert into runs_runs (id, request_id, account_id, session_id, work, ${rest}) select ${id}, 'timer:' || i, ${account}, 'ses-' || i % 800, ${work}, ${rest} from runs_runs, generate_series(1, ${count}) i where id = 'run_001'`)
   await copy(`'run_built_' || i`, `'acct_' || i % 5`, `work - 'quiet' || jsonb_build_object('action', 'build', 'order', 'wor_' || i % 3000)`, 12_000)
   await copy(`'run_kept_' || i`, `'acct_quiet_' || i % 5`, `work || jsonb_build_object('order', 'wor_' || i)`, 1000)
+  await copy(`'run_compared_' || i`, `'acct_compared_' || i % 5`, `work || jsonb_build_object('action', 'compare', 'order', null, 'repository', 'github.com/acme/app-' || i)`, 1000)
   await s.platform.db.query('analyze runs_runs')
   const plan = (await s.platform.db.query<{ 'QUERY PLAN': string }>(`explain (analyze, buffers) ${DELETE_OLD_QUIET}`)).rows.map(row => row['QUERY PLAN']).join('\n')
   t.diagnostic(plan)
