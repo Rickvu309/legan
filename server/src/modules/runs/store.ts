@@ -1634,12 +1634,16 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const get = (collection: string, id: string | null) => (id ? records.get(accountId, collection, id) : Promise.resolve(null))
     const issue = await get('issues', input.issueId)
     const projectId = (typeof issue?.data?.['project'] === 'string' ? issue.data['project'] : null) || projectOfSession
-    const found = await Promise.all([
+    const sources = (collection: string) => sourceIds.length > 1
+      ? records.list(accountId, collection, { ids: sourceIds })
+      : Promise.all(sourceIds.map(id => get(collection, id)))
+    const [document, project, documents, issues] = await Promise.all([
       get('documents', input.documentId),
       get('projects', projectId),
-      ...sourceIds.flatMap(id => [get('documents', id), get('issues', id)]),
+      sources('documents'),
+      sources('issues'),
     ])
-    return [issue, ...found].filter((r): r is WorkspaceRecord => r !== null)
+    return [issue, document, project, ...documents, ...issues].filter((r): r is WorkspaceRecord => r !== null)
   }
 
   async function originsOf(accountId: AccountId, inputs: readonly RunFile[]): Promise<Map<string, FileOrigin>> {
