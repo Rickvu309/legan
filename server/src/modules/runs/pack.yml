@@ -10,7 +10,7 @@ dependencies:
   - shared
 public:
   runtime: [index.ts]
-  testing: [testing/fold.ts]
+  testing: [testing/fold.ts, testing/locks.ts]
 enforce_public_types: true
 max_public_names: 15
 owns_tables: [runs_runs, runs_events, runs_artifacts, runs_sessions]
