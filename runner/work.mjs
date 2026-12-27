@@ -15,7 +15,7 @@ import { mayOpen, real, toolFolders } from './reach.mjs'
 import { redact } from './redact.mjs'
 import { allowOnline, placeProblem, unsupported } from './repos.mjs'
 import { readSaid, splitReport, withPlaces } from './said.mjs'
-import { uncontained } from './sandbox.mjs'
+import { NotArranged, uncontained } from './sandbox.mjs'
 import { listsWithin } from './smallest.mjs'
 import { forgetTried, keepPassed, triedOn } from './tried.mjs'
 import { spentOf } from './tokens.mjs'
@@ -390,7 +390,15 @@ function stillRuns(left, place, { log }) {
 
 export async function commandRun(command, log, place, online, context, timeout = context.checkMs) {
   const { signal, contained, secrets = [], onKept, runCommand = runCheck } = context
-  const { left, ...ended } = await runCommand(contained(command, sandboxOf(place, context, online)), { log, timeout, signal, secrets, clean: cleaner(place, secrets), onKept, receipts: context.home.ends })
+  let start
+  try {
+    start = contained(command, sandboxOf(place, context, online))
+  } catch (error) {
+    if (!(error instanceof NotArranged)) throw error
+    writeFileSync(log, `${error.message}\n`, { mode: 0o600 })
+    return { status: 'not_run', exitCode: null, durationMs: null, reason: error.message, needs: false, unsaved: null, noSandbox: false }
+  }
+  const { left, ...ended } = await runCommand(start, { log, timeout, signal, secrets, clean: cleaner(place, secrets), onKept, receipts: context.home.ends })
   stillRuns(left, place, context)
   return ended
 }

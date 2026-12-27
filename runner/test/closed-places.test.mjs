@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { agentFolderProblem, buildArgs, codexArgs, localAgent } from '../agents.mjs'
 import { CODEX_ALWAYS, CODEX_SYSTEM, HIDDEN_ON_MAC, SHARED_ON_MAC, SYSTEM, closedToCodex, closedWithin, holds, installOf, mayOpen, openedToCodex, secretFiles, toolFolders } from '../reach.mjs'
-import { contained } from '../sandbox.mjs'
+import { arrangedState, contained } from '../sandbox.mjs'
 import { lentArgs, startAgent } from '../proxy-agent.mjs'
 import { personalSkills, skillsInCopy, withoutSkills } from '../skills.mjs'
 import { FIX, builder, plainly } from './builder.mjs'
@@ -460,6 +460,24 @@ test('two places for sign-ins in one system folder leave everything else in it a
   assert.deepEqual(args.toSpliced(from, added.length), before)
 })
 
+test('commands on Linux don’t start when a system folder with a place for sign-ins has too many files, and start once the folder is there', UNIX, t => {
+  const here = computer(t)
+  for (let at = 0; at < 3000; at += 1) here.put(`system/etc/file-${at}`)
+  const all = () => contained('true', placed(here, [], false)).args
+  const before = all()
+  assert.equal(arrangedState(), null)
+  withEnv(t, { CODEX_HOME: here.at('system/etc/codex') })
+  const { problem, fix } = arrangedState()
+  assert.deepEqual([problem, fix], ['CODEX_HOME on this computer names a folder that can’t be found, and the system folder around it can’t be read or has too many files. Legan can’t start commands safely like this. Make that folder and let your user read it, or set CODEX_HOME to another folder, then restart Legan on this computer.', []])
+  assert.throws(all, { message: problem })
+  const { HOME } = process.env
+  process.env.HOME = here.at('people/nobody')
+  try { assert.equal(arrangedState(), null) } finally { process.env.HOME = HOME }
+  mkdirSync(here.at('system/etc/codex'))
+  assert.equal(arrangedState(), null)
+  assert.deepEqual(all().filter(arg => !before.includes(arg)), [here.at('system/etc/codex')])
+})
+
 const NOT_ROOT = { skip: UNIX.skip || (process.getuid?.() === 0 && 'root reads every folder') }
 const ring = at => { symlinkSync(at, at); return at }
 const BROKEN = {
@@ -500,7 +518,7 @@ for (const [how, broken] of Object.entries(BROKEN)) {
   })
 }
 
-test('commands on Linux start nowhere when the home folder can’t be found, and see no more when a system folder can’t be listed', NOT_ROOT, t => {
+test('commands on Linux start nowhere when the home folder can’t be found, and start with a system folder that can’t be listed only when no place for sign-ins is in it', NOT_ROOT, t => {
   const here = computer(t)
   const all = () => contained('true', placed(here, [], false)).args
   const before = all()
@@ -508,7 +526,11 @@ test('commands on Linux start nowhere when the home folder can’t be found, and
   withEnv(t, { CODEX_HOME: here.at('system/shut/not-yet') })
   assert.ok(all().includes('--remount-ro'))
   chmodSync(here.at('system/shut'), 0)
-  try { assert.deepEqual(all(), before) } finally { chmodSync(here.at('system/shut'), 0o700) }
+  try {
+    assert.throws(all, { message: arrangedState().problem })
+    withEnv(t, { CODEX_HOME: here.at('people/me/.codex') })
+    assert.deepEqual(all(), before)
+  } finally { chmodSync(here.at('system/shut'), 0o700) }
   for (const home of ['people/nobody', 'system/bin/tool/me', 'people/ring']) {
     if (home === 'people/ring') ring(here.at(home))
     withEnv(t, { HOME: here.at(home) })
