@@ -8,7 +8,7 @@ import { factoryApi } from '../api.ts'
 import { dayText } from '../kit/kinds.ts'
 import { takeCriteria, untouched, type CriterionChange, type NewerRevision } from './newer.ts'
 import { revisionPath } from './links.ts'
-import { refusalOf } from './useOrderAction.ts'
+import { refusalOf } from '../kit/refusal.ts'
 
 const WORDS: Record<CriterionChange['change'], string> = { added: 'New', changed: 'Changed', removed: 'Removed' }
 
@@ -61,7 +61,7 @@ function NewerDialog({ order, newer, locked, saved, close }: { order: WorkOrder;
       close()
     } catch (error) {
       setBusy(false)
-      setProblem(refusalOf(error))
+      setProblem(refusalOf(error, 'Look at the revision before you try again.'))
     }
   }
   const sources = [{ kind: 'blueprint' as const, key: blueprint.key, from: blueprint.from, to: blueprint.to }, ...requirements.map(one => ({ kind: 'requirement' as const, ...one }))]

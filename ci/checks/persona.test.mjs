@@ -76,3 +76,17 @@ test('repeated phrases still report every line and a clean scan cannot clear a l
     'b.md:3 names the old seed persona.',
   ])
 })
+
+test('a valid JSON cache with a damaged clean list cannot hide a violation', t => {
+  const files = repo({ 'people.txt': 'Ada Livesafe' })
+  t.after(files.cleanup)
+  const scan = () => check({ ...files, persona: banned, reuse: true })
+  assert.deepEqual(scan(), [])
+  const cache = '.git/legan-persona.json'
+  const saved = JSON.parse(readFileSync(join(files.root, cache), 'utf8'))
+  const bad = 'Ada Lovelace'
+  files.write('people.txt', bad)
+  files.write(cache, JSON.stringify({ ...saved, clean: [...saved.clean, digest(bad)] }))
+  assert.deepEqual(scan(), ['people.txt:1 names the old seed persona.'])
+  assert.deepEqual(JSON.parse(readFileSync(join(files.root, cache), 'utf8')).clean, [])
+})

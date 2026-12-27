@@ -17,4 +17,5 @@ export const REPORT = {
   stopping: ['run_1'],
   looking: true,
   version: '0.2.60',
+  notTaken: { version: '0.2.61', why: 'went_back' },
 }

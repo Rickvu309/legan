@@ -190,7 +190,7 @@ const Editable = memo(function Editable({ b, className, ph, hint, label, reg, re
       contentEditable={readOnly ? 'false' : plain ? 'plaintext-only' : 'true'} suppressContentEditableWarning role="textbox"
       aria-multiline={plain ? 'true' : 'false'} aria-label={label} aria-readonly={readOnly || undefined} spellCheck={plain ? false : undefined}
       onInput={readOnly ? undefined : e => on.input(b, e.currentTarget, e.nativeEvent as InputEvent)}
-      onKeyDown={readOnly ? undefined : e => on.key(e, b, e.currentTarget)}
+      onKeyDown={readOnly ? undefined : e => { if (!e.nativeEvent.isComposing && e.keyCode !== 229) on.key(e, b, e.currentTarget) }}
       onPaste={readOnly ? undefined : e => on.paste(e, b)}
       onBlur={readOnly ? undefined : e => on.blur(b, e.currentTarget)} />
   )
@@ -479,7 +479,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     return last ? { b: last, sel: { start: end, end, collapsed: true } } : null
   }
   const wordAround = (text: string, at: number): Sel | null => {
-    const start = at - (/\S*$/.exec(text.slice(0, at))?.[0].length ?? 0), end = at + (/^\S*/.exec(text.slice(at))?.[0].length ?? 0)
+    const start = at - (/(?<!\S)\S*$/.exec(text.slice(0, at))?.[0].length ?? 0), end = at + (/^\S*/.exec(text.slice(at))?.[0].length ?? 0)
     return end > start ? { start, end, collapsed: false } : null
   }
   const viewNow = (): EditorView => {

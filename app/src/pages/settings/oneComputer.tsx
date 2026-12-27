@@ -15,7 +15,7 @@ import { DetailSection, State, readiness, type DetailProps } from './computerLis
 import { namesApart } from '../../lib/accounts/accounts.ts'
 import { installedView } from '../../lib/accounts/accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
-import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
+import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, notTakenWords, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
 import { HubReach, OtherComputers } from './otherComputers.tsx'
 import { Readable } from './readable.tsx'
 import { failureOf } from './remoteChannels.ts'
@@ -91,6 +91,7 @@ function Use({ computer }: { computer: Computer }) {
     failed: on => `Couldn’t ${on ? 'pause' : 'resume'} “${computer.name}”.`,
   })
   const online = computer.status === 'online'
+  const notTaken = notTakenWords(computer)
   return (
     <SettingsSection className="s-section" aria-label="New work">
       <SettingsCard flush>
@@ -102,8 +103,8 @@ function Use({ computer }: { computer: Computer }) {
         {!isWindows(computer) && computer.atOnce !== undefined && <AtOnce computer={computer} atOnce={computer.atOnce} />}
         {!use(ComputersPlace).defaultOnHome && <DefaultComputer computer={computer} />}
         {computer.updateAvailable && (
-          <SettingsRow data-part="update" label="Update available"
-            description={`${computer.runnerVersion ? `This computer has runner ${computer.runnerVersion}. ` : ''}It updates by itself when it’s online and not working. To update now, run the command from Add computer on it.`} />
+          <SettingsRow data-part="update" label={notTaken?.title ?? 'Update available'}
+            description={notTaken ? `${notTaken.says} It takes the next version by itself when it’s online and not working. You don’t need to do anything.` : `${computer.runnerVersion ? `This computer has runner ${computer.runnerVersion}. ` : ''}It updates by itself when it’s online and not working. To update now, run the command from Add computer on it.`} />
         )}
       </SettingsCard>
     </SettingsSection>

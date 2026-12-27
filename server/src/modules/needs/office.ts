@@ -58,6 +58,8 @@ function factOf(run: Latest): Fact {
 
 const stoppedByPerson = (run: Latest): boolean => (run.state === 'stopped' && !run.interrupted) || run.lostWhile === 'stopping'
 
+const GOING: ReadonlySet<Latest['state']> = new Set(['queued', 'running', 'stopping'])
+
 const LEAVES_WHEN_OPENED: ReadonlySet<NeedReason> = new Set(['finished', 'failed'])
 
 function runNeed(run: Latest, session: Session, issue: Item | undefined): Need[] {
@@ -93,25 +95,32 @@ export const zoneIn = (settings: WorkspaceRecord<'storeValues'> | null): unknown
 
 const SESSION_FIELDS = ['title', 'project', 'seenAt', 'doneAt', 'archivedAt'] satisfies (keyof Session)[]
 
-export async function readKnown(records: WorkspaceHandle, runs: RunsHandle, accountId: AccountId) {
-  const latest = await runs.latest(accountId)
-  const asked = latest.filter(run => !run.order && !stoppedByPerson(run)).map(run => run.sessionId)
+async function withoutDeletedIssue(records: WorkspaceHandle, accountId: AccountId, latest: Latest[], listed: ReadonlySet<string>): Promise<Latest[]> {
+  const missingOf = (run: Latest): string[] => (run.issueId && !run.order && !GOING.has(run.state) && !listed.has(run.issueId) ? [run.issueId] : [])
+  const missing = latest.flatMap(missingOf)
+  if (!missing.length) return latest
+  const deleted = new Set(await records.known(accountId, missing))
+  return latest.filter(run => !missingOf(run).some(id => deleted.has(id)))
+}
+
+export async function readKnown(records: WorkspaceHandle, runs: RunsHandle, clock: Clock, accountId: AccountId, zone: string | null) {
+  const all = await runs.latest(accountId)
+  const asked = all.filter(run => !run.order && !stoppedByPerson(run)).map(run => run.sessionId)
   const [sessions, settings] = await Promise.all([
     records.list(accountId, 'agentSessions', { ids: asked, fields: SESSION_FIELDS }),
     records.get(accountId, 'storeValues', 'settings'),
   ])
-  return { latest, sessions, settings }
+  const calendar = calendarIn(zone ?? zoneOf(zoneIn(settings)), clock.now())
+  const issues = await records.issueCandidates(accountId, { ids: all.flatMap(run => run.issueId ?? []), dueBy: calendar.today, fields: ISSUE_FIELDS })
+  const latest = await withoutDeletedIssue(records, accountId, all, new Set(issues.map(one => one.id)))
+  return { latest, issues, sessions, settings, calendar }
 }
 
-export const officeNeeds = (records: WorkspaceHandle, clock: Clock) => async (accountId: AccountId, { latest, sessions, settings }: Awaited<ReturnType<typeof readKnown>>, zone: string | null): Promise<Need[]> => {
+export const officeNeeds = ({ latest, issues, sessions, calendar }: Awaited<ReturnType<typeof readKnown>>): Need[] => {
   const sessionOf = new Map(sessions.map(one => [one.id, one.data as Session]))
-  const calendar = calendarIn(zone ?? zoneOf(zoneIn(settings)), clock.now())
-  const officeRuns = latest.filter(run => !run.order && !run.factory)
-  const ids = officeRuns.flatMap(run => run.issueId ?? [])
-  const issues = await records.issueCandidates(accountId, { ids, dueBy: calendar.today, fields: ISSUE_FIELDS })
   const issueOf = new Map(issues.map(one => [one.id, one.data as Item]))
   return [
-    ...officeRuns.flatMap(run => {
+    ...latest.filter(run => !run.order && !run.factory).flatMap(run => {
       const session = sessionOf.get(run.sessionId)
       return session ? runNeed(run, session, run.issueId ? issueOf.get(run.issueId) : undefined) : []
     }),

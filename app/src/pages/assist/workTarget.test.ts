@@ -3,7 +3,7 @@ import test from 'node:test'
 import { agentChoice, demoComputer, modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
 import { hubPlaces } from '../../lib/hubs/hubs.ts'
 import { runModel } from './runModel.ts'
-import { factsOf, hubWhy, severalOf, toAnswer } from './workTarget.ts'
+import { factsOf, goesOnThroughHub, hubWhy, severalOf, toAnswer } from './workTarget.ts'
 import type { AgentAccount, AiSource, Computer, Hub, HubCaller, HubUse, ThisComputer } from '../../../../shared/index.ts'
 
 const settings = (c: Partial<ThisComputer>) => c as ThisComputer
@@ -98,6 +98,12 @@ test('a hub that Legan chose for a chat says why and what it costs, and one with
   assert.equal(why([key, local]), `${stands} When it uses an API key, your provider charges per use.`)
   assert.deepEqual([why([local]), why([{ ...key, on: false }]), why([{ ...key, form: 'responses' }])], [stands, stands, stands])
   assert.equal(why([key], { hubBecause: undefined }), null)
+})
+
+test('a chat that goes on through a hub says so before each message, also when the hub is the only account', () => {
+  const goesOn = (source: string, reason: 'continues' | 'your_setting') => goesOnThroughHub({ source, reason })
+  assert.deepEqual([goesOn('claude/hub/desk', 'continues'), goesOn('claude/hub/guest_1', 'continues')], [true, true])
+  assert.deepEqual([goesOn('claude/mark/one', 'continues'), goesOn('claude/hub/desk', 'your_setting'), goesOnThroughHub(null)], [false, false, false])
 })
 
 const use: HubUse = { id: 'mach_1', machine: 'mach_1', mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }
