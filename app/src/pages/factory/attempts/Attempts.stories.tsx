@@ -195,7 +195,7 @@ export const PressInCheckSetup: Story = {
 }
 
 export const Queued: Story = {
-  ...scene({ stage: 'queued', attempts: [attempt(1, 'queued')], steps: { 'run-1': { claimed: null, run: { queuedCause: 'chosen_offline', queuedReason: '“Studio Mac” is offline. Wake it up, or run the command from Settings, Computers on it again, and the work begins.' } } } }),
+  ...scene({ stage: 'queued', attempts: [attempt(1, 'queued')], steps: { 'run-1': { claimed: null, run: { queuedCause: 'chosen_offline', queuedReason: '“Studio Mac” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.' } } } }),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
     await expect(one.getByText('Waiting for a computer')).toBeVisible()
