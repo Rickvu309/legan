@@ -74,6 +74,7 @@ if ((inPart || !userArgs.length) && !process.env.CI && !process.env.LEGAN_HEAVY_
     process.exitCode = await runNode(testArgs, {
       ...process.env,
       LEGAN_TEST_PG_HOST: dir,
+      LEGAN_TEST_PG_SUITE: dir,
       LEGAN_TEST_PG_PORT: '5432',
       LEGAN_TEST_PG_USER: 'legan',
       LEGAN_TEST_PG_PASSWORD: 'legan',
