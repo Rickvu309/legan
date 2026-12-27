@@ -1,1 +1,3 @@
-process.on('message', () => process.send?.({ painter: 0, ask: 'start' }))
+import { hear, send } from '../channel.ts'
+
+hear(() => send({ painter: 0, ask: 'start' }))

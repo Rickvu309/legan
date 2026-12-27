@@ -22,11 +22,15 @@ export type DecksHandle = {
   edit(accountId: AccountId, deck: DeckFile, edit: SlideEdit): Promise<EditOutcome>
   file(accountId: AccountId, kind: 'pptx' | 'pdf', deck: DeckFile): Promise<Uint8Array>
   draft(accountId: AccountId, runId: string): Promise<DeckDraft | null>
+  hasDraft(tx: Tx, accountId: AccountId, runId: string): Promise<boolean>
   kept(tx: Tx, accountId: AccountId, runId: string): Promise<void>
   targets(provider: (accountId: AccountId, run: TargetRun, options: { tx: Tx }) => Promise<DeckTarget | null>): void
 }
 
-const DECK_TOOLS = ['airdesign_execute', 'airdesign_read_skill', 'airdesign_get_app_state', 'airdesign_stop_run', 'airdesign_undo_run'].map(name => `mcp__legan__${name}`)
+const TOOLS = ['airdesign_execute', 'airdesign_read_skill', 'airdesign_get_app_state', 'airdesign_stop_run', 'airdesign_undo_run']
+const DECK_TOOLS = TOOLS.map(name => `mcp__legan__${name}`)
+const METHODS = ['initialize', 'notifications/initialized', 'ping', 'server/discover', 'tools/list', 'tools/call', 'subscriptions/listen']
+const nameIn = (names: readonly string[], name: unknown): string | undefined => (name === undefined ? undefined : names.find(each => each === name) ?? 'other')
 
 const TOOLS_PATH = '/api/decks/tools'
 const DECK_RUNNER = [0, 2, 21]
@@ -66,7 +70,7 @@ function notMade(asked: Asked | null, status: 409 | 413 | 503, text: string): Re
 function methodOf(body: Uint8Array): Asked | null {
   try {
     const { id, method, params } = JSON.parse(new TextDecoder().decode(body)) as { id?: unknown; method?: unknown; params?: { name?: unknown } }
-    return typeof method === 'string' ? { id: id ?? null, method: method.slice(0, 60), tool: typeof params?.name === 'string' ? params.name.slice(0, 60) : undefined } : null
+    return typeof method === 'string' ? { id: id ?? null, method: method.slice(0, 60), tool: nameIn(TOOLS, params?.name) } : null
   } catch {
     return null
   }
@@ -177,13 +181,13 @@ export const decks: Module<DecksHandle> = {
       const runId = row.run_id
       const open = async () => (await openDraft(tokenHash)) !== null
       const began = performance.now()
-      const report = (event: string, more: object) => log[event === 'decks.call' ? 'info' : 'warn'](event, { runId, method: asked?.method, tool: asked?.tool, ms: Math.round(performance.now() - began), ...more })
+      const report = (event: string, more: object) => log[event === 'decks.call' ? 'info' : 'warn'](event, { runId, method: nameIn(METHODS, asked?.method), tool: asked?.tool, ms: Math.round(performance.now() - began), ...more })
       let reply
       try {
         reply = await engine.request({ account: row.account_id, runId, request, rev: row.rev, deck: async start => row.deck ?? (await unfinished(row)) ?? start(row.title), open, signal })
       } catch (error) {
         if (!(error instanceof DeckEngineError)) throw error
-        report('decks.call_failed', { reason: error.reason })
+        report('decks.call_failed', error.kind)
         if (error.reason === 'closed' || error.reason === 'left') throw closed()
         return notMade(asked, 503, FAILED[error.reason] ?? 'That change could not be made. The deck is as it was before it. Try it again, or in smaller steps.')
       }
@@ -204,7 +208,7 @@ export const decks: Module<DecksHandle> = {
       }
       report('decks.call', { changed: reply.changed !== null })
       const unseen = missedPicture(reply.body)
-      if (unseen) log.error('decks.no_picture', { runId, tool: asked?.tool, why: unseen })
+      if (unseen) log.error('decks.no_picture', { runId, tool: asked?.tool, ...unseen })
       return new Response(reply.body.byteLength ? (reply.body as Uint8Array<ArrayBuffer>) : null, { status: reply.status, headers: reply.headers.filter(([name]) => PASSED_HEADERS.has(name)) })
     }
 
@@ -235,6 +239,7 @@ export const decks: Module<DecksHandle> = {
       edit: engine.edit,
       file: engine.file,
       draft,
+      hasDraft: async (tx, accountId, runId) => (await tx.query('select 1 from decks_drafts where account_id = $1 and run_id = $2 and rev > 0', [accountId, runId])).rowCount > 0,
       async kept(tx, accountId, runId) {
         await tx.query('update decks_drafts set kept = true where account_id = $1 and run_id = $2', [accountId, runId])
         engine.close(runId)

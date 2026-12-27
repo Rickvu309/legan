@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import { HttpError, type AccountId } from '../../platform/index.ts'
+import { DatabaseTimeout, HttpError, type AccountId } from '../../platform/index.ts'
 import { documents } from '../documents/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { email, MAIL_RAW_BUDGET } from './email/adapter.ts'
@@ -363,27 +363,46 @@ for (const [what, first, files, looks] of [
   })
 }
 
-test('when it cannot be read whether a PDF was asked for, the reply goes out once with its Word file after 3 tries and says nothing about a PDF', async t => {
+for (const [what, failure] of [['fails', () => new Error('internal words')], ['takes the database too long', () => new DatabaseTimeout('query', 'ordinary work', 30_000)]] as const) {
+  test(`when it cannot be read whether a PDF was asked for because the look ${what}, the reply goes out once with its Word file after 3 tries and says nothing about a PDF`, async t => {
+    const asked = await byMail(t, 'Send me the report as a PDF.')
+    const { s } = asked
+    await asked.computer.fail(asked.run, 'No file')
+    await settleAll(s)
+    const run = await writesAgain(asked, 'm2', 'Try again.')
+    const { list } = s.records
+    let looks = 0
+    t.mock.method(s.records, 'list', async (...args: Parameters<typeof list>) => {
+      if (args[1] !== 'agentSessions' || args[2]?.ids) return list(...args)
+      looks++
+      throw failure()
+    })
+    await asked.computer.finish(run, 'Đã rà soát.', [{ path: 'report.md', content: REPORT }])
+    for (let i = 0; i < 10; i++) {
+      await s.platform.outbox.drain()
+      s.platform.clock.advance(60_000)
+    }
+    assert.deepEqual(mailed(s), [{ text: `Đã rà soát.\n\nAttached: ${WORD}.`, files: [WORD] }])
+    assert.equal(looks, 3)
+    assert.equal(s.platform.logs.filter(line => line['event'] === 'channels.pdf_ask_not_read').length, 1)
+  })
+}
+
+test('a PDF that the database is too slow for is given up after 3 tries, and the reply goes out once with its Word file and says why', async t => {
   const asked = await byMail(t, 'Send me the report as a PDF.')
   const { s } = asked
-  await asked.computer.fail(asked.run, 'No file')
-  await settleAll(s)
-  const run = await writesAgain(asked, 'm2', 'Try again.')
-  const { list } = s.records
   let looks = 0
-  t.mock.method(s.records, 'list', async (...args: Parameters<typeof list>) => {
-    if (args[1] !== 'agentSessions' || args[2]?.ids) return list(...args)
+  t.mock.method(s.files, 'kept', async () => {
     looks++
-    throw new Error('internal words')
+    throw new DatabaseTimeout('query', 'ordinary work', 30_000)
   })
-  await asked.computer.finish(run, 'Đã rà soát.', [{ path: 'report.md', content: REPORT }])
+  await asked.computer.finish(asked.run, 'Đã rà soát.', [{ path: 'report.md', content: REPORT }])
   for (let i = 0; i < 10; i++) {
     await s.platform.outbox.drain()
     s.platform.clock.advance(60_000)
   }
-  assert.deepEqual(mailed(s), [{ text: `Đã rà soát.\n\nAttached: ${WORD}.`, files: [WORD] }])
+  assert.deepEqual(mailed(s), [{ text: `Đã rà soát.\n\n${without('could not be made just now')}\n\nAttached: ${WORD}.`, files: [WORD] }])
   assert.equal(looks, 3)
-  assert.equal(s.platform.logs.filter(line => line['event'] === 'channels.pdf_ask_not_read').length, 1)
 })
 
 function reading(t: TestContext) {

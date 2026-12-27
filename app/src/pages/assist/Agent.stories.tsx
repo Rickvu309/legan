@@ -1,7 +1,7 @@
 import { STATE_LABEL } from '../../lib/agent/agentSession.ts'
 import { useEffect, useState, type ComponentType } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import type { Computer, ComputerAgent } from '../../../../shared/index.ts'
+import type { Computer, ComputerAgent, Hub } from '../../../../shared/index.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.tsx'
 import { update } from '../../lib/store.ts'
@@ -95,6 +95,20 @@ export const AgentMissing: Story = {
     await expect(agents.getByRole('button', { name: 'Copy claude' })).toBeVisible()
     await expect(agents.getByText('Not installed')).toBeVisible()
     await expect(agents.getByText('Codex is not installed.')).toBeVisible()
+  },
+}
+
+const DESKTOP: Computer = { ...MISSING, id: 'mach_desk', name: 'Desktop' }
+const HUB: Hub = { id: 'desk', machine: 'mach_desk', on: true, address: '100.64.0.9:47820', version: null, accounts: [{ id: 'key', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }], callers: [{ join: 'j1', machine: STUDIO.id, name: 'Studio Mac', state: 'joined', refusal: null, lastUsedAt: null }] }
+
+export const AgentThroughHub: Story = {
+  ...agentPage([MISSING, DESKTOP], { hubs: [HUB], agentAccounts: [], aiSources: [] }),
+  name: 'Legan agent, a hub works, so nobody is asked to sign in',
+  play: async ({ canvasElement }) => {
+    const agents = await section(canvasElement, 'Ready to work')
+    await expect(agents.getByText('Each computer needs one of these, signed in or with a hub or an AI address.')).toBeVisible()
+    await expect(agents.getByText('On Studio Mac')).toBeVisible()
+    await expect(agents.queryByText(/is not signed in/)).toBeNull()
   },
 }
 

@@ -2,6 +2,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type ModuleHandle, type Platform, type Queryable, type Tx, whole } from '../../platform/index.ts'
+import { nfc } from '../../platform/whole.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
 import { createHandover, onward } from './handover.ts'
 import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
@@ -53,7 +54,7 @@ const CLIENT_LIMITS = [
 const email = z
   .string()
   .max(320)
-  .transform(value => value.trim().normalize('NFC').toLowerCase())
+  .transform(value => nfc(value.trim()).toLowerCase())
   .pipe(z.email().max(254))
 
 const startBody = z.object({ email, app: z.string().max(40).optional().catch(undefined), next: z.string().max(MAX_NEXT).optional().catch(undefined) })
@@ -61,7 +62,7 @@ const VISIBLE = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\u2800\u
 const workspaceName = z
   .string()
   .max(1000)
-  .transform(value => whole(value).normalize('NFC').replace(/\s+/g, ' ').trim())
+  .transform(value => nfc(whole(value)).replace(/\s+/g, ' ').trim())
   .pipe(z.string().max(64).regex(VISIBLE, 'Enter a name that can be seen.'))
 const slugText = z
   .string()
@@ -164,7 +165,7 @@ export async function testSignIn(app: Hono<Env>, testPlatform: TestPlatform, add
   const headers = { origin: testPlatform.config.siteOrigin, 'content-type': 'application/json' }
   const started = await app.request('/api/auth/start', { method: 'POST', headers, body: JSON.stringify({ email: to }) })
   if (started.status !== 204) throw new Error(`testSignIn: start answered ${started.status}: ${await started.text()}`)
-  const message = testPlatform.mail.sent.findLast(sent => sent.to === to.trim().normalize('NFC').toLowerCase())
+  const message = testPlatform.mail.sent.findLast(sent => sent.to === nfc(to.trim()).toLowerCase())
   const code = message?.text.match(/^(\d{6})$/m)?.[1]
   if (!code) throw new Error('testSignIn: no sign-in code was mailed.')
   const verified = await app.request('/api/auth/verify', { method: 'POST', headers, body: JSON.stringify({ email: to, code }) })

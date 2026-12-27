@@ -52,7 +52,7 @@ export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, s
     const isClosed = (await records.closedRefs(accountId, origins.map(id => ({ id, at })), { tx })).length > 0
     const issues = await records.list<string>(accountId, 'issues', { tx, ids: origins, fields: ['importedPrivate'] })
     const last = issues.map(issue => issue.data)
-    for (const id of origins.filter(one => !issues.some(issue => issue.id === one))) last.push((await records.past(accountId, 'issues', id, ['importedPrivate'], { tx })).at(-1) ?? null)
+    for (const id of origins.filter(one => !issues.some(issue => issue.id === one))) last.push((await records.past(accountId, 'issues', id, ['importedPrivate'], { tx, lastOnly: true })).at(-1) ?? null)
     return { isClosed, isPrivate: isClosed || last.some(data => !!data?.['importedPrivate']) }
   }
 
@@ -94,7 +94,7 @@ export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, s
       if (!origin?.run) throw notFound()
       const run = await runs.get(accountId, origin.run as RunId)
       const made = answer === 'accept' ? await behindRun(accountId, origin.run) : []
-      const outside = origin.outside ?? (await wroteOutside(accountId, origin.run))
+      const outside = answer === 'accept' && (origin.outside ?? (await wroteOutside(accountId, origin.run)))
       return store.locked(accountId, documentId, async tx => {
         const doc = await store.read(accountId, documentId, { tx })
         const kept = doc && (await store.versions.proposals(tx, accountId, documentId, n))

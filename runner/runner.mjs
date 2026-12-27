@@ -69,7 +69,7 @@ async function commandLineOf(pid) {
 export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log: print = line => console.log(line),
   killGraceMs = 3000, codexEndsMs = 8000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now, steady = () => performance.now(),
-  probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
+  probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, notTaken = () => null, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
   buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained }, network = tailnetOf(api.origin), managed = managedFor, hubLimits,
 } = {}) {
   const log = line => print(redact(line, secrets))
@@ -649,6 +649,7 @@ export function createRunner({
   function removeCopy(run) {
     const { folder, cwd, copying } = run
     run.copying = null
+    run.fileIndex = null
     const removed = Promise.resolve(copying).catch(() => {}).then(() => dropCopy(cwd)).then(() => markCopy(folder, false)).catch(error => log(`${folder}: couldn't remove its copy of the repository: ${error.message}`))
       .finally(() => { if (copies.get(folder) === removed) copies.delete(folder) })
     copies.set(folder, removed)
@@ -664,7 +665,9 @@ export function createRunner({
       if (!repo) return void (run.seen = { repository: run.read, reason: 'not_ready' })
       if (run.state !== 'preparing') return
       markCopy(run.folder, true)
-      run.copying = copyRepository(repo, run.cwd, { signal: run.work.signal, log, fetched })
+      run.copying = copyRepository(repo, run.cwd, {
+        signal: run.work.signal, log, fetched, onIndex: index => { run.fileIndex = index },
+      })
       run.seen = { repository: run.read, ...await run.copying }
     } catch (error) {
       if (run.state !== 'preparing') return
@@ -897,7 +900,7 @@ export function createRunner({
     if (!repo) return null
     try {
       const { files } = await api.names(run.id, run.leaseToken, run.work.signal)
-      return files.length ? { read: { files: await lookUp(repo, commit, files, { signal: run.work.signal }) } } : null
+      return files.length ? { read: { files: await lookUp(repo, commit, files, { signal: run.work.signal, index: run.fileIndex }) } } : null
     } catch (error) {
       log(`run ${run.id}: the files that it named were not looked up: ${error.message}`)
       return null
@@ -1096,7 +1099,6 @@ export function createRunner({
       void look()
       if (accounts.due()) void accounts.check()
     }, wakeCheckMs).unref()
-    setInterval(() => { seen = null }, probeEveryMs).unref()
   }
 
   function facts(more) {
@@ -1196,10 +1198,11 @@ export function createRunner({
         const working = [...runs.values()].filter(r => UNSETTLED.has(r.state))
         const [running, stopping] = [working, working.filter(r => r.told)].map(list => list.map(r => r.id))
         polling = { sent: newest(), cut }
+        const passed = notTaken()
         const left = accounts.left().map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) }))
         const near = around.report()
         const checking = [...(near.checking ?? []), ...connections.checking()]
-        answer = await api.poll(facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }) }), AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
+        answer = await api.poll(facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }), ...(passed && { notTaken: passed }) }), AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()

@@ -158,7 +158,7 @@ test('a repository with too many files is refused before a file is judged', () =
 })
 
 test('a file is judged by its own name', () => {
-  for (const folder of ['', 'docs/', 'tài liệu/', 'проект/']) {
+  for (const folder of ['', 'docs/', 'tài liệu/', 'проект/', 'İstanbul/', 'İzmir/İİ/']) {
     for (const name of ['.env.production', 'secrets.yml', 'id_rsa', 'server.key', '.ssh/x']) assert.equal(secretInRepository(folder + name), true, folder + name)
     for (const name of ['readme.md', 'id_rsa.pub']) assert.equal(secretInRepository(folder + name), false, folder + name)
   }
@@ -271,6 +271,36 @@ test('a repository with as many files as the limit allows is copied whole', asyn
   await b.copy()
   t.diagnostic(`${COPY_LIMITS.files} files in ${Math.round(performance.now() - started)} ms`)
   assert.equal(readdirSync(b.at('many'), { recursive: true }).length, COPY_LIMITS.files - 2 + 100)
+})
+
+test('a chat reuses just the blob names of its own commit without sending them in copy metadata', async t => {
+  const b = bench(t, { 'plain.txt': 'a', '.env': 'omitted', 'a/[id]': 'b' })
+  symlinkSync('plain.txt', join(b.folder, 'link'))
+  run(b.folder, 'update-index', '--add', '--cacheinfo', `160000,${b.first},vendor/lib`)
+  run(b.folder, 'add', 'link')
+  run(b.folder, 'commit', '-qm', 'Add links')
+  run(b.folder, 'push', '-q', 'origin', 'main')
+  let index
+  const seen = await b.copy({ onIndex: value => { index = value } })
+  assert.deepEqual(seen, { commit: index.commit, leftOut: 1 })
+  const names = ['plain.txt', '.env', 'link', 'vendor/lib', 'a/[id]', 'a/[id]', '../bad', 'new', 1].map(path => ({ path, isNew: true }))
+  const expected = await lookUp(b.repo, seen.commit, names)
+  assert.deepEqual(await lookUp(b.repo, seen.commit, names, { index }), expected)
+  assert.deepEqual(await lookUp(b.repo, b.first, [{ path: 'link' }], { index }), [{ path: 'link', mark: 'not_found' }])
+  await assert.rejects(lookUp({ ...b.repo, path: b.cwd }, seen.commit, names, { index }))
+  await assert.rejects(lookUp(b.repo, seen.commit, names, { index, signal: AbortSignal.abort() }), { name: 'AbortError' })
+  rmSync(join(b.folder, '.git'), REMOVE)
+  assert.deepEqual(await lookUp(b.repo, seen.commit, names, { index }), expected)
+})
+
+test('a chat with more blobs than its file budget falls back to Git', async t => {
+  const b = bench(t, { 'plain.txt': 'a' })
+  symlinkSync('plain.txt', join(b.folder, 'link'))
+  run(b.folder, 'add', 'link')
+  run(b.folder, 'commit', '-qm', 'Link')
+  run(b.folder, 'push', '-q', 'origin', 'main')
+  const seen = await b.copy({ limits: { ...COPY_LIMITS, files: 1 }, onIndex: () => assert.fail('partial index') })
+  assert.deepEqual(await lookUp(b.repo, seen.commit, [{ path: 'link' }]), [{ path: 'link', mark: 'there' }])
 })
 
 test('as many names as a run can hold are looked up at once', async t => {

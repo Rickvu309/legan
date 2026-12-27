@@ -18,7 +18,7 @@ import { proxySwitch } from '../proxy-switch.mjs'
 import { ping, tailnetOf } from '../tailscale.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { eventually } from './harness.mjs'
-import { HUBS_SAY, standInProvider } from './hub-provider.mjs'
+import { HUBS_SAY, freePort, standInProvider } from './hub-provider.mjs'
 
 const POSIX = { skip: process.platform === 'win32' && 'computers lend and hubs run on macOS and Linux' }
 const LINUX = { skip: process.platform !== 'linux' && 'only Linux has more than one loopback address' }
@@ -262,7 +262,7 @@ async function hubs(t) {
   const home = legan(join(folder(t), 'home'))
   const store = hubStore(home)
   const { key } = newKey()
-  const port = Number((await answering(t, tcp())).split(':')[1]) + 1
+  const port = await freePort()
   store.saveSettings({ on: true, port })
   store.saveAccounts([{ id: 'a1', kind: 'key', label: 'Work key', form: 'responses', address: provider.address, key: 'sk-planted-provider-key-0123456789', models: null, on: true, addedAt: '2026-12-24T00:00:00.000Z' }])
   const accept = keys => store.saveCallers(keys.map(one => ({ id: 'c1', name: 'Laptop', hash: hashOf(one), device: { id: 'nLAPTOP', user: '7' }, addedAt: '2026-12-24T00:00:00.000Z' })))
