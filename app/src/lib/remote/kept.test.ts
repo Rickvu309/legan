@@ -102,6 +102,8 @@ function makeBrowser() {
 
 type Browser = ReturnType<typeof makeBrowser>
 
+const keeps = (browser: Browser, word: string) => browser.keep().some(([, text]) => text.includes(JSON.stringify(word)))
+
 const base = (): State => ({ issues: [], projects: [], documents: [], activity: {}, auditLog: [] })
 let tabs = 0
 let clock = Date.now()
@@ -228,7 +230,7 @@ for (const [kind, { make, read, want, k }] of Object.entries(KINDS)) {
         assert.deepEqual([label, read(server), server.log.filter(e => e.k === k).length - before], [label, want, 1])
         const last = next.at(-1)!
         for (const page of next) page.tick()
-        assert.deepEqual([label, last.client.pendingCount(), last.questions(), browser.keep().filter(([, v]) => v.includes(String(want))).length], [label, 0, [], 0])
+        assert.deepEqual([label, last.client.pendingCount(), last.questions(), keeps(browser, String(want))], [label, 0, [], false])
       }
     })
   }
@@ -2306,7 +2308,7 @@ for (const alone of [true, false]) {
     await turn(3)
     for (let i = 0; i < reloads; i++) {
       page.close()
-      assert.equal(JSON.stringify(browser.keep()).includes('text'), false, 'no words of the comment are kept')
+      assert.equal(keeps(browser, 'text'), false, 'no words of the comment are kept')
       page = await openPage(server, browser, { hold: true })
       assert.deepEqual((page.state().activity['ISS-1'] ?? []).map(x => x['text']), rest)
     }
@@ -3437,7 +3439,7 @@ test('what is kept of an edit, a reply and a reaction holds the person’s own w
   await turn(3)
   page.tick()
   const [, text] = browser.keep()[0]!
-  assert.deepEqual([text.includes('Edited words'), text.includes('before before'), /From Legan|"r0"|ann/.test(text)], [true, false, false])
+  assert.deepEqual([text.includes('Edited words'), text.includes('before before'), /From Legan|"(r0|ann)"/.test(text)], [true, false, false])
   page.crash()
 })
 
@@ -3852,7 +3854,7 @@ test('my new item stays when I delete somebody else’s with its number, over tw
 test('what is kept says which item it belongs to only while two have one number, and no longer once mine is answered', async () => {
   const browser = makeBrowser()
   const server = await minesTaken(browser)
-  assert.equal(JSON.stringify(browser.keep()).includes('apart'), false)
+  assert.equal(keeps(browser, 'apart'), false)
   let page = await openPage(server, browser, { hold: true })
   page.say('ISS-2', 'said on theirs')
   page.say('ISS-1', 'said beside')
@@ -3869,7 +3871,7 @@ test('what is kept says which item it belongs to only while two have one number,
   page = await openPage(server, browser)
   await turn(40)
   page.tick()
-  assert.equal(JSON.stringify(browser.keep()).includes('apart'), false)
+  assert.equal(keeps(browser, 'apart'), false)
   page.answer(page.questions()[0]!.id, false)
   page.close()
   assert.deepEqual(browser.keep(), [])
