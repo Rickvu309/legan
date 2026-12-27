@@ -199,3 +199,159 @@ test('a line that is full in itself does not stop the lines after it', END, asyn
   gate.resolve()
   await Promise.all(held)
 })
+
+test('a free place goes to the account with the least work running, before an account with work running that asked first', END, async () => {
+  const turns = endingTurns(() => ({ atOnce: 2, lines: { files: {} } }))
+  const order: string[] = []
+  const gates = [1, 2].map(() => Promise.withResolvers<void>())
+  const held = gates.map(({ promise }) => turns(() => promise, { line: 'files', account: 'a' }))
+  const behind = ['a', 'a', 'b'].map(account => turns(async () => {
+    order.push(account)
+    await setImmediate()
+  }, { line: 'files', account }))
+  gates[0]?.resolve()
+  await Promise.all(behind)
+  assert.deepEqual(order, ['b', 'a', 'a'])
+  gates[1]?.resolve()
+  await Promise.all(held)
+})
+
+test('work that keeps its place is answered at once, and its place is free when what it waits for ends, also by an error', END, async () => {
+  const turns = endingTurns(() => ({ atOnce: 1, lines: { files: {} } }))
+  const { promise: gone, reject } = Promise.withResolvers<void>()
+  assert.equal(await turns(async keepPlace => {
+    keepPlace(gone)
+    return 'answer'
+  }, { line: 'files', account: 'a' }), 'answer')
+  let isBegun = false
+  const next = turns(async () => { isBegun = true }, { line: 'files', account: 'b' })
+  await setImmediate()
+  assert.equal(isBegun, false)
+  reject(new Error('gone'))
+  await next
+  assert.equal(isBegun, true)
+})
+
+test('accounts with as much work running go in the order they came, however many wait', END, async () => {
+  const turns = endingTurns(() => ({ atOnce: 1, lines: { files: {} } }))
+  const accounts = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+  const order: string[] = []
+  const gate = Promise.withResolvers<void>()
+  const held = turns(() => gate.promise, { line: 'files', account: 'z' })
+  const all = [1, 2, 3].flatMap(() => accounts.map(account => turns(async () => void order.push(account), { line: 'files', account })))
+  gate.resolve()
+  await Promise.all([held, ...all])
+  assert.deepEqual(order, [...accounts, ...accounts, ...accounts])
+})
+
+test('an account with long work running is passed over four times at the most, while others keep sending', END, async () => {
+  const turns = endingTurns(() => ({ atOnce: 2, lines: { files: {} } }))
+  const [long, short] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  const order: string[] = []
+  const over = new AbortController()
+  const held = [long, short].map(({ promise }) => turns(() => promise, { line: 'files', account: 'a' }))
+  const ask = () => turns(async () => void order.push('a'), { line: 'files', account: 'a' })
+  const keepSending = async (account: string) => {
+    while (!over.signal.aborted) await turns(async () => {
+      order.push(account)
+      await setImmediate()
+    }, { line: 'files', account })
+  }
+  const first = ask()
+  const others = ['b', 'c', 'd', 'e', 'f', 'g'].map(keepSending)
+  short.resolve()
+  await first
+  assert.deepEqual(order.slice(0, 5), ['b', 'c', 'd', 'e', 'a'])
+  for (let round = 0; round < 3; round++) {
+    const from = order.length
+    await ask()
+    assert.ok(order.indexOf('a', from) - from <= 6 + 4, order.slice(from).join(' '))
+  }
+  over.abort()
+  long.resolve()
+  await Promise.all([...held, ...others])
+})
+
+test('a place that is never given back stays counted, and one kept twice is given back once', END, async () => {
+  const turns = endingTurns(() => ({ atOnce: 2, lines: { files: {} } }))
+  const keeps = (...until: Promise<unknown>[]) => turns(async keepPlace => until.forEach(each => keepPlace(each)), { line: 'files', account: 'a' })
+  const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()]
+  let running = 0
+  const mostAtOnce = async () => {
+    let most = 0
+    await Promise.all(Array.from({ length: 6 }, (_, n) => turns(async () => {
+      most = Math.max(most, ++running)
+      await setImmediate()
+      running--
+    }, { line: 'files', account: `${n}` })))
+    return most
+  }
+  await keeps(new Promise(() => undefined))
+  assert.equal(await mostAtOnce(), 1)
+  await keeps(first.promise, second.promise)
+  const waits = mostAtOnce()
+  first.resolve()
+  await setImmediate()
+  assert.equal(running, 0)
+  second.resolve()
+  assert.equal(await waits, 1)
+  assert.equal(await mostAtOnce(), 1)
+})
+
+function roomFor(most: number) {
+  const seen = { used: 0, asked: 0, most: 0 }
+  const room = { isThere: () => seen.used < most, take: () => { seen.most = Math.max(seen.most, ++seen.used) }, ask: () => void seen.asked++ }
+  return { seen, room, give: () => void seen.used-- }
+}
+
+test('room is taken together with the place, so work that comes at once never takes more than there is', END, async () => {
+  const turns = endingTurns(() => ({ atOnce: 4, lines: { files: {} } }))
+  const { seen, room, give } = roomFor(2)
+  await Promise.all(Array.from({ length: 8 }, () => turns(async () => {
+    await setImmediate()
+    give()
+  }, { line: 'files', account: 'a', room })))
+  assert.deepEqual([seen.most, seen.used], [2, 0])
+})
+
+test('work that waits for room keeps its turn, asks for room, and goes when the line looks again', END, async () => {
+  const turns = endingTurns(() => ({ atOnce: 4, lines: { files: {} } }))
+  const { seen, room, give } = roomFor(0)
+  const order: string[] = []
+  const enter = (name: string, more: object = {}) => turns(async () => void order.push(name), { line: 'files', account: name, ...more })
+  const all = [enter('a', { room }), ...['b', 'c', 'd', 'e', 'f', 'g'].map(name => enter(name))]
+  await setImmediate()
+  assert.deepEqual(order, [])
+  assert.ok(seen.asked > 0)
+  const before = seen.asked
+  turns.lookAgain()
+  assert.deepEqual([seen.asked, seen.used], [before + 1, 0])
+  give()
+  turns.lookAgain()
+  await Promise.all(all)
+  assert.deepEqual(order, ['a', 'b', 'c', 'd', 'e', 'f', 'g'])
+})
+
+test('work that waits for room and leaves or waited its time has taken nothing, and the next goes at once', END, async () => {
+  for (const reason of ['left', 'waited'] as const) {
+    const turns = endingTurns(() => ({ atOnce: 2, lines: { files: {} } }))
+    const { seen, room } = roomFor(0)
+    const page = new AbortController()
+    const first = why(turns(async () => null, { line: 'files', account: 'a', room, ...(reason === 'left' ? { signal: page.signal } : { until: soon(50) }) }))
+    const next = turns(async () => 'next', { line: 'files', account: 'b' })
+    page.abort()
+    assert.deepEqual(await Promise.all([first, next]), [reason, 'next'])
+    assert.equal(seen.used, 0)
+  }
+})
+
+test('room that comes back when the last work ends is seen without new work coming in', END, async () => {
+  const turns = endingTurns(() => ({ atOnce: 2, lines: { files: {} } }))
+  const { room, give } = roomFor(1)
+  const gate = Promise.withResolvers<void>()
+  const held = turns(() => gate.promise.then(give), { line: 'files', account: 'a', room })
+  const next = turns(async () => 'done', { line: 'files', account: 'b', room })
+  gate.resolve()
+  assert.equal(await next, 'done')
+  await held
+})

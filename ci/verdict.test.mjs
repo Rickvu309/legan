@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { UI_SLOW, uiTestTitles } from './remote/ui-tests.mjs'
 import { JOBS, envName, verdict, withNotes } from './verdict.mjs'
 
 const env = (results, lanes = ['server']) => ({
@@ -91,6 +92,11 @@ test('each group of steps of the install check runs in one job on every system, 
   assert.deepEqual(names(job, /\n {8}os: \[(.+)\]/), ['ubuntu-latest', 'ubuntu-24.04'])
   assert.deepEqual(linux.flatMap(part => parts[part]).sort(), [...groups].sort())
   assert.deepEqual(mac.flatMap(part => parts[part] ?? part).sort(), [...groups, 'tests-builds', 'tests-rest'].sort())
+  const builds = [...new Set([...linux, ...mac])].filter(part => parts[part]?.includes('build'))
+  const needsPrompt = builds.map(part => `matrix.part == '${part}'`).join(' || ')
+  for (const step of ['uses: oven-sh/setup-bun@', 'run: bun install --frozen-lockfile --cwd server', 'run: |\n          node server/src/modules/factory/testing/secondPrompt.ts']) {
+    assert.ok(job.includes(`- if: ${needsPrompt}\n        ${step}`), step)
+  }
   assert.equal(job.match(/macos/g).length, mac.length)
   assert.ok(job.includes('node ci/run.mjs install --only ${{ matrix.part }}\n'))
 })
@@ -107,4 +113,16 @@ test('the ci job can read its own run to compare with main, the PR\'s files and 
   const job = workflow.slice(workflow.indexOf('\n  ci:\n'))
   assert.match(job, /permissions:\n {6}contents: read\n {6}pull-requests: read\n {6}actions: read\n {6}issues: read\n {4}steps:/)
   for (const line of ['GH_TOKEN: ${{ github.token }}', 'RUN_ID: ${{ github.run_id }}', 'BASE_REF: ${{ github.event.pull_request.base.ref }}', 'EVENT: ${{ github.event_name }}']) assert.ok(job.includes(line), line)
+})
+
+test('the ui lane runs its one slow test in a job of its own, and every other test in the other job', () => {
+  const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8')
+  const start = workflow.indexOf('\n  ui:\n')
+  const job = workflow.slice(start, workflow.indexOf('\n\n  ', start + 1))
+  assert.ok(job.includes('part: [slow, rest]\n'))
+  assert.ok(job.includes('- run: exec node ci/run.mjs "ui:$PART"\n'))
+  assert.deepEqual(uiTestTitles().filter(title => new RegExp(UI_SLOW).test(title)).length, 1)
+  const run = readFileSync(join(import.meta.dirname, 'run.mjs'), 'utf8')
+  assert.ok(run.includes("--test-name-pattern='${UI_SLOW}' ${UI_TEST_FILES}"))
+  assert.ok(run.includes("--test-skip-pattern='${UI_SLOW}' ${UI_TEST_FILES}"))
 })

@@ -93,10 +93,12 @@ export async function readOne<C extends string>(q: Queryable, accountId: Account
   return rows[0] ? toRecord<C>(rows[0]) : null
 }
 
-export async function readList<C extends string>(q: Queryable, accountId: AccountId, collection: C, { ids, fields }: { ids?: readonly string[]; fields?: readonly string[] } = {}): Promise<WorkspaceRecord<C>[]> {
+export async function readList<C extends string>(q: Queryable, accountId: AccountId, collection: C, { ids, fields }: { ids?: readonly string[]; fields?: readonly string[] } = {}, dueBy?: string): Promise<WorkspaceRecord<C>[]> {
   const params: unknown[] = [accountId, collection]
   const data = fields ? `(select coalesce(jsonb_object_agg(key, value), '{}') from jsonb_each(data) where key = any($${params.push(fields)}::text[]))` : 'data'
-  const chosen = ids ? `and id = any($${params.push(ids)}::text[])` : ''
+  const chosen = dueBy !== undefined
+    ? `and (id = any($${params.push(ids)}::text[]) or (data ->> 'dueDate') collate "C" <= $${params.push(dueBy)})`
+    : ids ? `and id = any($${params.push(ids)}::text[])` : ''
   const { rows } = await q.query<RecordRow>(
     `select collection, id, ${data} as data, rev from workspace_records where account_id = $1 and collection = $2 ${chosen} and not deleted order by id`,
     params,
@@ -207,6 +209,7 @@ export async function readTrueSince(q: Queryable, accountId: AccountId, collecti
   if (!record) return null
   const { now } = record, rev = Number(record.rev)
   if (!now || since === null || since >= rev) return { rev, now, from: rev }
+  if (since === rev - 1 && Number.isSafeInteger(rev)) return { rev, now, from: since }
   const { rows: [walked] } = await q.query<{ held: string }>(
     `with recursive walk as (
        select 9223372036854775807::bigint as first, $6::bigint + 1 as held, false as broken

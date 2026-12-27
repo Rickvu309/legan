@@ -51,6 +51,26 @@ test('a file cut short says how many lines Legan kept, in the row and the previe
   assert.equal(previewText({ kind: 'txt', status: 'ok', lines: ['a', 'b'] }).note, null)
 })
 
+test('a PDF without text in the pages Legan reads says how many it reads, in the row and the preview', () => {
+  assert.deepEqual(fileNote({ kind: 'pdf', text: 'none', lineCount: 0, truncated: true }), { tone: 'pending', text: 'No text in the first 500 pages' })
+  assert.deepEqual(previewText({ kind: 'pdf', status: 'none', lines: [], truncated: true }), { lines: [], note: 'No text in the first 500 pages of this file. Legan reads no further, so it sees only its name.' })
+})
+
+test('a file without text and without a mark says that no text was found', () => {
+  for (const truncated of [false, undefined]) {
+    assert.equal(fileNote({ kind: 'pdf', text: 'none', lineCount: 0, truncated })?.text, 'No text found, so Legan sees only its name')
+    assert.equal(previewText({ kind: 'pdf', status: 'none', lines: [], truncated }).note, 'No text found in this file, so Legan sees only its name.')
+  }
+})
+
+test('a file with a part that could not be read says so in the row and the preview, with what else is left out', () => {
+  assert.deepEqual(fileNote({ kind: 'docx', text: 'ok', lineCount: 3, damaged: true }), { tone: 'pending', text: 'Part of this file couldn’t be read' })
+  assert.equal(fileNote({ kind: 'docx', text: 'ok', lineCount: 3, truncated: true, damaged: true })?.text, 'Part of this file couldn’t be read')
+  assert.deepEqual(previewText({ kind: 'docx', status: 'ok', lines: ['a'], damaged: true }), { lines: ['a'], note: 'Part of this file couldn’t be read. Legan works with the rest.' })
+  assert.equal(previewText({ kind: 'docx', status: 'ok', lines: ['a'], truncated: true, damaged: true }).note, 'Part of this file couldn’t be read. Legan works with the rest. Legan reads only the first 1 lines of this file.')
+  assert.equal(fileNote({ kind: 'docx', text: 'ok', lineCount: 3, truncated: false }), null)
+})
+
 test('a file still being read says so in its row', () => {
   assert.deepEqual(fileNote({ kind: 'docx', reading: true }), { tone: 'pending', text: 'Reading the text…' })
 })

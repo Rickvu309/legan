@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, pageParameters } from '../StoryPage.tsx'
 import { atClock } from '../../design-system/testing/clock.ts'
 import { reset, update } from '../../lib/store.ts'
@@ -74,14 +74,20 @@ export const HeldMail: Story = {
 
 const LINKED_BOT = { username: 'northwind_requests_bot', connectedAt: '2026-12-17T08:00:00.000Z', linked: { username: 'ines_varga', linkedAt: '2026-12-17T08:05:00.000Z' }, startUrl: null }
 
-const telegramPage = (name: string, conversation: boolean, rule: RegExp): Story => ({
+type Points = NonNullable<Parameters<typeof standInChannels>[0]['points']>
+
+const botPage = (name: string, { bot = LINKED_BOT, points = 'here', conversation = true }: { bot?: object; points?: Points; conversation?: boolean }): Story => ({
   name,
   beforeEach: [atClock(HELD_NOW), () => {
     reset()
     update({ conversation })
-    return standInChannels({ address: 'requests@in.example.test', telegram: { available: true, bot: LINKED_BOT } })
+    return standInChannels({ address: 'requests@in.example.test', telegram: { available: true, bot }, points })
   }],
   render: () => <div className="s-panel" style={{ height: '100dvh', overflow: 'auto' }}><RemoteTelegram /></div>,
+})
+
+const telegramPage = (name: string, conversation: boolean, rule: RegExp): Story => ({
+  ...botPage(name, { conversation }),
   play: async ({ canvasElement }) => {
     const label = await within(canvasElement).findByText('Messages')
     await expect(label.closest('.setlist-row')).toHaveTextContent(rule)
@@ -90,6 +96,45 @@ const telegramPage = (name: string, conversation: boolean, rule: RegExp): Story 
 
 export const LinkedTelegram: Story = telegramPage('Telegram, linked', false, /Any other message adds to your newest task/)
 export const LinkedTelegramConversation: Story = telegramPage('Telegram, linked, with the conversation', true, /Ask a question or send a request\. Reply to a Legan message about an issue to add to it\./)
+
+const AWAY = 'Messages to this bot don’t reach Legan'
+
+export const TelegramElsewhere: Story = {
+  ...botPage('Telegram, the bot sends its messages somewhere else, until it is connected again', { points: 'elsewhere' }),
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement)
+    await expect(await page.findByText(AWAY)).toBeVisible()
+    await expect(page.getByText('Not receiving messages')).toBeVisible()
+    await userEvent.type(page.getByRole('textbox', { name: 'Bot token' }), '7000123456:invented')
+    await userEvent.click(page.getByRole('button', { name: 'Connect' }))
+    await waitFor(() => expect(page.queryByText(AWAY)).toBeNull())
+    await expect(page.getByText('Connected')).toBeVisible()
+    await expect(page.queryByRole('textbox', { name: 'Bot token' })).toBeNull()
+  },
+}
+
+export const TelegramUnknown: Story = {
+  ...botPage('Telegram did not say where the bot sends its messages', { points: 'unknown' }),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Connected')).toBeVisible()
+    await expect(within(canvasElement).queryByText(AWAY)).toBeNull()
+  },
+}
+
+export const TelegramLongName: Story = botPage('Telegram, a bot with a long name sends its messages somewhere else', { points: 'elsewhere', bot: { ...LINKED_BOT, username: 'Phong_Hop_Khach_Hang_Quy_Bon_bot', linked: { ...LINKED_BOT.linked, username: 'nguyen_thi_ngoc_huyen_truong_ban' } } })
+export const TelegramLongNamePhone: Story = {
+  ...inFrame('pages-remote-email--telegram-long-name', 320, 'Telegram, a bot with a long name, on a small phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-remote-email--telegram-long-name', found => found.querySelector('.callout'))
+    await doc.fonts.ready
+    for (const part of doc.querySelectorAll<HTMLElement>('.callout-body, .setlist-label, .setlist-note, .s-val, .setlist-control > *')) {
+      const text = doc.createRange()
+      text.selectNodeContents(part)
+      const box = part.closest('.callout, .setlist-card')!.getBoundingClientRect()
+      await expect(text.getBoundingClientRect().right, part.textContent).toBeLessThanOrEqual(box.right + 1)
+    }
+  },
+}
 
 const LONG_SENDER = 'delivered+northwind-accept1219b@mail.example.dev'
 const BEFORE = '+-_./'

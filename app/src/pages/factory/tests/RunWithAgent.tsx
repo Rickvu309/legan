@@ -7,7 +7,7 @@ import { whenText } from '../kit/clock.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { Section } from '../kit/RecordPage.tsx'
 import { useTargetFacts } from '../target/useTarget.ts'
-import { refusalOf } from '../work-orders/useOrderAction.ts'
+import { refusalOf } from '../kit/refusal.ts'
 import { cantRun, isActive, recordedBy, stateText, type Ask } from './agentRun.ts'
 import type { Results } from './model.ts'
 

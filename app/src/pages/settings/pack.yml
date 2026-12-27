@@ -7,8 +7,11 @@ dependencies:
   - app/src/design-system#runtime
   - app/src/lib
   - app/src/lib/accounts
+  - app/src/lib/firstPick
+  - app/src/lib/hubs
   - app/src/lib/docs
   - app/src/lib/remote
+  - app/src/lib/titles
   - app/src/lib/why
   - app/src/shell
 max_public_names: 7

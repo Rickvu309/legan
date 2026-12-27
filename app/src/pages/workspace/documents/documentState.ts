@@ -2,7 +2,7 @@ import type { Block, DeletedDocument, Doc, DocAccessRole, DocumentAccess, Librar
 import type { AppState } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
 import { availableTeam } from '../../../lib/teamState.ts'
-import { recentlyEdited } from './documentDates.ts'
+import { dateGroup, dates, recentGroup, recentlyEdited } from './documentDates.ts'
 
 type Placed = Pick<Doc, 'access' | 'visibility' | 'draft'> & { owner?: Doc['owner'] | undefined }
 
@@ -99,9 +99,20 @@ type TabSource = {
   place?: (doc: Doc) => Partial<Doc>
 }
 
+function teamsForDocuments(documents: readonly Located[], projects: readonly TeamProject[]) {
+  if (documents.length < 2 || !projects.length) return (doc: Located) => documentTeam(doc, projects)
+  const projectTeams = new Map<Doc['project'], string>()
+  for (const { id, team } of projects) if (!projectTeams.has(id)) projectTeams.set(id, team)
+  return (doc: Located) => projectTeams.get(doc.project) || doc.team
+}
+
 export function documentsForTab({ documents, library, projects, me, place = () => ({}) }: TabSource, tab: string, teamId?: string | null): Listed[] {
   const available = documents.filter(doc => documentRole(doc, me))
-  if (teamId) return available.filter(doc => !doc.sample && canLinkFromHome(doc) && documentTeam(doc, projects) === teamId)
+  if (teamId) {
+    const eligible = available.filter(doc => !doc.sample && canLinkFromHome(doc))
+    const teamOf = teamsForDocuments(eligible, projects)
+    return eligible.filter(doc => teamOf(doc) === teamId)
+  }
   if (tab === 'workspace') return available.map(doc => doc.visibility ? doc : { ...doc, ...place(doc) }).filter(doc => !doc.draft && doc.visibility === 'Workspace')
   if (tab === 'library') {
     const byId = new Map(available.map(doc => [doc.id, doc]))
@@ -112,6 +123,23 @@ export function documentsForTab({ documents, library, projects, me, place = () =
   if (tab === 'mine') return available.filter(doc => listedOwner(doc, me) === me)
   if (tab === 'shared') return available.filter(doc => doc.owner !== me && doc.access?.some(entry => entry.person === me))
   return available.filter(doc => !doc.unlisted || doc.viewed || doc.pinned || doc.touched)
+}
+
+type Grouping = { tab: string; group: string; projects: readonly TeamProject[]; teams: readonly Pick<Team, 'id'>[] }
+
+export function documentSections(sorted: Listed[], { tab, group, projects, teams }: Grouping) {
+  const sections = (order: string[], key: (doc: Listed) => string | undefined) => {
+    const groups = Map.groupBy(sorted, doc => key(doc))
+    return order.map(id => ({ id, items: groups.get(id) ?? [] })).filter(s => s.items.length)
+  }
+  if (group === 'date') return sections(dates, tab === 'recent' ? recentGroup : dateGroup)
+  if (group === 'library') return sections(['Project files', 'Writing samples', 'Templates'], doc => doc.libGroup)
+  if (group === 'location') {
+    const teamOf = teamsForDocuments(sorted, projects)
+    return sections(['workspace', ...teams.map(t => t.id), 'private'], doc =>
+      teamOf(doc) || (doc.visibility === 'Workspace' && !doc.draft ? 'workspace' : 'private'))
+  }
+  return sorted.length ? [{ id: '', items: sorted }] : []
 }
 
 const retention = 30 * 24 * 60 * 60 * 1000

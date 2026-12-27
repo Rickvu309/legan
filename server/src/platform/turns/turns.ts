@@ -1,31 +1,60 @@
-export type TurnOptions<Line extends string> = { line: Line; account: string; until?: number; signal?: AbortSignal }
+type Room = { isThere: () => boolean; take: () => void; ask: () => void }
+export type TurnOptions<Line extends string> = { line: Line; account: string; until?: number; signal?: AbortSignal; room?: Room }
 
 type LineRules = { atOnce?: number; othersFirst?: number; waiting?: number; waitingEach?: number; waitMs?: number }
 type Limits<Line extends string> = { atOnce: number; lines: Record<Line, LineRules> }
-type Waiting = Map<string, (() => void)[]>
+type Entrant = { go: () => void; room: Room | undefined }
+type Waiting = Map<string, { own: Entrant[]; passedOver: number }>
+type InTurn<Line extends string> = <T>(work: (keepPlace: (until: Promise<unknown>) => void) => Promise<T>, options: TurnOptions<Line>) => Promise<T>
+type Turns<Line extends string> = InTurn<Line> & { lookAgain: () => void }
 
-export function createTurns<Line extends string>(limits: () => Limits<Line>, refused: (why: string) => Error = why => new Error(why)): <T>(work: () => Promise<T>, options: TurnOptions<Line>) => Promise<T> {
-  const lines = (Object.keys(limits().lines) as Line[]).map(name => ({ name, waiting: new Map() as Waiting, working: 0, passed: 0 }))
+const MOST_PASSED_OVER = 4
+
+export function createTurns<Line extends string>(limits: () => Limits<Line>, refused: (why: string) => Error = why => new Error(why)): Turns<Line> {
+  const lines = (Object.keys(limits().lines) as Line[]).map(name => ({ name, waiting: new Map() as Waiting, running: new Map<string, number>(), working: 0, passed: 0 }))
   type Entry = (typeof lines)[number]
   let working = 0
 
   const rulesOf = ({ name }: Entry): LineRules => limits().lines[name]
   const isFree = (line: Entry) => working < limits().atOnce && line.working < (rulesOf(line).atOnce ?? Infinity)
-  const inLine = ({ waiting }: Entry) => [...waiting.values()].reduce((sum, own) => sum + own.length, 0)
+  const inLine = ({ waiting }: Entry) => [...waiting.values()].reduce((sum, { own }) => sum + own.length, 0)
 
-  function begin(line: Entry) {
+  const runningOf = ({ running }: Entry, account: string) => running.get(account) ?? 0
+
+  function begin(line: Entry, account: string, room: Room | undefined) {
+    room?.take()
     working++
     line.working++
+    line.running.set(account, runningOf(line, account) + 1)
     for (const each of lines) each.passed = each === line ? 0 : each.passed + 1
   }
 
-  function goFirst({ waiting }: Entry) {
-    for (const [account, own] of waiting) {
-      waiting.delete(account)
-      const go = own.shift()
-      if (own.length > 0) waiting.set(account, own)
-      go?.()
-      return
+  function nextIn(line: Entry): string | undefined {
+    const { waiting } = line
+    const accounts = [...waiting.keys()]
+    const fewest = Math.min(...accounts.map(account => runningOf(line, account)))
+    return accounts.find(account => (waiting.get(account)?.passedOver ?? 0) >= MOST_PASSED_OVER) ?? accounts.find(account => runningOf(line, account) === fewest)
+  }
+
+  function goFirst({ waiting }: Entry, next: string) {
+    for (const [account, each] of waiting) {
+      if (account === next) break
+      each.passedOver++
+    }
+    const own = waiting.get(next)?.own ?? []
+    waiting.delete(next)
+    const entrant = own.shift()
+    if (own.length > 0) waiting.set(next, { own, passedOver: 0 })
+    entrant?.go()
+  }
+
+  function goOn() {
+    for (let line = first(); line; line = first()) {
+      const next = nextIn(line)
+      if (next === undefined) return
+      const room = line.waiting.get(next)?.own[0]?.room
+      if (room && !room.isThere()) return room.ask()
+      goFirst(line, next)
     }
   }
 
@@ -34,23 +63,26 @@ export function createTurns<Line extends string>(limits: () => Limits<Line>, ref
     return ready.findLast(line => line.passed >= (rulesOf(line).othersFirst ?? Infinity)) ?? ready[0]
   }
 
-  function over(line: Entry) {
+  function over(line: Entry, account: string) {
     working--
     line.working--
-    for (let next = first(); next; next = first()) goFirst(next)
+    const left = runningOf(line, account) - 1
+    if (left > 0) line.running.set(account, left)
+    else line.running.delete(account)
+    goOn()
   }
 
   function whyNoPlace(line: Entry, account: string, waitMs: number): string | null {
     const { waiting = Infinity, waitingEach = Infinity } = rulesOf(line)
     if (waitMs <= 0) return 'no_turn'
     if (inLine(line) >= waiting) return 'line_full'
-    return (line.waiting.get(account)?.length ?? 0) >= waitingEach ? 'account_full' : null
+    return (line.waiting.get(account)?.own.length ?? 0) >= waitingEach ? 'account_full' : null
   }
 
-  function turn(line: Entry, { account, until, signal }: TurnOptions<Line>): Promise<void> {
+  function turn(line: Entry, { account, until, signal, room }: TurnOptions<Line>): Promise<void> {
     if (signal?.aborted) return Promise.reject(refused('left'))
-    if (isFree(line)) {
-      begin(line)
+    if (isFree(line) && line.waiting.size === 0 && (!room || room.isThere())) {
+      begin(line, account, room)
       return Promise.resolve()
     }
     const waitMs = until === undefined ? rulesOf(line).waitMs ?? Infinity : until - performance.now()
@@ -64,33 +96,41 @@ export function createTurns<Line extends string>(limits: () => Limits<Line>, ref
         signal?.removeEventListener('abort', left)
       }
       const drop = (why: string) => {
-        const others = waiting.get(account)?.filter(each => each !== go) ?? []
-        if (others.length > 0) waiting.set(account, others)
-        else waiting.delete(account)
+        const own = waiting.get(account)
+        if (own) own.own = own.own.filter(each => each !== mine)
+        if (!own?.own.length) waiting.delete(account)
         leave()
         reject(refused(why))
+        goOn()
       }
       const left = () => drop('left')
       const go = () => {
         leave()
-        begin(line)
+        begin(line, account, room)
         resolve()
       }
+      const mine: Entrant = { go, room }
       if (Number.isFinite(waitMs)) timer = setTimeout(() => drop('waited'), waitMs)
       signal?.addEventListener('abort', left, { once: true })
       if (waiting.size === 0) line.passed = 0
-      waiting.set(account, [...(waiting.get(account) ?? []), go])
+      const others = waiting.get(account)
+      if (others) others.own.push(mine)
+      else waiting.set(account, { own: [mine], passedOver: 0 })
+      goOn()
     })
   }
 
-  return async (work, options) => {
+  const inTurn: InTurn<Line> = async (work, options) => {
     const line = lines.find(({ name }) => name === options.line)
     if (!line) throw new Error(`There is no line ${options.line}.`)
     await turn(line, options)
+    const kept: Promise<unknown>[] = []
     try {
-      return await work()
+      return await work(until => kept.push(until))
     } finally {
-      over(line)
+      if (kept.length > 0) void Promise.allSettled(kept).then(() => over(line, options.account))
+      else over(line, options.account)
     }
   }
+  return Object.assign(inTurn, { lookAgain: goOn })
 }

@@ -326,7 +326,7 @@ test('an untitled story file counts toward every lane, so a lane is never droppe
 })
 
 test('the real tree: every story graph resolves and every file under app/src is accounted for', () => {
-  const graph = buildGraph(repo)
+  const graph = realGraph()
   assert.deepEqual(graph.unresolved, [])
   assert.ok(graph.stories.length > 50, `${graph.stories.length} story files`)
   assert.ok(graph.everyStory.has('app/src/design-system/tokens/tokens.css'))
@@ -337,17 +337,17 @@ test('the real tree: every story graph resolves and every file under app/src is 
 })
 
 test('the real tree: a page file selects only page stories and a leaf component stays narrow in the design system', () => {
-  const page = selectStories(['app/src/pages/org/Views.tsx'], repo)
+  const page = selectStories(['app/src/pages/org/Views.tsx'], repo, realGraph)
   assert.equal(page.all, false)
   assert.ok(page.files.length > 0 && page.files.every(f => /^\.\/(src\/pages|src\/auth|scripts\/flows)\//.test(f)), page.files.join(' '))
-  const graph = buildGraph(repo)
+  const graph = realGraph()
   const leaf = [...graph.storyReach.keys()].find(p => p.endsWith('/Badge.stories.tsx'))
   const badge = leaf.replace('.stories.tsx', '.tsx')
   const system = f => f.includes('src/design-system/')
   const narrow = [...graph.storyReach].filter(([story, files]) => system(story) && files.has(badge)), catalog = graph.stories.filter(system)
   assert.ok(catalog.length > 50, `${catalog.length} design-system story files`)
   assert.ok(narrow.length < catalog.length / 2, `${narrow.length} of ${catalog.length} design-system story files`)
-  const got = selectStories([badge], repo)
+  const got = selectStories([badge], repo, realGraph)
   assert.ok(got.all ? /story files are affected, over the \d+% where/.test(got.reason) : got.files.includes('./' + leaf.slice(4)), got.reason)
 })
 
@@ -364,7 +364,7 @@ test('run.mjs changed --json drops a story lane with nothing to check and sizes 
   const run = () => JSON.parse(execFileSync(process.execPath, [join(root, 'ci/run.mjs'), 'changed', '--json'], { cwd: tmpdir(), env, encoding: 'utf8' }))
   try {
     mkdirSync(join(root, 'ci'))
-    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'static-lane.mjs', 'site-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'products.mjs']) cpSync(join(import.meta.dirname, file), join(root, 'ci', file))
+    for (const file of ['changes.mjs', 'checked.mjs', 'failing-lines.mjs', 'quick.mjs', 'parse.mjs', 'run.mjs', 'comments.mjs', 'diff.mjs', 'checks.mjs', 'stories.mjs', 'tests.mjs', 'journeys-lane.mjs', 'static-lane.mjs', 'site-lane.mjs', 'factory-lane.mjs', 'shaky.mjs', 'products.mjs']) cpSync(join(import.meta.dirname, file), join(root, 'ci', file))
     cpSync(join(import.meta.dirname, 'remote'), join(root, 'ci/remote'), { recursive: true })
     cpSync(join(import.meta.dirname, 'proof'), join(root, 'ci/proof'), { recursive: true })
     for (const file of ['annotate.mjs', 'roles.mjs']) cpSync(join(import.meta.dirname, 'verify/core', file), join(root, 'ci/verify/core', file))

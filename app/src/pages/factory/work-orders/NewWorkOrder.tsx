@@ -25,7 +25,7 @@ import './work-orders.css'
 
 type Extra = Plan & { blueprint: string | null; criteria: Criterion[]; repository: string | null; target: WorkOrder['target'] }
 
-type Links = Omit<ComposeLinks, 'project' | 'requirements' | 'blueprint' | 'found'>
+type Links = Omit<ComposeLinks, 'project' | 'requirements' | 'blueprint' | 'criteria' | 'found'>
 
 const TITLE = 120
 
@@ -35,7 +35,7 @@ function worded(words: string): { title: string; text: string } {
   return { title: `${cut.slice(0, cut.lastIndexOf(' ') > 40 ? cut.lastIndexOf(' ') : TITLE).toWellFormed()}…`, text: words }
 }
 
-export function openNewWorkOrder({ project, blueprint, phase, assignee, parent, priority, labels, type, found }: ComposeLinks = {}): void {
+export function openNewWorkOrder({ project, blueprint, criteria, phase, assignee, parent, priority, labels, type, found }: ComposeLinks = {}): void {
   if (!getState().projects.length) {
     toast('A work order belongs to a project. Create a project first.', { action: 'New project', onAction: () => actions.newProject?.() })
     return
@@ -43,7 +43,7 @@ export function openNewWorkOrder({ project, blueprint, phase, assignee, parent, 
   const from = blueprint && getState().blueprints?.find(one => one.id === blueprint)
   const where = project ?? (from ? from.project : projectHere())
   if (found) takeOldDraft(found.from)
-  openComposer(close => <NewWorkOrder project={where} blueprint={blueprint ?? null} links={{ phase, assignee, parent, priority, labels, type }} found={found ?? null} close={close} />)
+  openComposer(close => <NewWorkOrder project={where} blueprint={blueprint ?? null} only={criteria} links={{ phase, assignee, parent, priority, labels, type }} found={found ?? null} close={close} />)
 }
 
 const NONE: never[] = []
@@ -55,7 +55,7 @@ function currentPhase(project: string | null): string | null {
 
 const given = (links: Links): Partial<Extra> => Object.fromEntries(Object.entries(links).filter(([, value]) => value !== undefined))
 
-function NewWorkOrder({ project, blueprint: linked, links, found, close }: { project: string | null; blueprint: string | null; links: Links; found: { words: string; from: OrderSource } | null; close: () => void }) {
+function NewWorkOrder({ project, blueprint: linked, only, links, found, close }: { project: string | null; blueprint: string | null; only: string[] | undefined; links: Links; found: { words: string; from: OrderSource } | null; close: () => void }) {
   const me = useStore(s => s.session.me)
   const [carried] = useState(() => found ? worded(found.words) : { title: getState().blueprints?.find(one => one.id === linked)?.title ?? '', text: '' })
   const form = useNewRecord<Extra>({
@@ -75,12 +75,12 @@ function NewWorkOrder({ project, blueprint: linked, links, found, close }: { pro
   const blueprint = approved.find(one => one.id === extra.blueprint)
   const offers = offersOf(blueprint, revisions)
   const repositories = useRepositories(extra.repository)
-  const from = (id: string | null) => {
+  const from = (id: string | null, asked?: readonly string[]) => {
     const next = approved.find(one => one.id === id)
-    return { blueprint: next?.id ?? null, criteria: withOffers(extra.criteria, offers, offersOf(next, revisions)) }
+    return { blueprint: next?.id ?? null, criteria: withOffers(extra.criteria, offers, offersOf(next, revisions), asked) }
   }
   useLayoutEffect(() => {
-    if (linked && linked !== extra.blueprint) preset(from(linked))
+    if (linked && (only || linked !== extra.blueprint)) preset(from(linked, only))
   }, [])
 
   const home = useRef(here)

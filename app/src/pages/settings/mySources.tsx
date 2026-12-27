@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { AgentAccount, Computer, PlansLeft } from '../../../../shared/index.ts'
-import { namesApart, useAccounts } from '../../lib/accounts/accounts.ts'
+import { namesApart, readyWithoutSignIn, useAccounts } from '../../lib/accounts/accounts.ts'
 import { useStore } from '../../lib/store.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
@@ -78,8 +78,10 @@ export function MySources() {
   const signedOut = sources.every(source => source.signIn)
   const seen = computers.filter(computer => computer.lastSeenAt && !(installedOn(computer).length && installedOn(computer).every(id => keyExpired(accounts, computer, id))))
   const online = seen.filter(computer => computer.status === 'online')
-  const ownReady = useAccounts().some(({ own }) => own?.readyOn.length)
-  const unfolded = signedOut && online.length > 0 && !ownReady
+  const list = useAccounts()
+  const ownReady = readyWithoutSignIn(list).length > 0
+  const lost = ownReady ? null : list.find(one => one.lost)?.lost
+  const unfolded = signedOut && online.length > 0 && !ownReady && !lost
   const signsIn = unfolded ? online : asked ? seen : []
   return (
     <SettingsSection className="s-section" title="My AI" actions={!unfolded && seen.length > 0 && (
@@ -87,7 +89,7 @@ export function MySources() {
     )}>
       {sources.length > 0 && <AllOn accounts={accounts} />}
       {sources.length > 0 && <SettingsCard flush>{sources.map(source => <SourceRow key={source.key} source={source} choice={choice} left={left} />)}</SettingsCard>}
-      {!sources.length && !signsIn.length && <SettingsCard flush><SettingsRow label="No account found" description={ownReady ? 'Legan can still work through a hub or an AI address that is ready.' : 'Your sign-ins show here once a computer is online.'} /></SettingsCard>}
+      {!sources.length && !signsIn.length && <SettingsCard flush><SettingsRow label="No account found" description={ownReady ? 'Legan can still work through a hub or an AI address that is ready.' : lost ? `${lost.title}. ${lost.text}` : 'Your sign-ins show here once a computer is online.'} /></SettingsCard>}
       {signsIn.map(computer => <SignIn key={computer.id} computer={computer} accounts={accounts} title={signedOut && signsIn.length === 1 ? 'Choose a program' : computer.name} />)}
     </SettingsSection>
   )

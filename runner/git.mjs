@@ -31,13 +31,15 @@ async function buildRefs(folder, options) {
   const { ok, stdout } = await git(['for-each-ref', '--format=%(objectname) %(refname)', BRANCHES, KEPT], { cwd: folder, ...options })
   const refs = ok ? stdout.split('\n').filter(Boolean).map(line => line.split(' ')) : []
   const under = prefix => new Map(refs.filter(([, ref]) => ref.startsWith(prefix)).map(([commit, ref]) => [ref.slice(prefix.length), commit]))
-  return { branches: under(BRANCHES), kept: under(KEPT) }
+  return { ok, branches: under(BRANCHES), kept: under(KEPT) }
 }
 
-export async function builtHere(folder, commit, options) {
-  const { branches, kept } = await buildRefs(folder, options)
-  return [...branches].some(([name, tip]) => tip === commit || kept.get(name) === commit)
+export async function builtCommits(folder, options) {
+  const { ok, branches, kept } = await buildRefs(folder, options)
+  return ok ? new Set([...branches].flatMap(([name, tip]) => [tip, kept.get(name) ?? tip])) : null
 }
+
+export const builtHere = async (folder, commit, options) => !!(await builtCommits(folder, options))?.has(commit)
 
 export async function keepBuilt(folder, branch, commit) {
   const { branches, kept } = await buildRefs(folder)

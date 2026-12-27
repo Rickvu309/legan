@@ -1,6 +1,6 @@
 import type { AuditEntry, ChannelMessage, Channels, IssueTemplate, LabelMeta } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
-import { demoComputer, emptyComputer } from '../../lib/agent/computer.ts'
+import { emptyComputer } from '../../lib/agent/computer.ts'
 import { available } from '../../lib/available.ts'
 
 type FreshSettings = Partial<AppState>
