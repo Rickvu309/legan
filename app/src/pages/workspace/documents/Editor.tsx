@@ -483,7 +483,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     setLink({ id: b.id, text: b.text ?? '', start, end, href: around?.[2] || '', rect: rangeOf(el, start, end).getBoundingClientRect() })
   }
 
-  const [clippedCodeCarets] = useState(() => new WeakMap<EdBlock[], { clipped: number; original: number }>())
+  const [clippedCodeCarets] = useState(() => new WeakMap<EdBlock[], { id: string; clipped: number; original: number }>())
   const goBack = (way: 'undo' | 'redo') => {
     const to = history[way](blocks)
     if (!to) return
@@ -496,13 +496,13 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       const target = to.blocks.find(block => block.id === to.id)
       if (target?.type === 'code') {
         const clipped = visible(codeDom(target.text ?? ''))
-        if (at.end > clipped) clippedCodeCarets.set(blocks, { clipped, original: at.end })
+        if (at.end > clipped) clippedCodeCarets.set(blocks, { id: to.id, clipped, original: at.end })
       }
     }
     if (way === 'redo') {
       const saved = clippedCodeCarets.get(to.blocks)
       clippedCodeCarets.delete(to.blocks)
-      if (saved && at?.collapsed && at.end === saved.clipped) return focus(to.id, saved.original)
+      if (saved?.id === to.id && at?.collapsed && at.end === saved.clipped) return focus(to.id, saved.original)
     }
     focus(to.id, at ? at.end : 'end')
   }
