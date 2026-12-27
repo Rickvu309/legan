@@ -98,10 +98,14 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
   }, [issue, review, issues, people, projects, documents, teams, me, features])
 
   const items = useMemo(() => {
-    if (!found) return commands
-    const taken = new Set(found.commands.map(it => it.shortcut).filter(Boolean))
-    const others = commands.map(it => it.shortcut && taken.has(it.shortcut) ? { ...it, shortcut: undefined } : it)
     const hits = findRecords(found, query)
+    const key = !hits[0]?.whole && /^([A-Z]+)(?:-|\s*)(\d+)$/.exec(query.trim().toUpperCase())
+    const id = key && `${key[1]}-${key[2]}`
+    const match = id && commands.find(it => it.id === 'open-issue')?.children?.find(it => it.id === id)
+    const workspace = match ? [{ ...match, group: 'Issues', keywords: [query.trim()] }, ...commands] : commands
+    if (!found) return workspace
+    const taken = new Set(found.commands.map(it => it.shortcut).filter(Boolean))
+    const others = workspace.map(it => it.shortcut && taken.has(it.shortcut) ? { ...it, shortcut: undefined } : it)
     const records: CommandItem[] = keepFound(hits.slice(0, RECORDS_SHOWN).map(({ record }): CommandItem => ({
       id: record.to, group: record.place, label: record.title, keywords: [record.key, record.kind], icon: record.icon, onSelect: () => navigate(record.to),
       content: <span className="cmdm-label">{record.title} <Text tone="muted">{[record.key, record.kind, record.words()].filter(Boolean).join(', ')}</Text></span>,
@@ -114,12 +118,6 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
     return hits[0]?.whole ? [...matches, ...factory, ...others] : [...others, ...factory, ...matches]
   }, [commands, found, query])
 
-  return <Palette open onClose={onClose} items={items} onQueryChange={found ? setQuery : undefined} context={issue ? issue.id : undefined} placeholder="Type a command or search…" emptyText="No results"
-    fallback={hiddenPath('/search') ? undefined : q => {
-      const key = /^([A-Z]+)(?:-|\s*)(\d+)$/.exec(q.toUpperCase())
-      const id = key && `${key[1]}-${key[2]}`
-      const match = id && issues.find(i => i.id === id)
-      if (match) return { label: match.id, hint: match.title, icon: 'issues', onSelect: () => setTimeout(() => navigate('/issue/' + match.id), 0) }
-      return { label: 'No results', hint: `Go to Search for “${q}”`, icon: 'search', onSelect: () => setTimeout(() => navigate('/search?q=' + encodeURIComponent(q)), 0) }
-    }} />
+  return <Palette open onClose={onClose} items={items} onQueryChange={setQuery} context={issue ? issue.id : undefined} placeholder="Type a command or search…" emptyText="No results"
+    fallback={hiddenPath('/search') ? undefined : q => ({ label: 'No results', hint: `Go to Search for “${q}”`, icon: 'search', onSelect: () => setTimeout(() => navigate('/search?q=' + encodeURIComponent(q)), 0) })} />
 }
