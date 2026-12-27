@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { profilesOf } from './source.mjs'
 
-export const ADDRESS_QUESTIONS = [['config/read', { includeLayers: true }], ['configRequirements/read']]
+export const RULES_QUESTION = ['configRequirements/read']
+export const ADDRESS_QUESTIONS = [['config/read', { includeLayers: true }], RULES_QUESTION]
 
 const OPENAI = new Set(['api.openai.com', 'chatgpt.com'])
 const LOCAL_PORTS = { ollama: 11434, lmstudio: 1234 }
@@ -56,6 +57,20 @@ function withRules(config, rules) {
   const id = config.model_provider ?? wanted ?? allowed[0]
   const refused = !allowed.includes(id) || (wanted && wanted !== id)
   return refused ? null : { model_provider: id, model_providers: required }
+}
+
+const UNKNOWN_QUESTION = -32601
+const isUnknown = ({ code, message }) => code === UNKNOWN_QUESTION || (typeof message === 'string' && message.startsWith(`Invalid request: unknown variant \`${RULES_QUESTION[0]}\``))
+
+export function codexRules(reply) {
+  if (reply?.error) return isUnknown(reply.error) ? false : undefined
+  const { requirements } = reply?.result ?? {}
+  if (requirements === null) return false
+  if (typeof requirements !== 'object' || Array.isArray(requirements)) return undefined
+  const { modelProvider = null, allowedModelProviders = null } = requirements
+  if (modelProvider !== null && typeof modelProvider !== 'string') return undefined
+  if (allowedModelProviders !== null && !(Array.isArray(allowedModelProviders) && allowedModelProviders.every(id => typeof id === 'string'))) return undefined
+  return modelProvider !== null || allowedModelProviders !== null
 }
 
 export function codexAddress([read, rules] = [], env = process.env) {

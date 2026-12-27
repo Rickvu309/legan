@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
 import { OWN_KEY, holdsAccountKey } from './account-keys.mjs'
-import { account } from './accounts.mjs'
+import { account, rulesNow } from './accounts.mjs'
 import { agentFolderProblem, computerName, personalGrants, probeAgents, runProblem, systemName } from './agents.mjs'
 import { legan } from './home.mjs'
 import { hubCommand } from './hub-command.mjs'
@@ -51,13 +51,14 @@ const USAGE = `Usage:
 
 const ASKED = new Set(['repo', 'account', 'source', 'proxy', 'hub', 'status', 'link'])
 const print = line => console.log(line)
+const RULES_MS = 25_000
 const commands = () => ({ claude: process.env.LEGAN_CLAUDE || 'claude', codex: process.env.LEGAN_CODEX || 'codex', gh: process.env.LEGAN_GH || 'gh' })
 
 export async function main(argv, home = legan()) {
   if (process.env.LEGAN_HOME && ASKED.has(argv[0]) && !process.env.LEGAN_SETUP) linkCommand(home.home)
   if (argv[0] === 'repo') return repo(home, argv.slice(1), print)
   if (argv[0] === 'hub') return hubCommand(home, argv.slice(1), print, { claude: commands().claude, ...(['service', 'background'].includes(argv[1]) && { log: logOfHub(home) }) })
-  if (argv[0] === 'source') return sourceCommand(home, argv.slice(1), { print })
+  if (argv[0] === 'source') return sourceCommand(home, argv.slice(1), { print, ruled: () => rulesNow({ command: commands().codex, home, limitMs: RULES_MS }) })
   const { positionals: [command, ...rest], values } = parseArgs({
     args: argv, allowPositionals: true, options: { server: { type: 'string' }, name: { type: 'string' } },
   })
