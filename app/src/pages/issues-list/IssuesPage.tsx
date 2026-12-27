@@ -26,7 +26,7 @@ import { barFiltersOf, issueFilterFields, toggleIn } from './filterFields.tsx'
 import { openViewDialog } from './ViewDialog.tsx'
 import { Insights, Details } from './SidePanels.tsx'
 import { Board, columnShown, inHiddenColumns } from './Board.tsx'
-import { IssueListRow, RowMenu, HiddenByDisplay, noAnchor, byIdIndex, childrenIndex } from './Parts.tsx'
+import { IssueListRow, RowMenu, HiddenByDisplay, noAnchor, byIdIndex, childrenIndex, copyIssueIds, copyIssueLinks } from './Parts.tsx'
 
 type Prefs = ReturnType<typeof prefsOf>
 type PrefsChange = Parameters<typeof setPrefs>[1]
@@ -339,6 +339,9 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   useHotkey('x', () => { const id = targetId(); if (id) { toggleSel(id); anchorRef.current = id; setFocusId(id) } })
   useHotkey('escape', () => { if (sel.size) setSel(new Set()); else setFocusId(null) })
   useHotkey('mod+a', () => setSel(new Set(flatIds)))
+  const copyTargets = selIds.length ? selIds : focusId ? [focusId] : []
+  useHotkey('mod+.', () => copyIssueIds(copyTargets), { enabled: !!copyTargets.length })
+  useHotkey('mod+shift+,|mod+<', () => copyIssueLinks(copyTargets), { enabled: !!copyTargets.length })
   useHotkey('s', keyMenu('status'))
   useHotkey('a', keyMenu('assignee'))
   useHotkey('l', keyMenu('labels'))

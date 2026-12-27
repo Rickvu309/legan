@@ -126,6 +126,32 @@ export const MyIssuesByArchivedTeam: Story = {
     await expect(canvasElement.querySelector('.issue-row[data-id]')).not.toBeNull()
   },
 }
+export const CopyIssueRows: Story = {
+  ...page('/team/mkt/issues?tab=all'),
+  name: 'Copy shortcuts prefer selected issues over the focused row',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll('.il-row').length).toBeGreaterThan(2))
+    const copied: string[] = []
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { copied.push(text) } }, configurable: true })
+    try {
+      const focused = () => canvasElement.querySelector<HTMLElement>('.il-row.focused')!.dataset['id']!
+      await userEvent.keyboard('j')
+      const first = focused()
+      await userEvent.keyboard('{Control>}.{/Control}')
+      await expect(copied).toEqual([first])
+      await userEvent.keyboard('xj')
+      const second = focused()
+      await userEvent.keyboard('xj{Control>}.{/Control}')
+      await expect(copied[1]).toBe(first + ', ' + second)
+      await userEvent.keyboard('{Control>}{Shift>}<{/Shift}{/Control}')
+      await expect(copied[2]!.split('\n').map(link => link.split('/').at(-1))).toEqual([first, second])
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+      else delete (navigator as { clipboard?: Clipboard }).clipboard
+    }
+  },
+}
 export const CommandMenuToSearch: Story = {
   ...page('/issues'),
   name: 'Command menu, no match goes to Search',
