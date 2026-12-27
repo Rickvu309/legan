@@ -287,7 +287,7 @@ export function createRunner({
         beat = false
         run.sentAt = performance.now()
         const last = batch.at(-1)?.seq ?? 0
-        run.pending = run.pending.filter(e => e.seq > last)
+        if (batch.length && run.pending[0] === batch[0]) run.pending.splice(0, batch.length)
         run.acked = Math.max(run.acked, last)
         if (answer?.stop) heardStop(run)
         for (const wait of run.waits ?? []) if (wait.seq <= run.acked) wait.resolve()
