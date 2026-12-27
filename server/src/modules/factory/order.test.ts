@@ -4,6 +4,7 @@ import { isHeld } from '../machines/testing/locks.ts'
 import { LOCK_ORDER } from '../runs/testing/locks.ts'
 import { pullRequest } from './testing/deliveries.ts'
 import { setupPresses } from './testing/presses.ts'
+import { MARKS, PLAN, setupReading } from './testing/reading.ts'
 
 const pressed = async (count: number) => {
   const s = await setupPresses()
@@ -28,7 +29,7 @@ test('a press of several builds takes the computers and every conversation, in o
   const all = await pressed(3)
   const press = all.find(one => one.locks.filter(lock => lock.kind === 'conversations').length === 3)
   assert.ok(press, JSON.stringify(all))
-  assert.deepEqual(press.kinds, ['computers', 'conversations', 'runs', 'workspace', 'session'])
+  assert.deepEqual(press.kinds, ['factory', 'computers', 'conversations', 'runs', 'workspace', 'session'])
   assert.deepEqual(press.locks, press.sorted)
 })
 
@@ -36,8 +37,24 @@ test('a press of one build takes its one conversation before the workspace', asy
   const all = await pressed(1)
   const press = all.find(one => one.locks.some(lock => lock.kind === 'conversations'))
   assert.ok(press, JSON.stringify(all))
-  assert.deepEqual(press.kinds, ['computers', 'conversations', 'runs', 'workspace', 'session'])
+  assert.deepEqual(press.kinds, ['factory', 'computers', 'conversations', 'runs', 'workspace', 'session'])
   assert.deepEqual(press.locks, press.sorted)
+})
+
+test('a tool of a chat takes the factory before its job, the end of the chat takes no factory, and the marks of its files take only the factory', async () => {
+  const t = await setupReading()
+  const spec = await t.ask()
+  const kindsOf = async (work: () => Promise<unknown>) => {
+    const stop = t.platform.recordLocks(LOCK_ORDER)
+    await work()
+    const all = stop()
+    for (const { locks, sorted } of all) assert.deepEqual(locks, sorted)
+    return all.flatMap(({ kinds }) => (kinds.length ? [kinds.join(' ')] : []))
+  }
+  assert.deepEqual(await kindsOf(() => t.use(spec, 'suggest_record', { kind: 'blueprint', title: 'Quiet hours', text: PLAN, why: 'x' })), ['factory runs workspace'])
+  assert.deepEqual(await kindsOf(() => t.tellEnd(spec, MARKS)), ['runs workspace session'])
+  assert.deepEqual((await kindsOf(() => t.platform.outbox.drain())).filter(kinds => kinds.includes('factory')), ['factory workspace'])
+  assert.deepEqual((await t.suggestions())[0]?.read?.files, MARKS)
 })
 
 type Bench = Awaited<ReturnType<typeof setupPresses>>

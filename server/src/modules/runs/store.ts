@@ -347,6 +347,8 @@ export const ACCOUNT_ENDED_TOPIC = 'machines.account.ended'
 export type AccountEnded = { account: string; accountId: AccountId; machine: MachineId; agent?: Agent; state: 'signed_out' | 'expired' | 'changed' | 'disconnected'; onlyBuilds?: boolean; at: string }
 
 export const HUB_MOVED_TOPIC = 'runs.hub.moved'
+export const FILES_LOOKED_TOPIC = 'runs.files.looked'
+export type FilesLooked = { order: 'none'; account: AccountId; run: RunId }
 export type HubMoved = { accountId: AccountId; from: MachineId; to: MachineId }
 export const ISSUES_GONE_TOPIC = 'runs.issues.gone'
 export type IssuesGone = { owner: AccountId; issues: string[] }
@@ -1207,6 +1209,7 @@ export type Store = {
   accountEnded(ended: AccountEnded): Promise<void>
   issuesDeleted(tx: Tx, accountId: AccountId, deleted: readonly { id: string; isPrivate: boolean }[]): Promise<void>
   issuesGone(gone: IssuesGone): Promise<void>
+  filesLooked(looked: FilesLooked): Promise<void>
 }
 
 const READ_AS_TEXT: ReadonlySet<FileKind> = new Set(['docx', 'pptx', 'xlsx', 'pdf'])
@@ -3031,8 +3034,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (!ended) row.lease_expires_at = new Date(now.getTime() + LEASE_MS)
       if (ended) await takeSpent(tx, row, heard.at(-1)?.['tokens'])
       if (ended && row.state === 'done' && rules.hasMoreResults && !row.work && !row.turn && (row.result_files.length || (await rules.hasMoreResults(tx, row.account_id, row.id)))) row.saving_since = now
-      const looked = ended && (row.state === 'done' || row.state === 'waiting_input') ? heardFiles(row.read, heard.at(-1)?.['read']) : null
-      if (looked) await rules.namedFiles?.hear(tx, row.account_id, row.id, looked)
+      const looked = ended && (row.state === 'done' || row.state === 'waiting_input') && rules.namedFiles && heardFiles(row.read, heard.at(-1)?.['read'])
+      if (looked) await platform.outbox.add(tx, FILES_LOOKED_TOPIC, row.id, { order: 'none', account: row.account_id, run: row.id } satisfies FilesLooked)
       if (ended) await settle(tx, row)
       else if (before === 'lost' || before === 'queued') {
         await show(tx, row, true)
@@ -3371,6 +3374,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     })
   }
 
+  async function filesLooked({ account, run }: FilesLooked): Promise<void> {
+    const { rows } = await db.query<{ read: RunRead | null; told: unknown }>(
+      `select r.read, e.data->'read' as told from runs_runs r join runs_events e on e.run_id = r.id and e.type in ('done', 'question') where r.account_id = $1 and r.id = $2 order by e.seq desc limit 1`,
+      [account, run],
+    )
+    const looked = heardFiles(rows[0]?.read ?? null, rows[0]?.told)
+    if (looked) await db.tx(async tx => rules.namedFiles?.hear(tx, account, run, looked))
+  }
+
   async function sweepCounters(): Promise<number> {
     return sweepOne(
       `select ${COLUMNS} from runs_runs where shown_seq < last_seq and (shown_at is null or shown_at <= $1) order by shown_at limit 1 for update skip locked`,
@@ -3588,5 +3600,6 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     accountEnded,
     issuesDeleted,
     issuesGone,
+    filesLooked,
   }
 }

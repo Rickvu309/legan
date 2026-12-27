@@ -21,6 +21,7 @@ import {
   alreadyStarted,
   ACCOUNT_ENDED_TOPIC,
   createStore,
+  FILES_LOOKED_TOPIC,
   HUB_MOVED_TOPIC,
   ISSUES_GONE_TOPIC,
   RUNS_COLLECTION,
@@ -32,6 +33,7 @@ import {
   type Agent,
   type BuildGate,
   type EventPage,
+  type FilesLooked,
   type HubMoved,
   type IssuesGone,
   type IncomingEvent,
@@ -304,6 +306,7 @@ export const runs: Module<RunsHandle> = {
     records.onIssuesDeleted((tx, accountId, issues) => store.issuesDeleted(tx, accountId, issues))
     platform.outbox.on<IssuesGone>(ISSUES_GONE_TOPIC, ({ payload }) => store.issuesGone(payload))
     platform.outbox.on<AccountEnded>(ACCOUNT_ENDED_TOPIC, ({ payload }) => store.accountEnded(payload))
+    platform.outbox.on<FilesLooked>(FILES_LOOKED_TOPIC, ({ payload }) => store.filesLooked(payload))
 
     let sweeps = 0
     let repairing = false
