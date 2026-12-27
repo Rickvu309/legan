@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cleaned, outsideBlock, withBlocks } from './outsideText.ts'
+import { cleaned, outsideBlock, withBlocks, withoutQuotes, type Span } from './outsideText.ts'
 
 const START = /<<<TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>/g
 const END = /<<<END_TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>/g
@@ -74,4 +74,21 @@ test('only the parts from someone else stand in a block, and the limit counts fo
   assert.equal(withBlocks(' typed ', []), 'typed')
   const cut = withBlocks(`${'a'.repeat(10)}${'b'.repeat(100)}`, [[10, 110]], 30)
   assert.match(cut, /^a{10}\n\n<<<TEXT[^\n]+\nb{20} \[…\]\n<<<END[^\n]+$/)
+})
+
+test('with its quotes taken out, a text keeps every other part from someone else at its own words', () => {
+  const quote = '> **Prices**\n> Rice costs more.'
+  const text = `${quote}\n\nShorten Dear team\n\n${quote}\n\nand Regards too`
+  const at = (words: string): Span => [text.indexOf(words), text.indexOf(words) + words.length]
+  const words = (spans: readonly Span[]) => {
+    const left = withoutQuotes(text, spans)
+    return left.quoted.map(([from, to]) => left.text.slice(from, to))
+  }
+  assert.equal(withoutQuotes(text).text, '\n\nShorten Dear team\n\n\n\nand Regards too')
+  assert.deepEqual(words([at('Dear team'), at('Regards')]), ['Dear team', 'Regards'])
+  assert.deepEqual(words([[0, quote.length], at('Dear team')]), ['Dear team'])
+  assert.deepEqual(words([[at('Dear team')[0], at('Regards')[1]]]), ['Dear team\n\n\n\nand Regards'])
+  assert.deepEqual(words([[5, at('Dear team')[1]]]), ['\n\nShorten Dear team'])
+  assert.deepEqual(withoutQuotes(quote, [[0, quote.length]]), { text: '', quoted: [] })
+  assert.deepEqual(withoutQuotes('Mine and theirs', [[9, 15]]), { text: 'Mine and theirs', quoted: [[9, 15]] })
 })

@@ -36,7 +36,7 @@ function classNames(expr) {
 
 export const CODE = /\.[jt]sx?$/
 export const STORY = /\.stories\.[jt]sx?$/
-export const syntaxOf = file => /\.tsx$/.test(file) ? ['jsx', 'typescript'] : /\.[cm]?ts$/.test(file) ? ['typescript'] : ['jsx']
+export const syntaxOf = file => file.endsWith('.tsx') ? ['jsx', 'typescript'] : /\.[cm]?ts$/.test(file) ? ['typescript'] : ['jsx']
 const TYPED = new Set(['TSSatisfiesExpression', 'TSAsExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'ParenthesizedExpression'])
 const untyped = node => TYPED.has(node?.type) ? untyped(node.expression) : node
 

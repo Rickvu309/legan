@@ -651,6 +651,14 @@ test('a list of named or due issues reads only the matching live rows of that ac
   assert.deepEqual(await read(['due', 'named', 'gone', 'undated', 'other']), ['due', 'earlier', 'named', 'undated'])
 })
 
+test('the versions of a collection are counted up to a limit, with those of deleted records and without other accounts and collections', async () => {
+  const [a, other] = [account(), account()]
+  await ws.mutate(a, 'browser', [put('documents', 'd-1', { title: 'One' }), put('documents', 'd-2', { title: 'Two' }), put('projects', 'p-1', { name: 'Alpha' })])
+  await ws.mutate(a, 'browser', [put('documents', 'd-1', { title: 'Again' }), del('documents', 'd-2')])
+  await ws.mutate(other, 'browser', [put('documents', 'd-3', { title: 'Theirs' })])
+  assert.deepEqual([await ws.versions(a, 'documents', 10), await ws.versions(a, 'documents', 3), await ws.versions(a, 'issues', 10)], [4, 3, 0])
+})
+
 test('a server module may write only the collections it owns, with mutation ids in its own namespace', async () => {
   const a = account()
   ws.policy('ownedByRuns', { owner: 'runs' })
@@ -1242,4 +1250,28 @@ test('a change that was saved while its answer got lost is saved once when it is
   assert.deepEqual(before.records.map(record => [record.id, record.rev]), [['LEG-1', 1]])
   assert.deepEqual((await far.mutate(a, 'browser', sent)).map(one => one.status), ['duplicate'])
   assert.deepEqual(await ws.snapshot(a), before)
+})
+
+test('a deletion of issues is told once, inside its transaction, with whether each was private', async () => {
+  const told: { id: string; isPrivate: boolean }[][] = []
+  let fails = false
+  ws.onIssuesDeleted(async (tx, accountId, issues) => {
+    const { rowCount } = await tx.query('select 1 from workspace_records where account_id = $1 and collection = \'issues\' and id = any($2) and deleted', [accountId, issues.map(({ id }) => id)])
+    assert.equal(rowCount, issues.length)
+    told.push([...issues])
+    if (fails) throw new Error('not now')
+  })
+  const accountId = account()
+  await ws.mutate(accountId, 'browser', [put('issues', 'A', { title: 'Open' }), put('issues', 'B', { title: 'Shut', importedPrivate: true }), put('issues', 'C', { title: 'Shared', importedPrivate: true, project: 'p' }), put('documents', 'A', { title: 'Memo' })])
+  await ws.mutate(accountId, 'browser', [del('documents', 'A'), del('issues', 'missing')])
+  assert.deepEqual(told, [])
+  fails = true
+  await assert.rejects(ws.mutate(accountId, 'browser', [del('issues', 'A')]), /not now/)
+  assert.equal((await ws.get(accountId, 'issues', 'A'))?.deleted, false)
+  fails = false
+  told.length = 0
+  const batch = [del('issues', 'A'), del('issues', 'B'), del('issues', 'C')]
+  await ws.mutate(accountId, 'browser', batch)
+  await ws.mutate(accountId, 'browser', batch)
+  assert.deepEqual(told, [[{ id: 'A', isPrivate: false }, { id: 'B', isPrivate: true }, { id: 'C', isPrivate: false }]])
 })

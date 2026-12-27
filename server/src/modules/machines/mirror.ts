@@ -2,11 +2,11 @@ import type { Computer as SharedComputer, ComputerAgent, MachineGitHub, MachineP
 import type { AccountId, MachineId, Platform, Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { freshness, OFFLINE_AFTER_MS, OLD_AFTER_MS } from './freshness.ts'
-import { isBehind } from './install.ts'
+import { isBehind, updateCommand } from './install.ts'
 
 export const COLLECTION = 'computers'
 
-export type Shown = Required<Omit<SharedComputer, 'id' | 'notTaken'>> & Pick<SharedComputer, 'notTaken'>
+export type Shown = Required<Omit<SharedComputer, 'id' | 'notTaken' | 'updateCommand'>> & Pick<SharedComputer, 'notTaken' | 'updateCommand'>
 
 export type ComputerRow = {
   name: string
@@ -26,8 +26,10 @@ export type ComputerRow = {
 
 export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, github, last_seen_at, looked_at, runner_version, not_taken, paused_at, at_once'
 
-export function shownComputer(row: ComputerRow, now: Date): Shown {
+export function shownComputer(row: ComputerRow, now: Date, siteOrigin: string): Shown {
   const seen = row.last_seen_at
+  const updateAvailable = seen !== null && isBehind(row.runner_version)
+  const notTaken = row.not_taken && isBehind(row.runner_version) && !isBehind(row.not_taken.version) ? row.not_taken : null
   return {
     name: row.name,
     os: row.os,
@@ -42,13 +44,14 @@ export function shownComputer(row: ComputerRow, now: Date): Shown {
     proxy: row.proxy,
     github: row.github,
     runnerVersion: row.runner_version,
-    updateAvailable: seen !== null && isBehind(row.runner_version),
-    ...(row.not_taken && isBehind(row.runner_version) && !isBehind(row.not_taken.version) && { notTaken: row.not_taken }),
+    updateAvailable,
+    ...(notTaken && { notTaken }),
+    ...(updateAvailable && !notTaken && { updateCommand: updateCommand(siteOrigin, row.os) }),
   }
 }
 
 const SHOWN: Record<keyof Shown, true> = {
-  name: true, os: true, status: true, detailsOld: true, lastSeenAt: true, lookedAt: true, pausedAt: true, atOnce: true, agents: true, repos: true, commands: true, proxy: true, github: true, runnerVersion: true, updateAvailable: true, notTaken: true,
+  name: true, os: true, status: true, detailsOld: true, lastSeenAt: true, lookedAt: true, pausedAt: true, atOnce: true, agents: true, repos: true, commands: true, proxy: true, github: true, runnerVersion: true, updateAvailable: true, notTaken: true, updateCommand: true,
 }
 export const SHOWN_FIELDS: readonly string[] = Object.keys(SHOWN)
 
@@ -74,7 +77,7 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mi
     )
     const row = rows[0]
     if (!row) return
-    const next = row.revoked_at ? null : shownComputer(row, clock.now())
+    const next = row.revoked_at ? null : shownComputer(row, clock.now(), platform.config.siteOrigin)
     if (same(row.shown, next)) return
     const rev = row.shown_rev + 1
     const mutationId = `machines:${machineId}:${rev}`

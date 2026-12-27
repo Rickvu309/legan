@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { answerInput, followUpInput, quotedFrom, withReplyAdded } from './followUpInput.ts'
+import { answerInput, backInBox, followUpInput, hasQuote, quotedFrom, withReplyAdded } from './followUpInput.ts'
 
 type FollowUp = Parameters<typeof followUpInput>[0]
 
@@ -51,4 +51,50 @@ test('an answer carries the documents and files added to it and the run its quot
   assert.deepEqual(answerInput({ requestId: 'req-4', text: 'Jan 19', sources: ['doc-2', 'doc-2'], files: [{ fileId: 'file-1', name: 'Send dates.csv' }] }), { requestId: 'req-4', text: 'Jan 19', sources: ['doc-2'], files: [{ fileId: 'file-1' }] })
   assert.deepEqual(answerInput({ requestId: 'req-5', text: 'Jan 19', sources: [], files: [] }), { requestId: 'req-5', text: 'Jan 19' })
   assert.deepEqual(answerInput({ requestId: 'req-6', text: 'This one', quote: { runId: 'run_1' }, sources: ['doc-2'], files: [{ fileId: 'file-1' }] }), { requestId: 'req-6', text: 'This one', quote: { run: 'run_1' }, sources: ['doc-2'], files: [{ fileId: 'file-1' }] })
+})
+
+const PRICES = { label: 'Prices', text: 'Rice costs more.', documentId: 'doc-1' }
+const MONTH = { label: 'Which month?', text: 'May or June?', runId: 'run_1' }
+
+test('a message names every place its quotes come from once, and one it does not know as an unknown place', () => {
+  const quoted = [{ runId: 'run_1' }, {}, { documentId: 'doc-1' }, { runId: 'run_1' }]
+  const places = [{ document: 'doc-1' }, { run: 'run_1' }, {}]
+  assert.deepEqual(quotedFrom(PRICES, quoted), { quote: places })
+  assert.deepEqual(followUpInput({ session, run, requestId: 'req-1', documentId: null, message: 'Shorter', quote: PRICES, quoted, machineId: 'mach-1' }).quote, places)
+  assert.deepEqual(answerInput({ requestId: 'req-1', text: 'May', quote: PRICES, quoted }).quote, places)
+  assert.deepEqual(quotedFrom({ label: 'Pasted' } as object, [{ documentId: 'doc-1' }]), { quote: [{}, { document: 'doc-1' }] })
+  assert.deepEqual(quotedFrom(null, [{ documentId: 'doc-1' }]), { quote: { document: 'doc-1' } })
+  assert.deepEqual(quotedFrom(null, [{}, {}]), {})
+})
+
+test('a reply added to a first message adds its places to those of the first, also when nobody knows where the first quote is from', () => {
+  const added = (quote: object | undefined, message = '> **Mail**\n> Pay now.\n\nMake this shorter') => withReplyAdded({ requestId: 'req-1', message, ...(quote && { quote }) }, { text: 'And this one', quote: MONTH, quoted: [{ documentId: 'doc-2' }] }, 'req-2').quote
+  assert.deepEqual(added({ document: 'doc-1' }), [{ document: 'doc-1' }, { run: 'run_1' }, { document: 'doc-2' }])
+  assert.deepEqual(added([{ document: 'doc-1' }, { run: 'run_1' }]), [{ document: 'doc-1' }, { run: 'run_1' }, { document: 'doc-2' }])
+  assert.deepEqual(added(undefined), [{}, { run: 'run_1' }, { document: 'doc-2' }])
+  assert.deepEqual(added(undefined, 'Count the pages'), [{ run: 'run_1' }, { document: 'doc-2' }])
+})
+
+test('replies put back into the box keep their words in order and name the place of every quote', () => {
+  const [prices, month] = [{ runId: undefined, documentId: 'doc-1' }, { runId: 'run_1', documentId: undefined }]
+  const unknown = { runId: undefined, documentId: undefined }
+  assert.deepEqual(backInBox([{ text: 'Shorter', quote: PRICES }], { quote: null }, 'And the totals.'), { text: 'Shorter\n\nAnd the totals.', quote: PRICES })
+  assert.deepEqual(backInBox([{ text: 'Shorter', quote: PRICES, quoted: [{ runId: 'run_1' }] }], { quote: null, quoted: [{}] }, ''), { text: 'Shorter', quote: PRICES, quoted: [month, unknown] })
+  const both = backInBox([{ text: 'Shorter', quote: PRICES, quoted: [{}] }, { text: 'This one', quote: MONTH }], { quote: null, quoted: [{ documentId: 'doc-3' }] }, 'Go')
+  assert.deepEqual(both, { text: '> **Prices**\n> Rice costs more.\n\nShorter\n\n> **Which month?**\n> May or June?\n\nThis one\n\nGo', quoted: [prices, unknown, month, { runId: undefined, documentId: 'doc-3' }] })
+  assert.deepEqual(quotedFrom(null, both.quoted), { quote: [{ document: 'doc-1' }, {}, { run: 'run_1' }, { document: 'doc-3' }] })
+  assert.deepEqual(backInBox([{ text: 'Shorter', quote: PRICES }], { quote: MONTH }, ''), { text: '> **Prices**\n> Rice costs more.\n\nShorter', quoted: [prices] })
+})
+
+test('a message that quotes from more than 50 places counts as quoting an unknown one, also over a first message with a known one', () => {
+  const places = (count: number) => Array.from({ length: count }, (_, i) => ({ documentId: `doc-${i}` }))
+  assert.equal([quotedFrom(null, places(50)).quote].flat().length, 50)
+  assert.deepEqual(quotedFrom(null, places(51)), { quote: {} })
+  const first = { requestId: 'r1', message: 'Hello', quote: { document: 'doc-0' } }
+  assert.deepEqual(withReplyAdded(first, { text: 'More', quoted: places(51) }, 'r2').quote, {})
+})
+
+test('a text has a quote where a quote block starts, and typed quote marks are none', () => {
+  for (const text of ['> **Prices**\n> Rice costs more.\n\nShorter', 'Look\n\n> **Prices**\n> Rice', '> **Prices**']) assert.equal(hasQuote(text), true, text)
+  for (const text of ['', 'Shorter', '> a line I typed', 'Look\n> **Prices**']) assert.equal(hasQuote(text), false, text)
 })

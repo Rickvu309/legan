@@ -10,7 +10,7 @@ const COPY = /^(legan|files)-(\d{8}T\d{6})Z(.*)$/
 export async function sha256(file) {
   const hash = createHash('sha256')
   let size = 0
-  await pipeline(createReadStream(file), async function* (chunks) {
+  await pipeline(createReadStream(file), async function (chunks) {
     for await (const chunk of chunks) {
       hash.update(chunk)
       size += chunk.length

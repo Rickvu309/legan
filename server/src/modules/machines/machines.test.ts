@@ -595,7 +595,7 @@ test('a signed-in browser makes a pairing code, lists its computers and removes 
   const listed = async (who: { headers: Record<string, string> }) => ((await (await browser(who, 'GET', '/api/machines')).json()) as { computers: Array<{ id: string; status: string }> }).computers
   await until(async () => (await listed(a))[0]?.status === 'online', 'the computer to come online')
   assert.deepEqual(await listed(a), [
-    { id: machineId, name: 'Quan laptop', os: 'macOS 26.1', status: 'online', lastSeenAt: platform.clock.now().toISOString(), agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }], runnerVersion: null, updateAvailable: true, ...UNREPORTED },
+    { id: machineId, name: 'Quan laptop', os: 'macOS 26.1', status: 'online', lastSeenAt: platform.clock.now().toISOString(), agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }], runnerVersion: null, updateAvailable: true, updateCommand: `curl -fsSL ${platform.config.siteOrigin}/install.sh | LEGAN_SERVER=${platform.config.siteOrigin} bash`, ...UNREPORTED },
   ])
   assert.deepEqual(await listed(b), [])
 
@@ -721,6 +721,16 @@ test('the real site gets the short command with no server in it', async () => {
   })
 })
 
+test('the command that updates a connected computer has no code, fits its system and names any other site', async () => {
+  const { updateCommand } = await import('./install.ts')
+  assert.deepEqual(['macOS 16.2', 'Ubuntu 24.04', 'Windows 11'].map(os => updateCommand('https://legan.app', os)), [
+    'curl -fsSL https://legan.app/install.sh | bash', 'curl -fsSL https://legan.app/install.sh | bash', 'irm https://legan.app/install.ps1 | iex',
+  ])
+  assert.deepEqual(['Ubuntu 24.04', 'Windows 11'].map(os => updateCommand('https://legan.test', os)), [
+    'curl -fsSL https://legan.test/install.sh | LEGAN_SERVER=https://legan.test bash', "$env:LEGAN_SERVER='https://legan.test'; irm https://legan.test/install.ps1 | iex",
+  ])
+})
+
 test('a computer shows its runner version, and is behind when it is older than the newest or never said', async () => {
   const { handle, pair, poll, platform } = await setup()
   setPollHold(platform, 0)
@@ -769,6 +779,17 @@ test('a computer says which newer version it doesn’t take, and why, until it r
     assert.deepEqual(await says(newest), [newest, false, undefined], 'installed again')
     assert.deepEqual(await says(newest, { version: '9999.0.0', why }), [newest, false, undefined], 'nothing newer to install')
   }
+  const command = async () => (await handle.get(account, machineId))?.updateCommand
+  const installs = `curl -fsSL ${platform.config.siteOrigin}/install.sh | LEGAN_SERVER=${platform.config.siteOrigin} bash`
+  for (const [fact, expected] of [
+    [undefined, installs], [{ version: '0.0.3', why: 'went_back' }, installs],
+    [{ version: newest, why: 'went_back' }, undefined], [{ version: newest, why: 'not_started' }, undefined],
+  ] as const) {
+    await says('0.0.2', fact)
+    assert.equal(await command(), expected, JSON.stringify(fact))
+  }
+  await says(newest)
+  assert.equal(await command(), undefined, 'nothing to install')
   await says('0.0.2', { version: newest, why: 'went_back' })
   for (const other of [newest, null, 7, [], {}, { version: newest }, { version: newest, why: 'words' }]) {
     assert.deepEqual(await says('0.0.2', other), ['0.0.2', true, undefined], JSON.stringify(other))

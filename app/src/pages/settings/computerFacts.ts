@@ -44,9 +44,23 @@ const NOT_TAKEN = {
 }
 
 export function notTakenWords({ notTaken, runnerVersion }: Partial<Pick<Computer, 'notTaken' | 'runnerVersion'>>): { title: string; says: string } | null {
-  if (!notTaken || !runnerVersion) return null
+  if (!notTaken || !runnerVersion || !Object.hasOwn(NOT_TAKEN, notTaken.why)) return null
   const { title, says } = NOT_TAKEN[notTaken.why]
   return { title, says: says(notTaken.version, runnerVersion) }
+}
+
+export function updateWords(computer: Partial<Pick<Computer, 'notTaken' | 'runnerVersion' | 'updateCommand'>>): { title: string; text: string } {
+  const notTaken = notTakenWords(computer)
+  if (notTaken) return { title: notTaken.title, text: `${notTaken.says} It takes the next version by itself when it’s online and no Legan work runs on it. You don’t need to do anything.` }
+  const { runnerVersion, updateCommand } = computer
+  return {
+    title: 'Update available',
+    text: [
+      runnerVersion && `This computer has runner ${runnerVersion}.`,
+      'It updates by itself when it’s online and no Legan work runs on it.',
+      updateCommand && 'To update now, run this command on it. Wait until no Legan work runs there, because the update stops that work. The computer keeps its settings.',
+    ].filter(Boolean).join(' '),
+  }
 }
 
 const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`

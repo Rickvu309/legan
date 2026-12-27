@@ -86,6 +86,7 @@ export function toRef(meta: FileMeta): FileRef {
 
 export type FileFunctions = {
   put(accountId: AccountId, input: PutInput): Promise<FileMeta>
+  kept(accountId: AccountId, idempotencyKey: string, outside: boolean): Promise<FileMeta | null>
   meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
   readyUploads(accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>>
   origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
@@ -162,7 +163,7 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
   }
 
   const readInTurn = (asked: Pick<FileRow, 'account_id' | 'id'>, line: 'files' | 'retries', end = Infinity): Promise<'taken' | FileRow | null> => inTurn(async keepPlace => {
-    const row = Date.now() > end ? null : await claim(asked)
+    const row = performance.now() > end ? null : await claim(asked)
     if (!row) return 'taken'
     let bytes: Uint8Array = new Uint8Array(0)
     try {
@@ -203,7 +204,7 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     if (isLooking) return
     isLooking = true
     try {
-      const end = Date.now() + WAITING_EVERY_MS
+      const end = performance.now() + WAITING_EVERY_MS
       const { rows } = await db.query<Pick<FileRow, 'account_id' | 'id'>>(
         `select account_id, id from (
            select account_id, id, text_next_at, row_number() over (partition by account_id order by text_next_at, id) as place
@@ -213,7 +214,7 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
       )
       const readInOrder = async (own: typeof rows) => {
         for (const row of own) {
-          if (Date.now() > end) return
+          if (performance.now() > end) return
           try {
             await readInTurn(row, 'retries', end)
           } catch (error) {
@@ -235,6 +236,11 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     )
     const read = row && (await settled(row))
     return read && toMeta(read)
+  }
+
+  async function kept(accountId: AccountId, key: string, outside: boolean): Promise<FileMeta | null> {
+    const row = await one(`select ${COLUMNS} from files_files where account_id = $1 and idempotency_key = $2 and outside = $3`, [accountId, key, outside])
+    return row && toMeta(row)
   }
 
   async function put(accountId: AccountId, input: PutInput): Promise<FileMeta> {
@@ -331,5 +337,5 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     if (gone.rowCount) await files.remove(`${accountId}/${fileId}`)
   }
 
-  return { put, meta, readyUploads, origins, present, open, text, remove, readWaiting }
+  return { put, kept, meta, readyUploads, origins, present, open, text, remove, readWaiting }
 }
