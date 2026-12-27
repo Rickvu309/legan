@@ -1,6 +1,6 @@
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type { VersionChecks } from '../../../../shared/index.ts'
-import { HttpError, shortened, type AccountId, type FileId, type OutboxMessage, type Platform } from '../../platform/index.ts'
+import { DatabaseTimeout, HttpError, shortened, type AccountId, type FileId, type OutboxMessage, type Platform } from '../../platform/index.ts'
 import { READ_BACK_FILES, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { Agent, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
@@ -209,7 +209,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
   function givesUp(refused: NotSent, error: unknown, { accountId, runId, tried }: { accountId: AccountId; runId: string; tried: Tried }, event: string): string {
     if ('waits' in refused) {
       if (tried.waits + 1 < refused.waits) throw askAgain(`the file of run ${runId} waits for its turn`, FILE_AGAIN_MS)
-    } else if (tried.attempt < refused.attempts) throw error
+    } else if ((error instanceof DatabaseTimeout ? tried.waits + 1 : tried.attempt) < refused.attempts) throw error
     log.warn(event, { runId, accountId, attempt: tried.attempt, waits: tried.waits, why: refused.why })
     return refused.why
   }
