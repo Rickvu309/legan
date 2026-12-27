@@ -332,8 +332,13 @@ export const IssueFromList: Story = {
     const at = Number(pager().textContent!.split(' / ')[0])
     await userEvent.keyboard('j')
     await waitFor(() => expect(pager()).toHaveTextContent(new RegExp(`^${at + 1} / \\d+`)))
+    const id = canvasElement.ownerDocument.location.hash.split('/').at(-1)
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/team/mkt/issues'))
+    await waitFor(() => expect(canvasElement.querySelector('.il-row.focused')).toHaveAttribute('data-id', id))
+    await userEvent.keyboard('k')
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(pager()).toHaveTextContent(new RegExp(`^${at} / \\d+`)))
   },
 }
 export const EmptyWorkspace: Story = {

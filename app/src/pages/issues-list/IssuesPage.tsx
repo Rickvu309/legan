@@ -20,7 +20,7 @@ import { keptFilters, overrideOf, viewChanges, withOverride } from './viewChange
 import { deleteIssues, PROP_MENUS } from '../issue/menus.tsx'
 import { copyOf } from '../issue/lifecycle.ts'
 import { todayISO } from '../../lib/issueFields.ts'
-import { openFromList } from '../issue/issueNav.ts'
+import { openFromList, takeReturnedIssue } from '../issue/issueNav.ts'
 import { DisplayMenu } from './DisplayMenu.tsx'
 import { barFiltersOf, issueFilterFields, toggleIn } from './filterFields.tsx'
 import { openViewDialog } from './ViewDialog.tsx'
@@ -188,6 +188,12 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   }, [board, groups, grouping, activityTab, prefs.subGrouping, prefs.collapsed, issues, nested, unlisted, ctx])
   const flat = board ? boardOrder : model.visible
   const flatIds = useMemo(() => flat.map(i => i.id), [flat])
+  useLayoutEffect(() => {
+    const id = takeReturnedIssue()
+    if (!id || !flatIds.includes(id)) return
+    setFocusId(id)
+    if (board) rowEls.current[id]?.scrollIntoView({ block: 'nearest' })
+  }, [flatIds, board])
   const keyColumn = useMemo(() => IssueRow.keyColumn(flatIds), [flatIds])
   const selIds = useMemo(() => flatIds.filter(id => sel.has(id)), [flatIds, sel])
 
