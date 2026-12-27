@@ -1,37 +1,26 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
 import { executable, spawnFixture } from './gh-fixture.mjs'
-import { skipFixtureMaintenance } from '../git-fixture.mjs'
+import { repositories } from '../git-fixture.mjs'
 import { UNREACHABLE, findRun, run, taskFromArgs, verdictOf } from './remote.mjs'
 
 const fixtures = join(import.meta.dirname, '../failing-lines')
 const scratch = mkdtempSync(join(tmpdir(), 'legan-remote-cmd-test-'))
 after(() => rmSync(scratch, { recursive: true, force: true }))
 
-let count = 0
-function setup(rules = []) {
-  const dir = join(scratch, String(++count))
-  const remote = join(dir, 'remote.git')
-  const work = join(dir, 'work')
-  const bin = join(dir, 'bin')
-  mkdirSync(bin, { recursive: true })
-  const git = (...args) => execFileSync('git', args, { cwd: work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote])
-  execFileSync('git', ['init', '-q', '-b', 'main', work])
-  skipFixtureMaintenance(work, remote)
-  git('config', 'user.email', 'remote@example.com')
-  git('config', 'user.name', 'Remote Test')
-  git('remote', 'add', 'origin', remote)
+const repository = repositories(scratch, 'remote', work => {
   writeFileSync(join(work, '.gitignore'), '.legan/\n')
   writeFileSync(join(work, 'thing.txt'), 'one\n')
-  git('add', '-A')
-  git('commit', '-q', '-m', 'start')
-  git('push', '-q', '-u', 'origin', 'main')
-  git('switch', '-q', '-c', 'feat/remote')
+})
+
+function setup(rules = []) {
+  const { dir, work, git, remote } = repository()
+  const bin = join(dir, 'bin')
+  mkdirSync(bin)
   writeFileSync(join(bin, 'gh'), executable)
   chmodSync(join(bin, 'gh'), 0o755)
   const rulesFile = join(dir, 'rules.json')
@@ -575,4 +564,17 @@ test('a failed artifact download keeps the status and omits the temporary URL', 
   assert.equal(r.code, 0, r.text)
   assert.match(r.text, /could not download its files: Get "\[download URL\]": HTTP 403/)
   assert.doesNotMatch(r.text, /blob\.example|temporary/)
+})
+
+test('two copies keep changes to the work tree, local config and pushed refs separate', () => {
+  const first = setup()
+  const other = setup()
+  first.git('config', 'user.name', 'Only Here')
+  writeFileSync(join(first.work, 'thing.txt'), 'changed\n')
+  first.git('push', '-q', 'origin', 'HEAD:refs/heads/only-here')
+  assert.equal(first.remoteRef('only-here'), first.git('rev-parse', 'HEAD'))
+  assert.equal(other.remoteRef('only-here'), '')
+  assert.equal(other.git('config', 'user.name'), 'Remote Test')
+  assert.equal(other.git('status', '--porcelain'), '')
+  assert.equal(setup().remoteRef('only-here'), '')
 })
