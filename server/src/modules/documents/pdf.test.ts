@@ -5,6 +5,8 @@ import type { Block, BlockType } from '../../../../shared/index.ts'
 import { ConvertError, exportFile } from './convert.ts'
 import type { ExportableDocument } from './docx.ts'
 import type { DocumentBody } from './model.ts'
+import type { DrawnPicture } from './pictures.ts'
+import { png } from './pictures.testkit.ts'
 import { exportDocx } from './docx.ts'
 import { exportPdf, wordToPdf } from './pdf.ts'
 import { ALPHABET, flat, LETTER, MEMO, para as p, readPdf, REPORT, ROWS, template, type ReadPdf } from './fixtures.testkit.ts'
@@ -49,7 +51,9 @@ test('a row taller than a page goes on over the next pages and keeps every line'
   assert.ok(pages.at(-1)?.includes('Hai Hết'))
 })
 
+const PICTURE: DrawnPicture = { type: 'picture', id: 'picture', file: 'f', alt: 'Bản vẽ kho', width: 40, height: 30, image: { type: 'png', bytes: png(40, 30) } }
 const KINDS: { [K in BlockType]: Extract<Block, { type: K }> } = {
+  picture: PICTURE,
   p: { type: 'p', id: 'p', text: 'Đoạn văn' },
   h: { type: 'h', id: 'h', level: 3, text: 'Đầu đề' },
   li: { type: 'li', id: 'li', text: 'Gạch đầu dòng' },
@@ -63,7 +67,7 @@ const KINDS: { [K in BlockType]: Extract<Block, { type: K }> } = {
   doc: { type: 'doc', id: 'doc', ref: 'doc-2' },
 }
 
-const wordsOf = (block: Block) => (block.type === 'table' ? block.rows.flat() : 'ref' in block ? [block.ref] : [block.text])
+const wordsOf = (block: Block) => (block.type === 'table' ? block.rows.flat() : 'ref' in block ? [block.ref] : block.type === 'picture' ? [block.alt] : [block.text])
 
 test('every kind of block a document can hold is in the PDF', async () => {
   for (const block of Object.values(KINDS)) {

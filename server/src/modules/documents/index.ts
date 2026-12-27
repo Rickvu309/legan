@@ -16,6 +16,8 @@ import { ConvertError, messageDeadline, readReport, writeReports } from './conve
 import { BUSY, LOST } from './files.ts'
 import { CONVERT_LIMITS } from './limits.ts'
 import type { DocumentBody } from './model.ts'
+import { createPictures } from './pictures.ts'
+import { heldPictures, holdPictures, saidPictures } from './pictureWords.ts'
 import { createProposals } from './proposals.ts'
 import { createSamples } from './samples.ts'
 import { checkTool, toolsFor } from './tools.ts'
@@ -84,11 +86,14 @@ function versionParam(c: Context<Env>): number {
 }
 
 const blocks: DocumentsHandle['blocks'] = async (accountId, markdown, previous, until) => {
+  const { held, back } = holdPictures(previous as DocumentBody)
+  const asked = heldPictures(markdown, held)
+  if (asked.problems.length) return { ok: false, problems: asked.problems }
   try {
-    const read = await readReport(markdown, previous as DocumentBody, null, until === undefined ? { line: 'starts', account: accountId } : { line: 'results', account: accountId, until })
+    const read = await readReport(asked.markdown, held, null, until === undefined ? { line: 'starts', account: accountId } : { line: 'results', account: accountId, until })
     if (!read.ok) return { ok: false, problems: read.problems.map(item => item.message) }
     const known = new Map(previous.map(block => [block.id, block]))
-    return { ok: true, body: read.value.map(block => known.get(block.id) ?? (block as Block)) }
+    return { ok: true, body: read.value.map(block => known.get(block.id) ?? (back(block) as Block)) }
   } catch (error) {
     if (error instanceof ConvertError && (error.reason === BUSY || error.reason === LOST)) return { ok: false, problems: ['Legan could not read the text just now. Try again.'] }
     if (error instanceof ConvertError) return { ok: false, problems: ['The text is too long or too complex to read. Make it shorter or simpler.'] }
@@ -96,8 +101,8 @@ const blocks: DocumentsHandle['blocks'] = async (accountId, markdown, previous, 
   }
 }
 
-const markdown: DocumentsHandle['markdown'] = (accountId, bodies) =>
-  writeReports(bodies as DocumentBody[], { line: 'starts', account: accountId }).catch((error: unknown) => Promise.reject(notOpened(error)))
+const markdown: DocumentsHandle['markdown'] = async (accountId, bodies) =>
+  (await writeReports(bodies.map(body => holdPictures(body as DocumentBody).held), { line: 'starts', account: accountId }).catch((error: unknown) => Promise.reject(notOpened(error)))).map(saidPictures)
 
 export const documents: Module<DocumentsHandle> = {
   name: 'documents',
@@ -113,7 +118,8 @@ export const documents: Module<DocumentsHandle> = {
     const behind = behindRun(records, agentRuns)
     const judged = judgeOf(platform, records, stored, agentRuns)
     const wroteOutside: typeof judged = (accountId, runId) => judged(accountId, runId).catch((error: unknown) => Promise.reject(notOpened(error)))
-    const store = createStore(platform, records, wroteOutside, behind)
+    const pictures = createPictures(stored)
+    const store = createStore(platform, records, wroteOutside, behind, pictures)
     accounts.onWorkspaceCreated(createSamples(records, store, platform.clock))
     const { judgeAll } = createJudging(platform, records, judgeOf(platform, records, stored, agentRuns, 'background'))
     const judge = () => judgeAll().catch((error: unknown) => platform.log.warn('documents.judging_failed', { error }))
@@ -128,7 +134,7 @@ export const documents: Module<DocumentsHandle> = {
     const proposals = createProposals(platform, store, records, agentRuns, wroteOutside, behind)
     const editSlides = createSlideEdits(platform.db, store, engine)
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[2] } }) => ({ rev: doc.rev, ...(await engine.paint(accountId, `doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
-    const exportFor = createExporter(store, records, engine, platform.clock, platform.db, platform.log)
+    const exportFor = createExporter(store, pictures, records, engine, platform.clock, platform.db, platform.log)
     platform.outbox.atMost('converter', CONVERT_LIMITS.concurrent)
     platform.outbox.on(SETTLED_TOPIC, work.onSettled, needsConverter)
     agentRuns.promptRules(work.promptRules)

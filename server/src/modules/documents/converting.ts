@@ -1,4 +1,4 @@
-import { isPastMemory, type ConvertJob, type ConvertReply } from './convertFrame.ts'
+import { isPastMemory, readJob, type ConvertJob, type ConvertReply } from './convertFrame.ts'
 import { CannotMake, FAILED, LOST, OVER_LIMIT } from './files.ts'
 
 async function made(job: ConvertJob): Promise<ConvertReply> {
@@ -9,8 +9,10 @@ async function made(job: ConvertJob): Promise<ConvertReply> {
       const { blocksToMarkdown } = await import('./markdown.ts')
       return { op: 'writeReports', texts: job.bodies.map(body => blocksToMarkdown(body)) }
     }
-    case 'docx':
-      return { op: 'file', file: await (await import('./docx.ts')).exportDocx({ title: job.title, project: job.project ?? null, body: job.body, template: job.template, language: job.language }, { at: new Date(job.at) }) }
+    case 'docx': {
+      const { forWord } = await import('./exportPictures.ts')
+      return { op: 'file', file: await (await import('./docx.ts')).exportDocx({ title: job.title, project: job.project ?? null, body: forWord(job.body), template: job.template, language: job.language }, { at: new Date(job.at) }) }
+    }
     case 'pdf':
       return { op: 'file', file: await (await import('./pdf.ts')).exportPdf({ title: job.title, project: job.project ?? null, body: job.body, template: job.template, language: job.language }, { at: new Date(job.at) }) }
     case 'pptx':
@@ -26,9 +28,9 @@ function failed(error: unknown): ConvertReply {
   return code === 'ERR_ACCESS_DENIED' ? { op: 'failed', reason: LOST, detail: 'not_started' } : { op: 'failed', reason: FAILED, detail }
 }
 
-export const convertJob = async (text: string): Promise<ConvertReply> => {
+export const convertJob = async (text: string, bytes: Uint8Array): Promise<ConvertReply> => {
   try {
-    return await made(JSON.parse(text) as ConvertJob)
+    return await made(readJob(text, bytes))
   } catch (error) {
     return failed(error)
   }

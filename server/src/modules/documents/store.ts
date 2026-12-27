@@ -5,7 +5,8 @@ import type { DeckFile } from '../decks/index.ts'
 import type { Origin, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { parseDeck, parseDocumentBody, type DocumentBody, type Problem, type Slide } from './model.ts'
 import { behindThen, type Behind } from './origins.ts'
-import { SAVED_GROUP_MS, createVersions, type DocumentKind, type VersionContent, type VersionReason, type VersionSummary, type Versions } from './versions.ts'
+import type { Pictures } from './pictures.ts'
+import { SAVED_GROUP_MS, contentHash, createVersions, type DocumentKind, type DocumentVersion, type VersionContent, type VersionReason, type VersionSummary, type Versions } from './versions.ts'
 
 export const DOCUMENTS_COLLECTION = 'documents'
 export const AGENT = 'legan'
@@ -72,6 +73,11 @@ async function remembered<T>(q: Queryable, accountId: AccountId, key: string): P
   return rows[0]?.response ?? null
 }
 
+const contentOf = (version: DocumentVersion | null): VersionContent =>
+  version?.design ? { design: version.design } : version?.kind === 'deck' ? { slides: version.slides ?? [] } : { body: version?.body ?? [] }
+
+const changed = (): HttpError => new HttpError(409, 'document_changed', 'The document changed just now. Try the restore again.')
+
 export const notFound = (): HttpError => new HttpError(404, 'not_found', 'Nothing is here.')
 
 export type Store = {
@@ -85,12 +91,14 @@ export type Store = {
   restore(accountId: AccountId, documentId: string, n: number, by: string, requestId: string): Promise<RestoreResult>
 }
 
-export function createStore(platform: Platform, records: WorkspaceHandle, wroteOutside: WroteOutside, behind: Behind): Store {
+export function createStore(platform: Platform, records: WorkspaceHandle, wroteOutside: WroteOutside, behind: Behind, pictures: Pictures): Store {
   const { db, clock } = platform
   const versions = createVersions(records, () => clock.now())
 
-  const read = async (accountId: AccountId, documentId: string, options?: { tx?: Tx }) =>
-    docState(await records.get(accountId, DOCUMENTS_COLLECTION, documentId, options))
+  const read = async (accountId: AccountId, documentId: string, options?: { tx?: Tx }) => {
+    const doc = docState(await records.get(accountId, DOCUMENTS_COLLECTION, documentId, options))
+    return doc && !options?.tx && !doc.outside && (await pictures.outside(accountId, doc.content)) ? { ...doc, outside: true } : doc
+  }
 
   const locked = <T>(accountId: AccountId, lockKey: string, fn: (tx: Tx) => Promise<T>) =>
     db.tx(async tx => {
@@ -115,7 +123,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
 
   const commit: Store['commit'] = async (tx, accountId, doc, next, how) => {
     const current = await keepCurrent(tx, accountId, doc)
-    if (how.reason === 'saved' && (await versions.matches(tx, accountId, doc.id, current.n, { title: how.title ?? doc.title, content: next }))) {
+    if (how.reason === 'saved' && (doc.outside || !how.outside) && (await versions.matches(tx, accountId, doc.id, current.n, { title: how.title ?? doc.title, content: next }))) {
       const version = how.kept && !current.kept ? await versions.keep(tx, accountId, doc.id, current.n) : current.summary
       return { status: 'applied', rev: doc.rev, version }
     }
@@ -155,6 +163,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     const titleOnly = 'design' in before.content && input.body === undefined && input.slides === undefined
     const checked = titleOnly ? { ok: true as const, content: before.content } : contentFor(before.kind, input)
     if (!checked.ok) throw new HttpError(400, 'invalid_content', checked.problems.map(p => p.message).join('; '))
+    const { content, outside } = await pictures.settle(accountId, checked.content, before.content)
     return locked(accountId, documentId, async tx => {
       const again = await remembered<SaveResult>(tx, accountId, key)
       if (again) return again
@@ -162,13 +171,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
       if (!doc || doc.kind !== before.kind) throw notFound()
       const title = records.fittedTitle(whole(input.title ?? '').trim(), doc.title).trim() || undefined
       const stale = async (rev: number): Promise<SaveResult> => {
-        const version = await versions.add(tx, accountId, documentId, { kind: doc.kind, reason: 'conflict', by, rev: input.baseRev, title: title ?? doc.title, content: checked.content, outside: doc.outside })
+        const version = await versions.add(tx, accountId, documentId, { kind: doc.kind, reason: 'conflict', by, rev: input.baseRev, title: title ?? doc.title, content, outside: doc.outside || outside })
         return { status: 'conflict', rev, version }
       }
       let result: SaveResult
       if (input.baseRev !== doc.rev) result = await stale(doc.rev)
       else {
-        const done = await commit(tx, accountId, doc, checked.content, { origin: 'browser', by, reason: 'saved', title, kept: input.newVersion === true })
+        const done = await commit(tx, accountId, doc, content, { origin: 'browser', by, reason: 'saved', title, kept: input.newVersion === true, outside })
         result = done.status === 'applied' ? { status: 'saved', rev: done.rev, version: done.version } : await stale(done.rev)
       }
       await remember(tx, accountId, key, result)
@@ -181,17 +190,19 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     const first = await remembered<RestoreResult>(db, accountId, key)
     if (first) return first
     const origin = await versions.origin(db, accountId, documentId, n)
-    const outside = origin ? (origin.outside ?? (await wroteOutside(accountId, origin.run))) : false
+    const written = origin ? (origin.outside ?? (await wroteOutside(accountId, origin.run))) : false
     const made = await behind(accountId, origin?.run ?? null)
+    const wanted = contentOf(await versions.one(db, accountId, documentId, n))
+    const { content, outside: shown } = await pictures.settle(accountId, wanted, wanted)
     return locked(accountId, documentId, async tx => {
       const again = await remembered<RestoreResult>(tx, accountId, key)
       if (again) return again
       const doc = await read(accountId, documentId, { tx })
       const chosen = doc && (await versions.one(tx, accountId, documentId, n))
       if (!doc || !chosen || chosen.kind !== doc.kind) throw notFound()
-      const content: VersionContent = chosen.design ? { design: chosen.design } : doc.kind === 'deck' ? { slides: chosen.slides ?? [] } : { body: chosen.body ?? [] }
-      const done = await commit(tx, accountId, doc, content, { origin: 'browser', by, reason: 'restore', restoredFrom: n, unchecked: chosen.unchecked, outside, behind: [...made, ...(await behindThen(records, accountId, documentId, chosen.rev, tx))] })
-      if (done.status === 'conflict') throw new HttpError(409, 'document_changed', 'The document changed just now. Try the restore again.')
+      if (contentHash(contentOf(chosen)) !== contentHash(wanted)) throw changed()
+      const done = await commit(tx, accountId, doc, content, { origin: 'browser', by, reason: 'restore', restoredFrom: n, unchecked: chosen.unchecked, outside: written || shown, behind: [...made, ...(await behindThen(records, accountId, documentId, chosen.rev, tx))] })
+      if (done.status === 'conflict') throw changed()
       const result: RestoreResult = { status: 'restored', rev: done.rev, version: done.version }
       await remember(tx, accountId, key, result)
       return result

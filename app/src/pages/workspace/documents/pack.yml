@@ -32,6 +32,7 @@ dependencies:
   - app/src/lib
   - app/src/lib/access
   - app/src/lib/docs
+  - app/src/lib/files
   - app/src/lib/remote
   - app/src/lib/titles
   - app/src/lib/waiting

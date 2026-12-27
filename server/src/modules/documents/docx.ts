@@ -1,6 +1,6 @@
 import {
   AlignmentType, BorderStyle, Document, ExternalHyperlink, Footer, Header, HeadingLevel, LevelFormat, LineRuleType, Packer, PageNumber,
-  Paragraph, ShadingType, TextRun, type ISectionOptions, type Table,
+  ImageRun, Paragraph, ShadingType, TextRun, type ISectionOptions, type Table,
 } from 'docx'
 import JSZip from 'jszip'
 import { blockRuns, isWebHref, type Run } from './inline.ts'
@@ -9,6 +9,7 @@ import { createTables, MONO, type TableColors, type Tables } from './docxTable.t
 import { leadsInto, namesProject, openingOf, typeset, withoutTitle } from './docxText.ts'
 import { documentLanguage, type DocumentLanguage } from './documentLanguage.ts'
 import type { DocumentBody } from './model.ts'
+import type { DrawnPicture } from './pictures.ts'
 import { LANGUAGE_MARK, fileNameFor, setDates, type ExportedFile, type ExportOptions } from './files.ts'
 
 export type ExportableDocument = { title: string; project?: string | null; body: DocumentBody; template?: DocxTemplate | null; language?: DocumentLanguage | undefined }
@@ -54,7 +55,33 @@ function childrenOf(runs: Run[]): Child[] {
 
 const inline = (b: { text: string; html?: string | undefined }) => childrenOf(blockRuns(b))
 
-type BodyOptions = { column: number; firstLine: number; colors: Colors }
+const TWIPS_PER_PIXEL = 15
+const PICTURE_PAGE = 0.8
+const LEAST_HEIGHT = 1440
+
+const LEFT_OUT = {
+  missing: 'Picture missing. Its file is no longer in Legan.',
+  damaged: 'Picture can’t be shown. Its file is damaged.',
+  limit: 'Picture left out. This document holds more pictures than one file can carry. Open it in Legan to see them all.',
+} as const
+
+function picture({ alt, width, height, image, left }: DrawnPicture, options: BodyOptions): Paragraph[] {
+  const says = clean(alt).trim()
+  const caption = (text: string, more: { italics?: boolean } = {}) => new Paragraph({ alignment: AlignmentType.LEFT, children: [new TextRun({ text, color: options.colors.caption, ...more })] })
+  if (!image) return [caption([LEFT_OUT[left ?? 'missing'], says && `It shows: ${says}`].filter(Boolean).join(' '), { italics: true })]
+  const scale = Math.min(1, options.column / TWIPS_PER_PIXEL / width, (Math.max(options.height, LEAST_HEIGHT) * PICTURE_PAGE) / TWIPS_PER_PIXEL / height)
+  const drawing = new ImageRun({
+    type: image.type, data: image.bytes,
+    transformation: { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) },
+    altText: { name: 'Picture', description: says },
+  })
+  return [
+    new Paragraph({ alignment: AlignmentType.LEFT, spacing: { line: 240, lineRule: LineRuleType.AUTO }, ...(says ? { keepNext: true } : {}), children: [drawing] }),
+    ...(says ? [caption(says)] : []),
+  ]
+}
+
+type BodyOptions = { column: number; height: number; firstLine: number; colors: Colors }
 
 function body(blocks: DocumentBody, options: BodyOptions, tables: Tables): (Paragraph | Table)[] {
   let list = 0
@@ -73,6 +100,7 @@ function body(blocks: DocumentBody, options: BodyOptions, tables: Tables): (Para
       case 'callout': return [new Paragraph({ style: 'Callout', children: inline(b) })]
       case 'code': return [new Paragraph({ style: 'Code', children: textRuns(b.text, { code: 1 }) })]
       case 'table': return [tables.table(b, options.column, options.colors), new Paragraph({})]
+      case 'picture': return picture(b, options)
       case 'issue': return [new Paragraph({ children: textRuns(`Issue ${b.ref}`) })]
       case 'doc': return [new Paragraph({ children: textRuns(`Document ${b.ref}`) })]
       case 'p': return [new Paragraph({ ...(leadsInto(b, blocks[i + 1]) ? { keepNext: true } : {}), ...(options.firstLine ? { indent: { firstLine: options.firstLine } } : {}), children: inline(b) })]
@@ -110,7 +138,7 @@ const HOUSE: Look = {
     height: mmToTwips(HOUSE_LOOK.height),
     margin: Object.fromEntries(Object.entries(HOUSE_LOOK.margins).map(([k, v]) => [k, mmToTwips(v)])) as Look['page']['margin'],
   },
-  body: { column: mmToTwips(HOUSE_LOOK.width - HOUSE_LOOK.margins.left - HOUSE_LOOK.margins.right), firstLine: 0, colors: HOUSE_COLORS },
+  body: { column: mmToTwips(HOUSE_LOOK.width - HOUSE_LOOK.margins.left - HOUSE_LOOK.margins.right), height: mmToTwips(HOUSE_LOOK.height - HOUSE_LOOK.margins.top - HOUSE_LOOK.margins.bottom), firstLine: 0, colors: HOUSE_COLORS },
   bullet: '•',
   pageNumber: { size: half(HOUSE_LOOK.pageNumber.size), color: HOUSE_LOOK.pageNumber.color, alignment: AlignmentType.RIGHT },
 }
@@ -131,7 +159,7 @@ function lookOf(template: DocxTemplate, layout: Layout): Look {
       height: mmToTwips(f.height),
       margin: { top: mmToTwips(f.margins.top), bottom: mmToTwips(f.margins.bottom), left: mmToTwips(f.margins.left), right: mmToTwips(f.margins.right), header: mmToTwips(10), footer: mmToTwips(10) },
     },
-    body: { column: textWidth(f), firstLine: mmToTwips(f.indent), colors: TEMPLATE_COLORS },
+    body: { column: textWidth(f), height: mmToTwips(f.height - f.margins.top - f.margins.bottom), firstLine: mmToTwips(f.indent), colors: TEMPLATE_COLORS },
     bullet: header ? '-' : '•',
     pageNumber: { size: header ? size : size - 2, color: '000000', alignment: AlignmentType.CENTER },
   }
