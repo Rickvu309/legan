@@ -30,9 +30,13 @@ export const REACHES = reachesOf(OWN_PROJECTS)
 const SOURCE = /\.(js|jsx|mjs|cjs|ts|tsx|mts|cts)$/
 const COPIED = ['cli/templates/']
 const SUFFIXES = ['', '.js', '.jsx', '.mjs', '.ts', '.tsx', '/index.js', '/index.jsx', '/index.ts', '/index.tsx']
-const CALLERS = ['app/src/lib/remote/', 'app/src/lib/agent/agentTransport.ts']
+const CALLERS = ['app/src/lib/remote/']
 const SERVER_CALL = /['"`]\/api(?=[/'"`?])|\bfetch\(/g
 const MODE_CALL = /\bremoteMode\(/g
+const TEST_FILE = /\.test\.(?:mjs|ts)$/
+const NFC_CALL = /\.normalize(?:\?\.)?\(\s*(?:(['"`])NFC\1\s*,?\s*)?\)/g
+const NFC_OWNERS = ['server/src/platform/whole.ts', ...['docxText.ts', 'documentLanguage.ts'].map(name => 'server/src/modules/documents/' + name)]
+const NFC_IN_TESTS = /\.testkit\.ts$/
 const TEST_SIDE = /\.(test|spec|stories)\.[cm]?[jt]sx?$|(^|\/)testing\//
 
 const readYaml = path => existsSync(path) ? YAML.parse(readFileSync(path, 'utf8')) ?? {} : {}
@@ -70,6 +74,10 @@ export function findSeams({ root, files, projects = readProjects(root) ?? OWN_PR
     for (const { value, start } of specifiers(file, src)) {
       const to = target(file, value)
       if (!to) continue
+      if (TEST_FILE.test(to) && !TEST_SIDE.test(file)) {
+        found.push({ rule: 'test-import', file, line: lineAt(start), message: `${to} runs in a narrower set of lanes than production code. Move the shared code out of the test file` })
+        continue
+      }
       const into = partOf(to)
       const allowed = reaches[from] ?? []
       if (into !== from && !allowed.includes(into)) {
@@ -84,9 +92,12 @@ export function findSeams({ root, files, projects = readProjects(root) ?? OWN_PR
       }
       found.push({ rule: 'privacy', file, line: lineAt(start), message: `${to} is private to ${pack.dir}; import a public file (${[...pack.door].join(', ')}) or list this one under public in ${pack.dir}/pack.yml` })
     }
+    if (file.startsWith('server/src/') && !NFC_OWNERS.includes(file) && !TEST_SIDE.test(file) && !NFC_IN_TESTS.test(file)) {
+      for (const m of src.matchAll(NFC_CALL)) found.push({ rule: 'nfc', file, line: lineAt(m.index), message: 'only server/src/platform/whole.ts brings text to NFC; use nfc() from it, so the same word compares as equal everywhere' })
+    }
     if (!file.startsWith('app/src/')) continue
     if (!CALLERS.some(c => file.startsWith(c))) {
-      for (const m of src.matchAll(SERVER_CALL)) found.push({ rule: 'server-call', file, line: lineAt(m.index), message: 'only app/src/lib/remote calls the server and only app/src/lib/agent/agentTransport.ts calls the local agent worker; use api() or another name from app/src/lib/remote/index.ts' })
+      for (const m of src.matchAll(SERVER_CALL)) found.push({ rule: 'server-call', file, line: lineAt(m.index), message: 'only app/src/lib/remote calls the server; use api() or another name from app/src/lib/remote/index.ts' })
     }
     if (!file.startsWith('app/src/lib/') && posix.dirname(file) !== 'app/src') {
       for (const m of src.matchAll(MODE_CALL)) found.push({ rule: 'mode', file, line: lineAt(m.index), message: 'only app/src/lib and the app entry ask remoteMode(); ask available(feature) from app/src/lib/available.ts, or move the signed-in and demo branches into app/src/lib' })

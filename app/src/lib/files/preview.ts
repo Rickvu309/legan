@@ -1,12 +1,12 @@
 import { PDF_PAGES } from './pdfPages.ts'
 
-type PreviewInput = { kind?: string | null | undefined; status: string; lines?: string[] | undefined; truncated?: boolean | undefined }
+type PreviewInput = { kind?: string | null | undefined; status: string; lines?: string[] | undefined; truncated?: boolean | undefined; damaged?: boolean | undefined }
 
 const count = (n: number): string => n.toLocaleString('en-US')
 
 const PREVIEW_LINES = 200
 
-export function previewText({ kind, status, lines = [], truncated }: PreviewInput): { lines: string[]; note: string | null } {
+export function previewText({ kind, status, lines = [], truncated, damaged }: PreviewInput): { lines: string[]; note: string | null } {
   if (status === 'loading') return { lines: [], note: 'Reading the text…' }
   if (status === 'error') return { lines: [], note: 'Couldn’t load the text. Close this and open it again.' }
   if (status === 'failed') return { lines: [], note: 'Legan couldn’t read the text in this file, so it sees only its name. Open it, save it again as DOCX or PDF, and upload it.' }
@@ -17,6 +17,7 @@ export function previewText({ kind, status, lines = [], truncated }: PreviewInpu
   if (!lines.length) return { lines: [], note: kind === 'img' ? 'Legan gets this picture as it is. A picture has no text to show here.' : 'No text found in this file, so Legan sees only its name.' }
   const shown = lines.slice(0, PREVIEW_LINES)
   const parts: string[] = []
+  if (damaged) parts.push('Part of this file couldn’t be read. Legan works with the rest.')
   if (truncated) parts.push(`Legan reads only the first ${count(lines.length)} lines of this file.`)
   if (shown.length < lines.length) parts.push(`Showing the first ${count(shown.length)} of ${count(lines.length)} lines.`)
   return { lines: shown, note: parts.join(' ') || null }

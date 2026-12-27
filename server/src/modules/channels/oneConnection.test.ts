@@ -189,7 +189,7 @@ function pauseAfter({ platform: { db } }: Setup, at: RegExp, act: () => Promise<
 
 for (const [first, at] of [
   ['the message is finished just before everything is deleted', /set status = 'processed', work_item_id = \$3/],
-  ['everything is deleted just before the message is finished', /^delete from \w+ where account_id = \$1$/],
+  ['everything is deleted just before the message is finished', /^delete from \w+ where account_id = \$1(?: returning .+)?$/],
 ] as const) test(`${first}: both finish, nothing of the person is left, and another person’s messages stay`, async t => {
   const c = await chatting(t, 'on')
   const { s } = c
@@ -410,7 +410,7 @@ const said = async (s: Setup, headers: Record<string, string>) => JSON.stringify
 
 for (const [first, at] of [
   ['a mail is stored just before everything is deleted', /^\s*insert into \w+ \(id, account_id, key, kind/],
-  ['everything is deleted just before a mail is stored', /^delete from \w+ where account_id = \$1$/],
+  ['everything is deleted just before a mail is stored', /^delete from \w+ where account_id = \$1(?: returning .+)?$/],
 ] as const) test(`${first}: the one that came first is whole before the other begins, and another person’s messages stay`, async t => {
   const c = await chatting(t, 'on')
   const { s } = c

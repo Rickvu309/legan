@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
+import { skipFixtureMaintenance } from '../git-fixture.mjs'
 import { recordPass } from '../checked.mjs'
 import { checksOf, MAX_REFRESHES, run } from './land.mjs'
 import { overlap, specifiers, targets } from './land/overlap.mjs'
@@ -95,6 +96,7 @@ function setup({ rules = [], subject = 'feat(ci): land a pull request with one c
   const git = (...args) => execFileSync('git', args, { cwd: work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote])
   execFileSync('git', ['init', '-q', '-b', 'main', work])
+  skipFixtureMaintenance(work, remote)
   git('config', 'user.email', 'land@example.com')
   git('config', 'user.name', 'Land Test')
   git('remote', 'add', 'origin', remote)

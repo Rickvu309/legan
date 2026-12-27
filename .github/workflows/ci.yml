@@ -612,10 +612,10 @@ jobs:
           sparse-checkout-cone-mode: false
       - if: github.base_ref == 'main'
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          test "$(git rev-parse HEAD^1)" = "$PR_BASE"
-          git update-ref refs/remotes/origin/main "$PR_BASE"
+          test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+          git update-ref refs/remotes/origin/main HEAD^1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'

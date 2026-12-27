@@ -2,6 +2,7 @@ import { unreadCount } from '../assist/data.ts'
 import { pendingCount } from '../reviews/data.ts'
 import type { Issue } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
+import { dueISO } from '../../lib/issueFields.ts'
 
 type Restored = Partial<AppState>
 
@@ -52,9 +53,12 @@ export function detachIssue(state: AppState, issue: Issue): { changes: Partial<A
 
 export const isOutside = (item: { outside?: boolean; source?: object }): boolean => item.outside === true || (item.outside !== false && !!item.source)
 
-export function copyOf(issue: Issue): Omit<Issue, 'id' | 'web' | 'outside' | 'source'> & Partial<Pick<Issue, 'outside' | 'source'>> {
-  const { id: _id, web: _web, outside: _outside, source, ...copied } = issue
-  return { ...copied, ...(isOutside(issue) && { outside: true, ...(source && { source }) }) }
+export function copyOf(issue: Issue): Pick<Issue, 'team' | 'title' | 'description' | 'priority' | 'assignee' | 'labels' | 'project' | 'parent' | 'outside' | 'importedPrivate'> & { due: string | null } {
+  return {
+    team: issue.team, title: issue.title, description: issue.description || '', priority: issue.priority || 'none', assignee: issue.assignee ?? null, labels: issue.labels || [],
+    project: issue.project ?? null, parent: issue.parent ?? null, due: dueISO(issue),
+    ...(isOutside(issue) && { outside: true }), ...(issue.importedPrivate && { importedPrivate: true }),
+  }
 }
 
 export const isSaidByOther = (comment: { who: string | null; outside?: boolean; source?: object }, onOutsideIssue: boolean, me: string | null): boolean =>

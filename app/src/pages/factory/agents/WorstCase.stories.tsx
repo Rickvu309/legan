@@ -20,6 +20,7 @@ const CHANGED = 60
 const LONG_TITLE = 'Gửi một lời nhắc duy nhất cho từng khách hàng ba ngày trước khi hóa đơn đến hạn, bằng đúng ngôn ngữ mà khách hàng đã chọn trong hồ sơ'
 const LONG_CHECK = 'integration_tests_postgres_read_replica_eu_west'
 const SUMMARY_LINES = ['Added the link.', 'It works once.', 'It ends after one day.']
+const ARABIC_TITLE = 'إرسال تذكير واحد إلى كل عميل قبل ثلاثة أيام من تاريخ استحقاق الفاتورة، مع رابط يفتح الفاتورة دون تسجيل دخول جديد، وباللغة التي اختارها العميل في ملفه، ودون إرسال أي تذكير عن فاتورة مدفوعة أو ملغاة'
 
 const chat = (n: number): AgentSession => {
   const id = `chat-${n}`, at = new Date(Date.UTC(2027, 0, 12, 3) - n * 3_600_000).toISOString()
@@ -183,5 +184,17 @@ export const SummaryInLines: Story = {
     const [first, second, third] = SUMMARY_LINES.map(line => boxOf(said, text.indexOf(line), text.indexOf(line) + line.length))
     await expect(second!.top).toBeGreaterThanOrEqual(first!.bottom - 4)
     await expect(third!.top).toBeGreaterThanOrEqual(second!.bottom - 4)
+  },
+}
+
+export const RightToLeftTitle: Story = {
+  ...page(PATH, { setup: show({ 'WO-10': {}, 'WO-8': { order: { title: ARABIC_TITLE } } }) }),
+  name: 'A right-to-left title that is cut still shows its first word',
+  play: async ({ canvasElement }) => {
+    const title = await (await workspace(canvasElement)).findByText(ARABIC_TITLE)
+    await expect(title.scrollWidth, 'the title is too long for its row').toBeGreaterThan(title.clientWidth)
+    const first = boxOf(title, 0, ARABIC_TITLE.indexOf(' ')), row = title.getBoundingClientRect()
+    await expect(first.left).toBeGreaterThanOrEqual(row.left - 1)
+    await expect(first.right).toBeLessThanOrEqual(row.right + 1)
   },
 }
