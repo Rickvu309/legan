@@ -3,6 +3,8 @@ import { Readable } from 'node:stream'
 import { after, afterEach, test } from 'node:test'
 import { buffer } from 'node:stream/consumers'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { newId, type AccountId, type FileId } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
@@ -135,6 +137,31 @@ test('a file waits for one file of another account, however many that account ha
   const texts = await Promise.all([...own, small].map(({ read }) => read))
   assert.deepEqual(new Set(texts.map(text => text?.status)), new Set(['ok']))
   assert.deepEqual([opened.length, opened.indexOf(one)], [9, 1])
+})
+
+setFlagsFromString('--expose-gc')
+const collect = runInNewContext('gc') as () => void
+const heldBytes = () => {
+  collect()
+  return process.memoryUsage().arrayBuffers
+}
+
+test('files that wait for a reader hold no bytes, and each of them is read once', async () => {
+  const release = await busyReaders()
+  const { on, reads } = counted()
+  const account = newId('acct')
+  const size = 1024 * 1024
+  const body = () => Readable.from((function* () {
+    for (let part = 0; part < 4; part++) yield Buffer.alloc(size / 4, `${'a'.repeat(1_023)}\n`)
+  })(), { objectMode: false })
+  const before = heldBytes()
+  const stored = await Promise.all(Array.from({ length: 10 }, (_, n) => on.put(account, { name: `held-${n}.txt`, body: body(), source: 'upload' })))
+  const texts = stored.map(({ id }) => on.text(account, id).then(text => [text?.status, text?.lines.length]))
+  await until(() => heldBytes() - before < 2 * size, 'the waiting files are held in memory')
+  assert.deepEqual(stored.map(({ id }) => reads(id)), stored.map(() => 0))
+  await release()
+  assert.deepEqual(await Promise.all(texts), stored.map(() => ['ok', 1_024]))
+  assert.deepEqual(stored.map(({ id }) => reads(id)), stored.map(() => 1))
 })
 
 test('a file that waits longer than a claim lasts is read once, whoever asks for it meanwhile', async () => {
