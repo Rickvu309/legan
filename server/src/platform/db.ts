@@ -192,12 +192,12 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
   }
 
   return {
-    query: (sql, params) => timed(sql, () => run(pool.query(sql, params && [...params]))).catch((error: unknown) => Promise.reject(told(error))),
+    query: (sql, params) => timed(sql, () => run(pool.query(sql, params && [...params]))).catch((error: unknown) => { throw told(error) }),
     listen,
     async tx(fn, limits = {}) {
       const { endsAt = Infinity } = limits
       const leftMs = () => Math.max(1, Math.ceil(Math.min(limits.queryMs ?? queryMs, endsAt - performance.now())))
-      const client = await pool.connect().catch((error: unknown) => Promise.reject(told(error, limits)))
+      const client = await pool.connect().catch((error: unknown) => { throw told(error, limits) })
       const hooks: Array<() => void> = []
       let unusable: Error | undefined
       let failed: unknown

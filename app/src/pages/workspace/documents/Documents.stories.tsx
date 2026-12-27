@@ -1396,7 +1396,7 @@ export const DeckPhoneStripKeysAt320: Story = {
     await user.keyboard('{End}')
     await waitFor(() => expect(current()).toBe(11))
     await waitFor(() => currentInView(doc, 'after End'))
-    const actions = () => [...doc.querySelectorAll('.dk-slidebar button')].find(b => / actions$/.test(b.getAttribute('aria-label') || ''))
+    const actions = () => [...doc.querySelectorAll('.dk-slidebar button')].find(b => (b.getAttribute('aria-label') || '').endsWith(' actions'))
     const choose = async (name: string) => {
       if (doc.activeElement !== actions()) {
         doc.querySelector<HTMLElement>('.dk-slidebar-layout')!.focus()
