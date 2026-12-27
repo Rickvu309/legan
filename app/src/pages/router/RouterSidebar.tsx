@@ -31,8 +31,8 @@ export function RouterSidebar() {
   const uses = useMyHubUses()
   const now = useTimePassed(uses.map(use => use.limited?.until))
   const { ComputerState } = actions
-  const link = (to: string, icon: string, name: string, state?: ReactNode) => (
-    <SidebarItem key={to} to={to} icon={icon} current={path === to} end={state && <>{' '}{state}</>}>{name}</SidebarItem>
+  const link = (to: string, icon: string, name: string, state?: ReactNode, detail?: string) => (
+    <SidebarItem key={to} to={to} icon={icon} current={path === to} detail={detail} end={state && <>{' '}{state}</>}>{name}</SidebarItem>
   )
   return (
     <Sidebar {...SIDEBARS.router} label="Router" navigation toggle className="router-side">
@@ -50,12 +50,7 @@ export function RouterSidebar() {
               const { id, name, tone, label } = hubView(hub, computers)
               return link(hubPath(id), 'connection', `Hub on ${name}`, <State tone={tone} label={label} />)
             })}
-            {usedRows(uses, computers, now).map(({ machine, title, by, tone, label }) => link(usedHubPath(machine), 'connection', title, (
-              <>
-                {by !== null && <><Text className="router-for" tone="inherit" truncate title={`for ${by}`}>{`for ${by}`}</Text>{' '}</>}
-                <State tone={tone} label={label} />
-              </>
-            )))}
+            {usedRows(uses, computers, now).map(({ machine, title, by, tone, label }) => link(usedHubPath(machine), 'connection', title, <State tone={tone} label={label} />, by === null ? undefined : `for ${by}`))}
           </Group>
         )}
         <div className="router-models">{link(MODELS, 'gear', 'Models and permissions')}</div>

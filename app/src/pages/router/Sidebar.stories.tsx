@@ -163,13 +163,18 @@ export const SidebarUsedHubs: Story = {
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
     await waitFor(() => expect(rows(side).slice(6)).toEqual(['Hub', 'Mira’s hub for Desktop Doesn’t answer', 'Mira’s hub for Laptop Limit reached', 'Another person’s hub Not known', 'Models and permissions']))
+    const height = (role: 'link' | 'button', name: string) => side.getByRole(role, { name }).getBoundingClientRect().height
+    for (const name of ['Home', 'Laptop Online', 'Another person’s hub Not known']) await expect(height('link', name), name).toBe(height('button', 'Hub'))
+    for (const name of ['Mira’s hub for Desktop Doesn’t answer', 'Mira’s hub for Laptop Limit reached']) await expect(height('link', name), name).toBeGreaterThan(height('button', 'Hub'))
     await expect(current(side)).toEqual(['Mira’s hub for Desktop Doesn’t answer'])
     for (const one of side.getAllByText(/^for /)) await expect(one.scrollWidth, one.textContent).toBeLessThanOrEqual(one.clientWidth)
   },
 }
 
+const usedLong = shows([DESKTOP, LAPTOP], { path: '/router/used-hub/laptop', hubs: [HUB], uses: [used('desktop', LONG[0]!), used('laptop', LONG[0]!, { state: 'silent' })] })
+export const SidebarOnUsedHub: Story = { ...usedLong, name: 'The sidebar beside another person’s hub with a long name' }
 export const SidebarUsedHubLong: Story = {
-  ...shows([DESKTOP, LAPTOP], { path: '/router/used-hub/laptop', hubs: [HUB], uses: [used('desktop', LONG[0]!), used('laptop', LONG[0]!, { state: 'silent' })] }),
+  ...usedLong,
   name: 'Another person’s long name is cut before the computer that uses their hub, and the state stays in view',
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
@@ -224,10 +229,10 @@ export const SidebarOnAPhone: Story = {
 }
 
 export const SidebarUsedHubOnAPhone: Story = {
-  ...inFrame('pages-router-sidebar--sidebar-used-hub-long', 320, 'Another person’s hub in Router’s sidebar on a phone'),
+  ...inFrame('pages-router-sidebar--sidebar-on-used-hub', 320, 'Another person’s hub in Router’s sidebar on a phone'),
   name: 'On a phone the drawer shows another person’s hub with its state',
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages-router-sidebar--sidebar-used-hub-long', found => found.querySelector('.s-page h1') && found.querySelector('.side-toggle'))
+    const { doc } = await frameReady(canvasElement, 'pages-router-sidebar--sidebar-on-used-hub', found => found.querySelector('.s-page h1') && found.querySelector('.side-toggle'))
     await userEvent.click(doc.querySelector<HTMLElement>('.side-toggle')!)
     await waitFor(() => expect(doc.querySelector('.side-peek')).not.toBeNull())
     const drawer = doc.querySelector<HTMLElement>('.side-peek')!
