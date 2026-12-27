@@ -417,10 +417,11 @@ function createFlow(pdf: Pdf, word: WordFile, fonts: Fonts) {
       if (unit.kind === 'row') placeRow(unit, unit.index === unit.table.table.rows.length - 1)
       else placeParagraph(unit)
     })
+    return page
   }
 }
 
-export async function wordToPdf(bytes: Uint8Array, at: Date, lang: string = LANGUAGE_MARK.vi): Promise<Uint8Array> {
+async function pdfOf(bytes: Uint8Array, at: Date, lang: string): Promise<{ bytes: Uint8Array; pages: number }> {
   const word = await readWord(bytes)
   const pdf = new PDFDocument({
     autoFirstPage: false, font: null as unknown as string, pdfVersion: '1.7', lang, displayTitle: true,
@@ -428,14 +429,22 @@ export async function wordToPdf(bytes: Uint8Array, at: Date, lang: string = LANG
   })
   const chunks: Buffer[] = []
   const done = new Promise<void>((resolve, reject) => { pdf.on('data', (chunk: Buffer) => chunks.push(chunk)); pdf.on('end', resolve); pdf.on('error', reject) })
-  createFlow(pdf, word, createFonts())()
+  const pages = createFlow(pdf, word, createFonts())()
   pdf.end()
   await done
-  return new Uint8Array(Buffer.concat(chunks))
+  return { bytes: new Uint8Array(Buffer.concat(chunks)), pages }
 }
 
-export async function exportPdf(document: ExportableDocument, { at }: { at: Date }): Promise<ExportedFile> {
+export const wordToPdf = async (bytes: Uint8Array, at: Date, lang: string = LANGUAGE_MARK.vi): Promise<Uint8Array> => (await pdfOf(bytes, at, lang)).bytes
+
+async function fromDocument(document: ExportableDocument, at: Date): ReturnType<typeof pdfOf> {
   checkCells(document.body)
   const word = await exportDocx(document, { at })
-  return { fileName: fileNameFor(document.title, 'Untitled', 'pdf'), contentType: PDF_TYPE, bytes: await wordToPdf(word.bytes, at, LANGUAGE_MARK[languageOf(document)]) }
+  return pdfOf(word.bytes, at, LANGUAGE_MARK[languageOf(document)])
+}
+
+export const pagesOf = async (document: ExportableDocument, { at }: { at: Date }): Promise<number> => (await fromDocument(document, at)).pages
+
+export async function exportPdf(document: ExportableDocument, { at }: { at: Date }): Promise<ExportedFile> {
+  return { fileName: fileNameFor(document.title, 'Untitled', 'pdf'), contentType: PDF_TYPE, bytes: (await fromDocument(document, at)).bytes }
 }

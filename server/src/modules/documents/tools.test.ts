@@ -970,6 +970,57 @@ const whileNoTurnIsFree = async (accountId: string, work: () => Promise<void>): 
   }
 }
 
+const lines = (count: number, more = '') => `# Renew the lease\n\n${Array.from({ length: count }, (_, i) => `Point ${i + 1} on the lease.${more}`).join('\n\n')}\n`
+const TOO_LONG = { says: 'The file is 2 pages long, not one. Shorten it before you send it, or ask Legan to.', where: '', source: 'Counted in the PDF that Legan makes', quote: '' }
+const pagesOfPdf = async (id: string) => Buffer.from(await (await s.get(`/api/documents/${id}/export?format=pdf`)).arrayBuffer()).toString('latin1').match(/\/Type \/Page\b/g)?.length
+
+const madeBy = async (tool: string, report: string, checks: unknown = { checks: [FOUND] }) => {
+  const spec = await s.claim((await s.start({ id: tool }, 'Reader: Board')).id)
+  await s.finish(spec, { 'report.md': report, ...(checks !== null && { 'checks.json': JSON.stringify(checks) }) })
+  const id = `doc-${spec.id}`
+  assert.ok(await s.documentOf(id), 'the document is saved')
+  return { id, checks: (await checksOf(id))[0] }
+}
+
+test('a tool that asks for one page promises it in its definition too', () => {
+  assert.deepEqual(TOOLS.filter(tool => tool.onePage).map(tool => tool.id), TOOLS.filter(tool => tool.rules.some(rule => /\bone page\b/.test(rule))).map(tool => tool.id))
+})
+
+test('a result of two pages from a tool that promises one says so first, also when the run left no list', async () => {
+  const told = { ran: true, entries: [TOO_LONG, FOUND] }
+  for (const tool of ['one-page-brief', 'meeting-record']) {
+    const made = await madeBy(tool, lines(50))
+    assert.equal(await pagesOfPdf(made.id), 2)
+    assert.deepEqual(made.checks, told, tool)
+  }
+  assert.deepEqual((await madeBy('one-page-brief', lines(50), null)).checks, { ran: false, entries: [TOO_LONG] })
+  const full = await madeBy('one-page-brief', lines(50), { checks: Array.from({ length: 30 }, () => FOUND) })
+  assert.deepEqual([full.checks?.entries?.length, full.checks?.entries?.[0]], [30, TOO_LONG])
+})
+
+test('nothing is said about pages when the result has one, or when its tool promises none', async () => {
+  const short = await madeBy('one-page-brief', lines(20))
+  assert.equal(await pagesOfPdf(short.id), 1)
+  assert.deepEqual(short.checks, { ran: true, entries: [FOUND] })
+  assert.deepEqual((await madeBy('client-memo', lines(50))).checks, { ran: true, entries: [FOUND] })
+})
+
+test('a result whose pages cannot be counted is saved with its own list and nothing about pages', async () => {
+  const made = await madeBy('one-page-brief', lines(50, ' 会议'))
+  assert.equal((await s.get(`/api/documents/${made.id}/export?format=pdf`)).status, 422)
+  assert.deepEqual(made.checks, { ran: true, entries: [FOUND] })
+})
+
+test('the finished result of a tool is counted also when its draft was kept before', async t => {
+  const on = await setup()
+  t.after(() => on.close())
+  const spec = await on.claim((await on.start({ id: 'one-page-brief' }, 'Reader: Board')).id)
+  await on.send(spec, 'report.md', lines(10), true)
+  await on.lose()
+  await on.finish(spec, { 'report.md': lines(50), 'checks.json': JSON.stringify({ checks: [FOUND] }) })
+  assert.deepEqual((await on.versionsOf(`doc-${spec.id}`)).map(version => [version.n, version.checks]), [[2, { ran: true, entries: [TOO_LONG, FOUND] }], [1, { ran: false }]])
+})
+
 const judgedByItsText = async (t: TestContext) => {
   const on = await fresh(t)
   const earlier = await record(on, 'OPS-1', { checks: [] })

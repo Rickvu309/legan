@@ -13,6 +13,8 @@ async function made(job: ConvertJob): Promise<ConvertReply> {
       return { op: 'file', file: await (await import('./docx.ts')).exportDocx({ title: job.title, project: job.project ?? null, body: job.body, template: job.template, language: job.language }, { at: new Date(job.at) }) }
     case 'pdf':
       return { op: 'file', file: await (await import('./pdf.ts')).exportPdf({ title: job.title, project: job.project ?? null, body: job.body, template: job.template, language: job.language }, { at: new Date(job.at) }) }
+    case 'pages':
+      return { op: 'pages', pages: await (await import('./pdf.ts')).pagesOf({ title: job.title, project: job.project ?? null, body: job.body, template: job.template, language: job.language }, { at: new Date(job.at) }) }
     case 'pptx':
       return { op: 'file', file: await (await import('./pptx.ts')).exportPptx({ title: job.title, slides: job.slides }, { at: new Date(job.at) }) }
   }

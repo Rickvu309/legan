@@ -152,7 +152,7 @@ export type DocumentVersionReason = 'saved' | 'conflict' | 'agent' | 'agent_not_
 
 export type VersionCheck = { says: string; where: string; source: string; quote: string }
 
-export type VersionChecks = { ran: false } | { ran: true; entries: VersionCheck[] }
+export type VersionChecks = { ran: false; entries?: VersionCheck[] } | { ran: true; entries: VersionCheck[] }
 
 export type ProposalDecision = { kind: 'accepted'; issue: string } | { kind: 'declined' }
 

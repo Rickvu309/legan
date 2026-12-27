@@ -8,11 +8,13 @@ export type ConvertJob =
   | { op: 'writeReports'; bodies: readonly DocumentBody[] }
   | { op: 'docx'; title: string; project?: string | null; body: DocumentBody; template: DocxTemplate | null; language?: DocumentLanguage | undefined; at: string }
   | { op: 'pdf'; title: string; project?: string | null; body: DocumentBody; template: DocxTemplate | null; language?: DocumentLanguage | undefined; at: string }
+  | { op: 'pages'; title: string; project?: string | null; body: DocumentBody; template: DocxTemplate | null; language?: DocumentLanguage | undefined; at: string }
   | { op: 'pptx'; title: string; slides: Slide[]; at: string }
 
 export type ConvertReply =
   | { op: 'readReport'; result: Result<DocumentBody> }
   | { op: 'writeReports'; texts: string[] }
+  | { op: 'pages'; pages: number }
   | { op: 'file'; file: ExportedFile }
   | { op: 'failed'; reason: ConvertReason; detail: string }
 
@@ -25,9 +27,10 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 export function isReply(message: unknown): message is ConvertReply {
   if (!isRecord(message)) return false
-  const { op, result, texts, file, reason, detail } = message
+  const { op, result, texts, pages, file, reason, detail } = message
   if (op === 'readReport') return isRecord(result) && (result['ok'] === true ? Array.isArray(result['value']) : Array.isArray(result['problems']))
   if (op === 'writeReports') return Array.isArray(texts) && texts.every(text => typeof text === 'string')
+  if (op === 'pages') return Number.isInteger(pages) && Number(pages) > 0
   if (op === 'file') return isRecord(file) && typeof file['fileName'] === 'string' && typeof file['contentType'] === 'string' && file['bytes'] instanceof Uint8Array
   return op === 'failed' && REASONS.has(reason) && typeof detail === 'string'
 }

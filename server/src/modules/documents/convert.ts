@@ -4,9 +4,10 @@ import { confined, createPool, type Ran } from '../../platform/ownProcess/pool.t
 import { createTurns, type TurnOptions } from '../../platform/turns/turns.ts'
 import { readReply, type ConvertJob, type ConvertReply } from './convertFrame.ts'
 import { BUSY, FAILED, LOST, OVER_LIMIT, TIMEOUT, type ConvertReason, type ExportedFile } from './files.ts'
-import { CONVERT_HEAP_MB, CONVERT_LIMITS, CONVERT_TURNS } from './limits.ts'
+import { CONVERT_HEAP_MB, CONVERT_LIMITS, CONVERT_TURNS, COUNT_MS } from './limits.ts'
 import type { DocumentBody, Result } from './model.ts'
 
+type PagesJob = Extract<ConvertJob, { op: 'pages' }>
 type FileJob = Extract<ConvertJob, { op: 'docx' | 'pdf' | 'pptx' }>
 
 export class ConvertError extends Error {
@@ -45,8 +46,8 @@ export type ConvertTurn = TurnOptions<keyof typeof LINES>
 export const inTurn = createTurns(() => ({ atOnce: CONVERT_LIMITS.concurrent, lines: LINES }), why => new ConvertError(BUSY, why))
 type KeepPlace = Parameters<Parameters<typeof inTurn>[0]>[0]
 
-async function convert<O extends ConvertReply['op']>(op: O, job: ConvertJob, keepPlace: KeepPlace, bytes: Uint8Array = NOTHING): Promise<Extract<ConvertReply, { op: O }>> {
-  const done = await ran(JSON.stringify(job), bytes)
+async function convert<O extends ConvertReply['op']>(op: O, job: ConvertJob, keepPlace: KeepPlace, ms?: number): Promise<Extract<ConvertReply, { op: O }>> {
+  const done = await ran(JSON.stringify(job), NOTHING, ms)
   if (done.exited) keepPlace(done.exited)
   if (!('answer' in done)) throw new ConvertError(reasonOf(done), done.ended)
   const reply = done.answer
@@ -66,3 +67,6 @@ export const writeReports = (bodies: readonly DocumentBody[], turn: ConvertTurn)
 export const writeReport = async (body: DocumentBody, turn: ConvertTurn): Promise<string> => (await writeReports([body], turn)).join('')
 
 export const exportFile = async (job: FileJob, keepPlace: KeepPlace = () => undefined): Promise<ExportedFile> => (await convert('file', job, keepPlace)).file
+
+export const countPages = (job: Omit<PagesJob, 'op'>, turn: ConvertTurn): Promise<number> =>
+  inTurn(async keepPlace => (await convert('pages', { op: 'pages', ...job }, keepPlace, COUNT_MS)).pages, turn)

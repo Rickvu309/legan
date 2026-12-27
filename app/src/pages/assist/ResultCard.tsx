@@ -84,7 +84,7 @@ function Check({ check }: { check: VersionCheck }) {
 
 function Checks({ checks }: { checks: VersionChecks }) {
   const [all, setAll] = useState(false)
-  const entries = checks.ran ? checks.entries : []
+  const entries = checks.entries ?? []
   return (
     <Stack className="ses-checks" gap={2}>
       <Text as="h3" size="sm" weight="medium" tone="heading">Check before sending</Text>

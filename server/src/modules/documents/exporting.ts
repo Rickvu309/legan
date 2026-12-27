@@ -5,7 +5,7 @@ import { ConvertError, exportFile, inTurn, type ConvertTurn } from './convert.ts
 import { documentLanguage } from './documentLanguage.ts'
 import { BUSY, FAILED, LOST, NO_LETTERS, OVER_LIMIT, PDF_TYPE, TIMEOUT, fileNameFor, type ConvertReason, type ExportedFile } from './files.ts'
 import type { Block, DocumentBody } from './model.ts'
-import { DOCUMENTS_COLLECTION, type Store } from './store.ts'
+import { DOCUMENTS_COLLECTION, type DocState, type Store } from './store.ts'
 import { exportTemplate } from './templates.ts'
 
 const ISSUES = 'issues'
@@ -69,6 +69,15 @@ async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: 
   return { body: titled, outside }
 }
 
+type Written = { kind: DocState['kind']; data: DocState['data']; title: string; body: DocumentBody }
+
+export async function printed(accountId: AccountId, records: WorkspaceHandle, { kind, data, title, body }: Written, { nameProject = false, sharedOnly = false } = {}) {
+  const titled = await withTitles(accountId, records, body, sharedOnly)
+  const template = await exportTemplate(records, accountId, { kind, data })
+  const language = documentLanguage({ title, body, layout: template?.layout, fields: template?.fields })
+  return { document: { title, language, project: nameProject ? await projectName(accountId, records, data['project']) : null, body: titled.body, template }, outside: titled.outside }
+}
+
 export type ExportFor = (accountId: AccountId, documentId: string, options?: { nameProject?: boolean; sharedOnly?: boolean; version?: number | null; format?: 'pdf' | undefined; turn?: ConvertTurn }) => Promise<(ExportedFile & { outside: boolean }) | null>
 
 const NOT_MADE = [503, 'file_not_made', 'The file could not be made. Try again.'] as const
@@ -117,12 +126,9 @@ export function createExporter(store: Store, records: WorkspaceHandle, decks: De
       if (!content) return null
       const at = clock.now().toISOString()
       if ('slides' in content) return format ? null : { ...(await exportFile({ op: 'pptx', title, slides: content.slides, at }, keepPlace)), outside }
-      const titled = await withTitles(accountId, records, content.body, sharedOnly)
-      const template = await exportTemplate(records, accountId, doc)
-      const language = documentLanguage({ title, body: content.body, layout: template?.layout, fields: template?.fields })
-      const document = { title, language, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body: titled.body, template }
+      const { document, outside: linked } = await printed(accountId, records, { kind: doc.kind, data: doc.data, title, body: content.body }, { nameProject, sharedOnly })
       const file = await exportFile(format ? { op: 'pdf', ...document, at: savedAt(kept?.at ?? doc.data['updatedAt'], clock.now()) } : { op: 'docx', ...document, at }, keepPlace)
-      return { ...file, outside: outside || titled.outside }
+      return { ...file, outside: outside || linked }
     }
 
     const needsTurn = async () => {
