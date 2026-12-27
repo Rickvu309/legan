@@ -39,7 +39,7 @@ async function buildScript(name, outDir) {
 }
 
 const landingCss = buildCss({ font: landingFont, styles: ['frame.css', 'landing.css', 'motion.css'], images: landingImages })
-const homeCss = readFileSync(join(src, 'home.css'), 'utf8').replaceAll('{{font}}', landingFont.url)
+const homeCss = readFileSync(join(src, 'cover.css'), 'utf8').replaceAll('{{font}}', landingFont.url)
 const readingCss = buildCss({ font: landingFont, display: 'optional', styles: ['frame.css', 'reading.css'] })
 const times = Object.fromEntries(Object.entries(await readTimes()).map(([key, time]) => [`time:${key}`, time]))
 const legal = name => published => markGaps(buildPage(name, {
