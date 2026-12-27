@@ -21,6 +21,8 @@ const except = (list: readonly unknown[], others: readonly unknown[]): unknown[]
   return list.filter(one => !known.has(one))
 }
 
+const named = (list: readonly unknown[]) => list.filter(one => typeof one === 'string')
+
 export const asksForMembers = ({ collection, op, data }: Mutation): boolean => op !== 'delete' && WITH_MEMBERS.includes(collection) && Array.isArray((data as Data | undefined)?.['members'])
 
 export async function withMembers(m: Mutation, { isLive, stored, past, left }: Known): Promise<{ m: Mutation; staysOut: boolean }> {
@@ -29,7 +31,6 @@ export async function withMembers(m: Mutation, { isLive, stored, past, left }: K
   const saysChange = !!m.from && 'members' in m.from
   const before = membersIn(m.from)
   const wanted = saysChange && except(before, now).length + except(now, before).length > 0 ? [...except(now, except(before, sent)), ...except(except(sent, before), now)] : sent
-  const named = (list: readonly unknown[]) => list.filter(one => typeof one === 'string')
   const added = named(except(wanted, now))
   const entering = isLive ? added : named(wanted)
   const returning = saysChange || !added.length ? [] : except(added, except(added, (await past()).flatMap(membersIn)))
