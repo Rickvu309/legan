@@ -1,6 +1,7 @@
 import { newId, ToolRefused, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import type { Shown } from './documentIds.ts'
 import { isClosedNow, madeThen, notedIn, type Noted } from './hidden.ts'
 import { stillRecalled } from './controls.ts'
 import { APP, lockConversation, repliedTo, saidLater, seenFrom } from './entries.ts'
@@ -176,7 +177,7 @@ async function documentsIn(records: Pick<WorkspaceHandle, 'list'>, q: Queryable,
 
 export type AgreedTitle = { is: 'document' | 'line'; text: string }
 
-export async function agreedTitle({ records, documents }: { records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'closedIssues' | 'closedDocuments' | 'closedRefs'>; documents: Pick<DocumentsHandle, 'unjudged'> }, q: Queryable, accountId: AccountId, key: string, words: string): Promise<AgreedTitle | null> {
+export async function agreedTitle({ records, documents, shown }: { records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'closedIssues' | 'closedDocuments' | 'closedRefs'>; documents: Pick<DocumentsHandle, 'unjudged'>; shown: Shown }, q: Queryable, accountId: AccountId, key: string, words: string): Promise<AgreedTitle | null> {
   if (!onlyAgrees(words)) return null
   const proposals = await agreedProposals(q, accountId, [key])
   const [proposal] = proposals
@@ -187,7 +188,7 @@ export async function agreedTitle({ records, documents }: { records: Pick<Worksp
   const found = await readableDocuments({ records, documents }, q, accountId, every, { fields: ['title', 'source', 'outside'], tx: q })
   if (found.length < every.length || found.some(({ outside }) => outside)) return null
   const title = ids.length === 1 ? oneLine(found.find(({ doc }) => doc.id === ids[0])?.doc.title ?? '') : ''
-  const line = title || firstLine(proposal.text)
+  const line = title || firstLine((await shown(accountId, [proposal.text], q))(proposal.text))
   return line ? { is: title ? 'document' : 'line', text: line } : null
 }
 

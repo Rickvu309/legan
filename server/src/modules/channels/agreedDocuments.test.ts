@@ -140,6 +140,7 @@ for (const [what, open, proposal, words, title] of [
   ['the document it is about', ['doc-rules1'], 'I would cut the first rule.', 'Yes, change it.', 'Rules 1'],
   ['the document that only the proposal names', [], 'In Rules 2 (doc-rules2) I would cut a rule.', 'Có, sửa đi nhé', 'Rules 2'],
   ['the first line of the proposal about two documents', ['doc-rules1', 'doc-rules2'], '**I would open at nine.** Both say eight.\nThat is late.', 'ok', 'I would open at nine'],
+  ['the first line with titles in place of ids', ['doc-rules1', 'doc-rules2'], 'I would merge doc-rules1 and doc-rules2.', 'Đồng ý', 'I would merge Rules 1 and Rules 2'],
   ['the first line of the proposal without a document', [], '## I would write a memo on VAT for An', 'Go ahead', 'I would write a memo on VAT for An'],
   ['the first line and what it announces', [], 'I would cut:\n1. The history\n2. The proof', 'Yes please, do it', 'I would cut: The history'],
   ['the person’s own words when they say more than yes', ['doc-rules1'], 'I would cut the first rule.', 'Yes, but write a memo first', 'Yes, but write a memo first'],
