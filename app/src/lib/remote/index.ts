@@ -101,10 +101,10 @@ function openHandover(): Promise<Handover> | null {
   const app = pageApp()
   const late = OWNERS.some(([product]) => product === app) ? Object.values(places).flatMap(origin => (origin && origin !== location.origin && !others.includes(origin) ? [origin] : [])) : []
   return others.length || late.length ? import('./takeover.ts').then(m => m.handover([
-    ...others.map(origin => ({ at: new URL(origin).host, ask: m.openKept(origin).ask })),
+    ...others.map(origin => ({ at: new URL(origin).host, ask: m.openKept(origin, { asker: 'taking' }).ask })),
     ...late.map(origin => {
       let kept: ReturnType<typeof m.openKept> | null = null
-      return { at: new URL(origin).host, late: true, ask: (question: object) => (kept ??= m.openKept(origin)).ask(question) }
+      return { at: new URL(origin).host, late: true, ask: (question: object) => (kept ??= m.openKept(origin, { asker: 'taking' })).ask(question) }
     }),
   ], app)) : null
 }

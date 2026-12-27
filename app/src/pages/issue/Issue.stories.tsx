@@ -162,6 +162,43 @@ export const IssueFromChannels: Story = {
   },
 }
 
+const WHY_FILE = 'deck.json'
+const WHY_TEXT = `Legan saved slides, but could change only “${TITLE}” here. To change “Slides for the Northwind partner briefing in January”, open it in Legan and ask there. The file is attached.`
+const withResultNotTaken = () => {
+  const to = channelRequest()
+  const file = { fileId: 'file_story_why', name: WHY_FILE }
+  update(s => ({
+    agentSessions: s.agentSessions.map(x => x.id === SESSION ? { ...x, activities: [...x.activities, { id: BUDGET + '-document-new', runId: BUDGET, at: at(9, 24, 3), type: 'response', about: 'result', body: WHY_TEXT, attach: [file] }] } : x),
+    activity: { ...s.activity, [ID]: [...s.activity[ID]!, { id: `act-${BUDGET}-document-new`, kind: 'comment', who: 'legan', text: WHY_TEXT, at: at(9, 24, 3), replies: [], attach: [{ ...file, path: WHY_FILE }], session: SESSION, run: BUDGET }] },
+  }))
+  return to
+}
+
+const RESULT_NOT_TAKEN = 'pages--issue-result-not-taken'
+
+export const IssueResultNotTaken: Story = { ...page('/issue', { setup: withResultNotTaken }), name: 'A work item says why a result did not change its document, with the file' }
+
+const resultNotTakenAt = (width: number): Story => ({
+  ...inFrame(RESULT_NOT_TAKEN, width, 'Why a result was not taken at ' + width + 'px'),
+  name: 'A work item says once why a result did not change its document, with the file, at ' + width + 'px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, RESULT_NOT_TAKEN, (found: Document) => !!found.querySelector('li.ses-card .ses-response .ses-file-list a'))
+    const chips = doc.querySelectorAll<HTMLAnchorElement>('li.ses-card .ses-response .ses-file-list a')
+    await expect(chips).toHaveLength(1)
+    const chip = chips[0]!
+    await expect(chip).toHaveTextContent(WHY_FILE)
+    await expect(chip.getAttribute('href')).toMatch(/\/files\/file_story_why$/)
+    const why = chip.closest<HTMLElement>('.ses-response')!
+    await expect(why).toHaveTextContent(WHY_TEXT)
+    await expect(doc.body.textContent.split('Legan saved slides, but could change only')).toHaveLength(2)
+    await expect(box(chip).right).toBeLessThanOrEqual(box(why).right + 1)
+    await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+})
+
+export const IssueResultNotTakenAt1280 = resultNotTakenAt(1280)
+export const IssueResultNotTakenAt390 = resultNotTakenAt(390)
+
 export const IssueFromMailWithoutTeam: Story = {
   ...page('/issue', { setup: () => {
     const to = channelRequest()
@@ -1351,7 +1388,8 @@ export const IssueLongLinksAt320: Story = {
       const text = [...chip.children].find(el => !el.classList.contains('ico') && el.textContent === name)!
       expect(text, 'the name sits in its own box').toBeTruthy()
       const style = getComputedStyle(text)
-      expect([style.textOverflow, style.overflow]).toEqual(['ellipsis', 'hidden'])
+      expect(style.textOverflow).toBe('ellipsis')
+      expect(['clip', 'hidden']).toContain(style.overflowX)
       expect(text.scrollWidth, 'the long name is cut short').toBeGreaterThan(text.clientWidth)
     }
     const short = chips.find(el => el.textContent.includes('Tax alert brief'))!
@@ -1359,6 +1397,7 @@ export const IssueLongLinksAt320: Story = {
     const cut = chips.find(el => el.textContent.includes(LONG_LINKS[0]!))!
     hoverChip(doc, cut)
     await waitFor(() => expect(tipOf(doc), 'the cut chip names itself on hover').toBe(LONG_LINKS[0]), { timeout: 3000 })
+    expect(doc.querySelectorAll('[role=tooltip]').length, 'the cut chip has one tooltip').toBe(1)
     leaveChip(doc, cut)
     await waitFor(() => expect(tipOf(doc), 'the hover tooltip closes').toBeNull())
     tabTo(doc, cut)
@@ -1805,5 +1844,46 @@ export const IssueOpensResult: Story = {
   play: async () => {
     await screen.findByText('The launch report is ready.')
     await waitFor(() => expect(getState().agentSessions.find(x => x.id === BUILT.sessionId)!.seenAt).toBe(at(9, 2)))
+  },
+}
+
+export const IssueTitleTooLong: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'Issue title over the limit',
+  play: async ({ canvasElement }) => {
+    const field = await within(canvasElement).findByRole('textbox', { name: 'Title' })
+    const stored = () => getState().issues.find(issue => issue.id === 'ADV-1')!.title
+    const before = stored()
+    await userEvent.click(field)
+    await userEvent.clear(field)
+    await userEvent.paste('Plan '.repeat(120))
+    await userEvent.tab()
+    await expect(await within(canvasElement).findByRole('alert')).toHaveTextContent('This title is too long to save. The most is 500 characters.')
+    await expect(field, 'the typed title stays').toHaveValue('Plan '.repeat(120))
+    await expect(stored()).toBe(before)
+    await userEvent.click(field)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(within(canvasElement).queryByRole('alert')).toBeNull())
+    await expect(field).toHaveValue(before)
+  },
+}
+
+export const IssueNewProjectNameTooLong: Story = {
+  ...page('/issue/ADV-1'),
+  name: 'New project from the issue, name over the limit',
+  play: async ({ canvasElement }) => {
+    const toasts = within(document.querySelector<HTMLElement>('.toasts')!)
+    const made = async (typed: string) => {
+      await userEvent.click(canvasElement.querySelector<HTMLElement>('.iss-proj')!.closest('button')!)
+      await userEvent.click(await screen.findByRole('textbox', { name: 'Move to project…' }))
+      await userEvent.paste(typed)
+      await userEvent.click(await screen.findByRole('menuitem', { name: /^Create new project/ }))
+      const id = getState().issues.find(issue => issue.id === 'ADV-1')!.project
+      return getState().projects.find(p => p.id === id)?.name
+    }
+    await expect(await made('a'.repeat(500)), 'a name at the limit stays whole').toBe('a'.repeat(500))
+    await expect(toasts.queryByText('Name shortened to 500 characters')).toBeNull()
+    await expect(await made('b'.repeat(501))).toBe('b'.repeat(499) + '…')
+    await waitFor(() => expect(toasts.getByText('Name shortened to 500 characters')).toBeVisible())
   },
 }

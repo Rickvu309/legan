@@ -172,6 +172,21 @@ export const General: Story = {
   },
 }
 
+export const GeneralNameTooLong: Story = {
+  ...page(GENERAL, { setup: fill }),
+  name: 'A project name over the limit stays in the field and is not saved',
+  play: async ({ canvasElement }) => {
+    const name = await main(canvasElement).findByRole('textbox', { name: 'Project name' })
+    const called = project()?.name
+    await userEvent.clear(name)
+    await userEvent.paste('Plan '.repeat(120))
+    await userEvent.tab()
+    await expect(await main(canvasElement).findByRole('alert')).toHaveTextContent('This name is too long to save. The most is 500 characters.')
+    await expect(name).toHaveValue('Plan '.repeat(120))
+    await expect(project()?.name).toBe(called)
+  },
+}
+
 export const RepositoryForChats: Story = {
   ...page(GENERAL, { setup: fill }),
   name: 'The repository that chats read is chosen, and Undo takes it back',

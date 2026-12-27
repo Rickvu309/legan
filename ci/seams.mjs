@@ -34,6 +34,9 @@ const CALLERS = ['app/src/lib/remote/', 'app/src/lib/agent/agentTransport.ts']
 const SERVER_CALL = /['"`]\/api(?=[/'"`?])|\bfetch\(/g
 const MODE_CALL = /\bremoteMode\(/g
 const TEST_FILE = /\.test\.(?:mjs|ts)$/
+const NFC_CALL = /\.normalize(?:\?\.)?\(\s*(?:(['"`])NFC\1\s*,?\s*)?\)/g
+const NFC_OWNERS = ['server/src/platform/whole.ts', ...['docxText.ts', 'documentLanguage.ts'].map(name => 'server/src/modules/documents/' + name)]
+const NFC_IN_TESTS = /\.testkit\.ts$/
 const TEST_SIDE = /\.(test|spec|stories)\.[cm]?[jt]sx?$|(^|\/)testing\//
 
 const readYaml = path => existsSync(path) ? YAML.parse(readFileSync(path, 'utf8')) ?? {} : {}
@@ -88,6 +91,9 @@ export function findSeams({ root, files, projects = readProjects(root) ?? OWN_PR
         continue
       }
       found.push({ rule: 'privacy', file, line: lineAt(start), message: `${to} is private to ${pack.dir}; import a public file (${[...pack.door].join(', ')}) or list this one under public in ${pack.dir}/pack.yml` })
+    }
+    if (file.startsWith('server/src/') && !NFC_OWNERS.includes(file) && !TEST_SIDE.test(file) && !NFC_IN_TESTS.test(file)) {
+      for (const m of src.matchAll(NFC_CALL)) found.push({ rule: 'nfc', file, line: lineAt(m.index), message: 'only server/src/platform/whole.ts brings text to NFC; use nfc() from it, so the same word compares as equal everywhere' })
     }
     if (!file.startsWith('app/src/')) continue
     if (!CALLERS.some(c => file.startsWith(c))) {

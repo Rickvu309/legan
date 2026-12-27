@@ -25,7 +25,7 @@ import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, turnOutcome, turnWait, type TurnKeeper, type TurnWait } from './turn.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
-import { buildsAgain, computersPage, isAddress, saysLine, saysWaiting } from './waits.ts'
+import { COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, saysLine, saysWaiting } from './waits.ts'
 import type { Wake } from './wake.ts'
 import { UNREADABLE, answeredPrompt, hasAgent, plannedBy, ranBy, saidBy, workResult, type BuildSpec } from './work.ts'
 
@@ -333,7 +333,7 @@ function goneTarget(computers: readonly Computer[], row: Pick<RunRow, 'work' | '
 
 const endedBy = (name: string, change: MachineChange): { reason: string; error: string } =>
   change === 'paused'
-    ? { reason: 'machine_paused', error: `${name} is paused, so this work did not start. Resume it in Settings, Computers, or choose another computer, then run it again.` }
+    ? { reason: 'machine_paused', error: `${name} is paused, so this work did not start. Resume it in ${COMPUTERS_PAGES.factory}, or choose another computer, then run it again.` }
     : { reason: 'machine_revoked', error: `${name} is no longer linked to Legan, so this work ended. Connect it again, or choose another computer, then run it again.` }
 
 export const ACCOUNT_ENDED_TOPIC = 'machines.account.ended'
@@ -475,7 +475,7 @@ function waitingWithHubs(computers: readonly Computer[], allSignIns: SignIns, al
   return first && stopped.every(Boolean) ? saysWaiting(waitAt(first), { kind, agent: run.agent, source: first.source, computers: [] }) : null
 }
 
-function waitingFor(computers: readonly Computer[], signIns: SignIns, agent: Agent, page: string, machineId: MachineId | null, moved = false, only = false): Waiting | null {
+export function waitingFor(computers: readonly Computer[], signIns: SignIns, agent: Agent, page: string, machineId: MachineId | null, moved = false, only = false): Waiting | null {
   const name = AGENT_NAMES[agent]
   const ready = (c: Computer) => c.agents.some(a => a.id === agent && !a.problem)
   const old = (c: Computer) => c.agents.find(a => a.id === agent && a.problem === 'outdated')

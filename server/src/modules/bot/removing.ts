@@ -6,10 +6,12 @@ import { APP, card, withReplies } from './entries.ts'
 import type { Thinking, Turns } from './turns.ts'
 import { firstWords, safeTitle } from './words.ts'
 
+export type Unsent = { key: string; channel: string }
+
 export type Sent = {
   lock(tx: Tx, accountId: AccountId): Promise<void>
   about(tx: Tx, accountId: AccountId, keys: readonly string[]): Promise<string[]>
-  forget(tx: Tx, accountId: AccountId, keys: readonly string[] | 'all'): Promise<void>
+  forget(tx: Tx, accountId: AccountId, keys: readonly string[] | 'all', unsent: readonly Unsent[]): Promise<void>
 }
 
 export type Day = { day: string; zone: string; messages: number; facts: number; closedFacts: number; said: string; seen: string }
@@ -30,6 +32,12 @@ type Counts = Pick<Day, 'messages' | 'facts' | 'closedFacts'>
 type Found = { about: string[]; gone: Message[] }
 
 type Going = { entries: string[]; facts: string[]; closedFacts: string[] }
+
+type Taken = Unsent & { id: string; unsent: boolean }
+
+const TAKEN = `returning id, key, channel, author = 'legan' and channel <> '${APP}' and sent_at is null as unsent`
+
+const unsentOf = (rows: readonly Taken[]): Unsent[] => rows.filter(row => row.unsent).map(({ key, channel }) => ({ key, channel }))
 
 const NO_DAY = 'That is not a day.'
 const DAY_CHANGED = 'This day has changed since you looked. Look again before you delete it.'
@@ -119,8 +127,8 @@ export function createRemoving({ db, log, clock }: Pick<Platform, 'db' | 'log' |
     await turns.closeAsked(tx, accountId, ids)
     await takeOver(tx, accountId, { entryIds: ids })
     const going = await goingWith(tx, accountId, ids)
-    const { rows } = await tx.query<{ id: string }>('delete from bot_entries where account_id = $1 and id = any($2) returning id', [accountId, ids])
-    await sent()?.forget(tx, accountId, [...new Set([...messages.map(message => message.key), ...about, ...gone.map(entry => entry.key)])])
+    const { rows } = await tx.query<Taken>(`delete from bot_entries where account_id = $1 and id = any($2) ${TAKEN}`, [accountId, ids])
+    await sent()?.forget(tx, accountId, [...new Set([...messages.map(message => message.key), ...about, ...gone.map(entry => entry.key)])], unsentOf(rows))
     return { ...going, entries: rows.map(row => row.id) }
   }
 
@@ -196,8 +204,8 @@ export function createRemoving({ db, log, clock }: Pick<Platform, 'db' | 'log' |
         const closed = await turns.close(tx, accountId)
         await sent()?.lock(tx, accountId)
         await takeOver(tx, accountId)
-        const { rowCount } = await tx.query('delete from bot_entries where account_id = $1', [accountId])
-        await sent()?.forget(tx, accountId, 'all')
+        const { rows, rowCount } = await tx.query<Taken>(`delete from bot_entries where account_id = $1 ${TAKEN}`, [accountId])
+        await sent()?.forget(tx, accountId, 'all', unsentOf(rows))
         return { ended: closed.turns, messages: rowCount }
       })
       await stopped(accountId, ended)

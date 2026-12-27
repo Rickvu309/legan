@@ -95,6 +95,7 @@ export const pollReport = record({}, {
   stopping: list(exact(ID)),
   looking: flag,
   version: exact(VERSION),
+  notTaken: record({ version: exact(VERSION), why: exact(WORD) }),
 })
 
 export const pairing = record({ name: text(), os: text() })

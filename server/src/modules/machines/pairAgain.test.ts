@@ -237,6 +237,21 @@ test('a paused computer stays paused and keeps its limit when it is paired again
   assert.deepEqual(changes, ['revoked', 'revoked', 'revoked', 'revoked'])
 })
 
+test('a computer that is paired again says nothing of a version it didn’t take until its runner reports it', async t => {
+  const s = await setup(t)
+  const first = await s.pair()
+  const fact = { version: LATEST_RUNNER_VERSION, why: 'not_started' }
+  const says = async (token: string) => assert.equal((await s.call('POST', '/runner/poll', { authorization: `Bearer ${token}` }, { agents: [], running: [], version: '0.0.2', notTaken: fact })).status, 200)
+  const shown = async () => (await s.hub.list(s.accountId)).map(({ id, notTaken }) => [id, notTaken])
+  await says(first.token)
+  assert.deepEqual(await shown(), [[first.machineId, fact]])
+  const again = await s.pair(first.token)
+  assert.equal(again.sameAccount, true)
+  assert.deepEqual(await shown(), [[again.machineId, undefined]])
+  await says(again.token)
+  assert.deepEqual(await shown(), [[again.machineId, fact]])
+})
+
 test('a first pairing, another account and another owner start running with the usual limit', async t => {
   const s = await setup(t)
   for (const [account, owner] of [[newId('acct'), null], [s.accountId, newId('acct')]] as const) {

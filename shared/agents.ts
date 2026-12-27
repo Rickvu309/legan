@@ -295,6 +295,7 @@ export type Computer = {
   github?: MachineGitHub | null
   runnerVersion: string | null
   updateAvailable: boolean
+  notTaken?: { version: string; why: 'went_back' | 'not_started' }
 }
 
 export type Automation = {

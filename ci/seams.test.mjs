@@ -76,6 +76,13 @@ test('only the data layer calls /api and only lib and the entry ask remoteMode',
   assert.deepEqual(scan({ 'app/src/areas.js': "import { remoteMode } from './lib/mode.js'\nexport const x = remoteMode()\n" }), [])
 })
 
+test('on the server only the platform brings text to NFC', () => {
+  const direct = ["text.normalize('NFC')", 'text.normalize()', "text?.normalize( 'NFC' )", 'text.normalize(`NFC`)']
+  for (const call of direct) assert.deepEqual(scan({ 'server/src/modules/m/words.ts': `const text = 'a'\nexport const word = ${call}\n` }), ['server/src/modules/m/words.ts:2 nfc'], call)
+  for (const call of ["text.normalize('NFD')", "text.normalize('NFKC')", 'posix.normalize(text)', 'nfc(text)']) assert.deepEqual(scan({ 'server/src/modules/m/words.ts': `export const word = ${call}\n` }), [], call)
+  for (const path of ['server/src/platform/whole.ts', 'server/src/modules/m/words.test.ts', 'server/src/modules/m/words.testkit.ts', 'app/src/pages/a/words.js', 'runner/words.mjs']) assert.deepEqual(scan({ [path]: "export const word = 'a'.normalize('NFC')\n" }), [], path)
+})
+
 test('a testing interface opens only to tests, stories and testing/ files', () => {
   const door = '../server/src/modules/t/testing/rule.ts'
   assert.deepEqual(scan({ 'site/rule.test.mjs': `import { rule } from '${door}'\n` }), [])
