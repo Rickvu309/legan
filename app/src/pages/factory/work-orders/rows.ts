@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import type { AgentRun, Blueprint, PullRequest, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
-import { heldWords, holdOf } from '../attempts/held.ts'
+import { heldWords, holdOf, saidOf } from '../attempts/held.ts'
 import { waitingOn } from '../kit/change.ts'
 import { byPlace, planningOf } from '../kit/fields.ts'
 import { stageOf } from '../kit/marks.tsx'
@@ -22,7 +22,7 @@ const IN_LINE = { words: 'In line', short: 'In line', tone: 'progress' } as cons
 
 function queuedWords(attempt: WorkAttempt, run: AgentRun | undefined, time: (text: string) => string): string | null {
   const hold = holdOf(attempt, run)
-  return hold ? time(heldWords(hold)) : run?.queuedReason ?? null
+  return hold ? time(heldWords(hold)) : saidOf(run)
 }
 
 export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blueprints, runs = [], every = orders, time = text => text }: Facts): OrderRow[] {
