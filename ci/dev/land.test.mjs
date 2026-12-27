@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
@@ -14,60 +15,67 @@ const fixtures = join(import.meta.dirname, '../failing-lines')
 const scratch = mkdtempSync(join(tmpdir(), 'legan-land-test-'))
 after(() => rmSync(scratch, { recursive: true, force: true }))
 
+const load = createRequire(import.meta.url)
+
+function fakeGh(args, cwd, env, require) {
+  const fs = require('node:fs')
+  const result = (status, stdout = '', stderr = '') => ({ ok: status === 0, stdout, stderr })
+  fs.appendFileSync(env.FAKE_GH_LOG, JSON.stringify(args) + '\n')
+  const rules = JSON.parse(fs.readFileSync(env.FAKE_GH_RULES, 'utf8'))
+  const usedFile = env.FAKE_GH_RULES + '.used'
+  const used = fs.existsSync(usedFile) ? JSON.parse(fs.readFileSync(usedFile, 'utf8')) : []
+  const joined = args.join(' ')
+  const route = args[0] === 'api' && !args.includes('-X') ? args[1].replace('repos/{owner}/{repo}/', '') : ''
+  const read = /^pulls\?state=\w+&head=\{owner\}%3A/.test(route) ? 'list' : /^pulls\/\d+$/.test(route) ? 'view' : ''
+  const checksOf = route.match(/^(?:commits\/(\w+)\/(check-runs|status)\?|actions\/(runs)\?head_sha=(\w+)&)/)
+  const at = rules.findIndex((r, i) => (r.read ? r.read === read : joined.startsWith(r.args)) && !(r.once && used.includes(i)))
+  const seenFile = env.FAKE_GH_RULES + '.seen'
+  const HEAD = 'a'.repeat(40)
+  const rest = v => ({
+    node_id: v.id, number: v.number, html_url: v.url, title: v.title,
+    state: v.state === 'OPEN' || !v.state ? 'open' : 'closed', merged_at: v.state === 'MERGED' ? '2026-12-18T11:00:00Z' : null,
+    base: { ref: v.baseRefName ?? 'main' }, head: { ref: v.headRefName ?? 'feat/land', sha: v.headRefOid === undefined ? HEAD : v.headRefOid },
+    auto_merge: v.autoMergeRequest ?? null,
+  })
+  if (checksOf && at === -1) {
+    const seen = JSON.parse(fs.readFileSync(seenFile, 'utf8'))
+    if ((checksOf[1] ?? checksOf[4]) !== seen.head) return result(1, '', 'gh: No commit found for SHA (HTTP 422)\n')
+    const page = Number(route.match(/[?&]page=(\d+)/)[1])
+    const part = list => list.slice((page - 1) * 100, page * 100)
+    const lower = value => value ? value.toLowerCase() : null
+    const only = route.match(/[?&]check_name=([^&]+)/)?.[1]
+    const runs = seen.rollup.filter(c => c.__typename === 'CheckRun' && (!only || c.name === decodeURIComponent(only)))
+    const names = [...new Set(runs.map(c => c.workflowName).filter(Boolean))]
+    const body = JSON.stringify(checksOf[2] === 'check-runs'
+      ? { check_runs: part(runs.map(c => ({ name: c.name, status: lower(c.status), conclusion: lower(c.conclusion), started_at: c.startedAt, details_url: c.detailsUrl, check_suite: { id: names.indexOf(c.workflowName) + 1 } }))) }
+      : checksOf[2] === 'status'
+        ? { statuses: part(seen.rollup.filter(c => c.__typename === 'StatusContext').map(c => ({ context: c.context, state: lower(c.state), target_url: c.targetUrl }))) }
+        : { workflow_runs: part(names.map((name, i) => ({ name, check_suite_id: i + 1, event: name === 'remote' ? 'workflow_dispatch' : 'pull_request' }))) })
+    const etag = '"' + require('node:crypto').createHash('sha1').update(route + body).digest('hex') + '"'
+    const same = args.includes('If-None-Match: ' + etag)
+    if (same) fs.appendFileSync(env.FAKE_GH_LOG + '.free', route + '\n')
+    return result(same ? 1 : 0, 'HTTP/2.0 ' + (same ? '304 Not Modified' : '200 OK') + '\r\nEtag: ' + etag + '\r\n\r\n' + (same ? '' : body))
+  }
+  if (at === -1) return result(9, '', 'fake gh has no rule for: ' + joined + '\n')
+  const rule = rules[at]
+  const run = () => require('node:child_process').execSync(rule.run, { cwd, env, encoding: 'utf8', shell: '/bin/sh' })
+  if (rule.once) fs.writeFileSync(usedFile, JSON.stringify([...used, at]))
+  if (rule.read && !rule.status) {
+    const said = JSON.parse(rule.run ? run() : rule.stdout)
+    if (read === 'view') fs.writeFileSync(seenFile, JSON.stringify({ head: rest(said).head.sha, rollup: said.statusCheckRollup ?? [] }))
+    return result(0, JSON.stringify(read === 'list' ? said.map(rest) : { ...rest(said), mergeable_state: (said.mergeStateStatus ?? 'unknown').toLowerCase() }))
+  }
+  const file = rule.stdoutFile ? fs.readFileSync(rule.stdoutFile, 'utf8') : ''
+  const text = (rule.stdout ?? '').replace(/RESET_IN_(\d+)/, (_, seconds) => Math.ceil(Date.now() / 1000) + Number(seconds))
+  return result(rule.status ?? 0, file + (rule.run ? run() : '') + text, rule.stderr)
+}
+
 const FAKE_GH = `#!/usr/bin/env node
-const fs = require('node:fs')
-const args = process.argv.slice(2)
-fs.appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify(args) + '\\n')
-const rules = JSON.parse(fs.readFileSync(process.env.FAKE_GH_RULES, 'utf8'))
-const usedFile = process.env.FAKE_GH_RULES + '.used'
-const used = fs.existsSync(usedFile) ? JSON.parse(fs.readFileSync(usedFile, 'utf8')) : []
-const joined = args.join(' ')
-const route = args[0] === 'api' && !args.includes('-X') ? args[1].replace('repos/{owner}/{repo}/', '') : ''
-const read = /^pulls\\?state=\\w+&head=\\{owner\\}%3A/.test(route) ? 'list' : /^pulls\\/\\d+$/.test(route) ? 'view' : ''
-const checksOf = route.match(/^(?:commits\\/(\\w+)\\/(check-runs|status)\\?|actions\\/(runs)\\?head_sha=(\\w+)&)/)
-const at = rules.findIndex((r, i) => (r.read ? r.read === read : joined.startsWith(r.args)) && !(r.once && used.includes(i)))
-const seenFile = process.env.FAKE_GH_RULES + '.seen'
-const HEAD = 'a'.repeat(40)
-const rest = v => ({
-  node_id: v.id, number: v.number, html_url: v.url, title: v.title,
-  state: v.state === 'OPEN' || !v.state ? 'open' : 'closed', merged_at: v.state === 'MERGED' ? '2026-12-18T11:00:00Z' : null,
-  base: { ref: v.baseRefName ?? 'main' }, head: { ref: v.headRefName ?? 'feat/land', sha: v.headRefOid === undefined ? HEAD : v.headRefOid },
-  auto_merge: v.autoMergeRequest ?? null,
-})
-if (checksOf && at === -1) {
-  const seen = JSON.parse(fs.readFileSync(seenFile, 'utf8'))
-  if ((checksOf[1] ?? checksOf[4]) !== seen.head) { process.stderr.write('gh: No commit found for SHA (HTTP 422)\\n'); process.exit(1) }
-  const page = Number(route.match(/[?&]page=(\\d+)/)[1])
-  const part = list => list.slice((page - 1) * 100, page * 100)
-  const lower = value => value ? value.toLowerCase() : null
-  const only = route.match(/[?&]check_name=([^&]+)/)?.[1]
-  const runs = seen.rollup.filter(c => c.__typename === 'CheckRun' && (!only || c.name === decodeURIComponent(only)))
-  const names = [...new Set(runs.map(c => c.workflowName).filter(Boolean))]
-  const body = JSON.stringify(checksOf[2] === 'check-runs'
-    ? { check_runs: part(runs.map(c => ({ name: c.name, status: lower(c.status), conclusion: lower(c.conclusion), started_at: c.startedAt, details_url: c.detailsUrl, check_suite: { id: names.indexOf(c.workflowName) + 1 } }))) }
-    : checksOf[2] === 'status'
-      ? { statuses: part(seen.rollup.filter(c => c.__typename === 'StatusContext').map(c => ({ context: c.context, state: lower(c.state), target_url: c.targetUrl }))) }
-      : { workflow_runs: part(names.map((name, i) => ({ name, check_suite_id: i + 1, event: name === 'remote' ? 'workflow_dispatch' : 'pull_request' }))) })
-  const etag = '"' + require('node:crypto').createHash('sha1').update(route + body).digest('hex') + '"'
-  const same = args.includes('If-None-Match: ' + etag)
-  if (same) fs.appendFileSync(process.env.FAKE_GH_LOG + '.free', route + '\\n')
-  process.stdout.write('HTTP/2.0 ' + (same ? '304 Not Modified' : '200 OK') + '\\r\\nEtag: ' + etag + '\\r\\n\\r\\n' + (same ? '' : body))
-  process.exit(same ? 1 : 0)
-}
-if (at === -1) { process.stderr.write('fake gh has no rule for: ' + joined + '\\n'); process.exit(9) }
-const rule = rules[at]
-if (rule.once) fs.writeFileSync(usedFile, JSON.stringify([...used, at]))
-if (rule.read && !rule.status) {
-  const said = JSON.parse(rule.run ? require('node:child_process').execSync(rule.run, { encoding: 'utf8', shell: '/bin/sh' }) : rule.stdout)
-  if (read === 'view') fs.writeFileSync(seenFile, JSON.stringify({ head: rest(said).head.sha, rollup: said.statusCheckRollup ?? [] }))
-  process.stdout.write(JSON.stringify(read === 'list' ? said.map(rest) : { ...rest(said), mergeable_state: (said.mergeStateStatus ?? 'unknown').toLowerCase() }))
-  process.exit(0)
-}
-if (rule.stdoutFile) process.stdout.write(fs.readFileSync(rule.stdoutFile, 'utf8'))
-if (rule.run) process.stdout.write(require('node:child_process').execSync(rule.run, { encoding: 'utf8', shell: '/bin/sh' }))
-process.stdout.write((rule.stdout ?? '').replace(/RESET_IN_(\\d+)/, (_, seconds) => Math.ceil(Date.now() / 1000) + Number(seconds)))
-process.stderr.write(rule.stderr ?? '')
-process.exit(rule.status ?? 0)
+const call = ${fakeGh.toString()}
+const reply = call(process.argv.slice(2), process.cwd(), process.env, require)
+process.stdout.write(reply.stdout)
+process.stderr.write(reply.stderr)
+process.exitCode = reply.ok ? 0 : 1
 `
 
 const STUB_BODY = `import { appendFileSync } from 'node:fs'
@@ -87,7 +95,7 @@ process.exit(Number(process.env.STUB_RUN_EXIT ?? 0))
 `
 
 let count = 0
-function setup({ rules = [], subject = 'feat(ci): land a pull request with one command', file = 'thing.txt', content = 'one\n' } = {}) {
+function setup({ external = false, rules = [], subject = 'feat(ci): land a pull request with one command', file = 'thing.txt', content = 'one\n' } = {}) {
   const dir = join(scratch, String(++count))
   const remote = join(dir, 'remote.git')
   const work = join(dir, 'work')
@@ -128,6 +136,7 @@ function setup({ rules = [], subject = 'feat(ci): land a pull request with one c
     if (!follow && !argv.includes('--status')) argv = [...argv, '--no-wait']
     const lines = []
     const io = { out: l => lines.push(l), err: l => lines.push(l), env: { ...env, ...extra }, cwd: work, limits, pace }
+    if (!external) io.runGh = args => fakeGh(args, work, io.env, load)
     const code = await run(argv, io)
     return { code, lines, text: lines.join('\n') }
   }
@@ -185,7 +194,7 @@ test('land runs ci/pr-body.mjs on the body file and pushes nothing when it fails
 })
 
 test('land runs changed, pushes with upstream and opens the PR from the body file, with no admin merge', async () => {
-  const s = setup({ rules: [NO_PR, OPENED] })
+  const s = setup({ external: true, rules: [NO_PR, OPENED] })
   const r = await s.land(['--body-file', s.body])
   assert.equal(r.code, 0, r.text)
   assert.deepEqual(s.changedRuns(), ['changed'])
@@ -373,7 +382,7 @@ const squashOf = head => ['api', '-X', 'PUT', 'repos/{owner}/{repo}/pulls/7/merg
 const HOME = { file: 'app/src/pages/home/Home.jsx', subject: 'fix(app): draw Work home from the workspace', content: "import { Work } from '../work/Work.jsx'\nimport { Rival } from '../work/Rival.jsx'\n" }
 
 test('when main gains a commit that a changed file imports, land updates the branch once CI is green, says why, and merges only the updated head', async () => {
-  const s = setup(HOME)
+  const s = setup({ ...HOME, external: true })
   onGitHub(s)
   const first = s.git('rev-parse', 'HEAD')
   const rival = mainGains(s, 'app/src/pages/work/Work.jsx', 'perf(app): drop the workspace constant (#125)')

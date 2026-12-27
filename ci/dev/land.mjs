@@ -51,12 +51,13 @@ export function tools(io) {
   const root = where.stdout.trim()
   const git = (...args) => exec(io, root, 'git', args)
   const clock = io.limits?.clock ?? Date.now
+  const runGh = io.runGh ?? (args => exec(io, root, 'gh', args))
   const resetOf = args => {
     const resource = args[0] === 'pr' || args[1] === 'graphql' ? 'graphql' : 'core'
-    return Number(exec(io, root, 'gh', ['api', 'rate_limit', '--jq', `.resources.${resource} | select(.remaining == 0) | .reset`]).stdout) * 1000
+    return Number(runGh(['api', 'rate_limit', '--jq', `.resources.${resource} | select(.remaining == 0) | .reset`]).stdout) * 1000
   }
   const call = args => {
-    const r = exec(io, root, 'gh', args)
+    const r = runGh(args)
     if (!r.ok && /gh auth login|not logged in/i.test(r.stderr)) throw new Stop(2, 'gh is not signed in. Run gh auth login.')
     return limitOf(r, clock())?.until === null ? { ...r, reset: resetOf(args) } : r
   }
