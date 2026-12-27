@@ -692,7 +692,7 @@ function sessionRun(row: RunRow, startedIn: string | null | undefined): SessionR
     ...(row.no_document && { noDocument: true as const }),
     ...(v.unchecked && { unchecked: true as const }),
     ...(row.continued && { continued: true as const }),
-    ...(v.startedFrom && (row.repeats ? { startedAgain: 'mail' as const } : { startedFrom: v.startedFrom })),
+    ...(v.startedFrom && (!row.repeats ? { startedFrom: v.startedFrom } : v.startedFrom.includes('@') ? { startedAgain: 'mail' as const } : { startedIn: v.startedFrom })),
     ...(startedIn && { startedIn }),
     ...(row.read && { read: row.read }),
   }
