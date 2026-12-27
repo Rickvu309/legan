@@ -4,7 +4,7 @@ import { identity } from '../identity/index.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, applyMutations, fittedTitle, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
 import { applyInParts } from './parts.ts'
-import { countVersions, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readTrueSince, readValue, type Link, type Ref, UNKNOWN_ORIGIN } from './read.ts'
+import { countVersions, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOneOfEach, readOrigins, readPast, readSnapshot, readTrueSince, readValue, type Link, type Ref, UNKNOWN_ORIGIN } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
@@ -72,6 +72,7 @@ export type WorkspaceHandle = {
   mutateInParts(accountId: AccountId, mutations: readonly Mutation[]): Promise<MutationResult[] | null>
   snapshot(accountId: AccountId): Promise<Snapshot>
   get<C extends string>(accountId: AccountId, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
+  getOfEach<C extends string>(accountIds: readonly AccountId[], collection: C, id: string): Promise<Map<AccountId, WorkspaceRecord<C>>>
   everyId(accountId: AccountId, collection: string, options?: Reading): Promise<string[]>
   versions(accountId: AccountId, collection: string, upTo: number, options?: Reading): Promise<number>
   list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[]; issue?: string }): Promise<WorkspaceRecord<C>[]>
@@ -134,6 +135,7 @@ export const workspace: Module<WorkspaceHandle> = {
       mutateInParts: (accountId, mutations) => applyInParts(platform.db, rules, accountId, mutations, part => handle.mutate(accountId, 'browser', part)),
       snapshot: accountId => readSnapshot(platform.db, accountId),
       get: (accountId, collection, id, options = {}) => readOne(options.tx ?? platform.db, accountId, collection, id),
+      getOfEach: (accountIds, collection, id) => readOneOfEach(platform.db, accountIds, collection, id),
       everyId: (accountId, collection, options = {}) => readIds(options.tx ?? platform.db, accountId, collection),
       versions: (accountId, collection, upTo, options = {}) => countVersions(options.tx ?? platform.db, accountId, collection, upTo),
       list: (accountId, collection, options = {}) => readList(options.tx ?? platform.db, accountId, collection, options),

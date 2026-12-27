@@ -294,7 +294,8 @@ export const runs: Module<RunsHandle> = {
 
     let sweeps = 0
     let repairing = false
-    const sweepOnce = async () => {
+    const sweepWaiting = async () => (await store.sweepSwitchedOff()) + (await store.sweepReasons())
+    const sweepOnce = async (withWaiting: boolean) => {
       if (!repairing) {
         repairing = true
         await store.repairSessions().catch(error => platform.log.warn('runs.repair_failed', { error }))
@@ -302,7 +303,7 @@ export const runs: Module<RunsHandle> = {
       const lost = await store.sweepLeases()
       const shown = await store.sweepCounters()
       const fifth = sweeps++ % REASONS_EVERY === 0
-      const reasons = fifth ? (await store.sweepSwitchedOff()) + (await store.sweepReasons()) : 0
+      const reasons = fifth && withWaiting ? await sweepWaiting() : 0
       const saving = fifth ? await store.sweepSaving() : 0
       const compacted = fifth ? await store.sweepStreamed() : 0
       if (fifth) await sweepQuiet(platform.db)
@@ -310,9 +311,9 @@ export const runs: Module<RunsHandle> = {
     }
     let sweeping: Promise<unknown> = Promise.resolve()
     let pending = 0
-    const sweep = () => {
+    const sweep = (withWaiting = true) => {
       pending++
-      const running = sweeping.then(sweepOnce).finally(() => {
+      const running = sweeping.then(() => sweepOnce(withWaiting)).finally(() => {
         pending--
       })
       sweeping = running.catch(() => null)
@@ -320,7 +321,15 @@ export const runs: Module<RunsHandle> = {
     }
     platform.every(SWEEP_EVERY_MS, () => {
       if (pending || platform.shutdown.aborted) return
-      sweep().catch(error => platform.log.warn('runs.sweep_failed', { error }))
+      return sweep(false).catch(error => platform.log.warn('runs.sweep_failed', { error }))
+    })
+    let waiting = false
+    platform.every(SWEEP_EVERY_MS * REASONS_EVERY, () => {
+      if (waiting || platform.shutdown.aborted) return
+      waiting = true
+      return sweepWaiting().catch(error => platform.log.warn('runs.sweep_failed', { error })).finally(() => {
+        waiting = false
+      })
     })
 
     const attached = async (accountId: AccountId, listed: readonly { fileId: FileId }[] = []) => {
@@ -550,7 +559,7 @@ export const runs: Module<RunsHandle> = {
         })
       },
       questionPrefix: QUESTION_PREFIX,
-      sweep,
+      sweep: () => sweep(),
       session,
       linkDocument,
       latestForIssue,

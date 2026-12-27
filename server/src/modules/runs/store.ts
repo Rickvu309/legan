@@ -238,6 +238,7 @@ export type RunWaiting = { runId: RunId; accountId: AccountId; cause: QueuedCaus
 export const LEASE_MS = 60_000
 export const SHOW_EVERY_MS = 1000
 const SAVING_GIVE_UP_MS = 5 * 60_000
+const REASONS_AT_ONCE = 100
 const STOP_RESEND_MS = 10_000
 const CLAIM_BATCH = 5
 const MOVED_FILES = 200
@@ -360,6 +361,7 @@ const accountEnding = (state: AccountEnded['state'], name: string, row: KindRow)
   ({ reason: `account_${state}`, error: ACCOUNT_ENDED[state](name, row.work ? 'build' : 'work', row.work ? 'build again' : 'try again', computersPage(kindOf(row))) })
 
 type SignIns = Awaited<ReturnType<MachinesHandle['signIns']>>
+type AccountFacts = NonNullable<ReturnType<Awaited<ReturnType<MachinesHandle['factsOf']>>['get']>>
 
 const ENDED_STATE: Partial<Record<string, AccountEnded['state']>> = { account_signed_out: 'signed_out', account_expired: 'expired', account_changed: 'changed', account_disconnected: 'disconnected' }
 
@@ -1387,11 +1389,17 @@ type Found = Record<string, unknown> | null
 
 const saysHeld = (row: Placed): boolean => row.queued_cause === 'plan_limit'
 
-async function inLine(q: Queryable, accountId: AccountId, known: Known, unread: ReadonlyMap<string, unknown>, { isHeld = saysHeld, listed = [], waitedFor, next = null }: { isHeld?: (row: Placed) => boolean; listed?: readonly RunId[]; waitedFor?: ReadonlySet<string>; next?: Job | null } = {}): Promise<Map<string, InLine>> {
+type LineAsk = { isHeld?: (row: Placed) => boolean; listed?: readonly RunId[]; waitedFor?: ReadonlySet<string>; next?: Job | null }
+
+async function inLine(q: Queryable, accountId: AccountId, known: Known, unread: ReadonlyMap<string, unknown>, ask: LineAsk = {}): Promise<Map<string, InLine>> {
   const { rows } = await q.query<Placed>(
     `select ${PLACED} from runs_runs where account_id = $1 and (state in ('queued', 'running', 'stopping') or (state = 'lost' and id = any($2))) order by n`,
-    [accountId, listed],
+    [accountId, ask.listed ?? []],
   )
+  return lineOf(rows, known, unread, ask)
+}
+
+function lineOf(rows: readonly Placed[], known: Known, unread: ReadonlyMap<string, unknown>, { isHeld = saysHeld, listed = [], waitedFor, next = null }: LineAsk = {}): Map<string, InLine> {
   const waits = (row: Placed) => row.state === 'queued' && !listed.includes(row.id)
   const started = rows.filter(row => !waits(row)).map(row => ({ ...jobOf(row, row.claimed_by, known), ...(row.state === 'lost' && { lender: null, turn: null }) }))
   const queued = rows.filter(row => waits(row) && !waitedFor?.has(row.session_id)).map(row => jobOf(row, isHeld(row) ? null : placedAt(row, known), known))
@@ -1413,12 +1421,18 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   const settingsOf = async (accountId: AccountId, tx?: Tx): Promise<Settings> => ({ settings: (await records.get(accountId, 'settings', 'computer', tx ? { tx } : {}))?.data ?? null })
 
-  async function chooserFacts(q: Queryable, accountId: AccountId, computers: readonly Computer[], { settings }: Settings): Promise<Known> {
+  async function chooserFacts(q: Queryable, accountId: AccountId, computers: readonly Computer[], settings: Settings): Promise<Known> {
     const signIns = await machines.signIns(q, accountId)
+    const hubPlaces = await machines.hubs.places(q, accountId, computers)
+    const ownPlaces = await machines.addresses.places(q, accountId, computers)
+    return knownFrom(accountId, settings, { computers, signIns, ownPlaces, hubs: { places: hubPlaces, others: await machines.hubs.others(q, accountId) } })
+  }
+
+  function knownFrom(accountId: AccountId, { settings }: Settings, { computers, signIns, ownPlaces, hubs }: AccountFacts): Known {
     const own = machines.sources(computers, signIns)
     return {
       ...own,
-      places: [...own.places, ...await machines.hubs.places(q, accountId, computers), ...await machines.addresses.places(q, accountId, computers)],
+      places: [...own.places, ...hubs.places, ...ownPlaces],
       settings,
       blocked: new Map(computers.flatMap(c => (Object.keys(AGENT_NAMES) as Agent[]).filter(agent => !holdsRuns(agent, c, triesWindows(accountId))).map(agent =>
         [`${c.id}/${agent}`, startsWork(c, triesWindows(accountId)) ? 'runner_outdated' : 'windows'] as const))),
@@ -1426,7 +1440,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       limits: new Map(computers.map(c => [c.id, c.atOnce])),
       builders: new Set(computers.filter(canBuild).map(c => c.id)),
       held: (machine, asked) => heldBy(computers.find(c => c.id === machine), asked, computers, signIns),
-      ...await machines.hubs.others(q, accountId),
+      ...hubs.others,
     }
   }
 
@@ -3262,14 +3276,33 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   async function sweepReasons(): Promise<number> {
     const { rows } = await db.query<{ account_id: AccountId }>(`select distinct account_id from runs_runs where state = 'queued' and turn is null`)
     let count = 0
-    for (const { account_id: accountId } of rows) {
-      const [computers, signIns] = await Promise.all([machines.list(accountId), machines.signIns(db, accountId)])
-      const queued = await db.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = $1 and state = 'queued' and turn is null`, [accountId])
-      const known = platform.config.router || queued.rows.some(isBound) ? await chooserFacts(db, accountId, computers, await settingsOf(accountId)) : null
-      const places = known?.places ?? await machines.hubs.places(db, accountId, computers)
+    for (let from = 0; from < rows.length; from += REASONS_AT_ONCE) count += await sweepReasonsOf(rows.slice(from, from + REASONS_AT_ONCE).map(row => row.account_id))
+    return count
+  }
+
+  async function sweepReasonsOf(accountIds: readonly AccountId[]): Promise<number> {
+    const [facts, asked] = await Promise.all([
+      machines.factsOf(db, accountIds),
+      db.query<RunRow>(`select ${COLUMNS} from runs_runs where account_id = any($1) and state = 'queued' and turn is null`, [accountIds]),
+    ])
+    const queuedOf = Map.groupBy(asked.rows, row => row.account_id)
+    const chosen = new Set(accountIds.filter(accountId => platform.config.router || queuedOf.get(accountId)?.some(isBound)))
+    const [settings, placed] = await Promise.all([
+      chosen.size ? records.getOfEach([...chosen], 'settings', 'computer') : null,
+      platform.config.router ? db.query<Placed & Pick<RunRow, 'account_id'>>(`select account_id, ${PLACED} from runs_runs where account_id = any($1) and state in ('queued', 'running', 'stopping') order by n`, [accountIds]) : null,
+    ])
+    const placedOf = placed && Map.groupBy(placed.rows, row => row.account_id)
+    let count = 0
+    for (const accountId of accountIds) {
+      const mine = facts.get(accountId)
+      if (!mine) continue
+      const { computers, signIns } = mine
+      const queued = { rows: queuedOf.get(accountId) ?? [] }
+      const known = chosen.has(accountId) ? knownFrom(accountId, { settings: settings?.get(accountId)?.data ?? null }, mine) : null
+      const places = known?.places ?? mine.hubs.places
       const held = await buildHolds.forSweep(accountId)
       if (!held) continue
-      const line = known && platform.config.router ? await inLine(db, accountId, known, unreadSince, { isHeld: row => held.has(row.id) }) : null
+      const line = known && placedOf ? lineOf(placedOf.get(accountId) ?? [], known, unreadSince, { isHeld: row => held.has(row.id) }) : null
       const turn = (row: RunRow) => held.has(row.id) ? held.get(row.id) ?? saidNow(row) : known && turnOf(line?.get(row.id), known)
       const due = queued.rows.filter(row => goneTarget(computers, row) ?? (known && isBound(row) ? boundChange(known, row, turn(row)) : reasonChange(computers, signIns, places, row, triesWindows(accountId), turn(row), heldBy(computers.find(c => c.id === row.machine_id), row.work, computers, signIns)))).map(row => row.id)
       if (!due.length) continue

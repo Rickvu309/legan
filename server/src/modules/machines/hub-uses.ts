@@ -46,6 +46,13 @@ export async function usesOf(q: Queryable, accountId: AccountId, machineId: Mach
 
 type WeekRow = { first: string | null; hubs: HubUsedWeek['hubs'] | null; rows: HubUsedWeek['rows'] | null }
 
+export async function usesOfEach(q: Queryable, accountIds: readonly AccountId[]): Promise<Map<AccountId, UseRow[]>> {
+  const { rows } = await q.query<UseRow & { account_id: AccountId }>(`select account_id, ${USE_COLUMNS} from machines_hub_uses where account_id = any($1) order by machine_id`, [accountIds])
+  const listed = new Map<AccountId, UseRow[]>()
+  for (const { account_id: accountId, ...use } of rows) listed.set(accountId, [...listed.get(accountId) ?? [], use])
+  return listed
+}
+
 export function createHubUses({ platform, records, requireAccount }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>): Part {
   const { db, clock, log } = platform
 

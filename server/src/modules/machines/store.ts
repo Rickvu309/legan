@@ -58,6 +58,7 @@ export type Store = {
   byToken(token: string): Promise<{ machineId: MachineId; accountId: AccountId; name: string; os: string } | null>
   heartbeat(machineId: MachineId, report: Report): Promise<boolean>
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
+  listEach(accountIds: readonly AccountId[], q?: Queryable): Promise<Map<AccountId, Computer[]>>
   get(accountId: AccountId, machineId: MachineId, q?: Queryable): Promise<Computer | null>
   revoke(accountId: AccountId, machineId: MachineId, onRevoked: () => void): Promise<boolean>
   setPaused(accountId: AccountId, machineId: MachineId, paused: boolean): Promise<Computer | null>
@@ -188,6 +189,16 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
         [accountId],
       )
       return rows.map(toComputer)
+    },
+
+    async listEach(accountIds: readonly AccountId[], q: Queryable = db): Promise<Map<AccountId, Computer[]>> {
+      const { rows } = await q.query<ListedRow & { account_id: AccountId }>(
+        `select account_id, ${COLUMNS} from machines_computers where account_id = any($1) and revoked_at is null order by created_at, id`,
+        [accountIds],
+      )
+      const listed = new Map<AccountId, Computer[]>()
+      for (const { account_id: accountId, ...row } of rows) listed.set(accountId, [...listed.get(accountId) ?? [], toComputer(row)])
+      return listed
     },
 
     async get(accountId: AccountId, machineId: MachineId, q: Queryable = db): Promise<Computer | null> {

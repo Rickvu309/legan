@@ -313,15 +313,23 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
     return state === 'unknown' || stopsOnlyBuilds(state, row.detected) ? null : REFUSALS[state]
   }
 
+  function nowOf(row: Row): SignInNow[] {
+    const facts = row.connected ?? row.detected
+    return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, on: row.choice === 'on', expects: expectsOf(facts), refusal: refusalOf(row), buildRefusal: REFUSALS[stateOf(row)] ?? (facts.method === OWN_PROVIDER ? 'account_signed_out' : null) }] : []
+  }
+
   return {
     part,
     sweep,
     async list(q: Queryable, owner: AccountId, machineId: MachineId | null = null): Promise<SignInNow[]> {
       const { rows } = await q.query<Row>(`select ${FIELDS} where a.account_id = $1 and ($2::text is null or a.machine_id = $2) order by a.id`, [owner, machineId])
-      return rows.flatMap(row => {
-        const facts = row.connected ?? row.detected
-        return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, on: row.choice === 'on', expects: expectsOf(facts), refusal: refusalOf(row), buildRefusal: REFUSALS[stateOf(row)] ?? (facts.method === OWN_PROVIDER ? 'account_signed_out' : null) }] : []
-      })
+      return rows.flatMap(nowOf)
+    },
+    async listEach(q: Queryable, owners: readonly AccountId[]): Promise<Map<AccountId, SignInNow[]>> {
+      const { rows } = await q.query<Row>(`select ${FIELDS} where a.account_id = any($1) order by a.id`, [owners])
+      const listed = new Map<AccountId, SignInNow[]>()
+      for (const row of rows) listed.set(row.account_id, [...listed.get(row.account_id) ?? [], ...nowOf(row)])
+      return listed
     },
     async now(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null> {
       const { rows } = await tx.query<Row>(`select ${FIELDS} where a.id = $1 and a.account_id = $2`, [id, owner])

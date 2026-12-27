@@ -144,7 +144,7 @@ const rowsOf = async (q: Queryable, machineId: MachineId) => (await q.query<OwnS
 
 const list = async (q: Queryable, owner: AccountId): Promise<OwnSource[]> => (await q.query<OwnSource>('select * from machines_sources where account_id = $1 order by id', [owner])).rows
 
-export type Addresses = Pick<ReturnType<typeof createOwnSources>, 'places' | 'held' | 'keyRefused'>
+export type Addresses = Pick<ReturnType<typeof createOwnSources>, 'places' | 'placesEach' | 'held' | 'keyRefused'>
 
 export function createOwnSources({ platform, records, requireAccount }: Pick<PartContext, 'platform' | 'records' | 'requireAccount'>) {
   const { config } = platform
@@ -214,6 +214,11 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
     part,
     inUse,
     places: async (q: Queryable, owner: AccountId, computers: readonly Computer[]): Promise<SourcePlace[]> => ownPlaces(computers, await list(q, owner), inUse(owner)),
+    async placesEach(q: Queryable, owners: readonly AccountId[]): Promise<(owner: AccountId, computers: readonly Computer[]) => SourcePlace[]> {
+      const { rows } = await q.query<OwnSource>('select * from machines_sources where account_id = any($1) order by id', [owners])
+      const found = Map.groupBy(rows, row => row.account_id)
+      return (owner, computers) => ownPlaces(computers, found.get(owner) ?? [], inUse(owner))
+    },
     async targets(q: Queryable, owner: AccountId, computers: readonly Computer[], answer: WorkTargets): Promise<WorkTargets> {
       return inUse(owner) ? withAddresses(answer, computers, await list(q, owner)) : answer
     },

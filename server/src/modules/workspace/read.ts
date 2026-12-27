@@ -93,6 +93,14 @@ export async function readOne<C extends string>(q: Queryable, accountId: Account
   return rows[0] ? toRecord<C>(rows[0]) : null
 }
 
+export async function readOneOfEach<C extends string>(q: Queryable, accountIds: readonly AccountId[], collection: C, id: string): Promise<Map<AccountId, WorkspaceRecord<C>>> {
+  const { rows } = await q.query<RecordRow & { account_id: AccountId }>(
+    'select account_id, collection, id, data, rev from workspace_records where account_id = any($1) and collection = $2 and id = $3 and not deleted',
+    [accountIds, collection, id],
+  )
+  return new Map(rows.map(({ account_id: accountId, ...row }) => [accountId, toRecord<C>(row)]))
+}
+
 export async function readList<C extends string>(q: Queryable, accountId: AccountId, collection: C, { ids, fields, issue }: { ids?: readonly string[]; fields?: readonly string[]; issue?: string } = {}, dueBy?: string): Promise<WorkspaceRecord<C>[]> {
   if (issue !== undefined && (!issue.isWellFormed() || issue.includes('\0'))) return []
   const params: unknown[] = [accountId, collection]

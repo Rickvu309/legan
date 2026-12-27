@@ -1,7 +1,7 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
-import type { AgentAccount, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import type { AgentAccount, SourceFacts, SourcePlace, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
@@ -11,7 +11,7 @@ import { checksBlock, hubTargetFor, targetFor, tooOldFor, workTargets, type Aske
 import { createConnecting, type ConnectionAsk } from './connections.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
-import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
+import { createHubPlaces, hubIn, isHubKey, type HubPlaces, type OthersHubs } from './hubPlaces.ts'
 import { createHubs } from './hubs.ts'
 import { createHubUses } from './hub-uses.ts'
 import { createHubUsage } from './hub-usage.ts'
@@ -67,6 +67,8 @@ export type PollRequest = {
 
 type PollHandler = (poll: PollRequest) => Promise<RunnerCommand[]>
 
+type AccountFacts = { computers: readonly Computer[]; signIns: SignInNow[]; hubs: { places: readonly SourcePlace[]; others: OthersHubs }; ownPlaces: readonly SourcePlace[] }
+
 export type MachinesHandle = {
   requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId; os: string }>
   onPoll(handler: PollHandler): void
@@ -86,6 +88,7 @@ export type MachinesHandle = {
   buildGate(read: WorkSwitch): void
   switchedOff: WorkSwitch
   signIns(q: Queryable, owner: AccountId, machineId?: MachineId): Promise<SignInNow[]>
+  factsOf(q: Queryable, accountIds: readonly AccountId[]): Promise<Map<AccountId, AccountFacts>>
   sources(computers: readonly Computer[], signIns: readonly SignInNow[]): SourceFacts
   hubs: HubPlaces
   addresses: Addresses
@@ -338,6 +341,13 @@ export const machines: Module<MachinesHandle> = {
       get: (accountId, machineId, q) => store.get(accountId, machineId, q),
       createPairingCode: (accountId, owner) => store.createPairingCode(accountId, owner),
       signIns: signIns.list,
+      async factsOf(q, accountIds) {
+        const [computers, signedIn, hubsOf, ownOf] = await Promise.all([store.listEach(accountIds, q), signIns.listEach(q, accountIds), hubPlaces.each(q, accountIds), ownSources.placesEach(q, accountIds)])
+        return new Map(accountIds.map(accountId => {
+          const listed = computers.get(accountId) ?? []
+          return [accountId, { computers: listed, signIns: signedIn.get(accountId) ?? [], hubs: hubsOf(accountId, listed), ownPlaces: ownOf(accountId, listed) }]
+        }))
+      },
       sources: sourceFacts,
       hubs: hubPlaces,
       addresses: ownSources,
