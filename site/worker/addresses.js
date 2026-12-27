@@ -24,37 +24,36 @@ function addressesFrom(env) {
     origin.host = new URL(address).host.replace(new URL(SITE).host, origin.host)
     return origin.origin
   }
+  const closed = PRODUCTS.filter(product => !product.open).map(product => ({ origin: here(product.address), home: product.home }))
   const apps = PRODUCTS.filter(product => product.open).map(product => {
     const { origin, old, ahead } = inUse(product, env.NEXT_ADDRESS)
-    return { key: product.key, home: product.home, origin: here(origin), old: old.map(here), ahead: ahead.map(here), pages: product.pages }
+    return { key: product.key, home: product.home, origin: here(origin), old: [...old.map(here), ...(isRest(product) ? closed.map(one => one.origin) : [])], ahead: ahead.map(here), pages: product.pages }
   })
-  const closed = PRODUCTS.filter(product => !product.open).map(product => here(product.address))
   return { site, apps, closed, main: apps.find(isRest) }
 }
 
 export const mainOrigin = env => addressesFrom(env)?.main.origin ?? null
 
-export const notOpenYet = env => addressesFrom(env)?.closed ?? []
-
 export function addressOf(url, env) {
   const known = addressesFrom(env)
   const alone = { hub: null, app: null, home: '', places: null }
-  if (!known) return { serves: 'site', other: null, others: [], linked: false, textAt: null, end: url.origin, ...alone }
-  const { site, apps, main } = known
+  if (!known) return { serves: 'site', other: null, others: [], ready: [], linked: false, textAt: null, end: url.origin, ...alone }
+  const { site, apps, closed, main } = known
   const all = [site, ...apps.map(app => app.origin), ...apps.flatMap(app => app.old)]
   const own = [...all, ...apps.flatMap(app => app.ahead)].find(origin => url.host === new URL(origin).host)
   const app = apps.find(one => one.origin === own)
   const left = apps.find(one => one.old.includes(own) || one.ahead.includes(own))
   const isMain = own === main.origin
   const others = all.filter(origin => origin !== own)
-  const at = { other: isMain ? site : main.origin, others }
+  const at = { other: isMain ? site : main.origin, others, ready: closed.map(({ origin }) => origin).filter(origin => origin !== own) }
+  const leadsIn = { home: closed.find(({ origin }) => origin === own)?.home ?? '' }
   if (env.TASK_MOVE === 'split') {
     const split = { ...at, linked: true, textAt: null, end: site, hub: site, app: null, home: '', places: Object.fromEntries(apps.map(one => [one.key, one.origin])) }
-    if (left) return { ...split, serves: 'waiting', other: left.origin }
+    if (left) return { ...split, ...leadsIn, serves: 'waiting', other: left.origin }
     if (!app) return { ...split, serves: 'hub' }
     return { ...split, serves: 'app', app: app.key, home: app.home, textAt: [site, ...(isMain ? [] : [main.origin, ...main.old]), ...app.old].join(' ') }
   }
-  if (left || (app && !isMain)) return { serves: 'waiting', ...at, linked: ['on', 'back'].includes(env.TASK_MOVE), textAt: null, end: main.origin, ...alone }
+  if (left || (app && !isMain)) return { serves: 'waiting', ...at, linked: ['on', 'back'].includes(env.TASK_MOVE), textAt: null, end: main.origin, ...alone, ...leadsIn }
   if (env.TASK_MOVE === 'on') return { serves: isMain ? 'app' : staysOnSite(url.pathname) ? 'site' : 'moved', ...at, linked: true, textAt: isMain ? others.join(' ') : null, end: main.origin, ...alone }
   if (env.TASK_MOVE === 'back') return { serves: isMain ? 'app' : 'site', ...at, linked: true, textAt: isMain ? null : others.join(' '), end: site, ...alone }
   return { serves: isMain ? 'app' : 'site', ...at, linked: false, textAt: null, end: url.origin, ...alone }
