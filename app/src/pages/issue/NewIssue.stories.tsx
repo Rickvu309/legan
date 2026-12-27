@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
+import { buildInputs } from '../assist/sessions.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
 const meta = {
@@ -74,6 +75,22 @@ export const NewIssueCreateAndBuild: Story = {
     const created = await screen.findByText(/^[A-Z]+-\d+ created$/)
     const id = created.textContent.split(' ')[0]
     await waitFor(() => expect(getState().issues.find(i => i.id === id)?.delegate).toBe('legan'))
+  },
+}
+
+export const NewIssueBuildReadsItsProject: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, create and build reads the project’s documents',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('tab', { name: 'All issues' })
+    actions.newIssue!({ team: 'mkt', project: 'q1-launch', title: 'Draft the launch FAQ' })
+    const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'More create options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Create issue & build/ }))
+    const id = (await screen.findByText(/^[A-Z]+-\d+ created$/)).textContent.split(' ')[0]!
+    const { sources } = buildInputs(getState(), id)
+    await expect(sources).not.toEqual([])
+    await waitFor(() => expect(getState().agentSessions.find(session => session.issue === id)?.sources).toEqual(sources))
   },
 }
 
