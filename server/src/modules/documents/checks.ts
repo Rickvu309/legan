@@ -15,11 +15,10 @@ export const plain = (value: unknown, chars: number) => (typeof value === 'strin
 
 const withCells = (value: unknown) => (typeof value === 'string' ? value.replaceAll('\t', ' | ') : value)
 
-function checkOf(value: unknown, copies: readonly string[]): VersionCheck[] {
+function checkOf(value: unknown, named: (text: unknown) => unknown): VersionCheck | null {
   const given = fieldsOf(value)
-  const named = (text: unknown) => (typeof text === 'string' ? copies.reduce((out, path) => [`${path}.txt`, `${path.split('/').at(-1)}.txt`].reduce((now, copy) => now.replaceAll(copy, path.split('/').at(-1) ?? path), out), text) : text)
   const check = { says: plain(named(given['says']), CHARS.says), where: plain(named(given['where']), CHARS.where), source: plain(named(given['source']), CHARS.source), quote: plain(withCells(given['quote']), CHARS.quote) }
-  return check.says && check.source ? [check] : []
+  return check.says && check.source ? check : null
 }
 
 export function listIn(bytes: Uint8Array | null, key: 'checks' | 'issues'): unknown[] | null {
@@ -35,6 +34,19 @@ export function listIn(bytes: Uint8Array | null, key: 'checks' | 'issues'): unkn
 export function readChecks(bytes: Uint8Array | null, copies: readonly string[] = []): VersionChecks {
   const listed = listIn(bytes, 'checks')
   if (!listed) return NOT_RUN
-  const entries = listed.flatMap(value => checkOf(value, copies)).slice(0, MAX_CHECKS)
+  const names = copies.map(path => {
+    const name = path.split('/').at(-1) ?? path
+    return { path: `${path}.txt`, file: `${name}.txt`, name }
+  })
+  const named = (text: unknown) => {
+    if (typeof text !== 'string' || !text.includes('.txt')) return text
+    return names.reduce((out, { path, file, name }) => out.replaceAll(path, name).replaceAll(file, name), text)
+  }
+  const entries: VersionCheck[] = []
+  for (const value of listed) {
+    const check = checkOf(value, named)
+    if (check) entries.push(check)
+    if (entries.length === MAX_CHECKS) break
+  }
   return listed.length > 0 && entries.length === 0 ? NOT_RUN : { ran: true, entries }
 }

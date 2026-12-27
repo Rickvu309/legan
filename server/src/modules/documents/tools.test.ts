@@ -620,20 +620,26 @@ test('the run is told to save the check list, and the list is stored with its ve
   assert.deepEqual((await s.outcome(run.id))?.results, [{ document: id, version: 1, applied: true, file: null, checks }])
 })
 
-test('a point names a file as the person gave it, not Legan’s text copy, and a real text file keeps its name', async () => {
+test('a point names a file as the person gave it, not Legan’s text copy, and a real text file keeps its name', async t => {
   const { id } = await memo({})
   const word = await s.upload('Q4 report.docx', new Uint8Array(await (await s.get(`/api/documents/${id}/export`)).arrayBuffer()))
   const own = await s.upload('Q4 report.txt', 'Total 612')
-  const run = await s.start({ id: 'client-memo' }, 'Reader: Board', { files: [{ fileId: word.id }, { fileId: own.id }] })
+  const ownCopy = await s.upload('Q4 report.txt.txt', 'Total 541')
+  const run = await s.start({ id: 'client-memo' }, 'Reader: Board', { files: [{ fileId: word.id }, { fileId: own.id }, { fileId: ownCopy.id }] })
   const spec = await s.claim(run.id)
-  assert.ok(spec.inputs.some(input => input.path.endsWith('Q4 report.docx.txt')))
+  const copy = spec.inputs.find(input => input.path.endsWith('Q4 report.docx.txt'))
+  assert.ok(copy)
+  const queries = t.mock.method(s.platform.db, 'query')
   const said = { says: 'Q4 report.docx.txt gives 612, Q4 report.txt gives 597.', where: 'Total', source: 'inputs/Q4 report.docx.txt, page 2', quote: 'see Q4 report.docx.txt' }
-  await s.finish(spec, { 'report.md': '# Memo\n\nDone.\n', 'checks.json': JSON.stringify({ checks: [said, { ...said, source: 'Q4 report.txt, line 1' }] }) })
+  await s.finish(spec, { 'report.md': '# Memo\n\nDone.\n', 'checks.json': JSON.stringify({ checks: [said, { ...said, source: 'Q4 report.txt, line 1, Q4 report.txt.txt, line 2' }] }) })
+  const reads = queries.mock.calls.filter(({ arguments: [sql, params] }) =>
+    sql.includes('from files_files') && [params?.[1]].flat().some(fileId => fileId === copy.fileId || fileId === ownCopy.id))
+  assert.equal(reads.length, 1)
   const [checks] = await checksOf(`doc-${run.id}`)
   assert.ok(checks?.ran)
   assert.deepEqual(checks.entries.map(({ says, source, quote }) => [says, source, quote]), [
     ['Q4 report.docx gives 612, Q4 report.txt gives 597.', 'Q4 report.docx, page 2', 'see Q4 report.docx.txt'],
-    ['Q4 report.docx gives 612, Q4 report.txt gives 597.', 'Q4 report.txt, line 1', 'see Q4 report.docx.txt'],
+    ['Q4 report.docx gives 612, Q4 report.txt gives 597.', 'Q4 report.txt, line 1, Q4 report.txt.txt, line 2', 'see Q4 report.docx.txt'],
   ])
 })
 
