@@ -7,6 +7,7 @@ import { Browser, owning } from './testing/browser.test.ts'
 import type { Page } from './testing/browser.test.ts'
 import type { AppState } from '../store.ts'
 
+const freshBrowser = () => new Browser(undefined, { readOnce: true })
 const at = (name: string) => `https://${name}.legan.test`
 const SITE = 'https://legan.test'
 const [TASK, FACTORY, ROUTER, BOT, OFFICE] = [at('task'), at('factory'), at('router'), at('bot'), at('office')]
@@ -47,7 +48,7 @@ const everywhere = ({ apps, old }: { apps: Apps; old: string[] }) => [SITE, ...O
 
 for (const [name, list] of Object.entries(LISTS)) for (const [app, here] of Object.entries(list.apps)) {
   test(`${name}: a logout at ${app} takes every open tab along, and names, keeps or deletes the text of every address`, async () => {
-    const browser = new Browser()
+    const browser = freshBrowser()
     const others = everywhere(list).filter(origin => origin !== here)
     const pages: Page[] = []
     for (const [key, origin] of Object.entries(list.apps)) if (key !== app) pages.push(await open(browser, origin, list))
@@ -79,7 +80,7 @@ for (const [name, list] of Object.entries(LISTS)) for (const [app, here] of Obje
 for (const here of Object.values(FOUR)) {
   test(`a page at ${here} that closes at any moment of the logout, or is refused, costs no text at any of the four`, async () => {
     for (let ms = 0; ms <= 2600; ms += 260) for (const refused of [false, true]) {
-      const browser = new Browser()
+      const browser = freshBrowser()
       const others = [SITE, ...Object.values(FOUR)].filter(origin => origin !== here)
       const beside = await open(browser, here === ROUTER ? BOT : ROUTER)
       const page = await open(browser, here)
@@ -114,7 +115,7 @@ const SLOW: Record<string, { after: Record<string, number>; gone: number; stays:
 }
 for (const [name, { after, gone, stays }] of Object.entries(SLOW)) for (const from of ['an app', 'the choose page']) {
   test(`a logout from ${from} when another app ${name}: it waits for the copy, five seconds at most, and a second press does nothing`, async () => {
-    const browser = new Browser()
+    const browser = freshBrowser()
     const hub = from === 'the choose page'
     browser.tags = tagsAt(hub ? SITE : TASK, { apps: FOUR, old: [] })
     const page = hub ? await browser.openHub(SITE) : await browser.open(TASK)
@@ -145,7 +146,7 @@ for (const [name, { after, gone, stays }] of Object.entries(SLOW)) for (const fr
 
 test('all four apps that log out at the same moment end the session once and never wait for each other', async () => {
   for (const gap of [0, 1, 7, 30, 100, 300]) {
-    const browser = new Browser()
+    const browser = freshBrowser()
     const pages: Page[] = []
     for (const origin of Object.values(FOUR)) pages.push(await open(browser, origin))
     for (const page of pages) {
@@ -159,7 +160,7 @@ test('all four apps that log out at the same moment end the session once and nev
 
 test('sleeping tabs at every address hold a logout for about a second, however many there are', async () => {
   const took = async (apps: Apps) => {
-    const browser = new Browser()
+    const browser = freshBrowser()
     for (const origin of Object.values(apps).slice(1)) (await open(browser, origin, { apps, old: [] })).freeze(true)
     const page = await open(browser, TASK, { apps, old: [] })
     const from = browser.clock.now
@@ -173,7 +174,7 @@ test('sleeping tabs at every address hold a logout for about a second, however m
 
 type Kept = Parameters<Browser['answerKept']>[0]
 async function oldTab(answer?: Kept, here = TASK): Promise<{ browser: Browser; old: Page; router: Page; counts: string[] }> {
-  const browser = new Browser()
+  const browser = freshBrowser()
   const old = await open(browser, here, { apps: TWO, old: [] })
   put(browser, SITE, { 'session:site': 'Unsent' })
   const router = await open(browser, ROUTER)
@@ -199,7 +200,7 @@ for (const here of [TASK, FACTORY]) test(`a tab at ${here} from before an app op
 })
 
 test('a tab from before the switch to office. logs that address out too', async () => {
-  const browser = new Browser()
+  const browser = freshBrowser()
   const old = await open(browser, TASK, LISTS['as today'])
   const office = await open(browser, OFFICE, LISTS['office. is on'])
   put(browser, OFFICE, { 'comment:ENG-1': 'Unsent' })
@@ -235,7 +236,7 @@ const WHOLE = { 'note:site': 'From the site', 'note:task': 'From Task', 'note:fa
 
 async function beforeNotesOpened(): Promise<Browser> {
   owning.owners = [FACTORY_WORDS]
-  const browser = new Browser()
+  const browser = freshBrowser()
   put(browser, SITE, { 'note:site': WHOLE['note:site'] })
   put(browser, TASK, { 'note:task': WHOLE['note:task'], work: 'For Task', bot: 'Half a sentence', 'bot:m-1': 'A reply' })
   put(browser, FACTORY, { 'note:factory': WHOLE['note:factory'], 'factory:p': 'For the Factory', bot: 'Half a sentence' })
@@ -304,7 +305,7 @@ test('text that arrives late never replaces or joins what the person has begun i
 })
 
 test('text at an address that does not load at logout stays on the device, another account never sees it, and its owner gets it back', async () => {
-  const browser = new Browser()
+  const browser = freshBrowser()
   put(browser, SITE, { 'comment:ENG-1': 'Not reached' })
   browser.blocked = true
   const page = await open(browser, TASK)
@@ -323,7 +324,7 @@ test('text at an address that does not load at logout stays on the device, anoth
 
 test('an app asks the other apps for its text only once it can be used, so more addresses do not make the start longer', async () => {
   const start = async (apps: Apps, here: string) => {
-    const browser = new Browser()
+    const browser = freshBrowser()
     browser.tags = tagsAt(here, { apps, old: [] })
     const page = await browser.open(here)
     await browser.clock.run(9000, () => page.started)
@@ -345,7 +346,7 @@ const WAITS = ['comments ENG-7', 'issues ENG-7', 'unsent comment:ENG-7']
 for (const from of ['Task', 'the Factory', 'the choose page', 'the choose page, with Task closed']) test(`an issue made offline and its comments, logged out from ${from}: the question names them, stay sends the issue first, lose clears them`, async () => {
   for (const answer of ['stay', 'lose'] as const) {
     const list = { apps: TWO, old: [] }
-    const browser = new Browser()
+    const browser = freshBrowser()
     const task = await open(browser, TASK, list)
     let offline = true
     browser.net = path => (offline && path === '/sync/mutations' ? { fail: 'cut' } : null)
