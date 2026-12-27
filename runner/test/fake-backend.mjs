@@ -14,7 +14,7 @@ const allNamed = () => {
 subscribe('legan.report.unnamed', path => unnamed.add(path))
 process.on('exit', allNamed)
 
-export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true, hears = true, stopAgainMs = 10_000 } = {}) {
+export async function fakeBackend({ beatMs = 0, buffered = false, runnerAddress, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true, hears = true, stopAgainMs = 10_000 } = {}) {
   const hub = fakeHub(() => { wake(); changed() })
   const codes = new Map()
   const tokens = new Map()
@@ -205,7 +205,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
         loseStop = false
         return res.destroy()
       }
-      const answer = { commands: out, ...hubNews(), ...(newest && { newestRunner: newest }), ...((sourcesHeld || sources?.length) && 'sources' in me && { sources: me.sources }) }
+      const answer = { commands: out, ...hubNews(), ...(newest && { newestRunner: newest }), ...(runnerAddress && { runnerAddress }), ...((sourcesHeld || sources?.length) && 'sources' in me && { sources: me.sources }) }
       if (res.headersSent) return res.end(JSON.stringify(answer))
       return send(res, 200, answer)
     }
@@ -356,7 +356,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       forgetting = promise
       return resolve
     },
-    behave(next) { ({ beatMs, holdMs, newest, cutUploads, sameAccount } = { beatMs, holdMs, newest, cutUploads, sameAccount, ...next }) },
+    behave(next) { ({ beatMs, holdMs, newest, runnerAddress, cutUploads, sameAccount } = { beatMs, holdMs, newest, runnerAddress, cutUploads, sameAccount, ...next }) },
     events: runId => [...runs.get(runId).events.values()].sort((a, b) => a.seq - b.seq),
     until,
     settled: (runId, ms) => until(() => ['done', 'failed', 'stopped', 'waiting_input'].includes(runs.get(runId).status) && runs.get(runId), ms, `run ${runId} to settle`),
