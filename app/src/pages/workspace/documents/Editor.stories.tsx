@@ -327,6 +327,11 @@ export const ReplaceFinalCodeLine: Story = {
     await expect(code.textContent).toBe('first\nlast')
     await userEvent.keyboard('{Control>}y{/Control}')
     await expect(code.textContent).toBe('first\nchanged')
+    await expect(caret()).toEqual(['code', 13])
+    await userEvent.keyboard('{Control>}z{/Control}')
+    caretAt(code, 2)
+    await userEvent.keyboard('{Control>}y{/Control}')
+    await expect(caret()).toEqual(['code', 2])
   },
 }
 

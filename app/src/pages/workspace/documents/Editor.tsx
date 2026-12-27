@@ -483,6 +483,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     setLink({ id: b.id, text: b.text ?? '', start, end, href: around?.[2] || '', rect: rangeOf(el, start, end).getBoundingClientRect() })
   }
 
+  const [clippedCodeCarets] = useState(() => new WeakMap<EdBlock[], { clipped: number; original: number }>())
   const goBack = (way: 'undo' | 'redo') => {
     const to = history[way](blocks)
     if (!to) return
@@ -490,7 +491,20 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     setSlash(null)
     show(to.blocks)
     const at = to.id && refs.current[to.id] ? selectionIn(refs.current[to.id]) : null
-    if (to.id) focus(to.id, at ? at.end : 'end')
+    if (!to.id) return
+    if (way === 'undo' && at?.collapsed && fieldOf(to.id)?.type === 'code') {
+      const target = to.blocks.find(block => block.id === to.id)
+      if (target?.type === 'code') {
+        const clipped = visible(codeDom(target.text ?? ''))
+        if (at.end > clipped) clippedCodeCarets.set(blocks, { clipped, original: at.end })
+      }
+    }
+    if (way === 'redo') {
+      const saved = clippedCodeCarets.get(to.blocks)
+      clippedCodeCarets.delete(to.blocks)
+      if (saved && at?.collapsed && at.end === saved.clipped) return focus(to.id, saved.original)
+    }
+    focus(to.id, at ? at.end : 'end')
   }
 
   const caret = useRef<{ id: string; sel: Sel } | null>(null)
