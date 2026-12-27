@@ -190,10 +190,16 @@ test('readTask refuses a run whose checkout is not the commit it was asked for',
 test('the workflow runs each copy as its own job that no other copy stops, with its own name and files', () => {
   const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/remote.yml'), 'utf8')
   assert.match(workflow, /copies:\n {8}description: [^\n]+\n {8}required: false\n {8}type: string\n {8}default: '\[1\]'/)
-  assert.match(workflow, /strategy:\n {6}fail-fast: false\n {6}matrix:\n {8}copy: \$\{\{ fromJSON\(inputs\.copies \|\| '\[1\]'\) \}\}/)
+  assert.ok(workflow.includes("strategy:\n      fail-fast: false\n      matrix:\n        copy: ${{ fromJSON(inputs.sha && inputs.sha != github.sha && '[1]' || inputs.copies || '[1]') }}"))
   assert.match(workflow, /name: \$\{\{ strategy\.job-total > 1 && format\('remote \{0\} copy \{1\}', inputs\.task, matrix\.copy\)/)
   assert.match(workflow, /name: \$\{\{ strategy\.job-total > 1 && format\('remote-\{0\}-\{1\}', inputs\.task, matrix\.copy\)/)
   assert.match(workflow, /group: remote-\$\{\{ github\.ref \}\}-\$\{\{ inputs\.task \}\}/)
+})
+
+test('one job can report a stale ref without losing the requested copy count', () => {
+  const checked = readTask({ REMOTE_TASK: 'runner', REMOTE_COPY: '1', REMOTE_COPIES: copiesInput(10), REMOTE_SHA: '0'.repeat(40) }, JOURNEYS)
+  assert.equal(checked.problems.length, 1)
+  assert.match(checked.problems[0], /The scratch ref moved/)
 })
 
 test('readTask refuses copies that are not the list 1 to n inside the cap', () => {

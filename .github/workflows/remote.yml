@@ -83,7 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        copy: ${{ fromJSON(inputs.copies || '[1]') }}
+        copy: ${{ fromJSON(inputs.sha && inputs.sha != github.sha && '[1]' || inputs.copies || '[1]') }}
     timeout-minutes: 45
     env:
       LEGAN_REAL_PROCESS_TESTS: '1'
