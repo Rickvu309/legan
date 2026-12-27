@@ -1,0 +1,59 @@
+sign-in ann@verify-legan.test
+feature factory on
+move on
+move split
+session-expires
+note Signed out, a typed address of Router asks for the one sign-in and then opens Router in Office
+address router
+open /
+url {site}/login?app=office
+find textbox Email address
+mail-later
+sign-in-here ann@verify-legan.test
+url {office}/
+url /router
+drawn
+shot router-opens-in-office
+note Signed in, each address opens its product in Office, with the same page and the same words after it
+address bot
+open /
+url {office}/
+url /bot
+drawn
+address bot
+go /issues?from=old-link
+url {office}/
+url /issues?from=old-link
+drawn
+address router
+go /factory
+url {factory}/
+url /factory
+drawn
+note Each address takes a sign-in of its own, for the one page it answers itself
+address router
+open /app/unsent
+click link Log in
+url {router}/app/unsent
+see Nothing you typed at
+address bot
+open /app/unsent
+click link Log in
+url {bot}/app/unsent
+see Nothing you typed at
+note Logging out of Office ends the sign-in at both
+address office
+go /issues
+drawn
+click button ~Workspace menu
+click menuitem ~Log out
+url {site}/login
+find textbox Email address
+signed-out office
+signed-out site
+asks-for-sign-in router
+asks-for-sign-in bot
+address router
+open /
+url {site}/login?app=office
+find textbox Email address
