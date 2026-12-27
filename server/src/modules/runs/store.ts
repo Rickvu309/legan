@@ -25,7 +25,7 @@ import { hubBecause, mayUse, NO_AI, notYours, waitAt, type Bound, type Earlier a
 import { defaultAgent, movedRoutes } from './setting.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
-import { cleanPage, readyForTurn, TURN_CLEARED, turnOutcome, turnWait, type TurnKeeper, type TurnWait } from './turn.ts'
+import { cleanPage, readyForTurn, TURN_CLEARED, turnOutcome, turnWait, writtenIn, type TurnKeeper, type TurnWait } from './turn.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
 import { COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, saysLine, saysWaiting } from './waits.ts'
 import type { Wake } from './wake.ts'
@@ -2944,7 +2944,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       }
       const read = list.slice(0, EVENTS_PAGE)
       const before = row.turn && after ? (await readEvents(db, runId, 0)).filter(event => event.seq <= after) : []
-      const clean = row.turn ? await rules.turns?.cleaner?.(accountId, row.turn) : undefined
+      const clean = row.turn ? await rules.turns?.cleaner?.(accountId, row.turn, writtenIn(read, before)) : undefined
       if (clean === null) return { events: [], lastSeq: row.last_seq, more: false, live: row.state === 'queued' }
       const page = clean ? cleanPage(read, before, clean) : read
       return { events: page.map(e => ({ ...e.data, seq: e.seq, type: e.type, at: e.at })), lastSeq: row.last_seq, more: list.length > EVENTS_PAGE, live: !isOver(row) }
