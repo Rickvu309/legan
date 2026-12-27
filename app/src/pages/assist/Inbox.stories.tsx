@@ -23,6 +23,36 @@ const notice = (id: string, extra: Partial<Record<keyof Note, unknown>>) => ({ i
 const prepend = (...notes: Note[]) => () => update(s => ({ inbox: [...notes, ...s.inbox] }))
 
 export const Inbox: Story = { ...page('/inbox'), name: 'Notifications' }
+export const InboxUnreadOrder: Story = {
+  ...page('/inbox', { setup: () => update(s => ({
+    inboxView: { ...s.inboxView, unreadFirst: true },
+    inboxUnread: 3,
+    inbox: [
+      notice('past', { line: 'Already read', read: true }),
+      notice('first', { line: 'First update', issue: 'ADV-79' }),
+      notice('second', { line: 'Second update', issue: 'ADV-81' }),
+      notice('waiting', { line: 'Needs a reply', issue: 'FIN-32', outcome: 'waiting_input' }),
+    ],
+  })) }),
+  name: 'Unread first keeps the reading order until you return to the list',
+  play: async ({ canvasElement }) => {
+    const list = await within(canvasElement).findByRole('listbox', { name: 'Notifications' })
+    const open = async (key: string, id: string, unread: number) => {
+      await userEvent.keyboard(key)
+      await waitFor(() => {
+        expect(list.querySelector('[aria-selected=true]')).toHaveAttribute('data-id', id)
+        expect(list.querySelectorAll('.as-unread')).toHaveLength(unread)
+      })
+    }
+    await open('j', 'first', 2)
+    await open('{ArrowDown}', 'second', 1)
+    await open('k', 'first', 1)
+    await open('e', 'second', 1)
+    await open('j', 'waiting', 1)
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(list.querySelector('.in-row')).toHaveAttribute('data-id', 'waiting'))
+  },
+}
 export const InboxProjectFilter: Story = {
   ...page('/inbox', { setup: prepend(notice('archived', { issue: 'ADV-85', archived: true })) }),
   name: 'Inbox, project filters follow the notifications and stay current',
