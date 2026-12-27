@@ -351,6 +351,25 @@ test('the real tree: a page file selects only page stories and a leaf component 
   assert.ok(got.all ? /story files are affected, over the \d+% where/.test(got.reason) : got.files.includes('./' + leaf.slice(4)), got.reason)
 })
 
+test('prebuilt story shards receive the locked accessibility checker from the build', () => {
+  const workflow = readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8')
+  const [build, rest] = workflow.split('\n  storybook:\n')[1].split('\n  stories:\n')
+  const job = rest.split('\n  parity:\n')[0]
+  assert.match(build, /run: exec node ci\/run.mjs storybook[\s\S]+cp -RL app\/node_modules\/axe-core app\/storybook-static\/ci-axe-core[\s\S]+actions\/upload-artifact/)
+  assert.match(job, /cache-scope: none\s+browser: 'true'/)
+  assert.match(job, /actions\/download-artifact[\s\S]+mv app\/storybook-static\/ci-axe-core app\/node_modules\/axe-core[\s\S]+node ci\/run.mjs stories --shard .+ --no-build/)
+})
+
+test('the prebuilt parity job runs the same checker with only Node and Chromium', () => {
+  const read = file => readFileSync(join(repo, file), 'utf8')
+  const workflow = read('.github/workflows/ci.yml')
+  const job = workflow.split('\n  parity:\n')[1].split('\n\n  ')[0]
+  assert.match(job, /cache-scope: none\s+browser: 'true'/)
+  assert.match(job, /node ci\/run\.mjs parity --shard .+ --no-build/)
+  const command = JSON.parse(read('app/package.json')).scripts['check:parity']
+  assert.ok(read('ci/run.mjs').includes("inApp('check:parity', `" + command))
+})
+
 test('the story globs match app/.storybook/main.js', () => {
   const main = readFileSync(join(repo, 'app/.storybook/main.js'), 'utf8')
   const globs = [...main.slice(main.indexOf('stories:'), main.indexOf('addons:')).matchAll(/'([^']+)'/g)].map(m => m[1])
