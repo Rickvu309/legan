@@ -115,6 +115,8 @@ export function Popover({
       if (!ref.current || ref.current.contains(target) || anchor?.contains?.(target)) return
       const inner = target.closest?.('.popover')
       if (inner && ref.current.compareDocumentPosition(inner) & Node.DOCUMENT_POSITION_FOLLOWING) return
+      const held = document.activeElement
+      if (held instanceof HTMLElement && ref.current.contains(held)) held.blur()
       onClose?.()
     }
     document.addEventListener('mousedown', down, true)

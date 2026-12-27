@@ -1,6 +1,7 @@
 export const LIMITS = {
   recordBytes: 1_000_000,
   recordLevels: 100,
+  titleChars: 500,
   mutationsPerBatch: 500,
   requestBytes: 8_000_000,
   partBytes: 25_000_000,

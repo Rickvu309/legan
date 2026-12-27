@@ -110,6 +110,22 @@ The client wants cups and lids on 6 March, or 5 percent off the lids. Answer by 
   checks: [{ says: 'The cups arrive before the opening day.', where: 'First paragraph', source: 'The email thread', quote: 'We need the first 400 cups before we open on 9 March.' }],
 }
 
+const MEETING = {
+  record: `# Meeting about the opening day
+
+The meeting was on 12 January. Mai and Linh were there.
+
+## Decisions
+
+The shop opens on 6 March.
+
+## Next steps
+
+Linh calls the builder by 20 January.
+`,
+  issues: [{ title: 'Call the builder about the shelves', description: 'The shelves have to stand before the opening day.', owner: 'Linh', date: '20 January' }],
+}
+
 function markerOfFolder() {
   if (!calls) return null
   return readCalls(calls).find(c => c.cwd === process.cwd() && c.marker)?.marker ?? null
@@ -197,6 +213,12 @@ function standIn(marker, prompt) {
     write('m2', 'checks.json', JSON.stringify({ checks: MEMO.checks }))
     if (!again) write('m3', 'template.json', JSON.stringify({ fields: MEMO.fields }))
     finish(again ? 'Made the memo shorter.' : 'Wrote the memo.')
+    return
+  }
+  if (marker === 'meeting') {
+    write('g1', 'report.md', MEETING.record)
+    write('g2', 'checks.json', JSON.stringify({ checks: [], issues: MEETING.issues }))
+    finish('Wrote the record.')
     return
   }
   if (marker === 'deck') {

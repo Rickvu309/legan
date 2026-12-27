@@ -32,6 +32,6 @@ function GivenDialog({ attempt, close }: { attempt: WorkAttempt; close: () => vo
 function Body({ attempt }: { attempt: string }) {
   const found = useContent(attempt)
   if (found.state === 'loading') return <div className="fac-at-wait"><Spinner size="sm" delayed label="Loading the text" /></div>
-  if (found.state === 'failed') return <p className="fac-at-problem" role="alert">The text didn’t load. {found.error} <Button size="sm" onClick={found.retry}>Try again</Button></p>
+  if (found.state === 'failed') return <p className="fac-at-problem" role="alert">{found.error} <Button size="sm" onClick={found.retry}>Try again</Button></p>
   return <RecordBody id={attempt} value={found.content.body} placeholder="" />
 }

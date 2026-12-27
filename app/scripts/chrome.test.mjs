@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chromeStopper } from './chrome.mjs'
+import { chromeStopper, withDeadline } from './chrome.mjs'
 
 const HELPER = `
 const { mkdirSync, writeFileSync } = require('node:fs')
@@ -60,4 +60,21 @@ test('stop throws when the profile cannot be removed', { skip: process.platform 
   })
   const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['ignore', 'ignore', 'pipe'] })
   await assert.rejects(chromeStopper(child, profile)(), { code: 'EACCES' })
+})
+
+test('a browser response releases its deadline on both success and failure', async t => {
+  const scheduled = t.mock.method(globalThis, 'setTimeout')
+  const cleared = t.mock.method(globalThis, 'clearTimeout')
+  assert.equal(await withDeadline(Promise.resolve(42), 45000), 42)
+  const failure = new Error('navigation failed')
+  await assert.rejects(withDeadline(Promise.reject(failure), 20000, 'late'), error => error === failure)
+  const timers = scheduled.mock.calls.map(call => call.result)
+  assert.equal(timers.length, 2)
+  assert.deepEqual(cleared.mock.calls.map(call => call.arguments[0]), timers)
+})
+
+test('a pending browser command still waits for its soft or hard deadline', async () => {
+  const pending = new Promise(() => {})
+  assert.equal(await withDeadline(pending, 1), undefined)
+  await assert.rejects(withDeadline(pending, 1, 'no paint'), { message: 'no paint' })
 })

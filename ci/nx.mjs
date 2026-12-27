@@ -106,6 +106,7 @@ export function nxEnv(env = process.env, { isolatedDir, allowRemoteCache = false
   const remote = REMOTE_CACHE_ENV.every(name => env[name]) && (allowRemoteCache || (truthy(env.CI) && !isolatedDir))
   if (!remote) for (const name of REMOTE_CACHE_ENV) delete out[name]
   Object.assign(out, { NX_DAEMON: 'false', NX_NO_CLOUD: 'true', NX_TUI: 'false' })
+  out.NX_ISOLATE_PLUGINS ??= 'false'
   if (isolatedDir) {
     out.NX_CACHE_DIRECTORY = join(isolatedDir, 'cache')
     out.NX_WORKSPACE_DATA_DIRECTORY = join(isolatedDir, 'workspace-data')

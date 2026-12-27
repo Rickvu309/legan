@@ -20,6 +20,11 @@ export function dueBucket(i: Pick<Issue, 'dueSort' | 'status'>, bounds: Bounds =
   return 'later'
 }
 
+export function byDueDate(a: Pick<Issue, 'dueSort'>, b: Pick<Issue, 'dueSort'>): number {
+  if (a.dueSort == null || b.dueSort == null) return Number(a.dueSort == null) - Number(b.dueSort == null)
+  return a.dueSort - b.dueSort
+}
+
 function valuesMatch(f: IssueFilter, i: Issue, review: ReviewEntry | undefined, bounds: Bounds): boolean {
   const v: readonly unknown[] = f.values
   const states: ReadonlySet<string> | undefined = review?.states

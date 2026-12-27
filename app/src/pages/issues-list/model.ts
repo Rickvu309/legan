@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import type { ActivityItem, Issue, IssueFilter, IssueListPrefs, Team } from '../../../../shared/index.ts'
 import { reviewIndex, todayDay } from '../../lib/issueFields.ts'
-import { applyFilters, dueBounds, dueBucket, isClosed, type ReviewIndex } from './issueFilters.ts'
+import { applyFilters, byDueDate, dueBounds, dueBucket, isClosed, type ReviewIndex } from './issueFilters.ts'
 import { STATUSES, PRIORITIES, formatDate } from '../../design-system/index.ts'
 import { update, useStore, type AppState } from '../../lib/store.ts'
 import { isSubscribed, setStatus, setPriority, setAssignee, setProject } from '../issue/lib.ts'
@@ -198,7 +198,7 @@ const idNum = (i: Issue) => Number(String(i.id).split('-').pop())
 
 export function sortIssues(list: readonly Issue[], ordering: string): Issue[] {
   const compare: Partial<Record<string, Compare>> = {
-    due: (a, b) => (a.dueSort ?? 999) - (b.dueSort ?? 999),
+    due: byDueDate,
     priority: (a, b) => PRIO_RANK[a.priority || 'none']! - PRIO_RANK[b.priority || 'none']!,
     status: (a, b) => STATUS_RANK[a.status]! - STATUS_RANK[b.status]!,
     id: (a, b) => a.id.split('-')[0]!.localeCompare(b.id.split('-')[0]!) || idNum(a) - idNum(b),

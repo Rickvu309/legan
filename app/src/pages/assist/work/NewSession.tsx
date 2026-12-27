@@ -13,6 +13,7 @@ import { WorkFiles } from '../workFiles.tsx'
 import { useKeptUploads } from '../keptUploads.ts'
 import { extrasOf, keepExtras, useKeptExtras } from '../keptExtras.ts'
 import { COMPUTER_LINK, canStartWork, sessionOfIssue, setSessionModel, startWork } from '../sessions.ts'
+import { useReplySending } from '../replies.ts'
 import { runModel, touched } from '../runModel.ts'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { waitingOf } from '../../../lib/waiting/waiting.ts'
@@ -23,7 +24,6 @@ import { AGENTS, modelName, modelOf, modelShortName, modelsOf } from '../../../l
 import { AccountLine } from '../AccountLine.tsx'
 import { useWorkTarget } from '../workTarget.ts'
 import { startPick, type Touched } from '../pick.ts'
-import { useLocalComputer } from '../../../lib/agent/computerLive.ts'
 import { computerSaid } from '../computerWords.ts'
 import { HomeHeading, HomeShelf } from './HomeShelf.tsx'
 import { DockChip, ModelChip } from './ModelChip.tsx'
@@ -157,7 +157,6 @@ function ComputerChip({ chosen, computers, synced, checking, onPick, onAdd, chip
 }
 
 export function NewSession({ issue: linked = null }: { issue?: string | null }) {
-  useLocalComputer()
   const settings = useStore(s => s.settings)
   const people = useStore(s => s.people)
   const session = useStore(s => s.session)
@@ -236,11 +235,12 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const code = mode === 'action'
   const startsBare = !!issue && (remote || code)
   const existing = startsBare ? sessionOfIssue(workspace, issue.id) : null
-  const busy = !!existing && isLive(latestRun(existing))
+  const sending = useReplySending(existing)
+  const busy = !!existing && (sending || isLive(latestRun(existing)))
   const waiting = busy ? waitingOf(latestRun(existing), agentRuns) : null
   const workProject = issue ? issue.project ?? null : project
   const { synced, list: computers, chosen, target, agentIds, agentsOn, waiting: waits, refused, uses } = useWorkTarget({
-    kind: 'chat', sessionId: existing?.id, issueId: issue?.id, projectId: workProject, ...(!existing && { sources, files: uploads.ready, pick: startPick(own) }),
+    kind: 'chat', sessionId: existing?.id, issueId: issue?.id, projectId: workProject, sources, files: uploads.ready, ...(!existing && { pick: startPick(own) }),
   })
   const pickIssue = (id: string | null) => {
     setIssueId(id)
