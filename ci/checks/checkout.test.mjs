@@ -61,11 +61,14 @@ test('the sparse jobs are read with the scripts they run', () => {
   assert.deepEqual(jobs['description.yml recheck'], ['ci/recheck.mjs'])
 })
 
-test('the PR body check uses the main commit in the tested merge even when main advanced after the event', t => {
+test('change selection and the PR body check use the tested main even when main advanced after the event', t => {
   const yaml = createRequire(new URL('../../app/package.json', import.meta.url))('yaml')
   const { jobs } = yaml.parse(readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8'))
-  const steps = jobs['pr-body'].steps
+  const steps = jobs.changes.steps
+  assert.equal(steps[0].with['fetch-depth'], "${{ github.event_name == 'pull_request' && github.base_ref == 'main' && 2 || 0 }}")
   const step = steps.find(s => s.run?.includes('git update-ref'))
+  assert.deepEqual(step, jobs['pr-body'].steps.find(s => s.run?.includes('git update-ref')))
+  assert.equal(step.if, "github.event_name == 'pull_request' && github.base_ref == 'main'")
   assert.equal(step.env.PR_HEAD, '${{ github.event.pull_request.head.sha }}')
   const r = repo({ 'initial.txt': 'base' })
   t.after(r.cleanup)
