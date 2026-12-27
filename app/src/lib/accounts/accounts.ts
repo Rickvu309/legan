@@ -79,6 +79,10 @@ export function accountsOf({ computers = [], agentAccounts = [], aiSources = [],
   return [...signIns.map(fromSignIn), ...addresses, ...hubPlaces(hubs, hubUses, computers, now).map(place => fromHub(place, computers))].map(one => ({ ...one, on: now => (one.computer && namesApart(computers, { now }).get(one.computer.id)) ?? null }))
 }
 
+export const readyWithoutSignIn = (accounts: readonly Account[], { machine, agent }: { machine?: string; agent?: AgentId } = {}): Account[] => accounts
+  .filter(one => one.own && (!agent || one.agent === agent) && (machine ? one.own.readyOn.includes(machine) : one.own.readyOn.length > 0))
+  .toSorted((a, b) => Number(b.called === 'hub') - Number(a.called === 'hub'))
+
 export function useAccounts(): Account[] {
   const computers = useStore(s => s.computers)
   const agentAccounts = useStore(s => s.agentAccounts)

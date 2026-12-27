@@ -21,12 +21,17 @@ const image = (width, height, paint = () => [255, 255, 255, 255]) => {
   return encode({ width, height, data })
 }
 
+const mainPush = base => ({
+  id: 42, head_sha: base, head_branch: 'main', event: 'push', path: '.github/workflows/ci.yml',
+  repository: { id: 7, full_name: REPO.toUpperCase() }, head_repository: { id: 7 },
+})
+
 test('proof accepts the main push artifact only for the exact merge base and a usable build', t => {
   const base = 'a'.repeat(40)
   const scratch = mkdtempSync(join(tmpdir(), 'legan-restore-'))
   t.after(() => rmSync(scratch, { recursive: true, force: true }))
   const args = { targets: [{ story: 'pages--current' }], repository: REPO, scratch }
-  const ci = { id: 42, head_sha: base, head_branch: 'main', event: 'push' }
+  const ci = mainPush(base)
   const calls = []
   const runCommand = (cmd, argv) => {
     calls.push([cmd, ...argv])
@@ -67,7 +72,7 @@ test('proof accepts the main push artifact only for the exact merge base and a u
 test('proof falls back for routes, drives, mismatched runs and missing artifacts', () => {
   const base = 'a'.repeat(40)
   const story = { story: 'pages--current' }
-  const ci = { id: 42, head_sha: base, head_branch: 'main', event: 'push' }
+  const ci = mainPush(base)
   let calls = 0, downloads = 0
   const restore = (targets, candidate) => restoreStorybook({
     targets, repository: REPO, scratch: tmpdir(),
@@ -82,7 +87,12 @@ test('proof falls back for routes, drives, mismatched runs and missing artifacts
   assert.equal(restore([{ steps: ['shot home'] }], ci), undefined)
   assert.equal(restore([story, { route: '/inbox' }], ci), undefined)
   assert.equal(calls, 0)
-  for (const change of [{ head_sha: 'b'.repeat(40) }, { head_branch: 'other' }, { event: 'pull_request' }, { id: null }]) {
+  for (const change of [
+    { head_sha: 'b'.repeat(40) }, { head_branch: 'other' }, { event: 'pull_request' }, { id: null },
+    { path: '.github/workflows/other.yml' }, { repository: { id: 7, full_name: 'other/repo' } },
+    { repository: null }, { head_repository: null }, { head_repository: { id: 8 } },
+    { repository: { full_name: REPO }, head_repository: {} },
+  ]) {
     assert.equal(restore([story], { ...ci, ...change }), undefined)
   }
   assert.equal(restore([story], null), undefined)

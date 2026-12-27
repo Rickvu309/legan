@@ -258,7 +258,7 @@ test('a reply with a deck that is made on a later try goes out once, with the de
   assert.equal(c.tries(), 3)
 })
 
-test('a download of a deck is refused with the codes of a Word file, the log says what the engine answered, and a deck that is gone is not found', async t => {
+test('a download of a deck is refused with the codes of a Word file, the log says what kind of failure it was, and a deck that is gone is not found', async t => {
   let failure: Error | null = null
   const c = await withEngine(t, () => failure)
   await c.computer.finish(c.spec, 'Done.', FILES)
@@ -271,8 +271,8 @@ test('a download of a deck is refused with the codes of a Word file, the log say
     [new DeckEngineError('stopped'), busy, ['busy', undefined]],
     [new DeckEngineError('memory'), notMade, ['lost', 'deck engine: memory']],
     [new DeckEngineError('timeout'), notMade, ['lost', 'deck engine: timeout']],
-    [new DeckEngineError('This shape has no size'), notMade, ['lost', 'deck engine: This shape has no size']],
-    [new TypeError('no such slide'), notMade, ['lost', 'deck engine: TypeError: no such slide']],
+    [new DeckEngineError('This shape has no size'), notMade, ['lost', 'deck engine: engine_error']],
+    [new TypeError('no such slide'), notMade, ['lost', 'deck engine: other']],
   ] as const) {
     failure = error
     for (const format of ['', '?format=pdf']) {

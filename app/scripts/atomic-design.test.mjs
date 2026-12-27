@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { attachExamples, checkLayers, inspectModule, localPath } from './atomic-design.mjs'
+import { attachExamples, checkLayers, inspectModule, layerReader, localPath } from './atomic-design.mjs'
 
 const ds = '/src/design-system'
 const atom = ds + '/components/forms/Input'
@@ -8,7 +8,7 @@ const peer = ds + '/components/forms/Toggle'
 const molecule = ds + '/components/forms/Field'
 const template = ds + '/templates/Frame'
 
-function inspectTree(changes = {}) {
+function inspectTree(changes = {}, layers = checkLayers) {
   const tree = {
     [ds + '/index.ts']: "export { Input } from './components/forms/Input/Input.jsx'",
     [atom + '/Input.jsx']: 'export const Input = () => <input />',
@@ -23,11 +23,33 @@ function inspectTree(changes = {}) {
   }
   for (const [file, source] of Object.entries(tree)) if (source === undefined) delete tree[file]
   const issues = []
-  const parts = checkLayers({ ds, files: Object.keys(tree), parts: [atom, peer, molecule, template], read: f => tree[f], report: (file, line, message) => issues.push(message) })
+  const parts = layers({ ds, files: Object.keys(tree), parts: [atom, peer, molecule, template], read: f => tree[f], report: (file, line, message) => issues.push(message) })
   return { issues, parts }
 }
 
 const check = changes => inspectTree(changes).issues
+
+test('repeated catalog reads inspect only changed files and rebuild links and diagnostics', () => {
+  const parsed = []
+  const layers = layerReader((source, file) => {
+    parsed.push(file)
+    return inspectModule(source, file)
+  })
+  const compare = changes => {
+    parsed.length = 0
+    assert.deepEqual(inspectTree(changes, layers), inspectTree(changes))
+    return [...parsed]
+  }
+  const story = atom + '/Input.stories.jsx'
+  const input = atom + '/Input.jsx'
+  assert.ok(compare({}).includes(story))
+  assert.deepEqual(compare({}), [])
+  assert.deepEqual(compare({ [story]: "export default { title: 'Atoms/Forms/Label' }" }), [story])
+  assert.deepEqual(compare({ [input]: undefined }), [story])
+  assert.deepEqual(compare({}), [input])
+  assert.throws(() => compare({ [input]: 'export const =' }), SyntaxError)
+  assert.deepEqual(compare({}), [])
+})
 
 test('documentation follows public names and direct runtime imports only', () => {
   const { parts } = inspectTree({

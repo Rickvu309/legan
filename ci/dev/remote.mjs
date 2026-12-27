@@ -11,7 +11,7 @@ import { REPEAT_RULE, copiesInput, groupFailures, repeatOf, repeatTask, tallyLin
 import { noUiTest, uiTestsNamed } from '../remote/ui-tests.mjs'
 import { journeyNames, parseStep } from '../verify/core/steps.mjs'
 import { GROUPS } from '../journeys-lane.mjs'
-import { failuresOf } from './land.mjs'
+import { downloadProblem, failuresOf } from './land.mjs'
 import { conditionalReader, limitGuard, pacer, splitResponse } from './poll.mjs'
 
 export const summary = 'Run one heavy check on CI from this commit, before a PR exists, and print its verdict; --status reads it later'
@@ -95,7 +95,7 @@ function tools(io) {
     child.on('close', status => done({ ok: status === 0, stderr }))
   })
   const call = args => {
-    const r = spawnSync('gh', args, { cwd: root, env: io.env, encoding: 'utf8', maxBuffer: 2 ** 28 })
+    const r = (io.spawnSync ?? spawnSync)('gh', args, { cwd: root, env: io.env, encoding: 'utf8', maxBuffer: 2 ** 28 })
     if (r.error?.code === 'ENOENT') throw new Stop(2, 'gh is not installed or not on PATH.')
     const out = { ok: r.status === 0, stdout: r.stdout ?? '', stderr: r.stderr ?? '' }
     if (!out.ok && /gh auth login|not logged in/i.test(out.stderr)) throw new Stop(2, 'gh is not signed in. Run gh auth login.')
@@ -305,7 +305,7 @@ async function download({ gh, root }, { id, task }, only = []) {
   rmSync(dir, { recursive: true, force: true })
   const filter = only.length ? only.flatMap(name => ['-n', name]) : STORY_TASKS.includes(task) ? ['--pattern', 'remote-*'] : []
   const r = await gh('run', 'download', String(id), '--dir', dir, ...filter)
-  if (!r.ok) return { dir: null, names: [], note: /no (valid )?artifacts?( matches)?/i.test(r.stderr) ? 'the run kept no files' : `could not download its files: ${firstLine(r.stderr)}` }
+  if (!r.ok) return { dir: null, names: [], note: /no (valid )?artifacts?( matches)?/i.test(r.stderr) ? 'the run kept no files' : `could not download its files: ${downloadProblem(r.stderr)}` }
   const names = existsSync(dir) ? readdirSync(dir) : []
   const report = names.map(name => join(dir, name, 'report.md')).find(existsSync)
   return { dir: relative(root, dir), names, note: names.length ? null : 'the run kept no files', report: report ? readFileSync(report, 'utf8').trimEnd() : null }

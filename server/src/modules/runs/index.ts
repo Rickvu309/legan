@@ -34,6 +34,8 @@ import {
   type HubMoved,
   type IncomingEvent,
   type Material,
+  type Standing,
+  type StartedIn,
   type PromptRules,
   type PromptRulesRun,
   type RunEvent,
@@ -59,6 +61,7 @@ import {
 } from './store.ts'
 import { sweepQuiet } from './sweepQuiet.ts'
 import { tokenWeek } from './tokens.ts'
+import type { BuildHold, HeldFor } from './holds.ts'
 import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import { createWake } from './wake.ts'
 
@@ -81,12 +84,14 @@ export type RunsHandle = {
   rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: { asked: RunId; runs: RunId[] }) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
+  holdSessions(tx: Tx, accountId: AccountId, sessionIds: readonly string[]): Promise<void>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
   buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   answersOf(tx: Tx, accountId: AccountId, order: string): Promise<WorkAnswer[]>
   textAbove(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<string | null>
   workGrants(grants: WorkGrants): void
   buildGate(gate: BuildGate): void
+  buildHold(hold: BuildHold, accounts: ReadonlySet<AccountId>): void
   onWorkChange(handler: (accountId: AccountId, run: RunView) => Promise<void>): void
   questionPrefix: string
   get(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<RunView | null>
@@ -106,7 +111,9 @@ export type RunsHandle = {
   checkTool(check: ToolCheck, file?: string): void
   chatTurns(keeper: TurnKeeper): ChatTurns
   material(provider: Material): void
+  standing(provider: Standing): void
   namedFiles(names: NamedFiles): void
+  startedIn(provider: StartedIn): void
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
   latestForIssue(accountId: AccountId, issueId: string, options?: { tx?: Tx }): Promise<LatestRun | null>
@@ -271,7 +278,7 @@ export const runs: Module<RunsHandle> = {
       undeleted: async (tx, accountId, sessionId, last) => ({ ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, toolCheck: null, toolFile: null, turns: null, material: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; standing: Standing | null; startedIn: StartedIn | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, standing: null, startedIn: null }
     const store = createStore(platform, records, computers, stored, wake, rules)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -474,7 +481,7 @@ export const runs: Module<RunsHandle> = {
     }
 
     const latestForIssue = async (accountId: AccountId, issueId: string, options?: { tx?: Tx }): Promise<LatestRun | null> => {
-      const named = (await records.list(accountId, SESSIONS_COLLECTION, options)).filter(s => s.data && !s.deleted && s.data['issue'] === issueId)
+      const named = await records.list(accountId, SESSIONS_COLLECTION, { ...options, issue: issueId })
       const closed = await records.closedRefs(accountId, named.map(s => ({ id: issueId, at: new Date(text(s.data?.['createdAt']) ?? 0), session: s.id })), options)
       const before = new Set(closed.flatMap(({ again, session: old }) => (again ? [old] : [])))
       const sessions = named.filter(s => !before.has(s.id))
@@ -496,6 +503,7 @@ export const runs: Module<RunsHandle> = {
       rerun,
       stop: (accountId, runId) => store.stop(accountId, runId),
       stopTogether: store.stopTogether,
+      holdSessions: store.holdSessions,
       going: store.going,
       get: (accountId, runId, options = {}) => store.find(accountId, runId, options.tx),
       erase: {
@@ -523,6 +531,9 @@ export const runs: Module<RunsHandle> = {
       },
       buildGate(gate) {
         rules.buildGate = gate
+      },
+      buildHold(ask, heldFor) {
+        rules.buildHold = { ask, accounts: heldFor }
       },
       onWorkChange(handler) {
         platform.outbox.on<WorkRunChanged>(WORK_TOPIC, async ({ payload }) => {
@@ -568,6 +579,14 @@ export const runs: Module<RunsHandle> = {
       material(provider) {
         if (rules.material) throw new Error('runs already has a provider of material')
         rules.material = provider
+      },
+      standing(provider) {
+        if (rules.standing) throw new Error('runs already has a provider of standing')
+        rules.standing = provider
+      },
+      startedIn(provider) {
+        if (rules.startedIn) throw new Error('runs already knows who tells where a run started')
+        rules.startedIn = provider
       },
       chatTurns(keeper) {
         if (rules.turns) throw new Error('runs already has a keeper of chat turns')

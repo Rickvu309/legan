@@ -1,69 +1,35 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { after, test } from 'node:test'
-import { skipFixtureMaintenance } from '../git-fixture.mjs'
+import { executable, spawnFixture } from './gh-fixture.mjs'
+import { repositories } from '../git-fixture.mjs'
 import { UNREACHABLE, findRun, run, taskFromArgs, verdictOf } from './remote.mjs'
+import { fakeClock, LIMITED } from './poll-fixture.mjs'
 
 const fixtures = join(import.meta.dirname, '../failing-lines')
 const scratch = mkdtempSync(join(tmpdir(), 'legan-remote-cmd-test-'))
 after(() => rmSync(scratch, { recursive: true, force: true }))
 
-const FAKE_GH = `#!/usr/bin/env node
-const fs = require('node:fs')
-const args = process.argv.slice(2)
-fs.appendFileSync(process.env.FAKE_GH_LOG, JSON.stringify(args) + '\\n')
-const rules = JSON.parse(fs.readFileSync(process.env.FAKE_GH_RULES, 'utf8'))
-const usedFile = process.env.FAKE_GH_RULES + '.used'
-const used = fs.existsSync(usedFile) ? JSON.parse(fs.readFileSync(usedFile, 'utf8')) : []
-const joined = args.join(' ')
-const at = rules.findIndex((r, i) => joined.startsWith(r.args) && !(r.once && used.includes(i)))
-if (at === -1) { process.stderr.write('fake gh has no rule for: ' + joined + '\\n'); process.exit(9) }
-const rule = rules[at]
-if (rule.once) fs.writeFileSync(usedFile, JSON.stringify([...used, at]))
-if (rule.shell) require('node:child_process').execSync(rule.shell, { stdio: 'ignore' })
-if (rule.mkdir) { const dir = args[args.indexOf('--dir') + 1]; for (const f of rule.mkdir) { fs.mkdirSync(require('node:path').join(dir, f), { recursive: true }); fs.writeFileSync(require('node:path').join(dir, f, 'shot.png'), 'png') } }
-if (rule.runsFor) {
-  const sent = fs.readFileSync(process.env.FAKE_GH_LOG, 'utf8').trim().split('\\n').map(l => JSON.parse(l)).find(c => c.includes('POST'))
-  const request = sent.find(a => a.startsWith('inputs[request]=')).split('=')[1]
-  process.stdout.write(JSON.stringify({ workflow_runs: [{ id: 99, display_title: 'remote site r-other' }, { id: rule.runsFor, display_title: 'remote site ' + request }] }))
-}
-if (rule.stdoutFile) process.stdout.write(fs.readFileSync(rule.stdoutFile, 'utf8'))
-process.stdout.write((rule.stdout ?? '').replace(/RESET_IN_(\\d+)/, (_, seconds) => Math.ceil(Date.now() / 1000) + Number(seconds)))
-process.stderr.write(rule.stderr ?? '')
-process.exit(rule.status ?? 0)
-`
-
-let count = 0
-function setup(rules = []) {
-  const dir = join(scratch, String(++count))
-  const remote = join(dir, 'remote.git')
-  const work = join(dir, 'work')
-  const bin = join(dir, 'bin')
-  mkdirSync(bin, { recursive: true })
-  const git = (...args) => execFileSync('git', args, { cwd: work, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-  execFileSync('git', ['init', '-q', '--bare', '-b', 'main', remote])
-  execFileSync('git', ['init', '-q', '-b', 'main', work])
-  skipFixtureMaintenance(work, remote)
-  git('config', 'user.email', 'remote@example.com')
-  git('config', 'user.name', 'Remote Test')
-  git('remote', 'add', 'origin', remote)
+const repository = repositories(scratch, 'remote', work => {
   writeFileSync(join(work, '.gitignore'), '.legan/\n')
   writeFileSync(join(work, 'thing.txt'), 'one\n')
-  git('add', '-A')
-  git('commit', '-q', '-m', 'start')
-  git('push', '-q', '-u', 'origin', 'main')
-  git('switch', '-q', '-c', 'feat/remote')
-  writeFileSync(join(bin, 'gh'), FAKE_GH)
+})
+
+function setup(rules = []) {
+  const { dir, work, git, remote } = repository()
+  const bin = join(dir, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'gh'), executable)
   chmodSync(join(bin, 'gh'), 0o755)
   const rulesFile = join(dir, 'rules.json')
   writeFileSync(rulesFile, JSON.stringify(rules))
   const env = { ...process.env, PATH: bin + delimiter + process.env.PATH, FAKE_GH_LOG: join(dir, 'gh.log'), FAKE_GH_RULES: rulesFile, LEGAN_REMOTE_POLL_MS: '1' }
   const remoteCmd = async (argv, extra = {}) => {
     const lines = []
-    const io = { out: l => lines.push(l), err: l => lines.push(l), env, cwd: work, ...extra }
+    const io = { pace: { pause: async () => {} }, spawnSync: spawnFixture, out: l => lines.push(l), err: l => lines.push(l), env, cwd: work, ...extra }
     const code = await run(argv, io)
     return { code, lines, text: lines.join('\n') }
   }
@@ -83,7 +49,9 @@ const NO_FILES = { args: 'run download', status: 1, stderr: 'no valid artifacts 
 test('a green lane pushes the scratch ref, starts the workflow with the run id GitHub returns, and deletes the ref after', async () => {
   const s = setup([DISPATCH(41), { ...RUN(41, 'queued'), once: true }, { ...RUN(41, 'in_progress'), once: true }, RUN(41, 'completed', 'success'), NO_FILES])
   const head = s.git('rev-parse', 'HEAD')
-  const r = await s.remote(['site'])
+  const pauses = []
+  const r = await s.remote(['site'], { spawnSync: undefined, pace: { pause: async ms => pauses.push(ms) } })
+  assert.deepEqual(pauses, [1000, 1000])
   assert.equal(r.code, 0, r.text)
   const dispatched = s.ghCalls().find(c => c.includes('POST'))
   assert.ok(dispatched.includes('ref=remote/feat/remote/site'))
@@ -299,21 +267,14 @@ test('the command asks GitHub for the run id when it starts the workflow, and fo
   assert.match(r.lines.at(-1), /^Green: remote site on [0-9a-f]{7} in \d/)
 })
 
-const LIMITED = (args, seconds) => ({
-  args,
-  once: true,
-  status: 1,
-  stdout: `HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: RESET_IN_${seconds}\r\nX-Ratelimit-Resource: core\r\n\r\n{"message":"API rate limit exceeded"}`,
-  stderr: 'gh: API rate limit exceeded. (HTTP 403)\n',
-})
 
 test('a run read that meets GitHub\'s API limit says until when, waits for the reset, and goes on to the verdict', async () => {
-  const s = setup([DISPATCH(91), LIMITED('api repos/{owner}/{repo}/actions/runs/91', 2), RUN(91, 'completed', 'success'), NO_FILES])
-  const began = Date.now()
-  const r = await s.remote(['site'])
+  const s = setup([DISPATCH(91), LIMITED('api repos/{owner}/{repo}/actions/runs/91'), RUN(91, 'completed', 'success'), NO_FILES])
+  const { at, limits } = fakeClock(2000)
+  const r = await s.remote(['site'], { limits })
   assert.equal(r.code, 0, r.text)
-  assert.equal(r.lines.filter(line => /^GitHub's API limit is reached\. Waiting until \d\d:\d\d:\d\dZ\.$/.test(line)).length, 1, r.text)
-  assert.ok(Date.now() - began >= 1000)
+  assert.deepEqual(r.lines.filter(line => line.startsWith("GitHub's API limit is reached")), ["GitHub's API limit is reached. Waiting until 21:36:04Z."])
+  assert.deepEqual(at.pauses, [2000])
   assert.equal(s.ghCalls().filter(c => c[1] === 'repos/{owner}/{repo}/actions/runs/91').length, 2)
   assert.match(r.lines.at(-1), /^Green: remote site/)
 })
@@ -590,4 +551,26 @@ test('a run id from the start that is not a usable id is not followed: the run i
     assert.equal(r.code, 0, `${JSON.stringify(id)}: ${r.text}`)
     assert.match(r.text, /Started https:\/\/github\.com\/o\/r\/actions\/runs\/77/, JSON.stringify(id))
   }
+})
+
+test('a failed artifact download keeps the status and omits the temporary URL', async () => {
+  const failed = { args: 'run download', status: 1, stderr: 'Get "https://blob.example/archive?sig=temporary": HTTP 403' }
+  const s = setup([DISPATCH(41), RUN(41, 'completed', 'success'), failed])
+  const r = await s.remote(['site'])
+  assert.equal(r.code, 0, r.text)
+  assert.match(r.text, /could not download its files: Get "\[download URL\]": HTTP 403/)
+  assert.doesNotMatch(r.text, /blob\.example|temporary/)
+})
+
+test('two copies keep changes to the work tree, local config and pushed refs separate', () => {
+  const first = setup()
+  const other = setup()
+  first.git('config', 'user.name', 'Only Here')
+  writeFileSync(join(first.work, 'thing.txt'), 'changed\n')
+  first.git('push', '-q', 'origin', 'HEAD:refs/heads/only-here')
+  assert.equal(first.remoteRef('only-here'), first.git('rev-parse', 'HEAD'))
+  assert.equal(other.remoteRef('only-here'), '')
+  assert.equal(other.git('config', 'user.name'), 'Remote Test')
+  assert.equal(other.git('status', '--porcelain'), '')
+  assert.equal(setup().remoteRef('only-here'), '')
 })

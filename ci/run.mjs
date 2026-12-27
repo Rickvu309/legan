@@ -15,14 +15,14 @@ import { FACTORY } from './factory-lane.mjs'
 import { GROUPS as JOURNEY_GROUPS, runnable as journeyRuns } from './journeys-lane.mjs'
 import { HALVED as STATIC_HALVES, filesOf as staticFiles, partsOf as staticParts, runnable as staticRuns } from './static-lane.mjs'
 import { HALF as STACK_HALF, PARTS as SITE_PARTS, runnable as siteRuns } from './site-lane.mjs'
-import { UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
+import { UI_SLOW, UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
 import { noteShaky } from '../app/scripts/retry-once.mjs'
 import { SHAKY_DIR, readShaky, rerunFailures, shakyAnnotation } from './shaky.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const app = join(root, 'app')
 const MODES = [
-  'quick', 'changed', 'preflight', 'all', 'static', 'ui',
+  'quick', 'changed', 'preflight', 'all', 'static', 'ui', 'ui:slow', 'ui:rest',
   'stories', 'stories:all', 'stories:pages', 'a11y', 'parity',
   'cli-unit', 'cli:unit', 'cli:stories', 'cli',
   'server', 'server:static', 'runner', 'site', 'docs', 'image', 'journeys', 'factory', 'install', 'windows', 'storybook',
@@ -133,7 +133,7 @@ function quick() {
   }
   const files = [...new Set([...list(git('ls-files', '-z')), ...list(git('ls-files', '--others', '--exclude-standard', '-z'))])].filter(f => existsSync(join(root, f)))
   const packs = Object.fromEntries(files.filter(f => /^server\/src\/(.+\/)?pack\.yml$/.test(f)).map(f => [f.slice(0, -'/pack.yml'.length), packDependencies(readFileSync(join(root, f), 'utf8'))]))
-  const { steps, skipped } = quickPlan(paths, { files, packs })
+  const { steps, skipped } = quickPlan(paths, { files, packs, fresh })
   console.log(`${paths.length} changed path${paths.length === 1 ? '' : 's'} since ${base.slice(0, 7)}`)
   ensureInstalled([
     'app',
@@ -197,6 +197,8 @@ if (mode === 'changed' || mode === 'preflight') {
   picked = { all: true, reason: 'every push to main and node ci/run.mjs all run every story' }
 } else if (mode.startsWith('stories')) {
   selection = { lanes: ['stories'], stories: mode === 'stories:pages' ? 'pages' : 'all' }
+} else if (mode === 'ui:slow' || mode === 'ui:rest') {
+  selection = { lanes: ['ui'], stories: null }
 } else if (mode === 'cli:unit') {
   selection = { lanes: ['cli-unit'], stories: null }
 } else if (mode === 'cli:stories') {
@@ -281,8 +283,9 @@ if (order.includes('static') && only !== 'checks') {
 const hasSite = existsSync(join(root, 'site/package.json'))
 const hasDocs = existsSync(join(root, 'docs-site/package.json'))
 const hasDocker = spawnSync('docker', ['version'], { stdio: 'ignore' }).status === 0
+const nodeOnly = (mode === 'static' && (only === 'dev-tests' || only === 'move-tests')) || (mode === 'parity' && noBuild)
 ensureInstalled([
-  order.some(name => !OWN_PACKAGE[name] || name === 'site' || name === 'docs') && 'app',
+  !nodeOnly && order.some(name => !OWN_PACKAGE[name] || name === 'site' || name === 'docs') && 'app',
   (order.includes('server') || order.includes('server:static') || order.includes('site') || order.includes('journeys') || order.includes('factory')) && 'server',
   order.includes('runner') && existsSync(join(root, 'runner/bun.lock')) && 'runner',
   order.includes('site') && existsSync(join(root, 'site/bun.lock')) && 'site',
@@ -362,7 +365,11 @@ const STEPS = {
   static: only ? STATIC[only] : Object.values(STATIC).flat(),
   ui: only
     ? [testsIn('.', atRoot('verify:drive', `node --test --test-name-pattern="$LEGAN_ONLY" ${UI_TEST_FILES}`))]
-    : [inApp('check:ui', 'bun run --silent check:ui'), testsIn('.', atRoot('verify:drive', `node --test ${UI_TEST_FILES}`))],
+    : mode === 'ui:slow'
+      ? [testsIn('.', atRoot('verify:drive:slow', `node --test --test-name-pattern='${UI_SLOW}' ${UI_TEST_FILES}`))]
+      : mode === 'ui:rest'
+        ? [inApp('check:ui', 'bun run --silent check:ui'), testsIn('.', atRoot('verify:drive:rest', `node --test --test-skip-pattern='${UI_SLOW}' ${UI_TEST_FILES}`))]
+        : [inApp('check:ui', 'bun run --silent check:ui'), testsIn('.', atRoot('verify:drive', `node --test ${UI_TEST_FILES}`))],
   'cli-unit': [cached('cli:test', testsIn('cli', atRoot('cli:unit', 'bun run --cwd cli test')))],
   'cli:stories': [testsIn('cli', atRoot('cli:stories', 'bun run --cwd cli test:stories'))],
   cli: [
@@ -399,7 +406,7 @@ const STEPS = {
   storybook: [inApp('storybook:build', 'LEGAN_CHECK_FLOWS=1 storybook build -o storybook-static --quiet')],
   stories: [inApp('stories', `node scripts/check-stories.mjs storybook-static --narrow --with-a11y${only ? ' --only "$LEGAN_ONLY"' : stories === 'pages' ? ` --only '${PAGES_STORIES}'` : ''}${shard ? ` --shard ${shard}` : ''}`)],
   a11y: [inApp('check:a11y', `bun run --silent check:a11y${shard || only ? ' --' : ''}${shard ? ` --shard ${shard}` : ''}${only ? ' --only "$LEGAN_ONLY"' : ''}`)],
-  parity: [inApp('check:parity', `bun run --silent check:parity${shard ? ` -- --shard ${shard}` : ''}`)],
+  parity: [inApp('check:parity', `node scripts/check-linear-parity.mjs storybook-static${shard ? ` --shard ${shard}` : ''}`)],
 }
 const shakyFile = process.env.CI && process.env.GITHUB_WORKFLOW === 'ci' ? join(root, SHAKY_DIR, 'shaky.jsonl') : null
 const REMOTE_CACHE = /^NX_SELF_HOSTED_REMOTE_CACHE_/
@@ -610,6 +617,7 @@ const skipped = LANES.flatMap(l => {
   if (l === 'server') return mode === 'server:static' ? ['server tests'] : shard ? ['server:static', 'server other shards'] : []
   if (l === 'parity') return shard ? [`${l} other shards`] : []
   if (l === 'static') return only ? ['other static parts'] : []
+  if (l === 'ui') return mode === 'ui' ? [] : ['the other ui part']
   if (l === 'site') return only ? ['other site parts'] : []
   if (l === 'journeys') return only ? ['other journeys'] : []
   if (l === 'factory') return only ? ['other factory groups'] : []

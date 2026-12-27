@@ -28,7 +28,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && 2 || 0 }}
+      - &tested-main
+        if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
+          git update-ref refs/remotes/origin/main HEAD^1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
@@ -61,6 +68,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-app
+        with:
+          cache-scope: ${{ (matrix.part == 'dev-tests' || matrix.part == 'move-tests') && 'none' || 'app' }}
       - run: exec node ci/run.mjs static --only "$PART"
         env:
           PART: ${{ matrix.part }}
@@ -69,10 +78,15 @@ jobs:
           LEGAN_CI_TESTS: ${{ toJSON(fromJSON(needs.changes.outputs.lanes).tests) }}
 
   ui:
+    name: ui (${{ matrix.part }})
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'ui')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [slow, rest]
     env:
       CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
     steps:
@@ -81,7 +95,9 @@ jobs:
         with:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
-      - run: exec node ci/run.mjs ui
+      - run: exec node ci/run.mjs "ui:$PART"
+        env:
+          PART: ${{ matrix.part }}
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -91,7 +107,7 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: ui-failures
+          name: ui-${{ matrix.part }}-failures
           path: ci-artifacts
           if-no-files-found: ignore
           retention-days: 7
@@ -117,6 +133,8 @@ jobs:
         with:
           path: app/node_modules/.cache
           key: ${{ steps.storybook-cache.outputs.cache-primary-key }}
+      - if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'stories')
+        run: cp -RL app/node_modules/axe-core app/storybook-static/ci-axe-core
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: storybook
@@ -140,14 +158,40 @@ jobs:
         shard: ${{ fromJSON(needs.changes.outputs.lanes).shards.stories }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: &story-checkout
+          sparse-checkout: |
+            .github
+            .node-version
+            app
+            ci
+            docs-site/bun.lock
+            docs-site/package.json
+            docs-site/public/shots/pages-factory--blueprint-approved-light.webp
+            docs-site/scripts
+            docs-site/src
+            nx.json
+            packwerk.yml
+            runner
+            server/src/modules/documents/promptReads.json
+            server/src/modules/documents/tools.json
+            server/src/modules/factory
+            server/src/modules/machines
+            server/src/modules/runs
+            server/src/modules/workspace
+            server/src/platform
+            shared
+            site
+          sparse-checkout-cone-mode: false
       - uses: ./.github/actions/setup-app
         with:
+          cache-scope: none
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: storybook
           path: app/storybook-static
+      - run: mkdir -p app/node_modules && mv app/storybook-static/ci-axe-core app/node_modules/axe-core
       - run: exec node ci/run.mjs stories --shard "${{ matrix.shard }}/${{ strategy.job-total }}" --no-build
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -178,8 +222,10 @@ jobs:
         shard: ${{ fromJSON(needs.changes.outputs.lanes).shards.parity }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: *story-checkout
       - uses: ./.github/actions/setup-app
         with:
+          cache-scope: none
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -610,12 +656,7 @@ jobs:
             ci/diff.mjs
             .github/pull_request_template.md
           sparse-checkout-cone-mode: false
-      - if: github.base_ref == 'main'
-        env:
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          test "$(git rev-parse HEAD^2)" = "$PR_HEAD"
-          git update-ref refs/remotes/origin/main HEAD^1
+      - *tested-main
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'

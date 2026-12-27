@@ -71,6 +71,7 @@ test('files ts-packwerk reads are left to ts-packwerk', () => {
 
 test('only the data layer calls /api and only lib and the entry ask remoteMode', () => {
   assert.deepEqual(scan({ 'app/src/pages/a/load.js': "export const load = () => fetch('/api/things')\n" }), ['app/src/pages/a/load.js:1 server-call', 'app/src/pages/a/load.js:1 server-call'])
+  assert.deepEqual(scan({ 'app/src/lib/agent/agentTransport.ts': "export const load = () => fetch('/x')\n" }), ['app/src/lib/agent/agentTransport.ts:1 server-call'])
   assert.deepEqual(scan({ 'app/src/lib/remote/api.js': "export const load = () => fetch('/api/things')\n" }), [])
   assert.deepEqual(scan({ 'app/src/pages/a/mode.js': "import { remoteMode } from '../../lib/mode.js'\nexport const x = remoteMode() ? 1 : 2\n" }), ['app/src/pages/a/mode.js:2 mode'])
   assert.deepEqual(scan({ 'app/src/areas.js': "import { remoteMode } from './lib/mode.js'\nexport const x = remoteMode()\n" }), [])

@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { createServer, type IncomingMessage } from 'node:http'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { buffer } from 'node:stream/consumers'
 import { after, describe, test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { loadConfig, Secret } from './config.ts'
 import { diskFileStore, s3FileStore, signV4, type FileStore } from './files.ts'
 
@@ -165,7 +166,45 @@ if (live.endpoint && live.bucket && live.accessKeyId && live.secretAccessKey) {
   }))
 }
 
+async function sending(answer: (res: ServerResponse) => void) {
+  const own = createServer((_req, res) => answer(res))
+  await new Promise<void>(resolve => own.listen(0, '127.0.0.1', resolve))
+  after(() => {
+    own.closeAllConnections()
+    own.close()
+  })
+  return s3FileStore({ endpoint: `http://127.0.0.1:${(own.address() as AddressInfo).port}`, bucket: 'legan-test', accessKeyId: new Secret(ACCESS), secretAccessKey: new Secret(SECRET), region: 'auto' })
+}
+
+const PARTS = Array.from({ length: 8 }, () => randomBytes(20_000))
+
+async function inParts(res: ServerResponse) {
+  res.writeHead(200, { 'content-length': 160_000 })
+  for (const part of PARTS) {
+    res.write(part)
+    await sleep(40)
+  }
+  res.end()
+}
+
 describe('S3 store', () => {
+  test('a file that arrives in parts is read whole', async () => {
+    const store = await sending(inParts)
+    assert.deepEqual(await buffer(store.open('acct_1/file_parts')), Buffer.concat(PARTS))
+  })
+
+  test('a reader whose stream is stopped gets an error and never a short file', async () => {
+    const store = await sending(inParts)
+    const stream = store.open('acct_1/file_parts')
+    const read = buffer(stream)
+    stream.once('data', () => stream.destroy())
+    await assert.rejects(read, { code: 'ERR_STREAM_PREMATURE_CLOSE' })
+  })
+
+  test('a missing file is told by its code', async () => {
+    await assert.rejects(buffer(fakeStore().open('acct_1/file_missing')), { name: 'S3Error', status: 404, code: 'NoSuchKey', message: 'S3 GET answered 404 NoSuchKey' })
+  })
+
   test('a refusal names the S3 code and never the secret', async () => {
     const error = await fakeStore('wrong-secret')
       .put('acct_1/file_x', Buffer.from('x'))

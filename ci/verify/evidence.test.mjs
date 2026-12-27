@@ -123,6 +123,18 @@ test('a local stack whose site serves another commit than the tree says so', asy
   assert.match(readFileSync(join(dir, 'proof.md'), 'utf8').split('\n')[0], new RegExp(`On a local stack built from \`${meta.tree.commit.slice(0, 7)}\`( with uncommitted changes)?, though its site served \`a1b2c3d\`, stand-ins for mail, Telegram, inbound email, the agent\\.$`))
 })
 
+test('the proof keeps a six-digit Git prefix separate from a branch starting with code', async () => {
+  const dir = join(scratch, 'digits', '01-drive')
+  await writeDrive(dir, { results: passing, planned: [] })
+  const model = readEvidence(dir)
+  model.meta.tree = { commit: '561224be111be8a5404727e69c2a2b7298a1672f', branch: 'code-cleanup', dirty: true }
+  const lines = renderProof(model).split('\n')
+  assert.ok(lines.includes('- Tree: `561224b`, with uncommitted changes'))
+  assert.ok(lines.includes('- Branch: `code-cleanup`'))
+  assert.deepEqual(lines.flatMap(scanLine), [])
+  assert.ok(scanLine('Your code is 561224').length)
+})
+
 test('a passing folder passes --check and prints where it ran', async () => {
   good = join(scratch, 'good', '01-drive')
   await writeDrive(good, { results: passing, planned: [] })

@@ -15,7 +15,7 @@ const status = z.enum(['new', 'planned', 'done', 'dismissed'])
 const words = z.string().max(MAX_WORDS, `This is over ${MAX_WORDS.toLocaleString('en-US')} characters. Split it in two.`)
 const heading = z.string().transform(oneLine).pipe(anyTitle)
 const short = (max: number) => z.string().max(max).transform(oneLine)
-const file = z.object({ fileId: recordId, name: z.string().trim().min(1).max(300), size: z.number().int().min(0), text: z.string().max(40), lineCount: z.number().int().min(0).nullable(), truncated: z.boolean() })
+const file = z.object({ fileId: recordId, name: z.string().trim().min(1).max(300), size: z.number().int().min(0), text: z.string().max(40), lineCount: z.number().int().min(0).nullable(), truncated: z.boolean(), damaged: z.literal(true).optional() })
 
 const said = {
   title: heading, text: words.optional(), type: type.optional(), source: short(120).optional(), from: short(320).optional(),

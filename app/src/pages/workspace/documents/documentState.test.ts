@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { DeletedDocument, Doc, LibraryItem } from '../../../../../shared/index.ts'
-import { documentRole, canEditDocument, documentsForTab, documentScope, linkedName, deleteSnapshot, expiredDeletions, recentDeletions, restoreSnapshot, linkedDocument, linksTo } from './documentState.ts'
+import { documentLocations, documentRole, canEditDocument, documentsForTab, documentScope, linkedName, deleteSnapshot, expiredDeletions, recentDeletions, restoreSnapshot, linkedDocument, linksTo } from './documentState.ts'
 
 const session = { me: 'me' }
 const teams = [
@@ -108,4 +108,14 @@ test('a linked document or issue has its name only for a person who may open it'
   assert.equal(name('issue', 'ADV-404'), 'An issue you can’t open')
   const secret = [{ id: 'secret', title: 'Salary list', owner: 'ln', visibility: 'Restricted', access: [] }] as unknown as Doc[]
   assert.equal(linkedName({ documents: secret, issues: [], session } as unknown as Parameters<typeof linkedName>[0], { type: 'doc', ref: 'secret' }), 'A document you can’t open')
+})
+
+test('document locations prefer the first matching project, then the document team, then visibility', () => {
+  const location = documentLocations([...projects, { ...projects[0]!, name: 'Duplicate' }, { id: 'blank', name: '' }], [...teams, { ...teams[0]!, name: 'Duplicate' }])
+  assert.equal(location({ project: 'launch', team: 'cl' }), 'Launch')
+  assert.equal(location({ project: 'gone', team: 'cl' }), 'Client work')
+  assert.equal(location({ project: 'blank', team: 'cl' }), 'Client work')
+  assert.equal(location({ team: 'gone', visibility: 'Workspace' }), 'Workspace')
+  assert.equal(location({}), 'Private')
+  assert.equal(documentLocations([], [])({ project: 'launch', team: 'cl' }), 'Private')
 })
