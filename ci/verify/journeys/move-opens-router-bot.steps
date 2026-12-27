@@ -35,6 +35,15 @@ url {router}/
 url /router
 drawn
 shot router-at-its-address
+click button Add computer
+find dialog Add computer
+connect-computer
+see Claude Code is ready
+click button Done
+url {router}/
+reload
+drawn
+find-no heading Add your first computer
 click link Office
 url {office}/
 drawn
@@ -66,6 +75,18 @@ address bot
 go /bot
 url {bot}/
 drawn
+note Bot saves at its address: a message is sent, answered and still there after a reload
+click textbox Message Legan
+type {stand-in:until-told} When does the oat milk come?
+press Enter
+see This is the first half of the answer.
+agent-finish
+see This is the first half of the answer. This is the second half.
+reload
+drawn
+see-once When does the oat milk come?
+see-once This is the first half of the answer. This is the second half.
+url {bot}/
 fill textbox Message Legan = Ask the baker about Friday
 unsent bot has Ask the baker about Friday
 note Closed again, the address leads to Office, and the text left there is not lost
