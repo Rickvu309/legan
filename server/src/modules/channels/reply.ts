@@ -329,12 +329,12 @@ export function createReplies({ platform, records, work, sender, steps, channels
   async function resultFiles(accountId: AccountId, run: RunView, tried: Tried, until: number): Promise<Result | null> {
     if (!run.issueId) return null
     const taken = await outcomeOf(accountId, run)
-    const result = await filesOf(accountId, run, taken, tried, until)
+    const result = await filesFrom(accountId, run, taken, tried, until)
     if (!taken?.unchanged) return result
     return { ...(result ?? { files: run.files.map(fileOf), renamed: [] }), note: `${result?.note ?? ''}\n\n${taken.unchanged}` }
   }
 
-  async function filesOf(accountId: AccountId, run: RunView, taken: AgentOutcome | null, tried: Tried, until: number): Promise<Result | null> {
+  async function filesFrom(accountId: AccountId, run: RunView, taken: AgentOutcome | null, tried: Tried, until: number): Promise<Result | null> {
     const working = run.files.filter(f => WORKING_FILES.has(f.path))
     const plain: Result = { files: run.files.map(fileOf), note: '', renamed: [] }
     if (!taken) {
