@@ -7,6 +7,7 @@ import { update, useStore } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { AGENT_IDS, computersOf } from '../../lib/agent/computer.ts'
+import { readyWithoutSignIn, useAccounts } from '../../lib/accounts/accounts.ts'
 import { STATE_LABEL } from '../../lib/agent/agentSession.ts'
 import { actions } from '../../shell/actions.ts'
 import { AgentList as UntypedAgentList, ComputerList as UntypedComputerList } from '../settings/lists.tsx'
@@ -73,6 +74,7 @@ export function Agent() {
   const gmail = connection?.status
   const email = connection?.account || myEmail
   const computers = useComputers()
+  const noSignIn = readyWithoutSignIn(useAccounts()).length > 0
   const recent = useRecent()
   const addComputer = () => actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK)
   const more = usePopover<HTMLButtonElement>()
@@ -104,7 +106,7 @@ export function Agent() {
           actions={<Button size="sm" icon="plus" onClick={addComputer}>Add computer</Button>}>
           <ComputerList computers={computers} empty="No computer yet" />
         </SettingsSection>
-        <SettingsSection className="as-section" title="Ready to work" description="Each computer needs one of these, signed in.">
+        <SettingsSection className="as-section" title="Ready to work" description={noSignIn ? 'Each computer needs one of these, signed in or with a hub or an AI address.' : 'Each computer needs one of these, signed in.'}>
           <AgentList computers={computers} />
         </SettingsSection>
         <SettingsSection className="as-section" title="Permissions">

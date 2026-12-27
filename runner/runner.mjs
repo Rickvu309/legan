@@ -649,6 +649,7 @@ export function createRunner({
   function removeCopy(run) {
     const { folder, cwd, copying } = run
     run.copying = null
+    run.fileIndex = null
     const removed = Promise.resolve(copying).catch(() => {}).then(() => dropCopy(cwd)).then(() => markCopy(folder, false)).catch(error => log(`${folder}: couldn't remove its copy of the repository: ${error.message}`))
       .finally(() => { if (copies.get(folder) === removed) copies.delete(folder) })
     copies.set(folder, removed)
@@ -664,7 +665,9 @@ export function createRunner({
       if (!repo) return void (run.seen = { repository: run.read, reason: 'not_ready' })
       if (run.state !== 'preparing') return
       markCopy(run.folder, true)
-      run.copying = copyRepository(repo, run.cwd, { signal: run.work.signal, log, fetched })
+      run.copying = copyRepository(repo, run.cwd, {
+        signal: run.work.signal, log, fetched, onIndex: index => { run.fileIndex = index },
+      })
       run.seen = { repository: run.read, ...await run.copying }
     } catch (error) {
       if (run.state !== 'preparing') return
@@ -897,7 +900,7 @@ export function createRunner({
     if (!repo) return null
     try {
       const { files } = await api.names(run.id, run.leaseToken, run.work.signal)
-      return files.length ? { read: { files: await lookUp(repo, commit, files, { signal: run.work.signal }) } } : null
+      return files.length ? { read: { files: await lookUp(repo, commit, files, { signal: run.work.signal, index: run.fileIndex }) } } : null
     } catch (error) {
       log(`run ${run.id}: the files that it named were not looked up: ${error.message}`)
       return null
@@ -1096,7 +1099,6 @@ export function createRunner({
       void look()
       if (accounts.due()) void accounts.check()
     }, wakeCheckMs).unref()
-    setInterval(() => { seen = null }, probeEveryMs).unref()
   }
 
   function facts(more) {

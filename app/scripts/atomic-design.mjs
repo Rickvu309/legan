@@ -99,6 +99,23 @@ export function localPath(file, specifier, src) {
   if (path?.startsWith('/')) return resolve(path)
 }
 
+export function layerReader(parse = inspectModule) {
+  let previous = new Map()
+  return options => {
+    const current = new Map()
+    const inspect = file => {
+      const source = options.read(file)
+      const held = previous.get(file)
+      const entry = held?.source === source ? held : { source, info: parse(source, file) }
+      current.set(file, entry)
+      return entry.info
+    }
+    const catalog = checkLayers({ ...options, inspect })
+    previous = current
+    return catalog
+  }
+}
+
 export function checkLayers({ ds, files, parts, read, report, inspect = f => inspectModule(read(f), f) }) {
   const pick = name => join(ds, name + '.ts')
   const entry = pick('index')

@@ -204,9 +204,11 @@ test('slides checked after a report in one run get their own time, and a stop st
 })
 
 test('a report checked after the slides never shows as being checked when it could not be sent', async t => {
-  const { backend, start } = await setup(t, { backend: { cutDraft: 'report.md' } })
+  const { backend, start, home } = await setup(t, { backend: { cutDraft: 'report.md' } })
   const { lines } = start({ retryMs: [50] })
-  const run = backend.queueRun({ prompt: '[check] [deck] [then-report]', folder: 'check-report-lost' })
+  const run = backend.queueRun({ prompt: '[check] [deck] [then-report] [hold]', folder: 'check-report-lost' })
+  await backend.until(() => backend.events(run.id).some(e => e.type === 'step' && e.label === 'Checking the slides against your files'), 30000, 'the slide check on screen')
+  writeFileSync(join(home.tasks, 'check-report-lost', '.go'), '')
   await eventually(() => lines.some(line => /couldn't keep the draft/.test(line)), 'the runner to give the report up')
   backend.askStop(run.id)
   await backend.settled(run.id)

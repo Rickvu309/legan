@@ -5,7 +5,7 @@ import { navigate, hrefTo } from '../../../lib/router.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { update, useStore, type AppState } from '../../../lib/store.ts'
 import { sortBy } from '../kit/lists.ts'
-import { filterDocuments, toggleDocumentFilter } from './documentFilters.ts'
+import { documentOptions, filterDocuments, toggleDocumentFilter } from './documentFilters.ts'
 import { ago, createStamp, createdGroup, createdOn, createdSort, dateGroup, dates, editStamp, lastEdit, recentlyEdited, updatedDay } from './documentDates.ts'
 import { documentRole, documentTeam } from './documentState.ts'
 import { LEGAN, ownerIdOf } from './documentPeople.ts'
@@ -172,7 +172,7 @@ export function useDocumentFields(documents: readonly Doc[]) {
       }))) },
   ]
   return fields.map(field => ({
-    ...field, options: field.options.filter(o => documents.some(doc => [field.read(doc)].flat().includes(o.value))),
+    ...field, options: documentOptions(documents, field),
   }))
 }
 

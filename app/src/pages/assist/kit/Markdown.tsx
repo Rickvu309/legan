@@ -1,4 +1,4 @@
-import { Fragment, createContext, useContext, type ReactElement, type ReactNode } from 'react'
+import { Fragment, createContext, memo, useContext, type ReactElement, type ReactNode } from 'react'
 import { Checkbox, CodeBlock } from '../../../design-system/index.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { RecordText } from './RecordText.tsx'
@@ -7,8 +7,12 @@ import './thread.css'
 const Links = createContext(true)
 
 export function Markdown({ text, breaks = false, links = true }: { text: string; breaks?: boolean; links?: boolean }) {
-  return <Links value={links}><div className="as-md">{blocks(text.replace(/\r\n?/g, '\n').split('\n'), breaks)}</div></Links>
+  return <Links value={links}><Parsed key={hrefTo('/')} text={text} breaks={breaks} /></Links>
 }
+
+const Parsed = memo(function Parsed({ text, breaks }: { text: string; breaks: boolean }) {
+  return <div className="as-md">{blocks(text.replace(/\r\n?/g, '\n').split('\n'), breaks)}</div>
+})
 
 function Address({ to, words, children }: { to: string; words: string; children: ReactNode }) {
   if (!useContext(Links)) return <>{children}{!to.startsWith('/') && to !== words && ` (${to})`}</>

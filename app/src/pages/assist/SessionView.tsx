@@ -10,7 +10,8 @@ import { feedTime } from '../../lib/feed.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { agentDocument, agentIssue } from './access.ts'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
-import { computersOf, modelName } from '../../lib/agent/computer.ts'
+import { computersOf } from '../../lib/agent/computer.ts'
+import { modelRan } from './runModel.ts'
 import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.ts'
 import { runFacts, useWaiting, type Waiting as WaitsFor } from '../../lib/waiting/waiting.ts'
 import { checkingOn, computerList, runLine, waitingForComputer, withConfirmation } from './waiting.ts'
@@ -44,7 +45,7 @@ import { hubEnding } from '../../lib/hubs/hubs.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { reasonsIn, threadVoice, type Reason } from './threadVoice.ts'
 import { useReveal } from './useReveal.ts'
-import { toolSteps } from './toolSummary.ts'
+import { toolSteps, unsavedLines } from './toolSummary.ts'
 import { showsWriting, writingTail } from './writingTail.ts'
 import { api, useLiveSession } from '../../lib/remote/index.ts'
 import './icons.ts'
@@ -98,7 +99,7 @@ export function SessionBadge({ session: stored }: { session: Session }) {
 export function sessionMenuItems(session: Session, inWork = true) {
   const run = latestRun(session)
   const answer = session.activities.findLast(a => a.type === 'response' && !a.signal && !a.about)
-  const model = modelName(run?.model)
+  const model = modelRan(run, getState().agentRuns?.find(r => r.id === run?.id))
   const agent = run && (model?.startsWith(AGENT_NAME[run.agent]) ? model : [AGENT_NAME[run.agent], model].filter(Boolean).join(', '))
   const items: (MenuItem | '' | false | null | undefined)[] = [
     agent && { header: agent },
@@ -173,6 +174,8 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const said = useRunSaid({ session: session.id, run: last, waiting, computer, checking })
   const savingStatus = useSavingStatus(last, made)
   const reasons = useMemo(() => reasonsIn(session.activities), [session.activities])
+  const inFactory = useContext(RecordLinks) !== null
+  const unsaved = useMemo(() => inFactory ? unsavedLines(session.activities) : null, [inFactory, session.activities])
   const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
   const request = useRequest(session, showRequest)
   const known = useRef<{ activities: Set<string>; ended: Set<string>; results: Set<string> } | null>(null)
@@ -254,6 +257,8 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
             {again && <p className="ses-rerun">{tried}Ran again at {timeOf(again)}{machineOf(run!) ? ` on ${machineOf(run!)}` : ''}{tried && '.'}</p>}
             {run && !prompts.length && !again && <SentWith session={session} run={run} />}
             {prompts.map((a, n) => <Activity key={keyOf(a)} a={a} className={fresh(keyOf(a))} onRetry={retry} retryLabel={a.reply && labelOf(a.id)} onDiscard={discard} sentSession={stored} sentRun={run && n === prompts.length - 1 ? run : null} />)}
+            {run?.startedIn === 'telegram' && <p className="ses-rerun">Started from Telegram.</p>}
+            {run?.startedAgain && <p className="ses-rerun">Started again from the link in an email.</p>}
             {run?.startedFrom && <p className="ses-rerun">Sent by email from {run.startedFrom}.</p>}
             {run?.continued && <p className="ses-rerun">Continued from the saved text.</p>}
             {whyOpen && <RunWhy run={run} />}
@@ -264,7 +269,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
               ? <RunWork items={work} run={(run === last && said.run) || run} live stated={stated} fresh={fresh} waiting={said.waiting} computer={said.computer} checking={run === last ? said.checking : null} after={after} draft={draft?.run === run.id ? draft : null} documents={sessionDocumentIds(session)} elsewhere={elsewhere} refused={refused} />
               : (
                 <RunWork run={run} after={after} fold={work.length > 0 && (
-                  <WorkedFor seconds={runSeconds(run) ?? 0} stopped={run.state === 'stopped'} ending={ending!} arrived={!ending && !known.current!.ended.has(run.id)}>
+                  <WorkedFor seconds={runSeconds(run) ?? 0} stopped={run.state === 'stopped'} note={unsaved?.get(run.id) ?? null} ending={ending!} arrived={!ending && !known.current!.ended.has(run.id)}>
                     {!whyOpen && <RunWhy run={run} />}
                     <RunWork items={work} run={run} />
                   </WorkedFor>
