@@ -9,7 +9,7 @@ import { page, pageParameters } from '../StoryPage.tsx'
 import { receiveMessage } from './triageActions.ts'
 import { getState } from '../../lib/store.ts'
 import { navigate } from '../../lib/router.ts'
-import { listedView, setFilters } from './model.ts'
+import { listedView, setFilters, setPrefs } from './model.ts'
 import { assemble } from '../../lib/remote/testing/records.ts'
 import { STATE_LABEL } from '../../lib/agent/agentSession.ts'
 import { narrowToolbar } from '../../design-system/testing/toolbar.ts'
@@ -139,14 +139,15 @@ export const CommandMenuToSearch: Story = {
   },
 }
 export const MarketingBoard: Story = { ...page('/team/mkt/issues?view=board'), name: 'Board' }
-export const BoardSelection: Story = {
-  ...page('/team/mkt/issues?view=board&tab=all', { setup: () => {
+const boardSelection = (scope: 'team' | 'project'): Story => ({
+  ...page(scope === 'project' ? '/project/q1-launch?tab=issues' : '/team/mkt/issues?view=board&tab=all', { setup: () => {
     const issues: IssueRecord[] = ['Draft', 'Proofread', 'Publish'].map((title, i) => ({
-      id: 'ADV-' + (i + 1), title, team: 'mkt', status: 'todo', priority: 'none', assignee: null, creator: 'mv', labels: [],
+      id: 'ADV-' + (i + 1), title, project: 'q1-launch', team: 'mkt', status: 'todo', priority: 'none', assignee: null, creator: 'mv', labels: [],
     }))
     update({ issues })
+    if (scope === 'project') setPrefs('project:q1-launch', { view: 'board' })
   } }),
-  name: 'The first selected card acts on the current selection after focus moves',
+  name: 'Selection and focus follow cards across columns on a ' + scope + ' board',
   play: async ({ canvasElement }) => {
     const cards = await within(canvasElement).findAllByRole('article')
     await userEvent.keyboard('jxjx')
@@ -155,10 +156,17 @@ export const BoardSelection: Story = {
     await expect(cards[1]).toHaveAttribute('data-selected', 'true')
     await userEvent.click(within(cards[0]!).getByRole('button', { name: 'Status' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: /^In Progress/ }))
-    await waitFor(() => expect(getState().issues.filter(i => i.status === 'in-progress')).toHaveLength(2))
+    const statuses = () => getState().issues.map(i => i.status)
+    await waitFor(() => expect(statuses()).toEqual(['in-progress', 'in-progress', 'todo']))
+    await userEvent.keyboard('{Escape}s')
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /^In Review/ }))
+    await waitFor(() => expect(statuses()).toEqual(['in-progress', 'in-review', 'todo']))
+    await expect(canvasElement.querySelector('.il-focused')).toHaveTextContent('Proofread')
     await expect(within(cards[2]!).getByRole('button', { name: 'Status' })).toHaveAttribute('aria-description', 'Todo')
   },
-}
+})
+export const BoardSelection = boardSelection('team')
+export const ProjectBoardSelection = boardSelection('project')
 export const BoardRelationships: Story = {
   ...page('/team/mkt/issues?view=board&tab=active', { setup: () => {
     const card: IssueRecord = { id: 'ADV-2', title: 'Publish', team: 'mkt', status: 'todo', parent: 'ADV-1', priority: 'none', assignee: null, creator: 'mv', labels: ['report', 'missing', 'brief'] }
