@@ -104,28 +104,25 @@ function walkFiles(dir) {
 const stripCssComments = src => src.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
 
 function stripJsComments(src) {
-  let out = '', i = 0, quote = null
-  while (i < src.length) {
-    const c = src[i], n = src[i + 1]
+  if (!src.includes('//') && !src.includes('/*')) return src
+  let out = '', start = 0, quote = null
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i]
     if (quote) {
-      out += c
-      if (c === '\\') { out += n ?? ''; i += 2; continue }
-      if (c === quote || (c === '\n' && quote !== '`')) quote = null
-      i++
-      continue
-    }
-    if (c === '/' && n === '/') { while (i < src.length && src[i] !== '\n') { out += ' '; i++ } continue }
-    if (c === '/' && n === '*') {
-      const end = src.indexOf('*/', i + 2)
-      const stop = end < 0 ? src.length : end + 2
-      for (; i < stop; i++) out += src[i] === '\n' ? '\n' : ' '
+      if (c === '\\') i++
+      else if (c === quote || (c === '\n' && quote !== '`')) quote = null
       continue
     }
     if (c === '"' || c === "'" || c === '`') quote = c
-    out += c
-    i++
+    if (c !== '/' || (src[i + 1] !== '/' && src[i + 1] !== '*')) continue
+    const line = src[i + 1] === '/'
+    const end = src.indexOf(line ? '\n' : '*/', i + 2)
+    const stop = end < 0 ? src.length : line ? end : end + 2
+    out += src.slice(start, i) + src.slice(i, stop).replace(/[^\n]/g, ' ')
+    start = stop
+    i = stop - 1
   }
-  return out
+  return start ? out + src.slice(start) : src
 }
 
 function cssRules(src) {
@@ -279,8 +276,9 @@ function startsWithHashRoute(node) {
 function jsxElementsIn(node, found = []) {
   if (!node || typeof node !== 'object') return found
   if (node.type === 'JSXElement') found.push(node)
-  for (const [key, child] of Object.entries(node)) {
-    if (key === 'loc' || key === 'start' || key === 'end') continue
+  for (const key in node) {
+    if (key === 'loc' || key === 'start' || key === 'end' || !Object.hasOwn(node, key)) continue
+    const child = node[key]
     if (Array.isArray(child)) child.forEach(item => jsxElementsIn(item, found))
     else if (child && typeof child.type === 'string') jsxElementsIn(child, found)
   }
@@ -721,8 +719,9 @@ export async function audit(app, targets = [], options = {}) {
         const tag = node.type === 'JSXElement' && jsxName(node.openingElement.name)
         const opensActionMenu = !!tag && (dsImports.get(tag) || tag) === 'ActionMenu'
         if (opensActionMenu) actionMenuDepth++
-        for (const [k, child] of Object.entries(node)) {
-          if (k === 'loc' || k === 'start' || k === 'end') continue
+        for (const k in node) {
+          if (k === 'loc' || k === 'start' || k === 'end' || !Object.hasOwn(node, k)) continue
+          const child = node[k]
           if (Array.isArray(child)) child.forEach(item => visit(item, nextInJsx))
           else if (child && typeof child.type === 'string') visit(child, nextInJsx)
         }

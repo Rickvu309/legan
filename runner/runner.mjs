@@ -1096,7 +1096,6 @@ export function createRunner({
       void look()
       if (accounts.due()) void accounts.check()
     }, wakeCheckMs).unref()
-    setInterval(() => { seen = null }, probeEveryMs).unref()
   }
 
   function facts(more) {

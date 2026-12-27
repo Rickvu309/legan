@@ -3,7 +3,7 @@ import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { toId } from 'storybook/internal/csf'
 import { getStorySortParameter, loadCsf } from 'storybook/internal/csf-tools'
-import { attachExamples, checkLayers, CODE, partDirectories, STORY } from '../scripts/atomic-design.mjs'
+import { attachExamples, layerReader, CODE, partDirectories, STORY } from '../scripts/atomic-design.mjs'
 import { vesselRing, vesselBody } from '../src/design-system/foundations/brand.ts'
 import { readThemes } from '../scripts/token-contract.mjs'
 
@@ -52,11 +52,13 @@ export function storyThemes() {
   }]))
 }
 
+const readLayers = layerReader()
+
 export function readParts(watch = () => {}) {
   const files = readdirSync(ds, { recursive: true, withFileTypes: true })
     .filter(f => f.isFile()).map(f => join(f.parentPath, f.name))
   for (const file of files) if (CODE.test(file)) watch(file)
-  const catalog = checkLayers({
+  const catalog = readLayers({
     ds, files, parts: [...partDirectories(ds), join(ds, 'icons')],
     read: f => readFileSync(f, 'utf8'),
     report(file, line, message) { throw new Error(`${relative(ds, file)}:${line} ${message}`) },
