@@ -48,6 +48,14 @@ test('a limit that doesn’t fit is left out, so it never looks like no limit', 
   assert.equal('used' in sent(['used', 'tokens'], '7'), false)
 })
 
+test('a report names at most five earlier marks of a teammate, each in its own form', () => {
+  const before = given => pollReport(swapped(REPORT, ['hub', 'state', 'guests', 0, 'before'], () => given), []).hub.state.guests[0].before
+  const marks = Array.from({ length: 7 }, (_, i) => `guest_${i}`)
+  assert.deepEqual(before(marks), marks.slice(0, 5))
+  assert.deepEqual(before(['made-up', 7, null, 'guest_', 'guest_a b', `guest_${'a'.repeat(65)}`, marks[0]]), [marks[0]])
+  assert.equal(before('guest_1'), undefined)
+})
+
 test('a field that report.mjs does not name is not sent', () => {
   const more = value => value && typeof value === 'object' ? Array.isArray(value) ? value.map(more) : { ...Object.fromEntries(Object.entries(value).map(([key, item]) => [key, more(item)])), extra: 'words' } : value
   assert.deepEqual(pollReport(more(REPORT), []), REPORT)

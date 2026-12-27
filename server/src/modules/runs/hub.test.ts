@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { HubReport, RunChoice, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import type { RunId, Tx } from '../../platform/index.ts'
-import { CHECKS_BUILDS_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, oneBefore } from '../machines/testing/install.ts'
+import { CHECKS_BUILDS_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, oneBefore, ownedBy } from '../machines/testing/install.ts'
 import type { StartInput } from './index.ts'
 import { HUB_MOVED_TOPIC, type HubMoved } from './store.ts'
 import { account, AGENTS, bench, MARK, OTHER, REPO, SHARED, type Paired } from './testing/router.ts'
@@ -37,9 +37,11 @@ async function hubBench({ router = true, laptop: own = SIGNED_OUT, open = new Se
     return res.status === 204 ? null : res.json()
   }
   const join = async (caller: Paired = laptop) => {
+    const owner = await ownedBy(s.platform.db, caller.machineId, s.person.accountId)
     const { join: { id } } = await ok('PUT', `/api/machines/${caller.machineId}/hub`, { headers: s.person.headers, body: { hub: desktop.machineId } }) as { join: { id: string } }
     await ok('POST', '/api/runner/hub/offer', { token: caller.token, body: { join: id, hash: HASH, address: '100.64.0.7' } })
     await ok('POST', '/api/runner/hub/answer', { token: desktop.token, body: { join: id, joined: true } })
+    await ownedBy(s.platform.db, caller.machineId, owner)
     return id
   }
   const ask = (caller: Paired = laptop) => ok('PUT', `/api/machines/${caller.machineId}/hub`, { headers: s.person.headers, body: { hub: desktop.machineId } })
