@@ -19,7 +19,7 @@
 .ws-doc-panel:where(:not(.has-one-bar)) .crumb-label { display: inline-flex; align-items: center; height: 24px; padding: 0 5px 0 4px; border-radius: var(--r-item); color: var(--body); }
 .ws-doc-panel:where(:not(.has-one-bar)) .crumb > .crumb-item:first-child { margin-left: -4px; }
 .ws-doc-panel:where(:not(.has-one-bar)) .ws-crumb { gap: 6px; }
-.ws-doc-panel:where(:not(.has-one-bar)) .ws-crumb-title { overflow: hidden; text-overflow: ellipsis; }
+.ws-doc-panel:where(:not(.has-one-bar)) .ws-crumb-title { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
 .ws-doc-panel:where(:not(.has-one-bar)) .crumb-item:first-child { flex: 0 0 content; }
 .ws-doc-panel:where(:not(.has-one-bar)) .ws-crumb-acts { margin-left: -4px; gap: 6px; }
 .ws-doc-panel.has-one-bar .ws-crumb-acts { margin-left: 0; }

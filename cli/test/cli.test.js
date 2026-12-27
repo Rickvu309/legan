@@ -19,6 +19,24 @@ test('help and version work outside Legan, invalid commands exit nonzero', () =>
   fails(repo, /Unexpected argument/, 'icons', 'one', 'two')
 })
 
+test('CLI errors stay a single JSON line when Nx forces colors in a plain terminal', async t => {
+  for (const key of ['NO_COLOR', 'FORCE_COLOR']) {
+    const before = process.env[key]
+    t.after(() => {
+      if (before === undefined) delete process.env[key]
+      else process.env[key] = before
+    })
+    process.env[key] = '1'
+  }
+  for (const call of [run, runAsync]) {
+    const { status, stdout, stderr } = await call(repo, 'creat', '--json')
+    assert.equal(status, 1)
+    assert.equal(stdout, '')
+    assert.equal(stderr, JSON.stringify({ error: 'Unknown command "creat". See legan-ds --help.' }) + '\n')
+    assert.equal(process.env.FORCE_COLOR, '1')
+  }
+})
+
 test('discovers every public export, CSS utilities, intents and rich show metadata', async () => {
   const cwd = join(repo, 'app/src/pages')
   const fors = ['kanban', 'modal', 'bulk', 'inspector', 'hotkey', 'loading', 'confirm delete', 'more menu', 'detail page inspector']
@@ -164,6 +182,11 @@ test('reads TypeScript parts and page entries: declared prop types, typed story 
   const stack = (await jsonHere(root, 'show', 'Stack', '--props')).props
   assert.deepEqual(['gap', 'padding'].map(name => stack.find(p => p.name === name)?.type), ['SpaceStep', 'SpaceStep'])
   assert.equal(shown.title, 'Atoms/Brand/Legan logo')
+  assert.ok(Array.isArray(shown.usages))
+  const fields = run(root, 'show', 'LeganLogo', '--props', '--usages')
+  assert.equal(fields.status, 0, fields.stderr)
+  assert.match(fields.stdout, /label/)
+  assert.doesNotMatch(fields.stdout, /src\/pages/)
   assert.deepEqual(shown.props.map(p => [p.name, p.type, p.required]), [['size', 'number', false], ['color', 'string', false], ['label', "'mark' | 'word'", true]])
   const route = json(root, 'routes').find(r => r.area === 'workspace')
   assert.equal(route.entry, 'index.tsx')

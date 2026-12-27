@@ -65,3 +65,15 @@ test('a remote that never answers holds a finished build no longer than its limi
   assert.equal((await long.last(task)).type, 'stopped')
   assert.ok(Date.now() - since < 15_000)
 })
+
+test('while a finished build waits for the newest commits, the next build of the repository starts and ends', UNIX, async t => {
+  const b = await builder(t, { files, compareFetchMs: 300_000 })
+  const waits = join(b.dir, 'waits')
+  const first = b.order(`${during('-C', b.folder, 'config', 'remote.origin.uploadpack', `mkdir ${waits} 2>/dev/null && exec sleep 300; git-upload-pack`)}; ${FIX}`)
+  await eventually(() => existsSync(waits), 'the comparison', SLOW_BUILD)
+  const next = await b.last(b.order(FIX, { order: 'wo2', key: 'WO-2' }, { folder: 'wo-2' }), SLOW_BUILD)
+  assert.deepEqual([next.type, next.evidence.fits], ['done', { branch: 'main', commit: b.first, answer: 'yes' }])
+  assert.ok(!b.backend.events(first.id).some(({ type }) => type === 'done'))
+  b.backend.askStop(first.id)
+  assert.equal((await b.last(first)).type, 'stopped')
+})

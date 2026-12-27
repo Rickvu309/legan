@@ -44,7 +44,7 @@ function inCalls(days) {
   return calls
 }
 
-function summed(totals) {
+export function summed(totals) {
   const all = new Map()
   for (const total of totals) {
     const key = JSON.stringify([total.caller, total.account, total.model, total.kind])
@@ -84,7 +84,7 @@ export function sendHubUsage({ home, api, log, signal, everyMs = EVERY_MS, again
       const count = hubCount({ ledger, names: namesOf(days), days }, home.secrets(), unnamed(log))
       await api.hub.usage({ ...count, days: count.days.map(({ day, totals }) => ({ day, totals: summed(totals) })) })
     } catch (error) {
-      if (!(error instanceof Refused) || error.status !== 400) throw error
+      if (!(error instanceof Refused) || ![400, 413].includes(error.status)) throw error
       if (days.length > 1) {
         for (const day of days) await send(ledger, [day], done)
         return

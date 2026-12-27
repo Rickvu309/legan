@@ -24,7 +24,7 @@
 .row .row-check::after { content: ""; position: absolute; inset: -8px -6px; }
 .row:is(:hover, :focus-within, .selected, .focused) .row-check { opacity: 1; }
 @media (hover: none) { .row .row-check { opacity: 1; } }
-.row > a.title::after { content: ""; position: absolute; inset: 0; }
-.row:has(> a.title) button { position: relative; z-index: 1; }
-.row:has(> a.title) .row-check { position: absolute; }
+.row a.title::after { content: ""; position: absolute; inset: 0; }
+.row:has(a.title) button { position: relative; z-index: 1; }
+.row:has(a.title) .row-check { position: absolute; }
 .row { content-visibility: auto; contain-intrinsic-block-size: auto var(--row-height); }

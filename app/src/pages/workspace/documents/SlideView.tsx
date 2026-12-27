@@ -4,6 +4,8 @@ import type { ChartPoint, Slide, SlideChart, SlideColumn, SlideLayout } from '..
 import { Button, ContextMenu, Input, Textarea } from '../../../design-system/index.ts'
 import './SlideView.css'
 import './deckIcons.ts'
+import { TAKEAWAY, deckLanguage } from './documentLanguage.ts'
+import type { DocumentLanguage } from './documentLanguage.ts'
 import { cellItems, cellKey, cellKeyDown, oneLine, useTableActions } from './tableActions.ts'
 import { chartPoints, chartValuesShown, numericColumns, withCell, withColumn, withHeading } from './deckSlides.ts'
 import { rowsMore, rowsOff } from './tableEdits.ts'
@@ -14,6 +16,7 @@ type SetSlide = (changes: Partial<Slide>) => void
 
 type BodyProps = {
   slide: Slide
+  language: DocumentLanguage
   editable: boolean
   set: SetSlide
   section?: number | undefined
@@ -46,6 +49,7 @@ const Bar = ({ className = '' }: { className?: string }) => <span className={'dk
 
 type Props = {
   slide: Slide
+  language?: DocumentLanguage
   number: number
   section?: number
   onChange?: SetSlide | undefined
@@ -56,7 +60,7 @@ type Props = {
   skeleton?: boolean
 }
 
-export function SlideView({ slide, number, section, onChange, onOverflow, below, label, className = '', skeleton = false }: Props) {
+export function SlideView({ slide, language = deckLanguage([slide]), number, section, onChange, onOverflow, below, label, className = '', skeleton = false }: Props) {
   const frame = useSlideScale()
   const editable = !!onChange
   const set: SetSlide = changes => onChange?.(changes)
@@ -68,7 +72,7 @@ export function SlideView({ slide, number, section, onChange, onOverflow, below,
         <div className="dk-slide-page">
           {slide.layout !== 'title' && slide.layout !== 'section' && <span className="dk-slide-tracker" aria-hidden="true" />}
           <Skeleton.Provider value={skeleton && !editable}>
-            <Body slide={slide} editable={editable} set={set} section={section} onOverflow={onOverflow} below={below} />
+            <Body slide={slide} language={language} editable={editable} set={set} section={section} onOverflow={onOverflow} below={below} />
           </Skeleton.Provider>
           {slide.layout !== 'title' && (
             <footer className="dk-slide-foot">
@@ -281,7 +285,7 @@ function addFirstPoint(slide: Slide, set: SetSlide) {
   requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-chart-data="${slide.id}"] [data-row="0"] [data-field="label"]`)?.focus())
 }
 
-function ChartBody({ slide, editable, set }: BodyProps) {
+function ChartBody({ slide, language, editable, set }: BodyProps) {
   return (
     <>
       <Title slide={slide} editable={editable} set={set} />
@@ -289,7 +293,7 @@ function ChartBody({ slide, editable, set }: BodyProps) {
       <div className="dk-slide-chartrow">
         <Bars chart={slide.chart} format={chartValuesShown(slide)} onAddData={editable ? () => addFirstPoint(slide, set) : undefined} />
         <aside className="dk-slide-takeaway">
-          <span className="dk-slide-kicker">Key takeaway</span>
+          <span className="dk-slide-kicker">{TAKEAWAY[language]}</span>
           <Lines text={slide.body} editable={editable} onChange={body => set({ body })} label="Takeaway" placeholder="One-line takeaway"
             className="dk-slide-takeaway-text" />
         </aside>

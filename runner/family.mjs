@@ -1,8 +1,12 @@
 import { execFile, spawnSync } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
+import { takeReceipt } from './inside.mjs'
+import { strangers } from './strangers.mjs'
 
 const LINUX = process.platform === 'linux'
 const MARK = 'LEGAN_KEPT'
+const HELPER_MS = 1000
+const CLEAN_LISTS = 3
 const ENV = { PATH: '/bin:/usr/bin', TZ: 'UTC', LC_ALL: 'C' }
 const LONGEST_MS = 5000
 const LISTS_MS = 13000
@@ -26,8 +30,19 @@ function linuxProcess(pid) {
 }
 
 function listed(line) {
-  const [, pid, parent, group, state, start, said] = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+\s+\S+\s+\S+\s+\S+\s+\S+)(.*)$/) ?? []
-  return pid ? { pid: Number(pid), parent: Number(parent), group: Number(group), session: null, dead: state.startsWith('Z'), start, at: Date.parse(`${start} UTC`), said } : null
+  const [, pid, parent, group, user, state, start, said] = line.match(/^\s*(\d+)\s+(\d+)\s+(\d+)\s+(-?\d+)\s+(\S+)\s+(\S+\s+\S+\s+\S+\s+\S+\s+\S+)(.*)$/) ?? []
+  return pid ? { pid: Number(pid), parent: Number(parent), group: Number(group), user: Number(user), session: null, dead: state.startsWith('Z'), start, at: Date.parse(`${start} UTC`), said } : null
+}
+
+const WHOLE = /^\s*\d+\s+\d+\s+\d+\s+-?\d+\s+[A-Z]\S*(?:\s|$)/
+
+function everyLine(said) {
+  const lines = said.split('\n').map(line => ({ line, one: listed(line) }))
+  if (lines.some(({ line, one }) => !one && WHOLE.test(line))) throw new Error('A line of the list could not be read.')
+  const all = lines.map(({ one }) => one).filter(Boolean)
+  if (!all.length) throw new Error('The list names no program.')
+  if (new Set(all.map(one => one.pid)).size < all.length) throw new Error('The list names a number twice.')
+  return all
 }
 
 const sleep = ms => new Promise(ok => setTimeout(ok, ms))
@@ -36,9 +51,9 @@ async function everyProcess(marks = false, timeout = LONGEST_MS) {
   if (LINUX) return readdirSync('/proc').filter(name => /^\d+$/.test(name)).map(name => linuxProcess(Number(name))).filter(Boolean)
   let asked = null
   const said = await new Promise((ok, no) => {
-    asked = execFile('/bin/ps', ['-A', ...(marks ? ['-Eww'] : []), '-o', `pid=,ppid=,pgid=,stat=,lstart=${marks ? ',command=' : ''}`], { env: ENV, timeout, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => error ? no(error) : ok(stdout))
+    asked = execFile('/bin/ps', ['-A', ...(marks ? ['-Eww'] : []), '-o', `pid=,ppid=,pgid=,uid=,stat=,lstart=${marks ? ',command=' : ''}`], { env: ENV, timeout, killSignal: 'SIGKILL', maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => error ? no(error) : ok(stdout))
   })
-  return said.split('\n').map(listed).filter(one => one && one.pid !== asked.pid)
+  return everyLine(said).filter(one => one.pid !== asked.pid)
 }
 
 const carries = (one, mark) => (LINUX ? `\0${read(`/proc/${one.pid}/environ`)}`.includes(`\0${MARK}=${mark}\0`) : ` ${one.said ?? ''} `.includes(` ${MARK}=${mark} `))
@@ -81,6 +96,8 @@ export function family(root, mark, first = null) {
   const leaders = new Map()
   const since = first ? startedAt(first.started) : !root ? 0 : LINUX ? linuxProcess(root)?.at ?? 0 : Math.floor(Date.now() / 1000) * 1000
   let looking = null
+  let helper = null
+  let others = null
 
   function note(one, startOfLeader) {
     known.set(one.pid, one.start)
@@ -126,7 +143,7 @@ export function family(root, mark, first = null) {
     for (let before = -1; before !== found.size;) {
       before = found.size
       for (const one of all) {
-        if (one.pid === root || one.pid === process.pid || found.has(one.pid) || !belongs(one)) continue
+        if (one.pid === root || one.pid === process.pid || one.pid === helper?.pid || found.has(one.pid) || !belongs(one)) continue
         found.add(one.pid)
         note(one, number => at.get(number)?.start ?? null)
       }
@@ -134,9 +151,38 @@ export function family(root, mark, first = null) {
     return [...found].map(pid => at.get(pid)).filter(one => !one.dead)
   }
 
-  const signal = (list, name) => { for (const { pid } of list) signalTo(pid, name) }
+  async function find(all, rest) {
+    await helper?.ready(rest())
+    if (helper) others ??= strangers(helper)
+    const left = mine(all)
+    if (!helper) return left
+    const ours = new Set(left.map(one => one.pid)).add(root).add(process.pid).add(helper.pid)
+    const asked = all.filter(one => !one.dead && !ours.has(one.pid))
+    const reached = await helper.reaches(asked.map(one => one.pid), rest())
+    const inside = asked.filter(one => reached.has(one.pid)).map(one => ({ ...one, inside: true }))
+    for (const { pid } of inside) ours.add(pid)
+    if (helper.sure) others.heard({ all, ours, unreached: asked.filter(one => !reached.has(one.pid)), isGone })
+    return [...left, ...inside]
+  }
+
+  function settle(full) {
+    return others?.settle(full) ?? true
+  }
+
+  async function signal(list, name, ms) {
+    for (const { pid, inside } of list) if (!inside) signalTo(pid, name)
+    await helper?.signal(list.filter(one => one.inside).map(one => one.pid), name, ms)
+  }
+
+  async function unsure() {
+    if (!helper) return 0
+    const gone = await helper.over(HELPER_MS)
+    if (!gone && helper.pid) signalTo(helper.pid, 'SIGKILL')
+    return gone && helper.sure ? 0 : 1
+  }
 
   return {
+    helpedBy(one) { helper = one },
     look() {
       looking = (async () => { if (walks) walk(); else mine(await everyProcess()) })().catch(() => {})
       return looking
@@ -144,31 +190,49 @@ export function family(root, mark, first = null) {
     async end() {
       const held = new Set()
       const began = performance.now()
-      const list = marks => everyProcess(marks, Math.max(1, Math.min(LONGEST_MS, Math.floor(began + LISTS_MS - performance.now())))).catch(() => null)
+      const rest = () => Math.max(1, Math.floor(began + LISTS_MS - performance.now()))
+      const list = marks => everyProcess(marks, Math.min(LONGEST_MS, rest())).catch(() => null)
       const named = one => `${one.pid} ${one.start}`
       await looking
+      let clean = 0
+      let everOpen = false
       for (let left = []; ;) {
         const full = await list(true)
         const all = full ?? await list(false)
-        if (all) left = mine(all)
-        if (full && !left.length) return 0
+        const settled = settle(full)
+        everOpen ||= !settled
+        if (all) left = await find(all, rest)
+        clean = full && !left.length ? (settled ? clean : 0) + 1 : 0
+        if (clean && (!helper?.sure || (clean >= CLEAN_LISTS && !others.waiting))) return unsure()
         const fresh = left.filter(one => !held.has(named(one)))
         if (performance.now() > began + LONGEST_MS) {
-          signal(left, 'SIGKILL')
-          const after = await list(true)
+          await signal(left, 'SIGKILL', rest())
           const ended = new Set(left.map(named))
-          const more = after ? mine(after).filter(one => !ended.has(named(one))) : []
-          signal(more, 'SIGKILL')
-          return Math.max(await stillThere([...left, ...more]), more.length, after || (full && !fresh.length) ? 0 : 1)
+          const more = []
+          let looked = !everOpen
+          let again = true
+          while (again) {
+            const after = await list(true)
+            const settled = settle(after)
+            const last = after ? await find(after, rest) : []
+            const news = last.filter(one => !ended.has(named(one)))
+            await signal(news, 'SIGKILL', rest())
+            more.push(...news)
+            clean = last.length ? 0 : clean + 1
+            looked = helper ? looked && after && settled && !news.length : after || (full && !fresh.length)
+            again = looked && helper?.sure && (clean < CLEAN_LISTS || others.waiting)
+            if (last.length) await sleep(10)
+          }
+          return Math.max(...await Promise.all([stillThere([...left, ...more]), unsure()]), more.length, looked ? 0 : 1)
         }
         if (!all || !left.length) {
-          await sleep(50)
+          if (!all || !helper) await sleep(50)
           continue
         }
         for (const one of fresh) held.add(named(one))
-        signal(fresh, 'SIGSTOP')
+        await signal(fresh, 'SIGSTOP', rest())
         if (fresh.length) continue
-        signal(left, 'SIGKILL')
+        await signal(left, 'SIGKILL', rest())
         left = []
         await sleep(10)
       }
@@ -182,11 +246,13 @@ async function stillThere(list) {
   return list.filter(there).length
 }
 
+const isGone = pid => { try { return !process.kill(pid, 0) } catch (error) { return error.code === 'ESRCH' } }
+
 const running = one => !!one?.pid && startOf(one.pid) === one.started
 
 export const signalTo = (pid, name) => { try { process.kill(pid, name) } catch {} }
 
-export async function endLeft({ pid, started, boot: since, child, mark }, graceMs) {
+export async function endLeft({ pid, started, boot: since, child, mark, helped, receipt, left: told }, graceMs) {
   if (process.platform === 'win32') return 0
   const now = bootOf()
   const same = !!now && (LINUX ? started?.startsWith(`${now} `) : since === now)
@@ -196,5 +262,7 @@ export async function endLeft({ pid, started, boot: since, child, mark }, graceM
     if (running({ pid, started })) signalTo(pid, 'SIGKILL')
   }
   const first = same && child?.started ? child : null
-  return first || mark ? family(null, mark, first).end() : 0
+  const left = first || mark ? await family(null, mark, first).end() : 0
+  if (!helped || (since && now && since !== now)) return left
+  return Math.max(left, told ?? takeReceipt(receipt, mark) ?? 1)
 }

@@ -18,8 +18,7 @@ import {
 } from './model.ts'
 import { keptFilters, overrideOf, viewChanges, withOverride } from './viewChanges.ts'
 import { deleteIssues, PROP_MENUS } from '../issue/menus.tsx'
-import { isOutside } from '../issue/lifecycle.ts'
-import { dueISO } from '../issue/lib.ts'
+import { copyOf } from '../issue/lifecycle.ts'
 import { todayISO } from '../../lib/issueFields.ts'
 import { openFromList } from '../issue/issueNav.ts'
 import { DisplayMenu } from './DisplayMenu.tsx'
@@ -167,6 +166,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   }
 
   const model = useMemo(() => {
+    if (board) return { sections: [], visible: [] }
     const visible: Issue[] = []
     function rowsFor(items: Issue[], hidden: boolean) {
       const rows = treeRows(items, { all: issues, nested, extra: unlisted })
@@ -185,7 +185,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
       return { g, key, closed, subgroups, rows: split ? [] : rowsFor(g.items, closed) }
     })
     return { sections, visible }
-  }, [groups, grouping, activityTab, prefs.subGrouping, prefs.collapsed, issues, nested, unlisted, ctx])
+  }, [board, groups, grouping, activityTab, prefs.subGrouping, prefs.collapsed, issues, nested, unlisted, ctx])
   const flat = board ? boardOrder : model.visible
   const flatIds = useMemo(() => flat.map(i => i.id), [flat])
   const keyColumn = useMemo(() => IssueRow.keyColumn(flatIds), [flatIds])
@@ -234,7 +234,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   const removeIssues = (ids: string[]) => deleteIssues(ids, { gone: () => setSel(new Set()) })
   const copyIssue = (id: string) => {
     const i = issues.find(x => x.id === id)
-    if (i) actions.newIssue?.({ team: i.team, title: i.title, description: i.description || '', status: i.status, priority: i.priority || 'none', assignee: i.assignee ?? null, labels: i.labels || [], project: i.project ?? null, due: dueISO(i), parent: i.parent ?? null, ...(isOutside(i) && { outside: true }), ...(i.importedPrivate && { importedPrivate: true }) })
+    if (i) actions.newIssue?.({ ...copyOf(i), status: i.status })
   }
 
   const [pop, setPop] = useState<'filter' | 'display' | null>(null)

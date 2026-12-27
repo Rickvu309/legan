@@ -11,6 +11,7 @@ export const PRODUCTS = [
     "name": "Office",
     "icon": "checkCircle",
     "line": "Track issues, projects and documents.",
+    "chooseLine": "Plan projects, assign tasks and create docs and slides.",
     "address": "https://office.legan.app",
     "open": true,
     "pages": "*",
@@ -59,6 +60,7 @@ export const PRODUCTS = [
     "minor": true,
     "name": "Router",
     "line": "Use your own AI, signed in on each computer.",
+    "chooseLine": "Connect computers and AI accounts to run tasks.",
     "fullLine": "Use your own AI, signed in on each computer or from one hub on your own network.",
     "setting": "HUB",
     "address": "https://router.legan.app",
@@ -86,6 +88,8 @@ export const PRODUCTS = [
     "minor": true,
     "name": "Bot",
     "line": "Send Legan work by email or Telegram, and get the result back there.",
+    "chooseLine": "Send work by email or Telegram and get the result back.",
+    "fullChooseLine": "Ask questions or assign work by chat, email or Telegram.",
     "fullLine": "One conversation with Legan, in the app and on Telegram. Mail you send shows in it as cards. Ask what is waiting, start work in your own words, hear when it is done.",
     "setting": "BOT_THREAD",
     "address": "https://bot.legan.app",
@@ -126,6 +130,8 @@ export const STEPS = [
   }
 ]
 
-export const lineOf = (product, on = ON_FOR_EVERYONE) => (product.fullLine && on[product.setting] ? product.fullLine : product.line)
+const lineFor = (product, on) => (product.fullLine && on[product.setting] ? product.fullLine : product.line)
+
+export const lineOf = (product, on = ON_FOR_EVERYONE) => lineFor(product, on)
 
 export const linkOf = product => (product.open ? product.address : null)

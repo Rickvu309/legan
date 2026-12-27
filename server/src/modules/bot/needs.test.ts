@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Need as Listed } from '../../../../shared/index.ts'
 import type { AccountId } from '../../platform/index.ts'
-import { behindNeeds, nowText, readNeeds, type Records } from './needs.ts'
+import { behindNeeds, nowText, nowWithin, readNeeds, type Records } from './needs.ts'
 
 const row = (id: string, more: Partial<Listed>): Listed =>
   ({ id, since: '2026-12-16T10:00:00.000Z', reason: 'waiting', product: 'factory', title: '', key: null, project: 'portal', path: '/', step: '', count: 1, issue: null, session: null, run: null, ...more })
@@ -38,4 +38,16 @@ test('what is behind a row is also read from its run, when neither the row nor i
   const records = { list: async () => [] } as Partial<Records> as Records
   const behind = await behindNeeds(records, { latest: async () => [{ id: 'run-1', issueId: 'ABC-12', documentId: 'doc-1' }] as never }, 'acct_1' as AccountId, [row('a', { session: 'ses-1', run: 'run-1' }), row('b', {})])
   assert.deepEqual([behind('a'), behind('b')], [{ issues: ['ABC-12'], documents: ['doc-1'], runs: ['run-1'] }, { issues: [], documents: [] }])
+})
+
+const others = (bullet: string) => [`Needs you\n${bullet} ABC-2 Send the bill: Try again\n${bullet} ABC-3 Pay the rent: Finish it\n${bullet} ABC-4 Q4 deck: Answer Legan`, `Working\n${bullet} ABC-5 Plan: Working`]
+
+test('finished work stands under “To check”, the word Home has for it, for the person and for Legan’s answers', () => {
+  const rows = [
+    row('a', { reason: 'finished', key: 'ABC-1', title: 'Client memo', step: 'Check the result' }), row('b', { reason: 'failed', key: 'ABC-2', title: 'Send the bill', step: 'Try again' }),
+    row('c', { reason: 'due', key: 'ABC-3', title: 'Pay the rent', step: 'Finish it' }), row('d', { key: 'ABC-4', title: 'Q4 deck', step: 'Answer Legan' }), row('e', { reason: 'working', key: 'ABC-5', title: 'Plan', step: 'Working' }),
+  ]
+  assert.equal(nowText(rows), [...others('•'), 'To check\n• ABC-1 Client memo: Check the result'].join('\n\n'))
+  assert.equal(nowWithin(rows, 1000), [...others('-'), 'To check\n- ABC-1 Client memo: finished, ready to check'].join('\n'))
+  assert.equal(nowText(rows.slice(0, 1)), 'To check\n• ABC-1 Client memo: Check the result')
 })

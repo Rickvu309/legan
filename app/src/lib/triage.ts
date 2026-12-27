@@ -136,7 +136,7 @@ export function routeMessage(m: Message, channels: ChannelSet | null | undefined
   return { routing: 'triage', match: COMMAND.test(m.text || '') ? 'command' : 'plain' }
 }
 
-export function senderOf(m: Message, state: Pick<IntakeState, 'session' | 'people'>): string | null {
+function senderOf(m: Message, state: Pick<IntakeState, 'session' | 'people'>): string | null {
   if (m.channel === 'telegram') return state.session.me
   const from = String(m.from).toLowerCase()
   return state.people.find(p => p.email?.toLowerCase() === from)?.id ?? null

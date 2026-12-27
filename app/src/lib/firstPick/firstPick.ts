@@ -1,0 +1,43 @@
+import { confirmDialog } from '../../design-system/index.ts'
+import type { HubPlace } from '../hubs/hubs.ts'
+import { getState } from '../store.ts'
+
+const KEY = 'legan.hubs.agreed'
+const MOST = 50
+
+const TRUST = 'The hub’s owner can read what you send and what comes back, and can change the answers. Claude Code on your computer acts on those answers. Use only the hub of someone you would let work on your computer.'
+
+const unstored = new Set<string>()
+
+function stored(): string[] {
+  try {
+    const list: unknown = JSON.parse(localStorage.getItem(KEY) ?? '[]')
+    return Array.isArray(list) ? list.filter(one => typeof one === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function keep(source: string): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify([...stored(), source].slice(-MOST)))
+  } catch {
+    unstored.add(source)
+  }
+}
+
+function agreed(source: string): boolean {
+  const { computer, agentRuns } = getState()
+  return unstored.has(source) || stored().includes(source)
+    || Object.values(computer?.routes ?? {}).some(route => route.source === source)
+    || !!agentRuns?.some(run => run.choice?.source === source)
+}
+
+export function beforePick(hub: Pick<HubPlace, 'source' | 'label' | 'guest'> | null | undefined, pick: () => void): void {
+  if (!hub?.guest || agreed(hub.source)) return pick()
+  void confirmDialog({ title: `Use ${hub.label}?`, body: TRUST, confirm: 'Use this hub' }).then(yes => {
+    if (!yes) return
+    keep(hub.source)
+    pick()
+  })
+}

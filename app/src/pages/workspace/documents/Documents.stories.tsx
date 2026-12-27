@@ -925,7 +925,7 @@ const moveRows = (undo: boolean): Story['play'] => async ({ canvasElement }) => 
     await userEvent.click(c.getByRole('button', { name: 'Move 6 rows to a new slide' }))
     const kept = tableRows(10).map(r => r[0]).join(' ')
     const moved = tableRows(16).slice(10).map(r => r[0]).join(' ')
-    await waitFor(() => expect(JSON.stringify(deckShape().slice(1, 3)), 'the rows past the slide move to a continued slide right after it').toBe(JSON.stringify([`The pilot beat plan: ${kept}`, `The pilot beat plan (continued): ${moved}`])))
+    await waitFor(() => expect(JSON.stringify(deckShape().slice(1, 3)), 'the rows past the slide move to a continued slide right after it').toBe(JSON.stringify([`The pilot beat plan: ${kept}`, `The pilot beat plan (tiếp theo): ${moved}`])))
     await expect(getDeck('market-entry-deck')!.slides![2]!.table!.columns, 'the new slide keeps the column headings').toEqual(['Item', 'Plan', 'Actual'])
     await waitFor(() => expect(c.getByText(/^Slide 3 of \d+$/), 'the new slide is selected').toBeTruthy())
     await waitFor(() => expect(document.activeElement!.getAttribute('aria-label'), 'focus is on the first moved row').toBe('Row 1, Item'))

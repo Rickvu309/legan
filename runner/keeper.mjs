@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { Socket } from 'node:net'
 import { bootOf, family, signalTo, startOf } from './family.mjs'
+import { helperOf, withHelper, writeReceipt } from './inside.mjs'
 
 const WINDOWS = process.platform === 'win32'
 const LOOK_MS = process.platform === 'darwin' ? 1000 : 250
@@ -27,6 +28,7 @@ async function finish(result) {
   const left = kept ? await kept.end() : 0
   if (left && child?.pid && child.exitCode === null && child.signalCode === null) signalTo(child.pid, 'SIGKILL')
   if (WINDOWS && child?.pid) await (await import('./launch.mjs')).killTree(child.pid)
+  if (runner.destroyed && order?.receipt) writeReceipt(order.receipt, { mark: order.mark, left })
   say({ ended: { code: null, signal: null, ms, left, ...result } })
   if (runner.destroyed) process.exit(0)
   setTimeout(() => process.exit(0), 1000)
@@ -44,18 +46,19 @@ function stop() {
 
 function begin(asked) {
   order = asked
-  const { file, args, cwd, env, mark } = order
+  const { file, args, cwd, env, mark, helped, receipt } = order
   if (!WINDOWS) kept = family(process.pid, mark)
   began = performance.now()
   try {
-    child = spawn(file, args, { cwd, env, stdio: 'inherit', detached: !WINDOWS, windowsHide: true })
+    child = spawn(file, helped ? withHelper(args) : args, { cwd, env, stdio: ['inherit', 'inherit', 'inherit', ...(helped ? ['pipe', 'pipe'] : [])], detached: !WINDOWS, windowsHide: true })
   } catch (error) {
     return finish({ error: error.message })
   }
   child.once('error', error => finish({ error: error.message }))
   if (!child.pid) return
+  if (helped) kept.helpedBy(helperOf(child.stdio[3], child.stdio[4]))
   child.once('exit', (code, signal) => finish({ code, signal }))
-  say({ kept: { pid: process.pid, started: startOf(process.pid), ...(!WINDOWS && { boot: bootOf() }), mark, child: { pid: child.pid, started: startOf(child.pid) } } })
+  say({ kept: { pid: process.pid, started: startOf(process.pid), ...(!WINDOWS && { boot: bootOf() }), mark, helped, receipt, child: { pid: child.pid, started: startOf(child.pid) } } })
   if (kept) void look()
 }
 

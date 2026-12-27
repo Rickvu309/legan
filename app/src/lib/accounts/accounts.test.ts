@@ -68,6 +68,13 @@ test('computers with one name are told apart by what differs: the system, when L
   assert.deepEqual(says({}, { name: 'Desktop' }, { lastSeenAt: '2026-12-24T10:04:00.000Z' }), ['Laptop (1)', 'Desktop', 'Laptop (2)'])
 })
 
+test('a computer whose programs can’t be read keeps its name, and so does the other one of that name', () => {
+  for (const agents of [null, 'claude', { claude: true }] as unknown as Computer['agents'][]) {
+    const list = [LAPTOP, { ...LAPTOP, id: 'unread', agents }]
+    assert.deepEqual([...namesApart(list)], [['laptop', 'Laptop, Claude Code and Codex'], ['unread', 'Laptop']], JSON.stringify(agents))
+  }
+})
+
 test('the number of a computer is the same where its last contact is left out', () => {
   const list = [{ ...LAPTOP, status: 'offline' as const }, LAPTOP, LAPTOP].map((one, i) => ({ ...one, id: `c${i}` }))
   assert.deepEqual([...namesApart(list, { now: new Date('2026-12-24T13:00:00.000Z') }).values()], ['Laptop, last seen 3 hours ago', 'Laptop, online (2)', 'Laptop, online (3)'])

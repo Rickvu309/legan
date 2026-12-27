@@ -4,6 +4,7 @@ import type { WorkOrderStage } from '../../../../../shared/index.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { standIn } from '../api.ts'
+import { editRecord } from '../kit/useEdits.ts'
 import { DEFAULT_VIEW } from './view.ts'
 import { addNewerRevision, addOrder, addRepositories, startOver } from './samples.ts'
 
@@ -167,6 +168,63 @@ export const CancelIt: Story = {
     const dialog = within(await screen.findByRole('alertdialog', { name: 'Cancel WO-1?' }))
     await userEvent.click(dialog.getByRole('button', { name: 'Cancel work order' }))
     await waitFor(() => expect(current().stage).toBe('canceled'))
+  },
+}
+
+const NOTHING_SENT = 'Legan can’t be reached. Nothing changed. Try again when you’re online.'
+
+export const MarkReadyUnanswered: Story = {
+  ...order('draft'),
+  name: 'Mark ready without an answer, then while an edit can’t be saved',
+  play: async ({ canvasElement }) => {
+    const ready = await within(canvasElement).findByRole('button', { name: 'Mark ready' })
+    standIn.reachable = false
+    await userEvent.click(ready)
+    await waitFor(() => expect(screen.getByText('No answer from Legan')).toBeVisible())
+    await waitFor(() => expect(ready).toBeEnabled())
+    editRecord('workOrders', current().id, { outOfScope: 'Refunds.' })
+    await userEvent.click(ready)
+    await waitFor(() => expect(screen.getByText('Not sent. Try again later.')).toBeVisible())
+    await expect(current().stage).toBe('draft')
+    standIn.reachable = true
+    await waitFor(() => expect(ready).toBeEnabled())
+    await userEvent.click(ready)
+    await waitFor(() => expect(current().stage).toBe('ready'))
+  },
+}
+
+export const NewerRevisionUnanswered: Story = {
+  ...page('/work-order/WO-1', { setup: () => { startOver(); addOrder('ready'); addNewerRevision() } }),
+  name: 'A newer revision without an answer, then while an edit can’t be saved',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Use revision 3' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'What revision 3 changes in WO-1' }))
+    const use = dialog.getByRole('button', { name: 'Use revision 3' })
+    standIn.reachable = false
+    await userEvent.click(use)
+    await waitFor(() => expect(dialog.getByRole('alert')).toHaveTextContent('No answer from Legan. Look at the revision before you try again.'))
+    editRecord('workOrders', current().id, { outOfScope: 'Refunds.' })
+    await waitFor(() => expect(use).toBeEnabled())
+    await userEvent.click(use)
+    await waitFor(() => expect(dialog.getByRole('alert')).toHaveTextContent(NOTHING_SENT))
+    await expect(current().pins?.blueprint.revision).toBe(2)
+    standIn.reachable = true
+    await waitFor(() => expect(use).toBeEnabled())
+    await userEvent.click(use)
+    await waitFor(() => expect(current().pins?.blueprint.revision).toBe(3))
+  },
+}
+
+export const CancelUnanswered: Story = {
+  ...order('ready'),
+  name: 'Cancel without an answer says where to look',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Work order options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Cancel work order/ }))
+    const dialog = within(await screen.findByRole('alertdialog', { name: 'Cancel WO-1?' }))
+    standIn.reachable = false
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel work order' }))
+    await waitFor(() => expect(dialog.getByRole('alert')).toHaveTextContent('No answer from Legan. Look at the stage before you try again.'))
   },
 }
 

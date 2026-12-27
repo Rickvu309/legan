@@ -47,7 +47,7 @@ function Cell({ to, about, none, mark, column, out = false, first = false, child
     <span role="cell" className={first ? 'fac-track-cell first' : 'fac-track-cell'} data-empty={to === null || undefined}>
       {to === null ? <><i className="fac-track-none" aria-hidden="true" /><span className="sr-only">{none}</span></> : (
         <a href={out ? to : hrefTo(to)} title={about ?? undefined} {...(out && { target: '_blank', rel: 'noreferrer' })}>
-          {mark}{column && <span className="fac-track-column">{column}</span>}<span className="fac-track-text">{children}</span>{about && <span className="sr-only">, {about}</span>}
+          {mark}{column && <span className="fac-track-column">{column}</span>}<span className="fac-track-text" dir={first ? 'auto' : undefined}>{children}</span>{about && <span className="sr-only">, {about}</span>}
         </a>
       )}
     </span>

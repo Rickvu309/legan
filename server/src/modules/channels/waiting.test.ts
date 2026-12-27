@@ -13,6 +13,7 @@ const an: TelegramUser = { id: 7000000001, username: 'an_vn' }
 const NO_COMPUTER = 'No computer is connected to Legan yet, so it starts by itself once you connect one in Router.'
 const OFFLINE = '“CI laptop” is offline. Wake it up, or run the command from Router on it again, and the work begins.'
 const OFFLINE_AFTER = 60_000
+const DELETED = 'You deleted the issue Legan was working on, so nothing from it is sent.'
 const SAVED = 'Your message is saved, and Legan has not started on it. Its issue is private. Share the issue with Legan first, then write again to go on.'
 const SAVED_OR_NEW = `${SAVED} To make this a new task instead, send /new and your request.`
 const open = (id: string) => `\n\nOpen ${id} in Legan: https://legan.test/an-legal/issue/${id}`
@@ -283,7 +284,7 @@ test('work that ends after its private issue was deleted names nothing of it', a
   s.telegramCalls.length = 0
   await computer.finish(first, 'Done.')
   await drain(s)
-  assert.deepEqual(texts(s), ['Work on one of your issues is done. Open Legan to see it.'])
+  assert.deepEqual(texts(s), [DELETED])
 })
 
 test('the result, the files and the question of work whose private issue was deleted go out nowhere, and the question takes no answer from Telegram', async t => {
@@ -302,7 +303,7 @@ test('the result, the files and the question of work whose private issue was del
   await computer.ask(second, 'Whose salary?')
   await drain(s)
   assert.deepEqual(s.telegramCalls.map(call => call.method), ['sendMessage', 'sendMessage'])
-  assert.deepEqual(texts(s).toSorted(), ['Work on one of your issues is done. Open Legan to see it.', 'Work on one of your issues needs you. Open Legan to see it.'])
+  assert.deepEqual(texts(s), [DELETED, DELETED])
   s.telegramCalls.length = 0
   await deliver(s, privateMessage(an, { text: 'Everyone' }))
   assert.equal((await s.runs.get(accountId, second.id))?.state, 'waiting_input')
@@ -394,9 +395,9 @@ test('a result that is told outside Legan does not name what was left out, and L
   assert.equal((await s.runs.get(accountId, second.id))?.text, 'Soup on Monday.\n\nLegan left out a private document. To work on it, ask on its own page.')
 })
 
-for (const [what, ends, said] of [
-  ['result and files', (computer: Awaited<ReturnType<typeof runner>>, run: RunSpec) => computer.finish(run, 'The salary memo.', [{ path: 'salary.txt', content: 'salary' }]), 'is done'],
-  ['question', (computer: Awaited<ReturnType<typeof runner>>, run: RunSpec) => computer.ask(run, 'Whose salary?'), 'needs you'],
+for (const [what, ends] of [
+  ['result and files', (computer: Awaited<ReturnType<typeof runner>>, run: RunSpec) => computer.finish(run, 'The salary memo.', [{ path: 'salary.txt', content: 'salary' }])],
+  ['question', (computer: Awaited<ReturnType<typeof runner>>, run: RunSpec) => computer.ask(run, 'Whose salary?')],
 ] as const) test(`the ${what} of work whose private issue was deleted are not mailed, and an answer by mail does not reach that work`, async t => {
   const s = await setup(t)
   const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
@@ -421,7 +422,7 @@ for (const [what, ends, said] of [
   s.platform.mail.sent.length = 0
   await ends(computer, second)
   await drain(s)
-  assert.deepEqual(s.platform.mail.sent.map(mail => [mail.text.split('\n')[0], mail.attachments ?? []]), [[`Work on one of your issues ${said}. Open Legan to see it.`, []]])
+  assert.deepEqual(s.platform.mail.sent.map(mail => [mail.text.split('\n')[0], mail.attachments ?? []]), [[DELETED, []]])
   assert.doesNotMatch(await (await s.app.request('/api/bot/history', { headers })).text(), /salary/)
   await incoming(fixture('2-reply.eml').replace(/^Message-ID: .*$/im, 'Message-ID: <again@khachhang.vn>'), { to })
   const fresh = await computer.claim()
