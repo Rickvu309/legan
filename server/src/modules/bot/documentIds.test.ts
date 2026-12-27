@@ -7,7 +7,7 @@ const RULES = 'doc-adss7zcu88o0n4'
 const PRICES = 'doc-b1c2d3e4f5g6h7'
 const DECK = 'deck-run_01KD3M9Q2W8E4R6T0Y7V5B1N3C'
 const SHUT = 'doc-shut7zcu88o0n4'
-const TITLES = new Map([[RULES, 'Office rules'], [PRICES, 'Price list'], [DECK, 'Board deck (Q4)'], [SHUT, null], ['doc-1', 'Memo'], ['doc-1-b', 'Memo B'], ['doc-2', 'An'], ['doc-3', 'Rules'], ['doc-4', 'Rules']])
+const TITLES = new Map([[RULES, 'Office rules'], [PRICES, 'Price list'], [DECK, 'Board deck (Q4)'], [SHUT, null], ['doc-1', 'Memo'], ['doc-1-b', 'Memo B'], ['doc-2', 'An'], ['doc-3', 'Rules'], ['doc-4', 'Rules'], ['doc-5', 'Hợp đồng (2026)']])
 
 for (const [written, shown] of [
   [`In your document Office rules (${RULES}), I would cut Rule 3.`, 'In your document Office rules, I would cut Rule 3.'],
@@ -27,6 +27,13 @@ for (const [written, shown] of [
   ['_doc-1_ and __doc-1-b__', '_Memo_ and __Memo B__'],
   ['It is longer than doc-2 is', 'It is longer than An is'],
   ['doc-3, doc-4 stay', 'Rules, Rules stay'],
+  ['Hợp đồng (2026) (doc-5) có 3 trang.', 'Hợp đồng (2026) có 3 trang.'],
+  ['Hợp đồng (2026) (doc-5).', 'Hợp đồng (2026).'],
+  ['Memo (ISS-1) (doc-1) is long', 'Memo (ISS-1) is long'],
+  [`The salaries (ISS-1) (${SHUT}) stay`, 'The salaries (ISS-1) stay'],
+  ['- [ ] (doc-1) Memo', '- [ ] Memo'],
+  ['- Hợp đồng (2026) (id: doc-5): 3 trang', '- Hợp đồng (2026): 3 trang'],
+  ['Both of them (doc-1) (doc-3) stay', 'Both of them (Memo) (Rules) stay'],
   ['(document id doc-1) and the first (mã tài liệu doc-1-b)', 'Memo and the first (Memo B)'],
   ['doc-1, doc-1-b and ISS-1-doc-1', 'Memo, Memo B and ISS-1-doc-1'],
   [`Open https://legan.app/document/${RULES} to see it.`, `Open https://legan.app/document/${RULES} to see it.`],
@@ -39,7 +46,7 @@ for (const [written, shown] of [
 test('ids of closed documents do not decide the language, and a very long line is read at once', () => {
   assert.equal(withoutDocumentIds(`Tôi sửa ${SHUT} và xóa ${SHUT}.`, TITLES), 'Tôi sửa một tài liệu và xóa một tài liệu.')
   const began = performance.now()
-  for (const part of ['a', 'a.', 'a+', ' ', '(doc-', 'doc-']) for (const text of [`${part.repeat(50_000)} doc-1`, `${part.repeat(50_000)})`]) beforeOpenId(withoutDocumentIds(text, TITLES))
+  for (const part of ['a', 'a.', 'a+', ' ', '(doc-', 'doc-']) for (const text of [`${part.repeat(50_000)} doc-1`, `${part.repeat(50_000)})`, `(${part.repeat(50_000)}) doc-1`, `(${part.repeat(50_000)} doc-1)`]) beforeOpenId(withoutDocumentIds(text, TITLES))
   assert.ok(performance.now() - began < 2000)
 })
 

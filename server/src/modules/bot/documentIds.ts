@@ -10,7 +10,7 @@ const MADE_BY_LEGAN = /^(?:doc|deck)-(?:(?=[a-z]*\d)[a-z0-9]{14}|run_[0-9A-Z]{26
 const ADDRESS = /(?<![a-z\d+.-])(?:[a-z][a-z\d+.-]*:\/\/|(?:[a-z\d-]+\.)+[a-z\d-]+(?::\d+)?\/)[^\s<>()[\]]*/giu
 const KIND = '(?:id|document|doc|deck|tài liệu|mã)'
 const ENDS_IN_KIND = new RegExp(`(?<![\\p{L}\\p{N}])(?:document|doc|deck|tài liệu)[ \\t]*$`, 'iu')
-const BETWEEN_PARTS = /\s*[,;|·]\s*|\s+(?:and|và|&)\s+/u
+const BETWEEN_PARTS = /[,;|·]|(?<=\s)(?:and|và|&)(?=\s)/u
 const CLOSES = '[”"’\'*_`)\\]]*'
 const OPENS = '[“"‘\'*_`(\\[]*'
 const JOINS = '[\\s:|–—,-]*'
@@ -36,10 +36,10 @@ function named(text: string, titles: Titles, start: boolean): string {
   const alone = new RegExp(`^(?:${KIND}[:\\s]\\s*){0,3}${one}$`, 'iu')
   const kinds = new RegExp(`(?<![\\p{L}\\p{N}])(?:${KIND}[:\\s]\\s*){1,3}(?=${one})`, 'giu')
   const linked = text.replace(new RegExp(`\\[([^\\]\\n]{1,300})\\]\\(\\s*${one}\\s*\\)`, 'gu'), '$1')
-  const grouped = linked.replace(/(?<![ \t])([ \t]*)([([])([^()[\]\n]*)([)\]])([ \t]?)/gu, (whole: string, lead: string, open: string, inner: string, close: string, space: string, at: number) => {
+  const grouped = linked.replace(/(?:(?<![ \t])|(?<=[)\]][ \t]))([ \t]*)([([])(?=[^()[\]\n]*(?:doc|deck|sample)-)([^()[\]\n]*)([)\]])([ \t]?)/gu, (whole: string, lead: string, open: string, inner: string, close: string, space: string, at: number) => {
     const line = lineAt(linked, at)
     const before = linked.slice(linked.lastIndexOf('\n', at - 1) + 1, at).replace(/^\s*\d+[.)]/, '')
-    const parts = inner.split(BETWEEN_PARTS).map(part => ({ part, id: alone.exec(part.trim())?.[1] }))
+    const parts = inner.split(BETWEEN_PARTS).map(part => part.trim()).map(part => ({ part, id: alone.exec(part)?.[1] }))
     if (!parts.some(({ id }) => id)) return whole
     const isSaid = (id: string) => has(line, titles.get(id))
     if (!/[\p{L}\p{N}]/u.test(before) && parts.every(({ id }) => id)) return parts.some(({ id }) => id && isSaid(id)) ? lead : `${lead}${inner.replace(kinds, '')}${space}`
