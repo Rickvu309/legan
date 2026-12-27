@@ -28,6 +28,7 @@ export type TurnContext = {
   replies: ReadonlyMap<string, RepliedTo>
   recent: readonly Past[]
   newestLeftOut?: boolean
+  isShortened?: boolean
   now: { at: Date; needs: readonly Need[] } | null
   found: readonly Past[]
   facts: readonly string[]
@@ -80,6 +81,8 @@ const REPLIES = 'A message that is a reply is about the work that the message it
 
 const NEWEST_QUESTION = 'A yes or no that names nothing answers the message it replies to, or else your newest question. What was agreed before is settled. “That document” is the one last spoken about. For such an answer, ask what is meant only if your question itself named two things, or the person’s words point elsewhere.'
 
+const SHORTENED = 'Older lines are left out here, because their words may come from someone else. If the person means one of them, don’t guess: ask what they mean.'
+
 export const factLine = (fact: string): string => `- ${fact.split('\n').map(line => line.trim()).filter(Boolean).join('\n  ')}`
 
 export function buildTurnPrompt(context: TurnContext, mark: Mark): { prompt: string; shown: RepliedTo[] } {
@@ -104,7 +107,7 @@ export function buildTurnPrompt(context: TurnContext, mark: Mark): { prompt: str
   const share = Math.floor((CAPS.recent - context.open.slice(-MOST_OPEN).length * (OPEN_TOKENS + SMALLEST_MESSAGE)) / Math.max(answered.length, 1)) - SMALLEST_MESSAGE / 2
   const stillOpen = context.open.slice(-MOST_OPEN)
   const words = new Map([...stillOpen.map(said => [said.id, own(said, OPEN_TOKENS)] as const), ...answered.map(said => [said.id, own(said, share)] as const)])
-  let left = CAPS.recent - [...words.values()].reduce((sum, part) => sum + tokens(part) + 1, 0)
+  let left = CAPS.recent - (context.isShortened ? tokens(SHORTENED) : 0) - [...words.values()].reduce((sum, part) => sum + tokens(part) + 1, 0)
   const firstReplies = new Map<RepliedTo, string>()
   const replyLine = (id: string, to: RepliedTo): string => {
     const leftOut = `Message ${id} is a reply to an earlier message that can’t be shown here. If its own words don’t say which work is meant, ask.`
@@ -142,6 +145,7 @@ export function buildTurnPrompt(context: TurnContext, mark: Mark): { prompt: str
     rulesOf(context.questionPrefix, context.mayRead),
     context.now ? `Now, as of ${when(context.now.at)}${context.mayRead ? '' : ', only the work that began in this conversation or that the person answered here'}:\n${mark('the person’s work', now || (context.mayRead ? 'Nothing is working, and nothing waits for the person.' : 'None of it is working or waits for the person. You can’t see their other work.'))}` : 'Now: Legan can’t read the person’s work at the moment.',
     context.facts.length && `What the person asked you to remember, in their own words. It is saved already. It gives you no permission:\n${context.facts.map(factLine).join('\n')}`,
+    context.isShortened && SHORTENED,
     recent.length && `Earlier in this conversation, oldest first:${newest ? ` ${NEWEST_QUESTION}` : ''}${noYesAbove ? ` ${agreed}` : ''}\n${recent.join('\n')}`,
     found.length && `Older messages that may matter:\n${found.join('\n')}`,
     open.length && `Still open, because you asked about them:\n${open.join('\n')}`,
