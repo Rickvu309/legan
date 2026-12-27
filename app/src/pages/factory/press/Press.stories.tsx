@@ -297,8 +297,7 @@ export const Reasons: Story = {
 }
 export const ReasonsDark = dark(Reasons, 'Each reason on its row, dark')
 const HOLDS: [waits: WorkHold['waits'], known: boolean][] = [['reset', true], ['trial', false], ['go_on', false], ['go_on', true]]
-const LIMIT = 'Your plan’s limit was reached.'
-const GO_ON = 'The waiting builds start when you select Go on.'
+const untilReset = (time: string): string => `Your plan’s limit resets tomorrow, ${time}. Select Go on to start.`
 const heldRows = (view: Partial<WorkOrdersView> = {}, timeFormat?: '12-hour' | '24-hour') => page(LIST, { setup: () => {
   fill(HOLDS.map(() => ['queued']), view)()
   const reset = new Date()
@@ -313,9 +312,10 @@ const heldRows = (view: Partial<WorkOrdersView> = {}, timeFormat?: '12-hour' | '
 } })
 const saysHeld = (time: string) => async ({ canvasElement }: { canvasElement: HTMLElement }) => {
   const c = within(canvasElement)
-  for (const words of [`Waiting for your plan. It resets tomorrow, ${time}.`, 'One build goes first, to see if your plan has room again.', `${LIMIT} ${GO_ON}`, `${LIMIT} It resets tomorrow, ${time}. ${GO_ON}`])
+  for (const words of [`Waiting for your plan. It resets tomorrow, ${time}.`, 'One build goes first, to see if your plan has room again.', 'Your plan’s limit was reached. Select Go on to start.', untilReset(time)])
     await waitFor(() => expect(c.getByText(words, { selector: canvasElement.querySelector('.rtable.narrow') ? '.ot-why-under' : '.ot-why > span' })).toBeVisible())
   await expect(c.queryByText('Waiting for your plan to reset.')).toBeNull()
+  await expect(c.queryByText('Waiting for a computer')).toBeNull()
 }
 
 export const Held: Story = { ...heldRows(), name: 'Builds that wait for the plan say so on their rows', play: saysHeld('3:20 PM') }
@@ -325,8 +325,42 @@ export const HeldBoardIn24Hours: Story = {
   ...heldRows({ show: 'board' }, '24-hour'),
   name: 'Builds that wait for the plan on their cards, with 24-hour time',
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(within(canvasElement).getAllByText(/It resets tomorrow, 15:20\./)).toHaveLength(2))
+    await waitFor(() => expect(within(canvasElement).getAllByText(/resets tomorrow, 15:20\./)).toHaveLength(2))
+    await expect(within(canvasElement).queryByText('Waiting for a computer')).toBeNull()
     await expect(within(canvasElement).queryByText(/3:20 PM/)).toBeNull()
+  },
+}
+export const HeldAt1440: Story = {
+  ...inFrame('pages-factory-press--held', 1440, 'Work orders that wait for the plan at 1440 px'),
+  name: 'At 1440 px each row says in full what its build waits for',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-press--held', (found: Document) => found.querySelector('.rtable:not(.narrow) .ot-why'))
+    await waitFor(() => {
+      const said = [...doc.querySelectorAll<HTMLElement>('.ot-why > span:last-child')]
+      expect(said).toHaveLength(HOLDS.length)
+      expect(said.at(-1)).toHaveTextContent(untilReset('3:20 PM'))
+      for (const one of said) expect(one.scrollWidth, one.textContent!).toBeLessThanOrEqual(one.clientWidth)
+    })
+  },
+}
+export const HeldAt1024: Story = {
+  ...inFrame('pages-factory-press--held', 1024, 'Work orders that wait for the plan at 1024 px'),
+  name: 'At 1024 px what a build waits for is read in full by mouse and by keyboard',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-press--held', (found: Document) => found.querySelector('.rtable:not(.narrow) .ot-why'))
+    const user = userEvent.setup({ document: doc })
+    const tip = () => doc.querySelector('[role=tooltip]')
+    const row = doc.querySelector<HTMLElement>(`[data-row="wor-${HOLDS.length}"]`)!
+    const why = row.querySelector<HTMLElement>('.ot-why')!
+    await waitFor(() => expect(why).toHaveAttribute('tabindex'))
+    await user.hover(why)
+    await waitFor(() => expect(tip()).toHaveTextContent(untilReset('3:20 PM')))
+    await user.unhover(why)
+    await waitFor(() => expect(tip()).toBeNull())
+    row.focus()
+    for (let i = 0; i < 4 && doc.activeElement !== why; i++) await user.tab()
+    await expect(doc.activeElement).toBe(why)
+    await waitFor(() => expect(tip()).toHaveTextContent(untilReset('3:20 PM')))
   },
 }
 export const HeldOnAPhone: Story = {
@@ -335,7 +369,7 @@ export const HeldOnAPhone: Story = {
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages-factory-press--held', (found: Document) => found.querySelector('[data-row]'))
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
-    await waitFor(() => expect(within(doc.body).getByText(`${LIMIT} It resets tomorrow, 3:20 PM. ${GO_ON}`, { selector: '.ot-why-under' })).toBeVisible())
+    await waitFor(() => expect(within(doc.body).getByText(untilReset('3:20 PM'), { selector: '.ot-why-under' })).toBeVisible())
     await reasonsFit(doc, HOLDS.length)
   },
 }

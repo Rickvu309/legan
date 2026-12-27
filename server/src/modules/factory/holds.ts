@@ -35,7 +35,7 @@ function sentence(hold: Pick<Held, 'freed' | 'start_at'>): string {
   const waits = waitsFor(hold)
   if (waits === 'trial') return 'One build goes first, to see if your plan has room again.'
   if (waits === 'reset') return 'Waiting for your plan to reset.'
-  return 'Your plan’s limit was reached. The waiting builds start when you select Go on.'
+  return 'Your plan’s limit was reached. Select Go on to start.'
 }
 
 const showedRoom = ({ state, reason, tokens }: RunView): boolean => state === 'done' || state === 'waiting_input' || (state === 'failed' && reason !== 'plan_limit' && !!tokens?.length)

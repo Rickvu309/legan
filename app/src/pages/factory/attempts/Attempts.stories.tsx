@@ -208,6 +208,7 @@ export const QueuedOnAPhone: Story = phone('queued')
 
 const held = (waits: WorkHold['waits'], resetsAt: string | null = null) => scene({ stage: 'queued', attempts: [attempt(1, 'queued', { hold: { id: 'hld_1', waits, resetsAt } })], steps: { 'run-1': { claimed: null, run: { queuedCause: 'plan_limit', queuedReason: 'Waiting for your plan to reset.' } } } })
 
+const EVERY = 'Go on starts every build that waits with this one.'
 const heldOnAPhone = (story: string): Story => ({
   ...phone(story),
   play: async ({ canvasElement }) => {
@@ -215,6 +216,8 @@ const heldOnAPhone = (story: string): Story => ({
     const button = within(await within(doc.body).findByRole('article', { name: 'Attempt 1' })).getByRole('button', { name: 'Go on' })
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
     const quiet = button.closest<HTMLElement>('.fac-at-quiet')!
+    await expect(button.previousElementSibling).toHaveTextContent(EVERY)
+    await expect(button.offsetWidth, 'Go on is as wide as its words').toBeLessThan(quiet.clientWidth / 2)
     const { left, right } = quiet.getBoundingClientRect()
     for (const one of quiet.children) {
       const box = one.getBoundingClientRect()
@@ -222,14 +225,24 @@ const heldOnAPhone = (story: string): Story => ({
       expect(box.right, one.textContent!).toBeLessThanOrEqual(right)
       expect(one.scrollWidth, one.textContent!).toBeLessThanOrEqual(one.clientWidth + 1)
     }
+    button.closest('article')!.scrollIntoView({ block: 'center' })
+    await expect(button.getBoundingClientRect().bottom).toBeLessThanOrEqual(doc.documentElement.clientHeight)
   },
 })
+
+const saysPlan = async (one: Awaited<ReturnType<typeof card>>) => {
+  await expect(one.getByRole('status')).toHaveTextContent('Waiting for your plan')
+  const button = one.getByRole('button', { name: 'Go on' })
+  await expect(button.offsetWidth, 'Go on is as wide as its words').toBeLessThan(button.parentElement!.clientWidth / 4)
+  await expect(button.previousElementSibling).toHaveTextContent(EVERY)
+}
 
 export const WaitsForThePlan: Story = {
   ...held('reset', new Date(Date.now() + 3_600_000).toISOString()),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
     await expect(one.getByText(/^Waiting for your plan\. It resets (today|tomorrow), /)).toBeVisible()
+    await saysPlan(one)
     await expect((await side(canvasElement)).getByText('Waiting for your plan.')).toBeVisible()
   },
 }
@@ -244,10 +257,12 @@ export const WaitsForGoOn: Story = {
   ...held('go_on'),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
-    await expect(one.getByText('Your plan’s limit was reached. The waiting builds start when you select Go on.')).toBeVisible()
+    await expect(one.getByText('Your plan’s limit was reached. Select Go on to start.')).toBeVisible()
     await userEvent.click(one.getByRole('button', { name: 'Go on' }))
     await waitFor(() => expect(one.getByText('Waiting for Studio Mac to be free.')).toBeVisible())
     await expect(one.queryByRole('button', { name: 'Go on' })).toBeNull()
+    await expect(one.queryByText(EVERY)).toBeNull()
+    await expect(one.getByRole('status')).toHaveTextContent('Waiting for a computer')
   },
 }
 const tomorrowAt = (hour: number, minute: number): string => {
@@ -260,7 +275,8 @@ export const WaitsForGoOnBeforeTheReset: Story = {
   ...held('go_on', tomorrowAt(15, 20)),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
-    await expect(one.getByText('Your plan’s limit was reached. It resets tomorrow, 3:20 PM. The waiting builds start when you select Go on.')).toBeVisible()
+    await expect(one.getByText('Your plan’s limit resets tomorrow, 3:20 PM. Select Go on to start.')).toBeVisible()
+    await saysPlan(one)
     await expect(one.getByRole('button', { name: 'Go on' })).toBeEnabled()
   },
 }
@@ -269,7 +285,7 @@ export const GoOnRefused: Story = {
   ...held('go_on'),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
-    const words = 'Your plan’s limit was reached. The waiting builds start when you select Go on.'
+    const words = 'Your plan’s limit was reached. Select Go on to start.'
     standIn.reachable = false
     await userEvent.click(await one.findByRole('button', { name: 'Go on' }))
     await waitFor(() => expect(screen.getByText('No answer from Legan')).toBeVisible())

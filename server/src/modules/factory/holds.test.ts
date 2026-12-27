@@ -8,7 +8,7 @@ import { orderIn, setupPresses } from './testing/presses.ts'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
-const GO_ON = 'Your plan’s limit was reached. The waiting builds start when you select Go on.'
+const GO_ON = 'Your plan’s limit was reached. Select Go on to start.'
 const TRIAL = 'One build goes first, to see if your plan has room again.'
 
 const ordersOf = (specs: readonly RunSpec[]) => specs.map(orderIn)

@@ -13,9 +13,9 @@ test('a held build says what it waits for, with the reset in the reader’s own 
   assert.ok(text.includes(clock), text)
   assert.match(heldWords(hold({ resetsAt: new Date(Date.now() - 60_000).toISOString() })), /It was due to reset /)
   assert.equal(heldWords(hold({ waits: 'trial' })), 'One build goes first, to see if your plan has room again.')
-  assert.equal(heldWords(hold({ waits: 'go_on' })), 'Your plan’s limit was reached. The waiting builds start when you select Go on.')
-  assert.match(heldWords(hold({ waits: 'go_on', resetsAt: soon.toISOString() })), /^Your plan’s limit was reached\. It resets (today|tomorrow), \d{1,2}:\d\d [AP]M\. The waiting builds start when you select Go on\.$/)
-  assert.match(heldWords(hold({ waits: 'go_on', resetsAt: new Date(Date.now() - 60_000).toISOString() })), /reached\. It was due to reset .+\. The waiting builds/)
+  assert.equal(heldWords(hold({ waits: 'go_on' })), 'Your plan’s limit was reached. Select Go on to start.')
+  assert.match(heldWords(hold({ waits: 'go_on', resetsAt: soon.toISOString() })), /^Your plan’s limit resets (today|tomorrow), \d{1,2}:\d\d [AP]M\. Select Go on to start\.$/)
+  assert.match(heldWords(hold({ waits: 'go_on', resetsAt: new Date(Date.now() - 60_000).toISOString() })), /^Your plan’s limit was due to reset (today|yesterday), \d{1,2}:\d\d [AP]M\. Select Go on to start\.$/)
 })
 
 test('a build shows its hold only while its run says it waits for the plan', () => {
