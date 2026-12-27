@@ -4,7 +4,7 @@ import type { Mutation, MutationResult, Origin, Outcome, Policy, RefusalReason, 
 import { fingerprint } from './fingerprint.ts'
 import { LIMITS } from './limits.ts'
 import { readLastData, readOne, readPast } from './read.ts'
-import { SETTINGS_RECORD } from './work.ts'
+import { ISSUES_COLLECTION, SETTINGS_RECORD, leganMayRead } from './work.ts'
 
 export const CHANNEL = 'workspace_changes'
 
@@ -238,6 +238,14 @@ async function lockAccount(q: Queryable, accountId: AccountId) {
 
 const without = (data: unknown, fields: readonly string[]) => (isData(data) ? Object.fromEntries(Object.entries(data).filter(([key]) => !fields.includes(key))) : data)
 
+type DeletedIssues = Map<string, { data: Data; isPrivate: boolean }>
+
+function noteDeleted(gone: DeletedIssues, id: string, before: Data | null, data: Data | null): void {
+  const earlier = gone.get(id)
+  if (before && !data) gone.set(id, { data: before, isPrivate: !!earlier?.isPrivate || !leganMayRead(before) })
+  else if (!before && data && earlier && sameValue(without(data, ['outside']), without(earlier.data, ['outside']))) gone.delete(id)
+}
+
 async function madeAgain(tx: Tx, accountId: AccountId, m: Mutation, policy: Policy | undefined): Promise<{ m: Mutation; erased: Data | null }> {
   if (!policy?.marks && !policy?.listMarks && !policy?.undeleted && !policy?.titleField) return { m, erased: null }
   const last = (await readLastData(tx, accountId, m.collection, [m.id])).get(m.id) ?? null
@@ -307,6 +315,7 @@ export async function applyBatch(
   origin: Origin,
   sent: readonly Mutation[],
   writer: string | null,
+  gone: DeletedIssues = new Map(),
 ): Promise<MutationResult[]> {
   checkBatch(origin, sent, rules, writer)
   const mutations = sent.map(withWholeText)
@@ -422,6 +431,7 @@ export async function applyBatch(
         return [...stored, ...earlier()]
       },
     }) : decision.data
+    if (m.collection === ISSUES_COLLECTION) noteDeleted(gone, m.id, current?.deleted ? null : current?.data ?? null, data)
     const serialized = data === null ? null : JSON.stringify(data)
     recordMap.set(key, { data, rev: String(rev), deleted })
     dirtyRecords.set(key, { collection: m.collection, id: m.id, data: serialized, rev, deleted })
@@ -517,14 +527,21 @@ async function takeOne(tx: Tx, clock: Clock, policy: Policy, accountId: AccountI
   return { mutationId: m.mutationId, ...outcome }
 }
 
-export async function applyMutations(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, accountId: AccountId, origin: Origin, mutations: readonly Mutation[]): Promise<MutationResult[]> {
+export async function applyMutations(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, accountId: AccountId, origin: Origin, mutations: readonly Mutation[], onDeleted: (issues: { id: string; isPrivate: boolean }[]) => Promise<void>): Promise<MutationResult[]> {
+  const gone: DeletedIssues = new Map()
+  const results = await applyInOrder(tx, clock, rules, accountId, origin, mutations, gone)
+  if (gone.size) await onDeleted([...gone].map(([id, { isPrivate }]) => ({ id, isPrivate })))
+  return results
+}
+
+async function applyInOrder(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, accountId: AccountId, origin: Origin, mutations: readonly Mutation[], gone: DeletedIssues): Promise<MutationResult[]> {
   const takerOf = (m: Mutation) => (origin === 'browser' ? rules.get(m?.collection)?.takes : undefined)
-  if (!Array.isArray(mutations) || !mutations.some(takerOf)) return applyBatch(tx, clock, rules, accountId, origin, mutations, null)
+  if (!Array.isArray(mutations) || !mutations.some(takerOf)) return applyBatch(tx, clock, rules, accountId, origin, mutations, null, gone)
   checkBatch(origin, mutations, rules, null)
   const results: MutationResult[] = []
   let ordinary: Mutation[] = []
   const applyOrdinary = async () => {
-    if (ordinary.length) results.push(...(await applyBatch(tx, clock, rules, accountId, origin, ordinary, null)))
+    if (ordinary.length) results.push(...(await applyBatch(tx, clock, rules, accountId, origin, ordinary, null, gone)))
     ordinary = []
   }
   for (const m of mutations) {
