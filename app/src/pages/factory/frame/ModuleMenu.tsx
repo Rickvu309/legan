@@ -14,7 +14,7 @@ export function ModuleMenu({ modules, current, running, waiting, onNeeds, onOpen
     ...(id === 'agents' && running > 0 && { trail: <span>{running}<span className="sr-only"> running</span></span> }),
   }))
   return (
-    <div className="fac-back">
+    <div className="fac-back" data-escape-passes>
       <IconButton icon="back" label={`${current.label}, back to the main menu`} tooltip="Main menu" keys="Esc" onClick={onBack} />
       <Button ref={menu.ref} kind="ghost" className="fac-module-name" aria-haspopup="menu" aria-expanded={menu.open} aria-label={`${current.label}, switch module`} onClick={menu.toggle}>
         {current.label}<Icon name="chevronDown" size={12} />

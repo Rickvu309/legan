@@ -16,7 +16,7 @@ type Uploads = {
   ready: IssueFile[]
 }
 
-type UploadedRef = { id: string; name?: string; size?: number; text?: { status?: string; lineCount?: number | null; truncated?: boolean } }
+type UploadedRef = { id: string; name?: string; size?: number; text?: { status?: string; lineCount?: number | null; truncated?: boolean; damaged?: true } }
 
 type Refusal = { name?: string; code?: string; message?: string } | null | undefined
 
@@ -54,7 +54,7 @@ export function useUploads({ onReady, kept }: { onReady?: (file: IssueFile) => v
       api().files.upload(file, { idempotencyKey: key, signal: controller.signal, onProgress: ({ loaded, total }) => change(key, { progress: (loaded / total) * 100 }) }).then(
         uploaded => {
           const ref = uploaded as UploadedRef
-          const ready: IssueFile = { fileId: ref.id, name: ref.name || file.name, size: ref.size ?? file.size, text: ref.text?.status ?? 'ok', lineCount: ref.text?.lineCount ?? null, truncated: !!ref.text?.truncated }
+          const ready: IssueFile = { fileId: ref.id, name: ref.name || file.name, size: ref.size ?? file.size, text: ref.text?.status ?? 'ok', lineCount: ref.text?.lineCount ?? null, truncated: !!ref.text?.truncated, ...(ref.text?.damaged && { damaged: true }) }
           if (!onReady) return change(key, { state: 'ready', ...ready })
           drop(key)
           onReady(ready)
@@ -76,6 +76,6 @@ export function useUploads({ onReady, kept }: { onReady?: (file: IssueFile) => v
     remove,
     clear: () => setFiles(() => []),
     uploading: files.some(f => f.state === 'uploading'),
-    ready: files.filter(f => f.state === 'ready').map(f => ({ fileId: f.fileId!, name: f.name, size: f.size!, text: f.text!, lineCount: f.lineCount!, truncated: f.truncated! })),
+    ready: files.filter(f => f.state === 'ready').map(f => ({ fileId: f.fileId!, name: f.name, size: f.size!, text: f.text!, lineCount: f.lineCount!, truncated: f.truncated!, ...(f.damaged && { damaged: true }) })),
   }
 }

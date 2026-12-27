@@ -265,6 +265,23 @@ test('a file that waits to be read says that it is tried again, any other file w
   }
 })
 
+test('a file with a part that could not be read says so before its text, and its pieces count from the text of the file', async () => {
+  const account = 'acct_1' as AccountId
+  const project = { id: 'p-1', data: { name: 'Bakery', status: 'active', files: [{ fileId: 'file-1', name: 'lease.docx' }] } }
+  const words = Array.from({ length: 4_000 }, (_, i) => String(i).padStart(5, '0')).join('')
+  const readerOf = (more: object) => createReader({
+    records: { isOutside: () => false, closedIssues: async () => new Set<string>(), closedDocuments: async () => new Map<string, string[]>(), list: async (_account: AccountId, collection: string) => (collection === 'projects' ? [project] : []) } as unknown as ReaderDeps['records'],
+    documents: { markdown: async () => '', unjudged: async () => [] },
+    files: { text: async () => ({ status: 'ok', lines: [{ text: words }], truncated: false, ...more }) },
+  } as unknown as ReaderDeps)
+  const NOTE = '[A part of this file could not be read, so this text is not complete.]\n'
+  for (const from of [0, 12_000]) {
+    const [plain, damaged] = await Promise.all([{}, { damaged: true }].map(async more => (await readerOf(more).read(account, 'p-1', { file: 'file-1', from }))?.text.replace(/mark:[0-9a-f]{16}/g, 'mark')))
+    assert.equal(damaged, NOTE + plain)
+    assert.ok(plain?.includes(`>>>\n${words.slice(from, from + 12_000)}`))
+  }
+})
+
 test('a sample is found by its name, says that it is one, and stands after the person’s own work', async t => {
   const c = await reading(t)
   const [made] = await c.records.mutate(c.accountId, 'server:documents', [{ mutationId: 'documents:sample', op: 'put', collection: 'documents', id: 'sample-memo', data: { title: 'Second kitchen: client memo', owner: null, pinned: false, visibility: 'Restricted', draft: false, body: [], sample: true, createdAt: new Date(AT.getTime() + 60_000).toISOString() } }])

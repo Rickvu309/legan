@@ -28,6 +28,8 @@ const startBody = z.object({ requestId, pick: z.unknown().optional(), machine: r
 
 const bytesOf = (value: unknown): number => Buffer.byteLength(JSON.stringify(value))
 
+export const sessionOfOrder = (order: string): string => `wo-${order}`
+
 export const attemptId = (order: string, n: number): string => `${order}:${n}`
 
 export const branchFor = (key: string, n: number, order: string): string => `legan/${key.toLowerCase()}-attempt-${n}-${createHash('sha256').update(order).digest('hex').slice(0, 6)}`
@@ -141,7 +143,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     const unmerged = await unmergedOf({ records, store }, tx, accountId, order)
     if (unmerged.length && !asked.anyway) throw new HttpError(409, 'work_order_waits', waitsText(order.key, unmerged))
     const pick = runs.readPick(asked.pick)
-    const session = `wo-${id}`
+    const session = sessionOfOrder(id)
     const { chosen, refused } = await runs.resolve(accountId, { kind: 'build', repository, pick, sessionId: session }, { tx })
     const at = chosen ?? refused ?? asked
     const model = chosen ? chosen.model : refused ? null : asked.model ?? null

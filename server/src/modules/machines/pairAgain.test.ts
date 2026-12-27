@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { DetectedAccount } from '../../../../shared/index.ts'
-import { newId, startModules, type AccountId, type MachineId, type Module, type Tx } from '../../platform/index.ts'
+import { newId, startModules, type AccountId, type MachineId, type Module, type Platform, type Tx } from '../../platform/index.ts'
 import { countAccount, eraseAccount, NO_MIGRATIONS, testApp, testPlatform } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
@@ -153,7 +153,7 @@ test('an entry whose record is deleted leaves the old key pairing as before', as
 })
 
 for (const { ahead, pauseAfter, waits } of [
-  { ahead: 'the first report', pauseAfter: 'update machines_computers set last_seen_at', waits: 'last_seen_at is null' },
+  { ahead: 'the first report', pauseAfter: 'update machines_computers set last_seen_at', waits: 'order by revoked_at is null, id for update' },
   { ahead: 'the pairing', pauseAfter: 'last_seen_at is null', waits: 'update machines_computers set last_seen_at' },
 ]) {
   test(`a first report and a pairing at the same moment end one way: ${ahead} comes first`, async t => {
@@ -205,6 +205,99 @@ for (const { ahead, pauseAfter, waits } of [
   })
 }
 
+function whileQueries({ db }: Pick<Platform, 'db'>, after: (sql: string) => Promise<void>) {
+  const { tx } = db
+  db.tx = ((fn: (tx: Tx) => Promise<unknown>) => tx(inner => fn({
+    afterCommit: inner.afterCommit,
+    query: (async (sql: string, params?: unknown[]) => {
+      const result = await inner.query(sql, params)
+      await after(sql)
+      return result
+    }) as typeof inner.query,
+  }))) as typeof tx
+  return () => { db.tx = tx }
+}
+
+const waiting = async ({ db }: Pick<Platform, 'db'>) => (await db.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).rowCount
+
+for (const ahead of ['earlier', 'newer'] as const) {
+  test(`two pairings of one computer at the same moment both finish: the one with the ${ahead} key comes first`, async t => {
+    const s = await setup(t)
+    const first = await s.linked()
+    const second = await s.pair(first.token)
+    const keys = ahead === 'earlier' ? [first.token, second.token] : [second.token, first.token]
+    const codes = [await s.code(), await s.code()]
+    const gate = Promise.withResolvers<void>()
+    let isHeld = false
+    const restore = whileQueries(s.platform, async sql => {
+      if (isHeld || !sql.includes('where token_hash = $1 for update')) return
+      isHeld = true
+      await gate.promise
+    })
+    const sent = [s.send(codes[0]!, keys[0])]
+    try {
+      await until('the first pairing did not hold its entry', () => isHeld)
+      sent.push(s.send(codes[1]!, keys[1]))
+      await until('the second pairing did not wait', async () => (await waiting(s.platform)) === 1)
+    } finally {
+      isHeld = true
+      gate.resolve()
+      await Promise.allSettled(sent)
+      restore()
+    }
+    const [one, two] = await Promise.all(sent)
+    assert.deepEqual([one?.status, two?.status], [200, 200])
+    assert.ok(two?.token && two.machineId)
+    await s.report(two.token)
+    assert.deepEqual([await s.listed(), await s.choices()], [[two.machineId], off(two.machineId)])
+  })
+}
+
+test('a pairing holds every entry of its computer before it adds one, however many pairings it waited for', async t => {
+  const s = await setup(t)
+  const first = await s.linked()
+  const codes = [await s.code(), await s.code(), await s.code()]
+  const gate = Promise.withResolvers<void>()
+  let isHeld = false
+  const free: string[][] = []
+  const restore = whileQueries(s.platform, async sql => {
+    if (sql.startsWith('insert into machines_computers')) free.push((await s.platform.db.query<{ id: string }>('select id from machines_computers where account_id = $1 for update skip locked', [s.accountId])).rows.map(({ id }) => id))
+    if (isHeld || !sql.includes('where token_hash = $1 for update')) return
+    isHeld = true
+    await gate.promise
+  })
+  const sent = [s.send(codes[0]!, first.token)]
+  try {
+    await until('the first pairing did not hold its entry', () => isHeld)
+    sent.push(...codes.slice(1).map(code => s.send(code, first.token)))
+    await until('the other two did not wait', async () => (await waiting(s.platform)) === 2)
+  } finally {
+    isHeld = true
+    gate.resolve()
+    await Promise.allSettled(sent)
+    restore()
+  }
+  assert.deepEqual((await Promise.all(sent)).map(({ status }) => status), [200, 200, 200])
+  assert.deepEqual(free, [[], [], []])
+  assert.equal((await s.listed()).length, 1)
+})
+
+test('a pairing that could not be saved leaves everything as it was, and the same command works the second time', async t => {
+  const s = await setup(t)
+  const first = await s.linked()
+  const code = await s.code()
+  const restore = whileQueries(s.platform, async sql => {
+    if (sql.startsWith('update machines_computers set replaced_by')) throw new Error('The pairing could not be saved.')
+  })
+  assert.equal((await s.send(code, first.token)).status, 500)
+  restore()
+  assert.deepEqual([await s.listed(), await s.choices()], [[first.machineId], off(first.machineId)])
+  await s.report(first.token)
+  const { status, machineId, sameAccount } = await s.send(code, first.token)
+  assert.ok(machineId)
+  assert.deepEqual([status, sameAccount, await s.listed()], [200, true, [machineId]])
+})
+
 test('a paused computer stays paused and keeps its limit when it is paired again, also after lost answers', async t => {
   const s = await setup(t)
   const first = await s.pair()
@@ -235,6 +328,21 @@ test('a paused computer stays paused and keeps its limit when it is paired again
   await s.report(next.token)
   await holds(next.machineId, 'after two lost answers')
   assert.deepEqual(changes, ['revoked', 'revoked', 'revoked', 'revoked'])
+})
+
+test('a computer that is paired again says nothing of a version it didn’t take until its runner reports it', async t => {
+  const s = await setup(t)
+  const first = await s.pair()
+  const fact = { version: LATEST_RUNNER_VERSION, why: 'not_started' }
+  const says = async (token: string) => assert.equal((await s.call('POST', '/runner/poll', { authorization: `Bearer ${token}` }, { agents: [], running: [], version: '0.0.2', notTaken: fact })).status, 200)
+  const shown = async () => (await s.hub.list(s.accountId)).map(({ id, notTaken }) => [id, notTaken])
+  await says(first.token)
+  assert.deepEqual(await shown(), [[first.machineId, fact]])
+  const again = await s.pair(first.token)
+  assert.equal(again.sameAccount, true)
+  assert.deepEqual(await shown(), [[again.machineId, undefined]])
+  await says(again.token)
+  assert.deepEqual(await shown(), [[again.machineId, fact]])
 })
 
 test('a first pairing, another account and another owner start running with the usual limit', async t => {

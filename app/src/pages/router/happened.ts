@@ -1,4 +1,4 @@
-import type { AgentRun, AgentSession, RunState } from '../../../../shared/index.ts'
+import type { AgentRun, AgentSession, ComputersPages, RunState, WorkKind } from '../../../../shared/index.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { spentText } from './jobTokens.ts'
 import { jobTitle } from './jobs.ts'
@@ -12,6 +12,12 @@ type Facts = { runs: readonly Run[]; sessions: readonly Pick<AgentSession, 'id' 
 const STATES: Record<RunState, string> = {
   queued: 'Waiting', running: 'Running', stopping: 'Stopping', waiting_input: 'Needs your input', done: 'Done', failed: 'Failed', stopped: 'Stopped', lost: 'Lost contact',
 }
+
+const COMPUTERS_PAGES: ComputersPages = { task: 'Router', factory: 'Settings, Computers' }
+const OF_THE_TASK_APP: ReadonlySet<WorkKind> = new Set(['chat', 'document', 'message', 'thread'])
+
+const waitingWords = (reason: string, { choice, work }: Pick<Run, 'choice' | 'work'>): string =>
+  !work && choice && OF_THE_TASK_APP.has(choice.kind) ? reason : reason.replaceAll(COMPUTERS_PAGES.factory, COMPUTERS_PAGES.task)
 
 const isThread = ({ choice }: Run): boolean => choice?.kind === 'thread'
 
@@ -33,7 +39,7 @@ export function happened({ runs, sessions, computers, factory, since = null }: F
     const open = work?.key ? factory && `/work-order/${work.key}` : titles.has(session) && choice?.kind !== 'thread' && `/workbench/${session}`
     return {
       run: id, title: titleOf(run, titles.get(session)), state: STATES[state], at: createdAt, to: open || null,
-      says: state === 'queued' ? queuedReason ?? 'It starts soon.' : [what, why, spentText(run, since)].filter(Boolean).join(' '),
+      says: state === 'queued' ? waitingWords(queuedReason ?? 'It starts soon.', run) : [what, why, spentText(run, since)].filter(Boolean).join(' '),
     }
   })
 }

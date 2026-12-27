@@ -6,7 +6,7 @@ import { isBehind } from './install.ts'
 
 export const COLLECTION = 'computers'
 
-export type Shown = Required<Omit<SharedComputer, 'id'>>
+export type Shown = Required<Omit<SharedComputer, 'id' | 'notTaken'>> & Pick<SharedComputer, 'notTaken'>
 
 export type ComputerRow = {
   name: string
@@ -19,11 +19,12 @@ export type ComputerRow = {
   last_seen_at: Date | null
   looked_at: Date | null
   runner_version: string | null
+  not_taken: SharedComputer['notTaken'] | null
   paused_at: Date | null
   at_once: number
 }
 
-export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, github, last_seen_at, looked_at, runner_version, paused_at, at_once'
+export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, github, last_seen_at, looked_at, runner_version, not_taken, paused_at, at_once'
 
 export function shownComputer(row: ComputerRow, now: Date): Shown {
   const seen = row.last_seen_at
@@ -42,11 +43,12 @@ export function shownComputer(row: ComputerRow, now: Date): Shown {
     github: row.github,
     runnerVersion: row.runner_version,
     updateAvailable: seen !== null && isBehind(row.runner_version),
+    ...(row.not_taken && isBehind(row.runner_version) && !isBehind(row.not_taken.version) && { notTaken: row.not_taken }),
   }
 }
 
 const SHOWN: Record<keyof Shown, true> = {
-  name: true, os: true, status: true, detailsOld: true, lastSeenAt: true, lookedAt: true, pausedAt: true, atOnce: true, agents: true, repos: true, commands: true, proxy: true, github: true, runnerVersion: true, updateAvailable: true,
+  name: true, os: true, status: true, detailsOld: true, lastSeenAt: true, lookedAt: true, pausedAt: true, atOnce: true, agents: true, repos: true, commands: true, proxy: true, github: true, runnerVersion: true, updateAvailable: true, notTaken: true,
 }
 export const SHOWN_FIELDS: readonly string[] = Object.keys(SHOWN)
 

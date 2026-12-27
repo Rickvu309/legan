@@ -16,6 +16,7 @@ const PHASE = 'Giai đoạn 2: Cổng thông tin cho khách hàng doanh nghiệp
 const PAYMENTS = `${PHASE}, phần thanh toán`
 const REPORTS = `${PHASE}, phần báo cáo`
 const LABEL = 'Khách hàng doanh nghiệp có vốn đầu tư nước ngoài'
+const ARABIC = 'إرسال تذكير واحد قبل ثلاثة أيام من تاريخ الاستحقاق لكل عميل لديه فاتورة مفتوحة في بوابة العملاء، حتى لو كان لديه أكثر من فاتورة واحدة في الأسبوع نفسه'
 
 const showing = (view: Partial<WorkOrdersView>, setup?: () => void) => page('/factory/invoices/work-orders', {
   setup: () => {
@@ -134,5 +135,24 @@ export const AssigneeOnce: Story = {
     const { assignee } = getState().workOrders!.find(one => one.key === 'WO-9')!
     const { name } = getState().people.find(one => one.id === assignee)!
     await expect((await within(canvasElement).findAllByRole('button', { name: `Assignee: ${name}` })).length).toBeGreaterThan(0)
+  },
+}
+
+export const RightToLeft: Story = {
+  ...showing({ show: 'roadmap' }, () => patch('workOrders', 'wor-9', { title: ARABIC })),
+  name: 'A long Arabic name on the roadmap shows its start',
+  play: async ({ canvasElement }) => {
+    const name = await waitFor(() => {
+      const found = canvasElement.querySelector('[data-card="wor-9"] .wor-name .wob-road-open')
+      if (!found) throw new Error('The row is not there yet')
+      return found
+    })
+    await expect(name).toHaveTextContent(ARABIC)
+    await expect(name, 'the tooltip gives the whole name').toHaveAttribute('title', ARABIC)
+    const first = document.createRange()
+    const text = document.createTreeWalker(name, NodeFilter.SHOW_TEXT).nextNode()!
+    first.setStart(text, 0)
+    first.setEnd(text, 1)
+    await expect(first.getBoundingClientRect().right).toBeLessThanOrEqual(name.getBoundingClientRect().right + 1)
   },
 }
