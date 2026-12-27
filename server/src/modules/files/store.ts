@@ -87,7 +87,7 @@ export function toRef(meta: FileMeta): FileRef {
 export type FileFunctions = {
   put(accountId: AccountId, input: PutInput): Promise<FileMeta>
   kept(accountId: AccountId, idempotencyKey: string, outside: boolean): Promise<FileMeta | null>
-  meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
+  meta(accountId: AccountId, fileId: FileId, options?: { until?: AbortSignal }): Promise<FileMeta | null>
   readyUploads(accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>>
   origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
@@ -324,10 +324,12 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     return toMeta((await begun(row)) ?? row)
   }
 
-  async function meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null> {
+  async function meta(accountId: AccountId, fileId: FileId, { until }: { until?: AbortSignal } = {}): Promise<FileMeta | null> {
     const id = parseId('file', fileId)
     const row = id ? await find(accountId, id) : null
-    return row && toMeta(row)
+    const read = row && until ? await before(until, settled(row)) : row
+    const latest = read === LATE ? row : read
+    return latest && toMeta(latest)
   }
 
   async function readyUploads(accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>> {

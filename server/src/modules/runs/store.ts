@@ -1679,23 +1679,22 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const taken = new Set(inputs.map(f => f.path))
     const isCopy = ({ path }: RunFile) => path.endsWith('.txt') && taken.has(path.slice(0, -4))
     const ready = inputs.length > 1 ? await stored.readyUploads(accountId, inputs.map(input => input.fileId)) : null
-    const asked = await Promise.all(inputs.map(async input => {
-      const known = ready?.get(input.fileId) ?? await stored.meta(accountId, input.fileId)
-      const waits = known?.text.status === 'waiting' && !isCopy(input)
-      return { input, known, waits, late: waits ? await stored.text(accountId, input.fileId, { until: limit() }) : null }
-    }))
+    const asked = await Promise.all(inputs.map(async input => ({
+      input,
+      known: ready?.get(input.fileId) ?? await stored.meta(accountId, input.fileId, isCopy(input) ? {} : { until: limit() }),
+    })))
     const added: RunFile[] = []
     const sent: RunFile[] = []
     const damaged: string[] = []
     const cutShort: string[] = []
-    for (const { input, known, waits, late } of asked) {
+    for (const { input, known } of asked) {
       const copy = isCopy(input)
       const { text: _was, sha256: _sha, size: _size, ...file } = input
       const path = `${input.path}.txt`
       const isCopied = !!known && !copy && !taken.has(path) && READ_AS_TEXT.has(known.kind)
       const isRead = isCopied && known.text.status === 'ok'
-      const text = isRead ? await stored.text(accountId, input.fileId) : late
-      const meta = (waits || isRead) && !text ? null : known
+      const text = isRead ? await stored.text(accountId, input.fileId) : null
+      const meta = isRead && !text ? null : known
       const bytes = meta ? { sha256: meta.sha256, size: meta.size } : {}
       sent.push(meta && !copy ? { ...file, ...bytes, text: text?.status ?? meta.text.status } : { ...file, ...bytes })
       const read = text ?? meta?.text
