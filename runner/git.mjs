@@ -10,10 +10,10 @@ const MAX_OUTPUT = 256 * 1024 * 1024
 
 export const ownEnv = (env = process.env) => Object.fromEntries(Object.entries(env).filter(([name]) => !/^GIT_/i.test(name)))
 
-export function git(args, { cwd, env, timeout = 30000, signal, encoding = 'utf8', input } = {}) {
+export function git(args, { cwd, env, timeout = 30000, signal, encoding = 'utf8', input, maxBuffer = MAX_OUTPUT } = {}) {
   return new Promise(ok => {
     const options = {
-      cwd, timeout, signal, encoding, windowsHide: true, maxBuffer: MAX_OUTPUT, killSignal: 'SIGKILL',
+      cwd, timeout, signal, encoding, windowsHide: true, maxBuffer, killSignal: 'SIGKILL',
       env: { ...ownEnv(), GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', SSH_ASKPASS_REQUIRE: 'never', LC_ALL: 'C', ...env },
     }
     const child = execFile('git', [...QUIET, ...args], options, (error, stdout, stderr) => {
