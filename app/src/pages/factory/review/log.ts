@@ -18,7 +18,7 @@ export function shownLog(raw: string, lines = LOG_LINES): ShownLog {
     const parts = line.split('\r').filter(part => part.trim())
     const last = parts.at(-1) ?? ''
     if (parts.length > 1) overwritten++
-    const shown = last.length > LINE ? `${visibleText(last.slice(0, LINE))}… (${(last.length - LINE).toLocaleString('en-US')} more characters)` : visibleText(last)
+    const shown = last.length > LINE ? `${visibleText(last.slice(0, LINE).toWellFormed())}… (${(last.length - LINE).toLocaleString('en-US')} more characters)` : visibleText(last)
     return parts.length > 1 ? shown + OVERWRITTEN : shown
   })
   return { text: kept.join('\n'), hidden: all.length - kept.length, overwritten }

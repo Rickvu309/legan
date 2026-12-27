@@ -117,15 +117,15 @@ async function* reading(stream, exited, stallMs) {
   let over = false
   exited.catch(() => {}).finally(() => {
     over = true
-    since &&= Date.now()
-    const watch = setInterval(() => { if (since && Date.now() - since >= stallMs) stream.destroy() }, stallMs / 4)
+    since &&= performance.now()
+    const watch = setInterval(() => { if (since && performance.now() - since >= stallMs) stream.destroy() }, stallMs / 4)
     watch.unref()
     stream.once('close', () => clearInterval(watch))
   })
   const input = stream[Symbol.asyncIterator]()
   try {
     for (;;) {
-      since = Date.now()
+      since = performance.now()
       const { done, value } = await input.next()
       since = null
       if (done) return

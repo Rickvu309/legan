@@ -258,7 +258,7 @@ export async function endLeft({ pid, started, boot: since, child, mark, helped, 
   const same = !!now && (LINUX ? started?.startsWith(`${now} `) : since === now)
   if (same && running({ pid, started })) {
     signalTo(pid, 'SIGTERM')
-    for (const last = Date.now() + graceMs + ENDING_MS; Date.now() < last && running({ pid, started });) await sleep(50)
+    for (const last = performance.now() + graceMs + ENDING_MS; performance.now() < last && running({ pid, started });) await sleep(50)
     if (running({ pid, started })) signalTo(pid, 'SIGKILL')
   }
   const first = same && child?.started ? child : null

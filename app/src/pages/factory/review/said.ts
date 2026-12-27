@@ -9,7 +9,7 @@ export const pathsOf = (files: readonly ChangedFile[]): ReadonlySet<string> => n
 export const besideFile = ({ path, words = '' }: SaidPlace): string => (words.startsWith(path) ? words.slice(path.length) : words).replace(/^[\s:#>›,]+/, '')
 
 export function unexplained(said: WorkSaid | undefined, files: readonly ChangedFile[]): ReadonlySet<string> {
-  if (!said) return new Set()
+  if (!said || said.short) return new Set()
   const { criteria, decisions, differs, notRun, missing, alsoFound } = said
   const named = new Set([...criteria.flatMap(one => one.places), ...decisions.flatMap(({ path }) => path ? [path] : [])].map(({ path }) => path))
   const text = [...differs, ...notRun, ...missing, ...alsoFound, ...decisions.flatMap(({ chose, instead, why }) => [chose, instead, why])].join('\n')

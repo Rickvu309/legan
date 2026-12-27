@@ -24,7 +24,7 @@ async function until(check, label, ms, every = 1000) {
 }
 
 export async function pool(items, jobs, fn) {
-  const results = new Array(items.length)
+  const results = Array.from({ length: items.length })
   let next = 0
   const worker = async () => {
     while (next < items.length) {
