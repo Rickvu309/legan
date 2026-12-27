@@ -5,6 +5,7 @@ import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { backToTop } from '../../../design-system/testing/backToTop.ts'
 import { demoOrders } from '../demoOrders.ts'
+import { blocksOfWords } from './words.ts'
 
 const meta = { title: 'Pages/Factory feedback, worst case', id: 'pages-factory-feedback-worst-case', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -17,6 +18,9 @@ const MANY = 200
 const SOURCE = 'Buổi họp tổng kết quý với phòng tài chính và các chi nhánh phía Nam tại Thành phố Hồ Chí Minh'
 const SENDER = 'bartholomew.fitzgerald@northwind-industries-holdings.example'
 const PERSON = 'Aleksandra Wisniewska-Kowalczyk'
+const LABEL = 'Khách hàng doanh nghiệp có vốn đầu tư nước ngoài cần hồ sơ trước kỳ kiểm toán cuối năm'
+const ARABIC = 'أين الفاتورة؟'
+const STARTS = ['3 ngày trước hạn thì gửi lời nhắc', '“Đã trả” hiện ngay khi tiền về']
 
 const itemOf = (key: string) => getState().feedback!.find(one => one.key === key)!
 const themeOf = (key: string) => getState().feedbackThemes!.find(one => one.key === key)!
@@ -120,5 +124,72 @@ export const ManyLabels: Story = {
       await expect(chip.bottom).toBeLessThanOrEqual(control.bottom)
       await expect(chip.right).toBeLessThanOrEqual(control.right)
     }
+  },
+}
+
+export const LongLabel: Story = {
+  ...page('/feedback/FB-6', { now, setup: () => {
+    update(s => ({ labels: [...s.labels, { id: 'worst-label', name: LABEL, color: s.labels[0]!.color }] }))
+    patch('feedback', itemOf('FB-6').id, { labels: ['worst-label'] })
+  } }),
+  name: 'One very long label of feedback can be read whole',
+  play: async ({ canvasElement }) => {
+    const details = within(await within(canvasElement).findByRole('complementary', { name: 'Feedback details' }))
+    const chip = (await details.findByText(LABEL)).getBoundingClientRect()
+    const row = details.getByRole('button', { name: /^Labels/ })
+    const value = row.querySelector('.proplist-value')!
+    await expect(value.scrollWidth, 'no part of the label is cut').toBeLessThanOrEqual(value.clientWidth)
+    const box = row.getBoundingClientRect()
+    await expect(chip.right).toBeLessThanOrEqual(box.right)
+    await expect(chip.top).toBeGreaterThanOrEqual(box.top)
+    await expect(chip.bottom).toBeLessThanOrEqual(box.bottom)
+  },
+}
+
+export const RightToLeft: Story = {
+  ...page('/feedback/FB-6', { now, setup: () => patch('feedback', itemOf('FB-6').id, { title: ARABIC, body: blocksOfWords(ARABIC) }) }),
+  name: 'Arabic words start at the right',
+  play: async ({ canvasElement }) => {
+    const words = await waitFor(() => {
+      const found = canvasElement.querySelector('.fb-text p')
+      if (!found) throw new Error('The words are not there yet')
+      return found
+    })
+    await expect(words).toHaveTextContent(ARABIC)
+    const first = document.createRange()
+    const text = document.createTreeWalker(words, NodeFilter.SHOW_TEXT).nextNode()!
+    first.setStart(text, 0)
+    first.setEnd(text, 1)
+    await expect(words.getBoundingClientRect().right - first.getBoundingClientRect().right).toBeLessThanOrEqual(4)
+  },
+}
+
+export const WordsBesideAKey: Story = {
+  ...page('/theme/THM-1', { now, setup: () => {
+    update(demoOrders())
+    const [first, second, third] = getState().workOrders!.filter(one => one.project === themeOf('THM-1').project)
+    patch('workOrders', first!.id, { title: ARABIC })
+    patch('workOrders', second!.id, { title: STARTS[0]! })
+    patch('workOrders', third!.id, { title: STARTS[1]! })
+    patch('feedbackThemes', themeOf('THM-1').id, { workOrders: [first!.id, second!.id, third!.id] })
+  } }),
+  name: 'The key stays before a title, whichever way the title reads',
+  play: async ({ canvasElement }) => {
+    const work = within(await within(canvasElement).findByRole('region', { name: 'Work' }))
+    const at = (title: string) => {
+      const words = work.getByText(title), box = words.getBoundingClientRect()
+      const letters = document.createRange()
+      letters.setStart(words.firstChild!, 0)
+      letters.setEnd(words.firstChild!, 1)
+      return { key: words.closest('.fac-ref')!.querySelector('.fac-ref-id')!.getBoundingClientRect(), box, first: letters.getBoundingClientRect() }
+    }
+    const lefts = [ARABIC, ...STARTS].map(title => {
+      const { key, box } = at(title)
+      expect(key.right, title).toBeLessThanOrEqual(box.left)
+      return Math.round(key.left)
+    })
+    await expect(new Set(lefts).size, 'the keys stand in one column').toBe(1)
+    for (const title of STARTS) await expect(Math.abs(at(title).first.left - at(title).box.left), title).toBeLessThanOrEqual(2)
+    await expect(Math.abs(at(ARABIC).first.right - at(ARABIC).box.right), 'Arabic starts at the right').toBeLessThanOrEqual(2)
   },
 }

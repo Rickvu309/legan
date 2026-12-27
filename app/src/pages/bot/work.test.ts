@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AppState } from '../../lib/store.ts'
 import { entry, issueOf, need, NOW, sessionOf } from './testing/day.ts'
-import { cardPlaces, itemWork, nowRows, workChanged, type WorkState } from './work.ts'
+import { cardPlaces, itemWork, nowRows, workChanged, workFor, type WorkState } from './work.ts'
 import { dayOf, heldWhy, recapOf } from './words.ts'
 
 const STATES: WorkState[] = ['Needs you', 'Failed', 'Working', 'Queued', 'Finished', 'Stopped']
@@ -24,6 +24,28 @@ test('an item the person cannot open has no link', () => {
 test('only the newest entry about an item carries its card', () => {
   const [a, b, c] = [entry({ at: NOW, itemId: 'EVT-1' }), entry({ at: NOW, itemId: 'EVT-2' }), entry({ at: NOW, itemId: 'EVT-1' })]
   assert.deepEqual([...cardPlaces([a, b, c])], [['EVT-1', c.id], ['EVT-2', b.id]])
+  assert.deepEqual([a, b, c].map(workFor([a, b, c], [], [])).map(work => work?.id), [undefined, 'EVT-2', 'EVT-1'])
+  assert.deepEqual([a, c].map(workFor([a, c], [], [])).map(work => work?.id), [undefined, 'EVT-1'])
+})
+
+test('work cards keep the first matching issue and the first equally recent session with runs', () => {
+  const entries = [entry({ at: NOW }), ...['EVT-1', 'EVT-2', 'EVT-3', 'EVT-4'].map(itemId => entry({ at: NOW, itemId }))]
+  const made = { id: 'EVT-1', title: ' Book the room ', state: 'Working' as const }
+  const issue = issueOf(made)
+  const working = sessionOf(made)
+  const failed = sessionOf({ ...made, state: 'Failed' })
+  const issues = [issue, { ...issue, title: 'Second' }, { ...issue, id: 'EVT-2', title: ' ', status: 'done' as const }, { ...issue, id: 'EVT-3' }]
+  const sessions = [
+    { ...failed, createdAt: '2025-01-01' }, working, failed, { ...failed, createdAt: '2027-01-01', runs: [] },
+    { ...working, issue: 'EVT-4' }, { ...working, issue: null },
+  ]
+  assert.deepEqual(entries.map(workFor(entries, issues, sessions)), [
+    null,
+    { id: 'EVT-1', title: 'Book the room', state: 'Working', to: '/issue/EVT-1' },
+    { id: 'EVT-2', title: 'Untitled', state: 'Finished', to: '/issue/EVT-2' },
+    { id: 'EVT-3', title: 'Book the room', state: null, to: '/issue/EVT-3' },
+    { id: 'EVT-4', title: 'EVT-4', state: null, to: null },
+  ])
 })
 
 test('Now puts what needs the person first and tells waiting work from running work', () => {

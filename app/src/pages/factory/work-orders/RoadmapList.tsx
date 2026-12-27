@@ -36,7 +36,7 @@ export function RoadmapList({ project, facts, view, set, openId, onOpen, onAdd, 
                     <ContextMenu key={row.id} className="wor-item" role="listitem" data-card={row.id} data-in={id} data-grab="" data-held={held?.id === row.id || undefined} data-open={openId === row.id || undefined} items={() => menu(row)} width={240}>
                       <RowMark row={row} />
                       <span className="wor-item-text">
-                        <Button kind="ghost" className="wob-plain wob-road-open" aria-label={`${row.key} ${row.name || 'Untitled'}`} onClick={() => onOpen(row.key)}>{row.name || 'Untitled'}</Button>
+                        <Button kind="ghost" className="wob-plain wob-road-open" dir="auto" aria-label={`${row.key} ${row.name || 'Untitled'}`} onClick={() => onOpen(row.key)}>{row.name || 'Untitled'}</Button>
                         <span className="wor-item-more"><span className="wor-quiet">{row.key}</span><span className="wor-quiet">{row.short}</span>{isLate(row, phase, facts.today) && <Tag tone="danger" icon="clock">Late</Tag>}<BlockedTag row={row} /></span>
                       </span>
                       <ActionMenu label={`Options for ${row.key}`} tooltip={false} width={240} items={() => menu(row)} />

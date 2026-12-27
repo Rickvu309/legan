@@ -667,6 +667,23 @@ export const SessionWithoutTheCode: Story = {
   },
 }
 
+const startedWith = (first: object, second: object) => {
+  const session = codeSession({ runs: 2 })
+  update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, runs: x.runs.map((r, i) => ({ ...r, ...(i ? second : first) })) } : x) }))
+  return session
+}
+
+export const SessionStartedElsewhere: Story = {
+  ...page('/workbench', { setup: () => startedWith({ startedIn: 'telegram' }, { startedAgain: 'mail' }) }),
+  name: 'Session started from Telegram and again from a link in an email',
+  play: async ({ canvasElement }) => {
+    const root = thread(canvasElement)
+    await within(root).findByText('Started from Telegram.')
+    await expect(within(root).getByText('Started again from the link in an email.')).toBeInTheDocument()
+    await expect(within(root).queryByText(/^Sent by email/)).toBeNull()
+  },
+}
+
 export const SessionRecoveredDark: Story = { ...SessionRecovered, name: 'Session ran again after a restart and finished, dark', globals: { theme: 'dark' } }
 
 export const IssueSessionRecovered: Story = {
@@ -2259,6 +2276,38 @@ export const SessionResultNotAppliedAt390: Story = {
     await expect(why.previousElementSibling).toHaveTextContent('The memo has a Risks section now')
     await expect(chip.getBoundingClientRect().right).toBeLessThanOrEqual(why.getBoundingClientRect().right + 1)
     await expect(doc.documentElement.scrollWidth).toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+}
+
+const LATE_WHY = { id: 'run-story-2-document', runId: 'run-story-2', type: 'response', about: 'result', body: 'Legan’s changes to “Land rights memo” were not applied, because deck.json has a problem:\n- slide 3: columns must hold exactly two columns, not 0\nAsk Legan to fix deck.json, or make the change yourself.' } as const
+const LATE_WHY_HEARD = 'Legan’s changes to “Land rights memo” were not applied, because deck.json has a problem: slide 3: columns must hold exactly two columns, not 0 Ask Legan to fix deck.json, or make the change yourself.'
+
+export const SessionReasonHeard: Story = {
+  ...page('/workbench', { setup: () => { const to = savingSession(); setRun({ state: 'running', saving: undefined }); return to + '?pane=details' } }),
+  name: 'Session says aloud, once, a reason that arrives while the chat is open',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const status = await waitFor(() => threadStatus(canvasElement)!)
+    await waitFor(() => expect(runStatus(within(thread(canvasElement)))).toBeVisible())
+    const said: string[] = []
+    const listen = new MutationObserver(() => said.push(status.textContent))
+    listen.observe(status, { childList: true, subtree: true, characterData: true })
+    setRun({ state: 'done', endedAt: ago(0), saving: true })
+    await waitFor(() => expect(status).toHaveTextContent(/^Legan finished\. Saving the result…$/))
+    const arrives = () => {
+      setRun({ saving: undefined })
+      update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, activities: [...x.activities.filter(a => a.id !== LATE_WHY.id), { ...LATE_WHY, at: ago(0) }] } : x) }))
+    }
+    arrives()
+    const shown = (await within(thread(canvasElement)).findByText(/were not applied, because deck\.json/, { selector: '.ses-response *' })).closest<HTMLElement>('.ses-response')!
+    await expect(shown.closest<HTMLElement>('[role="status"], [aria-live]')).toBeNull()
+    await waitFor(() => expect(status).toHaveTextContent(LATE_WHY_HEARD), { timeout: 6000 })
+    arrives()
+    await new Promise(ok => setTimeout(ok, 500))
+    listen.disconnect()
+    await expect(said).toEqual(['Legan finished. Saving the result…', LATE_WHY_HEARD])
+    await expect(threadStatus(canvasElement)).toBe(status)
+    await expect(canvasElement.querySelectorAll('.ses-thread > [role="status"]')).toHaveLength(1)
   },
 }
 

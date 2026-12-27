@@ -1,3 +1,5 @@
+import { commentEnd, endsName, lower, SPACE, tagAt, type Tag } from './tag.ts'
+
 const names = (list: string): string[] => list.split(' ')
 const TAGS = new Set(names('a abbr acronym address article aside b base big blockquote body br caption center cite code col colgroup dd del dfn div dl dt em figcaption figure font footer h1 h2 h3 h4 h5 h6 head header hr html i img ins kbd label li link main mark meta nav nobr ol p pre q s samp section small span strike strong style sub sup table tbody td tfoot th thead time title tr tt u ul v:f v:formulas v:imagedata v:path v:shape v:shapetype v:stroke var wbr xml'))
 const OFFICE_TAG = /^(?:o|w|m|st1):[a-z\d]+$/
@@ -15,6 +17,8 @@ const FONT_SIZES = [10, 10, 13, 16, 18, 24, 32, 48]
 const COLORS: ReadonlyMap<string, string> = new Map(
   names('aqua:0ff beige:f5f5dc black:000 blue:00f brown:a52a2a canvas:fff canvastext:000 chocolate:d2691e crimson:dc143c cyan:0ff darkblue:00008b darkcyan:008b8b darkgray:a9a9a9 darkgreen:006400 darkgrey:a9a9a9 darkmagenta:8b008b darkorange:ff8c00 darkred:8b0000 darkslateblue:483d8b darkslategray:2f4f4f darkslategrey:2f4f4f dimgray:696969 dimgrey:696969 firebrick:b22222 forestgreen:228b22 fuchsia:f0f gold:ffd700 gray:808080 green:008000 grey:808080 indigo:4b0082 lavender:e6e6fa lightblue:add8e6 lightgray:d3d3d3 lightgreen:90ee90 lightgrey:d3d3d3 lightyellow:ffffe0 lime:0f0 linktext:00e magenta:f0f maroon:800000 mediumblue:0000cd midnightblue:191970 navy:000080 olive:808000 orange:ffa500 orangered:ff4500 pink:ffc0cb purple:800080 red:f00 royalblue:4169e1 saddlebrown:8b4513 seagreen:2e8b57 silver:c0c0c0 slategray:708090 slategrey:708090 steelblue:4682b4 teal:008080 tomato:ff6347 violet:ee82ee white:fff whitesmoke:f5f5f5 window:fff windowtext:000 yellow:ff0').map(pair => pair.split(':') as [string, string]),
 )
+const SYSTEM_COLORS = new Set(names('canvas canvastext linktext window windowtext'))
+const COLOR_ATTRIBUTES = new Set(names('alink bgcolor color link text vlink'))
 const AS_BEFORE = new Set(names('inherit initial revert unset'))
 const PIXELS: ReadonlyMap<string, number> = new Map(Object.entries({ px: 1, pt: 4 / 3, pc: 16, in: 96, cm: 38, mm: 3.8, q: 0.95, em: 16, rem: 16, ex: 8, ch: 8, '%': 10 }))
 const NUMBER = /^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)([a-z%]*)$/
@@ -31,47 +35,6 @@ const LEAST_WITH_INDENT = 9
 const SMALL_EDGE = 3
 const MOST_BORDER = 20
 const MAX_VALUE = 300
-
-const GAP = /[\s/]*/y
-const NAME = /[^\s/>][^\s/>=]*/y
-const EQUALS = /\s*=\s*/y
-const BARE = /[^\s>]*/y
-
-function read(pattern: RegExp, text: string, at: number): string | null {
-  pattern.lastIndex = at
-  return pattern.exec(text)?.[0] ?? null
-}
-
-type Tag = { name: string; attributes: Array<[name: string, value: string]>; end: number }
-
-function tagAt(html: string, from: number): Tag | null {
-  const attributes: Tag['attributes'] = []
-  const name = read(NAME, html, from) ?? ''
-  let at = from + name.length
-  while (true) {
-    at += read(GAP, html, at)?.length ?? 0
-    if (at >= html.length) return null
-    if (html[at] === '>') return { name: name.toLowerCase(), attributes, end: at + 1 }
-    const key = read(NAME, html, at) ?? ''
-    at += key.length
-    const equals = read(EQUALS, html, at)
-    let value = ''
-    if (equals) {
-      at += equals.length
-      const quote = html[at]
-      if (quote === '"' || quote === "'") {
-        const closes = html.indexOf(quote, at + 1)
-        if (closes < 0) return null
-        value = html.slice(at + 1, closes)
-        at = closes + 1
-      } else {
-        value = read(BARE, html, at) ?? ''
-        at += value.length
-      }
-    }
-    attributes.push([key.toLowerCase(), value])
-  }
-}
 
 type Look = { palest: number; darkest: number; smallest: number; largest: number; shrunk: number; grown: number; least: number; most: number; line: number; share: number; spacing: number; indented: boolean; hangs: number; inItem: boolean }
 
@@ -92,6 +55,9 @@ function colorOf(said: string): Color | null {
   const [r = 0, g = 0, b = 0] = [red, green, blue].map(one => (Math.min(one, 255) / 255 <= 0.04045 ? one / 255 / 12.92 : ((Math.min(one, 255) / 255 + 0.055) / 1.055) ** 2.4))
   return { light: 0.2126 * r + 0.7152 * g + 0.0722 * b, alpha: Math.min(alpha, 1) }
 }
+
+const isPlainColor = (value: string): boolean =>
+  /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(value) || (COLORS.has(lower(value)) && !SYSTEM_COLORS.has(lower(value)))
 
 function takesText(look: Look, said: string): boolean {
   if (AS_BEFORE.has(said) || said === 'currentcolor' || said === 'auto') return true
@@ -291,7 +257,7 @@ const amount = (value: string, least: number, most: number): boolean => {
 
 const MARKER = /\s*<!\[if !supportlists\]>([^]{0,1000}?)<!\[endif\]>/iy
 const MARK = /^(?:[^\s\u00a0]|\(?(?:\d{1,3}|[a-z]|[ivxlcdm]{1,6})[.)])[ \u00a0]+$/i
-const PLAIN_SPAN = /<\/span\s*>|<span(?:\s+[a-z][\w:-]*\s*=\s*(?:"[^"<>]*"|'[^'<>]*'|[^\s"'<>=`]+))*\s*>/gi
+const PLAIN_SPAN = new RegExp(`</span${SPACE}*>|<span(?:${SPACE}+[a-z][\\w:-]*${SPACE}*=${SPACE}*(?:"[^"<>]*"|'[^'<>]*'|[^\\s"'<>=\`]+))*${SPACE}*>`, 'gi')
 const MOST_CUT = 9
 
 function markerWidth(html: string, tag: Tag): number {
@@ -315,19 +281,26 @@ function attributeHides(look: Look, tag: string, name: string, value: string, is
     return false
   }
   if (name === 'dir') return !/^(?:auto|ltr)?$/.test(said)
+  if (name === 'hidden') return true
+  if (name === 'align' && tag === 'table') return !/^(?:center|left)$/i.test(value)
   if (name === 'size' && tag === 'font') {
+    if (!/^[+-]?[0-7]$/.test(value)) return true
     const size = FONT_SIZES[Number(/^[0-7]$/.exec(said)?.[0] ?? 7)] ?? 0
     look.smallest = Math.min(look.smallest, said.startsWith('-') ? 10 : size)
     look.largest = Math.max(look.largest, size)
   }
   if (EMPTY.has(tag) || ATTRIBUTES.has(name) || /^(?:data-|aria-|xmlns$|(?:xmlns|xml|o|v|w|x|m):)/.test(name)) return false
-  if (name === 'color' || /^(?:text|link|vlink|alink)$/.test(name)) return !takesText(look, said)
-  if (name === 'bgcolor') return isBare() ? !colorOf(said) : !takesBehind(look, said)
+  if (COLOR_ATTRIBUTES.has(name)) {
+    if (name === 'bgcolor' && lower(value) === 'transparent') return isBare()
+    if (!isPlainColor(value)) return true
+    return name === 'bgcolor' ? !isBare() && !takesBehind(look, said) : !takesText(look, said)
+  }
   if (name === 'width' || name === 'height') return !amount(value, 1, 2000)
   return /^(?:cell(?:padding|spacing)|margin(?:width|height)|(?:left|top)margin)$/.test(name) ? !amount(value, 0, MOST_TEXT) : true
 }
 
-const NO_WORDS = /(?:\s|&nbsp;|&#160;|\u00a0|<(?:br|img)\b[^<>]*>|<\/?(?:o:p|p|span|b)(?:\s[^<>]*)?>)*<\/(td|th|div)>/iy
+const WHOLE = `(?:(?:${SPACE}|/)(?:[^<>"']|"[^"<>]*"|'[^'<>]*')*)?`
+const NO_WORDS = new RegExp(`(?:\\s|&nbsp;|&#160;|<(?:br|img)${WHOLE}>|</?(?:o:p|p|span|b)${WHOLE}>)*</(td|th|div)>`, 'iy')
 
 function hasNoWords(html: string, tag: Tag): boolean {
   const start = html.slice(tag.end, tag.end + 1000)
@@ -337,11 +310,12 @@ function hasNoWords(html: string, tag: Tag): boolean {
 
 function closesNext(html: string, tag: Tag): boolean {
   const next = html.indexOf('<', tag.end)
-  return next >= 0 && html.slice(next, next + tag.name.length + 3).toLowerCase() === `</${tag.name}>`
+  return next >= 0 && lower(html.slice(next, next + tag.name.length + 3)) === `</${tag.name}>`
 }
 
 function otherTagHides(tag: Tag): boolean {
-  const said = new Map(tag.attributes)
+  if (NO_LOOK.has(tag.name) && tag.attributes.some(([name, value]) => name === 'hidden' || (name === 'style' && !(tag.name === 'style' && /^display:none;?$/i.test(value))))) return true
+  const said = new Map(tag.attributes.toReversed())
   if (tag.name === 'link') return !LINKS.has((said.get('rel') ?? '').toLowerCase())
   return tag.name === 'meta' && /color-scheme/i.test(said.get('name') ?? '') && !/light/i.test(said.get('content') ?? '')
 }
@@ -350,7 +324,7 @@ function closerOf(html: string, name: string, from: number): number {
   const end = new RegExp(`</${name}`, 'gi')
   end.lastIndex = from
   const found = end.exec(html)
-  return found && /[\s/>]/.test(html[end.lastIndex] ?? '') ? found.index : -1
+  return found && endsName(html[end.lastIndex]) ? found.index : -1
 }
 
 function hides(html: string, look: Look, inShapes = false): boolean {
@@ -359,12 +333,10 @@ function hides(html: string, look: Look, inShapes = false): boolean {
     at = html.indexOf('<', at)
     if (at < 0) return false
     if (html.startsWith('<!--', at)) {
-      const end = /--!?>/g
-      end.lastIndex = at + 2
-      const found = end.exec(html)
-      if (!found) return true
-      if (/^\[if/i.test(html.slice(at + 4, at + 7)) && hides(html.slice(at + 4, found.index).split('<![endif]')[0] ?? '', look, /^\[if gte vml 1\]>/i.test(html.slice(at + 4, at + 20)))) return true
-      at = end.lastIndex
+      const end = commentEnd(html, at)
+      if (!end) return true
+      if (/^\[if/i.test(html.slice(at + 4, at + 7)) && hides(html.slice(at + 4, end.starts).split('<![endif]')[0] ?? '', look, /^\[if gte vml 1\]>/i.test(html.slice(at + 4, at + 20)))) return true
+      at = end.ends
       continue
     }
     const next = html[at + 1] ?? ''
