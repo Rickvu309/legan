@@ -141,3 +141,36 @@ export const ItemsWithLongText: Story = {
     await expect(within(nav).getByText('1204')).toBeVisible()
   },
 }
+
+export const ItemsWithDetail: Story = {
+  parameters: { layout: 'padded', docs: { description: { story: 'An item with a detail has a second, quieter line. The name shares the first line with what stands at its end; the detail has the whole width under it. Items without a detail keep their height.' } } },
+  render: () => <ItemRows>
+    <SidebarItem icon="documents" to="/plain">Plain</SidebarItem>
+    <SidebarItem icon="documents" to="/short" detail="for Desktop" end={<>{' '}<span>Doesn’t answer</span></>}>Mira’s hub</SidebarItem>
+    <SidebarItem icon="documents" to="/long" current detail="for Desktop" end={<>{' '}<span>Doesn’t answer</span></>}>Donaudampfschifffahrtselektrizitätenhauptbetriebswerk</SidebarItem>
+    <SidebarItem icon="documents" onClick={() => {}} detail="for ProductionAndPublishingWorkstationWithALongName" count={12} countLabel="suggestions">Requirements</SidebarItem>
+    <SidebarItem to="/no-icon" detail="for Laptop">Without an icon</SidebarItem>
+  </ItemRows>,
+  play: async ({ canvasElement }) => {
+    const nav = within(canvasElement).getByRole('navigation')
+    const c = within(nav)
+    const plain = c.getByRole('link', { name: 'Plain' })
+    const probe = document.createElement('div')
+    probe.style.height = 'var(--control-md)'
+    nav.append(probe)
+    await expect(plain.getBoundingClientRect().height).toBe(probe.getBoundingClientRect().height)
+    probe.remove()
+    await expect(c.getByRole('link', { name: 'Mira’s hub for Desktop Doesn’t answer' })).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Requirements for ProductionAndPublishingWorkstationWithALongName 12 suggestions' })).toBeVisible()
+    await expect(nav.scrollWidth).toBeLessThanOrEqual(nav.clientWidth)
+    for (const row of nav.querySelectorAll('.has-detail')) {
+      const [name, detail, after] = ['.txt', '.txt + .txt', '.nav-after'].map(part => row.querySelector(part)!.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect]
+      await expect(row.getBoundingClientRect().height, row.textContent).toBeGreaterThan(plain.getBoundingClientRect().height)
+      await expect(detail.left, row.textContent).toBe(name.left)
+      await expect(detail.top, row.textContent).toBeGreaterThanOrEqual(name.bottom)
+      await expect(after.left, row.textContent).toBeGreaterThanOrEqual(name.right)
+      await expect(after.bottom, row.textContent).toBeLessThanOrEqual(detail.top)
+    }
+    for (const one of c.getAllByText('for Desktop')) await expect(one.scrollWidth).toBeLessThanOrEqual(one.clientWidth)
+  },
+}
