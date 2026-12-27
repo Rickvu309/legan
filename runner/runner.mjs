@@ -3,7 +3,7 @@ import { mkdir, rm } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { buildSignInProblem, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
+import { buildSignInProblem, claudeIsOfficial, keyCheck, limitNow, noLongerOfficial, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, agentFolderProblem, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
@@ -81,7 +81,8 @@ export function createRunner({
   let woke = new AbortController()
   const journals = home.journals
   let agents = Array.isArray(state.agents) ? state.agents : null
-  const accounts = watchAccounts({ commands, home, me: api.me, log, clock, onChange: () => refreshPoll(), onKey: () => hideKeys() })
+  const official = () => claudeIsOfficial({ managed })
+  const accounts = watchAccounts({ official, commands, home, me: api.me, log, clock, onChange: () => refreshPoll(), onKey: () => hideKeys() })
   const gathering = { open: false, turn: 0 }
   const copies = new Map()
   const fetched = new Map()
@@ -682,7 +683,7 @@ export function createRunner({
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
     let reach
     try {
-      const problem = await run.checked
+      const problem = await run.checked ?? (run.signIn?.official && !official() ? noLongerOfficial : null)
       if (lifetime.signal.aborted) return
       if (problem) return run.state === 'preparing' && dispatch(run, { type: 'fail', ...problem })
       reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, signal: run.work.signal })
