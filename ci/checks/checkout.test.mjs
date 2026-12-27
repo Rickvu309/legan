@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { changedSince, mergeBase } from '../diff.mjs'
 import { check, partialJobs } from './checkout.mjs'
 import { repo } from './fixtures/repo.mjs'
 
@@ -55,4 +59,32 @@ test('the sparse jobs are read with the scripts they run', () => {
   assert.deepEqual(jobs['ci.yml title'], ['ci/title.mjs'])
   assert.deepEqual(jobs['ci.yml pr-body'], ['ci/pr-body.mjs'])
   assert.deepEqual(jobs['description.yml recheck'], ['ci/recheck.mjs'])
+})
+
+test('the PR body check uses the main commit in the tested merge even when main advanced after the event', t => {
+  const yaml = createRequire(new URL('../../app/package.json', import.meta.url))('yaml')
+  const { jobs } = yaml.parse(readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8'))
+  const steps = jobs['pr-body'].steps
+  const step = steps.find(s => s.run?.includes('git update-ref'))
+  assert.equal(step.env.PR_HEAD, '${{ github.event.pull_request.head.sha }}')
+  const r = repo({ 'initial.txt': 'base' })
+  t.after(r.cleanup)
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: r.root, encoding: 'utf8', stdio: 'pipe' }).trim()
+  git('switch', '-c', 'feature')
+  r.write('feature.txt', 'change')
+  r.commit('feature')
+  const head = git('rev-parse', 'HEAD')
+  git('switch', 'main')
+  r.write('newer.txt', 'later')
+  r.commit('newer base')
+  const base = git('rev-parse', 'HEAD')
+  git('switch', '-c', 'preview')
+  git('merge', '--no-edit', 'feature')
+  const cwd = join(r.root, 'checkout')
+  git('clone', '--no-local', '--depth', '2', '--single-branch', r.root, cwd)
+  const prepare = sha => execFileSync('bash', ['-ec', step.run], { cwd, env: { ...process.env, PR_HEAD: sha }, stdio: 'pipe' })
+  assert.throws(() => prepare(r.base))
+  prepare(head)
+  assert.equal(mergeBase(cwd), base)
+  assert.deepEqual(changedSince(cwd, base), [{ status: 'A', path: 'feature.txt' }])
 })

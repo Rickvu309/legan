@@ -98,7 +98,7 @@
 .bot-now-title {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  overflow: var(--shorten);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -241,6 +241,31 @@
   width: 100%;
 }
 
+.bot-subject,
+.bot-address,
+.bot-work-title,
+.bot-said,
+.bot-offline {
+  overflow-wrap: anywhere;
+}
+
+.bot-act {
+  margin-block-start: var(--space-2);
+}
+
+.bot-said {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.bot-said:empty {
+  display: none;
+}
+
+.bot-said:focus {
+  outline: none;
+}
+
 .bot-work {
   position: relative;
   display: flex;
@@ -322,6 +347,28 @@ a.bot-work-title::after {
 
 .bot-access ul:last-child {
   margin-block-end: 0;
+}
+
+:is(.setlist-row, .bot-fact) + .bot-fact {
+  box-shadow: 0 -1px 0 var(--hairline);
+}
+
+.bot-fact-edit {
+  padding-block: var(--space-4);
+}
+
+.bot-fact-older {
+  display: grid;
+  list-style: none;
+  gap: var(--space-3);
+  padding-block-end: var(--space-4);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.bot-fact-older li > span {
+  display: block;
 }
 
 .bot-fact .setlist-label {
@@ -440,7 +487,7 @@ a.bot-work-title::after {
 
 @container bot (min-width: 561px) {
   .bot-notice {
-    padding-inline-end: calc(var(--space-12) * 2);
+    padding-inline-end: calc(var(--space-12) * 3 + var(--space-4));
   }
 
   .bot-notice ~ .bot-meta {

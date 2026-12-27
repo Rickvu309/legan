@@ -56,6 +56,13 @@ test('nxEnv strips every variable that moves, skips or poisons the cache and for
   assert.equal(input.NX_CACHE_DIRECTORY, 'true', 'the caller env is left alone')
 })
 
+test('Nx runs its plugins in the short-lived CLI unless the caller requests separate workers', () => {
+  assert.equal(nxEnv({}).NX_ISOLATE_PLUGINS, 'false')
+  assert.equal(nxEnv({ CI: 'true' }).NX_ISOLATE_PLUGINS, 'false')
+  assert.equal(nxEnv({ NX_ISOLATE_PLUGINS: 'true' }).NX_ISOLATE_PLUGINS, 'true')
+  assert.equal(closedEnv(nxEnv({})).NX_ISOLATE_PLUGINS, undefined)
+})
+
 test('nxEnv keeps the remote cache only on CI with both a server and a token', () => {
   const [server, token] = REMOTE_CACHE_ENV
   const both = { [server]: 'https://cache.example', [token]: 'secret' }

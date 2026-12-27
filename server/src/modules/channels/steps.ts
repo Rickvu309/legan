@@ -54,6 +54,8 @@ export const isEnded = (status: string | null | undefined): boolean => ENDED.has
 
 export const isStep = (requestId: string | null): boolean => requestId?.startsWith(KEY) ?? false
 
+export const startedBy = (requestId: string): string | null => (isStep(requestId) ? requestId.slice(KEY.length) : null)
+
 export type Attached = { fileId: string; name: string; path: string }
 
 export type Started = { run: RunView | null; busy: boolean; blockedBy: string | null; isPrivate?: boolean; alone?: boolean }
@@ -222,13 +224,14 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
     }
     const text = words || (members.some(m => m.comment) ? FILES_ONLY : '')
     const ids = members.map(m => m.id)
+    const inputs = files.map((f, i) => ({ fileId: f.fileId as RunView['inputs'][number]['fileId'], path: paths[i] ?? f.path }))
     const startedFrom = await addressOf(last)
     let run: RunView | null = null
     const held = await whenHeld(accountId)
     try {
       if (latest?.runId && latest.state === 'waiting_input') {
         try {
-          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, quoted, answer: await answered(accountId, latest.runId, mails), requestId: key, whenHeld: held, startedFrom })
+          run = await work.answer(accountId, latest.runId as RunView['id'], { text: text || FILES_ONLY, quoted, answer: await answered(accountId, latest.runId, mails), requestId: key, whenHeld: held, startedFrom, inputs })
         } catch (error) {
           if (!(error instanceof HttpError) || error.status !== 409) throw error
         }
@@ -244,7 +247,7 @@ export function createSteps({ platform, records, stored, work, kinds, computers,
         whenHeld: held,
         kind: 'message',
         startedFrom,
-        inputs: files.map((f, i) => ({ fileId: f.fileId as RunView['inputs'][number]['fileId'], path: paths[i] ?? f.path })),
+        inputs,
       })
     } catch (error) {
       const refused = reasonFor(error, attempt)

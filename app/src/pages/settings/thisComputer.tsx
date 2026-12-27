@@ -4,7 +4,7 @@ import type { AgentId, ThisComputer } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
 import { factoryOn } from '../../lib/available.ts'
 import {
-  SettingsSection, SettingsCard, SettingsRow, Button, Icon, Select, Toggle, CodeBlock, Callout, Banner, Spinner, Badge, toast,
+  SettingsSection, SettingsCard, SettingsRow, Button, Icon, Select, Toggle, CodeBlock, Callout, Banner, Badge, toast,
 } from '../../design-system/index.ts'
 import { Page, Val, MetaGap } from './kit.tsx'
 import {
@@ -12,11 +12,8 @@ import {
   checkAgent, computerOf, setComputer,
 } from '../../lib/agent/computer.ts'
 import { AGENT_STATE, agentIssue } from '../../lib/agent/fixes.ts'
-import { recheckLocal, useEngineKind, useLocalComputer } from '../../lib/agent/computerLive.ts'
 import { ComputersPlace } from './computerFacts.ts'
 import './computer.css'
-
-type EngineKind = ReturnType<typeof useEngineKind>
 
 type Tone = ComponentProps<typeof Badge>['tone']
 
@@ -24,38 +21,12 @@ const NO_MODEL = undefined as unknown as string
 
 const wait = (ms: number): Promise<unknown> => new Promise(ok => setTimeout(ok, ms))
 
-function Device({ c, kind }: { c: ThisComputer; kind: EngineKind }) {
-  const status = kind === 'preview' ? 'Sample computer for this preview' : 'Online'
+function Device({ c }: { c: ThisComputer }) {
   return (
     <SettingsCard className="pc-device">
       <SettingsRow icon={<Icon name="computer" size={16} />} label={c.name}
-        description={<><span className={'s-live' + (kind === 'preview' ? ' off' : '')} />{status}<MetaGap />{c.os}<MetaGap />Legan worker {c.worker}</>} />
+        description={<><span className="s-live off" />Sample computer for this preview<MetaGap />{c.os}<MetaGap />Legan runner {c.worker}</>} />
     </SettingsCard>
-  )
-}
-
-function NoWorker() {
-  return (
-    <SettingsSection className="s-section" title="Start Legan on this computer">
-      <SettingsCard flush>
-        <ol className="pc-fix pc-steps">
-          <li><span className="pc-num">1</span><div className="main">
-            <div className="a">Install Claude Code or Codex</div>
-            <div className="b">Sign in to it once in Terminal. Legan uses your own plan.</div>
-            <CodeBlock code={AGENTS.claude.install} filename="Terminal" />
-          </div></li>
-          <li><span className="pc-num">2</span><div className="main">
-            <div className="a">Start Legan from its app folder</div>
-            <div className="b">The Legan worker runs inside the app’s dev server and starts with it.</div>
-            <CodeBlock code="npm run dev" filename="Terminal" />
-          </div></li>
-          <li><span className="pc-num">3</span><div className="main">
-            <div className="a">Open Legan from that address</div>
-            <div className="b">This page finds Claude Code and Codex by itself.</div>
-          </div></li>
-        </ol>
-      </SettingsCard>
-    </SettingsSection>
   )
 }
 
@@ -65,8 +36,8 @@ function CheckAgain({ id }: { id: AgentId }) {
   const check = async () => {
     setBusy(true)
     const was = agentOf(computerOf(), id).state
-    if (computerOf().local) await recheckLocal()
-    else await wait(1200).then(() => checkAgent(id))
+    await wait(1200)
+    checkAgent(id)
     setBusy(false)
     const now = agentOf(computerOf(), id)
     toast(now.state !== 'ready' ? `${label}: ${AGENT_STATE[now.state]!.label}` : was === 'sandbox' ? `${label} can write files now` : `${label} ${now.version} found`)
@@ -187,56 +158,15 @@ export function Permissions({ builds }: { builds: boolean }) {
   )
 }
 
-function LocalConnection() {
-  const [busy, setBusy] = useState(false)
-  const check = async () => {
-    setBusy(true)
-    await recheckLocal()
-    setBusy(false)
-    toast('Checked Claude Code and Codex again')
-  }
-  return (
-    <SettingsSection className="s-section" title="Connection">
-      <SettingsCard flush>
-        <SettingsRow label="Legan worker on this computer" description="Found when you opened Legan. Stop the dev server to disconnect.">
-          <Button loading={busy} onClick={check}>Check again</Button>
-        </SettingsRow>
-      </SettingsCard>
-    </SettingsSection>
-  )
-}
-
-function Checking() {
-  return (
-    <SettingsSection className="s-section" title="This computer">
-      <SettingsCard flush>
-        <div className="pc-wait" role="status"><Spinner size="sm" label="Looking" />
-          <div className="main"><div className="t">Looking for Legan on this computer</div></div></div>
-      </SettingsCard>
-    </SettingsSection>
-  )
-}
-
 export function Computer() {
   const c = useStore(s => s.computer)
   const builds = useStore(factoryOn)
-  useLocalComputer()
-  const kind = useEngineKind()
-  const local = kind === 'local' && c.local
-  const known = local || (kind === 'preview' && c.status === 'online')
   return (
     <Page title="This computer" sub="Let Legan work on this computer with Claude Code or Codex">
-      {known && <Device c={c} kind={kind} />}
-      {kind === 'preview' && (
-        <Banner className="pc-preview" icon="details">
-          Preview. No Legan worker answered on this computer, so agent sessions play a recorded sample.
-        </Banner>
-      )}
-      {(kind === 'checking' || (kind === 'local' && !c.local)) && <Checking />}
-      {kind === 'preview' && !known && <NoWorker />}
-      {(known || kind === 'preview') && <Agents c={c} />}
+      {c.status === 'online' && <Device c={c} />}
+      <Banner className="pc-preview" icon="details">Preview. Agent sessions play a recorded sample.</Banner>
+      <Agents c={c} />
       <Permissions builds={builds} />
-      {local && <LocalConnection />}
     </Page>
   )
 }
