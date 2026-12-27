@@ -6,6 +6,8 @@ import { lockRawFile, RAW_FILE_TOPIC, type RawFile } from './store.ts'
 
 type Sent = NonNullable<Parameters<BotHandle['connect']>[0]['sent']>
 
+const CLEARED = "raw_file_key = null, sender = null, fingerprint = null, album = case when account_id is not null then album end, outcome = outcome - 'notes' - 'why', text_deleted_at = $2"
+
 export async function clearInbound(tx: Tx, outbox: Platform['outbox'], row: { id: InboundId | string; raw_file_key: string | null }, now: Date, keep: { mark: boolean } = { mark: false }): Promise<{ file: string | null }> {
   let file: string | null = null
   if (row.raw_file_key) {
@@ -17,7 +19,7 @@ export async function clearInbound(tx: Tx, outbox: Platform['outbox'], row: { id
     }
   }
   await tx.query(
-    `update channels_inbound set payload = case when $3 and payload->>'bare' = 'true' then '{"bare": true}'::jsonb else '{}' end, raw_file_key = null, sender = null, fingerprint = null, album = case when account_id is not null then album end, outcome = outcome - 'notes' - 'why', text_deleted_at = $2 where id = $1`,
+    `update channels_inbound set payload = case when $3 and payload->>'bare' = 'true' then '{"bare": true}'::jsonb else '{}' end, ${CLEARED} where id = $1`,
     [row.id, now, keep.mark],
   )
   return { file }
@@ -50,14 +52,17 @@ const forgetting = ({ clock, outbox }: Pick<Platform, 'clock' | 'outbox'>): Sent
   const which = keys === 'all' ? null : keys
   await lockInbound(tx, accountId, which)
   const { rows } = await tx.query<{ id: InboundId; raw_file_key: string | null }>(
-    `update channels_inbound set waits_for = null, step = null, claim_token = null,
+    `with ended as (update channels_inbound set waits_for = null, step = null, claim_token = null,
        status = case when status = 'accepted' then 'processed' else status end, processed_at = case when status = 'accepted' then $3 else processed_at end
      where account_id = $1 and status <> 'held' and (text_deleted_at is null or waits_for is not null)
        and ($2::text[] is null or ${ONE_MESSAGE})
-     returning id, raw_file_key`,
+     returning id, raw_file_key, seq)
+     select id, raw_file_key from ended order by seq`,
     [accountId, which, now],
   )
-  for (const row of rows) await clearInbound(tx, outbox, row, now)
+  await tx.query(`update channels_inbound set payload = '{}', ${CLEARED} where id = any($1)`, [rows.map(row => row.id), now])
+  const files = new Map(rows.flatMap(row => (row.raw_file_key ? [[row.raw_file_key, row.id] as const] : [])))
+  await outbox.addAll(tx, RAW_FILE_TOPIC, [...files].map(([key, id]) => ({ key: id, payload: { order: 'none', key, inboundId: id } satisfies RawFile & { order: 'none' } })))
   await tx.query(
     `update channels_sends set payload = '{}', text_deleted_at = $3 where account_id = $1 and text_deleted_at is null and ($2::text[] is null or key = any($2) or said = any($2) or (said is null and (regexp_replace(key, ':[0-9]+$', '') = any($2) or regexp_replace(key, ':[0-9]+:[0-9]+$', '') = any($2))))`,
     [accountId, which, now],
