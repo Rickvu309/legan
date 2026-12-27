@@ -5,6 +5,7 @@ import { hubPlaces, hubStandsIn, isHubSource, type HubPlace } from '../../lib/hu
 import { AGENT_IDS, chosenComputer, computersOf, modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { useStore, type AppState } from '../../lib/store.ts'
+import type { RunRecord } from './runModel.ts'
 
 type RunsAsk = Parameters<ReturnType<typeof api>['runs']['resolve']>[0]
 export type Resolve = (ask: RunsAsk) => Promise<SourceAnswer>
@@ -81,7 +82,7 @@ function heldPick(pick: RunsAsk['pick'], computer: ThisComputer, listed: Paramet
 }
 
 export const toAnswer = (chosen: Partial<NonNullable<SourceAnswer['chosen']>> | null, machine: string | null = null): Parameters<typeof workTarget>[2] =>
-  ({ ...chosen, machine: machine ?? chosen?.machine ?? null, address: isAddress(chosen?.source) })
+  ({ ...chosen, machine: machine ?? chosen?.machine ?? null, address: isAddress(chosen?.source), hubPicks: isHubSource(chosen?.source) && !chosen?.model ? chosen?.agent ?? null : null })
 
 export type WillUse = { label: string; several: boolean; why: string | null }
 
@@ -94,6 +95,12 @@ export function hubWhy(chosen: SourceAnswer['chosen'], places: readonly HubPlace
 
 export const goesOnThroughHub = (chosen: Pick<NonNullable<SourceAnswer['chosen']>, 'source' | 'reason'> | null): boolean => chosen?.reason === 'continues' && isHubSource(chosen.source)
 
+export function useRunRecord(run: string | undefined): RunRecord {
+  const requestedModel = useStore(s => s.agentRuns?.find(r => r.id === run)?.requestedModel ?? null)
+  const source = useStore(s => s.agentRuns?.find(r => r.id === run)?.choice?.source ?? null)
+  return useMemo(() => ({ requestedModel, choice: { source } }), [requestedModel, source])
+}
+
 export function useWorkTarget(ask: RunsAsk) {
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
   const listed = useStore(s => s.computers)
@@ -105,11 +112,12 @@ export function useWorkTarget(ask: RunsAsk) {
   const several = useStore(s => !!chosen?.agent && severalOf(s, chosen.agent))
   const { machine = null, agent = null } = pick ?? {}
   const found = useMemo(() => {
-    const target = workTarget(computer, listed, toAnswer(chosen, machine))
+    const answer = toAnswer(chosen, machine)
+    const target = workTarget(computer, listed, !known && !chosen && usedBy(places, machine).length ? { ...answer, hubPicks: 'claude' } : answer)
     const through = known && isHubSource(chosen?.source) && target.chosen?.id === chosen.machine ? chosen.agent : null
     const agentIds = through ? AGENT_IDS.filter(id => id === through || target.agentIds.includes(id)) : target.agentIds
     return { ...target, agentIds: agent && agentIds.length && !agentIds.includes(agent) ? [...agentIds, agent] : agentIds }
-  }, [computer, listed, chosen, known, machine, agent])
+  }, [computer, listed, chosen, known, machine, agent, places])
   const agentsOn = (id: string) => workTarget(computer, listed, { machine: id }).agentIds
   const uses: WillUse | null = known && chosen?.label ? { label: chosen.label, several: several || goesOnThroughHub(chosen), why: hubWhy(chosen, places, found.list) } : null
   return { ...found, agentsOn, waiting: known ? waiting : null, refused: known ? refused : null, uses, chooses: known && !!(chosen || waiting || refused) }

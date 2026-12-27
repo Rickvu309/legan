@@ -2903,7 +2903,7 @@ test('samples from before are covered once by who wrote them, and a sample or a 
 
 const started: ChildProcess[] = []
 subscribe('child_process', message => started.push((message as { process: ChildProcess }).process))
-const converters = () => started.filter(each => each.spawnargs?.some(arg => arg.endsWith('convert-process.ts')))
+const converters = () => started.filter(each => each.spawnargs?.some(arg => /\/convert-process\.(?:ts|built\.js)$/.test(arg)))
 const converting = () => converters().filter(each => each.exitCode === null && each.signalCode === null)
 
 async function whileLimited<T>(limits: Partial<typeof CONVERT_LIMITS>, work: () => Promise<T>): Promise<T> {
@@ -3252,7 +3252,7 @@ test('two companion documents that cannot be handed over end the search for more
   for (const id of ids.slice(1)) await s.runs.linkDocument(s.browser.accountId, 'ses-1', id)
   const before = converters().length
   await whileLimited({ replyBytes: 2_000 }, () => startWork(s, s.browser, { sessionId: 'ses-1', documentId: 'doc-1', message: 'Tóm tắt' }))
-  assert.equal(converters().length - before, 2, 'two tries and no more')
+  assert.equal(converters().length - before, 3, 'the report of the work, two tries and no more')
   const spec = await runner.claim()
   assert.deepEqual(spec.inputs.map(input => input.path), ['report.md'])
   assert.match(headOf(spec), /4 older documents of this work item were left out/)

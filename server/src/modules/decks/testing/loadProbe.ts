@@ -1,5 +1,6 @@
 import { once } from 'node:events'
 import { isMainThread, parentPort, Worker } from 'node:worker_threads'
+import { hear, send } from '../channel.ts'
 
 const codeOf = (error: unknown): string => (error as NodeJS.ErrnoException).code ?? String(error)
 
@@ -16,5 +17,11 @@ async function inThread(): Promise<unknown> {
   }
 }
 
-if (isMainThread) process.send?.({ process: await found(), thread: await inThread() })
-else parentPort?.postMessage(await found(), [])
+if (isMainThread) {
+  const both = { process: await found(), thread: await inThread() }
+  if (process.send) process.send(both)
+  else {
+    hear(() => {})
+    send(both)
+  }
+} else parentPort?.postMessage(await found(), [])

@@ -88,7 +88,17 @@ export function matcher(filters: readonly IssueFilter[], search: string, facts: 
 
 export function countsOf(field: FilterField, rows: readonly OrderRow[], view: Pick<WorkOrdersView, 'filters'>, search: string, facts: OrderFacts): (id: string) => number {
   const left = rows.filter(matcher(view.filters.filter(one => one.field !== field), search, facts))
-  return id => left.filter(matcher([{ field, values: [id] }], '', facts)).length
+  if (field === 'relation') return id => left.filter(matcher([{ field, values: [id] }], '', facts)).length
+  const counts = new Map<string, number>()
+  const count = (id: string): number => counts.get(id) ?? 0
+  for (const row of left) {
+    const values = VALUES[field](row)
+    for (const value of values.length > 1 ? new Set(values) : values) {
+      const id = value ?? NOTHING
+      counts.set(id, count(id) + 1)
+    }
+  }
+  return id => field === 'phase' && id.startsWith('@') ? [...phasesMeant([id], facts)].reduce((sum, phase) => sum + count(phase), 0) : count(id)
 }
 
 const at = (ids: readonly string[], id: string | null): number => {

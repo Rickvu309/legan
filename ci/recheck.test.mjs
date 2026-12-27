@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { decide, recheck } from './recheck.mjs'
+import { decide, recheck, settled } from './recheck.mjs'
 
 const failed = { id: 7, status: 'completed', conclusion: 'failure' }
 const jobs = red => ['changes', 'comments', 'title', 'pr-body', 'server', 'ci'].map(name => ({ name, conclusion: red.includes(name) ? 'failure' : 'success' }))
@@ -33,9 +33,44 @@ test('an edit made while ci runs waits for the run to finish, then reruns it onc
 
 test('a run that outlasts the wait is not rerun', async () => {
   const reruns = []
-  const verdict = await recheck('abc', { read: () => ({ ...failed, status: 'in_progress' }), jobs: () => assert.fail('no jobs read'), rerun: run => reruns.push(run), wait: async () => {}, rounds: 3, out: () => {} })
+  let waits = 0
+  const verdict = await recheck('abc', { read: () => ({ ...failed, status: 'in_progress' }), jobs: () => jobs(['title']), rerun: run => reruns.push(run), wait: async () => { waits += 1 }, rounds: 3, out: () => {} })
   assert.equal(verdict.rerun, false)
   assert.deepEqual(reruns, [])
+  assert.equal(waits, 3)
+})
+
+const running = { ...failed, status: 'in_progress', conclusion: null }
+const during = states => Object.entries(states).map(([name, conclusion]) => ({ name, conclusion }))
+
+test('while ci runs, the wait ends as soon as no end of the run can be rerun for the title or body', async () => {
+  for (const [states, line] of [
+    [{ title: 'success', 'pr-body': 'success', server: null, ci: null }, 'ci run 7 is still running, and its title and pr-body jobs already passed, so no end of it is rerun.'],
+    [{ title: 'success', 'pr-body': 'failure', server: 'failure', ci: null }, 'ci run 7 is still running and has already failed on server. Fix that and push: the new run checks the title and body again.'],
+    [{ title: null, 'pr-body': null, 'journeys (group-1)': 'cancelled' }, 'ci run 7 is still running and has already failed on journeys (group-1). Fix that and push: the new run checks the title and body again.'],
+  ]) {
+    const lines = []
+    const verdict = await recheck('abc', { read: () => running, jobs: () => during(states), rerun: () => assert.fail('nothing is rerun'), wait: () => assert.fail('nothing is waited for'), out: text => lines.push(text) })
+    assert.equal(verdict.rerun, false)
+    assert.deepEqual(lines, [line])
+  }
+})
+
+test('while ci runs, a title or body job that is red, not done or not listed yet is waited for', () => {
+  for (const states of [{ title: 'success', 'pr-body': 'failure', server: null }, { title: 'success', 'pr-body': null }, { title: 'success' }, {}, { title: 'failure', 'pr-body': 'success', server: 'success', ci: 'failure' }]) {
+    assert.equal(settled(running, during(states)), null, JSON.stringify(states))
+  }
+})
+
+test('every early end is one the whole wait would have reached too', () => {
+  const ends = ['success', 'failure']
+  for (const title of ends) for (const body of ends) for (const lane of ends) {
+    const all = during({ title, 'pr-body': body, server: lane, ci: [title, body, lane].includes('failure') ? 'failure' : 'success' })
+    const seen = all.map(job => job.name === 'ci' || (job.name === 'server' && lane === 'success') ? { ...job, conclusion: null } : job)
+    const early = settled(running, seen)
+    const late = decide({ ...failed, conclusion: all.at(-1).conclusion }, all)
+    if (early) assert.equal(late.rerun, false, JSON.stringify(all))
+  }
 })
 
 test('the description workflow reruns only on a title or body edit, with the least it needs', () => {

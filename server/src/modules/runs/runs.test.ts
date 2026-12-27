@@ -1662,6 +1662,31 @@ const waitingFile = async (s: Setup, accountId: AccountId) => {
 }
 const NOT_READ = /could not read the text of these files right now, so they have no text copy: inputs\/report\.docx\./
 
+test('a project reads finished uploads together and checks waiting and exported files in order', async t => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const upload = (owner: AccountId, name: string) => s.files.put(owner, { name, body: fixture('notes.txt'), source: 'upload' })
+  const first = await upload(accountId, 'first.txt')
+  const second = await s.files.put(accountId, { name: 'second.txt', body: fixture('notes.txt'), source: 'export', outside: false })
+  const foreign = await upload(newAccount(), 'private.txt')
+  const waiting = await waitingFile(s, accountId)
+  const ready = await s.files.readyUploads(accountId, [first.id, waiting.id, second.id, first.id, newId('file'), foreign.id])
+  assert.deepEqual([...ready.values()], [await s.files.meta(accountId, first.id)])
+  const listed = [first, waiting, second, first]
+  await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'add', collection: 'projects', id: 'library', op: 'put', data: { name: 'Library', files: listed } }])
+  const one = t.mock.method(s.files, 'meta')
+  const many = t.mock.method(s.files, 'readyUploads')
+  const run = await s.start(accountId, { projectId: 'library' })
+  assert.equal(many.mock.callCount(), 1)
+  assert.deepEqual(one.mock.calls.map(call => call.arguments[1]), [waiting.id, second.id])
+  assert.deepEqual(run.inputs.map(input => input.text), ['ok', 'waiting', 'ok', 'ok'])
+  const [spec] = await s.claim(token)
+  assert.deepEqual(spec?.inputs.map(input => input.path), ['inputs/first.txt', 'inputs/report.docx', 'inputs/second.txt', 'inputs/first (2).txt'])
+  assert.deepEqual(spec?.inputs.map(input => [input.fileId, input.sha256, input.size]), listed.map(file => [file.id, file.sha256, file.size]))
+  assert.match(spec?.prompt ?? '', NOT_READ)
+})
+
 test('a run that starts while a file still waits to be read gets the file, and the agent reads that Legan could not read it right now', async () => {
   const s = await setup()
   const accountId = newAccount()
@@ -2440,6 +2465,21 @@ async function giveUp(s: Setup) {
   s.platform.clock.advance(GIVE_UP_MS)
   for (let i = 0; i < 5; i++) await s.runs.sweep()
 }
+
+test('checking for results still being saved skips finished runs with nothing to save', async t => {
+  const s = await setup()
+  const db = s.platform.db
+  await db.query(`insert into runs_runs (id, account_id, session_id, agent, message, prompt, inputs, folder, state, created_at, ended_at, saving_since)
+    select 'run_' || i, 'acct_a', 'ses_' || i, 'claude', 'Check', '', '[]', 'f', 'done', $1, $1, case when i = 1 then $1::timestamptz end from generate_series(1, 5000) i`, [s.platform.clock.now()])
+  await db.query('analyze runs_runs')
+  const calls = t.mock.method(db, 'query')
+  assert.equal((await s.runs.sweep()).saving, 0)
+  const call = calls.mock.calls.find(({ arguments: [sql] }) => sql.includes('where saving_since'))
+  assert.ok(call)
+  const [sql, params] = call.arguments
+  const plan = await db.query<{ 'QUERY PLAN': string }>(`explain ${sql}`, params)
+  assert.match(plan.rows.map(row => row['QUERY PLAN']).join('\n'), /Index Scan using runs_runs_saving/)
+})
 
 test('a finished run whose result files the server gave up saving says the result was not kept, on the run, its record and its session', async () => {
   const s = await setup()

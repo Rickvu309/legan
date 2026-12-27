@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ComponentProps, KeyboardEvent, ReactNode } from 'react'
 import type { Invite as InviteRecord, InviteRole, OrgPerson, Person as PersonRecord, PersonRole } from '../../../../shared/index.ts'
 import { pageLink } from '../../lib/pageLink.ts'
@@ -10,6 +10,7 @@ import { getState, useStore, patch, insert, remove, uid } from '../../lib/store.
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { firstName, useMe, useAutoFocus, downloadCsv } from './common.tsx'
+import { teamMemberships } from './teamMemberships.ts'
 import './members.css'
 
 type MemberRow = {
@@ -81,9 +82,8 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
   const [role, setRole] = useState('all')
   const [closed, setClosed] = useState<Record<string, boolean>>({})
   const t = q.trim().toLowerCase()
-  const live = teams.filter(x => !x.archived)
-  const joinedOf = (p: PersonRecord) => p.joined ?? meta?.[p.id]?.joined ?? (available('demoCalendar') ? 'Jan 2027' : '')
-  const teamsOf = (p: PersonRecord) => live.filter(x => x.members.includes(p.id)).length
+  const { live, teamsOf } = useMemo(() => teamMemberships(teams), [teams])
+  const joinedOf = useCallback((p: PersonRecord) => p.joined ?? meta?.[p.id]?.joined ?? (available('demoCalendar') ? 'Jan 2027' : ''), [meta])
 
   const rows = useMemo(() => {
     if (role === 'Agent' || role === 'Pending') return []
@@ -94,7 +94,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
     return people
       .filter(p => (role === 'all' || p.role === role) && (!t || p.name.toLowerCase().includes(t) || p.email.toLowerCase().includes(t) || (p.username || '').includes(t)))
       .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - Number(y) : String(x).localeCompare(String(y))) * (sort.dir === 'asc' ? 1 : -1) })
-  }, [people, teams, t, sort, role, meta]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [people, teamsOf, t, sort, role, joinedOf])
   const pending = useMemo((): (InviteRecord & { joined?: string })[] => !available('members') ? [] : invites.filter(i => (role === 'all' || role === 'Pending' || i.role === role) && (!t || i.email.toLowerCase().includes(t))), [invites, t, role])
   const agentMatches = (role === 'all' || role === 'Agent') && agent && (!t || agent.name.toLowerCase().includes(t) || agent.handle.toLowerCase().includes(t))
   const agentTeamCount = available('agentAccess') ? agentTeams.filter(id => live.some(x => x.id === id)).length : live.length

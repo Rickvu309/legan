@@ -68,3 +68,15 @@ test('a test in the testing directory can use a database through a sibling', () 
   const run = quickPlan([first, sibling], { files: [...files, sibling], packs, read })
   assert.deepEqual(step(run), shared(first, sibling))
 })
+
+test('quick checks the runner version first for additions, edits and deletions, including the installer', () => {
+  const plan = (path, files) => quickPlan([path], { files, packs: {} }).steps.map(step => step.cmd)
+  const check = 'node runner/install/release-check.mjs'
+  for (const path of ['runner/git.mjs', 'runner/package.json', 'runner/install/install.sh']) {
+    assert.equal(plan(path, [path])[0], check)
+    assert.equal(plan(path, [])[0], check)
+  }
+  for (const path of ['runner/test/git.test.mjs', 'runner/bench/run.mjs', 'server/readme.md']) {
+    assert.ok(!plan(path, [path]).includes(check))
+  }
+})
