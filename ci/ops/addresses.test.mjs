@@ -226,6 +226,7 @@ test('an address that is ready gets its own line, is allowed to be wrong until i
 
 test('a closed product is no app, its address belongs to the main app, and the published list is what is checked', () => {
   const list = readList(join(import.meta.dirname, '../..'))
+  for (const product of list.products) product.open = !['router', 'bot'].includes(product.key)
   assert.deepEqual(appsIn(list).map(app => [app.address, app.old, app.next]), [[OFFICE, [TASK], undefined], [FACTORY, [], undefined]])
   assert.deepEqual(placesOf(appsIn(list)).filter(place => place.isReady).map(({ address, name, home }) => [address, name, home]), [['https://router.legan.app', 'Router', '/router'], ['https://bot.legan.app', 'Bot', '/bot']])
   for (const product of list.products) product.open = true
