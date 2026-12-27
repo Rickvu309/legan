@@ -20,6 +20,7 @@ const drawnOf = (bytes: Uint8Array, more: Partial<DrawnPicture> = {}): DrawnPict
   const image: Image = { type: size.type, bytes: new Uint8Array(bytes) }
   return { type: 'picture', id: 'pic', file: `file-${++made}`, alt: '', width: size.width, height: size.height, image, ...more }
 }
+const endedAs = (body: DocumentBody) => (body as DrawnPicture[]).map(({ image, left }) => (image ? 'drawn' : left))
 const exported = async (body: DocumentBody, look: Parameters<typeof template> | null = null) => (await exportFile({ op: 'pdf', title: '', body, template: look && template(...look), at: AT })).bytes
 const only = async (bytes: Uint8Array) => {
   const pictures = await pdfPictures(await exported([drawnOf(bytes)]))
@@ -154,13 +155,12 @@ test('many large pictures that are slow to read stop before the time of the conv
     bytes.writeUInt32BE(side, 20)
     return bytes
   }
-  const read = (body: DocumentBody) => (body as DrawnPicture[]).map(({ image, left }) => (image ? 'drawn' : left))
   const deep = () => drawnOf(large(pngOf([[1, 2, 3, 4]], { bits: 16 })))
   const plain = () => drawnOf(large(pngOf([[1, 2, 3]], { kind: 2, bits: 16 })))
-  assert.deepEqual(read(forPdf([deep(), deep(), deep()])), ['damaged', 'damaged', 'limit'])
-  assert.deepEqual(read(forPdf(Array.from({ length: 14 }, plain))).slice(-3), ['damaged', 'drawn', 'drawn'])
-  assert.deepEqual(read(forWord(Array.from({ length: 14 }, plain))).slice(-3), ['damaged', 'drawn', 'drawn'])
-  assert.deepEqual(read(forWord(Array.from({ length: 7 }, () => drawnOf(large(gifOf([[1, 2]], [1, 1, 1])))))), [...Array.from({ length: 5 }, () => 'damaged'), 'drawn', 'drawn'])
+  assert.deepEqual(endedAs(forPdf([deep(), deep(), deep()])), ['damaged', 'damaged', 'limit'])
+  assert.deepEqual(endedAs(forPdf(Array.from({ length: 14 }, plain))).slice(-3), ['damaged', 'drawn', 'drawn'])
+  assert.deepEqual(endedAs(forWord(Array.from({ length: 14 }, plain))).slice(-3), ['damaged', 'drawn', 'drawn'])
+  assert.deepEqual(endedAs(forWord(Array.from({ length: 7 }, () => drawnOf(large(gifOf([[1, 2]], [1, 1, 1])))))), [...Array.from({ length: 5 }, () => 'damaged'), 'drawn', 'drawn'])
 })
 
 test('see-through pictures that grow in the PDF are left out before the file is too large to send', () => {
