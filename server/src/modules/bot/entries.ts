@@ -312,12 +312,24 @@ export type Left = { id: string; key: string }
 
 export async function withReplies(tx: Queryable, accountId: AccountId, ids: readonly string[], keys: readonly string[]): Promise<Left[]> {
   const { rows } = await tx.query<Left>(
-    `with recursive gone as (
+    `with recursive links as materialized (
+       select said.belongs_to as target, said.id, said.key from bot_entries said where said.account_id = $1 and said.author = 'legan' and said.belongs_to is not null
+       union all
+       select link.target, said.id, said.key from bot_entries said
+         cross join lateral (values (said.content->'replies'), (said.content->'quotes')) as named(value)
+         cross join lateral (
+           select one.value #>> '{}' as target from jsonb_array_elements(case jsonb_typeof(named.value) when 'array' then named.value else '[]' end) as one(value) where jsonb_typeof(one.value) = 'string'
+           union all select jsonb_object_keys(case jsonb_typeof(named.value) when 'object' then named.value else '{}' end)
+           union all select named.value #>> '{}' where jsonb_typeof(named.value) = 'string') link
+         where said.account_id = $1 and said.author = 'legan'
+       union all
+       select heard.entry_id, said.id, said.key from bot_entries said join bot_turn_entries heard on heard.turn_id = split_part(said.key, ':', 2)
+         where said.account_id = $1 and said.author = 'legan' and said.key like 'turn:%'
+     ), gone as (
        select id, key from bot_entries where account_id = $1 and (id = any($2) or key = any($3))
        union
-       select said.id, said.key from gone join bot_entries said on said.account_id = $1 and said.author = 'legan' and (
-         said.belongs_to = gone.id or said.content->'replies' ? gone.id or said.content->'quotes' ? gone.id
-         or (said.key like 'turn:%' and exists (select 1 from bot_turn_entries m where m.entry_id = gone.id and m.turn_id = split_part(said.key, ':', 2)))))
+       select links.id, links.key from gone join links on links.target = gone.id
+     )
      select id, key from gone`,
     [accountId, ids, keys],
   )
