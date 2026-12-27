@@ -6,7 +6,7 @@ const LONGEST_IN_TREE = 20
 export const shortly = (name: string, longest = LONGEST): string => {
   const [first = '', rest] = name.split(': ')
   const short = rest && name.length > longest ? first : name
-  return short.length <= longest ? short : `${short.slice(0, longest).replace(/[\s:,.–-]+\S*$/, '')}…`
+  return short.length <= longest ? short : `${short.slice(0, longest).toWellFormed().replace(/[\s:,.–-]+\S*$/, '')}…`
 }
 
 export const movedToast = (words: string, { replaceKey, undo }: { replaceKey: string; undo?: () => void }): void => {

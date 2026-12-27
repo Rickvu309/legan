@@ -46,11 +46,13 @@ test('a PDF with text in its first pages reads as before', async () => {
 })
 
 test('looking through the later pages ends at the time limit of the file', async t => {
-  t.mock.timers.enable({ apis: ['Date'] })
+  const now = performance.now.bind(performance)
+  let later = 0
+  t.mock.method(performance, 'now', () => now() + later)
   const pages = pdfLines(pdfOf(LIMIT + 1, {}), 1_000)
   const parts = []
   for (let page = 1; page <= LIMIT; page++) parts.push((await pages.next()).value ?? [])
-  t.mock.timers.tick(1_000)
+  later = 1_000
   for await (const part of pages) parts.push(part)
   assert.deepEqual(await finish(parts), answer('none', true))
 })

@@ -31,18 +31,18 @@ async function textOn(doc: Doc, number: number): Promise<string> {
 
 async function endsWithoutText(doc: Doc, from: number, deadline: number): Promise<boolean> {
   for (let page = from; page <= doc.numPages; page++) {
-    if (Date.now() >= deadline || cleanText(await textOn(doc, page).catch(() => 'unread'))) return false
+    if (performance.now() >= deadline || cleanText(await textOn(doc, page).catch(() => 'unread'))) return false
   }
   return true
 }
 
 export async function* pdfLines(bytes: Uint8Array, ms: number = PDF_LIMITS.ms): AsyncGenerator<Iterable<ReadLine>> {
-  const deadline = Date.now() + ms
+  const deadline = performance.now() + ms
   const doc = await getDocumentProxy(bytes, { verbosity: 0, disableFontFace: true, useSystemFonts: false, stopAtErrors: false })
   const pages = Math.min(doc.numPages, PDF_LIMITS.pages)
   let found = false
   for (let page = 1; page <= pages; page++) {
-    if (Date.now() >= deadline) {
+    if (performance.now() >= deadline) {
       yield [LATE]
       return
     }

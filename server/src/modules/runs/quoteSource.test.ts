@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
+import type { SourceAnswer } from '../../../../shared/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { quoteSpans } from './outsideText.ts'
 import { setup } from './testing/setup.ts'
@@ -34,7 +35,7 @@ async function person(s: Awaited<ReturnType<typeof setup>>, email: string) {
     return run.id
   }
   const put = (collection: string, id: string, data: Record<string, unknown>) => s.records.mutate(browser.accountId, 'browser', [{ mutationId: randomUUID(), collection, id, op: 'put', data }])
-  return { accountId: browser.accountId, post, claim, finish, wrote, put }
+  return { accountId: browser.accountId, headers: browser.headers, token, post, claim, finish, wrote, put }
 }
 
 async function two() {
@@ -193,6 +194,113 @@ test('with two quotes both are marked, whatever is named, and a quote in the mid
     assert.ok(spec.prompt.replaceAll(BLOCKS, '«$2»').endsWith(`\n\n${shown}`), name)
     assert.match(spec.prompt, /can also be your own earlier message/)
     await me.finish(spec)
+  }
+})
+
+const PAGE = (outside: boolean) => ({ title: outside ? 'Their memo' : 'Plan', body: [{ type: 'p', text: 'Cut the history.' }], ...(outside && { outside }) })
+const MANY = `${FIRST}\n\nMake this shorter\n\n${SECOND}\n\nAnd this one`
+
+test('one place from someone else in a list holds the whole message, wherever it stands in the list', async () => {
+  const { me } = await two()
+  await me.put('documents', 'doc-1', PAGE(false))
+  await me.put('documents', 'doc-2', PAGE(true))
+  const own = { document: 'doc-1' }
+  const theirs = { document: 'doc-2' }
+  const cases: Array<[name: string, quote: object[], message: string, mode: string, blocks: string[]]> = [
+    ['two own places', [{ run: 'own' }, own], MANY, 'work', [FIRST, SECOND]],
+    ['someone else last', [{ run: 'own' }, own, theirs], MANY, 'outside', [FIRST, SECOND]],
+    ['someone else first', [theirs, own], MANY, 'outside', [FIRST, SECOND]],
+    ['someone else behind an unknown place', [{}, theirs], MANY, 'outside', [FIRST, SECOND]],
+    ['someone else and one quote', [own, theirs], `${LONG}\n\n${OWN}`, 'outside', [LONG]],
+    ['an unknown place and one quote', [own, {}], `${LONG}\n\n${OWN}`, 'work', [LONG]],
+    ['a name that is no place and one quote', [own, { document: 7 }], `${LONG}\n\n${OWN}`, 'work', [LONG]],
+    ['one own place', [own], `${LONG}\n\n${OWN}`, 'work', []],
+    ['a run of this chat alone', [{ run: 'own' }], `${LONG}\n\n${OWN}`, 'work', []],
+  ]
+  for (const [i, [name, places, message, mode, blocks]] of cases.entries()) {
+    const sessionId = `ses-list-${i}`
+    const run = await me.wrote(sessionId)
+    const quote = places.map(place => ('run' in place ? { run } : place))
+    const sent = await me.post('/api/runs', { sessionId, message, quote })
+    assert.deepEqual([sent.status, sent.run.mode, sent.run.web], [200, mode, mode === 'work'], name)
+    const spec = await me.claim()
+    assert.deepEqual([spec.mode, blocksOf(spec.prompt)], [mode, blocks], name)
+    await me.finish(spec, { type: 'question', text: 'Which month?' })
+    const answer = await me.post(`/api/runs/${spec.id}/answer`, { text: message, quote })
+    const next = await me.claim()
+    assert.deepEqual([answer.status, next.mode, blocksOf(next.prompt).slice(-blocks.length)], [200, mode, blocks], name)
+    await me.finish(next)
+  }
+})
+
+test('the preview of a message counts every place in its list, like the message itself', async () => {
+  const { s, me } = await two()
+  await me.put('documents', 'doc-1', PAGE(false))
+  await me.put('documents', 'doc-2', PAGE(true))
+  await s.poll(me.token, [], [{ id: 'codex', name: 'Codex', version: '0.177.3' }])
+  const preview = async (quote?: unknown) => {
+    const res = await s.app.request('/api/runs/resolve', { method: 'POST', headers: me.headers, body: JSON.stringify({ kind: 'chat', pick: { source: `codex/mark/${'e'.repeat(64)}`, model: null, machine: null }, quote }) })
+    assert.equal(res.status, 200)
+    return (await res.json()) as SourceAnswer
+  }
+  const held = await preview({ document: 'doc-2' })
+  assert.equal(held.refused?.reason, 'not_held')
+  for (const quote of [undefined, [], [{ document: 'doc-1' }, {}]]) assert.equal((await preview(quote)).chosen?.agent, 'codex')
+  assert.deepEqual(await preview([{ document: 'doc-1' }, { document: 'doc-2' }]), held)
+})
+
+test('an empty list counts as one unknown place', async () => {
+  const { me } = await two()
+  for (const [i, quote] of [[], [{}], null].entries()) {
+    const sent = await me.post('/api/runs', { sessionId: `ses-${i}`, message: `${LONG}\n\n${OWN}`, quote })
+    assert.deepEqual([sent.status, sent.run.mode], [200, 'work'])
+    const spec = await me.claim()
+    assert.deepEqual(blocksOf(spec.prompt), [LONG])
+    await me.finish(spec, { type: 'question', text: 'Which month?' })
+    assert.equal((await me.post(`/api/runs/${spec.id}/answer`, { text: `${WORDS}\n\nMay`, quote })).status, 200)
+    const next = await me.claim()
+    assert.equal(blocksOf(next.prompt).at(-1), WORDS)
+    await me.finish(next)
+  }
+})
+
+const places = (count: number) => [...Array.from({ length: count - 1 }, (_, i) => ({ document: `doc-none-${i}` })), { document: 'doc-2' }]
+
+test('a message names up to 50 places, and one with more is refused whole', async () => {
+  const { me } = await two()
+  await me.put('documents', 'doc-2', PAGE(true))
+  const sent = await me.post('/api/runs', { sessionId: 'ses-1', message: MANY, quote: places(50) })
+  assert.deepEqual([sent.status, sent.run.mode], [200, 'outside'])
+  await me.finish(await me.claim(), { type: 'question', text: 'Which month?' })
+  const asks: Array<[path: string, body: object]> = [['/api/runs', { sessionId: 'ses-2', message: MANY }], [`/api/runs/${sent.run.id}/answer`, { text: MANY }], ['/api/runs/resolve', { kind: 'chat' }]]
+  for (const [path, body] of asks) assert.equal((await me.post(path, { ...body, quote: places(51) })).status, 400, path)
+  assert.equal((await me.post(`/api/runs/${sent.run.id}/answer`, { text: MANY, quote: places(50) })).status, 200)
+})
+
+test('running again keeps every place, and reads the documents as they are now', async () => {
+  const { me } = await two()
+  await me.put('documents', 'doc-1', PAGE(false))
+  await me.put('documents', 'doc-2', PAGE(false))
+  const failed = { type: 'failed', error: 'The disk is full.' }
+  const cases: Array<[name: string, quote: object | object[], message: string, before: string[], after: string[]]> = [
+    ['one', { document: 'doc-1' }, `${LONG}\n\n${OWN}`, [], [LONG]],
+    ['many', [{ document: 'doc-2' }, { document: 'doc-1' }], MANY, [FIRST, SECOND], [FIRST, SECOND]],
+  ]
+  for (const [name, quote, message, before, after] of cases) {
+    await me.put('documents', 'doc-1', PAGE(false))
+    const sent = await me.post('/api/runs', { sessionId: `ses-${name}`, message, quote })
+    const first = await me.claim()
+    assert.deepEqual([first.mode, blocksOf(first.prompt)], ['work', before], name)
+    await me.finish(first, failed)
+    const again = await me.post(`/api/runs/${sent.run.id}/rerun`, {})
+    const second = await me.claim()
+    assert.deepEqual([again.status, second.mode, blocksOf(second.prompt)], [200, 'work', before], name)
+    await me.finish(second, failed)
+    await me.put('documents', 'doc-1', PAGE(true))
+    assert.equal((await me.post(`/api/runs/${again.run.id}/rerun`, {})).status, 200)
+    const third = await me.claim()
+    assert.deepEqual([third.mode, third.web, blocksOf(third.prompt)], ['outside', false, after], name)
+    await me.finish(third)
   }
 })
 

@@ -1,4 +1,4 @@
-export const LATEST_RUNNER_VERSION = '0.2.190'
+export const LATEST_RUNNER_VERSION = '0.2.191'
 
 export const TRIES_CHECKS_FROM = '0.2.86'
 
@@ -26,6 +26,12 @@ export function installCommands(siteOrigin: string, code: string): InstallComman
     unix: `curl -fsSL ${siteOrigin}/install.sh | ${own ? '' : `LEGAN_SERVER=${siteOrigin} `}LEGAN_CODE=${code} bash`,
     windows: `${own ? '' : `$env:LEGAN_SERVER='${siteOrigin}'; `}$env:LEGAN_CODE='${code}'; irm ${siteOrigin}/install.ps1 | iex`,
   }
+}
+
+export function updateCommand(siteOrigin: string, os: string): string {
+  const own = siteOrigin === DEFAULT_SITE
+  if (/^windows\b/i.test(os)) return `${own ? '' : `$env:LEGAN_SERVER='${siteOrigin}'; `}irm ${siteOrigin}/install.ps1 | iex`
+  return `curl -fsSL ${siteOrigin}/install.sh | ${own ? '' : `LEGAN_SERVER=${siteOrigin} `}bash`
 }
 
 const parts = (version: string): number[] | null => {

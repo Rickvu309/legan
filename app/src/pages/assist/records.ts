@@ -38,7 +38,7 @@ export function findRecords(found: Finding | null | undefined, q: string): { rec
   return found.records.flatMap(record => {
     const score = recordScore(record, toks, typed)
     return score ? [{ record, score: score + (record.project === found.project ? HERE : 0), whole: score === WHOLE_KEY }] : []
-  }).sort((a, b) => b.score - a.score || Date.parse(b.record.updated) - Date.parse(a.record.updated))
+  }).sort((a, b) => b.score - a.score || (Date.parse(b.record.updated) || 0) - (Date.parse(a.record.updated) || 0))
 }
 
 export const several = (kind: string): string => kind === 'Feedback' ? kind : `${kind}s`
