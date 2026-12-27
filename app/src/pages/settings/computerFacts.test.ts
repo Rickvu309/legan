@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { AgentAccount, AiSource, Computer, Hub } from '../../../../shared/index.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { chosenComputer } from '../../lib/agent/computer.ts'
-import { computerLine, checkWords, computerMark, givenName, problemsFirst, notTakenWords, repositoryName } from './computerFacts.ts'
+import { computerLine, checkWords, computerMark, givenName, problemsFirst, notTakenWords, repositoryName, updateWords } from './computerFacts.ts'
 import { sandboxSteps } from '../../lib/agent/fixes.ts'
 
 const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }
@@ -142,6 +142,25 @@ test('a computer that doesn’t take a newer version names both and why, and any
   assert.deepEqual(words('went_back'), ['Back on an earlier version', 'Runner 0.2.171 didn’t stay running here, so this computer went back to 0.2.170.'])
   assert.deepEqual(words('not_started'), ['The new version didn’t start', 'Runner 0.2.171 didn’t start when this computer tried it, so it stays on 0.2.170.'])
   for (const computer of [{}, { runnerVersion: '0.2.170' }, { runnerVersion: null, notTaken: { version: '0.2.171', why: 'went_back' as const } }]) assert.equal(notTakenWords(computer), null)
+})
+
+test('an update names the command only when there is one, and a version this computer left or didn’t start names none', () => {
+  const BY_ITSELF = 'It updates by itself when it’s online and no Legan work runs on it.'
+  const updateCommand = 'curl -fsSL https://legan.app/install.sh | bash'
+  assert.deepEqual(updateWords({ runnerVersion: '0.2.170', updateCommand }), {
+    title: 'Update available',
+    text: `This computer has runner 0.2.170. ${BY_ITSELF} To update now, run this command on it. Wait until no Legan work runs there, because the update stops that work. The computer keeps its settings.`,
+  })
+  assert.deepEqual(updateWords({ runnerVersion: null }), { title: 'Update available', text: BY_ITSELF })
+  for (const why of ['went_back', 'not_started'] as const) assert.doesNotMatch(updateWords({ runnerVersion: '0.2.170', notTaken: { version: '0.2.171', why } }).text, /command|To update/)
+})
+
+test('a reason that this page doesn’t know, or a word every object answers to, reads like an update without a reason', () => {
+  for (const why of ['made_up', 'constructor']) {
+    const computer = { runnerVersion: '0.2.170', notTaken: { version: '0.2.171', why } } as unknown as Computer
+    assert.equal(notTakenWords(computer), null)
+    assert.deepEqual(updateWords(computer), { title: 'Update available', text: 'This computer has runner 0.2.170. It updates by itself when it’s online and no Legan work runs on it.' })
+  }
 })
 
 test('the steps for the safety sandbox fit the system: Ubuntu gets both commands, Debian the first, any other only the names', () => {

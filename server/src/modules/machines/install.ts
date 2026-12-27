@@ -29,6 +29,12 @@ export function installCommands(siteOrigin: string, code: string): InstallComman
   }
 }
 
+export function updateCommand(siteOrigin: string, os: string): string {
+  const own = siteOrigin === DEFAULT_SITE
+  if (/^windows\b/i.test(os)) return `${own ? '' : `$env:LEGAN_SERVER='${siteOrigin}'; `}irm ${siteOrigin}/install.ps1 | iex`
+  return `curl -fsSL ${siteOrigin}/install.sh | ${own ? '' : `LEGAN_SERVER=${siteOrigin} `}bash`
+}
+
 const parts = (version: string): number[] | null => {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version)
   return match ? match.slice(1).map(Number) : null
