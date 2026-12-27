@@ -292,6 +292,55 @@ async function writesAgain({ s, accountId, computer }: Asked, id: string, text: 
   return run
 }
 
+const LEGAN_MAKES_IT = /\nIf the person wants the document as a PDF, save only report\.md and make no PDF of it yourself: Legan makes the PDF from the document\. Do not write about that PDF in your reply: not that it is attached or missing, and not how to get one\.\n/
+const UNCHANGED = /\nIf they want that PDF and you leave report\.md as it is, no file goes out with your reply: tell them that they can download the document as a PDF in Legan\.\n/
+const FORM = { path: 'Rent form.pdf', content: '%PDF-1.7 filled' }
+
+test('by mail and on Telegram the work is told that Legan makes the PDF, and one PDF goes out with its own words', async t => {
+  const asked = await byMail(t, 'Send me the report as a PDF.')
+  assert.match(asked.run.prompt, LEGAN_MAKES_IT)
+  assert.doesNotMatch(asked.run.prompt, UNCHANGED)
+  await finished(asked)
+  assert.deepEqual(mailed(asked.s), [{ text: `Đã rà soát.\n\nAttached: ${WORD}, ${PDF}.`, files: [WORD, PDF] }])
+
+  const s = await setup(t)
+  const accountId = account()
+  await onTelegram(s, accountId)
+  const computer = await runner(s, accountId)
+  await computer.claim()
+  await postUpdate(s, privateMessage(an, { text: 'Write a lease memo as a PDF' }))
+  await settleAll(s)
+  const [run] = await computer.claim()
+  assert.match(run?.prompt ?? '', LEGAN_MAKES_IT)
+  assert.ok(run)
+  s.telegramCalls.length = 0
+  await finished({ s, computer, run })
+  assert.deepEqual(texts(s), [`Đã rà soát.\n\nAttached: ${WORD}, ${PDF}.`])
+  assert.deepEqual(documentsSent(s), [WORD, PDF])
+})
+
+test('a PDF the work saved goes out beside the document and its PDF, and alone when there is no document', async t => {
+  const both = await byMail(t, 'Fill in the form and send the report as a PDF.')
+  assert.match(both.run.prompt, /\nA PDF of something else, such as a filled form, is a file like any other: save it\.\n/)
+  await finished(both, [{ path: 'report.md', content: REPORT }, FORM])
+  const alone = await byMail(t, 'Fill in the form as a PDF.')
+  await finished(alone, [FORM])
+  assert.deepEqual([both, alone].map(a => mailed(a.s).map(m => m.files)), [[[FORM.path, WORD, PDF]], [[FORM.path]]])
+})
+
+test('work that changes the document is told the same, and work that leaves it as it is says where the PDF is because no file goes out', async t => {
+  const asked = await byMail(t, 'Write a report.')
+  await finished(asked)
+  const run = await writesAgain(asked, 'm2', 'Send it to me as a PDF.')
+  assert.match(run.prompt, LEGAN_MAKES_IT)
+  assert.match(run.prompt, UNCHANGED)
+  await finished({ ...asked, run }, [])
+  assert.deepEqual(mailed(asked.s).map(m => m.files), [[]])
+  const next = await writesAgain(asked, 'm3', 'Add the deposit and send a PDF.')
+  await finished({ ...asked, run: next }, [{ path: 'report.md', content: `${REPORT}\nTiền cọc hai tháng.\n` }])
+  assert.deepEqual(mailed(asked.s).map(m => m.files), [[WORD, PDF]])
+})
+
 test('of two results the Word file brings the PDF, after both files', async t => {
   const asked = await byMail(t, 'Write a report.')
   await finished(asked)
