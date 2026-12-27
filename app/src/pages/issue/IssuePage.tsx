@@ -107,7 +107,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const parent = issues.find(i => i.id === issue.parent)
   const starred = favorites.some(f => f.kind === 'issue' && f.id === id)
   const done = issue.status === 'done'
-  const children = useMemo(() => issues.filter(i => i.parent === id).sort((a, b) => parseInt(a.id.split('-')[1] ?? '') - parseInt(b.id.split('-')[1] ?? '')), [issues, id])
+  const children = useMemo(() => issues.filter(i => i.parent === id).sort((a, b) => parseInt(a.id.split('-')[1] ?? '', 10) - parseInt(b.id.split('-')[1] ?? '', 10)), [issues, id])
   const doneCount = children.filter(c => c.status === 'done').length
   const siblings = parent ? issues.filter(i => i.parent === parent.id) : []
   const [subOpen, setSubOpen] = useState(true)

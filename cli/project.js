@@ -39,7 +39,7 @@ function features(app) {
       try {
         feature = JSON.parse(read(file))
       } catch (error) {
-        throw new Error(`Cannot read ${file}. ${error.message}`)
+        throw new Error(`Cannot read ${file}. ${error.message}`, { cause: error })
       }
       if (feature?.key !== dir.name) throw new Error(`${dir.name}/feature.json must use its folder name as key.`)
       if (typeof feature.label !== 'string' || typeof feature.to !== 'string') {
@@ -67,7 +67,7 @@ export function routes(app, manifests = features(app)) {
     try {
       program = parse(read(file), file)
     } catch (error) {
-      throw new Error(`Cannot read routes in ${file}. ${error.message}`)
+      throw new Error(`Cannot read routes in ${file}. ${error.message}`, { cause: error })
     }
     const declaration = program.body.flatMap(node => node.declaration?.declarations || [])
       .find(node => node.id.name === 'routes')

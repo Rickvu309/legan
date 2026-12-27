@@ -69,7 +69,7 @@ export function diffHunks(oldBlocks: DraftBlock[], newBlocks: DraftBlock[]) {
 
 export function titleFromPrompt(prompt: string | null | undefined) {
   const first = String(prompt || '').trim().split(/(?<=[.!?])\s|\n/)[0]!.replace(/[.!?]+$/, '').trim()
-  const cut = first.length > 80 ? first.slice(0, 80).replace(/\s+\S*$/, '') + '…' : first
+  const cut = first.length > 80 ? first.slice(0, 80).toWellFormed().replace(/\s+\S*$/, '') + '…' : first
   return cut && cut[0]!.toLocaleUpperCase('vi') + cut.slice(1)
 }
 
@@ -162,7 +162,7 @@ function guidelineChanges(doc: { blocks: DraftBlock[] }, guidelines: string[]) {
     const last = [...blocks].reverse().find((b): b is Texted => b.type === 'p' && !!b.text)
     if (last && !last.text.endsWith('./.')) changes.push({ kind: 'replace', target: last.id, block: withText(last, last.text.replace(/[.;]?$/, './.')) })
     for (const b of blocks) {
-      if (b.type === 'p' && /^Căn cứ/.test(b.text as string) && !/;$/.test(b.text as string)) changes.push({ kind: 'replace', target: b.id, block: withText(b, b.text!.replace(/[.,]?$/, ';')) })
+      if (b.type === 'p' && (b.text as string).startsWith('Căn cứ') && !(b.text as string).endsWith(';')) changes.push({ kind: 'replace', target: b.id, block: withText(b, b.text!.replace(/[.,]?$/, ';')) })
     }
   }
   if (on('limit-english')) {

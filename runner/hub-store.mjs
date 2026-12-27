@@ -33,7 +33,7 @@ function read(file, otherwise, way = 'Fix it, or move it away.') {
     return JSON.parse(readFileSync(file, 'utf8'))
   } catch (error) {
     if (error.code === 'ENOENT') return otherwise
-    throw new Error(`${file} can’t be read. ${way}`)
+    throw new Error(`${file} can’t be read. ${way}`, { cause: error })
   }
 }
 
@@ -168,7 +168,7 @@ export function hubStore(home, log = () => {}) {
     try {
       renameSync(path(name), path(aside))
     } catch (error) {
-      throw new Error(`Nothing was saved, because ${path(name)} is from a hub that was here before and couldn’t be moved to ${aside} (${error.code}). Move it away, then try again.`)
+      throw new Error(`Nothing was saved, because ${path(name)} is from a hub that was here before and couldn’t be moved to ${aside} (${error.code}). Move it away, then try again.`, { cause: error })
     }
   }
   const guests = () => ofTeammates('guests.json', 'guests').filter(isGuest)
@@ -281,12 +281,12 @@ export function hubStore(home, log = () => {}) {
     keepSeen({ callers, everyMs = SEEN_MS, log }) {
       const changed = new Map()
       let timer = null
-      let wrote = 0
+      let wrote = -Infinity
       function save() {
         clearTimeout(timer)
         timer = null
         if (!changed.size) return
-        wrote = Date.now()
+        wrote = performance.now()
         try {
           const before = seen()
           const entries = callers().map(({ id }) => [id, { at: null, refused: null, ...before[id], ...changed.get(id) }])
@@ -298,7 +298,7 @@ export function hubStore(home, log = () => {}) {
       }
       function note(id, fact) {
         changed.set(id, { ...changed.get(id), ...fact })
-        timer ??= setTimeout(save, Math.max(0, wrote + everyMs - Date.now())).unref()
+        timer ??= setTimeout(save, Math.max(0, Math.ceil(wrote + everyMs - performance.now()))).unref()
       }
       const at = () => new Date().toISOString()
       return { used: id => note(id, { at: at() }), refused: (id, reason) => note(id, { refused: { reason, at: at() } }), save }

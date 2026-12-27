@@ -273,6 +273,19 @@ export const AddComputerNewVersionNotStarted: Story = {
   },
 }
 
+const UPDATE = 'curl -fsSL https://legan.app/install.sh | bash'
+
+export const AddComputerUpdateAvailable: Story = {
+  ...computersPage([]),
+  name: 'Add computer, connected, an update is available',
+  decorators: [opened({ ...UBUNTU, runnerVersion: '0.2.170', updateAvailable: true, updateCommand: UPDATE }), ...pairing(), onMac],
+  play: async () => {
+    const { dialog } = await openDialog()
+    await waitFor(() => expect(dialog.getByText('Update available. This computer has runner 0.2.170. It updates by itself when no Legan work runs on it. To update now, run this on it while no Legan work runs there:')).toBeVisible())
+    await expect(dialog.getByRole('button', { name: `Copy ${UPDATE}` })).toBeVisible()
+  },
+}
+
 export const AddComputerOthers: Story = {
   ...computersPage([STUDIO, THINKPAD]),
   name: 'Add computer, computers already on the account',

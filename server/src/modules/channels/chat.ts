@@ -43,7 +43,7 @@ export function joinConversation({ platform, conversation, channels, sender, ste
 
   const takeWork: TakeWork = async (tx, accountId, { id, keys, item }) => {
     const { rows } = await tx.query<{ channel: string }>(
-      "select channel from channels_inbound where account_id = $1 and id = any($2) and status = 'processed' and work_item_id is null and text_deleted_at is null and channel = any($3) for update",
+      "select channel from channels_inbound where account_id = $1 and id = any($2) and status = 'processed' and work_item_id is null and text_deleted_at is null and channel = any($3) order by seq for update",
       [accountId, keys, chats],
     )
     if (rows.length !== keys.length || new Set(rows.map(row => row.channel)).size !== 1) return false

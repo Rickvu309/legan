@@ -1,4 +1,5 @@
 import type { AgentId, PlanItem } from '../../../../shared/index.ts'
+import { cutText } from '../cutText.ts'
 import { TERMINAL } from './agentSession.ts'
 import type { applyEvent } from './agentSession.ts'
 
@@ -32,7 +33,7 @@ const runs = new Map<string, PreviewRun>()
 let count = 0
 
 const lines = (text: string): string => `${text.trimEnd().split('\n').length} lines`
-const short = (text: string): string => text.length > 48 ? text.slice(0, 47).trimEnd() + '…' : text
+const short = (text: string): string => cutText(text, 48)
 const newest = (folder: Folder | undefined): FolderEntry | undefined => [...(folder?.values() ?? [])].sort((a, b) => b.modified.localeCompare(a.modified))[0]
 
 const AGENT: Record<AgentId, Script> = {

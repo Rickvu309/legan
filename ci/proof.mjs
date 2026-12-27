@@ -223,7 +223,7 @@ function compareFiles(before, after) {
   try {
     return compare(readFileSync(before), readFileSync(after))
   } catch (error) {
-    throw new Error(`${before} and ${after} could not be compared: ${error.message}. Save both as plain 8-bit RGB or RGBA PNG, as a browser screenshot is.`)
+    throw new Error(`${before} and ${after} could not be compared: ${error.message}. Save both as plain 8-bit RGB or RGBA PNG, as a browser screenshot is.`, { cause: error })
   }
 }
 

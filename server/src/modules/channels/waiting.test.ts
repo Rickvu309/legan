@@ -306,7 +306,7 @@ test('the result, the files and the question of work whose private issue was del
   assert.deepEqual(texts(s), [DELETED, DELETED])
   s.telegramCalls.length = 0
   await deliver(s, privateMessage(an, { text: 'Everyone' }))
-  assert.equal((await s.runs.get(accountId, second.id))?.state, 'waiting_input')
+  assert.equal((await s.runs.get(accountId, second.id))?.state, 'stopped')
   assert.doesNotMatch(JSON.stringify(texts(s)), /alary|ISS-[12]|audit/)
   assert.doesNotMatch(await (await s.app.request('/api/bot/history', { headers })).text(), /alary/)
 })
