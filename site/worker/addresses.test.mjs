@@ -40,6 +40,7 @@ const ASSETS = {
   },
 }
 
+for (const product of PRODUCTS) product.open = !CLOSED.includes(product.address)
 const LISTED = structuredClone(PRODUCTS)
 const beforeOffice = products => Object.assign(products.find(product => product.key === 'task'), { address: TASK, nextAddress: OFFICE, oldAddresses: [] })
 beforeOffice(PRODUCTS)
@@ -567,6 +568,25 @@ test('a product whose address is not open has its pages in the app the person is
     const res = await ask(TASK + '/acme/router', { cookie: 'site-token', env })
     assert.deepEqual([res.status, res.headers.get('location')], [302, 'https://router.legan.app/acme/router'])
   })
+})
+
+test('opened by the list alone, each address serves its product at home, the others lead there, and it is no longer named as ready', async () => {
+  const env = settings('split')
+  for (const [origin, home] of LEADS) {
+    await withList(products => Object.assign(products.find(product => product.address === origin), { open: true }), async () => {
+      const still = CLOSED.filter(one => one !== origin)
+      const at = addressOf(new URL(origin), env)
+      assert.deepEqual([at.serves, at.app, at.home, at.ready], ['app', home.slice(1), home, still])
+      const jar = { [SITE]: 'site-token', [TASK]: 'task-token' }
+      for (const own of [TASK, FACTORY]) {
+        const res = await ask(own + '/acme' + home + '?a=b', { cookie: 'site-token', env })
+        assert.deepEqual([res.status, res.headers.get('location')], [302, `${origin}/acme${home}?a=b`], own)
+      }
+      assert.equal((await follow(origin + '/', { jar, env })).at, `${origin}/acme${home}`)
+      const page = await (await ask(origin + '/acme' + home, { cookie: 'site-token', env })).text()
+      assert.match(page, new RegExp(`<meta name="legan-places" content="[^"]*${home.slice(1)}=${origin}`))
+    })
+  }
 })
 
 test('before the split the Factory’s address leads every page to the same page of the task app, and serves only /kept itself once there was a move', async () => {
