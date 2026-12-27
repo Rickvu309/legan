@@ -453,6 +453,7 @@ export function Projects({ team }: ProjectsProps) {
     <div ref={wrapRef} className="ws-ptable-wrap" onContextMenuCapture={e => { lastClick.current = { x: e.clientX, y: e.clientY } }}
       onMouseOver={e => { hoverId.current = (e.target as HTMLElement).closest?.('tr')?.querySelector<HTMLElement>('[data-project]')?.dataset['project'] ?? hoverId.current }}
       onFocus={e => { hoverId.current = (e.target as HTMLElement).closest?.('tr')?.querySelector<HTMLElement>('[data-project]')?.dataset['project'] ?? hoverId.current }}
+      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hoverId.current = null }}
       onMouseLeave={() => { hoverId.current = null }}>
       <DataTable label="Projects" className="ws-dtable ws-ptable" columns={fitted} rows={groups ? undefined : list} groups={groups || undefined}
         selectedIds={focusId ? [focusId] : undefined} onRowClick={open} rowActions={rowMenu} />

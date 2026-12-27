@@ -102,15 +102,18 @@ export function scanSource(file, src) {
     let next = ctx
 
     if (node.type === 'CallExpression' && node.callee?.type === 'MemberExpression' &&
-        node.callee.property?.name === 'transaction' &&
+        (node.callee.property?.name === 'tx' || node.callee.property?.name === 'transaction') &&
         (node.arguments[0]?.type === 'ArrowFunctionExpression' || node.arguments[0]?.type === 'FunctionExpression')) {
       const firstParam = node.arguments[0].params?.[0]
       const paramName = (firstParam?.type === 'AssignmentPattern' ? firstParam.left : firstParam)?.name
       if (paramName) {
         const txNames = new Set(ctx.txNames)
         txNames.add(paramName)
-        next = { ...next, txNames, inTx: paramName, txOwner: node.callee.object?.type === 'Identifier' ? node.callee.object.name : null }
+        next = { ...next, txNames, inTx: paramName, txMethod: node.callee.property.name, txOwner: node.callee.object?.type === 'Identifier' ? node.callee.object.name : null }
       }
+    } else if (node.type === 'CallExpression' && node.callee?.type === 'MemberExpression' &&
+        node.callee.property?.name === 'afterCommit') {
+      next = { ...next, inTx: null, txOwner: null }
     } else if (node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression') {
       const added = paramTxNames(node)
       if (added.length) {
@@ -139,7 +142,7 @@ export function scanSource(file, src) {
         node.callee.property?.name === 'query' && node.callee.object?.type === 'Identifier') {
       const obj = node.callee.object.name
       if (obj !== next.inTx && (obj === 'db' || obj === 'pool' || (next.txOwner && obj === next.txOwner))) {
-        problems.push(`${file}:${lineAt(node.start)}  tx-outer-db  ${obj}.query() called inside .transaction(${next.inTx} => ...); query through ${next.inTx} so the transaction uses one connection`)
+        problems.push(`${file}:${lineAt(node.start)}  tx-outer-db  ${obj}.query() called inside .${next.txMethod}(${next.inTx} => ...); query through ${next.inTx} so the transaction uses one connection`)
       }
     }
 
@@ -158,7 +161,7 @@ export function scanSource(file, src) {
     }
 
     return next
-  }, { txNames: new Set(), inTx: null, txOwner: null, inCatch: false, inInnerTry: false, chainedCatch: false })
+  }, { txNames: new Set(), inTx: null, txMethod: 'tx', txOwner: null, inCatch: false, inInnerTry: false, chainedCatch: false })
 
   return problems
 }

@@ -16,7 +16,7 @@ test('flags Promise.all running queries concurrently on one transaction', () => 
 test('flags Promise.all passing tx to helper functions', () => {
   const src = `
     export async function run(db: Db, id: string) {
-      return db.transaction(async client => {
+      return db.tx(async client => {
         return Promise.all([loadA(client, id), loadB(client, id)])
       })
     }
@@ -41,9 +41,10 @@ test('allows sequential queries on tx and concurrent Promise.all without tx', ()
   const src = `
     export async function run(db: Db, ids: string[]) {
       const external = await Promise.all(ids.map(id => fetchRemote(id)))
-      return db.transaction(async tx => {
+      return db.tx(async tx => {
         const out = []
         for (const id of ids) out.push(await tx.query('select 1 where id = $1', [id]))
+        tx.afterCommit(() => { void db.query('select 2') })
         return { external, out }
       })
     }
@@ -51,10 +52,10 @@ test('allows sequential queries on tx and concurrent Promise.all without tx', ()
   assert.deepEqual(scanSource('server/src/example.ts', src), [])
 })
 
-test('flags db.query or pool.query called inside db.transaction', () => {
+test('flags db.query or pool.query called inside db.tx', () => {
   const src = `
     export async function run(db: Db) {
-      return db.transaction(async tx => {
+      return db.tx(async tx => {
         await tx.query('select 1')
         return db.query('select 2')
       })
