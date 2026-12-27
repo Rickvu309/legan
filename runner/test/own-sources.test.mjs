@@ -13,6 +13,7 @@ import { saying } from './fake-agents.mjs'
 import { within } from './clock.mjs'
 import { repository } from './git-fixture.mjs'
 import { eventually, setup as bench, WIDE } from './harness.mjs'
+import { nodeOptions } from './node-options.mjs'
 import { repo, savedRepos } from '../repos.mjs'
 import { askOn, reportSources, sourceCommand } from '../own-sources.mjs'
 
@@ -154,7 +155,7 @@ test('company settings are reported with the source, and said when it is added',
 
 test('the real command reads the key from its input and prints it nowhere', UNIX, async t => {
   const ctx = await bench(t, { backend: { me: { sources: true } } })
-  const run = spawn(process.execPath, [join(import.meta.dirname, '../cli.mjs'), 'source', 'add', '--name', 'My gateway'], { env: { PATH: process.env.PATH, HOME: ctx.dir, LEGAN_HOME: ctx.home.home, LEGAN_SETUP: '1' } })
+  const run = spawn(process.execPath, [join(import.meta.dirname, '../cli.mjs'), 'source', 'add', '--name', 'My gateway'], { env: { PATH: process.env.PATH, HOME: ctx.dir, NODE_OPTIONS: nodeOptions(), LEGAN_HOME: ctx.home.home, LEGAN_SETUP: '1' } })
   t.after(() => run.kill('SIGKILL'))
   let said = ''
   for (const stream of [run.stdout, run.stderr]) stream.on('data', chunk => { said += chunk })
