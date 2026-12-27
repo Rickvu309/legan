@@ -988,6 +988,8 @@ export type PromptRules = (accountId: AccountId, run: PromptRulesRun) => Promise
 type RunTools = NonNullable<RunSpec['tools']>
 export type ToolsRun = { runId: RunId; accountId: AccountId; sessionId: string; issueId: string | null; documentId: string | null; projectId: string | null; factory: FactoryPlace | null; mode: RunMode; tool: RunTool | null; message: string; agent: Agent; agentVersion: string | null; runnerVersion: string | null }
 export type Material = (tx: Tx, run: { accountId: AccountId; runId: RunId; requestId: string }) => Promise<{ text: string; given: string[] } | 'gone' | 'alone' | null>
+export type Agreement = { id: RunId; agreed: boolean }
+export type Standing = (tx: Tx, accountId: AccountId, runs: readonly Agreement[]) => Promise<boolean>
 export type ToolsProvider = (tx: Tx, run: ToolsRun) => Promise<RunTools | null>
 
 export type BuildGate = (tx: Tx, accountId: AccountId) => Promise<{ reason: WorkFailure; error: string } | null>
@@ -1298,6 +1300,17 @@ async function runsRead(tx: Tx, accountId: AccountId, sessionId: string, agentSe
   return rows
 }
 
+async function agreementsIn(tx: Tx, row: RunRow): Promise<(Agreement & { open: boolean })[]> {
+  const { rows } = await tx.query<Agreement & { open: boolean }>(
+    `with heard as (select id, repeats, agreed, agreed_from, state <> 'done' and coalesce(agreed in ('own', 'held'), false) and n = max(n) over () as open from runs_runs
+       where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3) and claimed_by is not null and (agent_session_id = $4 or resume_session_id = $4))
+     select x.id, bool_or(x.agreed) as agreed, bool_or(h.open) as open from heard h
+       cross join lateral (values (coalesce(h.repeats, h.id), h.agreed is not distinct from 'own'), (h.agreed_from, true)) x(id, agreed) where x.id is not null group by x.id`,
+    [row.account_id, row.session_id, row.id, row.resume_session_id],
+  )
+  return rows
+}
+
 async function unfinishedBefore(tx: Tx, row: RunRow, machineId: MachineId): Promise<{ before: RunRow; read: boolean } | null> {
   const before = await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3) order by n desc limit 1`, [row.account_id, row.session_id, row.id])
   if (!before || before.started_by !== row.started_by || before.state === 'done') return null
@@ -1350,7 +1363,7 @@ async function lockPlaces(tx: Tx, machineIds: readonly (string | null)[]) {
   for (const id of [...new Set(machineIds)].filter(at => at !== null).toSorted()) await tx.query(`select pg_advisory_xact_lock(hashtextextended('runs:places:' || $1, 0))`, [id])
 }
 
-export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null }): Store {
+export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; standing: Standing | null }): Store {
   const { db, clock } = platform
   const triesWindows = (accountId: AccountId): boolean => platform.config.windowsTries.has(accountId)
   const heldBy = (computer: Parameters<MachinesHandle['tooOldFor']>[0] | null | undefined, asked: WorkSpec | null, computers: readonly Computer[], signIns: SignIns): TooOld | null => (computer && asked ? machines.tooOldFor(computer, asked, computers, signIns) : null)
@@ -2217,6 +2230,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   type Agreed = { text: string | null; given: string[] }
+  type Heard = { knows: boolean; lost: boolean }
   type Begins = Agreed & Pick<RunRow, 'agreed' | 'agreed_from'> & { anew?: boolean }
 
   async function agreedIn(tx: Tx, row: RunRow, ask: Material): Promise<Agreed & { own: boolean; held: boolean; alone: boolean }> {
@@ -2228,14 +2242,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return { text, given, own, held: own || text !== null || first.agreed === 'held' || row.agreed === 'held', alone: read === 'alone' }
   }
 
-  async function agreedFor(tx: Tx, row: RunRow, machineId: MachineId, ask: Material): Promise<Begins> {
+  async function agreedFor(tx: Tx, row: RunRow, machineId: MachineId, ask: Material, heard: Heard): Promise<Begins> {
     const own = await agreedIn(tx, row, ask)
     if (own.text !== null) return { ...own, agreed: 'own', agreed_from: null }
     const asked: Begins = { text: null, given: [], agreed: 'asked', agreed_from: null }
     if (own.own) return asked
     const { before, read } = (await unfinishedBefore(tx, row, machineId)) ?? { before: null, read: false }
     const without = { text: before?.agreed === 'asked' ? AGREED_UNKNOWN : null, given: [], agreed: null, agreed_from: null }
-    if (own.alone) return { ...without, anew: read && before !== null && knewWhat(before) }
+    if (own.alone) return { ...without, anew: heard.knows }
     if (read && before && knewWhat(before)) {
       const from = before.agreed === 'held' ? before.agreed_from : (before.repeats ?? before.id)
       const source = from && (await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [row.account_id, from]))
@@ -2247,15 +2261,24 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const stopped = await stoppedAt(tx, before)
       return { text: agreedBefore({ words: before.message, asked: stopped && { ...stopped, answer: row.message } }, earlier.text), given: earlier.given, agreed: 'held', agreed_from: before.repeats ?? before.id }
     }
-    if (own.held || earlier?.held || (isLeftOut && knewWhat(before))) return asked
+    if (own.held || earlier?.held || (isLeftOut && knewWhat(before)) || (before && heard.lost)) return asked
     return without
+  }
+
+  async function heardIn(tx: Tx, row: RunRow, machineId: MachineId): Promise<Heard> {
+    if (row.resume_session_id === null || !(await continuesThere(tx, row, machineId))) return { knows: false, lost: false }
+    const agreements = await agreementsIn(tx, row)
+    if (!agreements.length || !rules.standing || (await rules.standing(tx, row.account_id, agreements))) return { knows: agreements.some(({ agreed }) => agreed), lost: false }
+    await startAnew(tx, records, row)
+    return { knows: false, lost: agreements.some(({ open }) => open) }
   }
 
   async function materialFor(tx: Tx, row: RunRow, machineId: MachineId): Promise<{ text: string | null } | null> {
     if (row.work || row.turn || !rules.material) return { text: null }
     await tx.query('savepoint material')
     try {
-      const { text, given, agreed, agreed_from, anew } = await agreedFor(tx, row, machineId, rules.material)
+      const heard = await heardIn(tx, row, machineId)
+      const { text, given, agreed, agreed_from, anew } = await agreedFor(tx, row, machineId, rules.material, heard)
       if (given.length) await tx.query('update runs_runs set given = array(select distinct unnest(given || $2::text[])) where id = $1 and given is not null', [row.id, await records.withOrigins(row.account_id, given, { tx })])
       if (anew) await startAnew(tx, records, row)
       await tx.query('release savepoint material')
