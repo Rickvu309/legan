@@ -160,7 +160,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
       if (again) return again
       const doc = await read(accountId, documentId, { tx })
       if (!doc || doc.kind !== before.kind) throw notFound()
-      const title = whole(input.title)?.trim() || undefined
+      const title = records.fittedTitle(whole(input.title ?? '').trim(), doc.title).trim() || undefined
       const stale = async (rev: number): Promise<SaveResult> => {
         const version = await versions.add(tx, accountId, documentId, { kind: doc.kind, reason: 'conflict', by, rev: input.baseRev, title: title ?? doc.title, content: checked.content, outside: doc.outside })
         return { status: 'conflict', rev, version }

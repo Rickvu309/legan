@@ -2,7 +2,7 @@
 .composer-modes-row { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .composer-modes-divider { flex: none; width: 1px; height: 24px; margin: 0 var(--space-0-5); background: var(--separator); }
 .composer-modes-row > .btn.ghost { min-width: 0; max-width: 220px; height: 24px; padding: 0 var(--space-2); }
-.composer-modes-row > .btn.ghost > :not(.ico) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-modes-row > .btn.ghost > :not(.ico) { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .composer-modes-row > .btn.ghost[aria-pressed=true] { color: var(--body); background: var(--raised); box-shadow: 0 0 0 .5px var(--hairline), var(--shadow-control); }
 .composer-modes-row > .btn.ghost[aria-pressed=true]:hover { color: var(--heading); background: var(--hover-raised); }
 .composer-card { display: flex; flex-direction: column; gap: var(--space-2-5); padding: 14px var(--space-3) var(--space-2-5) var(--space-4); border-radius: var(--composer-radius, var(--r-panel)); background: var(--composer-surface, var(--raised)); box-shadow: var(--composer-edge, inset 0 0 0 .5px var(--hairline), var(--shadow-control)); cursor: text; transition: box-shadow var(--duration-base) var(--ease-out); }

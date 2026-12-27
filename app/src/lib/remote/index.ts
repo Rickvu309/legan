@@ -101,10 +101,10 @@ function openHandover(): Promise<Handover> | null {
   const app = pageApp()
   const late = OWNERS.some(([product]) => product === app) ? Object.values(places).flatMap(origin => (origin && origin !== location.origin && !others.includes(origin) ? [origin] : [])) : []
   return others.length || late.length ? import('./takeover.ts').then(m => m.handover([
-    ...others.map(origin => ({ at: new URL(origin).host, ask: m.openKept(origin).ask })),
+    ...others.map(origin => ({ at: new URL(origin).host, ask: m.openKept(origin, { asker: 'taking' }).ask })),
     ...late.map(origin => {
       let kept: ReturnType<typeof m.openKept> | null = null
-      return { at: new URL(origin).host, late: true, ask: (question: object) => (kept ??= m.openKept(origin)).ask(question) }
+      return { at: new URL(origin).host, late: true, ask: (question: object) => (kept ??= m.openKept(origin, { asker: 'taking' })).ask(question) }
     }),
   ], app)) : null
 }
@@ -466,7 +466,7 @@ export async function startRemote({
     const own = opensTabs(m)
     const doorTo = (there: Door) => m.nextDoor({ ...there, old: there.here !== undefined, account: account.id, tab, session: askServer, named: m.namedDrafts, took: async (place, text) => opened?.took(new URL(there.origin).host, place, text) ?? false })
     if (app && !nextDoors.length) nextDoors.push(...doorsFrom(app, tagged()).map(doorTo))
-    void pause(RESTORE_AFTER_MS).then(() => { for (const door of nextDoors) door.warm() })
+    void pause(RESTORE_AFTER_MS).then(() => { for (const door of nextDoors) door.cameBack() })
     const tabs = m.withNextDoors(own, location.origin, nextDoors)
     const addNew = async () => {
       if (!app) return

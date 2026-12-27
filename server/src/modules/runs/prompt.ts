@@ -22,6 +22,8 @@ export type PromptInput = {
   files: string[]
   earlierFiles: string[]
   notReadNow?: readonly string[]
+  damaged?: readonly string[]
+  cutShort?: readonly string[]
   message: string
   quoted?: readonly Span[]
   answer?: Span | null
@@ -69,16 +71,23 @@ const COPIES = 'Each file ending in .txt next to a Word, PowerPoint, Excel or PD
 
 const HAS_TEXT_COPY = /\.(docx|pptx|xlsx|pdf)$/i
 
-function filesLine({ files, earlierFiles: earlier, notReadNow = [] }: PromptInput, resuming: boolean): string {
+function filesLine({ files, earlierFiles: earlier, notReadNow = [], damaged = [], cutShort = [] }: PromptInput, resuming: boolean): string {
   const all = new Set([...files, ...earlier])
   const without = notReadNow.filter(f => HAS_TEXT_COPY.test(f) && files.includes(f) && !all.has(`${f}.txt`))
+  const copied = (names: readonly string[]) => names.filter(f => HAS_TEXT_COPY.test(f) && files.includes(f) && all.has(`${f}.txt`)).join(', ')
+  const partly = copied(damaged)
+  const early = copied(cutShort)
   return [
     files.length ? `The files for this request are in this folder: ${files.join(', ')}.` : !resuming && 'The person gave you no files for this request.',
     earlier.length > 0 && `Files from earlier in this conversation are in this folder too: ${earlier.join(', ')}.`,
     [...all].some(f => TEXT_COPY.test(f) && all.has(f.slice(0, -4))) && COPIES,
     without.length > 0 && `Legan could not read the text of these files right now, so they have no text copy: ${without.join(', ')}. Nothing is known to be wrong with them. Open them yourself.`,
+    partly && `Legan could not read a part of these files, so their text copies are not complete: ${partly}. Open the file itself for the missing part, and say so in your answer if you cannot get it.`,
+    early && `Legan kept only the start of the text of these files, so their text copies end early: ${early}. Open the file itself for the rest.`,
   ].filter(Boolean).join('\n')
 }
+
+const VERSIONS = 'The version that stands after an id is Legan’s own mark for exactly that text. Different texts always have different versions, and that is no sign that something is wrong. Never mention these marks to the person, and never write an id like “doc-1a2b” to them: the title is enough. The number of a work item, like ISS-1, is fine.'
 
 type Piece = { id: string; title: string; state: 'new' | 'changed' | 'held'; label: string; body: string; wrap: ((text: string) => string) | null }
 
@@ -149,6 +158,7 @@ function contextParts({ issue, project, sources, leftOut = 0, attached, held, re
   const aboutText = about && unread(about) && [about.label, text(project?.description)].filter(Boolean).join('\n')
   const [toUse, items, ofProject] = [keep(documents), keep(issues), keep(notes)]
   return {
+    versions: [work, about, ...toUse, ...items, ...ofProject].some(p => p && unread(p)),
     work: workText,
     project: [
       aboutText,
@@ -220,9 +230,9 @@ export const agreedBefore = ({ words, asked }: { words: string; asked: { questio
 export const PROMPT_BREAK = '\n\n---\n\n'
 
 export function buildPrompt(input: PromptInput): string {
-  const { work, project, sources } = contextParts(input)
+  const { versions, work, project, sources } = contextParts(input)
   const followUp = input.resuming && !input.retry
-  const head = [...rules(input), input.instructions?.trim(), filesLine(input, followUp), input.retry && RETRY].filter(Boolean).join('\n')
+  const head = [...rules(input), input.instructions?.trim(), filesLine(input, followUp), versions && VERSIONS, input.retry && RETRY].filter(Boolean).join('\n')
   const request = [
     work,
     !followUp && input.document && `Document: ${input.outside?.has(input.document.id) ? cleaned(input.document.title) : input.document.title} (${input.document.kind === 'deck' ? 'a slide deck' : 'a document'} in Legan, id ${input.document.id})`,

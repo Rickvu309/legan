@@ -1,6 +1,6 @@
-import { useRef, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
+import { type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
-import { isCut } from '../../hooks/useCut.ts'
+import { useCutTip } from '../../hooks/useCut.ts'
 import { Icon } from '../../icons/Icon.tsx'
 import { Tooltip } from '../../overlays/Tooltip/Tooltip.tsx'
 import './List.css'
@@ -25,8 +25,7 @@ type GroupHeadStyle = CSSProperties & { '--group-tint': string }
 
 export function GroupHead({ chevron, label, meta, badge, count, glyph, tint, open = true, onToggle, onAdd, actions, addLabel = 'Add…', className = '' }: GroupHeadProps) {
   const Tag = onToggle ? 'button' : 'div'
-  const labelRef = useRef<HTMLSpanElement>(null)
-  const tip = () => typeof label === 'string' && labelRef.current && isCut(labelRef.current) ? label : ''
+  const [labelRef, tip] = useCutTip<HTMLSpanElement>(label)
   const tinted: GroupHeadStyle | undefined = tint ? { '--group-tint': tint } : undefined
   return (
     <div className={'group-head list-head ' + className} data-tint={tint ? '' : undefined} style={tinted}>
