@@ -60,12 +60,9 @@ jobs:
         part: ${{ fromJSON(needs.changes.outputs.lanes).static }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - if: matrix.part == 'dev-tests' || matrix.part == 'move-tests'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      - uses: ./.github/actions/setup-app
         with:
-          node-version-file: .node-version
-      - if: matrix.part != 'dev-tests' && matrix.part != 'move-tests'
-        uses: ./.github/actions/setup-app
+          cache-scope: ${{ (matrix.part == 'dev-tests' || matrix.part == 'move-tests') && 'none' || 'app' }}
       - run: exec node ci/run.mjs static --only "$PART"
         env:
           PART: ${{ matrix.part }}
@@ -192,6 +189,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: ./.github/actions/setup-app
         with:
+          cache-scope: none
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333

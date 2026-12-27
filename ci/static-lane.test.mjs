@@ -83,6 +83,5 @@ test('the static job takes its parts from the change map', () => {
   assert.ok(job.includes('run: exec node ci/run.mjs static --only "$PART"'))
   assert.ok(job.includes('PART: ${{ matrix.part }}'))
   assert.ok(job.includes('fail-fast: false'))
-  assert.match(job, /if: matrix\.part == 'dev-tests' \|\| matrix\.part == 'move-tests'\s+uses: actions\/setup-node@\w+\s+with:\s+node-version-file: \.node-version/)
-  assert.match(job, /if: matrix\.part != 'dev-tests' && matrix\.part != 'move-tests'\s+uses: \.\/\.github\/actions\/setup-app/)
+  assert.ok(job.includes("cache-scope: ${{ (matrix.part == 'dev-tests' || matrix.part == 'move-tests') && 'none' || 'app' }}"))
 })
