@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkHold } from '../../../../../shared/index.ts'
-import { heldWords, holdOf } from './held.ts'
+import { heldWords, holdOf, saidOf } from './held.ts'
 
 const hold = (more: Partial<WorkHold> = {}): WorkHold => ({ id: 'hld_1', waits: 'reset', resetsAt: null, ...more })
 
@@ -24,4 +24,10 @@ test('a build shows its hold only while its run says it waits for the plan', () 
   for (const cause of [null, 'chosen_offline', 'computer_full'] as const) assert.equal(holdOf(waiting, { queuedCause: cause }), null)
   assert.equal(holdOf({ ...waiting, state: 'running' }, { queuedCause: 'plan_limit' }), null)
   assert.equal(holdOf(waiting, undefined), null)
+})
+
+test('a build that was let go no longer says what it waited for', () => {
+  assert.equal(saidOf({ queuedCause: 'plan_limit', queuedReason: 'Your plan’s limit was reached. The waiting builds start when you select Go on.' }), null)
+  assert.equal(saidOf({ queuedCause: 'computer_full', queuedReason: 'Waiting for “Laptop”. This is next.' }), 'Waiting for “Laptop”. This is next.')
+  assert.equal(saidOf(undefined), null)
 })

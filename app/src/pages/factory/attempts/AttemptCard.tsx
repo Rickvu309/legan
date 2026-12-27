@@ -13,7 +13,7 @@ import { Evidence } from './Evidence.tsx'
 import { failureOf, reasonOf, stoppedLine, type Failure } from './failures.ts'
 import { changedSince } from './changed.ts'
 import { GoOn } from './GoOn.tsx'
-import { HELD, heldWords, holdOf } from './held.ts'
+import { HELD, heldWords, holdOf, saidOf } from './held.ts'
 import { openGiven } from './Given.tsx'
 import { Asked } from './Said.tsx'
 import { hasSteps, questionOf, sessionOf } from './runs.ts'
@@ -126,7 +126,7 @@ function Run({ attempt, run, session, SessionBody }: RunProps) {
     const hold = holdOf(attempt, run)
     return (
       <div className="fac-at-quiet">
-        <p>{hold ? time(heldWords(hold)) : run?.queuedReason ?? `Waiting for ${target.machineName} to be free.`}</p>
+        <p>{hold ? time(heldWords(hold)) : saidOf(run) ?? `Waiting for ${target.machineName} to be free.`}</p>
         <p>Nothing has started yet. What the agent does shows here as it works.</p>
         {hold && <><p>Go on starts every build that waits with this one.</p><GoOn hold={hold.id} /></>}
       </div>
