@@ -449,10 +449,14 @@ export function createHubs({ platform, records, requireAccount, requireMachine }
       await reconcile(tx, after.machineId)
       await touch(tx, [after.machineId])
     },
+    async returned(tx, before, after) {
+      await tx.query('update machines_hubs set machine_id = $2 where machine_id = $1', [before.machineId, after.machineId])
+    },
     async changed(tx, { accountId, machineId }, change) {
       if (change !== 'revoked') return
       const { rows: joins } = await tx.query<JoinRow>('delete from machines_hub_joins where caller_id = $1 or hub_id = $1 returning *', [machineId])
-      const { rows: [own] } = await tx.query<{ shown: Shown | null }>('delete from machines_hubs where machine_id = $1 returning shown', [machineId])
+      const { rows: [own] } = await tx.query<{ shown: Shown | null; removed: string[] }>('delete from machines_hubs where machine_id = $1 returning shown, removed', [machineId])
+      if (own?.removed.length) await tx.query('insert into machines_hubs (machine_id, account_id, removed) values ($1, $2, $3)', [machineId, accountId, own.removed])
       if (own?.shown) await mirror(tx, accountId, machineId, null)
       for (const join of joins) {
         if (join.hub_id === machineId) continue
