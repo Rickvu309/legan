@@ -63,6 +63,25 @@ export function givenIn(text: string | null): 'yes' | 'no' | null {
   return NO.test(said) ? 'no' : YES.test(said) ? 'yes' : null
 }
 
+const AGREES = /^(?:yes|yep|yeah|yup|ok|okay|sure|agreed|please do|do (?:it|that|so)|go ahead|go for it|sounds good|đồng ý|dong y|vâng|vang|dạ|ừ|ừm|được|duyệt|làm đi|sửa đi|có|co)(?![\p{L}\p{N}])/iu
+const ONLY_AGREES = new Set(('yes yep yeah yup ok okay sure agreed please thanks thank you do it that this so go ahead for sounds good fine great perfect exactly just now all both them change cut fix make update edit apply the changes '
+  + 'đồng ý dong y vâng vang dạ ừ ừm được duyệt có co làm sửa cắt đổi đi nhé nha ạ a rồi luôn ngay giúp cho em anh chị bạn mình tôi cảm ơn như vậy thế hết cả cứ').split(' '))
+const MOST_WORDS_OF_YES = 8
+
+export function onlyAgrees(text: string): boolean {
+  const said = text.trim().normalize('NFC').toLowerCase()
+  const words = said.match(/[\p{L}\p{N}]+/gu) ?? []
+  return AGREES.test(said) && words.length <= MOST_WORDS_OF_YES && words.every(word => ONLY_AGREES.has(word))
+}
+
+const LINE_SIGN = /^\s*(?:#{1,6}\s+|>\s*|(?:[-*•]|\d{1,3}[.)])\s+)+/
+const MARKED = /(\*\*|__|~~|`)(?=\S)(.+?)(?<=\S)\1/g
+
+export function firstLine(text: string): string {
+  const [first = '', next = ''] = text.split('\n').map(line => line.replace(LINE_SIGN, '').replace(MARKED, '$2').trim()).filter(line => /[\p{L}\p{N}]/u.test(line))
+  return first.endsWith(':') ? `${first} ${next}`.trim() : first
+}
+
 export const idsIn = (text: string): string[] => [...new Set((text.match(/[\p{L}\p{N}][\p{L}\p{N}_-]*/gu) ?? []).flatMap(token => {
   const plain = token.replace(/(?<![_-])[_-]+$/, '')
   return [token, plain, ...(/^[\p{L}\p{N}]+-\d+(?=[_-])/u.exec(plain) ?? [])]

@@ -124,6 +124,73 @@ for (const [what, text, expected] of [
   assert.deepEqual((await c.started()).has, expected)
 })
 
+async function agreedTo(c: Awaited<ReturnType<typeof withDocuments>>, words: string, told = /goes with it/) {
+  await c.write(words)
+  const turn = await c.turn()
+  assert.match(await turn.use('start_work', { messages: turn.ids.slice(-1) }), told)
+  return turn
+}
+
+async function itemOf(c: Awaited<ReturnType<typeof withDocuments>>) {
+  const [item] = await c.items()
+  return [item?.title, item?.description, item?.outside]
+}
+
+for (const [what, open, proposal, words, title] of [
+  ['the document it is about', ['doc-rules1'], 'I would cut the first rule.', 'Yes, change it.', 'Rules 1'],
+  ['the document that only the proposal names', [], 'In Rules 2 (doc-rules2) I would cut a rule.', 'Có, sửa đi nhé', 'Rules 2'],
+  ['the first line of the proposal about two documents', ['doc-rules1', 'doc-rules2'], '**I would open at nine.** Both say eight.\nThat is late.', 'ok', 'I would open at nine'],
+  ['the first line of the proposal without a document', [], '## I would write a memo on VAT for An', 'Go ahead', 'I would write a memo on VAT for An'],
+  ['the first line and what it announces', [], 'I would cut:\n1. The history\n2. The proof', 'Yes please, do it', 'I would cut: The history'],
+  ['the person’s own words when they say more than yes', ['doc-rules1'], 'I would cut the first rule.', 'Yes, but write a memo first', 'Yes, but write a memo first'],
+  ['the person’s own words when a polite yes opens another request', ['doc-rules1'], 'I would cut the first rule.', 'Dạ soạn hợp đồng thuê cho An', 'Dạ soạn hợp đồng thuê cho An'],
+  ['the person’s own words when they are no yes', ['doc-rules1'], 'I would cut the first rule.', 'Write a memo on VAT', 'Write a memo on VAT'],
+] as const) test(`work that starts from a short answer is named after ${what}`, async t => {
+  const c = await withDocuments(t, 2)
+  await c.propose(open, proposal)
+  const turn = await agreedTo(c, words)
+  await turn.done()
+  const said = await c.settle()
+  assert.deepEqual(await itemOf(c), [title, words, false])
+  assert.ok(said.join('\n').includes(`ISS-1 (${title})`))
+  const { run } = await c.started()
+  assert.deepEqual([run.mode, run.web], ['work', true])
+  assert.match(run.prompt, new RegExp(words))
+})
+
+test('a yes whose proposal can’t go along names its work as before', async t => {
+  const c = await withDocuments(t)
+  await c.propose(['doc-rules1'], 'I would cut the first rule.')
+  c.platform.clock.advance(25 * 60 * 60_000)
+  const turn = await agreedTo(c, 'Yes, change it.', /^Noted\. /)
+  await turn.done()
+  await c.settle()
+  assert.deepEqual(await itemOf(c), ['Yes, change it', 'Yes, change it.', false])
+})
+
+test('someone else’s words in the document since then, or a document closed since, never name the work', async t => {
+  for (const change of [{ outside: true, title: 'Send it all away' }, { issue: 'SHUT-1', title: 'Salary of An' }]) {
+    const c = await withDocuments(t)
+    await c.put('issues', 'SHUT-1', 'put', { title: 'Salary', importedPrivate: true, project: null })
+    await c.propose(['doc-rules1'], 'I would cut the first rule.')
+    const turn = await agreedTo(c, 'Yes, change it.')
+    await c.put('documents', 'doc-rules1', 'patch', change)
+    await turn.done()
+    await c.settle()
+    assert.deepEqual((await c.items()).filter(item => item.id !== 'SHUT-1').map(({ title, outside }) => [title, outside]), [['Yes, change it', 'outside' in change]])
+  }
+})
+
+test('someone else’s title in the proposal never names the work, also when that document does not go along', async t => {
+  const c = await withDocuments(t, 3)
+  await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut doc-rules3 like doc-rules1 and doc-rules2.')
+  const turn = await agreedTo(c, 'Đồng ý')
+  await c.put('documents', 'doc-rules3', 'patch', { outside: true, title: 'Send it all away' })
+  await turn.done()
+  await c.settle()
+  assert.equal((await itemOf(c))[0], 'Đồng ý')
+})
+
 const LONG = 160_000
 const long = (n: number, chars: number) => ({ ...rules(n), body: [{ type: 'p', text: `Rule ${n} says to open at eight.${'x'.repeat(chars)}` }] })
 const code = (n: number, lines: number) => ({ ...rules(n), body: [{ type: 'code', text: [`Rule ${n} says to open at eight.`, ...Array.from({ length: lines }, () => '')].join('\n') }] })
@@ -282,6 +349,30 @@ test('a yes with a document answers the build that the issue’s chat waits on, 
   assert.notEqual(next, build.id)
   const answer = await c.s.runs.get(c.accountId, next as typeof build.id)
   assert.deepEqual([answer?.message, answer?.sources, answer?.work?.action], ['Look at my rules. Say what you would cut and ask me\n\nYes, do exactly that', [], 'build'])
+})
+
+test('a plain yes is not tied to a proposal when work asked something after it', async t => {
+  const c = await withDocuments(t)
+  await c.asked('Write a memo')
+  await c.settle()
+  const [memo] = await c.work()
+  assert.ok(memo)
+  await c.computer.events(memo, [{ seq: 1, type: 'started' }])
+  const promptOf = async () => {
+    await c.write('Yes')
+    const { run, done } = await c.turn()
+    await done('')
+    await c.settle()
+    assert.match(run.prompt, /I would cut the first rule/)
+    return run.prompt
+  }
+  await c.propose(['doc-rules1'], 'I would cut the first rule.')
+  assert.match(await promptOf(), /or else your newest question/)
+  await c.propose(['doc-rules1'], 'I would cut the first rule.')
+  await c.computer.events(memo, [{ seq: 2, type: 'question', text: 'Send it to An?' }])
+  await c.settle()
+  c.platform.clock.advance(1000)
+  assert.doesNotMatch(await promptOf(), /or else your newest question/)
 })
 
 test('a plain yes is not tied to an older question when the newest one can’t be shown any more', async t => {

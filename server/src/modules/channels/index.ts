@@ -82,7 +82,7 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
       onRefused: (tx, refused) => platform.outbox.add(tx, NOTICE_TOPIC, `${refused.inboundId}:refused`, { ...refused, refused: true, runId: null, busy: true, created: false } satisfies Notice),
     })
     const replies = createReplies({ platform, records, work, sender, steps, channels: kinds, docs, stored, links: createLinks(platform.config.taskOrigin, signedIn) })
-    const processClaim = createProcessor({ platform, records, stored, work, queue, channels: kinds, steps })
+    const processClaim = createProcessor({ platform, conversation, records, stored, work, queue, channels: kinds, steps })
     platform.outbox.on<RunSettled>(SETTLED_TOPIC, message => replies.settled(message.payload, message), docs.needsConverter)
     platform.outbox.on<NextStep>(NEXT_TOPIC, async ({ payload, attempt }) => {
       const refused = await steps.startNext(payload, attempt)

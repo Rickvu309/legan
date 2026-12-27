@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { AccountId, Platform, Tx } from '../../platform/index.ts'
+import type { BotHandle } from '../bot/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
@@ -7,7 +8,7 @@ import type { Channels, Descriptor, NewestItem, Placement, Standard } from './ch
 import { ANSWERED_WITHIN_MS, stillOurs, type Queue, type InboundClaim } from './queue.ts'
 import { isWorking, NOT_STARTED, type Attached, type Steps } from './steps.ts'
 import { recentThreadsInChat, saveThread } from './store.ts'
-import { inputPaths, titleFrom } from './text.ts'
+import { inputPaths, titleAgreed, titleFrom } from './text.ts'
 
 export const NOTICE_TOPIC = 'channels.notice'
 const CLOSED = new Set(['done', 'canceled', 'duplicate'])
@@ -24,7 +25,7 @@ export type Joined = 'reply' | 'newest'
 
 export type Notice = { accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; repeat?: boolean; bare?: boolean; quiet?: boolean; late?: boolean; isPrivate?: boolean; refused?: true; came?: Array<'thread' | 'file'> }
 
-type Deps = { platform: Platform; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Pick<Queue, 'finishInbound'>; channels: Channels; steps: Steps }
+type Deps = { platform: Platform; conversation: Pick<BotHandle, 'agreedTitle'>; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Pick<Queue, 'finishInbound'>; channels: Channels; steps: Steps }
 
 type Message = Standard<unknown>
 
@@ -57,7 +58,7 @@ export function newestInChat({ db, clock }: Pick<Platform, 'db' | 'clock'>, reco
   }
 }
 
-export function createProcessor({ platform, records, stored, work, queue, channels, steps }: Deps) {
+export function createProcessor({ platform, conversation, records, stored, work, queue, channels, steps }: Deps) {
   const { db, log } = platform
   const origin = 'server:channels'
 
@@ -104,13 +105,15 @@ export function createProcessor({ platform, records, stored, work, queue, channe
   async function createItem(claim: InboundClaim, m: Message, said: Descriptor, attached: Attached[], tx?: Tx): Promise<string> {
     const at = claim.receivedAt.toISOString()
     const fallback = `Request from ${said.label}`
+    const agreed = claim.kind === 'step' && m.origin === 'own' ? await conversation.agreedTitle(tx, claim.accountId, claim.id, m.text) : null
+    const title = agreed ? titleAgreed(agreed, fallback) : titleFrom(m.subject, m.text, fallback)
     for (let tries = 0; tries < 5; tries++) {
       const { id, team } = await plannedItem(claim, tx)
       const made = await records.createIssue(claim.accountId, origin, {
         mutationId: `${claim.mutationId}:issue:${id}`,
         id,
         issue: {
-          team, title: titleFrom(m.subject, m.text, fallback), description: m.text, status: 'triage', priority: 'none',
+          team, title, description: m.text, status: 'triage', priority: 'none',
           assignee: null, creator: null, labels: [], project: null, due: null, dueFull: null, dueSort: null, dueDate: null,
           parent: null, subscribed: true, createdAt: at,
           source: { kind: m.channel, from: m.from, name: m.name, message: claim.id, at }, outside: m.origin !== 'own',
