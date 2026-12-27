@@ -64,6 +64,8 @@
 .ni-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 19px 0; }
 .ni-subs { display: flex; flex-direction: column; }
 .ni-sub { display: flex; align-items: center; gap: 8px; min-height: 32px; padding-left: 2px; }
+.ni-sub:has(.ni-split-subs) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+.ni-split-subs { grid-area: 2 / 2 / 3 / -1; justify-self: start; }
 .ni-sub > .fld { flex: 1; min-width: 0; }
 .ni-sub-title { width: 100%; min-width: 0; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--heading); }
 .ni-sub-title::placeholder { color: var(--caption); opacity: 1; }

@@ -106,7 +106,6 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     setD(o => ({ ...o, subs: [...o.subs.slice(0, at), '', ...o.subs.slice(at)] }))
     setTimeout(() => subRefs.current[at]?.focus(), 0)
   }
-  const setSub = (i: number, v: string) => setD(o => ({ ...o, subs: o.subs.map((s, j) => j === i ? v : s) }))
   const dropSub = (i: number) => {
     setD(o => ({ ...o, subs: o.subs.filter((_, j) => j !== i) }))
     setTimeout(() => (i > 0 ? subRefs.current[i - 1] : desc.current)?.focus(), 0)
@@ -190,7 +189,7 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
 
   return {
     office, openTool, closeTool, state, d, setD, set, error, setError, pop, setPop, open, shut, openAt, later, team, canDraft, files, setFiles, localFiles, uploads, fileChips,
-    stillUploading, title, desc, file, moreChip, subRefs, addSub, setSub, dropSub, linkable, documentOf, dropLink, toggleLink, create, keys, pickFile,
+    stillUploading, title, desc, file, moreChip, subRefs, addSub, dropSub, linkable, documentOf, dropLink, toggleLink, create, keys, pickFile,
   }
 }
 
@@ -224,7 +223,23 @@ function IssueFields({ f }: { f: Form }) {
   const labels = useStore(s => s.labels)
   const projects = useStore(s => s.projects)
   const issues = useStore(s => s.issues)
-  const { d, set, setError, error, title, desc, subRefs, setSub, addSub, dropSub, open, pop, team, canDraft, moreChip, file, create } = f
+  const { d, set, setError, error, title, desc, subRefs, addSub, dropSub, open, pop, team, canDraft, moreChip, file, create } = f
+  const pasted = useRef<string[]>([])
+  const [split, setSplit] = useState<{ index: number; subs: string[]; lines: string[] } | null>(null)
+  const editSub = (index: number, e: ChangeEvent<HTMLInputElement>) => {
+    const subs = d.subs.with(index, e.target.value)
+    const lines = pasted.current
+    pasted.current = []
+    setSplit(lines.length > 1 && (e.nativeEvent as InputEvent).inputType === 'insertFromPaste' ? { index, subs, lines } : null)
+    set('subs', subs)
+  }
+  const splitSub = () => {
+    if (!split || split.subs !== d.subs) return
+    const { index, lines } = split
+    set('subs', d.subs.toSpliced(index, 1, ...lines))
+    setSplit(null)
+    setTimeout(() => subRefs.current[index + lines.length - 1]?.focus(), 0)
+  }
   const missing = useMissingDocument()
   const issueChips = [
     ...(d.tool ? [] : f.fileChips),
@@ -259,11 +274,19 @@ function IssueFields({ f }: { f: Form }) {
               <div key={i} className="ni-sub">
                 <StatusIcon status="backlog" />
                 <Field {...(problem && { error: problem })}><Input bare ref={el => { subRefs.current[i] = el }} className="ni-sub-title" value={s} placeholder="Sub-issue title" aria-label={`Sub-issue ${i + 1} title`}
-                  onChange={e => setSub(i, e.target.value)}
+                  onPaste={e => {
+                    const text = e.clipboardData.getData('text/plain')
+                    const lines = !s && text.length <= 100_000 ? text.split(/\r\n?|\n/).map(line => line.trim()).filter(Boolean) : []
+                    pasted.current = lines.length <= 100 ? lines : []
+                  }}
+                  onChange={e => editSub(i, e)}
                   onKeyDown={e => {
                     if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) { e.preventDefault(); addSub(i + 1) }
                     else if (e.key === 'Backspace' && !s) { e.preventDefault(); dropSub(i) }
                   }} /></Field>
+                {split?.subs === d.subs && split.index === i && (
+                  <Button size="sm" className="ni-split-subs" onClick={splitSub}>Split into {split.lines.length} sub-issues</Button>
+                )}
                 <IconButton size="sm" icon="close" label={`Remove sub-issue ${i + 1}`} tooltip={false} onClick={() => dropSub(i)} />
               </div>
             ) })}
