@@ -521,7 +521,7 @@ export function createRunner({
     const { agent, job } = run
     const start = options => localAgent({ commands, sandboxed: !blocked && job.action === 'build', killGraceMs, source, refusalIn: keyCheck(run), onKept: keptBy(run) })(options)
     const runLocal = async options => {
-      const problem = await signInProblem(run)
+      const problem = await signInProblem(run) ?? (run.pictured && !official() ? noLongerOfficial : null)
       if (problem) throw Object.assign(new Error(problem.error), { reason: problem.reason })
       return start(options)
     }
@@ -555,8 +555,23 @@ export function createRunner({
       onAgent: () => dispatch(run, { type: 'spawned' }), onDone: () => dispatch(run, { type: 'finished' }),
       onSpent: event => { run.spent = spentAt(event) },
       saved: event => delivered(run, event),
+      pictures: job.action === 'build' ? run.inputs : [], fetchPicture: (...given) => fetchPicture(run, ...given),
       onBuilt: built => { run.built = redactAll(built, secrets); save(run) },
     }).finally(() => source?.close())
+  }
+
+  async function fetchPicture(run, fileId, target, expected, signal) {
+    if (run.signIn?.official && !official()) throw new Error('Claude Code on this computer may now use another address than Anthropic’s own')
+    run.pictured = run.signIn?.official === true
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await writeInput(await api.input(run.id, fileId, signal), target, expected)
+      } catch (error) {
+        signal.throwIfAborted()
+        if (!(error instanceof Unreachable) || attempt >= TRIES - 1) throw error
+        await pause(retryMs[Math.min(attempt, retryMs.length - 1)], signal)
+      }
+    }
   }
 
   async function compareJob(run) {

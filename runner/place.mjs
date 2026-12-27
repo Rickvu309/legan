@@ -11,6 +11,7 @@ const MAX_COPIES = 50
 const TIDY_MS = 5 * 60 * 1000
 const NOTE = 'note.json'
 export const AGENT_HOME = 'legan-home'
+export const PICTURE_FOLDER = 'legan-pictures'
 const PACKAGE_LISTS = new RegExp(`(?:^|/)(?:${[
   String.raw`package\.json`, String.raw`package-lock\.json`, String.raw`npm-shrinkwrap\.json`, String.raw`pnpm-lock\.yaml`, String.raw`pnpm-workspace\.yaml`, String.raw`yarn\.lock`, String.raw`bun\.lockb?`,
   String.raw`requirements[^/]*\.txt`, String.raw`pyproject\.toml`, String.raw`poetry\.lock`, String.raw`uv\.lock`, String.raw`Pipfile(?:\.lock)?`, String.raw`setup\.(?:py|cfg)`,
@@ -82,7 +83,7 @@ export async function claimFolder(job, { id, home, repo, blocked, contained, sig
   return { dir, kept, release: saved => tidied(dir, saved).finally(letGo) }
 }
 
-const TIDY = `chmod -R u+rwX . ; rm -rf .git/${AGENT_HOME} && git clean -ffdqX`
+const TIDY = `chmod -R u+rwX . ; rm -rf .git/${AGENT_HOME} .git/${PICTURE_FOLDER} && git clean -ffdqX`
 
 async function tidy(dir, contained, saved) {
   const [code, own, temp, ownHome] = ['code', 'git', 'tmp', 'home'].map(name => join(dir, name))
@@ -90,7 +91,7 @@ async function tidy(dir, contained, saved) {
     const env = { GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_DIR: own, GIT_WORK_TREE: code }
     await capture(contained(TIDY, { folder: code, temp, ownHome, writes: [own], env }), { timeout: TIDY_MS, signal: new AbortController().signal })
   }
-  const copies = readdirSync(dir).filter(name => /^(?:aside-.*|keeping|kept|tmp|home)$/.test(name) || (saved && name === 'code'))
+  const copies = readdirSync(dir).filter(name => /^(?:aside-.*|keeping|kept|tmp|home|pictures)$/.test(name) || (saved && name === 'code'))
   for (const name of copies) await removeTree(join(dir, name))
 }
 
