@@ -3,12 +3,13 @@ import type { AccountId, FileId, Module, Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { PARTIAL_IDLE_MS, sweepPartials } from './partials.ts'
 import { fileRoutes } from './routes.ts'
-import { WAITING_EVERY_MS, fileStore, toRef, type FileMeta, type FileRef, type FileText, type PutInput } from './store.ts'
+import { STORE_LIMITS, WAITING_EVERY_MS, fileStore, toRef, type FileMeta, type FileRef, type FileText, type PutInput } from './store.ts'
 
 export type { FileKind, TextLine, TextStatus } from './text.ts'
 export type { FileMeta, FileRef, FileSource, FileText, PutInput } from './store.ts'
 
 export type FilesHandle = {
+  limits: { answerMs: number }
   put(accountId: AccountId, input: PutInput): Promise<FileRef>
   kept(accountId: AccountId, idempotencyKey: string, outside: boolean): Promise<FileMeta | null>
   meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null>
@@ -16,7 +17,8 @@ export type FilesHandle = {
   origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
-  text(accountId: AccountId, fileId: FileId): Promise<FileText | null>
+  text(accountId: AccountId, fileId: FileId, options?: { until?: AbortSignal }): Promise<FileText | null>
+  waitForText(accountId: AccountId, fileIds: readonly FileId[], limit: () => AbortSignal): Promise<void>
   remove(accountId: AccountId, fileId: FileId): Promise<void>
 }
 
@@ -31,6 +33,7 @@ export const files: Module<FilesHandle> = {
     platform.every(PARTIAL_IDLE_MS, sweep)
     platform.every(WAITING_EVERY_MS, store.readWaiting)
     return {
+      limits: STORE_LIMITS,
       put: async (accountId, input) => toRef(await store.put(accountId, input)),
       kept: store.kept,
       meta: store.meta,
@@ -39,6 +42,7 @@ export const files: Module<FilesHandle> = {
       origins: store.origins,
       open: store.open,
       text: store.text,
+      waitForText: store.waitForText,
       remove: store.remove,
       routes: app => fileRoutes(app, store, c => accounts.requireAccount(c)),
     }

@@ -12,7 +12,7 @@ const STALE_CLAIM_MS = MINUTE
 const PAUSES_MS = [MINUTE, 5 * MINUTE, 30 * MINUTE, 120 * MINUTE]
 const AT_ONCE = 100
 export const WAITING_EVERY_MS: number = MINUTE
-export const STORE_LIMITS = { ms: 20_000 }
+export const STORE_LIMITS = { ms: 20_000, answerMs: 25_000 }
 
 export type FileSource = 'upload' | 'run' | 'channel' | 'export'
 
@@ -27,7 +27,7 @@ export type FileRef = {
 
 export type FileMeta = FileRef & { contentType: string; source: FileSource; outside: boolean | null; createdAt: string }
 
-export type FileText = { status: TextStatus; lines: TextLine[]; truncated: boolean; damaged?: true }
+export type FileText = { status: TextStatus; lines: TextLine[]; truncated: boolean; damaged?: true; reading?: true }
 
 export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; outside?: boolean | null; idempotencyKey?: string | ((sha256: string) => string) }
 
@@ -92,8 +92,20 @@ export type FileFunctions = {
   origins(accountId: AccountId, fileIds: readonly FileId[]): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
   present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
-  text(accountId: AccountId, fileId: FileId): Promise<FileText | null>
+  text(accountId: AccountId, fileId: FileId, options?: { until?: AbortSignal }): Promise<FileText | null>
+  waitForText(accountId: AccountId, fileIds: readonly FileId[], limit: () => AbortSignal): Promise<void>
   remove(accountId: AccountId, fileId: FileId): Promise<void>
+}
+
+const LATE = Symbol('late')
+
+async function before<T>(limit: AbortSignal | undefined, work: Promise<T>): Promise<T | typeof LATE> {
+  if (!limit) return work
+  const { promise: late, resolve } = Promise.withResolvers<typeof LATE>()
+  const end = () => resolve(LATE)
+  if (limit.aborted) end()
+  limit.addEventListener('abort', end, { once: true })
+  return Promise.race([work, late]).finally(() => limit.removeEventListener('abort', end))
 }
 
 async function present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>> {
@@ -198,6 +210,13 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     return read
   }
 
+  async function begun(row: FileRow): Promise<FileRow | null> {
+    const read = settled(row)
+    if (!needsBytes(row.kind)) return read
+    read.catch((error: unknown) => log.warn('files.read_failed', { accountId: row.account_id, fileId: row.id, error }))
+    return row
+  }
+
   let isLooking = false
 
   async function readWaiting(): Promise<void> {
@@ -207,10 +226,15 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
       const end = performance.now() + WAITING_EVERY_MS
       const { rows } = await db.query<Pick<FileRow, 'account_id' | 'id'>>(
         `select account_id, id from (
-           select account_id, id, text_next_at, row_number() over (partition by account_id order by text_next_at, id) as place
-           from files_files where text_status = 'pending' and text_next_at <= $1
-         ) due order by place, text_next_at, id limit ${AT_ONCE}`,
-        [clock.now()],
+           select account_id, id, due_at, row_number() over (partition by account_id order by due_at, id) as place
+           from (
+             select account_id, id, text_next_at as due_at from files_files where text_status = 'pending' and text_next_at <= $1
+             union all
+             select account_id, id, created_at from files_files
+             where text_status = 'pending' and text_next_at is null and created_at < $2 and (text_claimed_at is null or text_claimed_at < $2)
+           ) waiting where id <> all($3)
+         ) due order by place, due_at, id limit ${AT_ONCE}`,
+        [clock.now(), staleBefore(), [...reading.keys()]],
       )
       const readInOrder = async (own: typeof rows) => {
         for (const row of own) {
@@ -234,8 +258,8 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
        where account_id = $1 and idempotency_key = $2 returning ${COLUMNS}`,
       [accountId, key, mark],
     )
-    const read = row && (await settled(row))
-    return read && toMeta(read)
+    const known = row && (await begun(row))
+    return known && toMeta(known)
   }
 
   async function kept(accountId: AccountId, key: string, outside: boolean): Promise<FileMeta | null> {
@@ -298,14 +322,13 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
       if (!first) throw new Error('A file with this idempotency key vanished')
       return first
     }
-    return toMeta((await settled(row)) ?? { ...row, text_status: 'failed' })
+    return toMeta((await begun(row)) ?? row)
   }
 
   async function meta(accountId: AccountId, fileId: FileId): Promise<FileMeta | null> {
     const id = parseId('file', fileId)
     const row = id ? await find(accountId, id) : null
-    const read = row && (await settled(row))
-    return read && toMeta(read)
+    return row && toMeta(row)
   }
 
   async function readyUploads(accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>> {
@@ -325,11 +348,22 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     return found ? { meta: found, stream: files.open(`${accountId}/${found.id}`) } : null
   }
 
-  async function text(accountId: AccountId, fileId: FileId): Promise<FileText | null> {
-    const found = await meta(accountId, fileId)
-    if (!found) return null
-    const row = await db.query<{ text_lines: TextLine[] }>(`select text_lines from files_files where account_id = $1 and id = $2`, [accountId, found.id])
-    return { status: found.text.status, lines: row.rows[0]?.text_lines ?? [], truncated: found.text.truncated, ...(found.text.damaged && { damaged: true }) }
+  async function text(accountId: AccountId, fileId: FileId, { until }: { until?: AbortSignal } = {}): Promise<FileText | null> {
+    const id = parseId('file', fileId)
+    const row = id ? await find(accountId, id) : null
+    const read = row && (await before(until, settled(row)))
+    if (read === LATE) return { status: 'waiting', lines: [], truncated: false, reading: true }
+    if (!read) return null
+    const { status, truncated, damaged } = toMeta(read).text
+    const { rows } = await db.query<{ text_lines: TextLine[] }>(`select text_lines from files_files where account_id = $1 and id = $2`, [accountId, read.id])
+    return { status, lines: rows[0]?.text_lines ?? [], truncated, ...(damaged && { damaged }) }
+  }
+
+  async function waitForText(accountId: AccountId, fileIds: readonly FileId[], limit: () => AbortSignal): Promise<void> {
+    const ids = fileIds.filter(id => parseId('file', id))
+    if (!ids.length) return
+    const { rows } = await db.query<FileRow>(`select ${COLUMNS} from files_files where account_id = $1 and id = any($2) and text_status = 'pending'`, [accountId, ids])
+    if (rows.length) await before(limit(), Promise.all(rows.map(settled)))
   }
 
   async function remove(accountId: AccountId, fileId: FileId): Promise<void> {
@@ -337,5 +371,5 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     if (gone.rowCount) await files.remove(`${accountId}/${fileId}`)
   }
 
-  return { put, kept, meta, readyUploads, origins, present, open, text, remove, readWaiting }
+  return { put, kept, meta, readyUploads, origins, present, open, text, waitForText, remove, readWaiting }
 }
