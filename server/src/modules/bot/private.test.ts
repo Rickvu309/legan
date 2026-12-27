@@ -684,11 +684,11 @@ test('work in “Now” goes by what it was given, before the question and after
   const [next] = await c.poll()
   assert.match(next?.prompt ?? '', /Raise in ses-lunch[\s\S]*1 more in Legan/)
   assert.doesNotMatch(next?.prompt ?? '', /ses-pay|about nine/)
-  assert.equal(nowText(await read()), 'Done lately\n• Raise in ses-lunch: Answer Legan\n\n1 more in Legan')
+  assert.equal(nowText(await read()), 'To check\n• Raise in ses-lunch: Answer Legan\n\n1 more in Legan')
   await c.remove('issues', 'SHUT-1')
   c.at(1000)
   await c.item('SHUT-1', 'Lunch')
-  assert.equal(nowText(await read()), 'Done lately\n• Raise in ses-lunch: Answer Legan\n\n1 more in Legan', 'its number belongs to another issue now')
+  assert.equal(nowText(await read()), 'To check\n• Raise in ses-lunch: Answer Legan\n\n1 more in Legan', 'its number belongs to another issue now')
 })
 
 for (const asks of ['in its own words', 'before it adds to an issue'] as const) for (const closes of [false, true]) test(`a question Legan asks ${asks} that could not be sent yet is ${closes ? 'closed and starts nothing when what stands behind it can’t be read any more' : 'sent when it can go'}`, async t => {

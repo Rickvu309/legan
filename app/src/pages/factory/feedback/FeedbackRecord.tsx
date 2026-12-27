@@ -116,7 +116,7 @@ function Words({ item }: { item: Item }) {
           : picked && <Button size="sm" kind="ghost" onClick={() => quote(null)}>Quote all of it</Button>}
       </div>
       <div ref={box} className="fb-text">
-        {words ? markedLines(item.body, picked).map((line, i) => <p key={i}>{line.before}{line.marked && <mark>{line.marked}</mark>}{line.after}</p>) : <p className="fb-quiet">Only the title was sent.</p>}
+        {words ? markedLines(item.body, picked).map((line, i) => <p key={i} dir="auto">{line.before}{line.marked && <mark>{line.marked}</mark>}{line.after}</p>) : <p className="fb-quiet">Only the title was sent.</p>}
       </div>
     </section>
   )

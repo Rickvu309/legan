@@ -1,6 +1,8 @@
 import { isSurfaceClick } from '../../foundations/interaction.ts'
-import { forwardRef, type CSSProperties, type ForwardedRef, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react'
+import { forwardRef, type CSSProperties, type ForwardedRef, type HTMLAttributes, type MouseEvent, type ReactNode, type Ref } from 'react'
 import { useDesignSystem } from '../../provider/DesignSystemProvider.tsx'
+import { useCutTip } from '../../hooks/useCut.ts'
+import { Tooltip } from '../../overlays/Tooltip/Tooltip.tsx'
 import { Checkbox } from '../../components/forms/Checkbox/Checkbox.tsx'
 import './Row.css'
 
@@ -8,6 +10,7 @@ type RowStyle = CSSProperties & { '--row-depth': number }
 
 export interface RowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title' | 'onSelect'> {
   title: ReactNode
+  titleTooltip?: () => ReactNode
   href?: string
   to?: string
   leading?: ReactNode
@@ -24,10 +27,11 @@ export interface RowProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title' |
 }
 
 export const Row = forwardRef(function Row({
-  title, href: hrefProp, to, leading, trailing, onOpen, onSelect, selectLabel, selected, selecting, focused, faded,
+  title, titleTooltip, href: hrefProp, to, leading, trailing, onOpen, onSelect, selectLabel, selected, selecting, focused, faded,
   depth = 0, last, style, className, ...props
 }: RowProps, ref: ForwardedRef<HTMLDivElement>) {
   const { routeHref } = useDesignSystem()
+  const [titleRef, tip] = useCutTip<HTMLElement>(title)
   const href = hrefProp ?? (to != null ? routeHref(to) : undefined)
   const classes = ['row', selected && 'selected', selecting && 'selecting', focused && 'focused', faded && 'faded',
     depth > 0 && 'row-child', last && 'last', className]
@@ -42,9 +46,11 @@ export const Row = forwardRef(function Row({
         <Checkbox className="row-check" label={selectLabel || 'Select ' + title} checked={selected} onChange={onSelect} />
       )}
       {leading}
-      {href ? <a className="title" href={href}>{title}</a> : onOpen
-        ? <button type="button" className="title" onClick={onOpen}>{title}</button>
-        : <span className="title">{title}</span>}
+      <Tooltip label={titleTooltip ?? tip} align="start">
+        {href ? <a ref={titleRef as Ref<HTMLAnchorElement>} className="title" href={href}>{title}</a> : onOpen
+          ? <button ref={titleRef as Ref<HTMLButtonElement>} type="button" className="title" onClick={onOpen}>{title}</button>
+          : <span ref={titleRef} className="title">{title}</span>}
+      </Tooltip>
       {trailing}
     </div>
   )

@@ -4,7 +4,7 @@ import {
   Avatar, Board as BoardRow, BoardCard, BoardColumn, BoardHiddenRail, Chip, DURATION, EASE, Icon, Menu, PriorityIcon, priorityLabel, ProgressRing, StatusIcon, statusLabel,
 } from '../../design-system/index.ts'
 import { useStore } from '../../lib/store.ts'
-import { NeedsInput, useNeedsInput } from './Parts.tsx'
+import { byIdIndex, childrenIndex, NeedsInput, useNeedsInput } from './Parts.tsx'
 import type { groupIssues } from './model.ts'
 
 type Group = ReturnType<typeof groupIssues>[number]
@@ -22,7 +22,7 @@ type CardArgs = {
   parent: Issue | null | undefined
   kids: Issue[]
   project: { name: string } | null | undefined
-  labels: readonly Label[]
+  labels: ReadonlyMap<unknown, Label>
   props: CardProps
   focused: boolean
   selected: boolean
@@ -64,13 +64,13 @@ const grab = { x: 0, y: 0 }
 function Card({ issue, parent, kids, project, labels, props, focused, selected, onOpen, onContext, onProp, onDragStart, dragging, onHover, cardRef }: CardArgs) {
   const done = kids.filter(k => k.status === 'done').length
   const prop = (kind: string) => (e: MouseEvent<HTMLElement>) => { e.stopPropagation(); onProp(kind, e.currentTarget, issue) }
-  const myLabels = props.labels ? (issue.labels || []).map(id => labels.find(l => l.id === id)).filter((l): l is Label => !!l) : []
+  const myLabels = props.labels ? (issue.labels || []).map(id => labels.get(id)).filter((l): l is Label => !!l) : []
   const asking = useNeedsInput(issue.id)
   const chips = [
     props.priority && issue.priority && issue.priority !== 'none' && <Chip key="p" as="button" className="il-bchip-sq" aria-label="Priority" aria-description={priorityLabel(issue.priority || 'none')} onClick={prop('priority')}><PriorityIcon priority={issue.priority || 'none'} /></Chip>,
-    project && <Chip key="pr" as="button" onClick={prop('project')}><Icon name="project" className="il-bproj" /><span>{project.name}</span></Chip>,
+    project && <Chip key="pr" as="button" icon="project" className="il-bproj" onClick={prop('project')}>{project.name}</Chip>,
     kids.length > 0 && <ProgressRing key="k" done={done} total={kids.length} size="sm" pill />,
-    ...myLabels.map(l => <Chip key={'l' + l.id} as="button" dot={l.color} onClick={prop('labels')}><span>{l.name}</span></Chip>),
+    ...myLabels.map(l => <Chip key={'l' + l.id} as="button" dot={l.color} onClick={prop('labels')}>{l.name}</Chip>),
     props.labels && issue.draft && <Chip key="d" icon="draftDoc">Draft</Chip>,
     asking && <NeedsInput key="ask" />,
   ].filter(Boolean)
@@ -104,8 +104,9 @@ export const inHiddenColumns = (groups: readonly { key: string; count: number }[
 
 export function Board({ groups, grouping, props, cols, onCols, onOpen, onContext, onProp, onAdd, onMove, focusId, sel, onHover, cardRef }: BoardProps) {
   const issues = useStore(s => s.issues)
-  const projects = useStore(s => s.projects)
-  const labels = useStore(s => s.labels)
+  const projects = byIdIndex(useStore(s => s.projects))
+  const labels = byIdIndex(useStore(s => s.labels))
+  const children = childrenIndex(issues)
   const [menu, setMenu] = useState<ColumnMenu | null>(null)
   const [drag, setDrag] = useState<string | null>(null)
   const [over, setOver] = useState<string | null>(null)
@@ -149,8 +150,8 @@ export function Board({ groups, grouping, props, cols, onCols, onOpen, onContext
               menuOpen={menu?.key === g.key} onAdd={() => onAdd(g)}
               empty="No issues">
               {g.items.map(i => (
-                <Card key={i.id} issue={i} parent={i.parent ? issues.find(x => x.id === i.parent) : null} kids={issues.filter(x => x.parent === i.id)}
-                  project={i.project ? projects.find(p => p.id === i.project) : null} labels={labels}
+                <Card key={i.id} issue={i} parent={i.parent ? byIdIndex(issues).get(i.parent) : null} kids={children.get(i.id) || []}
+                  project={i.project ? projects.get(i.project) : null} labels={labels}
                   props={props} dragging={drag === i.id} focused={focusId === i.id} selected={!!sel?.has(i.id)}
                   onDragStart={setDrag} onOpen={onOpen} onContext={onContext} onProp={onProp} onHover={onHover}
                   cardRef={el => cardRef?.(i.id, el)} />

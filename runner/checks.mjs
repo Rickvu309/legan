@@ -42,14 +42,16 @@ function record(secrets) {
   }
 }
 
-async function ran({ file, args, cwd, env }, { timeout, signal, onKept }, listen) {
-  const kept = keep({ file, args, cwd, env, onKept })
+async function ran({ file, args, cwd, env, helped }, { timeout, signal, onKept, receipts }, listen) {
+  let record = null
+  const kept = keep({ file, args, cwd, env, helped, receipts, onKept(one) { record = one; onKept?.(one) } })
   let timedOut = false
   const timer = setTimeout(() => { timedOut = true; kept.stop() }, timeout)
   signal.addEventListener('abort', kept.stop, { once: true })
   if (signal.aborted) kept.stop()
   listen(kept)
   const result = await drained(kept)
+  if (helped && record) onKept?.({ ...record, left: result.left })
   clearTimeout(timer)
   signal.removeEventListener('abort', kept.stop)
   return { ...result, timedOut }
@@ -69,9 +71,9 @@ export async function capture(command, limits) {
   return { ok: code === 0 && !left && !timedOut && size <= MOST_BYTES, timedOut, stdout, stderr: error ?? (left ? 'Something it started could not be ended.' : size > MOST_BYTES ? '' : stderr) }
 }
 
-export async function runCheck(command, { log, timeout, signal, clean, secrets = [], onKept }) {
+export async function runCheck(command, { log, timeout, signal, clean, secrets = [], onKept, receipts }) {
   const output = record(secrets)
-  const { code, ms, left, error, timedOut } = await ran(command, { timeout, signal, onKept }, ({ child }) => {
+  const { code, ms, left, error, timedOut } = await ran(command, { timeout, signal, onKept, receipts }, ({ child }) => {
     child.stdout.on('data', output.add)
     child.stderr.on('data', output.add)
   })

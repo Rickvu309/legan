@@ -42,7 +42,7 @@ const ROWS = [
   },
   {
     name: 'document rules the export shares with the app',
-    match: p => ['chartValues.json', 'docxText.ts'].some(f => p === 'server/src/modules/documents/' + f || p === 'app/src/pages/workspace/documents/' + f),
+    match: p => ['chartValues.json', 'docxText.ts', 'documentLanguage.ts'].some(f => p === 'server/src/modules/documents/' + f || p === 'app/src/pages/workspace/documents/' + f),
     selects: { lanes: [...APP_BASE_LANES, 'server', 'runner', 'site', 'image', 'journeys'], stories: 'affected' },
   },
   {
@@ -65,7 +65,7 @@ const ROWS = [
   { name: 'build permissions', match: p => p === 'server/src/modules/machines/grants.ts', selects: { lanes: ['server', 'runner', 'site', 'image', 'journeys', 'factory'], stories: null } },
   {
     name: 'the readers of a runner’s report',
-    match: p => /^server\/src\/modules\/machines\/(accounts|hubs|left|network|own-sources|poll|sources)\.ts$/.test(p),
+    match: p => /^server\/src\/modules\/machines\/(accounts|hub-uses|hubs|left|network|own-sources|poll|sources)\.ts$/.test(p),
     selects: { lanes: ['static', 'server', 'runner', 'image', 'journeys', 'factory'], stories: null },
   },
   { name: 'factory server', match: p => /^server\/src\/modules\/(factory|runs|machines)\//.test(p), selects: { lanes: ['server', 'runner', 'image', 'journeys', 'factory'], stories: null } },

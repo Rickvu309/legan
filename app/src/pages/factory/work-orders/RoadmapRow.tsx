@@ -2,10 +2,11 @@ import { memo, type CSSProperties } from 'react'
 import { ActionMenu, Button, ContextMenu, Icon, Tag, Tooltip } from '../../../design-system/index.ts'
 import { spanText } from '../phases/phases.ts'
 import type { OrderGroup } from './arrange.ts'
-import { BlockedTag, blockedWords, blockersOf } from './BoardOrderCard.tsx'
+import { BlockedTag, blockedWords } from './BoardOrderCard.tsx'
 import type { MenuItem } from './menus.tsx'
 import { RowMark } from './OrderStage.tsx'
 import type { OrderRow } from './row.ts'
+import { blockersOf } from './waiting.ts'
 
 export type Side = 'before' | 'after' | null
 export type Span = { left: number; width: number }
@@ -38,7 +39,7 @@ const about = (row: OrderRow, late: boolean): string => [row.words, late && 'Lat
 export const RoadmapRow = memo(function RoadmapRow({ row, group, top, at, of, span, side, split, late, open, held, menu, onOpen, onFind }: RowProps) {
   const name = row.name || 'Untitled'
   const tone = { '--bar-tint': `var(--tone-${row.tone}-tint)`, '--bar-text': `var(--tone-${row.tone}-text)` } as CSSProperties
-  const opener = <Button kind="ghost" className="wob-plain wob-road-open" aria-label={`${row.key} ${name}`} aria-description={about(row, late)} title={name} onClick={() => onOpen(row.key)}>{name}</Button>
+  const opener = <Button kind="ghost" className="wob-plain wob-road-open" dir="auto" aria-label={`${row.key} ${name}`} aria-description={about(row, late)} title={name} onClick={() => onOpen(row.key)}>{name}</Button>
   const named = split || !span
   return (
     <ContextMenu className="wor-row" role="listitem" aria-setsize={of} aria-posinset={at + 1} data-card={row.id} data-in={group.id} data-open={open || undefined} data-held={held || undefined} style={{ top }} items={() => menu(row)} width={240}>

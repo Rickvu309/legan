@@ -44,6 +44,47 @@ test('says when Legan kept its result as a separate version', () => {
   assert.deepEqual(byRun.get('run-3'), [{ id: 'doc-a', title: 'Q1 review', kind: 'document', n: 4, created: false, applied: false }])
 })
 
+test('groups interleaved versions in document order and keeps restores with their document', () => {
+  const byRun = runDocuments([report, deck, report], [
+    { document: deck.id, n: 2, run: 'shared', applied: false },
+    { document: report.id, n: 1, run: 'shared' },
+    { document: deck.id, n: 1 },
+    { document: report.id, n: 2, run: 'shared' },
+    { document: report.id, n: 2, run: 'shared', applied: false },
+    { document: deck.id, n: 6, reason: 'restore', restoredFrom: 2, by: 'later' },
+    { document: deck.id, n: 4, reason: 'restore', restoredFrom: 2, by: 'first' },
+    { document: report.id, n: 5, reason: 'restore', restoredFrom: 1, by: 'last' },
+    { document: report.id, n: 3, reason: 'restore', restoredFrom: 2 },
+  ])
+  assert.deepEqual(byRun.get('shared'), [
+    { ...report, n: 2, created: true, applied: true, restored: { from: 1, by: 'last' } },
+    { ...deck, n: 2, created: false, applied: false, used: { by: 'first' } },
+  ])
+})
+
+test('reads unrelated versions once and ignores missing or invalid history', () => {
+  let reads = 0
+  const unrelated = {
+    get document() {
+      reads++
+      return other.id
+    },
+    n: 1,
+    run: 'other',
+  }
+  const byRun = runDocuments([report, deck], [
+    unrelated, null, undefined, { n: 1 }, { document: report.id, run: 'missing' },
+    { document: report.id, n: 0.5, run: 'fraction' },
+    { document: report.id, n: 1, run: 'first' },
+    { document: report.id, n: 2, run: 'next' },
+  ])
+  assert.equal(reads, 1)
+  assert.deepEqual([...byRun.keys()], ['first', 'next'])
+  assert.equal(byRun.get('first')![0]!.created, true)
+  assert.equal(runDocuments([report], null).size, 0)
+  assert.equal(runDocuments([report], undefined).size, 0)
+})
+
 test('marks a run version that a later restore of an older version replaced', () => {
   const versions = [
     { document: 'doc-a', n: 1, run: null, applied: true, reason: 'edit' },

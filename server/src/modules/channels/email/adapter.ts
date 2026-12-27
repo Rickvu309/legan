@@ -5,6 +5,7 @@ import { sha256 } from '../crypto.ts'
 import { replySubject, titleFrom } from '../text.ts'
 import { checkSignature, MAX_SIGNED_BYTES, normalizeAddress, NOTICE_MAILBOX, questionAddress, withoutQuestionPart } from './email.ts'
 import { answerLength } from './answer.ts'
+import { deliverMail } from './deliver.ts'
 import { emailRef } from '../refs.ts'
 import { emailHeard } from './heard.ts'
 import { readFiles, withoutQuote } from './large.ts'
@@ -149,20 +150,21 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
 
       told: ({ parsed }) => mailCard({ to: parsed?.from?.address ?? null, subject: parsed?.subject ?? null, lastMessageId: parsed?.messageId ?? null }, []),
 
-      async tell({ payload, key }, text) {
+      async tell({ accountId, payload, key }, text) {
         const parsed = payload.parsed
         if (!c.taskEmailFrom || !parsed?.from) {
           log.warn('channels.email_tell_unconfigured', { key })
           return null
         }
-        await platform.mail.send({
+        const refused = await deliverMail(platform, {
           to: parsed.from.address,
           from: c.taskEmailFrom,
           subject: replySubject(parsed.subject),
           text,
           headers: parsed.messageId ? { 'In-Reply-To': parsed.messageId, References: [...parsed.references, parsed.messageId].slice(-MAX_REFERENCES).join(' ') } : {},
           idempotencyKey: key,
-        })
+        }, { key })
+        if (refused) await conversation.holdBack(db, accountId, key, refused.definite ? 'refused' : 'lost_contact')
         return null
       },
 
@@ -203,7 +205,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           await kit.refused(key)
           return 'cut'
         }
-        await platform.mail.send({
+        const refused = await deliverMail(platform, {
           to: payload.to,
           from: c.taskEmailFrom,
           subject: payload.subject,
@@ -217,10 +219,11 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
           },
           attachments,
           idempotencyKey: payload.closed ? `${key}:closed` : key,
-        }).catch(async (error: unknown) => {
+        }, { key, workItemId: thread.workItemId }).catch(async (error: unknown) => {
           if (error instanceof MailError && error.definite) await kit.refused(key)
           throw error
         })
+        if (refused) return refused.definite && (await kit.refused(key)) ? 'refused' : 'unknown'
         await kit.recordSent(thread.accountId, { key, channel: id, workItemId: thread.workItemId, emailMessageId: payload.messageId })
         await db.query(
           `update channels_threads set email_references = case when email_references @> $3::jsonb then email_references else email_references || $3::jsonb end

@@ -87,6 +87,7 @@ let saver: Saver | null = null
 const KEPT_WITHIN_MS = 2000
 const TAKE_OVER_WITHIN_MS = 1500
 const LOGOUT = '/logout'
+const LEAVING = 'x-legan-leaving'
 const CLEAR_WITHIN_MS = 500
 const SESSION_WITHIN_MS = 5000
 const COVERED_WITHIN_MS = 13_000
@@ -100,10 +101,10 @@ function openHandover(): Promise<Handover> | null {
   const app = pageApp()
   const late = OWNERS.some(([product]) => product === app) ? Object.values(places).flatMap(origin => (origin && origin !== location.origin && !others.includes(origin) ? [origin] : [])) : []
   return others.length || late.length ? import('./takeover.ts').then(m => m.handover([
-    ...others.map(origin => ({ at: new URL(origin).host, ask: m.openKept(origin).ask })),
+    ...others.map(origin => ({ at: new URL(origin).host, ask: m.openKept(origin, { asker: 'taking' }).ask })),
     ...late.map(origin => {
       let kept: ReturnType<typeof m.openKept> | null = null
-      return { at: new URL(origin).host, late: true, ask: (question: object) => (kept ??= m.openKept(origin)).ask(question) }
+      return { at: new URL(origin).host, late: true, ask: (question: object) => (kept ??= m.openKept(origin, { asker: 'taking' })).ask(question) }
     }),
   ], app)) : null
 }
@@ -334,12 +335,13 @@ export async function startRemote({
   let leaving = false
   let tabs: Tabs | null = null
   let wiped = false
+  let logout = LOGOUT
   const cleared = () => (copy ? Promise.race([copy.clear().catch(() => {}), pause(CLEAR_WITHIN_MS)]) : null)
   const goTo = (path: string) => {
     if (heardSignedOut) return heardSignedOut()
     if (leaving) return
     leaving = true
-    const go = () => leave(path)
+    const go = () => leave(path === LOGOUT ? logout : path)
     if (path !== LOGOUT && (left() || halted !== null)) path = LOGIN
     if (path === LOGOUT) {
       started.stop()
@@ -503,8 +505,10 @@ export async function startRemote({
       marked = left()
       await Promise.all(nextDoors.map(door => door.mark(true)))
       void copy?.clear().catch(() => {})
+      const mark = crypto.randomUUID()
+      logout = `${LOGOUT}?by=${mark}`
       const ended = await m.endSession({
-        ask: signal => fetch(`${base}/auth/sign-out`, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: '{}', signal }),
+        ask: signal => fetch(`${base}/auth/sign-out`, { method: 'POST', headers: { 'content-type': 'application/json', [LEAVING]: mark }, credentials: 'same-origin', body: '{}', signal }),
         hold: until => { signingOut = until },
         onSignedOut: fn => { heardSignedOut = fn },
         out: outUnlessLate,
