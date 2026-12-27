@@ -224,6 +224,7 @@ type RunRow = {
   agreed_from: string | null
   pictures: RunPictures | null
   pictures_sent: RunFile[] | null
+  picture_folders: string[] | null
 }
 
 export const RUNS_COLLECTION = 'agentRuns'
@@ -704,14 +705,14 @@ function sessionRun(row: RunRow, startedIn: string | null | undefined): SessionR
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, plan_limit, result_files, cost_usd, tokens, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, no_document, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, checked, compared, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats, without, read, tests, late, agreed, agreed_from, pictures, pictures_sent`
+  question, result_text, error, reason, plan_limit, result_files, cost_usd, tokens, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, no_document, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, checked, compared, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats, without, read, tests, late, agreed, agreed_from, pictures, pictures_sent, picture_folders`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
-  'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'tokens', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'no_document', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'continued', 'sign_in', 'model', 'source', 'source_label', 'source_reason', 'computer_reason', 'bound', 'read', 'tests', 'late', 'agreed', 'agreed_from', 'pictures_sent',
+  'question', 'result_text', 'error', 'reason', 'plan_limit', 'result_files', 'cost_usd', 'tokens', 'duration_ms', 'queued_reason', 'queued_cause', 'rev', 'shown_seq', 'shown_at', 'claimed_at', 'ended_at', 'saving_since', 'not_kept_at', 'no_document', 'streamed', 'confirmed_at', 'offered_at', 'held_since', 'unchecked', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'continued', 'sign_in', 'model', 'source', 'source_label', 'source_reason', 'computer_reason', 'bound', 'read', 'tests', 'late', 'agreed', 'agreed_from', 'pictures_sent', 'picture_folders',
 ] as const
 
-const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'bound', 'plan_limit', 'read', 'tokens', 'tests', 'late', 'pictures_sent'])
+const JSON_COLUMNS: ReadonlySet<string> = new Set(['result_files', 'evidence', 'said', 'pull_request', 'checked', 'compared', 'bound', 'plan_limit', 'read', 'tokens', 'tests', 'late', 'pictures_sent', 'picture_folders'])
 
 function toEvent(row: { seq: number; type: string; data: Record<string, unknown>; created_at: Date }): StoredEvent {
   return { seq: row.seq, type: row.type, at: row.created_at.toISOString(), data: row.data }
@@ -1295,7 +1296,7 @@ async function takeFreshPrompt(tx: Tx, row: RunRow): Promise<boolean> {
 }
 
 async function pictureFolder(tx: Tx, row: RunRow): Promise<boolean> {
-  const { rowCount } = await tx.query('select 1 from runs_runs where account_id = $1 and session_id = $2 and folder = $3 and pictures_sent is not null limit 1', [row.account_id, row.session_id, row.folder])
+  const { rowCount } = await tx.query('select 1 from runs_runs where account_id = $1 and session_id = $2 and picture_folders ? $3 limit 1', [row.account_id, row.session_id, row.folder])
   return rowCount > 0
 }
 
@@ -2509,9 +2510,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           ready: takesPictures(poll.version),
           build: row.work !== null,
         })
-        if (because && hadPictures) await leaveFolder(tx, row)
+        if (because && hadPictures) while (await pictureFolder(tx, row)) await leaveFolder(tx, row)
         const there = row.pictures && picturesThere(row.pictures, await stored.present(tx, row.account_id, pictureFiles(row.pictures).map(file => file.fileId)))
         row.pictures_sent = there && !because && there.shown.length ? pictureFiles(there) : null
+        if (row.pictures_sent) row.picture_folders = [...new Set([...row.picture_folders ?? [], row.folder])]
         return { says: there && saysPictures(there, because, row.work ? 'build' : 'request'), official: !because && !viaHub }
       }
       const usable = [...signedIn, ...reached.map(place => place.agent)]

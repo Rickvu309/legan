@@ -174,6 +174,34 @@ test('a conversation that saw pictures goes on without them in a new folder once
   assert.deepEqual([fourth.folder, fourth.resumeSessionId, paths(fourth)?.length], [first.folder, undefined, 2])
 })
 
+test('work without pictures starts in a folder that never had any, also after a job was handed out more than once', async () => {
+  const s = await picturesBench()
+  const laptop = await s.computer('Laptop')
+  const elsewhere = [account('claude', MARK, { address: { host: 'ai.example.net', custom: false } })]
+  const next = async (accounts?: unknown[]) => {
+    const [spec] = (await s.poll(laptop, accounts)).flatMap(command => (command.type === 'run' ? [command.run] : []))
+    assert.ok(spec)
+    return spec
+  }
+  const again = (accounts: unknown[]) => {
+    s.platform.clock.advance(5_000)
+    return next(accounts)
+  }
+  const own = [account('claude', MARK)]
+  await s.start({ sessionId: 'ses-same', requestId: 'first', sources: ['doc-1'] })
+  const first = await next(own)
+  const moved = await again(elsewhere)
+  assert.deepEqual([moved.id, moved.inputs], [first.id, []])
+  assert.notEqual(moved.folder, first.folder)
+  const back = await again(own)
+  assert.deepEqual([back.id, back.folder, paths(back)?.length], [first.id, moved.folder, 2])
+  await s.finish(laptop, back.id, back.leaseToken)
+  await s.start({ sessionId: 'ses-same', requestId: 'second', message: 'Go on' })
+  const second = await next(elsewhere)
+  assert.deepEqual([second.inputs, second.resumeSessionId], [[], undefined])
+  assert.ok(![first.folder, back.folder].includes(second.folder), second.folder)
+})
+
 test('a picture of a document this work may not read is not sent, and is not mentioned', async () => {
   const s = await picturesBench()
   const laptop = await s.computer('Laptop')
