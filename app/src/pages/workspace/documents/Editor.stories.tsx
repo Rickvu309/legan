@@ -260,6 +260,13 @@ export const PasteCodeOnce: Story = {
   render: args => <WithControls {...args} />,
   play: async ({ canvasElement }) => {
     const code = at(canvasElement, 'code')
+    const codeCaret = () => {
+      const selection = getSelection()!
+      if (!selection.isCollapsed || !code.contains(selection.anchorNode)) return null
+      const before = selection.getRangeAt(0).cloneRange()
+      before.setStart(code, 0)
+      return before.toString().length
+    }
     caretAt(code, 5)
     getSelection()!.extend(code.firstChild!, 8)
     const snippet = Array.from({ length: 50 }, (_, i) => `\t</pre><item> ${i} &lt; 50\n`).join('\n')
@@ -275,20 +282,20 @@ export const PasteCodeOnce: Story = {
     await expect(saved).toHaveBeenCalledTimes(1)
     await expect(shape()).toEqual([['code', text]])
     await expect(code.childElementCount).toBe(0)
-    await expect(caret()).toEqual(['code', 5 + snippet.length])
+    await expect(codeCaret()).toBe(5 + snippet.length)
     await userEvent.keyboard('{Control>}z{/Control}')
     await expect(code.textContent).toBe('left old right')
     await userEvent.keyboard('{Control>}y{/Control}')
     await expect(code.textContent).toBe(text)
 
-    caretAt(code, text.length)
+    getSelection()!.collapse(code, code.childNodes.length)
     paste('\u200b')
     await waitFor(() => expect(shape()).toEqual([['code', text + '\u200b']]))
     paste('\n')
     await waitFor(() => expect(shape()).toEqual([['code', text + '\u200b\n']]))
     paste('last')
     await waitFor(() => expect(shape()).toEqual([['code', text + '\u200b\nlast']]))
-    await expect(caret()).toEqual(['code', text.length + 6])
+    await expect(codeCaret()).toBe(text.length + 6)
   },
 }
 
