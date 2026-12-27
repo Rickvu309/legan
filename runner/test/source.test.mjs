@@ -320,6 +320,17 @@ for (const kind of ['document', 'build']) {
   })
 }
 
+test('a model whose name has a slash reaches Claude Code whole, for a document and a build on a source', UNIX, async t => {
+  const c = await computer(t)
+  for (const kind of ['document', 'build']) {
+    const end = (await c.ask(kind, { model: 'vendor/model-1' })).at(-1)
+    assert.equal(end.type, 'done', JSON.stringify(end))
+    const { args } = c.calls().at(-1)
+    assert.deepEqual(args.filter((_, i) => args[i - 1] === '--model'), ['vendor/model-1'], kind)
+  }
+  assert.equal(c.calls().length, 2)
+})
+
 for (const kind of ['document', 'build']) {
   test(`a ${kind} on a source is not held to the Claude sign-in of this computer, and the same work without a source is`, UNIX, async t => {
     withEnv(t, { LEGAN_FAKE_AUTH: JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'minh.tran@example.com', orgId: 'org-1', subscriptionType: 'max' }) })
