@@ -77,7 +77,7 @@ export async function adoptKept({ edited, save, restore }: { edited: boolean | n
     try {
       saved = await save()
     } catch (error) {
-      throw new Error(`${NOT_SAVED} ${refusalText(error, 'save')}`)
+      throw new Error(`${NOT_SAVED} ${refusalText(error, 'save')}`, { cause: error })
     }
     if (!saved) throw new Error(`${NOT_SAVED} Try again.`)
     if (saved.status === 'conflict') throw new Error(`The document changed while the current text was being saved, so nothing was replaced. Your text is kept as version ${saved.version.n}.`)
@@ -86,6 +86,6 @@ export async function adoptKept({ edited, save, restore }: { edited: boolean | n
     await restore()
   } catch (error) {
     const kept = saved ? `The current text is saved as version ${saved.version.n}. ` : ''
-    throw new Error(kept + refusalText(error, 'use Legan’s version'))
+    throw new Error(kept + refusalText(error, 'use Legan’s version'), { cause: error })
   }
 }

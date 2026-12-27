@@ -123,6 +123,24 @@ test('images count from the proof release, its rollovers and GitHub uploads', ()
   assert.equal(images(`| ${released} | ${released} |\n${dropped}`, repository), 3)
 })
 
+test('a picture kept under proof/ at one commit counts, and one on a moving branch or outside proof/ does not', () => {
+  const root = `https://github.com/${repository}/blob/${'a'.repeat(40)}`
+  const kept = name => `![Board](${root}/proof/leg-9/${name}?raw=true)`
+  const before = kept('board-before-0123456789.png')
+  const after = kept('board-after-abcdef0123.png')
+  const marked = kept('board-after-marked-9876543210.png')
+  assert.equal(images(before, repository), 1)
+  assert.equal(images(before.replace('a'.repeat(40), 'main'), repository), 0)
+  assert.equal(images(before.replace('/proof/', '/app/'), repository), 0)
+  assert.equal(images(before.replace(repository, 'someone/else'), repository), 0)
+  assert.equal(images(kept('board.png'), repository), 0)
+  assert.equal(images(before.replace('?raw=true', ''), repository), 0)
+  const pair = `| Before | After |\n| --- | --- |\n| ${before} | ${after} |`
+  assert.deepEqual(faults({ body: body(`${marked}\n\n${pair}`), paths: page, repository, template }), [])
+  assert.match(faults({ body: body(pair), paths: page, repository, template }).join('\n'), /with no annotated picture of what changed/)
+  assert.deepEqual(proofLinks(before, repository), [`${root}/proof/leg-9/board-before-0123456789.png?raw=true`])
+})
+
 test('a picture address with a space, or a proof name proof never gives, fails', () => {
   const root = `https://github.com/${repository}/releases/download/proof-3`
   const spaced = `![The pilot table](${root}/pr-9-The pilot table in Present, 1440 px-9ac346961e.png)`

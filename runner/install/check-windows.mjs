@@ -90,10 +90,10 @@ async function main() {
   const launcher = join(legan, 'bin', 'legan.cmd')
   const results = []
   const step = async (name, body) => {
-    const started = Date.now()
+    const started = performance.now()
     console.log(`\n▶ ${name}`)
     await body()
-    const secs = ((Date.now() - started) / 1000).toFixed(1)
+    const secs = ((performance.now() - started) / 1000).toFixed(1)
     results.push(`ok  ${name} (${secs}s)`)
     console.log(`✔ ${name} (${secs}s)`)
   }
@@ -127,9 +127,9 @@ async function main() {
 
     await step('install: one irm | iex in Windows PowerShell 5.1, under the Restricted execution policy, downloads, links and starts the hidden task', async () => {
       const code = backend.pairingCode()
-      const started = Date.now()
+      const started = performance.now()
       const { status, output } = await install({ code })
-      console.log(`    install took ${((Date.now() - started) / 1000).toFixed(1)}s`)
+      console.log(`    install took ${((performance.now() - started) / 1000).toFixed(1)}s`)
       assert.equal(status, 0, output)
       assert.match(output, /Connected to Legan as .+\./)
       assert.match(output, /Claude Code: ready \(version 2\.1\.347\)\./)
@@ -176,7 +176,7 @@ async function main() {
 
     await step('a used code says to copy a fresh command, and the existing link keeps working', async () => {
       const used = backend.pairingCode()
-      const elsewhere = await fetch(`${backend.url}/api/runner/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: used, name: 'Elsewhere', os: 'Windows' }) })
+      const elsewhere = await fetch(`${backend.url}/api/runner/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: used, name: 'Elsewhere', os: 'Windows' }), signal: AbortSignal.timeout(30_000) })
       assert.equal(elsewhere.status, 200)
       const { status, output } = await install({ code: used })
       assert.equal(status, 1)

@@ -20,7 +20,7 @@ export function withoutValues(sql: string): string {
   return cut < 0 ? text : `${text} [cut]`.trim()
 }
 
-const short = (text: string): string => (text.length <= START_CHARS + END_CHARS ? text : `${text.slice(0, START_CHARS)} … ${text.slice(-END_CHARS)}`)
+const short = (text: string): string => (text.length <= START_CHARS + END_CHARS ? text : `${text.slice(0, START_CHARS).toWellFormed()} … ${text.slice(-END_CHARS).toWellFormed()}`)
 
 export type SlowQueries = { ended(sql: string, ms: number): void; close(): void }
 

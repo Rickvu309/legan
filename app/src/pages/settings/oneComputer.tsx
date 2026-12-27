@@ -15,7 +15,7 @@ import { DetailSection, State, readiness, type DetailProps } from './computerLis
 import { namesApart, readyWithoutSignIn, useAccounts } from '../../lib/accounts/accounts.ts'
 import { installedView } from '../../lib/accounts/accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
-import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, notTakenWords, problemOf, problemWords, problemsFirst, repositoryName } from './computerFacts.ts'
+import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName, updateWords } from './computerFacts.ts'
 import { HubReach, OtherComputers } from './otherComputers.tsx'
 import { Readable } from './readable.tsx'
 import { failureOf } from './remoteChannels.ts'
@@ -91,7 +91,7 @@ function Use({ computer }: { computer: Computer }) {
     failed: on => `Couldn’t ${on ? 'pause' : 'resume'} “${computer.name}”.`,
   })
   const online = computer.status === 'online'
-  const notTaken = notTakenWords(computer)
+  const update = updateWords(computer)
   return (
     <SettingsSection className="s-section" aria-label="New work">
       <SettingsCard flush>
@@ -103,9 +103,9 @@ function Use({ computer }: { computer: Computer }) {
         {!isWindows(computer) && computer.atOnce !== undefined && <AtOnce computer={computer} atOnce={computer.atOnce} />}
         {!use(ComputersPlace).defaultOnHome && <DefaultComputer computer={computer} />}
         {computer.updateAvailable && (
-          <SettingsRow data-part="update" label={notTaken?.title ?? 'Update available'}
-            description={notTaken ? `${notTaken.says} It takes the next version by itself when it’s online and not working. You don’t need to do anything.` : `${computer.runnerVersion ? `This computer has runner ${computer.runnerVersion}. ` : ''}It updates by itself when it’s online and not working. To update now, run the command from Add computer on it.`} />
+          <SettingsRow data-part="update" label={update.title} description={update.text} />
         )}
+        <UpdateCommand computer={computer} />
       </SettingsCard>
     </SettingsSection>
   )
@@ -213,7 +213,12 @@ function RepositoryRow({ repo }: { repo: MachineRepository }) {
   )
 }
 
+function UpdateCommand({ computer }: { computer: Computer }) {
+  return computer.updateCommand ? <div className="pc-terminal"><CodeBlock code={computer.updateCommand} filename={isWindows(computer) ? 'PowerShell' : 'Terminal'} /></div> : null
+}
+
 function Repositories({ computer }: DetailProps) {
+  const update = updateWords(computer)
   const { show } = use(ComputersPlace)
   const repos = problemsFirst(computer.repos ?? [])
   const [all, setAll] = useState(() => repos.findIndex(repo => `repository:${repo.key}` === show) >= SHOWN_REPOS)
@@ -222,8 +227,10 @@ function Repositories({ computer }: DetailProps) {
   return (
     <DetailSection computer={computer} title="Repositories" description="Work orders build only in repositories you added on this computer. Legan can’t add one from here.">
       <SettingsCard flush>
-        {!computer.repos ? <SettingsRow data-part="update" label="Update Legan on this computer" description="Legan on that computer needs an update before it can build. Run the command from Add computer on it to update now." />
-          : <>
+        {!computer.repos ? <>
+          <SettingsRow data-part="update" label="Update Legan on this computer" description={`Legan on that computer needs an update before it can build. ${update.text}`} />
+          <UpdateCommand computer={computer} />
+        </> : <>
             {(all ? repos : repos.slice(0, SHOWN_REPOS)).map(repo => <RepositoryRow key={repo.key} repo={repo} />)}
             {hidden > 0 && <SettingsRow compact className="pc-more" aria-expanded={all} label={all ? 'Show fewer repositories' : `Show ${hidden} more ${hidden === 1 ? 'repository' : 'repositories'}`} onClick={() => setAll(!all)} />}
             <Terminal code={addRepository(computer)}>{repos.length ? 'Add another' : 'Add your first repository'}. Run this in its folder on {computer.name}, with your own commands. A build starts from a clean copy, so npm ci installs the packages first:</Terminal>

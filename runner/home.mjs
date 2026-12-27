@@ -152,7 +152,7 @@ function readJson(file, fix) {
     return JSON.parse(readFileSync(file, 'utf8'))
   } catch (error) {
     if (error.code === 'ENOENT') return null
-    throw new Error(`${file} is not readable JSON. ${fix}`)
+    throw new Error(`${file} is not readable JSON. ${fix}`, { cause: error })
   }
 }
 
