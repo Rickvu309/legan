@@ -437,7 +437,7 @@ test('one account can never read or change another account’s records', async (
 
 test('a cursor the server never issued asks for a resync, and an empty account starts at zero', async () => {
   const a = account()
-  assert.deepEqual(await ws.snapshot(a), { seq: 0, records: [], numbers: {} })
+  assert.deepEqual(await ws.snapshot(a), { seq: 0, marks: 0, records: [], numbers: {} })
   assert.deepEqual(await ws.changesSince(a, 0), { resync: false, seq: 0, changes: [], more: false })
   assert.deepEqual(await ws.changesSince(a, 5), { resync: true })
   assert.deepEqual(await ws.changesSince(a, -1), { resync: true })

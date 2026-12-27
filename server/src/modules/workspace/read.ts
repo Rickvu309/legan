@@ -34,8 +34,10 @@ export async function readSnapshot(db: Db, accountId: AccountId): Promise<Snapsh
        from workspace_records where account_id = $1 and collection = $2 and id ~ '^.+-[0-9]{1,15}$' group by 1`,
       [accountId, ISSUES_COLLECTION],
     )
+    const marks = await tx.query<{ marks: string }>('select coalesce(max(mark), 0) as marks from workspace_records where account_id = $1', [accountId])
     return {
       seq: Number(latest.rows[0]?.seq ?? 0),
+      marks: Number(marks.rows[0]?.marks ?? 0),
       records: rows.map(row => ({ collection: row.collection, id: row.id, data: row.data, rev: Number(row.rev), deleted: false })),
       numbers: Object.fromEntries(numbers.rows.map(row => [row.key, Number(row.last)])),
     }

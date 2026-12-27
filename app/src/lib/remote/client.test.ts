@@ -72,12 +72,14 @@ type State = {
 
 type Patch = Partial<State> | ((state: State) => Partial<State>)
 
-function fakeServer({ strict = { documents: ['body'] }, stamp, counts = true }: { strict?: Record<string, string[]>; stamp?: string; counts?: boolean } = {}) {
+function fakeServer({ strict = { documents: ['body'] }, stamp, counts = true, since = false }: { strict?: Record<string, string[]>; stamp?: string; counts?: boolean; since?: boolean } = {}) {
   const records = new Map<string, StoredRow>()
   const done = new Map<string, Outcome>()
   const log: LogEntry[] = []
   const sources = new Set<FakeEventSource>()
   let seq = 0
+  let marked = 0
+  const inPlace = new Map<string, number>()
   const calls: { mutations: SentMutation[][]; failNext: number; status: number; signedIn: boolean; applyThenFail?: boolean } = { mutations: [], failNext: 0, status: 200, signedIn: true }
 
   function mutateOne(m: Sent): Outcome {
@@ -123,17 +125,27 @@ function fakeServer({ strict = { documents: ['body'] }, stamp, counts = true }: 
   async function fetch(url: string, init: Init = {}): Promise<SyncResponse> {
     if (url.endsWith('/auth/session')) return response(calls.signedIn ? 200 : 401, { account: { id: 'acct_1', email: 'a@b.co' } })
     if (!calls.signedIn) return response(401, {})
-    if (url.endsWith('/sync/snapshot')) {
-      const live = [...records].filter(([, r]) => !r.deleted).map(([k, r]) => {
+    const asked = new URL(url, 'http://x')
+    if (asked.pathname.endsWith('/sync/snapshot')) {
+      const sent = ([k, r]: [string, StoredRow]) => {
         const [collection, ...id] = k.split('/')
-        return { collection, id: id.join('/'), data: r.data, rev: r.rev, deleted: false }
-      })
-      const numbers: Record<string, number> = {}
-      for (const k of records.keys()) {
-        const [, key, n] = /^issues\/(.+)-(\d+)$/.exec(k) ?? []
-        if (key) numbers[key] = Math.max(numbers[key] ?? 0, Number(n))
+        return { collection, id: id.join('/'), data: r.deleted ? null : r.data, rev: r.rev, deleted: r.deleted }
       }
-      return response(200, { seq, records: live, ...(counts && { numbers }) })
+      const numbersOf = (keys: Iterable<string>) => {
+        const numbers: Record<string, number> = {}
+        for (const k of keys) {
+          const [, key, n] = /^issues\/(.+)-(\d+)$/.exec(k) ?? []
+          if (key) numbers[key] = Math.max(numbers[key] ?? 0, Number(n))
+        }
+        return numbers
+      }
+      const [after, held] = [Number(asked.searchParams.get('after')), Number(asked.searchParams.get('marks'))]
+      if (since && asked.searchParams.has('marks') && log.some(change => change.seq === after) && held <= marked) {
+        if (after === seq && held === marked) return response(304, null)
+        const touched = new Set([...log.filter(change => change.seq > after).map(change => `${change.collection}/${change.id}`), ...[...inPlace].filter(([, n]) => n > held).map(([k]) => k)])
+        return response(200, { seq, marks: marked, since: { seq: after, marks: held }, records: [...touched].map(k => sent([k, records.get(k)!])), numbers: numbersOf(touched) })
+      }
+      return response(200, { seq, ...(since && { marks: marked }), records: [...records].filter(([, r]) => !r.deleted).map(sent), ...(counts && { numbers: numbersOf(records.keys()) }) })
     }
     if (url.endsWith('/sync/mutations')) {
       const { mutations } = JSON.parse(init.body as string) as { mutations: SentMutation[] }
@@ -198,7 +210,15 @@ function fakeServer({ strict = { documents: ['body'] }, stamp, counts = true }: 
   }
   FakeEventSource.opened = []
 
-  return { fetch, EventSource: FakeEventSource, records: records as unknown as RowMap, log, calls, sources, mutate, reset: () => { records.clear(); log.length = 0; seq = 0 } }
+  function markInPlace(collection: string, id: string, fields: Data) {
+    const k = `${collection}/${id}`
+    const row = records.get(k)!
+    records.set(k, { ...row, data: { ...row.data, ...fields } as Row })
+    for (const change of log) if (change.collection === collection && change.id === id && change.data) change.data = { ...change.data, ...fields } as Row
+    inPlace.set(k, ++marked)
+  }
+
+  return { fetch, EventSource: FakeEventSource, records: records as unknown as RowMap, log, calls, sources, mutate, markInPlace, reset: () => { records.clear(); log.length = 0; seq = 0 } }
 }
 
 type Wire = { fetch: Fetch; EventSource: ClientOptions['EventSource'] }
@@ -7198,4 +7218,174 @@ test('a refusal that is not about one change ends the request as it is, without 
   await page.release()
   assert.deepEqual([page.counts.length, page.client.pendingCount()], [1, 0])
   page.client.stop()
+})
+
+type Copy = { seq: number; marks?: number; since?: { seq: number; marks: number }; records: ServerRow[]; numbers?: Record<string, number> }
+const wholeOf = async (server: FakeServer) => structuredClone(await (await server.fetch('/api/sync/snapshot')).json()) as Copy
+const liveIn = (copy: Copy) => copy.records.filter(r => !r.deleted).map(r => [r.collection, r.id, r.rev, r.data]).sort((a, b) => `${a[0]}/${a[1]}`.localeCompare(`${b[0]}/${b[1]}`))
+const shownBy = ({ store }: { store: Store }) => Object.fromEntries(['issues', 'documents', 'projects', 'teams', 'issueNumbers'].map(key => [key, (store.getState() as Data)[key]]))
+const otherDoc = (id: string) => ({ mutationId: `doc-${id}`, op: 'put' as const, collection: 'documents', id, data: { id, title: id, body: [{ id: 'b1', type: 'p', text: 'as saved' }] } })
+
+async function holding(server: FakeServer, held?: Copy) {
+  let copy = held ?? await wholeOf(server)
+  const asked: string[] = []
+  const answers: (Copy | null)[] = []
+  const fetch = async (url: string, init: Init = {}) => {
+    const res = await server.fetch(url, init)
+    if (!url.includes('/sync/snapshot')) return res
+    const body = res.status === 200 ? (structuredClone(await res.json()) as Copy) : null
+    asked.push(url)
+    answers.push(body)
+    return { ...res, json: async () => body }
+  }
+  const cache = { read: async () => structuredClone(copy) as never, write: async (snap: unknown) => void (copy = structuredClone(snap) as Copy) }
+  return { cache, fetch, asked, answers, copy: () => copy }
+}
+
+test('a page that holds a copy asks only for the records changed since, and ends with the lists, the numbers and the copy of a page that loads everything', async () => {
+  const server = fakeServer({ since: true })
+  withIssues(server, 'ADV-1', 'ADV-2', 'ADV-3')
+  server.mutate([otherDoc('d1'), otherDoc('d2'), otherDoc('d3'), { mutationId: 'p1', op: 'put', collection: 'projects', id: 'p1', data: { id: 'p1', name: 'Stays' } }])
+  const held = await holding(server)
+  const { seq } = held.copy()
+  server.mutate([
+    { mutationId: 'a', op: 'patch', collection: 'issues', id: 'ADV-1', data: { title: 'Renamed' } },
+    { mutationId: 'b', op: 'patch', collection: 'issues', id: 'ADV-1', data: { title: 'Renamed twice' } },
+    { mutationId: 'c', op: 'delete', collection: 'issues', id: 'ADV-2' },
+    { mutationId: 'd', op: 'put', collection: 'issues', id: 'ADV-9', data: { id: 'ADV-9', title: 'Made and gone', team: 'mkt' } },
+    { mutationId: 'e', op: 'delete', collection: 'issues', id: 'ADV-9' },
+    { mutationId: 'f', op: 'put', collection: 'issues', id: 'ADV-4', data: { id: 'ADV-4', title: 'New', team: 'mkt' } },
+    { mutationId: 'g', op: 'patch', collection: 'documents', id: 'd1', baseRev: 1, data: { body: [{ id: 'b1', type: 'p', text: 'written elsewhere' }] } },
+    { mutationId: 'h', op: 'delete', collection: 'documents', id: 'd3' },
+  ])
+  server.markInPlace('documents', 'd2', { outside: true })
+  const tab = await issueTab(server, { cache: held.cache, fetch: held.fetch })
+  const whole = await issueTab(server)
+  assert.deepEqual(held.asked, [`/api/sync/snapshot?after=${seq}&marks=0`])
+  assert.deepEqual(held.answers[0]!.records.map(r => `${r.collection}/${r.id}`).sort(), ['documents/d1', 'documents/d2', 'documents/d3', 'issues/ADV-1', 'issues/ADV-2', 'issues/ADV-4', 'issues/ADV-9'])
+  assert.deepEqual(shownBy(tab), shownBy(whole))
+  assert.deepEqual([tab.store.getState().issues.map(i => [i.id, i.title]), tab.store.getState().documents.map(d => [d.id, (d as Data)['outside'] ?? false]), nextNumber(tab.store), tab.client.status], [[['ADV-1', 'Renamed twice'], ['ADV-3', 'ADV-3'], ['ADV-4', 'New']], [['d1', false], ['d2', true]], 'ADV-10', 'live'])
+  await new Promise(resolve => setTimeout(resolve, 1600))
+  const now = await wholeOf(server)
+  assert.deepEqual([held.copy().seq, held.copy().marks, held.copy().numbers, liveIn(held.copy())], [now.seq, 1, now.numbers, liveIn(now)])
+  tab.client.stop()
+
+  const again = await issueTab(server, { cache: held.cache, fetch: held.fetch })
+  assert.deepEqual([held.asked.at(-1), held.answers.at(-1), shownBy(again)], [`/api/sync/snapshot?after=${now.seq}&marks=1`, null, shownBy(whole)])
+  again.client.stop()
+  whole.client.stop()
+})
+
+test('what a person changes while the page catches up is saved and shown the same, whether the page asked for the changes or for everything', async () => {
+  const ends: Record<string, unknown> = {}
+  for (const since of [true, false]) for (const answered of ['before the edit', 'after the edit'] as const) {
+    const server = fakeServer({ since })
+    withIssues(server, 'ADV-1', 'ADV-2')
+    server.mutate([otherDoc('d1')])
+    const held = await holding(server)
+    server.mutate([
+      { mutationId: 'a', op: 'patch', collection: 'issues', id: 'ADV-1', data: { priority: 'high' } },
+      { mutationId: 'b', op: 'patch', collection: 'issues', id: 'ADV-2', data: { title: 'Theirs' } },
+      { mutationId: 'c', op: 'patch', collection: 'documents', id: 'd1', data: { title: 'Their title' } },
+    ])
+    const gate = deferred()
+    const fetch = async (url: string, init: Init = {}) => {
+      if (!url.includes('/sync/snapshot')) return held.fetch(url, init)
+      const early = answered === 'before the edit' ? await held.fetch(url, init) : null
+      await gate.promise
+      return early ?? held.fetch(url, init)
+    }
+    const { client, store } = open(server, undefined, { cache: held.cache, fetch, defaults: () => ({}) })
+    await client.start()
+    store.update(s => ({
+      issues: [...s.issues.map(i => (i.id === 'ADV-1' ? { ...i, title: 'Mine' } : i)), { id: 'ADV-3', title: 'Made here', team: 'mkt' }],
+      documents: s.documents.map(d => ({ ...d, body: [{ id: 'b1', type: 'p', text: 'typed here' }] })),
+    }))
+    await settled(client)
+    gate.resolve()
+    await settled(client)
+    assert.equal(held.asked[0], since ? `/api/sync/snapshot?after=${held.answers[0]?.since?.seq}&marks=0` : '/api/sync/snapshot')
+    assert.deepEqual([store.getState().issues.map(i => [i.id, i.title, (i as Data)['priority'] ?? null]), store.getState().documents.map(d => [d.title, d.body])], [[['ADV-1', 'Mine', 'high'], ['ADV-2', 'Theirs', null], ['ADV-3', 'Made here', null]], [['Their title', [{ id: 'b1', type: 'p', text: 'typed here' }]]]])
+    assert.deepEqual([server.records.get('issues/ADV-1').data, server.records.get('issues/ADV-3').data], [{ id: 'ADV-1', title: 'Mine', team: 'mkt', priority: 'high' }, { id: 'ADV-3', title: 'Made here', team: 'mkt' }])
+    ends[`${since} ${answered}`] = { shown: shownBy({ store }), records: [...(server.records as unknown as Map<string, StoredRow>)], pending: client.pendingCount(), status: client.status }
+    client.stop()
+  }
+  for (const answered of ['before the edit', 'after the edit']) assert.deepEqual(ends[`true ${answered}`], ends[`false ${answered}`], answered)
+})
+
+test('a copy that another tab moved on, a copy ahead of the server and an answer about another copy all end with what the server has', async () => {
+  const server = fakeServer({ since: true })
+  withIssues(server, 'ADV-1', 'ADV-2')
+  const older = await wholeOf(server)
+  server.mutate([{ mutationId: 'a', op: 'patch', collection: 'issues', id: 'ADV-1', data: { title: 'Second' } }])
+  const newer = await wholeOf(server)
+  server.mutate([{ mutationId: 'b', op: 'delete', collection: 'issues', id: 'ADV-2' }, { mutationId: 'c', op: 'put', collection: 'issues', id: 'ADV-3', data: { id: 'ADV-3', title: 'Third', team: 'mkt' } }])
+  const whole = await issueTab(server)
+  const about = (copy: Copy) => `/api/sync/snapshot?after=${copy.seq}&marks=${copy.marks}`
+  const ahead: Copy = { ...newer, seq: 99, records: [...newer.records, { collection: 'issues', id: 'ADV-77', data: { id: 'ADV-77', title: 'Never saved', team: 'mkt' } as Row, rev: 5, deleted: false }] }
+  const cases: [string, Copy, Copy | null, string[]][] = [
+    ['another tab moved the copy on after this page asked', newer, older, [about(older), about(newer)]],
+    ['the page asked about no copy', newer, null, ['/api/sync/snapshot']],
+    ['the copy is ahead of the server', ahead, ahead, [about(ahead)]],
+  ]
+  for (const [name, copy, hinted, asks] of cases) {
+    const held = await holding(server, copy)
+    const snapshot = held.fetch(hinted ? about(hinted) : '/api/sync/snapshot').then(res => ({ res, seq: hinted?.seq ?? 0, ...(hinted && { marks: hinted.marks! }) }))
+    const tab = await issueTab(server, { cache: held.cache, fetch: held.fetch, snapshot })
+    assert.deepEqual([held.asked, shownBy(tab), tab.client.status], [asks, shownBy(whole), 'live'], name)
+    tab.client.stop()
+  }
+
+  const held = await holding(server, newer)
+  let wrong = 0
+  const fetch = async (url: string, init: Init = {}) => {
+    const res = await held.fetch(url, init)
+    return url.includes('marks=') && !wrong++ ? { ...res, json: async () => ({ ...(await res.json() as Copy), since: { seq: older.seq, marks: 0 } }) } : res
+  }
+  const tab = await issueTab(server, { cache: held.cache, fetch })
+  assert.deepEqual([held.asked, shownBy(tab)], [[about(newer), '/api/sync/snapshot'], shownBy(whole)])
+  tab.client.stop()
+  whole.client.stop()
+})
+
+test('a server from before the change answers a page that names its copy with everything, and the page keeps working and stops naming marks', async () => {
+  const [server, later] = [fakeServer(), fakeServer({ since: true })]
+  for (const one of [server, later]) withIssues(one, 'ADV-1', 'ADV-2')
+  const held = await holding(server, await wholeOf(later))
+  server.mutate([{ mutationId: 'a', op: 'patch', collection: 'issues', id: 'ADV-1', data: { title: 'Renamed' } }])
+  const tab = await issueTab(server, { cache: held.cache, fetch: held.fetch })
+  assert.deepEqual([held.asked, held.answers[0]?.since, tab.store.getState().issues.map(i => i.title)], [[`/api/sync/snapshot?after=${held.answers[0]!.seq - 1}&marks=0`], undefined, ['Renamed', 'ADV-2']])
+  await new Promise(resolve => setTimeout(resolve, 1600))
+  assert.deepEqual([held.copy().seq, 'marks' in held.copy()], [held.answers[0]!.seq, false])
+  tab.client.stop()
+  server.mutate([{ mutationId: 'b', op: 'patch', collection: 'issues', id: 'ADV-2', data: { title: 'Renamed too' } }])
+  const next = await issueTab(server, { cache: held.cache, fetch: held.fetch })
+  assert.deepEqual([held.asked.at(-1), next.store.getState().issues.map(i => i.title)], ['/api/sync/snapshot', ['Renamed', 'Renamed too']])
+  next.client.stop()
+})
+
+test('an answer about the changes that is cut off leaves the copy as it was, and the page still catches up', async () => {
+  const server = fakeServer({ since: true })
+  withIssues(server, 'ADV-1', 'ADV-2')
+  const held = await holding(server)
+  const before = structuredClone(held.copy())
+  server.mutate([{ mutationId: 'a', op: 'patch', collection: 'issues', id: 'ADV-1', data: { title: 'Renamed' } }, { mutationId: 'b', op: 'delete', collection: 'issues', id: 'ADV-2' }])
+  const logged: string[] = []
+  const fetch = async (url: string, init: Init = {}) => {
+    const res = await held.fetch(url, init)
+    return url.includes('/sync/snapshot') ? { ...res, json: async () => { throw new TypeError('network error') } } : res
+  }
+  const { client, store } = open(server, undefined, { cache: held.cache, fetch, defaults: () => ({}), log: event => logged.push(event) })
+  await client.start()
+  assert.deepEqual(store.getState().issues.map(i => i.title), ['ADV-1', 'ADV-2'])
+  await tick()
+  assert.deepEqual([logged, held.copy()], [['remote.revalidate_failed'], before])
+  await settled(client)
+  const from = server.EventSource.opened.at(-1)?.after
+  const whole = await issueTab(server)
+  assert.deepEqual([shownBy({ store }), client.status, from], [shownBy(whole), 'live', before.seq])
+  await new Promise(resolve => setTimeout(resolve, 1600))
+  assert.deepEqual([held.copy().seq, held.copy().marks, liveIn(held.copy())], [server.log.at(-1)!.seq, 0, liveIn(await wholeOf(server))])
+  client.stop()
+  whole.client.stop()
 })

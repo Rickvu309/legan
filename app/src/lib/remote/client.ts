@@ -13,6 +13,7 @@ import { fingerprint, isLong } from './fingerprint.ts'
 import { changedList, doesNothing, entriesOf, fieldsAfter, isList, listChange, saidIn, withoutGone } from './lists.ts'
 import type { ListChange } from './lists.ts'
 import { beforeItsIssue, isNewIssue, namedIn } from './newIssues.ts'
+import { askFor, type Held } from './cache.ts'
 
 export type SyncStatus = 'starting' | 'connecting' | 'live' | 'offline' | 'signed-out' | 'stopped'
 
@@ -36,14 +37,14 @@ export type StreamSource = {
 
 export type StreamSourceClass = new (url: string, init: { withCredentials: boolean }) => StreamSource
 
-export type Snapshot = { seq: number; records: ServerRecord[]; numbers?: Record<string, number> }
+export type Snapshot = Held & { records: ServerRecord[]; numbers?: Record<string, number>; since?: Held }
 
 export type SnapshotStore = {
   read(): Promise<unknown>
   write(snap: Snapshot): unknown
 }
 
-export type PrefetchedSnapshot = Promise<{ res: SyncResponse; seq: number }>
+export type PrefetchedSnapshot = Promise<Held & { res: SyncResponse }>
 
 export type ClientOptions = {
   store: ClientStore
@@ -208,6 +209,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let complete = false
   let numbers: Record<string, number> = {}
   let counted = false
+  let marks: number | undefined
   let cacheTimer: ReturnType<typeof setTimeout> | null = null
   let derivedTimer: ReturnType<typeof setTimeout> | undefined
   let derivedAt: number | null = null
@@ -358,7 +360,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     cacheTimer = setTimeout(() => {
       cacheTimer = null
       if (stopped || echoed.size) return
-      void Promise.resolve(cache.write({ seq: cursor, records: [...server.values()], ...(counted && { numbers }) })).catch(() => {})
+      void Promise.resolve(cache.write({ seq: cursor, ...(marks !== undefined && { marks }), records: [...server.values()], ...(counted && { numbers }) })).catch(() => {})
     }, CACHE_DELAY)
   }
 
@@ -1347,14 +1349,19 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (key && record.rev > known) markDirty(key)
       return
     }
-    const before = currentRows.has(change.collection) && !pending.length && !held.size ? server.get(k)?.data : null
+    takeOther(record, true)
+  }
+
+  function takeOther(record: ServerRecord, heard: boolean) {
+    const k = rk(record.collection, record.id)
+    const before = currentRows.has(record.collection) && !pending.length && !held.size ? server.get(k)?.data : null
     if (!setServer(record)) return
     saveCache()
-    if (record.deleted) {
+    if (heard && record.deleted) {
       pins.delete(k)
       drop(k)
     }
-    const key = keyOf(change.collection, change.id)
+    const key = keyOf(record.collection, record.id)
     if (!key) return
     if (before && record.data && !record.deleted && typeof record.id === 'string' && before['id'] === record.id && record.data['id'] === record.id) markDirty(key, { key, before, after: record.data })
     else markDirty(key)
@@ -1380,13 +1387,13 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     cursor = seq
   }
 
-  async function loadSnapshot({ known = 0 }: { known?: number } = {}): Promise<'unchanged' | 'fresh' | false> {
+  async function loadSnapshot({ known = 0 }: { known?: number } = {}): Promise<'unchanged' | 'since' | 'fresh' | false> {
     const early = prefetched
     prefetched = null
+    const copy: Held = { seq: known, ...(known > 0 && { marks }) }
     const answer = early && (await early.catch(() => null))
-    const usable = answer && (answer.res.status !== 304 || (known > 0 && answer.seq === known))
-    const headers = known > 0 ? { 'if-none-match': `W/"${known}"` } : undefined
-    const res = usable ? answer.res : await fetch(`${base}/sync/snapshot`, headers ? { credentials: 'same-origin', headers } : { credentials: 'same-origin' })
+    const usable = answer && (answer.res.status !== 304 || (known > 0 && answer.seq === known && answer.marks === copy.marks))
+    const res = usable ? answer.res : await fetch(...askFor(base, copy))
     if (res.status === 401) return false
     if (res.status === 304 && known > 0) {
       complete = true
@@ -1395,12 +1402,20 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     }
     if (!res.ok) throw Object.assign(new Error(`snapshot answered ${res.status}`), { status: res.status })
     const snap = (await res.json()) as Snapshot
-    fill(snap.records, snap.seq, true)
-    counted = !!snap.numbers
+    if (snap.since && (snap.since.seq !== known || snap.since.marks !== copy.marks)) return loadSnapshot(usable ? { known } : {})
+    if (snap.since) {
+      for (const record of snap.records) takeOther(record, false)
+      cursor = snap.seq
+      complete = true
+    } else {
+      fill(snap.records, snap.seq, true)
+      counted = !!snap.numbers
+    }
+    marks = snap.marks
     raiseNumbers(snap.numbers)
     copyChecked()
     saveCache()
-    return 'fresh'
+    return snap.since ? 'since' : 'fresh'
   }
 
   async function readCache(): Promise<Snapshot | null> {
@@ -1526,7 +1541,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (stopped) return
       seedDefaults()
       const state = store.getState()
-      const reuseIssues = result === 'unchanged' && cursor === known && currentRows.has('issues') && !pending.length && !held.size && !dirty.has('issues') && state['issues'] === shadow['issues']
+      const reuseIssues = (result === 'since' || (result === 'unchanged' && cursor === known)) && currentRows.has('issues') && !pending.length && !held.size && !dirty.has('issues') && state['issues'] === shadow['issues']
       rebuild(syncedKeys().filter(key => !(reuseIssues && key === 'issues') && (key in state || byKey.has(key))))
       connect()
       void flush()
@@ -1541,6 +1556,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const cached = await readCache()
     if (cached) {
       fill(cached.records, cached.seq)
+      marks = typeof cached.marks === 'number' ? cached.marks : undefined
       counted = !!cached.numbers
       raiseNumbers(cached.numbers)
       begin()

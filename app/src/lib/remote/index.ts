@@ -14,7 +14,7 @@ import type { Unsaved, createLeave } from './leave.ts'
 import type { TabChannel, TabLocks, Tabs } from './tabs.ts'
 import type { Handover } from './takeover.ts'
 import type { DraftStore } from './drafts.ts'
-import { lastSeq, snapshotCache } from './cache.ts'
+import { askFor, lastCopy, snapshotCache, type Held } from './cache.ts'
 import { KEPT_PREFIX } from './stored.ts'
 import { LEADS_FOR_MS, LEFT_MARK, NEW_TAB, PLACE, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
 import { browserStorage, draftedOn, flushDrafts, hasAside, keepDrafts, ownerOf, storedDrafts } from './drafts.ts'
@@ -219,9 +219,8 @@ export async function startRemote({
   const clear = (drafts: (part: typeof import('./leave.ts')) => unknown) => Promise.all([leavePart().then(drafts), clearSnapshots(indexedDB)]).catch(() => {})
   const askSession = () => fetch(`${base}/auth/session`, { credentials: 'same-origin', cache: 'no-store' })
   const asked = askSession()
-  const askSnapshot = (seq: number) => fetch(`${base}/sync/snapshot`, seq > 0 ? { credentials: 'same-origin', headers: { 'if-none-match': `W/"${seq}"` } } : { credentials: 'same-origin' })
-  const hinted = indexedDB?.open ? lastSeq(indexedDB) : null
-  const snapshot: PrefetchedSnapshot = hinted ? hinted.then(seq => askSnapshot(seq).then(res => ({ res, seq }))) : askSnapshot(0).then(res => ({ res, seq: 0 }))
+  const askSnapshot = (held: Held) => fetch(...askFor(base, held)).then(res => ({ res, ...held }))
+  const snapshot: PrefetchedSnapshot = indexedDB?.open ? lastCopy(indexedDB).then(askSnapshot) : askSnapshot({ seq: 0 })
   snapshot.catch(() => {})
   let res: SyncResponse | null = null
   for (let attempt = 0; ; attempt++) {

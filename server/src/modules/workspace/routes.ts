@@ -7,6 +7,7 @@ import type { Mutation, WorkspaceHandle } from './index.ts'
 import { LIMITS } from './limits.ts'
 import { WorkspaceError } from './mutate.ts'
 import { readLatestSeq } from './read.ts'
+import { readSince } from './since.ts'
 import { changeStream, STREAM_HEADERS } from './stream.ts'
 
 const MutationBody = z.object({
@@ -54,7 +55,16 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
     const ifNoneMatch = c.req.header('if-none-match')
     const afterParam = c.req.query('after')
     const after = afterParam !== undefined && afterParam !== '' ? cursor(afterParam) : null
-    if (ifNoneMatch || after !== null) {
+    const marks = c.req.query('marks')
+    if (after !== null && marks !== undefined) {
+      const since = await readSince(platform.db, accountId, after, cursor(marks))
+      if (since === 'unchanged') return c.body(null, 304, { etag: etagOf(after), 'cache-control': 'no-store' })
+      if (since) {
+        c.header('cache-control', 'no-store')
+        c.header('etag', etagOf(since.seq))
+        return c.json(since)
+      }
+    } else if (ifNoneMatch || after !== null) {
       const latestSeq = await readLatestSeq(platform.db, accountId)
       if ((ifNoneMatch && matchesEtag(ifNoneMatch, latestSeq)) || (after !== null && after === latestSeq)) {
         return c.body(null, 304, { etag: etagOf(latestSeq), 'cache-control': 'no-store' })

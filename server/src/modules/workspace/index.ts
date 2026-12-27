@@ -56,7 +56,7 @@ export type Change = {
   mutationId: string
 }
 
-export type Snapshot = { seq: number; records: WorkspaceRecord[]; numbers: Record<string, number> }
+export type Snapshot = { seq: number; marks: number; records: WorkspaceRecord[]; numbers: Record<string, number> }
 
 export type ChangesSince = { resync: false; seq: number; changes: Change[]; more: boolean } | { resync: true }
 

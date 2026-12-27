@@ -6,6 +6,15 @@ export interface CachedSnapshot {
   [field: string]: unknown
 }
 
+export type Held = { seq: number; marks?: number }
+
+export const askFor = (base: string, { seq, marks }: Held): [string, RequestInit] => [
+  seq > 0 && marks !== undefined ? `${base}/sync/snapshot?after=${seq}&marks=${marks}` : `${base}/sync/snapshot`,
+  seq > 0 ? { credentials: 'same-origin', headers: { 'if-none-match': `W/"${seq}"` } } : { credentials: 'same-origin' },
+]
+
+const whole = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+
 export interface SnapshotCache {
   read(): Promise<CachedSnapshot | null>
   write(snap: CachedSnapshot): Promise<void>
@@ -29,7 +38,7 @@ export function snapshotCache(key: string | null | undefined, indexedDB: MaybeIn
       const open = await connect()
       if (left()) return
       await runSnapshots(open, 'readwrite', s => {
-        s.put({ seq: snap.seq }, LAST)
+        s.put({ seq: snap.seq, ...(whole(snap['marks']) && { marks: snap['marks'] }) }, LAST)
         return s.put(snap, key)
       })
       if (left()) await clear()
@@ -38,14 +47,14 @@ export function snapshotCache(key: string | null | undefined, indexedDB: MaybeIn
   }
 }
 
-export async function lastSeq(indexedDB: MaybeIndexedDB = globalThis.indexedDB): Promise<number> {
-  if (!indexedDB?.open) return 0
+export async function lastCopy(indexedDB: MaybeIndexedDB = globalThis.indexedDB): Promise<Held> {
+  if (!indexedDB?.open) return { seq: 0 }
   try {
     const db = await openSnapshots(indexedDB)
-    const last = await runSnapshots<{ seq?: unknown } | undefined>(db, 'readonly', s => s.get(LAST))
+    const last = await runSnapshots<{ seq?: unknown; marks?: unknown } | undefined>(db, 'readonly', s => s.get(LAST))
     db.close()
-    return Number.isSafeInteger(last?.seq) && typeof last?.seq === 'number' && last.seq > 0 ? last.seq : 0
+    return whole(last?.seq) && last.seq > 0 ? { seq: last.seq, ...(whole(last.marks) && { marks: last.marks }) } : { seq: 0 }
   } catch {
-    return 0
+    return { seq: 0 }
   }
 }
