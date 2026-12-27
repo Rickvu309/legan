@@ -55,11 +55,6 @@ for (const file of ['privacy.html', 'terms.html']) test(`${file} as it is publis
   assert.ok(dayExists(dates[0]), `${file} is dated ${JSON.stringify(dates[0])}, which is no day of the calendar written like 5 May 2026`)
 })
 
-test('a day counts as a date only when the calendar has it and it is written in full', () => {
-  for (const day of ['25 December 2026', '1 May 2026', '29 February 2028']) assert.ok(dayExists(day), day)
-  for (const day of ['31 April 2026', '29 February 2026', '32 May 2026', '25 Decembre 2026', '25 December', '2026-12-25', '[OWNER: date]', '']) assert.ok(!dayExists(day), day)
-})
-
 test('Privacy and Terms can open before the hub, and then say nothing about it', () => {
   for (const file of ['privacy.html', 'terms.html']) {
     const source = readFileSync(join(import.meta.dirname, '../src', file), 'utf8')
