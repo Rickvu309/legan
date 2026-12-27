@@ -54,10 +54,12 @@ import {
   type HasMoreResults,
   type SlidesReady,
   type BuildAsk,
+  type HeldBuilds,
   type ToolCheck,
   type ToolsProvider,
   type WorkAttemptRef,
   type WorkGrants,
+  type WorkInput,
   type WorkRunChanged,
   WORK_TOPIC,
   neverOpen,
@@ -87,7 +89,7 @@ export type RunsHandle = {
   rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: { asked: RunId; runs: RunId[] }) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
-  holdBuilds(tx: Tx, accountId: AccountId, sessionIds: readonly string[], builds: () => Promise<readonly BuildAsk[]>): Promise<void>
+  holdBuilds(tx: Tx, accountId: AccountId, sessionIds: readonly string[], builds: () => Promise<readonly BuildAsk[]>): Promise<Pick<HeldBuilds, 'resolve' | 'target'> & { start(input: StartInput): Promise<RunView> }>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
   buildOf(tx: Tx, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
   answersOf(tx: Tx, accountId: AccountId, order: string): Promise<WorkAnswer[]>
@@ -267,6 +269,16 @@ function validInputs(inputs: readonly RunFile[]): RunFile[] {
   })
 }
 
+const workOf = (accountId: AccountId, input: StartInput): WorkInput => {
+  const { work, machineId: computer } = input
+  const { message } = withoutEdges(input.message ?? '')
+  if (!work || !message || !computer) throw new Error('A work run needs a message and a computer.')
+  return {
+    sessionId: input.sessionId, requestId: input.requestId ?? null, projectId: input.projectId ?? null, title: input.title ?? null, message, prompt: input.prompt ?? '',
+    agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, pick: input.pick ?? null, startedBy: input.startedBy ?? accountId,
+  }
+}
+
 export const runs: Module<RunsHandle> = {
   name: 'runs',
   migrations: new URL('./migrations/', import.meta.url),
@@ -341,12 +353,7 @@ export const runs: Module<RunsHandle> = {
     const start = async (accountId: AccountId, input: StartInput, options: { tx?: Tx } = {}): Promise<RunView> => {
       const { message, shift } = withoutEdges(input.message ?? '')
       if (input.work) {
-        const { work, machineId: computer } = input
-        if (!message || !computer) throw new Error('A work run needs a message and a computer.')
-        const queueWork = (tx: Tx) => store.queueWork(tx, accountId, {
-          sessionId: input.sessionId, requestId: input.requestId ?? null, projectId: input.projectId ?? null, title: input.title ?? null, message, prompt: input.prompt ?? '',
-          agent: input.agent ?? null, model: input.model ?? null, machineId: computer, work, pick: input.pick ?? null, startedBy: input.startedBy ?? accountId,
-        })
+        const queueWork = (tx: Tx) => store.queueWork(tx, accountId, workOf(accountId, input))
         return options.tx ? queueWork(options.tx) : platform.db.tx(queueWork)
       }
       if (options.tx) throw new Error('Only a work run can start inside a transaction.')
@@ -515,7 +522,10 @@ export const runs: Module<RunsHandle> = {
       rerun,
       stop: (accountId, runId) => store.stop(accountId, runId),
       stopTogether: store.stopTogether,
-      holdBuilds: store.holdBuilds,
+      async holdBuilds(tx, accountId, sessionIds, builds) {
+        const { resolve, target, queue } = await store.holdBuilds(tx, accountId, sessionIds, builds)
+        return { resolve, target, start: input => queue(workOf(accountId, input)) }
+      },
       going: store.going,
       get: (accountId, runId, options = {}) => store.find(accountId, runId, options.tx),
       erase: {
