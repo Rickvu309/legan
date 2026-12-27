@@ -127,25 +127,27 @@ export function aiCredits(text) {
   })
 }
 
-const SQUASH = 'land squashes the branch anyway, so fold it into one commit without those lines: git reset --soft $(git merge-base origin/main HEAD), git commit -m "<type(scope): subject>", then git push --force-with-lease. Turn the credit off where those commits were made (Claude Code: "attribution": {"commit": "", "pr": ""} in its settings).'
+const SQUASH = 'land squashes the branch anyway, so fold it into one commit without those lines and under a person’s name (git config user.name shows the one it gets): git reset --soft $(git merge-base origin/main HEAD), git commit -m "<type(scope): subject>", then git push --force-with-lease. Turn the credit off where those commits were made (Claude Code: "attribution": {"commit": "", "pr": ""} in its settings).'
+
+const namedCredits = ({ author, committer }) => Object.entries({ Author: author, Committer: committer }).filter(([, name]) => aiTool.test(name ?? '')).map(([role, name]) => `${role}: ${name}`)
 
 export function commitFaults(commits) {
-  const credited = commits.map(({ oid, message }) => ({ oid, lines: aiCredits(message) })).filter(commit => commit.lines.length)
+  const credited = commits.map(commit => ({ oid: commit.oid, lines: [...aiCredits(commit.message), ...namedCredits(commit)] })).filter(commit => commit.lines.length)
   if (!credited.length) return []
   const named = credited.slice(0, 5).map(({ oid, lines }) => `${oid.slice(0, 8)} ("${lines[0].slice(0, 70)}")`).join(', ')
   const more = credited.length > 5 ? ` and ${credited.length - 5} more` : ''
-  return [`${credited.length === 1 ? '1 commit on this branch credits' : `${credited.length} commits on this branch credit`} an AI tool: ${named}${more}. Commits in this repository are authored by the owner alone, and squashing copies these lines into main. ${SQUASH}`]
+  return [`${credited.length === 1 ? '1 commit on this branch credits' : `${credited.length} commits on this branch credit`} an AI tool: ${named}${more}. Commits in this repository are authored by the owner alone, and squashing copies these lines into main and turns such an author into a co-author line. ${SQUASH}`]
 }
 
 export function parseLog(log) {
   return log.split('\x01').map(entry => entry.replace(/^\s+/, '')).filter(Boolean).map(entry => {
-    const [oid, message = ''] = entry.split('\x00')
-    return { oid, message }
+    const [oid, author, committer, message = ''] = entry.split('\x00')
+    return { oid, author, committer, message }
   })
 }
 
 export function branchCommits(root, base, head = 'HEAD') {
-  return parseLog(execFileSync('git', ['log', '--format=%H%x00%B%x01', `${base}..${head}`], { cwd: root, encoding: 'utf8' }))
+  return parseLog(execFileSync('git', ['log', '--format=%H%x00%an%x00%cn%x00%B%x01', `${base}..${head}`], { cwd: root, encoding: 'utf8' }))
 }
 
 const localPath = /(^|[\s`'"(<[=:])((\/home\/|\/Users\/|\/tmp\/|file:\/\/)[^\s`'")\]>]*)/
@@ -222,9 +224,9 @@ async function main() {
   const paths = changedSince(root, mergeBase(root)).map(change => change.path)
   const found = faults({ body, paths, repository })
   const commits = pr
-    ? run('gh', ['api', '--paginate', `repos/${repository}/pulls/${pr}/commits`, '--jq', '.[] | [.sha, .commit.message] | @json']).split('\n').filter(Boolean).map(line => {
-        const [oid, message] = JSON.parse(line)
-        return { oid, message }
+    ? run('gh', ['api', '--paginate', `repos/${repository}/pulls/${pr}/commits`, '--jq', '.[] | [.sha, .commit.author.name, .commit.committer.name, .commit.message] | @json']).split('\n').filter(Boolean).map(line => {
+        const [oid, author, committer, message] = JSON.parse(line)
+        return { oid, author, committer, message }
       })
     : branchCommits(root, mergeBase(root))
   found.push(...commitFaults(commits))
