@@ -45,6 +45,8 @@ function sourcesIn(...from: (QuoteSource | QuoteSource[] | null | undefined)[]):
 
 export const quotedFrom = (quote: QuotedFrom | null | undefined, quoted: readonly QuotedFrom[] = []): { quote?: QuoteSource | QuoteSource[] } => sourcesIn(quote && sourceOf(quote), quoted.map(sourceOf))
 
+export const placesSentWith = ({ text, quoted }: Pick<ReplyAdded, 'text' | 'quoted'>): QuotedFrom[] => quoted ?? (hasQuote(text) ? [{}] : [])
+
 export const placesOf = (...from: (QuotedFrom | null | undefined)[]): QuotedFrom[] => from.flatMap(one => (one ? [{ runId: one.runId, documentId: one.documentId }] : []))
 
 const carriedInput = (sources: FollowUp['sources'], files: FollowUp['files'], documentId: string | null = null): { sources?: string[]; files?: { fileId: string }[] } => {
@@ -70,7 +72,7 @@ export function followUpInput({ session, run, requestId, documentId, message, qu
 export type ReplyAdded = { text: string; quote?: (QuotedFrom & { label: string; text: string }) | null | undefined; quoted?: QuotedFrom[] | undefined; sources?: string[] | undefined; files?: unknown[] | undefined }
 type Waiting = { requestId: string; message: string | null; quote?: QuoteSource | QuoteSource[]; sources?: string[]; files?: unknown[] }
 
-export function withReplyAdded<Input extends Waiting>(input: Input, { text, quote = null, quoted = [], sources = [], files = [] }: ReplyAdded, requestId: string): Input {
+export function withReplyAdded<Input extends Waiting>(input: Input, { text, quote = null, quoted = placesSentWith({ text }), sources = [], files = [] }: ReplyAdded, requestId: string): Input {
   const first = input.message?.trim() ?? ''
   const join = (reply: string) => (text === first ? first : [first, reply].filter(Boolean).join('\n\n'))
   const message = splitQuote(first) ? join(withQuote(quote, text)) : withQuote(quote, join(text))
@@ -91,7 +93,7 @@ type Quote = NonNullable<ReplyAdded['quote']>
 export function backInBox(late: readonly ReplyAdded[], held: { quote: Quote | null; quoted?: QuotedFrom[] | undefined }, typed: string): { text: string; quote?: Quote | null; quoted?: QuotedFrom[] } {
   const quotes = [...late.map(reply => reply.quote), held.quote].filter(quote => !!quote)
   const inPlace = quotes.length < 2
-  const quoted = placesOf(...late.flatMap(reply => [inPlace ? null : reply.quote, ...(reply.quoted ?? [])]), ...(held.quoted ?? []))
+  const quoted = placesOf(...late.flatMap(reply => [inPlace ? null : reply.quote, ...placesSentWith(reply)]), ...(held.quoted ?? []))
   return {
     text: [...late.map(reply => (inPlace ? reply.text : withQuote(reply.quote, reply.text))), typed].filter(part => part.trim()).join('\n\n'),
     ...(inPlace && { quote: quotes[0] ?? null }),

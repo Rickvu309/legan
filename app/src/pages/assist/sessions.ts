@@ -740,7 +740,7 @@ function clearDraftIf(id: string, text: string): void {
   keepExtras(key, { quoted: undefined })
 }
 
-export function followUp(id: string, text: string, { documentId, quote = null, quoted = extrasOf(replyDraftKey(id), text).quoted, sources = [], files = [], requestId, factory = null, tool = null, touched = null, past, instead }: FollowUpOptions = {}): boolean {
+export function followUp(id: string, text: string, { documentId, quote = null, quoted = extrasOf(replyDraftKey(id), text.trim()).quoted, sources = [], files = [], requestId, factory = null, tool = null, touched = null, past, instead }: FollowUpOptions = {}): boolean {
   const session = sessionById(getState(), id)
   const ask = text.trim()
   if (!session && hostedRuns() && unsentStart(id) && ask) {

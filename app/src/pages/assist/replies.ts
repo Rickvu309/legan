@@ -11,7 +11,7 @@ import type { AppState } from '../../lib/store.ts'
 import { elsewhereNow } from './pendingWork.ts'
 import { holdWhileSending } from './sendLock.ts'
 import { extrasOf, keepExtras } from './keptExtras.ts'
-import { placesOf, type QuotedFrom } from './followUpInput.ts'
+import { placesOf, placesSentWith, type QuotedFrom } from './followUpInput.ts'
 import { markSent, unmarkSent } from './sentAgain.ts'
 import { putBackFiles } from './keptUploads.ts'
 import { newTrip } from './saveBeforeRun.ts'
@@ -275,7 +275,7 @@ export function editReply(id: string, requestId: string): void {
   const { quote: held, quoted: heldFrom = [], sources } = extrasOf(box)
   const joins = !!reply.quote && !!held && !sameQuote(reply.quote, held)
   const words = joins ? withQuote(reply.quote, reply.text) : reply.text
-  const quoted = placesOf(joins ? reply.quote : null, ...(reply.with?.quoted ?? []), ...heldFrom)
+  const quoted = placesOf(joins ? reply.quote : null, ...placesSentWith({ text: reply.text, quoted: reply.with?.quoted }), ...heldFrom)
   const standing = draftOf(id)
   saveDraft(box, standing.trim() ? `${words}\n\n${standing}` : words)
   keepExtras(box, { ...(reply.quote && !held && { quote: reply.quote }), quoted: quoted.length > 0 ? quoted : undefined })

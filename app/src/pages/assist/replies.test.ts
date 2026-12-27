@@ -535,6 +535,16 @@ test('a reply put back above a pasted quote does not name its own place for the 
   assert.deepEqual(sentPlaces(), [{ document: 'doc-1' }, {}])
 })
 
+test('a reply kept without the places of its quotes counts them as unknown when it goes back into the box', async () => {
+  reset(JOINED)
+  keepExtras(KEY, { quoted: [{ documentId: 'doc-1' }] })
+  await sendReply(ID, { requestId: 'req_l4', text: '> **Plan**\n> Cut it.\n\nGo', quote: null }, failing(down))
+  saveDraft(KEY, JOINED)
+  keepExtras(KEY, { quoted: [{ documentId: 'doc-1' }] })
+  editReply(ID, 'req_l4')
+  assert.deepEqual(sentPlaces(), [{}, { document: 'doc-1' }])
+})
+
 test('a reply that wasn’t sent keeps the places of its quotes over a reload, sends them again, and puts them back with it', async () => {
   reset(JOINED)
   keepExtras(KEY, { quoted: PLACES })
